@@ -89,18 +89,9 @@ const command = computed(() => (props.child ? undefined : branchStore.commands[p
 const preparingChild = computed(() => props.child?.status === 'preparing');
 const isSubmitting = computed(() => submission.value === 'sending');
 const composing = ref(false);
-const offline = ref(navigator.onLine === false);
-function connectivity() {
-  offline.value = navigator.onLine === false;
-}
-onMounted(() => {
-  window.addEventListener('online', connectivity);
-  window.addEventListener('offline', connectivity);
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('online', connectivity);
-  window.removeEventListener('offline', connectivity);
-});
+const identity = useAuthStore();
+const waitingForSettings = computed(() => !settingsStore.isInitialized);
+const blocked = computed(() => identity.masked || waitingForSettings.value);
 const isApproving = ref(false);
 const confirmUseDefaultOpen = ref(false);
 const toolsOpen = ref(false);
@@ -168,6 +159,18 @@ const currentMaterialsResp = computed(() => {
   );
 });
 const inheritedMaterials = computed(() => currentMaterialsResp.value?.items ?? []);
+// Normal reading needs only the files projected into each turn. Resolve the
+// whole inherited collection when the menu or a focused attachment needs it.
+watch(
+  () => {
+    if (home.value || props.child || (!toolsOpen.value && !draftSlot.value.focusAttachmentIds.length)) return;
+    return branchStore.branchesById[props.branchId];
+  },
+  (detail) => {
+    if (detail) void branchStore.loadBranchAttachments(detail.id);
+  },
+  { immediate: true },
+);
 
 const activeRun = computed(() =>
   props.child ? null : runStore.getActiveRunForBranch(props.branchId),
@@ -203,7 +206,6 @@ const firstQuestion = computed(
   () => !!home.value || !!props.child || branchStore.canChooseHarness(props.branchId),
 );
 const openConnection = inject(openConnectionKey, null);
-const identity = useAuthStore();
 const demo = computed(
   () => identity.view?.state === 'authenticated' && identity.view.user.role === 'demo',
 );
@@ -352,6 +354,7 @@ const connectionError = computed(() => {
   const model = currentCap.value;
   if (model?.catalog_state === 'failed' || model?.catalog_state === 'stale')
     return model.catalog_error ?? 'CATALOG_UNAVAILABLE';
+  return undefined;
 });
 const mismatch = computed(() =>
   currentCap.value?.supports_effort
@@ -463,11 +466,7 @@ async function chooseTarget(forceHarness = false) {
   options.value?.openPicker(harness ? 'harness' : mismatch.value ? 'effort' : 'model');
 }
 const filesLocked = computed(() =>
-  home.value
-    ? offline.value
-    : props.child
-      ? frozen.value
-      : branchStore.questionFilesLocked(props.branchId),
+  blocked.value || (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
 );
 const acceptAttr = computed(() => buildAcceptAttribute(access.value.uploadExtensions));
 const attachHint = computed(() => {
@@ -607,7 +606,7 @@ const sendGate = computed(() =>
 );
 
 const sendHint = computed(() => {
-  if (offline.value) return '当前离线，恢复网络后可以发送。';
+  if (blocked.value) return '';
   if (activeRun.value || command.value || frozen.value || props.child?.conflict) return '';
   if (sendGate.value.reasonCode === 'MODEL_BLOCKED') {
     if (showSetup.value || repairTarget.value || showModelRecovery.value || saving.value) return '';
@@ -630,6 +629,7 @@ function openFromHome(files?: readonly File[]) {
 }
 
 function handleIncomingFiles(files: readonly File[]) {
+  if (blocked.value) return;
   if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) {
     pushToast('暂时无法添加附件，请先选好模型或等待发送完成。', { variant: 'warning' });
@@ -648,6 +648,7 @@ function handleIncomingFiles(files: readonly File[]) {
 }
 
 function handleOpenFilePicker() {
+  if (blocked.value) return;
   if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) return;
   emit('activate-pane');
@@ -748,7 +749,7 @@ watch(
           selected.value.effort,
           verbosity.value,
           settingsStore.globalSettings.search_enabled,
-          offline.value,
+          blocked.value,
           draftSlot.value.focusAttachmentIds,
           draftSlot.value.uploads.map((u) => u.uploadId),
         ])
@@ -761,7 +762,7 @@ watch(
 
 async function handleSend() {
   if (checkingTarget.value) return;
-  if (composing.value || offline.value || activeRun.value || command.value || needsDraftRetry.value)
+  if (composing.value || blocked.value || activeRun.value || command.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
@@ -785,7 +786,7 @@ async function handleSend() {
         needsTarget.value ||
         needsDraftRetry.value ||
         composing.value ||
-        offline.value ||
+        blocked.value ||
         activeRun.value ||
         command.value
       ) {
@@ -989,8 +990,8 @@ defineExpose({
 
       <ModelRecovery
         v-if="showModelRecovery"
-        :readonly="demo"
         :key="child?.key ?? homeProjectId ?? branchId"
+        :readonly="demo"
         :choice="selected"
         :error="modelError?.message"
         :unavailable="unavailable"
@@ -1128,7 +1129,7 @@ defineExpose({
           >
             {{ sendHint }}
           </p>
-          <p v-else-if="access.hint" class="px-2 pb-1 text-[13px] text-[var(--text-muted)]">
+          <p v-else-if="!waitingForSettings && access.hint" class="px-2 pb-1 text-[13px] text-[var(--text-muted)]">
             {{ access.hint }}
           </p>
           <CompressionProgress
@@ -1200,7 +1201,7 @@ defineExpose({
               @keydown="handleTextareaKeydown"
             />
             <div
-              v-if="needsConfirmation && selected.model && !showSetup && !repairTarget"
+              v-if="!waitingForSettings && needsConfirmation && selected.model && !showSetup && !repairTarget"
               class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
             >
               <span>
@@ -1249,7 +1250,7 @@ defineExpose({
                   :can-change-harness="firstQuestion"
                   :model="selected.model"
                   :effort="selected.effort"
-                  :disabled="frozen"
+                  :disabled="frozen || blocked"
                   :saving="saving"
                   @update:harness-id="selectHarness"
                   @update:model="selectCombo($event, selected.effort)"
@@ -1290,7 +1291,7 @@ defineExpose({
                   size="icon"
                   class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   data-testid="composer-send-button"
-                  :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || offline || composing || saving"
+                  :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
                   :aria-busy="isSubmitting || preparingChild"
                   :aria-label="
                     command?.stage === 'uncertain'

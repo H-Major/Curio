@@ -90,6 +90,12 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
         deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**', '**/public-domains.json'],
       },
     },
-    build: { target: 'es2022', sourcemap: false },
+    build: {
+      target: 'es2022',
+      sourcemap: false,
+      // Shared icons and controls otherwise create a queue of tiny requests
+      // ahead of the session check on HTTP/1.1 tunnels. Keep route splitting.
+      rollupOptions: { output: { experimentalMinChunkSize: 60_000 } },
+    },
   };
 });

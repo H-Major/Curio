@@ -9,6 +9,7 @@ import {
   useUsageStore,
 } from '@/stores';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
+import { measureRemote } from '@/lib/remoteTiming';
 import { provideNavigation } from './workspaceNavigation';
 import { adjacent, CHATS } from '@/engine/catalog';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
@@ -17,8 +18,9 @@ import { useAuthStore } from '@/stores/auth';
 import { clearToasts, pushToast } from '@/lib/toast';
 import { useSettingsNavigation } from './useSettingsNavigation';
 import type { ChildSession } from './useChildDrafts';
+import type { WorkspaceReads } from '@/api/transport';
 
-export function useWorkspace(closePanorama: () => void) {
+export function useWorkspace(closePanorama: () => void, takeReads?: () => WorkspaceReads | undefined) {
   const auth = useAuthStore();
   const device = useDevicePreferences();
   const router = useRouter(),
@@ -59,6 +61,29 @@ export function useWorkspace(closePanorama: () => void) {
     else void navigation.go({ name: 'home' });
   }
   const canRead = () => !auth.masked && device.live();
+  const settingsError = ref('');
+  let settingsGeneration = 0;
+  const settingsRecovery = readRecovery(loadSettings);
+  function loadSettings(initial?: WorkspaceReads) {
+    if (disposed || revoked.value || !canRead() || settings.isInitialized) return;
+    const id = ++settingsGeneration;
+    const started = initial?.started ?? performance.now();
+    const current = () => id === settingsGeneration && canRead() && !disposed && !revoked.value;
+    settingsError.value = '';
+    void settings.init(current, initial).then(
+      () => {
+        if (current()) {
+          settingsRecovery.reset();
+          measureRemote('settings', started);
+        }
+      },
+      (error) => {
+        if (!current()) return;
+        if (interruptedRead(error)) settingsRecovery.schedule();
+        else settingsError.value = '未能加载提问设置';
+      },
+    );
+  }
   const recovery = readRecovery(() => {
     if (disposed || revoked.value || !canRead()) return;
     if (!ready) void start();
@@ -155,8 +180,17 @@ export function useWorkspace(closePanorama: () => void) {
         : oldPid;
       const requestedProject = home ? homeTarget || homeGroup : String(route.params.projectId ?? '');
       const known = summary?.project_id ?? requestedProject;
+      // Opening the sidebar may have just fetched this row. The tree read
+      // below checks the catalog revision again before the view is committed.
+      const currentRow = !!(
+        intent && confirmed.value && projects.branchSync && summary &&
+        syncedInvalidation === invalidation && runs.wsState === 'connected' &&
+        projects.isCurrent('active') && projects.isCurrent(known) && projects.rowsReady(known) &&
+        projects.order[known]?.includes(tid)
+      );
       const prepared =
         directoryReady ||
+        currentRow ||
         (checked?.path === route.fullPath && checked.invalidation === invalidation);
       checked = undefined;
       const local = Boolean(
@@ -198,6 +232,10 @@ export function useWorkspace(closePanorama: () => void) {
               (error) => ({ error }),
             )
           : null;
+      if (intent && tid && bid && previous !== bid && !route.query.draft && !justOpened &&
+          (prepared || local || parallel)) {
+        branches.prepareNavigation(bid, tid);
+      }
       if (!local && !prepared) await projects.refresh();
       if (stale()) return;
       if (projects.archiveOpen) void projects.refreshArchive();
@@ -244,10 +282,15 @@ export function useWorkspace(closePanorama: () => void) {
               ? recent
               : available[0];
       }
-      // The home composer needs only the selected project. Sidebar reads run independently.
+      // On a new deep link the active directory and the authorized tree at
+      // the same revision prove membership. Sibling rows only locate it in
+      // the sidebar. A reconnect or a move still needs the full cross-check.
+      const direct = external && prepared && !known && !route.query.draft &&
+        detail?.project_id === pid && detail.catalog_revision === projects.revision &&
+        projects.isCurrent('active') && !projects.isCurrent(pid);
       const concurrent = pid === known ? await rowsRead : null;
       if (concurrent && 'error' in concurrent) throw concurrent.error;
-      const rows = home
+      const rows = home || direct
         ? []
         : local
           ? trees.trees
@@ -257,10 +300,10 @@ export function useWorkspace(closePanorama: () => void) {
       if (stale()) return;
       // Recheck membership if a move raced the two snapshots.
       if (
-        (!home && (!projects.isCurrent('active') || !projects.isCurrent(pid))) ||
+        (!home && !direct && (!projects.isCurrent('active') || !projects.isCurrent(pid))) ||
         (detail &&
           (detail.catalog_revision < projects.revision ||
-            !rows.some((t) => t.id === tid && t.revision <= detail!.revision)))
+            (!direct && !rows.some((t) => t.id === tid && t.revision <= detail!.revision))))
       ) {
         if (++inconsistentReads >= 4) throw new Error('项目列表一直在变动，请刷新页面');
         projects.invalidate();
@@ -271,7 +314,7 @@ export function useWorkspace(closePanorama: () => void) {
       for (const cached of Object.values(trees.treeDetailsById)) {
         if (
           !projects.hasGroup(cached.project_id) ||
-          (!home && cached.project_id === pid && !members.has(cached.id))
+          (!home && !direct && cached.project_id === pid && !members.has(cached.id))
         ) {
           if ((cached.id === tid && hidden) || !projects.hasGroup(cached.project_id))
             forget(cached.id);
@@ -353,7 +396,7 @@ export function useWorkspace(closePanorama: () => void) {
         trees.activate(tid);
         const moved = !intent && oldPid !== pid;
         const locate = intent && !(external && reloading);
-        if (locate || moved) {
+        const reveal = () => {
           projects.reveal(pid, tid);
           trees.expandAncestors(bid, !!token);
           void nextTick(
@@ -363,6 +406,23 @@ export function useWorkspace(closePanorama: () => void) {
                 .getElementById(child ? 'draft-row-' + child.key : 'branch-row-' + bid)
                 ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
           );
+        };
+        if (direct) {
+          const revision = detail.revision;
+          void projects.list(pid).then((siblings) => {
+            if (stale() || !canRead() || projects.invalidation !== invalidation) return;
+            if (!projects.isCurrent('active') || !projects.isCurrent(pid) ||
+                !siblings.some((t) => t.id === tid && t.revision <= revision)) {
+              projects.invalidate();
+              return;
+            }
+            confirmedRoots = siblings.map((t) => t.id);
+            if (locate) reveal();
+          }).catch(() => {
+            // The sidebar owns its local retry. Keep the verified view usable.
+          });
+        } else if (locate || moved) {
+          reveal();
         }
       } else {
         if (!home && pid === CHATS) {
@@ -415,6 +475,7 @@ export function useWorkspace(closePanorama: () => void) {
       else syncError.value = message;
     } finally {
       if (running === seq) {
+        if (confirmed.value !== route) branches.discardNavigation();
         running = 0;
         if (replay) {
           replay = false;
@@ -447,7 +508,7 @@ export function useWorkspace(closePanorama: () => void) {
     }
     const views =
       restore && runs.wsState === 'connected' ? runs.syncVisibleBranches(force) : undefined;
-    if (restore) void settings.refreshCapabilities().catch(() => {});
+    if (restore && settings.isInitialized) void settings.refreshCapabilities().catch(() => {});
     void Promise.all([sync(), views]).finally(() => {
       if (recovery === recoveryId) recovering.value = false;
     });
@@ -501,17 +562,23 @@ export function useWorkspace(closePanorama: () => void) {
       if (disposed || revoked.value) return;
       if (!allowed) {
         recovery.reset();
+        branches.discardNavigation();
+        settingsGeneration++;
+        settingsRecovery.reset();
         if (!ready) {
           startup++;
           projects.restartReads();
         }
-      } else if (!ready) {
+        return;
+      }
+      loadSettings();
+      if (!ready) {
         void start();
       } else if (suspended || foreground || refreshAfterCheck) {
         foreground = true;
         if (refreshAfterCheck) {
           refreshAfterCheck = false;
-          void settings.refreshSettings().catch(() => {});
+          if (settings.isInitialized) void settings.refreshSettings().catch(() => {});
         }
         visible();
       }
@@ -524,6 +591,7 @@ export function useWorkspace(closePanorama: () => void) {
   function clearWorkspace() {
     if (revoked.value) return;
     recovery.reset();
+    settingsRecovery.reset();
     device.retire();
     generation++;
     startup++;
@@ -567,6 +635,7 @@ export function useWorkspace(closePanorama: () => void) {
   );
   watch(() => projects.invalidation, schedule);
   watch(router.currentRoute, (to, from) => {
+    branches.discardNavigation();
     if (to.name !== 'home') homeTarget = '';
     if (revoked.value) return;
     if (settingsPage.handleRoute(to, from)) {
@@ -583,7 +652,7 @@ export function useWorkspace(closePanorama: () => void) {
     navigation.begin(router.currentRoute.value);
     void sync(true);
   }
-  async function start() {
+  async function start(initial?: WorkspaceReads) {
     if (!canRead() || disposed || revoked.value) return;
     const id = ++startup;
     const current = () => !disposed && startup === id && !revoked.value && canRead();
@@ -592,8 +661,10 @@ export function useWorkspace(closePanorama: () => void) {
       runs.setBranchRefreshHook((branch, request) =>
         branches.refreshBranchIfLoaded(branch, request),
       );
-      await Promise.all([settings.init(current), router.isReady(), projects.refresh()]);
+      const started = initial?.started ?? performance.now();
+      await Promise.all([router.isReady(), projects.refresh('active', initial)]);
       if (!current()) return;
+      measureRemote('directory', started);
       recovery.reset();
       ready = true;
       suspended = auth.masked || document.hidden;
@@ -615,7 +686,9 @@ export function useWorkspace(closePanorama: () => void) {
     window.addEventListener('pageshow', resume);
     window.addEventListener(accessDenied, clearWorkspace);
     window.addEventListener(libraryChanged, clearWorkspace);
-    void start();
+    const initial = takeReads?.();
+    loadSettings(initial);
+    void start(initial);
   });
   onBeforeUnmount(() => {
     disposed = true;
@@ -633,6 +706,8 @@ export function useWorkspace(closePanorama: () => void) {
     confirmedChild,
     openHome,
     settingsPage,
+    settingsError,
+    loadSettings,
     failure,
     retry,
     navigation,

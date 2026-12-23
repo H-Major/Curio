@@ -411,6 +411,10 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   await toggle('开放公网访问');
   await confirm('开放公网访问');
   expect((await admin.admin.network()).public_access_enabled).toBe(true);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  await click('复制工作区地址');
+  expect(writeText).toHaveBeenCalledWith('https://site.example.invalid/app');
   await click('删除');
   expect(dialog().text()).toContain('公网访问也会自动关闭');
   await confirm('删除域名');

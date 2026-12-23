@@ -1,4 +1,5 @@
 import { interruptedRead } from '@/lib/readRecovery';
+import { shareReads } from '@/lib/inflight';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useBranchSync } from '@/composables/useBranchSync';
 import { useVersionView } from '@/composables/useVersionView';
@@ -462,11 +463,21 @@ export const useBranchStore = defineStore('branch', () => {
     return Boolean(materialsLoadingByKey.value[buildMaterialsCacheKey(branchId, query)]);
   }
 
-  async function loadBranchAttachments(
+  const materialReads = shareReads<BranchAttachmentsResponse | null>();
+  function loadBranchAttachments(
     branchId: string,
     query?: AttachmentContextQuery,
-  ): Promise<BranchAttachmentsResponse | null> {
+  ) {
     const key = buildMaterialsCacheKey(branchId, query);
+    const detail = branchesById.value[branchId];
+    const epoch = JSON.stringify([
+      lifetime, scopeEpoch.get(branchId), useProjectStore().readKey(),
+      detail?.revision, detail?.current_tip_version_id, questionDraftsByBranch.value[branchId]?.draftRevision,
+    ]);
+    return materialReads(key, epoch, () => readMaterials(branchId, key, query));
+  }
+
+  async function readMaterials(branchId: string, key: string, query?: AttachmentContextQuery) {
     const valid = guard();
     if (!valid()) return null;
     const seq = (materialsReqSeq.get(key) ?? 0) + 1;
@@ -992,6 +1003,37 @@ export const useBranchStore = defineStore('branch', () => {
   });
   const pages = useBranchSync({ publish, failed: readFailure, clearHistory: versions.clear });
 
+  // At most one explicit destination can be waiting on its directory checks.
+  // Its promises are private until the confirmed view consumes them once.
+  function prepare(id: string, tree: string) {
+    const projects = useProjectStore();
+    if (!projects.libraryId || !projects.branchSync || snapshots.has(id)) return;
+    const controller = new AbortController();
+    const page = pages.prepare(id, controller.signal);
+    if (!page) return;
+    const slot = questionDraftsByBranch.value[id];
+    const revision = slot?.draftRevision;
+    const seq = snapshotSeq.get(id);
+    const key = projects.readKey();
+    const drafts = getApiClient().listBranchDrafts(id, controller.signal);
+    void drafts.catch(() => {});
+    return {
+      id, tree, controller, page,
+      valid: () => projects.branchSync && key === projects.readKey() && snapshotSeq.get(id) === seq,
+      drafts: () => slot === questionDraftsByBranch.value[id] && slot?.draftRevision === revision
+        ? drafts : undefined,
+    };
+  }
+  let destination: ReturnType<typeof prepare>;
+  function discardNavigation() {
+    destination?.controller.abort();
+    destination = undefined;
+  }
+  function prepareNavigation(id: string, tree: string) {
+    discardNavigation();
+    destination = prepare(id, tree);
+  }
+
   function readFailure(id: string, error: unknown, targeted: boolean) {
     if (!(error instanceof ApiError)) return;
     if (error.code === 'LIBRARY_CHANGED') {
@@ -1045,29 +1087,37 @@ export const useBranchStore = defineStore('branch', () => {
     request?: Promise<BranchDetail>,
     fresh = false,
     replace = false,
+    tree?: string,
   ) {
     const projects = useProjectStore();
     const key = projects.readKey();
     const pending = snapshots.get(branchId);
+    const staged = !fresh && tree && destination?.id === branchId &&
+      destination.tree === tree && destination.valid() ? destination : undefined;
+    if (destination?.id === branchId) {
+      if (staged) destination = undefined;
+      else discardNavigation();
+    }
     if (!request && !fresh && pending?.key === key) return pending.work;
     const valid = nextSnapshot(branchId);
     const incremental = projects.branchSync;
     const library = projects.libraryId;
     delete loadErrors.value[branchId];
     const read = incremental
-      ? pages.read(branchId, { mode: 'tail' }, { boundary: fresh, replace }).then((r) => r.detail)
-      : (request ?? getApiClient().getBranch(branchId));
+      ? pages.read(branchId, { mode: 'tail' }, {
+          boundary: fresh, replace, tree, prepared: staged?.page,
+        })
+      : (request ?? getApiClient().getBranch(branchId)).then(detail => ({ detail, draftsEmpty: false }));
     const work = read
-      .then((detail) => {
+      .then(({ detail, draftsEmpty }) => {
         if (!valid() || projects.libraryId !== library || projects.branchSync !== incremental)
           return detail;
         if (detail.id !== branchId) throw new Error('对话加载异常，请重新加载');
         if (!incremental) publish(detail);
         const shown = historicalViewByBranch.value[branchId];
         if (shown?.is_historical) versions.revalidate(branchId, shown);
-        void loadBranchAttachments(branchId);
         // Never reuse an older draft read across a write or subscription boundary.
-        void loadBranchDrafts(branchId, true);
+        void loadBranchDrafts(branchId, true, staged?.drafts(), draftsEmpty);
         return branchesById.value[branchId] ?? detail;
       })
       .catch((error) => {
@@ -1121,7 +1171,7 @@ export const useBranchStore = defineStore('branch', () => {
 
   async function loadBranch(
     branchId: string,
-    options: { silent?: boolean; setCurrent?: boolean; fresh?: boolean; afterWrite?: boolean } = {},
+    options: { silent?: boolean; setCurrent?: boolean; fresh?: boolean; afterWrite?: boolean; tree?: string } = {},
   ): Promise<BranchDetail> {
     if (options.setCurrent ?? true) currentBranchId.value = branchId;
     if (!options.silent) loadingByBranch.value[branchId] = true;
@@ -1131,12 +1181,13 @@ export const useBranchStore = defineStore('branch', () => {
       undefined,
       options.fresh || options.afterWrite,
       options.fresh,
+      options.tree,
     );
     if (branchesById.value[branchId]) {
       const added = syncActiveSubscriptions();
       // A live subscription acknowledgement will refresh usage independently.
       if ((detail.harness_id) && !pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
-        void useUsageStore().fetchBranchUsage(branchId);
+        void useUsageStore().fetchBranchUsage(branchId, options.fresh || options.afterWrite);
       }
     }
     return detail;
@@ -1171,7 +1222,6 @@ export const useBranchStore = defineStore('branch', () => {
     versions.cancel(targetId);
     historicalViewByBranch.value[targetId] = null;
     degradedAnchorNotice.value = null;
-    void loadBranchAttachments(targetId);
   }
 
   function combo(id: string) {
@@ -1432,6 +1482,7 @@ export const useBranchStore = defineStore('branch', () => {
     const deletedSet = new Set(branchIds);
     openings.removeSessions(branchIds);
     children.removeParents(deletedSet);
+    if (destination && deletedSet.has(destination.id)) discardNavigation();
     for (const id of branchIds) {
       scopeEpoch.set(id, (scopeEpoch.get(id) ?? 0) + 1);
       nextSnapshot(id);
@@ -1483,6 +1534,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function resetAll(): void {
+    discardNavigation();
     lifetime++;
     for (const id of snapshotSeq.keys()) {
       nextSnapshot(id);
@@ -1624,6 +1676,8 @@ export const useBranchStore = defineStore('branch', () => {
     cancelVersion: versions.cancel,
     invalidateVersions: versions.clear,
     detachRead: pages.detach,
+    prepareNavigation,
+    discardNavigation,
     syncSubscription,
     reading: pages.reading,
     loadPage: pages.page,

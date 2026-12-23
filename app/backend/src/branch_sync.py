@@ -237,14 +237,22 @@ def register(router, jobs, index: Index):
 
         def read(d):
             old = index.get(base, scope) if base else None
-            return old, project(d, jobs, scope, old, mode, at)
+            data = project(d, jobs, scope, old, mode, at)
+            # Drafts may change without advancing the conversation token.
+            hint = {}
+            if mode in ("tail", "locate"):
+                hint["drafts_empty"] = not d.value(
+                    "select 1 from drafts where branch_id=? limit 1", id
+                )
+            return old, data, hint
 
-        old, data = await jobs.db.read(read)
+        old, data, hint = await jobs.db.read(read)
         if mode == "activity":
             return data
         target, page = data
         item, changes = await asyncio.to_thread(compare, scope, old, page)
         envelope = {
+            **hint,
             "library_id": library,
             "branch_id": id,
             "base": base,

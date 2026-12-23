@@ -64,8 +64,7 @@ export const useUsageStore = defineStore('usage', () => {
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
   const pools = ref<Record<string, QuotaUsage>>({});
   const branchPool = ref<Record<string, string>>({});
-  let generation = 0;
-  const requests = new Map<string, number>();
+  const requests = new Map<string, Promise<UsageSnapshot | null>>();
   const pending = new Map<string, symbol>();
   let allowedConnections = new Set<string>();
   let allowedPools: Set<string> | undefined;
@@ -92,7 +91,7 @@ export const useUsageStore = defineStore('usage', () => {
     if (quota.value.pool_id && !allowed(quota.value.pool_id)) {
       quota.value = { pool_id: null, seq: -1, five_hour_percent: null, week_percent: null };
     }
-    for (const [branch, pool] of restored) if (allowed(pool)) void fetchBranchUsage(branch);
+    for (const [branch, pool] of restored) if (allowed(pool)) void fetchBranchUsage(branch, true);
   }
   function quotaFor(id: string, expected?: string | null): QuotaPoolState {
     return (
@@ -197,18 +196,22 @@ export const useUsageStore = defineStore('usage', () => {
     }
   }
 
-  async function fetchBranchUsage(branchId: string): Promise<UsageSnapshot | null> {
-    const seq = ++generation;
-    requests.set(branchId, seq);
-    try {
-      const snap = await getApiClient().getBranchUsage(branchId);
-      if (!device.live() || requests.get(branchId) !== seq || snap.branch_id !== branchId)
-        return null;
-      applyUsageSnapshot(snap);
-      return snap;
-    } catch {
-      return null;
-    }
+  function fetchBranchUsage(branchId: string, fresh = false): Promise<UsageSnapshot | null> {
+    const prior = requests.get(branchId);
+    if (!fresh && prior) return prior;
+    const work = getApiClient().getBranchUsage(branchId)
+      .then((snap) => {
+        if (!device.live() || requests.get(branchId) !== work || snap.branch_id !== branchId)
+          return null;
+        applyUsageSnapshot(snap);
+        return snap;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (requests.get(branchId) === work) requests.delete(branchId);
+      });
+    requests.set(branchId, work);
+    return work;
   }
 
   function getContextRemaining(branchId: string | null): number | null {

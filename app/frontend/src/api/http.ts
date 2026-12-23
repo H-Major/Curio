@@ -109,7 +109,7 @@ export interface CurioApiClient {
   ): Promise<import('@/types/api').NodePreference>;
   cancelPreparation(id: string): Promise<AsyncRequestStatus>;
   getBranch(branchId: string): Promise<BranchDetail>;
-  syncBranch(branchId: string, read: BranchRead, base?: string): Promise<BranchSyncResponse>;
+  syncBranch(branchId: string, read: BranchRead, base?: string, signal?: AbortSignal): Promise<BranchSyncResponse>;
   getBranchActivity(branchId: string): Promise<BranchActivityResponse>;
   getBranchPreview(branchId: string, allowLegacy?: boolean): Promise<BranchPreview>;
   getVersion(versionId: string): Promise<VersionLookupResponse>;
@@ -145,7 +145,7 @@ export interface CurioApiClient {
 
   // 文件处理：草稿、三阶段分文件上传、授权清单与受控原件（接口设计 §6）
   listChildDrafts(treeId: string): Promise<ChildDraftSummary[]>;
-  listBranchDrafts(branchId: string): Promise<DraftRecord[]>;
+  listBranchDrafts(branchId: string, signal?: AbortSignal): Promise<DraftRecord[]>;
   createBranchDraft(branchId: string, req: CreateDraftRequest): Promise<DraftRecord>;
   getDraft(draftId: string): Promise<DraftRecord>;
   patchDraft(draftId: string, req: PatchDraftRequest, draftRevision: number): Promise<DraftRecord>;
@@ -256,11 +256,14 @@ export class RealHttpClient implements CurioApiClient {
             headers.forEach((value, key) => {
               if (!personal || key !== 'x-library-id') outgoing.set(key, value);
             });
+            const external = config.signal;
             const response = await send({
               ...config,
               fetchOptions: { ...config.fetchOptions, referrerPolicy: apiReferrerPolicy(method) },
               headers: outgoing,
-              signal,
+              signal: external instanceof AbortSignal && AbortSignal.any
+                ? AbortSignal.any([signal, external])
+                : signal,
             });
             if (response.status === 204) return response;
             let payload: unknown;
@@ -497,10 +500,11 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}`));
   }
 
-  syncBranch(branchId: string, read: BranchRead, base?: string): Promise<BranchSyncResponse> {
+  syncBranch(branchId: string, read: BranchRead, base?: string, signal?: AbortSignal): Promise<BranchSyncResponse> {
     return this.request(() =>
       this.http.get(`/branches/${encodeURIComponent(branchId)}/sync`, {
         params: read,
+        signal,
         headers: base ? { 'X-Branch-Base': base } : {},
       }),
     );
@@ -657,9 +661,9 @@ export class RealHttpClient implements CurioApiClient {
     return this.request(() => this.http.get(`/trees/${encodeURIComponent(treeId)}/child-drafts`));
   }
 
-  async listBranchDrafts(branchId: string): Promise<DraftRecord[]> {
+  async listBranchDrafts(branchId: string, signal?: AbortSignal): Promise<DraftRecord[]> {
     const data = await this.request<DraftRecord[] | { drafts: DraftRecord[] }>(() =>
-      this.http.get(`/branches/${encodeURIComponent(branchId)}/drafts`),
+      this.http.get(`/branches/${encodeURIComponent(branchId)}/drafts`, { signal }),
     );
     return Array.isArray(data) ? data : (data.drafts ?? []);
   }

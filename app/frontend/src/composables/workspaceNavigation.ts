@@ -5,10 +5,12 @@ import {
   provide,
   shallowRef,
   watch,
+  watchPostEffect,
   type InjectionKey,
   type Ref,
 } from 'vue';
 import { useBranchStore } from '@/stores';
+import { measureRemote } from '@/lib/remoteTiming';
 import type { Router, RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 
 export interface Destination {
@@ -41,6 +43,7 @@ export function provideNavigation(
 ) {
   const branches = useBranchStore();
   const opening = shallowRef<Destination>();
+  const measuring = shallowRef<Destination>();
   let redirect: { path: string; started: number } | undefined;
 
   function begin(to: RouteLocationNormalized, started = performance.now()) {
@@ -54,6 +57,7 @@ export function provideNavigation(
       draft,
       started,
     };
+    measuring.value = opening.value;
     error.value = '';
     branches.clearActiveSelection();
   }
@@ -61,6 +65,35 @@ export function provideNavigation(
   const blocked = computed(() =>
     Boolean(opening.value && opening.value.path !== confirmed.value?.fullPath),
   );
+  // Opening feedback can finish before a saved draft arrives. Track the two
+  // actual frames independently, without polling the DOM or delaying rendering.
+  let readable: Destination | undefined;
+  watchPostEffect((cleanup) => {
+    const target = measuring.value;
+    if (!target || target.draft || !performance.measure || confirmed.value?.fullPath !== target.path ||
+        router.currentRoute.value !== confirmed.value || error.value || branches.activeSession) return;
+    const id = target.branchId;
+    if (id && !branches.branchesById[id]) return;
+    const editable = !id || branches.draftReads[id]?.status === 'ready';
+    const frame = requestAnimationFrame(() => {
+      if (measuring.value !== target || document.hidden) return;
+      const pane = id
+        ? Array.from(document.querySelectorAll<HTMLElement>('section[data-branch-id]'))
+            .find((el) => el.dataset.branchId === id)
+        : document.querySelector('[data-testid="home-workspace"]');
+      if (!pane?.getClientRects().length || pane.closest('[inert]')) return;
+      if (id && readable !== target) {
+        measureRemote('readable', target.started);
+        readable = target;
+      }
+      const box = pane.querySelector('textarea[aria-label]:not([readonly]):not(:disabled)');
+      if (editable && box?.getClientRects().length && !box.closest('[inert]')) {
+        measureRemote('editable', target.started);
+        measuring.value = undefined;
+      }
+    });
+    cleanup(() => cancelAnimationFrame(frame));
+  });
   watch(
     () => {
       const target = opening.value;

@@ -17,9 +17,9 @@ const base = '/__dev/';
 const accessBase = base + 'access/';
 
 // Only the public listener uses the compiled snapshot. Keep Vite live locally.
-async function accessFiles({ define, resolve }) {
+async function accessFiles({ define, resolve, build }) {
   const worker = new Worker(new URL('./developmentAccess.mjs', import.meta.url), {
-    workerData: { define, resolve, accessBase },
+    workerData: { define, resolve, accessBase, build },
     env: { ...process.env, NODE_ENV: 'production' },
   });
   try {

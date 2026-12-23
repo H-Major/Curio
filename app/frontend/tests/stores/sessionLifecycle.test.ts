@@ -70,6 +70,16 @@ afterEach(() => {
 });
 
 describe('identity lifecycle', () => {
+  it('LAT-15 restores a verified session even if the browser still reports offline', async () => {
+    const { auth, send } = await fixture();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    send.mockClear();
+    window.dispatchEvent(new Event('offline'));
+    expect(auth.masked).toBe(true);
+    await vi.waitFor(() => expect(auth.masked).toBe(false));
+    expect(send.mock.calls.map(([path]) => path)).toEqual(['/api/v1/auth/session']);
+  });
+
   it('suspends hidden and bfcache documents, rechecks a single session and does not replay change notifications', async () => {
     const { auth, send, actor, advance } = await fixture();
     const denied = once(accessDenied);

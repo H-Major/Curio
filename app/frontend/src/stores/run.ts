@@ -357,7 +357,7 @@ export const useRunStore = defineStore('run', () => {
     delete syncFailures.value[branchId];
     const current = () => bufferedEventsByBranch.get(branchId) === queue;
     if (useBranchStore().branchesById[branchId]?.harness_id !== null)
-      void useUsageStore().fetchBranchUsage(branchId);
+      void useUsageStore().fetchBranchUsage(branchId, replace);
     try {
       if (reconnectDirectory && !(await reconnectDirectory))
         throw new Error('项目列表加载失败，请重试');

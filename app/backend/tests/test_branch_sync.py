@@ -191,6 +191,16 @@ def test_regeneration_path_change_and_lazy_history(ui):
     assert r.status_code == 409 and r.json()["code"] == "REVISION_CONFLICT"
 
 
+def test_empty_draft_hint_is_independent_of_branch_token(ui):
+    b = ui.root()
+    page = sync(ui, b)
+    assert page["drafts_empty"] is True
+    ui.post(f"branches/{b}/drafts", {"kind": "question"}, 201)
+    same = sync(ui, b, page["token"])
+    assert same["kind"] == "same" and same["drafts_empty"] is False
+    assert "drafts_empty" not in sync(ui, b, mode="activity")
+
+
 def test_no_repeated_text_on_append_anchor_or_rename(ui):
     b = ui.root()
     first = ui.ask(b, "original question")

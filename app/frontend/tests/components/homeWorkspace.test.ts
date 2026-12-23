@@ -2,7 +2,7 @@ import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { hasPendingWork } from '@/composables/useLauncherUpdates';
-import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { QuotaUsage } from '@/types/api';
 import { openChild } from '../openChild';
 import { deferred, workspaceFixture } from '../workspaceFixture';
@@ -13,6 +13,33 @@ const home = '[data-testid="home-workspace"]';
 const centered = '[data-testid="first-question-layout"]';
 const input = '[data-testid="composer-section"] textarea';
 const send = '[data-testid="composer-send-button"]';
+
+it('LAT-13 accepts text before capabilities arrive without authorizing a send or losing focus', async () => {
+  const settings = useSettingsStore();
+  settings.resetBackendCache();
+  const api = workspace.mock.api;
+  const gate = deferred<void>();
+  const capabilities = api.getAccountCapabilities;
+  vi.spyOn(api, 'getAccountCapabilities').mockImplementation(async () => {
+    await gate.promise;
+    return capabilities();
+  });
+  const create = vi.spyOn(api, 'catalog');
+  const { app } = await workspace.open('/app');
+  const box = app.get<HTMLTextAreaElement>(input);
+  box.element.focus();
+  await box.setValue('能力还在读取');
+  await box.trigger('keydown', { key: 'Enter' });
+  expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(true);
+  expect(app.find('[data-testid=harness-setup]').exists()).toBe(false);
+  gate.resolve();
+  await flushPromises();
+  expect(app.get(input).element).toBe(box.element);
+  expect(document.activeElement).toBe(box.element);
+  expect(box.element.value).toBe('能力还在读取');
+  expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(false);
+  expect(create).not.toHaveBeenCalled();
+});
 
 it('prefetches quota without a branch and refreshes stale readings only on events or reset', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });

@@ -9,6 +9,74 @@ const workspace = workspaceFixture(true);
 const question = '[data-testid="question-bubble"]';
 const scroll = '[data-message-scroll]';
 
+it('LAT-14 opens a verified deep link without waiting for sibling rows', async () => {
+  const gate = deferred<void>();
+  const { api } = workspace.mock;
+  const list = api.listTrees;
+  vi.spyOn(api, 'listTrees').mockImplementation(async (pid) => {
+    await gate.promise;
+    return list(pid);
+  });
+  const { app } = await workspace.open();
+  expect(app.find(question).exists()).toBe(true);
+  const input = app.get<HTMLTextAreaElement>('textarea');
+  expect(input.element.readOnly).toBe(false);
+  await input.setValue('先写');
+  gate.resolve();
+  await flushPromises();
+  expect(app.find('#branch-row-b-root').exists()).toBe(true);
+  expect(app.get('textarea').element).toBe(input.element);
+  expect(input.element.value).toBe('先写');
+});
+
+it('LAT-14 stages only the target behind membership checks and cancels a superseded navigation', async () => {
+  const { app, mock, router } = await workspace.open();
+  const gate = deferred<void>();
+  const read = mock.api.getTree;
+  vi.spyOn(mock.api, 'getTree').mockImplementationOnce(async (tree) => {
+    await gate.promise;
+    return read(tree);
+  });
+  const pages = vi.spyOn(mock.api, 'syncBranch');
+  const drafts = vi.spyOn(mock.api, 'listBranchDrafts');
+  const directory = vi.spyOn(mock.api, 'listProjects');
+  const rows = vi.spyOn(mock.api, 'listTrees');
+  const store = useBranchStore();
+  await router.push('/trees/tree-raft/branches/b-raft-root');
+  await flushPromises();
+  const signal = pages.mock.calls.find(([b]) => b === 'b-raft-root')?.[3];
+  expect(signal?.aborted).toBe(false);
+  expect(directory).not.toHaveBeenCalled();
+  expect(rows).not.toHaveBeenCalled();
+  expect(drafts.mock.calls.some(([b]) => b === 'b-raft-root')).toBe(true);
+  expect(store.branchesById['b-raft-root']).toBeUndefined();
+  expect(store.draftReads['b-raft-root']).toBeUndefined();
+  await router.push('/trees/tree-recursion/branches/b-tco');
+  gate.resolve();
+  await flushPromises();
+  expect(signal?.aborted).toBe(true);
+  expect(app.find('section[data-branch-id=b-tco]').exists()).toBe(true);
+  expect(store.branchesById['b-raft-root']).toBeUndefined();
+});
+
+it('LAT-15 reconciles new drafts even with unchanged text and reads materials only on demand', async () => {
+  const api = workspace.mock.api;
+  const drafts = vi.spyOn(api, 'listBranchDrafts');
+  const materials = vi.spyOn(api, 'getBranchAttachments');
+  const { app } = await workspace.open();
+  const store = useBranchStore();
+  expect(drafts.mock.calls.filter(([b]) => b === 'b-root')).toHaveLength(1);
+  expect(materials).not.toHaveBeenCalled();
+  const other = await api.createBranchDraft('b-root', { kind: 'question', anchor: null });
+  await api.patchDraft(other.draft_id, { question: '另一端保存的文字' }, other.draft_revision);
+  await store.syncSubscription('b-root', false);
+  await flushPromises();
+  expect(store.getDraft('b-root')).toBe('另一端保存的文字');
+  await app.get('[data-testid="composer-toggle"]').trigger('click');
+  await flushPromises();
+  expect(materials).toHaveBeenCalledTimes(1);
+});
+
 it('loads one page per user intent, retains input focus and offers an explicit local retry', async () => {
   seedTurns(workspace.mock, 100);
   const full = vi.spyOn(workspace.mock.api, 'getBranch');

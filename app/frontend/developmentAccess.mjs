@@ -6,7 +6,7 @@ import { build } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
-const { define, resolve, accessBase } = workerData;
+const { define, resolve, accessBase, build: options } = workerData;
 const types = new Map([
   ['.html', 'text/html'],
   ['.js', 'text/javascript'],
@@ -29,7 +29,7 @@ const { output } = await build({
   define,
   resolve,
   plugins: [vue(), tailwindcss()],
-  build: { write: false, sourcemap: false, target: 'es2022' },
+  build: { ...options, write: false },
 });
 
 const files = new Map();

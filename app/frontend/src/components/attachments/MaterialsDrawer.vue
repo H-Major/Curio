@@ -95,7 +95,10 @@ const targetFocusIds = computed<string[]>(
 );
 
 watch(
-  () => [props.open, targetBranchId.value, isTargetHistorical.value, queryContext.value] as const,
+  () => [
+    props.open, targetBranchId.value, isTargetHistorical.value, queryContext.value,
+    props.open && branchStore.branchesById[targetBranchId.value],
+  ] as const,
   ([isOpen, bId]) => {
     if (isOpen && bId) {
       void branchStore.loadBranchAttachments(bId, queryContext.value);

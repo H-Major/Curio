@@ -7,7 +7,7 @@ import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useAuthStore } from './auth';
 import { useUsageStore } from './usage';
-import { getApiClient } from '@/api/transport';
+import { getApiClient, type WorkspaceReads } from '@/api/transport';
 import {
   ACCENT_PRESETS,
   ACCENT_CSS_VARS,
@@ -517,7 +517,7 @@ export const useSettingsStore = defineStore('settings', () => {
     () => !globalSettings.value.first_use_confirmed,
   );
 
-  async function init(current: () => boolean = () => true): Promise<void> {
+  async function init(current: () => boolean = () => true, initial?: WorkspaceReads): Promise<void> {
     valid(lifetime);
     reloadPreferences();
     bindSystemThemeListener();
@@ -526,8 +526,8 @@ export const useSettingsStore = defineStore('settings', () => {
     const epoch = lifetime;
     const revision = ++refreshRevision;
     const [settings, caps] = await Promise.all([
-      api.getPersonalSettings(),
-      api.getAccountCapabilities(),
+      initial?.settings ?? api.getPersonalSettings(),
+      initial?.capabilities ?? api.getAccountCapabilities(),
     ]);
     if (version !== initVersion || !current()) return;
     valid(epoch);

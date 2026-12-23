@@ -53,6 +53,19 @@ export function getApiClient(): CurioApiClient {
   return initTransport().api;
 }
 
+// The authenticated shell can have the client before it has the view chunks.
+// Hand these reads to the stores once, without caching any response globally.
+export function startWorkspaceReads() {
+  const api = getApiClient();
+  const started = performance.now();
+  const directory = api.listProjects('active');
+  const settings = api.getPersonalSettings();
+  const capabilities = api.getAccountCapabilities();
+  void Promise.allSettled([directory, settings, capabilities]);
+  return { started, directory, settings, capabilities };
+}
+export type WorkspaceReads = ReturnType<typeof startWorkspaceReads>;
+
 export function getWsClient(): CurioWsClient {
   return initTransport().ws;
 }

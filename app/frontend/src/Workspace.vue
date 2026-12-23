@@ -27,7 +27,9 @@ import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
+import type { WorkspaceReads } from '@/api/transport';
 
+const props = defineProps<{ takeReads?: () => WorkspaceReads | undefined }>();
 const router = useRouter();
 const auth = useAuthStore();
 const sharedNotice = computed(() =>
@@ -52,13 +54,15 @@ const {
   failure,
   retry,
   settingsPage,
+  settingsError,
+  loadSettings,
   navigation,
   syncError,
   retryRecovery,
   revoked,
 } = useWorkspace(() => {
   panoramaOpen.value = false;
-});
+}, props.takeReads);
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
 // Mount on first open, then preserve tab and viewport state between visits.
@@ -220,10 +224,10 @@ function openName(mode: keyof typeof labels, id = '', title = '', revision = pro
 }
 const writing = ref<InstanceType<typeof SessionWriting>>();
 function createTree(pid: string, retryCheck = false) {
-  if (!pid || busy.value || !settings.isInitialized || !projects.hasGroup(pid)) return;
+  if (!pid || busy.value || !projects.libraryId || !projects.hasGroup(pid)) return;
   mobileDrawerOpen.value = false;
   // A project can still own unsent text on the home page, even while reading another project.
-  if (!branches.sessions[pid] && branches.homeDrafts[pid]?.text) {
+  if (!settings.isInitialized || (!branches.sessions[pid] && branches.homeDrafts[pid]?.text)) {
     branches.hideSession();
     openHome(pid);
     return;
@@ -570,7 +574,13 @@ function selectNode(id: string) {
           @delete-branch="deleteBranch"
           @open-settings="settingsPage.open()"
         >
-          <ConnectionFeedback v-if="confirmed" :error="syncError" @retry="retryRecovery" />
+          <button
+            v-if="settingsError"
+            type="button"
+            class="text-xs text-[var(--text-secondary)] underline"
+            @click="loadSettings()"
+          >{{ settingsError }}，重试</button>
+          <ConnectionFeedback v-else-if="confirmed" :error="syncError" @retry="retryRecovery" />
         </Sidebar>
       </template>
       <template #main>

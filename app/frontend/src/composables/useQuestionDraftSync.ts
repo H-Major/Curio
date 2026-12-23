@@ -127,11 +127,21 @@ export function useQuestionDraftSync(
     }
   }
 
-  function loadBranchDrafts(id: string, fresh = false): Promise<DraftRead> {
+  function loadBranchDrafts(
+    id: string,
+    fresh = false,
+    prepared?: Promise<DraftRecord[]>,
+    emptyAtSnapshot = false,
+  ): Promise<DraftRead> {
     const pending = reads.get(id);
     if (!fresh && pending) return pending;
     const slot = slotFor(id);
     const revision = slot.draftRevision;
+    if (emptyAtSnapshot && !prepared && draftReads.value[id]?.status === 'ready' &&
+        !reads.has(id) && !slot.draftId && !dirty(slot) &&
+        !creates.has(id) && !writes.has(id) && !frozen(id)) {
+      prepared = Promise.resolve([]);
+    }
     const started = performance.now();
     if (draftReads.value[id]?.status !== 'ready')
       draftReads.value[id] = { status: 'loading', started };
@@ -142,9 +152,14 @@ export function useQuestionDraftSync(
       prunedFocusCount: 0,
     };
     const valid = () => current(slot) && reads.get(id) === request;
-    const request: Promise<DraftRead> = recoverRead(() => getApiClient().listBranchDrafts(id), valid)
+    const request: Promise<DraftRead> = recoverRead(() => {
+      const initial = prepared;
+      prepared = undefined;
+      return initial ?? getApiClient().listBranchDrafts(id);
+    }, valid)
       .then((drafts) => {
         if (!valid()) return empty;
+        if (drafts.some((draft) => draft.branch_id !== id)) throw new Error('草稿归属异常');
         const remote = drafts.find((d) => d.kind === 'question') ?? null;
         const children = drafts.filter((d) => d.kind === 'child');
         refreshChildren(id, children);

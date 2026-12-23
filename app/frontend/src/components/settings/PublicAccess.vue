@@ -9,6 +9,9 @@ import { useAccountActions } from './accountActions';
 import { useAuthStore } from '@/stores/auth';
 import type { Network } from '@/types/auth';
 import { isPublicDomain, maxPublicDomains } from '@/lib/publicDomains';
+import { copyToClipboard } from '@/lib/utils';
+import { pushToast } from '@/lib/toast';
+import { workspacePath } from '@/router';
 
 const admin = useAuthStore().client.admin;
 const network = ref<Network>();
@@ -16,6 +19,12 @@ const domains = ref<string[]>([]);
 const editing = ref('');
 const draft = ref('');
 const invalid = ref('');
+const workspaceUrl = (name: string) => 'https://' + name + workspacePath;
+async function copyAddress(name: string) {
+  const copied = await copyToClipboard(workspaceUrl(name)).catch(() => false);
+  if (copied) pushToast('已复制工作区地址');
+  else pushToast('复制失败，请选取工作区地址手动复制。', { variant: 'warning' });
+}
 const actions = useAccountActions(async () => {
   const [state, names] = await Promise.all([admin.network(), admin.domains()]);
   network.value = state;
@@ -131,8 +140,15 @@ function remove(name: string) {
     <p v-if="!domains.length" class="meta">尚未添加公网域名</p>
     <ul>
       <li v-for="name in domains" :key="name" class="record">
-        <div>{{ name }}</div>
+        <div class="break-all select-all">{{ workspaceUrl(name) }}</div>
         <div class="controls">
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="actions.busy || !!editing"
+            @click="copyAddress(name)"
+            >复制工作区地址</Button
+          >
           <Button
             size="sm"
             variant="outline"

@@ -10,9 +10,9 @@ import {
   type Direction,
 } from '@/engine/branchSync';
 import { useProjectStore } from '@/stores/project';
-import type { BranchDetail, BranchRead, BranchTarget } from '@/types/api';
+import type { BranchDetail, BranchRead, BranchSyncResponse, BranchTarget } from '@/types/api';
 
-type Result = { detail: BranchDetail; target: BranchTarget | null };
+type Result = { detail: BranchDetail; target: BranchTarget | null; draftsEmpty: boolean };
 interface Pending {
   key: string;
   started: boolean;
@@ -22,6 +22,11 @@ interface Channel {
   baseline?: Baseline;
   last?: Pending;
   generation: number;
+}
+interface PreparedPage {
+  base?: string;
+  at?: string;
+  response: Promise<BranchSyncResponse>;
 }
 
 function stale(): never {
@@ -68,10 +73,24 @@ export function useBranchSync(bindings: {
       : undefined;
   }
 
+  // Only start transport here. Do not advance the baseline or publish a route
+  // until the directory and the requested tree have confirmed membership.
+  function prepare(id: string, signal: AbortSignal): PreparedPage | undefined {
+    const channel = channels.get(id);
+    if (channel?.last) return;
+    const base = channel?.baseline?.token;
+    const at = anchor(id);
+    const intent: BranchRead = at ? { mode: 'locate', at } : { mode: 'tail' };
+    const response = getApiClient().syncBranch(id, intent, base, signal);
+    // The user may leave before a consumer exists.
+    void response.catch(() => {});
+    return { base, at, response };
+  }
+
   function read(
     id: string,
     request: BranchRead,
-    options: { boundary?: boolean; replace?: boolean } = {},
+    options: { boundary?: boolean; replace?: boolean; prepared?: PreparedPage; tree?: string } = {},
   ) {
     const library = projects.libraryId;
     const generation = projects.readGeneration();
@@ -92,20 +111,32 @@ export function useBranchSync(bindings: {
       projects.branchSync &&
       generation === projects.readGeneration();
 
+    let prepared = options.prepared;
     async function fetchPage(intent: BranchRead, baseline: Baseline | undefined) {
       for (const base of baseline ? [baseline, undefined] : [undefined]) {
         if (!valid()) stale();
-        const response = await getApiClient().syncBranch(id, intent, base?.token);
+        const candidate = prepared;
+        prepared = undefined;
+        const response = await (candidate && candidate.base === base?.token &&
+          (intent.mode === 'tail' ? !candidate.at : intent.mode === 'locate' && intent.at === candidate.at)
+          ? candidate.response
+          : getApiClient().syncBranch(id, intent, base?.token));
         if (!valid()) stale();
         try {
           const next = mergeBranch(base, response, intent, library, id);
+          if (options.tree && next.head.tree_id !== options.tree) throw new InvalidBranchSync();
           if (
             baseline &&
             (baseline.head.revision > next.head.revision ||
               baseline.head.tree_id !== next.head.tree_id)
           )
             throw new InvalidBranchSync();
-          return { next, target: response.target, reset: response.kind === 'reset' };
+          return {
+            next,
+            target: response.target,
+            reset: response.kind === 'reset',
+            draftsEmpty: response.drafts_empty === true,
+          };
         } catch (error) {
           if (!base || !(error instanceof InvalidBranchSync)) throw error;
         }
@@ -177,7 +208,7 @@ export function useBranchSync(bindings: {
           bindings.publish(structuredClone(next.detail), reset);
           owner.baseline = next;
         }
-        return { detail: next.detail, target };
+        return { detail: next.detail, target, draftsEmpty: result.draftsEmpty };
       } catch (error) {
         if (!valid()) stale();
         bindings.failed(id, error, targeted);
@@ -202,5 +233,5 @@ export function useBranchSync(bindings: {
   function page(id: string, mode: Direction, at: string) {
     return read(id, { mode, at }).then(() => undefined);
   }
-  return { read, clear, detach, reading, page };
+  return { read, prepare, clear, detach, reading, page };
 }

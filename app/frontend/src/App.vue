@@ -16,6 +16,7 @@ import { readRecovery } from '@/lib/readRecovery';
 import { warmRoute } from '@/router';
 import { lastCanvas, rememberCanvas } from '@/lib/canvas';
 import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
+import type { WorkspaceReads } from '@/api/transport';
 
 const auth = useAuthStore();
 const router = useRouter();
@@ -27,6 +28,7 @@ const leaving = ref(false);
 const Workspace = shallowRef<Component>();
 const page = computed(() => (accessRoute(route.value.name) ? route.value.name : null));
 const wasPrivate = ref(false);
+let initialReads: WorkspaceReads | undefined;
 let wasDemo = false;
 watch(
   () => auth.view,
@@ -47,6 +49,7 @@ const workspace = computed(
     (!auth.masked || wasPrivate.value),
 );
 const stop = auth.start();
+if (!wasDemo) void auth.check();
 let submitting = false;
 
 // A return visit can fetch cached code while the session request is in flight.
@@ -66,8 +69,33 @@ function loadWorkspace() {
   );
 }
 function prepareWorkspace() {
+  void import('./api/transport').catch(() => {});
   warmRoute(first.name);
   loadWorkspace();
+}
+watch(
+  () => auth.view?.state === 'authenticated' && !auth.masked,
+  (allowed, _, cleanup) => {
+    initialReads = undefined;
+    if (!allowed || wasPrivate.value) return;
+    let cancelled = false;
+    cleanup(() => {
+      cancelled = true;
+      initialReads = undefined;
+    });
+    void import('./api/transport').then(({ startWorkspaceReads }) => {
+      if (!cancelled && !leaving.value && !wasPrivate.value && !auth.masked)
+        initialReads = startWorkspaceReads();
+    }).catch(() => {
+      // The workspace can still start its own reads after a module retry.
+    });
+  },
+  { immediate: true, flush: 'sync' },
+);
+function takeReads() {
+  const reads = initialReads;
+  initialReads = undefined;
+  return reads;
 }
 function signingIn(active: boolean) {
   submitting = active;
@@ -76,7 +104,8 @@ function signingIn(active: boolean) {
 if (canvas) {
   document.documentElement.classList.toggle('dark', canvas === 'dark');
   if (!accessRoute(initialRoute.name)) {
-    prepareWorkspace();
+    // Let the session fetch take a connection before the cached route imports.
+    queueMicrotask(prepareWorkspace);
   }
 }
 watch(
@@ -158,7 +187,6 @@ async function completed(message: string) {
   }
 }
 
-if (!wasDemo) void auth.check();
 onBeforeUnmount(() => {
   stop();
   window.removeEventListener(accessDenied, retire);
@@ -170,7 +198,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!leaving" class="identity-content">
-    <ReauthBoundary v-if="workspace"><Workspace /></ReauthBoundary>
+    <ReauthBoundary v-if="workspace"><Workspace :take-reads="takeReads" /></ReauthBoundary>
     <RouterView
       v-else-if="access"
       :key="access"

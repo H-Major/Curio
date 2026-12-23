@@ -256,7 +256,10 @@ async function syncRouteTarget(treeId: string, branchId: string, fresh = false) 
       await router.replace({ name: 'home' });
       return;
     }
-    await recoverRead(() => branchStore.loadBranch(branchId, { setCurrent: true, fresh }), current);
+    await recoverRead(
+      () => branchStore.loadBranch(branchId, { setCurrent: true, fresh, tree: treeId }),
+      current,
+    );
   } catch (err) {
     if (current()) {
       loadError.value = err instanceof Error ? err.message : '加载对话失败';

@@ -1,7 +1,7 @@
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { getApiClient } from '@/api/transport';
+import { getApiClient, type WorkspaceReads } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
 import { CHATS } from '@/engine/catalog';
@@ -94,8 +94,8 @@ export const useProjectStore = defineStore('project', () => {
   function restartReads() {
     readEpoch++;
   }
-  function refresh(state: 'active' | 'archived' = 'active') {
-    return sharedDirectory(state, readKey(), () => readDirectory(state));
+  function refresh(state: 'active' | 'archived' = 'active', initial?: WorkspaceReads) {
+    return sharedDirectory(state, readKey(), () => readDirectory(state, initial));
   }
   function list(pid: string) {
     return sharedRows(pid, readKey() + '/' + (rowEpoch.value[pid] ?? 0), () => readRows(pid));
@@ -212,12 +212,13 @@ export const useProjectStore = defineStore('project', () => {
       if (!s.operations.some((op) => op.id === id)) deadlines.delete(id);
     schedule();
   }
-  async function readDirectory(state: 'active' | 'archived') {
+  async function readDirectory(state: 'active' | 'archived', initial?: WorkspaceReads) {
     for (let attempt = 0; attempt < 4; attempt++) {
+      const early = state === 'active' && !attempt ? initial : undefined;
       const seq = ++requestSeq,
-        start = performance.now();
+        start = early?.started ?? performance.now();
       const epoch = readEpoch;
-      const data = await getApiClient().listProjects(state);
+      const data = await (early?.directory ?? getApiClient().listProjects(state));
       if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (epoch !== readEpoch || seq < (loaded.get(state) ?? 0)) return;
       check(data);

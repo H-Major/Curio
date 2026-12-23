@@ -25,7 +25,7 @@ export function useComposerQuota(
 
   function refresh() {
     const next = target.value;
-    if (!next || auth.masked || document.hidden || navigator.onLine === false) return;
+    if (!next || auth.masked || document.hidden) return;
     void usage.ensureQuota(next.harness, next.model, next.pool, next.fields);
   }
 

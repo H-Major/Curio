@@ -1,7 +1,6 @@
-import { createApp, watch } from 'vue';
+import { createApp, defineAsyncComponent, h, watch } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
-import IntroductionPage from './components/views/IntroductionPage.vue';
 import './style.css';
 import { useAuthStore } from '@/stores/auth';
 import router from '@/router';
@@ -11,6 +10,16 @@ import { experience, experienceKey } from './lib/experience';
 import type { Authenticated } from '@/types/auth';
 
 function introduction() {
+  // Keep the invitation handling synchronous. Only the public landing page needs the demo UI.
+  const IntroductionPage = defineAsyncComponent(async () => {
+    try {
+      return (await import('./components/views/IntroductionPage.vue')).default;
+    } catch {
+      return () => h('button', { onClick: () => location.reload() }, '介绍页加载失败，重新打开');
+    } finally {
+      document.getElementById('startup')?.remove();
+    }
+  });
   const page = createApp(IntroductionPage);
   // Following another invitation while already on the introduction only changes the fragment.
   function newInvitation() {
@@ -40,7 +49,6 @@ function introduction() {
     window.addEventListener('hashchange', newInvitation);
     page.onUnmount(() => window.removeEventListener('hashchange', newInvitation));
     page.mount('#root');
-    document.getElementById('startup')?.remove();
   }
 }
 

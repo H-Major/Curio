@@ -30,7 +30,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   // A lost logout receipt also needs only a session read. Never replay logout.
   const recovery = readRecovery(() => {
-    if (hidden || closed || exiting || navigator.onLine === false) return;
+    // A failed OS connectivity probe does not rule out access to this origin.
+    if (hidden || closed || exiting) return;
     if (failed.value || logoutPending.value) recheck();
   });
 

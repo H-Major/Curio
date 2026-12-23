@@ -1714,7 +1714,7 @@ export class MockCurioServer {
           }
           case 'project_order':
             ordered(c.projects, active, action.ids, (x) => x.id);
-            failure('PROJECT_ORDER_MANAGED');
+            return failure('PROJECT_ORDER_MANAGED');
           case 'restore_project': {
             p = getProject(s, action.id, true);
             if (p.state !== 'archived') failure('INVALID_PROJECT_STATE');
@@ -1937,7 +1937,10 @@ export class MockCurioServer {
         const at = read.mode === 'tail' ? null : read.at;
         const history = at ? historicalLocation(this.state, at) : undefined;
         const question = history?.branch === branchId ? history.question : undefined;
-        return this.syncIndex.read(scope, detail, read, base, question);
+        const result = this.syncIndex.read(scope, detail, read, base, question);
+        if (read.mode !== 'tail' && read.mode !== 'locate') return result;
+        const empty = !Object.values(this.state.drafts).some((d) => d.branch_id === branchId);
+        return { ...result, drafts_empty: empty };
       },
       getBranchActivity: async (branchId) => {
         const library_id = readLibrary();

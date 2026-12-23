@@ -520,6 +520,7 @@ export interface BranchActivityResponse {
 }
 
 export type BranchSyncResponse = {
+  drafts_empty?: boolean | null;
   library_id: string;
   branch_id: string;
   base: string | null;

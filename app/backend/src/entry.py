@@ -6,6 +6,7 @@ import json
 import mimetypes
 import re
 import stat
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -374,16 +375,26 @@ class Boundary:
         if scope["type"] == "lifespan":
             return await self.app(scope, receive, send)
         scope["curio.request_id"] = uid()
+        received = time.monotonic()
         site = None
         started = False
         state = scope["app"].state
 
         guarded = False
         built = False
+        workspace = False
 
         async def deliver(message: Message):
             nonlocal started
             harden(message, site, built=built)
+            if (
+                message["type"] == "http.response.start"
+                and scope["method"] == "GET"
+                and message["status"] in (200, 304)
+                and (built or (workspace and scope.get("curio.principal")))
+            ):
+                elapsed_ms = round((time.monotonic() - received) * 1000)
+                MutableHeaders(scope=message)["Server-Timing"] = f"app;dur={elapsed_ms}"
             if message["type"] == "http.response.start" and scope.get(
                 "path", ""
             ).startswith("/api/v1/"):
@@ -494,6 +505,7 @@ class Boundary:
                 return await self.app(scope, receive, reply)
             route = resolve(WORKSPACE, method, path)
             require(route, "NOT_FOUND", 404)
+            workspace = True
             scope["curio.route"] = route
             state.identity.admit(scope)
             return await state.gateway(scope, receive, reply)

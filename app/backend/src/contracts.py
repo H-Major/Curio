@@ -543,6 +543,7 @@ class BranchSyncEnvelope(Contract):
     base: str | None
     token: str
     target: BranchSyncTarget | None
+    drafts_empty: bool | None = None
 
 
 class BranchReset(BranchSyncEnvelope):

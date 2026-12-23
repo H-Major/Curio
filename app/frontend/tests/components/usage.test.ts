@@ -118,7 +118,8 @@ describe('用量和上下文余量', () => {
     store.reconnect();
     const request = vi.spyOn(getApiClient(), 'getBranchUsage').mockRejectedValueOnce(new Error());
     onTestFinished(() => request.mockRestore());
-    await store.fetchBranchUsage('b');
+    await Promise.all([store.fetchBranchUsage('b'), store.fetchBranchUsage('b')]);
+    expect(request).toHaveBeenCalledTimes(1);
     expect(value()).toBe('42%');
     expect(wrapper.attributes('data-historical')).toBe('true');
     await update(1, 0, null);
