@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { Columns2, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
+import MobileNewChatButton from './MobileNewChatButton.vue';
 import PanoramaIcon from './PanoramaIcon.vue';
 import BranchBreadcrumbs from './BranchBreadcrumbs.vue';
 import type { WorkspaceViewMode } from '@/stores/settings';
@@ -138,6 +139,7 @@ function toggleViewMode() {
     >
       <PanoramaIcon />
     </Button>
+    <MobileNewChatButton />
   </header>
 </template>
 

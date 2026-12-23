@@ -3,6 +3,7 @@ import { inject, ref } from 'vue';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
+import MobileNewChatButton from '@/components/workspace/MobileNewChatButton.vue';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useProjectStore } from '@/stores';
 
@@ -31,6 +32,7 @@ const actions = inject<{
         :title="projects.current?.title"
         >{{ projects.current?.title ?? '新聊天' }}</span
       >
+      <MobileNewChatButton />
     </header>
     <FirstQuestionLayout
       :inert="navigation?.blocked.value"

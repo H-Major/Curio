@@ -537,6 +537,8 @@ provide(catalogActionsKey, {
   },
 });
 provide('workspaceActions', {
+  createTree,
+  newSessionProject: computed(() => branches.activeSession?.project ?? projects.currentId),
   openChild(treeId: string, branchId: string, draft: string) {
     branches.hideSession();
     mobileDrawerOpen.value = false;

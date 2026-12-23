@@ -10,6 +10,7 @@ import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import ComposerWriting from './ComposerWriting.vue';
 import FirstQuestionLayout from './FirstQuestionLayout.vue';
+import MobileNewChatButton from './MobileNewChatButton.vue';
 
 const props = defineProps<{ session: OpeningSession }>();
 defineEmits<{ retry: [] }>();
@@ -97,6 +98,7 @@ defineExpose({ focus });
       <span class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]" :title="title">{{
         title
       }}</span>
+      <MobileNewChatButton />
     </header>
     <FirstQuestionLayout class="px-4 sm:px-6" @finish-editing="input?.el?.blur()">
       <div

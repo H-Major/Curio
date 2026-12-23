@@ -74,6 +74,36 @@ async function seedChats(count: number) {
   }
 }
 
+it('MOB-06 keeps the mobile header action in the current group', async ({ onTestFinished }) => {
+  vi.stubGlobal('innerWidth', 390);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  await seedChats(1);
+  const { app, router, mock } = await workspace.open();
+  const projects = useProjectStore();
+  const projectButton = app.get('header [aria-label="在当前项目中新建会话"]');
+  expect(projectButton.text()).toBe('');
+  await projectButton.trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.params.treeId).not.toBe('tree-recursion');
+  expect(projects.currentId).toBe('default');
+
+  const [chat] = (await mock.api.listTrees('chats')).trees;
+  await router.push(`/trees/${chat.id}/branches/${chat.root_branch_id}`);
+  await flushPromises();
+  const newChat = 'header [aria-label="新聊天"]';
+  await app.get(newChat).trigger('click');
+  await flushPromises();
+  expect(projects.currentId).toBe('chats');
+  expect(router.currentRoute.value.params.treeId).not.toBe(chat.id);
+
+  vi.stubGlobal('innerWidth', 960);
+  window.dispatchEvent(new Event('resize'));
+  await nextTick();
+  expect(app.find(newChat).exists()).toBe(false);
+});
+
 it('MP-12 pages chats 10/20/all/10 even with projects folded and a pending draft', async () => {
   await seedChats(21);
   await useTreeStore().openSession('chats', 'codex');
