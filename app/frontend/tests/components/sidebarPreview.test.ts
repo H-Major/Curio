@@ -105,7 +105,7 @@ function touch(target: Element, type: string, x: number, y = 100, time = 0, canc
 
 const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
 
-it('MOB-01 新聊天留白收到不可取消的横向移动时仍能打开侧栏', async () => {
+it('MOB-01 不可取消的横移可从新聊天留白右滑打开、从侧栏会话按钮左滑收起', async () => {
   vi.stubGlobal('innerWidth', 390);
   const { view } = render();
   const blank = view.get('[data-testid="first-question-layout"]').element;
@@ -123,9 +123,13 @@ it('MOB-01 新聊天留白收到不可取消的横向移动时仍能打开侧栏
   await nextTick();
   const layer = drawer()!;
   expect(document.activeElement).toBe(layer);
-  touch(layer, 'touchstart', 330);
-  touch(layer, 'touchmove', 165);
-  touch(layer, 'touchend', 165);
+  const row = layer.querySelector('#navigate')!;
+  swipe(row, 92, 260);
+  await nextTick();
+  expect(drawer()).toBe(layer);
+  touch(row, 'touchstart', 260);
+  touch(row, 'touchmove', 95, 100, 80, false);
+  expect(touch(row, 'touchend', 95, 100, 100).defaultPrevented).toBe(true);
   await nextTick();
   expect(document.activeElement).toBe(view.get('main').element);
 });
@@ -237,6 +241,7 @@ it('系统边缘、输入法、横滚内容与上层弹窗优先，侧滑不接�
     touch(target, 'touchend', x + 180);
   }
   swipe(main, 5);
+  swipe(view.get(trigger).element);
   swipe(wide);
   swipe(input.element);
   await input.trigger('compositionstart');

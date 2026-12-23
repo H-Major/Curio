@@ -8,7 +8,6 @@ const flickSpeed = 0.5; // CSS px / ms
 const flickDistance = 28;
 
 const controls = [
-  'button',
   'input',
   'textarea',
   'select',
@@ -17,7 +16,6 @@ const controls = [
   '[contenteditable]',
   '[role="separator"]',
   '[role="slider"]',
-  '[role="button"]',
   '.composer-surface',
   'main aside',
   '[inert]',
@@ -92,10 +90,12 @@ export function useSidebarSwipe(
     const target = event.target;
     if (!canStart(target, event.currentTarget) || blocked()) return;
 
-    // 仅首问留白本身通过 touch-action 预留了横滑，内部控件仍按原规则处理。
-    const reserved = target.hasAttribute('data-sidebar-swipe');
-    cancel();
     const closing = open();
+    // 侧栏的项目和会话整行都是按钮。只有左滑收起时允许从按钮起滑。
+    if (!closing && target.closest('button, [role="button"]')) return;
+    // 抽屉和首问留白已预留横滑，浏览器可能派发不可取消的首次移动。
+    const reserved = closing || target.hasAttribute('data-sidebar-swipe');
+    cancel();
     const size = width();
     // 沿本次开合方向为正，折返为负。
     const sign = closing ? -1 : 1;

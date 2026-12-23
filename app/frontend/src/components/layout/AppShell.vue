@@ -287,6 +287,11 @@ defineExpose({
 </template>
 
 <style scoped>
+.sidebar-drawer {
+  /* 列表内部的横滚仍由其自身的滚动容器处理。 */
+  touch-action: pan-y pinch-zoom;
+}
+
 .drawer-backdrop {
   opacity: var(--reveal);
 }
