@@ -5,9 +5,13 @@ import './style.css';
 import { useAuthStore } from '@/stores/auth';
 import router from '@/router';
 import { guardIdentity } from '@/router/identity';
+import { APP_VERSION } from '@/lib/appVersion';
 
 import { experience, experienceKey } from './lib/experience';
 import type { Authenticated } from '@/types/auth';
+
+// A running dev server can hot-reload index.html before it reloads its Vite config.
+if (__RUN_MODE__ === 'development') document.title = `Curio·${APP_VERSION}`;
 
 function introduction() {
   // Keep the invitation handling synchronous. Only the public landing page needs the demo UI.

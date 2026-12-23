@@ -225,7 +225,7 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.stubEnv('VITE_API_BASE_URL', '');
-    put(root, 'index.html', '<script type="module" src="/src/main.ts"></script>');
+    put(root, 'index.html', readFileSync(resolve('index.html')));
     put(
       root,
       'src/main.ts',
@@ -243,6 +243,9 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     const receipt = 'curio-build.json';
     const { assets, mock, version } = JSON.parse(readFileSync(join(dir, receipt), 'utf8'));
     expect(version).toBe(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version);
+    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toContain(
+      `<title>Curio·v${version}</title>`,
+    );
     expect(mock).toBe(false);
     expect(readdirSync(dir).sort()).toEqual(
       ['assets', receipt, ...publicAssets, 'index.html'].sort(),

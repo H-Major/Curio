@@ -64,12 +64,16 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
     appType: gateway ? 'mpa' : 'spa',
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
-      'import.meta.env.APP_VERSION': JSON.stringify(pkg.version),
       __RUN_MODE__: JSON.stringify(runMode),
     },
     plugins: [
       !gateway && mockOnly(),
       gateway && sameOriginHmr(),
+      {
+        name: 'curio-page-title',
+        transformIndexHtml: (html) =>
+          html.replace('<title>Curio</title>', `<title>Curio·v${pkg.version}</title>`),
+      },
       productionReceipt(pkg.version),
       vue(),
       tailwindcss(),

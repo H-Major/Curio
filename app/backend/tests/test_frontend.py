@@ -182,6 +182,11 @@ def test_home_screen_assets(tmp_path):
         assert resource(path, b"", public=True) == target
         assert resource("/__dev/access" + path, b"", public=True) == target
     assert resource("/__dev/access/other.png", b"", public=True) is None
+    icon = "/__dev/access/favicon.svg"
+    assert resource(icon, b"v=abcdef12", public=True) == "/__dev/favicon.svg"
+    for query in (b"v=abcdef12&raw", b"v=wrong", b"import"):
+        assert resource(icon, query, public=True) is None
+    assert resource("/__dev/access/icon-192.png", b"v=abcdef12", public=True) is None
 
 
 def test_production_rejects_dev_requests_and_mixed_sources(tmp_path):

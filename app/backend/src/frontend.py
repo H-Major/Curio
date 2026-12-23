@@ -120,6 +120,9 @@ def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
         return None
     if public and path.startswith(_ACCESS):
         name = path.removeprefix(_ACCESS)
+        # The icon revision only changes the browser cache key, never the upstream URL.
+        if name == "favicon.svg" and re.fullmatch(rb"v=[a-f0-9]{8}", query):
+            return "/__dev/favicon.svg"
         if name in _PUBLIC_ASSETS and not query:
             return "/__dev/" + name
         return path if not query and _ASSET.fullmatch(name) else None

@@ -1,4 +1,5 @@
 import { workspacePinia } from '../workspaceAccount';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +29,8 @@ describe('brand icon and version indicator', () => {
   it('uses a fixed blue-purple gradient and white tree without theme color variables', () => {
     const html = readFileSync(resolve(frontendRoot, 'index.html'), 'utf-8');
 
-    expect(html).toContain('href="/favicon.svg"');
+    const revision = createHash('sha256').update(svg).digest('hex').slice(0, 8);
+    expect(html).toContain(`href="/favicon.svg?v=${revision}"`);
     expect(svg).toContain('stop-color="#446AFF"');
     expect(svg).toContain('stop-color="#985DFF"');
     expect(svg).toContain('fill="#FFF"');

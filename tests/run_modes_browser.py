@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import os
 import pty
 import re
@@ -33,6 +34,8 @@ from main import read_state
 
 PUBLIC = "remote.example.invalid"
 REMOTE = "https://" + PUBLIC
+VERSION = json.loads((ROOT.parent / "frontend/package.json").read_bytes())["version"]
+PAGE_TITLE = f"Curio·v{VERSION}"
 
 
 def port():
@@ -206,7 +209,7 @@ async def check_mock(ui):
         await page.get_by_test_id("sidebar-settings-section").first.wait_for(
             state="attached", timeout=30000
         )
-        assert "模拟" in await page.title()
+        assert await page.title() == PAGE_TITLE
         assert all(
             url.netloc == urlsplit(site).netloc and not url.path.startswith("/api/")
             for url in requests
@@ -247,6 +250,7 @@ async def open_remote(ui, page):
         "**/__dev/access/assets/*.js", lambda route: route.abort(), times=1
     )
     await remote.goto(REMOTE + "/app")
+    assert await remote.title() == PAGE_TITLE
     startup = remote.locator("#startup")
     await expect(startup).to_be_visible()
     await expect(startup.locator("a,button")).to_have_count(0)
@@ -301,7 +305,7 @@ async def exercise(ui):
             if blocked:
                 print("Failed resources", blocked[:6])
         assert not blocked
-        assert "开发" in await page.title()
+        assert await page.title() == PAGE_TITLE
         assert "/__dev/hmr" in sockets and "/api/v1/ws" in sockets
         db = identity(ui.data)
         print("login and two sockets OK", flush=True)
@@ -379,7 +383,7 @@ async def exercise(ui):
     async with ui.start("production"):
         await remote.goto(REMOTE + path)
         await remote.get_by_text(text, exact=True).first.wait_for()
-        assert "开发" not in await remote.title()
+        assert await remote.title() == PAGE_TITLE
         assert (
             await remote.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)")
             == 404
@@ -390,7 +394,7 @@ async def exercise(ui):
         await page.goto(ui.prod + path)
         await page.get_by_text(text, exact=True).first.wait_for()
         assert db == identity(ui.data)
-        assert "开发" not in await page.title()
+        assert await page.title() == PAGE_TITLE
         assert (
             await page.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)") == 404
         )
