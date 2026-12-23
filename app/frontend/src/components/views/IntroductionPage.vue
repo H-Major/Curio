@@ -93,7 +93,7 @@ const questions = [
           <a href="#deploy">多平台部署</a>
           <a href="#faq">常见问题</a>
         </nav>
-        <div class="flex items-center gap-1 sm:gap-5">
+        <div class="flex items-center gap-3 sm:gap-5">
           <a
             :href="repository"
             target="_blank"
@@ -101,7 +101,7 @@ const questions = [
             aria-label="GitHub 项目（新窗口打开）"
             class="inline-flex min-h-11 min-w-10 items-center justify-center gap-2 text-sm text-zinc-300 hover:text-white"
           >
-            <Github :size="19" aria-hidden="true" /><span class="hidden lg:inline">GitHub</span>
+            <Github :size="19" aria-hidden="true" />GitHub
           </a>
           <IntroAction
             label="登录 / 注册"
