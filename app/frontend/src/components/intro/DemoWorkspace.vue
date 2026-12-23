@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, provide, ref, toRef, watch } from 'vue';
 import {
   ChevronDown,
   ChevronRight,
@@ -17,7 +17,9 @@ import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import SidebarTitle from '@/components/layout/SidebarTitle.vue';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
+import MobileNewChatButton from '@/components/workspace/MobileNewChatButton.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import { CHATS } from '@/engine/catalog';
 import type { ResponseVerbosity } from '@/types/api';
 import DemoComposer from './DemoComposer.vue';
 import DemoPanorama from './DemoPanorama.vue';
@@ -72,6 +74,12 @@ const groups = computed(() =>
 );
 const conversation = ref(trees.value[0]);
 const standalone = computed(() => conversation.value.standalone);
+// 复用会话顶栏的手机入口，所有操作都留在示例数据内。
+provide('workspaceActions', {
+  isMobile: toRef(props, 'mobile'),
+  newSessionProject: computed(() => (standalone.value ? CHATS : 'default')),
+  createTree: (projectId: string) => start(projectId === CHATS),
+});
 const root = computed(() => conversation.value.root);
 const children = computed(() => conversation.value.children);
 const current = ref(children.value[0]);
@@ -310,6 +318,7 @@ function showSettings() {
         <span class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]">
           {{ standalone ? '新聊天' : '默认项目' }}
         </span>
+        <MobileNewChatButton class="ml-auto" />
       </header>
       <WorkspaceHeader
         v-else

@@ -87,6 +87,8 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   await app.get(treeMode).trigger('click');
   expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
   const projectButton = app.get('header [aria-label="在当前项目中新建会话"]');
+  const panorama = 'header [aria-label="全景图"]';
+  expect(app.get(panorama).element.nextElementSibling).toBe(projectButton.element);
   expect(projectButton.text()).toBe('');
   await projectButton.trigger('click');
   await flushPromises();
@@ -97,6 +99,7 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   await router.push(`/trees/${chat.id}/branches/${chat.root_branch_id}`);
   await flushPromises();
   const newChat = 'header [aria-label="新聊天"]';
+  expect(app.get(panorama).element.nextElementSibling).toBe(app.get(newChat).element);
   await app.get(newChat).trigger('click');
   await flushPromises();
   expect(projects.currentId).toBe('chats');

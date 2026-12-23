@@ -111,6 +111,7 @@ const devices = [
                 />
               </span>
               <PanoramaIcon />
+              <SquarePen v-if="device.phone" :size="18" :stroke-width="1.7" />
             </span>
           </div>
           <div class="flex flex-1">
