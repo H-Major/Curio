@@ -753,10 +753,10 @@ function handleSelectionCheck() {
             v-if="isStreamingRun"
             role="status"
             :aria-label="runningLabel"
-            class="flex items-center text-[var(--accent-primary)] curio-status-pulse"
+            class="grid size-4 place-items-center text-[var(--accent-primary)] curio-status-pulse"
           >
-            <Globe v-if="activeRun?.tool_activity === 'search'" :size="15" aria-hidden="true" />
-            <FileText v-else-if="activeRun?.tool_activity === 'attachment'" :size="15" aria-hidden="true" />
+            <Globe v-if="activeRun?.tool_activity === 'search'" class="size-full" aria-hidden="true" />
+            <FileText v-else-if="activeRun?.tool_activity === 'attachment'" class="size-full" aria-hidden="true" />
             <span v-else class="size-2 rounded-full bg-current" />
           </span>
           <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">生成失败</Badge>
