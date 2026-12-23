@@ -3,13 +3,16 @@ import { computed, ref, watch } from 'vue';
 import { AlertTriangle, RefreshCw } from 'lucide-vue-next';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
+import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import { useSettingsStore } from '@/stores';
+import type { ApiErrorCode } from '@/types/api';
 
 const props = defineProps<{
   choice: { harnessId: string; model: string | null; effort: string | null };
   error?: string;
   unavailable: boolean;
-  connectionFailed: boolean;
+  connectionError?: ApiErrorCode;
+  checking: boolean;
   lookupFailed: boolean;
   disabled: boolean;
   hasDefault: boolean;
@@ -35,10 +38,10 @@ const failed = ref(false);
 const catalog = computed(() => settings.harness(props.choice.harnessId)?.catalog);
 const canRecover = computed(
   () =>
-    (props.unavailable || props.connectionFailed) &&
+    (props.unavailable || !!props.connectionError) &&
     !hidden.value &&
     !props.lookupFailed &&
-    !settings.isCheckingConnection,
+    !props.checking,
 );
 watch(
   [
@@ -97,6 +100,7 @@ const compatible = computed(() => {
 });
 const reason = computed(() => {
   if (props.readonly && !compatible.value.length) return '该体验模型暂不可用，请重新选择或联系分享者。';
+  if (props.checking) return '正在检查原连接的模型列表。';
   if (hidden.value) return '所选模型已隐藏，请在设置中重新勾选或换一个模型。';
   if (props.lookupFailed) return '暂时无法核实所选模型，请检查连接。';
   if (props.error) return props.error;
@@ -104,7 +108,12 @@ const reason = computed(() => {
     return '暂时无法核实其他连接上的可用模型，请检查连接。';
   if (matches.value.length && !compatible.value.length)
     return '其他连接上的同一模型不支持原思考强度，请重新选择。';
-  if (props.connectionFailed) return '未能更新原连接的模型列表，暂时无法确认所选模型是否可用。';
+  if (props.connectionError) {
+    const code = props.connectionError;
+    if (code !== 'CATALOG_UNAVAILABLE' && Object.hasOwn(DEFAULT_ERROR_MESSAGES, code))
+      return DEFAULT_ERROR_MESSAGES[code];
+    return '原连接的模型列表更新失败。点击「检查连接」可重新核对所选模型。';
+  }
   return '原连接暂时无法提供所选模型。';
 });
 
@@ -156,11 +165,11 @@ function switchConnection(id: string) {
       <Button
         variant="outline"
         size="xs"
-        :disabled="readonly || settings.isCheckingConnection || disabled"
+        :disabled="readonly || checking || disabled"
         @click="emit('check')"
       >
         <RefreshCw :size="12" :stroke-width="1.75" />
-        {{ settings.isCheckingConnection ? '检查中…' : '检查连接' }}
+        {{ checking ? '检查中…' : '检查连接' }}
       </Button>
       <Button
         v-if="hasDefault"

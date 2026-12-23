@@ -314,6 +314,10 @@ class Provider(AgentProvider):
                 source=None,
                 supported_usage_fields=USAGE,
             )
+        elif data["catalog_state"] in ("stale", "failed"):
+            data["catalog_error"] = self.directory.errors.get(
+                (self.harness_id, c.connection_id)
+            )
         if self.spec.features.edit_efforts:
             data.update(
                 original_efforts=m.efforts,

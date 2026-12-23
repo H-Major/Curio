@@ -4,6 +4,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MockCurioServer } from '@/api/mock/mockServer';
+import { DEFAULT_ERROR_MESSAGES, responseError } from '@/api/errors';
 import { setTransportForTest } from '@/api/transport';
 import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
 import Composer from '@/components/workspace/Composer.vue';
@@ -120,7 +121,15 @@ it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', a
   const view = open();
   expect(query).toHaveBeenCalledWith('codex', expect.objectContaining({ recover: 'gone' }));
   expect(view.text()).not.toContain('请调整强度');
+  const check = deferred<void>();
+  vi.spyOn(useSettingsStore(), 'recheckConnection').mockReturnValueOnce(check.promise);
+  await view
+    .get('[role="alert"]')
+    .findAll('button')
+    .find((button) => button.text() === '检查连接')!
+    .trigger('click');
   await view.setProps({ branchId: 'b-root' });
+  check.resolve();
   pending.resolve();
   await flushPromises();
   expect(view.text()).toContain('请调整强度');
@@ -129,6 +138,57 @@ it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', a
       .modelsFor('codex')
       .some((m) => m.id === 'late'),
   ).toBe(false);
+});
+
+it('AC-26 检查连接会重新核对原模型，失败后可再试，恢复时保留草稿且不发送', async () => {
+  const settings = useSettingsStore();
+  const branches = useBranchStore();
+  const row = mock.state.capabilities.models[0];
+  Object.assign(row, {
+    connection_id: 'original',
+    catalog_state: 'stale',
+    catalog_error: 'PROVIDER_UNAVAILABLE',
+  });
+  Object.assign(branches.branchesById[branchId], { next_model: row.id, next_effort: null });
+  await settings.refreshCapabilities();
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const view = open();
+  await view.get('textarea').setValue('暂不发送');
+  await flushPromises();
+  const check = () =>
+    view.get('[role="alert"]').findAll('button').find((b) => b.text() === '检查连接')!;
+  expect(view.get('[role="alert"]').text()).toContain(DEFAULT_ERROR_MESSAGES.PROVIDER_UNAVAILABLE);
+  const query = mock.api.queryModels;
+  const prepare = vi.fn();
+  const pending = deferred<void>();
+  vi.spyOn(mock.api, 'queryModels').mockImplementation(async (id, body) => {
+    if (body.prepare) {
+      prepare(id, body);
+      if (prepare.mock.calls.length === 1) {
+        row.catalog_error = 'CONNECTION_CATALOG_TIMEOUT';
+        throw responseError(503, { code: row.catalog_error });
+      }
+      await pending.promise;
+      row.catalog_state = 'ready';
+      delete row.catalog_error;
+    }
+    return query(id, body);
+  });
+  await check().trigger('click');
+  await flushPromises();
+  expect(prepare).toHaveBeenCalledWith('codex', { ids: [row.id], prepare: true });
+  expect(view.get('[role="alert"]').text()).toContain(
+    DEFAULT_ERROR_MESSAGES.CONNECTION_CATALOG_TIMEOUT,
+  );
+  await check().trigger('click');
+  expect(view.get('textarea').element.disabled).toBe(false);
+  pending.resolve();
+  await flushPromises();
+  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  expect(branches.combo(branchId).model).toBe(row.id);
+  expect(view.get('textarea').element.value).toBe('暂不发送');
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('AC-26 原连接检查失败时可切换，固定强度只接受原来的默认档', async () => {

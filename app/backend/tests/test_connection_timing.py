@@ -113,6 +113,86 @@ async def test_check_timeout_is_actionable_and_does_not_publish(
         assert (await actor.get(root(h)))["connections"] == saved["connections"]
 
 
+@pytest.mark.parametrize("h", ["antigravity", "codex"])
+async def test_prepare_retries_stale_catalog_and_reports_inspection_stage(
+    tmp_path, monkeypatch, h
+):
+    from personal_driver import fingerprint
+
+    from personal_connections import Result, native, service
+    from personal_connections.native_sources import Candidate
+    from personal_credentials import Model, Profile
+
+    identity = fingerprint("account")
+    google = h == "antigravity"
+    source = Candidate(
+        Profile(
+            alias="local",
+            kind="google" if google else "codex",
+            provider="google" if google else "openai",
+            purpose="oauth",
+            identity=None if google else identity,
+        ),
+        token(),
+        "host",
+    )
+    attempts = 0
+
+    async def inspect(ctx, secret):
+        nonlocal attempts
+        attempts += 1
+        if google:
+            # Google can only restore a snapshot after resolving the account.
+            await ctx.discovery.identify(identity)
+        if attempts == 2:
+            raise Fault("PROVIDER_UNAVAILABLE", 503)
+        if attempts == 3:
+            ctx.timing.check_stage = "catalog"
+            await asyncio.Event().wait()
+        model = Model(
+            id="test", agent="agent", program_fingerprint=ctx.program.fingerprint
+        )
+        return Result(identity, secret, [model])
+
+    def scan(owner, harness):
+        return ({"host": source} if harness == h else {}), 0
+
+    monkeypatch.setattr(native, "scan", scan)
+    async with site(tmp_path, h) as (driver, actor, _):
+        gateway = actor.app.state.gateway
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        monkeypatch.setattr(driver, "inspect", inspect)
+        await actor.request(
+            "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
+        )
+        refresh = root(h) + "/native/refresh"
+        await actor.request("POST", refresh)
+
+        async def selected():
+            page = await actor.get("/capabilities")
+            entry = next(row for row in page["harnesses"] if row["harness_id"] == h)
+            return entry["models"][0]
+
+        model = await selected()
+        assert model["catalog_state"] == "ready"
+        await actor.request("POST", refresh, {"force": True})
+        stale = await selected()
+        assert stale["catalog_state"] == "stale" and attempts == 2
+        assert stale["catalog_error"] == "PROVIDER_UNAVAILABLE"
+        url = root(h) + "/models/query"
+        query = {"view": "capabilities", "ids": [model["id"]], "prepare": True}
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                service, "inspection", lambda clock, **kw: inspection(clock, online=0.1)
+            )
+            error = await actor.request("POST", url, query, status=503)
+        assert error["code"] == "CONNECTION_CATALOG_TIMEOUT"
+        assert (await selected())["catalog_error"] == error["code"]
+        restored = await actor.request("POST", url, query)
+        assert restored["models"] == [model] and attempts == 4
+
+
 @pytest.mark.parametrize("step", ["verify", "bootstrap"])
 async def test_logout_interrupts_local_preparation_without_publishing(
     tmp_path, monkeypatch, step

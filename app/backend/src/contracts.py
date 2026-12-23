@@ -799,6 +799,9 @@ CatalogState = Literal["ready", "refreshing", "loading", "stale", "failed"]
 
 class PersonalModel(Contract):
     catalog_state: CatalogState = "ready"
+    catalog_error: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     default_effort: str | None = None
     catalog_status: Literal["listed", "unconfirmed", "observed"] = "listed"
     tool_evidence: ToolEvidence = Field(default_factory=ToolEvidence)

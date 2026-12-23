@@ -244,7 +244,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const backups = ref<BackupRecord[]>([]);
 
   const isInitialized = ref(false);
-  const isCheckingConnection = ref(false);
   const savingSince = ref<number>();
   let saves = 0;
   const isSavingSettings = computed(() => savingSince.value !== undefined);
@@ -703,13 +702,18 @@ export const useSettingsStore = defineStore('settings', () => {
     return target?.available && target.catalog_state === 'ready';
   }
 
-  async function recheckConnection() {
-    isCheckingConnection.value = true;
-    try {
-      return await refreshCapabilities();
-    } finally {
-      isCheckingConnection.value = false;
+  async function recheckConnection(id?: string, model?: string | null) {
+    // A capabilities read intentionally reuses a failed discovery. Only an
+    // existing visible selection can request a retry of its own connection.
+    if (id && model) {
+      const state = modelsFor(id).find((m) => m.id === model)?.catalog_state;
+      if (state === 'stale' || state === 'failed') {
+        await prepareModel(id, model);
+        return;
+      }
     }
+    await refreshCapabilities();
+    await resolveModels(id, model);
   }
 
   async function loadBackups(): Promise<BackupRecord[]> {
@@ -760,11 +764,7 @@ export const useSettingsStore = defineStore('settings', () => {
     refreshRevision++;
     saves = 0;
     savingSince.value = undefined;
-    isCheckingConnection.value =
-      isLoadingBackups.value =
-      isCreatingBackup.value =
-      isRestoringBackup.value =
-        false;
+    isLoadingBackups.value = isCreatingBackup.value = isRestoringBackup.value = false;
     if (mediaQueryList && mediaListener)
       mediaQueryList.removeEventListener('change', mediaListener);
     mediaQueryList = mediaListener = null;
@@ -803,7 +803,6 @@ export const useSettingsStore = defineStore('settings', () => {
     globalSettings,
     backups,
     isInitialized,
-    isCheckingConnection,
     isSavingSettings,
     savingSince,
     isLoadingBackups,

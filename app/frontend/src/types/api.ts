@@ -853,6 +853,7 @@ export interface ModelQuery {
 export type ModelEvidence = 'supported' | 'unsupported' | 'unknown';
 export interface ModelCapability {
   catalog_state?: CatalogState;
+  catalog_error?: ApiErrorCode | null;
   default_effort?: string | null;
   catalog_status?: 'listed' | 'unconfirmed' | 'observed';
   tool_evidence?: Record<'read' | 'search' | 'read_search', ModelEvidence>;

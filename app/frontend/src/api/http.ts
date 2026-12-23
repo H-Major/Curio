@@ -19,7 +19,7 @@ import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { ApiError, responseError } from './errors';
-import { apiReferrerPolicy, rejection, type IdentityClient } from './auth';
+import { apiReferrerPolicy, connectionCheckTimeout, rejection, type IdentityClient } from './auth';
 import type {
   ApprovalReplyRequest,
   ApprovalReplyResponse,
@@ -620,7 +620,11 @@ export class RealHttpClient implements CurioApiClient {
       this.http.post(
         '/connection/' + encodeURIComponent(h) + '/models/query',
         { ...query, view: 'capabilities' },
-        { headers: { 'X-Model-Catalog': 'paged' } },
+        {
+          headers: { 'X-Model-Catalog': 'paged' },
+          // Only prepare can wait for program verification and online discovery.
+          ...(query.prepare && { timeout: connectionCheckTimeout(h) }),
+        },
       ),
     );
   }

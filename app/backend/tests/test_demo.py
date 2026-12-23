@@ -314,6 +314,14 @@ def test_model_grant_and_revocation(site, monkeypatch, h):
         return next(x for x in caps["harnesses"] if x["harness_id"] == h)["models"]
 
     [m] = models()
+    if h == "antigravity":
+        directory = gateway.connections.directory(owner)
+        app.state.portal.call(
+            directory.state, h, item.connection_id, "stale", "PROXY_UNAVAILABLE"
+        )
+        [stale] = models()
+        assert stale["catalog_state"] == "stale" and "catalog_error" not in stale
+        app.state.portal.call(directory.state, h, item.connection_id, "ready")
     if h == "opencode":
         ok(admin(path, "PATCH", {"enabled": False}))
         assert not models()

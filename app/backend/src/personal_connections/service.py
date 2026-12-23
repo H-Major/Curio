@@ -28,7 +28,7 @@ from .native import Native
 from .policy import CatalogOwner, Grant, pending_approval, settings, target
 from .profiles import check_duplicate, checked_result, custom_name
 from .refresh import RefreshQueue
-from .timing import inspection
+from .timing import InspectionExpired, inspection
 
 
 class Connections:
@@ -185,6 +185,10 @@ class Connections:
                 grant.timing = shared
                 grant.check()
                 return await self.spawn(grant, work())
+        except (TimeoutError, InspectionExpired):
+            # Directory discovery can own the timer without going through Actions.check.
+            code = grant.timing.timeout_code if grant.timing else "HARNESS_UNAVAILABLE"
+            raise Fault(code, 503) from None
         except asyncio.CancelledError:
             if grant.revoked:
                 if not isinstance(grant.who, CatalogOwner):

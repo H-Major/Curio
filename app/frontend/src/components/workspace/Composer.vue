@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ApiError } from '@/api/errors';
 import CommandFeedback from './CommandFeedback.vue';
 import {
   AlertTriangle,
@@ -305,15 +306,32 @@ const recoveryModel = computed(() => {
 });
 const resolving = ref(false);
 const lookupFailed = ref(false);
+const connectionCheck = ref<symbol>();
+function discardConnectionCheck() {
+  connectionCheck.value = undefined;
+}
+onBeforeUnmount(discardConnectionCheck);
+watch(
+  [
+    () => props.branchId,
+    () => props.child?.key,
+    () => props.homeProjectId,
+    () => selected.value.harnessId,
+    () => selected.value.model,
+    () => selected.value.effort,
+  ],
+  discardConnectionCheck,
+  { flush: 'sync' },
+);
 watch(
   [
     () => saved.value.harnessId,
     () => selected.value.model,
     () => caps.value?.catalog?.revision,
-    () => settingsStore.isCheckingConnection,
+    connectionCheck,
   ],
   (_, __, cleanup) => {
-    if (settingsStore.isCheckingConnection) return;
+    if (connectionCheck.value) return;
     let active = true;
     cleanup(() => {
       active = false;
@@ -330,9 +348,11 @@ watch(
   { immediate: true },
 );
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
-const connectionFailed = computed(() =>
-  currentCap.value?.catalog_state === 'failed' || currentCap.value?.catalog_state === 'stale',
-);
+const connectionError = computed(() => {
+  const model = currentCap.value;
+  if (model?.catalog_state === 'failed' || model?.catalog_state === 'stale')
+    return model.catalog_error ?? 'CATALOG_UNAVAILABLE';
+});
 const mismatch = computed(() =>
   currentCap.value?.supports_effort
     ? selected.value.effort !== null &&
@@ -498,11 +518,15 @@ const modelError = computed(() => {
   const banner = branchStore.modelRecoveryBanner;
   return banner?.branchId === props.branchId ? banner : null;
 });
-const showModelRecovery = computed(() =>
-  settingsStore.isInitialized && !showSetup.value && !repairTarget.value &&
-  !pendingCatalog.value && !resolving.value &&
-  (unavailable.value || connectionFailed.value || !!modelError.value),
-);
+const showModelRecovery = computed(() => {
+  if (!settingsStore.isInitialized || showSetup.value || repairTarget.value) return false;
+  if (connectionCheck.value) return true;
+  return (
+    !pendingCatalog.value &&
+    !resolving.value &&
+    (unavailable.value || !!connectionError.value || !!modelError.value)
+  );
+});
 
 watch(
   [() => props.branchId, () => props.child?.key, firstQuestion, () => props.homeProjectId],
@@ -768,9 +792,11 @@ async function handleSend() {
         pushToast('模型或对话状态已变化，草稿已保留。', { variant: 'warning' });
         return;
       }
-    } catch {
+    } catch (err) {
       if (checkingTarget.value === intent)
-        pushToast('未能确认当前模型，草稿已保留。', { variant: 'warning' });
+        pushToast(err instanceof ApiError ? err.message : '未能确认当前模型，草稿已保留。', {
+          variant: 'warning',
+        });
       return;
     } finally {
       if (checkingTarget.value === intent) cancelCheck();
@@ -823,11 +849,23 @@ async function handleApprovalReply(decision: 'allow_once' | 'deny') {
 }
 
 async function handleRetryConnection() {
+  if (connectionCheck.value || demo.value) return;
+  const check = Symbol();
+  connectionCheck.value = check;
+  const { harnessId, model } = selected.value;
+  const priorError = modelError.value;
   try {
-    await settingsStore.recheckConnection();
+    await settingsStore.recheckConnection(harnessId, model);
+    if (connectionCheck.value !== check) return;
     const res = caps.value;
-    if (res?.connection_status === 'connected' && !unavailable.value && !connectionFailed.value) {
-      branchStore.clearModelRecoveryBanner();
+    if (
+      res?.connection_status === 'connected' &&
+      currentCap.value?.available &&
+      (!currentCap.value.catalog_state || currentCap.value.catalog_state === 'ready') &&
+      !mismatch.value
+    ) {
+      if (priorError && priorError === modelError.value && !props.child)
+        branchStore.clearModelRecoveryBanner();
       pushToast('连接正常', { variant: 'success' });
     } else {
       pushToast(res?.connection_message || '当前所选模型仍不可用，请检查 Harness 设置', {
@@ -835,7 +873,10 @@ async function handleRetryConnection() {
       });
     }
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : '检查连接失败', { variant: 'danger' });
+    if (connectionCheck.value === check)
+      pushToast(err instanceof ApiError ? err.message : '检查连接失败', { variant: 'danger' });
+  } finally {
+    if (connectionCheck.value === check) discardConnectionCheck();
   }
 }
 
@@ -953,7 +994,8 @@ defineExpose({
         :choice="selected"
         :error="modelError?.message"
         :unavailable="unavailable"
-        :connection-failed="connectionFailed"
+        :connection-error="connectionError"
+        :checking="!!connectionCheck"
         :lookup-failed="lookupFailed"
         :disabled="frozen || saving || isSubmitting"
         :has-default="!!recoveryModel"

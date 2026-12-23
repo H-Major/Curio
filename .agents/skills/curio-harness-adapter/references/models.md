@@ -20,6 +20,8 @@ AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目
 
 ## 增量与弱网
 
+[输入框复检](../../../../app/frontend/src/stores/settings.ts)对仍可解析的失败项复用 `prepareModel`，按[单个选择 ID](../../../../docs/系统设计/接口设计.md#按需读取模型目录)加入或重启目录检查。普通能力读取和 `recover` 只用于同步与查候选。遇到浏览器先于检查结束报错，核对 [queryModels](../../../../app/frontend/src/api/http.ts) 的 `prepare` 请求是否沿用连接检查时限。复检失败按原连接的错误码判断，不能由同一 Harness 的其他连接推断登录失效。
+
 [Discovery](../../../../app/backend/src/personal_connections/incremental.py) 在相同身份和授权范围复用元数据。变更会影响路由或能力的字段时，把这些字段纳入 `source / reuse` 的失效条件。只有整份目录的校验标识可用于整表复用。检查弱网、换号、换程序、端点变化与迟到结果。保留可见内容，发送仍复核授权，禁止靠旧缓存恢复失效权限。
 
 ## 体验模型与来源

@@ -125,6 +125,10 @@ class Actions:
             await self.service.refresh.join(owner, h, None if native else cid)
         self.service.auth.check_live(self.who)
         require(self.library == self.runtime.handle.library_id, "LIBRARY_CHANGED")
+        # A refused login can also remove the binding. Keep the specific
+        # inspection failure for this connection instead of reporting a missing model.
+        if error := index.errors.get((h, cid)):
+            raise Fault(error, 503)
         current = provider.bind(key)
         require(
             current.id == cid

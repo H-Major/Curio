@@ -93,6 +93,10 @@ export function apiReferrerPolicy(method: string): ReferrerPolicy {
   return method === 'GET' || method === 'HEAD' ? 'no-referrer' : 'strict-origin';
 }
 
+export function connectionCheckTimeout(harness: string) {
+  return callbackForm(harness) ? 160_000 : 95_000;
+}
+
 function requestTimeout(path: string, method: string) {
   if (path === '/admin/harness-qualifications/compare') return 130_000;
   if (path.endsWith('/native/refresh')) return 190_000;
@@ -106,7 +110,7 @@ function requestTimeout(path: string, method: string) {
     (method === 'PATCH' &&
       /^\/connection\/[a-zA-Z0-9_-]+\/connections\/[^/]+(?:\/activation)?$/.test(path))
   )
-    return callbackForm(path.split('/')[2] ?? '') ? 160_000 : 95_000;
+    return connectionCheckTimeout(path.split('/')[2] ?? '');
   if (
     /^\/connection\/[a-zA-Z0-9_-]+\/(program|select|uninstall)$/.test(path) ||
     /^\/admin\/harnesses\/[a-zA-Z0-9_-]+\/program\/check$/.test(path)

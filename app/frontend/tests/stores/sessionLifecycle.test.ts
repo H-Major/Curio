@@ -252,6 +252,16 @@ function responses(...statuses: number[]) {
 }
 
 describe('private transport', () => {
+  it('模型复检沿用连接检查时限，普通目录查询仍用短时限', async () => {
+    const { api } = await fixture();
+    const wire = responses();
+    const ids = ['selected'];
+    await api.queryModels('antigravity', { ids });
+    await api.queryModels('antigravity', { ids, prepare: true });
+    await api.queryModels('codex', { ids, prepare: true });
+    expect(wire.mock.calls.map(([request]) => request.timeout)).toEqual([30_000, 160_000, 95_000]);
+  });
+
   it('binds credentials and library to an active generation, rereads only once and only GET', async () => {
     const { api, actor, advance, send } = await fixture();
     const wire = responses(401, 200, 401, 401, 401);
