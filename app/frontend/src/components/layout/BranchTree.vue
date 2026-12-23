@@ -44,7 +44,7 @@ const { row, failed, retry } = useSidebarRead(
     <button
       v-if="failed"
       type="button"
-      class="h-9 text-[var(--text-secondary)] hover:underline"
+      class="min-h-9 text-[var(--text-secondary)] hover:underline"
       :class="project ? 'pl-8' : 'pl-1.5'"
       @click="retry"
     >

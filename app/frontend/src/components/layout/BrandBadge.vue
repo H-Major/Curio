@@ -19,7 +19,7 @@ defineProps<{ prominent?: boolean; icon?: string }>();
     />
     <div class="flex min-w-0 items-baseline gap-1.5">
       <span
-        class="truncate font-semibold tracking-tight text-[var(--text-primary)]"
+        class="brand-name truncate font-semibold tracking-tight text-[var(--text-primary)]"
         :class="prominent ? 'text-xl min-[380px]:text-[22px] sm:text-2xl' : 'text-base'"
       >
         Curio

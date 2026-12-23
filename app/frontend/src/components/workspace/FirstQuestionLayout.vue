@@ -40,7 +40,7 @@ function onPress(event: PointerEvent) {
       <div class="mx-auto w-full max-w-[var(--reading-max-width)]">
         <div class="relative">
           <h1
-            class="text-center text-2xl font-medium tracking-tight text-[var(--text-primary)] sm:text-[28px] sm:leading-9"
+            class="first-question-heading text-center font-medium tracking-tight text-[var(--text-primary)]"
           >
             想聊点什么？
           </h1>

@@ -34,7 +34,7 @@ watch([showMore, showLess], async () => {
 <template>
   <div
     v-if="showMore || showLess"
-    class="flex h-9 items-center gap-4 text-[13px] text-[var(--text-secondary)] [&_button]:h-full [&_button]:border-0 [&_button]:bg-transparent [&_button:hover]:text-[var(--text-primary)] [&_button:focus-visible]:outline-2"
+    class="sidebar-list-actions flex h-9 items-center gap-4 text-[13px] text-[var(--text-secondary)] [&_button]:h-full [&_button]:border-0 [&_button]:bg-transparent [&_button:hover]:text-[var(--text-primary)] [&_button:focus-visible]:outline-2"
     :class="chats ? 'pl-1.5' : 'pl-8'"
   >
     <button

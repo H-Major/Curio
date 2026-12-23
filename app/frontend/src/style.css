@@ -562,6 +562,12 @@
   }
 }
 
+/* 触屏抽屉的导航文字与首问标题共用字号，固定侧栏和悬停预览沿用原排版。 */
+.first-question-heading,
+[data-sidebar-drawer] :is(.brand-name, .sidebar-navigation, .sidebar-title, .sidebar-list-actions) {
+  @apply text-2xl sm:text-[28px] sm:leading-9;
+}
+
 /* 侧栏只在需要操作时给按钮让出标题空间。键盘可聚焦，无悬停的设备常显。 */
 @layer components {
   .sidebar-row {

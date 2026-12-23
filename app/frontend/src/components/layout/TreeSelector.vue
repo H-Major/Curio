@@ -88,7 +88,7 @@ watch(
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col px-2 pt-1 text-sm">
+  <div class="sidebar-navigation flex min-h-0 flex-1 flex-col px-2 pt-1 text-sm">
     <button
       id="new-chat"
       type="button"

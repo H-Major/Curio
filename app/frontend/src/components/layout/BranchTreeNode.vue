@@ -189,7 +189,7 @@ function selectNode() {
     <button
       v-if="failed"
       type="button"
-      class="h-9 pl-6 text-[var(--text-secondary)] hover:underline"
+      class="min-h-9 pl-6 text-[var(--text-secondary)] hover:underline"
       @click="retry"
     >
       加载分支失败，重试
