@@ -103,6 +103,7 @@ it('同一提供商的同名模型按来源区分，隐藏项设为默认后退�
       efforts: [
         { value: 'default', label: '自动' },
         { value: 'high', label: '高' },
+        { value: 'LOW', label: '低' },
       ],
     },
   ]);
@@ -111,11 +112,19 @@ it('同一提供商的同名模型按来源区分，隐藏项设为默认后退�
   expect(panel.text()).toContain('主连接 · Zen');
   await filter.setValue('hidden');
   await click('思考强度');
-  expect(panel.find('[aria-label="配置思考强度"]').exists()).toBe(true);
+  const editor = panel.get('[aria-label="配置思考强度"]');
+  const custom = editor.get('input');
+  await custom.setValue('None');
+  await custom.trigger('keydown.enter');
+  const choices = editor.findAll('button[aria-pressed]').map((button) => button.text());
+  expect(choices.slice(1)).toEqual(['None', 'LOW', 'high']);
+  await click('保存');
+  expect(panel.props('editEfforts')).toHaveBeenCalledWith('two', ['default', 'high', 'LOW', 'None']);
   await click('设为默认');
   expect(panel.find('[aria-label="配置思考强度"]').exists()).toBe(false);
   const effort = panel.get<HTMLSelectElement>('[aria-label="默认思考强度"]');
   expect(effort.element.value).toBe('default');
+  expect(Array.from(effort.element.options, (o) => o.value).slice(-2)).toEqual(['LOW', 'high']);
   await effort.setValue('high');
   expect(patch).not.toHaveBeenCalled();
   await click('确认保存');

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Check, Plus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import { sortEfforts } from '@/lib/effortOrder';
 import { effortPattern, effortPresets } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
@@ -19,6 +20,7 @@ const choices = ref([
     ...(props.model.effort_source === 'fallback' ? effortPresets : []),
   ]),
 ]);
+const displayChoices = computed(() => sortEfforts(choices.value));
 const custom = ref('');
 const sourceName = {
   manual: '手动设置',
@@ -86,7 +88,7 @@ function restore() {
     </div>
     <div class="flex flex-wrap gap-1.5">
       <Button
-        v-for="name in choices"
+        v-for="name in displayChoices"
         :key="name"
         size="xs"
         :aria-pressed="selected.includes(name)"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { Brain } from 'lucide-vue-next';
+import { sortEfforts } from '@/lib/effortOrder';
 import type { ModelCapability } from '@/types/api';
 
 const props = defineProps<{
@@ -10,14 +11,9 @@ const props = defineProps<{
   saving: boolean;
 }>();
 const emit = defineEmits<{ select: [value: string | null] }>();
-const levels = computed(() => {
-  if (!props.model?.supports_effort) return [];
-  const { efforts } = props.model;
-  // Some catalogs append the reasoning toggle after the strongest effort.
-  const none = efforts.findIndex((level) => level.value === 'none');
-  if (none <= 0) return efforts;
-  return [efforts[none], ...efforts.slice(0, none), ...efforts.slice(none + 1)];
-});
+const levels = computed(() =>
+  props.model?.supports_effort ? sortEfforts(props.model.efforts) : [],
+);
 const last = computed(() => levels.value.length - 1);
 const preview = ref<number>();
 const selected = computed(() =>

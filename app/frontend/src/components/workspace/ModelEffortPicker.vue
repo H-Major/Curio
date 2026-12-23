@@ -4,6 +4,7 @@ import { computed, watch } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
+import { sortEfforts } from '@/lib/effortOrder';
 import { sourceKey } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 
@@ -70,6 +71,7 @@ const models = computed(() => {
 const hidden = computed(() => !!props.model && !models.value.some((m) => m.id === props.model));
 
 const activeModelCap = computed(() => models.value.find((m) => m.id === props.model) ?? null);
+const effortOptions = computed(() => sortEfforts(activeModelCap.value?.efforts ?? []));
 
 const modelMenuDisabled = computed(
   () =>
@@ -370,7 +372,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 模型默认
               </button>
               <button
-                v-for="opt in activeModelCap.efforts"
+                v-for="opt in effortOptions"
                 :key="opt.value"
                 type="button"
                 role="menuitem"

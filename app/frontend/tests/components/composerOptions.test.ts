@@ -40,12 +40,12 @@ describe('ComposerOptions', () => {
     }
   });
 
-  it('目录末尾的 none 在滑块最低档，保留模型默认和其他档位的原值', async () => {
+  it('滑块按原值忽略大小写排序，保留默认项、标签和提交值', async () => {
     const efforts = [
+      { value: 'high', label: '高' },
       { value: 'default', label: '模型默认' },
       { value: 'low', label: '低' },
-      { value: 'high', label: '高' },
-      { value: 'none', label: '关闭' },
+      { value: 'None', label: '关闭' },
     ];
     const wrapper = mount(ComposerEffort, {
       props: {
@@ -64,25 +64,28 @@ describe('ComposerOptions', () => {
     });
     try {
       const slider = wrapper.get<HTMLInputElement>('input[type="range"]');
-      expect(slider.element.value).toBe('1');
-      expect(slider.attributes('aria-valuetext')).toBe('模型默认');
-      await slider.setValue('0');
-      await wrapper.setProps({ effort: 'none' });
       expect(slider.element.value).toBe('0');
+      expect(slider.attributes('aria-valuetext')).toBe('模型默认');
+      await slider.setValue('1');
+      await wrapper.setProps({ effort: 'None' });
+      expect(slider.element.value).toBe('1');
       expect(slider.attributes('aria-valuetext')).toBe('关闭');
       await slider.setValue(slider.element.max);
-      expect(wrapper.emitted('select')).toEqual([['none'], ['high']]);
-      expect(efforts.at(-1)?.value).toBe('none');
+      expect(wrapper.emitted('select')).toEqual([['None'], ['high']]);
+      expect(efforts.at(-1)?.value).toBe('None');
     } finally {
       wrapper.unmount();
     }
   });
 
-  it('AC-37 · 原生默认可以位于中间，长列表可以直接选到末档', async () => {
-    const efforts = Array.from({ length: 65 }, (_, i) => ({
+  it('AC-37 · 长列表按统一顺序展示，未知档位保持原序，允许默认在中间和选择末档', async () => {
+    const known =
+      'default adaptive between_tools off none minimal low medium high xhigh max ultra persistent'.split(' ');
+    const custom = Array.from({ length: 65 }, (_, i) => ({
       value: '阶段 ' + i,
       label: '思考 ' + i,
     }));
+    const efforts = [...custom, ...known.map((value) => ({ value, label: value })).reverse()];
     const base = useSettingsStore().modelsFor('codex')[0];
     const wrapper = mount(ComposerEffort, {
       props: {
@@ -94,8 +97,12 @@ describe('ComposerOptions', () => {
     });
     try {
       const select = wrapper.get<HTMLSelectElement>('select');
+      expect(Array.from(select.element.options, (option) => option.textContent)).toEqual([
+        ...known,
+        ...custom.map((option) => option.label),
+      ]);
       expect(select.element.selectedOptions[0].textContent).toBe('思考 12');
-      await select.setValue('64');
+      await select.setValue(String(efforts.length - 1));
       expect(wrapper.emitted('select')).toEqual([['阶段 64']]);
       await wrapper.setProps({ effort: '失效档' });
       await wrapper.get('button').trigger('click');

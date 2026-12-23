@@ -18,9 +18,9 @@ AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目
 - [Antigravity 订阅](../../../../app/backend/src/isolation/antigravity/subscription.py)的 ACP 给出模型组和 `thought_level`，上游按具体档位 ID 路由。沿 `grouped_models → options → target` 查分组、后缀、有效档位与实际请求。保留非分组模型路径。这个差异由适配器消化，公共模型仍分开保存 ID 与强度。
 - [OpenCode](../../../../app/backend/src/isolation/opencode/runtime.py)的提供商原生档位可能和备用档位同名。保留参数来源，不能仅凭名称覆盖。自定义服务按其批准的协议和显式目录判断。
 
-## 发送框思考强度顺序
+## 思考强度展示顺序
 
-目录末项也可能是关闭推理的 `none`。[ComposerEffort](../../../../app/frontend/src/components/workspace/ComposerEffort.vue) 只在展示时把原值 `none` 移到最低档，沿用其他档位的顺序。排查错档时，用[组件用例](../../../../app/frontend/tests/components/composerOptions.test.ts)对照默认项和滑块两端提交的原值，避免用位置或显示名推断实际请求。
+目录顺序未必体现强度，例如 `none` 可能排在 `high` 后面。新增选择入口复用 [sortEfforts](../../../../app/frontend/src/lib/effortOrder.ts)，仅用小写原值匹配[展示顺序](../../../../docs/产品设计/Harness兼容性与运行限制PRD.md#思考强度展示顺序)，保留原标签和提交值。未知档位置后，同级按原序。核对[滑块与长列表](../../../../app/frontend/tests/components/composerOptions.test.ts)和[手动编辑](../../../../app/frontend/tests/components/harnessModels.test.ts)时，区分排序结果、目录原序与默认项。
 
 ## 增量与弱网
 

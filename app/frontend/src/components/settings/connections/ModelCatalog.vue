@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue';
 import { ArrowUp, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
+import { sortEfforts } from '@/lib/effortOrder';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { sourceNames } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
@@ -359,7 +360,7 @@ async function check(m: ModelCapability) {
               class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5"
             >
               <option :value="null">模型默认</option>
-              <option v-for="o in m.efforts" :key="o.value" :value="o.value">
+              <option v-for="o in sortEfforts(m.efforts)" :key="o.value" :value="o.value">
                 {{ o.label }}
               </option>
             </select>
