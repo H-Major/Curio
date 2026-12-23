@@ -87,7 +87,7 @@ export function useSidebarSwipe(
     cancel();
   });
 
-  function start(event: TouchEvent) {
+  function start(event: TouchEvent, allowButtons = false) {
     if (event.touches.length !== 1 || !enabled() || event.defaultPrevented || blockedPress) return;
     const origin = event.touches[0];
     // 两侧留给系统返回和浏览器前进。
@@ -96,8 +96,8 @@ export function useSidebarSwipe(
     if (!canStart(target, event.currentTarget) || blocked()) return;
 
     const closing = open();
-    // 侧栏的项目和会话整行都是按钮。只有左滑收起时允许从按钮起滑。
-    if (!closing && target.closest('button, [role="button"]')) return;
+    // 抽屉和设置菜单的导航项整行都是按钮，正文中的按钮仍保留原交互。
+    if (!closing && !allowButtons && target.closest('button, [role="button"]')) return;
     // 预留横滑的区域中，浏览器可能派发不可取消的首次移动。
     const reserved =
       closing ||

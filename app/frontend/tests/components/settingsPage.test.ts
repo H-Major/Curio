@@ -198,6 +198,36 @@ it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到
   expect(body().find(page + ' main').exists()).toBe(false);
 });
 
+it('SET-06 手机菜单可从分类行右滑，短拖回弹，整页滑出后才关闭设置', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
+  const settings = body().get<HTMLElement>(page).element;
+  const row = button('输入').element;
+  touch(row, 'touchstart', 90);
+  expect(touch(row, 'touchmove', 98, 240).defaultPrevented).toBe(false);
+  touch(row, 'touchend', 98, 240);
+  touch(row, 'touchstart', 90);
+  touch(row, 'touchmove', 120, 100, 200);
+  touch(row, 'touchend', 120, 100, 300);
+  await flushPromises();
+  expect(modal.emitted('update:open')).toBeUndefined();
+  expect(settings.querySelector('main')).toBeNull();
+
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  Object.defineProperty(settings, 'getAnimations', { value: () => [{ finished }] });
+  touch(row, 'touchstart', 90);
+  touch(row, 'touchmove', 285, 100, 80, false);
+  await nextTick();
+  expect(settings.style.transform).toBe('translateX(50%)');
+  expect(touch(row, 'touchend', 285, 100, 100).defaultPrevented).toBe(true);
+  await flushPromises();
+  expect(modal.emitted('update:open')).toBeUndefined();
+  finish();
+  await flushPromises();
+  expect(modal.emitted('update:open')).toEqual([[false]]);
+});
+
 it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未完成的右滑', async () => {
   vi.stubGlobal('innerWidth', 959);
   const modal = mount(SettingsModal, {

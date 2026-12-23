@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ArrowLeft } from 'lucide-vue-next';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -13,15 +13,35 @@ const sidebar = ref<HTMLElement>();
 const menuButton = ref<HTMLButtonElement>();
 const content = ref<HTMLElement>();
 
-// 仅在窄屏详情页识别右滑。菜单在详情下方，拖回或中断时不改变页面。
+const closing = ref(false);
 const { progress, start, composition, cancel } = useSidebarSwipe(
-  () => isMobile.value && !props.menu,
+  () => isMobile.value && !closing.value,
   () => false,
   () => viewportWidth.value,
-  () => emit('menu'),
+  swipeBack,
   root,
 );
-watch(viewportWidth, cancel, { flush: 'sync' });
+const swipeStyle = computed(() =>
+  progress.value === null ? undefined : { transform: `translateX(${progress.value * 100}%)` },
+);
+watch(
+  [viewportWidth, () => props.menu],
+  () => {
+    cancel();
+    closing.value = false;
+  },
+  { flush: 'sync' },
+);
+
+async function swipeBack() {
+  if (!props.menu) return emit('menu');
+  // 等设置整页滑出再返回，过渡中仍由设置隔离工作区。
+  closing.value = true;
+  await nextTick();
+  const animations = root.value?.getAnimations?.() ?? [];
+  await Promise.allSettled(animations.map((animation) => animation.finished));
+  if (root.value && closing.value) emit('back');
+}
 
 function focusContent() {
   const heading = content.value?.querySelector('h2, h3');
@@ -56,7 +76,7 @@ watch(
 );
 
 function keydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (closing.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const layers = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
   if (layers[layers.length - 1] !== root.value) return;
   if (props.menu && event.key === 'Tab') {
@@ -92,7 +112,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
       aria-label="设置"
       data-testid="settings-page"
       class="fixed inset-0 z-[78] flex overflow-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-      :class="{ 'mobile-settings': isMobile, dragging: progress !== null }"
+      :class="{ 'mobile-settings': isMobile, dragging: progress !== null, closing }"
+      :inert="closing || undefined"
+      :style="menu ? swipeStyle : undefined"
+      :data-sidebar-swipe="isMobile ? '' : undefined"
+      @touchstart.capture.passive="start($event, !!menu)"
+      @compositionstart.capture="composition"
+      @compositionend.capture="composition"
     >
       <aside
         id="settings-sidebar"
@@ -113,13 +139,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         v-if="menu !== 'initial'"
         class="settings-detail relative flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]"
         :inert="!!menu || undefined"
-        :style="
-          progress === null ? undefined : { transform: 'translateX(' + progress * 100 + '%)' }
-        "
-        :data-sidebar-swipe="isMobile ? '' : undefined"
-        @touchstart.capture.passive="start"
-        @compositionstart.capture="composition"
-        @compositionend.capture="composition"
+        :style="menu ? undefined : swipeStyle"
       >
         <header v-if="isMobile" class="flex shrink-0 items-center justify-between px-2 py-1">
           <button ref="menuButton" type="button" class="back-button" @click="emit('menu')">
@@ -176,10 +196,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 .mobile-settings .settings-detail {
   padding-top: env(safe-area-inset-top, 0px);
 }
-.mobile-settings .settings-detail,
+.mobile-settings,
+.mobile-settings > aside :deep(nav),
 .mobile-settings main {
   touch-action: pan-y pinch-zoom;
 }
+.mobile-settings.closing,
 .mobile-settings .settings-detail[inert] {
   transform: translateX(100%);
 }
@@ -187,6 +209,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .mobile-settings:not(.dragging),
   .mobile-settings:not(.dragging) > .settings-detail {
     transition: transform 180ms var(--ease-standard);
   }
