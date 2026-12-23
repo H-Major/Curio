@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
-import { ChevronDown, ChevronRight, MessageCircle } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
@@ -145,13 +145,8 @@ function selectNode() {
         class="flex min-w-[72px] flex-1 items-center gap-2 text-left [contain:inline-size]"
         :aria-current="isActive ? 'page' : undefined"
       >
-        <MessageCircle
-          v-if="!depth"
-          :size="18"
-          :stroke-width="1.7"
-          class="shrink-0"
-          aria-hidden="true"
-        />
+        <!-- 根会话留出文件夹列，名称与项目名对齐。 -->
+        <span v-if="!depth" class="w-[18px] shrink-0" aria-hidden="true" />
         <Tooltip :text="node.title" position="right" content-class="text-sm" class="min-w-0 flex-1">
           <SidebarTitle>{{ node.title }}</SidebarTitle>
         </Tooltip>

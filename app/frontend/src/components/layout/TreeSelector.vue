@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   Folder,
+  FolderOpen,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -127,17 +128,18 @@ watch(
             :aria-expanded="!!projects.sidebar.projects[p.id]?.open"
             @click="projects.toggleList(p.id)"
           >
-            <Folder :size="18" :stroke-width="1.7" class="shrink-0" aria-hidden="true" />
+            <component
+              :is="projects.sidebar.projects[p.id]?.open ? FolderOpen : Folder"
+              :size="18"
+              :stroke-width="1.7"
+              class="shrink-0"
+              aria-hidden="true"
+            />
             <SidebarTitle>{{ p.title }}</SidebarTitle>
             <span
               v-if="pending === p.id"
               aria-label="正在打开"
               class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-            />
-            <component
-              :is="projects.sidebar.projects[p.id]?.open ? ChevronDown : ChevronRight"
-              :size="16"
-              class="shrink-0 text-[var(--text-muted)]"
             />
           </button>
           <button

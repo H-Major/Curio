@@ -8,10 +8,9 @@ import {
   Columns2,
   Copy,
   Ellipsis,
-  Folder,
+  FolderOpen,
   GitBranchPlus,
   Menu,
-  MessageCircle,
   MoveLeft,
   PanelLeft,
   Plus,
@@ -48,8 +47,8 @@ const devices = [
             <PanelLeft class="ml-auto" :size="16" />
           </div>
           <div><ChevronDown :size="15" />项目</div>
-          <div class="whitespace-nowrap"><Folder :size="15" />默认项目</div>
-          <div><MessageCircle :size="15" />优化搜索</div>
+          <div class="whitespace-nowrap"><FolderOpen class="shrink-0" :size="15" />默认项目</div>
+          <div><span class="w-[15px] shrink-0"></span>优化搜索</div>
           <div class="active"><span class="size-1.5 rounded-full bg-white/40"></span>请求竞态</div>
           <div class="mt-auto">
             <span

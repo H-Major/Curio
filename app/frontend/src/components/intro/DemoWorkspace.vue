@@ -5,8 +5,8 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
+  FolderOpen,
   GitBranch,
-  MessageCircle,
   PanelLeft,
   Plus,
   X,
@@ -155,9 +155,14 @@ function showSettings() {
             :aria-expanded="showThreads"
             @click="showThreads = !showThreads"
           >
-            <Folder :size="18" :stroke-width="1.7" />
+            <component
+              :is="showThreads ? FolderOpen : Folder"
+              :size="18"
+              :stroke-width="1.7"
+              class="shrink-0"
+              aria-hidden="true"
+            />
             <SidebarTitle>默认项目</SidebarTitle>
-            <component :is="showThreads ? ChevronDown : ChevronRight" :size="16" />
           </button>
           <button
             class="sidebar-action"
@@ -173,7 +178,7 @@ function showSettings() {
         <div v-if="showThreads">
           <div class="flex items-center rounded-[10px]" :class="{ active: !child && !composing }">
             <button class="row min-w-0 flex-1" @click="select(root)">
-              <MessageCircle :size="18" :stroke-width="1.7" />
+              <span class="w-[18px] shrink-0" aria-hidden="true" />
               <SidebarTitle>{{ root.node.title }}</SidebarTitle>
             </button>
             <button
