@@ -130,6 +130,36 @@ it('MOB-01 新聊天留白收到不可取消的横向移动时仍能打开侧栏
   expect(document.activeElement).toBe(view.get('main').element);
 });
 
+it('MOB-09 分屏调宽时中断旧拖动，按新宽度判定慢拖距离', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  const { view } = render();
+  const main = view.get('main').element;
+  touch(main, 'touchstart', 100);
+  touch(main, 'touchmove', 245, 100, 400);
+  touch(main, 'touchend', 245, 100, 600);
+  await nextTick();
+  const layer = drawer()!;
+  const width = () => parseFloat(layer.querySelector('aside')!.style.width);
+  const phone = width();
+
+  touch(layer, 'touchstart', 355);
+  touch(layer, 'touchmove', 155, 100, 400);
+  vi.stubGlobal('innerWidth', 820);
+  window.dispatchEvent(new Event('resize'));
+  touch(layer, 'touchend', 155, 100, 600);
+  await nextTick();
+  expect(drawer()).toBe(layer);
+  expect(width()).toBeGreaterThan(phone);
+
+  // 与手机打开时相同的慢拖距离，在更宽的抽屉里不足以完成关闭。
+  touch(layer, 'touchstart', 700);
+  touch(layer, 'touchmove', 555, 100, 400);
+  touch(layer, 'touchend', 555, 100, 600);
+  await nextTick();
+  expect(drawer()).toBe(layer);
+  expect(useDevicePreferences().read('curio.sidebar.width')).toBe('348');
+});
+
 it('宽屏从正文右半边甩出临时抽屉，关闭不改固定偏好，固定后忽略侧滑', async () => {
   const { view, hover } = render();
   const main = view.get('main').element;

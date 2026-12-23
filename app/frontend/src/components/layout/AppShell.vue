@@ -29,7 +29,7 @@ function loadInitialCollapsed(): boolean {
   return device.preference(sidebarCollapsedKey) === 'true';
 }
 
-const { sidebarWidth, isMobile } = useSidebarLayout();
+const { sidebarWidth, isMobile, drawerSize } = useSidebarLayout();
 const isCollapsed = ref(loadInitialCollapsed());
 const drawer = ref<HTMLElement>();
 const main = ref<HTMLElement>();
@@ -64,7 +64,7 @@ const { progress, start, composition, cancel } = useSidebarSwipe(
     !collapsing.value &&
     (isMobile.value || isCollapsed.value),
   () => props.mobileDrawerOpen,
-  () => (isMobile.value ? Math.min(280, window.innerWidth * 0.84) : sidebarWidth.value),
+  () => drawerSize.value.travel,
   (open) => setMobileDrawer(open, true),
 );
 
@@ -87,6 +87,8 @@ watch(
   },
 );
 
+// 宽度变化时丢弃旧手势的距离采样。同一布局内保留已打开的抽屉。
+watch(drawerSize, cancel, { flush: 'sync' });
 watch([isMobile, () => props.settingsOpen], () => {
   cancel();
   mountedDrawer.value = false;
@@ -240,8 +242,8 @@ defineExpose({
           @click="closeMobileDrawer"
         />
         <aside
-          class="relative z-10 flex h-full flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]"
-          :style="{ width: isMobile ? 'min(280px, 84vw)' : sidebarWidth + 'px' }"
+          class="relative z-10 flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)]"
+          :style="{ width: drawerSize.width + 'px', '--drawer-fade': drawerSize.fade + 'px' }"
           aria-label="对话导航抽屉"
         >
           <div
@@ -290,8 +292,21 @@ defineExpose({
 }
 
 .sidebar-drawer > aside {
-  transform: translateX(calc((var(--reveal) - 1) * 100%));
+  --hidden-x: calc(-100% - var(--drawer-fade));
+  transform: translateX(calc((1 - var(--reveal)) * var(--hidden-x)));
   padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+}
+
+/* 向内重叠 1 px，避免拖动到小数像素时出现接缝。渐隐区域仍可操作遮罩。 */
+.sidebar-drawer > aside::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% - 1px);
+  width: calc(var(--drawer-fade) + 1px);
+  pointer-events: none;
+  background: var(--bg-sidebar);
+  mask-image: linear-gradient(to right, black 1px, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -305,7 +320,7 @@ defineExpose({
 
   @starting-style {
     .sidebar-drawer:not(.dragging) > aside {
-      transform: translateX(-100%);
+      transform: translateX(var(--hidden-x));
     }
 
     .sidebar-drawer:not(.dragging) > .drawer-backdrop {

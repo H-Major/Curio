@@ -1,4 +1,4 @@
-import { inject, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue';
 import { sidebarWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { clamp } from '@/lib/utils';
 
@@ -15,9 +15,17 @@ function createLayout() {
       ? clamp(Number(stored), sidebarMin, sidebarMax)
       : 260,
   );
-  const isMobile = ref(typeof window !== 'undefined' && window.innerWidth < 960);
+  const viewportWidth = ref(typeof window === 'undefined' ? 960 : window.innerWidth);
+  const isMobile = computed(() => viewportWidth.value < 960);
+  const drawerSize = computed(() => {
+    const w = viewportWidth.value;
+    // 手机留出遮罩，平板放缓增宽。渐隐带在按钮外侧，收起时也要完整滑出。
+    const width = Math.round(Math.min(w * 0.84, 240 + w * 0.3, 560));
+    const fade = Math.round(clamp(w * 0.04, 12, 32));
+    return { width, fade, travel: width + fade };
+  });
   const refresh = () => {
-    isMobile.value = window.innerWidth < 960;
+    viewportWidth.value = window.innerWidth;
   };
   onMounted(() => window.addEventListener('resize', refresh));
   onBeforeUnmount(() => window.removeEventListener('resize', refresh));
@@ -25,7 +33,7 @@ function createLayout() {
     sidebarWidth.value = clamp(Math.round(value), sidebarMin, sidebarMax);
     if (persist) device.write(sidebarWidthKey, String(sidebarWidth.value));
   }
-  return { sidebarWidth, isMobile, resize };
+  return { sidebarWidth, isMobile, drawerSize, resize };
 }
 
 export function provideSidebarLayout() {
