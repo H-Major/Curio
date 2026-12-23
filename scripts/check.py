@@ -131,7 +131,7 @@ BACK_RULES = {
         "api records jobs harness task_authority realtime branch_history"
     ),
     "preview.py": Suite("preview", "components/panoramaOverlay"),
-    "catalog.py project_export.py": Suite(
+    "catalog.py chat_groups.py project_export.py": Suite(
         "catalog backup_v2 workspace_gateway", "stores/catalog"
     ),
     "http_compression.py": Suite("http_compression"),
@@ -179,6 +179,7 @@ FRONT_RULES = {
     "style.css": "components/appearance components/uiCompliance architectureGuard",
     "lib/*Theme.ts lib/appVersion.ts components/layout/BrandBadge.vue": "components/appearance",
     "components/layout/* components/workspace/*Breadcrumb* components/workspace/WorkspaceHeader.vue composables/useSidebar*": "components/uiCompliance components/sidebarPreview components/settingsPage components/dualLayerView",
+    "components/layout/ChatProjectMenu.vue components/layout/TreeSelector.vue components/layout/BranchTree* components/layout/NodeMenu.vue components/layout/SidebarListActions.vue composables/useSidebarLists.ts stores/project.ts engine/catalog.ts": "components/projectSidebar",
     "components/workspace/*Usage* components/workspace/ContextRemainingBadge.vue stores/usage.ts": "components/usage stores/protocolAndStores",
     "components/workspace/Composer* components/workspace/*Writing.vue composables/useQuestionDraftSync.ts": "components/composer components/sendLatency components/sessionLatency components/uiCompliance",
     "components/workspace/Answer* components/workspace/MessageBubble.vue": "components/answerActions components/answerBranches components/retryAnswer components/uiCompliance",

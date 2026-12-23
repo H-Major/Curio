@@ -435,7 +435,7 @@ def admit(d, scheduler, op, i, data, key):
     _, materials = drafts.compute_materials(d, b, version_id=q)
     check_materials(provider, combo[0], materials, search=bool(combo[2]))
     run = enqueue(d, req, b, q, target, combo, verbosity)
-    mark_tree_used(d, b)
+    mark_tree_used(d, b, first_root=first_root)
     if name_root:
         schedule_title(d, run, title)
     return accepted(d, d.get("requests", req)), run

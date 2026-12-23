@@ -10,7 +10,7 @@ import {
 } from '@/stores';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import { provideNavigation } from './workspaceNavigation';
-import { adjacent } from '@/engine/catalog';
+import { adjacent, CHATS } from '@/engine/catalog';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useAuthStore } from '@/stores/auth';
@@ -148,7 +148,12 @@ export function useWorkspace(closePanorama: () => void) {
       const cached = trees.treeDetailsById[tid];
       const invalidation = projects.invalidation;
       const summary = trees.summaries[tid];
-      const requestedProject = home ? homeTarget || oldPid : String(route.params.projectId ?? '');
+      // Back from a chat should restore the project's home input, not show
+      // a second empty editor for an existing standalone draft.
+      const homeGroup = oldPid === CHATS && confirmed.value?.name !== 'home'
+        ? projects.last() ?? ''
+        : oldPid;
+      const requestedProject = home ? homeTarget || homeGroup : String(route.params.projectId ?? '');
       const known = summary?.project_id ?? requestedProject;
       const prepared =
         directoryReady ||
@@ -175,7 +180,7 @@ export function useWorkspace(closePanorama: () => void) {
         !home &&
         !local &&
         known &&
-        projects.projects.some((p) => p.id === known) &&
+        projects.hasGroup(known) &&
         (prepared ||
           justOpened ||
           (intent && runs.wsState === 'connected' && syncedInvalidation === invalidation));
@@ -223,7 +228,7 @@ export function useWorkspace(closePanorama: () => void) {
         }
       }
       if (stale()) return;
-      if (!available.includes(pid)) {
+      if (!projects.hasGroup(pid)) {
         if (external) return unavailable();
         if (route.params.projectId && intent) {
           await projects.refreshArchive();
@@ -265,10 +270,10 @@ export function useWorkspace(closePanorama: () => void) {
       const members = new Set(rows.map((t) => t.id));
       for (const cached of Object.values(trees.treeDetailsById)) {
         if (
-          !available.includes(cached.project_id) ||
+          !projects.hasGroup(cached.project_id) ||
           (!home && cached.project_id === pid && !members.has(cached.id))
         ) {
-          if ((cached.id === tid && hidden) || !available.includes(cached.project_id))
+          if ((cached.id === tid && hidden) || !projects.hasGroup(cached.project_id))
             forget(cached.id);
           else
             void trees.loadTree(cached.id).catch((e) => {
@@ -300,8 +305,11 @@ export function useWorkspace(closePanorama: () => void) {
         (intent || hidden || pid !== oldPid || !!route.params.treeId)
       ) {
         const recent = projects.recent(pid);
+        // A hidden draft is a fallback only when no published chat remains.
         const next =
-          hidden && pid === oldPid ? adjacent(oldTrees, tid, [...members]) : recent?.treeId;
+          hidden && pid === oldPid
+            ? adjacent(oldTrees, tid, [...members].filter((id) => id !== projects.chatDraftId))
+            : recent?.treeId;
         const row = rows.find((t) => t.id === next) ?? rows[0];
         const remembered =
           recent &&
@@ -357,6 +365,12 @@ export function useWorkspace(closePanorama: () => void) {
           );
         }
       } else {
+        if (!home && pid === CHATS) {
+          // Archiving the last chat must never route to a synthetic project.
+          homeTarget = CHATS;
+          await navigation.replace({ name: 'home' });
+          return;
+        }
         if (!home && route.params.projectId !== pid) {
           const target = { name: 'project', params: { projectId: pid } };
           checked = { path: router.resolve(target).fullPath, invalidation };

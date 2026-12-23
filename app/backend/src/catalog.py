@@ -9,6 +9,15 @@ import contracts as c
 import drafts
 import lifecycle
 import records
+from chat_groups import (
+    ARCHIVED_CHATS,
+    CHATS,
+    GROUPS,
+    archived_chats,
+    draft_id,
+    ensure_group,
+    require_project,
+)
 from commands import defaults
 from db import Fault, now, require, uid
 from maintenance import preferences
@@ -49,6 +58,7 @@ def workspace_guard(path, method, library, *, owned=False):
             )
         if owned and len(parts) > 1:
             if group == "projects" and not (method == "PUT" and parts[1] == "order"):
+                require_project(parts[1])
                 d.one("select id from projects where id=?", parts[1])
             elif group == "trees":
                 d.one(
@@ -101,9 +111,11 @@ def projects(d, state, only=None):
         """select p.id,p.title,p.state,p.archived_at,p.created_at,p.updated_at,
         count(distinct t.id) tree_count,count(b.id) branch_count
         from projects p left join trees t on t.project_id=p.id and t.state='active'
-        left join branches b on b.tree_id=t.id where p.state=? and (? is null or p.id=?) group by p.id
+        left join branches b on b.tree_id=t.id where p.state=? and p.id not in (?,?)
+        and (? is null or p.id=?) group by p.id
         order by p.archived_at desc, case when p.state='active' then p.position end,p.id""",
         state,
+        *GROUPS,
         only,
         only,
     )
@@ -118,6 +130,8 @@ def listing(d, state="active"):
     return dict(
         **snap,
         projects=projects(d, state),
+        has_chats=bool(d.value("select 1 from trees where project_id=? limit 1", CHATS)),
+        archived_chats=archived_chats(d) if state == "archived" else [],
         operations=[lifecycle.operation(d, o["id"]) for o in ops],
         pending_delete_count=lifecycle.pending(d),
     )
@@ -130,7 +144,8 @@ def active(d, pid):
 
 
 def group(d, pid):
-    active(d, pid)
+    if pid != ARCHIVED_CHATS:
+        active(d, pid)
     return d.rows("select id from trees where project_id=? order by position", pid)
 
 
@@ -140,15 +155,30 @@ def save_order(d, pid, items):
         d.update("trees", item, project_id=pid, position=i)
 
 
-def move(d, tid, body, revision):
+def move(d, jobs, tid, body, revision):
     src, dest = body["source_project_id"], body["target_project_id"]
-    t = records.require_tree(d, tid)
+    if src == ARCHIVED_CHATS:
+        require(dest == CHATS, "INVALID_PROJECT_STATE")
+        t = d.get("trees", tid)
+        require(t["state"] == "active", "PENDING_DELETE")
+    else:
+        t = records.require_tree(d, tid)
+        if src == CHATS:
+            require(tid != draft_id(d), "INVALID_PROJECT_STATE")
+        else:
+            require_project(dest)
     require(t["revision"] == revision, "REVISION_CONFLICT")
     require(t["project_id"] == src and src != dest, "INVALID_PROJECT_STATE")
+    if dest in GROUPS:
+        ensure_group(d, dest)
     rest = [r["id"] for r in group(d, src) if r["id"] != tid]
     to = [tid, *[r["id"] for r in group(d, dest)]]
     save_order(d, src, rest)
     save_order(d, dest, to)
+    isolation = None
+    if dest == ARCHIVED_CHATS:
+        lifecycle.scope(d, dest, tid)
+        isolation = lifecycle.freeze(d, jobs, False, now())
     # A move is transparent to a child already admitted on this exact topology.
     d.execute(
         """update requests set revision=revision+1 where state='preparing' and operation='children'
@@ -158,6 +188,7 @@ def move(d, tid, body, revision):
     )
     records.bump(d, tid, revision)
     d.catalog_changed([src, dest], [tid])
+    return isolation
 
 
 def project_title(d, pid, title):
@@ -195,11 +226,14 @@ def project_title(d, pid, title):
 
 def create_tree(d, jobs, body):
     h = body["harness_id"]
+    if body["project_id"] == CHATS:
+        require(body.get("reuse_blank"), "VALIDATION_ERROR", 422)
+        ensure_group(d, CHATS)
     if body.get("reuse_blank"):
         pid = body["project_id"]
         active(d, pid)
         require(body["title"] in ("新建对话", "新建会话"), "VALIDATION_ERROR", 422)
-        existing = d.value(
+        existing = draft_id(d) if pid == CHATS else d.value(
             """select t.id from trees t join branches b on b.tree_id=t.id
                where t.project_id=? and t.state='active' and t.title in ('新建对话', '新建会话') and b.parent_id is null
                and not exists (select 1 from messages where branch_id=b.id)
@@ -273,13 +307,18 @@ def execute(
 ):
     snap = records.snapshot(d)
     payload = body.model_dump() if body else {}
+    if kind in ("rename_project", "restore_project", "archive_project", "delete_project"):
+        require_project(target)
     if kind == "project_order":
-        known = {row["id"] for row in d.rows("select id from projects")}
+        known = {row["id"] for row in d.rows("select id from projects")} - set(GROUPS)
         require(known.issuperset(payload["project_ids"]), "NOT_FOUND", 404)
-    elif kind == "create_tree":
+    elif kind == "create_tree" and payload["project_id"] != CHATS:
+        require_project(payload["project_id"])
         d.one("select id from projects where id=?", payload["project_id"])
     elif kind == "move_tree":
         for key_name in ("source_project_id", "target_project_id"):
+            if key_name == "target_project_id" and payload[key_name] in GROUPS:
+                continue
             d.one("select id from projects where id=?", payload[key_name])
     if kind == "create_tree":
         payload["contract_version"] = 2
@@ -308,7 +347,10 @@ def execute(
         case "create_project" | "rename_project":
             target = project_title(d, target, payload["title"])
         case "project_order":
-            current = d.rows("select id from projects where state='active' order by id")
+            current = d.rows(
+                "select id from projects where state='active' and id not in (?,?) order by id",
+                *GROUPS,
+            )
             require(
                 [p["id"] for p in current] == sorted(payload["project_ids"]),
                 "INVALID_ORDER",
@@ -320,7 +362,7 @@ def execute(
         case "rename_tree":
             records.rename(d, "trees", target, **payload)
         case "move_tree":
-            move(d, target, payload, match)
+            isolation = move(d, jobs, target, payload, match)
         case "restore_project":
             require(
                 d.get("projects", target)["state"] == "archived",
@@ -401,12 +443,21 @@ def register(router, jobs, wake, *, branch_sync=True):
     @router.get("/trees", response_model=c.Trees)
     async def get_trees(project_id: str):
         def read(d):
-            active(d, project_id)
+            if project_id != CHATS:
+                require_project(project_id)
+                active(d, project_id)
             trees = records.summaries(d, project_id, jobs.pending)
+            draft = None
+            if project_id == CHATS and trees:
+                blank = draft_id(d)
+                draft = next((t for t in trees if t["id"] == blank), None)
+                if draft:
+                    trees.remove(draft)
             return dict(
                 **records.snapshot(d),
                 project_id=project_id,
                 trees=trees,
+                chat_draft=draft,
                 root_child_draft_tree_ids=(
                     drafts.roots_with_child_drafts(d, project_id) if trees else []
                 ),

@@ -6,6 +6,7 @@ import {
   type HarnessSectionName,
 } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
+import { CHATS } from '@/engine/catalog';
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
@@ -98,7 +99,7 @@ const allItems = [
   { id: 'security', label: '安全', icon: ShieldCheck },
   { id: 'audit', label: '安全日志', icon: ListChecks },
   { id: 'public', label: '公网访问', icon: Globe },
-  { id: 'archive', label: '已归档项目', icon: ArchiveRestore },
+  { id: 'archive', label: '已归档项目和聊天', icon: ArchiveRestore },
   { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
@@ -885,17 +886,18 @@ async function handleConfirmRestore() {
         />
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <p class="text-xs text-[var(--text-secondary)]">
-            归档项目会一直保留。恢复后即可在侧栏切换到该项目。
+            归档的项目和聊天会一直保留。恢复后可在左侧栏重新打开。
           </p>
-          <div v-if="directory.archiveLoading && !directory.archived.length" aria-busy="true">
+          <div v-if="directory.archiveLoading && !directory.archived.length && !directory.archivedChats.length" aria-busy="true">
             <ContentSkeleton />
           </div>
           <p
-            v-else-if="!directory.archiveUnavailable && !directory.archived.length"
+            v-else-if="!directory.archiveUnavailable && !directory.archived.length && !directory.archivedChats.length"
             class="text-sm text-[var(--text-muted)]"
           >
-            暂无已归档项目
+            暂无已归档项目和聊天
           </p>
+          <h3 v-if="directory.archived.length" class="text-sm font-medium">项目</h3>
           <div
             v-for="p in directory.archived"
             :key="p.id"
@@ -916,6 +918,15 @@ async function handleConfirmRestore() {
               @click="actions?.project('delete', p)"
               >删除</Button
             >
+          </div>
+          <h3 v-if="directory.archivedChats.length" class="text-sm font-medium">聊天</h3>
+          <div
+            v-for="chat in directory.archivedChats"
+            :key="chat.id"
+            class="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 text-sm"
+          >
+            <p class="min-w-0 flex-1 truncate" :title="chat.title">{{ chat.title }}</p>
+            <Button size="sm" variant="outline" @click="actions?.moveChat(chat, CHATS)">恢复</Button>
           </div>
         </section>
         <!-- 数据备份与恢复 -->

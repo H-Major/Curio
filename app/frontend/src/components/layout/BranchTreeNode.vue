@@ -2,6 +2,7 @@
 import { computed, inject } from 'vue';
 import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
+import { CHATS } from '@/engine/catalog';
 import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -26,6 +27,9 @@ const navigation = useNavigation();
 const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore();
 const projects = useProjectStore();
+const chat = computed(
+  () => !props.depth && treeStore.summaries[props.node.tree_id]?.project_id === CHATS,
+);
 const actions = inject<{
   openChild: (tree: string, parent: string, id: string) => void;
 } | null>('workspaceActions', null);
@@ -144,9 +148,10 @@ function selectNode() {
         type="button"
         class="flex min-w-[72px] flex-1 items-center gap-2 text-left [contain:inline-size]"
         :aria-current="isActive ? 'page' : undefined"
+        :aria-expanded="chat && hasChildren ? expanded : undefined"
       >
         <!-- 根会话留出文件夹列，名称与项目名对齐。 -->
-        <span v-if="!depth" class="w-[18px] shrink-0" aria-hidden="true" />
+        <span v-if="!depth && !chat" class="w-[18px] shrink-0" aria-hidden="true" />
         <Tooltip :text="node.title" position="right" content-class="text-sm" class="min-w-0 flex-1">
           <SidebarTitle>{{ node.title }}</SidebarTitle>
         </Tooltip>
@@ -170,7 +175,7 @@ function selectNode() {
         />
       </button>
       <button
-        v-if="hasChildren"
+        v-if="hasChildren && !chat"
         type="button"
         class="inline-flex size-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
         :class="{ 'order-first mr-0.5': depth }"

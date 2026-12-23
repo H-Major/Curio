@@ -1,6 +1,7 @@
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
 import { getApiClient } from '@/api/transport';
+import { CHATS } from '@/engine/catalog';
 import { useProjectStore } from '@/stores/project';
 import { useTreeStore } from '@/stores/tree';
 import type { BranchDetail, ResponseVerbosity } from '@/types/api';
@@ -94,13 +95,13 @@ export function useSessionOpening(
     action?: HomeAction,
   ) {
     const directory = useProjectStore();
-    if (!directory.libraryId || !directory.projects.some(p => p.id === project)) return;
+    if (!directory.libraryId || !directory.hasGroup(project)) return;
     if (action && directory.currentId !== project) return;
     if (visible.value && visible.value !== project) hideSession();
     const prior = sessions.value[project];
     if (prior && !retry) {
       if (action) {
-        pushToast('请先点击这个项目旁的「＋」处理上次的输入。', { variant: 'warning' });
+        pushToast(project === CHATS ? '请先点击「新聊天」处理上次的输入。' : '请先点击这个项目旁的「＋」处理上次的输入。', { variant: 'warning' });
         return;
       }
       visible.value = project;
@@ -160,8 +161,9 @@ export function useSessionOpening(
     const directory = useProjectStore();
     const tree = item.tree && useTreeStore().summaries[item.tree];
     return (
-      retained(item) && directory.current?.id === item.project &&
+      retained(item) && directory.currentId === item.project && directory.hasGroup(item.project) &&
       !!tree && tree.project_id === item.project && tree.root_branch_id === id &&
+      (item.project !== CHATS || directory.chatDraftId === tree.id) &&
       directory.order[item.project]?.includes(tree.id) && available(id)
     );
   }

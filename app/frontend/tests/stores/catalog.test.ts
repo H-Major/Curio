@@ -164,7 +164,9 @@ it('initializes persisted manual lists once using drafts and keeps later activit
 });
 
 it('rounds to the smallest batch and rejects corrupt device limits', () => {
-  expect([0, 1, 6, 7, 12, 13].map(listLimit)).toEqual([6, 6, 6, 12, 12, 18]);
+  expect([0, 1, 6, 7, 12, 13].map((n) => listLimit(n))).toEqual([6, 6, 6, 12, 12, 18]);
+  expect([0, 10, 11, 21].map((n) => listLimit(n, 'chats'))).toEqual([10, 10, 20, 30]);
+  expect(listState({ open: false, limit: 12 }, true, 'chats')).toEqual({ open: true, limit: 10 });
   for (const limit of [-6, 0, 7, '12', Infinity])
     expect(listState({ open: 'no', limit })).toEqual({ open: false, limit: 6 });
 });

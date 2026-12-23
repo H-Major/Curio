@@ -774,6 +774,11 @@ export function useChildDrafts(deps: {
     },
     live,
     editable,
+    async flushForArchive(parents: Set<string>) {
+      const drafts = [...sessions.values()].filter((s) => parents.has(s.parentBranchId));
+      await Promise.all(drafts.map((s) => flushChildDraftSync(s)));
+      return drafts.every((s) => !live(s) || (!s.hasUnsyncedText && !s.conflict));
+    },
     change,
     removeParents,
     refreshSources,

@@ -1415,6 +1415,19 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   // ============================================================================
+  async function flushTreeDrafts(treeId: string) {
+    const ids = useTreeStore().treeDetailsById[treeId]?.branches.map((b) => b.id) ?? [];
+    const [childrenSaved] = await Promise.all([
+      children.flushForArchive(new Set(ids)),
+      ...ids.map(flushQuestionDraftSync),
+    ]);
+    const pending = ids.some((id) => {
+      const slot = questionDraftsByBranch.value[id];
+      return slot && (slot.hasUnsyncedText || slot.hasUnsyncedFocus || slot.conflict !== undefined);
+    });
+    if (pending || !childrenSaved) throw new Error('草稿尚未保存，请先处理草稿再归档。');
+  }
+
   function removeDeletedBranches(branchIds: string[]): void {
     const deletedSet = new Set(branchIds);
     openings.removeSessions(branchIds);
@@ -1621,6 +1634,7 @@ export const useBranchStore = defineStore('branch', () => {
     submitQuestion,
     regenerateTurn,
     retryRun,
+    flushTreeDrafts,
     removeDeletedBranches,
     resetAll,
   };

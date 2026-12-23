@@ -4,6 +4,7 @@ import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import type { OpeningSession } from '@/composables/useSessionOpening';
+import { CHATS } from '@/engine/catalog';
 import { useBranchStore, useSettingsStore, useProjectStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
@@ -22,7 +23,11 @@ const settings = useSettingsStore();
 const input = ref<InstanceType<typeof ComposerWriting>>();
 const item = computed(() => props.session);
 const projects = useProjectStore();
-const title = computed(() => projects.projects.find((p) => p.id === item.value.project)?.title);
+const title = computed(() =>
+  item.value.project === CHATS
+    ? '新聊天'
+    : projects.projects.find((p) => p.id === item.value.project)?.title,
+);
 const text = computed({
   get: () => item.value.text,
   set: (value: string) => {

@@ -8,6 +8,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import records
+from chat_groups import GROUPS, require_project
 from db import ACTIVE, now, require, uid
 
 
@@ -25,9 +26,16 @@ def pending(d):
     )
 
 
+def active_projects(d):
+    return d.value(
+        "select count(*) from projects where state='active' and id not in (?,?)",
+        *GROUPS,
+    )
+
+
 def validate(d):
     require(
-        d.value("select count(*) from projects where state='active'")
+        active_projects(d)
         and not d.value("""
         select 1 from catalog_operations o left join projects p on p.id=o.project_id
         left join trees t on t.id=o.target_id and t.project_id=p.id
@@ -76,6 +84,7 @@ def impact(d, action, target):
     tree = records.require_tree(d, target) if action == "delete_tree" else {}
     tid = tree.get("id")
     pid = tree.get("project_id", target)
+    require_project(pid)
     p = d.get("projects", pid)
     require(
         p["state"] == ("archived" if action == "delete_project" else "active"),
@@ -208,7 +217,7 @@ def confirm(d, jobs, kind, target, expected, revision):
     position = d.get("trees" if tid else "projects", target)["position"]
     if kind == "archive_project":
         require(
-            d.value("select count(*) from projects where state='active'") > 1,
+            active_projects(d) > 1,
             "LAST_ACTIVE_PROJECT",
         )
         d.update("projects", pid, state="archived", archived_at=ts, updated_at=ts)

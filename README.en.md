@@ -37,6 +37,7 @@ Curio runs on one computer (the "service computer"). Use it on your own, or invi
 
 ## Features
 
+- **Chats and projects** — Start a chat without choosing a project. Return to your draft with New chat. A conversation appears under Chats once your first question is accepted. Use its menu to rename it, archive it or move the whole conversation into a project. Restore archived chats in Settings.
 - **Tree conversations**: Select any passage in a reply (text, code, math or Mermaid diagrams) or a whole reply to start a branch. The source is highlighted, and one click jumps back and forth. Each branch inherits only its own path and is compressed automatically when it grows too long. Ask in several branches at once, with stop, resend and regenerate.
 - **Side-by-side view and tree overview**: On desktop, view the parent conversation and the current branch side by side, and keep asking in the parent without losing your place. The overview shows the whole tree at a glance; click to jump anywhere.
 - **Multi-user system**: For personal use, just create one administrator account. To share, the administrator sends an invitation code. Each person's projects, conversations, drafts, files, backups and AI connections are fully separate. Administrators manage users and global settings but cannot see anyone else's workspace.

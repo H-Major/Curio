@@ -9,6 +9,7 @@ import {
   GitBranch,
   PanelLeft,
   Plus,
+  SquarePen,
   X,
 } from 'lucide-vue-next';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
@@ -60,8 +61,20 @@ function changeHarness(id: string) {
   if (id !== harness.value.icon_key) model.value = demoHarness(id).models[0];
 }
 
-const root = ref(thread('search', search, model.value));
-const children = ref([thread('debounce', debounce, model.value, debounceAnchor)]);
+// The guided demo keeps one independent example in each group.
+function example() {
+  return {
+    root: thread('search', search, model.value),
+    children: [thread('debounce', debounce, model.value, debounceAnchor)],
+  };
+}
+const project = ref(example());
+const chat = ref(example());
+const hasChat = ref(false);
+const standalone = ref(false);
+const conversation = computed(() => (standalone.value ? chat.value : project.value));
+const root = computed(() => conversation.value.root);
+const children = computed(() => conversation.value.children);
 const current = ref(children.value[0]);
 const composing = ref(false);
 const filled = ref(false);
@@ -76,7 +89,8 @@ const prompt = computed(() =>
   composing.value ? current.value.content.prompt : current.value.content.next.prompt,
 );
 
-function select(item: ExampleThread, draft = false) {
+function select(item: ExampleThread, draft = false, inChat = standalone.value) {
+  standalone.value = inChat;
   current.value = item;
   composing.value = draft;
   filled.value = draft;
@@ -84,7 +98,7 @@ function select(item: ExampleThread, draft = false) {
   model.value = item.followUpModel ?? item.model;
   panel.value = undefined;
   drawer.value = false;
-  if (item.anchor) expanded.value = true;
+  if (item.anchor && !inChat) expanded.value = true;
 }
 function selectBranch(id: string) {
   select(children.value.find((item) => item.node.id === id) ?? root.value);
@@ -102,9 +116,10 @@ function send() {
   current.value.model = model.value;
   if (child.value) {
     // Replaying the guided question keeps a single entry in the example sidebar.
-    children.value = [children.value[0], current.value];
+    conversation.value.children = [children.value[0], current.value];
   } else {
-    root.value = current.value;
+    if (standalone.value) hasChat.value = true;
+    conversation.value.root = current.value;
   }
   select(current.value);
 }
@@ -136,6 +151,13 @@ function showSettings() {
           <component :is="mobile ? X : PanelLeft" :size="19" />
         </button>
       </div>
+      <button
+        class="row mb-2"
+        :aria-pressed="standalone && composing && !child"
+        @click="select(thread('search', { ...search, title: '给搜索框加防抖' }, model), true, true)"
+      >
+        <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />新聊天
+      </button>
       <div class="sidebar-row flex items-center text-[var(--text-secondary)]">
         <button
           class="row min-w-0 flex-1"
@@ -144,68 +166,101 @@ function showSettings() {
         >
           <span class="inline-flex items-center gap-1">
             项目
-            <component :is="showProjects ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
+            <component
+              :is="showProjects ? ChevronDown : ChevronRight"
+              :size="16"
+              aria-hidden="true"
+            />
           </span>
         </button>
         <button class="sidebar-action" aria-label="新建项目" @click="panel = 'project'">
           <Plus :size="18" />
         </button>
       </div>
-      <div v-if="showProjects" class="min-h-0 overflow-y-auto">
-        <div class="sidebar-row flex items-center">
-          <button
-            class="row min-w-0 flex-1"
-            :aria-expanded="showThreads"
-            @click="showThreads = !showThreads"
-          >
-            <component
-              :is="showThreads ? FolderOpen : Folder"
-              :size="18"
-              :stroke-width="1.7"
-              class="shrink-0"
-              aria-hidden="true"
-            />
-            <SidebarTitle>默认项目</SidebarTitle>
-          </button>
-          <button
-            class="sidebar-action"
-            aria-label="在默认项目中新建会话"
-            @click="
-              showThreads = true;
-              select(thread('search', search, model), true);
-            "
-          >
-            <Plus :size="17" />
-          </button>
-        </div>
-        <div v-if="showThreads">
-          <div class="flex items-center rounded-[10px]" :class="{ active: !child && !composing }">
-            <button class="row min-w-0 flex-1" @click="select(root)">
-              <span class="w-[18px] shrink-0" aria-hidden="true" />
-              <SidebarTitle>{{ root.node.title }}</SidebarTitle>
+      <div class="min-h-0 overflow-y-auto">
+        <template v-if="showProjects">
+          <div class="sidebar-row flex items-center">
+            <button
+              class="row min-w-0 flex-1"
+              :aria-expanded="showThreads"
+              @click="showThreads = !showThreads"
+            >
+              <component
+                :is="showThreads ? FolderOpen : Folder"
+                :size="18"
+                :stroke-width="1.7"
+                class="shrink-0"
+                aria-hidden="true"
+              />
+              <SidebarTitle>默认项目</SidebarTitle>
             </button>
             <button
-              class="grid size-8 place-items-center"
-              aria-label="显示下级分支"
-              :aria-expanded="expanded"
-              @click="expanded = !expanded"
+              class="sidebar-action"
+              aria-label="在默认项目中新建会话"
+              @click="
+                showThreads = true;
+                select(thread('search', search, model), true, false);
+              "
             >
-              <component :is="expanded ? ChevronDown : ChevronRight" :size="15" />
+              <Plus :size="17" />
             </button>
           </div>
-          <div v-if="expanded" class="pl-4">
-            <button
-              v-for="item in children"
-              :key="item.node.id"
-              class="row"
-              :aria-pressed="!composing && item.node.id === current.node.id"
-              @click="select(item)"
+          <div v-if="showThreads">
+            <div
+              class="flex items-center rounded-[10px]"
+              :class="{ active: !standalone && !child && !composing }"
             >
-              <span class="size-1.5 rounded-full bg-white/40"></span>
-              <SidebarTitle>{{ item.node.title }}</SidebarTitle>
-            </button>
-            <div v-if="composing && child" class="row active"><GitBranch :size="15" />新建分支</div>
+              <button class="row min-w-0 flex-1" @click="select(project.root, false, false)">
+                <span class="w-[18px] shrink-0" aria-hidden="true" />
+                <SidebarTitle>{{ project.root.node.title }}</SidebarTitle>
+              </button>
+              <button
+                class="grid size-8 place-items-center"
+                aria-label="显示下级分支"
+                :aria-expanded="expanded"
+                @click="expanded = !expanded"
+              >
+                <component :is="expanded ? ChevronDown : ChevronRight" :size="15" />
+              </button>
+            </div>
+            <div v-if="expanded" class="pl-4">
+              <button
+                v-for="item in project.children"
+                :key="item.node.id"
+                class="row"
+                :aria-pressed="!standalone && !composing && item.node.id === current.node.id"
+                @click="select(item, false, false)"
+              >
+                <span class="size-1.5 rounded-full bg-white/40"></span>
+                <SidebarTitle>{{ item.node.title }}</SidebarTitle>
+              </button>
+              <div v-if="!standalone && composing && child" class="row active">
+                <GitBranch :size="15" />新建分支
+              </div>
+            </div>
           </div>
+        </template>
+        <h3 class="mt-2 flex h-9 items-center px-2 text-[var(--text-secondary)]">聊天</h3>
+        <button
+          v-if="hasChat"
+          class="row"
+          :aria-pressed="standalone && !composing && !child"
+          @click="select(chat.root, false, true)"
+        >
+          <SidebarTitle>{{ chat.root.node.title }}</SidebarTitle>
+        </button>
+        <div v-if="standalone && hasChat && (child || !composing)" class="pl-4">
+          <button
+            v-for="item in chat.children"
+            :key="item.node.id"
+            class="row"
+            :aria-pressed="!composing && item.node.id === current.node.id"
+            @click="select(item)"
+          >
+            <span class="size-1.5 rounded-full bg-white/40"></span>
+            <SidebarTitle>{{ item.node.title }}</SidebarTitle>
+          </button>
+          <div v-if="composing && child" class="row active"><GitBranch :size="15" />新建分支</div>
         </div>
       </div>
       <div class="mt-auto flex">

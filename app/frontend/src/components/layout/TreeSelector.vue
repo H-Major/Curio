@@ -10,7 +10,9 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  SquarePen,
 } from 'lucide-vue-next';
+import { CHATS } from '@/engine/catalog';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { vNodeMenu } from '@/composables/nodeMenu';
 import { useCatalogActions } from '@/composables/useCatalogActions';
@@ -44,6 +46,12 @@ const pending = computed(() => {
   const session = branches.activeSession;
   return session && !session.error && session.state !== 'merge' ? session.project : undefined;
 });
+const newChatActive = computed(() =>
+  branches.activeSession
+    ? branches.activeSession.project === CHATS
+    : projects.currentId === CHATS &&
+      (!trees.currentTreeId || trees.currentTreeId === projects.chatDraftId),
+);
 function openMenu(project: Project, event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   menu.value = { id: project.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom };
@@ -81,6 +89,27 @@ watch(
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col px-2 pt-1 text-sm">
+    <button
+      id="new-chat"
+      type="button"
+      class="mb-2 flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-1.5 text-left font-medium"
+      :class="
+        newChatActive
+          ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+          : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]'
+      "
+      :aria-current="newChatActive ? 'page' : undefined"
+      :disabled="!projects.libraryId"
+      @click="emit('create-tree', CHATS)"
+    >
+      <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
+      新聊天
+      <span
+        v-if="pending === CHATS"
+        aria-label="正在打开"
+        class="ml-auto size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
+      />
+    </button>
     <div
       class="sidebar-row flex h-9 shrink-0 items-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
     >
@@ -106,10 +135,9 @@ watch(
       </button>
     </div>
     <div
-      v-if="outer.open"
       ref="viewport"
       class="branch-tree min-h-0 flex-1 space-y-0.5 overflow-auto pb-4"
-      aria-label="项目和会话"
+      aria-label="项目和聊天"
     >
       <section v-for="p in visible" :key="p.id" :data-project-id="p.id">
         <div
@@ -172,7 +200,23 @@ watch(
           @delete="emit('delete', $event)"
         />
       </section>
-      <SidebarListActions :state="outer" :count="projects.projects.length" />
+      <SidebarListActions v-if="outer.open" :state="outer" :count="projects.projects.length" />
+      <section aria-labelledby="chats-heading" class="pt-2">
+        <h2
+          id="chats-heading"
+          tabindex="-1"
+          class="flex h-9 items-center pl-1.5 font-medium text-[var(--text-secondary)]"
+        >
+          聊天
+        </h2>
+        <BranchTree
+          v-if="projects.hasChats || projects.order[CHATS]?.length"
+          :active-branch-id="activeBranchId"
+          @select="emit('select', $event)"
+          @rename="emit('rename', $event)"
+          @delete="emit('delete', $event)"
+        />
+      </section>
     </div>
     <Teleport to="body">
       <SidebarMenu

@@ -1,4 +1,5 @@
 import { historicalLocation, MockBranchSync } from './branchSync';
+import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
 import {mockAccount, mockHarness} from './accountHarness';
 import {
   count,
@@ -1430,8 +1431,8 @@ export class MockCurioServer {
     const title = req.title.trim();
     if (!title) failure('VALIDATION_ERROR');
     const now = nowIso();
-    const treeId = `tree-${generateUuid().slice(0, 8)}`;
-    const rootBranchId = `b-${generateUuid().slice(0, 8)}`;
+    const treeId = generateUuid();
+    const rootBranchId = generateUuid();
 
     const harness = req.harness_id;
     const settings = this.state.settings;
@@ -1552,17 +1553,28 @@ export class MockCurioServer {
           ...snapshot(this.state),
           branchSync: this.branchSync && state === 'active',
           projects,
+          has_chats: !!c.order[CHATS]?.length,
+          archived_chats: state === 'archived'
+            ? (c.order[ARCHIVED_CHATS] ?? []).map((tid) => {
+                const { id, title, revision } = this.state.trees[tid].summary;
+                return { id, title, revision };
+              })
+            : [],
           operations: structuredClone(c.ops),
           pending_delete_count: c.ops.filter((o) => o.kind !== 'archive_project').length,
         };
       },
       listTrees: async (pid) => {
         this.sweepCatalog();
-        getProject(this.state, pid);
+        if (pid !== CHATS) getProject(this.state, pid);
         const trees = roots(this.state, pid);
+        const blank = pid === CHATS
+          ? trees.findIndex((tree) => !this.state.branches[tree.root_branch_id].turns.length)
+          : -1;
+        const chat_draft = blank < 0 ? null : trees.splice(blank, 1)[0];
         const parents = new Set(Object.values(this.state.drafts).filter(visibleChild).map((d) => d.branch_id));
         return {
-          ...snapshot(this.state), project_id: pid, trees,
+          ...snapshot(this.state), project_id: pid, trees, chat_draft,
           root_child_draft_tree_ids: trees.filter((t) => parents.has(t.root_branch_id)).map((t) => t.id),
         };
       },
@@ -1594,9 +1606,9 @@ export class MockCurioServer {
           const prev = old.value;
           const owner =
             c.projects.find((x) => x.id === prev.project?.id && x.state === 'active') ?? null;
-          const pid = prev.tree && s.trees[prev.tree.id]?.summary.project_id;
+          const pid = s.trees[prev.target_id]?.summary.project_id;
           const tree =
-            pid && c.projects.some((x) => x.id === pid && x.state === 'active')
+            pid && (pid === CHATS || c.projects.some((x) => x.id === pid && x.state === 'active'))
               ? (roots(s, pid).find((x) => x.id === prev.target_id) ?? null)
               : null;
           const operation =
@@ -1651,11 +1663,15 @@ export class MockCurioServer {
             break;
           }
           case 'create_tree':
-            getProject(s, action.body.project_id);
+            if (action.body.project_id === CHATS) {
+              if (!action.body.reuse_blank) failure('VALIDATION_ERROR');
+              c.order[CHATS] ??= [];
+            } else getProject(s, action.body.project_id);
             if (action.body.reuse_blank) {
               if (!['新建对话', '新建会话'].includes(action.body.title)) failure('VALIDATION_ERROR');
               const blank = roots(s, action.body.project_id).find(
-                (tree) => ['新建对话', '新建会话'].includes(tree.title) && !s.branches[tree.root_branch_id].turns.length,
+                (tree) => (tree.project_id === CHATS || ['新建对话', '新建会话'].includes(tree.title)) &&
+                  !s.branches[tree.root_branch_id].turns.length,
               );
               if (blank) {
                 t = blank;
@@ -1669,7 +1685,10 @@ export class MockCurioServer {
             break;
           case 'rename_tree':
           case 'move_tree': {
-            t = getTree(s, action.id).summary;
+            if (action.kind === 'move_tree' && action.from === ARCHIVED_CHATS && action.to === CHATS) {
+              t = s.trees[action.id]?.summary;
+              if (!t || t.project_id !== ARCHIVED_CHATS) failure('NOT_FOUND');
+            } else t = getTree(s, action.id).summary;
             if (
               t.revision !== (action.kind === 'move_tree' ? action.revision : action.body.revision)
             )
@@ -1677,9 +1696,14 @@ export class MockCurioServer {
             if (action.kind === 'rename_tree') {
               s.branches[t.root_branch_id].title = t.title = action.body.title.trim();
             } else {
-              getProject(s, action.to);
               if (t.project_id !== action.from || action.from === action.to)
                 failure('INVALID_PROJECT_STATE');
+              if (action.from === CHATS && !s.branches[t.root_branch_id].turns.length)
+                failure('INVALID_PROJECT_STATE');
+              if (action.from === CHATS && action.to === ARCHIVED_CHATS) {
+                c.order[ARCHIVED_CHATS] ??= [];
+                this.freezeTree(action.id, false);
+              } else if (action.from !== ARCHIVED_CHATS) getProject(s, action.to);
               c.order[action.from] = c.order[action.from].filter((id) => id !== action.id);
               c.order[action.to].unshift(action.id);
               t.project_id = action.to;
@@ -1754,7 +1778,8 @@ export class MockCurioServer {
             tree_ids: t ? [t.id] : op?.kind === 'delete_tree' ? [op.target_id] : [],
           });
         }
-        const tree = t ? (roots(s, t.project_id).find((x) => x.id === t?.id) ?? null) : null;
+        const tree = t && t.project_id !== ARCHIVED_CHATS
+          ? (roots(s, t.project_id).find((x) => x.id === t?.id) ?? null) : null;
         const value = {
           ...snapshot(s),
           replayed: false,
@@ -2163,7 +2188,7 @@ export class MockCurioServer {
           }
 
           const now = nowIso();
-          const newBranchId = `b-${generateUuid().slice(0, 8)}`;
+          const newBranchId = generateUuid();
           const newAnchorId = `anc-${generateUuid().slice(0, 8)}`;
           const qMsgId = `m-${generateUuid().slice(0, 8)}`;
           const qVerId = `vq-${generateUuid().slice(0, 8)}`;
@@ -2457,7 +2482,6 @@ export class MockCurioServer {
             this.simulateTitle(branch.id, req.question);
           }
         }
-        this.markTreeUsed(branch.id, renamed);
         branch.turns.push({
           question_message_id: qMsgId,
           question_version_id: qVerId,
@@ -2466,6 +2490,7 @@ export class MockCurioServer {
           active_answer_version_id: aVerId,
           answer_version_ids: [aVerId],
         });
+        this.markTreeUsed(branch.id, renamed || (firstRoot && this.state.trees[branch.tree_id].summary.project_id === CHATS));
 
         const run = this.startRunSimulation({
           branch,

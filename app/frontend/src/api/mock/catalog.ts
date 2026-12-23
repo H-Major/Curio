@@ -11,6 +11,7 @@ import type {
 } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from '@/api/errors';
 import { generateUuid } from '@/lib/utils';
+import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
 import { anchorTextFromMarkdown } from '@/engine/textModel';
 import { buildQuestionFilesDto } from './mockAttachments';
 import { type MockDbState, buildBranchNodeSummary } from './seedData';
@@ -140,7 +141,8 @@ export function getProject(s: MockDbState, id: string, archived = false) {
 export function getTree(s: MockDbState, id: string) {
   const tree = s.trees[id];
   if (!tree) failure('NOT_FOUND');
-  getProject(s, tree.summary.project_id);
+  if (tree.summary.project_id === ARCHIVED_CHATS) failure('PROJECT_ARCHIVED');
+  if (tree.summary.project_id !== CHATS) getProject(s, tree.summary.project_id);
   if (directory(s).ops.some((o) => o.kind === 'delete_tree' && o.target_id === id))
     failure('PENDING_DELETE');
   return tree;

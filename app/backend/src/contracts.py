@@ -152,8 +152,16 @@ class CatalogOperation(Contract):
     expires_at: str
 
 
+class ArchivedChat(Contract):
+    id: str
+    title: str
+    revision: int
+
+
 class Projects(CatalogSnapshot):
     projects: list[Project]
+    has_chats: bool
+    archived_chats: list[ArchivedChat]
     operations: list[CatalogOperation]
     pending_delete_count: int
 
@@ -173,6 +181,7 @@ class TreeSummary(Contract):
 class Trees(CatalogSnapshot):
     project_id: str
     trees: list[TreeSummary]
+    chat_draft: TreeSummary | None
     root_child_draft_tree_ids: list[str]
 
 

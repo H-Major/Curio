@@ -29,7 +29,7 @@ const actions = inject<{
       <span
         class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]"
         :title="projects.current?.title"
-        >{{ projects.current?.title }}</span
+        >{{ projects.current?.title ?? '新聊天' }}</span
       >
     </header>
     <FirstQuestionLayout

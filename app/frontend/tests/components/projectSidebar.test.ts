@@ -1,4 +1,4 @@
-import { flushPromises } from '@vue/test-utils';
+import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
@@ -15,6 +15,150 @@ async function add(title: string) {
   const projects = useProjectStore();
   return (await projects.command({ kind: 'create_project', title })).target_id;
 }
+
+const chatGroup = 'section[aria-labelledby="chats-heading"]';
+const chatRows = chatGroup + ' [id^="branch-row-"]';
+
+it('MP-11 keeps the draft on New chat across visits and rejection, publishing only on acceptance', async () => {
+  const { app, router, mock } = await workspace.open();
+  const input = '[data-testid="composer-section"] textarea';
+  const send = '[data-testid="composer-send-button"]';
+  const start = async () => {
+    await app.get('#new-chat').trigger('click');
+    await flushPromises();
+    expect(app.get('#new-chat').attributes('aria-current')).toBe('page');
+    expect(app.findAll(chatRows)).toHaveLength(0);
+  };
+  await start();
+  const first = router.currentRoute.value.fullPath;
+  await app.get(input).setValue('[超限] 草稿');
+  await app.get('#branch-row-b-root').trigger('click');
+  await flushPromises();
+  await start();
+  expect(router.currentRoute.value.fullPath).toBe(first);
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('[超限] 草稿');
+  await app.get(send).trigger('click');
+  await flushPromises();
+  expect(app.findAll(chatRows)).toHaveLength(0);
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('[超限] 草稿');
+  await app.get(input).setValue('独立聊天首问');
+  await app.get(send).trigger('click');
+  await vi.waitFor(() => expect(app.findAll(chatRows)).toHaveLength(1));
+  expect(app.get(chatRows + ' [aria-current="page"]').text()).toContain('独立聊天首问');
+  expect(app.get('#new-chat').attributes('aria-current')).toBeUndefined();
+  expect((await mock.api.listTrees('default')).trees).toHaveLength(2);
+  await app.get('#new-chat').trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.fullPath).not.toBe(first);
+  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('');
+  expect(app.findAll(chatRows)).toHaveLength(1);
+});
+
+async function seedChats(count: number) {
+  const projects = useProjectStore();
+  await projects.refresh();
+  for (let i = 0; i < count; i++) {
+    const { root_branch: root } = await useTreeStore().openSession('chats', 'codex');
+    await workspace.mock.api.submitQuestion(
+      root.id,
+      {
+        harness_id: 'codex',
+        question: '聊天' + i,
+        tip_version_id: null,
+        model: 'gpt-6-luna',
+        effort: 'low',
+      },
+      'seed-' + i,
+    );
+    await projects.refresh();
+  }
+}
+
+it('MP-12 pages chats 10/20/all/10 even with projects folded and a pending draft', async () => {
+  await seedChats(21);
+  await useTreeStore().openSession('chats', 'codex');
+  const { app } = await workspace.open('/app');
+  await app.get('#projects-heading').trigger('click');
+  const more = chatGroup + ' [aria-label="展开更多聊天"]';
+  const less = chatGroup + ' [aria-label="收起聊天"]';
+  expect(app.get('#chats-heading').attributes('aria-expanded')).toBeUndefined();
+  expect(app.findAll(chatRows)).toHaveLength(10);
+  expect(app.find(less).exists()).toBe(false);
+  await app.get(more).trigger('click');
+  expect(app.findAll(chatRows)).toHaveLength(20);
+  expect(app.find(less).exists()).toBe(true);
+  await app.get(more).trigger('click');
+  expect(app.findAll(chatRows)).toHaveLength(21);
+  expect(app.find(more).exists()).toBe(false);
+  await app.get(less).trigger('click');
+  expect(app.findAll(chatRows)).toHaveLength(10);
+  expect(app.get('#projects-heading').attributes('aria-expanded')).toBe('false');
+});
+
+it('MP-13 selects a neighboring chat before the unsent draft after archiving', async () => {
+  await seedChats(2);
+  const draft = await useTreeStore().openSession('chats', 'codex');
+  const { app, router } = await workspace.open('/app');
+  const archive = async (index: number) => {
+    const chat = app.findAll(chatRows)[index];
+    await chat.trigger('click');
+    await flushPromises();
+    await chat.get('[aria-haspopup="menu"]').trigger('click');
+    const menu = new DOMWrapper(document.body).findAll('[role="menuitem"]');
+    await menu.find((b) => b.text() === '归档')!.trigger('click');
+  };
+  await archive(1);
+  await vi.waitFor(() => {
+    expect(app.findAll(chatRows)).toHaveLength(1);
+    expect(app.find(chatRows + ' [aria-current="page"]').exists()).toBe(true);
+  });
+  await archive(0);
+  await vi.waitFor(() =>
+    expect(router.currentRoute.value.params.branchId).toBe(draft.root_branch.id),
+  );
+  expect(app.get('#new-chat').attributes('aria-current')).toBe('page');
+});
+
+it('MP-13 archives, restores and moves through a hover menu listing even hidden projects', async () => {
+  await seedChats(1);
+  const projects = useProjectStore();
+  for (let i = 0; i < 7; i++) await add('项目' + i);
+  const { app, mock, router } = await workspace.open('/app');
+  const body = new DOMWrapper(document.body);
+  const menu = (label: string) =>
+    body.findAll('[role="menuitem"]').find((b) => b.text() === label)!;
+  const actions = chatRows + ' [aria-haspopup="menu"]';
+  await app.get(chatRows).trigger('click');
+  await flushPromises();
+  const url = router.currentRoute.value.fullPath;
+  await app.get(actions).trigger('click');
+  expect(menu('重命名')).toBeDefined();
+  await menu('归档').trigger('click');
+  await vi.waitFor(() => expect(app.findAll(chatRows)).toHaveLength(0));
+  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/app'));
+  await projects.refreshArchive();
+  expect(projects.archivedChats).toHaveLength(1);
+  const chat = projects.archivedChats[0];
+  await projects.command({
+    kind: 'move_tree',
+    id: chat.id,
+    from: 'archived-chats',
+    to: 'chats',
+    revision: chat.revision,
+  });
+  await vi.waitFor(() => expect(app.findAll(chatRows)).toHaveLength(1));
+  await app.get(chatRows).trigger('click');
+  await flushPromises();
+  expect(app.find('[data-project-id="default"]').exists()).toBe(false);
+  await app.get(actions).trigger('click');
+  await menu('移至项目').trigger('mouseenter');
+  expect(body.findAll('[aria-label="移至项目"] [role="menuitem"]')).toHaveLength(8);
+  await menu('默认项目').trigger('click');
+  await vi.waitFor(() => expect(projects.currentId).toBe('default'));
+  expect(app.findAll(chatRows)).toHaveLength(0);
+  expect((await mock.api.listTrees('default')).trees[0].id).toBe(chat.id);
+  expect(router.currentRoute.value.fullPath).toBe(url);
+});
 
 it('MP-02/04 locates a deep link, pages each group separately and preserves focus and hidden selection', async () => {
   const projects = useProjectStore();

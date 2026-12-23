@@ -15,6 +15,7 @@ import {
   PanelLeft,
   Plus,
   Square,
+  SquarePen,
   Wifi,
 } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -46,10 +47,13 @@ const devices = [
             <img src="/favicon.svg" width="23" height="23" alt="" />Curio
             <PanelLeft class="ml-auto" :size="16" />
           </div>
+          <div><SquarePen :size="15" />新聊天</div>
           <div><span class="inline-flex items-center gap-1">项目<ChevronDown :size="14" /></span></div>
           <div class="whitespace-nowrap"><FolderOpen class="shrink-0" :size="15" />默认项目</div>
           <div><span class="w-[15px] shrink-0"></span>优化搜索</div>
           <div class="active"><span class="size-1.5 rounded-full bg-white/40"></span>请求竞态</div>
+          <div>聊天</div>
+          <div>学习计划</div>
           <div class="mt-auto">
             <span
               class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-primary-foreground)]"

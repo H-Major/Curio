@@ -1,22 +1,32 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { pageSize, type SidebarList } from '@/engine/catalog';
+import { CHATS, pageSize, type SidebarList } from '@/engine/catalog';
 import { useProjectStore } from '@/stores';
 import type { Project } from '@/types/api';
 
-const props = defineProps<{ project?: Project; state: SidebarList; count: number }>();
+const props = defineProps<{
+  project?: Project;
+  chats?: boolean;
+  state: SidebarList;
+  count: number;
+}>();
 const projects = useProjectStore();
+const group = computed(() => (props.chats ? CHATS : props.project?.id));
 const more = ref<HTMLButtonElement>();
 const less = ref<HTMLButtonElement>();
 const showMore = computed(() => props.count > props.state.limit);
-const showLess = computed(() => Math.min(props.count, props.state.limit) > pageSize);
+const showLess = computed(() => Math.min(props.count, props.state.limit) > pageSize(group.value));
 
 watch([showMore, showLess], async () => {
   const active = document.activeElement;
   if (!active || (active !== more.value && active !== less.value)) return;
   await nextTick();
   if (active.isConnected) return;
-  const headerId = props.project ? 'project-' + props.project.id : 'projects-heading';
+  const headerId = props.chats
+    ? 'chats-heading'
+    : props.project
+      ? 'project-' + props.project.id
+      : 'projects-heading';
   (more.value ?? less.value ?? document.getElementById(headerId))?.focus();
 });
 </script>
@@ -24,14 +34,17 @@ watch([showMore, showLess], async () => {
 <template>
   <div
     v-if="showMore || showLess"
-    class="flex h-9 items-center gap-4 pl-8 text-[13px] text-[var(--text-secondary)] [&_button]:h-full [&_button]:border-0 [&_button]:bg-transparent [&_button:hover]:text-[var(--text-primary)] [&_button:focus-visible]:outline-2"
+    class="flex h-9 items-center gap-4 text-[13px] text-[var(--text-secondary)] [&_button]:h-full [&_button]:border-0 [&_button]:bg-transparent [&_button:hover]:text-[var(--text-primary)] [&_button:focus-visible]:outline-2"
+    :class="chats ? 'pl-1.5' : 'pl-8'"
   >
     <button
       v-if="showMore"
       ref="more"
       type="button"
-      :aria-label="project ? '展开' + project.title + '的更多会话' : '展开更多项目'"
-      @click="projects.resizeList(true, project?.id)"
+      :aria-label="
+        chats ? '展开更多聊天' : project ? '展开' + project.title + '的更多会话' : '展开更多项目'
+      "
+      @click="projects.resizeList(true, group)"
     >
       展开更多
     </button>
@@ -39,8 +52,8 @@ watch([showMore, showLess], async () => {
       v-if="showLess"
       ref="less"
       type="button"
-      :aria-label="project ? '收起' + project.title + '的会话' : '收起项目'"
-      @click="projects.resizeList(false, project?.id)"
+      :aria-label="chats ? '收起聊天' : project ? '收起' + project.title + '的会话' : '收起项目'"
+      @click="projects.resizeList(false, group)"
     >
       收起
     </button>

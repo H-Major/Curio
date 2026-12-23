@@ -1,5 +1,5 @@
 import { inject, type InjectionKey } from 'vue';
-import type { BranchNodeSummary, Project } from '@/types/api';
+import type { ArchivedChat, BranchNodeSummary, Project } from '@/types/api';
 
 export interface CatalogActions {
   project: (
@@ -7,6 +7,7 @@ export interface CatalogActions {
     project?: Project,
   ) => void;
   move: (node: BranchNodeSummary) => void;
+  moveChat: (chat: ArchivedChat, to: string) => void;
 }
 export const catalogActionsKey: InjectionKey<CatalogActions> = Symbol('catalog-actions');
 export const useCatalogActions = () => inject(catalogActionsKey, null);

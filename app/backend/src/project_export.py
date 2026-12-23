@@ -10,6 +10,7 @@ from sqlalchemy import URL, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from chat_groups import require_project
 from contracts import AnchorRecord
 from db import Fault, Query, now, require
 from records import anchor_record, batch_question_files
@@ -161,6 +162,7 @@ def export(path, pid, destination, owner_id=None):
                     503,
                 )
             out = Output(file, budget)
+            require_project(pid)
             project = d.one("select id,title,state from projects where id=?", pid)
             state = project.pop("state")
             require(

@@ -14,6 +14,15 @@ it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整�
   const body = new DOMWrapper(document.body);
   try {
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(true);
+    const sidebar = wrapper.get('aside');
+    await sidebar
+      .findAll('button')
+      .find((b) => b.text() === '新聊天')!
+      .trigger('click');
+    expect(sidebar.text()).not.toContain('给搜索框加防抖');
+    await wrapper.get('[aria-label="发送示例问题"]').trigger('click');
+    expect(sidebar.text()).toContain('给搜索框加防抖');
+    expect(sidebar.text()).toContain('优化搜索框请求');
     await wrapper.get('[aria-label^="账号菜单"]').trigger('click');
     await wrapper.get('[role="menuitem"]').trigger('click');
     expect(body.find('[data-testid="composer-options"]').exists()).toBe(false);

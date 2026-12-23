@@ -4,7 +4,9 @@ import { defineStore } from 'pinia';
 import { getApiClient } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
+import { CHATS } from '@/engine/catalog';
 import type {
+  ArchivedChat,
   CatalogCommand,
   CatalogConditions,
   CatalogOperation,
@@ -35,6 +37,12 @@ export const useProjectStore = defineStore('project', () => {
   const device = useDevicePreferences();
   const projects = ref<Project[]>([]),
     archived = ref<Project[]>([]);
+  const archivedChats = ref<ArchivedChat[]>([]);
+  const hasChats = ref(false);
+  const chatDraftId = ref<string>();
+  function hasGroup(pid: string) {
+    return pid === CHATS || projects.value.some((p) => p.id === pid);
+  }
   const branchSync = ref(false);
   const libraryId = ref(''),
     revision = ref(0),
@@ -53,7 +61,7 @@ export const useProjectStore = defineStore('project', () => {
     rowEpoch.value[pid] = (rowEpoch.value[pid] ?? 0) + 1;
   }
   function expireLists(version?: number) {
-    for (const { id } of projects.value) {
+    for (const id of [...projects.value.map((p) => p.id), CHATS]) {
       if (version !== undefined) invalidatedAt.set(id, version);
       expireRows(id);
     }
@@ -66,7 +74,7 @@ export const useProjectStore = defineStore('project', () => {
     lists.reveal(
       pid,
       projects.value.findIndex((p) => p.id === pid) + 1,
-      tid ? (order.value[pid]?.indexOf(tid) ?? -1) + 1 : 0,
+      tid && tid !== chatDraftId.value ? (order.value[pid]?.indexOf(tid) ?? -1) + 1 : 0,
     );
   }
   const archiveOpen = ref(false),
@@ -125,7 +133,8 @@ export const useProjectStore = defineStore('project', () => {
   function remember(pid: string, position?: Position) {
     if (revoked || !device.live() || !libraryId.value) return;
     if (!currentId.value) lists.initial(pid);
-    currentId.value = memory.last = pid;
+    currentId.value = pid;
+    if (pid !== CHATS) memory.last = pid;
     if (position) {
       for (const [key, record] of Object.entries(memory.recent)) {
         if (key !== pid && record?.treeId === position.treeId) delete memory.recent[key];
@@ -149,6 +158,9 @@ export const useProjectStore = defineStore('project', () => {
     clearTimeout(timer);
     projects.value = [];
     archived.value = [];
+    archivedChats.value = [];
+    hasChats.value = false;
+    chatDraftId.value = undefined;
     operations.value = [];
     branchSync.value = false;
     currentId.value = libraryId.value = '';
@@ -216,17 +228,21 @@ export const useProjectStore = defineStore('project', () => {
       if (state === 'active') {
         branchSync.value = data.branchSync === true;
         projects.value = data.projects;
+        hasChats.value = !!data.has_chats;
         if (!notifiedRevision) notifiedRevision = data.catalog_revision;
         lists.clamp(data.projects.length);
         for (const pid of Object.keys(order.value)) {
-          if (!data.projects.some((p) => p.id === pid)) {
+          if (!hasGroup(pid)) {
             delete order.value[pid];
             rowLoaded.delete(pid);
             loadedAt.delete(pid);
             expireRows(pid);
           }
         }
-      } else archived.value = data.projects;
+      } else {
+        archived.value = data.projects;
+        archivedChats.value = data.archived_chats ?? [];
+      }
       syncOperations(data, start, seq);
       return;
     }
@@ -268,12 +284,17 @@ export const useProjectStore = defineStore('project', () => {
       if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (seq < (loaded.get(pid) ?? 0)) return tree.rootsFor(pid);
       if (epoch !== readEpoch || stamp !== (rowEpoch.value[pid] ?? 0)) {
-        if (!projects.value.some((p) => p.id === pid)) throw new Error('项目已关闭');
+        if (!hasGroup(pid)) throw new Error('项目已关闭');
         return list(pid);
       }
+      // Keep the blank root addressable by navigation and draft sync. It
+      // never consumes a visible slot or changes the rank of a published chat.
+      const rows = data.chat_draft ? [...data.trees, data.chat_draft] : data.trees;
       if (
         data.project_id !== pid ||
-        data.trees.some(
+        (data.chat_draft &&
+          (pid !== CHATS || data.trees.some((t) => t.id === data.chat_draft?.id))) ||
+        rows.some(
           (t) =>
             t.project_id !== pid ||
             t.root.tree_id !== t.id ||
@@ -288,7 +309,7 @@ export const useProjectStore = defineStore('project', () => {
       loadedAt.set(pid, data.catalog_revision);
       rowLoaded.set(pid, stamp);
       const hints = data.root_child_draft_tree_ids && new Set(data.root_child_draft_tree_ids);
-      for (const t of data.trees) {
+      for (const t of rows) {
         noteDraftRoot(t.id, hints?.has(t.id), seq);
         const from = tree.summaries[t.id]?.project_id;
         if (from && from !== pid && order.value[from]) {
@@ -296,11 +317,12 @@ export const useProjectStore = defineStore('project', () => {
           if (memory.recent[from]?.treeId === t.id) delete memory.recent[from];
         }
       }
-      order.value[pid] = data.trees.map((t) => t.id);
-      tree.cacheRoots(data.trees);
-      tree.migrateRoot(pid, data.trees);
+      if (pid === CHATS) chatDraftId.value = data.chat_draft?.id;
+      order.value[pid] = rows.map((t) => t.id);
+      tree.cacheRoots(rows);
+      tree.migrateRoot(pid, rows);
       lists.clamp(data.trees.length, pid);
-      return data.trees;
+      return rows;
     }
     throw new Error('对话列表刚有更新，请重试');
   }
@@ -365,7 +387,10 @@ export const useProjectStore = defineStore('project', () => {
     try {
       const res = await api.catalog(action, conditions);
       check(res);
-      const pid = res.tree?.project_id ?? res.operation?.project_id ?? res.project?.id;
+      const pid =
+        action.kind === 'move_tree'
+          ? action.to
+          : (res.tree?.project_id ?? res.operation?.project_id ?? res.project?.id);
       if (!res.replayed && pid)
         change = {
           ...res,
@@ -428,6 +453,10 @@ export const useProjectStore = defineStore('project', () => {
     current,
     currentId,
     projects,
+    hasGroup,
+    hasChats,
+    chatDraftId,
+    archivedChats,
     archived,
     archiveOpen,
     archiveUnavailable,

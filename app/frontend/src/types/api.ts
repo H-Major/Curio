@@ -232,10 +232,13 @@ export interface CatalogOperation {
   created_at: string;
   expires_at: string;
 }
+export type ArchivedChat = Pick<TreeSummary, 'id' | 'title' | 'revision'>;
 export interface Directory extends CatalogSnapshot {
   /** Negotiated from the successful active directory response, never persisted. */
   branchSync?: boolean;
   projects: Project[];
+  has_chats?: boolean;
+  archived_chats?: ArchivedChat[];
   operations: CatalogOperation[];
   pending_delete_count: number;
 }
@@ -279,6 +282,7 @@ export interface CatalogConditions {
 export interface TreeList extends CatalogSnapshot {
   project_id: string;
   trees: TreeSummary[];
+  chat_draft?: TreeSummary | null;
   root_child_draft_tree_ids: string[];
 }
 export interface LegacyTitles {

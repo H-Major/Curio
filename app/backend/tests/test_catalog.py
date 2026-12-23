@@ -565,6 +565,63 @@ async def test_disconnect_removes_export(tmp_path):
     assert not dest.exists()
 
 
+def test_standalone_chat_draft_archive_restore_and_move(ui):
+    def chats():
+        return ui.get("trees?project_id=chats")
+
+    body = {"project_id": "chats", "title": "新建对话", "reuse_blank": True}
+    assert not chats()["trees"] and not ui.get("projects")["has_chats"]
+    blank = ui.post("trees", body, 201)["tree"]
+    root = blank["root_branch_id"]
+    assert ui.post("trees", body, 201)["reused"]
+    assert chats()["chat_draft"] == blank and not chats()["trees"]
+    assert ui.get("projects")["has_chats"] and not ui.get("trees")
+    assert ui.http.post(
+        f"trees/{blank['id']}/move",
+        headers={**headers(ui), "If-Match": str(blank["revision"])},
+        json={"source_project_id": "chats", "target_project_id": ui.pid},
+    ).json()["code"] == "INVALID_PROJECT_STATE"
+    assert ui.http.get("projects/chats/export").status_code == 404
+    assert ui.http.get("projects/chats/impact?action=archive_project").status_code == 404
+    assert ui.http.post(
+        f"projects/{ui.pid}/archive", headers=impact(ui, ui.pid)
+    ).json()["code"] == "LAST_ACTIVE_PROJECT"
+    # A real project may have the same name. Chat activity never promotes it.
+    destination = ui.pid
+    other = add(ui, "聊天")
+    before = chats()["catalog_revision"]
+    answer = ui.ask(root, "新建对话")
+    assert chats()["catalog_revision"] > before and not chats()["chat_draft"]
+    child = ui.fork(answer, "子分支")["branch_id"]
+    next_draft = ui.post("trees", body, 201)["tree"]
+    draft = ui.post(f"branches/{next_draft['root_branch_id']}/drafts", {"kind": "question"}, 201)
+    path = "drafts/" + draft["draft_id"]
+    ui.http.patch(path, json={"question": "未发送"}, headers={
+        "If-Match": str(draft["draft_revision"]),
+    }).raise_for_status()
+    assert next_draft["id"] != blank["id"]
+    assert ids(chats()["trees"]) == [blank["id"]]
+    assert move(ui, chats()["trees"][0], "archived-chats") is None
+    assert not chats()["trees"] and chats()["chat_draft"] == next_draft
+    assert ui.http.get(f"branches/{child}").json()["code"] == "PROJECT_ARCHIVED"
+    archived = ui.get("projects?state=archived")
+    assert not archived["projects"] and ids(archived["archived_chats"]) == [blank["id"]]
+    assert ui.http.post("projects/archived-chats/restore", headers=headers(ui)).status_code == 404
+    backup = ui.post("backups", status=200)
+    ui.post("backups/" + backup["id"] + "/restore", {"confirm": True}, 200)
+    assert chats()["chat_draft"] == next_draft
+    assert ui.get(path)["question"] == "未发送"
+    assert ui.get("projects?state=archived")["archived_chats"] == archived["archived_chats"]
+    restored = move(ui, dict(archived["archived_chats"][0], project_id="archived-chats"), "chats")
+    assert restored["branch_count"] == 2 and restored["root_branch_id"] == root
+    assert not ui.get("projects?state=archived")["archived_chats"]
+    assert move(ui, restored, destination)["id"] == blank["id"]
+    assert ids(ui.get("projects")["projects"]) == [other, destination]
+    assert not chats()["trees"]
+    assert ui.get(f"trees?project_id={destination}")["trees"][0]["branch_count"] == 2
+    assert ui.branch(child)["tree_id"] == blank["id"]
+
+
 def test_blank_session_reuse_is_project_scoped_and_atomic(ui):
     pid = add(ui, "B")
     body = {"harness_id":"fake","project_id": ui.pid, "title": "新建会话", "reuse_blank": True}

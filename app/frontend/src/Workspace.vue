@@ -12,6 +12,7 @@ import RenameDialog from '@/components/modals/RenameDialog.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import { pushToast } from '@/lib/toast';
+import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
 import {
   useBranchStore,
   useRunStore,
@@ -169,7 +170,7 @@ const impactText = computed(() => {
   return (
     subject +
     (archiving.value
-      ? '归档后会保留全部对话和附件，之后可在「设置 → 已归档项目」中恢复。'
+      ? '归档后会保留全部对话和附件，之后可在「设置 → 已归档项目和聊天」中恢复。'
       : '涉及 ' +
         v.draft_count +
         ' 份草稿、' +
@@ -214,7 +215,7 @@ function openName(mode: keyof typeof labels, id = '', title = '', revision = pro
 }
 const writing = ref<InstanceType<typeof SessionWriting>>();
 function createTree(pid: string, retryCheck = false) {
-  if (!pid || busy.value || !settings.isInitialized || !projects.projects.some(p => p.id === pid)) return;
+  if (!pid || busy.value || !settings.isInitialized || !projects.hasGroup(pid)) return;
   mobileDrawerOpen.value = false;
   // A project can still own unsent text on the home page, even while reading another project.
   if (!branches.sessions[pid] && branches.homeDrafts[pid]?.text) {
@@ -276,12 +277,12 @@ watch(
 );
 watch(
   () => projects.projects,
-  (rows) => {
+  () => {
     for (const pid of Object.keys(branches.homeDrafts)) {
-      if (!rows.some((row) => row.id === pid)) delete branches.homeDrafts[pid];
+      if (!projects.hasGroup(pid)) delete branches.homeDrafts[pid];
     }
     for (const pid of Object.keys(branches.sessions)) {
-      if (!rows.some((row) => row.id === pid)) branches.forgetSession(pid);
+      if (!projects.hasGroup(pid)) branches.forgetSession(pid);
     }
   },
 );
@@ -422,15 +423,22 @@ async function confirmBranch() {
     busy.value = false;
   }
 }
-async function moveTree(to: string) {
-  const target = move.value;
+async function moveTree(to: string, target = move.value) {
   if (!target || busy.value) return;
   busy.value = true;
   try {
+    if (to === ARCHIVED_CHATS) await branches.flushTreeDrafts(target.id);
     await projects.command(
       { kind: 'move_tree', id: target.id, from: target.from, to, revision: target.revision },
-      target.version,
+      to === ARCHIVED_CHATS ? projects.revision : target.version,
     );
+    if (to === ARCHIVED_CHATS) pushToast('聊天已归档，可在「设置 → 已归档项目和聊天」中恢复');
+    else if (to === CHATS) pushToast('聊天已恢复');
+    else if (target.from === CHATS) {
+      projects.reveal(to, target.id);
+      const project = projects.projects.find((p) => p.id === to);
+      if (project) pushToast('已移至「' + project.title + '」');
+    }
   } catch (e) {
     error(e);
   } finally {
@@ -497,6 +505,16 @@ const projectAction: CatalogActions['project'] = (action, p) => {
 };
 provide(catalogActionsKey, {
   project: projectAction,
+  moveChat(chat, to) {
+    const from = to === CHATS ? ARCHIVED_CHATS : CHATS;
+    void moveTree(to, {
+      id: chat.id,
+      title: chat.title,
+      revision: chat.revision,
+      from,
+      version: projects.revision,
+    });
+  },
   move(node) {
     const t = trees.summaries[node.tree_id];
     if (!t) return;
@@ -634,7 +652,7 @@ function selectNode(id: string) {
       :description="impactText"
       :detail="
         archiving
-          ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档项目」中恢复。'
+          ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档项目和聊天」中恢复。'
           : '5 秒内可撤销，过期后将永久删除。撤销后不会自动继续已停止的回答。'
       "
       :confirm-label="archiving ? '确认归档' : '确认删除'"

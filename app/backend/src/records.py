@@ -1,5 +1,6 @@
 from functools import cached_property
 
+from chat_groups import CHATS, GROUPS
 from context import pair, selection
 from db import ACTIVE, Fault, now, require, uid
 from selectable import selectable
@@ -60,10 +61,10 @@ def error(code):
         "IMPACT_CHANGED": "要操作的内容刚发生变化，请重新确认",
         "PROJECT_ORDER_MANAGED": "项目已自动排序，请刷新页面",
         "INVALID_ORDER": "排序信息不完整，请刷新后重试",
-        "PROJECT_TITLE_TAKEN": "已经有同名项目了，请换个名字（也可以去「设置 → 已归档项目」看看）",
+        "PROJECT_TITLE_TAKEN": "已经有同名项目了，请换个名字（也可以去「设置 → 已归档项目和聊天」看看）",
         "LAST_ACTIVE_PROJECT": "至少需要保留一个使用中的项目，请先新建或恢复其他项目",
         "INVALID_PROJECT_STATE": "当前项目状态不允许这样做",
-        "PROJECT_ARCHIVED": "该项目已归档，可前往「设置 → 已归档项目」恢复",
+        "PROJECT_ARCHIVED": "该项目或聊天已归档，可前往「设置 → 已归档项目和聊天」恢复",
         "PENDING_DELETE": "内容已删除，短时间内仍可撤销",
         "PENDING_DELETIONS": "还有正在处理的删除操作，请稍等几秒再试",
         "OPERATION_CLOSED": "这个操作已经撤销或过期了",
@@ -334,7 +335,7 @@ def _promote(d, pos, project_id=None):
     if not pos:
         return False
     if project_id is None:
-        table, scope, args = "projects", "", ()
+        table, scope, args = "projects", "id not in (?,?) and ", GROUPS
     else:
         table, scope, args = "trees", "project_id=? and ", (project_id,)
     if not d.value(
@@ -359,7 +360,7 @@ def _promote(d, pos, project_id=None):
     return True
 
 
-def mark_tree_used(d, branch_id):
+def mark_tree_used(d, branch_id, *, first_root=False):
     tree = d.one(
         """select t.id,t.project_id,t.position,p.position as project_position
         from branches b join trees t on b.tree_id=t.id
@@ -368,10 +369,14 @@ def mark_tree_used(d, branch_id):
         branch_id,
     )
     pid = tree["project_id"]
-    project_changed = _promote(d, tree["project_position"])
+    project_changed = pid != CHATS and _promote(d, tree["project_position"])
     tree_changed = _promote(d, tree["position"], pid)
-    if project_changed or tree_changed:
-        d.catalog_changed([pid], [tree["id"]] if tree_changed else [])
+    # The first accepted question publishes the chat even if neither its
+    # fallback title nor its position changed.
+    if tree_changed or (first_root and pid == CHATS):
+        d.catalog_changed([pid], [tree["id"]])
+    elif project_changed:
+        d.catalog_changed([pid])
 
 
 def summaries(d, project_id, pending=(), tree_id=None):
@@ -459,7 +464,8 @@ def create(d, project_id, title, harness_id: str | None, model=None, effort=None
         next_effort=effort,
         **fields,
     )
-    _promote(d, project["position"])
+    if project_id != CHATS:
+        _promote(d, project["position"])
     d.catalog_changed([project_id], [t])
     return t
 
