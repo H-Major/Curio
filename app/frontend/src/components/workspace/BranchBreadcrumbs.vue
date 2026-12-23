@@ -185,7 +185,7 @@ onBeforeUnmount(keepOpen);
       role="menu"
       :aria-label="parent ? parent.title + ' 的下级分支' : '上级对话'"
       :data-testid="parent ? 'child-branches-popover' : 'ancestor-popover'"
-      class="absolute top-full z-30 mt-1.5 flex max-h-[min(20rem,calc(100dvh-4rem))] w-60 max-w-[calc(100vw-56px)] flex-col rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)] before:absolute before:inset-x-0 before:bottom-full before:h-1.5"
+      class="absolute top-full z-30 mt-1.5 flex max-h-[min(20rem,calc(100dvh-var(--workspace-overlay-top)))] w-60 max-w-[calc(100vw-56px)] flex-col rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)] before:absolute before:inset-x-0 before:bottom-full before:h-1.5"
       @mouseenter="keepOpen"
       @mouseleave="scheduleClose"
       @focusin="keepOpen"

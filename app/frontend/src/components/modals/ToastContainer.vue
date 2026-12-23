@@ -68,7 +68,7 @@ const toasts = useToasts();
 <style>
 /* 对话页的右下角留给发送和停止。通知放在顶栏下方，避开居中的撤销提示。 */
 body:has(.composer-box) .curio-toasts {
-  top: 4rem;
+  top: var(--workspace-overlay-top);
   bottom: auto;
   max-width: min(24rem, 100vw - 2rem);
 }

@@ -299,7 +299,7 @@ defineExpose({
 .sidebar-drawer > aside {
   --hidden-x: calc(-100% - var(--drawer-fade));
   transform: translateX(calc((1 - var(--reveal)) * var(--hidden-x)));
-  padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+  padding-block: var(--workspace-top-inset) env(safe-area-inset-bottom, 0px);
 }
 
 /* 向内重叠 1 px，避免拖动到小数像素时出现接缝。渐隐区域仍可操作遮罩。 */
@@ -334,13 +334,16 @@ defineExpose({
   }
 }
 
-/* 让 WebKit 识别整行实色顶栏，避免主屏幕网页的状态栏模糊延伸到导航控件。 */
+/* 横竖屏共用同一段顶部留白，保留完整操作区，正文从顶栏下方开始。 */
+main :deep(.workspace-header) {
+  height: calc(var(--workspace-header-height) + var(--workspace-top-inset));
+  padding-top: var(--workspace-top-inset);
+}
+
 .mobile-workspace :deep(.workspace-header) {
   position: sticky;
   top: 0;
   z-index: 10;
-  height: calc(var(--workspace-header-height) + env(safe-area-inset-top, 0px));
-  padding-top: env(safe-area-inset-top, 0px);
   background-color: var(--bg-canvas);
 }
 
@@ -360,6 +363,7 @@ defineExpose({
 
 .desktop-sidebar {
   --sidebar-fade: 1rem;
+  padding-top: var(--workspace-top-inset);
   transition: transform var(--sidebar-duration) var(--ease-standard);
 }
 

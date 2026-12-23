@@ -63,11 +63,23 @@
   --reading-line-height: 1.7;
   --reading-max-width: 768px;
   --workspace-header-height: 52px;
+  --workspace-top-inset: env(safe-area-inset-top, 0px);
+  --workspace-overlay-top: calc(var(--workspace-top-inset) + var(--workspace-header-height) + 12px);
   --composer-font-size: max(16px, var(--reading-font-size));
 
   /* 动效 */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --duration-fast: 140ms;
+}
+
+/* iPad 的系统模糊会越过安全区，Safari 标签页和主屏幕网页都可能出现。
+   顶栏图标本身距上沿至少 15px。平板窗口再避让 24px，手机横屏不加高。 */
+@supports (-webkit-touch-callout: none) {
+  @media (min-width: 500px) and (min-height: 500px) {
+    :root {
+      --workspace-top-inset: calc(env(safe-area-inset-top, 0px) + 24px);
+    }
+  }
 }
 
 :root.dark {
