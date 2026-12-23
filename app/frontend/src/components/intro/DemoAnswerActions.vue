@@ -4,7 +4,7 @@ import { Check, ChevronLeft, Copy, Ellipsis, GitBranchPlus, Info } from 'lucide-
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import Button from '@/components/ui/Button.vue';
 import { copyToClipboard } from '@/lib/utils';
-import { harnesses } from './harnesses';
+import { harnessForModel } from './harnesses';
 
 const props = defineProps<{ text: string; model: string; canBranch?: boolean }>();
 const emit = defineEmits<{ branch: [] }>();
@@ -81,7 +81,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 p-2 [&_dt]:text-[var(--text-secondary)]"
           >
             <dt>Harness</dt>
-            <dd>{{ harnesses.find((item) => item.models.includes(model))?.display_name }}</dd>
+            <dd>{{ harnessForModel(model).display_name }}</dd>
             <dt>模型</dt>
             <dd>{{ model }}</dd>
           </dl>

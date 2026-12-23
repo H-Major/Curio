@@ -3,8 +3,9 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 
 const props = defineProps<{ harnessId?: string }>();
-const settings = useSettingsStore();
-const page = computed(() => settings.harness(props.harnessId)?.catalog);
+// Static lists (including the public preview) have no account or paged catalog.
+const settings = computed(() => (props.harnessId ? useSettingsStore() : null));
+const page = computed(() => settings.value?.harness(props.harnessId)?.catalog);
 const keyword = ref('');
 const matches = ref<Set<string>>();
 const after = ref<string | null>(null);
@@ -22,13 +23,13 @@ function visible(id: string) {
 
 async function load(cursor?: string) {
   const id = props.harnessId;
-  if (!id || !page.value || busy.value) return;
+  if (!id || !settings.value || !page.value || busy.value) return;
   const request = ++sequence;
   const q = keyword.value;
   busy.value = true;
   failed.value = false;
   try {
-    const result = await settings.queryModels(
+    const result = await settings.value.queryModels(
       id,
       { q: q || undefined, cursor },
       () => request === sequence,
@@ -75,7 +76,7 @@ onScopeDispose(() => {
 <template>
   <input
     v-if="
-      page && (!page.complete || keyword || (settings.harness(harnessId)?.models.length ?? 0) > 20)
+      page && (!page.complete || keyword || (settings?.harness(harnessId)?.models.length ?? 0) > 20)
     "
     v-model="keyword"
     type="search"

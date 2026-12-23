@@ -33,7 +33,7 @@ import {
   type ExampleThread,
   type ExampleTree,
 } from './conversation';
-import { harnesses } from './harnesses';
+import { demoHarnesses } from './harnesses';
 
 const props = defineProps<{ mobile: boolean }>();
 const pinned = ref(true);
@@ -52,7 +52,7 @@ watch(
   },
 );
 
-const defaultModel = harnesses[0].models[0];
+const defaultModel = demoHarnesses[0].models[0].id;
 const verbosity = ref<ResponseVerbosity>('balanced');
 
 const trees = ref<ExampleTree[]>([
@@ -356,6 +356,7 @@ function showSettings() {
                 v-model:model="item.draft.model"
                 v-model:effort="item.draft.effort"
                 v-model:verbosity="verbosity"
+                :context-remaining="item.contextRemaining"
                 :show-model="item.draft.model !== item.history.at(-1)?.model"
                 :prompt="item.draft.filled ? item.remaining[0]?.prompt : undefined"
                 :shortcut="

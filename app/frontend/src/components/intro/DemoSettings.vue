@@ -4,7 +4,7 @@ import { ArrowLeft, Check, CircleUserRound, Cpu, PlugZap } from 'lucide-vue-next
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 import type { ResponseVerbosity } from '@/types/api';
-import { harnesses } from './harnesses';
+import { demoHarnesses } from './harnesses';
 
 defineProps<{ mobile: boolean }>();
 const emit = defineEmits<{ back: [] }>();
@@ -73,11 +73,12 @@ onMounted(() => back.value?.focus({ preventScroll: true }));
           </button>
         </template>
         <template v-else>
-          <div v-for="item in harnesses" :key="item.icon_key" class="flex gap-3 border-b py-4">
+          <div v-for="item in demoHarnesses" :key="item.icon_key" class="flex gap-3 border-b py-4">
             <HarnessIcon :harness="item.icon_key" :size="20" />
             <div>
               {{ item.display_name }}
               <p>{{ item.connection }}</p>
+              <p>{{ item.models.map((model) => model.label).join(' · ') }}</p>
             </div>
           </div>
         </template>

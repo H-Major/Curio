@@ -1,5 +1,4 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
 import { debounce, delay, search } from '@/components/intro/conversation';
@@ -31,12 +30,11 @@ it('从原文打开不同分支，双栏草稿和已发送的追问在切换设�
   }
 });
 
-it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整提问选项', async () => {
+it('介绍页独立展示设置，无需账号即可切换模型、调整提问选项和查看用量', async () => {
   const scroll = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   const wrapper = mount(DemoWorkspace, {
     attachTo: document.body,
-    global: { plugins: [createPinia()] },
     props: { mobile: false },
   });
   const body = new DOMWrapper(document.body);
@@ -60,27 +58,55 @@ it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整�
     await settings.get('button').trigger('click');
     await wrapper.setProps({ mobile: true });
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
-    await wrapper.get('[data-testid="composer-harness"]').trigger('click');
+    const tools = wrapper.get('[data-testid="composer-toggle"]');
+    async function usage() {
+      await tools.trigger('click');
+      await flushPromises();
+      const text = body.get('[data-testid="composer-tools"]').text();
+      await tools.trigger('click');
+      return text;
+    }
+    const initial = await usage();
+    expect(initial).toContain('1.05M');
+    expect(initial.match(/\d+%/g)).toEqual([
+      expect.stringMatching(/^(8\d|90)%$/),
+      expect.stringMatching(/^(8\d|90)%$/),
+    ]);
+    expect(await usage()).toBe(initial);
+    const trigger = wrapper.get('[data-testid="composer-harness"]');
+    await trigger.trigger('click');
     await flushPromises();
     const menu = body.get('[data-testid="composer-options"]');
     expect(menu.get('[data-testid="verbosity-option-detailed"]').attributes('aria-pressed')).toBe(
       'true',
     );
-    for (const [field, value, label] of [
-      ['harness', 'antigravity', 'Antigravity'],
-      ['model', 'Gemini 4 He', 'Gemini 4 He'],
-    ]) {
+    async function choose(field: 'harness' | 'model', labels: string[]) {
       await menu.get(`[data-field="${field}"]`).trigger('click');
-      if (field === 'model') expect(menu.text()).toContain('Gemini 4 Ne');
-      await menu.get(`[data-testid="${field}-option-${value}"]`).trigger('click');
-      expect(menu.get(`[data-field="${field}"]`).text()).toContain(label);
+      const options = menu.findAll('button[aria-pressed]');
+      expect(options.map((option) => option.text())).toEqual(labels);
+      await options[1].trigger('click');
+      expect(menu.get(`[data-field="${field}"]`).text()).toContain(labels[1]);
     }
-    const slider = menu.get('input[type="range"]');
-    await slider.setValue('2');
-    expect(slider.attributes('aria-valuetext')).toBe('高');
+    const slider = () => menu.get('input[type="range"]');
+    expect(slider().attributes('max')).toBe('6');
+    await slider().setValue('6');
+    expect(slider().attributes('aria-valuetext')).toContain('persistent');
+    await choose('model', ['GPT-6.3 Astra', 'GPT-6.2 Sol']);
+    expect(slider().attributes('aria-valuetext')).toContain('medium');
+    expect(slider().attributes('max')).toBe('5');
+    await slider().setValue('5');
+    expect(slider().attributes('aria-valuetext')).toContain('ultra');
+    await choose('harness', ['Codex', 'OpenCode']);
+    expect(slider().attributes('max')).toBe('3');
+    await choose('model', ['DeepSeek V4.1 Flash', 'Claude Opus 5.5']);
+    expect(slider().attributes('max')).toBe('5');
+    await slider().setValue('4');
+    expect(slider().attributes('aria-valuetext')).toContain('xhigh');
     const concise = menu.get('[data-testid="verbosity-option-concise"]');
     await concise.trigger('click');
     expect(concise.attributes('aria-pressed')).toBe('true');
+    await trigger.trigger('click');
+    expect(await usage()).toContain('1M');
   } finally {
     wrapper.unmount();
     HTMLElement.prototype.scrollIntoView = scroll;

@@ -5,25 +5,27 @@ import Button from '@/components/ui/Button.vue';
 import ComposerOptionsMenu from '@/components/workspace/ComposerOptionsMenu.vue';
 import ComposerTools from '@/components/workspace/ComposerTools.vue';
 import type { ResponseVerbosity } from '@/types/api';
-import { demoEfforts, demoHarness, harnesses } from './harnesses';
+import { demoHarness, demoHarnesses, harnessForModel } from './harnesses';
 
-defineProps<{ prompt?: string; shortcut?: string; showModel: boolean }>();
+defineProps<{ prompt?: string; shortcut?: string; showModel: boolean; contextRemaining: number }>();
 const emit = defineEmits<{ action: []; send: [] }>();
 const model = defineModel<string>('model', { required: true });
 const effort = defineModel<string | null>('effort', { required: true });
 const verbosity = defineModel<ResponseVerbosity>('verbosity', { required: true });
-const harness = computed(() => harnesses.find((item) => item.models.includes(model.value))!);
-const models = computed(() =>
-  harness.value.models.map((id) => ({
-    id,
-    label: id,
-    available: true,
-    supports_effort: true,
-    efforts: demoEfforts,
-  })),
-);
+const harness = computed(() => harnessForModel(model.value));
+const current = computed(() => harness.value.models.find((m) => m.id === model.value)!);
+
 function changeHarness(id: string) {
-  if (id !== harness.value.icon_key) model.value = demoHarness(id).models[0];
+  if (id === harness.value.icon_key) return;
+  model.value = demoHarness(id).models[0].id;
+  effort.value = null;
+}
+
+function changeModel(id: string) {
+  const next = harness.value.models.find((m) => m.id === id);
+  if (!next) return;
+  if (!next.efforts.some((level) => level.value === effort.value)) effort.value = null;
+  model.value = id;
 }
 </script>
 
@@ -33,7 +35,29 @@ function changeHarness(id: string) {
       {{ harness.display_name }} · {{ model }}
     </p>
     <div class="flex flex-wrap items-center gap-2">
-      <ComposerTools disabled attach-hint="预览不支持上传附件" />
+      <ComposerTools disabled attach-hint="预览不支持上传附件">
+        <template #context>
+          <span
+            class="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 tabular-nums"
+            :title="`模型上下文窗口 ${current.contextWindow} tokens，示例剩余容量 ${contextRemaining}%`"
+          >
+            <span
+              class="ring-meter"
+              role="progressbar"
+              aria-label="上下文窗口剩余容量"
+              :aria-valuenow="contextRemaining"
+              :style="{ '--remaining': contextRemaining + '%' }"
+            />
+            {{ current.contextWindow }} · 剩余 {{ contextRemaining }}%
+          </span>
+        </template>
+        <template #quota>
+          <span class="inline-flex gap-2 tabular-nums">
+            示例
+            <span class="font-medium text-[var(--status-success)]">{{ harness.quota }}%</span>
+          </span>
+        </template>
+      </ComposerTools>
       <p v-if="prompt" class="prompt flex-1">{{ prompt }}</p>
       <button
         v-else
@@ -46,7 +70,7 @@ function changeHarness(id: string) {
       </button>
       <div class="ml-auto flex min-w-0 items-center gap-2">
         <ComposerOptionsMenu
-          v-model:model="model"
+          :model="model"
           v-model:effort="effort"
           v-model:verbosity="verbosity"
           initialized
@@ -54,11 +78,12 @@ function changeHarness(id: string) {
           :disabled="false"
           :saving="false"
           :harness-id="harness.icon_key"
-          :harness-ids="harnesses.map((item) => item.icon_key)"
+          :harness-ids="demoHarnesses.map((item) => item.icon_key)"
           :harness-label="(id) => demoHarness(id).display_name"
           :harness-icon-key="(id) => demoHarness(id).icon_key"
-          :models="models"
+          :models="harness.models"
           @update:harness-id="changeHarness"
+          @update:model="changeModel"
         />
         <Button
           v-if="prompt"
@@ -78,6 +103,14 @@ function changeHarness(id: string) {
 .composer-surface {
   container-type: inline-size;
   font-size: var(--composer-font-size);
+}
+
+.ring-meter {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: conic-gradient(var(--status-success) var(--remaining), var(--border-default) 0);
+  mask: radial-gradient(closest-side, transparent 68%, black 75%);
 }
 
 @container (width < 28rem) {

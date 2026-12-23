@@ -1,4 +1,5 @@
 import type { BranchNodeSummary, SelectionAnchor } from '@/types/api';
+import { demoPercent } from './harnesses';
 
 interface Turn {
   prompt: string;
@@ -129,6 +130,7 @@ export const race = {
 
 export interface ExampleThread {
   node: BranchNodeSummary;
+  contextRemaining: number;
   history: (Turn & { model: string })[];
   remaining: Turn[];
   anchor?: SelectionAnchor;
@@ -164,7 +166,8 @@ export function thread(
     },
     history: topic.turns.slice(0, shown).map((turn) => ({ ...turn, model })),
     remaining: topic.turns.slice(shown),
-    draft: { model, effort: 'medium', filled: !shown },
+    contextRemaining: demoPercent(),
+    draft: { model, effort: null, filled: !shown },
     anchor: quote
       ? {
           kind: 'selection',
