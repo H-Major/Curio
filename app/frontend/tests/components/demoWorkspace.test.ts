@@ -2,6 +2,34 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
+import { debounce, delay, search } from '@/components/intro/conversation';
+
+it('从原文打开不同分支，双栏草稿和已发送的追问在切换设备时各自保留', async () => {
+  const wrapper = mount(DemoWorkspace, { props: { mobile: false } });
+  const parent = () => wrapper.get('[aria-label="上级对话面板"]');
+  const current = () => wrapper.get('[aria-label="当前对话面板"]');
+  const fill = '[aria-label="填入示例追问"]';
+  try {
+    expect(current().text()).toContain(debounce.turns[1].answer);
+    await parent().get(fill).trigger('click');
+    await parent()
+      .findAll('button')
+      .find((b) => b.text() === delay.quote)!
+      .trigger('click');
+    expect(current().get('blockquote').text()).toBe(delay.quote);
+    await current().get(fill).trigger('click');
+    await wrapper.setProps({ mobile: true });
+    expect(wrapper.find('[aria-label="上级对话面板"]').exists()).toBe(false);
+    expect(current().text()).toContain(delay.turns[2].prompt);
+    await current().get('[aria-label="发送示例问题"]').trigger('click');
+    await wrapper.setProps({ mobile: false });
+    expect(current().text()).toContain(delay.turns[2].answer);
+    expect(parent().text()).toContain(search.turns[1].prompt);
+    expect(parent().text()).not.toContain(search.turns[1].answer);
+  } finally {
+    wrapper.unmount();
+  }
+});
 
 it('介绍页独立展示设置，移动端隐藏视图切换并可逐项调整提问选项', async () => {
   const scroll = HTMLElement.prototype.scrollIntoView;

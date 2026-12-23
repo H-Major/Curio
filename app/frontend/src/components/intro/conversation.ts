@@ -1,72 +1,160 @@
 import type { BranchNodeSummary, SelectionAnchor } from '@/types/api';
 
-const code = `let timer
+interface Turn {
+  prompt: string;
+  answer: string;
+  code?: string;
+}
+
+interface Topic {
+  id: string;
+  title: string;
+  turns: Turn[];
+}
+
+export const debounce = {
+  id: 'debounce',
+  title: '防抖与节流',
+  quote: '防抖',
+  turns: [
+    {
+      prompt: '为什么用防抖，不用节流？',
+      answer: '防抖等输入停下再搜。节流让连续操作按固定间隔触发，更适合更新滚动进度。',
+    },
+    {
+      prompt: '连续输入「好奇树」呢？',
+      answer:
+        '假设每 100 毫秒输入一个字。间隔都设为 300 毫秒，防抖会搜「好奇树」，只在开头触发的节流只搜到「好」。',
+    },
+    {
+      prompt: '用拼音输入时怎么处理？',
+      answer:
+        '开始拼音输入时取消计时。组词期间跳过搜索，等用户选好汉字，再用完整的关键词启动防抖计时。',
+    },
+    {
+      prompt: '粘贴一整句话也能触发吗？',
+      answer:
+        '可以。监听输入框的 input 事件就能同时处理键入、粘贴和删除。只监听键盘事件会漏掉鼠标粘贴。',
+    },
+  ],
+};
+
+export const delay = {
+  id: 'delay',
+  title: '选择等待时间',
+  quote: '300 毫秒',
+  turns: [
+    {
+      prompt: '为什么选 300 毫秒？',
+      answer: '给下一个字留点时间。等待时间太短会多发请求，太长又会让人觉得搜索慢。',
+    },
+    {
+      prompt: '换成 200 毫秒呢？',
+      answer: '每隔 250 毫秒输入一个字，连输三个字。等 200 毫秒会搜三次，等 300 毫秒只搜一次。',
+    },
+    {
+      prompt: '按回车也要等吗？',
+      answer: '按回车表示用户已经输完了。先取消还在等待的计时器，再立即搜索，避免稍后重复请求。',
+    },
+  ],
+};
+
+// 原文、下划线、分支引文和多端示意引用相同的片段。
+export const explanation = [
+  '给搜索框加上',
+  debounce,
+  '。每次输入都重新计时，停顿 ',
+  delay,
+  ' 后再搜索。',
+];
+export const search = {
+  id: 'search',
+  title: '优化搜索框请求',
+  turns: [
+    {
+      prompt: '搜索框每输入一个字就发一次请求，怎么优化？',
+      answer: explanation.map((part) => (typeof part === 'string' ? part : part.quote)).join(''),
+      code: `let timer
 input.oninput = () => {
   clearTimeout(timer)
   timer = setTimeout(search, 300)
-}`;
+}`,
+    },
+    {
+      prompt: '清空搜索框时怎么办？',
+      answer:
+        '先取消计时，再检查输入。关键词为空时清空结果并直接返回。之前已经发出的请求也要取消，避免旧结果重新出现。',
+    },
+  ],
+};
 
-export const debounceAnchor = '防抖';
-export const search = {
-  title: '优化搜索框请求',
-  prompt: '搜索框每输入一个字就请求一次，怎么优化？',
-  answer: `给搜索函数加上${debounceAnchor}。每次输入都重新计时，等用户停顿 300 毫秒后再发起请求。`,
-  code,
-  next: {
-    prompt: '搜索框清空时呢？',
-    answer: '先取消计时，再判断输入。如果内容为空，就直接清空结果并返回，这样不会发出空请求。',
-  },
+export const checklist = {
+  id: 'checklist',
+  title: '搜索框测试清单',
+  turns: [
+    {
+      prompt: '搜索框上线前，哪些情况容易漏测？',
+      answer:
+        '试试输完马上清空、按回车立即搜索，以及慢网下快速切换关键词。分别检查列表是否清空、请求有没有重复、旧结果会不会覆盖新结果。',
+    },
+    {
+      prompt: '怎么复现旧结果覆盖新结果？',
+      answer:
+        '先搜「好」，等请求发出再搜「好奇树」。让第一条请求最后返回，确认列表仍然显示「好奇树」的结果。',
+    },
+    {
+      prompt: '手机上还要测什么？',
+      answer:
+        '试试拼音选词、粘贴和键盘上的搜索键。选词前不应搜索拼音，粘贴后应正常搜索，点搜索键后只发一次请求。',
+    },
+  ],
 };
-export const debounce = {
-  title: '防抖与节流',
-  prompt: '防抖和节流有什么区别？',
-  answer:
-    '防抖等连续操作结束后再执行一次，适合搜索框。节流在固定间隔内最多执行一次，适合滚动时更新进度。',
-  next: {
-    prompt: '能举个例子吗？',
-    answer:
-      '假设你每隔 100 毫秒输入一个字。设为 300 毫秒防抖时，只有停下来才会搜索。设为 300 毫秒节流时，连续输入期间也会定期搜索。',
-  },
-};
+
 export const race = {
+  id: 'race',
   title: '处理请求竞态',
-  prompt: '如果旧请求比新请求更晚返回呢？',
-  answer:
-    '给每次请求分配一个递增的序号。收到响应时，只有序号和最新请求一致才更新搜索结果。还可以用 AbortController 取消上一次请求。',
-  next: {
-    prompt: '怎样取消上一次请求？',
-    answer:
-      '每次输入时先调用上一个控制器的 abort()，再创建新的 AbortController，把它的 signal 传给 fetch。这样等待防抖计时结束时，旧请求就已经取消了。',
-  },
+  turns: [
+    {
+      prompt: '如果旧请求比新请求更晚返回呢？',
+      answer:
+        '给每次输入分配一个递增的序号。收到结果时，只有序号与当前输入一致才更新列表。这样先搜「好」再搜「好奇树」，旧结果也不会覆盖新结果。',
+    },
+    {
+      prompt: '怎样取消上一次请求？',
+      answer:
+        '每次输入时先调用旧控制器的 abort()，再创建新的 AbortController，把它的 signal 传给下一次 fetch。这样等待防抖计时结束时，旧请求就已经取消了。',
+    },
+  ],
 };
 
 export interface ExampleThread {
   node: BranchNodeSummary;
-  content: {
-    title: string;
-    prompt: string;
-    answer: string;
-    code?: string;
-    next: { prompt: string; answer: string };
-  };
+  history: (Turn & { model: string })[];
+  remaining: Turn[];
   anchor?: SelectionAnchor;
-  model: string;
-  followUpModel?: string;
+  draft: { model: string; effort: string | null; filled: boolean };
 }
 
-// Supply only local data to the same header and quote components as the workspace.
+export interface ExampleTree {
+  standalone: boolean;
+  root: ExampleThread;
+  children: ExampleThread[];
+  expanded: boolean;
+}
+
 export function thread(
-  id: string,
-  content: ExampleThread['content'],
+  topic: Topic,
   model: string,
+  shown = 0,
   quote?: string,
+  parent = search.id,
 ): ExampleThread {
   return {
     node: {
-      id,
-      title: content.title,
+      id: topic.id,
+      title: topic.title,
       tree_id: 'preview',
-      parent_branch_id: quote ? 'search' : null,
+      parent_branch_id: quote ? parent : null,
       depth: quote ? 1 : 0,
       source_message_version_id: quote ? 'example' : null,
       created_at: '',
@@ -74,8 +162,9 @@ export function thread(
       active_run: null,
       last_visible_status: null,
     },
-    content,
-    model,
+    history: topic.turns.slice(0, shown).map((turn) => ({ ...turn, model })),
+    remaining: topic.turns.slice(shown),
+    draft: { model, effort: 'medium', filled: !shown },
     anchor: quote
       ? {
           kind: 'selection',

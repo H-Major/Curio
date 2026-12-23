@@ -111,10 +111,10 @@ const questions = [
           多端访问
         </h2>
         <p class="mt-6 text-zinc-300">
-          在电脑上并排查看原文和分支，换到手机上接着追问。开通公网 HTTPS
-          访问后，用浏览器登录同一账号，就能继续之前的对话。
+          在电脑上选中「300 毫秒」开分支，比较两种等待时间。换到手机，接着问按下回车能不能立即搜索。
+          开通公网 HTTPS 访问后，在两台设备上登录同一账号就能继续对话。
         </p>
-        <AccessPreview @select="preview?.selectDevice($event)" />
+        <AccessPreview @select="preview?.openAccessExample($event)" />
       </section>
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">

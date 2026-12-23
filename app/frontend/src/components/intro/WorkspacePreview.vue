@@ -1,34 +1,39 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { BatteryFull, Monitor, RotateCcw, Signal, Smartphone, Wifi } from 'lucide-vue-next';
 import BrandWave from './BrandWave.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
 
-const narrow = window.matchMedia('(max-width: 700px)');
-const compact = ref(narrow.matches);
-const phone = ref(compact.value);
+const phone = ref(window.matchMedia('(width < 960px)').matches);
+const screen = ref<HTMLElement>();
+const desktopZoom = ref(1);
+let observer: ResizeObserver | undefined;
+
+// 设备选择决定布局。宿主页较窄时，按比例缩放完整的桌面预览。
+onMounted(() => {
+  if (!screen.value || typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver(([entry]) => {
+    desktopZoom.value = Math.min(1, entry.contentRect.width / 960);
+  });
+  observer.observe(screen.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
+
 const revision = ref(0);
-function selectDevice(mobile: boolean) {
+const workspace = ref<InstanceType<typeof DemoWorkspace>>();
+function openAccessExample(mobile: boolean) {
   phone.value = mobile;
+  workspace.value?.openAccessExample(mobile);
 }
-defineExpose({ selectDevice });
-function resize() {
-  compact.value = narrow.matches;
-}
-narrow.addEventListener('change', resize);
-onUnmounted(() => narrow.removeEventListener('change', resize));
+defineExpose({ openAccessExample });
 </script>
 
 <template>
   <section id="preview" class="preview" aria-label="Curio 工作区交互预览">
     <div class="toolbar">
       <div class="devices" role="group" aria-label="预览设备">
-        <button :aria-pressed="!phone" @click="selectDevice(false)">
-          <Monitor :size="16" />网页端
-        </button>
-        <button :aria-pressed="phone" @click="selectDevice(true)">
-          <Smartphone :size="16" />移动端
-        </button>
+        <button :aria-pressed="!phone" @click="phone = false"><Monitor :size="16" />网页端</button>
+        <button :aria-pressed="phone" @click="phone = true"><Smartphone :size="16" />移动端</button>
       </div>
       <button
         class="absolute right-0 justify-center min-w-9 text-sm"
@@ -43,20 +48,20 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
     <div class="stage">
       <BrandWave />
 
-      <div class="screen" :class="{ phone }">
-        <div class="display">
+      <div ref="screen" class="screen" :class="{ phone }">
+        <div class="display" :style="{ zoom: phone ? 0.75 : desktopZoom }">
           <div v-if="phone" class="status" aria-hidden="true">
             9:41
             <span class="flex items-center gap-1">
               <Signal :size="17" /><Wifi :size="17" /><BatteryFull :size="22" />
             </span>
           </div>
-          <DemoWorkspace :key="revision" :mobile="phone || compact" />
+          <DemoWorkspace ref="workspace" :key="revision" :mobile="phone" />
         </div>
       </div>
     </div>
     <p class="relative mt-6 px-5 text-center text-sm leading-relaxed text-balance text-zinc-400">
-      从回答开分支，点输入框里的 Harness 切换模型。<br
+      {{ phone ? '点左上角菜单切换分支' : '点原文里带下划线的词查看分支' }}，点输入框继续追问。<br
         class="sm:hidden"
       />预览使用预设问答，不会调用真实服务。
     </p>
@@ -119,7 +124,7 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
 }
 .screen {
   width: var(--width);
-  height: 560px;
+  aspect-ratio: 1024 / 600;
   margin: auto;
   background: var(--bg-canvas);
   border-radius: 18px;
@@ -134,14 +139,10 @@ onUnmounted(() => narrow.removeEventListener('change', resize));
 /* iPhone 16 Pro body proportions, with a 402-point portrait workspace. */
 .phone {
   width: min(314px, 89%);
-  height: auto;
   aspect-ratio: 71.5 / 149.6;
   border: 7px solid var(--brand-phone-frame);
   border-radius: 48px;
   box-shadow: var(--brand-phone-shadow);
-}
-.phone .display {
-  zoom: 0.75;
 }
 .status {
   position: relative;

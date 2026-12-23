@@ -35,26 +35,32 @@ onMounted(() => dialog.value?.querySelector('button')?.focus({ preventScroll: tr
         ><X :size="17"
       /></Button>
     </div>
-    <div class="grid w-full max-w-md grid-cols-[1fr_16%_1fr] items-center">
+    <div
+      class="grid w-full max-w-md items-center"
+      :class="branches.length ? 'grid-cols-[1fr_16%_1fr]' : 'justify-center'"
+    >
       <button class="node" :aria-current="currentId === root.id" @click="emit('select', root.id)">
         {{ root.title }}
       </button>
-      <!-- The guided example has one root and one or two direct branches. -->
       <svg
-        viewBox="0 0 64 80"
+        v-if="branches.length"
+        :viewBox="`0 0 64 ${branches.length * 80}`"
         preserveAspectRatio="none"
-        class="h-20 w-full text-[var(--accent-primary)]"
+        class="w-full text-[var(--accent-primary)]"
+        :style="{ height: branches.length * 80 + 'px' }"
         aria-hidden="true"
       >
         <path
-          :d="branches.length === 1 ? 'M0 40H64' : 'M0 40C36 40 28 1 64 1M0 40C36 40 28 79 64 79'"
+          v-for="(node, i) in branches"
+          :key="node.id"
+          :d="`M0 ${branches.length * 40} C36 ${branches.length * 40} 28 ${i * 80 + 40} 64 ${i * 80 + 40}`"
           stroke="currentColor"
           stroke-width="1.8"
           fill="none"
           vector-effect="non-scaling-stroke"
         />
       </svg>
-      <div class="grid gap-8">
+      <div v-if="branches.length" class="grid gap-8">
         <button
           v-for="node in branches"
           :key="node.id"
