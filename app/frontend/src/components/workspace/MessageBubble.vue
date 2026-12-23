@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { locateAnchor } from '@/engine/anchorLocator';
 import { buildSelectableTextModel } from '@/engine/textModel';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue';
 import { AlertTriangle, FileText, Globe, RotateCcw } from 'lucide-vue-next';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
@@ -34,6 +42,7 @@ import type {
 import AnswerActions from './AnswerActions.vue';
 import AnswerBranchMenu from './AnswerBranchMenu.vue';
 
+const RunDetails = defineAsyncComponent(() => import('@/components/development/RunDetails.vue'));
 const props = withDefaults(
   defineProps<{
     branchId: string;
@@ -54,6 +63,7 @@ const props = withDefaults(
     compact?: boolean;
   }>(),
   {
+    delivery: undefined,
     questionVersionId: null,
     questionFiles: null,
     allVersions: () => [],
@@ -723,6 +733,15 @@ function handleSelectionCheck() {
       />
     </div>
 
+    <RunDetails
+      v-if="
+        (settingsStore.development || (activeRun?.model || version?.model) === '@native') &&
+        (activeRun?.run_id || version?.run_id)
+      "
+      :key="activeRun?.run_id || version?.run_id || ''"
+      :run="activeRun?.run_id || version?.run_id || ''"
+      :active="!!activeRun"
+    />
     <!-- 回答与正文栏齐边，保留整块定位和键盘操作区域 -->
     <div
       v-if="version || activeRun"

@@ -27,6 +27,7 @@ uv run --frozen --project app/backend python .agents/skills/curio-harness-adapte
 | 主程序版本正确却提示缺少目标版本 | [多组件版本排障](references/lessons.md#多组件版本排障) |
 | 登录、Key、续签、本机授权、额度 | [认证与账号](references/authentication.md) |
 | 模型少了、选错强度、增量更新 | [模型目录与选择](references/models.md) |
+| 部署机工作目录、管理员开发、原生工具和后台命令 | [管理员开发项目](references/isolation.md#管理员开发项目) |
 | 请求或数据会去哪里，断开后还有什么权限 | [进程、账号与网络隔离](references/isolation.md) |
 | 首字、流事件、超时、取消、上下文与计费 | [问答与终态](references/runtime.md) |
 | 附件、搜索、计算、分派与续轮 | [工具与回执](references/tools.md) |

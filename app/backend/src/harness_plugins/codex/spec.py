@@ -44,6 +44,12 @@ async def probe(program, version):
     await check(program, version)
 
 
+def development():
+    from .development import prepare
+
+    return prepare
+
+
 def local_sources():
     from personal_connections.local_sources import codex
 
@@ -89,6 +95,7 @@ SPEC = HarnessSpec(
     "openai",
     key_profile=KeyProfile("codex", "openai", lambda key: {"OPENAI_API_KEY": key}),
     browser_login=BROWSER,
+    development=development,
     local_sources=local_sources,
     resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
 )

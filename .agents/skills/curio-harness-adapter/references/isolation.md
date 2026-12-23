@@ -9,6 +9,14 @@
 | 本轮问答 | 已冻结连接、本人模型、提示和授权资源 | 排队期间换号、撤权、变更端点或替换程序后旧任务不得继续 |
 | 标题、摘要、子任务 | 该任务单独获准的目标与数据 | 禁止隐式继承主问答的完整工具权限、其他会话或宿主环境 |
 
+## 管理员开发项目
+
+[AC-40](../../../../docs/系统设计/专题设计/管理员开发项目.md) 单独处理正式管理员主动绑定目录的正文。公网和本机同权。上表和下节的受管隔离继续用于普通问答、体验、标题和摘要。禁止通过修改通用隔离驱动或把原生工具逐个塞进受管名单来实现开发项目。
+
+1. 从[绑定快照](../../../../app/backend/src/development/bindings.py)追到 [TaskAuthority](../../../../app/backend/src/workspaces/tasks.py) 和 [Developer](../../../../app/backend/src/development/provider.py)。确认角色、项目、受理时目录身份、模型和连接。目录是启动位置，实际文件范围由系统账号和原生程序决定。
+2. [HarnessSpec.development](../../../../app/backend/src/harness_plugins/contracts.py) 可选工厂只配置本插件的 `Launch`。默认沿用原生登录和设置，显式选择则从本人的已冻结连接映射。在 [host](../../../../app/backend/src/development/host.py) 统一启动，复用 [ACP 会话](../../../../app/backend/src/development/acp.py)、[原生交互和终端](../../../../app/backend/src/development/sessions.py)。独立开发账号需另验程序可见性、登录目录和临时配置交付。
+3. [目录与真实进程测试](../../../../app/backend/tests/test_development.py)使用临时仓库、实际 PTY 和替身 ACP。验证新插件时，用真实 CLI 和受控上游触发一次实际读写或后台工具，检查指定目录、文件内容、退出结果和工具回传。仅收到工具列表不能证明工具执行成功。见[四款实测](../../../../docs/docs-for-agents/开发日志/2026-12-24-10-管理员开发项目.md#原生程序证据)。
+
 ## 平台执行接口
 
 - 按[分层说明](../../../../app/backend/src/isolation/README.md#平台执行接口)在驱动调用 `image(program)`、`target().paths` 和 `Process`。私有配置、命令、工具和工作目录使用隔离区路径，程序源文件使用已核验的宿主路径。登录材料只从已声明的 `read_files` 或 `collect` 取回。管理端请求用 `manager`。临时资料验证可复用 [sample_attachment](../../../../app/backend/src/isolation/verification.py)。

@@ -7,6 +7,7 @@ import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useAuthStore } from './auth';
 import { useUsageStore } from './usage';
+import { useProjectStore } from './project';
 import { getApiClient, type WorkspaceReads } from '@/api/transport';
 import {
   ACCENT_PRESETS,
@@ -369,6 +370,9 @@ export const useSettingsStore = defineStore('settings', () => {
     persistLocalPrefs();
   }
 
+  const development = computed(() => !!useProjectStore().current?.development);
+  const nativeAvailable = (id: string) =>
+    development.value && registered.value.get(id)?.development_available;
   const configuredHarnessIds = computed(() => [...registered.value.keys()]);
   const availableHarnessIds = computed(() =>
     configuredHarnessIds.value.filter(
@@ -379,12 +383,25 @@ export const useSettingsStore = defineStore('settings', () => {
   const newSessionHarnessId = computed(() => {
     const last = globalSettings.value.last_root_harness_id;
     if (!isInitialized.value) return null;
+    if (development.value) return developmentHarness();
     if (last) return last;
     const choices = askableHarnessIds.value;
     return choices.length === 1 ? choices[0] : null;
   });
+  function developmentHarness() {
+    const last = globalSettings.value.last_root_harness_id;
+    const list = configuredHarnessIds.value.filter(
+      (id) => registered.value.get(id)?.development_available,
+    );
+    return last && list.includes(last) ? last : (list[0] ?? null);
+  }
   function harness(id?: string | null) {
-    return id ? (byId.value.get(id) ?? null) : null;
+    if (!id) return null;
+    const caps = byId.value.get(id);
+    if (!caps) return null;
+    if (nativeAvailable(id))
+      return { ...caps, files: registered.value.get(id)?.development_files ?? caps.files };
+    return caps;
   }
   const requests = new Map<string, Promise<boolean>>();
   async function queryModels(id: string, query: ModelQuery, accept: () => boolean = () => true) {
@@ -425,6 +442,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const target = registered.value.get(id);
     if (!target?.catalog || target.catalog.complete) return;
     const known = new Set(target.models.map((m) => m.id));
+    known.add('@native');
     const missing = [
       ...new Set(ids.filter((value): value is string => !!value && !known.has(value))),
     ];
@@ -462,6 +480,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function newSessionCombo(id: string) {
+    if (nativeAvailable(id)) return { model: '@native', effort: null };
     // The per-Harness choice may have changed since the last root question.
     const choice = accountSettings.value?.harness_preferences[id]?.default;
     if (choice) return choice;
@@ -491,7 +510,8 @@ export const useSettingsStore = defineStore('settings', () => {
     effort: string | null;
   }) {
     if (!harnessId) throw new Error('请先选择 Harness。');
-    if (needsFirstUseConfirmation.value) throw new Error('请先确认模型和思考强度。');
+    if (!development.value && needsFirstUseConfirmation.value)
+      throw new Error('请先确认模型和思考强度。');
     const option = modelsFor(harnessId).find((item) => item.id === model);
     if (!option || (effort !== null && !option.efforts.some((e) => e.value === effort)))
       throw new Error('模型或思考强度不可用，请重新选择。');
@@ -502,15 +522,34 @@ export const useSettingsStore = defineStore('settings', () => {
   ): ModelCapability[] {
     if (!id) return [];
     const all = harness(id)?.models ?? [];
+    if (purpose === 'ask' && development.value && !nativeAvailable(id)) return [];
     if (purpose === 'manage') return all;
     const hidden = new Set(accountSettings.value?.harness_preferences[id]?.hidden_models);
-    return all.filter(
+    const models = all.filter(
       (model) =>
         model.available &&
         (purpose === 'summary'
           ? model.supports_summary === true
           : !hidden.has(model.id) && (purpose !== 'title' || model.supports_title === true)),
     );
+    if (purpose === 'ask' && nativeAvailable(id)) {
+      models.unshift({
+        id: '@native',
+        label: '项目原生默认',
+        available: true,
+        supports_effort: false,
+        efforts: [],
+        native: true,
+        connection_label: '部署机',
+        read_search_available: true,
+        files: {
+          vision: false,
+          native_image_extensions: [],
+          readable_extensions: harness(id)?.files?.extensions ?? [],
+        },
+      });
+    }
+    return models;
   }
   const filesCapability = computed(() => catalog.value.find((h) => h.files)?.files ?? null);
   const needsFirstUseConfirmation = computed<boolean>(
@@ -575,6 +614,7 @@ export const useSettingsStore = defineStore('settings', () => {
   // Reuse unchanged settings on ordinary follow-ups, never patch from a receipt.
   let refreshingChoices = 0;
   function refreshAfterQuestion(id: string, model: string | null, effort: string | null, root = false) {
+    if (development.value) return;
     const choice = accountSettings.value?.harness_preferences[id]?.default;
     if (!root && !refreshingChoices && choice?.model === model && choice?.effort === effort) return;
     const epoch = lifetime;
@@ -809,6 +849,8 @@ export const useSettingsStore = defineStore('settings', () => {
     configuredHarnessIds,
     availableHarnessIds,
     askableHarnessIds,
+    development,
+    developmentHarness,
     newSessionHarnessId,
     newSessionCombo,
     refreshCapabilities,

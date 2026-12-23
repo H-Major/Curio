@@ -17,6 +17,12 @@ async def probe(program, version):
     await check(program, version)
 
 
+def development():
+    from .development import prepare
+
+    return prepare
+
+
 def local_sources():
     from personal_connections.local_sources import antigravity
 
@@ -56,6 +62,7 @@ SPEC = HarnessSpec(
     "google",
     key_profile=KeyProfile("gemini_key", "google"),
     login_redirect="https://antigravity.google/oauth-callback",
+    development=development,
     local_sources=local_sources,
     quota_group=quota_group,
     oauth_check_seconds=75,

@@ -1,0 +1,284 @@
+"""The development adapter reuses the workspace scheduler and its single-use leases."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+from contextlib import AsyncExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from db import Fault, current_principal, require
+from harness_plugins.registry import BUILTINS
+from personal_connections.driver import Operation
+from personal_credentials import VaultError
+from workspaces.tasks import Target
+
+from . import host
+from .bindings import DEFAULT
+
+
+def is_native(model):
+    return model == DEFAULT or (
+        isinstance(model, str) and model.startswith(DEFAULT + "/")
+    )
+
+
+OMITTED = "\n【上下文超过容量，已省略中间历史】\n"
+
+
+def native_history(turns, room):
+    """Preserve the initial instructions and latest work without running another agent."""
+    data = "\n\n".join(turns).encode()
+    if len(data) <= room:
+        return data.decode()
+    available = room - len(OMITTED.encode())
+    require(available > 8, "INPUT_TOO_LONG", 422)
+    start = available // 4
+    return (
+        data[:start].decode(errors="ignore")
+        + OMITTED
+        + data[-(available - start) :].decode(errors="ignore")
+    )
+
+
+def binary(runtime, spec):
+    selected = runtime.gateway.programs.get(spec.id)
+    if selected:
+        executable = getattr(selected, "executable", None)
+        return selected, str(executable) if executable else None
+    name = spec.program.binary_name or spec.id
+    path = name if host.delegated_uid() else shutil.which(name)
+    return None, path
+
+
+def version(runtime, spec):
+    require(spec and spec.development and not runtime.demo, "HARNESS_UNAVAILABLE", 503)
+    row = runtime.gateway.auth.db.execute(
+        "SELECT enabled,revision FROM harness_policy WHERE harness_id=?", (spec.id,)
+    ).fetchone()
+    # An unconfigured installation can use its native CLI. An explicit
+    # deactivation takes precedence over installation discovery.
+    require(row and (row[0] or row[1] == 1), "HARNESS_UNAVAILABLE", 503)
+    state = runtime.gateway.tasks.execution_vault(runtime.jobs).list(spec.id)
+    require(state.enabled or state.activation_revision == 1, "HARNESS_UNAVAILABLE", 503)
+    program, path = binary(runtime, spec)
+    require(path, "HARNESS_UNAVAILABLE", 503)
+    return row[1], state.activation_revision, program.fingerprint if program else path
+
+
+def available(runtime, spec):
+    who = current_principal.get()
+    if not who or who.role != "admin" or not spec.development:
+        return False
+    try:
+        version(runtime, spec)
+        return True
+    except (Fault, VaultError, OSError):
+        return False
+
+
+def native_target(provider, model, directory):
+    h = provider.harness_id
+    revision, personal, fingerprint = version(provider.runtime, BUILTINS.require(h))
+    return Target(
+        "answer",
+        h,
+        model,
+        revision,
+        personal,
+        program_fingerprint=fingerprint,
+        read=True,
+        vision=True,
+        development=directory,
+    )
+
+
+class Launch:
+    def __init__(self, root, executable, program, binding, secret):
+        self.root = Path(root)
+        self.command = [executable]
+        self.program = program
+        self.delegated = host.delegated_uid()
+        self.env = {} if self.delegated else host.environment()
+        self.binding = binding
+        self.secret = secret
+        self.model = binding.native.id if binding else None
+        self.auth = None
+
+    def write(self, name, value):
+        path = self.root / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(
+            value if isinstance(value, bytes) else json.dumps(value).encode()
+        )
+        return str(path)
+
+
+class Developer:
+    """Only constructed for an admitted project question. Auxiliary calls remain managed."""
+
+    rebuild_on_session_error = False
+    unavailable_code = "DEVELOPMENT_UNAVAILABLE"
+
+    def __init__(self, provider):
+        self.managed = provider
+        self.harness_id = provider.harness_id
+        require(BUILTINS.get(self.harness_id), "HARNESS_UNAVAILABLE", 503)
+        self.plugin = BUILTINS.require(self.harness_id)
+        require(self.plugin.development, "HARNESS_UNAVAILABLE", 503)
+        self.runtime = provider.runtime
+
+    @property
+    def caps(self):
+        return {"files": self.managed.tools.files_capability(), "auth_account": None}
+
+    def validate(self, model, effort):
+        if is_native(model):
+            require(0 < len(model) <= 4096 and effort is None, "MODEL_UNAVAILABLE", 422)
+            version(self.runtime, self.plugin)
+        else:
+            self.managed.validate(model, effort)
+
+    def model_files(self, model):
+        if is_native(model):
+            return self.managed.tools.model_files_capability(vision=True)
+        return self.managed.model_files(model)
+
+    def supports_search(self, model):
+        # Native project tools obey the selected agent's policy, never the
+        # ordinary search proxy/approval protocol.
+        return False
+
+    def model_window(self, model):
+        return None if is_native(model) else self.managed.model_window(model)
+
+    async def summarize(self, text, model, effort):
+        require(not is_native(model), "SUMMARY_NOT_CONFIGURED", 422)
+        return await self.managed.summarize(text, model, effort)
+
+    def compatible(self, sid, model):
+        return self.managed.compatible(sid, model)
+
+    async def open_for(self, *args, **kwargs):
+        return await self.managed.open_for(*args, **kwargs)
+
+    async def release(self, sid):
+        await self.managed.release(sid)
+
+    async def generate(
+        self,
+        sid,
+        model,
+        effort,
+        prompt,
+        delta,
+        usage,
+        approve,
+        *,
+        images=None,
+        activity=None,
+        replace=None,
+    ):
+        from .acp import Conversation
+        from .background import bridge
+
+        p = self.managed
+        ticket = p.ticket()
+        frozen = ticket.targets[0]
+        entry = p.sessions.get(sid)
+        require(
+            ticket.grant.role == "admin"
+            and frozen.development
+            and frozen.purpose == "answer"
+            and entry
+            and not entry.private
+            and not entry.consumed
+            and entry.target == frozen
+            and model == frozen.model
+            and ticket.run,
+            "PERMISSION_DENIED",
+            403,
+        )
+        assert entry and frozen.development and ticket.run
+        entry.consumed = True
+        directory = json.loads(frozen.development)
+        hub = self.runtime.development
+        trace = hub.trace(ticket.run, directory["project_id"])
+        owner = asyncio.current_task()
+
+        def check():
+            require(
+                owner
+                and not owner.cancelling()
+                and ticket.jobs.live(ticket.run)
+                and p.sessions.get(sid) is entry
+                and not trace.closed,
+                "INTERRUPTED",
+            )
+
+        try:
+            check()
+            await host.call("check", directory=directory)
+            program, executable = binary(self.runtime, self.plugin)
+            binding = secret = None
+            if program:
+                require(
+                    await p.gateway.programs.verify(self.harness_id) is program,
+                    "HARNESS_UNAVAILABLE",
+                    503,
+                )
+            if not is_native(model):
+                binding = p.bind(model)
+                ctx = Operation(
+                    p.owner,
+                    self.harness_id,
+                    program,
+                    binding.item,
+                    binding.item,
+                    ticket.grant.entry == "public",
+                    check,
+                    lambda: p.gateway.auth.domains,
+                )
+                ctx, secret = await p.gateway.connections.execution(
+                    p.vault, ctx, ticket.request_id
+                )
+                ctx.authorize()
+
+            async with AsyncExitStack() as stack:
+                root = stack.enter_context(TemporaryDirectory(prefix="curio-run-"))
+                launch = Launch(root, executable, program, binding, secret)
+                factory = self.plugin.development
+                assert factory
+                factory()(launch)
+                if model == DEFAULT:
+                    launch.model = directory.get("native_model")
+                if model.startswith(DEFAULT + "/"):
+                    launch.model = model[len(DEFAULT) + 1 :]
+                check()
+                trace.write(f"{self.plugin.display_name} · {directory['path']}\n")
+                if OMITTED in prompt:
+                    trace.write(OMITTED)
+                mcp = [p.broker.mcp_server_config(entry.token)] if entry.token else []
+                background = await stack.enter_async_context(
+                    bridge(hub, trace, ticket.run, directory, root, check)
+                )
+                if launch.delegated:
+                    background["command"] = "/usr/bin/python3"
+                mcp.append(background)
+                client = Conversation(launch, directory, check, trace, delta, usage)
+                try:
+                    await client.send(prompt, effort, mcp, images=images)
+                finally:
+                    if (
+                        client.model
+                        and model == DEFAULT
+                        and ticket.run in ticket.jobs.runs
+                    ):
+                        ticket.jobs.runs[ticket.run]["development_model"] = client.model
+        except Fault as exc:
+            trace.write(f"\n{exc.code}\n")
+            raise
+        finally:
+            trace.finish()

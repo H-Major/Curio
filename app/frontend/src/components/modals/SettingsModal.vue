@@ -948,6 +948,12 @@ async function handleConfirmRestore() {
                 {{ p.archived_at && formatDateTime(p.archived_at) }}
               </p>
             </div>
+            <Button
+              v-if="admin && (p.development || p.has_terminals)"
+              size="sm"
+              variant="outline"
+              @click="actions?.project('tools', p)"
+            >终端记录</Button>
             <Button size="sm" variant="outline" @click="actions?.project('restore', p)">恢复</Button>
             <Button
               size="sm"

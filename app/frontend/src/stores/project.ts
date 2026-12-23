@@ -49,6 +49,10 @@ export const useProjectStore = defineStore('project', () => {
     revision = ref(0),
     currentId = ref('');
   const current = computed(() => projects.value.find((p) => p.id === currentId.value));
+  function developmentTarget() {
+    const id = current.value?.development?.id;
+    return id ? { development_id: id } : {};
+  }
   const order = ref<Record<string, string[]>>({});
   const lists = useSidebarLists(libraryId);
   const flatPages = ref<Record<string, FlatPage>>({});
@@ -520,6 +524,7 @@ export const useProjectStore = defineStore('project', () => {
     libraryId,
     branchSync,
     current,
+    developmentTarget,
     currentId,
     projects,
     hasGroup,

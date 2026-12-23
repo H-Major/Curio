@@ -392,3 +392,16 @@ declare(
     "POST /admin/demo/harnesses/{h}/models/query",
     "PATCH /admin/demo/harnesses/{h}/models",
 )
+
+declare(
+    WORKSPACE,
+    Permission(Audience.ADMIN, library=True),
+    "POST /development/directories",
+    "POST /development/directories/list",
+    "PUT /projects/{id}/working-directory",
+    "POST /development/files",
+    "POST /development/terminals",
+    "POST /development/terminals/{id}/io",
+    "POST /development/runs/{id}/events",
+    "POST /development/runs/{id}/reply",
+)

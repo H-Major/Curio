@@ -20,7 +20,8 @@ from chat_groups import (
     require_project,
 )
 from commands import defaults
-from db import Fault, now, require, uid
+from db import Fault, current_principal, now, require, uid
+from development import bindings
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -108,7 +109,7 @@ def workspace_guard(path, method, library, *, owned=False):
 
 
 def projects(d, state, only=None):
-    return d.rows(
+    rows = d.rows(
         """select p.id,p.title,p.state,p.archived_at,p.created_at,p.updated_at,
         count(distinct t.id) tree_count,count(b.id) branch_count
         from projects p left join trees t on t.project_id=p.id and t.state='active'
@@ -120,6 +121,18 @@ def projects(d, state, only=None):
         only,
         only,
     )
+
+    actor = current_principal.get()
+    if actor and actor.role == "admin":
+        directories = dict(
+            d.execute(
+                "SELECT key, value_json FROM settings WHERE key LIKE 'development:%'"
+            ).all()
+        )
+        for item in rows:
+            if raw := directories.get(bindings.PREFIX + item["id"]):
+                item["development"] = bindings.Binding.model_validate_json(raw).public()
+    return rows
 
 
 def listing(d, state="active"):
@@ -251,6 +264,13 @@ def create_tree(d, jobs, body):
             "HARNESS_UNAVAILABLE",
             422,
         )
+        if (
+            bindings.read(d, pid)
+            and h in jobs.providers
+            and getattr(jobs.providers[h], "spec", None)
+        ):
+            bindings.admin()
+            return records.create(d, pid, body["title"], h, bindings.DEFAULT, None)
         saved = prefs["harness_preferences"].get(h, {}).get("default")
         if not saved and h == prefs["last_root_harness_id"]:
             # Older accounts may only have the most recent root question.
@@ -263,6 +283,12 @@ def create_tree(d, jobs, body):
             combo = None, None
         return records.create(d, pid, body["title"], h, *combo)
     require(h, "HARNESS_REQUIRED", 422)
+    if bindings.read(d, body["project_id"]):
+        bindings.admin()
+        require(h in jobs.providers, "HARNESS_UNAVAILABLE", 422)
+        return records.create(
+            d, body["project_id"], body["title"].strip(), h, bindings.DEFAULT, None
+        )
     target = jobs.resolve(h)
     prefs = preferences(d)
     combo = defaults(target, prefs)
@@ -304,10 +330,19 @@ def response(d, jobs, kind, target, oid, replayed):
 
 
 def execute(
-    d, jobs, key, kind, target=None, body=None, revision=None, match=None, impact=None
+    d,
+    jobs,
+    key,
+    kind,
+    target=None,
+    body=None,
+    revision=None,
+    match=None,
+    impact=None,
+    resolved=None,
 ):
     snap = records.snapshot(d)
-    payload = body.model_dump() if body else {}
+    payload = body.model_dump(exclude_none=kind == "create_project") if body else {}
     if kind in ("rename_project", "restore_project", "archive_project", "delete_project"):
         require_project(target)
     if kind == "project_order":
@@ -347,6 +382,9 @@ def execute(
     match kind:
         case "create_project" | "rename_project":
             target = project_title(d, target, payload["title"])
+            if kind == "create_project" and payload.get("working_directory"):
+                require(resolved, "DIRECTORY_CHANGED")
+                bindings.save(d, target, resolved)
         case "project_order":
             current = d.rows(
                 "select id from projects where state='active' and id not in (?,?) order by id",
@@ -409,6 +447,12 @@ def register(router, jobs, wake, *, branch_sync=True):
             if isolation:
                 jobs.isolate(*isolation)
                 wake.set()
+            if (
+                kind == "delete_project"
+                and not result["replayed"]
+                and getattr(jobs, "development", None)
+            ):
+                jobs.development.remove(target)
             changed = not (
                 kind == "rename_tree"
                 and body is not None
@@ -437,6 +481,11 @@ def register(router, jobs, wake, *, branch_sync=True):
         response: Response, state: Literal["active", "archived"] = "active"
     ):
         data = await db.read(listing, state)
+        if hub := getattr(jobs, "development", None):
+            terminals = {t.project_id for t in hub.terminals.values()}
+            for project in data["projects"]:
+                if project["id"] in terminals:
+                    project["has_terminals"] = True
         if branch_sync and state == "active":
             response.headers["X-Curio-Branch-Sync"] = "1"
         return data
@@ -486,17 +535,30 @@ def register(router, jobs, wake, *, branch_sync=True):
 
     @router.get("/trees/{id}/impact", response_model=c.Impact)
     async def tree_impact(id: str, action: Literal["delete_tree"]):
-        return await db.read(lifecycle.impact, action, id)
+        return await db.read(
+            lifecycle.impact, action, id, getattr(jobs, "development", None)
+        )
 
     @router.get("/projects/{id}/impact", response_model=c.Impact)
     async def project_impact(
         id: str, action: Literal["archive_project", "delete_project"]
     ):
-        return await db.read(lifecycle.impact, action, id)
+        return await db.read(
+            lifecycle.impact, action, id, getattr(jobs, "development", None)
+        )
 
     @router.post("/projects", status_code=201, response_model=c.CatalogResult)
-    async def add_project(body: c.ProjectTitle, key: Key, revision: Revision):
-        return await write(key, "create_project", None, body, revision)
+    async def add_project(body: c.NewProject, key: Key, revision: Revision):
+        directory = None
+        if body.working_directory:
+            bindings.admin()
+            if not await db.read(
+                lambda d: d.value("select 1 from catalog_commands where key=?", key)
+            ):
+                directory = await bindings.resolve(body.working_directory)
+        return await write(
+            key, "create_project", None, body, revision, None, None, directory
+        )
 
     @router.put("/projects/order", response_model=c.CatalogResult)
     async def project_order(body: c.ProjectOrder, key: Key, revision: Revision):

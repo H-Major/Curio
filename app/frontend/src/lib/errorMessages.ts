@@ -1,6 +1,21 @@
 import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
 export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  DIRECTORY_CHANGED: '工作目录已改变，请核对项目目录后再发送。',
+  DEVELOPMENT_ACCOUNT: '无法在开发账号下启动，请检查部署机账号设置。',
+  DEVELOPMENT_ADAPTER: '缺少开发适配器，请安装与程序配套的 ACP。',
+  DEVELOPMENT_PLATFORM: '当前开发执行器支持 Linux 和 WSL2。',
+  DEVELOPMENT_UNAVAILABLE: '开发程序启动失败，请检查部署机环境和登录。',
+  DEVELOPMENT_PROTOCOL: '原生 Harness 返回错误，请检查当前项目配置和登录。',
+  DEVELOPMENT_EXITED: '原生 Harness 已退出，请检查项目环境和登录。',
+  DEVELOPMENT_INTERACTION: '原生请求无法处理，请在终端核对。',
+  TERMINAL_EXITED: '终端已退出，请新建终端。',
+  REQUEST_RESOLVED: '此请求已处理或已结束。',
+  PATH_UNAVAILABLE: '无法访问此路径，请检查目录是否存在及读写权限。',
+  INVALID_PATH: '请检查路径或名称。',
+  OUTSIDE_PROJECT: '文件位于其他目录，请切换工作目录后打开。',
+  SOURCE_CHANGED: '文件已有新改动，编辑内容已保留，请核对后再保存。',
+  SOURCE_FORMAT: '编辑器支持 1.5 MiB 以内的 UTF-8 文本，其他文件请在终端处理。',
   PRECONDITION_REQUIRED: '页面信息不是最新的，请刷新后再操作。',
   ACCESS_EXPIRED: '登录状态需要刷新，请稍候。',
   SESSION_INVALID: '登录已失效，请重新登录。',

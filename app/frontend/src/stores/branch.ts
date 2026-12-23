@@ -1297,6 +1297,7 @@ export const useBranchStore = defineStore('branch', () => {
     const valid = guard();
     if (!valid()) return;
     const saved = await getApiClient().savePreference(id, {
+      ...useProjectStore().developmentTarget(),
       ...(harnessId ? { harness_id: harnessId } : {}),
       model,
       effort,
@@ -1379,6 +1380,7 @@ export const useBranchStore = defineStore('branch', () => {
     const choice = combo(id);
     useSettingsStore().validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
+      ...useProjectStore().developmentTarget(),
       question,
       tip_version_id: branch.current_tip_version_id,
       model: choice.model,
@@ -1456,6 +1458,7 @@ export const useBranchStore = defineStore('branch', () => {
     const choice = override ?? combo(id);
     branchActionError.value[id] = null;
     await actions.regenerate(id, messageId, {
+      ...useProjectStore().developmentTarget(),
       answer_version_id: answerVersionId,
       model: choice.model,
       effort: choice.effort,

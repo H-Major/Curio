@@ -4,6 +4,7 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| 开发项目里 dsh 自定义模型可选，提交后却未请求上游 | 使用临时 DSH_HOME 和受控端点，只写凭据引用，再在启动环境补入自定义服务的 `apiKeyEnv`。比较上游是否收到模型和工具调用 | [dsh 开发适配器](../../../../app/backend/src/harness_plugins/dsh/development.py)同步生成配置和进程变量。核对实际服务商与模型二元组。[验证记录](../../../../docs/docs-for-agents/开发日志/2026-12-24-10-管理员开发项目.md#原生程序证据) |
 | 后台出现 `CONNECTION_CATALOG_TIMEOUT`，原模型仍可选 | 先让原生来源检查成功，再令目录暂时不可达。查看所选行的 `catalog_state` 和 `catalog_error`。单读能力会复用失败状态，查同模型候选也不会重试原连接 | 核对[定向复检与等待时限](models.md#增量与弱网)。[Antigravity 与 Codex 复现](../../../../app/backend/tests/test_connection_timing.py)覆盖暂时失败、复检超时、Codex 用原模型发送和手动恢复，[输入框](../../../../app/frontend/tests/components/composer.test.ts)覆盖保留草稿和切换对话 |
 | Antigravity 额度分组为空或切换模型后读数相同 | 让模拟上游给两组返回不同百分比。agy 1.6.0 和 1.6.2 的上游组与周期用 `displayName`，CLI 输出用 `name`。在 1.6.2 只填上游 `name` 得到空标签。再核对模型的 `pool_id` 是否按组区分 | [模拟 Google 服务](../../../../app/backend/tests/test_isolated_antigravity.py)、[分组解析](../../../../app/backend/src/harness_plugins/antigravity/quota.py)及[多池查询](authentication.md#一次查询多个额度池) |
 | 旧对话提示模型不可用，另一连接却能选到同名项 | 在原连接完成问答后替换连接，让相同原生 ID 只出现在后续页。先查节点的 `next_model` 和当时的连接，再区分隐藏、原连接检查失败和提交报错 | [同一模型换连接](models.md#旧对话切换同一模型的连接)。后端 [test_catalog_paging_large_reference_and_owner_scope](../../../../app/backend/tests/test_personal_connections.py) 覆盖不透明 ID 与移除连接，前端 [AC-26](../../../../app/frontend/tests/components/composer.test.ts) 核对强度、草稿与迟到响应 |

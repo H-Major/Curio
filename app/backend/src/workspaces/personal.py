@@ -194,6 +194,12 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
             icon_key=spec.icon_key if spec else "fake",
             features=features.public(),
         )
+        if spec and not runtime.demo:
+            from development.provider import available
+
+            entry["development_available"] = available(runtime, spec)
+            if entry["development_available"]:
+                entry["development_files"] = jobs.tool_env.files_capability()
         if runtime.demo:
             entry["features"]["methods"] = []
             entry["supported_usage_fields"] = {

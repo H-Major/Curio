@@ -81,7 +81,7 @@ def scope(d, pid, tid):
     )
 
 
-def impact(d, action, target):
+def impact(d, action, target, hub=None):
     tree = records.require_tree(d, target) if action == "delete_tree" else {}
     tid = tree.get("id")
     pid = tree.get("project_id", target)
@@ -144,8 +144,20 @@ def impact(d, action, target):
                 ),
             ]
         )
+    extra = {}
+    if hub and tid is None:
+        from development.bindings import read
+
+        terminals = sorted(
+            t.id for t in hub.terminals.values() if t.project_id == pid and not t.closed
+        )
+        directory = read(d, pid)
+        if directory or terminals:
+            data.append([directory.id if directory else None, terminals])
+            extra.update(development=bool(directory), terminal_count=len(terminals))
     return dict(
         **snap,
+        **extra,
         action=action,
         project_id=pid,
         project_title=p["title"],
@@ -208,7 +220,7 @@ def freeze(d, jobs, remove, ts):
 
 def confirm(d, jobs, kind, target, expected, revision):
     require(expected, "VALIDATION_ERROR", 422)
-    view = impact(d, kind, target)
+    view = impact(d, kind, target, getattr(jobs, "development", None))
     pid, tid = view["project_id"], view["tree_id"]
     ts = now()
     if tid:
@@ -310,6 +322,7 @@ def finalize(d, oid):
         "delete from trees where project_id=? and (? is null or id=?)", pid, tid, tid
     )
     if not tid:
+        d.execute("delete from settings where key=?", "development:" + pid)
         d.execute("delete from projects where id=?", pid)
     table = "trees" if tid else "projects"
     where, args = (" where project_id=?", (pid,)) if tid else ("", ())

@@ -1,0 +1,291 @@
+"""Bounded output and device-independent ownership of native interactions."""
+
+from __future__ import annotations
+
+import asyncio
+import codecs
+import os
+import struct
+from collections import OrderedDict, deque
+from contextlib import suppress
+from contextvars import Context
+
+from db import Fault, now, require, uid
+from harness_plugins import activity
+
+from . import host
+
+
+class Stream:
+    def __init__(self):
+        self.chunks: deque[tuple[int, str]] = deque()
+        self.first = 0
+        self.cursor = 0
+        self.changed = asyncio.Event()
+        self.closed = False
+
+    def wake(self):
+        self.changed.set()
+        self.changed = asyncio.Event()
+
+    def write(self, chunk):
+        if not chunk:
+            return
+        if self.chunks and len(self.chunks[-1][1]) + len(chunk) <= 8192:
+            offset, tail = self.chunks.pop()
+            self.chunks.append((offset, tail + chunk))
+        else:
+            self.chunks.append((self.cursor, chunk))
+        self.cursor += len(chunk)
+        self.first = max(0, self.cursor - 1024 * 1024)
+        while self.chunks and self.chunks[0][0] + len(self.chunks[0][1]) <= self.first:
+            self.chunks.popleft()
+        if self.chunks and self.chunks[0][0] < self.first:
+            offset, part = self.chunks.popleft()
+            self.chunks.appendleft((self.first, part[self.first - offset :]))
+        self.wake()
+
+    async def read(self, cursor, wait):
+        if wait and cursor == self.cursor and not self.closed:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.changed.wait(), 12)
+        start = max(cursor, self.first) if cursor <= self.cursor else self.first
+        end = start + 64 * 1024
+        data = "".join(
+            part[max(start - offset, 0) : end - offset]
+            for offset, part in self.chunks
+            if offset < end and offset + len(part) > start
+        )
+        return {
+            "data": data,
+            "cursor": start + len(data),
+            "lost": start != cursor,
+            "done": self.closed and start + len(data) == self.cursor,
+        }
+
+
+class Trace(Stream):
+    def __init__(self, project_id):
+        super().__init__()
+        self.project_id = project_id
+        self.questions = {}
+
+    def finish(self):
+        self.closed = True
+        for _, future in self.questions.values():
+            future.cancel()
+        self.wake()
+
+    async def ask(self, title, options, *, text=False):
+        key = uid()
+        question = {"id": key, "title": title, "options": options, "text": text}
+        answer = asyncio.get_running_loop().create_future()
+        self.questions[key] = (question, answer)
+        self.wake()
+        try:
+            with activity.waiting():
+                return await answer
+        finally:
+            self.questions.pop(key, None)
+            self.wake()
+
+    def reply(self, key, value):
+        entry = self.questions.get(key)
+        if not entry or entry[1].done():
+            raise Fault("REQUEST_RESOLVED")
+        question, future = entry
+        require(
+            question["text"] or value in {o["id"] for o in question["options"]},
+            "VALIDATION_ERROR",
+            422,
+        )
+        future.set_result(value)
+
+
+class Terminal(Stream):
+    def __init__(self, project_id, directory, command, run_id=None):
+        super().__init__()
+        self.id = uid()
+        self.project_id = project_id
+        self.directory = directory
+        self.command = command
+        self.run_id = run_id
+        self.created = now()
+        self.exit_code = None
+        self.input_lock = asyncio.Lock()
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.loop = asyncio.get_running_loop()
+
+    def summary(self):
+        return {
+            "id": self.id,
+            "project_id": self.project_id,
+            "path": self.directory["path"],
+            "command": self.command,
+            "run_id": self.run_id,
+            "created": self.created,
+            "exit_code": self.exit_code,
+        }
+
+    def resize(self, cols, rows):
+        import fcntl
+        import termios
+
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    async def start(self, cols, rows):
+        require(hasattr(os, "openpty"), "DEVELOPMENT_PLATFORM", 503)
+        self.fd, slave = os.openpty()
+        try:
+            os.set_blocking(self.fd, False)
+            self.resize(cols, rows)
+            argv = ["/bin/bash", "-lc", self.command] if self.command else []
+            self.proc = await host.spawn(
+                directory=self.directory, command=argv, terminal=slave
+            )
+        except BaseException:
+            os.close(self.fd)
+            raise
+        finally:
+            os.close(slave)
+        Context().run(self.loop.add_reader, self.fd, self.receive)
+        self.monitor = asyncio.create_task(self.watch(), context=Context())
+
+    def receive(self):
+        try:
+            raw = os.read(self.fd, 65536)
+        except BlockingIOError:
+            return False
+        except OSError:
+            raw = b""
+        if not raw:
+            self.loop.remove_reader(self.fd)
+            return False
+        self.write(self.decoder.decode(raw))
+        return True
+
+    async def watch(self):
+        self.exit_code = await self.proc.wait()
+        while self.receive():
+            pass
+        self.write(self.decoder.decode(b"", final=True))
+        self.closed = True
+        self.loop.remove_reader(self.fd)
+        os.close(self.fd)
+        self.wake()
+
+    async def send(self, text, cols, rows):
+        async with self.input_lock:
+            data = text.encode()
+            if cols and rows and not self.closed:
+                self.resize(cols, rows)
+            while data:
+                require(not self.closed, "TERMINAL_EXITED")
+                try:
+                    data = data[os.write(self.fd, data) :]
+                except BlockingIOError:
+                    await asyncio.sleep(0.01)
+                except OSError:
+                    raise Fault("TERMINAL_EXITED") from None
+
+    async def stop(self):
+        if not self.closed:
+            with suppress(OSError):
+                foreground = os.tcgetpgrp(self.fd)
+                if foreground > 0 and os.getsid(foreground) == self.proc.pid:
+                    import signal
+
+                    os.killpg(foreground, signal.SIGHUP)
+            await host.terminate(self.proc)
+            await asyncio.shield(self.monitor)
+
+
+class Development:
+    """One runtime, one workspace generation. No host-global task lookup."""
+
+    def __init__(self):
+        self.traces: OrderedDict[str, Trace] = OrderedDict()
+        self.terminals: dict[str, Terminal] = {}
+        self.keys = {}
+        self.lock = asyncio.Lock()
+        self.removed = {}
+        self.generation = 0
+
+    def trace(self, run_id, project_id):
+        self.traces[run_id] = trace = Trace(project_id)
+        for key, prior in tuple(self.traces.items()):
+            if len(self.traces) > 64 and prior.closed:
+                del self.traces[key]
+        return trace
+
+    def busy(self):
+        return any(not t.closed for t in self.terminals.values())
+
+    async def start(
+        self, directory, command, key, cols=100, rows=26, run_id=None, authorize=None
+    ):
+        epoch = self.generation
+        pid = directory["project_id"]
+        revision = self.removed.get(pid)
+        async with self.lock:
+            if authorize:
+                authorize()
+            require(
+                epoch == self.generation and self.removed.get(pid) == revision,
+                "PERMISSION_DENIED",
+                403,
+            )
+            if key in self.keys:
+                prior = self.terminals.get(self.keys[key])
+                require(
+                    prior and prior.directory == directory and prior.command == command,
+                    "KEY_CONFLICT",
+                )
+                return prior
+            job = Terminal(pid, directory, command, run_id)
+            await job.start(cols, rows)
+            try:
+                if authorize:
+                    authorize()
+                require(
+                    epoch == self.generation and self.removed.get(pid) == revision,
+                    "PERMISSION_DENIED",
+                    403,
+                )
+            except BaseException:
+                await job.stop()
+                raise
+            for old in list(self.terminals.values()):
+                if len(self.terminals) >= 32 and old.closed:
+                    del self.terminals[old.id]
+            self.terminals[job.id] = job
+            self.keys[key] = job.id
+            return job
+
+    def revoke(self):
+        self.generation += 1
+        for terminal in self.terminals.values():
+            if not terminal.closed:
+                asyncio.create_task(terminal.stop(), context=Context())
+
+    def remove(self, pid):
+        self.removed[pid] = uid()
+        for terminal in self.terminals.values():
+            if terminal.project_id == pid and not terminal.closed:
+                asyncio.create_task(terminal.stop(), context=Context())
+        for run, trace in list(self.traces.items()):
+            if trace.project_id == pid:
+                trace.finish()
+                del self.traces[run]
+
+    async def close(self):
+        self.generation += 1
+        for trace in self.traces.values():
+            trace.finish()
+        await asyncio.gather(
+            *(item.stop() for item in self.terminals.values()), return_exceptions=True
+        )
+        self.terminals.clear()
+        self.keys.clear()
+        self.traces.clear()
+        self.removed.clear()

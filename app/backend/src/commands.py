@@ -12,7 +12,7 @@ from context import (
     with_response_verbosity,
 )
 from db import ACTIVE, Fault, now, remote_request, require, uid
-from harness_plugins.preferences import check_choice
+from development import bindings
 from harness_plugins.registry import BUILTINS
 from maintenance import preferences
 from records import (
@@ -236,8 +236,14 @@ def admit(d, scheduler, op, i, data, key):
         "HARNESS_MISMATCH",
         422,
     )
-    provider = scheduler.resolve(owner if selected is None else selected)
-    require(prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
+    development = bindings.snapshot(d, node, data, op, i)
+    harness = owner if selected is None else selected
+    provider = (
+        scheduler.resolve(harness, development=True)
+        if development
+        else scheduler.resolve(harness)
+    )
+    require(development or prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
     target = None
     q = None
     default_verbosity = prefs.get("response_verbosity") or "balanced"
@@ -261,6 +267,8 @@ def admit(d, scheduler, op, i, data, key):
             q = d.value("select id from message_versions where message_id=?", i)
         if "model" in data:
             model, effort = data["model"], None
+        elif development and (op == "children" or not node["next_model"]):
+            model, effort = bindings.DEFAULT, None
         elif provider.harness_id == owner and node["next_model"]:
             model, effort = node["next_model"], node["next_effort"]
         else:
@@ -273,12 +281,7 @@ def admit(d, scheduler, op, i, data, key):
         verbosity = data.get("response_verbosity") or default_verbosity
     if op != "retry":
         scheduler.check_visible(provider, prefs, combo[0])
-    if op != "retry" and "model" in data:
-        check_choice(
-            scheduler, provider.harness_id, {"model": combo[0], "effort": combo[1]}
-        )
-    else:
-        provider.validate(*combo[:2])
+    provider.validate(*combo[:2])
     budget = scheduler.budget(combo[0], provider)
     p = PathView(d, b)
     req = uid()
@@ -295,7 +298,12 @@ def admit(d, scheduler, op, i, data, key):
         "summary": None,
     }
     choice = {"model": combo[0], "effort": combo[1]}
-    if hasattr(provider, "resolve"):
+    if development:
+        if combo[0] != bindings.DEFAULT:
+            development.pop("native_model", None)
+        execution["development"] = development
+        choice = None
+    elif hasattr(provider, "resolve"):
         # The opaque model ID also binds retries to this non-reusable identity.
         binding, model_info = provider.resolve(combo[0])
         execution["connection_id"] = binding.id
@@ -416,7 +424,8 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
         rebuild([], p.quote, data["question"], budget)
-        remember_question(d, prefs, owner, choice, first_root=first_root)
+        if not development:
+            remember_question(d, prefs, owner, choice, first_root=first_root)
         if name_root:
             # Persist a fallback even if the optional title task never finishes.
             tree = d.get("trees", node["tree_id"])
@@ -733,6 +742,7 @@ def finish(d, r):
         d.value(f"select 1 from runs where id=? and status in {ACTIVE}", r["id"]),
         "INTERRUPTED",
     )
+    bindings.remember_model(d, r)
     if r["status"] == "completed":
         require(d.get("branches", b)["active_tip_id"] == r["previous_tip"])
         v = r["planned_id"]

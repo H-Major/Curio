@@ -9,7 +9,7 @@ import sqlite3
 from collections import Counter, OrderedDict, deque
 from contextlib import asynccontextmanager
 from contextvars import Context, ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -252,6 +252,15 @@ class TaskAuthority:
         for jobs, workspace in self.workspaces.items():
             if event.user_id and event.user_id != workspace.owner:
                 continue
+            if (
+                event.user_id == workspace.owner
+                and not event.harness_id
+                and not event.ordinary
+                and not event.endpoint_id
+                and not event.connection_id
+                and getattr(jobs, "development", None)
+            ):
+                jobs.development.revoke()
             for pool in jobs.pools.values():
                 meters = getattr(pool.provider, "meters", None)
                 if isinstance(meters, Meters):
@@ -303,7 +312,21 @@ class TaskAuthority:
 
         self.retire(jobs, retire(), check)
 
-    def target(self, jobs, h, model, role, *, search=False, frozen=None):
+    def target(
+        self, jobs, h, model, role, *, search=False, frozen=None, development=None
+    ):
+        if development:
+            from development.provider import is_native, native_target
+
+            require(
+                role == "answer" and not getattr(jobs, "demo", None),
+                "PERMISSION_DENIED",
+                403,
+            )
+            if is_native(model):
+                return native_target(jobs.providers[h], model, development)
+            regular = self.target(jobs, h, model, role, search=search, frozen=frozen)
+            return replace(regular, development=development, read=True, vision=True)
         current = self._version(jobs, h)
         if not current:
             raise Fault("HARNESS_UNAVAILABLE", 503)
@@ -344,7 +367,16 @@ class TaskAuthority:
         data = json.loads(req["execution_json"])
 
         def freeze(h, model, purpose, *, search=False):
-            frozen = self.target(jobs, h, model, purpose, search=search)
+            dev = data.get("development") if purpose == "answer" else None
+            require(not dev or who.role == "admin", "PERMISSION_DENIED", 403)
+            frozen = self.target(
+                jobs,
+                h,
+                model,
+                purpose,
+                search=search,
+                development=json.dumps(dev) if dev else None,
+            )
             if frozen.connection_id:
                 # A manual check may already be redeeming a one-use refresh
                 # token. Reject before the request and its draft are committed.
@@ -451,6 +483,7 @@ class Target:
     execution: bool = False
     delegation: bool = False
 
+    development: str | None = None
     demo_versions: tuple[int, int] | None = None
 
     def matches(self, event):
@@ -602,6 +635,7 @@ class Ticket:
                 target.purpose,
                 search=target.search,
                 frozen=target,
+                development=target.development,
             )
             require(current == target, "PERMISSION_DENIED", 403)
 

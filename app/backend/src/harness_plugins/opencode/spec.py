@@ -10,6 +10,12 @@ def driver():
     return opencode
 
 
+def development():
+    from .development import prepare
+
+    return prepare
+
+
 def local_sources():
     from personal_connections.local_sources import opencode
 
@@ -63,6 +69,7 @@ SPEC = HarnessSpec(
     "/authorize",
     "console",
     "opencode",
+    development=development,
     local_sources=local_sources,
     local_intranet=True,
     resources=frozenset(

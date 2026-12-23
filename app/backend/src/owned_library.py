@@ -12,8 +12,9 @@ from pydantic import TypeAdapter
 from sqlalchemy.exc import SQLAlchemyError
 
 import lifecycle
-from contracts import Preferences0013, PersonalSettingsV2, SummaryConfig, TitleConfig
+from contracts import PersonalSettingsV2, Preferences0013, SummaryConfig, TitleConfig
 from db import Fault, Query, canonical_id, migrate, require, uid
+from development import bindings
 from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
@@ -210,6 +211,14 @@ def _execution(raw: str) -> str:
     saved = json.loads(raw)
     require(isinstance(saved, dict), *_INVALID)
     result = {}
+    if target := saved.get("development"):
+        result["development"] = {
+            "id": TypeAdapter(str).validate_python(target["id"], strict=True)
+        }
+        if target.get("native_model"):
+            result["development"]["native_model"] = TypeAdapter(str).validate_python(
+                target["native_model"], strict=True
+            )
     for key in ("harness_id", "connection_id"):
         if key in saved:
             result[key] = TypeAdapter(str | None).validate_python(
@@ -253,6 +262,9 @@ def _digest(
                 ).encode()
             )
             count = 1
+            if dirs := bindings.restore_entries(d):
+                digest.update(json.dumps(dirs, sort_keys=True).encode())
+                count += len(dirs)
         elif table != "catalog_commands" or not restore:
             mutable = set() if live else _MUTABLE.get(table, set())
             for row in d.execute(f"SELECT * FROM {table} ORDER BY rowid").mappings():
@@ -314,7 +326,10 @@ def _clean(d: Query, *, restore: bool, snapshot: bool):
     from commands import recover
 
     prefs = _preferences(d)
+    directories = bindings.restore_entries(d)
     d.execute("DELETE FROM settings")
+    for key, raw in directories.items():
+        d.insert("settings", key=key, value_json=raw)
     d.insert("settings", key="global", value_json=json.dumps(prefs))
     recover(d)
     d.execute("UPDATE sessions SET provider_session_id=''")

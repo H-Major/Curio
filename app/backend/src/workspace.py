@@ -15,6 +15,7 @@ import contracts as c
 import personal_connections
 import project_export
 from db import Fault, current_principal, uid
+from development import routes as development
 from entry import failure
 from http_compression import JsonEncoding, WorkspaceRoute
 from personal_credentials import VaultError
@@ -111,6 +112,7 @@ def register(router, jobs, runtime):
         router, jobs, runtime.index if runtime else branch_sync.Index()
     )
     study.register(router, jobs)
+    development.register(router, runtime)
     personal.register(router, runtime)
     demo.register(router, runtime)
     personal_connections.register(router, runtime)

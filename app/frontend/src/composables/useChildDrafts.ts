@@ -277,8 +277,11 @@ export function useChildDrafts(deps: {
     }
     const anchor = draft?.anchor ?? pending?.anchor;
     if (!anchor) return null;
+    const original = deps.combo(parentId);
+    const settings = useSettingsStore();
     s ??= reactive<ChildSession>({
-      ...deps.combo(parentId),
+      ...original,
+      ...(settings.development ? settings.newSessionCombo(original.harnessId) : {}),
       key: id,
       parentBranchId: parentId,
       anchor,
@@ -683,6 +686,7 @@ export function useChildDrafts(deps: {
         const tree = trees.treeDetailsById[trees.getBranchById(s.parentBranchId)!.tree_id];
         body = {
           revision: tree.revision,
+          ...useProjectStore().developmentTarget(),
           harness_id: s.harnessId,
           anchor: { ...s.anchor },
           question: s.question.trim(),

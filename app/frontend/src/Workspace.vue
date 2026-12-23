@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, provide, ref, shallowRef, watch, type Ref } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+} from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useRouter } from 'vue-router';
 import SessionWriting from '@/components/workspace/SessionWriting.vue';
@@ -32,6 +41,40 @@ import type { WorkspaceReads } from '@/api/transport';
 const props = defineProps<{ takeReads?: () => WorkspaceReads | undefined }>();
 const router = useRouter();
 const auth = useAuthStore();
+const admin = computed(
+  () => auth.view?.state === 'authenticated' && auth.view.user.role === 'admin',
+);
+const DirectoryPicker = defineAsyncComponent(
+  () => import('@/components/development/DirectoryPicker.vue'),
+);
+const Workbench = defineAsyncComponent(() => import('@/components/development/Workbench.vue'));
+const directoryPicker = ref<Project | 'new'>();
+// Keep an open editor tied to its original binding even if another device rebinds.
+const editingProject = shallowRef<Project>();
+const directoryError = ref('');
+const createDirectory = ref('');
+const nameDialog = ref<InstanceType<typeof RenameDialog>>();
+async function chooseDirectory(path: string | null) {
+  const target = directoryPicker.value;
+  if (!target || busy.value) return;
+  if (target === 'new') {
+    createDirectory.value = path ?? '';
+    if (path) nameDialog.value?.suggest(path.split('/').pop() || path);
+  } else {
+    busy.value = true;
+    try {
+      const { bindDirectory } = await import('@/api/development');
+      await bindDirectory(target, path);
+      if (editingProject.value?.id === target.id) editingProject.value = undefined;
+    } catch (e) {
+      directoryError.value = e instanceof Error ? e.message : '无法绑定目录';
+      return;
+    } finally {
+      busy.value = false;
+    }
+  }
+  directoryPicker.value = undefined;
+}
 const sharedNotice = computed(() =>
   auth.view?.state === 'authenticated' && auth.view.user.role === 'demo'
     ? '此操作会影响所有体验者。'
@@ -178,6 +221,10 @@ const impactText = computed(() => {
       ' 个分支。';
   return (
     subject +
+    (v.terminal_count
+      ? (archiving.value ? '保留 ' : '停止 ') + v.terminal_count + ' 个终端或后台程序。'
+      : '') +
+    (v.development ? '部署机上的工作目录和源文件会保留。' : '') +
     (archiving.value
       ? '归档后会保留全部对话和附件，之后可在「设置 → 已归档项目和聊天」中恢复。'
       : '涉及 ' +
@@ -211,7 +258,7 @@ function selectProject(projectId: string) {
   else if (blocked.value) navigation.cancel();
 }
 function openName(mode: keyof typeof labels, id = '', title = '', revision = projects.revision) {
-  nameError.value = legacy.value = '';
+  nameError.value = legacy.value = createDirectory.value = '';
   rename.value = { mode, id, title, revision };
   if (mode === 'rename-tree')
     void trees
@@ -235,7 +282,13 @@ function createTree(pid: string, retryCheck = false) {
   if (retryCheck && failure.value) retry();
   if (branches.activeSession?.project !== pid && activeBranchId.value)
     void branches.flushQuestionDraftSync(activeBranchId.value).catch(() => {});
-  void branches.beginSession(pid, settings.newSessionHarnessId, retryCheck);
+  const dev = projects.projects.find((p) => p.id === pid)?.development;
+  const harness = dev
+    ? settings.developmentHarness()
+    : settings.development
+      ? settings.globalSettings.last_root_harness_id
+      : settings.newSessionHarnessId;
+  void branches.beginSession(pid, harness, retryCheck);
   void nextTick(() => writing.value?.focus());
 }
 
@@ -312,7 +365,16 @@ async function saveName(title: string) {
   try {
     switch (form.mode) {
       case 'create-project': {
-        const result = await projects.command({ kind: 'create_project', title }, form.revision);
+        const result = await projects.command(
+          {
+            kind: 'create_project',
+            title,
+            ...(admin.value && createDirectory.value
+              ? { working_directory: createDirectory.value }
+              : {}),
+          },
+          form.revision,
+        );
         if (result.project && !result.replayed) {
           projects.reveal(result.project.id);
           selectProject(result.project.id);
@@ -489,6 +551,13 @@ const projectAction: CatalogActions['project'] = (action, p) => {
   if (action === 'create') return openName('create-project');
   if (!p || busy.value) return;
   switch (action) {
+    case 'directory':
+      directoryError.value = '';
+      directoryPicker.value = p;
+      break;
+    case 'tools':
+      editingProject.value = { ...p };
+      break;
     case 'rename':
       openName('rename-project', p.id, p.title);
       break;
@@ -639,8 +708,16 @@ function selectNode(id: string) {
       :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
       @update:open="settingsPage.close()"
     />
+    <Workbench
+      v-if="admin && editingProject"
+      :key="editingProject.id"
+      :project="editingProject"
+      @close="editingProject = undefined"
+      @directory="projectAction('directory', editingProject)"
+    />
     <RenameDialog
       v-if="rename"
+      ref="nameDialog"
       open
       :title="labels[rename.mode]"
       :initial-value="rename.title"
@@ -650,11 +727,40 @@ function selectNode(id: string) {
       @update:open="rename = null"
       @submit="saveName"
     >
+      <div v-if="admin && rename.mode === 'create-project'" class="space-y-2 text-sm">
+        <button
+          type="button"
+          class="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] px-3 py-2 hover:bg-[var(--bg-subtle)]"
+          :disabled="busy"
+          @click="
+            directoryError = '';
+            directoryPicker = 'new';
+          "
+        >
+          <span class="truncate">{{ createDirectory || '工作目录（可选）' }}</span><span
+            class="text-[var(--accent-primary)]"
+            >浏览</span
+          >
+        </button>
+        <p v-if="createDirectory" class="text-xs text-[var(--text-secondary)]">
+          直接在部署机开发
+          <button type="button" class="underline" @click="createDirectory = ''">清除选择</button>
+        </p>
+      </div>
       <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
       <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">
         {{ nameError }}
       </p>
     </RenameDialog>
+    <DirectoryPicker
+      v-if="admin && directoryPicker"
+      :busy="busy"
+      :binding-error="directoryError"
+      :initial="directoryPicker === 'new' ? createDirectory : directoryPicker.development?.path"
+      :bound="directoryPicker !== 'new' && !!directoryPicker.development"
+      @close="directoryPicker = undefined"
+      @select="chooseDirectory"
+    />
     <Dialog
       v-if="move"
       open

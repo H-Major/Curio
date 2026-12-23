@@ -442,7 +442,13 @@ class Identity:
             )
             self.limits.request(
                 who.user_id,
-                "control"
+                "stream"
+                if template
+                in {
+                    "/api/v1/development/terminals/{id}/io",
+                    "/api/v1/development/runs/{id}/events",
+                }
+                else "control"
                 if control
                 else "read"
                 if method in {"GET", "WS"}

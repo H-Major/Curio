@@ -5,6 +5,21 @@ import type { OpenCodeSource } from './opencode';
  */
 
 export type ApiErrorCode =
+  | 'DIRECTORY_CHANGED'
+  | 'DEVELOPMENT_ACCOUNT'
+  | 'DEVELOPMENT_ADAPTER'
+  | 'DEVELOPMENT_PLATFORM'
+  | 'DEVELOPMENT_UNAVAILABLE'
+  | 'DEVELOPMENT_PROTOCOL'
+  | 'DEVELOPMENT_EXITED'
+  | 'DEVELOPMENT_INTERACTION'
+  | 'TERMINAL_EXITED'
+  | 'REQUEST_RESOLVED'
+  | 'PATH_UNAVAILABLE'
+  | 'INVALID_PATH'
+  | 'OUTSIDE_PROJECT'
+  | 'SOURCE_CHANGED'
+  | 'SOURCE_FORMAT'
   | 'PRECONDITION_REQUIRED'
   | 'ACCESS_EXPIRED'
   | 'SESSION_INVALID'
@@ -214,7 +229,15 @@ export interface CatalogSnapshot {
   catalog_revision: number;
   server_time: string;
 }
+export interface WorkingDirectory {
+  id: string;
+  path: string;
+  environment: string;
+}
+
 export interface Project {
+  development?: WorkingDirectory;
+  has_terminals?: boolean;
   id: string;
   title: string;
   state: 'active' | 'archived';
@@ -246,6 +269,8 @@ export interface Directory extends CatalogSnapshot {
   pending_delete_count: number;
 }
 export interface Impact extends CatalogSnapshot {
+  terminal_count?: number;
+  development?: boolean;
   action: ImpactKind;
   project_id: string;
   project_title: string;
@@ -269,7 +294,7 @@ export interface CatalogResult extends CatalogSnapshot {
   operation: CatalogOperation | null;
 }
 export type CatalogCommand =
-  | { kind: 'create_project'; title: string }
+  | { kind: 'create_project'; title: string; working_directory?: string }
   | { kind: 'rename_project'; id: string; title: string }
   | { kind: 'project_order'; ids: string[] }
   | { kind: 'move_tree'; id: string; from: string; to: string; revision: number }
@@ -587,6 +612,7 @@ export interface VersionLookupResponse {
 }
 
 export interface CreateChildBranchRequest {
+  development_id?: string;
   harness_id?: string;
   revision: number;
   title?: string;
@@ -620,6 +646,7 @@ export interface AsyncRequestStatus {
 }
 
 export interface SubmitQuestionRequest {
+  development_id?: string;
   harness_id?: string;
   question: string;
   tip_version_id: string | null;
@@ -641,6 +668,7 @@ export interface SubmitQuestionAccepted {
 }
 
 export interface RegenerateMessageRequest {
+  development_id?: string;
   answer_version_id: string;
   model?: string | null;
   effort?: string | null;
@@ -684,6 +712,7 @@ export interface Compression {
   progress: number;
 }
 export interface NodePreference {
+  development_id?: string;
   harness_id?: string;
   model: string;
   effort: string | null;
@@ -922,6 +951,8 @@ export interface AccountHarness extends Omit<
   CapabilitiesResponse,
   'models' | 'files'
 > {
+  development_available?: boolean;
+  development_files?: FilesCapability;
   global_enabled: boolean;
   personal_enabled: boolean;
   available: boolean;

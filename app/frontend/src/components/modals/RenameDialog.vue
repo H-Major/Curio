@@ -36,6 +36,11 @@ watch(
   },
 );
 
+function suggest(name: string) {
+  if (!value.value.trim()) value.value = name;
+}
+defineExpose({ suggest });
+
 function handleSubmit() {
   const trimmed = value.value.trim();
   if (!trimmed) return;

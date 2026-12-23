@@ -8,6 +8,12 @@ def driver():
     return dsh
 
 
+def development():
+    from .development import prepare
+
+    return prepare
+
+
 def local_sources():
     from personal_connections.local_sources import dsh
 
@@ -50,6 +56,7 @@ SPEC = HarnessSpec(
     "account",
     "deepseek-account",
     key_profile=KeyProfile("api_key", "deepseek-official"),
+    development=development,
     local_sources=local_sources,
     resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
 )

@@ -28,6 +28,7 @@ class Combo(Contract):
 
 
 class NodePreference(Combo):
+    development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     preference_revision: int
     harness_id: str | None = None
 
@@ -62,6 +63,7 @@ class Compression(Contract):
 
 
 class HarnessOverride(Contract):
+    development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
 
 
@@ -130,7 +132,17 @@ class CatalogSnapshot(Contract):
     server_time: str
 
 
+class WorkingDirectory(Contract):
+    id: str
+    path: str
+    environment: str
+
+
 class Project(Contract):
+    has_terminals: bool = Field(default=False, exclude_if=lambda v: not v)
+    development: WorkingDirectory | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     id: str
     title: str
     state: Literal["active", "archived"]
@@ -204,6 +216,8 @@ class LegacyTitles(Contract):
 
 
 class Impact(CatalogSnapshot):
+    terminal_count: int = Field(default=0, exclude_if=lambda v: not v)
+    development: bool = Field(default=False, exclude_if=lambda v: not v)
     action: Literal["archive_project", "delete_project", "delete_tree"]
     project_id: str
     project_title: str
@@ -239,6 +253,10 @@ class MoveTree(Contract):
 
 class ProjectTitle(Contract):
     title: str = Field(pattern=r"\S")
+
+
+class NewProject(ProjectTitle):
+    working_directory: str | None = Field(default=None, min_length=1, max_length=4096)
 
 
 class TreeDetail(CatalogSnapshot):
@@ -653,6 +671,7 @@ class _DraftTupleMixin(Contract):
 
 
 class CreateChildBranchRequest(_DraftTupleMixin):
+    development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
     revision: int
     title: str = ""
@@ -683,6 +702,7 @@ class AsyncRequestStatus(Contract):
 
 
 class SubmitQuestionRequest(_DraftTupleMixin):
+    development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
     question: str = Field(pattern=r"\S")
     tip_version_id: str | None
@@ -700,6 +720,7 @@ class SubmitQuestionAccepted(Contract):
 
 
 class RegenerateMessageRequest(Contract):
+    development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
     answer_version_id: str
     model: str | None = None
@@ -873,6 +894,10 @@ class ModelV2(PersonalModel):
 
 
 class AccountHarnessV2(HarnessFields):
+    development_available: bool = Field(default=False, exclude_if=lambda v: not v)
+    development_files: FilesCapability | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     catalog_state: CatalogState = "ready"
     catalog: CatalogPage | None = Field(
         default=None, exclude_if=lambda value: value is None

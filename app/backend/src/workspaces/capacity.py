@@ -295,10 +295,15 @@ class Capacity:
             and parts[2] == "uploads"
             and parts[-1] == "content"
         )
-        control = method == "POST" and (
-            parts == ["usage", "quota"]  # read-only, with the selection in the body
-            or (parts[0] in ("requests", "runs") and parts[2:] == ["cancel"])
-            or (parts[0] == "approvals" and parts[2:] == ["reply"])
+        control = (
+            method == "POST"
+            and (
+                parts[0] == "development"
+                or parts
+                == ["usage", "quota"]  # read-only, with the selection in the body
+                or (parts[0] in ("requests", "runs") and parts[2:] == ["cancel"])
+                or (parts[0] == "approvals" and parts[2:] == ["reply"])
+            )
         )
         if (
             method == "POST"

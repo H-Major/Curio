@@ -112,6 +112,7 @@ class HarnessSpec:
     contract_version: int = 1
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
+    development: Callable | None = None
     local_intranet: bool = False
     # A single window report may cover several pools. Unknown models opt out.
     quota_group: Callable[[str], str | None] | None = None

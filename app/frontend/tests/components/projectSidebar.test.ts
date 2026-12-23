@@ -2,7 +2,7 @@ import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
 import { useSidebarLists } from '@/composables/useSidebarLists';
 import { expect, it, vi } from 'vitest';
-import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import type { TreeList } from '@/types/api';
 import { deferred, workspaceFixture } from '../workspaceFixture';
@@ -555,4 +555,38 @@ it('TAB-06 keeps the latest choice when paging finishes after a switch and resto
   expect(app.findAll('[id^="branch-row-"]')).toHaveLength(Object.keys(mock.state.branches).length);
   prefs.restore();
   expect(prefs.treeMode.value).toBe(false);
+});
+
+it('DEV-01 selects the deployment folder at creation and keeps the native choice project-local', async () => {
+  const { app, mock } = await workspace.open();
+  const before = useSettingsStore().newSessionCombo('codex');
+  const catalog = vi.spyOn(mock.api, 'catalog');
+  const body = new DOMWrapper(document.body);
+  const click = async (label: string) => {
+    await body
+      .findAll('button')
+      .find((b) => b.text().includes(label))!
+      .trigger('click');
+    await flushPromises();
+  };
+  await app.get('[aria-label="新建项目"]').trigger('click');
+  await click('工作目录（可选）');
+  await vi.waitFor(() => expect(body.find('[aria-label="部署机绝对路径"]').exists()).toBe(true));
+  const input = body.get('[aria-label="部署机绝对路径"]');
+  await input.setValue('/workspace/sample');
+  await body.findAll('form').at(-1)!.trigger('submit');
+  await flushPromises();
+  await click('选择此目录');
+  await click('创建');
+  await vi.waitFor(() =>
+    expect(useProjectStore().current?.development?.path).toBe('/workspace/sample'),
+  );
+  expect(catalog).toHaveBeenCalledWith(
+    { kind: 'create_project', title: 'sample', working_directory: '/workspace/sample' },
+    expect.anything(),
+  );
+  expect(useSettingsStore().newSessionCombo('codex').model).toBe('@native');
+  await app.get('#new-chat').trigger('click');
+  await vi.waitFor(() => expect(useProjectStore().currentId).toBe('chats'));
+  expect(useSettingsStore().newSessionCombo('codex')).toEqual(before);
 });

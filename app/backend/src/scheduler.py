@@ -5,6 +5,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import commands as cmd
 import drafts
@@ -19,6 +20,7 @@ from db import (
     task_check,
     uid,
 )
+from development.provider import Developer, is_native, native_history
 from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
 from model_settings import summary_effort
@@ -36,6 +38,9 @@ class Scheduler:
     Provider calls run outside transactions. The live row owns unflushed text and seq
     until the terminal transaction commits and hands reads back to SQLite.
     """
+
+    development: Any = None
+    demo: Any = None
 
     def __init__(self, db, *, adapters=(), store=None, broker=None, tool_env=None):
         self.db = db
@@ -98,6 +103,7 @@ class Scheduler:
         )
 
     def demo_prepare(self, who, request_id):
+        assert self.authority
         return any(
             t.jobs is self
             and t.request_id == request_id
@@ -290,6 +296,7 @@ class Scheduler:
                 and self.live(info["run_id"])
             ):
                 who = current_principal.get()
+                assert who
                 require(
                     who.role != "demo" or self.demo_control(who, info["run_id"]),
                     "PERMISSION_DENIED",
@@ -333,8 +340,16 @@ class Scheduler:
         ticket.check()
         return ticket.grant, ticket.targets[0]
 
-    def resolve(self, h):
+    def resolve(self, h, *, development=False):
         require(h in self.providers, "HARNESS_UNAVAILABLE", 422)
+        ticket = current_ticket.get()
+        if development or (
+            ticket
+            and ticket.jobs is self
+            and ticket.targets[0].development
+            and ticket.targets[0].harness_id == h
+        ):
+            return Developer(self.providers[h])
         require(
             self.authority and self.authority.enabled(self, h),
             "HARNESS_UNAVAILABLE",
@@ -376,6 +391,7 @@ class Scheduler:
     async def cancel_request(self, i):
         self.check_actor()
         who = current_principal.get()
+        assert who
         require(
             who.role != "demo" or self.demo_prepare(who, i), "PERMISSION_DENIED", 403
         )
@@ -490,7 +506,17 @@ class Scheduler:
                 }
 
             summary = ""
-            if background.covered:
+            if (
+                background.covered
+                and not data["branch_summary"]
+                and isinstance(provider, Developer)
+                and is_native(combo[0])
+            ):
+                summary = native_history(
+                    background.turns[: background.covered],
+                    background.summary_room(background.covered),
+                )
+            elif background.covered:
                 config = data["branch_summary"]
                 require(config, "SUMMARY_NOT_CONFIGURED", 422)
                 service = self.providers.get(config["harness_id"])
@@ -782,7 +808,14 @@ class Scheduler:
                         ocr_ready=ocr_ready,
                     )
                 )
-            if isinstance(text, tuple):
+            if (
+                isinstance(text, tuple)
+                and isinstance(provider, Developer)
+                and is_native(r["model"])
+            ):
+                history, room, required = text
+                text = native_history(history, room) + "\n\n" + required
+            elif isinstance(text, tuple):
                 history, room, required = text
 
                 def report(progress):
@@ -1028,6 +1061,7 @@ class Scheduler:
     async def cancel(self, i, seq):
         self.check_actor()
         who = current_principal.get()
+        assert who
         require(
             who.role != "demo" or self.demo_control(who, i), "PERMISSION_DENIED", 403
         )

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { FolderCode } from 'lucide-vue-next';
+import { useCatalogActions } from '@/composables/useCatalogActions';
+import { useProjectStore } from '@/stores/project';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import CommandFeedback from './CommandFeedback.vue';
@@ -73,6 +76,8 @@ const emit = defineEmits<{
 
 const settingsStore = useSettingsStore();
 const branchStore = useBranchStore();
+const projectStore = useProjectStore();
+const projectActions = useCatalogActions();
 const runStore = useRunStore();
 const home = computed<HomeDraft | undefined>(() =>
   props.homeProjectId ? (branchStore.homeDrafts[props.homeProjectId] ?? { text: '' }) : undefined,
@@ -289,8 +294,7 @@ const currentCap = computed(() =>
 );
 useComposerQuota(() => saved.value.harnessId, currentCap, toolsOpen);
 const needsConfirmation = computed(
-  () =>
-    settingsStore.needsFirstUseConfirmation,
+  () => !settingsStore.development && settingsStore.needsFirstUseConfirmation,
 );
 function availableChoice(id: string, model: string | null, effort: string | null) {
   return settingsStore.modelsFor(id).find(
@@ -427,7 +431,7 @@ const access = computed(() =>
     currentCap.value,
     draftSlot.value,
     inheritedMaterials.value,
-    settingsStore.globalSettings.search_enabled,
+    !settingsStore.development && settingsStore.globalSettings.search_enabled,
   ),
 );
 const needsTarget = computed(() => firstQuestion.value &&
@@ -820,6 +824,17 @@ defineExpose({
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"
       style="max-width: var(--reading-max-width)"
     >
+      <button
+        v-if="projectStore.current?.development"
+        type="button"
+        title="打开开发工具"
+        class="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+        @click="projectActions?.project('tools', projectStore.current)"
+      >
+        <FolderCode :size="15" class="shrink-0" /><span dir="rtl" class="truncate text-left">{{
+          projectStore.current.development.path
+        }}</span>
+      </button>
       <CommandFeedback v-if="command" :action="command" />
       <div
         v-if="stop?.retry || (stopPhase === 'long' && stopId)"
@@ -1134,7 +1149,7 @@ defineExpose({
                 :can-change-harness="firstQuestion"
                 :model="selected.model"
                 :effort="selected.effort"
-                :disabled="frozen || blocked || isSubmitting"
+                :disabled="frozen || identity.masked || isSubmitting"
                 :saving="saving"
                 @update:harness-id="selectHarness"
                 @update:model="selectCombo($event, selected.effort)"

@@ -4,7 +4,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 依赖清单 | 收录记录 | 分类 |
 | --- | ---: | --- |
-| [前端 pnpm](app/frontend/pnpm-lock.yaml) | 570 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
+| [前端 pnpm](app/frontend/pnpm-lock.yaml) | 572 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
 | [后端 uv](app/backend/uv.lock) | 64 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
@@ -48,6 +48,8 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 组件与来源 | 版本 | 版权摘要或署名 | 许可全文与附带声明 |
 | --- | --- | --- | --- |
+| [@xterm/addon-fit](https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0) | 0.11.0 | 2019 The xterm.js authors | [MIT](license/npm/xterm--addon-fit.txt) |
+| [@xterm/xterm](https://www.npmjs.com/package/@xterm/xterm/v/6.0.0) | 6.0.0 | The xterm.js authors、SourceLair、Christopher Jeffrey | [MIT](license/npm/xterm--xterm.txt) |
 | [axios](https://www.npmjs.com/package/axios/v/1.22.0) | 1.22.0 | 2014-present Matt Zabriskie & Collaborators | [MIT](license/npm/axios.txt) |
 | [class-variance-authority](https://www.npmjs.com/package/class-variance-authority/v/0.7.1) | 0.7.1 | 2022 Joe Bell | [Apache-2.0](license/npm/class-variance-authority.txt) |
 | [clsx](https://www.npmjs.com/package/clsx/v/2.1.1) | 2.1.1 | Luke Edwards | [MIT](license/npm/clsx.txt) |

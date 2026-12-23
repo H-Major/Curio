@@ -14,6 +14,7 @@ import owned_library
 from attachments import ToolEnv
 from commands import recover
 from db import finish_io, require
+from development.sessions import Development
 from harness_plugins.registry import BUILTINS
 from maintenance import Backups
 from personal_credentials import ensure_fake
@@ -64,6 +65,8 @@ class Runtime:
             broker=broker,
             tool_env=tools,
         )
+        self.development = Development()
+        self.jobs.development = self.development
         self.jobs.demo = self.demo
         self.jobs.on_revoke = self.index.invalidate
         self.usage = UsageWatch(self)
@@ -83,6 +86,7 @@ class Runtime:
             self.gateway.tasks.busy(self.jobs)
             or self.gateway.connections.in_use(self.handle.owner)
             or self.jobs.broker.active_reader_count()
+            or self.development.busy()
             or self.requests
         )
 
@@ -126,6 +130,7 @@ class Runtime:
             await self.usage.close()
             await asyncio.gather(*workers, return_exceptions=True)
             try:
+                await self.development.close()
                 await self.jobs.stop()
                 await gateway.tasks.drain(self.jobs)
                 gateway.tasks.detach(self.jobs)
@@ -156,6 +161,7 @@ class Runtime:
                 # Read-only quota observers are cancelled and drained below.
                 sum(r.template != "/usage/quota" for r in self.requests) == 1
                 and not handle.restoring
+                and not self.development.busy()
                 and not self.gateway.tasks.busy(jobs)
                 and not jobs.broker.active_reader_count()
                 and not handle.store.active_upload_count()
@@ -184,6 +190,7 @@ class Runtime:
                     if stamp != handle.library_id:
                         self.index.invalidate()
                         self.gateway.realtime.close_library(handle.owner)
+                        await self.development.close()
                         await jobs.stop()
                         self.gateway.connections.refresh.reset(handle.owner, stamp)
                         handle.library_id = stamp

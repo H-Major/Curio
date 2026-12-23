@@ -7,11 +7,14 @@ import {
   Download,
   Folder,
   FolderOpen,
+  FolderCode,
+  Terminal,
   MoreHorizontal,
   Pencil,
   Plus,
   SquarePen,
 } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import { CHATS } from '@/engine/catalog';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { vNodeMenu } from '@/composables/nodeMenu';
@@ -32,6 +35,7 @@ const emit = defineEmits<{
 }>();
 provideSidebarReads();
 const projects = useProjectStore();
+const identity = useAuthStore();
 const trees = useTreeStore();
 const branches = useBranchStore();
 const actions = useCatalogActions();
@@ -185,7 +189,13 @@ watch(
             @click="projects.toggleList(p.id)"
           >
             <component
-              :is="projects.sidebar.projects[p.id]?.open ? FolderOpen : Folder"
+              :is="
+                p.development
+                  ? FolderCode
+                  : projects.sidebar.projects[p.id]?.open
+                    ? FolderOpen
+                    : Folder
+              "
               :size="18"
               :stroke-width="1.7"
               class="shrink-0"
@@ -258,6 +268,20 @@ watch(
         <button role="menuitem" @click="actions?.project('rename', target)">
           <Pencil :size="15" />重命名项目
         </button>
+        <template
+          v-if="identity.view?.state === 'authenticated' && identity.view.user.role === 'admin'"
+        >
+          <button
+            v-if="target.development || target.has_terminals"
+            role="menuitem"
+            @click="actions?.project('tools', target)"
+          >
+            <Terminal :size="15" />开发工具
+          </button>
+          <button role="menuitem" @click="actions?.project('directory', target)">
+            <FolderCode :size="15" />工作目录
+          </button>
+        </template>
         <button role="menuitem" @click="actions?.project('export', target)">
           <Download :size="15" />导出项目
         </button>

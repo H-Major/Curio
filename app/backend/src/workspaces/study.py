@@ -14,7 +14,7 @@ import preview
 import records
 from attachments import STREAM_CHUNK_BYTES, sniff_and_validate
 from db import Fault, file_io, finish_io, require
-from harness_plugins.preferences import check_choice
+from development import bindings
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -80,15 +80,16 @@ def register(router, jobs):
                     422,
                 )
             require(harness, "HARNESS_REQUIRED", 422)
-            target = jobs.resolve(harness)
+            directory = bindings.check(
+                d, d.get("trees", node["tree_id"])["project_id"], body.development_id
+            )
+            target = jobs.resolve(harness, development=bool(directory))
             require(
                 body.preference_revision == node["preference_revision"],
                 "PREFERENCE_CONFLICT",
             )
             jobs.check_visible(target, preferences(d), body.model)
-            check_choice(
-                jobs, harness, {"model": body.model, "effort": body.effort}
-            )
+            target.validate(body.model, body.effort)
             revision = body.preference_revision + 1
             d.update(
                 "branches",

@@ -163,6 +163,7 @@ export class MockCurioServer {
     const caps = this.state.capabilities;
     const harness = {
       ...mockHarness(caps.harness_id),
+      development_available: true,
       ...caps,
       files: caps.files ?? null,
       models: caps.models.map((m) => ({
@@ -678,7 +679,7 @@ export class MockCurioServer {
       });
     }
 
-    const chosenModelId = model ?? caps.default_model;
+    const chosenModelId = model === '@native' ? caps.default_model : (model ?? caps.default_model);
     const modelCap = caps.models.find((m) => m.id === chosenModelId);
     if (!modelCap || !modelCap.available) {
       throw new ApiError(503, {
@@ -1462,9 +1463,16 @@ export class MockCurioServer {
 
     const harness = req.harness_id;
     const settings = this.state.settings;
-    const last = req.reuse_blank && harness === settings.last_root_harness_id
-      ? settings.last_root_combo : null;
-    const defaults = (harness ? settings.harness_preferences[harness]?.default : null) ?? last;
+    const last =
+      req.reuse_blank && harness === settings.last_root_harness_id
+        ? settings.last_root_combo
+        : null;
+    const development = directory(this.state).projects.find(
+      (item) => item.id === req.project_id,
+    )?.development;
+    const defaults = development
+      ? { model: '@native', effort: null }
+      : ((harness ? settings.harness_preferences[harness]?.default : null) ?? last);
     const rootBranch: MockBranchRecord = {
       harness_id: harness,
       next_model: req.harness_id === null ? null : defaults?.model ?? this.state.capabilities.default_model,
@@ -1625,6 +1633,33 @@ export class MockCurioServer {
           trees: roots(this.state, pid).map((t) => exportTreeData(this.state, t)),
         };
       },
+      development: async <T>(path: string, payload: object) => {
+        const data = payload as { path?: string; name?: string; action?: string; text?: string };
+        const directory = data.path || '/workspace';
+        if (path.endsWith('/working-directory')) {
+          const p = getProject(this.state, path.split('/')[2]);
+          p.development = data.path
+            ? { id: generateUuid(), path: data.path, environment: 'Mock' }
+            : undefined;
+          this.sweepCatalog().revision++;
+          return { development: p.development } as T;
+        }
+        if (path.startsWith('/development/directories'))
+          return {
+            path: data.name ? directory + '/' + data.name : directory,
+            parent: '/',
+            environment: 'Mock',
+            entries: [{ name: 'demo', folder: true }],
+            next_offset: null,
+          } as T;
+        if (path.endsWith('/events'))
+          return { done: true, data: '', questions: [], cursor: 0 } as T;
+        if (path.endsWith('/terminals') && data.action === 'list') return [] as T;
+        if (path.endsWith('/files') && data.action === 'list')
+          return { entries: [{ name: 'sample.txt', folder: false }], next_offset: null } as T;
+        if (data.action === 'read') return { text: 'Mock', revision: '1' } as T;
+        throw new Error('模拟工作区不执行部署机操作。');
+      },
       catalog: async (action, cond) => {
         const c = this.sweepCatalog(),
           s = this.state;
@@ -1686,6 +1721,12 @@ export class MockCurioServer {
               failure('PROJECT_TITLE_TAKEN');
             if (action.kind === 'create_project') {
               p = project(title);
+              if (action.working_directory)
+                p.development = {
+                  id: generateUuid(),
+                  path: action.working_directory,
+                  environment: 'Mock',
+                };
               c.projects.unshift(p);
               c.order[p.id] = [];
             } else {

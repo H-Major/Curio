@@ -16,7 +16,7 @@ import type {
 type Request =
   | { kind: 'question'; body: SubmitQuestionRequest }
   | { kind: 'regenerate'; body: RegenerateMessageRequest; target: string }
-  | { kind: 'retry'; target: string };
+  | { kind: 'retry'; target: string; developmentId?: string };
 type Receipt = RegenerateAccepted & Partial<SubmitQuestionAccepted>;
 
 export interface BranchCommand {
@@ -176,7 +176,7 @@ export function useBranchCommands(bindings: Bindings) {
       if (request.kind === 'question') receipt = await api.submitQuestion(id, request.body, c.key);
       else if (request.kind === 'regenerate')
         receipt = await api.regenerateMessage(request.target, request.body, c.key);
-      else receipt = await api.retryRun(request.target, c.key);
+      else receipt = await api.retryRun(request.target, c.key, request.developmentId);
       if (!current(c)) return;
       if (
         receipt?.branch_id !== id ||
@@ -234,7 +234,12 @@ export function useBranchCommands(bindings: Bindings) {
       .detail(id)
       ?.turns.find((t) => versionsOf(t).some((v) => v.run_id === runId));
     const c = begin(id, 'retry', undefined, turn?.question_message_id);
-    if (c) await send(c, { kind: 'retry', target: runId });
+    if (c)
+      await send(c, {
+        kind: 'retry',
+        target: runId,
+        developmentId: useProjectStore().current?.development?.id,
+      });
   }
 
   async function checkCommand(id: string) {

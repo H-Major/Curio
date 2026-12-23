@@ -232,12 +232,15 @@ class Limiter:
     def issue(self, admin_id: str, kind: Literal["invite", "recovery"]):
         self._take(kind, admin_id, 30, 3600)
 
-    def request(self, user_id: str, kind: Literal["read", "write", "control", "ws"]):
+    def request(
+        self, user_id: str, kind: Literal["read", "write", "control", "ws", "stream"]
+    ):
         limit, seconds = {
             "read": (600, 60),
             "write": (120, 60),
             "control": (120, 60),
             "ws": (10, 1),
+            "stream": (120, 1),
         }[kind]
         self._take(kind, user_id, limit, seconds)
 

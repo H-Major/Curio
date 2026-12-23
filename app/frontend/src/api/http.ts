@@ -88,6 +88,7 @@ export interface PublicDomainUpdate {
 }
 
 export interface CurioApiClient {
+  development<T>(path: string, data: object, signal?: AbortSignal): Promise<T>;
   getPersonalSettings(): Promise<AccountSettings>;
   patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings>;
   getAccountCapabilities(): Promise<AccountCapabilities>;
@@ -131,7 +132,11 @@ export interface CurioApiClient {
     req: RegenerateMessageRequest,
     idempotencyKey: string,
   ): Promise<RegenerateAccepted>;
-  retryRun(runId: string, idempotencyKey: string): Promise<RetryRunAccepted>;
+  retryRun(
+    runId: string,
+    idempotencyKey: string,
+    developmentId?: string,
+  ): Promise<RetryRunAccepted>;
   cancelRun(runId: string, req: CancelRunRequest): Promise<RunSnapshot>;
   getRun(runId: string): Promise<RunSnapshot>;
   replyApproval(approvalId: string, req: ApprovalReplyRequest): Promise<ApprovalReplyResponse>;
@@ -376,6 +381,17 @@ export class RealHttpClient implements CurioApiClient {
     }
   }
 
+  development<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(() =>
+      this.http.request({
+        method: path.startsWith('/projects/') ? 'PUT' : 'POST',
+        url: path,
+        data,
+        signal,
+      }),
+    );
+  }
+
   private library = '';
   get libraryId() {
     return this.library;
@@ -450,7 +466,10 @@ export class RealHttpClient implements CurioApiClient {
     headers['X-Catalog-Revision'] = String(conditions.revision);
     switch (action.kind) {
       case 'create_project':
-        return send('post', '/projects', { title: action.title });
+        return send('post', '/projects', {
+          title: action.title,
+          ...(action.working_directory ? { working_directory: action.working_directory } : {}),
+        });
       case 'rename_project':
         return send('patch', '/projects/' + id, { title: action.title });
       case 'project_order':
@@ -578,11 +597,15 @@ export class RealHttpClient implements CurioApiClient {
     );
   }
 
-  retryRun(runId: string, idempotencyKey: string): Promise<RetryRunAccepted> {
+  retryRun(
+    runId: string,
+    idempotencyKey: string,
+    developmentId?: string,
+  ): Promise<RetryRunAccepted> {
     return this.request(() =>
       this.http.post(
         `/runs/${encodeURIComponent(runId)}/retry`,
-        {},
+        developmentId ? { development_id: developmentId } : {},
         {
           headers: { 'Idempotency-Key': idempotencyKey },
         },
