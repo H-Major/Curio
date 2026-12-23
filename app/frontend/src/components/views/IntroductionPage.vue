@@ -10,6 +10,7 @@ import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import IntroAction from '@/components/intro/IntroAction.vue';
+import { APP_VERSION } from '@/lib/appVersion';
 import { experienceKey } from '@/lib/experience';
 const demo = inject(experienceKey, null);
 const header = ref<HTMLElement>();
@@ -79,9 +80,31 @@ const questions = [
   <div id="overview" class="overview">
     <header ref="header" class="sticky top-0 z-20 bg-[var(--brand-canvas)]/90 backdrop-blur-md">
       <div
-        class="mx-auto flex h-17 max-w-400 items-center justify-between px-3 min-[380px]:px-5 sm:px-9"
+        class="mx-auto flex min-h-17 max-w-400 flex-wrap items-center gap-x-2 px-2 min-[380px]:px-5 sm:px-9"
       >
-        <a href="#overview" aria-label="Curio 首页"><BrandBadge prominent /></a>
+        <a
+          href="#overview"
+          aria-label="Curio 首页"
+          :aria-description="APP_VERSION"
+          class="flex min-h-11 items-center gap-1.5 sm:gap-2"
+        >
+          <img
+            src="/favicon.svg"
+            alt=""
+            width="32"
+            height="32"
+            class="size-6 shrink-0 min-[380px]:size-7 sm:size-8"
+          />
+          <span class="flex items-baseline gap-1 sm:gap-1.5">
+            <BrandBadge prominent class="max-[360px]:text-xl" />
+            <span
+              v-if="APP_VERSION"
+              class="text-[11px] text-zinc-400 tabular-nums min-[380px]:text-xs sm:text-[13px]"
+            >
+              {{ APP_VERSION }}
+            </span>
+          </span>
+        </a>
         <nav
           class="absolute left-1/2 hidden -translate-x-1/2 gap-7 text-sm text-zinc-300 min-[1100px]:flex"
           aria-label="页内导航"
@@ -93,13 +116,13 @@ const questions = [
           <a href="#deploy">多平台部署</a>
           <a href="#faq">常见问题</a>
         </nav>
-        <div class="flex items-center gap-3 sm:gap-5">
+        <div class="ml-auto flex items-center gap-2 sm:gap-5">
           <a
             :href="repository"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub 项目（新窗口打开）"
-            class="inline-flex min-h-11 min-w-10 items-center justify-center gap-2 text-sm text-zinc-300 hover:text-white"
+            class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white sm:gap-2"
           >
             <Github :size="19" aria-hidden="true" />GitHub
           </a>
@@ -107,7 +130,7 @@ const questions = [
             label="登录 / 注册"
             class="action shrink-0 whitespace-nowrap border border-white/15 bg-white/6 hover:bg-white/12"
           >
-            <ArrowUpRight :size="16" aria-hidden="true" />
+            <ArrowUpRight :size="16" aria-hidden="true" class="hidden min-[420px]:block" />
           </IntroAction>
         </div>
       </div>
@@ -304,9 +327,9 @@ nav a:hover {
 summary::-webkit-details-marker {
   display: none;
 }
-@media (max-width: 379px) {
+@media (max-width: 419px) {
   header .action {
-    padding-inline: 0.625rem;
+    padding-inline: 0.5rem;
   }
 }
 @media (max-width: 600px) {
