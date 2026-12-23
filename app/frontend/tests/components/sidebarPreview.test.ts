@@ -1,3 +1,4 @@
+import { touch } from '../touch';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
@@ -88,19 +89,6 @@ function render() {
     hover: () => pointer(view.get(trigger).element, 'pointermove'),
     leave: () => pointer(view.get('main').element, 'pointerover'),
   };
-}
-
-function touch(target: Element, type: string, x: number, y = 100, time = 0, cancelable = true) {
-  const point = { identifier: 1, clientX: x, clientY: y } as Touch;
-  const event = new TouchEvent(type, {
-    touches: type === 'touchend' ? [] : [point],
-    changedTouches: [point],
-    bubbles: true,
-    cancelable,
-  });
-  Object.defineProperty(event, 'timeStamp', { value: time });
-  target.dispatchEvent(event);
-  return event;
 }
 
 const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');

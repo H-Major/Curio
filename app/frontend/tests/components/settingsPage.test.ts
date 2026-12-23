@@ -1,3 +1,4 @@
+import { touch } from '../touch';
 import { workspacePinia } from '../workspaceAccount';
 import { nextTick } from 'vue';
 import { setActivePinia } from 'pinia';
@@ -11,7 +12,7 @@ import SettingsModal from '@/components/modals/SettingsModal.vue';
 import { useSettingsNavigation } from '@/composables/useSettingsNavigation';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
-import { useRunStore, useSettingsStore } from '@/stores';
+import { useProjectStore, useRunStore, useSettingsStore } from '@/stores';
 import { useDevicePreferences, sidebarWidthKey } from '@/lib/devicePreferences';
 import { mockHarness } from '@/api/mock/accountHarness';
 vi.mock('@/composables/useReauth', () => ({ useReauth: () => async () => true }));
@@ -140,36 +141,99 @@ it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图
   expect(button('Codex').attributes('aria-current')).toBe('page');
 });
 
-it('SET-03、06 窄屏先显示内容，选择叶项收起抽屉，切换断点保留当前分类', async () => {
-  vi.stubGlobal('innerWidth', 959);
-  mount(SettingsModal, { global:{stubs:{AccountHarnessPanel:true}},
-    attachTo: document.body,
-    props: { open:true, connectionTarget: {harness:'codex'} },
-  });
-  await flushPromises();
+it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到原分类', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
   const settings = body().get(page);
-  const menu = settings.get('[aria-label="打开设置分类"]');
-  expect(menu.attributes('aria-expanded')).toBe('false');
-  await menu.trigger('click');
+  const nav = settings.get('aside');
+  expect(settings.find('main').exists()).toBe(false);
+  expect(nav.find('[aria-current]').exists()).toBe(false);
   await button('Harness 设置').trigger('click');
-  expect(menu.attributes('aria-expanded')).toBe('true');
-  await settings.get('[data-testid="settings-backdrop"]').trigger('click');
-  expect(menu.attributes('aria-expanded')).toBe('false');
-  await menu.trigger('click');
+  expect(button('Harness 设置').attributes('aria-expanded')).toBe('false');
+  expect(settings.find('main').exists()).toBe(false);
+
+  await button('外观与阅读').trigger('click');
+  const main = settings.get('main').element;
+  const heading = settings.get('main h2').element;
+  expect(document.activeElement).toBe(heading);
+  main.scrollTop = 86;
+  const swipe = (target: Element, x: number, y = 100) => {
+    touch(target, 'touchstart', 90);
+    touch(target, 'touchmove', x, y, 80, false);
+    return touch(target, 'touchend', x, y, 100);
+  };
+  expect(swipe(main.querySelector('input[type="range"]')!, 275).defaultPrevented).toBe(false);
+  expect(swipe(main, 100, 260).defaultPrevented).toBe(false);
+  expect(swipe(main, 30).defaultPrevented).toBe(false);
+  const overlay = document.body.appendChild(document.createElement('div'));
+  overlay.setAttribute('role', 'dialog');
+  expect(swipe(main, 275).defaultPrevented).toBe(false);
+  overlay.remove();
+  touch(main, 'touchstart', 90);
+  touch(main, 'touchmove', 265);
+  touch(main, 'touchcancel', 265);
+  await nextTick();
+  expect(nav.element.hasAttribute('inert')).toBe(true);
+
+  expect(swipe(heading, 275).defaultPrevented).toBe(true);
+  await nextTick();
+  expect(nav.element.hasAttribute('inert')).toBe(false);
+  expect(main.closest('[inert]')).not.toBeNull();
+  expect(document.activeElement).toBe(button('外观与阅读').element);
+  expect(button('Harness 设置').attributes('aria-expanded')).toBe('false');
+  await button('外观与阅读').trigger('click');
+  expect(settings.get('main').element.scrollTop).toBe(86);
+  await button('返回设置菜单').trigger('click');
   await button('输入').trigger('click');
-  expect(menu.attributes('aria-expanded')).toBe('false');
-  await menu.trigger('click');
-  await button('Harness 设置').trigger('click');
-  await button('Codex').trigger('click');
-  expect(menu.attributes('aria-expanded')).toBe('false');
+  expect(settings.get('main h2').text()).toBe('输入');
+  expect(main.scrollTop).toBe(0);
+  escape();
+  await nextTick();
+  expect(document.activeElement).toBe(button('输入').element);
+  expect(modal.emitted('update:open')).toBeUndefined();
+  escape();
+  expect(modal.emitted('update:open')).toEqual([[false]]);
+  await modal.setProps({ open: false });
+  await modal.setProps({ open: true });
+  expect(body().find(page + ' main').exists()).toBe(false);
+});
+
+it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未完成的右滑', async () => {
+  vi.stubGlobal('innerWidth', 959);
+  const modal = mount(SettingsModal, {
+    global: { stubs: { AccountHarnessPanel: true } },
+    attachTo: document.body,
+    props: { open: true, connectionTarget: { harness: 'codex' } },
+  });
+  const settings = body().get(page);
   expect(settings.get('main h2').text()).toBe('Codex');
-  await menu.trigger('click');
+  await button('返回设置菜单').trigger('click');
+  expect(document.activeElement).toBe(button('Codex').element);
+  await button('输入').trigger('click');
+  const main = settings.get('main').element;
+  touch(main, 'touchstart', 100);
+  touch(main, 'touchmove', 550);
   vi.stubGlobal('innerWidth', 960);
   window.dispatchEvent(new Event('resize'));
   await nextTick();
+  touch(main, 'touchend', 550);
   expect(settings.find(resizer).exists()).toBe(true);
-  expect(settings.find('[data-testid="settings-backdrop"]').exists()).toBe(false);
+  expect(settings.get('aside').element.hasAttribute('inert')).toBe(false);
+  expect(main.closest('[inert]')).toBeNull();
+  await button('Codex').trigger('click');
+  vi.stubGlobal('innerWidth', 390);
+  window.dispatchEvent(new Event('resize'));
+  await nextTick();
   expect(settings.get('main h2').text()).toBe('Codex');
+  expect(main.closest('[inert]')).toBeNull();
+
+  const archive = vi.spyOn(useProjectStore(), 'refreshArchive').mockResolvedValue(undefined);
+  await modal.setProps({ connectionTarget: undefined, startArchived: true });
+  expect(settings.get('main h2').text()).toBe('已归档项目和聊天');
+  await modal.setProps({ open: false, startArchived: false });
+  await modal.setProps({ open: true });
+  expect(archive).toHaveBeenCalledTimes(1);
+  expect(body().find(page + ' main').exists()).toBe(false);
 });
 
 it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不执行恢复', async () => {

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { touchAxis } from '@/lib/touchAxis';
 import { clamp } from '@/lib/utils';
 
@@ -28,7 +28,9 @@ const overlay = [
   '.curio-panorama-grid',
 ].join(',');
 
-export function sidebarBlocked() {
+export function sidebarBlocked(owner?: HTMLElement) {
+  // 设置本身是模态层，其上的确认框、菜单等仍应阻止侧滑。
+  if (owner) return [...document.querySelectorAll(overlay)].some((el) => el !== owner);
   return !!document.querySelector(overlay);
 }
 
@@ -47,6 +49,7 @@ export function useSidebarSwipe(
   open: () => boolean,
   width: () => number,
   commit: (open: boolean) => void,
+  owner?: Readonly<Ref<HTMLElement | undefined>>,
 ) {
   const progress = ref<number | null>(null);
   let active: AbortController | undefined;
@@ -66,7 +69,9 @@ export function useSidebarSwipe(
 
   function blocked() {
     return (
-      composing?.isConnected || window.getSelection()?.isCollapsed === false || sidebarBlocked()
+      composing?.isConnected ||
+      window.getSelection()?.isCollapsed === false ||
+      sidebarBlocked(owner?.value)
     );
   }
 
@@ -93,8 +98,12 @@ export function useSidebarSwipe(
     const closing = open();
     // 侧栏的项目和会话整行都是按钮。只有左滑收起时允许从按钮起滑。
     if (!closing && target.closest('button, [role="button"]')) return;
-    // 抽屉和首问留白已预留横滑，浏览器可能派发不可取消的首次移动。
-    const reserved = closing || target.hasAttribute('data-sidebar-swipe');
+    // 预留横滑的区域中，浏览器可能派发不可取消的首次移动。
+    const reserved =
+      closing ||
+      target.hasAttribute('data-sidebar-swipe') ||
+      (event.currentTarget instanceof Element &&
+        event.currentTarget.hasAttribute('data-sidebar-swipe'));
     cancel();
     const size = width();
     // 沿本次开合方向为正，折返为负。

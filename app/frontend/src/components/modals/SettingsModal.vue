@@ -34,6 +34,7 @@ import Button from '@/components/ui/Button.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useReauth } from '@/composables/useReauth';
 import type { SettingsTarget } from '@/composables/useSettingsNavigation';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { authFailure } from '@/lib/authForms';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
@@ -140,21 +141,22 @@ const acceptanceChoice = ref<string>();
 const settingsStore = useSettingsStore();
 const savePhase = useWaitPhase(() => settingsStore.savingSince);
 const activeTab = ref<SettingsTab>('appearance');
+const { isMobile } = useSidebarLayout();
+// 普通进入先不挂载上次的面板。详情返回菜单时保留本次的表单和滚动位置。
+const mobileMenu = ref<'initial' | 'back'>();
+const detailVisible = computed(() => props.open && !mobileMenu.value);
+watch(isMobile, () => {
+  mobileMenu.value = undefined;
+});
 const directory = useProjectStore();
 const actions = useCatalogActions();
-watch(
-  () => props.open && activeTab.value === 'archive',
-  (open) => {
-    directory.archiveOpen = open;
-    if (open) void directory.refreshArchive();
-  },
-);
 const activeHarnessTab = computed(() =>
   harnessTabs.value.find((tab) => tab.id === activeTab.value),
 );
-const currentNav = computed(() =>
-  activeHarnessTab.value && !harnessExpanded.value ? 'harness' : activeTab.value,
-);
+const currentNav = computed(() => {
+  if (mobileMenu.value === 'initial') return;
+  return activeHarnessTab.value && !harnessExpanded.value ? 'harness' : activeTab.value;
+});
 const navigation = ref<HTMLElement>();
 const pageTitle = computed(
   () => activeHarnessTab.value?.label ?? navItems.value.find((item) => item.id === activeTab.value)?.label,
@@ -179,7 +181,7 @@ function revealNav(selector = '[aria-current="page"]') {
   target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 watch(currentNav, () => revealNav(), { flush: 'post' });
-// 重开设置或桌面切换到窄屏抽屉时，当前子项也应可见。
+// 导航尺寸变化时，当前子项也应可见。
 watch(navigation, (nav, _, cleanup) => {
   if (!nav || typeof ResizeObserver === 'undefined') return;
   const observer = new ResizeObserver(() => revealNav());
@@ -187,7 +189,13 @@ watch(navigation, (nav, _, cleanup) => {
   cleanup(() => observer.disconnect());
 });
 
-function chooseCategory(id: NavId | SettingsTab, select: () => void) {
+function returnToMenu() {
+  sectionTarget.value = undefined;
+  jump.value = undefined;
+  mobileMenu.value = 'back';
+}
+
+function chooseCategory(id: NavId | SettingsTab) {
   if (id === 'harness') {
     harnessExpanded.value = !harnessExpanded.value;
     if (harnessExpanded.value && !activeHarnessTab.value) {
@@ -198,7 +206,7 @@ function chooseCategory(id: NavId | SettingsTab, select: () => void) {
   sectionTarget.value = undefined;
   activeTab.value = id;
   jump.value = undefined;
-  select();
+  mobileMenu.value = undefined;
 }
 
 function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
@@ -261,6 +269,8 @@ watch(
   ([isOpen]) => {
     jump.value = undefined;
     if (isOpen) {
+      mobileMenu.value =
+        isMobile.value && !props.startArchived && !props.connectionTarget ? 'initial' : undefined;
       harnessExpanded.value = true;
       sectionTarget.value = undefined;
       if (props.startArchived) activeTab.value = 'archive';
@@ -282,9 +292,19 @@ watch(
   { immediate: true },
 );
 
+// 先确定本次入口，避免只打开菜单时加载上次的列表。
+watch(
+  () => detailVisible.value && activeTab.value === 'archive',
+  (open) => {
+    directory.archiveOpen = open;
+    if (open) void directory.refreshArchive();
+  },
+  { immediate: true },
+);
+
 // 等待本机会话就绪，进入备份分组时再读列表。
 watch(
-  () => props.open && activeTab.value === 'data' && !demo.value && settingsStore.isInitialized && !!viewer.value,
+  () => detailVisible.value && activeTab.value === 'data' && !demo.value && settingsStore.isInitialized && !!viewer.value,
   (visible) => {
     if (visible) void settingsStore.loadBackups().catch((err) => {
       pushToast(err instanceof Error ? err.message : '读取备份列表失败', { variant: 'danger' });
@@ -373,7 +393,7 @@ async function chooseRestore(item: BackupRecord, force = false) {
   const session = viewer.value?.session.id;
   try {
     if (!session || !(await reauth('恢复我的备份', formatDateTime(item.created_at), force))) return;
-    if (session === viewer.value?.session.id && props.open && activeTab.value === 'data') restoreCandidate.value = item;
+    if (session === viewer.value?.session.id && detailVisible.value && activeTab.value === 'data') restoreCandidate.value = item;
   } finally {
     choosingRestore.value = false;
   }
@@ -402,10 +422,12 @@ async function handleConfirmRestore() {
     v-if="open && viewer"
     :page="activeTab"
     :title="pageTitle"
+    :menu="mobileMenu"
+    @menu="returnToMenu"
     @back="emit('update:open', false)"
     @reveal="revealNav()"
   >
-    <template #navigation="{ select }">
+    <template #navigation>
       <!-- 左侧分组导航 -->
       <nav
         ref="navigation"
@@ -419,7 +441,7 @@ async function handleConfirmRestore() {
             :aria-expanded="item.id === 'harness' ? harnessExpanded : undefined"
             :aria-current="currentNav === item.id ? 'page' : undefined"
             :aria-controls="item.id === 'harness' ? 'harness-settings-tabs' : undefined"
-            @click="chooseCategory(item.id, select)"
+            @click="chooseCategory(item.id)"
           >
             <component :is="item.icon" :size="17" :stroke-width="1.75" />
             {{ item.label }}
@@ -442,7 +464,7 @@ async function handleConfirmRestore() {
               type="button"
               :aria-current="currentNav === tab.id ? 'page' : undefined"
               :class="tabClass(currentNav === tab.id)"
-              @click="chooseCategory(tab.id, select)"
+              @click="chooseCategory(tab.id)"
             >
               <HarnessIcon :harness="tab.icon" :size="17" />
               {{ tab.label }}

@@ -292,12 +292,12 @@ it('手机互锁跳转聚焦对应开关，取消不操作，开放及关闭均�
   expect((await admin.admin.policy()).sandbox_mode).toBe('off');
   await toggle('沙箱');
   await confirm('开启沙箱');
-  await page().get('[aria-label="打开设置分类"]').trigger('click');
+  await click('返回设置菜单');
   await click('用户管理');
   await toggle('开放普通用户注册、登录');
   expect(dialog().text()).toContain('首次开放');
   await confirm('开放普通用户访问');
-  await page().get('[aria-label="打开设置分类"]').trigger('click');
+  await click('返回设置菜单');
   await click('安全');
   expect(page().get('[aria-label="沙箱"]').attributes('disabled')).toBeDefined();
   await click('前往用户管理');

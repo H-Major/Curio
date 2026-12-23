@@ -11,7 +11,7 @@ from identity.security import token
 
 
 async def select(page, name):
-    menu = button(page, "打开设置分类")
+    menu = button(page, "返回设置菜单")
     if await menu.is_visible():
         await menu.click()
     await page.locator("#settings-sidebar").get_by_text(name, exact=True).click()

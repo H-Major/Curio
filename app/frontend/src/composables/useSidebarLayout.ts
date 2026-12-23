@@ -33,7 +33,7 @@ function createLayout() {
     sidebarWidth.value = clamp(Math.round(value), sidebarMin, sidebarMax);
     if (persist) device.write(sidebarWidthKey, String(sidebarWidth.value));
   }
-  return { sidebarWidth, isMobile, drawerSize, resize };
+  return { sidebarWidth, isMobile, viewportWidth, drawerSize, resize };
 }
 
 export function provideSidebarLayout() {

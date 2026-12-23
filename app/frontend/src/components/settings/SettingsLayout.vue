@@ -1,17 +1,27 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft, Menu } from 'lucide-vue-next';
+import { ArrowLeft } from 'lucide-vue-next';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 
-const props = defineProps<{ page: string; title?: string }>();
-const emit = defineEmits<{ back: []; reveal: [] }>();
-const { sidebarWidth, isMobile } = useSidebarLayout();
+const props = defineProps<{ page: string; title?: string; menu?: 'initial' | 'back' }>();
+const emit = defineEmits<{ back: []; menu: []; reveal: [] }>();
+const { sidebarWidth, isMobile, viewportWidth } = useSidebarLayout();
 const root = ref<HTMLElement>();
 const sidebar = ref<HTMLElement>();
-const menu = ref<HTMLButtonElement>();
+const menuButton = ref<HTMLButtonElement>();
 const content = ref<HTMLElement>();
-const drawer = ref(false);
+
+// 仅在窄屏详情页识别右滑。菜单在详情下方，拖回或中断时不改变页面。
+const { progress, start, composition, cancel } = useSidebarSwipe(
+  () => isMobile.value && !props.menu,
+  () => false,
+  () => viewportWidth.value,
+  () => emit('menu'),
+  root,
+);
+watch(viewportWidth, cancel, { flush: 'sync' });
 
 function focusContent() {
   const heading = content.value?.querySelector('h2, h3');
@@ -21,30 +31,26 @@ function focusContent() {
     el.focus({ preventScroll: true });
   }
 }
-async function openDrawer() {
-  drawer.value = true;
-  await nextTick();
+function focusPage() {
+  if (!props.menu) return focusContent();
   emit('reveal');
-  sidebar.value
-    ?.querySelector<HTMLElement>('[aria-current="page"]')
-    ?.focus({ preventScroll: true });
+  const nav = sidebar.value;
+  const target =
+    nav?.querySelector<HTMLElement>('[aria-current="page"]') ?? nav?.querySelector('button');
+  target?.focus({ preventScroll: true });
 }
-async function closeDrawer(selected = false) {
-  if (!drawer.value) return;
-  drawer.value = false;
-  await nextTick();
-  if (selected) focusContent();
-  else menu.value?.focus({ preventScroll: true });
-}
+watch(() => props.menu, focusPage, { flush: 'post' });
 watch(isMobile, () => {
-  const inNavigation =
-    sidebar.value?.contains(document.activeElement) || document.activeElement === menu.value;
-  drawer.value = false;
-  if (inNavigation) void nextTick(focusContent);
+  if (
+    sidebar.value?.contains(document.activeElement) ||
+    document.activeElement === menuButton.value
+  )
+    void nextTick(focusContent);
 });
 watch(
   () => props.page,
   () => {
+    cancel();
     if (content.value) content.value.scrollTop = 0;
   },
 );
@@ -53,7 +59,7 @@ function keydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const layers = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
   if (layers[layers.length - 1] !== root.value) return;
-  if (drawer.value && event.key === 'Tab') {
+  if (props.menu && event.key === 'Tab') {
     const buttons = [...(sidebar.value?.querySelectorAll('button') ?? [])].filter(
       (b) => b.getClientRects().length && !b.disabled,
     );
@@ -66,12 +72,12 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (drawer.value) void closeDrawer();
+    if (isMobile.value && !props.menu) emit('menu');
     else emit('back');
   }
 }
 onMounted(() => {
-  focusContent();
+  focusPage();
   window.addEventListener('keydown', keydown);
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
@@ -85,51 +91,41 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
       aria-modal="true"
       aria-label="设置"
       data-testid="settings-page"
-      class="fixed inset-0 z-[78] flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      class="fixed inset-0 z-[78] flex overflow-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+      :class="{ 'mobile-settings': isMobile, dragging: progress !== null }"
     >
-      <Transition name="shade">
-        <div
-          v-if="drawer"
-          class="absolute inset-0 z-10 bg-[var(--overlay-backdrop)]"
-          data-testid="settings-backdrop"
-          @click="closeDrawer()"
-        />
-      </Transition>
       <aside
         id="settings-sidebar"
         ref="sidebar"
         aria-label="设置导航"
-        :inert="isMobile && !drawer"
-        :style="{ width: isMobile ? 'min(280px, 84vw)' : sidebarWidth + 'px' }"
-        class="z-20 flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)] p-2"
-        :class="
-          isMobile
-            ? ['settings-drawer absolute inset-y-0 left-0', { 'is-open': drawer }]
-            : 'relative border-r'
-        "
+        :inert="(isMobile && !menu) || undefined"
+        :style="{ width: isMobile ? '100%' : sidebarWidth + 'px' }"
+        class="flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)] p-2"
+        :class="isMobile ? 'absolute inset-0' : 'relative z-20 border-r'"
       >
         <button type="button" class="back-button mb-3" @click="emit('back')">
           <ArrowLeft :size="18" />返回对话
         </button>
-        <slot name="navigation" :select="() => closeDrawer(true)" />
+        <slot name="navigation" />
         <SidebarResizer v-if="!isMobile" />
       </aside>
-      <div class="flex min-w-0 flex-1 flex-col" :inert="drawer">
-        <header v-if="isMobile" class="flex shrink-0 items-center gap-1 px-2 py-1">
-          <button
-            ref="menu"
-            type="button"
-            aria-label="打开设置分类"
-            :aria-expanded="drawer"
-            aria-controls="settings-sidebar"
-            class="back-button"
-            @click="openDrawer"
-          >
-            <Menu :size="20" />
+      <div
+        v-if="menu !== 'initial'"
+        class="settings-detail relative flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]"
+        :inert="!!menu || undefined"
+        :style="
+          progress === null ? undefined : { transform: 'translateX(' + progress * 100 + '%)' }
+        "
+        :data-sidebar-swipe="isMobile ? '' : undefined"
+        @touchstart.capture.passive="start"
+        @compositionstart.capture="composition"
+        @compositionend.capture="composition"
+      >
+        <header v-if="isMobile" class="flex shrink-0 items-center justify-between px-2 py-1">
+          <button ref="menuButton" type="button" class="back-button" @click="emit('menu')">
+            <ArrowLeft :size="18" />返回设置菜单
           </button>
-          <button type="button" class="back-button" @click="emit('back')">
-            <ArrowLeft :size="18" />返回对话
-          </button>
+          <button type="button" class="back-button" @click="emit('back')">返回对话</button>
         </header>
         <main
           ref="content"
@@ -159,8 +155,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
   font-size: 14px;
   font-weight: 500;
 }
-.settings-drawer :deep(nav button) {
+.mobile-settings :deep(nav button) {
   min-height: 44px;
+  font-size: 16px;
 }
 .back-button:hover {
   background: var(--bg-subtle);
@@ -172,27 +169,31 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
   container-type: inline-size;
   overflow-wrap: anywhere;
 }
-.settings-drawer {
-  transform: translateX(-100%);
+.mobile-settings > aside {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.mobile-settings .settings-detail {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.mobile-settings .settings-detail,
+.mobile-settings main {
+  touch-action: pan-y pinch-zoom;
+}
+.mobile-settings .settings-detail[inert] {
+  transform: translateX(100%);
+}
+.mobile-settings:not(.dragging) > [inert] {
   visibility: hidden;
 }
-.settings-drawer.is-open {
-  transform: translateX(0);
-  visibility: visible;
-}
-.shade-enter-from,
-.shade-leave-to {
-  opacity: 0;
-}
 @media (prefers-reduced-motion: no-preference) {
-  .settings-drawer {
-    transition:
-      transform 160ms cubic-bezier(0.2, 0, 0, 1),
-      visibility 160ms;
+  .mobile-settings:not(.dragging) > .settings-detail {
+    transition: transform 180ms var(--ease-standard);
   }
-  .shade-enter-active,
-  .shade-leave-active {
-    transition: opacity 160ms;
+  .mobile-settings:not(.dragging) > [inert] {
+    transition:
+      transform 180ms var(--ease-standard),
+      visibility 0s 180ms;
   }
 }
 </style>
