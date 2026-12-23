@@ -16,7 +16,6 @@ import PulseDots from '@/components/ui/PulseDots.vue';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ComposerWriting from './ComposerWriting.vue';
-import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import {
   buildAcceptAttribute,
   evaluateSendGate,
@@ -37,7 +36,7 @@ import ComposerOptions from './ComposerOptions.vue';
 import ModelRecovery from './ModelRecovery.vue';
 import CompressionProgress from './CompressionProgress.vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore, useProjectStore, useRunStore, useSettingsStore } from '@/stores';
+import { useBranchStore, useRunStore, useSettingsStore } from '@/stores';
 import { needsModelRecovery } from '@/stores/branch';
 import type { ChildSession } from '@/composables/useChildDrafts';
 import type { HomeDraft } from '@/composables/useSessionOpening';
@@ -93,7 +92,6 @@ const identity = useAuthStore();
 const waitingForSettings = computed(() => !settingsStore.isInitialized);
 const blocked = computed(() => identity.masked || waitingForSettings.value);
 const isApproving = ref(false);
-const confirmUseDefaultOpen = ref(false);
 const toolsOpen = ref(false);
 const lineProbe = ref<HTMLElement | null>(null);
 const wraps = ref(false);
@@ -350,12 +348,6 @@ watch(
   { immediate: true },
 );
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
-const connectionError = computed(() => {
-  const model = currentCap.value;
-  if (model?.catalog_state === 'failed' || model?.catalog_state === 'stale')
-    return model.catalog_error ?? 'CATALOG_UNAVAILABLE';
-  return undefined;
-});
 const mismatch = computed(() =>
   currentCap.value?.supports_effort
     ? selected.value.effort !== null &&
@@ -520,11 +512,7 @@ const modelError = computed(() => {
 const showModelRecovery = computed(() => {
   if (!settingsStore.isInitialized || showSetup.value || repairTarget.value) return false;
   if (connectionCheck.value) return true;
-  return (
-    !pendingCatalog.value &&
-    !resolving.value &&
-    (unavailable.value || !!connectionError.value || !!modelError.value)
-  );
+  return !!modelError.value || (!pendingCatalog.value && !resolving.value && unavailable.value);
 });
 
 watch(
@@ -726,42 +714,7 @@ function handlePreviewDraftAttachment(payload: {
   });
 }
 
-// This intent lives only in this composer and ends before the existing idempotent submit.
-const projects = useProjectStore();
-const checkingTarget = ref<symbol>();
-function cancelCheck() {
-  checkingTarget.value = undefined;
-}
-onBeforeUnmount(cancelCheck);
-watch(
-  () =>
-    checkingTarget.value
-      ? JSON.stringify([
-          props.branchId,
-          props.homeProjectId,
-          props.child?.key,
-          projects.libraryId,
-          branchStore.branchesById[props.branchId]?.current_tip_version_id,
-          identity.view?.state === 'authenticated' ? identity.view.user.id : null,
-          draft.value,
-          selected.value.harnessId,
-          selected.value.model,
-          selected.value.effort,
-          verbosity.value,
-          settingsStore.globalSettings.search_enabled,
-          blocked.value,
-          draftSlot.value.focusAttachmentIds,
-          draftSlot.value.uploads.map((u) => u.uploadId),
-        ])
-      : null,
-  (value, prior) => {
-    if (value && prior) cancelCheck();
-  },
-  { flush: 'sync' },
-);
-
 async function handleSend() {
-  if (checkingTarget.value) return;
   if (composing.value || blocked.value || activeRun.value || command.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
@@ -772,36 +725,6 @@ async function handleSend() {
       pushToast(sendGate.value.message, { variant: 'warning', durationMs: 2400 });
     }
     return;
-  }
-  const { harnessId, model } = selected.value;
-  if (model && currentCap.value?.catalog_state && currentCap.value.catalog_state !== 'ready') {
-    const intent = Symbol();
-    checkingTarget.value = intent;
-    try {
-      const ready = await settingsStore.prepareModel(harnessId, model);
-      if (checkingTarget.value !== intent) return;
-      if (
-        !ready ||
-        !sendGate.value.allowed ||
-        needsTarget.value ||
-        needsDraftRetry.value ||
-        composing.value ||
-        blocked.value ||
-        activeRun.value ||
-        command.value
-      ) {
-        pushToast('模型或对话状态已变化，草稿已保留。', { variant: 'warning' });
-        return;
-      }
-    } catch (err) {
-      if (checkingTarget.value === intent)
-        pushToast(err instanceof ApiError ? err.message : '未能确认当前模型，草稿已保留。', {
-          variant: 'warning',
-        });
-      return;
-    } finally {
-      if (checkingTarget.value === intent) cancelCheck();
-    }
   }
   if (home.value) return openFromHome();
   const branchId = props.branchId;
@@ -866,7 +789,7 @@ async function handleRetryConnection() {
       !mismatch.value
     ) {
       if (priorError && priorError === modelError.value && !props.child)
-        branchStore.clearModelRecoveryBanner();
+        branchStore.clearModelRecoveryBanner(props.branchId);
       pushToast('连接正常', { variant: 'success' });
     } else {
       pushToast(res?.connection_message || '当前所选模型仍不可用，请检查 Harness 设置', {
@@ -878,17 +801,6 @@ async function handleRetryConnection() {
       pushToast(err instanceof ApiError ? err.message : '检查连接失败', { variant: 'danger' });
   } finally {
     if (connectionCheck.value === check) discardConnectionCheck();
-  }
-}
-
-async function confirmSwitchToHarnessDefault() {
-  try {
-    if (!(await selectCombo(recovery.value.model, recovery.value.effort))) return;
-    branchStore.clearModelRecoveryBanner();
-    confirmUseDefaultOpen.value = false;
-    pushToast('已切换到默认模型', { variant: 'success' });
-  } catch (err) {
-    pushToast(err instanceof Error ? err.message : '切换默认模型失败', { variant: 'danger' });
   }
 }
 
@@ -995,15 +907,15 @@ defineExpose({
         :choice="selected"
         :error="modelError?.message"
         :unavailable="unavailable"
-        :connection-error="connectionError"
+        :catalog-state="currentCap?.catalog_state"
         :checking="!!connectionCheck"
         :lookup-failed="lookupFailed"
         :disabled="frozen || saving || isSubmitting"
-        :has-default="!!recoveryModel"
+        :default-label="recoveryModel && (recoveryModel.label || recoveryModel.id)"
         @switch="selectCombo"
         @choose="chooseTarget()"
         @check="handleRetryConnection"
-        @use-default="confirmUseDefaultOpen = true"
+        @use-default="selectCombo(recovery.model, recovery.effort)"
       />
 
       <Alert
@@ -1276,17 +1188,6 @@ defineExpose({
                   <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
                 </Button>
                 <Button
-                  v-else-if="checkingTarget"
-                  size="icon"
-                  class="size-9 rounded-full"
-                  aria-label="取消等待发送"
-                  aria-busy="true"
-                  title="正在核对模型，点击取消发送"
-                  @click="cancelCheck"
-                >
-                  <PulseDots />
-                </Button>
-                <Button
                   v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
                   size="icon"
                   class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
@@ -1317,17 +1218,6 @@ defineExpose({
         </div>
       </AttachmentDropZone>
     </div>
-
-    <!-- 显式确认改用默认模型弹窗 -->
-    <ConfirmDialog
-      v-model:open="confirmUseDefaultOpen"
-      title="改用默认模型"
-      description="将当前对话切换为该 Harness 的默认模型和思考强度。你已输入的内容会保留，不会自动发送。"
-      :detail="`切换后使用：${recoveryModel?.label ?? '默认模型'} · ${recovery.effort ?? '默认思考强度'}`"
-      confirm-label="确认切换"
-      :danger="false"
-      @confirm="confirmSwitchToHarnessDefault"
-    />
   </section>
 </template>
 

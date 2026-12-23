@@ -45,6 +45,19 @@ async def submit(actor, branch, model, *, key=None, status=202):
     )
 
 
+async def test_timeout_without_matching_snapshot_rejects_before_admission(
+    monkeypatch, tmp_path
+):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, _, _, provider, item, branch, model, _ = scenario
+        provider.directory.state(
+            "opencode", item.connection_id, "stale", "CONNECTION_CATALOG_TIMEOUT"
+        )
+        error = await submit(actor, branch, model, status=409)
+        assert error["code"] == "CATALOG_UNAVAILABLE"
+        assert not gateway.tasks.active
+
+
 async def test_running_turn_survives_sibling_rotation(monkeypatch, tmp_path):
     async with go_connection(monkeypatch, tmp_path) as scenario:
         _, actor, _, gateway, driver, grant, _, item, branch, model, _ = scenario

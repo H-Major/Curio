@@ -3,19 +3,18 @@ import { computed, ref, watch } from 'vue';
 import { AlertTriangle, RefreshCw } from 'lucide-vue-next';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
-import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import { useSettingsStore } from '@/stores';
-import type { ApiErrorCode } from '@/types/api';
+import type { CatalogState } from '@/types/api';
 
 const props = defineProps<{
   choice: { harnessId: string; model: string | null; effort: string | null };
   error?: string;
   unavailable: boolean;
-  connectionError?: ApiErrorCode;
+  catalogState?: CatalogState;
   checking: boolean;
   lookupFailed: boolean;
   disabled: boolean;
-  hasDefault: boolean;
+  defaultLabel?: string;
   readonly?: boolean;
 }>();
 const emit = defineEmits<{
@@ -38,7 +37,7 @@ const failed = ref(false);
 const catalog = computed(() => settings.harness(props.choice.harnessId)?.catalog);
 const canRecover = computed(
   () =>
-    (props.unavailable || !!props.connectionError) &&
+    (props.unavailable || props.catalogState === 'stale' || props.catalogState === 'failed') &&
     !hidden.value &&
     !props.lookupFailed &&
     !props.checking,
@@ -108,12 +107,6 @@ const reason = computed(() => {
     return '暂时无法核实其他连接上的可用模型，请检查连接。';
   if (matches.value.length && !compatible.value.length)
     return '其他连接上的同一模型不支持原思考强度，请重新选择。';
-  if (props.connectionError) {
-    const code = props.connectionError;
-    if (code !== 'CATALOG_UNAVAILABLE' && Object.hasOwn(DEFAULT_ERROR_MESSAGES, code))
-      return DEFAULT_ERROR_MESSAGES[code];
-    return '原连接的模型列表更新失败。点击「检查连接」可重新核对所选模型。';
-  }
   return '原连接暂时无法提供所选模型。';
 });
 
@@ -172,13 +165,13 @@ function switchConnection(id: string) {
         {{ checking ? '检查中…' : '检查连接' }}
       </Button>
       <Button
-        v-if="hasDefault"
+        v-if="defaultLabel"
         variant="subtle"
         size="xs"
         :disabled="disabled"
         @click="emit('useDefault')"
       >
-        改用默认模型
+        改用默认模型 · {{ defaultLabel }}
       </Button>
     </div>
   </Alert>

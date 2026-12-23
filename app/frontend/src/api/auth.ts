@@ -94,7 +94,7 @@ export function apiReferrerPolicy(method: string): ReferrerPolicy {
 }
 
 export function connectionCheckTimeout(harness: string) {
-  return callbackForm(harness) ? 160_000 : 95_000;
+  return callbackForm(harness) ? 160_000 : 115_000;
 }
 
 function requestTimeout(path: string, method: string) {

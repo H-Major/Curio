@@ -28,6 +28,18 @@ from .tasks import Target, current_ticket
 UNAVAILABLE = "HARNESS_UNAVAILABLE"
 DENIED = "PERMISSION_DENIED"
 USAGE = {"context": True, "five_hour": False, "week": False, "monthly": False}
+TRANSIENT_CATALOG_ERRORS = {
+    "CONNECTION_CATALOG_TIMEOUT",
+    "CONNECTION_CHECK_TIMEOUT",
+    "CONNECTION_PROGRAM_TIMEOUT",
+    "CONNECTION_REFRESH_TIMEOUT",
+    "NETWORK_TIMEOUT",
+    "PROXY_UNAVAILABLE",
+    "PROVIDER_UNAVAILABLE",
+    "ANTIGRAVITY_UNAVAILABLE",
+    "OPENCODE_UNAVAILABLE",
+    "CODEX_UNREACHABLE",
+}
 
 
 def selection(h, owner, item, native):
@@ -218,6 +230,23 @@ class Provider(AgentProvider):
             raise Fault("MODEL_UNAVAILABLE", 503)
         return match[1]
 
+    def catalog_usable(self, binding):
+        directory = self.directory
+        h, cid = self.harness_id, binding.id
+        status = directory.status(h, cid)
+        if status == "ready":
+            return True
+        if status != "refreshing" and not (
+            status == "stale" and directory.errors.get((h, cid)) in TRANSIENT_CATALOG_ERRORS
+        ):
+            return False
+        # A missed refresh does not invalidate a matching snapshot. A detected
+        # Agent change does, even while its replacement is being discovered.
+        prior = directory.prior(
+            h, binding.item, binding.program_fingerprint, binding.endpoint_revision
+        )
+        return prior is not None and not prior.stale
+
     def freeze(self, role, key, version, search, *, state, frozen=None):
         if role == "summary":
             require(self.spec.features.supports_summary, "SUMMARY_UNAVAILABLE", 503)
@@ -226,11 +255,9 @@ class Provider(AgentProvider):
         binding = self.bind(key, state=state, frozen=frozen is not None)
         c, m = binding.item, binding.native
         if not frozen:
-            require(
-                self.directory.status(self.harness_id, c.connection_id) == "ready",
-                "CATALOG_UNAVAILABLE",
-                503,
-            )
+            # Admission has not committed a question. A conflict lets the
+            # composer keep its draft without treating delivery as uncertain.
+            require(self.catalog_usable(binding), "CATALOG_UNAVAILABLE", 409)
         tools = role == "answer"
         grants = self.access(binding, frozen=frozen is not None)
         require(not search or (tools and grants.search), "SEARCH_UNAVAILABLE", 503)

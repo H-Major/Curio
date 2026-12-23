@@ -74,8 +74,8 @@ describe('identity request contract', () => {
     try {
       for (const [read, budget] of [
         [() => client.personalPage('opencode'), 15_000],
-        [() => client.connections('opencode').check(), 95_000],
-        [() => client.connections('codex').check(), 95_000],
+        [() => client.connections('opencode').check(), 115_000],
+        [() => client.connections('codex').check(), 115_000],
       ] as const) {
         send.mockClear();
         const aborted = vi.fn();

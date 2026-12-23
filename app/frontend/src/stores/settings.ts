@@ -698,8 +698,6 @@ export const useSettingsStore = defineStore('settings', () => {
       await resolveModels(id, model);
     }
     valid(epoch);
-    const target = modelsFor(id).find((item) => item.id === model);
-    return target?.available && target.catalog_state === 'ready';
   }
 
   async function recheckConnection(id?: string, model?: string | null) {
@@ -820,7 +818,6 @@ export const useSettingsStore = defineStore('settings', () => {
     modelsFor,
     queryModels,
     resolveModels,
-    prepareModel,
     validateQuestionChoice,
     filesCapability,
     needsFirstUseConfirmation,

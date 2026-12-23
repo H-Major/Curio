@@ -4,7 +4,16 @@ import asyncio
 import time
 
 import pytest
-from test_personal_connections import add, condition, idle, key_body, root, site, vault
+from test_personal_connections import (
+    add,
+    ask_remote,
+    condition,
+    idle,
+    key_body,
+    root,
+    site,
+    vault,
+)
 
 from db import Fault
 from identity.security import token
@@ -16,7 +25,7 @@ async def test_early_contact_ends_local_time_and_reuses_the_online_budget():
     timer = None
     with pytest.raises(Fault, match="HARNESS_UNAVAILABLE"):
         async with inspection(lambda: now) as timer:
-            now += 9
+            now += 27
             with timer.local("verify"):
                 with pytest.raises(Fault, match="PERMISSION_DENIED"):
                     timer.contact()
@@ -30,6 +39,7 @@ async def test_early_contact_ends_local_time_and_reuses_the_online_budget():
             now += 1
             timer.check()
             pytest.fail("the online allowance was reset")
+    assert now == 30 + 32 + 23  # All three stages reached their expected elapsed time.
     assert timer is not None and not timer.active
     with pytest.raises(Fault):
         timer.contact()
@@ -155,7 +165,7 @@ async def test_prepare_retries_stale_catalog_and_reports_inspection_stage(
         return Result(identity, secret, [model])
 
     def scan(owner, harness):
-        return ({"host": source} if harness == h else {}), 0
+        return ({source.connection(owner, h).origin: source} if harness == h else {}), 0
 
     monkeypatch.setattr(native, "scan", scan)
     async with site(tmp_path, h) as (driver, actor, _):
@@ -189,6 +199,17 @@ async def test_prepare_retries_stale_catalog_and_reports_inspection_stage(
             error = await actor.request("POST", url, query, status=503)
         assert error["code"] == "CONNECTION_CATALOG_TIMEOUT"
         assert (await selected())["catalog_error"] == error["code"]
+        if h == "codex":
+            sent = []
+
+            async def generate(ctx, secret, turn):
+                ctx.authorize()
+                sent.append((turn.model.id, secret == source.secret))
+                turn.delta("answer")
+
+            monkeypatch.setattr(gateway.driver, "generate", generate)
+            await ask_remote(actor, h, model["id"])
+            assert sent == [("test", True)] and attempts == 3
         restored = await actor.request("POST", url, query)
         assert restored["models"] == [model] and attempts == 4
 

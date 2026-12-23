@@ -9,7 +9,7 @@
 
 ## 旧对话切换同一模型的连接
 
-AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目录查询](../../../../docs/系统设计/接口设计.md#按需读取模型目录)的 `recover` 只收原选择 ID。[prior_connection](../../../../app/backend/src/personal_connections/actions.py)从本人已提交问答取原连接标识。[Provider.alternatives](../../../../app/backend/src/workspaces/provider.py)也可核对仍留在目录中的绑定。用原连接标识和当前候选的原生信息调用插件 `selection`，只有精确复现旧选择值，才返回其他就绪连接上的已确认项。新插件应保证选择值可稳定复现且包含必要限定信息。没有可靠依据时留给用户重选。
+AC-26 先按选择 ID 补取原项。原项缺失或实际提交被拒且连接目录异常时，[目录查询](../../../../docs/系统设计/接口设计.md#按需读取模型目录)的 `recover` 只收原选择 ID。[prior_connection](../../../../app/backend/src/personal_connections/actions.py)从本人已提交问答取原连接标识。[Provider.alternatives](../../../../app/backend/src/workspaces/provider.py)也可核对仍留在目录中的绑定。用原连接标识和当前候选的原生信息调用插件 `selection`，只有精确复现旧选择值，才返回其他就绪连接上的已确认项。新插件应保证选择值可稳定复现且包含必要限定信息。没有可靠依据时留给用户重选。
 
 [ModelRecovery](../../../../app/frontend/src/components/workspace/ModelRecovery.vue)按本人可见范围和原强度筛选，点击才沿用输入框改选流程。默认强度保留空值。不要通过替换选择 ID 中的字符串构造新目标。回归用例见[旧连接失效排障](lessons.md)。
 
@@ -24,7 +24,7 @@ AC-26 先按选择 ID 补取原项。原项缺失或连接检查失败时，[目
 
 ## 增量与弱网
 
-[输入框复检](../../../../app/frontend/src/stores/settings.ts)对仍可解析的失败项复用 `prepareModel`，按[单个选择 ID](../../../../docs/系统设计/接口设计.md#按需读取模型目录)加入或重启目录检查。普通能力读取和 `recover` 只用于同步与查候选。遇到浏览器先于检查结束报错，核对 [queryModels](../../../../app/frontend/src/api/http.ts) 的 `prepare` 请求是否沿用连接检查时限。复检失败按原连接的错误码判断，不能由同一 Harness 的其他连接推断登录失效。
+后台目录超时不触发提示或发送前复检。先查 [Provider.catalog_usable](../../../../app/backend/src/workspaces/provider.py) 的快照范围、失效标记和临时错误，再看实际提交结果。沿用目录时仍按当前授权执行，禁止重投问题。用户主动[检查连接](../../../../app/frontend/src/stores/settings.ts)时，对仍可解析的失败项调用 `prepareModel`，按[单个选择 ID](../../../../docs/系统设计/接口设计.md#按需读取模型目录)加入或重启目录检查。普通能力读取和 `recover` 只用于同步与查候选。遇到浏览器先于检查结束报错，核对 [queryModels](../../../../app/frontend/src/api/http.ts) 的 `prepare` 请求是否沿用连接检查时限。复检失败按原连接的错误码判断，不能由同一 Harness 的其他连接推断登录失效。
 
 [Discovery](../../../../app/backend/src/personal_connections/incremental.py) 在相同身份和授权范围复用元数据。变更会影响路由或能力的字段时，把这些字段纳入 `source / reuse` 的失效条件。只有整份目录的校验标识可用于整表复用。检查弱网、换号、换程序、端点变化与迟到结果。保留可见内容，发送仍复核授权，禁止靠旧缓存恢复失效权限。
 

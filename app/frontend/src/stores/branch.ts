@@ -76,6 +76,7 @@ export interface JumpHighlightTarget {
 export function needsModelRecovery(code: ApiErrorCode): boolean {
   return [
     'MODEL_UNAVAILABLE',
+    'CATALOG_UNAVAILABLE',
     'UNSUPPORTED_EFFORT',
     'OPENCODE_CHANGED',
     'OPENCODE_AUTH',
@@ -277,7 +278,10 @@ export const useBranchStore = defineStore('branch', () => {
     questionHighlightTarget.value = null;
   }
 
-  function clearModelRecoveryBanner(): void {
+  function clearModelRecoveryBanner(id: string): void {
+    const banner = modelRecoveryBanner.value;
+    if (banner?.branchId !== id) return;
+    if (branchActionError.value[id]?.code === banner.code) branchActionError.value[id] = null;
     modelRecoveryBanner.value = null;
   }
 
@@ -1313,7 +1317,7 @@ export const useBranchStore = defineStore('branch', () => {
         preference_revision: saved.preference_revision,
       });
     }
-    clearModelRecoveryBanner();
+    clearModelRecoveryBanner(id);
   }
   function acceptQuestion(id: string, body: SubmitQuestionRequest) {
     if (body.harness_id)

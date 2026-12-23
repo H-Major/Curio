@@ -30,7 +30,7 @@
 
 - [多账号重启](../../app/backend/tests/test_personal_connections.py)覆盖登出后启动、离线无工作区、禁用跳过、管理员原生订阅确认身份、同身份续签、损坏重建、缓存不变免写、超时保留旧目录及前台合并请求。
 - [Codex](../../app/backend/tests/test_codex_search.py)覆盖 304、增删和能力变化。[Antigravity](../../app/backend/tests/test_isolated_antigravity.py)覆盖连续分页和不重复逐项检查。[dsh](../../app/backend/tests/test_isolated_dsh.py)覆盖版本变化及拒绝仅 CLI 可见的条目。OpenCode 使用原生批量目录，复核原生连接、轮换、撤权与档位修订。
-- [输入框](../../app/frontend/tests/components/composer.test.ts)覆盖恢复期间不误导登录、取消或编辑阻止发送、连续触发仅提交一次。浏览器和真实服务商尚未联调。
+- [输入框](../../app/frontend/tests/components/composer.test.ts)覆盖后台超时不预警、直接发送、连续触发仅提交一次、提交被拒后手动复检和一键改用默认模型。[检查计时](../../app/backend/tests/test_connection_timing.py)覆盖 30 秒累计时限与 Codex 目录超时后沿用原选择完成模拟问答。[受理边界](../../app/backend/tests/test_personal_concurrency.py)验证无匹配快照时明确拒绝。浏览器和真实服务商尚未联调。
 
 ## 功能与隔离
 

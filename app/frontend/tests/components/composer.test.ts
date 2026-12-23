@@ -140,24 +140,25 @@ it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', a
   ).toBe(false);
 });
 
-it('AC-26 检查连接会重新核对原模型，失败后可再试，恢复时保留草稿且不发送', async () => {
+it('AC-26 后台超时不预警，发送失败才可复检，恢复时保留草稿且不重发', async () => {
   const settings = useSettingsStore();
   const branches = useBranchStore();
   const row = mock.state.capabilities.models[0];
   Object.assign(row, {
     connection_id: 'original',
     catalog_state: 'stale',
-    catalog_error: 'PROVIDER_UNAVAILABLE',
+    catalog_error: 'CONNECTION_CATALOG_TIMEOUT',
   });
   Object.assign(branches.branchesById[branchId], { next_model: row.id, next_effort: null });
   await settings.refreshCapabilities();
-  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const submit = vi.spyOn(mock.api, 'submitQuestion')
+    .mockRejectedValueOnce(responseError(409, { code: 'CATALOG_UNAVAILABLE' }));
   const view = open();
-  await view.get('textarea').setValue('暂不发送');
+  await view.get('textarea').setValue('保留问题');
   await flushPromises();
   const check = () =>
     view.get('[role="alert"]').findAll('button').find((b) => b.text() === '检查连接')!;
-  expect(view.get('[role="alert"]').text()).toContain(DEFAULT_ERROR_MESSAGES.PROVIDER_UNAVAILABLE);
+  expect(view.find('[role="alert"]').exists()).toBe(false);
   const query = mock.api.queryModels;
   const prepare = vi.fn();
   const pending = deferred<void>();
@@ -174,12 +175,15 @@ it('AC-26 检查连接会重新核对原模型，失败后可再试，恢复时�
     }
     return query(id, body);
   });
+  await view.get(send).trigger('click');
+  await flushPromises();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(prepare).not.toHaveBeenCalled();
+  expect(view.get('[role="alert"]').text()).toContain(DEFAULT_ERROR_MESSAGES.CATALOG_UNAVAILABLE);
   await check().trigger('click');
   await flushPromises();
   expect(prepare).toHaveBeenCalledWith('codex', { ids: [row.id], prepare: true });
-  expect(view.get('[role="alert"]').text()).toContain(
-    DEFAULT_ERROR_MESSAGES.CONNECTION_CATALOG_TIMEOUT,
-  );
+  expect(check().exists()).toBe(true);
   await check().trigger('click');
   expect(view.get('textarea').element.disabled).toBe(false);
   pending.resolve();
@@ -187,11 +191,11 @@ it('AC-26 检查连接会重新核对原模型，失败后可再试，恢复时�
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(view.find('[role="alert"]').exists()).toBe(false);
   expect(branches.combo(branchId).model).toBe(row.id);
-  expect(view.get('textarea').element.value).toBe('暂不发送');
-  expect(submit).not.toHaveBeenCalled();
+  expect(view.get('textarea').element.value).toBe('保留问题');
+  expect(submit).toHaveBeenCalledTimes(1);
 });
 
-it('AC-26 原连接检查失败时可切换，固定强度只接受原来的默认档', async () => {
+it('AC-26 提交失败后可切换，固定强度只接受原来的默认档', async () => {
   const settings = useSettingsStore();
   const branches = useBranchStore();
   const row = { ...mock.state.capabilities.models[0], native_id: 'family/v1' };
@@ -211,8 +215,15 @@ it('AC-26 原连接检查失败时可切换，固定强度只接受原来的默�
   await settings.refreshCapabilities();
   const view = open();
   await flushPromises();
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  branches.modelRecoveryBanner = {
+    branchId,
+    code: 'MODEL_UNAVAILABLE',
+    message: '模型不可用',
+    source: 'composer',
+  };
+  await flushPromises();
   const alert = view.get('[role="alert"]');
-  expect(alert.text()).toContain('不支持原思考强度');
   expect(alert.text()).not.toContain('备用');
   branch.next_effort = null;
   await flushPromises();
@@ -508,7 +519,25 @@ it('忽略受理前的旧草稿快照和预写保存前的空列表', async () =
   expect(saved).not.toBe(old[0].draft_id);
 });
 
-it('目录恢复保留原对话，取消和编辑都会撤回等待中的发送', async () => {
+it('AC-26 改用默认模型点选即生效，保留草稿且不发送', async () => {
+  const branches = useBranchStore();
+  const settings = useSettingsStore();
+  const target = settings.modelsFor('codex')[0];
+  settings.accountSettings!.harness_preferences.codex.default = { model: target.id, effort: null };
+  branches.branchesById[branchId].next_model = 'gone';
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const view = open();
+  await view.get('textarea').setValue('保留草稿');
+  await flushPromises();
+  const button = view.get('[role="alert"]').findAll('button').find((b) => b.text().includes('改用默认模型'))!;
+  await button.trigger('click');
+  await flushPromises();
+  expect(branches.combo(branchId)).toMatchObject({ model: target.id, effort: null });
+  expect(view.get('textarea').element.value).toBe('保留草稿');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it.each(['refreshing', 'stale'] as const)('目录 %s 时直接发送原选择，不主动复检或重复提交', async (state) => {
   const settings = useSettingsStore();
   const entry = settings.registered.get('codex')!;
   const original = entry.models;
@@ -525,35 +554,18 @@ it('目录恢复保留原对话，取消和编辑都会撤回等待中的发送'
   expect(view.text()).not.toContain('重新登录');
   Object.assign(entry, {
     available: true,
-    catalog_state: 'refreshing',
+    catalog_state: state,
     reason: null,
     models: original,
   });
-  for (const model of entry.models) model.catalog_state = 'refreshing';
+  for (const model of entry.models) model.catalog_state = state;
   await flushPromises();
   const submit = vi.spyOn(mock.api, 'submitQuestion');
-  let finish!: () => void;
-  const prepare = vi.spyOn(settings, 'prepareModel').mockImplementation(
-    () =>
-      new Promise<boolean>((resolve) => {
-        finish = () => resolve(true);
-      }),
-  );
-  await view.get(send).trigger('click');
-  await view.get('[aria-label="取消等待发送"]').trigger('click');
-  finish();
-  await flushPromises();
-  expect(submit).not.toHaveBeenCalled();
-  await view.get(send).trigger('click');
-  await input.setValue('更新的问题');
-  finish();
-  await flushPromises();
-  expect(submit).not.toHaveBeenCalled();
-  expect(input.element.value).toBe('更新的问题');
+  const query = vi.spyOn(mock.api, 'queryModels');
   await view.get(send).trigger('click');
   await input.trigger('keydown', { key: 'Enter' });
-  expect(prepare).toHaveBeenCalledTimes(3);
-  finish();
   await flushPromises();
+  expect(query.mock.calls.some(([, body]) => body.prepare)).toBe(false);
   expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][1].question).toBe('原始问题');
 });

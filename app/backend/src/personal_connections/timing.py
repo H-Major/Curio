@@ -93,7 +93,7 @@ class Timing:
 
 @asynccontextmanager
 async def inspection(
-    clock, *, online: float = 12, verify: float = 45, bootstrap: float = 30
+    clock, *, online: float = 30, verify: float = 45, bootstrap: float = 30
 ):
     async with asyncio.timeout(None) as timer:
         timing = Timing(

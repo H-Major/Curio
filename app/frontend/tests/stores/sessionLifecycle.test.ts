@@ -269,7 +269,7 @@ describe('private transport', () => {
     await api.queryModels('antigravity', { ids });
     await api.queryModels('antigravity', { ids, prepare: true });
     await api.queryModels('codex', { ids, prepare: true });
-    expect(wire.mock.calls.map(([request]) => request.timeout)).toEqual([30_000, 160_000, 95_000]);
+    expect(wire.mock.calls.map(([request]) => request.timeout)).toEqual([30_000, 160_000, 115_000]);
   });
 
   it('binds credentials and library to an active generation, rereads only once and only GET', async () => {
