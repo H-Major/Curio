@@ -4,6 +4,8 @@ import { useTreeStore, useProjectStore } from '@/stores';
 import { useSidebarRead } from '@/composables/useSidebarRead';
 import { CHATS } from '@/engine/catalog';
 import type { BranchNodeSummary, Project } from '@/types/api';
+import { useFlatRows } from '@/composables/useFlatRows';
+import ChildDraftRow from './ChildDraftRow.vue';
 import BranchTreeNode from './BranchTreeNode.vue';
 import SidebarListActions from './SidebarListActions.vue';
 
@@ -16,13 +18,15 @@ const emit = defineEmits<{
 const trees = useTreeStore();
 const projects = useProjectStore();
 const pid = props.project?.id ?? CHATS;
+const flat = useFlatRows(pid);
+const showFlat = computed(() => !projects.treeMode && !!projects.flatPages[pid]);
 const state = computed(() => projects.sidebar.projects[pid]);
 const roots = computed(() => {
   const rows = trees.rootsFor(pid);
   return pid === CHATS ? rows.filter((t) => t.id !== projects.chatDraftId) : rows;
 });
 const { row, failed, retry } = useSidebarRead(
-  () => projects.libraryId && projects.libraryId + '/' + (projects.rowEpoch[pid] ?? 0),
+  () => projects.libraryId && projects.libraryId + '/' + projects.pageRequest(pid).key,
   async () => {
     if (!projects.rowsReady(pid)) await projects.list(pid);
   },
@@ -31,16 +35,43 @@ const { row, failed, retry } = useSidebarRead(
 
 <template>
   <div ref="row" class="space-y-0.5">
-    <BranchTreeNode
-      v-for="tree in roots.slice(0, state.limit)"
-      :key="tree.id"
-      :node="tree.root"
-      :depth="0"
-      :active-branch-id="activeBranchId"
-      @select="emit('select', $event)"
-      @rename="emit('rename', $event)"
-      @delete="emit('delete', $event)"
-    />
+    <template v-if="showFlat">
+      <template
+        v-for="item in [...flat.pending, ...flat.rows.slice(0, state.limit)]"
+        :key="item.key"
+      >
+        <BranchTreeNode
+          v-if="'node' in item"
+          :node="item.node"
+          :depth="0"
+          flat
+          :active-branch-id="activeBranchId"
+          @select="emit('select', $event)"
+          @rename="emit('rename', $event)"
+          @delete="emit('delete', $event)"
+        />
+        <ChildDraftRow
+          v-else
+          flat
+          :draft="item.draft"
+          :tree-id="item.tree"
+          :parent-id="item.draft.parentId"
+          :indent="project ? 32 : 6"
+        />
+      </template>
+    </template>
+    <template v-else>
+      <BranchTreeNode
+        v-for="tree in roots.slice(0, state.limit)"
+        :key="tree.id"
+        :node="tree.root"
+        :depth="0"
+        :active-branch-id="activeBranchId"
+        @select="emit('select', $event)"
+        @rename="emit('rename', $event)"
+        @delete="emit('delete', $event)"
+      />
+    </template>
     <button
       v-if="failed"
       type="button"
@@ -56,6 +87,11 @@ const { row, failed, retry } = useSidebarRead(
     >
       暂无会话
     </p>
-    <SidebarListActions :project="project" :chats="!project" :state="state" :count="roots.length" />
+    <SidebarListActions
+      :project="project"
+      :chats="!project"
+      :state="state"
+      :count="showFlat ? flat.total : roots.length"
+    />
   </div>
 </template>

@@ -81,6 +81,7 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
             for reader in (admin, other):
                 for url in (
                     f"/trees?project_id={owner.project}",
+                    f"/trees?project_id={owner.project}&flat_limit=6&flat_target={branch}",
                     f"/projects/{owner.project}/impact?action=delete_project",
                     f"/projects/{owner.project}/export",
                     f"/trees/{tree}",

@@ -9,6 +9,7 @@ import contracts as c
 import drafts
 import lifecycle
 import records
+import sidebar_activity
 from chat_groups import (
     ARCHIVED_CHATS,
     CHATS,
@@ -441,7 +442,9 @@ def register(router, jobs, wake, *, branch_sync=True):
         return data
 
     @router.get("/trees", response_model=c.Trees)
-    async def get_trees(project_id: str):
+    async def get_trees(
+        project_id: str, flat_limit: int = 0, flat_target: str | None = None
+    ):
         def read(d):
             if project_id != CHATS:
                 require_project(project_id)
@@ -458,6 +461,11 @@ def register(router, jobs, wake, *, branch_sync=True):
                 project_id=project_id,
                 trees=trees,
                 chat_draft=draft,
+                flat=sidebar_activity.page(
+                    d, trees, flat_limit, flat_target, jobs.pending
+                )
+                if flat_limit > 0
+                else None,
                 root_child_draft_tree_ids=(
                     drafts.roots_with_child_drafts(d, project_id) if trees else []
                 ),

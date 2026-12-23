@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { Archive, Pencil, Trash2, FolderInput } from 'lucide-vue-next';
 import { CHATS, ARCHIVED_CHATS } from '@/engine/catalog';
 import { useProjectStore, useTreeStore } from '@/stores';
@@ -21,6 +21,32 @@ const chat = computed(() => {
   const tree = trees.summaries[props.node.tree_id];
   return root.value && tree?.project_id === CHATS ? tree : null;
 });
+const showSource = computed(() => !root.value && !projects.treeMode);
+const source = computed(() =>
+  trees
+    .getAncestorPath(props.node.id)
+    .map((n) => n.title)
+    .join(' → '),
+);
+const failed = ref(false);
+const ready = computed(() => {
+  const id = props.node.tree_id;
+  const detail = trees.treeDetailsById[id];
+  return (
+    root.value ||
+    !!(detail && detail.revision >= trees.summaries[id]?.revision && trees.hasBranch(props.node.id))
+  );
+});
+async function loadSource() {
+  if (ready.value) return;
+  try {
+    await trees.loadTree(props.node.tree_id);
+    failed.value = !ready.value;
+  } catch {
+    failed.value = true;
+  }
+}
+onMounted(loadSource);
 </script>
 <template>
   <SidebarMenu
@@ -30,6 +56,16 @@ const chat = computed(() => {
     data-testid="panorama-context-menu"
     @close="emit('close')"
   >
+    <div
+      v-if="showSource"
+      class="max-h-32 overflow-auto break-words px-2 py-1.5 text-xs text-[var(--text-secondary)]"
+    >
+      <span v-if="ready">{{ source }}</span>
+      <button v-else-if="failed" role="menuitem" @click.stop="loadSource">
+        来源加载失败，重试
+      </button>
+      <span v-else>正在读取来源…</span>
+    </div>
     <template v-if="chat">
       <button role="menuitem" data-testid="panorama-ctx-rename" @click="emit('rename', node)">
         <Pencil :size="15" />重命名
@@ -51,6 +87,7 @@ const chat = computed(() => {
       <button
         role="menuitem"
         class="text-[var(--status-danger)]"
+        :disabled="!ready"
         data-testid="panorama-ctx-delete"
         @click="emit('delete', node)"
       >

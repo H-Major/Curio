@@ -282,7 +282,18 @@ export interface CatalogConditions {
   library: string;
   key: string;
 }
+export interface SidebarRow {
+  tree_id: string;
+  branch_id: string;
+  draft_id: string | null;
+}
+export interface FlatPage {
+  total: number;
+  rows: SidebarRow[];
+  branches: BranchNodeSummary[];
+}
 export interface TreeList extends CatalogSnapshot {
+  flat?: FlatPage | null;
   project_id: string;
   trees: TreeSummary[];
   chat_draft?: TreeSummary | null;

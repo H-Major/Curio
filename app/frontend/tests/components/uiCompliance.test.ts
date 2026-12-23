@@ -210,6 +210,7 @@ describe('工作区导航和审批', () => {
     setTransportForTest(mock);
     const trees = useTreeStore();
     const [, older] = await trees.fetchTrees();
+    useProjectStore().toggleTreeMode();
     trees.activate(older.id);
     const wrapper = mount(TreeSelector, { props: { activeBranchId: older.root_branch_id } });
     try {
@@ -250,6 +251,8 @@ describe('工作区导航和审批', () => {
       ],
     });
     await router.push('/trees/tree-raft/branches/b-raft-root');
+    await useProjectStore().refresh();
+    useProjectStore().toggleTreeMode();
     const wrapper = mount(App, { global: { plugins: [router] } });
     const row = (id: string) => wrapper.find('#branch-row-' + id);
     const title = (id: string) => row(id).get('button:not([aria-label])');
@@ -491,9 +494,9 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
       expect(wrapper.text()).toContain('暂无会话');
       expect(directory.currentId).toBe(current);
-      expect(wrapper.find('#branch-row-b-root').exists()).toBe(true);
+      expect(wrapper.find('[id^="branch-row-"]').exists()).toBe(true);
       await wrapper.get('#projects-heading').trigger('click');
-      expect(wrapper.find('#branch-row-b-root').exists()).toBe(false);
+      expect(wrapper.find('[id^="branch-row-"]').exists()).toBe(false);
       expect(wrapper.find('[aria-label="新建项目"]').exists()).toBe(true);
     } finally {
       wrapper.unmount();

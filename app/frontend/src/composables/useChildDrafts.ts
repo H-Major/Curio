@@ -132,21 +132,27 @@ export function useChildDrafts(deps: {
     });
   }
 
+  const localChildRows = computed(() => [...sessions.values()]
+    .filter((s) => s === childSession.value || hasChildContent(s) || s.syncError)
+    .map((s) => ({
+      parentId: s.parentBranchId,
+      pending: !s.draftId || s.hasUnsyncedText,
+      id: s.draftId ?? s.key,
+      key: s.key,
+      active: s === childSession.value,
+      hasContent: hasChildContent(s),
+      error: !!s.syncError,
+      hint: s.question.trim().slice(0, 24) || s.uploads[0]?.name,
+    })));
+
   function childRows(parentId: string, treeId: string) {
     const local = [...sessions.values()].filter((s) => s.parentBranchId === parentId);
-    const rows = local
-      .filter((s) => s === childSession.value || hasChildContent(s) || s.syncError)
-      .map((s) => ({
-        id: s.draftId ?? s.key,
-        key: s.key,
-        active: s === childSession.value,
-        hasContent: hasChildContent(s),
-        error: !!s.syncError,
-        hint: s.question.trim().slice(0, 24) || s.uploads[0]?.name,
-      }));
+    const rows = localChildRows.value.filter(s => s.parentId === parentId);
     for (const row of index.value[treeId] ?? []) {
       if (row.branch_id !== parentId || local.some((s) => s.draftId === row.draft_id)) continue;
       rows.push({
+        parentId,
+        pending: false,
         id: row.draft_id,
         key: row.draft_id,
         active: false,
@@ -758,6 +764,7 @@ export function useChildDrafts(deps: {
       childCreated,
       childMaterialsQuery,
       childRows,
+      localChildRows,
       loadChildIndex,
       resolveChild,
       activateChild,

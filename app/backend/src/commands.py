@@ -2,6 +2,7 @@ import hashlib
 import json
 
 import drafts
+import sidebar_activity
 from context import (
     BranchHistory,
     first,
@@ -378,7 +379,7 @@ def admit(d, scheduler, op, i, data, key):
             item = prefs["harness_preferences"].get(provider.harness_id, {})
             child_data["previous_default"] = item.get("default")
         # Count admission, not a later background completion or the budget trial.
-        mark_tree_used(d, b)
+        mark_tree_used(d, b, child=True, draft_id=dtuple[0] if dtuple else None)
         return accepted(d, d.get("requests", req)), (
             b,
             child_data,
@@ -470,7 +471,8 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
             expected_request_id=req,
         )
     t = p.b["tree_id"]
-    info = bump(d, t, d.get("requests", req)["revision"])
+    request = d.get("requests", req)
+    info = bump(d, t, request["revision"])
     child = uid()
     fallback = data["anchor"].get("exact_text", data["question"])
     d.insert(
@@ -495,6 +497,9 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         created_at=now(),
         message_version_id=data["anchor"]["message_version_id"],
         **anchor_columns(data["anchor"]),
+    )
+    sidebar_activity.touch(
+        d, t, child, replace=dtuple[0] if dtuple else None, admitted_at=request["created_at"]
     )
     q = question(d, child, data["question"], None)
     if dtuple is not None:

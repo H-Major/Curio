@@ -104,7 +104,7 @@ it('PJ-03a opens New chat on /app and restores recent position only on project e
   expect(app.get(home + ' header').text()).toContain('新聊天');
   expect(app.get('#new-chat').attributes('aria-current')).toBe('page');
   expect(app.get(home + ' ' + centered + ' h1').text()).toBe('想聊点什么？');
-  expect(app.find('#branch-row-b-root').exists()).toBe(true);
+  expect(app.find('[id^="branch-row-"]').exists()).toBe(true);
   expect(app.get(newSession).attributes('aria-current')).toBeUndefined();
   expect(app.find('.branch-tree [aria-current="page"]').exists()).toBe(false);
   expect(read).not.toHaveBeenCalled();
@@ -361,11 +361,12 @@ it('PJ-03a drops the send intent if the user leaves before the new session arriv
   expect(pending.get<HTMLButtonElement>(send).element.disabled).toBe(true);
   expect(pending.get(send).attributes('aria-busy')).toBe('true');
   expect(pending.get(send).findAll('.curio-status-pulse')).toHaveLength(3);
-  app.get<HTMLElement>('#branch-row-b-root').element.click();
+  const destination = app.get<HTMLElement>('[id^="branch-row-"]').element;
+  destination.click();
   await flushPromises();
   gate.resolve();
   await flushPromises();
-  expect(router.currentRoute.value.params.branchId).toBe('b-root');
+  expect('branch-row-' + router.currentRoute.value.params.branchId).toBe(destination.id);
   app.get<HTMLButtonElement>('#new-chat').element.click();
   await flushPromises();
   expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('稍后再发');

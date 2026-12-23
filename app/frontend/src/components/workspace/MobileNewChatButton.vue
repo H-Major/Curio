@@ -18,7 +18,7 @@ const label = computed(() => (projectId?.value === CHATS ? '新聊天' : '在当
     v-if="actions?.isMobile.value && projectId"
     variant="ghost"
     size="iconSm"
-    class="ml-auto size-9 rounded-full"
+    class="size-9 rounded-full"
     :aria-label="label"
     :title="label"
     @click="actions.createTree(projectId)"

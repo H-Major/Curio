@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed } from 'vue';
 import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { CHATS } from '@/engine/catalog';
+import ChildDraftRow from './ChildDraftRow.vue';
 import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -13,6 +14,7 @@ import type { BranchNodeSummary } from '@/types/api';
 const props = defineProps<{
   node: BranchNodeSummary;
   depth: number;
+  flat?: boolean;
   activeBranchId: string | null;
 }>();
 
@@ -30,9 +32,6 @@ const projects = useProjectStore();
 const chat = computed(
   () => !props.depth && treeStore.summaries[props.node.tree_id]?.project_id === CHATS,
 );
-const actions = inject<{
-  openChild: (tree: string, parent: string, id: string) => void;
-} | null>('workspaceActions', null);
 const drafts = computed(() => branches.childRows(props.node.id, props.node.tree_id));
 
 const children = computed(() => {
@@ -42,11 +41,12 @@ const children = computed(() => {
 });
 const hasChildren = computed(
   () =>
-    drafts.value.length > 0 ||
-    children.value.length > 0 ||
-    (!props.depth &&
-      (projects.draftRoots[props.node.tree_id] ||
-        treeStore.summaries[props.node.tree_id]?.branch_count > 1)),
+    !props.flat &&
+    (drafts.value.length > 0 ||
+      children.value.length > 0 ||
+      (!props.depth &&
+        (projects.draftRoots[props.node.tree_id] ||
+          treeStore.summaries[props.node.tree_id]?.branch_count > 1))),
 );
 const expanded = computed(() => treeStore.isExpanded(props.node.id));
 const isActive = computed(
@@ -54,7 +54,7 @@ const isActive = computed(
 );
 const { row, failed, retry } = useSidebarRead(
   () => {
-    if (props.depth) return '';
+    if (props.flat || props.depth) return '';
     const tid = props.node.tree_id;
     const root = treeStore.summaries[tid];
     if (!root) return '';
@@ -196,37 +196,15 @@ function selectNode() {
     </button>
     <!-- 递归渲染子分支（不设缩进上限） -->
     <div v-if="hasChildren && expanded" class="mt-0.5 space-y-0.5">
-      <button
+      <ChildDraftRow
         v-for="(draft, i) in drafts"
-        :id="'draft-row-' + draft.key"
         :key="draft.key"
-        type="button"
-        data-testid="child-draft-row"
-        :aria-current="draft.active && !branches.activeSession ? 'page' : undefined"
-        :title="draft.hint"
-        :style="{ paddingLeft: 16 + (depth + 1) * 16 + 'px' }"
-        class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
-        :class="
-          draft.active && !branches.activeSession
-            ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-            : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-        "
-        @click="actions?.openChild(node.tree_id, node.id, draft.id)"
-      >
-        <span class="h-2 w-2 rounded-full border border-dashed border-[var(--accent-primary)]" />
-        <span
-          v-if="target?.draft === draft.id"
-          aria-label="正在打开"
-          class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-        />
-        新建分支{{ drafts.length > 1 ? ' ' + (i + 1) : '' }}
-        <span
-          v-if="draft.hasContent"
-          class="rounded bg-[var(--bg-subtle)] px-1.5 text-[13px] text-[var(--text-muted)]"
-          >草稿</span
-        >
-        <span v-if="draft.error" class="text-[var(--status-warning)]">未保存</span>
-      </button>
+        :draft="draft"
+        :tree-id="node.tree_id"
+        :parent-id="node.id"
+        :index="drafts.length > 1 ? i + 1 : undefined"
+        :indent="16 + (depth + 1) * 16"
+      />
       <BranchTreeNode
         v-for="child in children"
         :key="child.id"

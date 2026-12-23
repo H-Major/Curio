@@ -15,12 +15,17 @@ const defaults = (): Lists => ({
 export function useSidebarLists(library: Ref<string>) {
   const device = useDevicePreferences();
   const sidebar = ref(defaults());
+  const treeMode = ref(false);
+  const otherLimits: Record<string, number> = {};
   const key = () => 'curio.sidebarLists.v1.' + library.value;
   function restore() {
     sidebar.value = defaults();
+    treeMode.value = false;
+    for (const id in otherLimits) delete otherLimits[id];
     if (!library.value) return;
     try {
       const saved = JSON.parse(device.read(key()) ?? 'null');
+      treeMode.value = saved?.treeMode === true;
       sidebar.value.outer = listState(saved?.outer, true);
       for (const [id, state] of Object.entries(saved?.projects ?? {})) {
         if (
@@ -29,15 +34,40 @@ export function useSidebarLists(library: Ref<string>) {
           typeof state === 'object' &&
           'open' in state &&
           typeof state.open === 'boolean'
-        )
-          sidebar.value.projects[id] = listState(state, false, id);
+        ) {
+          // Before the switch existed, the stored inner limits counted roots.
+          const current = listState(state, false, id);
+          const alternate = listState({ limit: saved?.otherLimits?.[id] }, false, id);
+          if (typeof saved?.treeMode !== 'boolean')
+            [current.limit, alternate.limit] = [alternate.limit, current.limit];
+          sidebar.value.projects[id] = current;
+          otherLimits[id] = alternate.limit;
+        }
       }
     } catch {
       // Continue with defaults if storage is unavailable or damaged.
     }
   }
   function save() {
-    if (library.value) device.write(key(), JSON.stringify(sidebar.value));
+    if (library.value)
+      device.write(
+        key(),
+        JSON.stringify({ ...sidebar.value, treeMode: treeMode.value, otherLimits }),
+      );
+  }
+  function toggleTreeMode() {
+    for (const [id, state] of Object.entries(sidebar.value.projects)) {
+      [state.limit, otherLimits[id]] = [otherLimits[id] ?? pageSize(id), state.limit];
+    }
+    treeMode.value = !treeMode.value;
+    save();
+  }
+  function showRank(pid: string, rank: number) {
+    const inner = group(pid);
+    if (inner.limit < rank) {
+      inner.limit = listLimit(rank, pid);
+      save();
+    }
   }
   function group(pid?: string) {
     if (!pid) return sidebar.value.outer;
@@ -75,5 +105,16 @@ export function useSidebarLists(library: Ref<string>) {
     inner.limit = Math.max(inner.limit, listLimit(rootRank, pid));
     save();
   }
-  return { sidebar, initial, restore, toggleList, resizeList, clamp, reveal };
+  return {
+    sidebar,
+    treeMode,
+    toggleTreeMode,
+    showRank,
+    initial,
+    restore,
+    toggleList,
+    resizeList,
+    clamp,
+    reveal,
+  };
 }

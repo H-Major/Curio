@@ -396,8 +396,9 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
         const moved = !intent && oldPid !== pid;
         const locate = intent && !(external && reloading);
         const reveal = () => {
-          projects.reveal(pid, tid);
-          trees.expandAncestors(bid, !!token);
+          const draft = branches.childSession;
+          projects.reveal(pid, tid, draft ? draft.draftId ?? draft.key : bid);
+          if (projects.treeMode) trees.expandAncestors(bid, !!token);
           void nextTick(
             () =>
               !stale() &&

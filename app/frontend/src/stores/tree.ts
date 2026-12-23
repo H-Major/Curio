@@ -72,7 +72,7 @@ export const useTreeStore = defineStore('tree', () => {
   }
 
   function getBranchById(branchId: string): BranchNodeSummary | null {
-    return branchesById.value[branchId] ?? null;
+    return branchesById.value[branchId] ?? directory.flatNodes.get(branchId) ?? null;
   }
 
   function getAncestorPath(branchId: string): BranchNodeSummary[] {
@@ -338,7 +338,7 @@ export const useTreeStore = defineStore('tree', () => {
     return getApiClient().legacyTitles(id);
   }
   async function renameBranch(branchId: string, title: string, expected?: number): Promise<void> {
-    const branch = branchesById.value[branchId];
+    const branch = getBranchById(branchId);
     const treeId = branch?.tree_id;
     if (!treeId) return;
     const revision = expected ?? treeDetailsById.value[treeId]?.revision ?? 1;
@@ -361,7 +361,7 @@ export const useTreeStore = defineStore('tree', () => {
     parentBranchId: string | null;
     deletedIds: string[];
   }> {
-    const branch = branchesById.value[branchId];
+    const branch = getBranchById(branchId);
     const treeId = branch?.tree_id;
     if (!treeId || !branch) {
       throw new ApiError(404, {

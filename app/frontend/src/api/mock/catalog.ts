@@ -1,5 +1,7 @@
 import type {
   CatalogOperation,
+  DraftRecord,
+  SidebarRow,
   Project,
   LegacyTitles,
   ImpactKind,
@@ -11,7 +13,7 @@ import type {
 } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from '@/api/errors';
 import { generateUuid } from '@/lib/utils';
-import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
+import { ARCHIVED_CHATS, CHATS, listLimit } from '@/engine/catalog';
 import { anchorTextFromMarkdown } from '@/engine/textModel';
 import { buildQuestionFilesDto } from './mockAttachments';
 import { type MockDbState, buildBranchNodeSummary } from './seedData';
@@ -22,6 +24,8 @@ export interface MockCatalog {
   projects: Project[];
   order: Record<string, string[]>;
   recentOrder?: boolean;
+  activity?: Record<string, number>;
+  lastActivity?: number;
   legacy: Record<string, LegacyTitles>;
   ops: CatalogOperation[];
 }
@@ -119,6 +123,59 @@ export function seedRecentOrder(s: MockDbState) {
   if (changed) c.revision++;
   c.recentOrder = true;
   return true;
+}
+
+export function visibleChild(d: DraftRecord) {
+  return (
+    d.kind === 'child' &&
+    Boolean(
+      d.question.trim() ||
+      d.uploads.length ||
+      d.focus_attachment_ids.length ||
+      d.preparing_request_id,
+    )
+  );
+}
+
+export function flatPage(state: MockDbState, trees: TreeSummary[], limit: number, target?: string) {
+  const activity = directory(state).activity ?? {};
+  const order = new Map<string, number>();
+  const items = new Map<string, SidebarRow>();
+  for (const tree of trees) {
+    for (const id of state.trees[tree.id].branch_ids) {
+      const node = state.branches[id];
+      order.set(
+        id,
+        activity[id] ?? Date.parse(node.turns.at(-1)?.question_created_at ?? node.created_at),
+      );
+      items.set(id, { tree_id: tree.id, branch_id: id, draft_id: null });
+    }
+  }
+  for (const d of Object.values(state.drafts)) {
+    const row = items.get(d.branch_id);
+    if (!row) continue;
+    if (visibleChild(d)) {
+      items.set(d.draft_id, { ...row, draft_id: d.draft_id });
+      order.set(d.draft_id, activity[d.draft_id] ?? Date.parse(d.updated_at));
+    } else if (
+      d.kind === 'question' &&
+      !activity[d.branch_id] &&
+      (d.question.trim() || d.uploads.length || d.focus_attachment_ids.length)
+    ) {
+      order.set(d.branch_id, Math.max(order.get(d.branch_id)!, Date.parse(d.updated_at)));
+    }
+  }
+  const ids = [...items.keys()].sort((a, b) => order.get(b)! - order.get(a)! || b.localeCompare(a));
+  if (target && items.has(target))
+    limit = Math.max(limit, listLimit(ids.indexOf(target) + 1, trees[0].project_id));
+  const rows = ids.slice(0, limit).map((id) => items.get(id)!);
+  const branches = rows.flatMap((row) => {
+    const b = state.branches[row.branch_id];
+    return !row.draft_id && b.parent_branch_id
+      ? [buildBranchNodeSummary(b, state.runs, state.anchors)]
+      : [];
+  });
+  return { total: ids.length, rows, branches };
 }
 
 export function snapshot(s: MockDbState) {

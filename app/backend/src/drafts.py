@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import sidebar_activity
 from attachments import (
     MAX_FILE_BYTES,
     MAX_NEW_FILES,
@@ -478,13 +479,15 @@ def authorize_content(
 
 
 # SQLite's default trim only removes spaces. Match ECMAScript String.trim().
-_WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(
+WHITESPACE = "\t\n\v\f\r \xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(
     chr(cp) for cp in range(0x2000, 0x200B)
 )
-_VISIBLE_CHILD = """d.kind='child'
-    AND (trim(d.question, ?) != '' OR d.preparing_request_id IS NOT NULL
+VISIBLE_CONTENT = """(trim(d.question, ?) != '' OR d.preparing_request_id IS NOT NULL
          OR EXISTS (SELECT 1 FROM draft_focus WHERE draft_id=d.id)
          OR EXISTS (SELECT 1 FROM draft_uploads WHERE draft_id=d.id))"""
+
+
+_VISIBLE_CHILD = "d.kind='child' AND " + VISIBLE_CONTENT
 
 
 def roots_with_child_drafts(d, project_id: str) -> list[str]:
@@ -495,7 +498,7 @@ def roots_with_child_drafts(d, project_id: str) -> list[str]:
                 WHERE b.tree_id=t.id AND b.parent_id IS NULL AND {_VISIBLE_CHILD}
             ) ORDER BY t.position""",
         project_id,
-        _WHITESPACE,
+        WHITESPACE,
     )
     return [row["id"] for row in rows]
 
@@ -508,7 +511,7 @@ def list_child_drafts(d: Any, tree_id: str) -> list[dict[str, Any]]:
            WHERE b.tree_id=? AND {_VISIBLE_CHILD}
            ORDER BY d.updated_at DESC, d.rowid DESC""",
         tree_id,
-        _WHITESPACE,
+        WHITESPACE,
     )
 
 
@@ -673,10 +676,41 @@ def patch_draft(
     if "effort" in patch:
         updates["effort"] = patch["effort"]
 
+    if not edited and _has_content(d, draft_id):
+        sidebar_activity.keep_legacy_use(d, row)
     d.update("drafts", draft_id, **updates)
     if edited:
-        mark_tree_used(d, row["branch_id"])
+        _mark_edit(d, row)
+    elif (
+        row["kind"] == "child"
+        and row["question"].strip()
+        and not _has_content(d, row["id"])
+    ):
+        _child_removed(d, row)
     return format_draft(d, d.get("drafts", draft_id), p)
+
+
+def _mark_edit(d, row):
+    child = row["kind"] == "child"
+    mark_tree_used(d, row["branch_id"], child=child, draft_id=row["id"])
+    # Removing the last file or focus hides even the leading draft.
+    if child and not _has_content(d, row["id"]):
+        _child_removed(d, row)
+
+
+def _has_content(d, draft_id):
+    return d.value(
+        f"select 1 from drafts d where id=? and {VISIBLE_CONTENT}", draft_id, WHITESPACE
+    )
+
+
+def _child_removed(d, row):
+    tree = d.one(
+        "select t.id,t.project_id from trees t join branches b on b.tree_id=t.id where b.id=?",
+        row["branch_id"],
+    )
+    sidebar_activity.forget_draft(d, tree["id"], row["id"])
+    d.catalog_changed([tree["project_id"]], [tree["id"]])
 
 
 def delete_draft(d: Any, draft_id: str, if_match: int) -> tuple[list[str], list[str]]:
@@ -687,6 +721,8 @@ def delete_draft(d: Any, draft_id: str, if_match: int) -> tuple[list[str], list[
         r["id"]
         for r in d.rows("SELECT id FROM draft_uploads WHERE draft_id=?", draft_id)
     ]
+    if row["kind"] == "child" and _has_content(d, draft_id):
+        _child_removed(d, row)
     d.execute("DELETE FROM drafts WHERE id=?", draft_id)
     pending_blobs = cleanup_orphans(d)
     return upload_ids, pending_blobs
@@ -746,7 +782,7 @@ def reserve_upload(
     )
     new_rev = row["draft_revision"] + 1
     d.update("drafts", draft_id, draft_revision=new_rev, updated_at=ts)
-    mark_tree_used(d, row["branch_id"])
+    _mark_edit(d, row)
     return _upload_dto(d, d.get("draft_uploads", upload_id)), new_rev, True
 
 
@@ -892,7 +928,7 @@ def delete_upload(d: Any, draft_id: str, upload_id: str) -> tuple[int, list[str]
     pending = cleanup_orphans(d)
     new_rev = row["draft_revision"] + 1
     d.update("drafts", draft_id, draft_revision=new_rev, updated_at=now())
-    mark_tree_used(d, row["branch_id"])
+    _mark_edit(d, row)
     return new_rev, pending
 
 

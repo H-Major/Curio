@@ -199,8 +199,8 @@ function navigateToBranch(treeId: string, branchId: string) {
   if (branches.activeSession && branches.activeSession.branch !== branchId) branches.hideSession();
   mobileDrawerOpen.value = false;
   if (activeBranchId.value === branchId) {
-    projects.reveal(projects.currentId, treeId);
-    trees.expandAncestors(branchId);
+    projects.reveal(projects.currentId, treeId, branchId);
+    if (projects.treeMode) trees.expandAncestors(branchId);
   }
   void go({ name: 'branch', params: { treeId, branchId } });
 }
@@ -537,6 +537,21 @@ provide(catalogActionsKey, {
   },
 });
 provide('workspaceActions', {
+  treeMode: computed(() => projects.treeMode),
+  toggleTreeMode() {
+    projects.toggleTreeMode();
+    const session = branches.activeSession;
+    const tid = session ? session.tree : trees.currentTreeId;
+    const bid = session ? session.branch : activeBranchId.value;
+    if (!tid || !bid || tid === projects.chatDraftId) return;
+    const child = !session && branches.childSession;
+    const pid = trees.summaries[tid]?.project_id;
+    if (!pid || !projects.hasGroup(pid)) return;
+    projects.reveal(pid, tid, child ? child.draftId ?? child.key : bid);
+    if (projects.treeMode) trees.expandAncestors(bid, !!child);
+    void nextTick(() => document.getElementById(child ? 'draft-row-' + child.key : 'branch-row-' + bid)
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }));
+  },
   createTree,
   newSessionProject: computed(() => branches.activeSession?.project ?? projects.currentId),
   openChild(treeId: string, branchId: string, draft: string) {

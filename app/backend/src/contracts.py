@@ -178,7 +178,20 @@ class TreeSummary(Contract):
     updated_at: str
 
 
+class SidebarRow(Contract):
+    tree_id: str
+    branch_id: str
+    draft_id: str | None
+
+
+class FlatPage(Contract):
+    total: int
+    rows: list[SidebarRow]
+    branches: list[BranchNodeSummary]
+
+
 class Trees(CatalogSnapshot):
+    flat: FlatPage | None
     project_id: str
     trees: list[TreeSummary]
     chat_draft: TreeSummary | None

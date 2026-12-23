@@ -1,5 +1,6 @@
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
+import { useSidebarLists } from '@/composables/useSidebarLists';
 import { expect, it, vi } from 'vitest';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { useDevicePreferences } from '@/lib/devicePreferences';
@@ -7,6 +8,7 @@ import type { TreeList } from '@/types/api';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
+const treeMode = 'header [role="switch"][aria-label="树形排列"]';
 const more = '[aria-label="展开更多项目"]';
 const less = '[aria-label="收起项目"]';
 const plus = (title: string) => '[aria-label="在' + title + '中新建会话"]';
@@ -82,6 +84,8 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   await seedChats(1);
   const { app, router, mock } = await workspace.open();
   const projects = useProjectStore();
+  await app.get(treeMode).trigger('click');
+  expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
   const projectButton = app.get('header [aria-label="在当前项目中新建会话"]');
   expect(projectButton.text()).toBe('');
   await projectButton.trigger('click');
@@ -115,9 +119,11 @@ it('MP-12 pages chats 10/20/all/10 even with projects folded and a pending draft
   expect(app.findAll(chatRows)).toHaveLength(10);
   expect(app.find(less).exists()).toBe(false);
   await app.get(more).trigger('click');
+  await flushPromises();
   expect(app.findAll(chatRows)).toHaveLength(20);
   expect(app.find(less).exists()).toBe(true);
   await app.get(more).trigger('click');
+  await flushPromises();
   expect(app.findAll(chatRows)).toHaveLength(21);
   expect(app.find(more).exists()).toBe(false);
   await app.get(less).trigger('click');
@@ -193,6 +199,7 @@ it('MP-13 archives, restores and moves through a hover menu listing even hidden 
 it('MP-02/04 locates a deep link, pages each group separately and preserves focus and hidden selection', async () => {
   const projects = useProjectStore();
   await projects.refresh();
+  projects.toggleTreeMode();
   for (let i = 0; i < 4; i++) await add('旧项目' + i);
   const pid = await add('学习');
   const trees = useTreeStore();
@@ -251,6 +258,7 @@ it('MP-02/04 locates a deep link, pages each group separately and preserves focu
 it('MP-03/10 browses another project without navigation, handles a local failure and expands a root with only a draft', async () => {
   const projects = useProjectStore();
   await projects.refresh();
+  projects.toggleTreeMode();
   const pid = await add('其他项目');
   const api = workspace.mock.api;
   const raft = await api.getTree('tree-raft');
@@ -404,7 +412,7 @@ it('MP-06 coalesces duplicate notices and refreshes only expanded groups, includ
   projects.invalidate(version());
   projects.invalidate(version());
   await flushPromises();
-  expect(read.mock.calls).toEqual([[a]]);
+  expect(read.mock.calls.map(([id]) => id)).toEqual([a]);
   mock.state.catalog!.revision += 2;
   projects.invalidate(version());
   const afterGap = projects.invalidation;
@@ -414,7 +422,7 @@ it('MP-06 coalesces duplicate notices and refreshes only expanded groups, includ
   expect(read.mock.calls.map(([id]) => id).sort()).toEqual([a, a, 'default'].sort());
   await app.get('#project-' + b).trigger('click');
   await flushPromises();
-  expect(read).toHaveBeenLastCalledWith(b);
+  expect(read.mock.calls.at(-1)?.[0]).toBe(b);
 });
 
 it('MP-01/07 reuses the seventh blank and preserves its draft even if device storage is unavailable', async () => {
@@ -447,4 +455,101 @@ it('MP-01/07 reuses the seventh blank and preserves its draft even if device sto
   } finally {
     write.mockRestore();
   }
+});
+
+it('TAB-01/02/06 starts flat, reveals the active path on toggle and preserves the editor and independent limits', async () => {
+  const { app, router, mock } = await workspace.open('/trees/tree-recursion/branches/b-linear');
+  const path = router.currentRoute.value.fullPath;
+  const rows = () => app.findAll('[id^="branch-row-"]');
+  expect(app.get(treeMode).attributes('aria-checked')).toBe('false');
+  expect(rows()).toHaveLength(6);
+  expect(rows()[0].attributes('id')).toBe('branch-row-b-linear');
+  expect(new Set(rows().map((row) => row.attributes('style'))).size).toBe(1);
+  expect(app.find('[aria-label="折叠下级分支"]').exists()).toBe(false);
+  const input = app.get<HTMLTextAreaElement>('textarea');
+  await input.setValue('继续写');
+  const read = vi.spyOn(mock.api, 'getBranch');
+  await app.get(treeMode).trigger('click');
+  await flushPromises();
+  expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
+  expect(app.find('#branch-row-b-linear [aria-current]').exists()).toBe(true);
+  expect(app.find('[aria-label="折叠下级分支"]').exists()).toBe(true);
+  await app.get(treeMode).trigger('click');
+  await flushPromises();
+  expect(rows()).toHaveLength(6);
+  expect(router.currentRoute.value.fullPath).toBe(path);
+  expect(app.get('textarea').element).toBe(input.element);
+  expect(input.element.value).toBe('继续写');
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('TAB-03/05 resolves a flat branch from its menu and navigates without reading other trees', async () => {
+  const { app, mock, router } = await workspace.open('/app');
+  const node = mock.state.branches['b-linear'];
+  const parent = mock.state.branches[node.parent_branch_id!];
+  const getTree = vi.spyOn(mock.api, 'getTree');
+  const row = app.get('#branch-row-b-linear');
+  expect(row.text()).toBe(node.title);
+  expect(useTreeStore().treeDetailsById[node.tree_id]).toBeUndefined();
+  await row.get('[aria-haspopup="menu"]').trigger('click');
+  await flushPromises();
+  const menu = new DOMWrapper(document.body).get('[role="menu"]');
+  expect(menu.text()).toContain(parent.title);
+  expect(menu.find('[data-testid="panorama-ctx-delete"]:disabled').exists()).toBe(false);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await row.trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.params.branchId).toBe(node.id);
+  expect(getTree.mock.calls.every(([id]) => id === node.tree_id)).toBe(true);
+});
+
+it('TAB-04 promotes a draft only, keeps reads stable and supports a cold child draft', async () => {
+  const api = workspace.mock.api;
+  const draft = await api.createBranchDraft('b-raft-root', {
+    kind: 'child',
+    anchor: { kind: 'answer', message_version_id: 'v-raft-root-a1' },
+  });
+  await api.patchDraft(draft.draft_id, { question: '继续调查' }, draft.draft_revision);
+  const { app, router } = await workspace.open('/app');
+  const first = () =>
+    app.get('[data-project-id="default"] [id^="branch-row-"], [data-testid="child-draft-row"]');
+  expect(first().attributes('data-testid')).toBe('child-draft-row');
+  await first().trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.query.draft).toBe(draft.draft_id);
+  expect(app.get<HTMLTextAreaElement>('textarea').element.value).toBe('继续调查');
+  await app.get('#branch-row-b-linear').trigger('click');
+  await flushPromises();
+  expect(first().attributes('data-testid')).toBe('child-draft-row');
+  const branches = useBranchStore();
+  branches.setDraft('b-linear', '续问');
+  await branches.flushQuestionDraftSync('b-linear');
+  await vi.waitFor(() => expect(first().attributes('id')).toBe('branch-row-b-linear'));
+  expect(app.findAll('[data-testid="child-draft-row"]')).toHaveLength(1);
+});
+
+it('TAB-06 keeps the latest choice when paging finishes after a switch and restores device preferences', async () => {
+  const { app, mock } = await workspace.open('/app');
+  const projects = useProjectStore();
+  const read = mock.api.listTrees;
+  const gate = deferred<void>();
+  vi.spyOn(mock.api, 'listTrees').mockImplementationOnce(async (...args) => {
+    await gate.promise;
+    return read(...args);
+  });
+  await app.get('[aria-label="展开默认项目的更多会话"]').trigger('click');
+  await flushPromises();
+  await app.get(treeMode).trigger('click');
+  gate.resolve();
+  await flushPromises();
+  expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
+  expect(app.findAll('[id^="branch-row-"]')).toHaveLength(2);
+  const prefs = useSidebarLists(ref(projects.libraryId));
+  prefs.restore();
+  expect(prefs.treeMode.value).toBe(true);
+  await app.get(treeMode).trigger('click');
+  await flushPromises();
+  expect(app.findAll('[id^="branch-row-"]')).toHaveLength(Object.keys(mock.state.branches).length);
+  prefs.restore();
+  expect(prefs.treeMode.value).toBe(false);
 });

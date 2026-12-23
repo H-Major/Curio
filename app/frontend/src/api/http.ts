@@ -94,7 +94,7 @@ export interface CurioApiClient {
   queryModels(h: string, query: ModelQuery): Promise<ModelSlice<AccountHarnessV2['models'][number]>>;
   setLibrary(id: string): void;
   listProjects(state?: 'active' | 'archived'): Promise<Directory>;
-  listTrees(projectId: string): Promise<TreeList>;
+  listTrees(projectId: string, flatLimit?: number, flatTarget?: string): Promise<TreeList>;
   legacyTitles(id: string): Promise<LegacyTitles>;
   impact(kind: ImpactKind, id: string): Promise<Impact>;
   catalog(action: CatalogCommand, conditions: CatalogConditions): Promise<CatalogResult>;
@@ -395,8 +395,9 @@ export class RealHttpClient implements CurioApiClient {
       branchSync: state === 'active' && headers['x-curio-branch-sync'] === '1',
     }));
   }
-  listTrees(projectId: string): Promise<TreeList> {
-    return this.request(() => this.http.get('/trees', { params: { project_id: projectId } }));
+  listTrees(projectId: string, flatLimit = 0, flatTarget?: string): Promise<TreeList> {
+    const params = { project_id: projectId, flat_limit: flatLimit || undefined, flat_target: flatTarget };
+    return this.request(() => this.http.get('/trees', { params }));
   }
   legacyTitles(id: string): Promise<LegacyTitles> {
     return this.request(() => this.http.get('/trees/' + encodeURIComponent(id) + '/legacy-titles'));

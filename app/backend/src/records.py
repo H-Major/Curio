@@ -1,5 +1,6 @@
 from functools import cached_property
 
+import sidebar_activity
 from chat_groups import CHATS, GROUPS
 from context import pair, selection
 from db import ACTIVE, Fault, now, require, uid
@@ -363,9 +364,9 @@ def _promote(d, pos, project_id=None):
     return True
 
 
-def mark_tree_used(d, branch_id, *, first_root=False):
+def mark_tree_used(d, branch_id, *, first_root=False, child=False, draft_id=None):
     tree = d.one(
-        """select t.id,t.project_id,t.position,p.position as project_position
+        """select t.id,t.project_id,t.position,t.updated_at,p.position as project_position
         from branches b join trees t on b.tree_id=t.id
         join projects p on p.id=t.project_id
         where b.id=? and t.state='active' and p.state='active'""",
@@ -376,7 +377,11 @@ def mark_tree_used(d, branch_id, *, first_root=False):
     tree_changed = _promote(d, tree["position"], pid)
     # The first accepted question publishes the chat even if neither its
     # fallback title nor its position changed.
-    if tree_changed or (first_root and pid == CHATS):
+    item = draft_id if child else branch_id
+    changed = item and sidebar_activity.touch(
+        d, tree["id"], item, tree_updated=tree["updated_at"]
+    )
+    if tree_changed or changed or (first_root and pid == CHATS):
         d.catalog_changed([pid], [tree["id"]])
     elif project_changed:
         d.catalog_changed([pid])
@@ -467,6 +472,7 @@ def create(d, project_id, title, harness_id: str | None, model=None, effort=None
         next_effort=effort,
         **fields,
     )
+    sidebar_activity.touch(d, t, b)
     if project_id != CHATS:
         _promote(d, project["position"])
     d.catalog_changed([project_id], [t])
@@ -549,6 +555,7 @@ def remove(d, table, i, revision):
         *ids,
     )
     d.execute(f"delete from {table} where id=?", i)
+    sidebar_activity.prune(d, t)
     cleanup_orphans(d)
     return t, info["revision"], ids
 

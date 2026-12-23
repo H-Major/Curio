@@ -164,6 +164,14 @@ def test_recent_activity_across_branches_and_drafts(ui):
     assert ids(ui.get("trees")) == [a, b]
     second = ui.ask(other["root_branch_id"], "second")
     assert ids(ui.get("trees")) == [b, a]
+
+    def flat(limit=6, target=""):
+        return ui.get(f"trees?project_id={ui.pid}&flat_limit={limit}&flat_target={target}")["flat"]
+
+    page = flat(1)
+    assert page["total"] == 3 and page["branches"] == []
+    assert page["rows"][0]["branch_id"] == other["root_branch_id"]
+    assert [r["branch_id"] for r in flat(1, root)["rows"]] == [other["root_branch_id"], child, root]
     revision = ui.branch(child)["revision"]
     other_pid = add(ui, "recent")
     catalog = ui.get("projects")["catalog_revision"]
@@ -197,9 +205,14 @@ def test_recent_activity_across_branches_and_drafts(ui):
     assert ui.branch(child)["revision"] == revision
     assert ui.get("projects")["catalog_revision"] == catalog + 1
 
+    assert ids(flat(1)["branches"]) == [child]
+    ui.ask(root, "return to parent")
+    assert [r["branch_id"] for r in flat()["rows"]] == [root, child, other["root_branch_id"]]
+    draft = save(draft, "same tree")
+    assert [r["branch_id"] for r in flat()["rows"]] == [child, root, other["root_branch_id"]]
     run = ui.regen(second)
     assert ids(ui.get("trees")) == [b, a]
-    draft = save(draft, "edited")
+    draft = save(draft, "same tree")
     assert ids(ui.get("trees")) == [b, a]
     save(draft, "updated while generating")
     assert ui.wait("runs/" + run["run_id"])["status"] == "completed"
@@ -236,6 +249,12 @@ def test_child_draft_attachment_and_replayed_actions(ui):
     ui.http.put(upload, json=info).raise_for_status()
     assert ids(ui.get("trees")) == [a, b]
     assert hinted() == [a]
+
+    def flat_ids():
+        rows = ui.get(f"trees?project_id={ui.pid}&flat_limit=6")["flat"]["rows"]
+        return [r["draft_id"] or r["branch_id"] for r in rows]
+
+    assert flat_ids() == [draft["draft_id"], other, root]
     ui.ask(other, "more recent")
     ui.http.put(upload, json=info).raise_for_status()
     ui.http.put(
@@ -244,7 +263,9 @@ def test_child_draft_attachment_and_replayed_actions(ui):
         headers={"Content-Type": "application/octet-stream"},
     ).raise_for_status()
     assert ids(ui.get("trees")) == [b, a]
+    assert flat_ids() == [other, draft["draft_id"], root]
     ui.http.delete(upload).raise_for_status()
+    assert flat_ids() == [other, root]
     assert hinted() == []
     assert ids(ui.get("trees")) == [a, b]
 
@@ -567,7 +588,7 @@ async def test_disconnect_removes_export(tmp_path):
 
 def test_standalone_chat_draft_archive_restore_and_move(ui):
     def chats():
-        return ui.get("trees?project_id=chats")
+        return ui.get("trees?project_id=chats&flat_limit=10")
 
     body = {"project_id": "chats", "title": "新建对话", "reuse_blank": True}
     assert not chats()["trees"] and not ui.get("projects")["has_chats"]
@@ -601,8 +622,10 @@ def test_standalone_chat_draft_archive_restore_and_move(ui):
     }).raise_for_status()
     assert next_draft["id"] != blank["id"]
     assert ids(chats()["trees"]) == [blank["id"]]
+    assert [r["branch_id"] for r in chats()["flat"]["rows"]] == [child, root]
     assert move(ui, chats()["trees"][0], "archived-chats") is None
     assert not chats()["trees"] and chats()["chat_draft"] == next_draft
+    assert chats()["flat"]["total"] == 0
     assert ui.http.get(f"branches/{child}").json()["code"] == "PROJECT_ARCHIVED"
     archived = ui.get("projects?state=archived")
     assert not archived["projects"] and ids(archived["archived_chats"]) == [blank["id"]]
@@ -618,7 +641,9 @@ def test_standalone_chat_draft_archive_restore_and_move(ui):
     assert move(ui, restored, destination)["id"] == blank["id"]
     assert ids(ui.get("projects")["projects"]) == [other, destination]
     assert not chats()["trees"]
-    assert ui.get(f"trees?project_id={destination}")["trees"][0]["branch_count"] == 2
+    moved = ui.get(f"trees?project_id={destination}&flat_limit=6")
+    assert moved["trees"][0]["branch_count"] == 2
+    assert [r["branch_id"] for r in moved["flat"]["rows"]] == [child, root]
     assert ui.branch(child)["tree_id"] == blank["id"]
 
 

@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 _QUERY = {
     **{"/connection/" + h: {"login_id"} for h in HARNESSES},
     "/projects": {"state"},
-    "/trees": {"project_id"},
+    "/trees": {"project_id", "flat_limit", "flat_target"},
     "/branches/{id}/sync": {"at", "mode"},
     "/branches/{id}/attachments": {"version_id", "fork_version_id", "draft_id"},
     "/branches/{id}/attachments/{attachment_id}/content": {

@@ -5,6 +5,8 @@ import {
   count,
   directory,
   exportTreeData,
+  flatPage,
+  visibleChild,
   failure,
   getProject,
   getTree,
@@ -142,12 +144,6 @@ export interface MockServerOptions {
   prepareDelayMs?: number;
   approvalTimeoutMs?: number;
   uploadStepDelayMs?: number;
-}
-
-function visibleChild(d: DraftRecord) {
-  return d.kind === 'child' && Boolean(
-    d.question.trim() || d.uploads.length || d.focus_attachment_ids.length || d.preparing_request_id,
-  );
 }
 
 function fallbackTitle(text: string) {
@@ -1373,7 +1369,20 @@ export class MockCurioServer {
     return branch;
   }
 
-  private markTreeUsed(branchId: string, renamed = false) {
+  private activityTime() {
+    const c = directory(this.state);
+    return (c.lastActivity = Math.max(Date.now(), (c.lastActivity ?? 0) + 1));
+  }
+
+  private touchRow(id: string) {
+    const c = directory(this.state);
+    c.activity ??= {};
+    const changed = !c.lastActivity || c.activity[id] !== c.lastActivity;
+    c.activity[id] = this.activityTime();
+    return changed;
+  }
+
+  private markTreeUsed(branchId: string, renamed = false, item: string | null = branchId) {
     const treeId = this.state.branches[branchId].tree_id;
     const pid = this.state.trees[treeId].summary.project_id;
     const catalog = directory(this.state);
@@ -1382,13 +1391,29 @@ export class MockCurioServer {
       const index = ids.indexOf(treeId);
       if (index > 0) ids.unshift(...ids.splice(index, 1));
     });
-    if (!promoted && !moved && !renamed) return;
+    const changed = item && this.touchRow(item);
+    if (!promoted && !moved && !renamed && !changed) return;
     this.emitWsEvent({
       type: 'catalog.changed',
       library_id: catalog.library,
       catalog_revision: ++catalog.revision,
       project_ids: [pid],
-      tree_ids: moved || renamed ? [treeId] : [],
+      tree_ids: moved || renamed || changed ? [treeId] : [],
+    });
+  }
+
+  private markDraftUsed(draft: DraftRecord) {
+    const child = draft.kind === 'child';
+    this.markTreeUsed(draft.branch_id, child && !visibleChild(draft), child ? draft.draft_id : draft.branch_id);
+  }
+
+  private notifyDraftRemoval(draft: DraftRecord) {
+    const c = directory(this.state);
+    const tree = this.state.branches[draft.branch_id].tree_id;
+    if (c.activity) delete c.activity[draft.draft_id];
+    this.emitWsEvent({
+      type: 'catalog.changed', library_id: c.library, catalog_revision: ++c.revision,
+      project_ids: [this.state.trees[tree].summary.project_id], tree_ids: [tree],
     });
   }
 
@@ -1471,6 +1496,7 @@ export class MockCurioServer {
     };
 
     this.state.branches[rootBranchId] = rootBranch;
+    this.touchRow(rootBranchId);
     this.state.trees[treeId] = { summary, branch_ids: [rootBranchId] };
     this.state.usage_by_branch[rootBranchId] = {
       generation: 1,
@@ -1498,10 +1524,14 @@ export class MockCurioServer {
     }
     for (const bid of tree.branch_ids) {
       this.cancelActiveRunInBranch(bid);
+      delete c.activity?.[bid];
       delete this.state.branches[bid];
       delete this.state.usage_by_branch[bid];
       for (const [did, d] of Object.entries(this.state.drafts)) {
-        if (d.branch_id === bid) delete this.state.drafts[did];
+        if (d.branch_id === bid) {
+          delete directory(this.state).activity?.[did];
+          delete this.state.drafts[did];
+        }
       }
     }
     for (const [aid, anchor] of Object.entries(this.state.anchors)) {
@@ -1565,7 +1595,7 @@ export class MockCurioServer {
           pending_delete_count: c.ops.filter((o) => o.kind !== 'archive_project').length,
         };
       },
-      listTrees: async (pid) => {
+      listTrees: async (pid, limit = 0, target) => {
         this.sweepCatalog();
         if (pid !== CHATS) getProject(this.state, pid);
         const trees = roots(this.state, pid);
@@ -1576,6 +1606,7 @@ export class MockCurioServer {
         const parents = new Set(Object.values(this.state.drafts).filter(visibleChild).map((d) => d.branch_id));
         return {
           ...snapshot(this.state), project_id: pid, trees, chat_draft,
+          flat: limit ? flatPage(this.state, trees, limit, target) : null,
           root_child_draft_tree_ids: trees.filter((t) => parents.has(t.root_branch_id)).map((t) => t.id),
         };
       },
@@ -1898,10 +1929,14 @@ export class MockCurioServer {
 
         for (const id of subtreeIds) {
           this.cancelActiveRunInBranch(id);
+          delete directory(this.state).activity?.[id];
           delete this.state.branches[id];
           delete this.state.usage_by_branch[id];
           for (const [did, d] of Object.entries(this.state.drafts)) {
-            if (d.branch_id === id) delete this.state.drafts[did];
+            if (d.branch_id === id) {
+              delete directory(this.state).activity?.[did];
+              delete this.state.drafts[did];
+            }
           }
         }
         for (const [aid, anchor] of Object.entries(this.state.anchors)) {
@@ -2130,7 +2165,8 @@ export class MockCurioServer {
           draft.draft_revision += 1;
           draft.updated_at = nowIso();
         }
-        this.markTreeUsed(branchId);
+        this.markTreeUsed(branchId, false, draft?.draft_id ?? null);
+        const admittedAt = draft ? directory(this.state).lastActivity! : this.activityTime();
         this.saveState();
         this.saveIdempotency(idempotencyKey, fingerprint, accepted);
 
@@ -2258,6 +2294,9 @@ export class MockCurioServer {
           this.state.anchors[newAnchorId] = anchorRecord;
           this.state.versions[aVerId] = answerVersion;
           this.state.branches[newBranchId] = newBranch;
+          const activity = (directory(this.state).activity ??= {});
+          if (draft) delete activity[draft.draft_id];
+          activity[newBranchId] = admittedAt;
           if (sameChoice(previous, this.state.settings.harness_preferences[harness]?.default))
             this.rememberQuestion(harness, resolvedModel, resolvedEffort);
           if (attachmentIds.length > 0 || focusIds.length > 0) {
@@ -3058,6 +3097,7 @@ export class MockCurioServer {
           });
         }
 
+        const wasVisible = visibleChild(draft);
         let edited = !!req.question?.trim() && req.question !== draft.question;
         if (req.focus_attachment_ids !== undefined) {
           const uniqueFocus = Array.from(new Set(req.focus_attachment_ids));
@@ -3107,7 +3147,8 @@ export class MockCurioServer {
         if (req.model !== undefined) draft.model = req.model;
         if (req.effort !== undefined) draft.effort = req.effort;
 
-        if (edited) this.markTreeUsed(draft.branch_id);
+        if (edited) this.markDraftUsed(draft);
+        else if (wasVisible && !visibleChild(draft)) this.notifyDraftRemoval(draft);
         draft.draft_revision += 1;
         draft.updated_at = nowIso();
         this.saveState();
@@ -3139,6 +3180,7 @@ export class MockCurioServer {
           });
         }
         delete this.state.drafts[draftId];
+        if (visibleChild(draft)) this.notifyDraftRemoval(draft);
         cleanupOrphanAttachmentsAndBlobs(this.state);
         this.saveState();
       },
@@ -3251,7 +3293,7 @@ export class MockCurioServer {
           error: null,
         };
         draft.uploads.push(upload);
-        this.markTreeUsed(draft.branch_id);
+        this.markDraftUsed(draft);
         draft.draft_revision += 1;
         draft.updated_at = nowIso();
         this.saveState();
@@ -3499,12 +3541,12 @@ export class MockCurioServer {
         const idx = draft.uploads.findIndex((u) => u.upload_id === uploadId);
         if (idx >= 0) {
           const [removed] = draft.uploads.splice(idx, 1);
-          this.markTreeUsed(draft.branch_id);
           if (removed.attachment) {
             draft.focus_attachment_ids = draft.focus_attachment_ids.filter(
               (id) => id !== removed.attachment?.attachment_id,
             );
           }
+          this.markDraftUsed(draft);
           draft.draft_revision += 1;
           draft.updated_at = nowIso();
           cleanupOrphanAttachmentsAndBlobs(this.state);

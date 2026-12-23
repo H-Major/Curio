@@ -4,7 +4,7 @@ import { defineStore } from 'pinia';
 import { getApiClient, type WorkspaceReads } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
-import { CHATS } from '@/engine/catalog';
+import { CHATS, pageSize } from '@/engine/catalog';
 import type {
   ArchivedChat,
   CatalogCommand,
@@ -12,6 +12,7 @@ import type {
   CatalogOperation,
   CatalogSnapshot,
   Directory,
+  FlatPage,
   ImpactKind,
   Project,
   TreeSummary,
@@ -50,6 +51,16 @@ export const useProjectStore = defineStore('project', () => {
   const current = computed(() => projects.value.find((p) => p.id === currentId.value));
   const order = ref<Record<string, string[]>>({});
   const lists = useSidebarLists(libraryId);
+  const flatPages = ref<Record<string, FlatPage>>({});
+  const locate = ref<{ pid: string; id: string }>();
+  const flatNodes = computed(() => {
+    const nodes = new Map<string, FlatPage['branches'][number]>();
+    for (const [pid, page] of Object.entries(flatPages.value)) {
+      const members = new Set(order.value[pid]);
+      for (const node of page.branches) if (members.has(node.tree_id)) nodes.set(node.id, node);
+    }
+    return nodes;
+  });
   const draftRoots = ref<Record<string, boolean | undefined>>({});
   const hintSeq = new Map<string, number>();
   const rowEpoch = ref<Record<string, number>>({});
@@ -70,12 +81,37 @@ export const useProjectStore = defineStore('project', () => {
     lists.toggleList(pid);
     if (pid && lists.sidebar.value.projects[pid].open) expireRows(pid);
   }
-  function reveal(pid: string, tid?: string) {
-    lists.reveal(
-      pid,
-      projects.value.findIndex((p) => p.id === pid) + 1,
-      tid && tid !== chatDraftId.value ? (order.value[pid]?.indexOf(tid) ?? -1) + 1 : 0,
-    );
+  function reveal(pid: string, tid?: string, item?: string) {
+    locate.value = undefined;
+    let rank = 0;
+    if (tid && tid !== chatDraftId.value) {
+      if (lists.treeMode.value) rank = (order.value[pid]?.indexOf(tid) ?? -1) + 1;
+      else {
+        const id = item ?? useTreeStore().summaries[tid]?.root_branch_id;
+        if (id) {
+          rank =
+            (flatPages.value[pid]?.rows.findIndex((r) => (r.draft_id ?? r.branch_id) === id) ??
+              -1) + 1;
+          if (!rank && !id.startsWith('new-')) locate.value = { pid, id };
+        }
+      }
+    }
+    lists.reveal(pid, projects.value.findIndex((p) => p.id === pid) + 1, rank);
+  }
+  function toggleTreeMode() {
+    locate.value = undefined;
+    lists.toggleTreeMode();
+  }
+  function resizeList(more: boolean, pid?: string) {
+    if (pid && locate.value?.pid === pid) locate.value = undefined;
+    lists.resizeList(more, pid);
+  }
+  function pageRequest(pid: string) {
+    const limit = lists.treeMode.value
+      ? 0
+      : (lists.sidebar.value.projects[pid]?.limit ?? pageSize(pid));
+    const target = locate.value?.pid === pid ? locate.value.id : undefined;
+    return { limit, target, key: [rowEpoch.value[pid] ?? 0, limit, target].join('/') };
   }
   const archiveOpen = ref(false),
     archiveUnavailable = ref(false),
@@ -98,7 +134,7 @@ export const useProjectStore = defineStore('project', () => {
     return sharedDirectory(state, readKey(), () => readDirectory(state, initial));
   }
   function list(pid: string) {
-    return sharedRows(pid, readKey() + '/' + (rowEpoch.value[pid] ?? 0), () => readRows(pid));
+    return sharedRows(pid, readKey() + '/' + pageRequest(pid).key, () => readRows(pid));
   }
   const memory: Memory = { recent: {} };
   const loaded = new Map<string, number>();
@@ -136,7 +172,7 @@ export const useProjectStore = defineStore('project', () => {
       // Opening New chat leaves the usual project expanded in the sidebar.
       const recent = memory.last;
       const initial = recent && hasGroup(recent) ? recent : projects.value[0]?.id;
-      lists.initial(pid === CHATS ? initial ?? CHATS : pid);
+      lists.initial(pid === CHATS ? (initial ?? CHATS) : pid);
     }
     currentId.value = pid;
     if (pid !== CHATS) memory.last = pid;
@@ -170,6 +206,8 @@ export const useProjectStore = defineStore('project', () => {
     branchSync.value = false;
     currentId.value = libraryId.value = '';
     order.value = {};
+    flatPages.value = {};
+    locate.value = undefined;
     rowLoaded.clear();
     hintSeq.clear();
     invalidatedAt.clear();
@@ -240,6 +278,7 @@ export const useProjectStore = defineStore('project', () => {
         for (const pid of Object.keys(order.value)) {
           if (!hasGroup(pid)) {
             delete order.value[pid];
+            delete flatPages.value[pid];
             rowLoaded.delete(pid);
             loadedAt.delete(pid);
             expireRows(pid);
@@ -278,7 +317,10 @@ export const useProjectStore = defineStore('project', () => {
     draftRoots.value[tid] = present;
   }
   function rowsReady(pid: string) {
-    return rowLoaded.get(pid) === (rowEpoch.value[pid] ?? 0);
+    if (rowLoaded.get(pid) !== (rowEpoch.value[pid] ?? 0)) return false;
+    const { limit, target } = pageRequest(pid);
+    const page = flatPages.value[pid];
+    return !limit || (!target && !!page && page.rows.length >= Math.min(limit, page.total));
   }
   async function readRows(pid: string): Promise<TreeSummary[]> {
     const tree = useTreeStore();
@@ -286,10 +328,12 @@ export const useProjectStore = defineStore('project', () => {
       const seq = ++requestSeq;
       const epoch = readEpoch;
       const stamp = rowEpoch.value[pid] ?? 0;
-      const data = await getApiClient().listTrees(pid);
+      const { limit, target, key } = pageRequest(pid);
+      const api = getApiClient();
+      const data = limit ? await api.listTrees(pid, limit, target) : await api.listTrees(pid);
       if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (seq < (loaded.get(pid) ?? 0)) return tree.rootsFor(pid);
-      if (epoch !== readEpoch || stamp !== (rowEpoch.value[pid] ?? 0)) {
+      if (epoch !== readEpoch || key !== pageRequest(pid).key) {
         if (!hasGroup(pid)) throw new Error('项目已关闭');
         return list(pid);
       }
@@ -309,6 +353,15 @@ export const useProjectStore = defineStore('project', () => {
         )
       )
         throw new Error('对话列表归属异常，请重试');
+      const page = data.flat;
+      if (page) {
+        const members = new Set(data.trees.map((t) => t.id));
+        if (
+          page.rows.some((r) => !members.has(r.tree_id)) ||
+          page.branches.some((n) => !members.has(n.tree_id))
+        )
+          throw new Error('会话列表归属异常，请重试');
+      }
       check(data);
       if (data.catalog_revision < revision.value) continue;
       loaded.set(pid, seq);
@@ -327,7 +380,17 @@ export const useProjectStore = defineStore('project', () => {
       order.value[pid] = rows.map((t) => t.id);
       tree.cacheRoots(rows);
       tree.migrateRoot(pid, rows);
-      lists.clamp(data.trees.length, pid);
+      if (page) flatPages.value[pid] = page;
+      else delete flatPages.value[pid];
+      if (lists.treeMode.value) lists.clamp(data.trees.length, pid);
+      else if (page) {
+        if (target && locate.value?.pid === pid && locate.value.id === target) {
+          locate.value = undefined;
+          const rank = page.rows.findIndex((r) => (r.draft_id ?? r.branch_id) === target) + 1;
+          lists.showRank(pid, rank);
+        }
+        lists.clamp(page.total, pid);
+      }
       return rows;
     }
     throw new Error('对话列表刚有更新，请重试');
@@ -470,7 +533,13 @@ export const useProjectStore = defineStore('project', () => {
     order,
     sidebar: lists.sidebar,
     toggleList,
-    resizeList: lists.resizeList,
+    treeMode: lists.treeMode,
+    toggleTreeMode,
+    flatPages,
+    locating: computed(() => locate.value?.id),
+    flatNodes,
+    pageRequest,
+    resizeList,
     reveal,
     rowEpoch,
     rowsReady,

@@ -8,6 +8,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import records
+import sidebar_activity
 from chat_groups import GROUPS, require_project
 from db import ACTIVE, now, require, uid
 
@@ -296,6 +297,10 @@ def finalize(d, oid):
     tid = op["target_id"] if op["kind"] == "delete_tree" else None
     scope(d, pid, tid)
     d.execute("update branches set active_tip_id=null where id in affected")
+    d.execute(
+        "delete from settings where key in (select ? || id from trees where project_id=? and (? is null or id=?))",
+        sidebar_activity.PREFIX, pid, tid, tid,
+    )
     # Delete leaves in depth order to stay under SQLite's cascade limit.
     for row in d.rows(
         "select distinct depth from branches where id in affected order by depth desc"

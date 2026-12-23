@@ -23,7 +23,7 @@ import SidebarMenu from './SidebarMenu.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import BranchTree from './BranchTree.vue';
 
-defineProps<{ activeBranchId: string | null }>();
+const props = defineProps<{ activeBranchId: string | null }>();
 const emit = defineEmits<{
   'create-tree': [pid: string];
   select: [branchId: string];
@@ -60,16 +60,43 @@ watch(target, (p) => {
   if (!p) menu.value = undefined;
 });
 
+// A deep link can resolve before its batch of flat rows arrives.
+watch(
+  () => projects.locating,
+  (next, previous) => {
+    if (
+      !next &&
+      !projects.treeMode &&
+      previous === (branches.childSession?.draftId ?? props.activeBranchId)
+    )
+      viewport.value
+        ?.querySelector('[aria-current="page"]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+  },
+  { flush: 'post' },
+);
+
 // Follow a promoted selection only when the reader has not scrolled away from it.
 watch(
-  () => [projects.projects[0]?.id, projects.order[projects.currentId]?.[0]] as const,
-  async ([pid, tid], [oldPid, oldTid]) => {
+  () => {
+    const pid = projects.currentId;
+    const top = projects.treeMode ? null : projects.flatPages[pid]?.rows[0];
+    return [
+      projects.projects[0]?.id,
+      projects.order[pid]?.[0],
+      top?.draft_id ?? top?.branch_id,
+    ] as const;
+  },
+  async ([pid, tid, item], [oldPid, oldTid, oldItem]) => {
     const pane = viewport.value;
     if (
       !pane ||
       !(
         (pid !== oldPid && pid === projects.currentId) ||
-        (tid !== oldTid && tid === trees.currentTreeId)
+        (projects.treeMode && tid !== oldTid && tid === trees.currentTreeId) ||
+        (item &&
+          item !== oldItem &&
+          item === (branches.childSession?.draftId ?? props.activeBranchId))
       )
     )
       return;
