@@ -5,6 +5,7 @@ import { workspacePinia } from '../workspaceAccount';
 import { h, nextTick, ref, Teleport } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AppShell from '@/components/layout/AppShell.vue';
+import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 
 enableAutoUnmount(afterEach);
@@ -59,7 +60,7 @@ function render() {
           ancestorPath: [],
           childrenMap: {},
         }),
-        h('textarea', { key: route.value + '-draft' }),
+        h(FirstQuestionLayout, { key: route.value + '-draft' }, () => h('textarea')),
       ],
       sidebar: () => [
         h(
@@ -89,13 +90,13 @@ function render() {
   };
 }
 
-function touch(target: Element, type: string, x: number, y = 100, time = 0) {
+function touch(target: Element, type: string, x: number, y = 100, time = 0, cancelable = true) {
   const point = { identifier: 1, clientX: x, clientY: y } as Touch;
   const event = new TouchEvent(type, {
     touches: type === 'touchend' ? [] : [point],
     changedTouches: [point],
     bubbles: true,
-    cancelable: true,
+    cancelable,
   });
   Object.defineProperty(event, 'timeStamp', { value: time });
   target.dispatchEvent(event);
@@ -103,6 +104,25 @@ function touch(target: Element, type: string, x: number, y = 100, time = 0) {
 }
 
 const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+
+it('MOB-01 新聊天留白收到不可取消的横向移动时仍能打开侧栏', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  const { view } = render();
+  const blank = view.get('[data-testid="first-question-layout"]').element;
+  const input = view.get('textarea').element;
+  function swipe(target: Element, x: number, y: number) {
+    touch(target, 'touchstart', 90);
+    touch(target, 'touchmove', x, y, 80, false);
+    touch(target, 'touchend', x, y, 100, false);
+  }
+  swipe(input, 250, 105);
+  swipe(blank, 100, 260);
+  swipe(view.get('main').element, 250, 105);
+  expect(view.emitted('update:mobileDrawerOpen')).toBeUndefined();
+  swipe(blank, 250, 105);
+  await nextTick();
+  expect(drawer()).toBeTruthy();
+});
 
 it('宽屏从正文右半边甩出临时抽屉，关闭不改固定偏好，固定后忽略侧滑', async () => {
   const { view, hover } = render();

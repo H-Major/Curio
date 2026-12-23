@@ -23,6 +23,7 @@ function onPress(event: PointerEvent) {
   <!-- 发送前后保留同一份输入区，避免打断焦点和输入法。 -->
   <div
     :data-testid="centered ? 'first-question-layout' : undefined"
+    :data-sidebar-swipe="centered ? '' : undefined"
     :class="
       centered
         ? 'flex h-full min-h-0 flex-1 flex-col justify-center-safe overflow-y-auto pb-[12dvh]'
@@ -60,3 +61,11 @@ function onPress(event: PointerEvent) {
     <slot />
   </div>
 </template>
+
+<style scoped>
+/* 首问留白只需纵向滚动。触摸开始前就把水平方向留给侧栏。 */
+[data-sidebar-swipe] {
+  overflow-x: hidden;
+  touch-action: pan-y pinch-zoom;
+}
+</style>

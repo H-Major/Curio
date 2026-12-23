@@ -92,6 +92,8 @@ export function useSidebarSwipe(
     const target = event.target;
     if (!canStart(target, event.currentTarget) || blocked()) return;
 
+    // 仅首问留白本身通过 touch-action 预留了横滑，内部控件仍按原规则处理。
+    const reserved = target.hasAttribute('data-sidebar-swipe');
     cancel();
     const closing = open();
     const size = width();
@@ -109,7 +111,8 @@ export function useSidebarSwipe(
       if (progress.value === null) {
         const axis = touchAxis(x, point.clientY - origin.clientY);
         if (!axis) return;
-        if (axis !== 'horizontal' || x < 0 || blocked() || !e.cancelable) return cancel();
+        if (axis !== 'horizontal' || x < 0 || (!e.cancelable && !reserved) || blocked())
+          return cancel();
       }
       if (e.cancelable) e.preventDefault();
       // 折返时从转向点重新测速，停住后不沿用之前的甩动速度。
