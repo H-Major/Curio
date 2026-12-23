@@ -43,6 +43,11 @@ function render() {
   const menu = ref(false);
   const view = mount(AppShell, {
     attachTo: document.body,
+    props: {
+      'onUpdate:mobileDrawerOpen': (open: boolean) => {
+        void view.setProps({ mobileDrawerOpen: open });
+      },
+    },
     global: { plugins: [workspacePinia()] },
     slots: {
       main: ({ isMobile, isSidebarCollapsed, openSidebar }) => [
@@ -83,6 +88,113 @@ function render() {
     leave: () => pointer(view.get('main').element, 'pointerover'),
   };
 }
+
+function touch(target: Element, type: string, x: number, y = 100, time = 0) {
+  const point = { identifier: 1, clientX: x, clientY: y } as Touch;
+  const event = new TouchEvent(type, {
+    touches: type === 'touchend' ? [] : [point],
+    changedTouches: [point],
+    bubbles: true,
+    cancelable: true,
+  });
+  Object.defineProperty(event, 'timeStamp', { value: time });
+  target.dispatchEvent(event);
+  return event;
+}
+
+const drawer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+
+it('宽屏从正文右半边甩出临时抽屉，关闭不改固定偏好，固定后忽略侧滑', async () => {
+  const { view, hover } = render();
+  const main = view.get('main').element;
+  touch(main, 'touchstart', 790);
+  touch(main, 'touchmove', 840, 103, 40);
+  touch(main, 'touchend', 840, 103, 60);
+  await nextTick();
+  expect(drawer()?.contains(document.activeElement)).toBe(true);
+  await hover();
+  expect(view.find(panel).exists()).toBe(false);
+  await view.get('main').trigger('keydown', { key: 'Escape' });
+  await wait(0);
+  expect(drawer()).toBeNull();
+  expect(document.activeElement).toBe(view.get(trigger).element);
+  expect(useDevicePreferences().read(preference)).toBe('true');
+  await view.get(trigger).trigger('click');
+  touch(main, 'touchstart', 790);
+  touch(main, 'touchmove', 985);
+  touch(main, 'touchend', 985);
+  await nextTick();
+  expect(drawer()).toBeNull();
+  expect(phase('fixed')).toBeTruthy();
+});
+
+it('窄屏拖回或取消不提交，切换布局清理抽屉，迟到的松手不重开', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  const { view } = render();
+  const main = view.get('main').element;
+  const input = view.get<HTMLTextAreaElement>('textarea').element;
+  input.focus();
+  touch(main, 'touchstart', 160);
+  touch(main, 'touchmove', 320, 100, 60);
+  await nextTick();
+  expect(document.querySelector('[aria-label="关闭侧栏"]')).toBeTruthy();
+  // 虽然净位移仍超过距离阈值，但松手前已经快速反向甩回。
+  touch(main, 'touchmove', 270, 100, 82);
+  touch(main, 'touchend', 270, 100, 90);
+  await wait(0);
+  expect(view.emitted('update:mobileDrawerOpen')).toBeUndefined();
+  expect(document.activeElement).toBe(input);
+  const text = main.appendChild(document.createElement('p'));
+  touch(text, 'touchstart', 150);
+  touch(text, 'touchmove', 302);
+  await nextTick();
+  // 流式回答替换段落后，结束事件仍以旧段落为目标。
+  text.remove();
+  touch(text, 'touchend', 302);
+  await nextTick();
+  const layer = drawer()!;
+  touch(layer, 'touchstart', 330);
+  touch(layer, 'touchmove', 190);
+  touch(layer, 'touchcancel', 190);
+  await nextTick();
+  expect(drawer()).toBe(layer);
+  touch(layer, 'touchstart', 330);
+  touch(layer, 'touchmove', 195);
+  vi.stubGlobal('innerWidth', 960);
+  window.dispatchEvent(new Event('resize'));
+  await wait(0);
+  touch(layer, 'touchend', 195);
+  expect(drawer()).toBeNull();
+  expect(view.emitted('update:mobileDrawerOpen')).toEqual([[true], [false]]);
+});
+
+it('系统边缘、输入法、横滚内容与上层弹窗优先，侧滑不接管触摸', async () => {
+  const { view } = render();
+  const main = view.get('main').element;
+  const input = view.get('textarea');
+  const wide = main.appendChild(document.createElement('pre'));
+  wide.style.overflowX = 'auto';
+  Object.defineProperty(wide, 'scrollWidth', { value: 800 });
+  function swipe(target: Element, x = 320) {
+    touch(target, 'touchstart', x);
+    expect(touch(target, 'touchmove', x + 180).defaultPrevented).toBe(false);
+    touch(target, 'touchend', x + 180);
+  }
+  swipe(main, 5);
+  swipe(wide);
+  swipe(input.element);
+  await input.trigger('compositionstart');
+  swipe(main);
+  await input.trigger('compositionend');
+  const overlay = document.body.appendChild(document.createElement('div'));
+  overlay.setAttribute('role', 'dialog');
+  swipe(main);
+  overlay.setAttribute('role', 'menu');
+  await pointer(main, 'pointerdown', 'touch');
+  overlay.remove();
+  swipe(main);
+  expect(view.emitted('update:mobileDrawerOpen')).toBeUndefined();
+});
 
 it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', async () => {
   const { view, hover, leave } = render();

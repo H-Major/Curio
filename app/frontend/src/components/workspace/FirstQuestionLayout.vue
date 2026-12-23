@@ -2,7 +2,7 @@
 import type { AnchorInput } from '@/types/api';
 import SourceQuote from './SourceQuote.vue';
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     centered?: boolean;
     compact?: boolean;
@@ -10,7 +10,13 @@ withDefaults(
   }>(),
   { centered: true, compact: false, anchor: undefined },
 );
-defineEmits<{ 'finish-editing': [] }>();
+const emit = defineEmits<{ 'finish-editing': [] }>();
+let waitForTap = false;
+function onPress(event: PointerEvent) {
+  // 触屏按下时仍可能开始侧滑或滚动，等浏览器确认点按后再收起输入区。
+  waitForTap = event.pointerType === 'touch';
+  if (props.centered && !waitForTap) emit('finish-editing');
+}
 </script>
 
 <template>
@@ -22,7 +28,8 @@ defineEmits<{ 'finish-editing': [] }>();
         ? 'flex h-full min-h-0 flex-1 flex-col justify-center-safe overflow-y-auto pb-[12dvh]'
         : 'contents'
     "
-    @pointerdown.self="centered && $emit('finish-editing')"
+    @pointerdown.self="onPress"
+    @click.self="centered && waitForTap && emit('finish-editing')"
   >
     <div
       v-if="centered"

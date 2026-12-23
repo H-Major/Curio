@@ -5,6 +5,7 @@ import Button from '@/components/ui/Button.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import SidebarResizer from './SidebarResizer.vue';
 import { useSidebarPreview } from '@/composables/useSidebarPreview';
+import { sidebarBlocked, useSidebarSwipe } from '@/composables/useSidebarSwipe';
 import BrandBadge from './BrandBadge.vue';
 import { sidebarCollapsedKey, useDevicePreferences } from '@/lib/devicePreferences';
 
@@ -30,9 +31,13 @@ function loadInitialCollapsed(): boolean {
 
 const { sidebarWidth, isMobile } = useSidebarLayout();
 const isCollapsed = ref(loadInitialCollapsed());
+const drawer = ref<HTMLElement>();
+const main = ref<HTMLElement>();
+const mountedDrawer = ref(props.mobileDrawerOpen);
 const { phase, visible, exitDuration, onPreviewClick } = useSidebarPreview(
-  () => !props.settingsOpen && !isMobile.value && isCollapsed.value,
+  () => !props.settingsOpen && !mountedDrawer.value && !isMobile.value && isCollapsed.value,
   expandSidebar,
+  () => props.mobileDrawerOpen,
 );
 
 // 手动收起时立即停用交互，等整栏滑出再卸载树和品牌行。
@@ -52,9 +57,48 @@ watch(isCollapsed, async (collapsed, _, onCleanup) => {
   if (!cancelled) collapsing.value = false;
 });
 
-watch(isMobile, (mobile) => {
-  if (!mobile && props.mobileDrawerOpen) emit('update:mobileDrawerOpen', false);
+const { progress, start, composition, cancel } = useSidebarSwipe(
+  () =>
+    !props.settingsOpen &&
+    !visible.value &&
+    !collapsing.value &&
+    (isMobile.value || isCollapsed.value),
+  () => props.mobileDrawerOpen,
+  () => (isMobile.value ? Math.min(280, window.innerWidth * 0.84) : sidebarWidth.value),
+  (open) => (open ? emit('update:mobileDrawerOpen', true) : closeMobileDrawer()),
+);
+
+// 拖动和回弹期间保留同一份列表。过渡中重新打开时，旧回调不得卸载新抽屉。
+watch(
+  () => props.mobileDrawerOpen || progress.value !== null,
+  async (show, _, cleanup) => {
+    if (show) {
+      mountedDrawer.value = true;
+      return;
+    }
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    await nextTick();
+    const animations = drawer.value?.querySelector('aside')?.getAnimations?.() ?? [];
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    if (current) mountedDrawer.value = false;
+  },
+);
+
+watch([isMobile, () => props.settingsOpen], () => {
+  cancel();
+  mountedDrawer.value = false;
+  if (props.mobileDrawerOpen) emit('update:mobileDrawerOpen', false);
 });
+watch(
+  () => props.mobileDrawerOpen,
+  (open) => {
+    if (open) drawer.value?.querySelector('button')?.focus({ preventScroll: true });
+  },
+  { flush: 'post' },
+);
 
 function toggleDesktopSidebar() {
   isCollapsed.value = !isCollapsed.value;
@@ -71,13 +115,21 @@ function expandSidebar() {
 }
 
 function closeMobileDrawer() {
+  cancel();
   emit('update:mobileDrawerOpen', false);
+  void nextTick(() => {
+    if (!props.mobileDrawerOpen && !props.settingsOpen) {
+      main.value
+        ?.querySelector<HTMLElement>('[data-sidebar-trigger]:not([inert] *)')
+        ?.focus({ preventScroll: true });
+    }
+  });
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]'))
-    return;
-  if (event.key === 'Escape' && isMobile.value && props.mobileDrawerOpen) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Escape' && props.mobileDrawerOpen && !sidebarBlocked()) {
+    event.preventDefault();
     closeMobileDrawer();
   }
 }
@@ -96,7 +148,7 @@ defineExpose({
 
 <template>
   <div
-    :inert="settingsOpen"
+    :inert="settingsOpen || mobileDrawerOpen || undefined"
     :style="{ '--sidebar-duration': isCollapsed ? `${exitDuration}ms` : '180ms' }"
     class="flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
   >
@@ -162,19 +214,37 @@ defineExpose({
       </aside>
     </div>
 
-    <!-- 窄屏左侧抽屉 (< 960px) -->
+    <!-- 窄屏点按和两种布局的触摸侧滑共用抽屉，宽屏侧滑不改变固定偏好。 -->
     <Teleport to="body">
-      <div v-if="isMobile && mobileDrawerOpen" class="fixed inset-0 z-40 flex">
+      <div
+        v-if="mountedDrawer"
+        ref="drawer"
+        data-sidebar-drawer
+        role="dialog"
+        aria-label="对话导航"
+        :aria-modal="mobileDrawerOpen || undefined"
+        :inert="!mobileDrawerOpen || undefined"
+        class="sidebar-drawer fixed inset-0 z-40 flex"
+        :class="{ dragging: progress !== null }"
+        :style="{
+          '--reveal': progress ?? (mobileDrawerOpen ? 1 : 0),
+          '--duration': mobileDrawerOpen ? '180ms' : '150ms',
+        }"
+        @touchstart.capture.passive="start"
+      >
         <div
-          class="fixed inset-0 bg-[var(--overlay-backdrop)] transition-opacity duration-150"
+          class="drawer-backdrop fixed inset-0 bg-[var(--overlay-backdrop)]"
           aria-hidden="true"
           @click="closeMobileDrawer"
         />
         <aside
-          class="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]"
+          class="relative z-10 flex h-full flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] shadow-[var(--shadow-modal)]"
+          :style="{ width: isMobile ? 'min(280px, 84vw)' : sidebarWidth + 'px' }"
           aria-label="对话导航抽屉"
         >
-          <div class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-4">
+          <div
+            class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-4"
+          >
             <BrandBadge />
             <button
               type="button"
@@ -194,8 +264,12 @@ defineExpose({
 
     <!-- 右侧主工作区 -->
     <main
+      ref="main"
       class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
       :class="{ 'mobile-workspace': isMobile }"
+      @touchstart.capture.passive="start"
+      @compositionstart.capture="composition"
+      @compositionend.capture="composition"
     >
       <slot
         name="main"
@@ -208,6 +282,35 @@ defineExpose({
 </template>
 
 <style scoped>
+.drawer-backdrop {
+  opacity: var(--reveal);
+}
+
+.sidebar-drawer > aside {
+  transform: translateX(calc((var(--reveal) - 1) * 100%));
+  padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-drawer:not(.dragging) > aside {
+    transition: transform var(--duration) var(--ease-standard);
+  }
+
+  .sidebar-drawer:not(.dragging) > .drawer-backdrop {
+    transition: opacity var(--duration) var(--ease-standard);
+  }
+
+  @starting-style {
+    .sidebar-drawer:not(.dragging) > aside {
+      transform: translateX(-100%);
+    }
+
+    .sidebar-drawer:not(.dragging) > .drawer-backdrop {
+      opacity: 0;
+    }
+  }
+}
+
 /* 让 WebKit 识别整行实色顶栏，避免主屏幕网页的状态栏模糊延伸到导航控件。 */
 .mobile-workspace :deep(.workspace-header) {
   position: sticky;
@@ -280,7 +383,8 @@ defineExpose({
 }
 
 @keyframes sidebar-button-in {
-  0%, 40% {
+  0%,
+  40% {
     opacity: 0;
   }
 }

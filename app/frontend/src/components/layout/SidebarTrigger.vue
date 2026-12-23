@@ -19,7 +19,7 @@ const label = computed(() => (props.mobile ? '打开侧栏' : '展开侧栏'));
     data-sidebar-trigger
     data-sidebar-region
     :tabindex="temporary ? -1 : undefined"
-    :aria-expanded="mobile ? undefined : temporary"
+    :aria-expanded="temporary || !!preview?.drawerOpen()"
     :aria-label="label"
     :title="label"
     @pointermove="!mobile && preview?.hover($event)"

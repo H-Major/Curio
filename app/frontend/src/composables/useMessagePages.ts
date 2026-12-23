@@ -1,4 +1,5 @@
 import { recoverRead } from '@/lib/readRecovery';
+import { touchAxis } from '@/lib/touchAxis';
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import { turnCount, visibleRange, type Direction } from '@/engine/branchSync';
 import { useBranchStore } from '@/stores/branch';
@@ -35,7 +36,7 @@ export function useMessagePages(
   const phase = useWaitPhase(() => loading.value?.started);
   const failed = ref<Partial<Record<Direction, boolean>>>({});
   let generation = 0;
-  let lastTouch = 0;
+  let touch: { x: number; y: number; vertical: boolean } | undefined;
   let armed: { direction: Direction; until: number } | undefined;
   let pin: ReturnType<typeof firstVisible>;
   let correctedTop: number | undefined;
@@ -173,6 +174,7 @@ export function useMessagePages(
 
   function reset() {
     generation++;
+    touch = undefined;
     cancel();
     loading.value = undefined;
     failed.value = {};
@@ -200,16 +202,34 @@ export function useMessagePages(
       },
       keydown: key,
       touchstart: (e: TouchEvent) => {
-        cancel();
-        lastTouch = e.touches[0]?.clientY ?? 0;
+        const point = e.touches[0];
+        touch =
+          e.touches.length === 1
+            ? { x: point.clientX, y: point.clientY, vertical: false }
+            : undefined;
       },
       touchmove: (e: TouchEvent) => {
-        const y = e.touches[0]?.clientY ?? lastTouch;
-        if (e.touches.length === 1) intent(lastTouch - y);
-        lastTouch = y;
+        if (!touch) return;
+        if (e.defaultPrevented || e.touches.length !== 1) {
+          touch = undefined;
+          return;
+        }
+        const point = e.touches[0];
+        const delta = touch.y - point.clientY;
+        if (!touch.vertical) {
+          const axis = touchAxis(point.clientX - touch.x, delta);
+          if (!axis) return;
+          if (axis === 'horizontal') {
+            touch = undefined;
+            return;
+          }
+          touch.vertical = true;
+        }
+        intent(delta);
+        touch.y = point.clientY;
       },
       pointerdown: (e: PointerEvent) => {
-        cancel();
+        if (e.pointerType !== 'touch') cancel();
         dragging = e.pointerType === 'mouse' && e.target === el.value;
       },
       pointerup: () => {

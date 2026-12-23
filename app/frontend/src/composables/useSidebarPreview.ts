@@ -8,6 +8,7 @@ const EXIT_DURATION = 150;
 
 export const sidebarPreviewKey: InjectionKey<{
   visible: Readonly<Ref<boolean>>;
+  drawerOpen: () => boolean;
   hover: (event: PointerEvent) => void;
   leaveTrigger: () => void;
 }> = Symbol('sidebarPreview');
@@ -17,7 +18,11 @@ function inside(target: EventTarget | null) {
 }
 
 /** 临时展开只在桌面侧栏收起时有效。路由切换不会重置它，也不写入偏好。 */
-export function useSidebarPreview(enabled: () => boolean, pin: () => void) {
+export function useSidebarPreview(
+  enabled: () => boolean,
+  pin: () => void,
+  drawerOpen: () => boolean,
+) {
   const phase = ref<'hidden' | 'open' | 'leaving' | 'dismissed'>('hidden');
   const visible = computed(() => phase.value !== 'hidden');
   let pointerInside = false;
@@ -138,6 +143,7 @@ export function useSidebarPreview(enabled: () => boolean, pin: () => void) {
 
   provide(sidebarPreviewKey, {
     visible,
+    drawerOpen,
     hover,
     leaveTrigger: () => {
       waitForExit = false;

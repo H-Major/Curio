@@ -122,6 +122,8 @@ pnpm build       # 生产构建（输出至 dist/）
 
 [独立聊天](../../docs/产品设计/多项目左侧栏PRD.md#独立聊天)从侧栏顶部「新聊天」进入。[会话打开流程](src/composables/useSessionOpening.ts)复用未发首问，目录中的 `chat_draft` 只用于定位和继续输入。首问受理后选中对应聊天。项目组下方始终保留「聊天」，按 10 条独立展开。[移至项目](src/components/layout/ChatProjectMenu.vue)列出全部未归档项目。归档前保存已编辑草稿，在「设置 → 已归档项目和聊天」中可恢复。详见[前端状态与导航](../../docs/系统设计/前端架构设计.md#独立聊天)。
 
+[工作区触摸手势](../../docs/产品设计/移动端适配PRD.md)由 [useSidebarSwipe](src/composables/useSidebarSwipe.ts) 和 [AppShell](src/components/layout/AppShell.vue) 处理。单指从正文任意可用位置右滑打开左侧栏，左滑收起。宽屏点按固定，滑出仅临时覆盖。调整方向判定时请同时核对[正文翻页](src/composables/useMessagePages.ts)。
+
 [多项目侧栏](../../docs/产品设计/多项目左侧栏PRD.md)的两级「＋」分别创建项目和项目内的会话。每组首批显示 6 项，后续每次多显示 6 项。根以下不分页。[列表偏好](src/composables/useSidebarLists.ts)和树开合随账号、库在本机保存。展开其他项目只读取目录，展开根时按需读取树结构与子草稿索引。总标题靠左，箭头紧跟文字。项目名和根会话名对齐，文件夹图标表示项目开合状态。桌面悬停或键盘聚焦显示行尾操作，触屏常显。根会话与子分支的[长名称](src/components/layout/SidebarTitle.vue)都随剩余空间渐隐，悬停可看全文。右键或点击「…」打开管理菜单。
 
 [useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，原分支地址不变。项目和根按服务端返回的顺序展示。浏览、翻批、折叠都不会切换正文或置顶。[目录回归](tests/stores/catalog.test.ts)和[跨项目交互](tests/components/projectSidebar.test.ts)覆盖摘要、导航与首问暂存。

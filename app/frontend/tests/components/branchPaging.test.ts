@@ -40,8 +40,15 @@ it('loads one page per user intent, retains input focus and offers an explicit l
   await pane.trigger('keydown', { key: 'PageUp' });
   await flushPromises();
   expect(app.findAll(question)).toHaveLength(60);
-  await pane.trigger('touchstart', { touches: [{ clientY: 100 }] });
-  await pane.trigger('touchmove', { touches: [{ clientY: 180 }] });
+  // 从历史边缘横滑，轻微纵向偏移不能触发补页。下一次纵滑仍取一页。
+  await pane.trigger('touchstart', { touches: [{ clientX: 100, clientY: 100 }] });
+  await pane.trigger('touchmove', { touches: [{ clientX: 103, clientY: 102 }] });
+  await pane.trigger('touchmove', { touches: [{ clientX: 185, clientY: 110 }] });
+  await pane.trigger('touchend');
+  await flushPromises();
+  expect(app.findAll(question)).toHaveLength(60);
+  await pane.trigger('touchstart', { touches: [{ clientX: 100, clientY: 100 }] });
+  await pane.trigger('touchmove', { touches: [{ clientX: 103, clientY: 180 }] });
   await flushPromises();
   expect(app.findAll(question)).toHaveLength(80);
   await pane.trigger('wheel', { deltaY: -30 });

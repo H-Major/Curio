@@ -18,6 +18,7 @@ import type { MaterialRecord } from '@/types/api';
 
 const props = defineProps<{
   open: boolean;
+  inert?: boolean;
   isMobile: boolean;
   isDualActive: boolean;
   activePane: 'current' | 'parent';
@@ -140,7 +141,7 @@ function handleToggleFocus(item: MaterialRecord) {
     width-class="w-[min(320px,88vw)]"
     @update:open="emit('update:open', $event)"
   >
-    <div data-testid="materials-drawer-mobile" class="space-y-4">
+    <div data-testid="materials-drawer-mobile" class="space-y-4" :inert="inert">
       <Badge v-if="isTargetHistorical" variant="warning">
         历史版本只读，不能设为重点参考
       </Badge>
@@ -313,6 +314,7 @@ function handleToggleFocus(item: MaterialRecord) {
   <!-- 桌面宽屏（>= 960px）：可折叠右侧资料栏 -->
   <aside
     v-else-if="open"
+    :inert="inert"
     data-testid="materials-drawer-desktop"
     :data-target-branch-id="targetBranchId"
     :data-active-pane="activePane"
