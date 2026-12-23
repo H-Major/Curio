@@ -121,7 +121,13 @@ it('MOB-01 新聊天留白收到不可取消的横向移动时仍能打开侧栏
   expect(view.emitted('update:mobileDrawerOpen')).toBeUndefined();
   swipe(blank, 250, 105);
   await nextTick();
-  expect(drawer()).toBeTruthy();
+  const layer = drawer()!;
+  expect(document.activeElement).toBe(layer);
+  touch(layer, 'touchstart', 330);
+  touch(layer, 'touchmove', 165);
+  touch(layer, 'touchend', 165);
+  await nextTick();
+  expect(document.activeElement).toBe(view.get('main').element);
 });
 
 it('宽屏从正文右半边甩出临时抽屉，关闭不改固定偏好，固定后忽略侧滑', async () => {

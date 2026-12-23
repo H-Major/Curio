@@ -65,7 +65,7 @@ const { progress, start, composition, cancel } = useSidebarSwipe(
     (isMobile.value || isCollapsed.value),
   () => props.mobileDrawerOpen,
   () => (isMobile.value ? Math.min(280, window.innerWidth * 0.84) : sidebarWidth.value),
-  (open) => (open ? emit('update:mobileDrawerOpen', true) : closeMobileDrawer()),
+  (open) => setMobileDrawer(open, true),
 );
 
 // 拖动和回弹期间保留同一份列表。过渡中重新打开时，旧回调不得卸载新抽屉。
@@ -92,13 +92,6 @@ watch([isMobile, () => props.settingsOpen], () => {
   mountedDrawer.value = false;
   if (props.mobileDrawerOpen) emit('update:mobileDrawerOpen', false);
 });
-watch(
-  () => props.mobileDrawerOpen,
-  (open) => {
-    if (open) drawer.value?.querySelector('button')?.focus({ preventScroll: true });
-  },
-  { flush: 'post' },
-);
 
 function toggleDesktopSidebar() {
   isCollapsed.value = !isCollapsed.value;
@@ -107,7 +100,7 @@ function toggleDesktopSidebar() {
 
 function expandSidebar() {
   if (isMobile.value) {
-    emit('update:mobileDrawerOpen', true);
+    setMobileDrawer(true);
   } else {
     isCollapsed.value = false;
     device.write(sidebarCollapsedKey, 'false');
@@ -115,14 +108,22 @@ function expandSidebar() {
 }
 
 function closeMobileDrawer() {
+  setMobileDrawer(false);
+}
+
+function setMobileDrawer(open: boolean, bySwipe = false) {
   cancel();
-  emit('update:mobileDrawerOpen', false);
+  emit('update:mobileDrawerOpen', open);
   void nextTick(() => {
-    if (!props.mobileDrawerOpen && !props.settingsOpen) {
-      main.value
-        ?.querySelector<HTMLElement>('[data-sidebar-trigger]:not([inert] *)')
-        ?.focus({ preventScroll: true });
-    }
+    if (props.mobileDrawerOpen !== open || props.settingsOpen) return;
+    // 侧滑只把焦点移入可用区域，下一次 Tab 再聚焦按钮并显示轮廓。
+    const region = open ? drawer.value : main.value;
+    const target = bySwipe
+      ? region
+      : region?.querySelector<HTMLElement>(
+          open ? 'button' : '[data-sidebar-trigger]:not([inert] *)',
+        );
+    target?.focus({ preventScroll: true });
   });
 }
 
@@ -221,10 +222,11 @@ defineExpose({
         ref="drawer"
         data-sidebar-drawer
         role="dialog"
+        tabindex="-1"
         aria-label="对话导航"
         :aria-modal="mobileDrawerOpen || undefined"
         :inert="!mobileDrawerOpen || undefined"
-        class="sidebar-drawer fixed inset-0 z-40 flex"
+        class="sidebar-drawer fixed inset-0 z-40 flex outline-none"
         :class="{ dragging: progress !== null }"
         :style="{
           '--reveal': progress ?? (mobileDrawerOpen ? 1 : 0),
@@ -265,7 +267,8 @@ defineExpose({
     <!-- 右侧主工作区 -->
     <main
       ref="main"
-      class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"
+      tabindex="-1"
+      class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)] outline-none"
       :class="{ 'mobile-workspace': isMobile }"
       @touchstart.capture.passive="start"
       @compositionstart.capture="composition"
