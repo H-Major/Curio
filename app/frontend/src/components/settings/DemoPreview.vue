@@ -79,10 +79,7 @@ const rows: Record<
       <LockKeyhole :size="14" />体验模式下，管理功能仅供查看。
     </p>
     <template v-if="tab === 'account'">
-      <SettingRow
-        label="体验管理员 · 内容共享"
-        description="所有体验者都能编辑已保存的草稿、发送待发附件，以及修改或删除历史内容。请勿提交敏感信息。"
-      >
+      <SettingRow label="体验用户">
         <Button size="sm" variant="outline" :disabled="auth.logoutPending" @click="auth.logout()"
           ><LogOut :size="15" />退出 Curio</Button
         >
