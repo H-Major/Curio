@@ -58,11 +58,11 @@ def test_mixed_branches_context_protection_and_restore(tmp_path):
         ui.agent.response = "递归 🌱 A3-未来内容"
         ui.ask(a, "A3")
         ui.agent.response = "递归 🌱 子回答"
-        title = "从  当前问题  出发，继续追问更长的问题🌱"
+        title = "从  当前问题  出发，继续追问更长的问题🌱还有更多内容"
         first = fork(ui, a2, title)
         b = first["branch_id"]
         assert first["status"] == "completed"
-        assert ui.branch(b)["title"] == " ".join(title.split())[:18] + "…"
+        assert ui.branch(b)["title"] == "从 当前问题 出发，继续追问更长的问题🌱"
         source = ui.branch(b)["source"]
         assert source["parent_branch_id"] == a
         assert source["anchor"]["kind"] == "answer"
@@ -231,7 +231,7 @@ def test_child_index_excludes_empty_inputs_and_consumed_drafts(tmp_path):
         )
         ready = ui.wait("requests/" + accepted["request_id"])
         assert ready["status"] == "ready"
-        assert ui.branch(ready["branch_id"])["title"] == "首问…"
+        assert ui.branch(ready["branch_id"])["title"] == "首问"
         assert not ui.get(index)
         assert ui.get(url)[0]["draft_id"] == ordinary["draft_id"]
 

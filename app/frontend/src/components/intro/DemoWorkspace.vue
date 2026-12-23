@@ -142,7 +142,10 @@ function showSettings() {
           :aria-expanded="showProjects"
           @click="showProjects = !showProjects"
         >
-          <component :is="showProjects ? ChevronDown : ChevronRight" :size="18" />项目
+          <span class="inline-flex items-center gap-1">
+            项目
+            <component :is="showProjects ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
+          </span>
         </button>
         <button class="sidebar-action" aria-label="新建项目" @click="panel = 'project'">
           <Plus :size="18" />

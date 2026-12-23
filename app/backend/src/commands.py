@@ -419,7 +419,7 @@ def admit(d, scheduler, op, i, data, key):
         if name_root:
             # Persist a fallback even if the optional title task never finishes.
             tree = d.get("trees", node["tree_id"])
-            label = " ".join(data["question"].split())[:20].rstrip()
+            label = fallback_title(data["question"])
             rename(d, "trees", tree["id"], label, tree["revision"])
         q = question(d, b, data["question"], p.tip)
         if dtuple is not None:
@@ -439,6 +439,10 @@ def admit(d, scheduler, op, i, data, key):
     if name_root:
         schedule_title(d, run, title)
     return accepted(d, d.get("requests", req)), run
+
+
+def fallback_title(text: str) -> str:
+    return " ".join(text.split())[:20].rstrip()
 
 
 def schedule_title(d, run, title):
@@ -477,7 +481,7 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         next_effort=combo[1],
         tree_id=t,
         parent_id=b,
-        title=data["title"].strip() or " ".join(fallback.split())[:18] + "…",
+        title=data["title"].strip() or fallback_title(fallback),
         summary=summary,
         summary_turns=background.covered if background is not None else None,
         depth=p.b["depth"] + 1,

@@ -87,11 +87,12 @@ watch(
       <button
         id="projects-heading"
         type="button"
-        class="flex h-full flex-1 items-center gap-2 pl-1.5 font-medium"
+        class="flex h-full flex-1 items-center gap-1 pl-1.5 font-medium"
         :aria-expanded="outer.open"
         @click="projects.toggleList()"
       >
-        <component :is="outer.open ? ChevronDown : ChevronRight" :size="18" />项目
+        <span>项目</span>
+        <component :is="outer.open ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
       </button>
       <button
         type="button"

@@ -148,6 +148,10 @@ function visibleChild(d: DraftRecord) {
   );
 }
 
+function fallbackTitle(text: string) {
+  return sliceByCodePoints(text.trim().replace(/\s+/g, ' '), 0, 20).trimEnd();
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -2165,8 +2169,7 @@ export class MockCurioServer {
           const qVerId = `vq-${generateUuid().slice(0, 8)}`;
           const aVerId = `va-${generateUuid().slice(0, 8)}`;
 
-          const fallback = (sourceQuote ?? req.question).trim().replace(/\s+/g, ' ');
-          const branchTitle = req.title?.trim() || sliceByCodePoints(fallback, 0, 18) + '…';
+          const branchTitle = req.title?.trim() || fallbackTitle(sourceQuote ?? req.question);
 
           const anchorRecord: AnchorRecord = {
             ...(req.anchor.kind === 'answer' ? req.anchor : { ...req.anchor, kind: 'selection' }),
@@ -2444,7 +2447,7 @@ export class MockCurioServer {
         if (firstRoot) {
           if (['新建对话', '新建会话'].includes(branch.title)) {
             const tree = this.state.trees[branch.tree_id].summary;
-            const title = sliceByCodePoints(req.question.trim().replace(/\s+/g, ' '), 0, 20).trimEnd();
+            const title = fallbackTitle(req.question);
             if (title && title !== branch.title) {
               tree.title = branch.title = title;
               tree.updated_at = branch.updated_at = now;

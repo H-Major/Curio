@@ -120,7 +120,7 @@ pnpm build       # 生产构建（输出至 dist/）
 
 登录后 `/app` 显示[新会话首页](../../docs/产品设计/项目与多树管理PRD.md#新会话首页)，只恢复最近有效项目。发送首问或添加资料时才新建或复用会话。刷新分支或草稿的具体地址仍打开对应内容。空项目直接复用首页。首页、侧栏新建时的等待页、空会话和子分支首问共用[居中布局](src/components/workspace/FirstQuestionLayout.vue)。首问进入消息流后，同一输入框回到底部。
 
-[多项目侧栏](../../docs/产品设计/多项目左侧栏PRD.md)的两级「＋」分别创建项目和项目内的会话。每组首批显示 6 项，后续每次多显示 6 项。根以下不分页。[列表偏好](src/composables/useSidebarLists.ts)和树开合随账号、库在本机保存。展开其他项目只读取目录，展开根时按需读取树结构与子草稿索引。总标题、项目名和根会话名左对齐，项目名前的文件夹图标表示开合状态。桌面悬停或键盘聚焦显示行尾操作，触屏常显。[长名称](src/components/layout/SidebarTitle.vue)随剩余空间渐隐。右键或点击「…」打开管理菜单。
+[多项目侧栏](../../docs/产品设计/多项目左侧栏PRD.md)的两级「＋」分别创建项目和项目内的会话。每组首批显示 6 项，后续每次多显示 6 项。根以下不分页。[列表偏好](src/composables/useSidebarLists.ts)和树开合随账号、库在本机保存。展开其他项目只读取目录，展开根时按需读取树结构与子草稿索引。总标题靠左，箭头紧跟文字。项目名和根会话名对齐，文件夹图标表示项目开合状态。桌面悬停或键盘聚焦显示行尾操作，触屏常显。根会话与子分支的[长名称](src/components/layout/SidebarTitle.vue)都随剩余空间渐隐，悬停可看全文。右键或点击「…」打开管理菜单。
 
 [useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，原分支地址不变。项目和根按服务端返回的顺序展示。浏览、翻批、折叠都不会切换正文或置顶。[目录回归](tests/stores/catalog.test.ts)和[跨项目交互](tests/components/projectSidebar.test.ts)覆盖摘要、导航与首问暂存。
 

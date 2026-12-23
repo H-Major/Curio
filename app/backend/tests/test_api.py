@@ -703,7 +703,7 @@ def test_manual_title_wins_while_answer_finishes(ui, monkeypatch):
     child = result["branch_id"]
     assert ui.wait("runs/" + result["run_id"])["status"] == "completed"
     data = ui.branch(child)
-    assert data["title"] == "递归…"
+    assert data["title"] == "递归"
     ui.http.patch(
         "branches/" + child, json={"title": "手动标题", "revision": data["revision"]}
     ).raise_for_status()

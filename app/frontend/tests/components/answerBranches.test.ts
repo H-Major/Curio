@@ -129,7 +129,7 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   expect(snapshot).not.toHaveBeenCalled();
   expect(store.currentBranch?.source?.anchor).toMatchObject(anchor);
   expect(store.currentBranch?.source?.anchor).not.toHaveProperty('exact_text');
-  expect(store.currentBranch?.title).toBe('追问第一轮…');
+  expect(store.currentBranch?.title).toBe('追问第一轮');
   expect((await mock.api.getBranchPreview(child)).source_quote).toBeNull();
   expect(wrapper.find('[data-testid="source-quote-content"]').exists()).toBe(false);
   expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(true);
