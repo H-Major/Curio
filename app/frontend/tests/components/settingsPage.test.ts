@@ -1,3 +1,4 @@
+import { responseError } from '@/api/errors';
 import { touch } from '../touch';
 import { workspacePinia } from '../workspaceAccount';
 import { nextTick } from 'vue';
@@ -264,6 +265,17 @@ it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未�
   await modal.setProps({ open: true });
   expect(archive).toHaveBeenCalledTimes(1);
   expect(body().find(page + ' main').exists()).toBe(false);
+});
+
+it('AC-09c 备份列表遇到短时中断自动补读，等待时不显示空列表', async () => {
+  await openFromApp();
+  const read = vi.spyOn(mock.api, 'listBackups').mockRejectedValueOnce(responseError(0));
+  await button('数据备份与恢复').trigger('click');
+  await flushPromises();
+  expect(useSettingsStore().isLoadingBackups).toBe(true);
+  expect(body().text()).not.toContain('还没有备份');
+  await vi.waitFor(() => expect(useSettingsStore().isLoadingBackups).toBe(false));
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不执行恢复', async () => {

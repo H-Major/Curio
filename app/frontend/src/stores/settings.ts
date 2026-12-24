@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { rememberCanvas } from '@/lib/canvas';
 import { ApiError } from '@/api/errors';
+import { recoverRead } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
 import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { reloadLibrary } from '@/lib/workspaceAccess';
@@ -754,17 +755,23 @@ export const useSettingsStore = defineStore('settings', () => {
     await resolveModels(id, model);
   }
 
-  async function loadBackups(): Promise<BackupRecord[]> {
+  let backupRead = 0;
+  async function loadBackups(active?: () => boolean): Promise<BackupRecord[]> {
+    const request = ++backupRead;
     isLoadingBackups.value = true;
     try {
       const epoch = lifetime;
       valid(epoch);
-      const list = await getApiClient().listBackups();
+      const current = () => request === backupRead && epoch === lifetime && device.live();
+      const list = await recoverRead(
+        () => getApiClient().listBackups(),
+        () => current() && !!active?.(),
+      );
       valid(epoch);
-      backups.value = list;
+      if (current() && (!active || active())) backups.value = list;
       return list;
     } finally {
-      isLoadingBackups.value = false;
+      if (request === backupRead) isLoadingBackups.value = false;
     }
   }
 

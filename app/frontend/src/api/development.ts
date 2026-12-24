@@ -1,3 +1,4 @@
+import { interruptedRead } from '@/lib/readRecovery';
 import { getApiClient } from './transport';
 import type { Project, WorkingDirectory } from '@/types/api';
 import { generateUuid } from '@/lib/utils';
@@ -53,15 +54,28 @@ export interface Events extends Page {
 export function request<T>(operation: string, body: object, signal?: AbortSignal) {
   return getApiClient().development<T>('/development/' + operation, body, signal);
 }
-export function browse(path: string, offset = 0, name?: string) {
-  return request<DirectoryPage>(name ? 'directories' : 'directories/list', { path, offset, name });
+export function browse(path: string, offset: number, signal: AbortSignal) {
+  return request<DirectoryPage>('directories/list', { path, offset }, signal);
+}
+export function createFolder(path: string, name: string) {
+  return request<DirectoryPage>('directories', { path, name });
 }
 export async function bindDirectory(project: Project, path: string | null) {
   const store = useProjectStore();
-  const result = await getApiClient().development<{ development: WorkingDirectory | null }>(
-    '/projects/' + encodeURIComponent(project.id) + '/working-directory',
-    { development_id: project.development?.id ?? null, path },
-  );
+  let result: { development: WorkingDirectory | null };
+  try {
+    result = await getApiClient().development<typeof result>(
+      '/projects/' + encodeURIComponent(project.id) + '/working-directory',
+      { development_id: project.development?.id ?? null, path },
+    );
+  } catch (e) {
+    if (!interruptedRead(e)) throw e;
+    store.invalidate();
+    await store.refresh();
+    const refreshed = store.projects.find((p) => p.id === project.id);
+    if (refreshed && (refreshed.development?.path ?? null) === path) return;
+    throw e;
+  }
   const current = store.projects.find((p) => p.id === project.id);
   if (current && current.development?.id === project.development?.id)
     current.development = result.development ?? undefined;
@@ -70,12 +84,21 @@ export async function bindDirectory(project: Project, path: string | null) {
 export function target(project: Project) {
   return { project_id: project.id, development_id: project.development?.id };
 }
-export async function files<T>(project: Project, action: string, body: object = {}) {
-  const result = await request<T & { error?: string; detail?: string }>('files', {
-    ...target(project),
-    action,
-    ...body,
-  });
+export async function files<T>(
+  project: Project,
+  action: 'list' | 'read' | 'status' | 'diff' | 'save' | 'switch' | 'worktree',
+  body: object = {},
+  signal?: AbortSignal,
+) {
+  const result = await request<T & { error?: string; detail?: string }>(
+    'files',
+    {
+      ...target(project),
+      action,
+      ...body,
+    },
+    signal,
+  );
   if (result.error) throw new Error(result.detail || '无法读取 Git 仓库。');
   return result;
 }
@@ -94,6 +117,17 @@ export function io(id: string, action: string, params: object = {}, signal?: Abo
     signal,
   );
 }
-export function problem(e: unknown) {
-  return e instanceof Error ? e.message : '操作未完成，请检查工作目录。';
+export interface Notice {
+  message: string;
+  uncertain: boolean;
+}
+
+export function problem(e: unknown, pending = '尚未确认操作结果，请先核对当前状态。'): Notice {
+  const uncertain = interruptedRead(e);
+  const message = uncertain
+    ? pending
+    : e instanceof Error
+      ? e.message
+      : '操作未完成，请检查工作目录。';
+  return { message, uncertain };
 }

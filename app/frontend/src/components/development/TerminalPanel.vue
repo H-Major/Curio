@@ -13,18 +13,27 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { Plus, Square, RefreshCw } from 'lucide-vue-next';
 import { ApiError } from '@/api/errors';
+import { interruptedRead } from '@/lib/readRecovery';
+import { useLatestRead } from '@/composables/useLatestRead';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import ActionNotice from './ActionNotice.vue';
 import Button from '@/components/ui/Button.vue';
 import type { Project } from '@/types/api';
-import { start, io, request, problem, type Program } from '@/api/development';
+import { start, io, request, problem, type Notice, type Program } from '@/api/development';
 
 const props = defineProps<{ project: Project }>();
 const canStart = computed(() => props.project.state === 'active' && !!props.project.development);
 const jobs = ref<Program[]>([]);
 const id = ref('');
 const selected = computed(() => jobs.value.find((job) => job.id === id.value));
-const command = ref(''),
-  error = ref(''),
-  busy = ref(false);
+const command = ref('');
+const error = ref<Notice>();
+const { read, reading: listing, cancel } = useLatestRead();
+const loaded = ref(false);
+const connecting = ref(false);
+const busy = ref(false);
+let cursor = 0;
+let ended = false;
 const screen = ref<HTMLElement>();
 const terminal = new Terminal({
   fontSize: 14,
@@ -48,7 +57,8 @@ function send(target: string, action: 'input' | 'resize', text = '') {
     try {
       await io(target, action, { ...size, text });
     } catch (e) {
-      if (!closed && target === id.value) error.value = problem(e);
+      if (closed || target !== id.value || (action === 'resize' && interruptedRead(e))) return;
+      error.value = problem(e, '尚未确认终端是否收到输入，请先核对输出。');
     }
   });
 }
@@ -75,64 +85,79 @@ async function connect(target: string) {
   reading?.abort();
   if (!target || closed || !visible) return;
   const controller = (reading = new AbortController());
-  id.value = target;
-  terminal.reset();
+  if (id.value === target && ended) return;
+  connecting.value = true;
+  if (id.value !== target) {
+    id.value = target;
+    cursor = 0;
+    ended = false;
+    terminal.reset();
+  }
   await nextTick();
+  if (controller.signal.aborted) return;
   resize();
   if (selected.value?.exit_code === null) send(target, 'resize');
   terminal.focus();
-  let cursor = 0;
   while (!controller.signal.aborted) {
     try {
-      const page = await io(target, 'read', { cursor, wait: true }, controller.signal);
+      const page = await io(target, 'read', { cursor, wait: !connecting.value }, controller.signal);
       if (controller.signal.aborted) return;
+      connecting.value = false;
       if (page.lost) terminal.writeln('[仅显示最近的输出]');
       if (page.data) terminal.write(page.data);
       cursor = page.cursor;
       if (page.done) {
+        ended = true;
         if (selected.value) selected.value.exit_code = page.exit_code ?? 0;
         terminal.write('\r\n[已退出 · ' + page.exit_code + ']\r\n');
         return;
       }
     } catch (e) {
       if (controller.signal.aborted) return;
-      if (e instanceof ApiError && e.status > 0 && e.status < 500 && e.status !== 429) {
+      if (!interruptedRead(e) && !(e instanceof ApiError && e.status === 429)) {
+        connecting.value = false;
+        controller.abort();
         error.value = problem(e);
         return;
       }
+      connecting.value = true;
       await new Promise((resolve) => setTimeout(resolve, 1200));
     }
   }
 }
 async function list() {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = '';
+  if (busy.value || listing.value || !visible || closed) return;
+  error.value = undefined;
   try {
-    jobs.value = await request<Program[]>('terminals', {
-      action: 'list',
-      project_id: props.project.id,
-    });
+    const result = await read((signal) =>
+      request<Program[]>('terminals', { action: 'list', project_id: props.project.id }, signal),
+    );
+    if (!result) return;
+    jobs.value = result;
+    loaded.value = true;
     const current =
       selected.value ?? jobs.value.find((job) => job.exit_code === null) ?? jobs.value.at(-1);
-    if (current) void connect(current.id);
+    if (current && (current.id !== id.value || reading?.signal.aborted)) void connect(current.id);
   } catch (e) {
     error.value = problem(e);
-  } finally {
-    busy.value = false;
   }
 }
 async function launch(background = false) {
-  if (busy.value || (background && !command.value.trim())) return;
+  if (busy.value || listing.value || (background && !command.value.trim())) return;
   busy.value = true;
-  error.value = '';
+  error.value = undefined;
+  const submitted = background ? command.value : '';
   try {
-    const job = await start(props.project, background ? command.value : '');
+    const job = await start(props.project, submitted);
     jobs.value.push(job);
-    if (background) command.value = '';
+    if (background && command.value === submitted) command.value = '';
     void connect(job.id);
   } catch (e) {
-    error.value = problem(e);
+    if (interruptedRead(e)) {
+      busy.value = false;
+      void list();
+    }
+    error.value = problem(e, '尚未确认是否启动，请先核对终端列表。');
   } finally {
     busy.value = false;
   }
@@ -141,9 +166,10 @@ async function stop() {
   if (!id.value || busy.value) return;
   busy.value = true;
   try {
+    error.value = undefined;
     await io(id.value, 'stop');
   } catch (e) {
-    error.value = problem(e);
+    error.value = problem(e, '尚未确认程序是否停止，请核对退出状态。');
   } finally {
     busy.value = false;
   }
@@ -166,6 +192,7 @@ onActivated(() => {
 });
 onDeactivated(() => {
   visible = false;
+  cancel();
   reading?.abort();
   flush();
   debounce = undefined;
@@ -184,18 +211,24 @@ onBeforeUnmount(() => {
       <select
         class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm"
         aria-label="当前终端"
+        :aria-busy="listing"
         :value="id"
         @change="connect(($event.target as HTMLSelectElement).value)"
       >
-        <option v-if="!jobs.length" value="">暂无终端</option>
+        <option v-if="!jobs.length" value="">{{ loaded && !listing ? '暂无终端' : '终端' }}</option>
         <option v-for="(job, i) in jobs" :key="job.id" :value="job.id">
           {{ job.exit_code === null ? '●' : '○' }} {{ job.command || '终端 ' + (i + 1) }}
         </option>
       </select>
-      <Button title="刷新终端列表" size="iconSm" variant="ghost" :disabled="busy" @click="list"
-        ><RefreshCw :size="15"
+      <Button
+        title="刷新终端列表"
+        size="iconSm"
+        variant="ghost"
+        :disabled="busy || listing"
+        @click="list"
+        ><PulseDots v-if="listing || busy || connecting" /><RefreshCw v-else :size="15"
       /></Button>
-      <Button v-if="canStart" size="sm" :disabled="busy" @click="launch()"
+      <Button v-if="canStart" size="sm" :disabled="busy || listing" @click="launch()"
         ><Plus :size="15" />新终端</Button
       >
       <Button
@@ -214,11 +247,11 @@ onBeforeUnmount(() => {
     >
       {{ selected.path }}
     </p>
-    <p v-if="error" class="text-xs text-[var(--status-danger)]" role="alert">{{ error }}</p>
+    <ActionNotice :notice="error" />
     <div class="relative min-h-0 flex-1 rounded-lg bg-[#10141c] p-2">
       <div ref="screen" class="h-full w-full overflow-hidden" />
       <button
-        v-if="canStart && !id && !busy"
+        v-if="canStart && !id && !busy && !listing"
         class="absolute inset-0 w-full text-center text-sm text-slate-200"
         @click="launch()"
       >
@@ -254,7 +287,11 @@ onBeforeUnmount(() => {
         autocapitalize="off"
         class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-transparent px-2 py-1.5 font-mono text-base sm:text-sm"
       />
-      <Button type="submit" size="sm" variant="outline" :disabled="busy || !command.trim()"
+      <Button
+        type="submit"
+        size="sm"
+        variant="outline"
+        :disabled="busy || listing || !command.trim()"
         >后台运行</Button
       >
     </form>

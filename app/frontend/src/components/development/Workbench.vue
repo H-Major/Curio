@@ -2,48 +2,52 @@
 import { defineAsyncComponent, ref } from 'vue';
 import { FolderTree, Terminal, GitBranch, FolderOpen } from 'lucide-vue-next';
 import Dialog from '@/components/ui/Dialog.vue';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import type { Project } from '@/types/api';
-import { bindDirectory, problem } from '@/api/development';
+import ActionNotice from './ActionNotice.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import { bindDirectory, problem, type Notice } from '@/api/development';
 
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ close: []; directory: [] }>();
+const loading = { loadingComponent: ContentSkeleton, delay: 180 };
 const panels = [
   {
     key: 'files',
     label: '文件',
     icon: FolderTree,
-    component: defineAsyncComponent(() => import('./SourceEditor.vue')),
+    component: defineAsyncComponent({ ...loading, loader: () => import('./SourceEditor.vue') }),
   },
   {
     key: 'terminal',
     label: '终端',
     icon: Terminal,
-    component: defineAsyncComponent(() => import('./TerminalPanel.vue')),
+    component: defineAsyncComponent({ ...loading, loader: () => import('./TerminalPanel.vue') }),
   },
   {
     key: 'git',
     label: 'Git',
     icon: GitBranch,
-    component: defineAsyncComponent(() => import('./GitPanel.vue')),
+    component: defineAsyncComponent({ ...loading, loader: () => import('./GitPanel.vue') }),
   },
 ];
 const logsOnly = !props.project.development || props.project.state === 'archived';
 const active = ref(logsOnly ? 'terminal' : 'files');
 const dirty = ref(false),
   busy = ref(false),
-  error = ref('');
+  error = ref<Notice>();
 function close() {
   if (!dirty.value || window.confirm('关闭后会丢失未保存的文件修改，确定关闭？')) emit('close');
 }
 async function worktree(path: string) {
   if (dirty.value || busy.value) return;
   busy.value = true;
-  error.value = '';
+  error.value = undefined;
   try {
     await bindDirectory(props.project, path);
     emit('close');
   } catch (e) {
-    error.value = problem(e);
+    error.value = problem(e, '尚未确认切换结果，请核对项目的工作目录。');
   } finally {
     busy.value = false;
   }
@@ -83,14 +87,16 @@ async function worktree(path: string) {
           v-if="!logsOnly"
           class="mt-2 flex max-w-full items-center gap-2 text-xs text-[var(--text-secondary)] hover:underline"
           :title="project.development?.path"
-          :disabled="dirty"
+          :disabled="dirty || busy"
           @click="emit('directory')"
         >
-          <FolderOpen :size="14" /><span class="truncate">{{ project.development?.path }}</span>
+          <PulseDots v-if="busy" /><FolderOpen v-else :size="14" /><span class="truncate">{{
+            project.development?.path
+          }}</span>
         </button>
       </div>
     </template>
-    <p v-if="error" role="alert" class="text-sm text-[var(--status-danger)]">{{ error }}</p>
+    <ActionNotice :notice="error" />
     <div class="h-[min(70dvh,50rem)] max-sm:h-[calc(100dvh-9rem)]">
       <KeepAlive>
         <component

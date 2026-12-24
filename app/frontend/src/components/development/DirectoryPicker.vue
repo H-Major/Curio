@@ -3,39 +3,72 @@ import { computed, onMounted, ref } from 'vue';
 import { ArrowUp, ArrowRight, Folder, FolderPlus, Check } from 'lucide-vue-next';
 import Dialog from '@/components/ui/Dialog.vue';
 import Button from '@/components/ui/Button.vue';
-import { browse, problem, type DirectoryPage } from '@/api/development';
+import { browse, createFolder, problem, type DirectoryPage, type Notice } from '@/api/development';
+import { useLatestRead } from '@/composables/useLatestRead';
+import { interruptedRead } from '@/lib/readRecovery';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import ActionNotice from './ActionNotice.vue';
 
 const props = defineProps<{
   initial?: string;
   bound?: boolean;
   busy?: boolean;
-  bindingError?: string;
+  bindingError?: Notice;
 }>();
-const emit = defineEmits<{ select: [path: string | null]; close: [] }>();
+const emit = defineEmits<{ select: [path: string | null]; close: []; clearError: [] }>();
 const path = ref(props.initial ?? '');
 const selected = ref<DirectoryPage>();
 const folder = ref<string>();
-const loading = ref(false);
-const error = ref('');
+const { read, reading, cancel } = useLatestRead();
+const creating = ref(false);
+const locked = computed(() => props.busy || creating.value);
+const error = ref<Notice>();
 const valid = computed(() => !!selected.value && selected.value.path === path.value);
-let version = 0;
-async function load(value: string, more = false, name?: string) {
-  const run = ++version;
+
+function reset() {
+  cancel();
+  error.value = undefined;
+  emit('clearError');
+}
+function show(page: DirectoryPage) {
+  selected.value = page;
+  path.value = page.path;
+  folder.value = undefined;
+}
+async function load(value: string, more = false) {
+  if (locked.value || (more && !valid.value) || (reading.value && value === path.value)) return;
   const old = selected.value;
-  if (!more) path.value = value;
-  error.value = '';
-  loading.value = true;
+  path.value = value;
+  reset();
   try {
-    const result = await browse(value, more ? (old?.next_offset ?? 0) : 0, name);
-    if (run !== version) return;
+    const offset = more ? (old?.next_offset ?? 0) : 0;
+    const result = await read((signal) => browse(value, offset, signal));
+    if (!result) return;
     if (more && old) result.entries = [...old.entries, ...result.entries];
-    selected.value = result;
-    path.value = result.path;
-    folder.value = undefined;
+    show(result);
   } catch (e) {
-    if (run === version) error.value = problem(e);
+    error.value = problem(e);
+  }
+}
+async function mkdir() {
+  const name = folder.value;
+  if (!name || !valid.value || reading.value || locked.value) return;
+  const parent = path.value;
+  reset();
+  creating.value = true;
+  try {
+    show(await createFolder(parent, name));
+  } catch (e) {
+    // The server may have created it before the response was lost. Only read the result.
+    if (interruptedRead(e) && !name.includes('/') && name !== '.' && name !== '..') {
+      const child = (parent === '/' ? '' : parent) + '/' + name;
+      const result = await read((signal) => browse(child, 0, signal)).catch(() => undefined);
+      if (result) return show(result);
+    }
+    error.value = problem(e, '尚未确认是否创建成功，请先查看当前目录。');
   } finally {
-    if (run === version) loading.value = false;
+    creating.value = false;
   }
 }
 onMounted(() => load(path.value));
@@ -56,7 +89,7 @@ onMounted(() => load(path.value));
         type="button"
         title="上一级"
         class="p-1.5"
-        :disabled="!selected"
+        :disabled="locked || !selected"
         @click="selected && load(selected.parent)"
       >
         <ArrowUp :size="17" />
@@ -66,51 +99,67 @@ onMounted(() => load(path.value));
         aria-label="部署机绝对路径"
         placeholder="输入绝对路径"
         class="w-0 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 font-mono text-base sm:text-sm"
-        @input="
-          version++;
-          loading = false;
-        "
+        :disabled="locked"
+        @input="reset"
       />
-      <button type="submit" title="打开目录" class="p-1.5"><ArrowRight :size="17" /></button>
+      <button
+        type="submit"
+        title="打开目录"
+        aria-label="打开目录"
+        :disabled="locked"
+        class="grid size-8 place-items-center"
+      >
+        <PulseDots v-if="reading" class="text-[var(--accent-primary)]" />
+        <ArrowRight v-else :size="17" />
+      </button>
       <button
         type="button"
         title="新建文件夹"
-        :disabled="!valid"
+        :disabled="!valid || locked || reading"
         class="p-1.5"
         @click="folder = folder === undefined ? '' : undefined"
       >
         <FolderPlus :size="18" />
       </button>
     </form>
-    <form
-      v-if="folder !== undefined"
-      class="mt-3 flex gap-2"
-      @submit.prevent="folder && valid && load(path, false, folder)"
-    >
+    <form v-if="folder !== undefined" class="mt-3 flex gap-2" @submit.prevent="mkdir">
       <input
         v-model="folder"
+        :disabled="locked"
         autofocus
         aria-label="文件夹名称"
         placeholder="文件夹名称"
         class="min-w-0 flex-1 bg-transparent"
+        @input="reset"
       />
-      <Button size="sm" :disabled="loading || !folder || !valid" type="submit">新建并进入</Button>
+      <Button size="sm" :disabled="locked || reading || !folder || !valid" type="submit">
+        <PulseDots v-if="creating" />新建并进入
+      </Button>
     </form>
-    <p
-      v-if="error || props.bindingError"
-      role="alert"
-      class="my-2 text-sm text-[var(--status-danger)]"
-    >
-      {{ error || props.bindingError }}
-    </p>
+    <ActionNotice :notice="error || props.bindingError" class="my-2" />
     <div
       :key="selected?.path"
       class="my-3 h-[42dvh] overflow-auto text-sm max-sm:h-[48dvh]"
-      :aria-busy="loading"
+      :aria-busy="reading || creating"
+      aria-label="部署机目录"
     >
+      <div
+        v-if="reading && !selected"
+        role="status"
+        aria-label="正在读取目录"
+        class="space-y-5 px-3 py-4"
+      >
+        <ContentSkeleton
+          v-for="width in ['w-2/5', 'w-3/5', 'w-1/3', 'w-1/2']"
+          :key="width"
+          shape="line"
+          :class="width"
+        />
+      </div>
       <button
         v-for="item in selected?.entries"
         :key="item.name"
+        :disabled="locked"
         class="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]"
         @click="selected && load((selected.path === '/' ? '' : selected.path) + '/' + item.name)"
       >
@@ -122,20 +171,21 @@ onMounted(() => load(path.value));
       <button
         v-if="selected?.next_offset"
         class="w-full py-2"
-        :disabled="loading"
+        :disabled="reading || locked || !valid"
         @click="load(path, true)"
       >
         显示更多
       </button>
       <p
-        v-if="valid && !loading && !selected?.entries.length"
+        v-if="valid && !reading && !creating && !selected?.entries.length"
         class="p-3 text-center text-[var(--text-muted)]"
       >
         没有子目录，可以直接选择这里
       </p>
     </div>
     <p class="text-xs leading-5 text-[var(--text-secondary)]">
-      Harness 会直接修改部署机文件并运行程序，可访问执行账号有权限的其他目录，也可能将代码发送给所选服务。
+      Harness
+      会直接修改部署机文件并运行程序，可访问执行账号有权限的其他目录，也可能将代码发送给所选服务。
     </p>
     <template #footer>
       <Button
@@ -143,13 +193,13 @@ onMounted(() => load(path.value));
         class="mr-auto"
         variant="outline"
         size="sm"
-        :disabled="busy"
+        :disabled="locked"
         @click="emit('select', null)"
         >解除绑定</Button
       >
       <Button variant="outline" size="sm" :disabled="busy" @click="emit('close')">取消</Button>
-      <Button size="sm" :disabled="!valid || loading || busy" @click="emit('select', path)"
-        ><Check :size="15" />选择此目录</Button
+      <Button size="sm" :disabled="!valid || reading || locked" @click="emit('select', path)"
+        ><PulseDots v-if="busy" /><Check v-else :size="15" />选择此目录</Button
       >
     </template>
   </Dialog>

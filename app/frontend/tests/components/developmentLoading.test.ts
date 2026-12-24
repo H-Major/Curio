@@ -1,0 +1,164 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { responseError } from '@/api/errors';
+import DirectoryPicker from '@/components/development/DirectoryPicker.vue';
+import SourceEditor from '@/components/development/SourceEditor.vue';
+import GitPanel from '@/components/development/GitPanel.vue';
+import type { Project } from '@/types/api';
+
+const development = vi.hoisted(() => vi.fn());
+vi.mock('@/api/transport', () => ({ getApiClient: () => ({ development }) }));
+enableAutoUnmount(afterEach);
+beforeEach(() => {
+  development.mockReset();
+  vi.useFakeTimers();
+});
+afterEach(() => vi.useRealTimers());
+
+const picker = () => mount(DirectoryPicker, { global: { stubs: { teleport: true } } });
+const listing = (path: string, ...names: string[]) => ({
+  path,
+  parent: '/',
+  environment: 'Linux',
+  entries: names.map((name) => ({ name, folder: true })),
+  next_offset: null,
+});
+const project: Project = {
+  id: 'p',
+  title: 'demo',
+  state: 'active',
+  archived_at: null,
+  tree_count: 0,
+  branch_count: 0,
+  created_at: '',
+  updated_at: '',
+  development: { id: 'd', path: '/work', environment: 'Linux' },
+};
+
+it('DEV-12 keeps the directory visible through transient failures and reports a confirmed path error', async () => {
+  development
+    .mockRejectedValueOnce(responseError(0))
+    .mockResolvedValueOnce(listing('/work', 'src'))
+    .mockRejectedValueOnce(responseError(504))
+    .mockResolvedValueOnce(listing('/work/src', 'lib'))
+    .mockRejectedValueOnce(responseError(409, { code: 'PATH_UNAVAILABLE' }));
+  const view = picker();
+  await flushPromises();
+  expect(view.find('[role=status]').exists()).toBe(true);
+  expect(view.find('[role=alert]').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  const list = () => view.get('[aria-label="部署机目录"]');
+  await list().get('button').trigger('click');
+  await flushPromises();
+  expect(list().text()).toContain('src');
+  expect(list().attributes('aria-busy')).toBe('true');
+  expect(view.find('[role=alert]').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(list().text()).toContain('lib');
+  expect(list().attributes('aria-busy')).toBe('false');
+  await list().get('button').trigger('click');
+  await flushPromises();
+  expect(view.get('[role=alert]').text()).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(development).toHaveBeenCalledTimes(5);
+});
+
+it('DEV-12 ignores late folders and stops recovery on close', async () => {
+  let finish!: (page: unknown) => void;
+  development
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(listing('/new', 'chosen'))
+    .mockRejectedValue(responseError(0));
+  const view = picker();
+  const input = view.get('input');
+  await input.setValue('/new');
+  await view.get('form').trigger('submit');
+  await flushPromises();
+  finish(listing('/old', 'old'));
+  await flushPromises();
+  expect(input.element.value).toBe('/new');
+  expect(view.text()).toContain('chosen');
+  await view.get('form').trigger('submit');
+  await flushPromises();
+  view.unmount();
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(development).toHaveBeenCalledTimes(3);
+});
+
+it('DEV-12 checks the created folder without submitting mkdir again', async () => {
+  development
+    .mockResolvedValueOnce(listing('/work'))
+    .mockRejectedValueOnce(responseError(0))
+    .mockResolvedValueOnce(listing('/work/new'));
+  const view = picker();
+  await flushPromises();
+  await view.get('[title="新建文件夹"]').trigger('click');
+  await view.get('[aria-label="文件夹名称"]').setValue('new');
+  await view.findAll('form')[1].trigger('submit');
+  await flushPromises();
+  expect(development.mock.calls.map(([url]) => url)).toEqual([
+    '/development/directories/list',
+    '/development/directories',
+    '/development/directories/list',
+  ]);
+  expect(view.get('input').element.value).toBe('/work/new');
+  expect(view.find('[role=alert]').exists()).toBe(false);
+});
+
+it('DEV-12 preserves an edit while checking an uncertain save and never resends it', async () => {
+  development
+    .mockResolvedValueOnce({ entries: [{ name: 'code.py', folder: false }], next_offset: null })
+    .mockResolvedValueOnce({ text: 'before', revision: '1' })
+    .mockRejectedValueOnce(responseError(0))
+    .mockRejectedValueOnce(responseError(503))
+    .mockResolvedValueOnce({ text: 'after', revision: '2' });
+  const view = mount(SourceEditor, { props: { project } });
+  await flushPromises();
+  await view.get('ul button').trigger('click');
+  await flushPromises();
+  const input = view.get('textarea');
+  await input.setValue('after');
+  await input.trigger('keydown', { key: 's', ctrlKey: true });
+  await flushPromises();
+  expect(view.find('[role=alert]').exists()).toBe(false);
+  await input.setValue('next change');
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(input.element.value).toBe('next change');
+  expect(view.emitted('dirty')?.at(-1)).toEqual([true]);
+  expect(development.mock.calls.map(([, body]) => body.action)).toEqual([
+    'list',
+    'read',
+    'save',
+    'read',
+    'read',
+  ]);
+});
+
+it('DEV-12 recovers Git status and verifies an uncertain branch switch with reads only', async () => {
+  const info = { branch: 'main', branches: ['main', 'test'], worktrees: [], status: 'main' };
+  development
+    .mockRejectedValueOnce(responseError(0))
+    .mockResolvedValueOnce(info)
+    .mockRejectedValueOnce(responseError(0))
+    .mockResolvedValueOnce({ ...info, branch: 'test', status: 'switched' });
+  const view = mount(GitPanel, { props: { project, dirty: false } });
+  await vi.advanceTimersByTimeAsync(1000);
+  await view.get('select').setValue('test');
+  await view
+    .findAll('button')
+    .find((b) => b.text() === '切换分支')!
+    .trigger('click');
+  await flushPromises();
+  expect(view.text()).toContain('switched');
+  expect(development.mock.calls.map(([, body]) => body.action)).toEqual([
+    'status',
+    'status',
+    'switch',
+    'status',
+  ]);
+});

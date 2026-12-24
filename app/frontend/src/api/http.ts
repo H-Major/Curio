@@ -207,6 +207,7 @@ function buildAttachmentQueryParams(query?: AttachmentContextQuery): Record<stri
 }
 
 function requestError(err: unknown) {
+  if (axios.isCancel(err)) return new DOMException('操作已中止', 'AbortError');
   if (err instanceof DOMException && err.name === 'AbortError') return err;
   if (err instanceof ApiError) return err;
   if (axios.isAxiosError(err) && err.response) {
@@ -219,6 +220,10 @@ function requestError(err: unknown) {
 function aborted(): never {
   throw new DOMException('操作已中止', 'AbortError');
 }
+
+// The deployment worker can spend up to 60 s reading a mount or running Git.
+// Leave room for the round trip without extending the deadline of interactive I/O.
+const directoryTimeout = 90_000;
 
 export class RealHttpClient implements CurioApiClient {
   private readonly http: AxiosInstance;
@@ -386,6 +391,9 @@ export class RealHttpClient implements CurioApiClient {
       this.http.request({
         method: path.startsWith('/projects/') ? 'PUT' : 'POST',
         url: path,
+        ...((path.startsWith('/development/directories') ||
+          path === '/development/files' ||
+          path.endsWith('/working-directory')) && { timeout: directoryTimeout }),
         data,
         signal,
       }),
@@ -448,7 +456,17 @@ export class RealHttpClient implements CurioApiClient {
     };
     const id = 'id' in action ? encodeURIComponent(action.id) : '';
     const send = (method: string, url: string, data?: unknown) =>
-      this.request<CatalogResult>(() => this.http.request({ method, url, data, headers }));
+      this.request<CatalogResult>(() =>
+        this.http.request({
+          method,
+          url,
+          data,
+          headers,
+          ...(action.kind === 'create_project' && action.working_directory
+            ? { timeout: directoryTimeout }
+            : {}),
+        }),
+      );
     if (action.kind === 'undo') return send('post', '/catalog-operations/' + id + '/undo');
     if (action.kind === 'rename_tree') return send('patch', '/trees/' + id, action.body);
     if (action.kind === 'confirm') {

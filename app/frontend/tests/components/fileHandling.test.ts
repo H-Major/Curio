@@ -1,3 +1,4 @@
+import { responseError } from '@/api/errors';
 import { workspacePinia } from '../workspaceAccount';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
@@ -220,9 +221,14 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await flushPromises();
     const openBtn = document.body.querySelector('[data-testid="preview-open-viewer"]') as HTMLButtonElement;
     expect(openBtn).not.toBeNull();
+    const read = vi.spyOn(mock.api, 'getAttachmentContent').mockRejectedValueOnce(responseError(0));
     openBtn.click();
     await flushPromises();
+    expect(
+      document.body.querySelector('[data-testid="attachment-viewer-modal"] [aria-busy="true"]'),
+    ).not.toBeNull();
     await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-text-content"]')));
+    expect(read).toHaveBeenCalledTimes(2);
 
     const viewerEl = document.body.querySelector('[data-testid="attachment-viewer-modal"]') as HTMLElement;
     expect(viewerEl.textContent).toContain('def factorial_tail');

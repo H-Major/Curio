@@ -1,4 +1,4 @@
-import { interruptedRead } from '@/lib/readRecovery';
+import { interruptedRead, recoverRead } from '@/lib/readRecovery';
 import { shareReads } from '@/lib/inflight';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useBranchSync } from '@/composables/useBranchSync';
@@ -359,7 +359,13 @@ export const useBranchStore = defineStore('branch', () => {
     query?: AttachmentContextQuery,
     signal?: AbortSignal,
   ): Promise<AttachmentContentResult> {
-    return getApiClient().getAttachmentContent(branchId, attachmentId, query, signal);
+    const valid = guard();
+    const epoch = scopeEpoch.get(branchId);
+    const api = getApiClient();
+    return recoverRead(
+      () => api.getAttachmentContent(branchId, attachmentId, query, signal),
+      () => !!signal && !signal.aborted && valid() && epoch === scopeEpoch.get(branchId),
+    );
   }
 
   // 只有已确认的真实首末轮可投影。不能给旧正文贴上较新的树版本号。
@@ -488,7 +494,13 @@ export const useBranchStore = defineStore('branch', () => {
     materialsReqSeq.set(key, seq);
     materialsLoadingByKey.value[key] = true;
     try {
-      const res = await getApiClient().getBranchAttachments(branchId, query);
+      const res = await recoverRead(
+        () => getApiClient().getBranchAttachments(branchId, query),
+        () =>
+          valid() &&
+          materialsReqSeq.get(key) === seq &&
+          (currentBranchId.value === branchId || secondaryBranchId.value === branchId),
+      );
       if (!valid() || materialsReqSeq.get(key) !== seq) return null;
       materialsByKey.value[key] = res;
       return res;

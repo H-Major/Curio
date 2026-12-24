@@ -305,9 +305,15 @@ watch(
 // 等待本机会话就绪，进入备份分组时再读列表。
 watch(
   () => detailVisible.value && activeTab.value === 'data' && !demo.value && settingsStore.isInitialized && !!viewer.value,
-  (visible) => {
-    if (visible) void settingsStore.loadBackups().catch((err) => {
-      pushToast(err instanceof Error ? err.message : '读取备份列表失败', { variant: 'danger' });
+  (visible, _, cleanup) => {
+    if (!visible) return;
+    let active = true;
+    cleanup(() => {
+      active = false;
+    });
+    void settingsStore.loadBackups(() => active).catch((err) => {
+      if (active)
+        pushToast(err instanceof Error ? err.message : '读取备份列表失败', { variant: 'danger' });
     });
   },
 );

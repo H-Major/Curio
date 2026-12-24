@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import { recoverRead } from '@/lib/readRecovery';
 import { useSettingsStore } from '@/stores/settings';
 
 const props = defineProps<{ harnessId?: string }>();
@@ -29,10 +31,11 @@ async function load(cursor?: string) {
   busy.value = true;
   failed.value = false;
   try {
-    const result = await settings.value.queryModels(
-      id,
-      { q: q || undefined, cursor },
-      () => request === sequence,
+    const store = settings.value;
+    const current = () => request === sequence;
+    const result = await recoverRead(
+      () => store.queryModels(id, { q: q || undefined, cursor }, current),
+      current,
     );
     if (request !== sequence || !result || !q) return;
     const ids = cursor && matches.value ? matches.value : new Set<string>();
@@ -93,13 +96,21 @@ onScopeDispose(() => {
     没有匹配的模型
   </p>
   <button
-    v-if="next || failed"
+    v-if="next || failed || busy"
     ref="end"
     type="button"
     class="w-full rounded-md p-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
     :disabled="busy"
     @click="load(next || undefined)"
   >
-    {{ failed ? '读取失败，重试' : '加载更多模型' }}
+    <span
+      v-if="busy"
+      role="status"
+      aria-label="正在读取模型"
+      class="flex h-5 items-center justify-center"
+    >
+      <PulseDots />
+    </span>
+    <template v-else>{{ failed ? '读取失败，重试' : '加载更多模型' }}</template>
   </button>
 </template>

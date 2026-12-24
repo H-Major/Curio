@@ -20,6 +20,7 @@ import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
 import Dialog from '@/components/ui/Dialog.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
 import { pushToast } from '@/lib/toast';
 import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
 import {
@@ -36,6 +37,8 @@ import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
+import type { Notice } from '@/api/development';
+import { interruptedRead } from '@/lib/readRecovery';
 import type { WorkspaceReads } from '@/api/transport';
 
 const props = defineProps<{ takeReads?: () => WorkspaceReads | undefined }>();
@@ -51,7 +54,7 @@ const Workbench = defineAsyncComponent(() => import('@/components/development/Wo
 const directoryPicker = ref<Project | 'new'>();
 // Keep an open editor tied to its original binding even if another device rebinds.
 const editingProject = shallowRef<Project>();
-const directoryError = ref('');
+const directoryError = ref<Notice>();
 const createDirectory = ref('');
 const nameDialog = ref<InstanceType<typeof RenameDialog>>();
 async function chooseDirectory(path: string | null) {
@@ -62,12 +65,19 @@ async function chooseDirectory(path: string | null) {
     if (path) nameDialog.value?.suggest(path.split('/').pop() || path);
   } else {
     busy.value = true;
+    directoryError.value = undefined;
     try {
       const { bindDirectory } = await import('@/api/development');
       await bindDirectory(target, path);
       if (editingProject.value?.id === target.id) editingProject.value = undefined;
     } catch (e) {
-      directoryError.value = e instanceof Error ? e.message : '无法绑定目录';
+      const uncertain = interruptedRead(e);
+      directoryError.value = {
+        uncertain,
+        message: uncertain
+          ? '尚未确认绑定结果，请核对项目的工作目录。'
+          : e instanceof Error ? e.message : '无法绑定目录',
+      };
       return;
     } finally {
       busy.value = false;
@@ -152,7 +162,8 @@ const activeTreeId = computed(() => trees.currentTreeId);
 const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
 const busy = ref(false),
   legacy = ref(''),
-  nameError = ref('');
+  nameError = ref(''),
+  nameUncertain = ref(false);
 const labels = {
   'create-project': '新建项目',
   'rename-tree': '重命名对话',
@@ -361,6 +372,8 @@ function renameBranch(node: BranchNodeSummary) {
 async function saveName(title: string) {
   const form = rename.value;
   if (!form || busy.value) return;
+  nameError.value = '';
+  nameUncertain.value = false;
   busy.value = true;
   try {
     switch (form.mode) {
@@ -395,7 +408,10 @@ async function saveName(title: string) {
     }
     rename.value = null;
   } catch (e) {
-    nameError.value = e instanceof Error ? e.message : '操作失败，请重试';
+    nameUncertain.value = interruptedRead(e);
+    nameError.value = nameUncertain.value
+      ? '尚未确认保存结果，请先核对侧栏中的名称。'
+      : e instanceof Error ? e.message : '操作失败，请重试';
     if ((e as { code: string }).code === 'CATALOG_CONFLICT') {
       await projects.refresh().catch(error);
       form.revision = projects.revision;
@@ -552,7 +568,7 @@ const projectAction: CatalogActions['project'] = (action, p) => {
   if (!p || busy.value) return;
   switch (action) {
     case 'directory':
-      directoryError.value = '';
+      directoryError.value = undefined;
       directoryPicker.value = p;
       break;
     case 'tools':
@@ -733,14 +749,14 @@ function selectNode(id: string) {
           class="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] px-3 py-2 hover:bg-[var(--bg-subtle)]"
           :disabled="busy"
           @click="
-            directoryError = '';
+            directoryError = undefined;
             directoryPicker = 'new';
           "
         >
-          <span class="truncate">{{ createDirectory || '工作目录（可选）' }}</span><span
-            class="text-[var(--accent-primary)]"
-            >浏览</span
-          >
+          <span class="truncate">{{ createDirectory || '工作目录（可选）' }}</span>
+          <span class="flex items-center gap-1.5 text-[var(--accent-primary)]">
+            <PulseDots v-if="directoryPicker === 'new'" />浏览
+          </span>
         </button>
         <p v-if="createDirectory" class="text-xs text-[var(--text-secondary)]">
           直接在部署机开发
@@ -748,7 +764,12 @@ function selectNode(id: string) {
         </p>
       </div>
       <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
-      <p v-if="nameError" role="alert" class="text-xs text-[var(--status-danger)]">
+      <p
+        v-if="nameError"
+        :role="nameUncertain ? 'status' : 'alert'"
+        class="text-xs"
+        :class="nameUncertain ? 'text-[var(--text-secondary)]' : 'text-[var(--status-danger)]'"
+      >
         {{ nameError }}
       </p>
     </RenameDialog>
@@ -758,6 +779,7 @@ function selectNode(id: string) {
       :binding-error="directoryError"
       :initial="directoryPicker === 'new' ? createDirectory : directoryPicker.development?.path"
       :bound="directoryPicker !== 'new' && !!directoryPicker.development"
+      @clear-error="directoryError = undefined"
       @close="directoryPicker = undefined"
       @select="chooseDirectory"
     />

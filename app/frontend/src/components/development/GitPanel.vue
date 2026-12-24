@@ -3,32 +3,64 @@ import { onMounted, ref } from 'vue';
 import { GitBranch, RefreshCw, FolderGit2 } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import type { Project } from '@/types/api';
-import { files, problem, type Repository } from '@/api/development';
+import { useLatestRead } from '@/composables/useLatestRead';
+import { interruptedRead } from '@/lib/readRecovery';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import ActionNotice from './ActionNotice.vue';
+import { files, problem, type Notice, type Repository } from '@/api/development';
 
 const props = defineProps<{ project: Project; dirty: boolean }>();
 const emit = defineEmits<{ worktree: [path: string] }>();
 const repo = ref<Repository>();
 const pending = ref(false),
-  error = ref(''),
+  error = ref<Notice>(),
   branch = ref(''),
   name = ref(''),
   path = ref('');
 const diff = ref<string>();
-async function load(action = 'status', data: object = {}) {
+const { read } = useLatestRead();
+function status() {
+  return read((signal) => files<Repository>(props.project, 'status', {}, signal));
+}
+async function load(action: 'status' | 'diff' | 'switch' | 'worktree' = 'status') {
   if (pending.value) return;
   pending.value = true;
-  error.value = '';
+  error.value = undefined;
   try {
     if (action === 'diff') {
-      const page = await files<{ text: string; truncated: boolean }>(props.project, action);
+      const page = await read((signal) =>
+        files<{ text: string; truncated: boolean }>(props.project, 'diff', {}, signal),
+      );
+      if (!page) return;
       diff.value = page.text + (page.truncated ? '\n… 已截断' : '');
       return;
     }
-    const result = await files<Repository>(props.project, action, data);
+    const selected = action === 'switch' ? branch.value : name.value;
+    const destination = path.value;
+    let result: Repository | undefined;
+    if (action === 'status') result = await status();
+    else {
+      try {
+        result = await files<Repository>(props.project, action, {
+          branch: selected,
+          ...(action === 'worktree' && { path: destination }),
+        });
+      } catch (e) {
+        if (!interruptedRead(e)) throw e;
+        result = await status();
+        const confirmed =
+          action === 'switch'
+            ? result?.branch === selected
+            : result?.worktrees.includes(destination);
+        if (!confirmed) throw e;
+      }
+    }
+    if (!result) return;
     repo.value = result;
     branch.value = result.branch;
     diff.value = undefined;
-    if (action === 'worktree') {
+    if (action === 'worktree' && name.value === selected && path.value === destination) {
       name.value = '';
       path.value = '';
     }
@@ -42,12 +74,13 @@ onMounted(() => load());
 </script>
 
 <template>
-  <section class="h-full space-y-4 overflow-auto text-sm">
+  <section class="h-full space-y-4 overflow-auto text-sm" :aria-busy="pending">
     <div class="flex flex-wrap items-center gap-2">
       <GitBranch :size="16" />
       <select
         v-if="repo"
         v-model="branch"
+        :disabled="pending"
         aria-label="本地分支"
         class="max-w-60 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
       >
@@ -59,7 +92,7 @@ onMounted(() => load());
         size="sm"
         variant="outline"
         :disabled="dirty || pending || !branch || branch === repo.branch"
-        @click="load('switch', { branch })"
+        @click="load('switch')"
         >切换分支</Button
       >
       <Button
@@ -68,16 +101,11 @@ onMounted(() => load());
         :disabled="pending"
         title="刷新 Git 状态"
         @click="load()"
-        ><RefreshCw :size="15"
+        ><PulseDots v-if="pending" /><RefreshCw v-else :size="15"
       /></Button>
     </div>
-    <p
-      v-if="error"
-      role="alert"
-      class="whitespace-pre-wrap break-words text-xs text-[var(--status-danger)]"
-    >
-      {{ error }}
-    </p>
+    <ContentSkeleton v-if="pending && !repo" />
+    <ActionNotice :notice="error" />
     <template v-if="repo">
       <p v-if="dirty" class="text-xs">请先保存编辑器里的改动，再切换分支或目录。</p>
       <pre class="overflow-auto rounded-lg bg-[var(--bg-canvas)] p-3 text-xs leading-relaxed">{{
@@ -118,10 +146,7 @@ onMounted(() => load());
           >
         </div>
       </div>
-      <form
-        class="flex flex-wrap gap-2 text-base sm:text-sm"
-        @submit.prevent="load('worktree', { branch: name, path })"
-      >
+      <form class="flex flex-wrap gap-2 text-base sm:text-sm" @submit.prevent="load('worktree')">
         <input
           v-model="name"
           aria-label="新分支名"

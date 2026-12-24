@@ -7,6 +7,7 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { DEFAULT_ERROR_MESSAGES, responseError } from '@/api/errors';
 import { setTransportForTest } from '@/api/transport';
 import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
+import ModelPages from '@/components/workspace/ModelPages.vue';
 import Composer from '@/components/workspace/Composer.vue';
 import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 
@@ -51,6 +52,27 @@ afterEach(() => {
 function open() {
   return mount(Composer, { props: { branchId }, attachTo: document.body });
 }
+
+it('AC-09c 模型分页遇到临时超时后保留原列表并接着读取', async () => {
+  const settings = useSettingsStore();
+  const target = settings.registered.get('codex')!;
+  const first = target.models[0];
+  target.catalog = { ...target.catalog!, next_cursor: 'more', complete: false };
+  const query = vi.spyOn(mock.api, 'queryModels')
+    .mockRejectedValueOnce(responseError(504))
+    .mockResolvedValueOnce({
+      models: [{ ...first, id: 'later' }],
+      catalog: { ...target.catalog, next_cursor: null, complete: true },
+    });
+  const view = mount(ModelPages, { props: { harnessId: 'codex' } });
+  await view.get('button').trigger('click');
+  await flushPromises();
+  expect(view.find('[role=status]').exists()).toBe(true);
+  expect(view.text()).not.toContain('读取失败');
+  await vi.waitFor(() => expect(target.models.some((m) => m.id === 'later')).toBe(true));
+  expect(target.models[0].id).toBe(first.id);
+  expect(query).toHaveBeenCalledTimes(2);
+});
 
 it('AC-26 旧连接失效，按原强度切换另一连接的同一模型，不改草稿或发送', async () => {
   const settings = useSettingsStore();

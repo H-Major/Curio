@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ChevronLeft, FileCode2, Save, RefreshCw } from 'lucide-vue-next';
-import { files, problem, type Source } from '@/api/development';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import { useLatestRead } from '@/composables/useLatestRead';
+import { interruptedRead } from '@/lib/readRecovery';
+import ActionNotice from './ActionNotice.vue';
+import { files, problem, type Notice, type Source } from '@/api/development';
 import { ApiError } from '@/api/errors';
 import type { Project } from '@/types/api';
 import Button from '@/components/ui/Button.vue';
@@ -15,16 +19,21 @@ const draft = ref('');
 const showingTree = ref(true);
 const dirty = computed(() => !!source.value && draft.value !== source.value.text);
 watch(dirty, (v) => emit('dirty', v), { flush: 'sync' });
-const error = ref('');
-const busy = ref(false);
+const error = ref<Notice>();
+const { reading, read, cancel } = useLatestRead();
+const saving = ref(false);
+const busy = computed(() => reading.value || saving.value);
+function readSource(name: string) {
+  return read((signal) => files<Source>(props.project, 'read', { path: name }, signal));
+}
 const version = ref(0);
 const conflict = ref<Source>();
 async function open(name: string) {
-  if (busy.value || (dirty.value && !window.confirm('放弃当前文件尚未保存的修改？'))) return;
-  busy.value = true;
-  error.value = '';
+  if (saving.value || (dirty.value && !window.confirm('放弃当前文件尚未保存的修改？'))) return;
+  error.value = undefined;
   try {
-    const result = await files<Source>(props.project, 'read', { path: name });
+    const result = await readSource(name);
+    if (!result) return;
     path.value = name;
     draft.value = result.text;
     source.value = result;
@@ -32,14 +41,12 @@ async function open(name: string) {
     showingTree.value = false;
   } catch (e) {
     error.value = problem(e);
-  } finally {
-    busy.value = false;
   }
 }
 async function save() {
-  if (!dirty.value || !source.value || busy.value) return;
-  busy.value = true;
-  error.value = '';
+  if (!dirty.value || !source.value || busy.value || conflict.value) return;
+  saving.value = true;
+  error.value = undefined;
   const text = draft.value;
   try {
     const result = await files<{ revision: string }>(props.project, 'save', {
@@ -50,16 +57,24 @@ async function save() {
     source.value = { text, revision: result.revision };
     conflict.value = undefined;
   } catch (e) {
-    error.value = problem(e);
-    if (e instanceof ApiError && e.code === 'SOURCE_CHANGED') {
+    const uncertain = interruptedRead(e);
+    if (uncertain || (e instanceof ApiError && e.code === 'SOURCE_CHANGED')) {
       try {
-        conflict.value = await files<Source>(props.project, 'read', { path: path.value });
+        const disk = await readSource(path.value);
+        if (!disk) return;
+        if (uncertain && disk.text.replace(/\r\n/g, '\n') === text.replace(/\r\n/g, '\n')) {
+          source.value = { text, revision: disk.revision };
+          return;
+        }
+        if (disk.revision !== source.value.revision) conflict.value = disk;
       } catch (failure) {
         error.value = problem(failure);
+        return;
       }
     }
+    error.value = problem(e, '尚未确认保存结果，编辑内容已保留，请核对磁盘版本。');
   } finally {
-    busy.value = false;
+    saving.value = false;
   }
 }
 function reconcile(load: boolean) {
@@ -67,25 +82,30 @@ function reconcile(load: boolean) {
   if (load) draft.value = conflict.value.text;
   source.value = conflict.value;
   conflict.value = undefined;
-  error.value = '';
+  error.value = undefined;
 }
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <p v-if="error" role="alert" class="mb-2 text-xs text-[var(--status-danger)]">{{ error }}</p>
+    <ActionNotice :notice="error" class="mb-2" />
     <div class="flex min-h-0 flex-1 gap-3">
       <div
         :class="{ 'max-sm:hidden': !showingTree }"
         class="w-full shrink-0 overflow-auto sm:w-56 sm:border-r sm:border-[var(--border-default)] sm:pr-2"
       >
         <div class="mb-2 flex items-center justify-between">
-          <span class="text-xs text-[var(--text-secondary)]">项目文件</span>
+          <span
+            class="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+            :aria-busy="reading"
+            >项目文件
+            <PulseDots v-if="reading" />
+          </span>
           <Button variant="ghost" size="iconSm" title="刷新文件树" @click="version++"
             ><RefreshCw :size="14"
           /></Button>
         </div>
-        <FileTree :key="version" :project="project" path="" :current="path" @select="open" />
+        <FileTree :version="version" :project="project" path="" :current="path" @select="open" />
         <Button
           v-if="source"
           size="sm"
@@ -113,7 +133,7 @@ function reconcile(load: boolean) {
               ><RefreshCw :size="14"
             /></Button>
             <Button size="sm" :disabled="!dirty || busy || !!conflict" @click="save"
-              ><Save :size="14" />保存</Button
+              ><PulseDots v-if="saving" /><Save v-else :size="14" />保存</Button
             >
           </div>
           <div v-if="conflict" class="mb-2 text-xs">
@@ -134,10 +154,19 @@ function reconcile(load: boolean) {
             autocapitalize="off"
             wrap="off"
             class="min-h-0 w-full flex-1 resize-none rounded-lg bg-[var(--bg-canvas)] p-3 font-mono text-base leading-6 outline-none focus:ring-1 focus:ring-[var(--accent-primary)] sm:text-sm"
+            @input="!saving && cancel()"
             @keydown.ctrl.s.prevent="save"
             @keydown.meta.s.prevent="save"
           />
         </template>
+        <div
+          v-else-if="reading"
+          role="status"
+          aria-label="正在打开文件"
+          class="m-auto text-[var(--accent-primary)]"
+        >
+          <PulseDots />
+        </div>
         <div
           v-else
           class="m-auto flex flex-col items-center gap-3 text-sm text-[var(--text-muted)]"
