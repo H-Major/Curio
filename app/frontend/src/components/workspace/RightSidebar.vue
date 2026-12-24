@@ -68,14 +68,14 @@ function move(event: KeyboardEvent) {
     :prevent-escape="!!(branches.activeAttachmentPreview || branches.activeAttachmentViewer)"
     close-label="关闭右侧栏"
     :title="standalone?.title ?? '会话右侧栏'"
-    :width-class="
+    :width="
       inline
         ? project
-          ? 'w-[clamp(296px,40%,680px)]'
-          : 'w-[296px]'
+          ? 'clamp(296px, 40%, 680px)'
+          : '296px'
         : project
-          ? 'w-[min(640px,96vw)]'
-          : 'w-[min(360px,90vw)]'
+          ? 'min(640px, 96vw)'
+          : 'min(360px, 90vw)'
     "
     :class="inline ? 'rounded-none bg-[var(--bg-sidebar)]/65' : ''"
     @close="close"

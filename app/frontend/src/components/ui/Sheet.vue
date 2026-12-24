@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 
@@ -14,7 +14,7 @@ interface Props {
   description?: string;
   preventClose?: boolean;
   showBackdrop?: boolean;
-  widthClass?: string;
+  width?: string;
   class?: string;
 }
 
@@ -26,7 +26,6 @@ const props = withDefaults(defineProps<Props>(), {
   description: '',
   preventClose: false,
   showBackdrop: true,
-  widthClass: 'w-full sm:w-[420px]',
   class: '',
 });
 
@@ -42,6 +41,27 @@ function requestClose() {
 }
 
 const layer = ref<HTMLElement>();
+const panel = ref<HTMLElement>();
+const moving = ref(false);
+
+// 仅在开合时过渡，切换会话或跨越布局断点时直接使用目标布局。
+watch(
+  [() => props.open, () => props.inline],
+  async ([, inline], [, wasInline], cleanup) => {
+    if (inline !== wasInline) return;
+    moving.value = true;
+    let current = true;
+    cleanup(() => {
+      current = false;
+      moving.value = false;
+    });
+    await nextTick();
+    const animations = panel.value?.getAnimations?.() ?? [];
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    if (current) moving.value = false;
+  },
+);
+
 function handleKeydown(event: KeyboardEvent) {
   if (props.preventEscape || event.defaultPrevented || event.isComposing || event.keyCode === 229)
     return;
@@ -54,9 +74,9 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 watch(
-  [layer, () => props.inline],
-  ([el, inline], _, cleanup) => {
-    if (!el || inline) return;
+  [layer, () => props.inline, () => props.open],
+  ([el, inline, open], _, cleanup) => {
+    if (!el || inline || !open) return;
     const trigger = document.activeElement;
     const previous = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
@@ -80,8 +100,11 @@ watch(
 <template>
   <Teleport to="body" :disabled="inline">
     <div
-      v-if="open"
+      v-if="open || moving"
       ref="layer"
+      :inert="!open"
+      :data-motion="moving ? (open ? 'enter' : 'leave') : undefined"
+      :data-side="side"
       :class="
         inline
           ? 'contents'
@@ -93,16 +116,18 @@ watch(
             ]
       "
       :tabindex="inline ? undefined : -1"
-      :role="inline ? undefined : 'dialog'"
-      :aria-modal="inline ? undefined : true"
+      :role="inline || !open ? undefined : 'dialog'"
+      :aria-modal="inline || !open ? undefined : true"
       :aria-label="inline ? undefined : title || '侧边抽屉'"
     >
       <div
         v-if="!inline && showBackdrop"
-        class="fixed inset-0 bg-[var(--overlay-backdrop)] transition-opacity duration-150"
+        class="sheet-backdrop fixed inset-0 bg-[var(--overlay-backdrop)]"
         @click="requestClose"
       />
       <aside
+        ref="panel"
+        :style="{ '--sheet-width': width }"
         :aria-label="title"
         :class="
           cn(
@@ -112,7 +137,7 @@ watch(
             side === 'right'
               ? 'border-l rounded-l-[var(--radius-xl)]'
               : 'border-r rounded-r-[var(--radius-xl)]',
-            widthClass,
+            'w-[var(--sheet-width)] [--sheet-width:100%] sm:[--sheet-width:420px]',
             props.class,
           )
         "
@@ -154,3 +179,59 @@ watch(
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion] {
+    --duration: 180ms;
+    --slide: 100%;
+  }
+
+  [data-motion][data-side='left'] {
+    --slide: -100%;
+  }
+
+  [data-motion='leave'] {
+    --duration: 150ms;
+  }
+
+  /* 并排时用负边距同步让出空间，面板自身保持原宽。 */
+  [data-motion].contents > aside {
+    transition: margin-right var(--duration) var(--ease-standard);
+  }
+
+  [data-motion]:not(.contents) > aside {
+    transition: transform var(--duration) var(--ease-standard);
+  }
+
+  [data-motion] > .sheet-backdrop {
+    transition: opacity var(--duration) var(--ease-standard);
+  }
+
+  [data-motion='leave'].contents > aside {
+    margin-right: calc(-1 * var(--sheet-width));
+  }
+
+  [data-motion='leave']:not(.contents) > aside {
+    transform: translateX(var(--slide));
+  }
+
+  [data-motion='leave'] > .sheet-backdrop {
+    opacity: 0;
+  }
+
+  @starting-style {
+    [data-motion='enter'].contents > aside {
+      margin-right: calc(-1 * var(--sheet-width));
+    }
+
+    [data-motion='enter']:not(.contents) > aside {
+      transform: translateX(var(--slide));
+    }
+
+    [data-motion='enter'] > .sheet-backdrop {
+      opacity: 0;
+    }
+  }
+}
+</style>
