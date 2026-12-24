@@ -35,7 +35,12 @@ class Target(Contract):
 
 
 class FileOperation(Target):
-    action: Literal["list", "read", "save", "status", "diff", "switch", "worktree"]
+    action: Literal[
+        "list", "read", "save", "status", "diff", "history", "switch", "worktree"
+    ]
+    panel: bool = False
+    scope: Literal["staged", "unstaged", "untracked", "conflict"] | None = None
+    original_path: str = Field(default="", max_length=4096)
     path: str = Field(default="", max_length=4096)
     offset: int = Field(default=0, ge=0)
     text: str = ""
@@ -104,6 +109,46 @@ class Repository(Contract):
     branches: list[str]
     branch: str
     worktrees: list[str]
+
+
+class GitChange(Contract):
+    path: str
+    original_path: str
+    xy: str
+
+
+class Worktree(Contract):
+    path: str
+    branch: str
+    head: str
+
+
+class GitUnchanged(Contract):
+    unchanged: Literal[True]
+
+
+class GitPanel(Revision):
+    branch: str
+    branches: list[str]
+    head: str
+    upstream: str
+    ahead: int | None
+    behind: int | None
+    changes: list[GitChange]
+    worktrees: list[Worktree]
+    truncated: bool
+
+
+class Commit(Contract):
+    hash: str
+    author: str
+    date: str
+    title: str
+
+
+class History(Contract):
+    commits: list[Commit]
+    next_offset: int | None
 
 
 class Difference(Contract):
@@ -202,7 +247,15 @@ def register(router, runtime):
 
     @router.post(
         "/development/files",
-        response_model=Listing | Source | Revision | Repository | Difference | GitError,
+        response_model=Listing
+        | Source
+        | Revision
+        | Repository
+        | GitPanel
+        | GitUnchanged
+        | History
+        | Difference
+        | GitError,
     )
     async def files(body: FileOperation):
         bindings.admin()
@@ -210,6 +263,20 @@ def register(router, runtime):
         if body.action in ("switch", "worktree"):
             require(
                 body.branch and not body.branch.startswith("-"), "INVALID_PATH", 422
+            )
+        if body.action == "diff":
+            require(
+                bool(body.scope) == bool(body.path)
+                and (not body.original_path or body.scope in ("staged", "unstaged")),
+                "INVALID_PATH",
+                422,
+            )
+        if body.action == "history":
+            require(
+                len(body.revision) in (40, 64)
+                and all(c in "0123456789abcdef" for c in body.revision),
+                "VALIDATION_ERROR",
+                422,
             )
         return await host.call(directory=directory, **body.model_dump())
 

@@ -122,6 +122,35 @@ async def test_files_git_and_binding(tmp_path):
         git = await files("worktree", branch="experiment", path=str(second))
         assert str(second) in git["worktrees"]
         assert (second / "code.py").read_text() == "hello\n"
+        await asyncio.to_thread(
+            subprocess.run, ["git", "add", "code.py"], cwd=root, check=True
+        )
+        src.write_text("local\n")
+        other = "新 文件[0]\n.txt"
+        (root / other).write_text("new file\n")
+        panel = await files("status", panel=True)
+        assert panel["branch"] == "main" and not panel["truncated"]
+        assert {c["path"]: c["xy"] for c in panel["changes"]} == {
+            "code.py": "MM",
+            other: "??",
+        }
+        assert {t["branch"]: t["path"] for t in panel["worktrees"]} == {
+            "main": str(root),
+            "experiment": str(second),
+        }
+        same = await files("status", panel=True, revision=panel["revision"])
+        assert same == {"unchanged": True}
+        first = await files("history", revision=panel["head"])
+        assert first["commits"][0]["title"] == "first" and first["next_offset"] is None
+        await files("history", revision="--all", status=422)
+        staged = await files("diff", path="code.py", scope="staged")
+        assert "+world" in staged["text"] and "local" not in staged["text"]
+        pending = await files("diff", path="code.py", scope="unstaged")
+        assert "+local" in pending["text"] and "hello" not in pending["text"]
+        added = await files("diff", path=other, scope="untracked")
+        assert "+new file" in added["text"]
+        await files("diff", path="../other", scope="untracked", status=409)
+        await files("diff", scope="unstaged", status=422)
         await admin.request(
             "PUT", link, {"development_id": None, "path": None}, status=409
         )

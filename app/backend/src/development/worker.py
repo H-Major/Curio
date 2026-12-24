@@ -46,8 +46,10 @@ def relative(name):
     if p.is_absolute() or ".." in p.parts:
         raise Problem("INVALID_PATH")
     result = p.resolve()
-    if not result.is_relative_to(Path.cwd()):
-        raise Problem("OUTSIDE_PROJECT")
+    try:
+        result.relative_to(Path.cwd())
+    except ValueError:
+        raise Problem("OUTSIDE_PROJECT") from None
     return result
 
 
@@ -134,6 +136,197 @@ def git(*args):
     return result.stdout.decode(errors="replace")
 
 
+def git_page(*args, limit=MAX_TEXT, no_index=False):
+    # Stop consuming large patches/status output at the worker, before JSON encoding.
+    command = [
+        "git",
+        "--no-pager",
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "-c",
+        "color.ui=false",
+        "-c",
+        "core.quotePath=false",
+        *args,
+    ]
+    with tempfile.TemporaryFile() as errors:
+        proc = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            env=dict(
+                os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", LC_ALL="C"
+            ),
+        )
+        with proc as process:
+            assert process.stdout
+            data = process.stdout.read(limit + 1)
+            if len(data) > limit:
+                process.kill()
+                return data[:limit], True
+            code = process.wait()
+            if code and not (no_index and code == 1):
+                errors.seek(0)
+                raise Problem("GIT_FAILED", errors.read(4096).decode(errors="replace"))
+            return data, False
+
+
+def git_status(previous):
+    # Porcelain v2 uses repository-root paths even when the binding is a subdirectory.
+    prefix = git("rev-parse", "--show-prefix")[:-1]
+    raw, truncated = git_page(
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+        "--find-renames",
+        "--",
+        ".",
+        limit=4 * 1024**2,
+    )
+    branches = git("branch", "--format=%(refname:short)")
+    worktrees = git("worktree", "list", "--porcelain")
+    # The list can stay identical while the actual patch changes. Never cache a diff by this ID.
+    digest = hashlib.sha256(raw)
+    digest.update(json.dumps([truncated, prefix, branches, worktrees]).encode())
+    revision = digest.hexdigest()
+    if previous == revision:
+        return {"unchanged": True}
+    headers = {}
+    changes = []
+    # Drop any incomplete last record, including renames missing the second path.
+    records = iter(raw.split(b"\0")[:-1])
+    for row in records:
+        if row.startswith(b"# "):
+            key, _, value = row[2:].decode(errors="replace").partition(" ")
+            headers[key] = value
+            continue
+        if len(changes) >= 10000:
+            truncated = True
+            break
+        kind = row[:1]
+        original = next(records, None) if kind == b"2" else b""
+        if original is None:
+            break
+        if kind == b"?":
+            xy, name = "??", row[2:]
+        elif kind in (b"1", b"2", b"u"):
+            # Ordinary, rename/copy and unmerged entries have differing field counts.
+            name = row.split(b" ", {b"1": 8, b"2": 9, b"u": 10}[kind])[-1]
+            xy = row[2:4].decode()
+        else:
+            continue
+        try:
+            path = name.decode()
+            prior = original.decode()
+        except UnicodeError:
+            truncated = True
+            continue
+        if not path.startswith(prefix):
+            continue
+        changes.append(
+            {
+                "path": path[len(prefix) :],
+                "original_path": prior[len(prefix) :]
+                if prior.startswith(prefix)
+                else "",
+                "xy": xy,
+            }
+        )
+    branch = headers.get("branch.head", "")
+    head = headers.get("branch.oid", "")
+    ahead = behind = None
+    if "branch.ab" in headers:
+        plus, minus = headers["branch.ab"].split()
+        if plus[1:].isdigit() and minus[1:].isdigit():
+            ahead, behind = int(plus[1:]), int(minus[1:])
+    trees = []
+    for block in worktrees.split("\n\n"):
+        fields = dict(line.split(" ", 1) for line in block.split("\n") if " " in line)
+        if "worktree" in fields:
+            trees.append(
+                {
+                    "path": fields["worktree"],
+                    "branch": fields.get("branch", "")[len("refs/heads/") :],
+                    "head": fields.get("HEAD", ""),
+                }
+            )
+    return {
+        "revision": revision,
+        "branch": "" if branch == "(detached)" else branch,
+        "branches": branches.splitlines(),
+        "head": "" if head == "(initial)" else head,
+        "upstream": headers.get("branch.upstream", ""),
+        "ahead": ahead,
+        "behind": behind,
+        "changes": changes,
+        "worktrees": trees,
+        "truncated": truncated,
+    }
+
+
+def git_history(body):
+    offset = body["offset"]
+    data, truncated = git_page(
+        "log",
+        "-z",
+        "--format=%h%x00%an%x00%aI%x00%s",
+        "--no-show-signature",
+        "--max-count=21",
+        f"--skip={offset}",
+        body["revision"],
+        "--",
+    )
+    fields = iter(data.decode(errors="replace").split("\0")[:-1])
+    commits = [
+        {"hash": h, "author": author, "date": date, "title": title[:1024]}
+        for h, author, date, title in zip(fields, fields, fields, fields)
+    ]
+    if truncated and not commits:
+        raise Problem("GIT_FAILED", "提交摘要过大。")
+    more = len(commits) > 20 or truncated
+    return {
+        "commits": commits[:20],
+        "next_offset": offset + min(len(commits), 20) if more else None,
+    }
+
+
+def git_file_diff(body):
+    scope = body["scope"]
+    path = body["path"]
+    paths = [path]
+    if body.get("original_path"):
+        paths.insert(0, body["original_path"])
+    for name in paths:
+        if not Path(name).parts or Path(name).is_absolute() or ".." in Path(name).parts:
+            raise Problem("INVALID_PATH")
+    args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color"]
+    if scope == "untracked":
+        # --no-index can otherwise compare arbitrary directories or special files.
+        file = relative(path)
+        if (
+            not stat.S_ISREG(Path(path).lstat().st_mode)
+            or file.stat().st_size > MAX_TEXT
+        ):
+            raise Problem("SOURCE_FORMAT")
+        data, truncated = git_page(
+            *args, "--no-index", "--", os.devnull, "./" + path, no_index=True
+        )
+    else:
+        if scope == "staged":
+            args.extend(["--cached", "--find-renames"])
+        if scope == "conflict":
+            args.append("--ours")
+        data, truncated = git_page(*args, "--relative", "--", *paths)
+    # A patch made of very short lines can exhaust the browser long before MAX_TEXT.
+    if data.count(b"\n") > 20000:
+        data = b"\n".join(data.split(b"\n", 20000)[:-1])
+        truncated = True
+    return {"text": data.decode(errors="replace"), "truncated": truncated}
+
+
 def repository(body):
     op = body["action"]
     if op == "switch":
@@ -143,10 +336,16 @@ def repository(body):
         if not dest.is_absolute():
             raise Problem("INVALID_PATH")
         git("worktree", "add", "-b", body["branch"], "--", str(dest), "HEAD")
+    elif op == "history":
+        return git_history(body)
     elif op == "diff":
+        if body.get("scope"):
+            return git_file_diff(body)
         diff = git("diff", "--no-ext-diff", "--cached", "--")
         diff += git("diff", "--no-ext-diff", "--")
         return {"text": diff[:MAX_TEXT], "truncated": len(diff) > MAX_TEXT}
+    if body.get("panel"):
+        return git_status(body.get("revision") if op == "status" else None)
     records = git(
         "-c", "core.quotePath=false", "worktree", "list", "--porcelain"
     ).splitlines()
@@ -182,7 +381,7 @@ def operate(body):
             parent=str(Path.cwd().parent),
             **listing(".", body["offset"], for_picker=True),
         )
-    if op in ("status", "diff", "switch", "worktree"):
+    if op in ("status", "diff", "history", "switch", "worktree"):
         return repository(body)
     p = relative(name)
     if op == "list":

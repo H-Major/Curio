@@ -1655,6 +1655,14 @@ export class MockCurioServer {
         if (path.endsWith('/events'))
           return { done: true, data: '', questions: [], cursor: 0 } as T;
         if (path.endsWith('/terminals') && data.action === 'list') return [] as T;
+        if (path.endsWith('/files') && ['status', 'diff', 'history'].includes(data.action ?? '')) {
+          const { mockGitStatus, mockGitHistory, mockGitPatch } = await import('./gitPanel');
+          const { project_id, scope, revision } = payload as { project_id: string; scope?: string; revision?: string };
+          if (data.action === 'history') return mockGitHistory() as T;
+          if (data.action === 'diff') return mockGitPatch(data.path ?? '', scope) as T;
+          const status = mockGitStatus(getProject(this.state, project_id).development?.path ?? directory);
+          return (revision === status.revision ? { unchanged: true } : status) as T;
+        }
         if (path.endsWith('/files') && data.action === 'list')
           return { entries: [{ name: 'sample.txt', folder: false }], next_offset: null } as T;
         if (data.action === 'read') return { text: 'Mock', revision: '1' } as T;

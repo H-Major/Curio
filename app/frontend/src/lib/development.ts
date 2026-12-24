@@ -22,10 +22,24 @@ export interface Source {
   revision: string;
 }
 export interface Repository {
+  revision: string;
   branch: string;
   branches: string[];
-  status: string;
-  worktrees: string[];
+  head: string;
+  upstream: string;
+  ahead: number | null;
+  behind: number | null;
+  changes: { path: string; original_path: string; xy: string }[];
+  worktrees: { path: string; branch: string; head: string }[];
+  truncated: boolean;
+}
+export interface GitHistory {
+  commits: { hash: string; title: string; author: string; date: string }[];
+  next_offset: number | null;
+}
+export interface GitPatch {
+  text: string;
+  truncated: boolean;
 }
 export interface Program {
   id: string;
@@ -86,7 +100,7 @@ export function target(project: Project) {
 }
 export async function files<T>(
   project: Project,
-  action: 'list' | 'read' | 'status' | 'diff' | 'save' | 'switch' | 'worktree',
+  action: 'list' | 'read' | 'status' | 'diff' | 'history' | 'save' | 'switch' | 'worktree',
   body: object = {},
   signal?: AbortSignal,
 ) {

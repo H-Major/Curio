@@ -5,6 +5,8 @@ import DirectoryPicker from '@/components/development/DirectoryPicker.vue';
 import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
 import RunDetails from '@/components/development/RunDetails.vue';
+import { workspacePinia } from '../workspaceAccount';
+import { mockGitStatus } from '@/api/mock/gitPanel';
 import type { Project } from '@/types/api';
 
 const development = vi.hoisted(() => vi.fn());
@@ -178,12 +180,12 @@ it('DEV-12 preserves an edit while checking an uncertain save and never resends 
 });
 
 it('DEV-12 recovers Git status and verifies an uncertain branch switch with reads only', async () => {
-  const info = { branch: 'main', branches: ['main', 'test'], worktrees: [], status: 'main' };
+  const info = { ...mockGitStatus('/work'), branches: ['main', 'test'], changes: [] };
   development
     .mockRejectedValueOnce(responseError(0))
     .mockResolvedValueOnce(info)
     .mockRejectedValueOnce(responseError(0))
-    .mockResolvedValueOnce({ ...info, branch: 'test', status: 'switched' });
+    .mockResolvedValueOnce({ ...info, branch: 'test', upstream: 'origin/test' });
   const view = mount(GitPanel, { props: { project, dirty: false } });
   await vi.advanceTimersByTimeAsync(1000);
   await view.get('select').setValue('test');
@@ -192,11 +194,93 @@ it('DEV-12 recovers Git status and verifies an uncertain branch switch with read
     .find((b) => b.text() === '切换分支')!
     .trigger('click');
   await flushPromises();
-  expect(view.text()).toContain('switched');
+  expect(view.text()).toContain('origin/test');
   expect(development.mock.calls.map(([, body]) => body.action)).toEqual([
     'status',
     'status',
     'switch',
     'status',
   ]);
+});
+
+it('DEV-13 reads only the selected side of a file and pages history once per HEAD', async () => {
+  const info = mockGitStatus('/work');
+  info.changes.push({ path: 'conflict.ts', xy: 'UU', original_path: '' });
+  development.mockResolvedValueOnce(info);
+  const view = mount(GitPanel, {
+    props: { project, dirty: false },
+    global: { plugins: [workspacePinia()] },
+  });
+  const button = (title: string) => view.findAll('button').find((b) => b.text().includes(title))!;
+  await flushPromises();
+  expect(development).toHaveBeenCalledTimes(1);
+  expect(view.findAll('[aria-label="冲突 conflict.ts"]')).toHaveLength(1);
+  expect(view.findAll('[aria-label="修改 src/main.ts"]')).toHaveLength(2);
+  development.mockResolvedValueOnce({
+    text: '@@ -3,1 +4,2 @@\n-one\n+two\n+three\n@@ -23 +25 @@\n context\n',
+    truncated: false,
+  });
+  await view.findAll('[aria-label="修改 src/main.ts"]')[1].trigger('click');
+  await flushPromises();
+  expect(development.mock.calls.at(-1)![1]).toMatchObject({
+    action: 'diff',
+    path: 'src/main.ts',
+    scope: 'unstaged',
+  });
+  const rows = view.get('[aria-label="文件差异"]').text();
+  expect(rows).toContain('3-one');
+  expect(rows).toContain('5+three');
+  expect(rows).toContain('2325 context');
+  await view.get('[aria-label="返回更改列表"]').trigger('click');
+  const commit = { title: 'first', hash: 'abc', author: 'demo', date: '2026-01-01' };
+  development.mockResolvedValueOnce({ commits: [commit], next_offset: 20 });
+  await button('提交历史').trigger('click');
+  await flushPromises();
+  expect(view.text()).toContain('first');
+  await button('提交历史').trigger('click');
+  await button('提交历史').trigger('click');
+  expect(development).toHaveBeenCalledTimes(3);
+  development.mockResolvedValueOnce({
+    commits: [{ ...commit, title: 'second' }],
+    next_offset: null,
+  });
+  await button('显示更早').trigger('click');
+  await flushPromises();
+  expect(development.mock.calls.at(-1)![1]).toMatchObject({
+    action: 'history',
+    revision: info.head,
+    offset: 20,
+  });
+  expect(view.text()).toContain('second');
+  development.mockResolvedValueOnce({ unchanged: true });
+  await view.get('[title="刷新 Git 状态"]').trigger('click');
+  await flushPromises();
+  expect(development.mock.calls.at(-1)![1]).toMatchObject({ action: 'status', revision: info.revision });
+  expect(view.text()).toContain('second');
+  development.mockResolvedValueOnce({ ...info, head: '' });
+  await view.get('[title="刷新 Git 状态"]').trigger('click');
+  await flushPromises();
+  expect(view.text()).not.toContain('first');
+  expect(view.text()).not.toContain('second');
+});
+
+it('DEV-13 limits mounted rows in a large change list while keeping the last file reachable', async () => {
+  const changes = Array.from({ length: 1000 }, (_, i) => ({
+    path: `src/${i}.ts`,
+    xy: '.M',
+    original_path: '',
+  }));
+  development.mockResolvedValueOnce({ ...mockGitStatus('/work'), changes });
+  const view = mount(GitPanel, {
+    props: { project, dirty: false },
+    global: { plugins: [workspacePinia()] },
+  });
+  await flushPromises();
+  expect(view.find('[aria-label="修改 src/0.ts"]').exists()).toBe(true);
+  expect(view.findAll('button').length).toBeLessThan(100);
+  const scroller = view.get('[role="group"]').element;
+  scroller.scrollTop = Number.MAX_SAFE_INTEGER;
+  scroller.dispatchEvent(new Event('scroll'));
+  await flushPromises();
+  expect(view.find('[aria-label="修改 src/999.ts"]').exists()).toBe(true);
 });
