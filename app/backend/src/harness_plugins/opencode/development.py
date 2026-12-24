@@ -1,11 +1,21 @@
 """OpenCode loads its normal configuration and project customizations."""
 
 import json
+from pathlib import Path
 
 
 def prepare(plan):
+    from .fork import before
+
+    plan.fork_before = before
     plan.command += ["acp"]
     if not plan.binding:
+        data = Path(plan.env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+        config = Path(plan.env.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        plan.identity_files = [
+            data / "opencode/auth.json",
+            config / "opencode/opencode.json",
+        ]
         return
     from isolation.opencode.runtime import native_id
 

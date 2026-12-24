@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 from contextlib import AsyncExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from acp_proxy.history import signature
 from db import Fault, current_principal, require
 from harness_plugins.registry import BUILTINS
 from personal_connections.driver import Operation
@@ -106,6 +108,44 @@ class Launch:
         self.secret = secret
         self.model = binding.native.id if binding else None
         self.auth = None
+        self.fork_before = None
+        self.identity_files = []
+        self.internal_fork = None
+
+    @property
+    def persistent(self):
+        # A delegated account or disposable credential profile cannot be
+        # re-identified from the host environment.
+        return bool(self.identity_files) and not self.delegated and self.binding is None
+
+    def identity(self):
+        if not self.persistent:
+            return None
+        parts = []
+        for name in [self.command[0], *getattr(self, "identity_files", ())]:
+            path = Path(name).expanduser()
+            try:
+                st = path.stat()
+                parts.append(
+                    (str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+                )
+            except OSError:
+                parts.append((str(path), None))
+        # Only a digest is used in an encrypted per-workspace reference.
+        return signature(
+            [
+                parts,
+                os.getuid(),
+                {
+                    k: v
+                    for k, v in self.env.items()
+                    if k.endswith(
+                        ("_KEY", "_TOKEN", "_BASE_URL", "_HOME", "_CONFIG_CONTENT")
+                    )
+                    or k == "HOME"
+                },
+            ]
+        )
 
     def write(self, name, value):
         path = self.root / name
@@ -166,6 +206,39 @@ class Developer:
 
     async def release(self, sid):
         await self.managed.release(sid)
+
+    async def fork_at(self, ref, model, effort, *, state=None):
+        """A non-generating ACP operation. No reader or background task grant."""
+        from .acp import Conversation
+
+        ticket = self.managed.ticket()
+        target = ticket.targets[0]
+        if not (
+            ticket.grant.role == "admin"
+            and target.development
+            and target.model == model
+            and is_native(model)
+            and not host.delegated_uid()
+        ):
+            return None
+        directory = json.loads(target.development)
+        program, executable = binary(self.runtime, self.plugin)
+        if program:
+            require(
+                await self.managed.gateway.programs.verify(self.harness_id) is program,
+                "HARNESS_UNAVAILABLE",
+                503,
+            )
+        ticket.check()
+        with TemporaryDirectory(prefix="curio-fork-") as root:
+            launch = Launch(root, executable, program, None, None)
+            factory = self.plugin.development
+            assert factory
+            factory()(launch)
+            if model != DEFAULT:
+                launch.model = model[len(DEFAULT) + 1 :]
+            client = Conversation(launch, directory, ticket.check, None, None, None)
+            return await client.fork(ref, ticket.request_id, effort)
 
     async def generate(
         self,
@@ -269,7 +342,9 @@ class Developer:
                 mcp.append(background)
                 client = Conversation(launch, directory, check, trace, delta, usage)
                 try:
-                    await client.send(prompt, effort, mcp, images=images)
+                    await client.send(
+                        prompt, effort, mcp, images=images, attempt=ticket.native
+                    )
                 finally:
                     if (
                         client.model
@@ -281,4 +356,5 @@ class Developer:
             trace.write(f"\n{exc.code}\n")
             raise
         finally:
+            p.sessions.pop(sid, None)
             trace.finish()

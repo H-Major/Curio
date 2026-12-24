@@ -2,7 +2,9 @@
 
 ## 从最接近的组合出发
 
-> [AC-41 统一 ACP 入口](../../../../docs/系统设计/专题设计/ACP协议代理.md)是待实施设计。接续时先核对[当前状态](../../../../docs/docs-for-agents/开发计划.md#分支原生-fork)。区分业务层的统一客户端、代理向上声明的能力、原生程序实际支持的操作。优先转发，缺项在代理内部补齐，使用协商过的 ACP 扩展。新能力不在业务层直连厂商 API。只有正式接口不足时才可用[当前版本已验证的内部接口](../../../../docs/系统设计/专题设计/ACP协议代理.md#内部接口的版本验证)补齐精确 Fork，不能将普通问答通过当作接口已验。下面的注册和驱动是现有实现入口。
+> [AC-41 统一 ACP 入口](../../../../docs/系统设计/专题设计/ACP协议代理.md)已接入。先核对[能力范围与证据](../../../../docs/系统设计/专题设计/ACP协议代理.md#当前实现与限制)。区分业务层的统一客户端、代理向上声明的能力、原生程序实际支持的操作。优先转发，缺项在代理内部补齐，使用协商过的 ACP 扩展。新能力不在业务层直连厂商 API。只有正式接口不足时才可用[当前版本已验证的内部接口](../../../../docs/系统设计/专题设计/ACP协议代理.md#内部接口的版本验证)补齐精确 Fork，不能将普通问答通过当作接口已验。
+
+从[统一客户端](../../../../app/backend/src/acp_proxy/client.py)查协商和响应校验。[受管代理](../../../../app/backend/src/acp_proxy/managed.py)按本次授权绑定登录、模型、额度、探测、派生和问答，新增管理方法须有独立能力名与受限处理器。[开发代理](../../../../app/backend/src/acp_proxy/native.py)转发原生 ACP，按回放位置选择实现。插件在 `Launch` 提供身份依据和可选补齐接口，业务层不传原生地址。
 
 先对照 [HarnessSpec](../../../../app/backend/src/harness_plugins/contracts.py) 和 [Registry](../../../../app/backend/src/harness_plugins/registry.py)。分别挑选连接、运行协议、程序布局的例子。不要把一家厂商的登录地址、计费假设或版本限制复制给另一家。
 
@@ -16,7 +18,7 @@
 ## 最小改动路径
 
 1. 新建 `app/backend/src/harness_plugins/<id>/spec.py`，导出 `SPEC`。声明稳定 ID、展示名、`Features`、`Program`、`Release`、连接方式、`resources` 和选择 ID 函数。`driver()` 在调用时才导入协议适配器。用 `Program.environment` 逐项列出驱动写入的变量，额外的 TLS 信任路径变量用 `ca_variable`。遵循[平台执行接口](isolation.md#平台执行接口)。加入 `registry.BUILTINS`。检查注册时没有读取用户目录、加载 SDK 或启动进程。
-2. 在 `app/backend/src/isolation/<id>/` 实现[驱动](../../../../app/backend/src/isolation/driver.py)实际调用的入口。`supports(program, profile=None)` 和 `supports_login(program)` 先检查兼容组合。`inspect(ctx, secret)` 返回 [Result](../../../../app/backend/src/personal_connections/driver.py)，`generate(ctx, secret, turn)` 通过回调交付。按能力实现 `login / rotate / verify / report`。程序不支持某方式时同步收窄页面可用项。
+2. 在 `app/backend/src/isolation/<id>/` 实现[受管代理](../../../../app/backend/src/acp_proxy/managed.py)实际调用的入口。`supports(program, profile=None)` 和 `supports_login(program)` 先检查兼容组合。`inspect(ctx, secret)` 返回 [Result](../../../../app/backend/src/personal_connections/driver.py)，`generate(ctx, secret, turn)` 通过回调交付。按能力实现 `login / rotate / verify / report`。程序不支持某方式时同步收窄页面可用项。
 3. 沿用 [Provider](../../../../app/backend/src/workspaces/provider.py)、[个人路由](../../../../app/backend/src/personal_connections/routes.py)、[权限映射](../../../../app/backend/src/route_access.py)和[程序管理](../../../../app/backend/src/account_programs/README.md)。保留既有选择 ID 和历史读路径。用户界面展示本人可用能力，不从插件排序、图标或名称推断功能。
 4. 声明影响前端时运行 `uv run --frozen --project app/backend python app/frontend/generate_harness_index.py`，核对[生成索引](../../../../app/frontend/src/lib/harnessIndex.json)。共用[表单与地址校验](../../../../app/frontend/src/lib/personal.ts)、[连接选项](../../../../app/frontend/src/components/settings/connections/choices.ts)、[请求](../../../../app/frontend/src/api/personal.ts)和 [Mock](../../../../app/frontend/src/api/mock/personal.ts)。检查管理、个人、模型选择、不可用提示与恢复入口。API 变化同步 Schema 和类型。
 

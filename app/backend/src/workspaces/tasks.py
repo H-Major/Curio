@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import SQLAlchemyError
 
 import db
+from acp_proxy.history import Attempt
+from acp_proxy.history import scope as position_scope
 from db import Fault, require
 from identity.common import Revocation
 from identity.security import RateLimit
@@ -261,6 +263,8 @@ class TaskAuthority:
                 and getattr(jobs, "development", None)
             ):
                 jobs.development.revoke()
+            if history := getattr(jobs, "history", None):
+                history.volatile.clear()
             for pool in jobs.pools.values():
                 meters = getattr(pool.provider, "meters", None)
                 if isinstance(meters, Meters):
@@ -345,7 +349,7 @@ class TaskAuthority:
             role, model, version, search, state=state, frozen=frozen
         )
 
-    def claim(self, jobs, d, key):
+    def claim(self, jobs, d, key, *, origin=None):
         workspace = self.workspaces[jobs]
         who = db.current_principal.get()
         if who is None or who.user_id != workspace.owner or not self.auth.live(who):
@@ -397,16 +401,31 @@ class TaskAuthority:
                 search=bool(data["combo"][2]),
             )
         ]
+        summary_error = None
         if summary := data.get("summary"):
             try:
                 targets.append(
                     freeze(summary["harness_id"], summary["model"], "summary")
                 )
             except Fault as exc:
-                if exc.code in {"HARNESS_UNAVAILABLE", "MODEL_UNAVAILABLE"}:
-                    raise Fault("SUMMARY_UNAVAILABLE", 503) from None
-                raise
+                # A verified native prefix may already include an early summary.
+                # Never call the fallback service without a frozen target.
+                unavailable = exc.code in {"HARNESS_UNAVAILABLE", "MODEL_UNAVAILABLE"}
+                if not (
+                    origin
+                    and jobs.history
+                    and jobs.history.lookup(
+                        position_scope(grant, targets[0]),
+                        *origin,
+                        persistent=bool(targets[0].development),
+                    )[0]
+                ):
+                    if unavailable:
+                        raise Fault("SUMMARY_UNAVAILABLE", 503) from None
+                    raise
+                summary_error = "SUMMARY_UNAVAILABLE" if unavailable else exc.code
         ticket = Ticket(self, jobs, grant, req["id"], tuple(targets))
+        ticket.summary_error = summary_error
         try:
             if title := data.get("title"):
                 try:
@@ -538,6 +557,8 @@ class Ticket:
         self.snapshot: str | None = None
         self.run = None
         self.checkpoint = RunCheckpoint()
+        self.native = Attempt()
+        self.summary_error: str | None = None
         self.handle = None
         self.title: Ticket | None = None
         self.output = (

@@ -37,6 +37,12 @@ def retire_files(root: Path, owner: str):
 def erase_files(root: Path, owner: str):
     paths.validate(not os.path.lexists(paths.users(root) / paths.identity(owner)))
     retired = paths.directory(root / ".curio-purge") / owner
+    positions = root / "acp-positions"
+    if os.path.lexists(positions):
+        links = paths.directory(positions) / owner
+        if os.path.lexists(links):
+            paths.check_tree(links)
+            paths.remove_tree(links)
     paths.remove_tree(retired)
     paths.validate(not os.path.lexists(retired))
 

@@ -6,9 +6,11 @@ import asyncio
 import base64
 import re
 import secrets
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
+from acp_proxy.history import CannotResume, Transcript
 from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins.catalog import effort_fields
@@ -24,6 +26,7 @@ from ..egress import Local, Network, Service
 from ..operations import names
 from ..process import Process, image, target
 from ..turn import Turn
+from . import history
 
 INTERNAL = "http://127.0.0.1:18631"
 OFFICIAL = "https://opencode.ai"
@@ -302,6 +305,8 @@ class Runtime:
         cfg.reader = self.turn.reader
         if self.turn.operations:
             self.operation_servers = [self.turn.operations.server(cfg)]
+        if self.turn:
+            history.prepare(cfg, self.turn, self.ctx)
         cfg.command.extend(args)
         return await self.run.start(cfg)
 
@@ -311,9 +316,17 @@ class Runtime:
 
 class ActiveClient(Client):
     inference: Any
+    replay: Any = None
+    record: Transcript
 
     async def session_update(self, session_id, update, **kwargs):
         item = update.model_dump(mode="json", by_alias=True)
+        if self.replay:
+            if session_id == self.replay[0]:
+                self.replay[1].observe(item)
+            return
+        if session_id in self.callbacks:
+            self.record.observe(item)
         prior = self.calls.get(session_id)
         key = item.get("toolCallId")
         registered = prior.name_for(key) if prior and isinstance(key, str) else None
@@ -342,18 +355,40 @@ class ActiveClient(Client):
 
 
 @asynccontextmanager
-async def client(ctx, inference, turn):
+async def client(
+    ctx, inference, turn, *, fork=False
+) -> AsyncIterator[tuple[ActiveClient, str]]:
     runtime = Runtime(ctx, inference.network if inference else None, turn)
     c = ActiveClient(cast(Any, runtime))
     c.inference = inference
+    c.record = Transcript()
     try:
         async with clock.initialization(35):
             await c.start()
-            sid = await c.open()
+            if getattr(turn, "native", None) and turn.native.source:
+                try:
+                    sid = await history.restore(c, turn.native.source, fork=fork)
+                except Exception as exc:
+                    ctx.authorize()
+                    if isinstance(exc, Fault) and exc.code in (
+                        "AGENT_CHANGED",
+                        "PERMISSION_DENIED",
+                    ):
+                        raise
+                    raise CannotResume from None
+            else:
+                sid = await c.open()
             clock.progress()
         ctx.authorize()
-        yield c, sid
-    except Fault:
+        try:
+            yield c, sid
+        except Exception:
+            native = getattr(turn, "native", None)
+            if native and native.prefix_rejected and not native.delivered:
+                ctx.authorize()
+                raise CannotResume from None
+            raise
+    except (Fault, CannotResume):
         raise
     except Exception as exc:  # noqa: BLE001 - translate private ACP/CLI exceptions to public codes
         raise Fault(classify(exc), 503) from None

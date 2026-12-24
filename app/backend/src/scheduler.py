@@ -10,6 +10,8 @@ from typing import Any
 import commands as cmd
 import drafts
 import titles
+from acp_proxy.history import CannotResume, History
+from acp_proxy.history import scope as position_scope
 from attachments import BlobStore, ToolEnv
 from context import BranchHistory, compress
 from db import (
@@ -39,6 +41,7 @@ class Scheduler:
     until the terminal transaction commits and hands reads back to SQLite.
     """
 
+    history: History | None = None
     development: Any = None
     demo: Any = None
 
@@ -447,7 +450,10 @@ class Scheduler:
                 if work:
                     if self.authority is None:
                         raise Fault("PERMISSION_DENIED", 403)
-                    ticket = self.authority.claim(self, d, key)
+                    origin = None
+                    if op == "children" and work[1]["same_harness"]:
+                        origin = work[0], work[1]["anchor"]["message_version_id"]
+                    ticket = self.authority.claim(self, d, key, origin=origin)
                 return result, work
 
             disconnected = False
@@ -469,6 +475,7 @@ class Scheduler:
             if work:
                 if ticket is None:
                     raise Fault("PERMISSION_DENIED", 403)
+                ticket.native.resume = op == "questions"
                 if op == "children":
                     req = result["request_id"]
                     payload = work[1]
@@ -505,6 +512,38 @@ class Scheduler:
                     "compression": progress,
                 }
 
+            ticket = current_ticket.get()
+            assert ticket
+            fork_vid = data["anchor"]["message_version_id"]
+            inherited, files = await self.db.read(
+                lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
+            )
+            child = None
+            if self.history and data["same_harness"] and hasattr(provider, "fork_at"):
+                origin, state = self.history.lookup(
+                    position_scope(*self.scope()),
+                    b,
+                    fork_vid,
+                    persistent=isinstance(provider, Developer),
+                )
+                allowed = {
+                    (
+                        m["attachment_id"],
+                        files[m["attachment_id"]]["blob_id"],
+                        m["availability"],
+                    )
+                    for m in inherited["items"]
+                }
+                if (
+                    origin
+                    and origin.size <= data["native_room"]
+                    and origin.allows(allowed)
+                ):
+                    async with self.slot(provider.harness_id):
+                        child = await provider.fork_at(origin, *combo[:2], state=state)
+                    if child:
+                        background.covered = 0
+
             summary = ""
             if (
                 background.covered
@@ -517,6 +556,8 @@ class Scheduler:
                     background.summary_room(background.covered),
                 )
             elif background.covered:
+                if ticket.summary_error:
+                    raise Fault(ticket.summary_error, 503)
                 config = data["branch_summary"]
                 require(config, "SUMMARY_NOT_CONFIGURED", 422)
                 service = self.providers.get(config["harness_id"])
@@ -536,10 +577,6 @@ class Scheduler:
                         expand=background.expand,
                     )
             async with asyncio.timeout(180):
-                fork_vid = data["anchor"]["message_version_id"]
-                inherited, _ = await self.db.read(
-                    lambda d: drafts.compute_materials(d, b, fork_version_id=fork_vid)
-                )
                 if not data.get("attachment_ids") and not inherited["items"]:
                     async with self.slot(provider.harness_id):
                         sid = await provider.open_for(combo[0], combo[2])
@@ -553,7 +590,7 @@ class Scheduler:
                     d, req, b, data, combo, summary, sid, background=background
                 )
                 cmd.check_child_prompt(
-                    d, result[0], provider, self.budget(combo[0], provider)
+                    d, result[0], provider, self.budget(combo[0], provider), child
                 )
                 return result
 
@@ -564,7 +601,8 @@ class Scheduler:
                         r["branch_id"], sid, 1, model=r["model"], scope=self.scope()
                     )
                     sid = None
-                self.queue(r, current_ticket.get())
+                ticket.native.source = child
+                self.queue(r, ticket)
                 self.changed(t, revision)
         except Exception as exc:  # noqa: BLE001 - sanitize errors at the job boundary
             if isinstance(exc, Fault):
@@ -723,6 +761,20 @@ class Scheduler:
         return images
 
     async def prompt(self, r, force=False):
+        ticket = current_ticket.get()
+        assert ticket
+        try:
+            await self._prompt(r, ticket, force)
+        except CannotResume:
+            if force or ticket.native.delivered or r["partial_text"]:
+                raise Fault("SESSION_LOST", 503) from None
+            self.scope()
+            self.broker.revoke_run(r["id"])
+            ticket.native.source = ticket.native.state = None
+            ticket.native.prefix_rejected = False
+            await self._prompt(r, ticket, True)
+
+    async def _prompt(self, r, ticket, force):
         b = r["branch_id"]
         provider = self.resolve(r["harness_id"])
         provider.validate(r["model"], r["effort"])
@@ -735,6 +787,21 @@ class Scheduler:
         native_exts = tuple(model_files.get("native_image_extensions") or ())
         reader_ready = bool(files_cap.get("reader_ready", False))
         ocr_ready = bool(files_cap.get("ocr_ready", False))
+
+        attempt = ticket.native
+        if (
+            not force
+            and attempt.resume
+            and self.history
+            and r["previous_tip"]
+            and hasattr(provider, "fork_at")
+        ):
+            attempt.source, attempt.state = self.history.lookup(
+                position_scope(*self.scope()),
+                b,
+                r["previous_tip"],
+                persistent=isinstance(provider, Developer),
+            )
 
         (
             sid,
@@ -759,12 +826,14 @@ class Scheduler:
                 sessions.auth_sigs.get(b),
                 budget,
                 force,
+                native=attempt.source,
                 native_image_exts=native_exts,
                 reader_ready=reader_ready,
                 ocr_ready=ocr_ready,
             )
         )
 
+        attempt.auth = tuple(sorted(auth_sig))
         # A model with native image input can still receive those images when
         # the isolated document parser is unavailable. Never grant it an MCP
         # session in that case, including one left over from a prior turn.
@@ -803,6 +872,7 @@ class Scheduler:
                         None,
                         budget,
                         True,
+                        native=attempt.source,
                         native_image_exts=native_exts,
                         reader_ready=reader_ready,
                         ocr_ready=ocr_ready,
@@ -1039,6 +1109,19 @@ class Scheduler:
             self.tick(final)
             await self.db.transact(cmd.finish, final)
             if ticket := self.tickets.get(i):
+                if (
+                    status == "completed"
+                    and self.history
+                    and ticket.native.completed
+                    and ticket.valid()
+                ):
+                    self.history.retain(
+                        position_scope(ticket.grant, ticket.targets[0]),
+                        b,
+                        r["planned_id"],
+                        ticket.native.completed,
+                        ticket.native.state,
+                    )
                 ticket.checkpoint.confirm(final["seq"])
             self.jobs.pop(i, None)
             self.runs.pop(i, None)
@@ -1072,6 +1155,8 @@ class Scheduler:
             if not r:
                 r, changed = await self.db.transact(cmd.late_cancel, i, seq)
                 if changed:
+                    if self.history:
+                        self.history.forget(r["branch_id"], r["planned_id"])
                     sessions = self.pools.get(r["harness_id"])
                     self.status(r)
                     if sessions is None:
@@ -1141,6 +1226,9 @@ class Scheduler:
             )
             t, revision, _ = await self.db.transact(remove, table, i, rev)
             self.isolate(ids, upload_ids, True)
+            if self.history:
+                for branch in ids:
+                    self.history.forget(branch)
         await self.store.gc_pending_blobs(self.db)
         self.changed(t, revision)
 

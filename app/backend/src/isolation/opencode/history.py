@@ -1,0 +1,189 @@
+"""OpenCode's private volatile store. Each answer gets an immutable checkpoint.
+
+Only the plugin can hydrate this native format, always inside a fresh sandbox.
+No SQLite parser, file paths from the worker, or host mounts are involved.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, replace
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from acp_proxy.history import Attempt, CannotResume, Transcript, signature
+from harness_plugins import agent
+from opencode.client import options
+from personal_credentials.safe import encode
+
+from ..process import target
+from ..turn import Turn
+
+
+def identity(ctx, model):
+    # The same connection may expose distinct billing services (Zen/Go).
+    return signature(
+        [ctx.program.fingerprint, ctx.profile.provider, model.source, model.billing]
+    )
+
+
+def paths():
+    name = str(target().paths.data / "opencode/opencode.db")
+    return (name, name + "-wal")
+
+
+@dataclass(frozen=True, repr=False)
+class Storage:
+    key: bytes
+    pages: tuple
+
+    @classmethod
+    def seal(cls, files, ref):
+        if not files.get(paths()[0]) or not set(files) <= set(paths()):
+            return None
+        key = AESGCM.generate_key(bit_length=256)
+        cipher = AESGCM(key)
+        return cls(
+            key,
+            tuple(
+                cipher.encrypt(
+                    bytes([i]) * 12,
+                    files.get(path, b""),
+                    encode([ref.session, ref.digest, path]),
+                )
+                for i, path in enumerate(paths())
+            ),
+        )
+
+    def mount(self, image, ref):
+        cipher = AESGCM(self.key)
+        for i, (path, value) in enumerate(zip(paths(), self.pages, strict=True)):
+            restored = cipher.decrypt(
+                bytes([i]) * 12, value, encode([ref.session, ref.digest, path])
+            )
+            if restored:
+                image.files[path] = restored
+
+
+def prepare(image, turn, ctx):
+    native = turn.native
+    if not native:
+        return
+    if native.source:
+        if not isinstance(native.state, Storage):
+            raise CannotResume
+        if native.source.identity != identity(ctx, turn.model):
+            raise CannotResume
+        try:
+            native.state.mount(image, native.source)
+        except (InvalidTag, ValueError):
+            raise CannotResume from None
+    if not (turn.reader or turn.token or turn.private or turn.images):
+        image.volatile = paths()
+
+
+async def checkpoint(client, ref):
+    # Stop the CLI before collecting its database and WAL together. Missing,
+    # oversized and unclean checkpoints are optional misses, never turn failures.
+    try:
+        async with asyncio.timeout(2):
+            client.proc.stdin.close()
+            files = await client.runtime.run.collect()
+            operations = client.runtime.turn.operations
+            if operations and any(
+                operations.token.encode() in raw for raw in files.values()
+            ):
+                return None
+            return Storage.seal(files, ref)
+    except Exception:  # noqa: BLE001 - a missing checkpoint cannot invalidate a completed answer
+        return None
+
+
+async def restore(client, ref, *, fork):
+    caps = client.capabilities
+    if (
+        ref.identity != identity(client.runtime.ctx, client.runtime.turn.model)
+        or not caps.load_session
+    ):
+        raise CannotResume
+    sid = ref.session
+    if fork:
+        if not caps.session_capabilities or caps.session_capabilities.fork is None:
+            raise CannotResume
+        # This database is frozen at the selected answer. It can have no
+        # later turns, even if the parent is currently generating another one.
+        reply = await client.conn.fork_session(
+            session_id=sid, cwd=client.runtime.cwd, mcp_servers=[]
+        )
+        sid = reply.session_id
+        if not sid or sid == ref.session:
+            raise CannotResume
+    loaded = Transcript(ref)
+    client.replay = (sid, loaded)
+    try:
+        reply = await client.conn.load_session(
+            cwd=client.runtime.cwd, session_id=sid, mcp_servers=client.servers()
+        )
+    finally:
+        client.replay = None
+    if not loaded.exact():
+        raise CannotResume
+    mode = options(reply).get("mode")
+    client.mode = mode.current_value if mode else None
+    client.agent = agent.confirm(
+        client.runtime.expected_agent, agent.identity(client.program, reply)
+    )
+    client.sessions.add(sid)
+    return sid
+
+
+async def fork_at(ctx, model, effort, ref, state, attempt):
+    """Only a local database can change here. No model service is connected."""
+    from .runtime import client, native_id
+
+    if not isinstance(state, Storage) or ref.identity != identity(ctx, model):
+        return None
+    turn = Turn(
+        model,
+        effort,
+        False,
+        "",
+        None,
+        None,
+        None,
+        native=Attempt(source=ref, state=state),
+    )
+    try:
+        async with asyncio.timeout(35), client(ctx, None, turn, fork=True) as (c, sid):
+            await c.select(sid, native_id(ctx.profile, model), effort)
+            child = replace(ref, session=sid)
+            saved = await checkpoint(c, child)
+            ctx.authorize()
+            if saved:
+                attempt.state = saved
+                return child
+    except Exception:  # noqa: BLE001 - fresh offline sandbox discarded without submission
+        ctx.authorize()
+    return None
+
+
+async def remember(client, sid, turn, route):
+    if (
+        not turn.native
+        or turn.private
+        or turn.reader
+        or turn.images
+        or route.transcript.rounds != 1
+        or not (route.transcript.path or "").endswith("/chat/completions")
+        or client.record.unsafe
+        or not client.capabilities.load_session
+    ):
+        return
+    staged = Attempt(auth=turn.native.auth)
+    client.record.save(sid, identity(route.ctx, turn.model), staged)
+    if staged.completed:
+        state = await checkpoint(client, staged.completed)
+        if state:
+            turn.native.completed = staged.completed
+            turn.native.state = state

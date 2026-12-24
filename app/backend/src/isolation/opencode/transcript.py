@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 
+from acp_proxy.history import Transcript as Replay
+from db import Fault
 from harness_plugins import activity as clock
 from opencode.runtime import READER, SEARCH
 from personal_credentials.safe import encode
@@ -31,6 +33,51 @@ def user_text(item):
     parts = rows(parts)
     allow(len(parts) == 1 and parts[0].get("type") in ("text", "input_text"))
     return parts[0].get("text")
+
+
+def after_history(items, start, path, source):
+    """Accept only the proved text prefix, never tool calls or implicit permissions."""
+    allow(path.endswith("/chat/completions"))
+    history = Replay(source)
+    role = "user"
+    while start < len(items):
+        row = items[start]
+        # DeepSeek uses an empty optional reasoning slot even for plain
+        # answers. Never carry past reasoning into the fork.
+        if role == "assistant" and row.get("reasoning_content") == "":
+            del row["reasoning_content"]
+        allow(row.keys() <= {"content", "role"} and row.get("role") == role)
+        value = row.get("content")
+        if not isinstance(value, str):
+            parts = rows(value)
+            allow(
+                all(
+                    p.keys() == {"type", "text"}
+                    and p["type"] == "text"
+                    and isinstance(p["text"], str)
+                    for p in parts
+                )
+            )
+            value = "".join(p["text"] for p in parts)
+        history.chunk(role, value)
+        history.finish()
+        start += 1
+        if role == "assistant" and start + 1 < len(items):
+            # OpenCode re-inserts the fork notice before the first new
+            # question on each subsequent request. Never forward this marker.
+            notice = items[start].get("content")
+            if (
+                items[start].get("role") == "user"
+                and isinstance(notice, str)
+                and notice.startswith("<fork-notice>\n")
+            ):
+                items.pop(start)
+        if history.matched:
+            allow(role == "assistant" and start < len(items))
+            return start
+        role = "assistant" if role == "user" else "user"
+    allow(False)
+    raise AssertionError
 
 
 def blocks(items, path):
@@ -97,6 +144,14 @@ class Transcript:
             len(items),
         )
         allow(start < len(items))
+        if (native := getattr(turn, "native", None)) and native.source:
+            try:
+                start = after_history(items, start, path, native.source)
+            except Fault:
+                # This check runs before returning a Forward to the gateway.
+                # The fallback must use a fresh sandbox and the normal checks.
+                native.prefix_rejected = not self.rounds and not native.delivered
+                raise
         text = turn.prompt
         allow(isinstance(text, str) and text.strip())
         # The ACP client quotes leading commands as literal text.
@@ -126,6 +181,8 @@ class Transcript:
             self.results = results
         self.path = path
         self.rounds += 1
+        if native:
+            native.delivered = True
 
     @staticmethod
     def check_results(items, path, turn):

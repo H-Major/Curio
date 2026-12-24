@@ -29,6 +29,10 @@ Codex / Antigravity / OpenCode / DeepSeek
 
 ## 调用路径
 
+[Driver](driver.py) 核对授权和程序后，调用[统一 ACP 客户端](../acp_proxy/client.py)及[受管代理](../acp_proxy/managed.py)。登录、探测、目录、额度和问答使用当前操作绑定的入口。插件私有 API 只在适配层使用。开发项目使用[独立的原生代理](../acp_proxy/native.py)，其本机历史不接入受管进程。
+
+[OpenCode 的可选恢复](opencode/history.py)只取既定数据库和 WAL，使用 `Image.volatile` 在正常退出后一次读回，不能同时声明凭据输出或读取器。合计至多 1792 KiB，超出即丢弃。每次恢复仍创建新隔离区，重新签发本轮许可。分叉在无模型出口的隔离区完成，正式出站前由[历史核对](opencode/transcript.py)验证每条问答。禁止从原生存储恢复令牌、工具权限或其他账号的状态。
+
 1. [个人 Provider](../workspaces/provider.py) 读取本人目录，在本机和公网入口按相同规则绑定模型和来源。[任务票据](../workspaces/tasks.py)分别冻结回答、标题等目标，按 Harness 在整机轮转。答题设备退出只关闭自己的交付。强制撤权按目标阻止新工作、关闭工具、停止进程并废弃迟到结果。
 2. [凭据服务](../personal_connections/service.py)在工作区内取得授权。检测、登录、刷新、工具核对也占用程序名额。重新读取当前程序和许可，仅向本次调用交付必要材料。换号须重新绑定。额度读数仅留在[本人内存](../workspaces/meters.py)，按连接、来源、身份、程序及端点版本分开，缺失或过期显示未知。
    - 工作区按需提交所选 Harness 和模型进行[只读额度查询](../workspaces/usage_watch.py)，无须提供分支 ID。读取节点用量和建立实时订阅只使用缓存，不定时轮询。不延长会话，不发模型问题，不为缺失数据触发登录。仅在还有空闲名额时查询当前授权的 Codex 订阅、OpenCode Go 或 [Antigravity Google 订阅](../../../../docs/系统设计/专题设计/Harness接入与会话管理.md#google-订阅额度隔离)。交互操作优先，设备或入口失效时废弃迟到结果。

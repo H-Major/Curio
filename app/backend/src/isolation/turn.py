@@ -36,6 +36,7 @@ class Turn:
     results: dict[str, str] = field(default_factory=dict)
     private: bool = False
     operations: Any = None
+    native: Any = None
     feedback: Feedback = field(default_factory=Feedback)
 
     @property

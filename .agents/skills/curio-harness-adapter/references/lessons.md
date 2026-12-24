@@ -4,6 +4,8 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| Codex 声明支持 Fork 但旧回答没有可用位置 | 在临时 CODEX_HOME 用 0.180.0 和 ACP 2.14.1 回放两轮。核对客户端声明、第二问前游标与回放结果。刚结束时若仍被原程序占用，声明支持也不能接手 | [原生代理](../../../../app/backend/src/acp_proxy/native.py)在握手时声明游标，关闭本次句柄。占用时重建，不删除记录、抢锁或固定等待。[回环实测](../../../../docs/docs-for-agents/开发日志/2026-12-24-16-分支原生Fork需求.md#实施与验证) |
+| OpenCode 2.6.7 原生回放正确，实际外发却拒绝历史 | 核对旧回答与第一条新问题之间的 `<fork-notice>` 及旧回答的空 `reasoning_content`，再换成非空推理或不同回答做反例 | [逐条核对](../../../../app/backend/src/isolation/opencode/transcript.py)只去掉局部通知及空字段，任何非空推理或历史不匹配都拒绝。[用例](../../../../app/backend/tests/test_acp_proxy.py) |
 | 开发项目里 dsh 自定义模型可选，提交后却未请求上游 | 使用临时 DSH_HOME 和受控端点，只写凭据引用，再在启动环境补入自定义服务的 `apiKeyEnv`。比较上游是否收到模型和工具调用 | [dsh 开发适配器](../../../../app/backend/src/harness_plugins/dsh/development.py)同步生成配置和进程变量。核对实际服务商与模型二元组。[验证记录](../../../../docs/docs-for-agents/开发日志/2026-12-24-10-管理员开发项目.md#原生程序证据) |
 | 后台出现 `CONNECTION_CATALOG_TIMEOUT`，原模型仍可选 | 先让原生来源检查成功，再令目录暂时不可达。查看所选行的 `catalog_state` 和 `catalog_error`。单读能力会复用失败状态，查同模型候选也不会重试原连接 | 核对[定向复检与等待时限](models.md#增量与弱网)。[Antigravity 与 Codex 复现](../../../../app/backend/tests/test_connection_timing.py)覆盖暂时失败、复检超时、Codex 用原模型发送和手动恢复，[输入框](../../../../app/frontend/tests/components/composer.test.ts)覆盖保留草稿和切换对话 |
 | Antigravity 额度分组为空或切换模型后读数相同 | 让模拟上游给两组返回不同百分比。agy 1.6.0 和 1.6.2 的上游组与周期用 `displayName`，CLI 输出用 `name`。在 1.6.2 只填上游 `name` 得到空标签。再核对模型的 `pool_id` 是否按组区分 | [模拟 Google 服务](../../../../app/backend/tests/test_isolated_antigravity.py)、[分组解析](../../../../app/backend/src/harness_plugins/antigravity/quota.py)及[多池查询](authentication.md#一次查询多个额度池) |

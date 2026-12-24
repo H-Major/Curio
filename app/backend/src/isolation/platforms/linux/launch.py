@@ -59,7 +59,7 @@ def packet_data(plan: Image, services):
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     }
-    for path in (*plan.files.keys(), *plan.outputs):
+    for path in (*plan.files.keys(), *plan.outputs, *plan.volatile):
         require(
             path.startswith(HOME + "/") and ".." not in Path(path).parts,
             FAILURE,
@@ -80,6 +80,7 @@ def packet_data(plan: Image, services):
             path: base64.b64encode(data).decode() for path, data in plan.files.items()
         },
         "outputs": plan.outputs,
+        "volatile": plan.volatile,
     }
 
 
@@ -103,6 +104,7 @@ def command(
                 or plan.env
                 or plan.files
                 or plan.outputs
+                or plan.volatile
             ),
             FAILURE,
             503,

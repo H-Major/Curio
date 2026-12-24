@@ -3,8 +3,12 @@
 import asyncio
 import base64
 import json
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
+from functools import partial
 
+from acp_proxy.client import Unsupported
+from acp_proxy.history import CannotResume, Transcript, signature
+from acp_proxy.native import Native
 from db import Fault, require
 from harness_plugins import activity
 from harness_plugins.protocol import finish_reason
@@ -45,11 +49,25 @@ class Conversation:
         self.delta = delta
         self.usage = usage
         self.sid = None
-        self.seq = 0
+        self.replaying = None
+        self.record = Transcript()
+        supplement = getattr(launch, "fork_before", None)
+        internal = getattr(launch, "internal_fork", None)
+        if not supplement and internal and internal.applies_to(launch.program):
+            supplement = internal.call
+        self.proxy = Native(
+            self,
+            check,
+            directory.get("path"),
+            supplement=partial(supplement, launch, directory) if supplement else None,
+        )
+        self.peer = self.proxy.client
+        self.identity = None
         self.responses = {}
         self.replies = set()
         self.finished = False
         self.answered = False
+        self.generating = False
         self.model = None
         self.active = set()
         self.tools = {}
@@ -65,7 +83,7 @@ class Conversation:
         await self.proc.stdin.drain()
 
     async def answer(self, key, method, data):
-        if data.get("sessionId") != self.sid or not self.sid:
+        if not self.trace or data.get("sessionId") != self.sid or not self.sid:
             return await self.write(
                 id=key, error={"code": -32602, "message": "Unknown session"}
             )
@@ -139,7 +157,8 @@ class Conversation:
         for o in data.get("configOptions", []):
             if o.get("id") == "model" and o.get("currentValue"):
                 self.model = str(o["currentValue"])
-                self.trace.write("模型 · " + self.model + "\n")
+                if self.trace:
+                    self.trace.write("模型 · " + self.model + "\n")
 
     async def receive(self):
         assert self.proc.stdout
@@ -150,17 +169,13 @@ class Conversation:
             if not method:
                 result = self.responses.get(key)
                 if result and not result.done():
-                    if "error" in packet:
-                        error = packet["error"]
-                        code = (
-                            "LOGIN_REQUIRED"
-                            if error.get("code") == -32000
-                            else "DEVELOPMENT_PROTOCOL"
-                        )
-                        result.set_exception(Fault(code, 503))
-                    else:
-                        result.set_result(packet["result"])
+                    result.set_result(packet)
             elif key is not None:
+                if not self.generating:
+                    await self.write(
+                        id=key, error={"code": -32601, "message": "No active prompt"}
+                    )
+                    continue
                 task = asyncio.create_task(
                     self.answer(key, method, packet.get("params", {}))
                 )
@@ -168,7 +183,10 @@ class Conversation:
                 task.add_done_callback(self.replied)
             elif method == "session/update":
                 data = packet["params"]
-                if data.get("sessionId") == self.sid and self.sid:
+                if self.replaying and data.get("sessionId") == self.replaying[0]:
+                    self.replaying[1].observe(data["update"])
+                elif self.generating and data.get("sessionId") == self.sid and self.sid:
+                    self.record.observe(data["update"])
                     self.update(data["update"])
                     activity.progress()
         raise Fault("DEVELOPMENT_EXITED", 503)
@@ -181,12 +199,13 @@ class Conversation:
                     future.set_exception(Fault("DEVELOPMENT_INTERACTION", 503))
 
     async def call(self, method, **params):
-        self.check()
-        self.seq += 1
-        key = self.seq
+        return await self.peer.call(method, **params)
+
+    async def exchange(self, packet):
+        key = packet["id"]
         self.responses[key] = result = asyncio.get_running_loop().create_future()
         try:
-            await self.write(id=key, method=method, params=params)
+            await self.write(**packet)
             await asyncio.wait(
                 [result, self.reader], return_when=asyncio.FIRST_COMPLETED
             )
@@ -210,7 +229,8 @@ class Conversation:
             )
             if not option and name == "model" and state.get("models"):
                 await self.call("session/set_model", sessionId=self.sid, modelId=value)
-                self.trace.write("模型 · " + value + "\n")
+                if self.trace:
+                    self.trace.write("模型 · " + value + "\n")
                 continue
             error = "MODEL_UNAVAILABLE" if name == "model" else "UNSUPPORTED_EFFORT"
             if not option and name == "effort" and value == "default":
@@ -269,7 +289,8 @@ class Conversation:
             await host.grant_access(self.launch.root / "images", self.launch.delegated)
         return blocks
 
-    async def send(self, prompt, effort, servers, *, images=None):
+    @asynccontextmanager
+    async def connected(self):
         profile = None
         if self.launch.delegated:
             profile = await host.share_profile(
@@ -285,26 +306,34 @@ class Conversation:
         self.reader = asyncio.create_task(self.receive())
         try:
             async with asyncio.timeout(activity.INITIALIZE):
-                result = await self.call(
-                    "initialize", protocolVersion=1, clientCapabilities={}
-                )
-                require(result.get("protocolVersion") == 1, "DEVELOPMENT_PROTOCOL", 503)
+                result = await self.peer.initialize()
                 if self.launch.auth:
                     await self.call("authenticate", methodId=self.launch.auth)
-                session = await self.call(
-                    "session/new", cwd=self.directory["path"], mcpServers=servers
+                self.identity = signature(
+                    [self.launch.identity(), result.get("agentInfo")]
                 )
-                self.sid = session["sessionId"]
-                await self.select(session, effort)
-            result = await self.call(
-                "session/prompt",
-                sessionId=self.sid,
-                prompt=await self.prompt_blocks(prompt, images, result),
-            )
-            finish_reason(result.get("stopReason"))
-            self.finished = True
-            require(self.answered, "EMPTY_RESPONSE", 503)
-        except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
+            try:
+                yield result
+            finally:
+                if (
+                    self.proxy.active
+                    and not self.reader.done()
+                    and (self.finished or not self.sid)
+                ):
+                    # Give the agent time to release the native writer lease.
+                    # The process tree is still reaped on timeout or cancellation.
+                    with suppress(TimeoutError, OSError):
+                        async with asyncio.timeout(2):
+                            for session in tuple(self.proxy.active):
+                                await self.proxy.release(session)
+                            if self.proc.stdin:
+                                self.proc.stdin.close()
+                            await self.proc.wait()
+        except Fault as exc:
+            if exc.code == "HARNESS_PROTOCOL":
+                raise Fault("DEVELOPMENT_PROTOCOL", 503) from None
+            raise
+        except (OSError, ValueError, KeyError, TypeError, EOFError, Unsupported) as exc:
             raise Fault("DEVELOPMENT_PROTOCOL", 503) from exc
         finally:
             self.resume()
@@ -325,3 +354,85 @@ class Conversation:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await host.terminate(self.proc)
+
+    async def fork(self, ref, operation, effort):
+        try:
+            async with asyncio.timeout(activity.INITIALIZE), self.connected():
+                if ref.identity != self.identity:
+                    return None
+                child = await self.proxy.fork(ref, operation)
+                self.sid = child.session
+                try:
+                    await self.select(self.proxy.child_options, effort)
+                except Fault as exc:
+                    if exc.code not in ("MODEL_UNAVAILABLE", "UNSUPPORTED_EFFORT"):
+                        raise
+                    return None
+                finally:
+                    self.sid = None
+                return child
+        except Exception as exc:
+            self.check()
+            if self.proxy.created:
+                # A lost creation reply must not be interpreted as a missing capability.
+                raise Fault("DEVELOPMENT_PROTOCOL", 503) from exc
+            if isinstance(exc, Fault) and exc.code in (
+                "LOGIN_REQUIRED",
+                "DIRECTORY_CHANGED",
+            ):
+                raise
+            return None
+
+    async def send(self, prompt, effort, servers, *, images=None, attempt=None):
+        source = attempt.source if attempt else None
+        async with self.connected() as result:
+            async with asyncio.timeout(activity.INITIALIZE):
+                if source:
+                    try:
+                        if source.identity != self.identity:
+                            raise Unsupported
+                        session = await self.proxy.restore(source, servers)
+                        self.sid = source.session
+                        await self.select(session, effort)
+                    except (Unsupported, Fault, KeyError, ValueError, TypeError) as exc:
+                        self.check()
+                        if isinstance(exc, Fault) and exc.code not in (
+                            "DEVELOPMENT_PROTOCOL",
+                            "HARNESS_PROTOCOL",
+                            "UNSUPPORTED_EFFORT",
+                            "MODEL_UNAVAILABLE",
+                        ):
+                            raise
+                        self.sid = None
+                        raise CannotResume from None
+                else:
+                    session = await self.call(
+                        "session/new", cwd=self.directory["path"], mcpServers=servers
+                    )
+                    self.sid = session["sessionId"]
+                    await self.select(session, effort)
+            blocks = await self.prompt_blocks(prompt, images, result)
+            self.record.live(source)
+            self.record.chunk("user", prompt)
+            if attempt:
+                attempt.delivered = True
+            self.generating = True
+            try:
+                result = await self.call(
+                    "session/prompt", sessionId=self.sid, prompt=blocks
+                )
+            finally:
+                self.generating = False
+            finish_reason(result.get("stopReason"))
+            self.finished = True
+            require(self.answered, "EMPTY_RESPONSE", 503)
+            if (
+                attempt
+                and self.peer.capabilities.get("loadSession") is True
+                and not images
+                and self.launch.persistent
+                and self.identity
+                and self.sid
+                and len(self.sid) <= 4096
+            ):
+                self.record.save(self.sid, self.identity, attempt)

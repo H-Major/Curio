@@ -368,7 +368,7 @@ async def test_generation_failure_beats_cli_diagnostics(monkeypatch, status, exp
             ctx.authorize()
 
     monkeypatch.setattr(net, "exchange", exchange)
-    monkeypatch.setattr(driver, "adapter", lambda _: SimpleNamespace(generate=generate))
+    monkeypatch.setattr(driver.managed, "adapter", lambda _: SimpleNamespace(generate=generate))
     with pytest.raises(Fault, match=expected):
         await Checked(None, None).generate(ctx, None, turn)
     assert sent == [True] and not output

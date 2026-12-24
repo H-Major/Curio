@@ -54,6 +54,7 @@ class Image:
     env: dict[str, str] = field(default_factory=dict)
     files: dict[str, bytes] = field(default_factory=dict)
     outputs: tuple[str, ...] = ()
+    volatile: tuple[str, ...] = ()
     reader: Path | None = None
     operations: Path | None = None
     cli: str = ""
@@ -61,6 +62,12 @@ class Image:
     ca_variable: str | None = None
 
     def validate(self):
+        require(
+            not self.volatile
+            or (not self.outputs and not self.reader and len(self.volatile) <= 3),
+            FAILURE,
+            503,
+        )
         # Only the reviewed adapter can declare additional variable names.
         # Network trust is supplied separately, after this check.
         require(self.command and self.env.keys() <= self.allowed_env, FAILURE, 503)

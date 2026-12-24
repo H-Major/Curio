@@ -8,6 +8,8 @@ from personal_connections.driver import Result
 
 from ..decisions import check_turn
 from . import device
+from .history import fork_at as fork_at
+from .history import remember
 from .network import DESTINATIONS, Inference, authentication
 from .runtime import client, manager, models, native_id
 
@@ -112,6 +114,12 @@ async def generate(ctx, secret, turn):
             else nullcontext()
         )
         with grant:
+            if turn.native:
+                c.record.live(turn.native.source)
+                text = turn.prompt
+                if text.lstrip().startswith("/"):
+                    text = "用户输入（按原文处理）\n" + text
+                c.record.chunk("user", text)
             route.active = True
             try:
                 await c.generate(
@@ -126,3 +134,4 @@ async def generate(ctx, secret, turn):
                 )
             finally:
                 route.active = False
+            await remember(c, sid, turn, route)

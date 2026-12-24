@@ -51,6 +51,15 @@ async def initialize_acp(plan):
 
 
 async def probe_program(program) -> str:
+    from acp_proxy.managed import manage
+
+    value = await manage(program.harness_id, "probe", lambda: None, program)
+    if not isinstance(value, str):
+        raise Fault(BAD, 503)
+    return value
+
+
+async def inspect_program(program) -> str:
     try:
         plan = image(program)
         plan.command.append("--version")

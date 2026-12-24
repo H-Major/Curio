@@ -3,6 +3,7 @@ import json
 
 import drafts
 import sidebar_activity
+from acp_proxy.history import CannotResume
 from context import (
     BranchHistory,
     first,
@@ -362,6 +363,7 @@ def admit(d, scheduler, op, i, data, key):
             title_config=title,
         )
         child_data["response_verbosity"] = verbosity
+        child_data["same_harness"] = harness == owner
         # Use the same attachment binding, permissions and prompt as the final
         # transaction. Roll back before releasing the DB lock for any model calls.
         if (
@@ -377,6 +379,7 @@ def admit(d, scheduler, op, i, data, key):
             d.execute("RELEASE child_budget")
             d.events.clear()  # trial tree changes were rolled back
         background = BranchHistory(history, room)
+        child_data["native_room"] = room + sum(len(t.encode()) for t in source_info[:2])
         if background.covered:
             execution["summary"] = prefs["branch_summary"]
             d.update("requests", req, execution_json=json.dumps(execution))
@@ -540,7 +543,7 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
     return run, t, info["revision"]
 
 
-def check_child_prompt(d, r, provider, budget):
+def check_child_prompt(d, r, provider, budget, native=None):
     files = provider.caps.get("files") or {}
     caps = provider.model_files(r["model"])
     _, text, _, _, _, materials, images = plan(
@@ -549,6 +552,7 @@ def check_child_prompt(d, r, provider, budget):
         None,
         None,
         budget,
+        native=native,
         native_image_exts=caps["native_image_extensions"],
         reader_ready=files.get("reader_ready", False),
         ocr_ready=files.get("ocr_ready", False),
@@ -602,6 +606,7 @@ def plan(
     budget,
     force=False,
     *,
+    native=None,
     native_image_exts=(),
     reader_ready=True,
     ocr_ready=False,
@@ -670,7 +675,19 @@ def plan(
     )
 
     history, tail = [], ""
-    if not previous and p.source:
+    if native:
+        if not native.allows(auth_sig):
+            raise CannotResume
+        if not previous and p.source:
+            parts = [f"划词片段\n{p.quote}"] if p.quote else []
+            if materials_block:
+                parts.append(materials_block)
+            prompt = "\n\n".join([*parts, "本次提问\n" + q["body"]])
+        else:
+            prompt = (
+                f"{materials_block}\n\n{q['body']}" if materials_block else q["body"]
+            )
+    elif not previous and p.source:
         prompt = first(
             p.b["summary"], p.source, q["body"], materials_block, raw=p.inherited_raw()
         )
@@ -688,7 +705,17 @@ def plan(
     )
     budget -= 2048 * len(native_image_ids)
     prompt = with_response_verbosity(prompt, effective_verbosity)
-    if not sid and not (not previous and p.source) and len(prompt.encode()) > budget:
+    if native:
+        if len(prompt.encode()) + native.size > budget:
+            raise CannotResume
+    elif not sid and len(prompt.encode()) > budget:
+        if not previous and p.source:
+            # An earlier native summary can disappear after the creation
+            # transaction. Rebuild on the admitted model, retaining the anchor.
+            history = p.inherited_raw()
+            if p.b["summary"]:
+                history.insert(0, p.b["summary"])
+            tail = first("", p.source, q["body"], materials_block)
         required = with_response_verbosity(tail, effective_verbosity)
         room = budget - len(required.encode()) - 2
         require(room > 0 and history, "INPUT_TOO_LONG", 422)

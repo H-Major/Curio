@@ -11,6 +11,7 @@ import branch_sync
 import drafts
 import lifecycle
 import owned_library
+from acp_proxy.history import History
 from attachments import ToolEnv
 from commands import recover
 from db import finish_io, require
@@ -65,6 +66,7 @@ class Runtime:
             broker=broker,
             tool_env=tools,
         )
+        self.jobs.history = History(gateway.auth.store, handle.owner, handle.library_id)
         self.development = Development()
         self.jobs.development = self.development
         self.jobs.demo = self.demo
@@ -194,6 +196,7 @@ class Runtime:
                         await jobs.stop()
                         self.gateway.connections.refresh.reset(handle.owner, stamp)
                         handle.library_id = stamp
+                        jobs.history = History(self.gateway.auth.store, handle.owner, stamp)
                         self.wake.set()
                     # Even a failed staging attempt drained the previous watcher.
                     self.usage = UsageWatch(self)

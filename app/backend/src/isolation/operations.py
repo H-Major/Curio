@@ -345,6 +345,7 @@ class Channel:
             reader=self.turn.reader if token else None,
             broker=self.turn.broker if token else None,
             operations=None,
+            native=None,
             results={},
             feedback=Feedback(),
         )

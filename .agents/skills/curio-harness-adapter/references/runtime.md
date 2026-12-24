@@ -1,6 +1,6 @@
 # 问答与终态
 
-沿 [Provider](../../../../app/backend/src/workspaces/provider.py) → [Driver.generate](../../../../app/backend/src/isolation/driver.py) → 插件 `generate` → [Turn](../../../../app/backend/src/isolation/turn.py) → [调度器](../../../../app/backend/src/scheduler.py) 追踪最短的一问。从失败的阶段缩小范围。
+沿 [Provider](../../../../app/backend/src/workspaces/provider.py) → [Driver.generate](../../../../app/backend/src/isolation/driver.py) → [受管代理](../../../../app/backend/src/acp_proxy/managed.py) → 插件 `generate` → [Turn](../../../../app/backend/src/isolation/turn.py) → [调度器](../../../../app/backend/src/scheduler.py) 追踪最短的一问。从失败的阶段缩小范围。
 
 | 阶段 | 有效证据与实现 |
 | --- | --- |
@@ -14,6 +14,10 @@
 ## 对话分支原生 Fork
 
 沿[分支准备流程](../../../../docs/系统设计/专题设计/上下文管理.md#原生-fork-与本地重建)区分原生 ACP 转发、代理补齐及 Curio 重建。[OpenCode 2.5.1 示例](../../../../docs/系统设计/专题设计/ACP协议代理.md#opencode-示例)中的 `before` 是第一条应排除的消息。须在实际版本核对边界、原生存储可见性和子会话能否重新交给 ACP。核对[验收场景](../../../../docs/产品设计/分支原生ForkPRD.md#4-验收场景)时，用已有 A3 的会话从 A2 分出，检查实际派生请求、子会话收到的历史和新增首问。仅见握手声明、运行环境的 `fork()` 或模型答对都不足以证明按回答版本派生。子 Agent 分派另按[分派与服务器资源](../../../../docs/系统设计/专题设计/Agent原生能力与沙箱边界.md#5-分派与服务器资源)处理。
+
+- [位置核对](../../../../app/backend/src/acp_proxy/history.py)以成功版本为键，比对完整问答与合法工具结果。声明 `clientCapabilities.session.cursors` 后，核对当前回答后的游标或第一条排除问题前的游标，同时要求位置声明 `fork`。不能自己生成游标。复制后必须重载并复核，不能依赖原生消息 ID 保持不变。
+- [受管 OpenCode](../../../../app/backend/src/isolation/opencode/history.py)使用所选回答的独立检查点。先离线派生，再检查[实际外发的历史](../../../../app/backend/src/isolation/opencode/transcript.py)。用[真实 CLI 用例](../../../../app/backend/tests/check_account_opencode.py)核对两次父问答和一次从旧回答派生，模型服务收到的非系统消息数应分别为 1、3、3。开发项目使用[正式接口](../../../../app/backend/src/harness_plugins/opencode/fork.py)时另验当前授权实例、第一条排除消息和 ACP 接手。
+- 仅在确定新问题没有交付时由 [Scheduler](../../../../app/backend/src/scheduler.py) 捕获 `CannotResume` 并重新组装一次。创建回执丢失、取消和已交付后断线都不能套用此路径。详见[受控上游记录](../../../../docs/docs-for-agents/开发日志/2026-12-24-16-分支原生Fork需求.md#实施与验证)。
 
 核对 [AP-08～11](../../../../docs/产品设计/ACP协议代理PRD.md#4-验收场景) 时按来源和当前权限判断工具结果，不按界面展示判断。升级后重新核对内部接口。区分普通问答私有状态与[管理员开发项目的共用历史](../../../../docs/系统设计/专题设计/ACP协议代理.md#管理员开发项目的共用历史)，验证删除后关联失效且原生共用记录未被联动删除。
 

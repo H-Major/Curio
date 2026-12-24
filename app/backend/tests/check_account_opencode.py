@@ -7,7 +7,7 @@ import secrets
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
-from check_isolated_opencode import Fixture
+from check_isolated_opencode import Fixture, completion
 from leased_client import COMBO, Actor, accounts
 from test_identity_races import MEMBER, devices, member
 
@@ -232,3 +232,74 @@ async def test_device_exit_keeps_accepted_turn_global_stop_terminates_it(
         assert (await done(desk, rid))["status"] == "cancelled"
         assert not admin.app.state.gateway.programs.busy("opencode")
         release.set()
+
+
+async def test_fork_at_older_answer(tmp_path, monkeypatch):
+    """NF-02. Real ACP and sandbox, three and only three synthetic model requests."""
+    from isolation import opencode
+
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
+    class PlainAnswers(Fixture):
+        def inference(self, actor, ctx, header, data):
+            assert header.get("authorization") == "Bearer " + actor.key
+            assert actor.key not in json.dumps(data)
+            tools = {t["function"]["name"] for t in data.get("tools", [])}
+            assert tools <= {"runtime_delegate_task", "runtime_execute_code"}
+            self.requests.append((actor.text, data))
+            return completion(data["model"], actor.text)
+
+    service = PlainAnswers()
+    monkeypatch.setattr(egress, "exchange", service.exchange)
+    fork_at = opencode.fork_at
+    forks = []
+
+    async def record(*args):
+        child = await fork_at(*args)
+        forks.append(child)
+        return child
+
+    monkeypatch.setattr(opencode, "fork_at", record)
+    async with accounts(tmp_path, members=1) as (admin, user):
+        await enable(admin)
+        _, choice = await connect(user, service, "answer")
+        first = await done(user, await ask(user, choice, "first"))
+        assert first["status"] == "completed"
+        branch = "/branches/" + first["branch_id"]
+
+        async def submit(path, **data):
+            return await user.request(
+                "POST",
+                branch + path,
+                dict(choice, harness_id="opencode", **data),
+                status=202,
+                headers={"idempotency-key": uid()},
+            )
+
+        second = await submit(
+            "/questions", question="second", tip_version_id=first["answer_version_id"]
+        )
+        assert (await done(user, second["run_id"]))["status"] == "completed"
+        request = await submit(
+            "/children",
+            title="fork",
+            question="child",
+            revision=(await user.get(branch))["revision"],
+            anchor={"kind": "answer", "message_version_id": first["answer_version_id"]},
+        )
+        async with asyncio.timeout(100):
+            while user.app.state.gateway.tasks.busy(user.jobs):
+                await asyncio.sleep(0.05)
+        created = await user.get("/requests/" + request["request_id"])
+        assert created["status"] == "ready"
+        assert (await done(user, created["run_id"]))["status"] == "completed"
+        assert len(forks) == 1 and forks[0]
+        inputs = [
+            [m["content"] for m in data["messages"] if m["role"] in ("user", "assistant")]
+            for _, data in service.requests
+        ]
+        assert list(map(len, inputs)) == [1, 3, 3]
+        assert inputs[0] == inputs[1][:1] and inputs[1][:2] == inputs[2][:2]
+        assert "PROMPT-first" in inputs[0][0] and "second" in inputs[1][-1]
+        assert "child" in inputs[2][-1] and "second" not in str(inputs[2])

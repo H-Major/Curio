@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 
+from acp_proxy import managed
 from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins.protocol import Answer
@@ -10,13 +11,6 @@ from harness_plugins.registry import BUILTINS
 from identity.common import policy
 
 from . import operations, platforms, process, resources
-
-
-def adapter(h):
-    spec = BUILTINS.get(h)
-    if not spec:
-        raise Fault("HARNESS_UNAVAILABLE", 503)
-    return spec.driver()
 
 
 class Driver:
@@ -67,11 +61,11 @@ class Driver:
             and program.fingerprint
             and self.programs.acceptance.allows(program)
             and policy(self.authority.auth.db)["sandbox_mode"] == "auto"
-            and adapter(h).supports(program, profile)
+            and managed.adapter(h).supports(program, profile)
         )
 
     def supports_login(self, h, program):
-        return self.supports(h, program) and adapter(h).supports_login(program)
+        return self.supports(h, program) and managed.adapter(h).supports_login(program)
 
     async def verify_program(self, ctx):
         ctx.authorize()
@@ -94,14 +88,16 @@ class Driver:
         try:
             async with pool.slot(ctx.owner):
                 await self.verify_program(ctx)
-                yield adapter(ctx.harness_id)
+                yield
                 ctx.authorize()
         finally:
             pool.release(ctx.owner)
 
     async def inspect(self, ctx, secret):
-        async with self.slot(ctx) as module:
-            return await module.inspect(ctx, secret)
+        async with self.slot(ctx):
+            return await managed.manage(
+                ctx.harness_id, "inspect", ctx.authorize, ctx, secret
+            )
 
     async def report(self, ctx, secret, publish):
         """Read the current subscription's limits. Never initiate login or a turn."""
@@ -117,16 +113,17 @@ class Driver:
         pool = self.authority.pool(ctx.harness_id)
         if pool.claims.total() >= pool.capacity:
             return
-        async with self.slot(ctx) as module:
-            report = getattr(module, "report", None)
-            if not report:
-                raise Fault("HARNESS_UNAVAILABLE", 503)
-            await report(ctx, secret, publish)
+        async with self.slot(ctx):
+            return await managed.manage(
+                ctx.harness_id, "report", ctx.authorize, ctx, secret, publish
+            )
 
     async def login(self, ctx, present, get_code):
         require(self.supports_login(ctx.harness_id, ctx.program), "LOGIN_REQUIRED", 503)
-        async with self.slot(ctx) as module:
-            return await module.login(ctx, present, get_code)
+        async with self.slot(ctx):
+            return await managed.manage(
+                ctx.harness_id, "login", ctx.authorize, ctx, present, get_code
+            )
 
     async def verify(self, ctx, secret, model, read, search):
         require(
@@ -135,11 +132,17 @@ class Driver:
             "NOT_FOUND",
             404,
         )
-        async with self.slot(ctx) as module:
-            verify = getattr(module, "verify", None)
-            if not verify:
-                raise Fault("HARNESS_UNAVAILABLE", 503)
-            return await verify(ctx, secret, model, read, search)
+        async with self.slot(ctx):
+            return await managed.manage(
+                ctx.harness_id,
+                "verify",
+                ctx.authorize,
+                ctx,
+                secret,
+                model,
+                read,
+                search,
+            )
 
     async def rotate(self, ctx, secret):
         # The answer, title or summary already holds an execution slot.
@@ -147,11 +150,17 @@ class Driver:
             ctx.profile.purpose == "oauth" and ctx.connection, "LOGIN_REQUIRED", 403
         )
         await self.verify_program(ctx)
-        result = await adapter(ctx.harness_id).rotate(ctx, secret)
+        result = await managed.manage(
+            ctx.harness_id, "rotate", ctx.authorize, ctx, secret
+        )
         ctx.authorize()
         if result is not None:
             await self.verify_program(ctx)
         return result
+
+    async def fork(self, ctx, model, effort, ref, state, ticket):
+        await self.verify_program(ctx)
+        return await managed.fork(ctx, model, effort, ref, state, ticket)
 
     async def generate(self, ctx, secret, turn):
         # The scheduler already owns one fair slot. Never take a second one.
@@ -172,7 +181,7 @@ class Driver:
                     await self.generate(replace(ctx, authorize=check), secret, child)
 
                 async with operations.attach(ctx, observed, dispatch):
-                    await adapter(ctx.harness_id).generate(ctx, secret, observed)
+                    await managed.generate(ctx, secret, observed)
                 ctx.authorize()
                 if observed.feedback.error:
                     raise Fault(observed.feedback.error, 503)

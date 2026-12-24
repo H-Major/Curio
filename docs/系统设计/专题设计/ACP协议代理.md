@@ -1,6 +1,6 @@
 # ACP 协议代理
 
-[AC-41](../../产品设计/ACP协议代理PRD.md) · 2026-12-24 · **目标设计，尚未实施** · [首轮决定](../../产品设计/分支原生ForkPRD.md#3-已确认的四项决定) · [四项补充决定](../../产品设计/ACP协议代理PRD.md#3-四项补充决定) · [子节点准备与事务](上下文管理.md#原生-fork-与本地重建) · [插件注册](Harness平级插件架构.md#2-注册和能力边界)
+[AC-41](../../产品设计/ACP协议代理PRD.md) · 2026-12-24 · **首版已接入** · [实测范围](#当前实现与限制) · [首轮决定](../../产品设计/分支原生ForkPRD.md#3-已确认的四项决定) · [四项补充决定](../../产品设计/ACP协议代理PRD.md#3-四项补充决定) · [子节点准备与事务](上下文管理.md#原生-fork-与本地重建) · [插件注册](Harness平级插件架构.md#2-注册和能力边界)
 
 ## 统一入口
 
@@ -17,7 +17,7 @@ flowchart TB
   API <--> H
 ```
 
-| 位置 | 目标职责 | 可复用的现有实现 |
+| 位置 | 职责 | 代码入口 |
 | --- | --- | --- |
 | Curio 业务层 | 判定用户、项目、来源版本、可读资料、目标模型和操作权限。持有树、重建规则、幂等请求与唯一任务终态。只依赖共用客户端的类型和结果 | [受理与提交](../../../app/backend/src/commands.py)、[调度器](../../../app/backend/src/scheduler.py)、[任务票据](../../../app/backend/src/workspaces/tasks.py) |
 | 统一客户端 | 封装 ACP 协商、请求关联、会话与消息位置、取消、双向调用、错误及历史回放。对上保留可复用的 Provider 接口，不能按品牌改走私有通道 | [AgentProvider](../../../app/backend/src/providers.py)、[工作区 Provider](../../../app/backend/src/workspaces/provider.py)、[会话池](../../../app/backend/src/sessions.py) |
@@ -25,6 +25,25 @@ flowchart TB
 | 执行与授权 | 两条适配路径使用同一任务的批准目标、执行身份和生命周期。具体资源权限仍由受管或开发执行环境落实 | [受管驱动](../../../app/backend/src/isolation/driver.py)、[开发执行器](../../../app/backend/src/development/provider.py)、[平台执行](../../../app/backend/src/isolation/README.md#平台执行接口) |
 
 “统一”指一份客户端实现和协议契约。不同账号、工作区、连接与执行方式独立建通道，禁止用全局会话承载所有人。保留 FastAPI 与浏览器间现有契约。客户端和代理在本机按需连接，传输可使用标准输入输出或等价私有通道。代理内部调用本机 API 时也须验证它属于本次获准的实例，禁止向公网暴露或按前端传入的地址转发。
+
+## 当前实现与限制
+
+[统一客户端](../../../app/backend/src/acp_proxy/client.py)在后端进程内按任务建立双向通道，协商 ACP v1 与 `cn.curio/` 扩展。方法、操作授权和执行环境在服务端绑定，不开放通用转发接口。上层 `sessionId` 只在当前通道有效，原生会话能否跨轮接手由版本关联和回放决定。
+
+- [受管代理](../../../app/backend/src/acp_proxy/managed.py)承接普通问答、体验、标题、总结和受限子任务。模型目录、额度、验证、换发和程序探测分别由专用扩展处理，登录使用 `authenticate`。凭据在本机用一次性引用交接。代理在本轮调用环境内分发进度和授权请求，取消跟随原任务释放进程与通道。
+- [开发项目代理](../../../app/backend/src/acp_proxy/native.py)在已绑定目录内经[独立标准输入输出](../../../app/backend/src/development/acp.py)协商下层 ACP，按回放结果选择游标、核实过的末尾或插件补齐。只用已关联的原生记录。回放时不交付新问题、不输出旧回答、不接受交互。子会话必须不同于父会话，重载后再核对内容和模型。内部接口需同时命中程序版本、二进制和适配器指纹，目前没有插件启用。
+- [位置记录](../../../app/backend/src/acp_proxy/history.py)按顺序核对问答和可验证的工具调用与结果，允许文本流重新分块、子会话重新编号。来源附件必须仍在许可范围内。出现隐藏推理、无法核验的工具内容、历史改写或不完整回放时放弃复用。原生摘要只有能核对边界及内容时才保留，无法核对的压缩结果走本地重建。
+- [任务调度](../../../app/backend/src/scheduler.py)只在提交后尝试精确 Fork。跨 Harness 不查询父会话。子会话丢失或出站前校验失败，只在确认没有交付且没有局部输出时允许一次本地重建。原生写入结果不明时不重放。原生位置和调用许可分开管理，见[存储范围](../数据库设计.md#原生会话关联)。
+
+| 插件与场景 | 当前路径 | 证据与限制 |
+| --- | --- | --- |
+| 受管 OpenCode | [原生数据库检查点](../../../app/backend/src/isolation/opencode/history.py)冻结在每个可核实的成功回答。新沙箱离线执行 `session/fork`，再在本轮沙箱 `session/load`，逐条核对[实际外发历史](../../../app/backend/src/isolation/opencode/transcript.py) | Linux 隔离环境下用 2.6.7 和受控上游验证纯文本 Chat Completions。涉及读取器、图片、多段工具往返、其他传输或检查点缺失时重建。重启后无检查点 |
+| 开发项目 OpenCode | 末尾可直接转发。旧回答由[正式接口](../../../app/backend/src/harness_plugins/opencode/fork.py)补齐后交回 ACP | 2.6.7 临时原生配置与受控上游实测，见[下例](#opencode-示例)。仅正式管理员、同一绑定、可核实的本机原生登录。临时凭据或委托系统账号使用本地重建 |
+| 开发项目 Codex | 声明客户端支持游标。允许锚定在所选回答之后，或锚定在紧随其后的第一条用户消息之前。仅接受带有 Fork 能力的游标，复制后重新校验 | CLI 0.180.0 与 codex-acp 2.14.1，在仅回环网络验证旧回答游标及子会话交付。刚释放的会话可能仍被原程序占用，不能即时加载则重建，不抢占其他客户端 |
+| 开发项目 Antigravity、DeepSeek Harness | 按同一规则协商原生 ACP 和回放，不能证明截止位置则重建 | 临时环境中 Antigravity 1.6.3 声明加载和 Fork，dsh 仅声明关闭、列表和恢复，缺少可核对的回放和派生。两者均未实测原生分支 |
+| 受管 Codex、Antigravity、DeepSeek Harness | 逐轮使用 Curio 重建 | 尚无可安全恢复并逐项核验外发内容的私有检查点。开发环境结果不适用于受管环境 |
+
+以上实测使用临时账号和本地模拟的模型服务，未改变版本准入范围。用[协议与调度回归](../../../app/backend/tests/test_acp_proxy.py)和[受管实机用例](../../../app/backend/tests/check_account_opencode.py)复核。部署验收及未覆盖场景见[本次记录](../../docs-for-agents/开发日志/2026-12-24-16-分支原生Fork需求.md#实施与验证)。
 
 ## 协议与能力协商
 
@@ -64,23 +83,23 @@ flowchart TB
 
 ### 扩展示例
 
-下面采用 ACP v1 扩展语法示意业务含义，`com.example` 是示例命名空间。正式实现使用项目控制的命名空间，按协商版本定义字段。示例中的标识均为虚构值，只在后端有效。
+下面采用当前 ACP v1 扩展名称。示例中的标识均为虚构值，只在后端有效。
 
 ```json
 {
   "agentCapabilities": {
-    "_meta": { "com.example/forkAtAnswer": { "version": 1 } }
+    "_meta": { "cn.curio/forkAtAnswer": { "version": 1 } }
   }
 }
 ```
 
-客户端使用代理签发并与该来源绑定的位置引用。相同操作重连时按 `operationId` 核对已有结果，JSON-RPC 的 `id` 仅关联一次往返。
+客户端使用绑定来源的历史摘要值作为 `after`。入口幂等键对应的创建请求 ID 用作 `operationId`，JSON-RPC 的 `id` 仅关联一次往返。重复提交查询已有任务，不依赖下层实现跨进程去重。
 
 ```json
 {
   "jsonrpc": "2.0",
   "id": 42,
-  "method": "_com.example/forkAtAnswer",
+  "method": "_cn.curio/forkAtAnswer",
   "params": {
     "sessionId": "parent",
     "after": "position-at-end-of-answer-6",
@@ -97,14 +116,14 @@ flowchart TB
 
 ## OpenCode 示例
 
-**版本依据。** [Curio 程序记录](../../../app/backend/src/harness_versions/accepted.json)包含 OpenCode 2.5.1。该版 [ACP 服务](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L255-L264) 的 Fork 调用只把会话编号交给底层。其[原生 API 定义](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/protocol/src/groups/session.ts#L304-L316)与[接口文档](https://opencode.ai/docs/build/api)提供 `POST /api/session/{sessionID}/fork`，可用 `before` 指定第一条不复制的消息，省略会复制全部。这是源码和接口依据，尚未证明 Curio 环境能跨两条通道使用同一会话。
+**版本依据。** [Curio 程序记录](../../../app/backend/src/harness_versions/accepted.json)包含 OpenCode 2.5.1。该版 [ACP 服务](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L255-L264) 的 Fork 调用只把会话编号交给底层。其[原生 API 定义](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/protocol/src/groups/session.ts#L304-L316)与[接口文档](https://opencode.ai/docs/build/api)提供 `POST /api/session/{sessionID}/fork`，可用 `before` 指定第一条不复制的消息，省略会复制全部。上述为 2.5.1 源码依据。另用 2.6.7 在开发项目验证了末尾派生、按旧回答派生、重新启动 ACP 并继续提问。
 
 假设已有 10 轮，从第 6 轮回答分出。以下只在原生 ACP 无法直接满足时使用。
 
 1. 代理确认当前原生会话与版本链一致，找到完整第 6 轮结束后的第一条排除消息。若它恰好是第 7 轮问题，取该问题的原生消息 ID 作为 `before`。如果在两轮之间还有需要排除的工具消息，就要从更早的边界截止。不能把第 6 轮回答的 ID 直接填进去，否则这条回答也会被排除。不能按界面行号或轮数猜 ID。
 2. 在同一执行身份、同一获准的原生会话存储及正确目录中调用原生接口。验证返回的是本次新建的会话，并复核实际范围。若只能整段复制，仅在能证明原生末尾恰好是目标、且复制期间不会混入下一轮时才可用。无法确认时不省略位置碰运气。
 3. 核对[载入并回放](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L174-L190)或[恢复会话](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L241-L253)能否接手新会话，重新设置子分支获准的目录、工具、模型和强度。原生 API 返回成功尚不能证明这一步成功。重放的内容只用于核对，严禁重放操作。代理交回子会话后，客户端按 ACP 发送子首问。
-4. 实机先验证[受管 OpenCode](../../../app/backend/src/isolation/opencode/runtime.py) 的管理进程与 ACP 进程是否可以受控访问同一份私有状态，再分别核对开发项目。若不能共享或无法验证边界，保留本地重建。禁止为了命中 Fork 打开全机共用端口或把管理员目录挂给普通用户。
+4. 开发项目启动一次性回环服务，验证未登录返回 401，用本次随机口令认证并核对父会话 ID，调用后关闭服务。受管 OpenCode 使用所选回答的独立检查点，避免在管理与问答进程之间挂载宿主目录。两者均复核子会话实际历史。
 
 ## 关联与清理
 

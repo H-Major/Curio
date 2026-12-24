@@ -8,6 +8,7 @@
 | --- | --- |
 | 注册、能力声明 | [注册测试](../../../../app/backend/tests/harness_contract/test_runtime.py)和[陌生 ID 夹具](../../../../app/backend/tests/harness_contract/conftest.py)。确认新 ID 被自动收集，空目录、变序、单独启用及移除不影响历史。不要把测试 ID 放进生产 |
 | 前端表单与能力展示 | `uv run --frozen --project app/backend python app/frontend/generate_harness_index.py --check`，按影响选 [账号契约](../../../../app/frontend/tests/harnessContract/account.test.ts)、[连接编辑](../../../../app/frontend/tests/components/personalConnections.test.ts)或[模型面板](../../../../app/frontend/tests/components/harnessModels.test.ts)。接口或 Schema 变化再从 `app/backend` 运行 `uv run --frozen python src/schema.py` 并核对生成物与类型 |
+| 同 Harness 分支、旧回答定位、换模型 | [协议与账号回归](../../../../app/backend/tests/test_acp_proxy.py)。再按[实际派生验证](runtime.md#对话分支原生-fork)核对原生调用、实际输入、交付次数和删除边界 |
 | 模型、活动时钟、降级 | 从[兼容性契约](../../../../app/backend/tests/harness_contract/test_compatibility.py)选对应场景。至少能说明一次正常行为与导致本次回归的条件 |
 | 安装、版本与组件 | 按入口选[程序管理](../../../../app/backend/tests/test_account_programs.py)、[程序契约](../../../../app/backend/tests/harness_contract/test_programs.py)、[发布契约](../../../../app/backend/tests/harness_contract/test_release.py) |
 | 身份、凭据、权限、隔离、迁移或恢复 | 对应完整专项由 [check.py](../../../../scripts/check.py) 决定。覆盖换号、撤权、跨用户、无许可出口和断开后的迟到结果等适用边界。专项不能用单个样例代替 |

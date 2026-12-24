@@ -23,6 +23,8 @@ def prepare(plan):
     if program and program.node and Path(adapter).suffix in (".js", ".mjs", ".cjs"):
         plan.command.insert(0, str(program.node))
     if not plan.binding:
+        native = Path(plan.env.get("CODEX_HOME", str(Path.home() / ".codex")))
+        plan.identity_files = [native / "auth.json", native / "config.toml", binary]
         return
     # A temporary profile keeps a manual Curio selection out of the user's login.
     prior = (

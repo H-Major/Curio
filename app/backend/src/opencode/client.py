@@ -206,6 +206,7 @@ class Client:
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(),
         )
+        self.capabilities = info.agent_capabilities
         clock.progress()
         require(info.protocol_version == acp.PROTOCOL_VERSION, "OPENCODE_VERSION", 503)
         # Only delete sessions created by this client. Process generations can
@@ -215,7 +216,7 @@ class Client:
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
 
-    async def open(self):
+    def servers(self):
         servers = [
             McpServerStdio.model_validate(s)
             for s in getattr(self.runtime, "operation_servers", ())
@@ -238,6 +239,10 @@ class Client:
                     }
                 )
             )
+        return servers
+
+    async def open(self):
+        servers = self.servers()
         # On a cold Console start, built-in modes can be returned before the
         # managed configuration has loaded. Never send a prompt in that state.
         for _ in range(32):

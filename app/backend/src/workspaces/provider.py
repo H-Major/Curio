@@ -9,6 +9,7 @@ from dataclasses import replace as replace_target
 from typing import cast
 
 import db
+from acp_proxy.history import CannotResume
 from db import Fault, require, uid
 from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
@@ -664,6 +665,25 @@ class Provider(AgentProvider):
             and not item.private
         )
 
+    async def fork_at(self, ref, model, effort, *, state=None):
+        ticket = self.ticket()
+        target = ticket.targets[0]
+        if state is None or target.model != model or target.development:
+            return None
+        binding = self.bind(model)
+        ctx = Operation(
+            self.owner,
+            self.harness_id,
+            self.gateway.programs.get(self.harness_id),
+            binding.item,
+            binding.item,
+            ticket.grant.entry == "public",
+            ticket.check,
+        )
+        return await self.gateway.driver.fork(
+            ctx, binding.native, effort, ref, state, ticket
+        )
+
     async def private_prompt(self, prompt, m, e):
         sid = self.allocate(m, False, None, True)
         result = []
@@ -808,6 +828,7 @@ class Provider(AgentProvider):
             if self.demo
             else frozen,
             private=entry.private,
+            native=ticket.native if not entry.private and ticket.run else None,
         )
         order = next(self.directory.sequence)
         key, _ = self.facts(binding)
@@ -826,6 +847,8 @@ class Provider(AgentProvider):
                 self.directory.observe(
                     key, observed=True, results=turn.results, order=order
                 )
+        except CannotResume:
+            raise
         except Fault as exc:
             if self.demo:
                 raise

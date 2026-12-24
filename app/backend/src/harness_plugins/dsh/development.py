@@ -1,6 +1,7 @@
 """Select the ACP profile without applying the ordinary chat tool restrictions."""
 
 import json
+from pathlib import Path
 
 
 def prepare(plan):
@@ -8,6 +9,8 @@ def prepare(plan):
         plan.command.append(str(plan.program.script))
     plan.command += ["--profile", "acp"]
     if not plan.binding:
+        home = Path(plan.env.get("DSH_HOME") or Path.home() / ".dsh")
+        plan.identity_files = [home / ".credentials.yaml"]
         return
     from dsh_cli.profiles import OFFICIAL, Route
 

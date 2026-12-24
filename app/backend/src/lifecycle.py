@@ -358,6 +358,12 @@ def retry(d, oid):
     )
 
 
+def _finalize_branches(d, oid):
+    if finalize(d, oid):
+        return [r["id"] for r in d.rows("select id from affected")]
+    return None
+
+
 async def sweep(jobs):
     while True:
         async with jobs.gate:
@@ -376,12 +382,15 @@ async def sweep(jobs):
                 return wait
             oid = due[0]["id"]
             try:
-                removed = await jobs.db.call(finalize, oid)
+                removed = await jobs.db.call(_finalize_branches, oid)
             except Exception:  # noqa: BLE001 - keep other cleanup operations running
                 logging.getLogger(__name__).warning("Cleanup failed operation=%s", oid)
                 await jobs.db.call(retry, oid)
                 continue
-        if removed:
+        if removed is not None:
+            if history := getattr(jobs, "history", None):
+                for branch in removed:
+                    history.forget(branch)
             await jobs.store.gc_pending_blobs(jobs.db)
 
 

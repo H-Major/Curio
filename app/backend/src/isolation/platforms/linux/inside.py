@@ -167,8 +167,11 @@ async def relay(path, reader, writer):
             dest.close()
 
 
-def load(names):
+def load(names, *, volatile=False):
+    # Normal credential reads keep the 512 KiB/file limit. Optional native
+    # storage is read only at clean exit and must fit one bounded IPC frame.
     result = {}
+    room = 1792 * 1024
     for name in names:
         try:
             fd = os.open(name, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY)
@@ -176,9 +179,14 @@ def load(names):
             continue
         with os.fdopen(fd, "rb") as stream:
             s = os.fstat(fd)
-            if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size > 512 * 1024:
+            limit = room if volatile else 512 * 1024
+            if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size > limit:
                 raise ValueError()
-            result[name] = base64.b64encode(stream.read(512 * 1024)).decode()
+            data = stream.read(limit + 1)
+            if len(data) != s.st_size:
+                raise ValueError()
+            room -= len(data)
+            result[name] = base64.b64encode(data).decode()
     return result
 
 
@@ -252,7 +260,11 @@ async def run():
     for server in listeners:
         server.close()
     with contextlib.suppress(Exception):
-        await send(writer, {"exit": child.returncode, "files": load(plan["outputs"])})
+        files = load(plan["outputs"])
+        if child.returncode == 0 and plan.get("volatile"):
+            with contextlib.suppress(OSError, ValueError):
+                files = load(plan["volatile"], volatile=True)
+        await send(writer, {"exit": child.returncode, "files": files})
     writer.close()
     await writer.wait_closed()
     return child.returncode

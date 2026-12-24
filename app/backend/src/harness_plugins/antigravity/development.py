@@ -1,14 +1,16 @@
 """Use agy's normal ACP agent, including customizations."""
 
 import base64
+from pathlib import Path
 
 
 def prepare(plan):
-    plan.command += ["acp"]
-    if not plan.binding:
-        return
     from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
 
+    plan.command += ["acp"]
+    if not plan.binding:
+        plan.identity_files = [Path.home() / CLI_DIR / name for name in GOOGLE_FILES]
+        return
     if plan.binding.item.purpose == "api_key":
         plan.env["GEMINI_API_KEY"] = plan.secret
         plan.auth = "gemini-api-key"
