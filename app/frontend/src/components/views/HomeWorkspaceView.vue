@@ -29,11 +29,11 @@ const actions = inject<{
         @click="actions.openSidebar()"
       />
       <span
-        class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]"
+        class="mr-auto ml-2 truncate text-sm font-medium text-[var(--text-secondary)]"
         :title="projects.current?.title"
         >{{ projects.current?.title ?? '新聊天' }}</span
       >
-      <SidebarModeToggle class="ml-auto" />
+      <SidebarModeToggle />
       <MobileNewChatButton />
     </header>
     <FirstQuestionLayout

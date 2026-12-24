@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, inject, type Ref } from 'vue';
 import { List, ListTree } from 'lucide-vue-next';
+import WorkspaceModeToggle from './WorkspaceModeToggle.vue';
 
 const workspace = inject<{
+  isMobile: Readonly<Ref<boolean>>;
   treeMode: Readonly<Ref<boolean>>;
   toggleTreeMode: () => void;
 } | null>('workspaceActions', null);
@@ -15,27 +17,15 @@ const hint = computed(() =>
 </script>
 
 <template>
-  <button
-    v-if="workspace && treeMode !== undefined"
-    type="button"
+  <WorkspaceModeToggle
+    v-if="workspace && !workspace.isMobile.value && treeMode !== undefined"
+    :icons="[List, ListTree]"
+    :right-active="treeMode"
     role="switch"
     aria-label="树形排列"
     :aria-checked="treeMode"
     :aria-description="hint"
     :title="hint"
-    class="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full bg-[var(--bg-subtle)] p-0.5 text-[var(--text-secondary)] hover:bg-[var(--border-default)]"
     @click="workspace.toggleTreeMode"
-  >
-    <span
-      v-for="(icon, i) in [List, ListTree]"
-      :key="i"
-      aria-hidden="true"
-      class="inline-flex size-8 items-center justify-center rounded-full transition-colors max-sm:size-7"
-      :class="
-        treeMode === (i === 1) ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm' : ''
-      "
-    >
-      <component :is="icon" :size="17" :stroke-width="1.75" />
-    </span>
-  </button>
+  />
 </template>

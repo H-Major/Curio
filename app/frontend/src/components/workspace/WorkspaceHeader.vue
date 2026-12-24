@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { Columns2, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
+import WorkspaceModeToggle from './WorkspaceModeToggle.vue';
 import SidebarModeToggle from './SidebarModeToggle.vue';
 import MobileNewChatButton from './MobileNewChatButton.vue';
 import PanoramaIcon from './PanoramaIcon.vue';
@@ -90,44 +91,18 @@ function toggleViewMode() {
       </svg>
     </Button>
 
-    <!-- 页面右上角：单层 / 双层视图切换（纯图标，点击控件任意位置即切换） -->
-    <button
+    <WorkspaceModeToggle
       v-if="!isMobile"
-      type="button"
+      :icons="[Square, Columns2]"
+      :right-active="viewMode === 'dual'"
+      :test-ids="['view-mode-single', 'view-mode-dual']"
       data-testid="view-mode-toggle"
       :data-view-mode="viewMode"
       :aria-pressed="viewMode === 'dual'"
       :title="viewModeToggleLabel"
       :aria-label="viewModeToggleLabel"
-      class="view-mode-toggle inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-[var(--bg-subtle)] p-0.5 transition-colors hover:bg-[var(--border-default)]"
       @click="toggleViewMode"
-    >
-      <span
-        data-testid="view-mode-single"
-        aria-hidden="true"
-        class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
-        :class="
-          viewMode === 'single'
-            ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] shadow-sm'
-            : 'text-[var(--text-secondary)]'
-        "
-      >
-        <Square :size="16" :stroke-width="1.75" />
-      </span>
-      <span
-        data-testid="view-mode-dual"
-        aria-hidden="true"
-        class="inline-flex size-8 items-center justify-center rounded-full transition-colors"
-        :class="
-          viewMode === 'dual'
-            ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] shadow-sm'
-            : 'text-[var(--text-secondary)]'
-        "
-      >
-        <Columns2 :size="16" :stroke-width="1.75" />
-      </span>
-    </button>
-
+    />
     <SidebarModeToggle />
     <Button
       variant="ghost"

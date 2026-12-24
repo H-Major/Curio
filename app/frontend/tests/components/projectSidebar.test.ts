@@ -84,8 +84,7 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   await seedChats(1);
   const { app, router, mock } = await workspace.open();
   const projects = useProjectStore();
-  await app.get(treeMode).trigger('click');
-  expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
+  expect(app.find(treeMode).exists()).toBe(false);
   const projectButton = app.get('header [aria-label="在当前项目中新建会话"]');
   const panorama = 'header [aria-label="全景图"]';
   expect(app.get(panorama).element.nextElementSibling).toBe(projectButton.element);
@@ -105,10 +104,13 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   expect(projects.currentId).toBe('chats');
   expect(router.currentRoute.value.params.treeId).not.toBe(chat.id);
 
+  expect(app.find(treeMode).exists()).toBe(false);
   vi.stubGlobal('innerWidth', 960);
   window.dispatchEvent(new Event('resize'));
   await nextTick();
   expect(app.find(newChat).exists()).toBe(false);
+  await app.get(treeMode).trigger('click');
+  expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
 });
 
 it('MP-12 pages chats 10/20/all/10 even with projects folded and a pending draft', async () => {

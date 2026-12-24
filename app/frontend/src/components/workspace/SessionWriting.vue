@@ -100,10 +100,12 @@ defineExpose({ focus });
         :mobile="actions.isMobile.value"
         @click="actions.openSidebar()"
       />
-      <span class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]" :title="title">{{
-        title
-      }}</span>
-      <SidebarModeToggle class="ml-auto" />
+      <span
+        class="mr-auto ml-2 truncate text-sm font-medium text-[var(--text-secondary)]"
+        :title="title"
+        >{{ title }}</span
+      >
+      <SidebarModeToggle />
       <MobileNewChatButton />
     </header>
     <FirstQuestionLayout class="px-4 sm:px-6" @finish-editing="input?.el?.blur()">
