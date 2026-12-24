@@ -38,7 +38,7 @@ function changeModel(id: string) {
       <ComposerTools disabled attach-hint="预览不支持上传附件">
         <template #context>
           <span
-            class="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 tabular-nums"
+            class="inline-flex items-center gap-2 tabular-nums"
             :title="`模型上下文窗口 ${current.contextWindow} tokens，示例剩余容量 ${contextRemaining}%`"
           >
             <span
@@ -48,11 +48,12 @@ function changeModel(id: string) {
               :aria-valuenow="contextRemaining"
               :style="{ '--remaining': contextRemaining + '%' }"
             />
-            {{ current.contextWindow }} · 剩余 {{ contextRemaining }}%
+            {{ current.contextWindow }} · 剩余
+            <span class="font-medium text-[var(--status-success)]">{{ contextRemaining }}%</span>
           </span>
         </template>
         <template #quota>
-          <span class="inline-flex gap-2 tabular-nums">
+          <span class="inline-flex items-center gap-2 tabular-nums">
             示例
             <span class="font-medium text-[var(--status-success)]">{{ harness.quota }}%</span>
           </span>

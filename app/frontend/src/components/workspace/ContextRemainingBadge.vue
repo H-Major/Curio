@@ -65,29 +65,12 @@ const ringStrokeVar = computed<string>(() => {
   if (level.value === 'caution') return `var(--status-caution${suffix})`;
   return `var(--status-success${suffix})`;
 });
-
-const pillClass = computed<string>(() => {
-  if (historical.value) {
-    return 'border-[var(--border-default)]/80 bg-[var(--bg-subtle)]/45 text-[var(--text-muted)]';
-  }
-  if (level.value === 'danger') {
-    return 'border-[var(--status-danger)]/40 bg-[var(--status-danger-soft)] text-[var(--status-danger)] font-medium';
-  }
-  if (level.value === 'warning') {
-    return 'border-[var(--status-orange)]/40 bg-[var(--status-orange-soft)] text-[var(--status-orange)] font-medium';
-  }
-  if (level.value === 'caution') {
-    return 'border-[var(--status-caution)]/40 bg-[var(--status-caution-soft)] text-[var(--status-caution)] font-medium';
-  }
-  return 'border-[var(--border-default)] bg-[var(--bg-subtle)]/75 text-[var(--text-secondary)]';
-});
 </script>
 
 <template>
   <div
     v-if="level"
-    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] leading-none"
-    :class="pillClass"
+    class="inline-flex items-center gap-2 tabular-nums"
     data-testid="context-remaining-badge"
     :data-branch-id="branchId ?? ''"
     :data-level="level"
@@ -134,7 +117,11 @@ const pillClass = computed<string>(() => {
     </svg>
 
     <span>剩余容量</span>
-    <span class="tabular-nums" data-testid="context-remaining-value">
+    <span
+      :class="historical ? 'text-[var(--text-muted)]' : 'font-medium'"
+      :style="{ color: historical ? undefined : ringStrokeVar }"
+      data-testid="context-remaining-value"
+    >
       {{ roundedPercent }}%
     </span>
   </div>
