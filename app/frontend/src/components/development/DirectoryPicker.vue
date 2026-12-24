@@ -180,7 +180,7 @@ onMounted(() => load(path.value));
         v-if="valid && !reading && !creating && !selected?.entries.length"
         class="p-3 text-center text-[var(--text-muted)]"
       >
-        没有子目录，可以直接选择这里
+        没有可显示的子目录，可以直接选择这里
       </p>
     </div>
     <p class="text-xs leading-5 text-[var(--text-secondary)]">

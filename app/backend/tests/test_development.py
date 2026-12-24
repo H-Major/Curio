@@ -34,6 +34,28 @@ async def create(actor, root, headers=None, status=201):
     )
 
 
+def test_working_directory_picker_filters_before_paging(tmp_path):
+    from development.worker import listing
+
+    hidden = {".git", ".venv", ".config", "__pycache__", "node_modules"}
+    for name in hidden:
+        (tmp_path / name).mkdir()
+    (tmp_path / ".config" / "demo").mkdir()
+    tree = listing(tmp_path, 0, for_picker=False)
+    assert {item["name"] for item in tree["entries"]} == hidden
+    assert listing(tmp_path, 0, for_picker=True) == {"entries": [], "next_offset": None}
+    direct = listing(tmp_path / ".config", 0, for_picker=True)
+    assert [item["name"] for item in direct["entries"]] == ["demo"]
+
+    projects = [f"demo.{i:03}" for i in range(151)]
+    for name in projects:
+        (tmp_path / name).mkdir()
+    first = listing(tmp_path, 0, for_picker=True)
+    second = listing(tmp_path, first["next_offset"], for_picker=True)
+    assert [item["name"] for item in first["entries"] + second["entries"]] == projects
+    assert second["next_offset"] is None
+
+
 async def test_files_git_and_binding(tmp_path):
     root = tmp_path / "demo 空格"
     root.mkdir()

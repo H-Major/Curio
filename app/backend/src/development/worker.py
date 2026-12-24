@@ -51,13 +51,18 @@ def relative(name):
     return result
 
 
-def listing(path, offset, directories_only):
+def listing(path, offset, *, for_picker):
     with os.scandir(path) as items:
         rows = []
         for entry in items:
+            if for_picker and (
+                entry.name.startswith(".")
+                or entry.name in {"__pycache__", "node_modules"}
+            ):
+                continue
             try:
                 folder = entry.is_dir()
-                if not folder and (directories_only or not entry.is_file()):
+                if not folder and (for_picker or not entry.is_file()):
                     continue
                 entry.name.encode("utf-8")
                 rows.append((not folder, entry.name))
@@ -173,13 +178,15 @@ def operate(body):
             Path(child).mkdir(exist_ok=True)
             info = inspect(child)
         return dict(
-            info, parent=str(Path.cwd().parent), **listing(".", body["offset"], True)
+            info,
+            parent=str(Path.cwd().parent),
+            **listing(".", body["offset"], for_picker=True),
         )
     if op in ("status", "diff", "switch", "worktree"):
         return repository(body)
     p = relative(name)
     if op == "list":
-        return listing(p, body["offset"], False)
+        return listing(p, body["offset"], for_picker=False)
     if op == "read":
         data, revision = contents(p)
         return {"text": data.decode("utf-8"), "revision": revision}
