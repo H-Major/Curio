@@ -411,7 +411,7 @@ it('停止仅作用于本轮，等待取消时禁止重复停止和提交', asyn
   view.get<HTMLButtonElement>(send).element.click();
   await flushPromises();
   await typeQuestion(input.element, '下一问');
-  expect(view.get('.composer-text').attributes('data-value')).toBe('下一问');
+  expect(useBranchStore().getDraft(branchId)).toBe('下一问');
   view.get<HTMLButtonElement>(stop).element.click();
   const run = useRunStore().getActiveRunForBranch(branchId)!;
   mock.emitRawWsEvent({

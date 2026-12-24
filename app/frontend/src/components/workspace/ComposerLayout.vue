@@ -24,7 +24,7 @@ watch(lineProbe, (el, _, cleanup) => {
       ref="lineProbe"
       aria-hidden="true"
       class="composer-text line-probe"
-      :data-value="text.includes('\n') ? '' : text"
+      v-text="text.includes('\n') ? '' : text"
     />
     <slot />
     <div v-if="!plain" class="composer-footer">
@@ -65,10 +65,6 @@ watch(lineProbe, (el, _, cleanup) => {
   overflow: hidden;
   visibility: hidden;
   pointer-events: none;
-}
-
-.line-probe::before {
-  content: attr(data-value);
 }
 
 .stacked :slotted(.writing) {

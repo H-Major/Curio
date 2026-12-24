@@ -16,7 +16,9 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
 </script>
 
 <template>
-  <div class="composer-text writing" :data-value="draft">
+  <div class="composer-text writing">
+    <!-- WebKit 可能沿用 attr() 的旧值。直接排版草稿，零宽空格让末尾换行也占一行。 -->
+    <span aria-hidden="true" class="invisible" v-text="draft + '\u200b'" />
     <ContentSkeleton
       v-if="loading && !draft"
       shape="line"
@@ -56,17 +58,22 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
   overflow: hidden;
 }
 
-/* 镜像按真实字体、字宽与换行撑高，末尾换行也占一行。保留原生文字区的光标和滚动。 */
-.writing::after {
-  content: attr(data-value) '\200b';
-  visibility: hidden;
-}
-
 .writing :deep(textarea) {
   position: absolute;
   inset: 0;
   height: 100%;
   overscroll-behavior: contain;
+}
+
+/* 触屏滚动不占文字宽度，避免换行时滚动条挤出额外一行。 */
+@media (pointer: coarse) {
+  .writing :deep(textarea) {
+    scrollbar-width: none;
+  }
+
+  .writing :deep(textarea::-webkit-scrollbar) {
+    display: none;
+  }
 }
 
 .writing :deep(textarea)::placeholder {
