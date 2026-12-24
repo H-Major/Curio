@@ -212,7 +212,8 @@ defineExpose({
             <slot name="sidebar" :close-mobile="closeMobileDrawer" />
           </div>
 
-          <SidebarResizer v-if="!isCollapsed && !settingsOpen" />
+          <!-- 调宽热区从分割线向右延伸，避免盖住列表滚动条。 -->
+          <SidebarResizer v-if="!isCollapsed && !settingsOpen" class="translate-x-full" />
         </template>
       </aside>
     </div>

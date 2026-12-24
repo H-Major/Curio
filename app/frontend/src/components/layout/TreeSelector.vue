@@ -167,7 +167,7 @@ watch(
     </div>
     <div
       ref="viewport"
-      class="branch-tree min-h-0 flex-1 space-y-0.5 overflow-auto pb-4"
+      class="branch-tree -mr-2 min-h-0 flex-1 space-y-0.5 overflow-auto pr-2 pb-4"
       aria-label="项目和聊天"
     >
       <section v-for="p in visible" :key="p.id" :data-project-id="p.id">
@@ -305,6 +305,16 @@ watch(
 </template>
 
 <style scoped>
+.branch-tree::-webkit-scrollbar {
+  width: 3.5px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .branch-tree {
+    scrollbar-width: thin;
+  }
+}
+
 @media (hover: hover) {
   aside:not(:hover) .branch-tree::-webkit-scrollbar-thumb:horizontal,
   .branch-tree::-webkit-scrollbar-corner {
