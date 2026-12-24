@@ -412,6 +412,8 @@ class Conversation:
                     self.sid = session["sessionId"]
                     await self.select(session, effort)
             blocks = await self.prompt_blocks(prompt, images, result)
+            if self.launch.check_connection:
+                await asyncio.to_thread(self.launch.check_connection)
             self.record.live(source)
             self.record.chunk("user", prompt)
             if attempt:

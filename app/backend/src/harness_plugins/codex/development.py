@@ -4,7 +4,24 @@ import json
 import shutil
 from pathlib import Path
 
-from db import ROOT, require
+from codex_programs.paths import host_codex_home
+from db import ROOT, Fault, require
+from personal_credentials.models import NativeConnection
+from personal_credentials.safe import VaultError
+
+
+def check_subscription(home, identity):
+    """The CLI can rotate its own tokens during initialization, or change accounts."""
+    from personal_connections.local_sources import codex
+
+    try:
+        matched = home == host_codex_home() and any(
+            source.profile.purpose == "oauth" and source.profile.identity == identity
+            for source in codex()
+        )
+    except (Fault, OSError, VaultError, ValueError, AttributeError, RecursionError):
+        matched = False
+    require(matched, "LOCAL_CONNECTION_CHANGED")
 
 
 def prepare(plan):
@@ -26,7 +43,56 @@ def prepare(plan):
         native = Path(plan.env.get("CODEX_HOME", str(Path.home() / ".codex")))
         plan.identity_files = [native / "auth.json", native / "config.toml", binary]
         return
-    # A temporary profile keeps a manual Curio selection out of the user's login.
+    item = plan.binding.item
+    # Pin the selected provider even when the host has another default. ACP
+    # applies the model and reasoning effort to the new session in select().
+    for name in (
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "CODEX_API_KEY",
+        "DEFAULT_AUTH_REQUEST",
+        "MODEL_PROVIDER",
+    ):
+        plan.env.pop(name, None)
+    cfg: dict[str, object] = {
+        "cli_auth_credentials_store": "file",
+        "model_provider": "openai",
+    }
+    base_url = item.base_url
+    if isinstance(item, NativeConnection) and not plan.delegated:
+        home = host_codex_home()
+        # Leave an absent default home implicit for first-time API key users.
+        if plan.env.get("CODEX_HOME") or home.is_dir():
+            plan.env["CODEX_HOME"] = str(home)
+        if item.purpose == "oauth":
+            plan.check_connection = lambda: check_subscription(home, item.identity)
+        else:
+            # A selected environment key must not fall back to a ChatGPT
+            # subscription or a different key in the shared auth.json.
+            from isolation.codex.authorization import API
+
+            base_url = base_url or API + "/v1"
+    else:
+        temporary_profile(plan)
+        cfg["model"] = plan.model
+    if base_url:
+        cfg.update(
+            model_provider="curio",
+            model_providers={
+                "curio": {
+                    "name": item.alias,
+                    "base_url": base_url,
+                    "env_key": "CURIO_SELECTED_KEY",
+                    "wire_api": "responses",
+                }
+            },
+        )
+        plan.env["CURIO_SELECTED_KEY"] = plan.secret["OPENAI_API_KEY"]
+    plan.env["CODEX_CONFIG"] = json.dumps(cfg)
+
+
+def temporary_profile(plan):
+    """Personal connections and delegated accounts cannot share the host login."""
     prior = (
         None
         if plan.delegated
@@ -47,26 +113,4 @@ def prepare(plan):
     if prior and (prior / "config.toml").is_file():
         shutil.copyfile(prior / "config.toml", home / "config.toml")
     plan.env["CODEX_HOME"] = str(home)
-    plan.env.pop("OPENAI_API_KEY", None)
-    plan.env.pop("OPENAI_BASE_URL", None)
-    item = plan.binding.item
     plan.write("codex/auth.json", plan.secret)
-    cfg = {
-        "model": plan.model,
-        "cli_auth_credentials_store": "file",
-        "model_provider": "openai",
-    }
-    if item.base_url:
-        cfg.update(
-            model_provider="curio",
-            model_providers={
-                "curio": {
-                    "name": item.alias,
-                    "base_url": item.base_url,
-                    "env_key": "CURIO_SELECTED_KEY",
-                    "wire_api": "responses",
-                }
-            },
-        )
-        plan.env["CURIO_SELECTED_KEY"] = plan.secret["OPENAI_API_KEY"]
-    plan.env["CODEX_CONFIG"] = json.dumps(cfg)

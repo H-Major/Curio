@@ -108,6 +108,7 @@ class Launch:
         self.secret = secret
         self.model = binding.native.id if binding else None
         self.auth = None
+        self.check_connection = None
         self.fork_before = None
         self.identity_files = []
         self.internal_fork = None

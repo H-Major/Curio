@@ -1,14 +1,17 @@
 """AC-40 real account dispatcher, throwaway projects, PTY and local ACP stand-in."""
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from leased_client import accounts
 
-from db import uid
+from db import Fault, uid
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux process backend")
 
@@ -262,8 +265,6 @@ async def test_native_question_and_approval(tmp_path, monkeypatch):
                 "select execution_json from requests where result_id=?", run
             )
         )
-        import json
-
         assert json.loads(stored)["development"]["native_model"] == "chosen"
         await admin.request(
             "PUT",
@@ -372,9 +373,145 @@ async def test_delegated_profile_keeps_selected_provider_off_argv(tmp_path):
         assert not os.path.exists(profile)
 
 
-async def test_native_context_and_image_transport(tmp_path):
-    from pathlib import Path
+@pytest.fixture
+def codex_launch(tmp_path, monkeypatch):
+    from development.provider import Launch
+    from personal_connections.native_sources import scan
+    from personal_credentials import Model
+    from workspaces.provider import Binding
 
+    home = tmp_path / "native"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.setenv("OPENAI_API_KEY", "another-key")
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.setenv("MODEL_PROVIDER", "another-provider")
+    (home / "config.toml").write_text(
+        'model="original"\nmodel_reasoning_effort="low"\n'
+    )
+    tokens = {
+        "account_id": uid(),
+        "refresh_token": uid(),
+        "id_token": uid(),
+        "access_token": uid(),
+    }
+    (home / "auth.json").write_text(json.dumps({"tokens": tokens}))
+    stub = tmp_path / "codex-acp"
+    stub.touch(mode=0o700)
+    program = SimpleNamespace(acp=stub, node=None)
+
+    def launch(purpose="oauth"):
+        owner = uid()
+        sources, _ = scan(owner, "codex")
+        source = next(s for s in sources.values() if s.profile.purpose == purpose)
+        item = source.connection(owner, "codex")
+        binding = Binding(item, Model(id="chosen"), None, "test")
+        return Launch(tmp_path, "codex", program, binding, source.secret)
+
+    return launch
+
+
+@pytest.mark.parametrize("switch", [False, True])
+async def test_codex_native_session_selection(tmp_path, codex_launch, switch):
+    from development import host
+    from development.acp import Conversation
+    from harness_plugins.codex.development import prepare
+
+    launch = codex_launch()
+    home = Path(launch.env["CODEX_HOME"])
+    original = (home / "config.toml").read_bytes()
+    prepare(launch)
+    assert Path(launch.env["CODEX_HOME"]) == home
+    assert not (tmp_path / "codex").exists()
+    assert not {"OPENAI_API_KEY", "MODEL_PROVIDER"} & launch.env.keys()
+    cfg = json.loads(launch.env["CODEX_CONFIG"])
+    assert not {"model", "model_reasoning_effort"} & cfg.keys()
+    # Simulate a login change or a legitimate refresh during session startup.
+    launch.env["ACCOUNT"] = uid() if switch else ""
+    launch.program.acp.write_text(r"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+values = {"model": "original", "reasoning_effort": "low"}
+for line in sys.stdin:
+    req = json.loads(line)
+    method, args = req["method"], req["params"]
+    if method == "initialize":
+        result = {"protocolVersion": 1}
+    elif method == "session/new":
+        path = Path(os.environ["CODEX_HOME"]) / "auth.json"
+        auth = json.loads(path.read_text())
+        assert auth["tokens"]["refresh_token"]
+        auth["tokens"]["access_token"] = "renewed"
+        if os.environ["ACCOUNT"]:
+            auth["tokens"]["account_id"] = os.environ["ACCOUNT"]
+        path.write_text(json.dumps(auth))
+        result = {"sessionId": "s"}
+    elif method == "session/set_config_option":
+        values[args["configId"]] = args["value"]
+        result = {}
+    elif method == "session/prompt":
+        Path("sent").write_text(json.dumps(values))
+        update = dict(sessionUpdate="agent_message_chunk", content=dict(type="text", text="ok"))
+        print(json.dumps(dict(method="session/update", params=dict(sessionId="s", update=update))))
+        result = {"stopReason": "end_turn"}
+    else:
+        raise AssertionError(method)
+    result["configOptions"] = [dict(id=k, currentValue=v) for k, v in values.items()]
+    print(json.dumps(dict(jsonrpc="2.0", id=req["id"], result=result)), flush=True)
+""")
+    directory = await host.call("resolve", path=str(tmp_path))
+    client = Conversation(launch, directory, lambda: None, None, lambda _: None, None)
+    sent = tmp_path / "sent"
+    if switch:
+        with pytest.raises(Fault) as error:
+            await client.send("question", "high", [])
+        assert error.value.code == "LOCAL_CONNECTION_CHANGED"
+        assert not sent.exists()
+    else:
+        await client.send("question", "high", [])
+        assert json.loads(sent.read_text()) == {
+            "model": "chosen",
+            "reasoning_effort": "high",
+        }
+    assert (home / "config.toml").read_bytes() == original
+    assert (
+        json.loads((home / "auth.json").read_text())["tokens"]["access_token"]
+        == "renewed"
+    )
+
+
+@pytest.mark.parametrize("kind", ["delegated", "import", "environment"])
+def test_codex_selected_credentials(tmp_path, codex_launch, kind):
+    from dataclasses import replace
+
+    from harness_plugins.codex.development import prepare
+    from personal_credentials import Connection
+
+    launch = codex_launch("api_key" if kind == "environment" else "oauth")
+    home = Path(launch.env["CODEX_HOME"])
+    original = (home / "auth.json").read_bytes()
+    if kind == "delegated":
+        launch.delegated = 10001
+    if kind == "import":
+        item = launch.binding.item
+        fields = item.model_dump(include=set(Connection.model_fields))
+        fields["credential_ref"] = uid()
+        launch.binding = replace(launch.binding, item=Connection(**fields))
+    prepare(launch)
+    actual = Path(launch.env["CODEX_HOME"])
+    if kind == "environment":
+        assert actual == home
+        cfg = json.loads(launch.env["CODEX_CONFIG"])
+        provider = cfg["model_providers"][cfg["model_provider"]]
+        assert launch.env[provider["env_key"]] == "another-key"
+        assert "another-key" not in launch.env["CODEX_CONFIG"]
+    else:
+        assert actual != home and actual.is_relative_to(tmp_path)
+        assert json.loads((actual / "auth.json").read_text()) == launch.secret
+    assert (home / "auth.json").read_bytes() == original
+
+
+async def test_native_context_and_image_transport(tmp_path):
     from development.acp import Conversation
     from development.provider import Launch, native_history
 
