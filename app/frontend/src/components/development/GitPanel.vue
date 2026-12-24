@@ -29,7 +29,7 @@ const emit = defineEmits<{ worktree: [path: string] }>();
 const repo = shallowRef<Repository>();
 const groups = computed(() => groupChanges(repo.value?.changes ?? []));
 const folded = ref(new Set<GitScope>());
-const treesOpen = ref(false);
+const treesOpen = ref(true);
 const creating = ref(false);
 const file = shallowRef<GitFile>();
 let lastFile: HTMLElement | null = null;

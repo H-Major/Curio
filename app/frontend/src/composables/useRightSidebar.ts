@@ -39,9 +39,10 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
   });
   watch(
     () => project.value?.development?.id,
-    () => {
-      active.value = 'materials';
+    (binding) => {
+      active.value = binding ? 'git' : 'materials';
     },
+    { immediate: true },
   );
   return { active, open, project, show, change };
 }

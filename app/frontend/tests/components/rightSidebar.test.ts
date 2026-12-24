@@ -39,11 +39,17 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   const body = new DOMWrapper(document.body);
   const tabs = () => app.findAll('[role="tab"]').map((tab) => tab.text());
   const editor = 'textarea[aria-label="sample.txt"]';
+  expect(request).not.toHaveBeenCalled();
   await app.get(expand).trigger('click');
   expect(tabs()).toEqual(['文件系统', '终端', 'Git', '资料']);
-  expect(app.get('[role="tabpanel"]').text()).not.toContain(mock.state.branches['b-root'].title);
-  expect(app.get(selected).text()).toBe('资料');
-  expect(request).not.toHaveBeenCalled();
+  expect(app.get(selected).text()).toBe('Git');
+  const panel = app.get('[role="tabpanel"]');
+  await vi.waitFor(() => expect(panel.text()).toContain('当前目录'));
+  const trees = panel.findAll('button').find((button) => button.text().startsWith('工作树'))!;
+  expect(trees.attributes('aria-expanded')).toBe('true');
+  await trees.trigger('click');
+  expect(panel.text()).not.toContain('当前目录');
+  expect(request).toHaveBeenCalledTimes(1);
   await app.get(collapse).trigger('click');
   const path = '[title="打开开发工具"]';
   await app.get(path).trigger('click');
@@ -58,6 +64,7 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   await body.get('[data-testid="composer-materials-trigger"]').trigger('click');
   await flushPromises();
   expect(app.get(selected).text()).toBe('资料');
+  expect(app.get('[role="tabpanel"]').text()).not.toContain(mock.state.branches['b-root'].title);
   expect(app.findAll('[data-testid="material-list-item"]')).toHaveLength(2);
   await app.get(selected).trigger('keydown', { key: 'ArrowRight' });
   expect(app.get<HTMLTextAreaElement>(editor).element.value).toBe('unsaved');
@@ -66,6 +73,7 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   await vi.waitFor(() => expect(projects.currentId).toBe('chats'));
   await app.get(expand).trigger('click');
   expect(tabs()).toEqual(['资料']);
+  expect(app.get(selected).text()).toBe('资料');
   expect(app.find(editor).exists()).toBe(false);
 
   // 从另一个会话的项目菜单查看开发工具时，不能带入当前会话的资料。
@@ -90,7 +98,7 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   );
   await bindDirectory(projects.current!, '/workspace/other');
   await flushPromises();
-  expect(app.get(selected).text()).toBe('资料');
+  expect(app.get(selected).text()).toBe('Git');
   await app.get(path).trigger('click');
   await vi.waitFor(() => expect(app.find('[title="sample.txt"]').exists()).toBe(true));
   expect(app.find(editor).exists()).toBe(false);
