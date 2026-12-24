@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Archive,
   ChevronDown,
@@ -46,6 +46,18 @@ const visible = computed(() =>
 const menu = ref<{ id: string; x: number; y: number }>();
 const target = computed(() => visible.value.find((p) => p.id === menu.value?.id));
 const viewport = ref<HTMLElement>();
+const scrolling = ref(false);
+let hideTimer: number | undefined;
+function onScroll() {
+  if (viewport.value?.closest('[data-sidebar-drawer]')) return;
+  scrolling.value = true;
+  window.clearTimeout(hideTimer);
+  hideTimer = window.setTimeout(() => {
+    scrolling.value = false;
+  }, 400);
+}
+onBeforeUnmount(() => window.clearTimeout(hideTimer));
+
 const pending = computed(() => {
   const session = branches.activeSession;
   return session && !session.error && session.state !== 'merge' ? session.project : undefined;
@@ -167,8 +179,10 @@ watch(
     </div>
     <div
       ref="viewport"
-      class="branch-tree -mr-2 min-h-0 flex-1 space-y-0.5 overflow-auto pr-2 pb-4"
+      class="branch-tree -mr-1.5 min-h-0 flex-1 space-y-0.5 overflow-auto pr-1.5 pb-4"
+      :class="{ scrolling }"
       aria-label="项目和聊天"
+      @scroll.passive="onScroll"
     >
       <section v-for="p in visible" :key="p.id" :data-project-id="p.id">
         <div
@@ -309,21 +323,25 @@ watch(
   width: 3.5px;
 }
 
+.branch-tree:not(.scrolling)::-webkit-scrollbar-thumb,
+.branch-tree::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 @supports not selector(::-webkit-scrollbar) {
   .branch-tree {
     scrollbar-width: thin;
   }
+  .branch-tree:not(.scrolling) {
+    scrollbar-color: transparent transparent;
+  }
 }
 
-@media (hover: hover) {
-  aside:not(:hover) .branch-tree::-webkit-scrollbar-thumb:horizontal,
-  .branch-tree::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  @supports not selector(::-webkit-scrollbar-thumb) {
-    aside:not(:hover) .branch-tree {
-      scrollbar-color: transparent transparent;
-    }
-  }
+[data-sidebar-drawer] .branch-tree {
+  scrollbar-width: none;
+}
+
+[data-sidebar-drawer] .branch-tree::-webkit-scrollbar {
+  display: none;
 }
 </style>
