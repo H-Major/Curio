@@ -29,7 +29,7 @@ const emit = defineEmits<{
       @delete="emit('delete-branch', $event)"
     />
 
-    <div data-testid="sidebar-bottom-panel" class="shrink-0 p-2">
+    <div data-testid="sidebar-bottom-panel" class="shrink-0 py-2 pr-2 pl-4">
       <div data-testid="sidebar-settings-section" class="flex items-center pt-0.5">
         <SidebarAccountMenu
           v-if="auth.view?.state === 'authenticated'"

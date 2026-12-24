@@ -181,13 +181,13 @@ defineExpose({
       >
         <template v-if="!isCollapsed || visible || collapsing">
           <div
-            class="relative flex h-[var(--workspace-header-height)] shrink-0 items-center pr-2 pl-4"
+            class="relative flex h-[var(--workspace-header-height)] shrink-0 items-center pr-2 pl-6"
           >
             <Button
               v-if="visible"
               variant="ghost"
               size="icon"
-              class="absolute size-9"
+              class="absolute left-4 size-9"
               data-sidebar-pin
               title="固定侧栏"
               aria-label="固定侧栏"
@@ -195,7 +195,7 @@ defineExpose({
             >
               <Pin :size="18" :stroke-width="1.75" aria-hidden="true" />
             </Button>
-            <BrandBadge class="sidebar-brand mr-11" :class="{ 'translate-x-11': visible }" />
+            <BrandBadge class="sidebar-brand mr-11" :class="{ 'translate-x-9': visible }" />
             <button
               v-if="!visible"
               type="button"
@@ -248,7 +248,7 @@ defineExpose({
           aria-label="对话导航抽屉"
         >
           <div
-            class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-4"
+            class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
           >
             <BrandBadge />
             <button
