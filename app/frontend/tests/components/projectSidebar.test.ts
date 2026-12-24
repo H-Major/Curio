@@ -467,6 +467,8 @@ it('TAB-01/02/06 starts flat, reveals the active path on toggle and preserves th
   const path = router.currentRoute.value.fullPath;
   const rows = () => app.findAll('[id^="branch-row-"]');
   expect(app.get(treeMode).attributes('aria-checked')).toBe('false');
+  expect(app.get(treeMode).findAll('svg')).toHaveLength(1);
+  const flatIcon = app.get(treeMode).get('svg').html();
   expect(rows()).toHaveLength(6);
   expect(rows()[0].attributes('id')).toBe('branch-row-b-linear');
   expect(new Set(rows().map((row) => row.attributes('style'))).size).toBe(1);
@@ -477,6 +479,7 @@ it('TAB-01/02/06 starts flat, reveals the active path on toggle and preserves th
   await app.get(treeMode).trigger('click');
   await flushPromises();
   expect(app.get(treeMode).attributes('aria-checked')).toBe('true');
+  expect(app.get(treeMode).get('svg').html()).not.toBe(flatIcon);
   expect(app.find('#branch-row-b-linear [aria-current]').exists()).toBe(true);
   expect(app.find('[aria-label="折叠下级分支"]').exists()).toBe(true);
   await app.get(treeMode).trigger('click');

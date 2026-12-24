@@ -136,7 +136,7 @@ it('branches from the clicked earlier answer, then jumps to its bubble without d
   scroll.mockClear();
   const toggle = wrapper.get<HTMLButtonElement>('[data-testid="view-mode-toggle"]');
   expect(toggle.element.disabled).toBe(false);
-  wrapper.get<HTMLElement>('[data-testid="view-mode-dual"]').element.click();
+  toggle.element.click();
   await flushPromises();
   expect(toggle.attributes('data-view-mode')).toBe('dual');
   await vi.waitFor(() =>

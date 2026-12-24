@@ -19,8 +19,7 @@ const hint = computed(() =>
 <template>
   <WorkspaceModeToggle
     v-if="workspace && !workspace.isMobile.value && treeMode !== undefined"
-    :icons="[List, ListTree]"
-    :right-active="treeMode"
+    :icon="treeMode ? ListTree : List"
     role="switch"
     aria-label="树形排列"
     :aria-checked="treeMode"

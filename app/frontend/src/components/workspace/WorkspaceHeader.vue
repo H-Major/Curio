@@ -93,9 +93,7 @@ function toggleViewMode() {
 
     <WorkspaceModeToggle
       v-if="!isMobile"
-      :icons="[Square, Columns2]"
-      :right-active="viewMode === 'dual'"
-      :test-ids="['view-mode-single', 'view-mode-dual']"
+      :icon="viewMode === 'dual' ? Columns2 : Square"
       data-testid="view-mode-toggle"
       :data-view-mode="viewMode"
       :aria-pressed="viewMode === 'dual'"

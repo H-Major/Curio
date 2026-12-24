@@ -73,12 +73,14 @@ describe('single and dual-layer workspace view', () => {
     expect(toggleBtn.element.nextElementSibling).toBe(panoramaBtn.element);
     expect(panoramaBtn.classes()).toContain('size-9');
 
-    // 点击控件内单层图标区域也会直接切换为双层（无需精准点到双层图标）
-    await wrapper.get('[data-testid="view-mode-single"]').trigger('click');
+    expect(toggleBtn.findAll('svg')).toHaveLength(1);
+    const singleIcon = toggleBtn.get('svg').html();
+    await toggleBtn.get('svg').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual']]);
 
-    // 处于双层态时，点击控件内双层图标区域也会直接切换回单层
     await wrapper.setProps({ viewMode: 'dual' });
+    expect(toggleBtn.findAll('svg')).toHaveLength(1);
+    expect(toggleBtn.get('svg').html()).not.toBe(singleIcon);
     expect(toggleBtn.attributes('data-view-mode')).toBe('dual');
     expect(toggleBtn.attributes('aria-pressed')).toBe('true');
     expect(toggleBtn.attributes('aria-label')).not.toBe(singleLabel);
@@ -95,7 +97,7 @@ describe('single and dual-layer workspace view', () => {
       );
       expect(action.classes()).not.toContain('border');
     }
-    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await toggleBtn.trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
 
     // 窄屏不保留切换按钮的位置，返回和全景图仍可用。
@@ -178,7 +180,7 @@ describe('single and dual-layer workspace view', () => {
     expect(wrapper.find('[data-testid="branch-pane-parent"]').exists()).toBe(false);
 
     // 1. 点击右上角「双层」切换按钮，左侧展示上一层父分支，右侧展示当前子分支
-    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await waitFor(
       () =>
         wrapper.find('[data-testid="branch-pane-parent"]').exists() &&
@@ -510,7 +512,7 @@ describe('single and dual-layer workspace view', () => {
     expect(scrollIntoViewSpy).not.toHaveBeenCalled();
 
     // 2. 打开该节点后第一次切换为双层视图：左侧自动定位来源原文一次
-    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await waitFor(
       () =>
         wrapper.find('[data-testid="branch-pane-parent"]').exists() &&
@@ -525,11 +527,11 @@ describe('single and dual-layer workspace view', () => {
 
     // 3. 停留在同一节点切回单层再切回双层：不再重复触发左侧自动定位
     scrollIntoViewSpy.mockClear();
-    await wrapper.get('[data-testid="view-mode-single"]').trigger('click');
+    await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="branch-pane-parent"]').exists()).toBe(false);
 
-    await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
+    await wrapper.get('[data-testid="view-mode-toggle"]').trigger('click');
     await waitFor(() => wrapper.find('[data-testid="branch-pane-parent"]').exists());
     await new Promise((r) => setTimeout(r, 80));
     expect(scrollIntoViewSpy).not.toHaveBeenCalled();
