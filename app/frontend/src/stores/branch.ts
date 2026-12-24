@@ -544,7 +544,7 @@ export const useBranchStore = defineStore('branch', () => {
     async refresh(id) {
       const read = loadBranch(id, { setCurrent: false, silent: true, afterWrite: true });
       // A later subscription/terminal snapshot owns this branch. Let it settle
-      // before deciding whether to offer a retry for a confirmed submission.
+      // before scheduling another read for an accepted submission.
       try {
         const detail = await read;
         return snapshots.get(id)?.work ?? detail;
@@ -554,7 +554,7 @@ export const useBranchStore = defineStore('branch', () => {
         throw error;
       }
     },
-    checkDraft: async (id) => (await loadBranchDrafts(id)).status === 'ready',
+    refreshDraft: (id) => { void loadBranchDrafts(id, true); },
     accepted: acceptQuestion,
     reject: rejectCommand,
     subscribe: syncActiveSubscriptions,
@@ -1130,6 +1130,7 @@ export const useBranchStore = defineStore('branch', () => {
           return detail;
         if (detail.id !== branchId) throw new Error('对话加载异常，请重新加载');
         if (!incremental) publish(detail);
+        actions.restore(branchId);
         const shown = historicalViewByBranch.value[branchId];
         if (shown?.is_historical) versions.revalidate(branchId, shown);
         // Never reuse an older draft read across a write or subscription boundary.
@@ -1297,7 +1298,7 @@ export const useBranchStore = defineStore('branch', () => {
           return;
         }
         void submitQuestion(id).catch((err) => {
-          if (actions.commands.value[id]?.stage !== 'uncertain' && currentBranchId.value === id)
+          if (currentBranchId.value === id)
             pushToast(err instanceof Error ? err.message : '发送提问失败', { variant: 'danger' });
         });
       },
@@ -1613,9 +1614,6 @@ export const useBranchStore = defineStore('branch', () => {
     retryingByBranch,
     submittingByBranch,
     commands: actions.commands,
-    checkCommand: actions.checkCommand,
-    replayCommand: actions.replayCommand,
-    endWaiting: actions.endWaiting,
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,

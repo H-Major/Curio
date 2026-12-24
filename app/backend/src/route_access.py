@@ -129,6 +129,7 @@ declare(
     "POST /branches/{id}/children",
     "POST /requests/{id}/cancel",
     "POST /branches/{id}/questions",
+    "POST /branches/{id}/receipt",
     "POST /messages/{id}/regenerate",
     "POST /runs/{id}/retry",
     "POST /runs/{id}/cancel",

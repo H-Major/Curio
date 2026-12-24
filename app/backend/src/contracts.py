@@ -740,6 +740,20 @@ class RetryRunAccepted(Contract):
     answer_version_id: str
 
 
+class ReceiptQuery(Contract):
+    operation: Literal["questions", "children", "regenerate", "retry"]
+    close_if_missing: bool = False
+
+
+class CommandReceipt(Contract):
+    status: Literal["accepted"]
+    receipt: SubmitQuestionAccepted | CreateChildBranchAccepted | RegenerateAccepted
+
+
+class UnacceptedCommand(Contract):
+    status: Literal["missing", "closed"]
+
+
 class CancelRunRequest(Contract):
     displayed_seq: int = Field(ge=0)
 

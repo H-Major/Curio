@@ -262,6 +262,18 @@ function responses(...statuses: number[]) {
 }
 
 describe('private transport', () => {
+  it('scopes receipt resolution to the original library without exposing the key in the URL', async () => {
+    const { api, actor } = await fixture();
+    const wire = responses();
+    await api.resolveReceipt('branch', 'questions', 'original-key', true);
+    const [request] = wire.mock.calls[0];
+    expect(request.url).toBe('/branches/branch/receipt');
+    expect(request.headers.get('X-CSRF-Token')).toBe(actor.csrf_token);
+    expect(request.headers.get('X-Library-Id')).toBe('private');
+    expect(request.headers.get('Idempotency-Key')).toBe('original-key');
+    expect(JSON.parse(request.data)).toEqual({ operation: 'questions', close_if_missing: true });
+  });
+
   it('模型复检沿用连接检查时限，普通目录查询仍用短时限', async () => {
     const { api } = await fixture();
     const wire = responses();

@@ -11,6 +11,7 @@ export function hasPendingWork() {
     Object.values(branches.homeDrafts).some((draft) => draft.text) ||
     Object.values(branches.sessions).some((s) => s.text || s.composing || s.append) ||
     Object.keys(branches.commands).length ||
+    Object.keys(runs.stopping).length ||
     branches.hasPendingChildWork() ||
     Object.values(branches.questionDraftsByBranch).some(
       (draft) =>

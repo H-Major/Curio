@@ -1,3 +1,4 @@
+import { wakeCommandReads } from '@/lib/commandRecovery';
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import {
@@ -380,6 +381,16 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
         const child = intent && token ? await branches.resolveChild(bid, token) : null;
         if (stale()) return;
         if (intent && token && !child) {
+          const created = await branches.createdFromDraft(bid, token);
+          if (stale()) return;
+          if (created) {
+            const refreshed = await trees.loadTree(tid, true);
+            if (stale()) return;
+            if (refreshed.branches.some((b) => b.id === created && b.parent_branch_id === bid)) {
+              await navigation.replace(branchPath(tid, created));
+              return;
+            }
+          }
           if (external) return unavailable();
           void branches.loadChildIndex(tid);
           await navigation.replace(branchPath(tid, bid));
@@ -571,6 +582,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
         }
         return;
       }
+      wakeCommandReads();
       loadSettings();
       if (!ready) {
         void start();

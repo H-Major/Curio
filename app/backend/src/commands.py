@@ -96,15 +96,50 @@ def accepted(d, req):
     if req["operation"] == "children":
         return {"request_id": req["id"], "status": "preparing"}
     r = d.get("runs", req["result_id"])
-    return {
+    receipt = {
         "run_id": r["id"],
         "branch_id": r["branch_id"],
+        "answer_version_id": r["planned_id"],
+    }
+    if req["operation"] != "questions":
+        return receipt
+    return {
+        **receipt,
         "question_message_id": d.get("message_versions", r["question_version_id"])[
             "message_id"
         ],
         "question_version_id": r["question_version_id"],
-        "answer_version_id": r["planned_id"],
     }
+
+
+def resolve_receipt(d, branch, key, query):
+    """Serialize close-if-absent with admit. Missing alone is never a rejection."""
+    rows = d.rows("SELECT * FROM requests WHERE key=?", key)
+    if rows:
+        req = rows[0]
+        require(
+            req["parent_id"] == branch and req["operation"] == query.operation,
+            "KEY_CONFLICT",
+        )
+        if req["error_code"] == "OPERATION_CLOSED":
+            return {"status": "closed"}
+        return {"status": "accepted", "receipt": accepted(d, req)}
+    if not query.close_if_missing:
+        return {"status": "missing"}
+    # A non-digest sentinel also prevents older admit implementations from
+    # ever treating this record as a successful replay.
+    d.insert(
+        "requests",
+        id=uid(),
+        key=key,
+        operation=query.operation,
+        parent_id=branch,
+        payload_hash="closed",
+        state="failed",
+        error_code="OPERATION_CLOSED",
+        created_at=now(),
+    )
+    return {"status": "closed"}
 
 
 def request_status(d, i):
@@ -212,6 +247,8 @@ def remember_question(d, prefs, harness, choice, *, first_root=False):
 def admit(d, scheduler, op, i, data, key):
     digest = _canonical_payload(op, i, data)
     old = d.rows("select * from requests where key=?", key)
+    if old:
+        require(old[0]["error_code"] != "OPERATION_CLOSED", "OPERATION_CLOSED")
     drafts.check_targets(
         d, op, i, data, replay=bool(old and old[0]["payload_hash"] == digest)
     )

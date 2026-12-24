@@ -76,9 +76,9 @@ const generating = computed(() => !!activeRun.value && !isHistorical.value);
 const command = computed(() => branchStore.commands[props.branch.id]);
 const outgoing = computed(() => {
   const item = command.value;
-  if (!item || item.kind !== 'question') return;
+  if (!item?.text || item.kind !== 'question') return;
   // Until we have IDs, an extra turn could belong to any device. Show just
-  // the authoritative history and keep the local verification controls.
+  // the authoritative history while checking the command key separately.
   if (!item.receipt && turnCount(props.branch) > item.originalCount) return;
   if (props.branch.turns.some((t) => t.question_message_id === item.messageId)) return;
   return item;
@@ -522,9 +522,7 @@ onBeforeUnmount(() => {
             question-created-at=""
             :version="null"
             :compact="compact"
-            :delivery="
-              outgoing.receipt ? undefined : outgoing.stage === 'uncertain' ? 'uncertain' : 'sending'
-            "
+            :delivery="outgoing.receipt ? undefined : 'sending'"
             :active-run="outgoing.receipt ? runStore.runsById[outgoing.receipt.run_id] : null"
             :pane-role="paneRole"
           />

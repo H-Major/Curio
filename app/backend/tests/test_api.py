@@ -201,6 +201,49 @@ def ui(tmp_path):
         yield browser
 
 
+def test_command_receipt_races_and_scope(ui):
+    a, other = ui.root(), ui.root()
+    path = f"branches/{a}/receipt"
+    question = dict(**COMBO, question="A", tip_version_id=None)
+    query = {"operation": "questions"}
+    close = {**query, "close_if_missing": True}
+    key = uid()
+    assert ui.post(path, query, 200, key) == {"status": "missing"}
+    # Closing wins, including when its own response was dropped.
+    for body in (close, close, query):
+        assert ui.post(path, body, 200, key) == {"status": "closed"}
+    assert ui.post(f"branches/{a}/questions", question, 409, key)["code"] == "OPERATION_CLOSED"
+    assert not ui.branch(a)["turns"]
+
+    # Admission wins. A replay, lookup or late close all return the same run.
+    key = uid()
+    first = ui.post(f"branches/{a}/questions", question, key=key)
+    assert ui.post(f"branches/{a}/questions", question, key=key) == first
+    for body in (query, close):
+        assert ui.post(path, body, 200, key) == {"status": "accepted", "receipt": first}
+    assert ui.post(f"branches/{other}/receipt", close, 409, key)["code"] == "KEY_CONFLICT"
+    assert ui.post(path, {"operation": "retry"}, 409, key)["code"] == "KEY_CONFLICT"
+    assert ui.wait("runs/" + first["run_id"])["status"] == "completed"
+    assert len(ui.branch(a)["turns"]) == 1
+
+    key = uid()
+    rerun = ui.post(
+        "messages/" + first["question_message_id"] + "/regenerate",
+        {"answer_version_id": first["answer_version_id"]}, key=key,
+    )
+    assert ui.post(path, {"operation": "regenerate"}, 200, key)["receipt"] == rerun
+    ui.wait("runs/" + rerun["run_id"])
+    key = uid()
+    child = ui.post(
+        f"branches/{a}/children",
+        dict(**COMBO, question="B", revision=ui.branch(a)["revision"],
+             anchor={"kind": "answer", "message_version_id": rerun["answer_version_id"]}),
+        key=key,
+    )
+    assert ui.wait("requests/" + child["request_id"])["status"] == "ready"
+    assert ui.post(path, {"operation": "children"}, 200, key)["receipt"] == child
+
+
 def test_creation_checks_active_harness(ui):
     harness = ui.get("capabilities")["harnesses"][0]["harness_id"]
     assert harness == "fake"

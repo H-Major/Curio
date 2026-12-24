@@ -252,6 +252,7 @@ export class IdentityClient {
   async authorized<T>(
     method: string,
     operation: (headers: Headers, signal: AbortSignal) => Promise<T>,
+    managedCommand = false,
   ): Promise<T> {
     const epoch = this.lifetime;
     const activity = this.browser?.activity();
@@ -264,7 +265,7 @@ export class IdentityClient {
       try {
         const pending = operation(headers, epoch.signal);
         const result = await (__RUN_MODE__ === 'development' && method !== 'GET'
-          ? trackWrite(pending)
+          ? trackWrite(pending, managedCommand)
           : pending);
         if (epoch !== this.lifetime) stale();
         return result;

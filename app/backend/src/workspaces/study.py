@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import Header, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 
+import commands
 import contracts as c
 import drafts
 import preview
@@ -166,6 +167,14 @@ def register(router, jobs):
     async def request(id: str):
         return await db.read(jobs.request, id)
 
+    @router.post(
+        "/branches/{id}/receipt",
+        response_model=c.CommandReceipt | c.UnacceptedCommand,
+    )
+    async def receipt(id: str, body: c.ReceiptQuery, key: Key):
+        run = db.call if body.close_if_missing else db.read
+        return await run(commands.resolve_receipt, id, key, body)
+
     @router.post("/requests/{id}/cancel", response_model=c.AsyncRequestStatus)
     async def cancel_prepare(id: str):
         return await jobs.cancel_request(id)
@@ -180,21 +189,17 @@ def register(router, jobs):
             "questions", id, body.model_dump(exclude_unset=True), key
         )
 
-    async def rerun(op, i, data, key):
-        result = await jobs.submit(op, i, data, key)
-        return {k: result[k] for k in ("run_id", "branch_id", "answer_version_id")}
-
     @router.post(
         "/messages/{id}/regenerate",
         status_code=202,
         response_model=c.RegenerateAccepted,
     )
     async def regenerate(id: str, body: c.RegenerateMessageRequest, key: Key):
-        return await rerun("regenerate", id, body.model_dump(exclude_unset=True), key)
+        return await jobs.submit("regenerate", id, body.model_dump(exclude_unset=True), key)
 
     @router.post("/runs/{id}/retry", status_code=202, response_model=c.RetryRunAccepted)
     async def retry(id: str, key: Key, body: c.HarnessOverride | None = None):
-        return await rerun(
+        return await jobs.submit(
             "retry", id, body.model_dump(exclude_none=True) if body else {}, key
         )
 

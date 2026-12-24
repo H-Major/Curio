@@ -50,6 +50,8 @@ import type {
   ApprovalReplyRequest,
   ApprovalReplyResponse,
   AsyncRequestStatus,
+  CommandOperation,
+  CommandReceipt,
   AttachmentAvailability,
   AttachmentContextQuery,
   BackupRecord,
@@ -108,8 +110,10 @@ import {
 const MOCK_STORAGE_KEY = 'curio.mock.account.v2';
 
 interface IdempotencyEntry {
+  branchId: string;
+  operation: CommandOperation;
   fingerprint: string;
-  response: unknown;
+  response: CommandReceipt | null;
 }
 
 interface ActiveSimulation {
@@ -468,6 +472,7 @@ export class MockCurioServer {
     if (!key) return null;
     const existing = this.idempotencyStore.get(key);
     if (!existing) return null;
+    if (!existing.response) failure('OPERATION_CLOSED');
     if (existing.fingerprint !== fingerprint) {
       throw new ApiError(409, {
         code: 'KEY_CONFLICT',
@@ -478,10 +483,13 @@ export class MockCurioServer {
     return structuredClone(existing.response) as T;
   }
 
-  private saveIdempotency(key: string, fingerprint: string, response: unknown): void {
+  private saveIdempotency(
+    key: string, operation: CommandOperation, branchId: string,
+    fingerprint: string, response: CommandReceipt,
+  ): void {
     if (!key) return;
     this.idempotencyStore.set(key, {
-      fingerprint,
+      operation, branchId, fingerprint,
       response: structuredClone(response),
     });
   }
@@ -2217,7 +2225,7 @@ export class MockCurioServer {
         this.markTreeUsed(branchId, false, draft?.draft_id ?? null);
         const admittedAt = draft ? directory(this.state).lastActivity! : this.activityTime();
         this.saveState();
-        this.saveIdempotency(idempotencyKey, fingerprint, accepted);
+        this.saveIdempotency(idempotencyKey, 'children', branchId, fingerprint, accepted);
 
         const pending: PendingAsyncRequest = {
           treeId: tree.summary.id,
@@ -2441,6 +2449,20 @@ export class MockCurioServer {
         }
         return structuredClone(pending.status);
       },
+      resolveReceipt: async (branchId, operation, key, closeIfMissing) => {
+        if (!this.visibleBranch(branchId)) failure('NOT_FOUND');
+        const entry = this.idempotencyStore.get(key);
+        if (entry) {
+          if (entry.operation !== operation || entry.branchId !== branchId) failure('KEY_CONFLICT');
+          return entry.response
+            ? { status: 'accepted', receipt: structuredClone(entry.response) }
+            : { status: 'closed' };
+        }
+        if (!closeIfMissing) return { status: 'missing' };
+        this.idempotencyStore.set(key, { operation, branchId, fingerprint: '', response: null });
+        return { status: 'closed' };
+      },
+
       getRequest: async (requestId: string): Promise<AsyncRequestStatus> => {
         const entry = this.asyncRequests.get(requestId);
         if (!entry) {
@@ -2602,7 +2624,7 @@ export class MockCurioServer {
           question_version_id: qVerId,
           answer_version_id: aVerId,
         };
-        this.saveIdempotency(idempotencyKey, fingerprint, accepted);
+        this.saveIdempotency(idempotencyKey, 'questions', branchId, fingerprint, accepted);
         if (this.dropResponseAfterSubmitOnce) {
           this.dropResponseAfterSubmitOnce = false;
           throw new ApiError(0, {
@@ -2702,7 +2724,7 @@ export class MockCurioServer {
           branch_id: targetBranch.id,
           answer_version_id: aVerId,
         };
-        this.saveIdempotency(idempotencyKey, fingerprint, accepted);
+        this.saveIdempotency(idempotencyKey, 'regenerate', targetBranch.id, fingerprint, accepted);
         return accepted;
       },
 
@@ -2792,7 +2814,7 @@ export class MockCurioServer {
           branch_id: branch.id,
           answer_version_id: version.id,
         };
-        this.saveIdempotency(idempotencyKey, fingerprint, accepted);
+        this.saveIdempotency(idempotencyKey, 'retry', branch.id, fingerprint, accepted);
         return accepted;
       },
 

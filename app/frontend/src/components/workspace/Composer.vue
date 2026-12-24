@@ -2,7 +2,6 @@
 import { FolderCode } from 'lucide-vue-next';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import CommandFeedback from './CommandFeedback.vue';
 import {
   AlertTriangle,
   LoaderCircle,
@@ -183,7 +182,6 @@ const stopId = computed(() => {
   return id && !runStore.runsById[id] ? id : null;
 });
 const stop = computed(() => (stopId.value ? runStore.stopping[stopId.value] : undefined));
-const stopPhase = useWaitPhase(() => stop.value?.started);
 const pendingApproval = computed(() => activeRun.value?.pending_approval ?? null);
 const branchError = computed(() =>
   props.child ? props.child.error : (branchStore.branchActionError[props.branchId] ?? null),
@@ -474,7 +472,7 @@ const hasAttachmentsOrFocus = computed(
 
 const hasQuestion = computed(() => !!draft.value.trim());
 const stopping = computed(
-  () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value && !stop.value.retry),
+  () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value),
 );
 const needsDraftRetry = computed(() => {
   if (props.child) return false;
@@ -721,8 +719,7 @@ async function handleSend() {
   try {
     await branchStore.submitQuestion(branchId);
   } catch (err) {
-    if (branchStore.commands[branchId]?.stage === 'uncertain' || props.branchId !== branchId)
-      return;
+    if (props.branchId !== branchId) return;
     const message = err instanceof Error ? err.message : '发送提问失败';
     pushToast(message, { variant: 'danger' });
   } finally {
@@ -833,21 +830,6 @@ defineExpose({
           <bdi dir="ltr">{{ rightSidebar.project.value.development.path }}</bdi>
         </span>
       </button>
-      <CommandFeedback v-if="command" :action="command" />
-      <div
-        v-if="stop?.retry || (stopPhase === 'long' && stopId)"
-        role="status"
-        class="pointer-events-auto flex items-center justify-end gap-2 text-xs text-[var(--text-secondary)]"
-      >
-        <span v-if="stop?.retry">不确定是否已停止，请重试</span>
-        <Button
-          v-if="stopPhase === 'long' && stopId"
-          size="xs"
-          variant="outline"
-          @click="runStore.resyncRunSnapshot(stopId)"
-          >重新查询</Button
-        >
-      </div>
       <!-- 1. 工具审批卡片 -->
       <div v-if="pendingApproval" class="pointer-events-auto">
         <ApprovalCard
@@ -1002,9 +984,6 @@ defineExpose({
             <BranchSummarySettings />
           </details>
         </div>
-        <Button v-if="child?.requestId" size="xs" @click="branchStore.submitChild()"
-          >重新查询</Button
-        >
       </Alert>
 
       <CompressionProgress
@@ -1159,7 +1138,7 @@ defineExpose({
                 size="icon"
                 class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 :disabled="stopping || !canStop"
-                :aria-label="stopping ? '正在停止生成' : stop?.retry ? '重试停止' : '停止生成'"
+                :aria-label="stopping ? '正在停止生成' : '停止生成'"
                 :aria-busy="stopping"
                 :title="stopping ? '正在停止生成' : '停止生成'"
                 @click="handleCancelRun"
@@ -1179,22 +1158,11 @@ defineExpose({
                 data-testid="composer-send-button"
                 :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
                 :aria-busy="isSubmitting || preparingChild"
-                :aria-label="
-                  command?.stage === 'uncertain'
-                    ? '不确定是否已发送'
-                    : isSubmitting || preparingChild
-                      ? '提交中'
-                      : '发送问题'
-                "
+                :aria-label="isSubmitting || preparingChild ? '提交中' : '发送问题'"
                 :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
                 @click="handleSend"
               >
-                <AlertTriangle
-                  v-if="command?.stage === 'uncertain'"
-                  :size="17"
-                  aria-hidden="true"
-                />
-                <PulseDots v-else-if="isSubmitting || preparingChild" />
+                <PulseDots v-if="isSubmitting || preparingChild" />
                 <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
               </Button>
             </template>

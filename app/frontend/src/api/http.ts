@@ -24,6 +24,8 @@ import type {
   ApprovalReplyRequest,
   ApprovalReplyResponse,
   AsyncRequestStatus,
+  CommandOperation,
+  ReceiptResult,
   AttachmentContextQuery,
   BackupRecord,
   BranchAttachmentsResponse,
@@ -121,6 +123,9 @@ export interface CurioApiClient {
     idempotencyKey: string,
   ): Promise<CreateChildBranchAccepted>;
   getRequest(requestId: string): Promise<AsyncRequestStatus>;
+  resolveReceipt(
+    branchId: string, operation: CommandOperation, key: string, closeIfMissing: boolean,
+  ): Promise<ReceiptResult>;
 
   submitQuestion(
     branchId: string,
@@ -290,6 +295,8 @@ export class RealHttpClient implements CurioApiClient {
             response.data = payload;
             return response;
           },
+          method === 'POST' &&
+            /^\/(branches\/[^/]+\/(questions|children|receipt)|messages\/[^/]+\/regenerate|runs\/[^/]+\/(retry|cancel)|requests\/[^/]+\/cancel)$/.test(path),
         );
       },
     });
@@ -305,6 +312,7 @@ export class RealHttpClient implements CurioApiClient {
     method: string,
     requireLibrary: boolean,
     operation: (headers: Headers, signal: AbortSignal) => Promise<T>,
+    managedCommand = false,
   ): Promise<T> {
     const library = this.library;
     const signal = this.lifetime.signal;
@@ -319,7 +327,7 @@ export class RealHttpClient implements CurioApiClient {
           if (signal.aborted || (library && library !== this.library)) aborted();
           throw requestError(error);
         }
-      });
+      }, managedCommand);
       if (signal.aborted || (library && library !== this.library)) aborted();
       return result;
     } catch (error) {
@@ -589,6 +597,18 @@ export class RealHttpClient implements CurioApiClient {
 
   getRequest(requestId: string): Promise<AsyncRequestStatus> {
     return this.request(() => this.http.get(`/requests/${encodeURIComponent(requestId)}`));
+  }
+
+  resolveReceipt(
+    branchId: string, operation: CommandOperation, key: string, closeIfMissing: boolean,
+  ): Promise<ReceiptResult> {
+    return this.request(() =>
+      this.http.post(
+        `/branches/${encodeURIComponent(branchId)}/receipt`,
+        { operation, close_if_missing: closeIfMissing },
+        { headers: { 'Idempotency-Key': key } },
+      ),
+    );
   }
 
   submitQuestion(

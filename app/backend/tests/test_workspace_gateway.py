@@ -103,6 +103,8 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
                     assert error["code"] == "NOT_FOUND" and mine not in str(error)
                 for method, url, body in (
                     ("DELETE", upload, {}),
+                    ("POST", f"/branches/{branch}/receipt",
+                     {"operation": "questions", "close_if_missing": True}),
                     (
                         "POST",
                         f"/branches/{branch}/questions",

@@ -1,3 +1,4 @@
+import { pendingCommand, readForCommand, recoverSubmission, recoverStop, trackCommand } from '@/lib/commandRecovery';
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, reactive, ref } from 'vue';
 import { ApiError } from '@/api/errors';
@@ -14,6 +15,7 @@ import type {
   ChildDraftSummary,
   Compression,
   CreateChildBranchRequest,
+  CreateChildBranchAccepted,
   DraftRecord,
   ResponseVerbosity,
 } from '@/types/api';
@@ -99,7 +101,6 @@ export function useChildDrafts(deps: {
   const saved = new WeakMap<ChildSession, DraftRecord>();
   const uploadChecks = new Map<ChildSession, ReturnType<typeof setTimeout>>();
   const polling = new WeakMap<ChildSession, Promise<Created | null>>();
-  const submissions = new WeakMap<ChildSession, CreateChildBranchRequest>();
   const staged = new Map<string, { parentId: string; anchor: AnchorInput }>();
 
   function live(s: ChildSession) {
@@ -323,8 +324,15 @@ export function useChildDrafts(deps: {
     sessions.set(next.key, next);
     deps.onActivate();
     void deps.loadMaterials(next.parentBranchId, childMaterialsQuery.value);
-    if (next.requestId) void poll(next);
-    else trackRemoteUploads(next);
+    const ticket = next.draftId && pendingCommand(next.parentBranchId, next.draftId);
+    if (next.requestId) {
+      void poll(next, ticket ? ticket.key : undefined);
+    } else if (next.status !== 'preparing') {
+      if (ticket) {
+        next.idempotencyKey = ticket.key;
+        void submitChild(true);
+      } else trackRemoteUploads(next);
+    }
   }
 
   // An upload can finish in the original tab or be marked interrupted after reload.
@@ -499,7 +507,6 @@ export function useChildDrafts(deps: {
 
   function change(s: ChildSession, immediate = false) {
     s.idempotencyKey = createIdempotencyKey('child');
-    submissions.delete(s);
     s.error = null;
     if (!s.conflict) s.syncError = null;
     s.hasUnsyncedText = Boolean(s.draftId || hasChildContent(s) || queues.has(s));
@@ -532,7 +539,6 @@ export function useChildDrafts(deps: {
     if (!s || !editable(s) || s.responseVerbosity === v) return;
     s.responseVerbosity = v;
     s.idempotencyKey = createIdempotencyKey('child');
-    submissions.delete(s);
   }
 
   function toggleChildFocusAttachment(id: string, addOnly = false) {
@@ -575,7 +581,6 @@ export function useChildDrafts(deps: {
       const d = await getApiClient().getDraft(s.draftId);
       if (s !== childSession.value) return;
       hydrate(s, d);
-      submissions.delete(s);
       s.idempotencyKey = createIdempotencyKey('child');
       if (s.requestId) void poll(s);
       else trackRemoteUploads(s);
@@ -584,15 +589,28 @@ export function useChildDrafts(deps: {
     }
   }
 
-  function poll(s: ChildSession): Promise<Created | null> {
+  async function readPreparation(requestId: string) {
+    const state = await getApiClient().getRequest(requestId);
+    if (
+      state.request_id !== requestId ||
+      !['ready', 'preparing', 'failed'].includes(state.status) ||
+      (state.status === 'ready' && !state.branch_id)
+    ) throw new Error('分支状态不完整');
+    return state;
+  }
+
+  function poll(s: ChildSession, key?: string): Promise<Created | null> {
     const pending = polling.get(s);
     if (pending) return pending;
     const requestId = s.requestId!;
+    const forget = key && s.draftId
+      ? trackCommand({ operation: 'children', key }, s.parentBranchId, s.draftId)
+      : undefined;
     const job = (async () => {
       try {
         while (live(s) && s.requestId === requestId) {
-          const result = await recoverRead(
-            () => getApiClient().getRequest(requestId),
+          const result = await readForCommand(
+            () => readPreparation(requestId),
             () => live(s) && s.requestId === requestId,
           );
           if (!live(s) || s.requestId !== requestId) return null;
@@ -606,9 +624,10 @@ export function useChildDrafts(deps: {
             useSettingsStore().refreshAfterQuestion(s.harnessId, s.model, s.effort);
             const trees = useTreeStore();
             const treeId = result.tree_id ?? trees.getBranchById(s.parentBranchId)!.tree_id;
-            await recoverRead(() => trees.loadTree(treeId), () => live(s) && s.requestId === requestId);
+            await readForCommand(() => trees.loadTree(treeId), () => live(s) && s.requestId === requestId);
             if (!live(s) || s.requestId !== requestId) return null;
             const created = { treeId, branchId: result.branch_id, runId: result.run_id ?? null };
+            forget?.();
             if (s === childSession.value) childCreated.value = { ...created, requestId };
             release(s);
             void loadChildIndex(treeId);
@@ -619,6 +638,7 @@ export function useChildDrafts(deps: {
                 .catch(() => {});
             return created;
           }
+          forget?.();
           // The server has released the preparation lock. Preserve local inputs if another page edited meanwhile.
           s.requestId = null;
           try {
@@ -633,18 +653,16 @@ export function useChildDrafts(deps: {
             retryable: true,
           };
           s.idempotencyKey = createIdempotencyKey('child');
-          submissions.delete(s);
           s.stageMessage = '';
           s.compression = null;
           if (s !== childSession.value) pushToast(s.error.message, { variant: 'warning' });
         }
       } catch (e) {
         if (!live(s) || s.requestId !== requestId) return null;
+        forget?.();
+        s.requestId = null;
         s.status = 'failed';
-        s.error =
-          e instanceof ApiError
-            ? e.toPayload()
-            : { code: 'NETWORK_ERROR', message: '尚未确认分支创建结果，草稿已保留。', retryable: true };
+        s.error = e instanceof ApiError ? e.toPayload() : null;
       }
       return null;
     })().finally(() => polling.delete(s));
@@ -652,13 +670,31 @@ export function useChildDrafts(deps: {
     return job;
   }
 
-  async function submitChild() {
+  // A completed creation consumes its draft. Resolve its original ticket
+  // before the router concludes that a reloaded draft URL is unavailable.
+  async function createdFromDraft(parent: string, draft: string) {
+    const ticket = pendingCommand(parent, draft);
+    if (!ticket || [...sessions.values()].some((s) => s.draftId === draft)) return;
+    const epoch = lifetime;
+    const current = () => lifetime === epoch;
+    try {
+      const receipt = await recoverSubmission<CreateChildBranchAccepted>({
+        ...ticket, branch: parent, draft, current,
+      });
+      const result = await readForCommand(() => readPreparation(receipt.request_id), current);
+      if (current() && result.status === 'ready') return result.branch_id;
+    } catch (error) {
+      if (current() && !(error instanceof ApiError && error.code === 'OPERATION_CLOSED')) throw error;
+    }
+  }
+
+  async function submitChild(restoring = false) {
     const s = childSession.value;
     if (
       !s ||
       s.status === 'preparing' ||
       s.status === 'discarding' ||
-      s.isStale ||
+      (!restoring && s.isStale) ||
       s.conflict ||
       !s.question.trim() ||
       s.uploads.some((u) => u.state !== 'ready' || !u.attachment)
@@ -668,9 +704,15 @@ export function useChildDrafts(deps: {
     s.error = null;
     s.stageMessage = '正在整理历史对话并创建分支…';
     if (s.requestId) return poll(s);
-    let body = submissions.get(s);
+    const api = getApiClient();
+    const key = s.idempotencyKey;
+    const projects = useProjectStore();
+    const library = projects.libraryId;
+    const target = projects.developmentTarget();
+    const current = () => live(s) && s.idempotencyKey === key && projects.libraryId === library;
     try {
-      if (!body) {
+      let submit: (() => Promise<CreateChildBranchAccepted>) | undefined;
+      if (!restoring) {
         useSettingsStore().validateQuestionChoice(s);
         await flushChildDraftSync(s);
         if (!live(s) || s.syncError || !s.draftId || s.hasUnsyncedText) {
@@ -684,9 +726,10 @@ export function useChildDrafts(deps: {
         }
         const trees = useTreeStore();
         const tree = trees.treeDetailsById[trees.getBranchById(s.parentBranchId)!.tree_id];
-        body = {
+        if (!current()) return null;
+        const body: CreateChildBranchRequest = {
           revision: tree.revision,
-          ...useProjectStore().developmentTarget(),
+          ...target,
           harness_id: s.harnessId,
           anchor: { ...s.anchor },
           question: s.question.trim(),
@@ -698,16 +741,17 @@ export function useChildDrafts(deps: {
           attachment_ids: s.uploads.map((u) => u.attachment!.attachment_id),
           focus_attachment_ids: [...s.focusAttachmentIds],
         };
-        submissions.set(s, body);
+        submit = () => api.createChildBranch(s.parentBranchId, body, key);
       }
-      const accepted = await getApiClient().createChildBranch(
-        s.parentBranchId,
-        body,
-        s.idempotencyKey,
-      );
+      const accepted = await recoverSubmission<CreateChildBranchAccepted>({
+        branch: s.parentBranchId, draft: s.draftId!, operation: 'children', key,
+        current, submit, canReplay: () => !s.isStale && !s.conflict,
+      });
+      if (!current()) return null;
       s.requestId = accepted.request_id;
-      return poll(s);
+      return poll(s, key);
     } catch (e) {
+      if (!current()) return null;
       s.status = 'failed';
       s.error =
         e instanceof ApiError
@@ -717,10 +761,7 @@ export function useChildDrafts(deps: {
               message: e instanceof Error ? e.message : '创建分支失败，请重试。',
               retryable: true,
             };
-      if (s.error.code !== 'NETWORK_ERROR') {
-        submissions.delete(s);
-        s.idempotencyKey = createIdempotencyKey('child');
-      }
+      s.idempotencyKey = createIdempotencyKey('child');
       if (s.error.code === 'HISTORICAL_VERSION_READ_ONLY') s.isStale = true;
       if (s.error.code === 'DRAFT_CONFLICT' || s.conflict) report(s, e);
       if (s !== childSession.value) pushToast(s.error.message, { variant: 'warning' });
@@ -733,12 +774,26 @@ export function useChildDrafts(deps: {
     }
   }
 
+  const cancelling = new Set<string>();
   async function cancelPreparation() {
-    const id = childSession.value?.requestId;
-    if (id)
-      await getApiClient()
-        .cancelPreparation(id)
-        .catch((e) => pushToast(e.message, { variant: 'danger' }));
+    const s = childSession.value;
+    const id = s?.requestId;
+    if (!s || !id || cancelling.has(id)) return;
+    const api = getApiClient();
+    const current = () => live(s) && s.requestId === id;
+    cancelling.add(id);
+    try {
+      await recoverStop(
+        () => api.cancelPreparation(id),
+        () => readPreparation(id),
+        (result) => result.request_id === id && result.status === 'preparing' && result.can_cancel !== false,
+        current,
+      );
+    } catch (e) {
+      if (current()) pushToast(e instanceof Error ? e.message : '取消准备失败', { variant: 'danger' });
+    } finally {
+      cancelling.delete(id);
+    }
   }
 
   function refreshSources(parentId: string, drafts: DraftRecord[]) {
@@ -780,7 +835,8 @@ export function useChildDrafts(deps: {
       flushChildDraftSync,
       discardChild,
       reloadChild,
-      submitChild,
+      submitChild: () => submitChild(),
+      createdFromDraft,
       cancelPreparation,
     },
     live,

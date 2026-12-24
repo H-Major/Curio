@@ -3,14 +3,13 @@ import { ApiError } from '@/api/errors';
 let pending = 0;
 let uncertain = false;
 
-// Never retry a mutation to find out whether it succeeded. An ambiguous result
-// requires an explicit check by the developer before manually refreshing.
-export async function trackWrite<T>(request: Promise<T>): Promise<T> {
+// Commands keep the reload guard busy during reconciliation in their own stores.
+export async function trackWrite<T>(request: Promise<T>, managedCommand = false): Promise<T> {
   pending++;
   try {
     return await request;
   } catch (error) {
-    if (error instanceof ApiError && error.ambiguous) uncertain = true;
+    if (!managedCommand && error instanceof ApiError && error.ambiguous) uncertain = true;
     throw error;
   } finally {
     pending--;

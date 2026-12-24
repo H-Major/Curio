@@ -47,7 +47,7 @@ const props = withDefaults(
   defineProps<{
     branchId: string;
     questionMessageId: string;
-    delivery?: 'sending' | 'uncertain';
+    delivery?: 'sending';
     questionVersionId?: string | null;
     questionText: string;
     questionCreatedAt: string;
@@ -372,7 +372,7 @@ const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 function triggerRender(immediate = false) {
   const run = shownRun.value;
   const stop = run && runStore.stopping[run.run_id];
-  if (isStreamingRun.value && stop && !stop.retry) {
+  if (isStreamingRun.value && stop) {
     // Discard the timer but leave the exact text seen at the click in place.
     commit++;
     renderController?.dispose();
@@ -495,7 +495,7 @@ watch(
     () => shownRun.value?.run_id,
     () => shownRun.value?.seq,
     () => shownRun.value && runStore.renderEpoch[shownRun.value.run_id],
-    () => shownRun.value && runStore.stopping[shownRun.value.run_id]?.retry,
+    () => shownRun.value && runStore.stopping[shownRun.value.run_id],
     () => settingsStore.resolvedTheme,
     () => settingsStore.localPrefs.markdownTheme,
   ],
@@ -722,9 +722,6 @@ function handleSelectionCheck() {
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
       </div>
 
-      <span v-if="delivery === 'uncertain'" role="status" class="mt-1 text-xs text-[var(--text-muted)]">
-        等待确认
-      </span>
       <MessageAttachmentStrip
         v-if="effectiveQuestionFiles && effectiveQuestionFiles.attachments.length > 0"
         :attachments="effectiveQuestionFiles.attachments"

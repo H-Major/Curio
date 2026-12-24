@@ -159,19 +159,21 @@ it('LAT-09 holds the visible prefix and submission guard while late cancellation
   view.unmount();
 });
 
-it('LAT-09 retains the original sequence for explicit retries when a stop is not confirmed', async () => {
+it('LAT-09 retains the original sequence for automatic recovery when a stop is not confirmed', async () => {
   const { mock, runs, view, run, emit } = await stream();
   const cancel = vi
     .spyOn(mock.api, 'cancelRun')
     .mockRejectedValueOnce(new Error('超时'))
     .mockResolvedValueOnce({ ...run, seq: 18, status: 'cancelled', visible_status: 'cancelled' });
-  vi.spyOn(mock.api, 'getRun').mockResolvedValueOnce(run);
-  await expect(runs.cancelRun(run_id)).rejects.toThrow('超时');
-  expect(runs.stopping[run_id].retry).toBe(true);
+  const snapshot = deferred<RunSnapshot>();
+  vi.spyOn(mock.api, 'getRun').mockReturnValueOnce(snapshot.promise);
+  const pending = runs.cancelRun(run_id);
   emit();
   await vi.advanceTimersByTimeAsync(180);
-  expect(runs.displayedSeqByRunId[run_id]).toBe(16);
-  await runs.cancelRun(run_id);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  snapshot.resolve(run);
+  await pending;
+  expect(runs.stopping[run_id]).toBeUndefined();
   expect(cancel.mock.calls).toEqual([
     [run_id, { displayed_seq: 11 }],
     [run_id, { displayed_seq: 11 }],

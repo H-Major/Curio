@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setActivePinia } from 'pinia';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 import { openChild } from '../openChild';
 
 let mock: MockCurioServer;
@@ -104,7 +104,7 @@ it('BQ-05 同来源双页冲突不会自动覆盖新版，也不会升级版本�
   expect((await mock.api.getDraft(remote.draft_id)).question).toBe('最后版本');
 });
 
-it('BQ-06 响应丢失后复用请求体和幂等键，创建期间切走不抢回选择', async () => {
+it('BQ-06 响应丢失后按原键自动核实，创建期间切走不抢回选择', async () => {
   const original = mock.api.createChildBranch;
   const send = vi.spyOn(mock.api, 'createChildBranch').mockImplementationOnce(async (...args) => {
     await original(...args);
@@ -112,12 +112,12 @@ it('BQ-06 响应丢失后复用请求体和幂等键，创建期间切走不抢�
   });
   const before = useTreeStore().treeDetailsById[tree].branches.length;
   await openChild(parent, source());
-  store.updateChild({ question: '重放一次' });
-  expect(await store.submitChild()).toBeNull();
+  store.updateChild({ question: '只创建一次' });
   const retry = store.submitChild();
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
   const b = await openChild(parent, source(1));
   expect(await retry).toMatchObject({ treeId: tree });
-  expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+  expect(send).toHaveBeenCalledOnce();
   expect(store.childCreated).toBeNull();
   expect(store.childSession).toBe(b);
   expect(useTreeStore().treeDetailsById[tree].branches).toHaveLength(before + 1);
@@ -133,7 +133,13 @@ it('BQ-06 取消准备解锁原稿，不重复提交，失败后可修改再发'
   const pending = store.submitChild();
   expect(await store.submitChild()).toBeNull();
   await vi.waitFor(() => expect(a.requestId).toBeTruthy());
-  await store.cancelPreparation();
+  const actual = mock.api.cancelPreparation;
+  const cancel = vi.spyOn(mock.api, 'cancelPreparation').mockImplementationOnce(async (id) => {
+    await actual(id);
+    throw new Error('取消回执丢失');
+  });
+  await Promise.all([store.cancelPreparation(), store.cancelPreparation()]);
+  expect(cancel).toHaveBeenCalledOnce();
   expect(await pending).toBeNull();
   expect(a.error?.code).toBe('SUMMARY_CANCELLED');
   expect(a.question).toBe('准备中');
@@ -157,4 +163,21 @@ it('BQ-08 已保存且正在准备的首问刷新后只查询原请求', async (
   await pending;
   await vi.waitFor(() => expect(store.childCreated?.branchId).toBeTruthy());
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('BQ-08 刷新前服务端已消费首问草稿，按原键定位新分支', async () => {
+  await useProjectStore().refresh();
+  const draft = await openChild(parent, source());
+  store.updateChild({ question: '创建过程中刷新' });
+  const send = vi.spyOn(mock.api, 'createChildBranch');
+  const pending = store.submitChild();
+  await vi.waitFor(() => expect(draft.requestId).toBeTruthy());
+  store.resetAll();
+  await vi.waitFor(() => expect(mock.state.drafts[draft.draftId!]).toBeUndefined());
+  const result = await store.createdFromDraft(parent, draft.draftId!);
+  expect(result).toBeTruthy();
+  expect(mock.state.branches[result!].parent_branch_id).toBe(parent);
+  await pending;
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.stringify(sessionStorage)).not.toContain(draft.idempotencyKey);
 });

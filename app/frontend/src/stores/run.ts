@@ -1,3 +1,4 @@
+import { recoverStop, wakeCommandReads } from '@/lib/commandRecovery';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { shareReads } from '@/lib/inflight';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
@@ -25,7 +26,7 @@ export const useRunStore = defineStore('run', () => {
   const activeRunIdByBranch = ref<Record<string, string>>({});
   const displayedSeqByRunId = ref<Record<string, number>>({});
   const stopping = ref<
-    Record<string, { branch?: string; displayed: number; started: number; retry?: boolean }>
+    Record<string, { branch?: string; displayed: number }>
   >({});
   const cancellations = new Map<string, Promise<RunSnapshot>>();
   const locallyCancelledRunIds = ref<Record<string, boolean>>({});
@@ -481,6 +482,7 @@ export const useRunStore = defineStore('run', () => {
     if (!unsubState) {
       unsubState = ws.onStateChange((next) => {
         if (next !== 'connected') endConnection();
+        else wakeCommandReads();
         if (next === 'connected' && wsState.value !== 'reconnecting') {
           // A startup check can finish between the first HTTP snapshot and WS registration.
           const settings = useSettingsStore();
@@ -577,45 +579,56 @@ export const useRunStore = defineStore('run', () => {
     // Capture what was on screen before any reactive cancellation or flush.
     const displayed = stopping.value[runId]?.displayed ?? displayedSeqByRunId.value[runId] ?? 0;
     clearStream(runId);
-    stopping.value[runId] = { branch, displayed, started: performance.now() };
+    stopping.value[runId] = { branch, displayed };
     const intent = stopping.value[runId];
     locallyCancelledRunIds.value[runId] = true;
-    const stop = async () => {
-      let snapshot: RunSnapshot;
-      try {
-        snapshot = await getApiClient().cancelRun(runId, { displayed_seq: displayed });
-        if (snapshot.run_id !== runId || (branch && snapshot.branch_id !== branch))
-          throw new Error('停止请求返回异常，请刷新确认');
-      } catch (error) {
-        const terminal = runsById.value[runId];
-        if (terminal && !isUnfinishedStatus(terminal.visible_status) && !stopping.value[runId])
-          return terminal;
-        // No implicit second cancel. Read the actual state and allow a user
-        // retry with the original displayed sequence if it is still running.
-        if (stopping.value[runId] !== intent) throw error;
-        const latest = await getApiClient()
-          .getRun(runId)
-          .catch(() => null);
-        if (stopping.value[runId] !== intent) throw error;
-        if (
-          !latest ||
-          latest.run_id !== runId ||
-          (branch && latest.branch_id !== branch) ||
-          ['queued', 'running'].includes(latest.visible_status)
-        ) {
-          if (latest?.run_id === runId && (!branch || latest.branch_id === branch))
-            applyRunSnapshot(latest);
-          intent.retry = true;
-          throw error;
-        }
-        snapshot = latest;
-      }
-      if (stopping.value[runId] !== intent) return snapshot;
-      applyRunSnapshot(snapshot);
-      settleStop(runId, snapshot.visible_status, true);
-      if (!isUnfinishedStatus(snapshot.visible_status))
-        void branchRefreshHook?.(snapshot.branch_id);
+    const api = getApiClient();
+    const projects = useProjectStore();
+    const library = projects.libraryId;
+    const current = () =>
+      device.live() && projects.libraryId === library && stopping.value[runId] === intent;
+    const checked = (snapshot: RunSnapshot) => {
+      if (snapshot.run_id !== runId || (branch && snapshot.branch_id !== branch))
+        throw new Error('任务状态不匹配');
       return snapshot;
+    };
+    const stop = async () => {
+      try {
+        const result = await recoverStop(
+          async () => checked(await api.cancelRun(runId, { displayed_seq: displayed })),
+          async () => checked(await api.getRun(runId)),
+          (state) => {
+            const known = runsById.value[runId];
+            return (!known || isUnfinishedStatus(known.visible_status)) &&
+              known?.visible_status !== 'cancelling' &&
+              ['queued', 'running'].includes(state.visible_status);
+          },
+          current,
+        );
+        if (!current()) return runsById.value[runId] ?? result;
+        applyRunSnapshot(result);
+        const snapshot = runsById.value[runId] ?? result;
+        if (['queued', 'running'].includes(snapshot.visible_status)) {
+          // The server still shows the active task. Restore normal controls.
+          delete stopping.value[runId];
+          delete locallyCancelledRunIds.value[runId];
+        } else {
+          settleStop(runId, snapshot.visible_status, true);
+          if (!isUnfinishedStatus(snapshot.visible_status)) void branchRefreshHook?.(snapshot.branch_id);
+        }
+        return snapshot;
+      } catch (error) {
+        const latest = runsById.value[runId];
+        if (latest && !isUnfinishedStatus(latest.visible_status)) {
+          settleStop(runId, latest.visible_status, true);
+          return latest;
+        }
+        if (current()) {
+          delete stopping.value[runId];
+          delete locallyCancelledRunIds.value[runId];
+        }
+        throw error;
+      }
     };
     const request = stop().finally(() => {
       if (cancellations.get(runId) === request) cancellations.delete(runId);

@@ -146,15 +146,17 @@ it('protects hidden drafts, local uploads, pending requests and both visible run
   expect(hasPendingWork()).toBe(false);
   branches.commands.hidden = {
     kind: 'question',
-    stage: 'uncertain',
+    stage: 'sending',
     library: 'test',
     branch: 'hidden',
     key: 'k',
     originalCount: 0,
-    started: 0,
   };
   expect(hasPendingWork()).toBe(true);
   delete branches.commands.hidden;
+  runs.stopping.pending = { displayed: 0 };
+  expect(hasPendingWork()).toBe(true);
+  delete runs.stopping.pending;
   branches.currentBranchId = 'a';
   branches.secondaryBranchId = 'b';
   for (const id of ['a', 'b']) {

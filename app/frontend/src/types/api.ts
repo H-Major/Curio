@@ -632,6 +632,12 @@ export interface CreateChildBranchAccepted {
   status: 'preparing';
 }
 
+export type CommandOperation = 'questions' | 'children' | 'regenerate' | 'retry';
+export type CommandReceipt = SubmitQuestionAccepted | RegenerateAccepted | CreateChildBranchAccepted;
+export type ReceiptResult =
+  | { status: 'accepted'; receipt: CommandReceipt }
+  | { status: 'missing' | 'closed' };
+
 export interface AsyncRequestStatus {
   can_cancel?: boolean;
   compression?: Compression | null;

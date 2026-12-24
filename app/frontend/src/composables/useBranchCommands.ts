@@ -2,7 +2,8 @@ import { turnCount, versionsOf } from '@/engine/branchSync';
 import { ref, watch } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
-import { ApiError } from '@/api/errors';
+import { pendingCommand, readForCommand, recoverSubmission } from '@/lib/commandRecovery';
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useProjectStore } from '@/stores/project';
 import { useRunStore } from '@/stores/run';
 import type {
@@ -24,21 +25,18 @@ export interface BranchCommand {
   branch: string;
   library: string;
   key: string;
-  started: number;
   messageId?: string;
   text?: string;
   originalCount: number;
-  stage: 'saving' | 'sending' | 'uncertain' | 'checking' | 'accepted' | 'syncFailed';
+  stage: 'saving' | 'sending' | 'accepted';
   receipt?: Receipt;
-  checked?: boolean;
-  error?: string;
 }
 
 interface Bindings {
   detail: (id: string) => BranchDetail | undefined;
   blocked: (id: string) => boolean;
   refresh: (id: string) => Promise<BranchDetail>;
-  checkDraft: (id: string) => Promise<boolean>;
+  refreshDraft: (id: string) => void;
   accepted: (id: string, body: SubmitQuestionRequest) => void;
   reject: (id: string, error: unknown, question: boolean) => void;
   subscribe: (ids: string[]) => void;
@@ -56,29 +54,18 @@ function matches(detail: BranchDetail | undefined, receipt: Receipt) {
   );
 }
 
-function ambiguous(error: unknown) {
-  return (
-    !(error instanceof ApiError) ||
-    error.ambiguous ||
-    !error.status ||
-    error.code === 'NETWORK_ERROR' ||
-    error.code === 'UNKNOWN_ERROR'
-  );
-}
-
-// Write once, then read. Retrying a read can never re-enter the write stage.
-// Only the in-memory original byte-equivalent request may be replayed explicitly.
 export function useBranchCommands(bindings: Bindings) {
   const commands = ref<Record<string, BranchCommand>>({});
-  const requests = new Map<string, Request>();
+  const device = useDevicePreferences();
   const submittingByBranch = ref<Record<string, 'sending' | 'accepted'>>({});
   const retryingByBranch = ref<Record<string, boolean>>({});
 
   function current(c: BranchCommand) {
-    return commands.value[c.branch] === c && c.library === useProjectStore().libraryId;
+    return (
+      device.live() && commands.value[c.branch] === c && c.library === useProjectStore().libraryId
+    );
   }
   function remove(id: string) {
-    requests.delete(id);
     delete commands.value[id];
     delete submittingByBranch.value[id];
     delete retryingByBranch.value[id];
@@ -104,7 +91,6 @@ export function useBranchCommands(bindings: Bindings) {
       stage: 'saving',
       key: createIdempotencyKey(kind),
       originalCount: turnCount(detail),
-      started: performance.now(),
       text,
       messageId,
       kind,
@@ -135,13 +121,12 @@ export function useBranchCommands(bindings: Bindings) {
     },
   );
 
-  async function syncAccepted(c: BranchCommand) {
+  async function syncAccepted(c: BranchCommand, restored: boolean) {
     const receipt = c.receipt;
     if (!receipt || !current(c)) return;
     const id = c.branch;
     const runs = useRunStore();
     c.stage = 'accepted';
-    c.error = undefined;
     const ready = () => {
       const run = runs.runsById[receipt.run_id];
       return (
@@ -151,63 +136,98 @@ export function useBranchCommands(bindings: Bindings) {
       );
     };
     const hasTurn = () => matches(bindings.detail(id), receipt);
+    // After admission retry only the missing reads. Either may be satisfied
+    // by a subscription while the other is still in flight.
     const tasks: Promise<unknown>[] = [];
-    if (!hasTurn()) tasks.push(bindings.refresh(id));
-    if (!ready()) tasks.push(runs.registerNewRun(receipt.run_id, receipt, c.messageId));
+    if (!hasTurn())
+      tasks.push(
+        readForCommand(
+          async () => {
+            const detail = await bindings.refresh(id);
+            // A fresh page may exclude a much older turn restored from tab storage.
+            // For a live submission a pre-write snapshot is not a successful sync.
+            if (
+              !restored &&
+              !hasTurn() &&
+              !matches(detail, receipt) &&
+              turnCount(detail) <= c.originalCount
+            )
+              throw new Error('对话尚未同步');
+          },
+          () => current(c) && !hasTurn(),
+        ),
+      );
+    if (!ready())
+      tasks.push(
+        readForCommand(
+          () => runs.registerNewRun(receipt.run_id, receipt, c.messageId),
+          () => current(c) && !ready(),
+        ),
+      );
     await Promise.allSettled(tasks);
-    if (!current(c)) return;
-    if (confirmed(c)) {
-      remove(id);
-    } else {
-      c.stage = 'syncFailed';
-      c.error = '回答同步失败';
-    }
+    if (current(c)) remove(id);
   }
 
-  async function send(c: BranchCommand, request: Request) {
+  async function send(c: BranchCommand, request?: Request) {
     const api = getApiClient();
     const id = c.branch;
     if (!current(c)) return;
-    if (navigator.onLine === false) throw new Error('当前离线，恢复网络后请重新操作');
-    requests.set(id, request);
     c.stage = 'sending';
     let receipt: Receipt;
     try {
-      if (request.kind === 'question') receipt = await api.submitQuestion(id, request.body, c.key);
-      else if (request.kind === 'regenerate')
-        receipt = await api.regenerateMessage(request.target, request.body, c.key);
-      else receipt = await api.retryRun(request.target, c.key, request.developmentId);
-      if (!current(c)) return;
-      if (
-        receipt?.branch_id !== id ||
-        !receipt.run_id ||
-        !receipt.answer_version_id ||
-        (request.kind === 'question' &&
-          (!receipt.question_message_id || !receipt.question_version_id))
-      ) {
-        throw new Error('服务器返回不完整，请重试');
-      }
+      receipt = await recoverSubmission<Receipt>({
+        operation: c.kind === 'question' ? 'questions' : c.kind,
+        branch: id,
+        key: c.key,
+        current: () => current(c),
+        canReplay: () => !bindings.blocked(id) && !useRunStore().getActiveRunForBranch(id),
+        submit:
+          request &&
+          (() => {
+            if (request.kind === 'question') return api.submitQuestion(id, request.body, c.key);
+            if (request.kind === 'regenerate')
+              return api.regenerateMessage(request.target, request.body, c.key);
+            return api.retryRun(request.target, c.key, request.developmentId);
+          }),
+      });
     } catch (error) {
       if (!current(c)) return;
-      if (ambiguous(error)) {
-        c.stage = 'uncertain';
-        c.checked = false;
-        c.error = undefined;
-      } else {
-        remove(id);
-        bindings.reject(id, error, c.kind === 'question');
-      }
-      throw error;
+      remove(id);
+      bindings.reject(id, error, c.kind === 'question');
+      if (request) throw error;
+      if (c.kind === 'question') bindings.refreshDraft(id);
+      return;
     }
-
+    if (!current(c)) return;
     c.receipt = receipt;
     c.messageId ??= receipt.question_message_id;
-    if (request.kind === 'question') {
+    if (c.kind === 'question') {
       submittingByBranch.value[id] = 'accepted';
-      bindings.accepted(id, request.body);
+      if (request?.kind === 'question') bindings.accepted(id, request.body);
+      else bindings.refreshDraft(id);
     }
     bindings.subscribe([id]);
-    await syncAccepted(c);
+    await syncAccepted(c, !request);
+  }
+
+  // A reloaded tab has no original body. It may find a running task already
+  // on screen, so it must not go through begin() or create another bubble.
+  function restore(id: string) {
+    if (commands.value[id]) return;
+    const ticket = pendingCommand(id);
+    if (!ticket || ticket.operation === 'children') return;
+    const kind = ticket.operation === 'questions' ? 'question' : ticket.operation;
+    commands.value[id] = {
+      branch: id,
+      kind,
+      library: useProjectStore().libraryId,
+      key: ticket.key,
+      originalCount: turnCount(bindings.detail(id)),
+      stage: 'sending',
+    };
+    if (kind === 'question') submittingByBranch.value[id] = 'sending';
+    else retryingByBranch.value[id] = true;
+    void send(commands.value[id]);
   }
 
   async function question(id: string, text: string, prepare: () => Promise<SubmitQuestionRequest>) {
@@ -242,42 +262,6 @@ export function useBranchCommands(bindings: Bindings) {
       });
   }
 
-  async function checkCommand(id: string) {
-    const c = commands.value[id];
-    if (!c || !current(c)) return;
-    if (c.stage === 'syncFailed') return syncAccepted(c);
-    if (c.stage !== 'uncertain') return;
-    c.stage = 'checking';
-    c.checked = false;
-    try {
-      await bindings.refresh(id);
-      if (!current(c)) return;
-      if (!(await bindings.checkDraft(id))) throw new Error('草稿状态刷新失败');
-      // Without an accepted id we cannot infer ownership from new turns, text
-      // equality, or a consumed draft. Never issue another POST from here.
-      c.checked = true;
-      c.error = undefined;
-    } catch (error) {
-      c.error = error instanceof Error ? error.message : '刷新失败';
-    } finally {
-      if (current(c)) c.stage = 'uncertain';
-    }
-  }
-
-  async function replayCommand(id: string) {
-    const c = commands.value[id];
-    const request = requests.get(id);
-    if (!request || c?.stage !== 'uncertain' || !c.checked || !current(c) || bindings.blocked(id))
-      return;
-    c.started = performance.now();
-    await send(c, request);
-  }
-  async function endWaiting(id: string) {
-    const c = commands.value[id];
-    if (c?.stage !== 'uncertain' || !c.checked || !current(c)) return;
-    remove(id);
-    if (c.kind === 'question') await bindings.checkDraft(id);
-  }
   return {
     commands,
     submittingByBranch,
@@ -285,9 +269,7 @@ export function useBranchCommands(bindings: Bindings) {
     question,
     regenerate,
     retry,
-    checkCommand,
-    replayCommand,
-    endWaiting,
+    restore,
     reset,
     remove,
   };

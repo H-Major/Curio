@@ -2,7 +2,6 @@ import { workspacePinia } from '../workspaceAccount';
 import { openChild } from '../openChild';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia } from 'pinia';
-import { ApiError } from '@/api/errors';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import { DEFAULT_MAX_FILE_BYTES } from '@/engine/attachmentRules';
@@ -329,18 +328,10 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(branchStore.getDraft(bid)).toBe('本地未同步的新输入 [失败]');
     expect(branchStore.getQuestionDraft(bid).draftRevision).toBe(mock.state.drafts[draftId].draft_revision);
 
-    // 4. 发送响应丢失：同幂等键重放仅创建一个问题
+    // 4. 丢失附件提问的回执时，回查不再次消费已绑定的附件。
     await useSettingsStore().setSearchEnabled(false);
     mock.dropNextSubmitResponseAfterAccept();
-    await expect(branchStore.submitQuestion(bid)).rejects.toBeInstanceOf(ApiError);
-    expect(mock.state.branches[bid].turns).toHaveLength(1);
-    // 普通发送受保护，核对后才可按原请求重放。
-    const key = branchStore.commands[bid].key;
     await branchStore.submitQuestion(bid);
-    expect(branchStore.commands[bid].stage).toBe('uncertain');
-    await branchStore.checkCommand(bid);
-    expect(branchStore.commands[bid]).toMatchObject({ checked: true, key });
-    await branchStore.replayCommand(bid);
     expect(branchStore.commands[bid]).toBeUndefined();
     expect(mock.state.branches[bid].turns).toHaveLength(1);
     const turn = mock.state.branches[bid].turns[0];
@@ -349,7 +340,13 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     await waitUntil(() => mock.state.branches[bid].last_visible_status === 'failed');
     const failedRunId = mock.state.versions[turn.active_answer_version_id!].run_id!;
     await useSettingsStore().setSearchEnabled(true);
+    const retry = mock.api.retryRun;
+    const resent = vi.spyOn(mock.api, 'retryRun').mockImplementationOnce(async (...args) => {
+      await retry(...args);
+      throw new Error('原样重试回执丢失');
+    });
     await branchStore.retryRun(bid, failedRunId);
+    expect(resent).toHaveBeenCalledTimes(1);
     await waitUntil(() => mock.state.branches[bid].last_visible_status === 'completed');
 
     const refreshed = await mock.api.getBranch(bid);
