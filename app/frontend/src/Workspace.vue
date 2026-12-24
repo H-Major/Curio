@@ -37,7 +37,7 @@ import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
-import type { Notice } from '@/api/development';
+import type { Notice } from '@/lib/development';
 import { interruptedRead } from '@/lib/readRecovery';
 import type { WorkspaceReads } from '@/api/transport';
 
@@ -67,7 +67,7 @@ async function chooseDirectory(path: string | null) {
     busy.value = true;
     directoryError.value = undefined;
     try {
-      const { bindDirectory } = await import('@/api/development');
+      const { bindDirectory } = await import('@/lib/development');
       await bindDirectory(target, path);
       if (editingProject.value?.id === target.id) editingProject.value = undefined;
     } catch (e) {

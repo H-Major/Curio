@@ -12,14 +12,14 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { Plus, Square, RefreshCw } from 'lucide-vue-next';
-import { ApiError } from '@/api/errors';
+import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
 import { useLatestRead } from '@/composables/useLatestRead';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
 import Button from '@/components/ui/Button.vue';
 import type { Project } from '@/types/api';
-import { start, io, request, problem, type Notice, type Program } from '@/api/development';
+import { start, io, request, problem, type Notice, type Program } from '@/lib/development';
 
 const props = defineProps<{ project: Project }>();
 const canStart = computed(() => props.project.state === 'active' && !!props.project.development);
@@ -35,11 +35,16 @@ const busy = ref(false);
 let cursor = 0;
 let ended = false;
 const screen = ref<HTMLElement>();
+const tokens = getComputedStyle(document.documentElement);
 const terminal = new Terminal({
   fontSize: 14,
   cursorBlink: true,
   scrollback: 6000,
-  theme: { background: '#10141c', foreground: '#e3e9f2', cursor: '#9ecbff' },
+  theme: {
+    background: tokens.getPropertyValue('--terminal-background').trim(),
+    foreground: tokens.getPropertyValue('--terminal-foreground').trim(),
+    cursor: tokens.getPropertyValue('--terminal-cursor').trim(),
+  },
 });
 const fit = new FitAddon();
 terminal.loadAddon(fit);
@@ -248,7 +253,7 @@ onBeforeUnmount(() => {
       {{ selected.path }}
     </p>
     <ActionNotice :notice="error" />
-    <div class="relative min-h-0 flex-1 rounded-lg bg-[#10141c] p-2">
+    <div class="relative min-h-0 flex-1 rounded-lg bg-[var(--terminal-background)] p-2">
       <div ref="screen" class="h-full w-full overflow-hidden" />
       <button
         v-if="canStart && !id && !busy && !listing"

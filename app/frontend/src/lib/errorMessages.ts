@@ -215,3 +215,36 @@ export function formatErrorDisplay(payload: ApiErrorPayload | null | undefined):
   if (!payload) return '';
   return payload.message || DEFAULT_ERROR_MESSAGES[payload.code] || DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR;
 }
+
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly code: ApiErrorCode;
+  public readonly retryable: boolean;
+  public readonly details?: Record<string, unknown>;
+
+  constructor(
+    status: number,
+    payload: ApiErrorPayload,
+    public readonly ambiguous = false,
+  ) {
+    super(
+      payload.message ||
+        DEFAULT_ERROR_MESSAGES[payload.code] ||
+        DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR,
+    );
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = payload.code;
+    this.retryable = payload.retryable;
+    this.details = payload.details;
+  }
+
+  toPayload(): ApiErrorPayload {
+    return {
+      code: this.code,
+      message: this.message,
+      retryable: this.retryable,
+      details: this.details,
+    };
+  }
+}

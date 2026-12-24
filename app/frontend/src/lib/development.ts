@@ -1,5 +1,5 @@
 import { interruptedRead } from '@/lib/readRecovery';
-import { getApiClient } from './transport';
+import { getApiClient } from '@/api/transport';
 import type { Project, WorkingDirectory } from '@/types/api';
 import { generateUuid } from '@/lib/utils';
 import { useProjectStore } from '@/stores/project';

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Notice } from '@/api/development';
+import type { Notice } from '@/lib/development';
 
 defineProps<{ notice?: Notice }>();
 </script>

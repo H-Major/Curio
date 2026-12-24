@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 import { ChevronRight, Terminal } from 'lucide-vue-next';
-import { request, problem, type Events, type Question, type Notice } from '@/api/development';
-import { ApiError } from '@/api/errors';
+import { request, problem, type Events, type Question, type Notice } from '@/lib/development';
+import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';

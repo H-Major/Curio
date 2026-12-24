@@ -8,7 +8,7 @@ import { interruptedRead } from '@/lib/readRecovery';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
-import { files, problem, type Notice, type Repository } from '@/api/development';
+import { files, problem, type Notice, type Repository } from '@/lib/development';
 
 const props = defineProps<{ project: Project; dirty: boolean }>();
 const emit = defineEmits<{ worktree: [path: string] }>();

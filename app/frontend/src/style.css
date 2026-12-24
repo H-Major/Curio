@@ -8,6 +8,9 @@
 
 :root {
   color-scheme: light;
+  --terminal-background: #10141c;
+  --terminal-foreground: #e3e9f2;
+  --terminal-cursor: #9ecbff;
 
   /* 色彩语义 Token - 浅色模式 */
   --bg-canvas: #ffffff;

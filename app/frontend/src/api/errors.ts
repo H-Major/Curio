@@ -1,42 +1,9 @@
-import { DEFAULT_ERROR_MESSAGES, formatErrorDisplay } from '@/lib/errorMessages';
+import { ApiError, DEFAULT_ERROR_MESSAGES, formatErrorDisplay } from '@/lib/errorMessages';
 import type { ApiErrorCode, ApiErrorPayload } from '@/types/api';
 
-export { DEFAULT_ERROR_MESSAGES, formatErrorDisplay };
+export { ApiError, DEFAULT_ERROR_MESSAGES, formatErrorDisplay };
 
 const KNOWN_CODES: ReadonlySet<string> = new Set(Object.keys(DEFAULT_ERROR_MESSAGES));
-
-export class ApiError extends Error {
-  public readonly status: number;
-  public readonly code: ApiErrorCode;
-  public readonly retryable: boolean;
-  public readonly details?: Record<string, unknown>;
-
-  constructor(
-    status: number,
-    payload: ApiErrorPayload,
-    public readonly ambiguous = false,
-  ) {
-    super(
-      payload.message ||
-        DEFAULT_ERROR_MESSAGES[payload.code] ||
-        DEFAULT_ERROR_MESSAGES.UNKNOWN_ERROR,
-    );
-    this.name = 'ApiError';
-    this.status = status;
-    this.code = payload.code;
-    this.retryable = payload.retryable;
-    this.details = payload.details;
-  }
-
-  toPayload(): ApiErrorPayload {
-    return {
-      code: this.code,
-      message: this.message,
-      retryable: this.retryable,
-      details: this.details,
-    };
-  }
-}
 
 export function normalizeErrorCode(rawCode: unknown, status?: number): ApiErrorCode {
   if (typeof rawCode === 'string' && KNOWN_CODES.has(rawCode)) {

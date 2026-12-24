@@ -4,7 +4,7 @@ import { Folder, FolderOpen, FileCode, ChevronDown, ChevronRight } from 'lucide-
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { useLatestRead } from '@/composables/useLatestRead';
-import { files, problem, type Listing } from '@/api/development';
+import { files, problem, type Listing } from '@/lib/development';
 import type { Project } from '@/types/api';
 
 const props = defineProps<{ project: Project; path: string; current: string; version: number }>();

@@ -3,7 +3,6 @@ import { FolderCode } from 'lucide-vue-next';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { useProjectStore } from '@/stores/project';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { ApiError } from '@/api/errors';
 import CommandFeedback from './CommandFeedback.vue';
 import {
   AlertTriangle,
@@ -35,7 +34,7 @@ import {
 } from '@/composables/useConnectionSettings';
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
-import { formatErrorDisplay } from '@/lib/errorMessages';
+import { ApiError, formatErrorDisplay } from '@/lib/errorMessages';
 import ComposerOptions from './ComposerOptions.vue';
 import ModelRecovery from './ModelRecovery.vue';
 import CompressionProgress from './CompressionProgress.vue';

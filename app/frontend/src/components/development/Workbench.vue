@@ -6,7 +6,7 @@ import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import type { Project } from '@/types/api';
 import ActionNotice from './ActionNotice.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
-import { bindDirectory, problem, type Notice } from '@/api/development';
+import { bindDirectory, problem, type Notice } from '@/lib/development';
 
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ close: []; directory: [] }>();
