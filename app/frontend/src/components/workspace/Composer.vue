@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { FolderCode } from 'lucide-vue-next';
-import { useCatalogActions } from '@/composables/useCatalogActions';
-import { useProjectStore } from '@/stores/project';
+import { useRightSidebar } from '@/composables/useRightSidebar';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import CommandFeedback from './CommandFeedback.vue';
 import {
@@ -75,8 +74,7 @@ const emit = defineEmits<{
 
 const settingsStore = useSettingsStore();
 const branchStore = useBranchStore();
-const projectStore = useProjectStore();
-const projectActions = useCatalogActions();
+const rightSidebar = useRightSidebar();
 const runStore = useRunStore();
 const home = computed<HomeDraft | undefined>(() =>
   props.homeProjectId ? (branchStore.homeDrafts[props.homeProjectId] ?? { text: '' }) : undefined,
@@ -824,15 +822,16 @@ defineExpose({
       style="max-width: var(--reading-max-width)"
     >
       <button
-        v-if="projectStore.current?.development"
+        v-if="rightSidebar?.project.value?.development"
         type="button"
         title="打开开发工具"
         class="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
-        @click="projectActions?.project('tools', projectStore.current)"
+        @click="rightSidebar.show('files')"
       >
-        <FolderCode :size="15" class="shrink-0" /><span dir="rtl" class="truncate text-left">{{
-          projectStore.current.development.path
-        }}</span>
+        <FolderCode :size="15" class="shrink-0" />
+        <span dir="rtl" class="truncate text-left">
+          <bdi dir="ltr">{{ rightSidebar.project.value.development.path }}</bdi>
+        </span>
       </button>
       <CommandFeedback v-if="command" :action="command" />
       <div

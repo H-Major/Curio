@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 
 interface Props {
   open: boolean;
+  inline?: boolean;
+  overlayClass?: string;
+  closeLabel?: string;
+  preventEscape?: boolean;
   side?: 'left' | 'right';
   title?: string;
   description?: string;
@@ -16,6 +20,8 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   side: 'right',
+  overlayClass: 'z-40',
+  closeLabel: '关闭抽屉',
   title: '',
   description: '',
   preventClose: false,
@@ -37,7 +43,8 @@ function requestClose() {
 
 const layer = ref<HTMLElement>();
 function handleKeydown(event: KeyboardEvent) {
-  if (!props.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (props.preventEscape || event.defaultPrevented || event.isComposing || event.keyCode === 229)
+    return;
   const layers = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
   if (layers[layers.length - 1] !== layer.value) return;
   if (event.key === 'Escape') {
@@ -46,36 +53,65 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => {
-  window.addEventListener('keydown', handleKeydown);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown);
-});
+watch(
+  [layer, () => props.inline],
+  ([el, inline], _, cleanup) => {
+    if (!el || inline) return;
+    const trigger = document.activeElement;
+    const previous = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+    ]
+      .filter((item) => item !== el)
+      .at(-1);
+    if (previous) previous.inert = true;
+    el.focus({ preventScroll: true });
+    window.addEventListener('keydown', handleKeydown);
+    cleanup(() => {
+      window.removeEventListener('keydown', handleKeydown);
+      if (previous) previous.inert = false;
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    });
+  },
+  { flush: 'post' },
+);
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport to="body" :disabled="inline">
     <div
       v-if="open"
       ref="layer"
-      class="fixed inset-0 z-40 flex"
-      :class="[side === 'right' ? 'justify-end' : 'justify-start', showBackdrop ? '' : 'pointer-events-none']"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="title || '侧边抽屉'"
+      :class="
+        inline
+          ? 'contents'
+          : [
+              'fixed inset-0 flex outline-none',
+              overlayClass,
+              side === 'right' ? 'justify-end' : 'justify-start',
+              showBackdrop ? '' : 'pointer-events-none',
+            ]
+      "
+      :tabindex="inline ? undefined : -1"
+      :role="inline ? undefined : 'dialog'"
+      :aria-modal="inline ? undefined : true"
+      :aria-label="inline ? undefined : title || '侧边抽屉'"
     >
       <div
-        v-if="showBackdrop"
+        v-if="!inline && showBackdrop"
         class="fixed inset-0 bg-[var(--overlay-backdrop)] transition-opacity duration-150"
         @click="requestClose"
       />
       <aside
+        :aria-label="title"
         :class="
           cn(
-            'pointer-events-auto relative z-10 flex h-full max-w-full flex-col border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]',
-            side === 'right' ? 'border-l rounded-l-[var(--radius-xl)]' : 'border-r rounded-r-[var(--radius-xl)]',
+            'pointer-events-auto relative flex h-full max-w-full shrink-0 flex-col border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]',
+            !inline &&
+              'z-10 shadow-[var(--shadow-modal)] pt-[var(--workspace-top-inset)] pb-[env(safe-area-inset-bottom)]',
+            side === 'right'
+              ? 'border-l rounded-l-[var(--radius-xl)]'
+              : 'border-r rounded-r-[var(--radius-xl)]',
             widthClass,
             props.class,
           )
@@ -83,7 +119,7 @@ onBeforeUnmount(() => {
       >
         <div
           v-if="title || $slots.header"
-          class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-4 py-3.5"
+          class="flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border-default)] px-2 py-2"
         >
           <slot name="header">
             <div class="min-w-0">
@@ -97,14 +133,14 @@ onBeforeUnmount(() => {
             v-if="!preventClose"
             type="button"
             class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            aria-label="关闭抽屉"
+            :aria-label="closeLabel"
             @click="requestClose"
           >
             <X :size="16" :stroke-width="1.75" />
           </button>
         </div>
 
-        <div class="flex-1 overflow-y-auto px-4 py-3.5">
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
           <slot />
         </div>
 

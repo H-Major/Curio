@@ -6,7 +6,9 @@ import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
 import { useRouter } from 'vue-router';
 import AttachmentPreviewPopover from '@/components/attachments/AttachmentPreviewPopover.vue';
 import AttachmentViewerModal from '@/components/attachments/AttachmentViewerModal.vue';
-import MaterialsDrawer from '@/components/attachments/MaterialsDrawer.vue';
+import MaterialsPanel from '@/components/attachments/MaterialsPanel.vue';
+import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import { provideRightSidebar } from '@/composables/useRightSidebar';
 import AnchorBranchesPopover from '@/components/workspace/AnchorBranchesPopover.vue';
 import BranchPane from '@/components/workspace/BranchPane.vue';
 import ChildPane from '@/components/workspace/ChildPane.vue';
@@ -72,7 +74,6 @@ const currentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
 const parentPaneRef = ref<InstanceType<typeof BranchPane> | null>(null);
 const childPaneRef = ref<InstanceType<typeof ChildPane> | null>(null);
 const child = computed(() => props.childSession);
-const mobileMaterialsOpen = ref(false);
 const isResizingSplit = ref(false);
 const activeTransitionDir = ref<LayerTransitionDirection>('none');
 let activeSlideTransition: ActiveSlideTransition | null = null;
@@ -116,25 +117,15 @@ const keepParent = computed(() => {
   );
 });
 
-const materialsDrawerOpen = computed<boolean>({
-  get: () =>
-    isMobile.value ? mobileMaterialsOpen.value : settingsStore.localPrefs.materialsDrawerOpen,
-  set: (val: boolean) => {
-    if (isMobile.value) {
-      if (val) workspaceActions?.closeMobileSidebar?.();
-      mobileMaterialsOpen.value = val;
-    } else {
-      settingsStore.setMaterialsDrawerOpen(val);
-    }
-  },
-});
+const rightSidebar = provideRightSidebar(isMobile, workspaceActions?.closeMobileSidebar);
 
 function handleOpenMaterialsForPane(pane: 'current' | 'parent') {
   branchStore.setActiveComposerPane(pane);
-  if (!materialsDrawerOpen.value) materialsDrawerOpen.value = true;
+  rightSidebar.show('materials');
 }
 
 async function handleLocateSourceQuestion(material: MaterialRecord) {
+  if (isMobile.value) rightSidebar.change(false);
   const targetBranchId = material.source_branch_id;
   const targetMsgId = material.source_question_message_id;
   const targetQVerId = material.source_question_version_id;
@@ -529,17 +520,14 @@ onBeforeUnmount(() => {
       :view-mode="viewMode"
       :can-open-panorama="currentBranch?.tree_id === treeId"
       :parent-anchor="parentAnchor"
-      @open-sidebar="
-        mobileMaterialsOpen = false;
-        workspaceActions?.openSidebar();
-      "
+      @open-sidebar="workspaceActions?.openSidebar()"
       @select-branch="navigateBranch"
       @jump-parent="handleJumpToParent"
       @update:view-mode="handleUpdateViewMode"
       @open-panorama="workspaceActions?.openPanorama()"
     />
 
-    <!-- 工作区主体：单层/双层对话区 + 右侧可折叠资料栏 -->
+    <!-- 工作区主体：单层/双层对话区 + 会话右侧栏 -->
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <div
         ref="workspaceStageRef"
@@ -623,18 +611,17 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <!-- 可折叠右侧资料栏（宽屏分栏 / 窄屏抽屉，双层视图严格跟随当前活动面板） -->
-      <MaterialsDrawer
-        v-model:open="materialsDrawerOpen"
-        :inert="blocked"
-        :is-mobile="isMobile"
-        :is-dual-active="isDualActive"
-        :active-pane="branchStore.activeComposerPane"
-        :current-branch-id="branchId"
-        :parent-branch-id="parentBranchId"
-        @switch-pane="branchStore.setActiveComposerPane($event)"
-        @locate-source="handleLocateSourceQuestion"
-      />
+      <RightSidebar v-if="!branchStore.activeSession" :mobile="isMobile" :inert="blocked">
+        <MaterialsPanel
+          :is-mobile="isMobile"
+          :is-dual-active="isDualActive"
+          :active-pane="branchStore.activeComposerPane"
+          :current-branch-id="branchId"
+          :parent-branch-id="parentBranchId"
+          @switch-pane="branchStore.setActiveComposerPane($event)"
+          @locate-source="handleLocateSourceQuestion"
+        />
+      </RightSidebar>
     </div>
 
     <!-- 划词正上方浮条（支持左侧上一层与右侧当前层任一有效选区） -->

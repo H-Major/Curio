@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed } from 'vue';
 import { Columns2, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
@@ -116,6 +117,7 @@ function toggleViewMode() {
       <PanoramaIcon />
     </Button>
     <MobileNewChatButton />
+    <RightSidebarToggle />
   </header>
 </template>
 

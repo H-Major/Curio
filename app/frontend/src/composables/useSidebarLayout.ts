@@ -37,7 +37,9 @@ function createLayout() {
 }
 
 export function provideSidebarLayout() {
-  provide(key, createLayout());
+  const layout = createLayout();
+  provide(key, layout);
+  return layout;
 }
 
 export function useSidebarLayout() {

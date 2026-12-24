@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
@@ -107,118 +109,122 @@ defineExpose({ focus });
       >
       <SidebarModeToggle />
       <MobileNewChatButton />
+      <RightSidebarToggle />
     </header>
-    <FirstQuestionLayout class="px-4 sm:px-6" @finish-editing="input?.el?.blur()">
-      <div
-        class="relative mx-auto grid w-full shrink-0 grid-cols-1 gap-2 pb-4 text-xs text-[var(--text-secondary)]"
-        :class="{ 'sm:grid-cols-2': comparing }"
-        style="max-width: var(--reading-max-width)"
-      >
-        <!-- 首页发起的发送或添加附件正在交接，只有手动暂存或需处理的草稿显示操作栏。 -->
+    <div class="flex min-h-0 flex-1 overflow-hidden">
+      <FirstQuestionLayout class="min-w-0 px-4 sm:px-6" @finish-editing="input?.el?.blur()">
         <div
-          v-if="(text && !item.action) || !pending || comparing"
-          class="flex flex-wrap items-center gap-2"
-          :class="
-            pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
-          "
+          class="relative mx-auto grid w-full shrink-0 grid-cols-1 gap-2 pb-4 text-xs text-[var(--text-secondary)]"
+          :class="{ 'sm:grid-cols-2': comparing }"
+          style="max-width: var(--reading-max-width)"
         >
-          <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{
-            item.error
-          }}</span>
-          <span v-else-if="comparing">刚才输入</span>
-          <span v-if="text" class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
-          <div class="ml-auto flex flex-wrap items-center gap-1">
-            <Button
-              v-if="comparing"
-              :aria-busy="item.state === 'appending'"
-              size="xs"
-              :disabled="!text || pending || item.composing"
-              @click="store.appendSession()"
-              >合并到草稿</Button
+          <!-- 首页发起的发送或添加附件正在交接，只有手动暂存或需处理的草稿显示操作栏。 -->
+          <div
+            v-if="(text && !item.action) || !pending || comparing"
+            class="flex flex-wrap items-center gap-2"
+            :class="
+              pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
+            "
+          >
+            <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{
+              item.error
+            }}</span>
+            <span v-else-if="comparing">刚才输入</span>
+            <span v-if="text" class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
+            <div class="ml-auto flex flex-wrap items-center gap-1">
+              <Button
+                v-if="comparing"
+                :aria-busy="item.state === 'appending'"
+                size="xs"
+                :disabled="!text || pending || item.composing"
+                @click="store.appendSession()"
+                >合并到草稿</Button
+              >
+              <Button
+                v-if="item.state === 'failed'"
+                variant="outline"
+                size="xs"
+                @click="$emit('retry')"
+                >重试</Button
+              >
+              <Button v-if="text" variant="ghost" size="xs" @click="copy">复制</Button>
+              <Button
+                v-if="!pending"
+                variant="ghost"
+                size="xs"
+                @click="store.forgetSession(item.project)"
+                >放弃输入</Button
+              >
+            </div>
+          </div>
+          <div
+            class="composer-surface @container min-w-0"
+            :class="{ 'flex items-center gap-2': !sending, 'px-5': !pending || comparing }"
+          >
+            <ComposerLayout :text="text" :plain="!sending">
+              <span
+                v-if="!sending && pending && !comparing"
+                aria-hidden="true"
+                class="size-9 shrink-0"
+              />
+              <ComposerWriting
+                ref="input"
+                v-model="text"
+                :class="{ 'flex-1': !sending }"
+                :readonly="!!item.action || item.state === 'appending' || !!item.append"
+                @keydown="keydown"
+                @compositionstart="item.composing = true"
+                @compositionend="composed"
+                @input="remember"
+                @select="remember"
+                @keyup="remember"
+                @pointerup="remember"
+              />
+              <template #tools>
+                <ComposerTools trigger-disabled disabled attach-hint="提交中" />
+              </template>
+              <template v-if="sending" #actions>
+                <ComposerOptions
+                  v-bind="sending.choice"
+                  :verbosity="sending.verbosity"
+                  :can-change-harness="false"
+                  :saving="false"
+                  disabled
+                />
+                <Button
+                  data-testid="composer-send-button"
+                  size="icon"
+                  class="size-9 rounded-full"
+                  aria-label="提交中"
+                  aria-busy="true"
+                  disabled
+                >
+                  <PulseDots />
+                </Button>
+              </template>
+            </ComposerLayout>
+          </div>
+          <div
+            v-if="source && comparing"
+            class="min-w-0 space-y-1 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] p-3"
+          >
+            <p>
+              已有草稿
+              <span v-if="source.uploads.length"> · {{ source.uploads.length }} 个附件</span>
+              <span v-if="source.focusAttachmentIds.length">
+                · {{ source.focusAttachmentIds.length }} 份重点参考</span
+              >
+            </p>
+            <p
+              v-if="source.question"
+              class="max-h-28 overflow-auto whitespace-pre-wrap break-all text-sm text-[var(--text-primary)]"
             >
-            <Button
-              v-if="item.state === 'failed'"
-              variant="outline"
-              size="xs"
-              @click="$emit('retry')"
-              >重试</Button
-            >
-            <Button v-if="text" variant="ghost" size="xs" @click="copy">复制</Button>
-            <Button
-              v-if="!pending"
-              variant="ghost"
-              size="xs"
-              @click="store.forgetSession(item.project)"
-              >放弃输入</Button
-            >
+              {{ source.question }}
+            </p>
           </div>
         </div>
-        <div
-          class="composer-surface @container min-w-0"
-          :class="{ 'flex items-center gap-2': !sending, 'px-5': !pending || comparing }"
-        >
-          <ComposerLayout :text="text" :plain="!sending">
-            <span
-              v-if="!sending && pending && !comparing"
-              aria-hidden="true"
-              class="size-9 shrink-0"
-            />
-            <ComposerWriting
-              ref="input"
-              v-model="text"
-              :class="{ 'flex-1': !sending }"
-              :readonly="!!item.action || item.state === 'appending' || !!item.append"
-              @keydown="keydown"
-              @compositionstart="item.composing = true"
-              @compositionend="composed"
-              @input="remember"
-              @select="remember"
-              @keyup="remember"
-              @pointerup="remember"
-            />
-            <template #tools>
-              <ComposerTools trigger-disabled disabled attach-hint="提交中" />
-            </template>
-            <template v-if="sending" #actions>
-              <ComposerOptions
-                v-bind="sending.choice"
-                :verbosity="sending.verbosity"
-                :can-change-harness="false"
-                :saving="false"
-                disabled
-              />
-              <Button
-                data-testid="composer-send-button"
-                size="icon"
-                class="size-9 rounded-full"
-                aria-label="提交中"
-                aria-busy="true"
-                disabled
-              >
-                <PulseDots />
-              </Button>
-            </template>
-          </ComposerLayout>
-        </div>
-        <div
-          v-if="source && comparing"
-          class="min-w-0 space-y-1 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] p-3"
-        >
-          <p>
-            已有草稿
-            <span v-if="source.uploads.length"> · {{ source.uploads.length }} 个附件</span>
-            <span v-if="source.focusAttachmentIds.length">
-              · {{ source.focusAttachmentIds.length }} 份重点参考</span
-            >
-          </p>
-          <p
-            v-if="source.question"
-            class="max-h-28 overflow-auto whitespace-pre-wrap break-all text-sm text-[var(--text-primary)]"
-          >
-            {{ source.question }}
-          </p>
-        </div>
-      </div>
-    </FirstQuestionLayout>
+      </FirstQuestionLayout>
+      <RightSidebar :mobile="actions?.isMobile.value" />
+    </div>
   </div>
 </template>

@@ -2,10 +2,11 @@
 import { computed, ref, watch } from 'vue';
 import { ChevronLeft, FileCode2, Save, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
+import { useSourceEditor } from '@/composables/useSourceDrafts';
 import { useLatestRead } from '@/composables/useLatestRead';
 import { interruptedRead } from '@/lib/readRecovery';
 import ActionNotice from './ActionNotice.vue';
-import { files, problem, type Notice, type Source } from '@/lib/development';
+import { files, problem, type Source } from '@/lib/development';
 import { ApiError } from '@/lib/errorMessages';
 import type { Project } from '@/types/api';
 import Button from '@/components/ui/Button.vue';
@@ -13,21 +14,16 @@ import FileTree from './FileTree.vue';
 
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ dirty: [dirty: boolean] }>();
-const path = ref('');
-const source = ref<Source>();
-const draft = ref('');
-const showingTree = ref(true);
+const { path, source, draft, conflict, error, saving, remember } = useSourceEditor(props.project);
+const showingTree = ref(!source.value);
 const dirty = computed(() => !!source.value && draft.value !== source.value.text);
 watch(dirty, (v) => emit('dirty', v), { flush: 'sync' });
-const error = ref<Notice>();
 const { reading, read, cancel } = useLatestRead();
-const saving = ref(false);
 const busy = computed(() => reading.value || saving.value);
 function readSource(name: string) {
   return read((signal) => files<Source>(props.project, 'read', { path: name }, signal));
 }
 const version = ref(0);
-const conflict = ref<Source>();
 async function open(name: string) {
   if (saving.value || (dirty.value && !window.confirm('放弃当前文件尚未保存的修改？'))) return;
   error.value = undefined;
@@ -75,6 +71,8 @@ async function save() {
     error.value = problem(e, '尚未确认保存结果，编辑内容已保留，请核对磁盘版本。');
   } finally {
     saving.value = false;
+    // 收到回执时侧栏可能已收起，原组件的 watch 已停止。
+    remember();
   }
 }
 function reconcile(load: boolean) {
@@ -87,12 +85,12 @@ function reconcile(load: boolean) {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div class="@container flex h-full min-h-0 flex-col">
     <ActionNotice :notice="error" class="mb-2" />
     <div class="flex min-h-0 flex-1 gap-3">
       <div
-        :class="{ 'max-sm:hidden': !showingTree }"
-        class="w-full shrink-0 overflow-auto sm:w-56 sm:border-r sm:border-[var(--border-default)] sm:pr-2"
+        :class="{ '@max-xl:hidden': !showingTree }"
+        class="w-full shrink-0 overflow-auto @xl:w-48 @xl:border-r @xl:border-[var(--border-default)] @xl:pr-2"
       >
         <div class="mb-2 flex items-center justify-between">
           <span
@@ -110,15 +108,15 @@ function reconcile(load: boolean) {
           v-if="source"
           size="sm"
           variant="outline"
-          class="mt-3 sm:hidden"
+          class="mt-3 @xl:hidden"
           @click="showingTree = false"
           >返回编辑器</Button
         >
       </div>
-      <div :class="{ 'max-sm:hidden': showingTree }" class="flex min-w-0 flex-1 flex-col">
+      <div :class="{ '@max-xl:hidden': showingTree }" class="flex min-w-0 flex-1 flex-col">
         <template v-if="source">
           <div class="mb-2 flex items-center gap-2">
-            <button class="sm:hidden" aria-label="文件树" @click="showingTree = true">
+            <button class="@xl:hidden" aria-label="文件树" @click="showingTree = true">
               <ChevronLeft :size="18" />
             </button>
             <span class="flex-1 truncate font-mono text-xs" :title="path"

@@ -1,0 +1,147 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, ref, useId } from 'vue';
+import { Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
+import Sheet from '@/components/ui/Sheet.vue';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
+import { useRightSidebar, type RightTab } from '@/composables/useRightSidebar';
+import { bindingKey, useSourceDrafts } from '@/composables/useSourceDrafts';
+import { useBranchStore } from '@/stores';
+import type { Project } from '@/types/api';
+
+const props = defineProps<{
+  mobile?: boolean;
+  inert?: boolean;
+  // 从项目管理进入其他项目或已归档的终端记录，不关联当前会话资料。
+  standalone?: Project;
+}>();
+const emit = defineEmits<{ close: [] }>();
+const sidebar = useRightSidebar()!;
+const drafts = useSourceDrafts();
+const branches = useBranchStore();
+const Workbench = defineAsyncComponent({
+  loader: () => import('@/components/development/Workbench.vue'),
+  loadingComponent: ContentSkeleton,
+  delay: 180,
+});
+const project = computed(() => props.standalone ?? sidebar.project.value);
+const binding = computed(() => project.value && bindingKey(project.value));
+const dirty = computed(() => !!binding.value && !!drafts?.has(binding.value));
+const files = { id: 'files', label: '文件系统', icon: FolderTree } as const;
+const terminal = { id: 'terminal', label: '终端', icon: Terminal } as const;
+const git = { id: 'git', label: 'Git', icon: GitBranch } as const;
+const materials = { id: 'materials', label: '资料', icon: Files } as const;
+const tools = computed(() => {
+  if (!project.value) return [];
+  return project.value.development && project.value.state === 'active'
+    ? [files, terminal, git]
+    : [terminal];
+});
+const tabs = computed(() => (props.standalone ? tools.value : [materials, ...tools.value]));
+const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
+const inline = computed(() => !props.standalone && !props.mobile);
+const id = useId();
+function close() {
+  if (props.standalone) emit('close');
+  else sidebar.change(false);
+}
+function move(event: KeyboardEvent) {
+  const list = tabs.value;
+  const current = list.findIndex((t) => t.id === active.value);
+  const index = {
+    ArrowRight: (current + 1) % list.length,
+    ArrowLeft: (current + list.length - 1) % list.length,
+    Home: 0,
+    End: list.length - 1,
+  }[event.key];
+  if (index === undefined) return;
+  event.preventDefault();
+  active.value = list[index].id;
+  document.getElementById(id + active.value)?.focus();
+}
+</script>
+
+<template>
+  <Sheet
+    :open="!!standalone || sidebar.open.value"
+    :inline="inline"
+    :overlay-class="standalone ? 'z-[79]' : 'z-40'"
+    :prevent-escape="!!(branches.activeAttachmentPreview || branches.activeAttachmentViewer)"
+    close-label="关闭右侧栏"
+    :title="standalone?.title ?? '会话右侧栏'"
+    :width-class="
+      inline
+        ? project
+          ? 'w-[clamp(296px,40%,680px)]'
+          : 'w-[296px]'
+        : project
+          ? 'w-[min(640px,96vw)]'
+          : 'w-[min(360px,90vw)]'
+    "
+    :class="inline ? 'rounded-none bg-[var(--bg-sidebar)]/65' : ''"
+    @close="close"
+  >
+    <template #header>
+      <div class="@container min-w-0 flex-1">
+        <h2 v-if="standalone" class="mb-1.5 truncate px-2 text-sm font-medium">
+          {{ standalone.title }}
+        </h2>
+        <div
+          role="tablist"
+          aria-label="右侧栏选项卡"
+          class="flex gap-0.5 overflow-x-auto text-xs"
+          @keydown="move"
+        >
+          <button
+            v-for="tab in tabs"
+            :id="id + tab.id"
+            :key="tab.id"
+            role="tab"
+            type="button"
+            :aria-selected="tab.id === active"
+            :aria-controls="id + 'panel'"
+            :tabindex="tab.id === active ? 0 : -1"
+            class="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
+            @click="active = tab.id"
+          >
+            <component
+              :is="tab.icon"
+              :size="15"
+              aria-hidden="true"
+              :class="{ 'hidden @min-[318px]:block': tabs.length === 4 }"
+            />
+            {{ tab.label }}
+            <span
+              v-if="tab.id === 'files' && dirty"
+              class="size-1.5 rounded-full bg-[var(--accent-primary)]"
+              aria-label="有未保存的修改"
+            />
+          </button>
+        </div>
+      </div>
+    </template>
+    <div
+      :id="id + 'panel'"
+      role="tabpanel"
+      :aria-labelledby="id + active"
+      :inert="inert"
+      class="flex min-h-0 flex-1 flex-col"
+    >
+      <slot v-if="active === 'materials'">
+        <p
+          class="m-3 rounded-lg border border-dashed border-[var(--border-default)] px-3 py-8 text-center text-xs text-[var(--text-muted)]"
+        >
+          发送后，会话中的文件会显示在这里。
+        </p>
+      </slot>
+      <KeepAlive :key="binding">
+        <Workbench
+          v-if="project && active !== 'materials'"
+          :project="project"
+          :active="active"
+          :dirty="dirty"
+          @rebound="standalone && close()"
+        />
+      </KeepAlive>
+    </div>
+  </Sheet>
+</template>

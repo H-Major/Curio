@@ -33,6 +33,9 @@ import {
 } from '@/stores';
 import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api';
 import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
+import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import { provideRightSidebar } from '@/composables/useRightSidebar';
+import { bindingKey, provideSourceDrafts } from '@/composables/useSourceDrafts';
 import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
@@ -50,7 +53,6 @@ const admin = computed(
 const DirectoryPicker = defineAsyncComponent(
   () => import('@/components/development/DirectoryPicker.vue'),
 );
-const Workbench = defineAsyncComponent(() => import('@/components/development/Workbench.vue'));
 const directoryPicker = ref<Project | 'new'>();
 // Keep an open editor tied to its original binding even if another device rebinds.
 const editingProject = shallowRef<Project>();
@@ -97,8 +99,15 @@ const projects = useProjectStore(),
   runs = useRunStore(),
   usage = useUsageStore();
 const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
-provideSidebarLayout();
+const { isMobile } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
+const drafts = provideSourceDrafts(() => projects.projects);
+const rightSidebar = provideRightSidebar(isMobile, () => {
+  mobileDrawerOpen.value = false;
+});
+watch(mobileDrawerOpen, (open) => {
+  if (open && isMobile.value) rightSidebar.change(false);
+});
 const panoramaOpen = ref(false);
 const {
   confirmed,
@@ -568,11 +577,17 @@ const projectAction: CatalogActions['project'] = (action, p) => {
   if (!p || busy.value) return;
   switch (action) {
     case 'directory':
+      if (drafts.has(bindingKey(p))) {
+        pushToast('请先在「文件系统」保存修改，再更换工作目录。', { variant: 'warning' });
+        return;
+      }
       directoryError.value = undefined;
       directoryPicker.value = p;
       break;
     case 'tools':
-      editingProject.value = { ...p };
+      mobileDrawerOpen.value = false;
+      if (rightSidebar.project.value?.id === p.id) rightSidebar.show('files');
+      else editingProject.value = { ...p };
       break;
     case 'rename':
       openName('rename-project', p.id, p.title);
@@ -644,7 +659,7 @@ provide('workspaceActions', {
     mobileDrawerOpen.value = false;
     void go({ name: 'branch', params: { treeId, branchId }, query: { draft } });
   },
-  isMobile: computed(() => appShellRef.value?.isMobile ?? false),
+  isMobile,
   isSidebarCollapsed: computed(() => appShellRef.value?.isCollapsed ?? false),
   openSidebar: () => appShellRef.value?.expandSidebar(),
   openPanorama: () => {
@@ -686,7 +701,10 @@ function selectNode(id: string) {
         </Sidebar>
       </template>
       <template #main>
-        <div class="relative min-h-0 flex-1">
+        <div
+          class="relative min-h-0 flex-1"
+          :inert="(isMobile && rightSidebar.open.value) || !!editingProject"
+        >
           <SessionWriting
             v-if="branches.activeSession"
             :key="branches.activeSession.project"
@@ -724,12 +742,11 @@ function selectNode(id: string) {
       :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
       @update:open="settingsPage.close()"
     />
-    <Workbench
+    <RightSidebar
       v-if="admin && editingProject"
-      :key="editingProject.id"
-      :project="editingProject"
+      :key="bindingKey(editingProject)"
+      :standalone="editingProject"
       @close="editingProject = undefined"
-      @directory="projectAction('directory', editingProject)"
     />
     <RenameDialog
       v-if="rename"
