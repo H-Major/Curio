@@ -16,6 +16,7 @@ const controls = [
   '[contenteditable]',
   '[role="separator"]',
   '[role="slider"]',
+  '[data-no-sidebar-swipe]',
   '.composer-surface',
   'main aside',
   '[inert]',
@@ -29,7 +30,7 @@ const overlay = [
 ].join(',');
 
 export function sidebarBlocked(owner?: HTMLElement) {
-  // 设置本身是模态层，其上的确认框、菜单等仍应阻止侧滑。
+  // 设置和右侧栏本身是模态层，其上的确认框、菜单等仍应阻止侧滑。
   if (owner) return [...document.querySelectorAll(overlay)].some((el) => el !== owner);
   return !!document.querySelector(overlay);
 }
@@ -50,6 +51,7 @@ export function useSidebarSwipe(
   width: () => number,
   commit: (open: boolean) => void,
   owner?: Readonly<Ref<HTMLElement | undefined>>,
+  side: 'left' | 'right' = 'left',
 ) {
   const progress = ref<number | null>(null);
   let active: AbortController | undefined;
@@ -107,7 +109,7 @@ export function useSidebarSwipe(
     cancel();
     const size = width();
     // 沿本次开合方向为正，折返为负。
-    const sign = closing ? -1 : 1;
+    const sign = (closing ? -1 : 1) * (side === 'right' ? -1 : 1);
     const samples = [{ x: 0, time: event.timeStamp }];
     active = new AbortController();
     const options = { signal: active.signal, capture: true };

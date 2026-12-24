@@ -7,6 +7,7 @@ import {
   useDevicePreferences,
 } from '@/lib/devicePreferences';
 import { useProjectStore } from '@/stores';
+import { touch } from '../touch';
 import { workspaceFixture } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
@@ -14,7 +15,7 @@ const expand = 'header [aria-label="展开右侧栏"]';
 const collapse = 'header [aria-label="收起右侧栏"]';
 const selected = '[role="tab"][aria-selected="true"]';
 
-it('opens empty chat materials without creating a session and closes the mobile drawer with Esc', async ({
+it('opens empty chat materials without creating a session and closes by right swipe or Esc', async ({
   onTestFinished,
 }) => {
   vi.stubGlobal('innerWidth', 390);
@@ -30,9 +31,28 @@ it('opens empty chat materials without creating a session and closes the mobile 
   expect(drawer.find('[aria-label="关闭右侧栏"]').exists()).toBe(true);
   expect(router.currentRoute.value.name).toBe('home');
   expect(read).not.toHaveBeenCalled();
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+  const panel = drawer.get('[role="tabpanel"]').element;
+  const swipe = (x: number, y = 100) => {
+    touch(panel, 'touchstart', 100);
+    touch(panel, 'touchmove', x, y, 250);
+    return touch(panel, 'touchend', x, y, 300);
+  };
+  expect(swipe(40).defaultPrevented).toBe(false);
+  expect(swipe(112, 250).defaultPrevented).toBe(false);
+  swipe(150);
+  await flushPromises();
+  expect(drawer.element.isConnected).toBe(true);
+  expect(swipe(280).defaultPrevented).toBe(true);
   await flushPromises();
   expect(drawer.element.isConnected).toBe(false);
+  expect(body.find('[aria-label="对话导航抽屉"]').exists()).toBe(false);
+
+  await app.get(expand).trigger('click');
+  const reopened = body.get('[role="dialog"][aria-label="会话右侧栏"]');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await flushPromises();
+  expect(reopened.element.isConnected).toBe(false);
   expect(app.get(expand).attributes('aria-expanded')).toBe('false');
 });
 

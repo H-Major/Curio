@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
     </p>
     <ActionNotice :notice="error" />
     <div class="relative min-h-0 flex-1 rounded-lg bg-[var(--terminal-background)] p-2">
-      <div ref="screen" class="h-full w-full overflow-hidden" />
+      <div ref="screen" data-no-sidebar-swipe class="h-full w-full overflow-hidden" />
       <button
         v-if="canStart && !id && !busy && !listing"
         class="absolute inset-0 w-full text-center text-sm text-slate-200"

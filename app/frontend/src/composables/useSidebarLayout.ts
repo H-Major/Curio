@@ -39,10 +39,9 @@ function createLayout() {
   const drawerSize = computed(() => {
     const w = viewportWidth.value;
     // 手机留出遮罩，平板放缓增宽。渐隐带在按钮外侧，收起时也要完整滑出。
-    const maxWidth = Math.round(w * 0.84);
-    const width = Math.min(maxWidth, Math.round(240 + w * 0.3), 560);
+    const width = Math.round(Math.min(w * 0.84, 240 + w * 0.3, 560));
     const fade = Math.round(clamp(w * 0.04, 12, 32));
-    return { width, maxWidth, fade, travel: width + fade };
+    return { width, fade, travel: width + fade };
   });
   const refresh = () => {
     viewportWidth.value = window.innerWidth;

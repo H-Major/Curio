@@ -244,7 +244,6 @@ defineExpose({
         />
         <aside
           class="relative z-10 flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)]"
-          data-drawer-edge="left"
           :style="{ width: drawerSize.width + 'px', '--drawer-fade': drawerSize.fade + 'px' }"
           aria-label="对话导航抽屉"
         >
@@ -302,6 +301,18 @@ defineExpose({
   --hidden-x: calc(-100% - var(--drawer-fade));
   transform: translateX(calc((1 - var(--reveal)) * var(--hidden-x)));
   padding-block: var(--workspace-top-inset) env(safe-area-inset-bottom, 0px);
+}
+
+/* 向内重叠 1 px，避免拖动到小数像素时出现接缝。渐隐区域仍可操作遮罩。 */
+.sidebar-drawer > aside::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% - 1px);
+  width: calc(var(--drawer-fade) + 1px);
+  pointer-events: none;
+  background: var(--bg-sidebar);
+  mask-image: linear-gradient(to right, black 1px, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {

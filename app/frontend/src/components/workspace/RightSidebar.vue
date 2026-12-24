@@ -42,10 +42,10 @@ const tabs = computed(() => (props.standalone ? tools.value : [...tools.value, m
 const mobileTabs = computed(() => props.mobile && tabs.value.length > 1);
 const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
 const inline = computed(() => !props.standalone && !props.mobile);
-const { drawerSize, rightWidth, rightMax, resizeRight } = useSidebarLayout();
+const { viewportWidth, rightWidth, rightMax, resizeRight } = useSidebarLayout();
 const width = computed(() => {
-  if (inline.value) return rightWidth(!!project.value);
-  return Math.min(drawerSize.value.maxWidth, project.value ? 640 : 360);
+  if (props.mobile) return viewportWidth.value;
+  return props.standalone ? 640 : rightWidth(!!project.value);
 });
 const id = useId();
 function close() {
@@ -78,9 +78,13 @@ function move(event: KeyboardEvent) {
     close-label="关闭右侧栏"
     :title="standalone?.title ?? '会话右侧栏'"
     :width="width + 'px'"
-    :edge-fade="mobile ? drawerSize.fade : 0"
+    :swipe-to-close="mobile"
     :class="
-      inline ? 'rounded-none bg-[var(--bg-sidebar)]/65' : mobile ? 'bg-[var(--bg-sidebar)]' : ''
+      mobile
+        ? 'rounded-none border-0 bg-[var(--bg-sidebar)] shadow-none'
+        : inline
+          ? 'rounded-none bg-[var(--bg-sidebar)]/65'
+          : ''
     "
     @close="close"
   >
@@ -138,7 +142,7 @@ function move(event: KeyboardEvent) {
       :id="id + 'panel'"
       role="tabpanel"
       :aria-labelledby="id + active"
-      :inert="inert"
+      :inert="inert || undefined"
       class="flex min-h-0 flex-1 flex-col"
     >
       <slot v-if="active === 'materials'">

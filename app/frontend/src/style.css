@@ -581,24 +581,6 @@
   @apply text-2xl sm:text-[28px] sm:leading-9;
 }
 
-/* 两侧抽屉向内重叠 1 px，避免滑动到小数像素时露缝。渐隐带由遮罩接收点击。 */
-[data-drawer-edge]::after {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: calc(100% - 1px);
-  width: calc(var(--drawer-fade) + 1px);
-  pointer-events: none;
-  background: inherit;
-  mask-image: linear-gradient(to right, black 1px, transparent);
-}
-
-[data-drawer-edge='right']::after {
-  left: auto;
-  right: calc(100% - 1px);
-  transform: scaleX(-1);
-}
-
 /* 触屏抽屉比桌面侧栏大一档，保留品牌、导航与列表操作的层级。 */
 [data-sidebar-drawer] .brand-name {
   @apply text-[22px];

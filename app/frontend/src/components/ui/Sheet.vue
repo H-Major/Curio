@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
+import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
   description?: string;
   preventClose?: boolean;
   showBackdrop?: boolean;
-  edgeFade?: number;
+  swipeToClose?: boolean;
   width?: string;
   class?: string;
 }
@@ -27,7 +28,6 @@ const props = withDefaults(defineProps<Props>(), {
   description: '',
   preventClose: false,
   showBackdrop: true,
-  edgeFade: 0,
   class: '',
 });
 
@@ -45,6 +45,20 @@ function requestClose() {
 const layer = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
 const moving = ref(false);
+const { progress, start, composition, cancel } = useSidebarSwipe(
+  () =>
+    !!props.swipeToClose &&
+    props.open &&
+    !props.inline &&
+    !props.preventClose &&
+    !props.preventEscape,
+  () => props.open,
+  () => window.innerWidth,
+  requestClose,
+  layer,
+  props.side,
+);
+watch(() => props.width, cancel, { flush: 'sync' });
 
 // 仅在开合时过渡，切换会话或跨越布局断点时直接使用目标布局。
 watch(
@@ -104,15 +118,16 @@ watch(
     <div
       v-if="open || moving"
       ref="layer"
-      :inert="!open"
+      :inert="!open || undefined"
       :data-motion="moving ? (open ? 'enter' : 'leave') : undefined"
       :data-side="side"
-      :style="{ '--drawer-fade': edgeFade + 'px' }"
+      :style="{ '--reveal': progress ?? undefined }"
       :class="
         inline
           ? 'contents'
           : [
               'fixed inset-0 flex outline-none',
+              { swipeable: swipeToClose, dragging: progress !== null },
               overlayClass,
               side === 'right' ? 'justify-end' : 'justify-start',
               showBackdrop ? '' : 'pointer-events-none',
@@ -122,6 +137,9 @@ watch(
       :role="inline || !open ? undefined : 'dialog'"
       :aria-modal="inline || !open ? undefined : true"
       :aria-label="inline ? undefined : title || '侧边抽屉'"
+      @touchstart.capture.passive="start"
+      @compositionstart.capture="composition"
+      @compositionend.capture="composition"
     >
       <div
         v-if="!inline && showBackdrop"
@@ -131,17 +149,15 @@ watch(
       <aside
         ref="panel"
         :style="{ '--sheet-width': width }"
-        :data-drawer-edge="edgeFade ? side : undefined"
         :aria-label="title"
         :class="
           cn(
             'pointer-events-auto relative flex h-full max-w-full shrink-0 flex-col border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]',
-            !inline && 'z-10 pt-[var(--workspace-top-inset)] pb-[env(safe-area-inset-bottom)]',
-            !inline && !edgeFade && 'shadow-[var(--shadow-modal)]',
-            !edgeFade &&
-              (side === 'right'
-                ? 'border-l rounded-l-[var(--radius-xl)]'
-                : 'border-r rounded-r-[var(--radius-xl)]'),
+            !inline &&
+              'z-10 shadow-[var(--shadow-modal)] pt-[var(--workspace-top-inset)] pb-[env(safe-area-inset-bottom)]',
+            side === 'right'
+              ? 'border-l rounded-l-[var(--radius-xl)]'
+              : 'border-r rounded-r-[var(--radius-xl)]',
             'w-[var(--sheet-width)] [--sheet-width:100%] sm:[--sheet-width:420px]',
             props.class,
           )
@@ -186,14 +202,29 @@ watch(
 </template>
 
 <style scoped>
-@media (prefers-reduced-motion: no-preference) {
-  [data-motion] {
-    --duration: 180ms;
-    --slide: calc(100% + var(--drawer-fade));
-  }
+[data-side='right'] {
+  --slide: 100%;
+}
 
-  [data-motion][data-side='left'] {
-    --slide: calc(-100% - var(--drawer-fade));
+[data-side='left'] {
+  --slide: -100%;
+}
+
+.swipeable {
+  touch-action: pan-y pinch-zoom;
+}
+
+.dragging > aside {
+  transform: translateX(calc((1 - var(--reveal)) * var(--slide)));
+}
+
+.dragging > .sheet-backdrop {
+  opacity: var(--reveal);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-side] {
+    --duration: 180ms;
   }
 
   [data-motion='leave'] {
@@ -205,11 +236,12 @@ watch(
     transition: margin-right var(--duration) var(--ease-standard);
   }
 
-  [data-motion]:not(.contents) > aside {
+  /* 拖动时直接跟手，松手后从当前位置完成关闭或回弹。 */
+  [data-side]:not(.contents, .dragging) > aside {
     transition: transform var(--duration) var(--ease-standard);
   }
 
-  [data-motion] > .sheet-backdrop {
+  [data-side]:not(.dragging) > .sheet-backdrop {
     transition: opacity var(--duration) var(--ease-standard);
   }
 
