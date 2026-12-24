@@ -86,6 +86,7 @@ describe('branch projections and validation', () => {
       { questions: [...c.questions, c.questions[0]] },
       { answers: [] },
       { head: { ...c.head, total_turns: 5 } },
+      { head: { ...c.head, harness_id: null, next_model: null, next_effort: null } },
       { head: { ...c.head, first_question_version_id: 'wrong' } },
       {
         turns: [

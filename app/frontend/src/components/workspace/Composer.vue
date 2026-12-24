@@ -1,18 +1,13 @@
 <script setup lang="ts">
-import { FolderCode } from 'lucide-vue-next';
-import { useRightSidebar } from '@/composables/useRightSidebar';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import {
-  AlertTriangle,
-  LoaderCircle,
-  ArrowUp,
-  Square,
-} from 'lucide-vue-next';
+import { AlertTriangle, LoaderCircle, Square } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
-import PulseDots from '@/components/ui/PulseDots.vue';
+import ComposerDirectory from './ComposerDirectory.vue';
+import ComposerFirstUse from './ComposerFirstUse.vue';
+import ComposerSendButton from './ComposerSendButton.vue';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ComposerLayout from './ComposerLayout.vue';
@@ -73,7 +68,6 @@ const emit = defineEmits<{
 
 const settingsStore = useSettingsStore();
 const branchStore = useBranchStore();
-const rightSidebar = useRightSidebar();
 const runStore = useRunStore();
 const home = computed<HomeDraft | undefined>(() =>
   props.homeProjectId ? (branchStore.homeDrafts[props.homeProjectId] ?? { text: '' }) : undefined,
@@ -263,7 +257,7 @@ watch(
       return;
     const el = textareaRef.value?.el;
     if (!el || el.closest('[inert]:not([inert="false"])')) return;
-    el.focus({ preventScroll: true });
+    if (prior.focused) el.focus({ preventScroll: true });
     if (prior.text && prior.selection && el.value.endsWith(prior.text)) {
       const offset = el.value.length - prior.text.length;
       el.setSelectionRange(offset + prior.selection[0], offset + prior.selection[1]);
@@ -818,18 +812,7 @@ defineExpose({
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"
       style="max-width: var(--reading-max-width)"
     >
-      <button
-        v-if="rightSidebar?.project.value?.development"
-        type="button"
-        title="打开开发工具"
-        class="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
-        @click="rightSidebar.show('files')"
-      >
-        <FolderCode :size="15" class="shrink-0" />
-        <span dir="rtl" class="truncate text-left">
-          <bdi dir="ltr">{{ rightSidebar.project.value.development.path }}</bdi>
-        </span>
-      </button>
+      <ComposerDirectory />
       <!-- 1. 工具审批卡片 -->
       <div v-if="pendingApproval" class="pointer-events-auto">
         <ApprovalCard
@@ -1081,21 +1064,14 @@ defineExpose({
               @compositionend="composing = false"
               @keydown="handleTextareaKeydown"
             />
-            <div
+            <ComposerFirstUse
               v-if="!waitingForSettings && needsConfirmation && selected.model && !showSetup && !repairTarget"
-              class="first-use col-span-full flex flex-wrap items-center gap-2 px-2 pt-1 text-xs text-[var(--text-secondary)]"
-            >
-              <span>
-                首次使用请确认：{{ harnessLabel(saved.harnessId) + ' · ' }}{{ currentCap?.label ?? selected.model }} ·
-                {{ selected.effort ?? '默认思考强度' }}，可在提问选项中改选
-              </span>
-              <Button
-                size="xs"
-                :disabled="frozen || !!activeRun || saving || unavailable || mismatch"
-                @click="selectCombo(selected.model, selected.effort)"
-                >确认使用</Button
-              >
-            </div>
+              :harness-id="saved.harnessId"
+              :model-label="currentCap?.label ?? selected.model"
+              :effort="selected.effort"
+              :disabled="frozen || !!activeRun || saving || unavailable || mismatch"
+              @confirm="selectCombo(selected.model, selected.effort)"
+            />
             <template #tools>
               <ComposerTools
                 v-model:open="toolsOpen"
@@ -1151,20 +1127,13 @@ defineExpose({
                 />
                 <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
               </Button>
-              <Button
+              <ComposerSendButton
                 v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
-                size="icon"
-                class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-                data-testid="composer-send-button"
                 :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
-                :aria-busy="isSubmitting || preparingChild"
-                :aria-label="isSubmitting || preparingChild ? '提交中' : '发送问题'"
+                :busy="isSubmitting || preparingChild"
                 :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
                 @click="handleSend"
-              >
-                <PulseDots v-if="isSubmitting || preparingChild" />
-                <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
-              </Button>
+              />
             </template>
           </ComposerLayout>
         </div>

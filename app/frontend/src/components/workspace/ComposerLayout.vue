@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 
-const props = defineProps<{ text: string; plain?: boolean }>();
+const props = defineProps<{ text: string }>();
 const lineProbe = ref<HTMLElement>();
 const wraps = ref(false);
 const stacked = computed(() => props.text.includes('\n') || wraps.value);
@@ -18,16 +18,15 @@ watch(lineProbe, (el, _, cleanup) => {
 </script>
 
 <template>
-  <div :class="plain ? 'contents' : ['composer-layout', { stacked }]">
+  <div class="composer-layout" :class="{ stacked }">
     <span
-      v-if="!plain"
       ref="lineProbe"
       aria-hidden="true"
       class="composer-text line-probe"
       v-text="text.includes('\n') ? '' : text"
     />
     <slot />
-    <div v-if="!plain" class="composer-footer">
+    <div class="composer-footer">
       <div class="composer-left">
         <slot name="tools" />
       </div>

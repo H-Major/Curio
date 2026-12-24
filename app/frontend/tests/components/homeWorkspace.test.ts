@@ -192,6 +192,41 @@ it('PJ-03a never substitutes the last child draft for /app and keeps its explici
   expect(pane.find('[data-testid="child-draft-discard"]').exists()).toBe(true);
 });
 
+it('IN-02 shows both controls on the first New chat render and keeps the known draft choice', async () => {
+  const { app, mock } = await workspace.open();
+  // This draft has no Harness yet, even though a new root would preselect one.
+  await useTreeStore().openSession(CHATS, null);
+  await useProjectStore().list(CHATS);
+  const gate = deferred<void>();
+  const catalog = mock.api.catalog;
+  vi.spyOn(mock.api, 'catalog').mockImplementationOnce(async (...args) => {
+    await gate.promise;
+    return catalog(...args);
+  });
+  await app.get('#new-chat').trigger('click');
+  const pending = app.get('[data-testid="pending-session"]');
+  const field = pending.get<HTMLTextAreaElement>('textarea').element;
+  expect(field.readOnly).toBe(false);
+  expect(pending.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(true);
+  expect(pending.get<HTMLButtonElement>(harness).element.disabled).toBe(true);
+  expect(pending.get(harness).text()).toBe('请选择 Harness');
+  expect(pending.find(send).exists()).toBe(false);
+  const title = pending.get('header').text();
+  const mode = '[data-testid="view-mode-toggle"]';
+  await pending.get(mode).trigger('click');
+  field.focus();
+  field.blur();
+  gate.resolve();
+  await flushPromises();
+  expect(app.find('[data-testid="pending-session"]').exists()).toBe(false);
+  expect(app.get('.workspace-header').text()).toBe(title);
+  expect(app.get(mode).attributes('aria-pressed')).toBe('true');
+  expect(app.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(false);
+  expect(app.get<HTMLButtonElement>(harness).element.disabled).toBe(false);
+  expect(app.get(harness).text()).toBe('请选择 Harness');
+  expect(document.activeElement).not.toBe(app.get(input).element);
+});
+
 it('IN-02 centers a blank session until sending and restores the original editor on rejection', async () => {
   const { app } = await workspace.open('/app');
   await app.get(newSession).trigger('click');
@@ -319,7 +354,13 @@ it('PJ-03a opens a draft for a pasted file without submitting the question', asy
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   const file = new File(['mock image'], 'image.png', { type: 'image/png' });
   await app.get(input).setValue('先看图');
+  const selectedHarness = app.get(harness).text();
   await app.get(input).trigger('paste', { clipboardData: { files: [file] } });
+  const pending = app.get('[data-testid="pending-session"]');
+  expect(pending.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(true);
+  expect(pending.get(harness).text()).toBe(selectedHarness);
+  expect(pending.get<HTMLButtonElement>(send).element.disabled).toBe(true);
+  expect(pending.get(send).attributes('aria-busy')).toBe('false');
   await flushPromises();
   expect(router.currentRoute.value.name).toBe('branch');
   const id = String(router.currentRoute.value.params.branchId);

@@ -30,12 +30,14 @@ interface HomeAction {
 export interface OpeningSession {
   library: string;
   project: string;
+  requestedHarnessId?: string | null;
   state: 'opening' | 'opened' | 'checking' | 'merge' | 'appending' | 'failed' | 'invalid';
   tree?: string;
   reused?: boolean;
   branch?: string;
   text: string;
   selection?: [number, number];
+  focused?: boolean;
   composing: boolean;
   action?: HomeAction;
   error?: string;
@@ -127,6 +129,7 @@ export function useSessionOpening(
       return;
     }
     item.state = 'opening';
+    item.requestedHarnessId = harness;
     try {
       const {
         tree,

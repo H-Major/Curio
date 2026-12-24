@@ -113,7 +113,7 @@ export class MockBranchSync {
     const page: BranchChanges = {
       head: {
         ...head,
-        harness_id: head.harness_id ?? 'fake',
+        harness_id: head.harness_id ?? null,
         next_model: head.next_model ?? null,
         next_effort: head.next_effort ?? null,
         preference_revision: head.preference_revision ?? 1,

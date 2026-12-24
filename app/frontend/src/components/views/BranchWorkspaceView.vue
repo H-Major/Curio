@@ -25,7 +25,7 @@ import {
 import type { ChildSession } from '@/composables/useChildDrafts';
 import { pushToast } from '@/lib/toast';
 import { clamp } from '@/lib/utils';
-import { useBranchStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { WorkspaceViewMode } from '@/stores/settings';
 import type { AnchorInput, AnchorRecord, BranchOrigin, MaterialRecord } from '@/types/api';
 import { splitKey, useDevicePreferences } from '@/lib/devicePreferences';
@@ -48,6 +48,7 @@ const opening = computed(() => navigation?.opening.value);
 let targetSeq = 0;
 let parentSeq = 0;
 const treeStore = useTreeStore();
+const projects = useProjectStore();
 const branchStore = useBranchStore();
 const settingsStore = useSettingsStore();
 
@@ -89,6 +90,9 @@ function loadInitialSplitRatio(): number {
 const leftPanePercent = ref(loadInitialSplitRatio());
 
 const currentBranch = computed(() => branchStore.branchesById[props.branchId] ?? null);
+const newChat = computed(
+  () => projects.chatDraftId === props.treeId && !child.value && !currentBranch.value?.turns.length,
+);
 const ancestorPath = computed(() => treeStore.getAncestorPath(props.branchId));
 const isMobile = computed(() => workspaceActions?.isMobile.value ?? false);
 const viewMode = computed<WorkspaceViewMode>(() => settingsStore.localPrefs.workspaceViewMode);
@@ -512,6 +516,7 @@ onBeforeUnmount(() => {
   <div class="flex h-full min-h-0 flex-col">
     <!-- 顶部面包屑导航 + 返回上一层、视图切换与全景图 -->
     <WorkspaceHeader
+      :title="newChat ? '新聊天' : undefined"
       :ancestor-path="ancestorPath"
       :children-map="treeStore.childrenMap"
       :composing-child="!!child"

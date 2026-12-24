@@ -1,22 +1,21 @@
 <script setup lang="ts">
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
-import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
-import PulseDots from '@/components/ui/PulseDots.vue';
 import type { OpeningSession } from '@/composables/useSessionOpening';
 import { CHATS } from '@/engine/catalog';
-import { useBranchStore, useSettingsStore, useProjectStore } from '@/stores';
+import { useBranchStore, useSettingsStore, useProjectStore, useTreeStore } from '@/stores';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
+import ComposerDirectory from './ComposerDirectory.vue';
+import ComposerFirstUse from './ComposerFirstUse.vue';
 import ComposerLayout from './ComposerLayout.vue';
 import ComposerOptions from './ComposerOptions.vue';
+import ComposerSendButton from './ComposerSendButton.vue';
 import ComposerTools from './ComposerTools.vue';
 import ComposerWriting from './ComposerWriting.vue';
 import FirstQuestionLayout from './FirstQuestionLayout.vue';
-import SidebarModeToggle from './SidebarModeToggle.vue';
-import MobileNewChatButton from './MobileNewChatButton.vue';
+import WorkspaceHeader from './WorkspaceHeader.vue';
 
 const props = defineProps<{ session: OpeningSession }>();
 defineEmits<{ retry: [] }>();
@@ -30,11 +29,9 @@ const settings = useSettingsStore();
 const input = ref<InstanceType<typeof ComposerWriting>>();
 const item = computed(() => props.session);
 const projects = useProjectStore();
-const title = computed(() =>
-  item.value.project === CHATS
-    ? '新聊天'
-    : projects.projects.find((p) => p.id === item.value.project)?.title,
-);
+const trees = useTreeStore();
+const project = computed(() => projects.projects.find((p) => p.id === item.value.project));
+const title = computed(() => (item.value.project === CHATS ? '新聊天' : project.value?.title));
 const text = computed({
   get: () => item.value.text,
   set: (value: string) => {
@@ -43,10 +40,33 @@ const text = computed({
 });
 const source = computed(() => item.value.branch && store.questionDraftsByBranch[item.value.branch]);
 const comparing = computed(() => ['merge', 'appending'].includes(item.value.state));
-const sending = computed(() => (item.value.action?.files ? undefined : item.value.action));
+const sending = computed(() => !!item.value.action && !item.value.action.files);
+const choice = computed(() => {
+  const { action, tree, project, requestedHarnessId } = item.value;
+  if (action) return action.choice;
+  // 只读目标空根的已有选择。null 表示尚未选择，不能用新会话默认值代替。
+  const id = tree ?? (project === CHATS ? projects.chatDraftId : undefined);
+  const root = id ? trees.summaries[id]?.root : undefined;
+  if (root && store.branchesById[root.id]) return store.combo(root.id);
+  const harnessId = (root?.harness_id === undefined ? requestedHarnessId : root.harness_id) ?? '';
+  return { harnessId, ...settings.newSessionCombo(harnessId) };
+});
 const pending = computed(() =>
   ['opening', 'opened', 'checking', 'appending'].includes(item.value.state),
 );
+const confirmationModel = computed(() => {
+  if (
+    !pending.value ||
+    comparing.value ||
+    project.value?.development ||
+    !settings.isInitialized ||
+    !settings.needsFirstUseConfirmation
+  )
+    return;
+  const { harnessId, model } = choice.value;
+  if (!model || !settings.askableHarnessIds.includes(harnessId)) return;
+  return settings.modelsFor(harnessId).find((m) => m.id === model)?.label ?? model;
+});
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || item.value.composing || event.keyCode === 229 || event.key !== 'Enter')
     return;
@@ -77,12 +97,16 @@ function composed() {
   });
 }
 function focus() {
+  if (!window.matchMedia?.('(pointer: fine)').matches) return;
   const el = input.value?.el;
   el?.focus({ preventScroll: true });
   if (item.value.selection) el?.setSelectionRange(...item.value.selection);
 }
 onMounted(focus);
-onBeforeUnmount(remember);
+onBeforeUnmount(() => {
+  item.value.focused = document.activeElement === input.value?.el;
+  remember();
+});
 defineExpose({ focus });
 </script>
 
@@ -94,133 +118,118 @@ defineExpose({ focus });
     @drop.prevent
     @paste="paste"
   >
-    <header
-      class="workspace-header flex h-[var(--workspace-header-height)] shrink-0 items-center px-3 sm:px-4"
-    >
-      <SidebarTrigger
-        v-if="actions?.isMobile.value || actions?.isSidebarCollapsed.value"
-        :mobile="actions.isMobile.value"
-        @click="actions.openSidebar()"
-      />
-      <span
-        class="mr-auto ml-2 truncate text-sm font-medium text-[var(--text-secondary)]"
-        :title="title"
-        >{{ title }}</span
-      >
-      <SidebarModeToggle />
-      <MobileNewChatButton />
-      <RightSidebarToggle />
-    </header>
+    <WorkspaceHeader
+      :title="title"
+      :is-mobile="actions?.isMobile.value ?? false"
+      :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
+      :view-mode="settings.localPrefs.workspaceViewMode"
+      @open-sidebar="actions?.openSidebar()"
+      @update:view-mode="settings.setWorkspaceViewMode"
+    />
     <div class="flex min-h-0 flex-1 overflow-hidden">
-      <FirstQuestionLayout class="min-w-0 px-4 sm:px-6" @finish-editing="input?.el?.blur()">
-        <div
-          class="relative mx-auto grid w-full shrink-0 grid-cols-1 gap-2 pb-4 text-xs text-[var(--text-secondary)]"
-          :class="{ 'sm:grid-cols-2': comparing }"
-          style="max-width: var(--reading-max-width)"
-        >
-          <!-- 首页发起的发送或添加附件正在交接，只有手动暂存或需处理的草稿显示操作栏。 -->
+      <FirstQuestionLayout class="min-w-0" @finish-editing="input?.el?.blur()">
+        <div class="shrink-0 px-4 sm:px-6">
           <div
-            v-if="(text && !item.action) || !pending || comparing"
-            class="flex flex-wrap items-center gap-2"
-            :class="
-              pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
-            "
+            class="relative mx-auto grid w-full grid-cols-1 gap-2 pb-4 text-xs text-[var(--text-secondary)]"
+            :class="{ 'sm:grid-cols-2': comparing }"
+            style="max-width: var(--reading-max-width)"
           >
-            <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{
-              item.error
-            }}</span>
-            <span v-else-if="comparing">刚才输入</span>
-            <span v-if="text" class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
-            <div class="ml-auto flex flex-wrap items-center gap-1">
-              <Button
-                v-if="comparing"
-                :aria-busy="item.state === 'appending'"
-                size="xs"
-                :disabled="!text || pending || item.composing"
-                @click="store.appendSession()"
-                >合并到草稿</Button
-              >
-              <Button
-                v-if="item.state === 'failed'"
-                variant="outline"
-                size="xs"
-                @click="$emit('retry')"
-                >重试</Button
-              >
-              <Button v-if="text" variant="ghost" size="xs" @click="copy">复制</Button>
-              <Button
-                v-if="!pending"
-                variant="ghost"
-                size="xs"
-                @click="store.forgetSession(item.project)"
-                >放弃输入</Button
-              >
+            <!-- 首页发起的发送或添加附件正在交接，只有手动暂存或需处理的草稿显示操作栏。 -->
+            <div
+              v-if="(text && !item.action) || !pending || comparing"
+              class="flex flex-wrap items-center gap-2"
+              :class="
+                pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
+              "
+            >
+              <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{
+                item.error
+              }}</span>
+              <span v-else-if="comparing">刚才输入</span>
+              <span v-if="text" class="text-[var(--text-muted)]">暂未保存，刷新页面可能丢失</span>
+              <div class="ml-auto flex flex-wrap items-center gap-1">
+                <Button
+                  v-if="comparing"
+                  :aria-busy="item.state === 'appending'"
+                  size="xs"
+                  :disabled="!text || pending || item.composing"
+                  @click="store.appendSession()"
+                  >合并到草稿</Button
+                >
+                <Button
+                  v-if="item.state === 'failed'"
+                  variant="outline"
+                  size="xs"
+                  @click="$emit('retry')"
+                  >重试</Button
+                >
+                <Button v-if="text" variant="ghost" size="xs" @click="copy">复制</Button>
+                <Button
+                  v-if="!pending"
+                  variant="ghost"
+                  size="xs"
+                  @click="store.forgetSession(item.project)"
+                  >放弃输入</Button
+                >
+              </div>
             </div>
-          </div>
-          <div
-            class="composer-surface @container min-w-0"
-            :class="{ 'flex items-center gap-2': !sending, 'px-5': !pending || comparing }"
-          >
-            <ComposerLayout :text="text" :plain="!sending">
-              <span
-                v-if="!sending && pending && !comparing"
-                aria-hidden="true"
-                class="size-9 shrink-0"
-              />
-              <ComposerWriting
-                ref="input"
-                v-model="text"
-                :class="{ 'flex-1': !sending }"
-                :readonly="!!item.action || item.state === 'appending' || !!item.append"
-                @keydown="keydown"
-                @compositionstart="item.composing = true"
-                @compositionend="composed"
-                @input="remember"
-                @select="remember"
-                @keyup="remember"
-                @pointerup="remember"
-              />
-              <template #tools>
-                <ComposerTools trigger-disabled disabled attach-hint="提交中" />
-              </template>
-              <template v-if="sending" #actions>
-                <ComposerOptions
-                  v-bind="sending.choice"
-                  :verbosity="sending.verbosity"
-                  :can-change-harness="false"
-                  :saving="false"
+            <ComposerDirectory disabled class="col-span-full justify-self-start" />
+            <div class="composer-surface @container min-w-0">
+              <ComposerLayout :text="text">
+                <ComposerWriting
+                  ref="input"
+                  v-model="text"
+                  :readonly="!!item.action || item.state === 'appending' || !!item.append"
+                  @keydown="keydown"
+                  @compositionstart="item.composing = true"
+                  @compositionend="composed"
+                  @input="remember"
+                  @select="remember"
+                  @keyup="remember"
+                  @pointerup="remember"
+                />
+                <ComposerFirstUse
+                  v-if="confirmationModel"
+                  :harness-id="choice.harnessId"
+                  :model-label="confirmationModel"
+                  :effort="choice.effort"
                   disabled
                 />
-                <Button
-                  data-testid="composer-send-button"
-                  size="icon"
-                  class="size-9 rounded-full"
-                  aria-label="提交中"
-                  aria-busy="true"
-                  disabled
-                >
-                  <PulseDots />
-                </Button>
-              </template>
-            </ComposerLayout>
-          </div>
-          <div
-            v-if="source && comparing"
-            class="min-w-0 space-y-1 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] p-3"
-          >
-            <p>
-              已有草稿
-              <span v-if="source.uploads.length"> · {{ source.uploads.length }} 个附件</span>
-              <span v-if="source.focusAttachmentIds.length">
-                · {{ source.focusAttachmentIds.length }} 份重点参考</span
-              >
-            </p>
-            <p
-              v-if="source.question"
-              class="max-h-28 overflow-auto whitespace-pre-wrap break-all text-sm text-[var(--text-primary)]"
+                <template #tools>
+                  <ComposerTools trigger-disabled disabled attach-hint="等待会话就绪" />
+                </template>
+                <template #actions>
+                  <ComposerOptions
+                    v-bind="choice"
+                    :verbosity="
+                      item.action?.verbosity ?? settings.globalSettings.response_verbosity
+                    "
+                    :can-change-harness="false"
+                    :saving="false"
+                    disabled
+                  />
+                  <ComposerSendButton v-if="text.trim() || item.action" :busy="sending" disabled />
+                </template>
+              </ComposerLayout>
+            </div>
+            <div
+              v-if="source && comparing"
+              class="min-w-0 space-y-1 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] p-3"
             >
-              {{ source.question }}
-            </p>
+              <p>
+                已有草稿
+                <span v-if="source.uploads.length"> · {{ source.uploads.length }} 个附件</span>
+                <span v-if="source.focusAttachmentIds.length">
+                  · {{ source.focusAttachmentIds.length }} 份重点参考</span
+                >
+              </p>
+              <p
+                v-if="source.question"
+                class="max-h-28 overflow-auto whitespace-pre-wrap break-all text-sm text-[var(--text-primary)]"
+              >
+                {{ source.question }}
+              </p>
+            </div>
           </div>
         </div>
       </FirstQuestionLayout>

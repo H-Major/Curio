@@ -14,16 +14,19 @@ import type { AnchorInput, BranchNodeSummary } from '@/types/api';
 
 const props = withDefaults(
   defineProps<{
-    ancestorPath: BranchNodeSummary[];
+    title?: string;
+    ancestorPath?: BranchNodeSummary[];
     isMobile: boolean;
     isSidebarCollapsed: boolean;
     viewMode?: WorkspaceViewMode;
     parentAnchor?: AnchorInput;
-    childrenMap: Record<string, BranchNodeSummary[]>;
+    childrenMap?: Record<string, BranchNodeSummary[]>;
     canOpenPanorama?: boolean;
     composingChild?: boolean;
   }>(),
   {
+    ancestorPath: () => [],
+    childrenMap: () => ({}),
     viewMode: 'single',
     parentAnchor: undefined,
   },
@@ -68,7 +71,14 @@ function toggleViewMode() {
       @click="emit('open-sidebar')"
     />
 
+    <span
+      v-if="title !== undefined"
+      class="sidebar-heading min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-primary)] sm:px-1.5 sm:text-base"
+      :title="title"
+      >{{ title }}</span
+    >
     <BranchBreadcrumbs
+      v-else
       class="sidebar-heading"
       :path="ancestorPath"
       :children-map="childrenMap"

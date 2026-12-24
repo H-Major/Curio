@@ -118,7 +118,13 @@ function validateHead(head: BranchHead) {
       Number.isInteger(head.revision) &&
       Number.isInteger(head.session_generation) &&
       Number.isInteger(head.preference_revision) &&
-      id(head.harness_id) &&
+      (id(head.harness_id) ||
+        (head.harness_id === null &&
+          head.parent_branch_id === null &&
+          head.total_turns === 0 &&
+          head.current_tip_version_id === null &&
+          head.next_model === null &&
+          head.next_effort === null)) &&
       (head.next_model === null || typeof head.next_model === 'string') &&
       (head.next_effort === null || typeof head.next_effort === 'string'),
   );

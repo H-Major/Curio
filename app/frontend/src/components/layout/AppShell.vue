@@ -272,7 +272,7 @@ defineExpose({
       ref="main"
       tabindex="-1"
       class="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)] outline-none"
-      :class="{ 'mobile-workspace': isMobile }"
+      :class="{ 'mobile-workspace': isMobile, 'sidebar-collapsing': collapsing }"
       @touchstart.capture.passive="start"
       @compositionstart.capture="composition"
       @compositionend.capture="composition"
@@ -404,7 +404,7 @@ main :deep(.workspace-header) {
 
 /* 品牌和标题让出空间后再显出按钮，避免短暂重叠。 */
 @media (prefers-reduced-motion: no-preference) {
-  .sidebar-slot ~ main :deep([data-sidebar-trigger]),
+  .sidebar-collapsing :deep([data-sidebar-trigger]),
   .sidebar-brand + button {
     animation: sidebar-button-in var(--sidebar-duration);
   }

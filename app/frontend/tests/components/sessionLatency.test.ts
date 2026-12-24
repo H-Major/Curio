@@ -25,6 +25,12 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   expect(app.get(temp).find('[class*="animate-spin"]').exists()).toBe(false);
   expect(app.get(temp).text()).not.toContain('暂未保存');
   const field = app.get<HTMLTextAreaElement>(temp + ' textarea');
+  const harness = '[data-testid="composer-harness"]';
+  const selected = app.get(temp + ' ' + harness).text();
+  expect(
+    app.get<HTMLButtonElement>(temp + ' [data-testid="composer-toggle"]').element.disabled,
+  ).toBe(true);
+  field.element.focus();
   const route = router.currentRoute.value;
   await field.setValue('临时文字');
   await field.trigger('keydown', { key: 'Enter' });
@@ -32,7 +38,9 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   await app.get(newSession).trigger('click');
   expect(app.get(temp + ' textarea').element).toBe(field.element);
   expect(app.get(temp).text()).toContain('暂未保存');
-  expect(app.find(temp + ' [data-testid="composer-send-button"]').exists()).toBe(false);
+  const send = app.get<HTMLButtonElement>(temp + ' [data-testid="composer-send-button"]');
+  expect(send.element.disabled).toBe(true);
+  expect(send.attributes('aria-busy')).toBe('false');
   expect(app.findAll(newSession)).toHaveLength(1);
   expect(command).toHaveBeenCalledTimes(1);
   expect(create).not.toHaveBeenCalled();
@@ -48,6 +56,7 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   await field.trigger('compositionend');
   await flushPromises();
   expect(app.find(temp).exists()).toBe(false);
+  expect(app.get(harness).text()).toBe(selected);
   const real = app.get<HTMLTextAreaElement>(composer).element;
   expect(real.value).toBe('临时的文字');
   expect(oldSession.selection).toEqual([1, 3]);
