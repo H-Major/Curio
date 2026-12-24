@@ -9,6 +9,7 @@ interface Props {
   description?: string;
   preventClose?: boolean;
   maxWidthClass?: string;
+  bodyClass?: string;
   class?: string;
 }
 
@@ -17,6 +18,7 @@ const props = withDefaults(defineProps<Props>(), {
   description: '',
   preventClose: false,
   maxWidthClass: 'max-w-lg',
+  bodyClass: '',
   class: '',
 });
 
@@ -136,7 +138,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="flex-1 overflow-y-auto px-5 py-4">
+        <div :class="cn('flex-1 overflow-y-auto px-5 py-4', bodyClass)">
           <slot />
         </div>
 

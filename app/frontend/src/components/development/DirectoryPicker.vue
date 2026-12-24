@@ -80,6 +80,7 @@ onMounted(() => load(path.value));
     title="选择工作目录"
     :description="'部署机 · ' + (selected?.environment || '文件系统')"
     max-width-class="max-w-xl"
+    body-class="max-sm:flex max-sm:flex-col max-sm:pb-0"
     class="max-sm:fixed max-sm:inset-0 max-sm:max-h-dvh max-sm:rounded-none"
     :prevent-close="busy"
     @close="emit('close')"
@@ -139,7 +140,7 @@ onMounted(() => load(path.value));
     <ActionNotice :notice="error || props.bindingError" class="my-2" />
     <div
       :key="selected?.path"
-      class="my-3 h-[42dvh] overflow-auto text-sm max-sm:h-[48dvh]"
+      class="mt-3 overflow-auto text-sm max-sm:min-h-0 max-sm:flex-1 sm:mb-3 sm:h-[42dvh]"
       :aria-busy="reading || creating"
       aria-label="部署机目录"
     >
@@ -183,7 +184,7 @@ onMounted(() => load(path.value));
         没有可显示的子目录，可以直接选择这里
       </p>
     </div>
-    <p class="text-xs leading-5 text-[var(--text-secondary)]">
+    <p class="text-xs leading-5 text-[var(--text-secondary)] max-sm:hidden">
       Harness
       会直接修改部署机文件并运行程序，可访问执行账号有权限的其他目录，也可能将代码发送给所选服务。
     </p>
