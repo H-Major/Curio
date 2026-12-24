@@ -33,19 +33,6 @@ const targetBranchId = computed<string>(() => {
 const child = computed(() =>
   props.isDualActive && props.activePane === 'parent' ? null : branchStore.childSession,
 );
-const currentBranchTitle = computed(() =>
-  branchStore.childSession
-    ? '新建分支'
-    : (branchStore.branchesById[props.currentBranchId]?.title ?? '当前对话'),
-);
-const parentBranchTitle = computed(() =>
-  props.parentBranchId ? (branchStore.branchesById[props.parentBranchId]?.title ?? '上级对话') : '',
-);
-const targetBranchTitle = computed(() =>
-  props.isDualActive && props.activePane === 'parent' && props.parentBranchId
-    ? parentBranchTitle.value
-    : currentBranchTitle.value,
-);
 
 const queryContext = computed(() =>
   child.value
@@ -137,12 +124,10 @@ function handleToggleFocus(item: MaterialRecord) {
     class="flex min-h-0 flex-1 flex-col"
   >
     <!-- 双栏对照活动面板标识与快捷切换（严禁合并左右权限） -->
-    <div
-      v-if="isDualActive && parentBranchId"
-      class="border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/55 px-3 py-2"
-    >
+    <div class="flex items-center gap-2 px-3 pt-3 text-xs text-[var(--text-muted)]">
       <div
-        class="grid grid-cols-2 gap-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)]/70 p-0.5"
+        v-if="isDualActive && parentBranchId"
+        class="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)]/70 p-0.5"
       >
         <button
           type="button"
@@ -153,7 +138,7 @@ function handleToggleFocus(item: MaterialRecord) {
               ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
-          :title="`上级对话 · ${parentBranchTitle}`"
+          :aria-pressed="activePane === 'parent'"
           @click="emit('switch-pane', 'parent')"
         >
           上级对话
@@ -167,19 +152,12 @@ function handleToggleFocus(item: MaterialRecord) {
               ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
-          :title="`当前对话 · ${currentBranchTitle}`"
+          :aria-pressed="activePane === 'current'"
           @click="emit('switch-pane', 'current')"
         >
           当前对话
         </button>
       </div>
-      <p class="mt-1.5 truncate text-[11px] text-[var(--text-muted)]" :title="targetBranchTitle">
-        {{ activePane === 'parent' ? '上级对话' : '当前对话' }} · {{ targetBranchTitle }} ·
-        {{ availableCount }} 份可用
-      </p>
-    </div>
-    <div v-else class="flex items-center gap-2 px-3.5 pt-3 text-xs text-[var(--text-muted)]">
-      <span class="flex-1 truncate" :title="targetBranchTitle">{{ targetBranchTitle }}</span>
       <span class="shrink-0 tabular-nums">{{ availableCount }} 份可用</span>
     </div>
 

@@ -36,7 +36,7 @@ const tools = computed(() => {
     ? [files, terminal, git]
     : [terminal];
 });
-const tabs = computed(() => (props.standalone ? tools.value : [materials, ...tools.value]));
+const tabs = computed(() => (props.standalone ? tools.value : [...tools.value, materials]));
 const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
 const inline = computed(() => !props.standalone && !props.mobile);
 const id = useId();

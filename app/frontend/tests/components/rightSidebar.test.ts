@@ -40,7 +40,8 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   const tabs = () => app.findAll('[role="tab"]').map((tab) => tab.text());
   const editor = 'textarea[aria-label="sample.txt"]';
   await app.get(expand).trigger('click');
-  expect(tabs()).toEqual(['资料', '文件系统', '终端', 'Git']);
+  expect(tabs()).toEqual(['文件系统', '终端', 'Git', '资料']);
+  expect(app.get('[role="tabpanel"]').text()).not.toContain(mock.state.branches['b-root'].title);
   expect(app.get(selected).text()).toBe('资料');
   expect(request).not.toHaveBeenCalled();
   await app.get(collapse).trigger('click');

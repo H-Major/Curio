@@ -166,6 +166,9 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await drawer.get('[data-testid="materials-pane-parent"]').trigger('click');
     await flushPromises();
     expect(drawer.attributes('data-target-branch-id')).toBe(rootBranch.id);
+    expect(drawer.get('[data-testid="materials-pane-parent"]').attributes('aria-pressed')).toBe('true');
+    expect(drawer.text()).not.toContain(rootBranch.title);
+    expect(drawer.text()).not.toContain(childBranch.title);
 
     // 切回当前层，点击继承自根节点的资料的「定位来源问题」：直接导航到根节点并设置高亮
     await drawer.get('[data-testid="materials-pane-current"]').trigger('click');
