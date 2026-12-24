@@ -6,6 +6,20 @@
 
 ## [未发布]
 
+## [0.3.7] - 2026-12-24
+
+### 新增
+
+- 从指定回答版本开分支并提问时，Curio 优先从该回答派生独立的原生会话，避免带入后续问答。首版支持开发项目中的 Codex 和 OpenCode，以及受管 OpenCode 的部分纯文本对话。
+
+### 变更
+
+- 问答和会话派生统一经 [ACP 代理](docs/系统设计/专题设计/ACP协议代理.md#当前实现与限制)处理。切换 Harness 或无法核实分支位置时，Curio 自动从本地历史重建上下文。若无法确认问题是否已送达，不会自动重发。
+
+### 修复
+
+- 修复开发服务监管模块与开发项目包重名导致的导入失败。
+
 ## [0.3.6] - 2026-12-24
 
 > **升级提示**　前端新增终端依赖，手动部署请按锁文件安装依赖后重新构建。Curio 的导出和备份不包含外部工作目录，请单独备份源码。
@@ -385,7 +399,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.6-admin-dev-projects...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.7-acp-native-fork...main
+[0.3.7]: https://github.com/H-Major/Curio/compare/dev-v0.3.6-admin-dev-projects...dev-v0.3.7-acp-native-fork
 [0.3.6]: https://github.com/H-Major/Curio/compare/dev-v0.3.5-demo-and-mobile...dev-v0.3.6-admin-dev-projects
 [0.3.5]: https://github.com/H-Major/Curio/compare/dev-v0.3.4-builtin-harness-acceptance...dev-v0.3.5-demo-and-mobile
 [0.3.4]: https://github.com/H-Major/Curio/compare/dev-v0.3.3-harness-compatibility...dev-v0.3.4-builtin-harness-acceptance
