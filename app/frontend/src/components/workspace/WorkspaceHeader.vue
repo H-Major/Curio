@@ -105,6 +105,7 @@ function toggleViewMode() {
     />
     <SidebarModeToggle />
     <Button
+      v-if="!composingChild && ancestorPath.at(-1)?.parent_branch_id"
       variant="ghost"
       size="iconSm"
       data-testid="open-panorama-button"

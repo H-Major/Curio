@@ -82,7 +82,7 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
     vi.unstubAllGlobals();
   });
   await seedChats(1);
-  const { app, router, mock } = await workspace.open();
+  const { app, router, mock } = await workspace.open('/trees/tree-recursion/branches/b-tco');
   const projects = useProjectStore();
   expect(app.find(treeMode).exists()).toBe(false);
   const projectButton = app.get('header [aria-label="在当前项目中新建会话"]');
@@ -98,7 +98,7 @@ it('MOB-06 keeps the mobile header action in the current group', async ({ onTest
   await router.push(`/trees/${chat.id}/branches/${chat.root_branch_id}`);
   await flushPromises();
   const newChat = 'header [aria-label="新聊天"]';
-  expect(app.get(panorama).element.nextElementSibling).toBe(app.get(newChat).element);
+  expect(app.find(panorama).exists()).toBe(false);
   await app.get(newChat).trigger('click');
   await flushPromises();
   expect(projects.currentId).toBe('chats');

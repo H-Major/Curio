@@ -41,9 +41,12 @@ describe('single and dual-layer workspace view', () => {
   });
 
   it('WorkspaceHeader renders icon-only single/dual toggle that toggles from any click position and hides on mobile', async () => {
+    const tree = await mock.api.getTree('tree-recursion');
+    const root = tree.branches.find((node) => node.id === tree.root_branch_id)!;
+    const child = tree.branches.find((node) => node.parent_branch_id === root.id)!;
     const wrapper = mount(WorkspaceHeader, {
       props: {
-        ancestorPath: [],
+        ancestorPath: [root, child],
         isMobile: false,
         isSidebarCollapsed: false,
         viewMode: 'single',
@@ -104,10 +107,13 @@ describe('single and dual-layer workspace view', () => {
     expect(panoramaBtn.attributes('disabled')).toBeUndefined();
     await panoramaBtn.trigger('click');
     expect(wrapper.emitted('open-panorama')).toHaveLength(1);
-    await wrapper.setProps({ parentAnchor: undefined });
+    await wrapper.setProps({ composingChild: true });
+    expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
+    await wrapper.setProps({ ancestorPath: [root], composingChild: false, parentAnchor: undefined });
     expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
     await wrapper.setProps({ isMobile: false });
+    expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="view-mode-toggle"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
     wrapper.unmount();
