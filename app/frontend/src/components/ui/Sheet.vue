@@ -14,6 +14,7 @@ interface Props {
   description?: string;
   preventClose?: boolean;
   showBackdrop?: boolean;
+  edgeFade?: number;
   width?: string;
   class?: string;
 }
@@ -26,6 +27,7 @@ const props = withDefaults(defineProps<Props>(), {
   description: '',
   preventClose: false,
   showBackdrop: true,
+  edgeFade: 0,
   class: '',
 });
 
@@ -105,6 +107,7 @@ watch(
       :inert="!open"
       :data-motion="moving ? (open ? 'enter' : 'leave') : undefined"
       :data-side="side"
+      :style="{ '--drawer-fade': edgeFade + 'px' }"
       :class="
         inline
           ? 'contents'
@@ -128,15 +131,17 @@ watch(
       <aside
         ref="panel"
         :style="{ '--sheet-width': width }"
+        :data-drawer-edge="edgeFade ? side : undefined"
         :aria-label="title"
         :class="
           cn(
             'pointer-events-auto relative flex h-full max-w-full shrink-0 flex-col border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]',
-            !inline &&
-              'z-10 shadow-[var(--shadow-modal)] pt-[var(--workspace-top-inset)] pb-[env(safe-area-inset-bottom)]',
-            side === 'right'
-              ? 'border-l rounded-l-[var(--radius-xl)]'
-              : 'border-r rounded-r-[var(--radius-xl)]',
+            !inline && 'z-10 pt-[var(--workspace-top-inset)] pb-[env(safe-area-inset-bottom)]',
+            !inline && !edgeFade && 'shadow-[var(--shadow-modal)]',
+            !edgeFade &&
+              (side === 'right'
+                ? 'border-l rounded-l-[var(--radius-xl)]'
+                : 'border-r rounded-r-[var(--radius-xl)]'),
             'w-[var(--sheet-width)] [--sheet-width:100%] sm:[--sheet-width:420px]',
             props.class,
           )
@@ -157,11 +162,11 @@ watch(
           <button
             v-if="!preventClose"
             type="button"
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] max-[960px]:size-9"
             :aria-label="closeLabel"
             @click="requestClose"
           >
-            <X :size="16" :stroke-width="1.75" />
+            <X :size="16" class="max-[960px]:size-5" :stroke-width="1.75" />
           </button>
         </div>
 
@@ -184,11 +189,11 @@ watch(
 @media (prefers-reduced-motion: no-preference) {
   [data-motion] {
     --duration: 180ms;
-    --slide: 100%;
+    --slide: calc(100% + var(--drawer-fade));
   }
 
   [data-motion][data-side='left'] {
-    --slide: -100%;
+    --slide: calc(-100% - var(--drawer-fade));
   }
 
   [data-motion='leave'] {

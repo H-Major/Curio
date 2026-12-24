@@ -39,10 +39,14 @@ const tools = computed(() => {
     : [terminal];
 });
 const tabs = computed(() => (props.standalone ? tools.value : [...tools.value, materials]));
+const mobileTabs = computed(() => props.mobile && tabs.value.length > 1);
 const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
 const inline = computed(() => !props.standalone && !props.mobile);
-const { rightWidth, rightMax, resizeRight } = useSidebarLayout();
-const width = computed(() => rightWidth(!!project.value));
+const { drawerSize, rightWidth, rightMax, resizeRight } = useSidebarLayout();
+const width = computed(() => {
+  if (inline.value) return rightWidth(!!project.value);
+  return Math.min(drawerSize.value.maxWidth, project.value ? 640 : 360);
+});
 const id = useId();
 function close() {
   if (props.standalone) emit('close');
@@ -73,8 +77,11 @@ function move(event: KeyboardEvent) {
     :prevent-escape="!!(branches.activeAttachmentPreview || branches.activeAttachmentViewer)"
     close-label="关闭右侧栏"
     :title="standalone?.title ?? '会话右侧栏'"
-    :width="inline ? width + 'px' : project ? 'min(640px, 96vw)' : 'min(360px, 90vw)'"
-    :class="inline ? 'rounded-none bg-[var(--bg-sidebar)]/65' : ''"
+    :width="width + 'px'"
+    :edge-fade="mobile ? drawerSize.fade : 0"
+    :class="
+      inline ? 'rounded-none bg-[var(--bg-sidebar)]/65' : mobile ? 'bg-[var(--bg-sidebar)]' : ''
+    "
     @close="close"
   >
     <template #header>
@@ -92,7 +99,7 @@ function move(event: KeyboardEvent) {
         <div
           role="tablist"
           aria-label="右侧栏选项卡"
-          class="flex gap-0.5 overflow-x-auto text-xs"
+          class="flex gap-0.5 overflow-x-auto"
           @keydown="move"
         >
           <button
@@ -104,14 +111,18 @@ function move(event: KeyboardEvent) {
             :aria-selected="tab.id === active"
             :aria-controls="id + 'panel'"
             :tabindex="tab.id === active ? 0 : -1"
-            class="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[210px]:px-2 @min-[340px]:px-2.5"
+            class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
+            :class="[
+              mobile ? 'h-9 text-sm @min-[230px]:px-2' : 'h-8 text-xs @min-[210px]:px-2',
+              { '@max-[318px]:grow': mobileTabs },
+            ]"
             @click="active = tab.id"
           >
             <component
               :is="tab.icon"
               :size="15"
               aria-hidden="true"
-              :class="{ 'hidden @min-[318px]:block': tabs.length === 4 }"
+              :class="{ '@max-[318px]:hidden': tabs.length === 4 || mobileTabs }"
             />
             {{ tab.label }}
             <span

@@ -179,7 +179,7 @@ onActivated(() => {
           :disabled="pending"
           aria-label="本地分支"
           :title="branch || '分离的 HEAD'"
-          class="h-8 min-w-0 flex-1 truncate rounded-lg @max-[300px]:order-last @max-[300px]:basis-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[13px] font-medium"
+          class="h-8 min-w-0 flex-1 truncate rounded-lg @max-[300px]:order-last @max-[300px]:basis-full max-[500px]:order-last max-[500px]:basis-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[13px] font-medium"
         >
           <option v-if="!repo.branch" disabled value="">
             分离的 HEAD · {{ repo.head.slice(0, 7) }}

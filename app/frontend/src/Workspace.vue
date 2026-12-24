@@ -746,6 +746,7 @@ function selectNode(id: string) {
       v-if="admin && editingProject"
       :key="bindingKey(editingProject)"
       :standalone="editingProject"
+      :mobile="isMobile"
       @close="editingProject = undefined"
     />
     <RenameDialog
