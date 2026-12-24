@@ -131,7 +131,7 @@ watch(
 </script>
 
 <template>
-  <div class="sidebar-navigation flex min-h-0 flex-1 flex-col pt-1 pr-2 pl-[15px] text-sm">
+  <div class="sidebar-navigation flex min-h-0 flex-1 flex-col pt-1 text-sm">
     <button
       id="new-chat"
       type="button"
@@ -179,7 +179,7 @@ watch(
     </div>
     <div
       ref="viewport"
-      class="branch-tree -mr-1.5 min-h-0 flex-1 space-y-0.5 overflow-auto pr-1.5 pb-4"
+      class="branch-tree min-h-0 flex-1 space-y-0.5 overflow-auto pb-4"
       :class="{ scrolling }"
       aria-label="项目和聊天"
       @scroll.passive="onScroll"
@@ -319,6 +319,21 @@ watch(
 </template>
 
 <style scoped>
+.sidebar-navigation {
+  --row-inset: 15px;
+  container-type: inline-size;
+  padding-inline: var(--row-inset);
+}
+
+/* 滚动条靠近分割线，行宽仍与上方「新聊天」一致。 */
+.branch-tree {
+  margin-right: calc(2px - var(--row-inset));
+}
+
+.branch-tree > * {
+  max-width: 100cqi;
+}
+
 .branch-tree::-webkit-scrollbar {
   width: 3.5px;
 }
