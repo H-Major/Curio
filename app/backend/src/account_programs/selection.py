@@ -41,7 +41,7 @@ def plans(h, catalog, root, state: Selection):
     }
     active.update(
         {
-            k: Observed(v.version, "host", md.digest([v.path, v.digest]), None)
+            k: Observed(v.version, "host", v.identity, None)
             for k, v in state.pins.items()
         }
     )
@@ -127,10 +127,13 @@ def clean(root: Path, old: Selection, new: Selection):
             shutil.rmtree(root / "imports" / name, ignore_errors=True)
 
 
-def capture(state: Selection, root, instance, entry, key, catalog):
+def capture(state: Selection, root, instance, entry, key, catalog, manual=False):
     # Register the unpublished directory inside the same worker as creation.
     # Even if its awaiting request was cancelled, cleanup can now find it.
     state.pins[key] = inventory.capture(root, instance, entry, key, catalog)
+    if manual:
+        pin = state.pins[key]
+        pin.development_digest = inventory.development_digest(key, Path(pin.path))
 
 
 def authorize(h, catalog, state):

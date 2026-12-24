@@ -167,10 +167,29 @@ class Programs:
             return None
         return self.current.get(h)
 
-    async def verify(self, h: str) -> Program | None:
+    async def verify(self, h: str, *, development=False) -> Program | None:
         original = self.get(h)
-        if not original or not await self._matches(h, original):
+        if (
+            not original
+            or not await self._matches(h, original)
+            or self.get(h) is not original
+        ):
             return None
+        if development:
+            layout = BUILTINS.require(h).program
+            pin = self.selection[h].pins.get(layout.entry)
+            if pin and layout.development_helper:
+                try:
+                    await file_io(
+                        inventory.prepare_development_helper,
+                        self.base / h,
+                        layout.entry,
+                        pin,
+                        layout.development_helper,
+                    )
+                except inventory.IGNORED:
+                    # Reject this launch only. Managed clients never use the helper.
+                    raise Fault("PROGRAM_CHANGED", 409) from None
         return original if self.get(h) is original else None
 
     async def verify_activation(self, h: str) -> Program | None:
@@ -378,6 +397,7 @@ class Programs:
                         Path(entry),
                         key,
                         self.catalog[h],
+                        True,
                     )
                     pin = new.pins[key]
                     if key == "adapter" or BUILTINS.require(h).program.script:
@@ -387,8 +407,12 @@ class Programs:
                     require(
                         not token
                         or token
-                        == md.digest(
-                            [self.plans(h).identity(), key, pin.path, pin.digest]
+                        == inventory.candidate_id(
+                            self.plans(h).identity(),
+                            key,
+                            pin.path,
+                            pin.digest,
+                            pin.development_digest,
                         ),
                         "PROGRAM_CHANGED",
                     )

@@ -208,6 +208,17 @@ class Developer:
     async def release(self, sid):
         await self.managed.release(sid)
 
+    async def verified_binary(self):
+        program, executable = binary(self.runtime, self.plugin)
+        if program:
+            programs = self.managed.gateway.programs
+            require(
+                await programs.verify(self.harness_id, development=True) is program,
+                "HARNESS_UNAVAILABLE",
+                503,
+            )
+        return program, executable
+
     async def fork_at(self, ref, model, effort, *, state=None):
         """A non-generating ACP operation. No reader or background task grant."""
         from .acp import Conversation
@@ -223,13 +234,7 @@ class Developer:
         ):
             return None
         directory = json.loads(target.development)
-        program, executable = binary(self.runtime, self.plugin)
-        if program:
-            require(
-                await self.managed.gateway.programs.verify(self.harness_id) is program,
-                "HARNESS_UNAVAILABLE",
-                503,
-            )
+        program, executable = await self.verified_binary()
         ticket.check()
         with TemporaryDirectory(prefix="curio-fork-") as root:
             launch = Launch(root, executable, program, None, None)
@@ -295,14 +300,8 @@ class Developer:
         try:
             check()
             await host.call("check", directory=directory)
-            program, executable = binary(self.runtime, self.plugin)
+            program, executable = await self.verified_binary()
             binding = secret = None
-            if program:
-                require(
-                    await p.gateway.programs.verify(self.harness_id) is program,
-                    "HARNESS_UNAVAILABLE",
-                    503,
-                )
             if not is_native(model):
                 binding = p.bind(model)
                 ctx = Operation(

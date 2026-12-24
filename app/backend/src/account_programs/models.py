@@ -47,6 +47,17 @@ class Pin(Contract):
     directory: str = Field(pattern="^[a-f0-9]{32}$")
     version: observed_versions.ObservedVersion | Literal[""] = ""
     npm: bool = False
+    development_digest: md.Digest | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @property
+    def identity(self):
+        # Preserve the identity of existing imports and their rollback records.
+        parts = [self.path, self.digest]
+        if self.development_digest:
+            parts.append(self.development_digest)
+        return md.digest(parts)
 
 
 class Selection(Contract):

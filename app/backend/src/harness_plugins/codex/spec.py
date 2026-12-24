@@ -5,6 +5,7 @@ from harness_plugins.catalog import selection_id
 from ..contracts import (
     BrowserLogin,
     Component,
+    DevelopmentHelper,
     Features,
     HarnessSpec,
     KeyProfile,
@@ -12,6 +13,22 @@ from ..contracts import (
     Release,
 )
 from .releases import ACP, CLI, SOURCE
+
+# Old imports only pinned the CLI. These Linux x64 distributions were checked
+# as pairs. New explicit selections bind their own sibling, regardless of version.
+CODE_MODE_HOST = DevelopmentHelper(
+    "codex-code-mode-host",
+    legacy=(
+        (
+            "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316",
+            "f7d8d2508f4c757b712ba736579b95d3249b602245136760cd95770cd21d9fec",
+        ),
+        (
+            "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
+            "9bfdaf2e6b076332cef23bc463e7546688400a5cb2ea9ccce45d31c0be907012",
+        ),
+    ),
+)
 
 # The reviewed CLI's public OAuth client identifier is shared by all installations.
 BROWSER = BrowserLogin(
@@ -82,6 +99,7 @@ SPEC = HarnessSpec(
             Component("adapter", ("node", "cli"), acceptance=ACP),
         ),
         probe=probe,
+        development_helper=CODE_MODE_HOST,
         environment=frozenset({"CODEX_HOME", "CODEX_PATH", "CODEX_CONFIG"}),
         ca_variable="CODEX_CA_CERTIFICATE",
     ),

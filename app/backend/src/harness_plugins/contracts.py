@@ -57,6 +57,15 @@ class Component:
 
 
 @dataclass(frozen=True)
+class DevelopmentHelper:
+    """Optional sibling of an imported CLI. Never mounted in managed sessions."""
+
+    name: str
+    # For older selections only, exact pairs of CLI and companion digests.
+    legacy: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class Program:
     entry: str
     components: tuple[Component, ...]
@@ -68,6 +77,7 @@ class Program:
     # Execution policy applies this per-program allowlist before adding TLS trust.
     environment: frozenset[str] = frozenset()
     ca_variable: str | None = None
+    development_helper: DevelopmentHelper | None = None
 
     @property
     def targets(self) -> dict[str, ComponentSource]:

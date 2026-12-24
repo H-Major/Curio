@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack, suppress
 from functools import lru_cache
@@ -18,6 +19,7 @@ from uuid import uuid4
 
 from codex_programs import discovery, paths, probe
 from db import Fault, require
+from harness_plugins.contracts import DevelopmentHelper
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.files import private_dir
@@ -30,6 +32,7 @@ INVALID = "PROGRAM_INCOMPATIBLE"
 IGNORED = (OSError, ValueError, RuntimeError, Fault)
 MAX_BYTES = 1024**3
 EXE = ".exe" if os.name == "nt" else ""
+_helper_lock = threading.Lock()
 
 
 def check_path(path: Path, instance: Path, key: str):
@@ -367,6 +370,28 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
     return path, checksum_value, False, version
 
 
+def development_digest(key: str, entry: Path) -> str | None:
+    spec = _entry(key)
+    if not spec or not (helper := spec.program.development_helper):
+        return None
+    # Use the resolved CLI's directory only. Never follow a sibling symlink
+    # or mix the selected installation with another version on PATH.
+    source = entry.with_name(helper.name + EXE)
+    with suppress(*IGNORED):
+        checked_parent(source.parent, managed=False)
+        regular(source)
+        probe.native(source, helper.name.encode())
+        return digest(source)
+    return None
+
+
+def candidate_id(identity, key, path, checksum, development):
+    parts = [identity, key, str(path), checksum]
+    if development:
+        parts.append(development)
+    return md.digest(parts)
+
+
 def discover(h, instance, catalog, identity):
     def entries():
         spec = BUILTINS.require(h)
@@ -393,7 +418,9 @@ def discover(h, instance, catalog, identity):
             break
         with suppress(*IGNORED):
             path, checksum_value, _, version = resolve(entry, key, instance, catalog)
-            token = md.digest([identity, key, str(path), checksum_value])
+            token = candidate_id(
+                identity, key, path, checksum_value, development_digest(key, path)
+            )
             found[token] = Candidate(
                 candidate_id=token,
                 component=key,
@@ -556,6 +583,37 @@ def validate_pin(root, instance, key, pin, catalog):
     if key == "adapter" and target.suffix == ".js":
         require(adapter_version(catalog, pin.digest) == pin.version, INVALID, 503)
     return target
+
+
+def prepare_development_helper(
+    root: Path, key: str, pin: Pin, helper: DevelopmentHelper
+):
+    """Only after CLI verification, and only for a native development launch."""
+    name = helper.name + EXE
+    entry = Path(pin.path)
+    target = destination(root, key, pin).with_name(name)
+    expected = pin.development_digest or dict(helper.legacy).get(pin.digest)
+    # The private snapshot may be shared by concurrent projects. Publish a
+    # complete read-only file once, then recheck its content on every launch.
+    with _helper_lock:
+        present = os.path.lexists(target)
+        actual = development_digest(key, entry) if expected else None
+        if not expected or actual != expected:
+            # A bare CLI or an unknown older pair has no approved companion.
+            require(not present and not pin.development_digest, "PROGRAM_CHANGED")
+            return
+        checked_tree(root, target)
+        if not present:
+            staging = target.with_name(uuid4().hex)
+            try:
+                copied(entry.with_name(name), staging)
+                require(digest(staging, snapshot=True) == expected, "PROGRAM_CHANGED")
+                staging.replace(target)
+            finally:
+                staging.unlink(missing_ok=True)
+        else:
+            require(digest(target, snapshot=True) == expected, "PROGRAM_CHANGED")
+            probe.native(target)
 
 
 def node(entry: Path | None = None):

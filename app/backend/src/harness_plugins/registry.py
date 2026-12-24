@@ -88,6 +88,14 @@ class Registry:
                     spec.program.binary_name is not None
                     and not _ID.fullmatch(spec.program.binary_name)
                 )
+                or (
+                    spec.program.development_helper is not None
+                    and (
+                        not spec.development
+                        or not _ID.fullmatch(spec.program.development_helper.name)
+                        or spec.program.development_helper.name == spec.program.entry
+                    )
+                )
                 or not _ID.fullmatch(spec.release.catalog_id)
                 or catalogs.setdefault(spec.release.catalog_id, spec.release.format)
                 != spec.release.format

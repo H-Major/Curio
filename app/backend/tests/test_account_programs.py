@@ -553,6 +553,89 @@ def test_other_native_layouts_and_host_reselection(tmp_path, site):
     assert service.get("dsh")
 
 
+def code_mode_host(folder, suffix=b""):
+    path = native(folder, "codex-code-mode-host" + inventory.EXE)
+    path.chmod(0o700)
+    with path.open("ab") as stream:
+        stream.write(b"codex-code-mode-host9.0.1" + suffix)
+    path.chmod(0o500)
+    return path
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux development execution")
+def test_codex_development_helper_is_bound_to_selection(tmp_path, site, monkeypatch):
+    from isolation.process import image
+
+    send, service, _, _ = site
+    cli = native(tmp_path, "bin/codex")
+    acp = native(tmp_path, "bin/codex-acp")
+    monkeypatch.setattr(inventory.discovery, "cli_locations", lambda: [cli])
+    monkeypatch.setattr(inventory.paths, "search_dirs", lambda: [cli.parent])
+    source = code_mode_host(cli.parent)
+    path = "/connection/codex/program"
+    send("PATCH", path, {"acp_adapter_path": str(acp)})
+
+    def candidate():
+        page = send("POST", "/admin/harnesses/codex/program/check")
+        row = next(c for c in page["candidates"] if c["component"] == "cli")
+        return {"candidate_id": row["candidate_id"]}
+
+    stale = candidate()
+    source.unlink()
+    source = code_mode_host(cli.parent, b"replacement")
+    send("PATCH", path, stale, v2=True, status=409)
+    send("PATCH", path, candidate(), v2=True)
+    program = service.get("codex")
+    assert program
+    target = program.executable.with_name(source.name)
+    assert asyncio.run(service.verify("codex")) is program and not target.exists()
+
+    async def launch():
+        return await asyncio.gather(
+            *(service.verify("codex", development=True) for _ in range(2))
+        )
+
+    assert asyncio.run(launch()) == [program, program]
+    assert target.read_bytes() == source.read_bytes() and target != source
+    assert target.stat().st_mode & 0o777 == 0o500
+    assert target not in image(program, adapter=True).mounts.values()
+    source.rename(source.with_suffix(".moved"))
+    source.symlink_to(source.with_suffix(".moved"))
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        asyncio.run(service.verify("codex", development=True))
+    source.unlink()
+    source.with_suffix(".moved").rename(source)
+    target.chmod(0o700)
+    target.write_bytes(b"changed")
+    target.chmod(0o500)
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        asyncio.run(service.verify("codex", development=True))
+    assert asyncio.run(service.verify("codex")) is program
+
+
+def test_codex_older_import_requires_exact_helper_pair(tmp_path):
+    from dataclasses import replace
+
+    from harness_plugins.codex.spec import CODE_MODE_HOST
+
+    instance = tmp_path / "instance"
+    root = instance / "programs/codex"
+    root.mkdir(mode=0o700, parents=True)
+    cli = native(tmp_path, "bin/codex" + inventory.EXE)
+    pin = inventory.capture(root, instance, cli, "cli", None)
+    helper = code_mode_host(cli.parent)
+    target = inventory.destination(root, "cli", pin).with_name(helper.name)
+    inventory.prepare_development_helper(root, "cli", pin, CODE_MODE_HOST)
+    assert not target.exists()
+    approved = replace(CODE_MODE_HOST, legacy=((pin.digest, inventory.digest(helper)),))
+    inventory.prepare_development_helper(root, "cli", pin, approved)
+    assert target.read_bytes() == helper.read_bytes()
+    helper.unlink()
+    code_mode_host(cli.parent, b"unapproved")
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        inventory.prepare_development_helper(root, "cli", pin, approved)
+
+
 def sample_package(tmp_path):
     npm = tmp_path / "bin/lib/node_modules/@deepseek-ai/dsh"
     for file in (
