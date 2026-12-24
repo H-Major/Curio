@@ -15,22 +15,22 @@ const expand = 'header [aria-label="展开右侧栏"]';
 const collapse = 'header [aria-label="收起右侧栏"]';
 const selected = '[role="tab"][aria-selected="true"]';
 
-it('opens empty chat materials without creating a session and closes by right swipe or Esc', async ({
+it('MOB-06 only shows the mobile toggle in directory sessions and keeps the materials shortcut', async ({
   onTestFinished,
 }) => {
   vi.stubGlobal('innerWidth', 390);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  const { app, mock, router } = await workspace.open('/app');
-  const read = vi.spyOn(mock.api, 'getBranchAttachments');
+  const { app, router } = await workspace.open();
   const body = new DOMWrapper(document.body);
-  await app.get(expand).trigger('click');
+  expect(app.find(expand).exists()).toBe(false);
+  await app.get('[data-testid="composer-toggle"]').trigger('click');
+  await flushPromises();
+  await body.get('[data-testid="composer-materials-trigger"]').trigger('click');
   const drawer = body.get('[role="dialog"][aria-label="会话右侧栏"]');
   expect(drawer.findAll('[role="tab"]').map((t) => t.text())).toEqual(['资料']);
   expect(drawer.find('[aria-label="关闭右侧栏"]').exists()).toBe(true);
-  expect(router.currentRoute.value.name).toBe('home');
-  expect(read).not.toHaveBeenCalled();
 
   const panel = drawer.get('[role="tabpanel"]').element;
   const swipe = (x: number, y = 100) => {
@@ -48,12 +48,44 @@ it('opens empty chat materials without creating a session and closes by right sw
   expect(drawer.element.isConnected).toBe(false);
   expect(body.find('[aria-label="对话导航抽屉"]').exists()).toBe(false);
 
+  await bindDirectory(useProjectStore().current!, '/workspace/sample');
+  await flushPromises();
   await app.get(expand).trigger('click');
   const reopened = body.get('[role="dialog"][aria-label="会话右侧栏"]');
+  expect(reopened.get(selected).text()).toBe('Git');
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   await flushPromises();
   expect(reopened.element.isConnected).toBe(false);
   expect(app.get(expand).attributes('aria-expanded')).toBe('false');
+  await router.push('/app');
+  await flushPromises();
+  expect(app.find(expand).exists()).toBe(false);
+});
+
+it('MOB-06 hides the toggle on a bound project home and while opening a session', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 959);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const projects = useProjectStore();
+  await projects.refresh();
+  const project = await projects.command({
+    kind: 'create_project',
+    title: 'sample',
+    working_directory: '/workspace/sample',
+  });
+  const { app } = await workspace.open('/projects/' + project.target_id);
+  expect(app.get('[data-testid="home-workspace"]').find(expand).exists()).toBe(false);
+  const create = 'header [aria-label="在当前项目中新建会话"]';
+  await app.get(create).trigger('click');
+  await flushPromises();
+  expect(app.find(expand).exists()).toBe(true);
+  await app.get(create).trigger('click');
+  expect(app.get('[data-testid="pending-session"]').find(expand).exists()).toBe(false);
+  await flushPromises();
+  expect(app.find(expand).exists()).toBe(true);
 });
 
 it('shares the materials and directory shortcuts and keeps unsaved edits scoped to the binding', async () => {
@@ -144,8 +176,12 @@ it('resizes the right sidebar independently and only limits the visible width on
   const device = useDevicePreferences();
   device.write(sidebarWidthKey, '280');
   device.write(rightSidebarWidthKey, '450');
-  const { app } = await workspace.open('/app');
+  const { app, mock, router } = await workspace.open('/app');
+  const read = vi.spyOn(mock.api, 'getBranchAttachments');
   await app.get(expand).trigger('click');
+  expect(app.get(selected).text()).toBe('资料');
+  expect(router.currentRoute.value.name).toBe('home');
+  expect(read).not.toHaveBeenCalled();
   const handle = app.get('[aria-label="调整右侧栏宽度"]');
   expect(handle.attributes('aria-valuenow')).toBe('450');
   await handle.trigger('keydown', { key: 'ArrowLeft' });
@@ -167,6 +203,8 @@ it('resizes the right sidebar independently and only limits the visible width on
   expect(Number(handle.attributes('aria-valuenow'))).toBeLessThan(560);
   await resize(390);
   expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(false);
+  expect(app.find(expand).exists()).toBe(false);
   await resize(1360);
+  expect(app.find(collapse).exists()).toBe(true);
   expect(app.get('[aria-label="调整右侧栏宽度"]').attributes('aria-valuenow')).toBe('560');
 });

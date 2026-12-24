@@ -320,7 +320,6 @@ watch(
 
 <style scoped>
 .sidebar-navigation {
-  --row-inset: 13.5px;
   container-type: inline-size;
   padding-inline: var(--row-inset);
 }

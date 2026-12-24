@@ -9,7 +9,7 @@ const open = sidebar?.open;
 
 <template>
   <Button
-    v-if="sidebar"
+    v-if="sidebar?.showToggle.value"
     variant="ghost"
     size="iconSm"
     class="size-9 rounded-full aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"

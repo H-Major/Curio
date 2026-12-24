@@ -4,7 +4,7 @@ import { MoreHorizontal, Settings } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import SidebarTitle from './SidebarTitle.vue';
 
-defineProps<{ email: string }>();
+defineProps<{ email: string; mobile: boolean }>();
 const emit = defineEmits<{ 'open-settings': [] }>();
 const menu = ref<InstanceType<typeof DropdownMenu>>();
 const trigger = ref<HTMLButtonElement>();
@@ -19,7 +19,16 @@ function dismiss() {
 </script>
 
 <template>
-  <DropdownMenu ref="menu" side="top" wrapper-class="min-w-0 flex-1" class="w-full min-w-0">
+  <button
+    v-if="mobile"
+    type="button"
+    class="flex h-11 flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-md)] px-1.5 text-base font-medium text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
+    @click="emit('open-settings')"
+  >
+    <Settings :size="18" :stroke-width="1.75" aria-hidden="true" />
+    设置
+  </button>
+  <DropdownMenu v-else ref="menu" side="top" wrapper-class="min-w-0 flex-1" class="w-full min-w-0">
     <template #trigger="{ open }">
       <button
         ref="trigger"

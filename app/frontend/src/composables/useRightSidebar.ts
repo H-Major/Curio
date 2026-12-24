@@ -19,6 +19,9 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     const item = projects.projects.find((p) => p.id === id);
     return item?.development && item.state === 'active' ? item : undefined;
   });
+  const showToggle = computed(
+    () => !mobile.value || (!!project.value && !branches.activeSession && !!branches.currentBranchId),
+  );
   const open = computed(() =>
     mobile.value ? drawer.value : settings.localPrefs.materialsDrawerOpen,
   );
@@ -44,7 +47,7 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     },
     { immediate: true },
   );
-  return { active, open, project, show, change };
+  return { active, open, project, showToggle, show, change };
 }
 
 export function provideRightSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {

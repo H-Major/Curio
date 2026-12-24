@@ -47,11 +47,15 @@ function createTestRouter() {
   });
 }
 const path = '/trees/tree-recursion/branches/b-root';
-async function openFromApp() {
+async function mountWorkspace() {
   const router = createTestRouter();
   await router.push(path);
   const app = mount(App, { attachTo: document.body, global: { plugins: [router] } });
   await vi.waitFor(() => expect(app.find('article').exists()).toBe(true));
+  return { app, router };
+}
+async function openFromApp() {
+  const { app, router } = await mountWorkspace();
   const article = app.get('article').element;
   app.get<HTMLButtonElement>(entry).element.focus();
   await app.get(entry).trigger('click');
@@ -140,6 +144,24 @@ it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图
   }
   await button('Codex').get('svg').trigger('click');
   expect(button('Codex').attributes('aria-current')).toBe('page');
+});
+
+it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持关闭', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  const { app } = await mountWorkspace();
+  const trigger = app.get('[data-sidebar-trigger]');
+  await trigger.trigger('click');
+  const footer = body().get(account);
+  expect(footer.text()).toBe('设置');
+  expect(footer.find('[aria-haspopup="menu"]').exists()).toBe(false);
+  await footer.get('button').trigger('click');
+  await flushPromises();
+  expect(body().get(page).find('main').exists()).toBe(false);
+  await button('返回对话').trigger('click');
+  await flushPromises();
+  expect(body().find(page).exists()).toBe(false);
+  expect(body().find('[data-sidebar-drawer]').exists()).toBe(false);
+  expect(document.activeElement).toBe(trigger.element);
 });
 
 it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到原分类', async () => {

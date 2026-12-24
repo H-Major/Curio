@@ -305,7 +305,7 @@ function showSettings() {
         </div>
       </div>
       <div class="flex shrink-0 px-2 pt-2.5 pb-2">
-        <SidebarAccountMenu email="demo@example.com" @open-settings="showSettings" />
+        <SidebarAccountMenu :mobile="mobile" email="demo@example.com" @open-settings="showSettings" />
       </div>
     </aside>
 
