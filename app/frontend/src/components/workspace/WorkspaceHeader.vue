@@ -37,6 +37,12 @@ const emit = defineEmits<{
   'update:viewMode': [mode: WorkspaceViewMode];
 }>();
 
+const showPanorama = computed(() => {
+  const current = props.ancestorPath.at(-1);
+  if (!current || props.composingChild) return false;
+  return Boolean(current.parent_branch_id || props.childrenMap[current.id]?.length);
+});
+
 const viewModeToggleLabel = computed(() => {
   if (props.viewMode === 'dual') {
     return '当前：双栏对照，点击切回单栏视图';
@@ -104,7 +110,7 @@ function toggleViewMode() {
     />
     <SidebarModeToggle />
     <Button
-      v-if="!composingChild && ancestorPath.at(-1)?.parent_branch_id"
+      v-if="showPanorama"
       variant="ghost"
       size="iconSm"
       data-testid="open-panorama-button"

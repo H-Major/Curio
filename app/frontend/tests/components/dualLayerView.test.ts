@@ -69,7 +69,8 @@ describe('single and dual-layer workspace view', () => {
     expect(toggleBtn.attributes('aria-pressed')).toBe('false');
     const singleLabel = toggleBtn.attributes('aria-label');
     expect(toggleBtn.attributes('disabled')).toBeUndefined();
-    const panoramaBtn = wrapper.get('[data-testid="open-panorama-button"]');
+    const panorama = '[data-testid="open-panorama-button"]';
+    const panoramaBtn = wrapper.get(panorama);
     expect(toggleBtn.element.nextElementSibling).toBe(panoramaBtn.element);
     expect(panoramaBtn.classes()).toContain('size-9');
 
@@ -110,12 +111,17 @@ describe('single and dual-layer workspace view', () => {
     await panoramaBtn.trigger('click');
     expect(wrapper.emitted('open-panorama')).toHaveLength(1);
     await wrapper.setProps({ composingChild: true });
-    expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
+    expect(wrapper.find(panorama).exists()).toBe(false);
     await wrapper.setProps({ ancestorPath: [root], composingChild: false, parentAnchor: undefined });
     expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
+    expect(wrapper.find(panorama).exists()).toBe(false);
+    await wrapper.setProps({ childrenMap: { [root.id]: [child] } });
+    expect(wrapper.find(panorama).exists()).toBe(true);
     await wrapper.setProps({ isMobile: false });
-    expect(wrapper.find('[data-testid="open-panorama-button"]').exists()).toBe(false);
+    expect(wrapper.find(panorama).exists()).toBe(true);
+    await wrapper.setProps({ childrenMap: { [root.id]: [] } });
+    expect(wrapper.find(panorama).exists()).toBe(false);
     expect(wrapper.get('[data-testid="view-mode-toggle"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
     wrapper.unmount();
