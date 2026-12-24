@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
-import development
+import development_supervisor as development
 import development_worker as worker
 import main
 from api import build

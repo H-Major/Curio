@@ -85,7 +85,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIO_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
 
 - 本机浏览器打开 `https://curio-dev.localhost:8100/`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
-- [开发监护](src/development.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
+- [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
 - [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 
 #### 开发模式公网联调

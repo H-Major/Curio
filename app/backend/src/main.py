@@ -255,7 +255,7 @@ def run_service(
             settings.port = session.port = local.getsockname()[1]
             session.publish(False)
             if mode == "development":
-                from development import supervise
+                from development_supervisor import supervise
 
                 supervise(session, settings, local, tunnel, node_environment())
                 return

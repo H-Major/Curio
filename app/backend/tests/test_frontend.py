@@ -23,7 +23,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from api import build
 from db import ROOT, Fault, Settings, uid
-from development import upstream_identity
+from development_supervisor import upstream_identity
 from entry import Distribution
 from frontend import DevelopmentFrontend, ProductionFrontend, public_frame, resource
 from listeners import Listener, bind
