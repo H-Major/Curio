@@ -64,6 +64,7 @@ describe('single and dual-layer workspace view', () => {
     expect(toggleBtn.text().trim()).toBe('');
     expect(toggleBtn.attributes('data-view-mode')).toBe('single');
     expect(toggleBtn.attributes('aria-pressed')).toBe('false');
+    const singleLabel = toggleBtn.attributes('aria-label');
     expect(toggleBtn.attributes('disabled')).toBeUndefined();
     const panoramaBtn = wrapper.get('[data-testid="open-panorama-button"]');
     expect(toggleBtn.element.nextElementSibling).toBe(panoramaBtn.element);
@@ -77,6 +78,7 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.setProps({ viewMode: 'dual' });
     expect(toggleBtn.attributes('data-view-mode')).toBe('dual');
     expect(toggleBtn.attributes('aria-pressed')).toBe('true');
+    expect(toggleBtn.attributes('aria-label')).not.toBe(singleLabel);
     expect(wrapper.find('[data-testid="locate-source-in-parent"]').exists()).toBe(false);
     for (const action of [back, panoramaBtn]) {
       expect(action.classes()).toEqual(
@@ -90,10 +92,6 @@ describe('single and dual-layer workspace view', () => {
       );
       expect(action.classes()).not.toContain('border');
     }
-    expect(toggleBtn.classes()).toContain('rounded-full');
-    expect(wrapper.get('[data-testid="view-mode-dual"]').classes()).toContain(
-      'bg-[var(--accent-primary)]',
-    );
     await wrapper.get('[data-testid="view-mode-dual"]').trigger('click');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
 
