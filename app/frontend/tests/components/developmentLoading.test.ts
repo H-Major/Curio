@@ -194,13 +194,43 @@ it('DEV-12 recovers Git status and verifies an uncertain branch switch with read
     .find((b) => b.text() === '切换分支')!
     .trigger('click');
   await flushPromises();
-  expect(view.text()).toContain('origin/test');
+  expect(view.get<HTMLSelectElement>('select').element.value).toBe('test');
+  expect(view.get('[title="origin/test"]').text()).toBe('origin');
   expect(development.mock.calls.map(([, body]) => body.action)).toEqual([
     'status',
     'status',
     'switch',
     'status',
   ]);
+});
+
+it('DEV-13 merges the current worktree with its branch and preserves distinct upstream and sibling paths', async () => {
+  const info = mockGitStatus('/work');
+  info.upstream = 'origin/release/main';
+  info.worktrees.push({ path: '/worker', branch: 'topic', head: info.head });
+  development.mockResolvedValueOnce(info);
+  const view = mount(GitPanel, {
+    props: {
+      project: { ...project, development: { ...project.development!, path: '/work/src' } },
+      dirty: true,
+    },
+    global: { plugins: [workspacePinia()] },
+  });
+  await flushPromises();
+  expect(view.text()).toContain('origin/release/main');
+  expect(view.findAll('article').map((item) => item.text())).toEqual([
+    expect.stringContaining('topic'),
+  ]);
+  const targets = view.findAll('button').filter((button) => button.text() === '设为项目目录');
+  expect(targets).toHaveLength(2);
+  expect(targets.every((button) => button.element.disabled)).toBe(true);
+  await view.setProps({ dirty: false });
+  await targets[0].trigger('click');
+  await targets[1].trigger('click');
+  expect(view.emitted('worktree')).toEqual([['/work'], ['/worker']]);
+  await view.get('[aria-label="新建工作树"]').trigger('click');
+  expect(view.find('[aria-label="新分支名"]').exists()).toBe(true);
+  expect(development).toHaveBeenCalledTimes(1);
 });
 
 it('DEV-13 reads only the selected side of a file and pages history once per HEAD', async () => {

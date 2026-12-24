@@ -33,8 +33,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function pointer(element: Element, name: string, pointerType = 'mouse', buttons = 0) {
-  const event = new MouseEvent(name, { buttons, bubbles: name !== 'pointerleave' });
+async function pointer(element: Element, name: string, pointerType = 'mouse', buttons = 0, clientX = 32) {
+  const event = new MouseEvent(name, { buttons, clientX, bubbles: name !== 'pointerleave' });
   Object.defineProperty(event, 'pointerType', { value: pointerType });
   element.dispatchEvent(event);
   await nextTick();
@@ -243,6 +243,30 @@ it('系统边缘、输入法、横滚内容与上层弹窗优先，侧滑不接�
   overlay.remove();
   swipe(main);
   expect(view.emitted('update:mobileDrawerOpen')).toBeUndefined();
+});
+
+it('SB-01 左缘真实移入才预览，拖选、触摸或 Esc 后停留不触发', async () => {
+  const { view, leave } = render();
+  const main = view.get('main').element;
+  const move = (x: number, buttons = 0) => pointer(main, 'pointermove', 'mouse', buttons, x);
+  await pointer(main, 'pointermove', 'touch', 0, 0);
+  await move(0, 1);
+  await move(1);
+  await move(8);
+  expect(view.find(panel).exists()).toBe(false);
+  await move(0);
+  expect(phase('open')).toBeTruthy();
+  await view.get('main').trigger('keydown', { key: 'Escape' });
+  await wait(160);
+  await move(1);
+  expect(view.find(panel).exists()).toBe(false);
+  await move(20);
+  await move(0);
+  expect(phase('open')).toBeTruthy();
+  await leave();
+  await wait(260);
+  expect(view.find(panel).exists()).toBe(false);
+  expect(useDevicePreferences().read(preference)).toBe('true');
 });
 
 it('鼠标悬停临时展开，触摸、按住鼠标和仅聚焦均不触发', async () => {

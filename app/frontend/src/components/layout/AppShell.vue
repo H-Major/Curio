@@ -25,12 +25,7 @@ const emit = defineEmits<{
   'update:mobileDrawerOpen': [value: boolean];
 }>();
 
-function loadInitialCollapsed(): boolean {
-  return device.preference(sidebarCollapsedKey) === 'true';
-}
-
-const { sidebarWidth, isMobile, drawerSize } = useSidebarLayout();
-const isCollapsed = ref(loadInitialCollapsed());
+const { sidebarWidth, isCollapsed, isMobile, drawerSize, resize } = useSidebarLayout();
 const drawer = ref<HTMLElement>();
 const main = ref<HTMLElement>();
 const mountedDrawer = ref(props.mobileDrawerOpen);
@@ -213,7 +208,12 @@ defineExpose({
           </div>
 
           <!-- 调宽热区从分割线向右延伸，避免盖住列表滚动条。 -->
-          <SidebarResizer v-if="!isCollapsed && !settingsOpen" class="translate-x-full" />
+          <SidebarResizer
+            v-if="!isCollapsed && !settingsOpen"
+            class="translate-x-full"
+            :width="sidebarWidth"
+            @resize="resize"
+          />
         </template>
       </aside>
     </div>

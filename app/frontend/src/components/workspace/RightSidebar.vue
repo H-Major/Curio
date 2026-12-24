@@ -2,6 +2,8 @@
 import { computed, defineAsyncComponent, ref, useId } from 'vue';
 import { Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
 import Sheet from '@/components/ui/Sheet.vue';
+import SidebarResizer from '@/components/layout/SidebarResizer.vue';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useRightSidebar, type RightTab } from '@/composables/useRightSidebar';
 import { bindingKey, useSourceDrafts } from '@/composables/useSourceDrafts';
@@ -39,6 +41,8 @@ const tools = computed(() => {
 const tabs = computed(() => (props.standalone ? tools.value : [...tools.value, materials]));
 const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
 const inline = computed(() => !props.standalone && !props.mobile);
+const { rightWidth, rightMax, resizeRight } = useSidebarLayout();
+const width = computed(() => rightWidth(!!project.value));
 const id = useId();
 function close() {
   if (props.standalone) emit('close');
@@ -64,23 +68,23 @@ function move(event: KeyboardEvent) {
   <Sheet
     :open="!!standalone || sidebar.open.value"
     :inline="inline"
+    :prevent-close="inline"
     :overlay-class="standalone ? 'z-[79]' : 'z-40'"
     :prevent-escape="!!(branches.activeAttachmentPreview || branches.activeAttachmentViewer)"
     close-label="关闭右侧栏"
     :title="standalone?.title ?? '会话右侧栏'"
-    :width="
-      inline
-        ? project
-          ? 'clamp(296px, 40%, 680px)'
-          : '296px'
-        : project
-          ? 'min(640px, 96vw)'
-          : 'min(360px, 90vw)'
-    "
+    :width="inline ? width + 'px' : project ? 'min(640px, 96vw)' : 'min(360px, 90vw)'"
     :class="inline ? 'rounded-none bg-[var(--bg-sidebar)]/65' : ''"
     @close="close"
   >
     <template #header>
+      <SidebarResizer
+        v-if="inline && sidebar.open.value"
+        right
+        :width="width"
+        :max="rightMax"
+        @resize="resizeRight"
+      />
       <div class="@container min-w-0 flex-1">
         <h2 v-if="standalone" class="mb-1.5 truncate px-2 text-sm font-medium">
           {{ standalone.title }}
@@ -100,7 +104,7 @@ function move(event: KeyboardEvent) {
             :aria-selected="tab.id === active"
             :aria-controls="id + 'panel'"
             :tabindex="tab.id === active ? 0 : -1"
-            class="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
+            class="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[210px]:px-2 @min-[340px]:px-2.5"
             @click="active = tab.id"
           >
             <component

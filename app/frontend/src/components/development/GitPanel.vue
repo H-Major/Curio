@@ -3,7 +3,7 @@ import { computed, nextTick, onActivated, onMounted, ref, shallowRef } from 'vue
 import {
   GitBranch,
   RefreshCw,
-  FolderGit2,
+  Cloud,
   ChevronRight,
   Check,
   Plus,
@@ -30,7 +30,42 @@ const repo = shallowRef<Repository>();
 const groups = computed(() => groupChanges(repo.value?.changes ?? []));
 const folded = ref(new Set<GitScope>());
 const treesOpen = ref(true);
+const upstreamLabel = computed(() => {
+  if (!repo.value) return '';
+  const { upstream, branch } = repo.value;
+  const slash = upstream.indexOf('/');
+  return slash > 0 && upstream.slice(slash + 1) === branch ? upstream.slice(0, slash) : upstream;
+});
+// 项目可以绑定到仓库子目录。只合并实际所在的工作树，不能按分支名或提交判断。
+const currentTree = computed(() => {
+  const path = props.project.development?.path;
+  if (!path || !repo.value) return;
+  let current: Repository['worktrees'][number] | undefined;
+  for (const tree of repo.value.worktrees) {
+    if (tree.path === path) return tree;
+    if (path.startsWith(tree.path + '/') && tree.path.length > (current?.path.length ?? 0))
+      current = tree;
+  }
+  return current;
+});
+const otherTrees = computed(() =>
+  repo.value?.worktrees.filter((tree) => tree !== currentTree.value),
+);
+
 const creating = ref(false);
+const overview = ref<HTMLElement>();
+const branchName = ref<HTMLInputElement>();
+function toggleTrees() {
+  treesOpen.value = !treesOpen.value;
+  if (treesOpen.value && overview.value) overview.value.scrollTop = 0;
+}
+async function toggleCreate() {
+  creating.value = !creating.value;
+  if (!creating.value) return;
+  await nextTick();
+  if (overview.value) overview.value.scrollTop = 0;
+  branchName.value?.focus({ preventScroll: true });
+}
 const file = shallowRef<GitFile>();
 let lastFile: HTMLElement | null = null;
 function openFile(item: GitFile, event: MouseEvent) {
@@ -124,34 +159,50 @@ onActivated(() => {
 
 <template>
   <GitDiff v-if="file" :project="project" :file="file" @back="back" />
-  <section v-show="!file" class="flex h-full min-h-0 flex-col gap-2 text-sm" :aria-busy="pending">
-    <div class="flex items-center gap-2">
-      <GitBranch :size="17" class="shrink-0 text-[var(--text-secondary)]" />
-      <select
-        v-if="repo"
-        v-model="branch"
-        :disabled="pending"
-        aria-label="本地分支"
-        :title="branch || '分离的 HEAD'"
-        class="h-8 min-w-0 flex-1 truncate rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[13px] font-medium"
-      >
-        <option v-if="!repo.branch" disabled value="">
-          分离的 HEAD · {{ repo.head.slice(0, 7) }}
-        </option>
-        <option v-if="repo.branch && !repo.branches.includes(repo.branch)" :value="repo.branch">
-          {{ repo.branch }}
-        </option>
-        <option v-for="item in repo.branches" :key="item">{{ item }}</option>
-      </select>
-      <span v-else class="flex-1">Git</span>
-      <Button
-        v-if="repo && branch && branch !== repo.branch"
-        size="sm"
-        variant="outline"
-        :disabled="dirty || pending"
-        @click="load('switch')"
-        >切换分支</Button
-      >
+  <section
+    v-show="!file"
+    class="@container flex h-full min-h-0 flex-col gap-2 text-sm"
+    :aria-busy="pending"
+  >
+    <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+      <template v-if="repo">
+        <button
+          class="mr-auto flex h-8 shrink-0 items-center gap-1 font-medium hover:text-[var(--accent-primary)]"
+          :aria-expanded="treesOpen"
+          @click="toggleTrees"
+        >
+          <ChevronRight :size="15" :class="{ 'rotate-90': treesOpen }" />
+          工作树<span class="count">{{ repo.worktrees.length }}</span>
+        </button>
+        <select
+          v-model="branch"
+          :disabled="pending"
+          aria-label="本地分支"
+          :title="branch || '分离的 HEAD'"
+          class="h-8 min-w-0 flex-1 truncate rounded-lg @max-[300px]:order-last @max-[300px]:basis-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[13px] font-medium"
+        >
+          <option v-if="!repo.branch" disabled value="">
+            分离的 HEAD · {{ repo.head.slice(0, 7) }}
+          </option>
+          <option v-if="repo.branch && !repo.branches.includes(repo.branch)" :value="repo.branch">
+            {{ repo.branch }}
+          </option>
+          <option v-for="item in repo.branches" :key="item">{{ item }}</option>
+        </select>
+        <Button
+          v-if="treesOpen"
+          size="iconSm"
+          variant="ghost"
+          title="新建工作树"
+          aria-label="新建工作树"
+          :aria-expanded="creating"
+          :disabled="pending || !repo.head"
+          @click="toggleCreate"
+        >
+          <Plus :size="16" :class="{ 'rotate-45': creating }" />
+        </Button>
+      </template>
+      <span v-else class="flex-1">工作树</span>
       <Button
         size="iconSm"
         variant="ghost"
@@ -166,33 +217,107 @@ onActivated(() => {
     <ContentSkeleton v-if="pending && !repo" />
     <ActionNotice :notice="error" />
     <template v-if="repo">
-      <div class="flex items-center gap-3 text-xs text-[var(--text-muted)]">
-        <span v-if="branch !== repo.branch" class="truncate"
-          >当前 {{ repo.branch || repo.head.slice(0, 7) }}</span
-        >
-        <span class="truncate" :title="repo.upstream">{{
-          !repo.head
-            ? '尚无提交'
-            : repo.upstream || (repo.branch ? '未设置上游分支' : '分离的 HEAD')
-        }}</span>
-        <div
-          v-if="repo.upstream && repo.ahead !== null && repo.behind !== null"
-          class="ml-auto flex items-center gap-2 tabular-nums"
-        >
-          <span class="flex items-center" :title="'落后 ' + repo.behind + ' 个提交'">
-            <ArrowDown :size="13" /><span class="sr-only">落后</span>{{ repo.behind }}
-          </span>
-          <span class="flex items-center" :title="'领先 ' + repo.ahead + ' 个提交'">
-            <ArrowUp :size="13" /><span class="sr-only">领先</span>{{ repo.ahead }}
-          </span>
-        </div>
+      <div v-if="branch !== repo.branch" class="flex items-center justify-between gap-2 text-xs">
+        <span class="truncate" :title="repo.branch || repo.head">
+          当前 {{ repo.branch || repo.head.slice(0, 7) }}
+        </span>
+        <Button size="xs" variant="outline" :disabled="dirty || pending" @click="load('switch')">
+          切换分支
+        </Button>
       </div>
       <p v-if="dirty" class="text-xs text-[var(--text-secondary)]">
         请先保存编辑器里的改动，再切换分支或目录。
       </p>
       <div
-        class="min-h-0 flex-1 divide-y divide-[var(--border-default)] overflow-y-auto border-t border-[var(--border-default)]"
+        ref="overview"
+        class="min-h-0 flex-1 divide-y divide-[var(--border-default)] overflow-y-auto"
       >
+        <section v-if="treesOpen" class="space-y-2 pb-2">
+          <div
+            v-if="!repo.head || repo.branch"
+            class="flex items-center gap-2 text-xs text-[var(--text-muted)]"
+          >
+            <span v-if="!repo.head">尚无提交</span>
+            <span v-else-if="!repo.upstream">未设置上游分支</span>
+            <span
+              v-else
+              class="flex min-w-0 items-center gap-1.5"
+              role="img"
+              :title="repo.upstream"
+              :aria-label="'上游分支 ' + repo.upstream"
+            >
+              <Cloud :size="14" class="shrink-0" />
+              <span class="truncate">{{ upstreamLabel }}</span>
+            </span>
+            <div
+              v-if="repo.upstream && repo.ahead !== null && repo.behind !== null"
+              class="flex shrink-0 items-center gap-2 tabular-nums"
+            >
+              <span class="flex items-center" :title="'落后 ' + repo.behind + ' 个提交'">
+                <ArrowDown :size="13" /><span class="sr-only">落后</span>{{ repo.behind }}
+              </span>
+              <span class="flex items-center" :title="'领先 ' + repo.ahead + ' 个提交'">
+                <ArrowUp :size="13" /><span class="sr-only">领先</span>{{ repo.ahead }}
+              </span>
+            </div>
+          </div>
+          <div
+            v-if="currentTree && currentTree.path !== project.development?.path"
+            class="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+          >
+            <span class="min-w-0 flex-1 break-all">工作树根目录 {{ currentTree.path }}</span>
+            <Button
+              size="xs"
+              variant="secondary"
+              :disabled="dirty || pending"
+              @click="emit('worktree', currentTree.path)"
+              >设为项目目录</Button
+            >
+          </div>
+          <form v-if="creating" class="space-y-2" @submit.prevent="load('worktree')">
+            <input
+              ref="branchName"
+              v-model="name"
+              aria-label="新分支名"
+              placeholder="新分支名"
+              required
+            />
+            <input
+              v-model="path"
+              aria-label="新工作树绝对路径"
+              placeholder="新工作树绝对路径"
+              required
+            />
+            <p class="text-xs text-[var(--text-secondary)]">从当前提交创建，不含未提交的修改。</p>
+            <Button type="submit" size="sm" :disabled="pending || !repo.head || !name || !path"
+              >从 HEAD 创建工作树</Button
+            >
+          </form>
+          <article
+            v-for="tree in otherTrees"
+            :key="tree.path"
+            class="flex items-center gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 py-2"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <GitBranch :size="14" class="shrink-0" />
+                <span class="truncate text-[13px] font-medium" :title="tree.branch || tree.head">{{
+                  tree.branch || tree.head.slice(0, 7) || '分离的 HEAD'
+                }}</span>
+              </div>
+              <p class="mt-1 font-mono text-xs break-all text-[var(--text-muted)]">
+                {{ tree.path }}
+              </p>
+            </div>
+            <Button
+              size="xs"
+              variant="secondary"
+              :disabled="dirty || pending"
+              @click="emit('worktree', tree.path)"
+              >设为项目目录</Button
+            >
+          </article>
+        </section>
         <p v-if="repo.truncated" class="py-2 text-xs text-[var(--status-warning)]">
           仅显示部分文件，完整状态请在终端查看。
         </p>
@@ -234,64 +359,6 @@ onActivated(() => {
               <span class="code" :class="colors[row.code]" :title="row.label">{{ row.code }}</span>
             </button>
           </GitRows>
-        </section>
-        <section>
-          <button class="heading" :aria-expanded="treesOpen" @click="treesOpen = !treesOpen">
-            <ChevronRight :size="15" :class="{ 'rotate-90': treesOpen }" />
-            <FolderGit2 :size="16" />工作树<span class="count">{{ repo.worktrees.length }}</span>
-          </button>
-          <div v-if="treesOpen" class="space-y-2 pb-3">
-            <article
-              v-for="tree in repo.worktrees"
-              :key="tree.path"
-              class="space-y-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5"
-            >
-              <div class="flex items-center gap-1.5">
-                <GitBranch :size="14" class="shrink-0" />
-                <span class="flex-1 truncate text-[13px] font-medium" :title="tree.branch">{{
-                  tree.branch || tree.head.slice(0, 7) || '分离的 HEAD'
-                }}</span>
-                <span
-                  v-if="tree.path === project.development?.path"
-                  class="text-xs text-[var(--accent-primary)]"
-                  >当前目录</span
-                >
-                <Button
-                  v-else
-                  size="xs"
-                  variant="secondary"
-                  :disabled="dirty || pending"
-                  @click="emit('worktree', tree.path)"
-                  >设为项目目录</Button
-                >
-              </div>
-              <p class="font-mono text-xs break-all text-[var(--text-muted)]">{{ tree.path }}</p>
-            </article>
-            <Button
-              variant="ghost"
-              size="sm"
-              :aria-expanded="creating"
-              :disabled="pending || !repo.head"
-              @click="creating = !creating"
-            >
-              <Plus :size="14" :class="{ 'rotate-45': creating }" />{{
-                creating ? '收起表单' : '新建工作树'
-              }}
-            </Button>
-            <form v-if="creating" class="space-y-2" @submit.prevent="load('worktree')">
-              <input v-model="name" aria-label="新分支名" placeholder="新分支名" required />
-              <input
-                v-model="path"
-                aria-label="新工作树绝对路径"
-                placeholder="新工作树绝对路径"
-                required
-              />
-              <p class="text-xs text-[var(--text-secondary)]">从当前提交创建，不含未提交的修改。</p>
-              <Button type="submit" size="sm" :disabled="pending || !repo.head || !name || !path"
-                >从 HEAD 创建工作树</Button
-              >
-            </form>
-          </div>
         </section>
         <GitHistory :project="project" :head="repo.head" />
       </div>

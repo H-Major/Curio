@@ -7,7 +7,7 @@ import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 
 const props = defineProps<{ page: string; title?: string; menu?: 'initial' | 'back' }>();
 const emit = defineEmits<{ back: []; menu: []; reveal: [] }>();
-const { sidebarWidth, isMobile, viewportWidth } = useSidebarLayout();
+const { sidebarWidth, isMobile, viewportWidth, resize } = useSidebarLayout();
 const root = ref<HTMLElement>();
 const sidebar = ref<HTMLElement>();
 const menuButton = ref<HTMLButtonElement>();
@@ -133,7 +133,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
           <ArrowLeft :size="18" />返回对话
         </button>
         <slot name="navigation" />
-        <SidebarResizer v-if="!isMobile" />
+        <SidebarResizer v-if="!isMobile" :width="sidebarWidth" @resize="resize" />
       </aside>
       <div
         v-if="menu !== 'initial'"

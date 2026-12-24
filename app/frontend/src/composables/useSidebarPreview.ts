@@ -3,6 +3,7 @@ import { computed, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
 const REGION = '[data-sidebar-region]';
 const TRIGGER = '[data-sidebar-trigger]';
 const OVERLAY = '[aria-modal="true"], .curio-panorama-grid';
+const EDGE_WIDTH = 4;
 const LEAVE_DELAY = 100;
 const EXIT_DURATION = 150;
 
@@ -152,14 +153,37 @@ export function useSidebarPreview(
 
   watch(
     enabled,
-    () => {
+    (active, _, cleanup) => {
       waitForExit = false;
       reset();
+      if (!active) return;
+
+      // 仅在鼠标进入左缘时触发。Esc 后留在边缘、拖选结束或布局移动都不会重新打开。
+      let atEdge = false;
+      function move(event: PointerEvent) {
+        if (event.pointerType !== 'mouse') return;
+        const entered = event.clientX >= 0 && event.clientX < EDGE_WIDTH;
+        if (entered === atEdge) return;
+        atEdge = entered;
+        if (!entered) {
+          if (visible.value) onOver(event);
+          return;
+        }
+        if (!document.querySelector('[role="menu"], [role="listbox"]')) hover(event);
+      }
+      function leave() {
+        atEdge = false;
+      }
+      const controller = new AbortController();
+      const options = { signal: controller.signal, passive: true };
+      window.addEventListener('pointermove', move, options);
+      document.addEventListener('pointerleave', leave, options);
+      cleanup(() => controller.abort());
     },
-    { flush: 'sync' },
+    { immediate: true, flush: 'sync' },
   );
 
-  // 只在预览期间观察跨层菜单、拖动和焦点，避免普通阅读时跟踪指针。
+  // 只在预览期间观察跨层菜单、拖动和焦点。
   watch(visible, (active, _, cleanup) => {
     if (!active) return;
     const controller = new AbortController();

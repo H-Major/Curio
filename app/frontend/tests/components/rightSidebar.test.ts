@@ -1,6 +1,11 @@
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import { bindDirectory } from '@/lib/development';
+import {
+  rightSidebarWidthKey,
+  sidebarWidthKey,
+  useDevicePreferences,
+} from '@/lib/devicePreferences';
 import { useProjectStore } from '@/stores';
 import { workspaceFixture } from '../workspaceFixture';
 
@@ -22,6 +27,7 @@ it('opens empty chat materials without creating a session and closes the mobile 
   await app.get(expand).trigger('click');
   const drawer = body.get('[role="dialog"][aria-label="会话右侧栏"]');
   expect(drawer.findAll('[role="tab"]').map((t) => t.text())).toEqual(['资料']);
+  expect(drawer.find('[aria-label="关闭右侧栏"]').exists()).toBe(true);
   expect(router.currentRoute.value.name).toBe('home');
   expect(read).not.toHaveBeenCalled();
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -42,13 +48,17 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   expect(request).not.toHaveBeenCalled();
   await app.get(expand).trigger('click');
   expect(tabs()).toEqual(['文件系统', '终端', 'Git', '资料']);
+  expect(app.find('[aria-label="关闭右侧栏"]').exists()).toBe(false);
   expect(app.get(selected).text()).toBe('Git');
   const panel = app.get('[role="tabpanel"]');
-  await vi.waitFor(() => expect(panel.text()).toContain('当前目录'));
+  await vi.waitFor(() => expect(panel.find('[aria-label="本地分支"]').exists()).toBe(true));
+  expect(panel.text().split('/workspace/sample')).toHaveLength(2);
+  expect(panel.get('[title="origin/main"]').text()).toBe('origin');
   const trees = panel.findAll('button').find((button) => button.text().startsWith('工作树'))!;
   expect(trees.attributes('aria-expanded')).toBe('true');
   await trees.trigger('click');
-  expect(panel.text()).not.toContain('当前目录');
+  expect(panel.find('[title="origin/main"]').exists()).toBe(false);
+  expect(panel.get<HTMLSelectElement>('[aria-label="本地分支"]').element.value).toBe('main');
   expect(request).toHaveBeenCalledTimes(1);
   await app.get(collapse).trigger('click');
   const path = '[title="打开开发工具"]';
@@ -102,4 +112,41 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   await app.get(path).trigger('click');
   await vi.waitFor(() => expect(app.find('[title="sample.txt"]').exists()).toBe(true));
   expect(app.find(editor).exists()).toBe(false);
+});
+
+it('resizes the right sidebar independently and only limits the visible width on smaller screens', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 1360);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const device = useDevicePreferences();
+  device.write(sidebarWidthKey, '280');
+  device.write(rightSidebarWidthKey, '450');
+  const { app } = await workspace.open('/app');
+  await app.get(expand).trigger('click');
+  const handle = app.get('[aria-label="调整右侧栏宽度"]');
+  expect(handle.attributes('aria-valuenow')).toBe('450');
+  await handle.trigger('keydown', { key: 'ArrowLeft' });
+  expect(device.read(rightSidebarWidthKey)).toBe('460');
+  await handle.trigger('pointerdown', { button: 0, clientX: 900 });
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 800, buttons: 1 }));
+  await flushPromises();
+  expect(handle.attributes('aria-valuenow')).toBe('560');
+  expect(device.read(rightSidebarWidthKey)).toBe('460');
+  window.dispatchEvent(new MouseEvent('pointerup'));
+  expect(device.read(rightSidebarWidthKey)).toBe('560');
+  expect(device.read(sidebarWidthKey)).toBe('280');
+  const resize = async (width: number) => {
+    vi.stubGlobal('innerWidth', width);
+    window.dispatchEvent(new Event('resize'));
+    await flushPromises();
+  };
+  await resize(960);
+  expect(Number(handle.attributes('aria-valuenow'))).toBeLessThan(560);
+  await resize(390);
+  expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(false);
+  await resize(1360);
+  expect(app.get('[aria-label="调整右侧栏宽度"]').attributes('aria-valuenow')).toBe('560');
 });

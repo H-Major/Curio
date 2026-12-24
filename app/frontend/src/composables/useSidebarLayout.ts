@@ -1,5 +1,10 @@
 import { computed, inject, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue';
-import { sidebarWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
+import {
+  rightSidebarWidthKey,
+  sidebarCollapsedKey,
+  sidebarWidthKey,
+  useDevicePreferences,
+} from '@/lib/devicePreferences';
 import { clamp } from '@/lib/utils';
 
 export const sidebarMin = 240;
@@ -9,14 +14,28 @@ const key: InjectionKey<ReturnType<typeof createLayout>> = Symbol('sidebarLayout
 
 function createLayout() {
   const device = useDevicePreferences();
-  const stored = device.preference(sidebarWidthKey);
-  const sidebarWidth = ref(
-    stored?.trim() && Number.isFinite(Number(stored))
-      ? clamp(Number(stored), sidebarMin, sidebarMax)
-      : 260,
-  );
+  function storedWidth(key: string) {
+    const stored = device.preference(key);
+    return stored?.trim() && Number.isFinite(Number(stored)) ? Number(stored) : undefined;
+  }
+  const isCollapsed = ref(device.preference(sidebarCollapsedKey) === 'true');
+  const sidebarWidth = ref(clamp(storedWidth(sidebarWidthKey) ?? 260, sidebarMin, sidebarMax));
+  const preferredRight = ref(storedWidth(rightSidebarWidthKey));
   const viewportWidth = ref(typeof window === 'undefined' ? 960 : window.innerWidth);
   const isMobile = computed(() => viewportWidth.value < 960);
+  // 只按常驻左栏的占位计算，不让临时预览或窗口变窄覆盖用户调过的宽度。
+  const available = computed(
+    () => viewportWidth.value - (isCollapsed.value ? 0 : sidebarWidth.value),
+  );
+  const rightMax = computed(() => Math.max(sidebarMin, available.value - 320));
+  function rightWidth(development: boolean) {
+    const initial = development ? clamp(Math.round(available.value * 0.4), 296, 680) : 296;
+    return clamp(preferredRight.value ?? initial, sidebarMin, rightMax.value);
+  }
+  function resizeRight(value: number, persist = false) {
+    preferredRight.value = clamp(Math.round(value), sidebarMin, rightMax.value);
+    if (persist) device.write(rightSidebarWidthKey, String(preferredRight.value));
+  }
   const drawerSize = computed(() => {
     const w = viewportWidth.value;
     // 手机留出遮罩，平板放缓增宽。渐隐带在按钮外侧，收起时也要完整滑出。
@@ -33,7 +52,17 @@ function createLayout() {
     sidebarWidth.value = clamp(Math.round(value), sidebarMin, sidebarMax);
     if (persist) device.write(sidebarWidthKey, String(sidebarWidth.value));
   }
-  return { sidebarWidth, isMobile, viewportWidth, drawerSize, resize };
+  return {
+    sidebarWidth,
+    isCollapsed,
+    isMobile,
+    viewportWidth,
+    drawerSize,
+    resize,
+    rightWidth,
+    rightMax,
+    resizeRight,
+  };
 }
 
 export function provideSidebarLayout() {

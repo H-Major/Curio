@@ -3,6 +3,7 @@ import type { SessionView } from '@/types/auth';
 
 export const uiKey = 'curio.ui.prefs.v1';
 export const sidebarWidthKey = 'curio.sidebar.width';
+export const rightSidebarWidthKey = 'curio.sidebar.rightWidth';
 export const sidebarCollapsedKey = 'curio.sidebar.collapsed';
 export const splitKey = 'curio.dual.splitRatio';
 const devices = new WeakMap<ReturnType<typeof useAuthStore>, DevicePreferences>();
