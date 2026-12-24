@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { ChevronRight, Terminal } from 'lucide-vue-next';
 import { request, problem, type Events, type Question, type Notice } from '@/api/development';
 import { ApiError } from '@/api/errors';
@@ -19,6 +19,16 @@ const answers = ref<Record<string, string>>({});
 const pending = ref('');
 const path = 'runs/' + encodeURIComponent(props.run);
 let cursor = 0;
+const output = ref<HTMLPreElement>();
+watch([open, text], async () => {
+  if (!open.value) return;
+  // 在输出追加前判断是否仍在底部，避免打断上翻阅读。
+  const el = output.value;
+  if (el && el.scrollHeight - el.clientHeight - el.scrollTop > 1) return;
+  await nextTick();
+  if (output.value) output.value.scrollTop = output.value.scrollHeight;
+});
+
 async function refresh(signal: AbortSignal) {
   error.value = undefined;
   while (!signal.aborted) {
@@ -104,6 +114,7 @@ async function respond(q: Question, value: string) {
     </div>
     <pre
       v-if="open && (text || loaded)"
+      ref="output"
       class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed"
       >{{ text || '没有可用的执行记录' }}</pre>
     <div

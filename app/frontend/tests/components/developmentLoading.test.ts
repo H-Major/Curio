@@ -4,6 +4,7 @@ import { responseError } from '@/api/errors';
 import DirectoryPicker from '@/components/development/DirectoryPicker.vue';
 import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
+import RunDetails from '@/components/development/RunDetails.vue';
 import type { Project } from '@/types/api';
 
 const development = vi.hoisted(() => vi.fn());
@@ -34,6 +35,43 @@ const project: Project = {
   updated_at: '',
   development: { id: 'd', path: '/work', environment: 'Linux' },
 };
+
+it('DEV-12 shows the latest run output on each open and preserves upward scrolling', async ({
+  onTestFinished,
+}) => {
+  const height = vi
+    .spyOn(Element.prototype, 'scrollHeight', 'get')
+    .mockImplementation(function (this: Element) {
+      return (this.textContent?.length ?? 0) * 20;
+    });
+  onTestFinished(() => height.mockRestore());
+  let finish!: (page: unknown) => void;
+  development.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = mount(RunDetails, { props: { run: 'demo', active: false } });
+  const toggle = () => view.get('button').trigger('click');
+  const output = () => view.get('pre').element;
+  await toggle();
+  finish({ data: 'first', cursor: 5, questions: [], done: false });
+  await flushPromises();
+  expect(output().scrollTop).toBe(output().scrollHeight);
+  finish({ data: 'next', cursor: 9, questions: [], done: false });
+  await flushPromises();
+  expect(output().scrollTop).toBe(output().scrollHeight);
+  output().scrollTop = 10;
+  finish({ data: 'last', cursor: 13, questions: [], done: true });
+  await flushPromises();
+  expect(output().scrollTop).toBe(10);
+  await toggle();
+  await toggle();
+  await flushPromises();
+  expect(output().textContent).toContain('last');
+  expect(output().scrollTop).toBe(output().scrollHeight);
+});
 
 it('DEV-12 keeps the directory visible through transient failures and reports a confirmed path error', async () => {
   development
