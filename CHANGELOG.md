@@ -6,6 +6,24 @@
 
 ## [未发布]
 
+## [0.3.6] - 2026-12-24
+
+> **升级提示**　前端新增终端依赖，手动部署请按锁文件安装依赖后重新构建。Curio 的导出和备份不包含外部工作目录，请单独备份源码。
+
+### 新增
+
+- 管理员可在 Linux 部署机上选择工作目录创建[开发项目](docs/产品设计/管理员开发项目PRD.md)，让 Agent 直接在该目录中工作。执行权限取决于所用系统账号。
+- 桌面和手机均可浏览文件、编辑源码、查看 Git 差异、切换分支、使用交互终端和管理后台命令。后端重启后不会自动接管或重放命令。
+
+### 变更
+
+- 工作目录选择器隐藏点号开头的目录、`node_modules` 和 `__pycache__`，仍可手动输入路径。项目文件树不受影响。
+
+### 修复
+
+- 工作目录、文件、Git 等面板就地显示加载进度，网络短暂中断后自动恢复读取。
+- 每次展开执行详情时显示最新输出。上翻阅读期间，新增输出不会把视图拉回底部。
+
 ## [0.3.5] - 2026-12-24
 
 > **升级提示**　请先停服并保留[整机备份](app/backend/README.md#账号版整机恢复)和旧程序，一同更新前后端，重启后刷新旧标签页。首次启动自动将系统库从 s0004 升至 s0005，个人库仍为 0014。回退时需恢复匹配的离线副本。项目改为自动排序，旧版手动排序不再生效。升级后会话默认平铺，可在工作区右上角开启「树形排列」。
@@ -367,7 +385,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.5-demo-and-mobile...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.6-admin-dev-projects...main
+[0.3.6]: https://github.com/H-Major/Curio/compare/dev-v0.3.5-demo-and-mobile...dev-v0.3.6-admin-dev-projects
 [0.3.5]: https://github.com/H-Major/Curio/compare/dev-v0.3.4-builtin-harness-acceptance...dev-v0.3.5-demo-and-mobile
 [0.3.4]: https://github.com/H-Major/Curio/compare/dev-v0.3.3-harness-compatibility...dev-v0.3.4-builtin-harness-acceptance
 [0.3.3]: https://github.com/H-Major/Curio/compare/dev-v0.3.2-rename-to-curio...dev-v0.3.3-harness-compatibility
