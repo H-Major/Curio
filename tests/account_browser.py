@@ -23,12 +23,7 @@ async def settings(page, name):
         await trigger.click()
     account = page.get_by_test_id("sidebar-settings-section")
     await account.wait_for()
-    direct = account.get_by_role("button", name="设置", exact=True)
-    if await direct.is_visible():
-        await direct.click()
-    else:
-        await account.get_by_role("button", name="账号菜单").click()
-        await account.get_by_role("menuitem", name="设置", exact=True).click()
+    await account.get_by_role("button", name="设置", exact=True).click()
     await page.locator("[role=dialog][aria-label=设置]").wait_for()
     await select(page, name)
 

@@ -482,11 +482,8 @@ function showSettings() {
           </div>
         </div>
       </div>
-      <div
-        class="flex shrink-0 py-2"
-        :class="mobile ? 'px-[13.5px]' : 'pr-2 pl-4'"
-      >
-        <SidebarAccountMenu :mobile="mobile" email="demo@example.com" @open-settings="showSettings" />
+      <div class="flex shrink-0 px-[13.5px] py-2">
+        <SidebarAccountMenu :mobile="mobile" @open-settings="showSettings" />
       </div>
     </aside>
 

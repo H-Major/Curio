@@ -54,8 +54,10 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
     await wrapper.get('[aria-label="发送示例问题"]').trigger('click');
     expect(sidebar.text()).toContain('给搜索框加防抖');
     expect(sidebar.text()).toContain('优化搜索框请求');
-    await wrapper.get('[aria-label^="账号菜单"]').trigger('click');
-    await wrapper.get('[role="menuitem"]').trigger('click');
+    await sidebar
+      .findAll('button')
+      .find((b) => b.text().trim() === '设置')!
+      .trigger('click');
     expect(body.find('[data-testid="composer-options"]').exists()).toBe(false);
     const settings = wrapper.get('[aria-label="设置"]');
     await settings.findAll('nav button')[1].trigger('click');

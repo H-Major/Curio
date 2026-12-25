@@ -33,14 +33,12 @@ const emit = defineEmits<{
 
     <div
       data-testid="sidebar-bottom-panel"
-      class="shrink-0 py-2"
-      :class="isMobile ? 'px-[var(--row-inset)]' : 'pr-2 pl-4'"
+      class="shrink-0 px-[var(--row-inset)] py-2"
     >
       <div data-testid="sidebar-settings-section" class="flex items-center pt-0.5">
         <SidebarAccountMenu
           v-if="auth.view?.state === 'authenticated'"
           :mobile="isMobile"
-          :email="auth.view.user.role === 'demo' ? '体验用户' : auth.view.user.email"
           @open-settings="emit('open-settings')"
         />
         <slot />

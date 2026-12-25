@@ -21,7 +21,7 @@ vi.mock('@/composables/useReauth', () => ({ useReauth: () => async () => true })
 const page = '[data-testid="settings-page"]';
 const resizer = '[data-testid="sidebar-resizer"]';
 const account = '[data-testid="sidebar-settings-section"]';
-const entry = account + ' [aria-haspopup="menu"]';
+const entry = account + ' button';
 const scroll = HTMLElement.prototype.scrollIntoView;
 const body = () => new DOMWrapper(document.body);
 const button = (label: string) =>
@@ -59,7 +59,6 @@ async function openFromApp() {
   const article = app.get('article').element;
   app.get<HTMLButtonElement>(entry).element.focus();
   await app.get(entry).trigger('click');
-  await app.get(account + ' [role="menuitem"]').trigger('click');
   await flushPromises();
   return { app, router, article };
 }
@@ -87,6 +86,8 @@ afterEach(() => {
 it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并保留原对话', async () => {
   useDevicePreferences().write(sidebarWidthKey,'310');
   const { app, router, article } = await openFromApp();
+  expect(app.get(account).text()).toBe('设置');
+  expect(app.get(account).find('[aria-haspopup="menu"]').exists()).toBe(false);
   const settings = body().get(page);
   expect(settings.get('aside').attributes('style')).toContain('310px');
   expect(settings.find('[aria-label="关闭弹窗"]').exists()).toBe(false);

@@ -150,8 +150,7 @@ it('LAT-06 removes drafts, settings and cached conversations before a late direc
   const inflight = projects.refresh();
   await app.get('textarea').setValue('只在原库显示');
   const account = app.get('[data-testid="sidebar-settings-section"]');
-  await account.get('[aria-haspopup="menu"]').trigger('click');
-  await account.get('[role="menuitem"]').trigger('click');
+  await account.get('button').trigger('click');
   await flushPromises();
   window.dispatchEvent(new Event('curio:access-denied'));
   await flushPromises();
