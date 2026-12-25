@@ -144,9 +144,9 @@ const questions = [
         >
           <a href="#overview">产品介绍</a>
           <a href="#preview">交互预览</a>
-          <a href="#access">多端访问</a>
           <a href="#harnesses">Harness</a>
           <a href="#capabilities">核心能力</a>
+          <a href="#access">多端访问</a>
           <a href="#deploy">多平台部署</a>
           <a href="#faq">常见问题</a>
         </nav>
@@ -202,21 +202,6 @@ const questions = [
 
       <WorkspacePreview ref="preview" />
 
-      <section id="access" class="reading" aria-labelledby="access-title">
-        <h2 id="access-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
-          多端访问
-        </h2>
-        <p class="mt-6 text-zinc-300">
-          在电脑上并排对照分支与原文，换到手机也能接着追问、语音输入或查看文件与终端。
-          {{
-            demo
-              ? '在两台设备上打开同一条体验链接即可继续对话。'
-              : '开通公网 HTTPS 访问后，在两台设备上登录同一账号就能同步对话、连接与偏好。'
-          }}
-        </p>
-        <AccessPreview @select="preview?.openAccessExample($event)" />
-      </section>
-
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
           <span class="inline-block">一个工作区，</span
@@ -264,6 +249,21 @@ const questions = [
             </li>
           </ul>
         </div>
+      </section>
+
+      <section id="access" class="reading" aria-labelledby="access-title">
+        <h2 id="access-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
+          多端访问
+        </h2>
+        <p class="mt-6 text-zinc-300">
+          在电脑上并排对照分支与原文，换到手机也能接着追问、语音输入或查看文件与终端。
+          {{
+            demo
+              ? '在两台设备上打开同一条体验链接即可继续对话。'
+              : '开通公网 HTTPS 访问后，在两台设备上登录同一账号就能同步对话、连接与偏好。'
+          }}
+        </p>
+        <AccessPreview @select="preview?.openAccessExample($event)" />
       </section>
 
       <section id="deploy" class="reading" aria-labelledby="deploy-title">

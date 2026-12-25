@@ -242,6 +242,24 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.text()).toContain('交互终端');
     expect(normal.text()).toContain('本地语音输入');
     expect(normal.text()).toContain('怎么开分支或中途切换 Harness？');
+    expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
+      undefined,
+      'preview',
+      'harnesses',
+      'capabilities',
+      'access',
+      'deploy',
+      'faq',
+    ]);
+    expect(normal.findAll('header nav a').map((link) => link.attributes('href'))).toEqual([
+      '#overview',
+      '#preview',
+      '#harnesses',
+      '#capabilities',
+      '#access',
+      '#deploy',
+      '#faq',
+    ]);
     expect(normal.find('.screen.desktop').exists()).toBe(true);
     expect(normal.find('.screen.phone').exists()).toBe(true);
     expect(normal.get('#access').text()).not.toContain('300 毫秒');
