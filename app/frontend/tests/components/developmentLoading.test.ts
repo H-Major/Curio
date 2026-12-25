@@ -57,9 +57,16 @@ it('DEV-12 shows the latest run output on each open and preserves upward scrolli
       }),
   );
   const view = mount(RunDetails, { props: { run: 'demo', active: false } });
-  const toggle = () => view.get('button').trigger('click');
+  const button = view.get('button');
+  const icon = button.get('svg');
+  expect(icon.find('rect').exists()).toBe(true);
+  expect(icon.attributes('fill')).toBe('none');
+  expect(icon.classes()).toContain('text-[var(--run-details-icon)]');
+  expect(button.classes()).toContain('text-[var(--text-secondary)]');
+  const toggle = () => button.trigger('click');
   const output = () => view.get('pre').element;
   await toggle();
+  expect(button.classes()).toContain('text-[var(--text-primary)]');
   finish({ data: 'first', cursor: 5, questions: [], done: false });
   await flushPromises();
   expect(output().scrollTop).toBe(output().scrollHeight);

@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Save,
   Square,
+  SquareTerminal,
   Terminal,
   X,
 } from 'lucide-vue-next';
@@ -185,7 +186,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     >
       <div class="showcase-copy">
         <p class="eyebrow">
-          <Terminal :size="15" aria-hidden="true" />
+          <SquareTerminal :size="15" :stroke-width="1.75" aria-hidden="true" />
           执行详情
         </p>
         <h3 id="feature-run-details-title" class="text-2xl font-semibold tracking-tight text-white">
@@ -232,10 +233,20 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           </p>
 
           <div class="mt-3 text-xs">
-            <div class="flex items-center gap-1.5 py-1 text-[var(--text-secondary)]">
-              <Terminal :size="14" class="shrink-0" />
+            <div class="flex items-center gap-1.5 py-1 text-[var(--text-primary)]">
+              <SquareTerminal
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+                class="shrink-0 text-[var(--run-details-icon)]"
+              />
               <span>执行详情</span>
-              <ChevronDown :size="14" class="shrink-0" />
+              <ChevronDown
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+                class="shrink-0 text-[var(--text-secondary)]"
+              />
             </div>
             <pre class="qa-log">$ pnpm test search
 <span class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</span>

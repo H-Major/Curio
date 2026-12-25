@@ -144,6 +144,8 @@
   --anchor-line-overlap: #1d496e;
   --anchor-tint-hover: rgba(46, 107, 158, 0.1);
   --anchor-flash: rgba(46, 107, 158, 0.24);
+  --run-details-icon: var(--accent-primary);
+  --run-details-icon-hover: var(--accent-primary-hover);
 }
 
 :root.dark,
@@ -164,6 +166,8 @@
   --accent-primary-hover: #333333;
   --accent-primary-soft: rgb(0 0 0 / 8%);
   --accent-primary-foreground: #ffffff;
+  --run-details-icon: #2e6b9e;
+  --run-details-icon-hover: #245782;
 }
 
 :root.dark[data-accent='neutral'],
@@ -171,6 +175,8 @@
   --accent-primary-hover: #e5e5e5;
   --accent-primary-soft: rgb(255 255 255 / 12%);
   --accent-primary-foreground: #0d0d0d;
+  --run-details-icon: #62a0d4;
+  --run-details-icon-hover: #78b1e0;
 }
 
 :root[data-accent='terracotta'],

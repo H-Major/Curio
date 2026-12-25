@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { ChevronRight, Terminal } from 'lucide-vue-next';
+import { ChevronRight, SquareTerminal } from 'lucide-vue-next';
 import { request, problem, type Events, type Question, type Notice } from '@/lib/development';
 import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
@@ -98,11 +98,33 @@ async function respond(q: Question, value: string) {
 <template>
   <div class="mt-3 clear-both text-xs">
     <button
-      class="flex items-center gap-1.5 rounded-md py-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      type="button"
+      class="group inline-flex cursor-pointer items-center gap-1.5 rounded-md py-1 transition-colors duration-150 motion-reduce:transition-none"
+      :class="
+        open
+          ? 'text-[var(--text-primary)]'
+          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+      "
       :aria-expanded="open"
       @click="open = !open"
     >
-      <Terminal :size="14" />执行详情<ChevronRight :size="14" :class="{ 'rotate-90': open }" />
+      <SquareTerminal
+        :size="15"
+        :stroke-width="1.75"
+        aria-hidden="true"
+        class="shrink-0 text-[var(--run-details-icon)] transition-[color,scale] duration-150 group-hover:text-[var(--run-details-icon-hover)] motion-reduce:transition-none"
+      /><span>执行详情</span
+      ><ChevronRight
+        :size="14"
+        :stroke-width="1.75"
+        aria-hidden="true"
+        class="shrink-0 transition-[transform,color,scale] duration-150 motion-reduce:transition-none"
+        :class="
+          open
+            ? 'rotate-90 text-[var(--text-secondary)]'
+            : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
+        "
+      />
     </button>
     <div
       v-if="open && !loaded && !error && (!text || reconnecting)"
