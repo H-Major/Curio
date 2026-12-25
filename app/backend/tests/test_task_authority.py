@@ -613,14 +613,14 @@ async def test_documented_wait_limits_are_independent_per_harness():
 
     cfg = Settings(provider="fake")
     assert (cfg.concurrency, cfg.queue_user_waiting, cfg.queue_total_waiting) == (
-        3,
+        5,
         8,
         64,
     )
-    pool = FairPool(3, 8, 64)
-    another = FairPool(3, 8, 64)
+    pool = FairPool(5, 8, 64)
+    another = FairPool(5, 8, 64)
     async with AsyncExitStack() as stack:
-        for _ in range(3):
+        for _ in range(5):
             pool.reserve("A")
             await stack.enter_async_context(pool.slot("A"))
         for user in "ABCDEFGH":
@@ -632,7 +632,7 @@ async def test_documented_wait_limits_are_independent_per_harness():
             pool.reserve("Z")
         another.reserve("A")
         async with another.slot("A"):
-            assert another.active["A"] == 1 and pool.active["A"] == 3
+            assert another.active["A"] == 1 and pool.active["A"] == 5
         another.release("A")
     for owner, total in list(pool.claims.items()):
         for _ in range(total):

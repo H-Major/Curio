@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     disk_reserve_bytes: PositiveInt = 2 * 1024**3
     user_storage_bytes: PositiveInt = 10 * 1024**3
     provider: Literal["fake", "registered"] = "registered"
-    concurrency: PositiveInt = 3
+    concurrency: PositiveInt = 5
     harness_concurrency: dict[str, PositiveInt] = {}
     flush_interval: PositiveFloat = 0.2
     approval_timeout: PositiveFloat = 30
