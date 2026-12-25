@@ -1,9 +1,19 @@
 """Quota separation and expiry for the Antigravity protocol."""
 
 from antigravity_cli.profiles import Quota
-from harness_plugins.antigravity.quota import quota_windows
+from harness_plugins.antigravity.quota import quota_group, quota_windows
 
 H = "antigravity"
+
+
+def test_quota_group_maps_gemini_orchestrator_and_third_party():
+    assert quota_group("gemini-4-neon") == "gemini"
+    assert quota_group("gemini-pro-orchestrator-neon") == "gemini"
+    assert quota_group("orchestrator-neon") == "gemini"
+    assert quota_group("Orchestrator-Carbon") == "gemini"
+    assert quota_group("claude-opus-5-5") == "other"
+    assert quota_group("gpt-5") == "other"
+    assert quota_group("unknown-model") is None
 
 
 def test_quotas_distinct_unknown_and_expiry():

@@ -289,13 +289,13 @@ async def test_native_quota_without_turn_or_device(tmp_path, monkeypatch):
         identity=auth.identity(secret),
     )
     ctx = Operation(site.owner, "codex", program(), item, item, True, lambda: None)
+    monkeypatch.setattr(
+        codex, "worker", lambda *_, **__: pytest.fail("report must not launch ACP")
+    )
     published = []
     await codex.report(ctx, secret, published.append)
     assert len(published) == 1 and sdk.quota(published[0]) == ("codex", 85, 65)
-    assert site.calls == [
-        (auth.CHAT, "GET", auth.CHECK),
-        (auth.CHAT, "GET", USAGE),
-    ]
+    assert site.calls == [(auth.CHAT, "GET", USAGE)]
     assert not site.issued and not site.received and not site.started
 
 

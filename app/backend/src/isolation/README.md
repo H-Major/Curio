@@ -38,11 +38,12 @@ Codex / Antigravity / OpenCode / DeepSeek
 1. [个人 Provider](../workspaces/provider.py) 读取本人目录，在本机和公网入口按相同规则绑定模型和来源。[任务票据](../workspaces/tasks.py)分别冻结回答、标题等目标，按 Harness 在整机轮转。答题设备退出只关闭自己的交付。强制撤权按目标阻止新工作、关闭工具、停止进程并废弃迟到结果。
 2. [凭据服务](../personal_connections/service.py)在工作区内取得授权。检测、登录、刷新、工具核对也占用程序名额。重新读取当前程序和许可，仅向本次调用交付必要材料。换号须重新绑定。额度读数仅留在[本人内存](../workspaces/meters.py)，按连接、来源、身份、程序及端点版本分开，缺失或过期显示未知。
    - 工作区按需提交所选 Harness 和模型进行[只读额度查询](../workspaces/usage_watch.py)，无须提供分支 ID。读取节点用量和建立实时订阅只使用缓存，不定时轮询。不延长会话，不发模型问题，不为缺失数据触发登录。仅在还有空闲名额时查询当前授权的 Codex 订阅、OpenCode Go 或 [Antigravity Google 订阅](../../../../docs/系统设计/专题设计/Harness接入与会话管理.md#google-订阅额度隔离)。交互操作优先，设备或入口失效时废弃迟到结果。
-   - Antigravity 的 [report](antigravity/__init__.py) 对私有连接运行 `login --status` 核对身份，原生连接沿用 [Native.execution](../personal_connections/native.py) 已复核的本次快照。独立进程运行 `agy usage --json`，只允许 [Google 状态与目录出口](antigravity/google.py)，不回收该进程写入的文件。一次调用可返回[两组额度](../harness_plugins/antigravity/quota.py)，同连接两组并发共用一次调用。
+   - Codex 的 [report](codex/__init__.py) 不启动沙箱或 CLI，直接通过受控出口和 `METADATA`（符合策略时走加密解析）发送单次 `GET /backend-api/wham/usage`，复用 [quota.py](codex/quota.py) 校验账号归属与窗口并裁剪私有字段；遇到 401/403 返回 `LOGIN_REQUIRED`，不盲目重放或轮换刷新令牌。问答期间的 `quota/status_update` 增量推送继续由 `quota.project` 过滤，允许增量报文省略 `state`。
+   - Antigravity 的 [report](antigravity/__init__.py) 对私有连接运行 `login --status` 核对身份，原生连接沿用 [Native.execution](../personal_connections/native.py) 已复核的本次快照。独立进程运行 `agy usage --json`（子进程时限 60 秒，仍受整次 75 秒联网预算和撤权约束），只允许 [Google 状态与目录出口](antigravity/google.py)，不回收该进程写入的文件。一次调用可返回[两组额度](../harness_plugins/antigravity/quota.py)（`gemini` / `orchestrator` 归入 Gemini 组，`claude` / `gpt` 归入另一组），同连接两组并发共用一次调用。
    - 同池合并查询，完整结果复用 5 分钟，缺项或失败后 10 秒内限制重复查询。已知重置点优先，历史值只可保留到重置点。详见[低开销余量刷新](../../../../docs/系统设计/后端架构设计.md#低开销余量刷新)。仅完整有效声明可移除窗口，增量不得清空其他窗口。账号或目标授权变更后重查。
 3. [Process](process.py) 为每次调用申请独立的[平台会话](platforms/linux/session.py)。[Linux 启动器](platforms/linux/launch.py)组装 Bubblewrap 参数。主机端 [scope](platforms/linux/scope.py) 校验 cgroup，单组至多 192 个任务、2 GiB 内存、零交换空间、至多两核，进程限制为 180 CPU 秒、512 个文件描述符、单文件 128 MiB、无 core。探测和登录各有截止时间。问答与子调用按[有效活动](../harness_plugins/activity.py)计时，初始化 90 秒、生成静默 15 分钟。持续有效输出不受原进程总时长限制。只有本轮需要的只读程序、依赖、私有回环映射和 IPC 进入命名空间。工作目录、HOME、XDG、系统临时文件和授权暂存均独立。无宿主网络、DNS、通用 shell、SSH 代理、桌面会话或数据目录挂载。
 4. [内部启动器](platforms/linux/inside.py) 在专用命名空间准备回环和必要文件，移除能力，限制提权和系统调用后启动 CLI。进程与父端经私有 Unix 套接字握手，执行材料不进入命令行、持久日志或用户备份。退出、超时和重复取消时先同步拒绝接单、取消在途出站，再回收进程及命名空间。[统一关闭](process.py)在受保护的清理任务中等待 ACP 客户端释放标准输出的读取权，再关闭输入、排空输出并等待管道回收。已知退出码或重复取消都不能省略这一步，见[回归](../../tests/test_isolated_process.py)。用户单次停止后，工作区立即禁止这一轮的新出站、附件和回调，保留提交取消终态所需的任务身份。此前已交付的外部请求可能计费。[临时 IPC 清扫](platforms/linux/ipc.py)只处理确认已退出的本账号实例及白名单对象。
-5. [出站代理](egress.py) 为每轮构造本地 TLS 与固定服务映射，未注册目标无网络路径。父子共用滚动一分钟最多 192 次建连、同时最多 6 条，握手计入。外部建连阶段 30 秒，普通 I/O 空闲 90 秒，模型流只按[有效事件](stream_progress.py)判断停滞。限制头部 32 KiB、请求及解压后正文 16 MiB、流响应累计 32 MiB。请求只通过对应适配器，丢弃客户端授权和代理头，检查模型、工具及路径后构造上游认证。每次重新解析并钉住合规公网地址，按原名校验 TLS。无跨目标重定向。Codex 的指定 WebSocket 探测在本地返回 426 以使用受限 HTTP 流，禁止通用升级。
+5. [出站代理](egress.py) 为每轮构造本地 TLS 与固定服务映射，未注册目标无网络路径。父子共用滚动一分钟最多 192 次建连、同时最多 6 条，握手计入。外部建连阶段 30 秒，普通 I/O 空闲 90 秒，模型流只按[有效事件](stream_progress.py)判断停滞。限制头部 32 KiB、请求及解压后正文 16 MiB、流响应累计 32 MiB。请求只通过对应适配器，丢弃客户端授权和代理头，检查模型、工具及路径后构造上游认证。[公网地址解析](../identity/policy.py)按 `(host, port)` 合并同事件循环内的并发查询并做有界 30 秒短时缓存（最多 256 项），每次命中仍复核非本机公网地址，失败与混合结果绝不缓存；管理员审批端点强制实时解析，内网目标不经过该缓存；Linux 上优先通过 `getifaddrs` 核对本机接口地址（不可用时回退 `socket.bind`），避免 WSL2 绑定限频阻塞事件循环。按原名校验 TLS，无跨目标重定向。Codex 的指定 WebSocket 探测在本地返回 426 以使用受限 HTTP 流，禁止通用升级。
 6. [Codex](codex/__init__.py)、[OpenCode](opencode/__init__.py)、[Antigravity](antigravity/__init__.py)、[DeepSeek Harness](dsh/__init__.py) 分别确定身份、目录、拨号、合成验证与问答。附件只走本轮 [ReaderBroker](../reader_broker.py) 令牌。搜索依本轮许可。禁止把私人上游的原始响应体、凭据、文件路径或异常文本作为客户端错误。
 7. 由[本轮调度](operations.py)在主问答内按资源提供 `execute_code` 和 `delegate_task`。由[公共计算策略](compute.py)调用[独立命令环境](platforms/linux/offline.py)运行 Python 或 Shell。保留 `/inputs.json` 解析结果，本轮授权只读副本见 `/inputs`，交付目录见 `/outputs`。本轮所有进程受[同一父级资源组](resources.py)约束，兄弟调用顺序借用主任务的名额。辅助会话无工具。不能建立共享限制时停用这两项，基础沙箱不可用时禁止执行。
 
@@ -98,7 +99,7 @@ Codex / Antigravity / OpenCode / DeepSeek
 
 仅为 [Codex 订阅](codex/authorization.py)的两个固定官方域名注册[加密解析](proxy_dns.py)。后端经业务请求所用的同一代理查询 [Cloudflare DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)（`1.1.1.1:443`，按 `cloudflare-dns.com` 验证证书）。只查询固定域名的 A 和 AAAA，独立构造请求，不带业务头、授权码或令牌。将 `cloudflare-dns.com` 加入生效的 `NO_PROXY` 名单可禁止此查询，不会直连解析器。
 
-- 服务端自行构造的 `chatgpt.com` 订阅模型目录和账号核验 GET，在目标与解析器使用同一代理且策略允许时，直接使用上述加密解析。解析器被排除或入口策略禁止访问解析器时使用系统解析。发起查询前确定来源，拒绝混合公网与非公网的结果，不从中挑选可用地址，不在解析失败后切换来源。这两项请求不复用之前的备用地址。
+- 服务端自行构造的 `chatgpt.com` 订阅模型目录、账号核验和额度 GET，在目标与解析器使用同一代理且策略允许时，直接使用上述加密解析。解析器被排除或入口策略禁止访问解析器时使用系统解析。发起查询前确定来源，拒绝混合公网与非公网的结果，不从中挑选可用地址，不在解析失败后切换来源。这些请求不复用之前的备用地址。
 - 其他订阅请求仍先完整验证系统解析结果。仅在 `auth.openai.com` 或 `chatgpt.com` 的 CONNECT 成功后目标 TLS 握手失败，尚未交付业务数据时，才可在原建连时限内经同一代理备用解析。最多换一个地址，仅在系统首地址相同且仍合规时复用已验证的备用地址，进程内保留时间取 DNS TTL 与 60 秒的较小值。
 
 两组记录都要通过名称、类型和非本机公网地址校验。仅同一计时操作中目标域名、代理配置、解析方式及系统首地址（如有）一致的并发请求可以合并在途查询。查询完成或取消即移除任务。每个请求在拨号前复核权限和公网地址，各自建立隧道并验证原域名的证书。业务请求只发送一次。其他服务、直连和自定义端点不启用此机制。见[代理回归](../../tests/test_egress_proxy.py)。
@@ -109,7 +110,7 @@ Codex 复检先核对凭据与当前连接的身份，按[续签规则](../perso
 
 与[网页登录](#codex-本机网页登录)共用账号校验逻辑，分别发起核验。每次只保留与该凭据匹配的唯一账号及允许的路由字段。当前目录进程对同一路径的无参数、无请求体 GET 可读取这份结果，仍逐次检查授权。禁止跨连接、进程、问答、额度查询或下次复检复用。检查不发送问题。
 
-[检查计时器](../personal_connections/timing.py)按整次操作累计。排队、远端交互、解析和发布默认共用 30 秒。只允许本地复核程序和本地进程初始化另计，分别累计最多 45、30 秒。一次刷新中的所有连接共享预算，前端最多等待 115 秒，覆盖三段累计耗时和传输余量。Antigravity 订阅保留独立的 75 秒联网预算，前端最多等待 160 秒。这些上限不改变子进程、TLS、会话或重新验证密码各自的期限。每一阶段按单调时钟和系统时间中先到的期限停止，关闭、退出及策略变更仍立即撤权。
+[检查计时器](../personal_connections/timing.py)按整次操作累计。排队、远端交互、解析和发布默认共用 30 秒。只允许本地复核程序和本地进程初始化另计，分别累计最多 45、30 秒。一次刷新中的所有连接共享预算，前端最多等待 115 秒，覆盖三段累计耗时和传输余量。Antigravity 订阅保留独立的 75 秒联网预算，前端连接检查最多等待 160 秒；`POST /usage/quota` 前端按插件区分时限（Antigravity 95 秒、其余 45 秒）。这些上限不改变子进程、TLS、会话或重新验证密码各自的期限。每一阶段按单调时钟和系统时间中先到的期限停止，关闭、退出及策略变更仍立即撤权。
 
 程序复核期间禁止上游连接。需要 Node 的组合并行复核[程序与运行时](../account_programs/selection.py)，每次都校验各自内容。一次复核至多增加一个读文件线程，任一侧失败也先等另一侧停止再释放占用。冷启动期间若 CLI 提前触发上游通信，建立连接前即恢复计入联网时限。既有问答、工具验证和设备码登录不借用连接检查预算。提交前按需续签仍有 25 秒，前后两次程序复核另共用至多 90 秒，无额外初始化预算。测试见[时限及中断](../../tests/test_connection_timing.py)。
 

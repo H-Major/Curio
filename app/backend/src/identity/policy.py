@@ -1,13 +1,20 @@
 """Administrative policy commands. No runtime sandbox probe is used for admission."""
 
 import asyncio
+import ctypes
+import ctypes.util
 import errno
 import hashlib
 import ipaddress
 import re
 import socket
+import sys
+import time
+from collections import OrderedDict
 from contextlib import ExitStack, asynccontextmanager
+from contextvars import Context
 from urllib.parse import urlsplit
+from weakref import WeakKeyDictionary
 
 from fastapi import APIRouter, Request
 
@@ -111,7 +118,102 @@ def foreign_address(value: str) -> bool:
     return public_address(value) and _off_host(value)
 
 
+class _Sockaddr(ctypes.Structure):
+    _fields_ = [("sa_family", ctypes.c_ushort), ("sa_data", ctypes.c_char * 14)]
+
+
+class _SockaddrIn(ctypes.Structure):
+    _fields_ = [
+        ("sin_family", ctypes.c_ushort),
+        ("sin_port", ctypes.c_ushort),
+        ("sin_addr", ctypes.c_ubyte * 4),
+        ("sin_zero", ctypes.c_char * 8),
+    ]
+
+
+class _SockaddrIn6(ctypes.Structure):
+    _fields_ = [
+        ("sin6_family", ctypes.c_ushort),
+        ("sin6_port", ctypes.c_ushort),
+        ("sin6_flowinfo", ctypes.c_uint32),
+        ("sin6_addr", ctypes.c_ubyte * 16),
+        ("sin6_scope_id", ctypes.c_uint32),
+    ]
+
+
+class _Ifaddrs(ctypes.Structure):
+    pass
+
+
+_Ifaddrs._fields_ = [
+    ("ifa_next", ctypes.POINTER(_Ifaddrs)),
+    ("ifa_name", ctypes.c_char_p),
+    ("ifa_flags", ctypes.c_uint),
+    ("ifa_addr", ctypes.POINTER(_Sockaddr)),
+    ("ifa_netmask", ctypes.POINTER(_Sockaddr)),
+    ("ifa_ifu", ctypes.c_void_p),
+    ("ifa_data", ctypes.c_void_p),
+]
+
+_libc: ctypes.CDLL | None | bool = None
+
+
+def _linux_libc() -> ctypes.CDLL | None:
+    global _libc
+    if _libc is None:
+        if sys.platform != "linux":
+            _libc = False
+        else:
+            try:
+                lib = ctypes.CDLL(
+                    ctypes.util.find_library("c") or "libc.so.6", use_errno=True
+                )
+                lib.getifaddrs.argtypes = [ctypes.POINTER(ctypes.POINTER(_Ifaddrs))]
+                lib.getifaddrs.restype = ctypes.c_int
+                lib.freeifaddrs.argtypes = [ctypes.POINTER(_Ifaddrs)]
+                lib.freeifaddrs.restype = None
+                _libc = lib
+            except (OSError, AttributeError):
+                _libc = False
+    return _libc if isinstance(_libc, ctypes.CDLL) else None
+
+
+def _linux_host_addresses() -> (
+    set[ipaddress.IPv4Address | ipaddress.IPv6Address] | None
+):
+    lib = _linux_libc()
+    if lib is None:
+        return None
+    head = ctypes.POINTER(_Ifaddrs)()
+    if lib.getifaddrs(ctypes.byref(head)) != 0:
+        return None
+    addresses: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
+    try:
+        node = head
+        while node:
+            sa = node.contents.ifa_addr
+            if sa:
+                family = sa.contents.sa_family
+                if family == socket.AF_INET:
+                    raw = ctypes.cast(sa, ctypes.POINTER(_SockaddrIn)).contents.sin_addr
+                    addresses.add(ipaddress.IPv4Address(bytes(raw)))
+                elif family == socket.AF_INET6:
+                    raw = ctypes.cast(
+                        sa, ctypes.POINTER(_SockaddrIn6)
+                    ).contents.sin6_addr
+                    addresses.add(ipaddress.IPv6Address(bytes(raw)))
+            node = node.contents.ifa_next
+    finally:
+        lib.freeifaddrs(head)
+    return addresses
+
+
 def _off_host(value: str) -> bool:
+    if (local := _linux_host_addresses()) is not None:
+        try:
+            return ipaddress.ip_address(value) not in local
+        except ValueError:
+            return False
     family = socket.AF_INET6 if ":" in value else socket.AF_INET
     try:
         with socket.socket(family, socket.SOCK_DGRAM) as check:
@@ -121,30 +223,95 @@ def _off_host(value: str) -> bool:
     return False
 
 
-async def _resolve(host: str, port: int) -> list[str]:
+_PUBLIC_DNS_TTL = 30.0
+_PUBLIC_DNS_MAX = 256
+_public_dns_cache: WeakKeyDictionary[
+    asyncio.AbstractEventLoop,
+    OrderedDict[tuple[str, int], tuple[tuple[str, ...], float]],
+] = WeakKeyDictionary()
+_public_dns_pending: WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[tuple[str, int], asyncio.Task[tuple[str, ...]]]
+] = WeakKeyDictionary()
+
+
+async def _raw_resolve(host: str, port: int) -> list[str]:
     try:
-        async with asyncio.timeout(clock.CONNECT if clock.current() else 5):
-            answers = await asyncio.get_running_loop().getaddrinfo(
-                host, port, type=socket.SOCK_STREAM
-            )
+        answers = await asyncio.get_running_loop().getaddrinfo(
+            host, port, type=socket.SOCK_STREAM
+        )
         addresses = list(
             dict.fromkeys(str(ipaddress.ip_address(item[4][0])) for item in answers)
         )
         require(addresses, "ENDPOINT_DNS_FAILED", 422)
         return addresses
+    except (OSError, ValueError):
+        raise Fault("ENDPOINT_DNS_FAILED", 422) from None
+
+
+async def _resolve(host: str, port: int) -> list[str]:
+    try:
+        async with asyncio.timeout(clock.CONNECT if clock.current() else 5):
+            return await _raw_resolve(host, port)
     except TimeoutError:
         raise Fault(
             "NETWORK_TIMEOUT" if clock.current() else "ENDPOINT_DNS_FAILED",
             503 if clock.current() else 422,
         ) from None
-    except (OSError, ValueError):
-        raise Fault("ENDPOINT_DNS_FAILED", 422) from None
 
 
 async def resolve_public(host: str, port: int) -> list[str]:
-    addresses = await _resolve(host, port)
-    require(all(foreign_address(ip) for ip in addresses), "ENDPOINT_NOT_PUBLIC", 422)
-    return addresses
+    loop = asyncio.get_running_loop()
+    key = (host.lower(), port)
+    cache = _public_dns_cache.setdefault(loop, OrderedDict())
+    pending = _public_dns_pending.setdefault(loop, {})
+    now = time.monotonic()
+    entry = cache.get(key)
+    if entry is not None:
+        ips, expires = entry
+        if now < expires and all(foreign_address(ip) for ip in ips):
+            cache.move_to_end(key)
+            return list(ips)
+        cache.pop(key, None)
+
+    task = pending.get(key)
+    if task is None:
+
+        async def fetch() -> tuple[str, ...]:
+            async with asyncio.timeout(clock.CONNECT):
+                addresses = await _raw_resolve(host, port)
+            require(
+                all(foreign_address(ip) for ip in addresses),
+                "ENDPOINT_NOT_PUBLIC",
+                422,
+            )
+            ips = tuple(addresses)
+            cache[key] = (ips, time.monotonic() + _PUBLIC_DNS_TTL)
+            cache.move_to_end(key)
+            while len(cache) > _PUBLIC_DNS_MAX:
+                cache.popitem(last=False)
+            return ips
+
+        task = asyncio.create_task(fetch(), context=Context())
+        pending[key] = task
+
+        def cleanup(done):
+            if pending.get(key) is task:
+                pending.pop(key, None)
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(cleanup, context=Context())
+
+    try:
+        async with asyncio.timeout(clock.CONNECT if clock.current() else 5):
+            ips = await asyncio.shield(task)
+    except TimeoutError:
+        raise Fault(
+            "NETWORK_TIMEOUT" if clock.current() else "ENDPOINT_DNS_FAILED",
+            503 if clock.current() else 422,
+        ) from None
+    require(all(foreign_address(ip) for ip in ips), "ENDPOINT_NOT_PUBLIC", 422)
+    return list(ips)
 
 
 _INTRANET = tuple(
@@ -196,7 +363,10 @@ def endpoint_url(raw: str) -> str:
 async def approved_url(raw: str) -> str:
     base = endpoint_url(raw)
     value = urlsplit(base)
-    await resolve_public(value.hostname or "", value.port or 443)
+    host, port = value.hostname or "", value.port or 443
+    if cache := _public_dns_cache.get(asyncio.get_running_loop()):
+        cache.pop((host.lower(), port), None)
+    await resolve_public(host, port)
     return base
 
 

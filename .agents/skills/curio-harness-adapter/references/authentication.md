@@ -16,13 +16,13 @@
 - **写入**　用[类型化请求与身份复核](../../../../app/backend/src/personal_connections/profiles.py)创建 `Profile`，凭据单独传给[本人凭据库](../../../../app/backend/src/personal_credentials/README.md)。`login_id`、发起设备、账号与程序不能串用。取消、撤权、过期或身份改变后丢弃迟到结果。禁止把授权链接、令牌和未脱敏响应放入日志、测试样本或任务记录。
 - **轮转**　走[同身份轮转](../../../../app/backend/src/personal_connections/rotation.py)，仅有变更时返回新凭据。区分已撤销与临时故障，未能确认时暂停该次外发。检查并发复检与问答不能重复兑换。留意宿主目前对 `oauth_key` 的跳过逻辑，新协议需要刷新时不能照搬。
 - **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和经管理员明确授权的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。`local_sources` 不自动接通原生扫描。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、文件归属、只读快照、换号和退出。禁止把宿主登录隐式交给其他用户或把私有续签写回宿主。
-- **计费**　订阅、Key 和第三方端点独立选择。`features.subscription` 启用[额度读取](../../../../app/backend/src/workspaces/usage_watch.py)的 `report`，登录能力另由 `methods`、驱动与连接状态决定。无可靠数据时保留未知。额度查询不能自动登录、发送测试问题、启用额外点数或换 Key。
+- **计费**　订阅、Key 和第三方端点独立选择。`features.subscription` 启用[额度读取](../../../../app/backend/src/workspaces/usage_watch.py)的 `report`，登录能力另由 `methods`、驱动与连接状态决定。无可靠数据时保留未知。额度查询不能自动登录、发送测试问题、启用额外点数或换 Key。若官方已有固定 HTTP 额度端点且本次授权已持有可用访问令牌（如 [Codex](../../../../app/backend/src/isolation/codex/__init__.py) 的 `/backend-api/wham/usage`），`report` 应直接走受控出口 `egress.exchange` 并在请求前后复核 `ctx.authorize()`，避免为单次只读查询启动沙箱和 CLI；遇 401/403 直接返回 `LOGIN_REQUIRED`，不盲目重放或轮换刷新令牌。
 
 ## 一次查询多个额度池
 
 先确认一次官方命令返回的是单池还是多组窗口。多组可参考 [Antigravity 声明](../../../../app/backend/src/harness_plugins/antigravity/spec.py)的 `features.subscription=True`、`meter="windows"` 和 `HarnessSpec.quota_group`。按原生模型 ID 返回稳定组名，无法归属时返回 `None`。不要改变模型选择 ID 或来源。让[驱动](../../../../app/backend/src/isolation/antigravity/__init__.py)在一次 `report` 中发布一个字典，按组、周期索引剩余百分比与可选重置时间（Unix 毫秒）。保留原始精度和真实零值。
 
-[工作区](../../../../app/backend/src/workspaces/meters.py)按连接和版本合并查询，各池单独缓存、过期和推送。用[两组不同百分比](../../../../docs/技术验证/Antigravity接入验证.md#订阅双额度池)检查并发、同组切换、另一组的分支推送、换号清理和 Key 跳过。关注 Curio 调用次数，CLI 一次命令可能多次访问同一接口。
+[工作区](../../../../app/backend/src/workspaces/meters.py)按连接和版本合并查询，各池单独缓存、过期和推送。用[两组不同百分比](../../../../docs/技术验证/Antigravity接入验证.md#订阅双额度池)检查并发、同组切换、另一组的分支推送、换号清理和 Key 跳过。关注 Curio 调用次数，CLI 一次命令可能多次访问同一接口；子进程时限（如 `antigravity.report` 60 秒）和前端 `quotaTimeout`（95 秒 / 45 秒）须与后端 `oauth_check_seconds` 对齐，避免慢网下早于预算中止。
 
 ## 体验账号借用指定模型
 

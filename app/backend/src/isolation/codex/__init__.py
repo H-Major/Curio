@@ -26,16 +26,18 @@ from personal_connections import Result
 from personal_connections.incremental import discovery
 from personal_credentials import Model
 from personal_credentials.models import NativeConnection
-from personal_credentials.safe import encode
+from personal_credentials.safe import VaultError, encode
 
+from .. import egress
 from ..decisions import check_turn
+from ..egress import Forward
 from ..process import Process, target
 from ..proxy import ProxyError
 from ..proxy_dns import ResolutionError
 from . import authorization as auth
 from . import browser, quota
 from .capabilities import Capability, bundled_capabilities
-from .transport import Channel, SubscriptionUnauthorized, directory
+from .transport import USAGE, Channel, SubscriptionUnauthorized, directory
 
 ERROR = "HARNESS_UNAVAILABLE"
 
@@ -281,7 +283,7 @@ async def worker(ctx, secret, turn=None, *, reporting=False, catalog_route=None)
 
 
 async def report(ctx, secret, publish):
-    """Ask the authorized ACP process for a complete status without opening a session."""
+    """Read the subscription's current quota directly over the controlled egress."""
     ctx.authorize()
     require(
         ctx.harness_id == "codex"
@@ -293,8 +295,26 @@ async def report(ctx, secret, publish):
         403,
     )
     auth.verify(ctx, secret)
-    async with worker(ctx, secret, reporting=True) as client:
-        data = client.reading
+    msg = Forward(USAGE, auth.headers(secret))
+    try:
+        async with egress.exchange(ctx, auth.METADATA, "GET", msg) as response:
+            if response.status_code in (401, 403):
+                raise Fault("LOGIN_REQUIRED", 403)
+            require(response.status_code == 200, ERROR, 503)
+            raw = await egress.bounded(response)
+    except ResolutionError:
+        raise Fault("CODEX_DNS_FAILED", 503) from None
+    except ProxyError:
+        raise Fault("PROXY_UNAVAILABLE", 503) from None
+    except TimeoutError:
+        raise Fault("NETWORK_TIMEOUT", 503) from None
+    except OSError:
+        raise Fault("CODEX_UNREACHABLE", 503) from None
+    ctx.authorize()
+    try:
+        data = quota.snapshot(200, raw, secret["tokens"]["account_id"])
+    except (VaultError, ValueError, RecursionError):
+        raise Fault(ERROR, 503) from None
     ctx.authorize()
     publish(data)
 

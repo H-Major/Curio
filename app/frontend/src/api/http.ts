@@ -19,7 +19,13 @@ import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { ApiError, responseError } from './errors';
-import { apiReferrerPolicy, connectionCheckTimeout, rejection, type IdentityClient } from './auth';
+import {
+  apiReferrerPolicy,
+  connectionCheckTimeout,
+  quotaTimeout,
+  rejection,
+  type IdentityClient,
+} from './auth';
 import type {
   ApprovalReplyRequest,
   ApprovalReplyResponse,
@@ -702,7 +708,13 @@ export class RealHttpClient implements CurioApiClient {
   }
 
   getQuota(harnessId: string, model: string): Promise<QuotaUsage> {
-    return this.request(() => this.http.post('/usage/quota', { harness_id: harnessId, model }));
+    return this.request(() =>
+      this.http.post(
+        '/usage/quota',
+        { harness_id: harnessId, model },
+        { timeout: quotaTimeout(harnessId) },
+      ),
+    );
   }
   getBranchUsage(branchId: string): Promise<UsageSnapshot> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}/usage`));

@@ -204,7 +204,7 @@ async def report(ctx, secret, publish):
     plan.files[google.private("settings.json")] = encode(policy(False, False))
     routes = google.Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())
-    raw = await sandbox.output(plan, timeout=30)
+    raw = await sandbox.output(plan, timeout=60)
     routes.check_tokens()
     ctx.authorize()
     try:

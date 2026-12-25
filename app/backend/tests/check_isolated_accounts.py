@@ -569,7 +569,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
         meters = first.jobs.providers["codex"].meters
         query = {"harness_id": "codex", "model": model["id"]}
         url = f"/branches/{branch}/usage"
-        expected = [(auth.CHAT, "GET", auth.CHECK), (auth.CHAT, "GET", USAGE)]
+        expected = [(auth.CHAT, "GET", USAGE)]
         assert sum(path.endswith("/usercode") for _, _, path in site.calls) == 1
         site.calls.clear()
         assert site.issued == 2 and not meters.cache

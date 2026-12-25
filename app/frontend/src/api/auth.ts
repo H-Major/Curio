@@ -106,6 +106,10 @@ export function connectionCheckTimeout(harness: string) {
   return callbackForm(harness) ? 160_000 : 115_000;
 }
 
+export function quotaTimeout(harness: string) {
+  return callbackForm(harness) ? 95_000 : 45_000;
+}
+
 function requestTimeout(path: string, method: string) {
   if (path === '/speech/transcribe') return 85_000;
   if (path === '/admin/harness-qualifications/compare') return 130_000;

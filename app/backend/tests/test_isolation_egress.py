@@ -140,6 +140,96 @@ async def test_refuse_entire_mixed_rrset(monkeypatch, bad):
         await policy.resolve_public("model.example.org", 443)
 
 
+async def test_resolve_public_deduplicates_caches_short_ttl_and_skips_failures(
+    monkeypatch,
+):
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+    current = ["8.8.8.8"]
+    now = [100.0]
+
+    async def dns(name, port, **_):
+        nonlocal calls
+        calls += 1
+        assert (name, port) == ("model.example.org", 443)
+        started.set()
+        await release.wait()
+        return [(None, None, None, None, (ip, port)) for ip in current]
+
+    monkeypatch.setattr(loop, "getaddrinfo", dns)
+    monkeypatch.setattr(policy.time, "monotonic", lambda: now[0])
+
+    # Concurrent lookups deduplicate; cancelling one waiter does not cancel siblings.
+    first = asyncio.create_task(policy.resolve_public("model.example.org", 443))
+    second = asyncio.create_task(policy.resolve_public("MODEL.EXAMPLE.ORG", 443))
+    third = asyncio.create_task(policy.resolve_public("model.example.org", 443))
+    await asyncio.wait_for(started.wait(), 2)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    release.set()
+    assert await second == ["8.8.8.8"]
+    assert await third == ["8.8.8.8"]
+    assert calls == 1
+
+    # Within TTL, repeated calls hit cache; approved_url evicts cache for live check.
+    current[:] = ["8.8.4.4"]
+    assert await policy.resolve_public("model.example.org", 443) == ["8.8.8.8"]
+    assert calls == 1
+    assert await policy.approved_url("https://model.example.org") == (
+        "https://model.example.org"
+    )
+    assert calls == 2
+
+    # Cached hits still revalidate foreign_address before returning and evict stale entries.
+    current[:] = ["8.8.4.4"]
+    monkeypatch.setattr(policy, "foreign_address", lambda ip: ip != "8.8.4.4")
+    with pytest.raises(Fault, match="ENDPOINT_NOT_PUBLIC"):
+        await policy.resolve_public("model.example.org", 443)
+    assert calls == 3
+    monkeypatch.undo()
+
+    # Re-pin loop/clock to verify expiry and non-caching of mixed/failed lookups.
+    monkeypatch.setattr(loop, "getaddrinfo", dns)
+    monkeypatch.setattr(policy.time, "monotonic", lambda: now[0])
+    current[:] = ["1.1.1.1"]
+    assert await policy.resolve_public("model.example.org", 443) == ["1.1.1.1"]
+    before = calls
+    now[0] += policy._PUBLIC_DNS_TTL + 1
+    current[:] = ["8.8.8.8", "127.0.0.1"]
+    with pytest.raises(Fault, match="ENDPOINT_NOT_PUBLIC"):
+        await policy.resolve_public("model.example.org", 443)
+    assert calls == before + 1
+    current[:] = ["9.9.9.9"]
+    assert await policy.resolve_public("model.example.org", 443) == ["9.9.9.9"]
+    assert calls == before + 2
+
+
+def test_off_host_uses_interface_snapshot_and_falls_back(monkeypatch):
+    import ipaddress
+
+    monkeypatch.setattr(
+        policy,
+        "_linux_host_addresses",
+        lambda: {
+            ipaddress.ip_address("127.0.0.1"),
+            ipaddress.ip_address("203.0.113.10"),
+        },
+    )
+    assert not policy._off_host("127.0.0.1")
+    assert not policy._off_host("203.0.113.10")
+    assert policy._off_host("8.8.8.8")
+    assert not policy.foreign_address("203.0.113.10")
+    assert policy.foreign_address("8.8.8.8")
+
+    # Fallback path when interface enumeration is unavailable.
+    monkeypatch.setattr(policy, "_linux_host_addresses", lambda: None)
+    assert not policy._off_host("127.0.0.1")
+    assert policy._off_host("8.8.8.8")
+
+
 class Writer:
     def __init__(self):
         self.data = bytearray()

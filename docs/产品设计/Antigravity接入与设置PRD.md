@@ -73,7 +73,7 @@ Harness 设置        │ Antigravity
 
 ### Google 订阅额度
 
-本人 Google 登录与管理员本人授权的本机复用均适用。按[官方模型额度说明](https://antigravity.google/docs/cli/commands/usage/)一次读取该连接的两组数据。Gemini 系列共用一组，Claude 与 GPT 系列共用另一组。每组独立记录 5 小时和每周剩余百分比及各自的重置时间。切换同组模型或思考强度复用原组，切换组只展示目标组。
+本人 Google 登录与管理员本人授权的本机复用均适用。按[官方模型额度说明](https://antigravity.google/docs/cli/commands/usage/)一次读取该连接的两组数据。Gemini 与 Orchestrator 系列共用一组，Claude 与 GPT 系列共用另一组。每组独立记录 5 小时和每周剩余百分比及各自的重置时间。切换同组模型或思考强度复用原组，切换组只展示目标组。
 
 首页和会话内沿用「＋」菜单，只显示当前组剩余比例最低的有效周期。真实 0% 保留，缺项不补零，无法确定归属时显示未知。读数过期、无权限或 CLI 不支持时不妨碍问答。Gemini API Key 不触发订阅查询。查询不发问题，不切换账号，不启用额外点数。按[接入边界](../系统设计/专题设计/Harness接入与会话管理.md#antigravity-接入边界)限制访问。
 

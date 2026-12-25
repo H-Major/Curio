@@ -64,6 +64,20 @@ def usage(status, raw, account):
     )
 
 
+def snapshot(status, raw, account):
+    """Validate a direct usage response and project it into public meters."""
+    state, windows, _ = usage(status, raw, account)
+    meters = [
+        {
+            "window": name,
+            "usedPercent": percent,
+            "resetsAt": datetime.fromtimestamp(epoch, UTC).isoformat(),
+        }
+        for name, (percent, epoch) in windows.items()
+    ]
+    return {"pools": [{"poolId": "codex", "state": state, "meters": meters}]}
+
+
 def project(data, state, *, expected=None):
     """Full reports must agree with this invocation's fresh account-bound read.
 
@@ -77,7 +91,8 @@ def project(data, state, *, expected=None):
     if len(primary) != 1:
         return None
     pool = primary[0]
-    value = pool.get("state", state)
+    raw_state = pool.get("state", state)
+    value = "available" if raw_state is None and expected is None else raw_state
     meters = pool.get("meters")
     if value not in ("available", "exhausted") or not isinstance(meters, list):
         return None
@@ -126,4 +141,10 @@ def project(data, state, *, expected=None):
         result.append(item)
     if not result or (expected is not None and seen != expected.keys()):
         return None
+    if raw_state is None and expected is None:
+        value = (
+            "exhausted"
+            if any(item.get("usedPercent") == 100 for item in result)
+            else "available"
+        )
     return {"pools": [{"poolId": "codex", "state": value, "meters": result}]}

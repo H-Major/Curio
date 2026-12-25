@@ -665,12 +665,32 @@ def test_quota_complete_matches_fresh_reading_and_incremental_never_exposes_meta
     incremental = {"pools": [pool | {"meters": [meter | {"usedPercent": 4}]}]}
     assert quota.project(incremental, None) == incremental
     assert quota.project(incremental, None, expected={}) is None
+    stateless = {"pools": [{"poolId": "codex", "meters": [meter | {"usedPercent": 4}]}]}
+    assert quota.project(stateless, None) == incremental
+    exhausted = {"pools": [{"poolId": "codex", "meters": [meter | {"usedPercent": 100}]}]}
+    assert quota.project(exhausted, None) == {
+        "pools": [
+            pool
+            | {
+                "state": "exhausted",
+                "meters": [meter | {"usedPercent": 100}],
+            }
+        ]
+    }
+    assert quota.project(stateless, None, expected=expected) is None
+    assert (
+        quota.project(
+            {"pools": [{"poolId": "codex", "state": "bogus", "meters": [meter]}]}, None
+        )
+        is None
+    )
 
 
 async def test_report_requires_same_active_oauth_and_rechecks_after_shutdown(
     monkeypatch,
 ):
     secret = credentials()
+    selected = secret["tokens"]["account_id"]
     item = Connection(
         connection_id=uid(),
         credential_ref=uid(),
@@ -681,22 +701,50 @@ async def test_report_requires_same_active_oauth_and_rechecks_after_shutdown(
         identity=auth.identity(secret),
     )
     closed = False
+    calls = []
+    status_code = 200
+    epoch = int(time.time()) + 300
+    payload = {
+        "plan_type": "prolite",
+        "account_id": selected,
+        "email": token(),
+        "credits": {"balance": 99},
+        "rate_limit": {
+            "allowed": True,
+            "limit_reached": False,
+            "primary_window": {
+                "used_percent": 35,
+                "limit_window_seconds": 604800,
+                "reset_after_seconds": 300,
+                "reset_at": epoch,
+            },
+        },
+    }
+    raw_body = encode(payload)
 
     def authorize():
         if closed:
             raise Fault("PERMISSION_DENIED", 403)
 
     @asynccontextmanager
-    async def worker(ctx, supplied, *, reporting):
+    async def exchange(ctx, service, method, msg):
         nonlocal closed
-        assert ctx.connection == item and supplied == secret and reporting
+        assert service is auth.METADATA and method == "GET" and msg.path == USAGE
+        assert msg.headers == auth.headers(secret) and not msg.body
+        calls.append(True)
         try:
-            yield SimpleNamespace(reading={"pools": []})
+            yield httpx.Response(status_code, content=raw_body)
         finally:
-            closed = True
+            if status_code == 200 and revoke_after_io:
+                closed = True
 
+    def no_worker(*_args, **_kwargs):
+        pytest.fail("codex.report must not start a sandbox or ACP worker")
+
+    revoke_after_io = True
     monkeypatch.setattr(codex, "supports", lambda *_: True)
-    monkeypatch.setattr(codex, "worker", worker)
+    monkeypatch.setattr(codex, "worker", no_worker)
+    monkeypatch.setattr(egress, "exchange", exchange)
     ctx = Operation(uid(), "codex", object(), item, item, True, authorize)
     published = []
     for updates in (
@@ -718,10 +766,49 @@ async def test_report_requires_same_active_oauth_and_rechecks_after_shutdown(
     ):
         with pytest.raises(Fault):
             await codex.report(invalid, supplied, published.append)
-    assert not closed
-    with pytest.raises(Fault):
+    assert not calls and not closed
+
+    # Revocation after HTTP I/O must prevent publication.
+    with pytest.raises(Fault, match="PERMISSION_DENIED"):
         await codex.report(ctx, secret, published.append)
-    assert closed and not published
+    assert closed and not published and len(calls) == 1
+
+    # 401/403 must fail with LOGIN_REQUIRED without replaying or rotating tokens.
+    closed = False
+    revoke_after_io = False
+    status_code = 401
+    with pytest.raises(Fault, match="LOGIN_REQUIRED"):
+        await codex.report(ctx, secret, published.append)
+    assert not published and len(calls) == 2
+
+    # Wrong account or malformed JSON must be rejected.
+    status_code = 200
+    for bad in (b"not-json", encode(payload | {"account_id": uid()})):
+        raw_body = bad
+        with pytest.raises(Fault):
+            await codex.report(ctx, secret, published.append)
+    assert not published
+
+    # Valid response publishes projected meters once without leaking private fields.
+    raw_body = encode(payload)
+    await codex.report(ctx, secret, published.append)
+    assert published == [
+        {
+            "pools": [
+                {
+                    "poolId": "codex",
+                    "state": "available",
+                    "meters": [
+                        {
+                            "window": "P7D",
+                            "usedPercent": 35,
+                            "resetsAt": datetime.fromtimestamp(epoch, UTC).isoformat(),
+                        }
+                    ],
+                }
+            ]
+        }
+    ]
 
 
 def test_responses_bind_prompt_images_and_fresh_reader_calls_only():

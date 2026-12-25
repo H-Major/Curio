@@ -274,14 +274,18 @@ describe('private transport', () => {
     expect(JSON.parse(request.data)).toEqual({ operation: 'questions', close_if_missing: true });
   });
 
-  it('模型复检沿用连接检查时限，普通目录查询仍用短时限', async () => {
+  it('模型复检与额度查询沿用按插件区分的时限，普通目录查询仍用短时限', async () => {
     const { api } = await fixture();
     const wire = responses();
     const ids = ['selected'];
     await api.queryModels('antigravity', { ids });
     await api.queryModels('antigravity', { ids, prepare: true });
     await api.queryModels('codex', { ids, prepare: true });
-    expect(wire.mock.calls.map(([request]) => request.timeout)).toEqual([30_000, 160_000, 115_000]);
+    await api.getQuota('antigravity', 'agy:1:m');
+    await api.getQuota('codex', 'codex:1:m');
+    expect(wire.mock.calls.map(([request]) => request.timeout)).toEqual([
+      30_000, 160_000, 115_000, 95_000, 45_000,
+    ]);
   });
 
   it('binds credentials and library to an active generation, rereads only once and only GET', async () => {

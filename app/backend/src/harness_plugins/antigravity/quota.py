@@ -8,7 +8,7 @@ WINDOWS = {"weekly limit remaining": "week", "five hour limit remaining": "five_
 
 def quota_group(native: str) -> str | None:
     family = native.casefold().partition("-")[0]
-    if family == "gemini":
+    if family in {"gemini", "orchestrator"}:
         return "gemini"
     if family in {"claude", "gpt"}:
         return "other"
