@@ -1122,21 +1122,32 @@ defineExpose({
             <ComposerWriting
               ref="textareaRef"
               v-model="draft"
-              :class="{ 'voice-hold': voice.enabled && !draft }"
               :disabled="frozen"
               :readonly="isSubmitting || awaitingDraft"
               :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
               :placeholder="voice.active || isSubmitting || awaitingDraft ? '' : undefined"
-              @pointerdown="voice.down($event, true)"
-              @pointermove="voice.move"
-              @pointerup="voice.up"
-              @pointercancel="voice.up"
-              @lostpointercapture="voice.up"
-              @contextmenu="voice.active && $event.preventDefault()"
               @compositionstart="composing = true"
               @compositionend="composing = false"
               @keydown="handleTextareaKeydown"
-            />
+            >
+              <template #emptyTouch>
+                <!-- 触点从按下起就落在非编辑层，长按判定前不触发系统选词。 -->
+                <div
+                  v-if="!voice.disabled && (!voice.active || voice.holding)"
+                  aria-hidden="true"
+                  class="voice-touch absolute inset-0 touch-none select-none"
+                  @pointerdown.prevent="voice.down($event, true)"
+                  @pointermove="voice.move"
+                  @pointerup="voice.up"
+                  @pointercancel="voice.up"
+                  @lostpointercapture="voice.up"
+                  @touchstart.prevent
+                  @contextmenu.prevent
+                  @selectstart.prevent
+                  @vue:before-unmount="voice.detachField"
+                />
+              </template>
+            </ComposerWriting>
             <ComposerFirstUse
               v-if="!voice.active && !waitingForSettings && needsConfirmation && selected.model && !showSetup && !repairTarget"
               :harness-id="saved.harnessId"
@@ -1265,10 +1276,17 @@ defineExpose({
 </template>
 
 <style scoped>
-.voice-mic, .voice-hold :deep(textarea:not(:focus)) {
+.voice-mic, .voice-touch {
   -webkit-touch-callout: none;
 }
-.voice-hold :deep(textarea:not(:focus)) {
-  touch-action: none;
+.voice-touch {
+  display: none;
+  -webkit-user-select: none;
+}
+@media (any-pointer: coarse) {
+  .voice-touch {
+    display: block;
+    cursor: text;
+  }
 }
 </style>

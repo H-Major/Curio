@@ -26,8 +26,8 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
     />
     <Textarea
       ref="input"
-      :aria-busy="loading"
       v-model="draft"
+      :aria-busy="loading"
       :rows="1"
       :disabled="disabled"
       :readonly="readonly"
@@ -38,6 +38,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
       @blur="focused = false"
       @keydown="emit('keydown', $event)"
     />
+    <slot v-if="!draft && !focused && !disabled && !readonly" name="emptyTouch" />
   </div>
 </template>
 

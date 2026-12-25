@@ -129,6 +129,49 @@ it('VO-03 录音中单独显示停止生成，完成录音不会停止回答', a
   expect(view.find('[data-voice-active]').exists()).toBe(false);
 });
 
+it('VO-04 空框短按松手聚焦，已聚焦、有文字或关闭语音时交还原生输入', async () => {
+  const { input, capture, view } = start();
+  const layer = view.get('.voice-touch');
+  const touch = { button: 0, pointerId: 1, pointerType: 'touch' };
+  await layer.trigger('pointerdown', touch);
+  expect(document.activeElement).not.toBe(input.element);
+  await layer.trigger('pointerup', touch);
+  expect(document.activeElement).toBe(input.element);
+  expect(view.find('.voice-touch').exists()).toBe(false);
+  await input.setValue('已有文字');
+  input.element.blur();
+  await flushPromises();
+  expect(view.find('.voice-touch').exists()).toBe(false);
+  await input.setValue('');
+  expect(view.find('.voice-touch').exists()).toBe(true);
+  useSettingsStore().setVoicePreference('voiceInput', false);
+  await flushPromises();
+  expect(view.find('.voice-touch').exists()).toBe(false);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it('VO-04 空框长按从按下到转写完成都不聚焦，手势中途聚焦则取消判定', async () => {
+  const { input, capture, view } = start();
+  vi.useFakeTimers();
+  const touch = { button: 0, pointerId: 2, pointerType: 'touch', clientX: 50, clientY: 140 };
+  await view.get('.voice-touch').trigger('pointerdown', touch);
+  input.element.focus();
+  await vi.advanceTimersByTimeAsync(360);
+  expect(capture).not.toHaveBeenCalled();
+  input.element.blur();
+  await flushPromises();
+  const layer = view.get('.voice-touch');
+  await layer.trigger('pointerdown', touch);
+  await vi.advanceTimersByTimeAsync(360);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(document.activeElement).not.toBe(input.element);
+  sentence();
+  await layer.trigger('pointerup', touch);
+  await flushPromises();
+  expect(input.element.value).toBe('句子。');
+  expect(document.activeElement).not.toBe(input.element);
+});
+
 it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () => {
   const { input, button, capture, transcribe, view } = start();
   vi.useFakeTimers();

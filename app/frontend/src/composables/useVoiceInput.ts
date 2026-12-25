@@ -64,7 +64,7 @@ export function useVoiceInput(input: Input) {
   const slipping = ref(false);
   let session: AbortController | undefined;
   let finish: (() => Promise<void>) | undefined;
-  let hold: { id: number; x: number; y: number; timer: number } | undefined;
+  let hold: { id: number; x: number; y: number; timer: number; field?: HTMLTextAreaElement } | undefined;
   let suppressClick = false;
 
   function clearHold() {
@@ -228,18 +228,16 @@ export function useVoiceInput(input: Input) {
     if (!writing) suppressClick = false;
     if (event.button !== 0 || event.isPrimary === false || hold || disabled.value || active.value)
       return;
-    const field = input.field();
-    if (
-      writing &&
-      (event.pointerType !== 'touch' ||
-        event.target !== field ||
-        input.draft.value ||
-        document.activeElement === field)
-    )
-      return;
-    const element = (writing ? field : event.currentTarget) as Element;
+    const field = writing ? input.field() : undefined;
+    if (writing) {
+      if (!field || input.draft.value || document.activeElement === field) return;
+      // 混合输入设备上的鼠标和笔仍可直接进入文字编辑。
+      if (event.pointerType !== 'touch') return field.focus();
+    }
+    const element = event.currentTarget as Element;
     element.setPointerCapture?.(event.pointerId);
     hold = {
+      field,
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
@@ -247,7 +245,6 @@ export function useVoiceInput(input: Input) {
         if (!hold) return;
         holding.value = true;
         suppressClick = true;
-        if (writing) field?.blur();
         start();
       }, 350),
     };
@@ -264,12 +261,20 @@ export function useVoiceInput(input: Input) {
 
   function up(event: PointerEvent) {
     if (!hold || hold.id !== event.pointerId) return;
+    const tap = !holding.value && event.type === 'pointerup' ? hold.field : undefined;
     if (holding.value) {
       event.preventDefault();
       if (slipping.value || event.type !== 'pointerup') reset();
       else stop();
     }
     clearHold();
+    // 在本次手势内同步聚焦，避免 iOS 因延迟到下一帧而不弹出键盘。
+    tap?.focus();
+  }
+
+  function detachField() {
+    // 远端草稿或键盘聚焦可能在松手前移除触摸层。
+    if (hold?.field) reset();
   }
 
   function click(event: MouseEvent) {
@@ -295,6 +300,7 @@ export function useVoiceInput(input: Input) {
     holding,
     slipping,
     down,
+    detachField,
     move,
     up,
     click,
