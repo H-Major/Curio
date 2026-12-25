@@ -96,6 +96,7 @@ function finishVoice() {
 }
 
 onBeforeUnmount(stopVoiceTimers);
+defineExpose({ startVoice });
 
 function changeHarness(id: string) {
   if (id === harness.value.icon_key) return;

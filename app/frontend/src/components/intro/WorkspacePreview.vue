@@ -25,7 +25,10 @@ function openAccessExample(mobile: boolean) {
   phone.value = mobile;
   workspace.value?.openAccessExample(mobile);
 }
-defineExpose({ openAccessExample });
+function openFeature(feature: 'files' | 'terminal' | 'voice') {
+  workspace.value?.openFeature(feature);
+}
+defineExpose({ openAccessExample, openFeature });
 </script>
 
 <template>
@@ -63,8 +66,8 @@ defineExpose({ openAccessExample });
     <p class="relative mt-6 px-5 text-center text-sm leading-relaxed text-balance text-zinc-400">
       {{
         phone
-          ? '点左上角菜单切换分支或开发项目，点麦克风体验语音'
-          : '点原文下划线看分支，也可切换 Harness、点麦克风或打开右侧栏'
+          ? '点左上角菜单切换开发项目体验文件编辑与终端，点麦克风体验语音'
+          : '点原文下划线看分支，也可切换开发项目编辑文件、试跑终端或体验语音'
       }}。<br class="sm:hidden" />预览使用预设数据，不会调用真实服务。
     </p>
   </section>

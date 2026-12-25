@@ -183,6 +183,25 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
     await wrapper.get('button[title="打开开发工具"]').trigger('click');
     expect(rightSidebar.text()).toContain('src/search.ts');
 
+    // 文件系统预览支持编辑、未保存指示与本地保存，并可切换文件
+    const editor = rightSidebar.get('textarea[aria-label="编辑 src/search.ts"]');
+    await editor.setValue((editor.element as HTMLTextAreaElement).value + '\n// demo');
+    expect(rightSidebar.find('[aria-label="有未保存编辑"]').exists()).toBe(true);
+    await rightSidebar.findAll('button').find((b) => b.text().trim() === '保存')!.trigger('click');
+    expect(rightSidebar.find('[aria-label="有未保存编辑"]').exists()).toBe(false);
+    expect(rightSidebar.text()).toContain('已保存（预览）');
+
+    // 终端预览支持运行模拟命令、快捷按键与后台命令
+    await rightSidebar.findAll('[role="tab"]').find((t) => t.text().includes('终端'))!.trigger('click');
+    await rightSidebar.get('input[aria-label="输入示例终端命令"]').setValue('git status');
+    await rightSidebar.findAll('button').find((b) => b.text().trim() === '运行')!.trigger('click');
+    expect(rightSidebar.text()).toContain('On branch feat/search-debounce');
+    await rightSidebar.findAll('button').find((b) => b.text().trim() === 'Ctrl+C')!.trigger('click');
+    expect(rightSidebar.text()).toContain('^C');
+    await rightSidebar.get('input[aria-label="后台命令"]').setValue('pnpm build');
+    await rightSidebar.findAll('button').find((b) => b.text().trim() === '后台运行')!.trigger('click');
+    expect(rightSidebar.get('select[aria-label="当前示例终端"]').text()).toContain('pnpm build');
+
     // 移动端设置先展示分类菜单，点选进入详情并可返回设置菜单
     await wrapper.setProps({ mobile: true });
     await wrapper.get('[data-sidebar-trigger]').trigger('click');
@@ -201,16 +220,31 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
   }
 });
 
-it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', () => {
+it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async () => {
   const normal = mount(IntroductionPage);
   try {
     expect(normal.text()).toContain('登录 / 注册');
     expect(normal.text()).toContain('不止聊天');
     expect(normal.text()).toContain('部署机开发项目');
-    expect(normal.text()).toContain('本地语音');
+    expect(normal.text()).toContain('文件系统 / 文本编辑器');
+    expect(normal.text()).toContain('交互终端');
+    expect(normal.text()).toContain('本地语音输入');
     expect(normal.text()).toContain('怎么开分支或中途切换 Harness？');
     expect(normal.get('.screen.desktop .path').text()).toBe(`${search.title}${delay.title}`);
     expect(normal.get('.screen.phone .path').text()).toBe(delay.title);
+
+    // 重点能力区的预览入口可直接跳转到对应面板或触发语音模拟
+    await normal.get('#feature-editor a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('src/search.ts');
+
+    await normal.get('#feature-terminal a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('pnpm test search');
+
+    await normal.get('#feature-voice a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.find('button[aria-label="取消录音"]').exists()).toBe(true);
   } finally {
     normal.unmount();
   }

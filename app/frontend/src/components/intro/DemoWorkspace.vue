@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, toRef, watch } from 'vue';
+import { computed, nextTick, provide, ref, toRef, watch, type ComponentPublicInstance } from 'vue';
 import {
   ChevronDown,
   ChevronRight,
@@ -218,12 +218,36 @@ function selectBranch(id: string) {
 
 // 从「多端访问」进入时接上图中的问题。访客已操作过的对话和草稿优先。
 const interacted = ref(false);
+const composers = new Map<string, { startVoice: () => void }>();
+function setComposer(id: string, el: Element | ComponentPublicInstance | null) {
+  if (el && 'startVoice' in el && typeof el.startVoice === 'function') {
+    composers.set(id, el as { startVoice: () => void });
+  } else {
+    composers.delete(id);
+  }
+}
 function openAccessExample(mobile: boolean) {
   if (interacted.value) return;
   selectBranch(delay.id);
   if (mobile) current.value.draft.filled = true;
 }
-defineExpose({ openAccessExample });
+async function openFeature(feature: 'files' | 'terminal' | 'voice') {
+  panel.value = undefined;
+  drawer.value = false;
+  if (feature === 'voice') {
+    voiceEnabled.value = true;
+    rightOpen.value = false;
+    await nextTick();
+    composers.get(current.value.node.id)?.startVoice();
+    return;
+  }
+  const devTree = trees.value.find((tree) => tree.project === 'dev');
+  if (!devTree) return;
+  select(devTree.root, devTree);
+  await nextTick();
+  openRight(feature);
+}
+defineExpose({ openAccessExample, openFeature });
 
 function branch(quote: string) {
   select(thread(race, root.value.draft.model, 0, quote, root.value.node.id));
@@ -536,6 +560,7 @@ function showSettings() {
                 "
               >
                 <DemoComposer
+                  :ref="(el) => setComposer(item.node.id, el)"
                   v-model:model="item.draft.model"
                   v-model:effort="item.draft.effort"
                   v-model:verbosity="verbosity"
