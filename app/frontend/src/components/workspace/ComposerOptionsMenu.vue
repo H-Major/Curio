@@ -15,7 +15,6 @@ const harness = computed(() =>
 );
 
 const open = ref(false);
-const pressed = ref(false);
 const panel = ref<InstanceType<typeof ComposerOptionsPanel>>();
 type Picker = Parameters<InstanceType<typeof ComposerOptionsPanel>['openPicker']>[0];
 let initialFocus: Picker | null = null;
@@ -42,11 +41,6 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
       <button
         type="button"
         data-testid="composer-harness"
-        :class="{ pressed }"
-        @pointerdown="pressed = !disabled && $event.button === 0"
-        @pointerup="pressed = false"
-        @pointercancel="pressed = false"
-        @pointerleave="pressed = false"
         :disabled="disabled"
         :aria-busy="!initialized"
         :aria-label="initialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
@@ -89,23 +83,12 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
 
 <style scoped>
 @media (width < 960px) {
-  .harness-trigger.pressed:enabled {
+  .harness-trigger[data-icon-pressed]:enabled {
     color: var(--text-primary);
   }
 
   .harness-trigger[aria-expanded='true'] {
     color: var(--accent-primary);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .harness-trigger > svg {
-      transition: transform 150ms ease-out;
-    }
-
-    .harness-trigger.pressed:enabled > svg {
-      transform: scale(0.85);
-      transition-duration: 80ms;
-    }
   }
 }
 </style>

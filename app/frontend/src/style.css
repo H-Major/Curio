@@ -1100,6 +1100,20 @@ a[data-invalid-citation='true'] {
   pointer-events: none;
 }
 
+/* Keep the hit area fixed and compose with existing icon rotations. */
+@media (width < 960px) and (prefers-reduced-motion: no-preference) {
+  @layer base {
+    :where(button, [role='button'], [role='menuitem']) svg {
+      transition: scale 150ms ease-out;
+    }
+  }
+
+  [data-icon-pressed] svg {
+    scale: 0.85;
+    transition-duration: 80ms;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

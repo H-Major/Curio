@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import router from '@/router';
 import { guardIdentity } from '@/router/identity';
 import { APP_VERSION } from '@/lib/appVersion';
+import { installButtonPress } from '@/lib/buttonPress';
 
 import { experience, experienceKey } from './lib/experience';
 import type { Authenticated } from '@/types/auth';
@@ -82,6 +83,8 @@ function mountWorkspace(view?: Authenticated) {
   }
   createApp(App).use(session).use(router).mount('#root');
 }
+
+installButtonPress();
 
 if (location.pathname === '/') introduction();
 else if (__RUN_MODE__ === 'mock')
