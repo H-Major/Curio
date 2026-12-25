@@ -3,9 +3,12 @@ import { ref } from 'vue';
 import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores/settings';
 import type { ResponseVerbosity } from '@/types/api';
+import ComposerOptionsPanel from './ComposerOptionsPanel.vue';
 import ComposerOptionsMenu from './ComposerOptionsMenu.vue';
 
 defineProps<{
+  inline?: boolean;
+  mobile?: boolean;
   harnessId: string;
   canChangeHarness: boolean;
   model: string | null;
@@ -22,8 +25,11 @@ const emit = defineEmits<{
 }>();
 
 const settings = useSettingsStore();
-const menu = ref<InstanceType<typeof ComposerOptionsMenu>>();
+const menu = ref<InstanceType<typeof ComposerOptionsMenu | typeof ComposerOptionsPanel>>();
 defineExpose({
+  escape(event: Event) {
+    menu.value?.escape(event);
+  },
   openPicker(field: Parameters<InstanceType<typeof ComposerOptionsMenu>['openPicker']>[0]) {
     menu.value?.openPicker(field);
   },
@@ -31,7 +37,8 @@ defineExpose({
 </script>
 
 <template>
-  <ComposerOptionsMenu
+  <component
+    :is="inline ? ComposerOptionsPanel : ComposerOptionsMenu"
     ref="menu"
     v-bind="$props"
     :initialized="settings.isInitialized"

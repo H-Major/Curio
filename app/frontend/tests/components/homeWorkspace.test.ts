@@ -258,6 +258,34 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get('[data-testid="question-bubble"]').text()).toContain('可以发送的首问');
 });
 
+it('IN-02 桌面加号菜单可直接切换 Harness 和模型列表，窄屏只保留文件与用量', async () => {
+  const { app } = await workspace.open('/app');
+  await app.get(toolsButton).trigger('click');
+  await flushPromises();
+  const menu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+  await menu.get('[data-field="harness"]').trigger('click');
+  expect(menu.find('[data-testid="harness-option-codex"]').exists()).toBe(true);
+  await menu.get('[data-field="model"]').trigger('click');
+  expect(menu.find('[data-testid="harness-option-codex"]').exists()).toBe(false);
+  await menu.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
+  await flushPromises();
+  expect(menu.get('[data-field="model"]').attributes('aria-expanded')).toBe('false');
+  await menu.get('input[type="range"]').setValue('2');
+  await flushPromises();
+  expect(useBranchStore().homeDrafts[CHATS]?.choice).toMatchObject({ model: 'gpt-5.4', effort: 'high' });
+
+  try {
+    vi.stubGlobal('innerWidth', 959);
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+    expect(menu.find('[data-field]').exists()).toBe(false);
+    expect(menu.find('[data-testid="composer-attach-button"]').exists()).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    window.dispatchEvent(new Event('resize'));
+  }
+});
+
 it('IN-02 changes all four options from the capsule without expanding the composer', async () => {
   const { app } = await workspace.open('/app');
   const capsule = app.get('[data-testid="composer-harness"]');

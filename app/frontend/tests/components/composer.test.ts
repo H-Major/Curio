@@ -257,7 +257,7 @@ it('AC-26 提交失败后可切换，固定强度只接受原来的默认档', a
   expect(branches.combo(branchId)).toMatchObject({ model: 'fixed', effort: null });
 });
 
-it('无会话文件时加号菜单只提供添加操作，保留原布局、多行选区和真实余量', async () => {
+it('桌面加号菜单展开模型时保留文件操作，保留原布局、多行选区和真实余量', async () => {
   mock.state.question_files_by_qv = {};
   await useBranchStore().loadBranchAttachments(branchId);
   const view = open();
@@ -272,7 +272,15 @@ it('无会话文件时加号菜单只提供添加操作，保留原布局、多�
   await flushPromises();
   expect(view.get('.composer-layout').classes()).not.toContain('stacked');
   const menu = body.get(panel);
-  expect(menu.findAll('button').map((item) => item.text())).toEqual(['添加文件']);
+  expect(menu.find('[data-testid="composer-materials-trigger"]').exists()).toBe(false);
+  expect(menu.get('[data-field="harness"]').attributes('disabled')).toBeDefined();
+  const model = menu.get('[data-field="model"]');
+  await model.trigger('click');
+  expect(menu.get('[data-field="model"]').attributes('aria-expanded')).toBe('true');
+  expect(menu.find('[data-testid^="model-option-"]').exists()).toBe(true);
+  await menu.trigger('keydown', { key: 'Escape' });
+  expect(model.attributes('aria-expanded')).toBe('false');
+  expect(button.attributes('aria-expanded')).toBe('true');
   expect(menu.text()).toContain('上下文');
   expect(menu.text()).toContain('额度余量');
   expect(menu.text()).toContain('42%');

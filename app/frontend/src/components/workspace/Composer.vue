@@ -42,6 +42,7 @@ import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue
 import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import ComposerTools from './ComposerTools.vue';
 import UsageBar from './UsageBar.vue';
 
@@ -457,6 +458,18 @@ const repairReason = computed(() => {
       : '请联系管理员检查程序状态。')
   );
 });
+const { isMobile } = useSidebarLayout();
+const toolOptions = ref<InstanceType<typeof ComposerOptions>>();
+const optionProps = computed(() => ({
+  mobile: isMobile.value,
+  harnessId: saved.value.harnessId,
+  canChangeHarness: firstQuestion.value,
+  model: selected.value.model,
+  effort: selected.value.effort,
+  verbosity: verbosity.value,
+  disabled: frozen.value || identity.masked || isSubmitting.value,
+  saving: saving.value,
+}));
 const options = ref<InstanceType<typeof ComposerOptions>>();
 async function chooseTarget(forceHarness = false) {
   toolsOpen.value = false;
@@ -1106,9 +1119,11 @@ defineExpose({
             <template #tools>
               <ComposerTools
                 v-model:open="toolsOpen"
+                :label="isMobile || voice.active ? undefined : '文件、用量与提问选项'"
                 :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                 :attach-hint="attachHint"
                 :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
+                @escape="toolOptions?.escape($event)"
                 @attach="handleOpenFilePicker"
                 @open-materials="emit('open-materials')"
               >
@@ -1122,6 +1137,16 @@ defineExpose({
                     :model-id="selected.model"
                   />
                 </template>
+                <ComposerOptions
+                  v-if="!isMobile && !voice.active"
+                  ref="toolOptions"
+                  inline
+                  v-bind="optionProps"
+                  @update:verbosity="verbosity = $event"
+                  @update:harness-id="selectHarness"
+                  @update:model="selectCombo($event, selected.effort)"
+                  @update:effort="selectCombo(selected.model, $event)"
+                />
               </ComposerTools>
             </template>
             <template #actions>
@@ -1129,13 +1154,8 @@ defineExpose({
                 v-if="!voice.active"
                 ref="options"
                 :key="child?.key ?? homeProjectId ?? branchId"
-                v-model:verbosity="verbosity"
-                :harness-id="saved.harnessId"
-                :can-change-harness="firstQuestion"
-                :model="selected.model"
-                :effort="selected.effort"
-                :disabled="frozen || identity.masked || isSubmitting"
-                :saving="saving"
+                v-bind="optionProps"
+                @update:verbosity="verbosity = $event"
                 @update:harness-id="selectHarness"
                 @update:model="selectCombo($event, selected.effort)"
                 @update:effort="selectCombo(selected.model, $event)"

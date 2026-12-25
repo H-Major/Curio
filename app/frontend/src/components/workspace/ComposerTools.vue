@@ -4,12 +4,13 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka
 
 const open = defineModel<boolean>('open', { default: false });
 defineProps<{
+  label?: string;
   disabled: boolean;
   triggerDisabled?: boolean;
   attachHint: string;
   materialsCount?: number;
 }>();
-const emit = defineEmits<{ attach: []; 'open-materials': [] }>();
+const emit = defineEmits<{ attach: []; 'open-materials': []; escape: [event: KeyboardEvent] }>();
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -32,8 +33,8 @@ function openMaterials() {
         type="button"
         data-testid="composer-toggle"
         :disabled="triggerDisabled"
-        aria-label="文件与用量"
-        title="文件与用量"
+        :aria-label="label ?? '文件与用量'"
+        :title="label ?? '文件与用量'"
         class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
@@ -46,44 +47,48 @@ function openMaterials() {
         :side-offset="8"
         :collision-padding="12"
         hide-when-detached
-        aria-label="文件与用量"
+        :aria-label="label ?? '文件与用量'"
         data-testid="composer-tools"
-        class="z-50 w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+        @escape-key-down="emit('escape', $event)"
+        class="z-50 grid grid-cols-[minmax(0,15.125rem)] grid-rows-[1fr_auto] auto-cols-max max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         style="max-height: var(--reka-popover-content-available-height)"
       >
-        <button
-          type="button"
-          data-testid="composer-attach-button"
-          :disabled="disabled"
-          :title="attachHint"
-          :class="actionClass"
-          @click="attach"
-        >
-          <Paperclip :size="18" :stroke-width="1.75" aria-hidden="true" />
-          添加文件
-        </button>
-        <button
-          v-if="materialsCount !== undefined"
-          type="button"
-          data-testid="composer-materials-trigger"
-          :class="actionClass"
-          :title="`查看会话文件，共 ${materialsCount} 份可用`"
-          @click="openMaterials"
-        >
-          <Files :size="18" :stroke-width="1.75" aria-hidden="true" />
-          会话文件·{{ materialsCount }}
-        </button>
-        <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-        <div class="reading">
-          <Layers :size="18" :stroke-width="1.75" aria-hidden="true" />
-          上下文
-          <div class="ml-auto text-xs"><slot name="context">—</slot></div>
+        <div class="w-[15.125rem] max-w-full self-end">
+          <button
+            type="button"
+            data-testid="composer-attach-button"
+            :disabled="disabled"
+            :title="attachHint"
+            :class="actionClass"
+            @click="attach"
+          >
+            <Paperclip :size="18" :stroke-width="1.75" aria-hidden="true" />
+            添加文件
+          </button>
+          <button
+            v-if="materialsCount !== undefined"
+            type="button"
+            data-testid="composer-materials-trigger"
+            :class="actionClass"
+            :title="`查看会话文件，共 ${materialsCount} 份可用`"
+            @click="openMaterials"
+          >
+            <Files :size="18" :stroke-width="1.75" aria-hidden="true" />
+            会话文件·{{ materialsCount }}
+          </button>
+          <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
+          <div class="reading">
+            <Layers :size="18" :stroke-width="1.75" aria-hidden="true" />
+            上下文
+            <div class="ml-auto text-xs"><slot name="context">—</slot></div>
+          </div>
+          <div class="reading">
+            <Gauge :size="18" :stroke-width="1.75" aria-hidden="true" />
+            额度余量
+            <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
+          </div>
         </div>
-        <div class="reading">
-          <Gauge :size="18" :stroke-width="1.75" aria-hidden="true" />
-          额度余量
-          <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
-        </div>
+        <slot />
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>

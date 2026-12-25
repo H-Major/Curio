@@ -192,7 +192,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     }
     const body = new DOMWrapper(document.body);
     const menu = body.get('[data-testid="composer-tools"]');
-    expect(menu.findAll('button').map((item) => item.text())).toEqual(['添加文件', '会话文件·2']);
+    expect(menu.findAll('[data-testid="composer-attach-button"], [data-testid="composer-materials-trigger"]').map((item) => item.text())).toEqual(['添加文件', '会话文件·2']);
     await menu.get(materials).trigger('click');
     await flushPromises();
     expect(toggle.attributes('aria-expanded')).toBe('false');
