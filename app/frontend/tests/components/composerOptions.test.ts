@@ -36,6 +36,7 @@ describe('ComposerOptions', () => {
       await wrapper.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+      expect(menu.classes()).toContain('composer-options-popover');
       expect(menu.classes()).toContain('relative');
       expect(menu.classes()).toContain('w-64');
       const main = menu.get('[data-testid="composer-options-main"]');
@@ -125,6 +126,19 @@ describe('ComposerOptions', () => {
       this: HTMLElement,
     ) {
       if (this.getAttribute('data-testid') === 'composer-options') return mockRect as DOMRect;
+      if (this.getAttribute('data-field') === 'model') {
+        return {
+          x: mockRect.left + 6,
+          y: mockRect.top + 56,
+          left: mockRect.left + 6,
+          right: mockRect.right - 6,
+          top: mockRect.top + 56,
+          bottom: mockRect.top + 98,
+          width: 244,
+          height: 42,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
       return origGetRect.call(this);
     });
 
@@ -150,6 +164,7 @@ describe('ComposerOptions', () => {
       await menu.get('[data-field="model"]').trigger('mouseenter');
       const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
       expect(subpanel.attributes('data-side')).toBe('left');
+      expect((subpanel.element as HTMLElement).style.transformOrigin).toBe('right calc(100% - 123px)');
       expect(subpanel.find('input[type="search"]').exists()).toBe(false);
       expect(subpanel.text()).toContain('加载更多模型');
 
@@ -170,6 +185,7 @@ describe('ComposerOptions', () => {
       await flushPromises();
       expect(subpanel.attributes('data-side')).toBe('right');
       expect((subpanel.element as HTMLElement).style.width).toBe('224px');
+      expect((subpanel.element as HTMLElement).style.transformOrigin).toBe('left calc(100% - 123px)');
     } finally {
       standalone.unmount();
       wrapper.unmount();

@@ -1063,6 +1063,43 @@
   animation: curio-pulse-dot 1.4s ease-in-out infinite;
 }
 
+.composer-options-popover {
+  transform-origin: var(--reka-popover-content-transform-origin, right bottom);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer-options-popover[data-state='open'] {
+    animation: curio-pop-in 180ms var(--ease-standard) both;
+  }
+
+  .composer-options-popover[data-state='closed'] {
+    animation: curio-pop-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+}
+
+@keyframes curio-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes curio-pop-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.12);
+  }
+}
+
 /* 全景图画布暖纸点阵底纹与轻盈淡入缩放过渡 */
 .curio-panorama-grid {
   background-color: var(--bg-canvas);
