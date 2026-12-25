@@ -87,7 +87,7 @@ const diffLines = [
     :class="
       mobile
         ? 'absolute inset-0 z-20'
-        : 'w-[268px] border-l border-[var(--border-default)] bg-[var(--bg-sidebar)]/65'
+        : 'w-[268px] bg-[var(--bg-sidebar)]/65'
     "
   >
     <div class="flex shrink-0 items-center gap-1 border-b border-[var(--border-default)] px-2 py-2">

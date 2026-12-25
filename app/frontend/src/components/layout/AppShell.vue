@@ -169,7 +169,7 @@ defineExpose({
         :class="
           visible
             ? 'after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-[var(--sidebar-fade)] after:bg-linear-to-r after:from-[var(--bg-sidebar)]/70 after:via-[var(--bg-sidebar)]/25 after:to-transparent'
-            : 'border-r border-[var(--border-default)]'
+            : undefined
         "
         :style="{ width: `${sidebarWidth}px` }"
         aria-label="对话导航"

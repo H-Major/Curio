@@ -622,7 +622,6 @@ function showSettings() {
 aside:not(.right-sidebar) {
   width: 260px;
   background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-default);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;

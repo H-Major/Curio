@@ -227,7 +227,6 @@ timer = setTimeout(
   display: flex;
   flex-direction: column;
   background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-default);
   width: 22%;
   min-width: 172px;
   padding: 0 8px 8px;

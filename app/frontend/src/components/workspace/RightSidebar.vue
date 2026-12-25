@@ -83,7 +83,7 @@ function move(event: KeyboardEvent) {
       mobile
         ? 'rounded-none border-0 bg-[var(--bg-sidebar)] shadow-none'
         : inline
-          ? 'rounded-none bg-[var(--bg-sidebar)]/65'
+          ? 'rounded-none border-l-0 bg-[var(--bg-sidebar)]/65'
           : ''
     "
     @close="close"
