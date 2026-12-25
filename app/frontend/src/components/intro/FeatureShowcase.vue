@@ -64,222 +64,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 
 <template>
   <div class="showcase-list mt-12 space-y-16 sm:space-y-24">
-    <!-- 1. 在本机目录中工作 -->
-    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <FolderCode :size="15" aria-hidden="true" />
-          在本机目录中工作
-        </p>
-        <h3 id="feature-directory-title" class="text-2xl font-semibold tracking-tight text-white">
-          直接绑定部署机文件夹，无需上传或复制仓库
-        </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          正式管理员新建项目时，可直接选取 Linux 或 WSL2 部署机上的已有仓库、普通文件夹或空目录；Agent 在原目录读写源码并调用本机工具链，改动真实落盘。
-        </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">按层浏览与路径直达：</strong>
-            支持逐级进入、返回上级、粘贴绝对路径和就地新建文件夹；默认隐藏以 <code>.</code> 开头的目录、<code>node_modules</code> 与 <code>__pycache__</code>，大目录分批显示。
-          </li>
-          <li>
-            <strong class="font-medium text-white">复用本机完整环境：</strong>
-            直接沿用原有 Shell、虚拟环境、工具链、代理与项目配置（如 AGENTS.md、Skills、MCP 与钩子），非 Git 目录同样可用。
-          </li>
-          <li>
-            <strong class="font-medium text-white">权限与数据边界清晰：</strong>
-            仅正式管理员可用，本机与远程浏览器同权操作；普通项目与独立聊天继续使用隔离目录，归档或删除项目不会删除真实源码。
-          </li>
-          <li>
-            <strong class="font-medium text-white">灵活改绑与并行分支：</strong>
-            可随时更换或解除绑定，历史与草稿保留每轮实际目录；多分支默认共享目录，也可通过独立工作树并行开发。
-          </li>
-        </ul>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
-          在预览中查看开发项目
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div class="showcase-panel directory-stage" aria-hidden="true">
-        <div class="directory-card">
-          <div class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5">
-            <div>
-              <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
-              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
-            </div>
-            <X :size="14" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
-          </div>
-
-          <div class="space-y-2 p-3">
-            <div class="flex items-center gap-1 text-[var(--text-secondary)]">
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <ArrowUp :size="13" />
-              </span>
-              <span
-                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
-              >
-                /home/dev/projects
-              </span>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <ArrowRight :size="13" />
-              </span>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <FolderPlus :size="13" />
-              </span>
-            </div>
-
-            <ul class="space-y-0.5 text-xs">
-              <li
-                v-for="dir in sampleDirectories"
-                :key="dir.name"
-                class="flex items-center gap-2 rounded-md px-2 py-1.5"
-                :class="
-                  dir.active
-                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)]'
-                "
-              >
-                <Folder
-                  :size="14"
-                  class="shrink-0"
-                  :class="dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'"
-                />
-                <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
-                <Check
-                  v-if="dir.active"
-                  :size="13"
-                  class="shrink-0 text-[var(--accent-primary)]"
-                />
-              </li>
-            </ul>
-          </div>
-
-          <div class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]">
-            <span class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]">
-              取消
-            </span>
-            <span
-              class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 font-medium text-[var(--accent-primary-foreground)]"
-            >
-              <Check :size="11" />选择此目录
-            </span>
-          </div>
-        </div>
-
-        <div class="mt-2.5 flex items-center justify-center">
-          <span
-            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
-          >
-            <FolderCode :size="12" class="shrink-0 text-[var(--accent-primary)]" />
-            <span class="truncate">~/projects/search-ui</span>
-          </span>
-        </div>
-      </div>
-    </article>
-
-    <!-- 2. 执行详情（真实问答页样式） -->
-    <article
-      id="feature-run-details"
-      class="showcase-row showcase-reverse"
-      aria-labelledby="feature-run-details-title"
-    >
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <SquareTerminal :size="15" :stroke-width="1.75" aria-hidden="true" />
-          执行详情
-        </p>
-        <h3 id="feature-run-details-title" class="text-2xl font-semibold tracking-tight text-white">
-          执行过程收在回答下方，随时展开与就地作答
-        </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          在开发项目对话中，Agent 读写文件与运行命令的输出统一折叠在对应回答的「执行详情」内，主对话保持清爽易读。
-        </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">展开即看最新输出：</strong>
-            点击「执行详情」自动滚至底部并随输出跟随；向上翻阅历史日志时保留阅读位置，不强行跳回。
-          </li>
-          <li>
-            <strong class="font-medium text-white">就地交互、多端同步：</strong>
-            Harness 需要补充输入或确认选项时直接在回答内弹出卡片，电脑或手机任一设备答复即可，同一请求只处理一次。
-          </li>
-          <li>
-            <strong class="font-medium text-white">断线自动续传：</strong>
-            弱网或重连时自动补齐未读输出，不会重复执行命令，停止与查看旧版也不会回滚磁盘文件。
-          </li>
-        </ul>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
-          在预览中查看开发项目
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div class="showcase-panel qa-stage" aria-hidden="true">
-        <div class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs">
-          <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
-          <span class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
-            <FolderCode :size="12" class="shrink-0" />
-            search-ui
-          </span>
-        </div>
-
-        <div class="p-4 text-[13px] leading-relaxed">
-          <p class="qa-question">运行搜索框单测并修复竞态失败</p>
-
-          <p class="text-[var(--text-primary)]">
-            已为请求加上递增序号并在清空时中止旧请求，改动集中在
-            <code class="qa-code">src/search.ts</code>，单测现已通过。
-          </p>
-
-          <div class="mt-3 text-xs">
-            <div class="flex items-center gap-1.5 py-1 text-[var(--text-primary)]">
-              <SquareTerminal
-                :size="15"
-                :stroke-width="1.75"
-                aria-hidden="true"
-                class="shrink-0 text-[var(--run-details-icon)]"
-              />
-              <span>执行详情</span>
-              <ChevronDown
-                :size="14"
-                :stroke-width="1.75"
-                aria-hidden="true"
-                class="shrink-0 text-[var(--text-secondary)]"
-              />
-            </div>
-            <pre class="qa-log">$ pnpm test search
-<span class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</span>
-<span class="text-[var(--text-muted)]">Test Files  1 passed (1) · 退出码 0</span></pre>
-            <div
-              class="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
-            >
-              <p class="text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
-              <div class="mt-2 flex flex-wrap gap-2">
-                <span
-                  class="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--text-primary)]"
-                >
-                  补充并复测
-                </span>
-                <span
-                  class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]"
-                >
-                  保持现状
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-3 flex items-center gap-3.5 text-[var(--text-secondary)]">
-            <Copy :size="14" />
-            <GitBranchPlus :size="14" />
-            <Ellipsis :size="15" />
-          </div>
-        </div>
-      </div>
-    </article>
-
-    <!-- 3. 文件系统 / 文本编辑器 -->
+    <!-- 1. 文件系统 / 文本编辑器 -->
     <article
       id="feature-editor"
       class="showcase-row"
@@ -400,7 +185,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 4. 交互终端 -->
+    <!-- 2. 交互终端 -->
     <article
       id="feature-terminal"
       class="showcase-row showcase-reverse"
@@ -508,6 +293,221 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             >
               后台运行
             </span>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3. 在本机目录中工作 -->
+    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <FolderCode :size="15" aria-hidden="true" />
+          在本机目录中工作
+        </p>
+        <h3 id="feature-directory-title" class="text-2xl font-semibold tracking-tight text-white">
+          直接绑定部署机文件夹，无需上传或复制仓库
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          正式管理员新建项目时，可直接选取 Linux 或 WSL2 部署机上的已有仓库、普通文件夹或空目录；Agent 在原目录读写源码并调用本机工具链，改动真实落盘。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">按层浏览与路径直达：</strong>
+            支持逐级进入、返回上级、粘贴绝对路径和就地新建文件夹；默认隐藏以 <code>.</code> 开头的目录、<code>node_modules</code> 与 <code>__pycache__</code>，大目录分批显示。
+          </li>
+          <li>
+            <strong class="font-medium text-white">复用本机完整环境：</strong>
+            直接沿用原有 Shell、虚拟环境、工具链、代理与项目配置（如 AGENTS.md、Skills、MCP 与钩子），非 Git 目录同样可用。
+          </li>
+          <li>
+            <strong class="font-medium text-white">权限与数据边界清晰：</strong>
+            仅正式管理员可用，本机与远程浏览器同权操作；普通项目与独立聊天继续使用隔离目录，归档或删除项目不会删除真实源码。
+          </li>
+          <li>
+            <strong class="font-medium text-white">灵活改绑与并行分支：</strong>
+            可随时更换或解除绑定，历史与草稿保留每轮实际目录；多分支默认共享目录，也可通过独立工作树并行开发。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
+          在预览中查看开发项目
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel directory-stage" aria-hidden="true">
+        <div class="directory-card">
+          <div class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5">
+            <div>
+              <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
+              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
+            </div>
+            <X :size="14" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+          </div>
+
+          <div class="space-y-2 p-3">
+            <div class="flex items-center gap-1 text-[var(--text-secondary)]">
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <ArrowUp :size="13" />
+              </span>
+              <span
+                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
+              >
+                /home/dev/projects
+              </span>
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <ArrowRight :size="13" />
+              </span>
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <FolderPlus :size="13" />
+              </span>
+            </div>
+
+            <ul class="space-y-0.5 text-xs">
+              <li
+                v-for="dir in sampleDirectories"
+                :key="dir.name"
+                class="flex items-center gap-2 rounded-md px-2 py-1.5"
+                :class="
+                  dir.active
+                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)]'
+                "
+              >
+                <Folder
+                  :size="14"
+                  class="shrink-0"
+                  :class="dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'"
+                />
+                <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
+                <Check
+                  v-if="dir.active"
+                  :size="13"
+                  class="shrink-0 text-[var(--accent-primary)]"
+                />
+              </li>
+            </ul>
+          </div>
+
+          <div class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]">
+            <span class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]">
+              取消
+            </span>
+            <span
+              class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 font-medium text-[var(--accent-primary-foreground)]"
+            >
+              <Check :size="11" />选择此目录
+            </span>
+          </div>
+        </div>
+
+        <div class="mt-2.5 flex items-center justify-center">
+          <span
+            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
+          >
+            <FolderCode :size="12" class="shrink-0 text-[var(--accent-primary)]" />
+            <span class="truncate">~/projects/search-ui</span>
+          </span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4. 执行详情（真实问答页样式） -->
+    <article
+      id="feature-run-details"
+      class="showcase-row showcase-reverse"
+      aria-labelledby="feature-run-details-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <SquareTerminal :size="15" :stroke-width="1.75" aria-hidden="true" />
+          执行详情
+        </p>
+        <h3 id="feature-run-details-title" class="text-2xl font-semibold tracking-tight text-white">
+          执行过程收在回答下方，随时展开与就地作答
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          在开发项目对话中，Agent 读写文件与运行命令的输出统一折叠在对应回答的「执行详情」内，主对话保持清爽易读。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">展开即看最新输出：</strong>
+            点击「执行详情」自动滚至底部并随输出跟随；向上翻阅历史日志时保留阅读位置，不强行跳回。
+          </li>
+          <li>
+            <strong class="font-medium text-white">就地交互、多端同步：</strong>
+            Harness 需要补充输入或确认选项时直接在回答内弹出卡片，电脑或手机任一设备答复即可，同一请求只处理一次。
+          </li>
+          <li>
+            <strong class="font-medium text-white">断线自动续传：</strong>
+            弱网或重连时自动补齐未读输出，不会重复执行命令，停止与查看旧版也不会回滚磁盘文件。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
+          在预览中查看开发项目
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel qa-stage" aria-hidden="true">
+        <div class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs">
+          <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
+          <span class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
+            <FolderCode :size="12" class="shrink-0" />
+            search-ui
+          </span>
+        </div>
+
+        <div class="p-4 text-[13px] leading-relaxed">
+          <p class="qa-question">运行搜索框单测并修复竞态失败</p>
+
+          <p class="text-[var(--text-primary)]">
+            已为请求加上递增序号并在清空时中止旧请求，改动集中在
+            <code class="qa-code">src/search.ts</code>，单测现已通过。
+          </p>
+
+          <div class="mt-3 text-xs">
+            <div class="flex items-center gap-1.5 py-1 text-[var(--text-primary)]">
+              <SquareTerminal
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+                class="shrink-0 text-[var(--run-details-icon)]"
+              />
+              <span>执行详情</span>
+              <ChevronDown
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+                class="shrink-0 text-[var(--text-secondary)]"
+              />
+            </div>
+            <pre class="qa-log">$ pnpm test search
+<span class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</span>
+<span class="text-[var(--text-muted)]">Test Files  1 passed (1) · 退出码 0</span></pre>
+            <div
+              class="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+            >
+              <p class="text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <span
+                  class="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--text-primary)]"
+                >
+                  补充并复测
+                </span>
+                <span
+                  class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]"
+                >
+                  保持现状
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 flex items-center gap-3.5 text-[var(--text-secondary)]">
+            <Copy :size="14" />
+            <GitBranchPlus :size="14" />
+            <Ellipsis :size="15" />
           </div>
         </div>
       </div>
