@@ -22,7 +22,7 @@ function dismiss() {
   <button
     v-if="mobile"
     type="button"
-    class="flex h-11 flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-md)] pr-1.5 pl-3.5 text-base font-medium text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
+    class="sidebar-settings flex h-11 flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-md)] pr-1.5 pl-3.5 text-base font-medium text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
     @click="emit('open-settings')"
   >
     <Settings :size="18" :stroke-width="1.75" aria-hidden="true" />

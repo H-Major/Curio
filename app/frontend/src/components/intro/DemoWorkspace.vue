@@ -433,6 +433,7 @@ aside {
   z-index: 11;
   inset: 0 auto 0 0;
   width: 84%;
+  padding-bottom: 12px;
   border: none;
 }
 [data-sidebar-drawer]::after {

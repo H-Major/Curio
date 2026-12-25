@@ -303,6 +303,12 @@ defineExpose({
   padding-block: var(--workspace-top-inset) env(safe-area-inset-bottom, 0px);
 }
 
+@media (width < 960px) {
+  .sidebar-drawer > aside {
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* 向内重叠 1 px，避免拖动到小数像素时出现接缝。渐隐区域仍可操作遮罩。 */
 .sidebar-drawer > aside::after {
   content: '';

@@ -604,6 +604,16 @@
   @apply order-last mt-auto mb-0 shrink-0;
 }
 
+@media (width < 960px) {
+  [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) {
+    @apply text-lg;
+  }
+
+  [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) > svg {
+    @apply size-5;
+  }
+}
+
 [data-sidebar-drawer] .sidebar-list-actions {
   @apply text-sm;
 }
