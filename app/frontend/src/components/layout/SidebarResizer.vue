@@ -76,10 +76,12 @@ function onKey(event: KeyboardEvent) {
     :aria-valuemax="max"
     :aria-valuenow="width"
     :data-testid="right ? 'right-sidebar-resizer' : 'sidebar-resizer'"
-    class="absolute inset-y-0 z-10 w-1.5 cursor-col-resize touch-none transition-colors hover:bg-[var(--accent-primary)]/25 focus-visible:bg-[var(--accent-primary)]/40"
+    class="absolute inset-y-0 z-10 w-1.5 cursor-col-resize touch-none after:pointer-events-none after:absolute after:inset-y-0 after:w-px after:bg-transparent after:transition-colors hover:after:bg-[var(--border-default)] focus-visible:after:bg-[var(--border-default)]"
     :class="[
-      right ? 'left-0 -translate-x-1/2' : 'right-0',
-      { 'bg-[var(--accent-primary)]/40': dragging },
+      right
+        ? 'left-0 -translate-x-1/2 after:left-1/2 after:-translate-x-1/2'
+        : 'right-0 after:left-0',
+      { 'after:bg-[var(--border-default)]': dragging },
     ]"
     @pointerdown="start"
     @keydown="onKey"
