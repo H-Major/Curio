@@ -52,6 +52,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 组件与来源 | 版本 | 版权摘要或署名 | 许可全文与附带声明 |
 | --- | --- | --- | --- |
+| [@tanstack/vue-virtual](https://www.npmjs.com/package/@tanstack/vue-virtual/v/3.13.60) | 3.13.60 | 2021-present Tanner Linsley | [MIT](license/shared/MIT-a405ee70c6.txt) |
 | [@xterm/addon-fit](https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0) | 0.11.0 | 2019 The xterm.js authors | [MIT](license/npm/xterm--addon-fit.txt) |
 | [@xterm/xterm](https://www.npmjs.com/package/@xterm/xterm/v/6.0.0) | 6.0.0 | The xterm.js authors、SourceLair、Christopher Jeffrey | [MIT](license/npm/xterm--xterm.txt) |
 | [axios](https://www.npmjs.com/package/axios/v/1.22.0) | 1.22.0 | 2014-present Matt Zabriskie & Collaborators | [MIT](license/npm/axios.txt) |
@@ -222,7 +223,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 ## 前端间接及平台依赖
 
 <details>
-<summary>展开 536 条记录，包含构建与测试工具的依赖</summary>
+<summary>展开 535 条记录，包含构建与测试工具的依赖</summary>
 
 | 组件与来源 | 版本 | 版权摘要或署名 | 许可全文与附带声明 |
 | --- | --- | --- | --- |
@@ -343,7 +344,6 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [@tailwindcss/oxide-win32-x64-msvc](https://www.npmjs.com/package/@tailwindcss/oxide-win32-x64-msvc/v/4.3.5) | 4.3.5 | Tailwind Labs, Inc | [MIT](license/shared/MIT-60e0b68c0f.txt) |
 | [@tailwindcss/oxide](https://www.npmjs.com/package/@tailwindcss/oxide/v/4.3.5) | 4.3.5 | Tailwind Labs, Inc | [MIT](license/shared/MIT-60e0b68c0f.txt) |
 | [@tanstack/virtual-core](https://www.npmjs.com/package/@tanstack/virtual-core/v/3.20.0) | 3.20.0 | 2021-present Tanner Linsley | [MIT](license/shared/MIT-a405ee70c6.txt) |
-| [@tanstack/vue-virtual](https://www.npmjs.com/package/@tanstack/vue-virtual/v/3.13.60) | 3.13.60 | 2021-present Tanner Linsley | [MIT](license/shared/MIT-a405ee70c6.txt) |
 | [@types/chai](https://www.npmjs.com/package/@types/chai/v/5.2.3) | 5.2.3 | Microsoft Corporation | [MIT](license/shared/MIT-c2cfccb812.txt) |
 | [@types/d3-array](https://www.npmjs.com/package/@types/d3-array/v/3.2.2) | 3.2.2 | Microsoft Corporation | [MIT](license/shared/MIT-c2cfccb812.txt) |
 | [@types/d3-axis](https://www.npmjs.com/package/@types/d3-axis/v/3.0.6) | 3.0.6 | Microsoft Corporation | [MIT](license/shared/MIT-c2cfccb812.txt) |

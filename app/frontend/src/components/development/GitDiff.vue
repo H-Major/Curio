@@ -87,18 +87,24 @@ onMounted(() => {
       v-slot="{ row }"
       :rows="rows"
       :height="22"
+      variable
       class="min-h-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] font-mono"
       tabindex="0"
       aria-label="文件差异"
     >
-      <div class="flex h-[22px] w-max min-w-full items-center whitespace-pre" :class="row.kind">
+      <div
+        class="flex min-w-full leading-[22px] min-[960px]:w-max min-[960px]:whitespace-pre"
+        :class="row.kind"
+      >
         <span
           v-if="row.kind !== 'hunk' && row.kind !== 'meta'"
           class="sticky left-0 flex shrink-0 border-r border-[var(--border-default)] bg-[var(--bg-surface)] pr-1.5 text-right text-[11px] text-[var(--text-muted)] select-none"
         >
           <span class="w-[5ch]">{{ row.before }}</span><span class="w-[5ch]">{{ row.after }}</span>
         </span>
-        <span class="px-2">{{ row.text }}</span>
+        <span class="min-w-0 px-2 max-[960px]:whitespace-break-spaces max-[960px]:wrap-anywhere">{{
+          row.text
+        }}</span>
       </div>
     </GitRows>
   </section>

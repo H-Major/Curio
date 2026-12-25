@@ -4,6 +4,7 @@ import { ChevronLeft, FileCode2, Save, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { useSourceEditor } from '@/composables/useSourceDrafts';
 import { useLatestRead } from '@/composables/useLatestRead';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { interruptedRead } from '@/lib/readRecovery';
 import ActionNotice from './ActionNotice.vue';
 import { files, problem, type Source } from '@/lib/development';
@@ -14,6 +15,7 @@ import FileTree from './FileTree.vue';
 
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ dirty: [dirty: boolean] }>();
+const { isMobile } = useSidebarLayout();
 const { path, source, draft, conflict, error, saving, remember } = useSourceEditor(props.project);
 const showingTree = ref(!source.value);
 const dirty = computed(() => !!source.value && draft.value !== source.value.text);
@@ -136,9 +138,9 @@ function reconcile(load: boolean) {
           </div>
           <div v-if="conflict" class="mb-2 text-xs">
             <p>磁盘上的最新内容</p>
-            <pre class="my-1 max-h-36 overflow-auto bg-[var(--bg-subtle)] p-2">{{
-              conflict.text
-            }}</pre>
+            <pre
+              class="my-1 max-h-36 overflow-auto bg-[var(--bg-subtle)] p-2 max-[960px]:whitespace-break-spaces max-[960px]:wrap-anywhere"
+              >{{ conflict.text }}</pre>
             <Button size="xs" variant="outline" @click="reconcile(true)">载入磁盘版本</Button>
             <Button size="xs" variant="outline" @click="reconcile(false)"
               >保留编辑，继续合并</Button
@@ -150,7 +152,7 @@ function reconcile(load: boolean) {
             spellcheck="false"
             autocorrect="off"
             autocapitalize="off"
-            wrap="off"
+            :wrap="isMobile ? 'soft' : 'off'"
             class="min-h-0 w-full flex-1 resize-none rounded-lg bg-[var(--bg-canvas)] p-3 font-mono text-base leading-6 outline-none focus:ring-1 focus:ring-[var(--accent-primary)] sm:text-sm"
             @input="!saving && cancel()"
             @keydown.ctrl.s.prevent="save"

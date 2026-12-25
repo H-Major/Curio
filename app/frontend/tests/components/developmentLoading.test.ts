@@ -150,21 +150,33 @@ it('DEV-12 checks the created folder without submitting mkdir again', async () =
   expect(view.find('[role=alert]').exists()).toBe(false);
 });
 
-it('DEV-12 preserves an edit while checking an uncertain save and never resends it', async () => {
+it('DEV-12 preserves a mobile edit while checking an uncertain save and never resends it', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 390);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const edited = '    ' + 'a'.repeat(200);
   development
     .mockResolvedValueOnce({ entries: [{ name: 'code.py', folder: false }], next_offset: null })
     .mockResolvedValueOnce({ text: 'before', revision: '1' })
     .mockRejectedValueOnce(responseError(0))
     .mockRejectedValueOnce(responseError(503))
-    .mockResolvedValueOnce({ text: 'after', revision: '2' });
-  const view = mount(SourceEditor, { props: { project } });
+    .mockResolvedValueOnce({ text: edited, revision: '2' });
+  const view = mount(SourceEditor, {
+    props: { project },
+    global: { plugins: [workspacePinia()] },
+  });
   await flushPromises();
   await view.get('ul button').trigger('click');
   await flushPromises();
   const input = view.get('textarea');
-  await input.setValue('after');
+  expect(input.element.wrap).toBe('soft');
+  await input.setValue(edited);
   await input.trigger('keydown', { key: 's', ctrlKey: true });
   await flushPromises();
+  expect(development.mock.calls[2][1].text).toBe(edited);
   expect(view.find('[role=alert]').exists()).toBe(false);
   await input.setValue('next change');
   await vi.advanceTimersByTimeAsync(1500);
@@ -294,7 +306,11 @@ it('DEV-13 reads only the selected side of a file and pages history once per HEA
   expect(view.text()).not.toContain('second');
 });
 
-it('DEV-13 limits mounted rows in a large change list while keeping the last file reachable', async () => {
+it('DEV-13 limits mounted rows and keeps the last file and wrapped diff lines reachable', async ({
+  onTestFinished,
+}) => {
+  const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+  onTestFinished(() => height.mockRestore());
   const changes = Array.from({ length: 1000 }, (_, i) => ({
     path: `src/${i}.ts`,
     xy: '.M',
@@ -302,6 +318,7 @@ it('DEV-13 limits mounted rows in a large change list while keeping the last fil
   }));
   development.mockResolvedValueOnce({ ...mockGitStatus('/work'), changes });
   const view = mount(GitPanel, {
+    attachTo: document.body,
     props: { project, dirty: false },
     global: { plugins: [workspacePinia()] },
   });
@@ -312,5 +329,25 @@ it('DEV-13 limits mounted rows in a large change list while keeping the last fil
   scroller.scrollTop = Number.MAX_SAFE_INTEGER;
   scroller.dispatchEvent(new Event('scroll'));
   await flushPromises();
-  expect(view.find('[aria-label="修改 src/999.ts"]').exists()).toBe(true);
+  const wrapped = '+' + 'a'.repeat(2000);
+  const lineHeight = vi
+    .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      return this.textContent?.includes(wrapped) ? 1100 : 22;
+    });
+  onTestFinished(() => lineHeight.mockRestore());
+  development.mockResolvedValueOnce({
+    text: ['@@ -0,0 +1,1000 @@', wrapped, ...changes.slice(1).map((c) => '+' + c.path)].join('\n'),
+    truncated: false,
+  });
+  await view.get('[aria-label="修改 src/999.ts"]').trigger('click');
+  await flushPromises();
+  const diff = view.get('[aria-label="文件差异"]');
+  diff.element.scrollTop = 800;
+  await diff.trigger('scroll');
+  expect(diff.text()).toContain('1' + wrapped);
+  expect(diff.text()).not.toContain('+src/999.ts');
+  diff.element.scrollTop = Number.MAX_SAFE_INTEGER;
+  await diff.trigger('scroll');
+  expect(diff.text()).toContain('1000+src/999.ts');
 });

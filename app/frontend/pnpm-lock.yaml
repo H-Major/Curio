@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@tanstack/vue-virtual':
+        specifier: 3.13.60
+        version: 3.13.60(vue@3.5.47(typescript@5.7.3))
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
