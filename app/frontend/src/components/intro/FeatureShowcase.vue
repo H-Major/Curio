@@ -90,6 +90,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             <strong class="font-medium text-white">灵活改绑与并行分支：</strong>
             可随时更换或解除绑定，历史与草稿保留每轮实际目录；多分支默认共享目录，也可通过独立工作树并行开发。
           </li>
+          <li>
+            <strong class="font-medium text-white">执行详情与就地交互：</strong>
+            回答下方可按需展开「执行详情」查看命令输出（展开自动滚到底部，上翻保留阅读位置，断线重连自动续传）；Harness 需要补充输入或选择时直接就地作答，多设备同步结果。
+          </li>
         </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
@@ -173,6 +177,38 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             <FolderCode :size="13" class="shrink-0 text-[var(--accent-primary)]" />
             <span class="truncate">~/projects/search-ui</span>
           </span>
+        </div>
+
+        <div class="run-details-card mt-3">
+          <div class="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            <Terminal :size="13" class="shrink-0" />
+            <span class="font-medium text-[var(--text-primary)]">执行详情</span>
+            <ChevronDown :size="13" class="shrink-0 text-[var(--text-muted)]" />
+          </div>
+          <div
+            class="mt-2 rounded-lg bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]"
+          >
+            <p>$ pnpm test search</p>
+            <p class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</p>
+            <p class="text-[var(--text-muted)]">退出码 0</p>
+          </div>
+          <div
+            class="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px]"
+          >
+            <p class="text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <span
+                class="rounded-md border border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] px-2 py-0.5 text-[var(--accent-primary)]"
+              >
+                补充并复测
+              </span>
+              <span
+                class="rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[var(--text-secondary)]"
+              >
+                保持现状
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </article>
@@ -646,6 +682,12 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   box-shadow: var(--shadow-composer);
+}
+.run-details-card {
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-sidebar);
+  padding: 0.625rem 0.75rem;
 }
 .voice-stage {
   padding: 1.75rem 1.25rem 1.25rem;
