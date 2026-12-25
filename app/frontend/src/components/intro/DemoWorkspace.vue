@@ -231,7 +231,9 @@ function openAccessExample(mobile: boolean) {
   selectBranch(delay.id);
   if (mobile) current.value.draft.filled = true;
 }
-async function openFeature(feature: 'directory' | 'files' | 'terminal' | 'voice') {
+async function openFeature(
+  feature: 'directory' | 'files' | 'terminal' | 'voice' | 'panorama' | 'tabs',
+) {
   panel.value = undefined;
   drawer.value = false;
   if (feature === 'voice') {
@@ -239,6 +241,23 @@ async function openFeature(feature: 'directory' | 'files' | 'terminal' | 'voice'
     rightOpen.value = false;
     await nextTick();
     composers.get(current.value.node.id)?.startVoice();
+    return;
+  }
+  if (feature === 'panorama' || feature === 'tabs') {
+    const defaultTree = trees.value.find((tree) => tree.project === 'default');
+    if (defaultTree) {
+      defaultTree.expanded = true;
+      select(defaultTree.children[0] ?? defaultTree.root, defaultTree);
+    }
+    rightOpen.value = false;
+    if (feature === 'tabs') {
+      treeMode.value = true;
+      pinned.value = true;
+      drawer.value = props.mobile;
+      return;
+    }
+    await nextTick();
+    panel.value = 'panorama';
     return;
   }
   const devTree = trees.value.find((tree) => tree.project === 'dev');

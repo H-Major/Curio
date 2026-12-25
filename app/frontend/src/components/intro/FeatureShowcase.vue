@@ -18,6 +18,8 @@ import {
   FolderTree,
   GitBranch,
   GitBranchPlus,
+  List,
+  ListTree,
   Mic,
   Plus,
   RefreshCw,
@@ -27,9 +29,10 @@ import {
   Terminal,
   X,
 } from 'lucide-vue-next';
+import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
-export type IntroFeature = 'directory' | 'files' | 'terminal' | 'voice';
+export type IntroFeature = 'directory' | 'files' | 'terminal' | 'voice' | 'panorama' | 'tabs';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const sampleDirectories = [
@@ -608,6 +611,189 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </div>
       </div>
     </article>
+
+    <!-- 6. 分支全景图 -->
+    <article
+      id="feature-panorama"
+      class="showcase-row showcase-reverse"
+      aria-labelledby="feature-panorama-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <PanoramaIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
+          分支全景图
+        </p>
+        <h3 id="feature-panorama-title" class="text-2xl font-semibold tracking-tight text-white">
+          整棵分支树的脉络，一张图看全
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          对话层层发散后，点击顶栏全景图图标即可展开全屏横向思维树，一眼看清每个分支从哪里分出、当前停留在哪一处。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">从左到右的树形导览：</strong>
+            根节点居左、子分支逐层向右展开，配合平滑曲线与祖先路径高亮，贴合双栏对照的阅读直觉。
+          </li>
+          <li>
+            <strong class="font-medium text-white">悬停预览、点击即达：</strong>
+            悬停可预览首问与回答摘要，单击查看路径与详情，双击或点「进入对话」直达分支；支持局部折叠子树并标明收起数量。
+          </li>
+          <li>
+            <strong class="font-medium text-white">独立记忆浏览视野：</strong>
+            按对话树自动记住缩放与平移位置，再次打开无缝接回，也可随时按 Esc 返回原对话。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'panorama')">
+          在预览中体验全景图
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel panorama-stage curio-panorama-grid" aria-hidden="true">
+        <div class="mb-5 flex items-center justify-between gap-2">
+          <div
+            class="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs shadow-[var(--shadow-popover)]"
+          >
+            <PanoramaIcon class="h-3.5 w-4 shrink-0 text-[var(--accent-primary)]" />
+            <span class="truncate font-semibold text-[var(--text-primary)]">优化搜索框请求</span>
+            <span class="shrink-0 text-[var(--text-muted)]">4 个分支</span>
+          </div>
+          <span
+            class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+          >
+            <X :size="13" />
+          </span>
+        </div>
+
+        <div class="panorama-tree">
+          <div class="panorama-node">
+            <span class="truncate">优化搜索框请求</span>
+          </div>
+
+          <svg
+            viewBox="0 0 64 136"
+            preserveAspectRatio="none"
+            class="h-34 w-full text-[var(--accent-primary)]"
+          >
+            <path
+              d="M0 68 C34 68 30 28 64 28"
+              stroke="currentColor"
+              stroke-width="1.8"
+              fill="none"
+              vector-effect="non-scaling-stroke"
+            />
+            <path
+              d="M0 68 C34 68 30 108 64 108"
+              stroke="var(--border-strong)"
+              stroke-width="1.5"
+              fill="none"
+              vector-effect="non-scaling-stroke"
+            />
+          </svg>
+
+          <div class="flex flex-col justify-between gap-6">
+            <div class="panorama-node active">
+              <span class="truncate">防抖与节流</span>
+              <span class="panorama-count">+2</span>
+            </div>
+            <div class="panorama-node">
+              <span class="truncate">选择等待时间</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 7. 平铺与树形排列 -->
+    <article
+      id="feature-tabs"
+      class="showcase-row"
+      aria-labelledby="feature-tabs-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <ListTree :size="15" aria-hidden="true" />
+          会话选项卡组织
+        </p>
+        <h3 id="feature-tabs-title" class="text-2xl font-semibold tracking-tight text-white">
+          平铺找最近，树形看脉络，一键随时切换
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          左侧栏会话同时支持「平铺」与「树形」两种排列（默认平铺）；切换只改变列表呈现，不打断当前对话、阅读位置或输入草稿。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">平铺列表直达最新分支：</strong>
+            根会话与任意深度的子分支各自对齐占一行，按最近使用从新到旧排序，不必逐层展开就能直接点进深层分支。
+          </li>
+          <li>
+            <strong class="font-medium text-white">树形排列还原父子层级：</strong>
+            在根会话下逐级缩进展示所有后代分支与展开状态，适合回看问题是如何一步步发散出来的。
+          </li>
+          <li>
+            <strong class="font-medium text-white">按设备记忆、数据互通：</strong>
+            宽屏顶栏一键切换（按账号与设备分别保存偏好），两种视图共用同一份对话，建分支、移树和删除仍按原归属处理。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'tabs')">
+          在预览中切换树形排列
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel tabs-stage" aria-hidden="true">
+        <div class="tabs-compare">
+          <div class="tabs-column">
+            <div class="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+              <ListTree :size="14" class="text-[var(--accent-primary)]" />
+              <span>树形排列</span>
+            </div>
+            <div class="tab-row">
+              <ChevronDown :size="13" class="shrink-0 text-[var(--text-muted)]" />
+              <span class="truncate">优化搜索框请求</span>
+            </div>
+            <div class="tab-row pl-5 text-[var(--text-secondary)]">
+              <span class="tab-dot" />
+              <span class="truncate">防抖与节流</span>
+            </div>
+            <div class="tab-row active pl-5">
+              <span class="tab-dot active" />
+              <span class="truncate">选择等待时间</span>
+            </div>
+            <div class="tab-row mt-1 text-[var(--text-secondary)]">
+              <span class="w-[13px] shrink-0" />
+              <span class="truncate">搜索框测试清单</span>
+            </div>
+          </div>
+
+          <div class="tabs-column">
+            <div class="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+              <List :size="14" class="text-[var(--text-secondary)]" />
+              <span>平铺列表</span>
+              <span class="ml-auto rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                默认
+              </span>
+            </div>
+            <div class="tab-row active">
+              <span class="min-w-0 flex-1 truncate">选择等待时间</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:40</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">搜索框测试清单</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:30</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">防抖与节流</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:20</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">优化搜索框请求</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
   </div>
 </template>
 
@@ -805,6 +991,88 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   padding: 0.625rem 0.375rem;
   line-height: 1.5;
 }
+.panorama-stage {
+  padding: 1.25rem;
+}
+.panorama-tree {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16% minmax(0, 1fr);
+  align-items: center;
+  padding-block: 0.5rem;
+}
+.panorama-node {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-bubble);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.panorama-node.active {
+  border-color: var(--accent-primary);
+  box-shadow:
+    0 0 0 3px var(--accent-primary-soft),
+    var(--shadow-popover);
+}
+.panorama-count {
+  position: absolute;
+  right: -10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+  padding: 0 0.35rem;
+  font-size: 0.625rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.tabs-stage {
+  padding: 1rem;
+  background: var(--bg-canvas);
+}
+.tabs-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.tabs-column {
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-sidebar);
+  padding: 0.75rem;
+}
+.tab-row {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 8px;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  color: var(--text-primary);
+}
+.tab-row.active {
+  background: var(--accent-primary-soft);
+  font-weight: 500;
+}
+.tab-dot {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 65%, transparent);
+}
+.tab-dot.active {
+  background: var(--accent-primary);
+}
 @media (max-width: 860px) {
   .showcase-row {
     grid-template-columns: 1fr;
@@ -815,7 +1083,8 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   }
 }
 @media (max-width: 480px) {
-  .editor-grid {
+  .editor-grid,
+  .tabs-compare {
     grid-template-columns: 1fr;
   }
   .tree-pane {

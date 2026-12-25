@@ -238,7 +238,12 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'feature-voice',
       'feature-directory',
       'feature-run-details',
+      'feature-panorama',
+      'feature-tabs',
     ]);
+    expect(normal.get('#feature-panorama').text()).toContain('分支全景图');
+    expect(normal.get('#feature-tabs').text()).toContain('平铺列表');
+    expect(normal.get('#feature-tabs').text()).toContain('树形排列');
     expect(normal.text()).toContain('文件系统 / 文本编辑器');
     expect(normal.text()).toContain('交互终端');
     expect(normal.text()).toContain('本地语音输入');
@@ -283,6 +288,14 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     await normal.get('#feature-voice a[href="#preview"]').trigger('click');
     await flushPromises();
     expect(normal.find('button[aria-label="取消录音"]').exists()).toBe(true);
+
+    await normal.get('#feature-panorama a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.find('[aria-label="对话全景图"]').exists()).toBe(true);
+
+    await normal.get('#feature-tabs a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.find('button[aria-label="树形排列"]').attributes('aria-checked')).toBe('true');
   } finally {
     normal.unmount();
   }
