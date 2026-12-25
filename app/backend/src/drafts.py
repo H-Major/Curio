@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import answer_files
 import sidebar_activity
 from attachments import (
     MAX_FILE_BYTES,
@@ -414,6 +415,10 @@ def compute_materials(
             "name": r["name"],
         }
 
+    for display, meta in answer_files.materials(d, branch_id, tip_out):
+        items.append(display)
+        internal[display["attachment_id"]] = meta
+        available_count += int(display["availability"] == "available")
     return (
         {
             "branch_id": branch_id,
@@ -433,6 +438,7 @@ def authorize_content(
     version_id: str | None = None,
     fork_version_id: str | None = None,
     draft_id: str | None = None,
+    download: bool = False,
 ) -> dict[str, Any]:
     """Authorize before revealing existence, file type or missing content."""
     _, internal = compute_materials(
@@ -473,7 +479,9 @@ def authorize_content(
         raise Fault("PERMISSION_DENIED", 403)
     if meta["blob_state"] != "available":
         raise Fault("ATTACHMENT_MISSING", 410)
-    if meta["preview_kind"] == "none":
+    if download:
+        require(meta.get("generated"), "NOT_FOUND", 404)
+    elif meta["preview_kind"] == "none":
         raise Fault("PREVIEW_UNAVAILABLE", 415)
     return meta
 

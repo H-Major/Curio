@@ -608,10 +608,11 @@ async def test_native_default_detached_code_and_scoped_delegation(program, monke
         assert who is actor
         assert headers["authorization"] == "Bearer " + actor.key
         assert data["model"] == "test-model"
-        assert {row["function"]["name"] for row in data["tools"]} == {
-            "runtime_execute_code",
-            "runtime_delegate_task",
-        }
+        from opencode.runtime import WORK_TOOLS
+
+        tools = {row["function"]["name"] for row in data["tools"]}
+        runtime = {"runtime_execute_code", "runtime_delegate_task"}
+        assert runtime <= tools <= runtime | WORK_TOOLS
         messages = data["messages"]
         received.append(len(messages))
         latest = json.dumps(messages[-1])
@@ -621,7 +622,10 @@ async def test_native_default_detached_code_and_scoped_delegation(program, monke
                 data["model"],
                 tool=(
                     "runtime_execute_code",
-                    {"runtime": "python", "code": "print(173 * 7)"},
+                    {
+                        "runtime": "python",
+                        "code": "open('/outputs/answer.txt','w').write('ready')\nprint(173 * 7)",
+                    },
                 ),
             )
         if len(received) == 2:

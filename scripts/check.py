@@ -121,8 +121,8 @@ BACK_RULES = {
         "branch_sync branch_history",
         "engine/branchSync stores/branchSync components/branchPaging",
     ),
-    "attachments.py drafts.py": Suite(
-        "attachments_api attachments_db attachment_search reader_and_isolation workspace_transfers",
+    "attachments.py drafts.py answer_files.py": Suite(
+        "answer_files attachments_api attachments_db attachment_search reader_and_isolation workspace_transfers",
         "components/fileHandling",
     ),
     "selectable.py": Suite(

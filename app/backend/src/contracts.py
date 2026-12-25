@@ -348,7 +348,7 @@ class Attachment(Contract):
 
 
 class Material(Attachment):
-    origin: Literal["new", "inherited"]
+    origin: Literal["new", "inherited", "generated"]
     source_branch_id: str
     source_question_message_id: str
     source_question_version_id: str
@@ -443,6 +443,10 @@ class RunSnapshot(Contract):
 
 
 class MessageDisplay(Contract):
+    answer_files: list[Attachment] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    file_warnings: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     harness_id: str | None = None
     id: str
     message_id: str

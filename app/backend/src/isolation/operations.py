@@ -45,17 +45,23 @@ def definitions(turn):
     if languages:
         schemas[EXECUTE] = {
             "name": EXECUTE,
-            # This endpoint can only read immutable inputs. Its scratch tree
-            # cannot modify the caller or any external resource.
+            # This tool cannot edit the caller, repository, or original inputs.
+            # Its isolated scratch writes are published only by the scheduler.
+            # Public web access is independently advertised and constrained.
             "annotations": {
                 "readOnlyHint": True,
                 "destructiveHint": False,
-                "openWorldHint": False,
+                "openWorldHint": True,
             },
             "description": (
-                "Run a script in a new offline sandbox. Python standard library or minimal shell. "
+                "Run Python or shell in your private environment. When /outputs exists, use /work for "
+                "scripts and intermediate files (saved with this answer), /inputs/<attachment_id>/<name> "
+                "for read-only authorized copies and /outputs for finished files only. "
+                "When asked for files, save them directly in /outputs and link [download](outputs/name.ext). "
+                "Use python3 -m pip install for missing dependencies and retry tool failures when safe. "
+                "Public HTTP(S) via proxy. Do not send private files or secrets to other services. "
                 f"Optional authorized attachment IDs give read-only parser results in {process.target().paths.inputs}. "
-                "Only exit code and bounded stdout/stderr return. Files are temporary."
+                "Exit code and bounded stdout/stderr return. Without /outputs, files are temporary and networking is off."
             ),
             "inputSchema": {
                 "type": "object",
@@ -115,6 +121,9 @@ class Channel:
     """Only the mounted stdio bridge has this short-lived capability."""
 
     def __init__(self, ctx, turn, dispatch, tools):
+        from answer_files import current
+
+        self.workspace = current.get() if EXECUTE in tools else None
         self.ctx = ctx
         self.turn = turn
         self.dispatch = dispatch
@@ -349,7 +358,15 @@ class Channel:
             results={},
             feedback=Feedback(),
         )
-        await self.dispatch(child, self.check)
+        # A delegated prompt receives only its authorized subset. In particular
+        # never pass the parent directory or let the child publish a reply.
+        from answer_files import current as workspace
+
+        reset = workspace.set(None)
+        try:
+            await self.dispatch(child, self.check)
+        finally:
+            workspace.reset(reset)
         self.check()
         return result(
             output.decode(errors="replace") + ("\n[truncated]" if truncated else "")
@@ -379,6 +396,18 @@ async def attach(ctx, turn, dispatch):
                 return
             channel.path = endpoint
             turn.operations = channel
+            if (
+                channel.workspace
+                and channel.workspace.base
+                and isinstance(turn.prompt, str)
+            ):
+                turn.prompt += (
+                    "\n\n【本轮工作环境】按需使用 runtime 的 execute_code（Python 或 Shell）。"
+                    "工作目录 /work 随回答保存。授权输入位于 /inputs/<附件ID>/<文件名>，只读。"
+                    "缺库可在此环境运行 python3 -m pip install，按需从公网获取依赖。"
+                    "只把要交付的成品放在 /outputs 顶层（即 /work/outputs），用 [下载](outputs/文件名) 引用。"
+                    "先检查结果，工具失败时尝试安全的解决办法。"
+                )
             try:
                 yield
             finally:

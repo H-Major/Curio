@@ -183,6 +183,7 @@ export interface CurioApiClient {
     attachmentId: string,
     query?: AttachmentContextQuery,
     signal?: AbortSignal,
+    download?: boolean,
   ): Promise<AttachmentContentResult>;
 }
 
@@ -876,13 +877,18 @@ export class RealHttpClient implements CurioApiClient {
     attachmentId: string,
     query?: AttachmentContextQuery,
     signal?: AbortSignal,
+    download = false,
   ): Promise<AttachmentContentResult> {
-    const params = new URLSearchParams(buildAttachmentQueryParams(query)).toString();
+    const queryParams = new URLSearchParams(buildAttachmentQueryParams(query));
+    if (download) queryParams.set('download','true');
+    const params = queryParams.toString();
     const path = `/branches/${encodeURIComponent(branchId)}/attachments/${encodeURIComponent(attachmentId)}/content`;
     return this.download(
       path + (params ? '?' + params : ''),
       async (response, contentType) => {
-        if (!/^(text\/plain|application\/pdf|image\/(png|jpeg|webp))$/.test(contentType))
+        if (download) {
+          if (contentType !== 'application/octet-stream') throw responseError(415);
+        } else if (!/^(text\/plain|application\/pdf|image\/(png|jpeg|webp))$/.test(contentType))
           throw responseError(415);
         const blob = await response.blob();
         if (!blob.size) throw responseError(503);

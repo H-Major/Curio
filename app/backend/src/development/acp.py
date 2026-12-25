@@ -6,6 +6,7 @@ import json
 from contextlib import asynccontextmanager, suppress
 from functools import partial
 
+import answer_files
 from acp_proxy.client import Unsupported
 from acp_proxy.history import CannotResume, Transcript, signature
 from acp_proxy.native import Native
@@ -427,7 +428,9 @@ class Conversation:
                 self.generating = False
             finish_reason(result.get("stopReason"))
             self.finished = True
-            require(self.answered, "EMPTY_RESPONSE", 503)
+            require(
+                self.answered or answer_files.awaiting_files(), "EMPTY_RESPONSE", 503
+            )
             if (
                 attempt
                 and self.peer.capabilities.get("loadSession") is True

@@ -85,7 +85,15 @@ def packet_data(plan: Image, services):
 
 
 def command(
-    plan: Image, files, unit: str, tls: bool, group: object | None, *, compute=None
+    plan: Image,
+    files,
+    unit: str,
+    tls: bool,
+    group: object | None,
+    *,
+    compute=None,
+    workspace=None,
+    web=None,
 ):
     tool = executable()
     if not tool or not installed():
@@ -217,6 +225,95 @@ def command(
         language, fd = compute
         require(language in ("python", "shell"), FAILURE, 503)
         args.extend(["--ro-bind-data", str(fd), target.paths.inputs])
+    if plan.work is not None:
+        require(
+            not compute
+            and plan.operations
+            and not plan.outputs
+            and plan.work.is_dir()
+            and not plan.work.is_symlink(),
+            FAILURE,
+            503,
+        )
+        args.extend(["--bind", str(plan.work), WORK])
+    if workspace:
+        require(compute and web and web.is_socket(), FAILURE, 503)
+        for guest, directory in (
+            ("/work", workspace.work),
+            ("/packages", workspace.packages),
+            ("/inputs", workspace.inputs),
+        ):
+            require(directory.is_dir() and not directory.is_symlink(), FAILURE, 503)
+            args.extend(
+                ["--ro-bind" if guest == "/inputs" else "--bind", str(directory), guest]
+            )
+        args.extend(
+            [
+                "--symlink",
+                "/work/outputs",
+                "/outputs",
+                "--ro-bind",
+                str(web),
+                "/run/public-web",
+                "--symlink",
+                PYTHON,
+                "/bin/python3",
+                "--symlink",
+                PYTHON,
+                "/bin/python",
+            ]
+        )
+        # Bind individual runtime libraries, never the application's site-packages.
+        import certifi
+
+        args.extend(["--ro-bind", certifi.where(), "/etc/ca.pem"])
+        deps = Path(sys.prefix) / "lib" / stdlib / "site-packages"
+        for name in (
+            "docx",
+            "pptx",
+            "openpyxl",
+            "et_xmlfile",
+            "lxml",
+            "PIL",
+            "pillow.libs",
+            "xlsxwriter",
+            "typing_extensions.py",
+        ):
+            path = deps / name
+            if path.exists() and not path.is_symlink():
+                args.extend(["--ro-bind", str(path), "/opt/libs/" + name])
+        for wheel in (library / stdlib / "ensurepip/_bundled").glob("pip-*.whl"):
+            args.extend(["--ro-bind", str(wheel), "/opt/pip.whl"])
+            break
+        from .host import trusted_file
+
+        for name in (
+            "dash",
+            "ls",
+            "mkdir",
+            "cp",
+            "mv",
+            "rm",
+            "cat",
+            "chmod",
+            "pwd",
+            "env",
+            "head",
+            "tail",
+            "wc",
+            "sort",
+            "cut",
+            "tr",
+            "printf",
+            "uniq",
+            "touch",
+            "date",
+            "sleep",
+        ):
+            path = Path("/usr/bin") / name
+            dest = "/bin/" + ("sh" if name == "dash" else name)
+            if dest not in sources and path.is_file() and trusted_file(path):
+                args.extend(["--ro-bind", str(path.resolve()), dest])
     args.extend(["--", PYTHON, "-ISB", "/opt/inside.py"])
     if compute:
         args.append(compute[0])

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AnswerDownload from './AnswerDownload.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, watch } from 'vue';
 import { AlertTriangle, Crosshair, Star } from 'lucide-vue-next';
@@ -62,6 +63,7 @@ const isLoading = computed(() =>
 const items = computed<MaterialRecord[]>(() => materialsResponse.value?.items ?? []);
 const groups = computed(() =>
   [
+    { label: 'AI 生成', items: items.value.filter((item) => item.origin === 'generated') },
     { label: '本次添加', items: items.value.filter((item) => item.origin === 'new') },
     { label: '上文带入', items: items.value.filter((item) => item.origin === 'inherited') },
   ].filter((group) => group.items.length),
@@ -98,7 +100,7 @@ function handlePreview(event: MouseEvent, item: MaterialRecord) {
     branchId: targetBranchId.value,
     attachment: item,
     contextQuery: queryContext.value,
-    sourceLabel: item.origin === 'new' ? '本次添加' : '上文带入',
+    sourceLabel: item.origin === 'generated' ? 'AI 生成' : item.origin === 'new' ? '本次添加' : '上文带入',
     canFocusInTarget: canFocus.value,
     targetComposerBranchId: targetBranchId.value,
     targetChildKey: child.value?.key,
@@ -227,6 +229,7 @@ function handleToggleFocus(item: MaterialRecord) {
               </button>
 
               <div class="flex shrink-0 items-center gap-0.5">
+                <AnswerDownload v-if="item.origin === 'generated'" :branch-id="targetBranchId" :file="item" :query="queryContext" compact />
                 <button
                   type="button"
                   data-testid="material-locate-source"

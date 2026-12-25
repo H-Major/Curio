@@ -7,6 +7,7 @@ from contextvars import Context
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import answer_files
 import commands as cmd
 import drafts
 import titles
@@ -833,6 +834,25 @@ class Scheduler:
             )
         )
 
+        workspace = answer_files.current.get()
+        if workspace and (
+            isinstance(provider, Developer) or ticket.targets[0].execution
+        ):
+            await workspace.prepare(
+                r, internal_materials, not isinstance(provider, Developer)
+            )
+        # Download-only products must not make ordinary follow-ups require
+        # a reader. Only expose formats understood by the selected channel.
+        internal_materials = {
+            key: meta
+            for key, meta in internal_materials.items()
+            if not meta.get("generated")
+            or key in native_image_ids
+            or (
+                meta["extension"] in model_files.get("readable_extensions", ())
+                and ticket.targets[0].read
+            )
+        }
         attempt.auth = tuple(sorted(auth_sig))
         # A model with native image input can still receive those images when
         # the isolated document parser is unavailable. Never grant it an MCP
@@ -1037,6 +1057,10 @@ class Scheduler:
             self.broker.revoke_run(r["id"])
 
     async def execute(self, r):
+        async with answer_files.Workspace(self, current_ticket.get()) as workspace:
+            await self._execute(r, workspace)
+
+    async def _execute(self, r, workspace):
         i, b = r["id"], r["branch_id"]
         status = "completed"
         run = None
@@ -1057,6 +1081,7 @@ class Scheduler:
                     self.status(r)
                 async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
                     await self.prompt(r)
+                    await workspace.collect(r)
         except asyncio.CancelledError:
             status = "cancelled"
         except Exception as exc:  # noqa: BLE001 - sanitize errors at the job boundary

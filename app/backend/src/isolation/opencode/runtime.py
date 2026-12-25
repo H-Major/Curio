@@ -284,6 +284,15 @@ async def models(api, ctx):
     return result
 
 
+def workspace_tools(turn):
+    from opencode.runtime import WORK_TOOLS
+
+    workspace = getattr(getattr(turn, "operations", None), "workspace", None)
+    if workspace and workspace.base and workspace.private:
+        return WORK_TOOLS
+    return frozenset()
+
+
 class Runtime:
     def __init__(self, ctx, network, turn):
         paths = target().paths
@@ -297,12 +306,14 @@ class Runtime:
         self.tools = frozenset(
             ([SEARCH] if turn.search else []) + ([READER] if turn.reader else [])
         )
-        self.tools |= names(turn, "runtime_")
+        self.tools |= names(turn, "runtime_") | workspace_tools(turn)
         self.run = Process(ctx.authorize, network)
 
     async def start(self, *args):
         cfg = plan(self.ctx, tools=self.tools, model=self.turn.model)
         cfg.reader = self.turn.reader
+        if workspace_tools(self.turn):
+            cfg.work = self.turn.operations.workspace.work
         if self.turn.operations:
             self.operation_servers = [self.turn.operations.server(cfg)]
         if self.turn:

@@ -10,6 +10,7 @@ from sqlalchemy import URL, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+import answer_files
 from chat_groups import require_project
 from contracts import AnchorRecord
 from db import Fault, Query, now, require
@@ -48,11 +49,16 @@ def versions(d, bid):
     )
     for batch in result.mappings().partitions(128):
         files = batch_question_files(d, [v["id"] for v in batch if v["role"] == "user"])
+        outputs = answer_files.by_version(
+            d, [v["id"] for v in batch if v["role"] == "assistant"]
+        )
         for row in batch:
             v = dict(row)
             if v["search_enabled"] is not None:
                 v["search_enabled"] = bool(v["search_enabled"])
             v["question_files"] = files.get(v["id"])
+            if v["id"] in outputs:
+                v["answer_files"] = outputs[v["id"]]
             yield v
 
 
@@ -94,6 +100,7 @@ def write_tree(d, out, t):
             pred = v["predecessor_version_id"]
             require(not pred or known.get(pred) == b["id"], "INVALID_BACKUP", 422)
             known[v["id"]] = b["id"]
+            refs.update(a["attachment_id"] for a in v.get("answer_files", []))
             if files := v["question_files"]:
                 refs.update(a["attachment_id"] for a in files["attachments"])
                 focus.update(files["focus_attachment_ids"])

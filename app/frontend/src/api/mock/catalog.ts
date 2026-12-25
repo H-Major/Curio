@@ -333,6 +333,7 @@ export function exportTreeData(s: MockDbState, tree: TreeSummary) {
         model,
         effort,
         search_enabled,
+        ...(v.answer_files?.length ? { answer_files: v.answer_files } : {}),
         harness_id: v.harness_id ?? null,
         predecessor_version_id: pred,
         question_files: null,

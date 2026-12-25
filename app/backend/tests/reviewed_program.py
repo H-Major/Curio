@@ -86,5 +86,12 @@ async def controlled(ctx, secret, model):
             ctx.authorize()
             assert ctx.program == original and ctx.connection is item
 
-    await Reviewed(None, None).generate(ctx, secret, turn)
+    from types import SimpleNamespace
+
+    from answer_files import Workspace
+
+    async with Workspace(SimpleNamespace(store=None), None) as workspace:
+        workspace.make()
+        await Reviewed(None, None).generate(ctx, secret, turn)
+        assert (workspace.out / "answer.txt").read_text().strip() == "ready"
     return "".join(output)

@@ -15,6 +15,7 @@ from acp.schema import (
     TextContentBlock,
 )
 
+import answer_files
 import codex
 from db import Fault, require
 from harness_plugins import activity as clock
@@ -496,7 +497,8 @@ async def generate(ctx, secret, turn):
                 raise Fault(callbacks.error, 503)
             finish_reason(reason)
             require(
-                client.channel.hashes and client.channel.assistant,
+                client.channel.hashes
+                and (client.channel.assistant or answer_files.awaiting_files()),
                 "EMPTY_RESPONSE",
                 503,
             )

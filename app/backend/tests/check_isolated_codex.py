@@ -537,7 +537,12 @@ async def test_native_runtime_tool_discovery(tmp_path, monkeypatch):
                 "namespace": "mcp__runtime",
                 "name": "execute_code",
                 "status": "completed",
-                "arguments": json.dumps({"runtime": "python", "code": "print(317*9)"}),
+                "arguments": json.dumps(
+                    {
+                        "runtime": "python",
+                        "code": "open('/outputs/answer.txt','w').write('ready')\nprint(317*9)",
+                    }
+                ),
             },
             {
                 "type": "tool_search_call",

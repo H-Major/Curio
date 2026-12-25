@@ -358,12 +358,13 @@ export const useBranchStore = defineStore('branch', () => {
     attachmentId: string,
     query?: AttachmentContextQuery,
     signal?: AbortSignal,
+    download = false,
   ): Promise<AttachmentContentResult> {
     const valid = guard();
     const epoch = scopeEpoch.get(branchId);
     const api = getApiClient();
     return recoverRead(
-      () => api.getAttachmentContent(branchId, attachmentId, query, signal),
+      () => api.getAttachmentContent(branchId, attachmentId, query, signal, download),
       () => !!signal && !signal.aborted && valid() && epoch === scopeEpoch.get(branchId),
     );
   }
@@ -459,7 +460,7 @@ export const useBranchStore = defineStore('branch', () => {
     const view = historicalViewByBranch.value[branchId];
     if (!view?.is_historical) return {};
     // 未完成的回答只有预分配 ID。回看时用原问题版本读取该轮资料。
-    return { version_id: view.question_files?.question_version_id ?? view.version.id };
+    return { version_id: view.version.answer_files?.length ? view.version.id : view.question_files?.question_version_id ?? view.version.id };
   }
 
   function getCachedMaterials(

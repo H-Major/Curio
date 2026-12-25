@@ -4,6 +4,8 @@
 
 ## 平台执行接口
 
+[AC-42](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)为授权主回答加入私有工作文件和[公网 HTTP 代理](platforms/linux/public_web.py)。无上下文的独立计算仍断网。不要把持密进程、临时工作目录和已交付副本混用。
+
 ```text
 Codex / Antigravity / OpenCode / DeepSeek
                  ↓
@@ -42,7 +44,7 @@ Codex / Antigravity / OpenCode / DeepSeek
 4. [内部启动器](platforms/linux/inside.py) 在专用命名空间准备回环和必要文件，移除能力，限制提权和系统调用后启动 CLI。进程与父端经私有 Unix 套接字握手，执行材料不进入命令行、持久日志或用户备份。退出、超时和重复取消时先同步拒绝接单、取消在途出站，再回收进程及命名空间。[统一关闭](process.py)在受保护的清理任务中等待 ACP 客户端释放标准输出的读取权，再关闭输入、排空输出并等待管道回收。已知退出码或重复取消都不能省略这一步，见[回归](../../tests/test_isolated_process.py)。用户单次停止后，工作区立即禁止这一轮的新出站、附件和回调，保留提交取消终态所需的任务身份。此前已交付的外部请求可能计费。[临时 IPC 清扫](platforms/linux/ipc.py)只处理确认已退出的本账号实例及白名单对象。
 5. [出站代理](egress.py) 为每轮构造本地 TLS 与固定服务映射，未注册目标无网络路径。父子共用滚动一分钟最多 192 次建连、同时最多 6 条，握手计入。外部建连阶段 30 秒，普通 I/O 空闲 90 秒，模型流只按[有效事件](stream_progress.py)判断停滞。限制头部 32 KiB、请求及解压后正文 16 MiB、流响应累计 32 MiB。请求只通过对应适配器，丢弃客户端授权和代理头，检查模型、工具及路径后构造上游认证。每次重新解析并钉住合规公网地址，按原名校验 TLS。无跨目标重定向。Codex 的指定 WebSocket 探测在本地返回 426 以使用受限 HTTP 流，禁止通用升级。
 6. [Codex](codex/__init__.py)、[OpenCode](opencode/__init__.py)、[Antigravity](antigravity/__init__.py)、[DeepSeek Harness](dsh/__init__.py) 分别确定身份、目录、拨号、合成验证与问答。附件只走本轮 [ReaderBroker](../reader_broker.py) 令牌。搜索依本轮许可。禁止把私人上游的原始响应体、凭据、文件路径或异常文本作为客户端错误。
-7. 由[本轮调度](operations.py)在主问答内按资源提供 `execute_code` 和 `delegate_task`。由[公共计算策略](compute.py)调用[断网沙箱](platforms/linux/offline.py)运行 Python 或最小 Shell，只读 `/inputs.json` 中本轮获准的解析结果。本轮所有进程受[同一父级资源组](resources.py)约束，兄弟调用顺序借用主任务的名额。辅助会话无工具。不能建立共享限制时停用这两项，基础沙箱不可用时禁止执行。
+7. 由[本轮调度](operations.py)在主问答内按资源提供 `execute_code` 和 `delegate_task`。由[公共计算策略](compute.py)调用[独立命令环境](platforms/linux/offline.py)运行 Python 或 Shell。保留 `/inputs.json` 解析结果，本轮授权只读副本见 `/inputs`，交付目录见 `/outputs`。本轮所有进程受[同一父级资源组](resources.py)约束，兄弟调用顺序借用主任务的名额。辅助会话无工具。不能建立共享限制时停用这两项，基础沙箱不可用时禁止执行。
 
 每个模型使用本人目录中的上下文窗口。若进程报告的有效窗口更小，后续预算按较小值计算，既有 80% 系数和全局上限不变。按不透明模型选择、身份、连接与程序和端点版本记录读数，禁止在共享额度池里复用另一模型的窗口。撤权及工作区关闭清除对应缓存。
 

@@ -126,6 +126,12 @@ class OutputBudget:
         self.size = self.amount = 0
         self.closed = False
 
+        self.file_bytes = 0
+
+    def reserve_file(self, size: int):
+        self.capacity._reserve(self.home, self.owner, size, self.ledger)
+        self.file_bytes += size
+
     def consume(self, text: str, *, replace: bool = False):
         require(not self.closed, "PERMISSION_DENIED", 403)
         size = (0 if replace else self.size) + len(text.encode("utf-8"))
@@ -142,8 +148,10 @@ class OutputBudget:
     def close(self):
         if not self.closed:
             self.closed = True
-            if self.amount:
-                self.capacity._release(self.owner, self.amount, self.ledger)
+            if self.amount or self.file_bytes:
+                self.capacity._release(
+                    self.owner, self.amount + self.file_bytes, self.ledger
+                )
 
 
 def restore_cost(home: Path, owner: str, identifier: str) -> int:

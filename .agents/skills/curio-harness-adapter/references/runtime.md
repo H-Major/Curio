@@ -8,7 +8,7 @@
 | 上游请求 | 为实际选定推理设置 `Forward(generation=True)`，只允许本轮首问和合法工具续轮。额度、搜索、标题与正文分开识别。未收到首字也可能已计费，交付后不自动重发 |
 | 流事件 | 用 `turn.delta` 逐段交付正文。供应方会修正累计文本时检查 `features.replace_text` 与 `turn.replace`，参考 [dsh](../../../../app/backend/src/isolation/dsh/__init__.py)。独立映射用量、活动、工具和推理事件。不得将诊断、思考或错误文本当作回答 |
 | 进度 | 复用 [activity](../../../../app/backend/src/harness_plugins/activity.py) 和 [StreamProgress](../../../../app/backend/src/isolation/stream_progress.py)。以有效增量、工具与依赖进度更新时间。心跳、空包、过期事件不能续期。特殊包装在协议层解析，参考 [Subscription.observe](../../../../app/backend/src/isolation/antigravity/subscription.py) |
-| 完成 | ACP 由 [prompt_reason / finish_reason](../../../../app/backend/src/harness_plugins/protocol.py) 核对最终答复，公共 `Answer.check` 再核对非空正文与生成错误。区分截断、拒绝、撤销和未知终态。流结束、退出码 0、非空 CLI 文本均不足以独立证明完成 |
+| 完成 | ACP 由 [prompt_reason / finish_reason](../../../../app/backend/src/harness_plugins/protocol.py) 核对最终答复，公共 `Answer.check` 再核对非空正文与生成错误。仅文件回答允许暂存成品进入[最终核验](tools.md#回答输出文件)，至少一个合格成品才可提交。区分截断、拒绝、撤销和未知终态。流结束、退出码 0、非空 CLI 文本均不足以独立证明完成 |
 | 收尾 | 区分单次推理结束、HTTP 连接关闭与整轮任务结束。前一请求已合法结束时允许工具续轮，仍拒绝并发生成和重放。清理沿用 `Process.close`。唯一任务终态交给调度器 |
 
 ## 对话分支原生 Fork

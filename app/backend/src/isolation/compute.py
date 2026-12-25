@@ -21,7 +21,7 @@ def languages():
 
 
 async def execute(language, script, inputs, authorize):
-    """Return bounded output only. Inputs contain already authorized parser results."""
+    """Return bounded text. An admitted answer may also retain workspace files."""
     authorize()
     active = clock.current()
     if (

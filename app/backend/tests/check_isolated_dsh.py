@@ -499,7 +499,10 @@ async def controlled_tool(program):
         elif len(calls) == 2:
             tool = (
                 "mcp__runtime__execute_code",
-                {"runtime": "python", "code": "print(317*9)"},
+                {
+                    "runtime": "python",
+                    "code": "open('/outputs/answer.txt','w').write('ready')\nprint(317*9)",
+                },
             )
         yield sse(data["model"], False, "OK！", tool)
 

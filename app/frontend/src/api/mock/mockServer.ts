@@ -3638,6 +3638,7 @@ export class MockCurioServer {
         attachmentId: string,
         query?: AttachmentContextQuery,
         signal?: AbortSignal,
+        download = false,
       ): Promise<AttachmentContentResult> => {
         if (signal?.aborted) {
           throw new ApiError(0, {
@@ -3679,6 +3680,12 @@ export class MockCurioServer {
           });
         }
 
+        if (download && authList.items.some((i) => i.attachment_id === attachmentId && i.origin === 'generated')) {
+          const data = blobRec.base64_content
+            ? Uint8Array.from(atob(blobRec.base64_content), (c) => c.charCodeAt(0))
+            : blobRec.text_content ?? '';
+          return { blob: new Blob([data]), contentType: 'application/octet-stream' };
+        }
         if (att.preview_kind === 'none') {
           throw new ApiError(415, {
             code: 'PREVIEW_UNAVAILABLE',

@@ -101,6 +101,7 @@ export function isVersionOnBranchCurrentPath(branch: MockBranchRecord, versionId
 }
 
 interface TurnOriginRef {
+  answer?: string | null;
   branchId: string;
   questionMessageId: string;
   questionVersionId: string;
@@ -157,6 +158,7 @@ export function collectQuestionChainUpTo(
       for (let i = 0; i <= directTurnIdx; i += 1) {
         const t = branch.turns[i];
         localTurns.push({
+          answer: i === directTurnIdx ? includeHistoricalChainForVersionId : t.active_answer_version_id,
           branchId: branch.id,
           questionMessageId: t.question_message_id,
           questionVersionId: t.question_version_id,
@@ -177,6 +179,7 @@ export function collectQuestionChainUpTo(
             for (let i = 0; i <= baseIdx; i += 1) {
               const t = branch.turns[i];
               localTurns.push({
+                answer: i === baseIdx ? oldVerId : t.active_answer_version_id,
                 branchId: branch.id,
                 questionMessageId: t.question_message_id,
                 questionVersionId: t.question_version_id,
@@ -188,6 +191,7 @@ export function collectQuestionChainUpTo(
             const st = subTurns[j];
             const qvId = st.question_files?.question_version_id ?? `qv-hist-${st.question_message_id}`;
             localTurns.push({
+              answer: st.answer_version?.id,
               branchId: branch.id,
               questionMessageId: st.question_message_id,
               questionVersionId: qvId,
@@ -201,6 +205,7 @@ export function collectQuestionChainUpTo(
   } else {
     for (const t of branch.turns) {
       localTurns.push({
+        answer: t.active_answer_version_id,
         branchId: branch.id,
         questionMessageId: t.question_message_id,
         questionVersionId: t.question_version_id,
@@ -385,6 +390,17 @@ export function computeAuthorizedMaterials(
   const seen = new Set<string>();
   const items: MaterialRecord[] = [];
   for (const step of chain) {
+    const answer = step.answer ? state.versions[step.answer] : null;
+    if (answer?.status === 'completed' && tipVersionId !== step.questionVersionId) {
+      for (const file of answer.answer_files ?? []) {
+        items.push({
+          ...file, origin: 'generated',
+          source_branch_id: step.branchId,
+          source_question_message_id: step.questionMessageId,
+          source_question_version_id: step.questionVersionId,
+        });
+      }
+    }
     const binding = state.question_files_by_qv[step.questionVersionId];
     if (!binding) continue;
     for (const attId of binding.attachment_ids) {

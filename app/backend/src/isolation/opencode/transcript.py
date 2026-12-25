@@ -186,9 +186,13 @@ class Transcript:
 
     @staticmethod
     def check_results(items, path, turn):
-        permitted = (names(turn, "runtime_") | ({READER} if turn.token else set())) | (
-            {SEARCH} if turn.search else set()
-        )
+        from .runtime import workspace_tools
+
+        permitted = (
+            set(workspace_tools(turn))
+            | names(turn, "runtime_")
+            | ({READER} if turn.token else set())
+        ) | ({SEARCH} if turn.search else set())
         calls = {}
         completed = set()
         results = []

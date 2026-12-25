@@ -774,7 +774,10 @@ async def test_native_runtime_mcp_permissions(program, monkeypatch):
                     "args": {
                         "ServerName": "runtime",
                         "ToolName": "execute_code",
-                        "Arguments": {"runtime": "shell", "code": "echo $((317*9))"},
+                        "Arguments": {
+                            "runtime": "shell",
+                            "code": "echo ready > /outputs/answer.txt; echo $((317*9))",
+                        },
                     },
                 }
             }

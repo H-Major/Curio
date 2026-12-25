@@ -64,14 +64,14 @@ async def share_profile(root, env, uid):
     return str(path)
 
 
-async def grant_access(root, uid):
+async def grant_access(root, uid, *, writable=True):
     try:
         proc = await asyncio.create_subprocess_exec(
             "/usr/bin/setfacl",
             "-R",
             "-P",
             "-m",
-            f"u:{uid}:rwX",
+            f"u:{uid}:rwX" if writable else f"u:{uid}:rX",
             str(root),
             stderr=asyncio.subprocess.DEVNULL,
         )

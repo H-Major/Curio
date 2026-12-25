@@ -458,6 +458,8 @@ export interface RunSnapshot {
 }
 
 export interface MessageVersionDetail {
+  answer_files?: Attachment[];
+  file_warnings?: string[];
   harness_id?: string | null;
   id: string;
   message_id: string;
@@ -856,7 +858,7 @@ export interface ReserveUploadRequest {
   size_bytes: number;
 }
 
-export type MaterialOrigin = 'new' | 'inherited';
+export type MaterialOrigin = 'new' | 'inherited' | 'generated';
 
 export interface MaterialRecord extends Attachment {
   origin: MaterialOrigin;
@@ -1060,6 +1062,7 @@ export interface UsageSnapshot {
 }
 
 export interface TreeExportVersion {
+  answer_files?: Attachment[];
   id: string;
   message_id: string;
   role: 'user' | 'assistant';

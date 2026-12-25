@@ -45,8 +45,11 @@ export function attachmentAccess(
   const uploadExtensions = files?.enabled ? files.extensions : [];
   const readable = uploadExtensions.filter((ext) => !supported || supported.has(ext));
   const enabled = readable.length > 0;
-  const hasFiles = !!(inherited.length || draft.uploads.length || draft.focusAttachmentIds.length);
-  const available = [...inherited, ...draft.uploads.map((u) => u.attachment)].filter(
+  const required = inherited.filter((file) => !('origin' in file && file.origin === 'generated'));
+  const hasFiles = !!(required.length || draft.uploads.length || draft.focusAttachmentIds.some(
+    (id) => !inherited.some((file) => file.attachment_id === id && 'origin' in file && file.origin === 'generated'),
+  ));
+  const available = [...required, ...draft.uploads.map((u) => u.attachment)].filter(
     (file): file is Attachment => file?.availability === 'available',
   );
   const unreadable = available.some((file) => !readable.includes(file.extension));

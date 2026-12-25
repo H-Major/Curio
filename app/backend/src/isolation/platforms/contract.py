@@ -57,6 +57,7 @@ class Image:
     volatile: tuple[str, ...] = ()
     reader: Path | None = None
     operations: Path | None = None
+    work: Path | None = None
     cli: str = ""
     allowed_env: frozenset[str] = frozenset()
     ca_variable: str | None = None

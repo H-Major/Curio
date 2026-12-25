@@ -270,8 +270,55 @@ async def run():
     return child.returncode
 
 
+def workspace_command(language):
+    # No raw network route. The namespace has only a loopback relay to
+    # the per-invocation public web proxy. No credential or manager socket.
+    restrict()
+    os.umask(0o077)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(6)
+    proxy = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    if not os.fork():
+
+        async def run_proxy():
+            async def accept(reader, writer):
+                await relay("/run/public-web", reader, writer)
+
+            async with await asyncio.start_server(accept, sock=listener) as server:
+                await server.serve_forever()
+
+        asyncio.run(run_proxy())
+        os._exit(0)
+    listener.close()
+    os.closerange(3, 512)
+    env = {
+        "PATH": "/packages/bin:/bin",
+        "HOME": "/home/ct",
+        "TMPDIR": "/tmp",
+        "LANG": "C.UTF-8",
+        "SSL_CERT_FILE": "/etc/ca.pem",
+        "REQUESTS_CA_BUNDLE": "/etc/ca.pem",
+        "PIP_CERT": "/etc/ca.pem",
+        "http_proxy": proxy,
+        "https_proxy": proxy,
+        "HTTPS_PROXY": proxy,
+        "HTTP_PROXY": proxy,
+        "PIP_TARGET": "/packages",
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONPATH": "/packages:/opt/libs:/opt/pip.whl",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    program = ["/bin/python3", "-S", "-"] if language == "python" else ["/bin/sh", "-s"]
+    os.write(1, b"curio-compute-ready\n")
+    os.execve(program[0], program, env)
+
+
 def compute(language):
-    # No control socket, grant, inherited environment, or open broker handle.
+    if os.path.exists("/run/public-web"):
+        workspace_command(language)
+    # Standalone computations have no network or workspace grants.
     # Read the script from the anonymous pipe only after isolation is in force.
     os.umask(0o077)
     restrict(compute=True)

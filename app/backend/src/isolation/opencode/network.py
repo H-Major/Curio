@@ -13,7 +13,7 @@ from personal_credentials.safe import decode, encode
 from ..egress import Forward, Local, Network, Service, allow
 from ..operations import names
 from ..turn import refusals
-from .runtime import INTERNAL, OFFICIAL, native_id
+from .runtime import INTERNAL, OFFICIAL, native_id, workspace_tools
 from .transcript import Transcript
 
 DESTINATIONS = {
@@ -104,11 +104,26 @@ def validate_tools(data, turn):
             "top_logprobs",
         }
     )
-    permitted = (names(turn, "runtime_") | ({READER} if turn.token else set())) | (
-        {SEARCH} if turn.search else set()
-    )
+    permitted = (
+        set(workspace_tools(turn))
+        | names(turn, "runtime_")
+        | ({READER} if turn.token else set())
+    ) | ({SEARCH} if turn.search else set())
     tools = data.get("tools", [])
-    allow(isinstance(tools, list) and len(tools) <= len(permitted))
+    allow(isinstance(tools, list))
+    if workspace_tools(turn):
+        # OpenCode also advertises worktree removal with edit permissions.
+        # A private invocation has no authority to manage worktrees.
+        tools[:] = [
+            t
+            for t in tools
+            if not (
+                isinstance(t, dict)
+                and isinstance(fn := t.get("function", t), dict)
+                and fn.get("name") == "opencode_worktree_remove"
+            )
+        ]
+    allow(len(tools) <= len(permitted))
     for tool in tools:
         allow(isinstance(tool, dict) and tool.get("type", "function") == "function")
         name = tool.get("function", tool).get("name")

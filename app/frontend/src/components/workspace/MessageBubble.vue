@@ -11,6 +11,9 @@ import {
   watch,
 } from 'vue';
 import { AlertTriangle, FileText, Globe, RotateCcw } from 'lucide-vue-next';
+import AnswerDownload from '@/components/attachments/AnswerDownload.vue';
+import AttachmentTypeIcon from '@/components/attachments/AttachmentTypeIcon.vue';
+import { formatFileSize } from '@/engine/attachmentRules';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -590,9 +593,43 @@ async function handleCitationClick(
   });
 }
 
+function previewOutput(attachment: Attachment, event: MouseEvent) {
+  if (!props.version || attachment.availability !== 'available') return;
+  branchStore.openAttachmentPreview({
+    branchId: props.branchId,
+    attachment,
+    contextQuery: { version_id: props.version.id },
+    sourceLabel: 'AI 生成',
+    canFocusInTarget: !props.isHistoricalMode,
+    targetComposerBranchId: props.branchId,
+    isHistorical: props.isHistoricalMode,
+    anchorRect: (event.currentTarget as HTMLElement).getBoundingClientRect(),
+  });
+}
+
 function handleContentClick(event: MouseEvent) {
   const target = event.target as HTMLElement | null;
   if (!target) return;
+
+  const output = target.closest('a[href^="#ct-output/"]');
+  if (output) {
+    event.preventDefault();
+    if (isStreamingRun.value || window.getSelection()?.isCollapsed === false) return;
+    let filename = '';
+    try {
+      filename = decodeURIComponent(output.getAttribute('href')!.slice('#ct-output/'.length));
+    } catch {
+      return;
+    }
+    const file = props.version?.answer_files?.find((item) => item.name === filename);
+    if (!file) {
+      pushToast('此回答没有交付该文件。', { variant: 'warning' });
+      return;
+    }
+    const buttons = answerBubbleRef.value?.querySelectorAll<HTMLButtonElement>('[data-download-id]');
+    Array.from(buttons ?? []).find((button) => button.dataset.downloadId === file.attachment_id)?.click();
+    return;
+  }
 
   const toggle = target.closest('.curio-source-toggle');
   if (toggle) {
@@ -840,6 +877,29 @@ function handleSelectionCheck() {
         @keyup="handleSelectionCheck"
         v-html="renderedHtml"
       />
+
+      <template v-if="version && !isStreamingRun && effectiveStatus === 'completed'">
+        <div v-if="version.answer_files?.length" class="mt-3 grid max-w-md gap-2">
+          <div
+v-for="file in version.answer_files" :key="file.attachment_id"
+            class="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2">
+            <AttachmentTypeIcon :extension="file.extension" :size="20" />
+            <button
+type="button" class="min-w-0 flex-1 cursor-pointer text-left disabled:cursor-default"
+              :disabled="file.availability === 'missing'" @click="previewOutput(file, $event)">
+              <span class="block truncate text-sm font-medium" :title="file.name">{{ file.name }}</span>
+              <span class="block text-xs text-[var(--text-muted)]">{{ formatFileSize(file.size_bytes) }}
+                <template v-if="file.availability === 'missing'"> · 文件已丢失</template>
+                <template v-else-if="file.preview_kind !== 'none'"> · 预览</template>
+              </span>
+            </button>
+            <AnswerDownload :branch-id="branchId" :file="file" :query="{version_id:version.id}" />
+          </div>
+        </div>
+        <p
+v-for="(warning, index) in version.file_warnings" :key="index"
+          class="mt-1 text-xs text-[var(--status-danger)]">{{ warning }}</p>
+      </template>
 
       <!-- 失败/中断原因详情 -->
       <Alert v-if="effectiveError && isRemnant" variant="danger" class="mt-3 text-xs">

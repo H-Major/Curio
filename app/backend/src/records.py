@@ -1,5 +1,6 @@
 from functools import cached_property
 
+import answer_files
 import sidebar_activity
 from chat_groups import CHATS, GROUPS
 from context import pair, selection
@@ -288,9 +289,12 @@ def batch_question_files(d, question_version_ids):
 
 
 def cleanup_orphans(d):
+    answer_files.prune(d)
     d.execute(
         """DELETE FROM attachments
         WHERE upload_id IS NULL
+        AND id NOT IN (SELECT f.value FROM settings s, json_each(s.value_json,'$.out') f WHERE s.key GLOB 'answer-files:*'
+          UNION SELECT f.value FROM settings s, json_each(s.value_json,'$.work') f WHERE s.key GLOB 'answer-files:*')
         AND NOT EXISTS (SELECT 1 FROM question_attachments qa WHERE qa.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_focus qf WHERE qf.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM draft_focus df WHERE df.attachment_id=attachments.id)"""
@@ -810,7 +814,14 @@ class PathView:
             "status": visible(run),
         }
 
+    def load_outputs(self, versions):
+        self.loaded_outputs = set(versions)
+        self.outputs = answer_files.by_version(self.d, versions)
+        self.file_warnings = answer_files.warnings_by_version(self.d, versions)
+
     def detail(self, v):
+        if not hasattr(self, "outputs") or v not in self.loaded_outputs:
+            self.load_outputs([v])
         r = self.attempts.get(v, {})
         item = self.versions.get(v)
         if not item:
@@ -832,6 +843,12 @@ class PathView:
             "branch_id": item["branch_id"],
             "role": item["role"],
             "version_index": item["ordinal"],
+            **({"answer_files": self.outputs[v]} if v in self.outputs else {}),
+            **(
+                {"file_warnings": self.file_warnings[v]}
+                if self.file_warnings.get(v) and r and visible(r) == "completed"
+                else {}
+            ),
             "raw_text": item["body"],
             "normalized_text": item["normalized_text"],
             "normalization_version": 1,
@@ -907,6 +924,7 @@ class PathView:
 
     def turns(self, current=None):
         chosen = self.selections(current)
+        self.load_outputs(list(self.attempts))
         files = batch_question_files(self.d, chosen)
         result = []
         for v, choice in chosen.items():

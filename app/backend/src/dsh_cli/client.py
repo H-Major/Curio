@@ -5,6 +5,7 @@ import json
 import re
 from contextlib import suppress
 
+import answer_files
 from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins import agent
@@ -80,7 +81,11 @@ class Stream:
         self.visible = text
 
     def finish(self):
-        require(self.committed.strip(), "EMPTY_RESPONSE", 503)
+        require(
+            self.committed.strip() or answer_files.awaiting_files(),
+            "EMPTY_RESPONSE",
+            503,
+        )
         self.correct(self.committed)
         if not self.replace:
             self.delta(self.committed)

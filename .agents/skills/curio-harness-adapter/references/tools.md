@@ -9,6 +9,10 @@
 | 同轮读搜 `combined` | [Turn.delivered](../../../../app/backend/src/isolation/turn.py) 只在同一轮取得两种证据后记录组合。工具诊断与真实回答分别报告 | 两个单项测试各成功一次不能合并。附件不可用时保留普通问答，明确要求读附件的请求不可悄悄丢弃资料 |
 | 计算与分派 `sandbox / delegation` | 用 [operations.attach / Channel](../../../../app/backend/src/isolation/operations.py) 和[独立计算环境](../../../../app/backend/src/isolation/compute.py)。父子共享限制、撤权和取消，子任务只取授权子集 | 禁止开启宿主 Shell、扩大资料范围、改用其他账号或由子任务自行选择模型 |
 
+## 回答输出文件
+
+按 [AC-42 实施范围](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)从 [Workspace](../../../../app/backend/src/answer_files.py) 核对输入、前驱版本、工作目录、交付目录和终态。受管正文的 `execute_code` 可在无凭据进程通过代理访问公网，分派不继承父目录。开发项目让原生 Harness 复制成品到本轮独立目录。只从该目录取件，禁止从回复解析宿主路径。用[真实程序与受控上游](../../../../app/backend/tests/check_account_opencode.py)核对实际写盘与授权下载，再按[版本与隔离用例](../../../../app/backend/tests/test_answer_files.py)区分原件、历史和工作快照。工具声明或正文链接都不能证明交付。
+
 ## 工具结果怎样安全地进入下一次生成
 
 1. 首次请求绑定原始问题和已授权输入。后续报文只接受相同历史加本轮新内容。按协议处理允许的包装或增量，拒绝替换既有问题。

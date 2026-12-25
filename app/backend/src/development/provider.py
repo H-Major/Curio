@@ -10,6 +10,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import answer_files
 from acp_proxy.history import signature
 from db import Fault, current_principal, require
 from harness_plugins.registry import BUILTINS
@@ -340,6 +341,14 @@ class Developer:
                 if launch.delegated:
                     background["command"] = "/usr/bin/python3"
                 mcp.append(background)
+                workspace = answer_files.current.get()
+                if workspace and workspace.base:
+                    if launch.delegated:
+                        await host.grant_access(
+                            workspace.base, launch.delegated, writable=False
+                        )
+                        await host.grant_access(workspace.out, launch.delegated)
+                    prompt += f"\n\n本轮授权输入副本位于 {workspace.inputs}/<附件ID>/<文件名>。需要交付文件时，将成品复制到 {workspace.out}/ 顶层，用 [下载](outputs/文件名) 引用。不要输出临时路径。"
                 client = Conversation(launch, directory, check, trace, delta, usage)
                 try:
                     await client.send(

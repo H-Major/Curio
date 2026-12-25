@@ -602,6 +602,7 @@ def check_child_prompt(d, r, provider, budget, native=None):
 
 def check_materials(provider, model, materials, images=None, *, search=False):
     """Check model formats at admission, then the actual image plan at dispatch."""
+    materials = {i: m for i, m in materials.items() if not m.get("generated")}
     if not materials:
         return
     files = provider.caps.get("files") or {}
@@ -811,6 +812,8 @@ def finish(d, r):
         require(d.get("branches", b)["active_tip_id"] == r["previous_tip"])
         v = r["planned_id"]
         version(d, r["message_id"], v, r["partial_text"])
+        if files := r.get("_files"):
+            files.save(d, v)
         d.update("branches", b, active_tip_id=v, updated_at=now())
         d.execute(
             "update sessions set path_tip_id=?,last_remaining_percent=? where branch_id=? and state='active'",

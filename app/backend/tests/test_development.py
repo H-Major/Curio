@@ -219,10 +219,13 @@ for line in sys.stdin:
         send(id=q["id"],result={"sessionId":"test","configOptions":[{"id":"model","currentValue":"chosen"}]})
     elif method=="session/prompt":
         turn=q["id"]
+        prompt=q["params"]["prompt"][0]["text"]
+        outputs=prompt.split("将成品复制到 ")[-1].split("/ 顶层")[0]
         send(id="tool",method="session/request_permission",params=dict(sessionId="test",toolCall={"title":"write marker"},options=[{"name":"Approve","optionId":"yes"}]))
     elif q.get("id")=="tool":
         assert q["result"]["outcome"]["optionId"]=="yes"
         open("marker","w").write("ok")
+        open(os.path.join(outputs,"report.txt"),"w").write("v1")
         send(method="session/update",params=dict(sessionId="test",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text="done"))))
         send(id=turn,result={"stopReason":"end_turn"})
 """
@@ -288,7 +291,15 @@ async def test_native_question_and_approval(tmp_path, monkeypatch):
         result = await admin.get("/runs/" + run)
         assert result["status"] == "completed", result
         assert (root / "marker").read_text() == "ok"
-        assert (await admin.get("/branches/" + b))["next_model"] == "@native"
+        detail = await admin.get("/branches/" + b)
+        assert detail["next_model"] == "@native"
+        (file,) = detail["turns"][0]["answer_versions"][0]["answer_files"]
+        (root / "report.txt").write_text("v2")
+        saved = await admin.send(
+            "GET",
+            f"/branches/{b}/attachments/{file['attachment_id']}/content?download=true",
+        )
+        assert saved.content == b"v1"
         stored = await admin.jobs.db.read(
             lambda d: d.value(
                 "select execution_json from requests where result_id=?", run

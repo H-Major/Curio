@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import os
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
+import answer_files
 from db import finish_io, require
 
 from ..contract import Image
-from . import ipc
+from . import ipc, public_web
 from .host import PYTHON, environment, kill, trusted_file
 from .launch import command
 from .resources import groups_available
@@ -56,15 +57,29 @@ async def stop(child):
 async def compute(language, inputs, group, check):
     plan = image(language)
     child: asyncio.subprocess.Process | None = None
+    stack = AsyncExitStack()
     try:
-        # Data is copied into a read-only anonymous file by bwrap. Nothing
-        # from the model becomes a host path, process argument or log entry.
+        workspace = answer_files.current.get()
+        web = None
+        if workspace and workspace.base and workspace.private:
+            await workspace.stage_inputs()
+            web = await stack.enter_async_context(public_web.bridge(check))
+            require(web is not None, UNAVAILABLE, 503)
+        # Parser results use a read-only anonymous file. Only service-owned
+        # directories can be mounted as a writable working area.
         with os.fdopen(os.memfd_create("input"), "w+b") as source:
             source.write(inputs)
             source.seek(0)
             unit = ipc.scope_name()
             cmd = command(
-                plan, {}, unit, False, group, compute=(language, source.fileno())
+                plan,
+                {},
+                unit,
+                False,
+                group,
+                compute=(language, source.fileno()),
+                workspace=workspace if web else None,
+                web=web,
             )
 
             async def spawn():
@@ -101,5 +116,8 @@ async def compute(language, inputs, group, check):
         )
         yield child
     finally:
-        if child:
-            await finish_io(asyncio.create_task(stop(child)))
+        try:
+            if child:
+                await finish_io(asyncio.create_task(stop(child)))
+        finally:
+            await finish_io(asyncio.create_task(stack.aclose()))

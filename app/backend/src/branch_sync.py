@@ -126,6 +126,7 @@ def project(d, jobs, scope, old, mode, at):
     fields.update(
         total_turns=len(selected), first_question_version_id=next(iter(selected), None)
     )
+    path.load_outputs([selected[q][1] for q, _ in page if selected[q][1]])
     files = records.batch_question_files(d, [q for q, _ in page])
     result = {
         "head": fields,

@@ -29,6 +29,7 @@ ISOLATION = "OPENCODE_ISOLATION"
 UNAVAILABLE = "OPENCODE_UNAVAILABLE"
 SEARCH = "websearch"
 READER = "curio_read_attachment"
+WORK_TOOLS = frozenset({"read", "write", "edit", "glob", "grep", "apply_patch"})
 TOOL_PROFILES = {
     frozenset(): "plain",
     frozenset({SEARCH}): "search",
@@ -99,7 +100,9 @@ def configuration(
     require(
         tools in TOOL_PROFILES
         or native
-        and tools <= {READER, SEARCH, "runtime_execute_code", "runtime_delegate_task"},
+        and tools
+        <= WORK_TOOLS
+        | {READER, SEARCH, "runtime_execute_code", "runtime_delegate_task"},
         ISOLATION,
         503,
     )
@@ -109,6 +112,8 @@ def configuration(
     system = (
         "You are Curio's conversational assistant. Respond in the user's language. "
     )
+    if "runtime_execute_code" in tools:
+        system += "Use runtime_execute_code for scripts and files. "
     if READER in tools:
         system += (
             "Use curio_read_attachment for read_attachment requests, only with the "
@@ -130,7 +135,7 @@ def configuration(
             )
     elif READER in tools:
         system += "Web search is unavailable in this session."
-    else:
+    elif not tools:
         system += "No tools or live web access are available."
     config: dict = {
         "default_agent": "curio",
@@ -166,6 +171,11 @@ def configuration(
         config.pop("default_agent")
         config["agents"].pop("curio")
     for tool in sorted(tools):
+        if tool in WORK_TOOLS:
+            config["policies"].append(
+                {"action": "tool.use", "resource": f"{tool}:*", "effect": "allow"}
+            )
+            continue
         config["policies"].extend(
             [
                 {"action": "tool.use", "resource": f"{tool}:*", "effect": "allow"},

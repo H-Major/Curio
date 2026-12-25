@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 from sqlalchemy.exc import SQLAlchemyError
 
+import answer_files
 import lifecycle
 from contracts import PersonalSettingsV2, Preferences0013, SummaryConfig, TitleConfig
 from db import Fault, Query, canonical_id, migrate, require, uid
@@ -262,7 +263,7 @@ def _digest(
                 ).encode()
             )
             count = 1
-            if dirs := bindings.restore_entries(d):
+            if dirs := bindings.restore_entries(d) | answer_files.restore_entries(d):
                 digest.update(json.dumps(dirs, sort_keys=True).encode())
                 count += len(dirs)
         elif table != "catalog_commands" or not restore:
@@ -326,7 +327,7 @@ def _clean(d: Query, *, restore: bool, snapshot: bool):
     from commands import recover
 
     prefs = _preferences(d)
-    directories = bindings.restore_entries(d)
+    directories = bindings.restore_entries(d) | answer_files.restore_entries(d)
     d.execute("DELETE FROM settings")
     for key, raw in directories.items():
         d.insert("settings", key=key, value_json=raw)

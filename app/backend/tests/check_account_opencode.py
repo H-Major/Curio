@@ -246,7 +246,12 @@ async def test_fork_at_older_answer(tmp_path, monkeypatch):
             assert header.get("authorization") == "Bearer " + actor.key
             assert actor.key not in json.dumps(data)
             tools = {t["function"]["name"] for t in data.get("tools", [])}
-            assert tools <= {"runtime_delegate_task", "runtime_execute_code"}
+            from opencode.runtime import WORK_TOOLS
+
+            assert tools <= WORK_TOOLS | {
+                "runtime_delegate_task",
+                "runtime_execute_code",
+            }
             self.requests.append((actor.text, data))
             return completion(data["model"], actor.text)
 
@@ -303,3 +308,54 @@ async def test_fork_at_older_answer(tmp_path, monkeypatch):
         assert inputs[0] == inputs[1][:1] and inputs[1][:2] == inputs[2][:2]
         assert "PROMPT-first" in inputs[0][0] and "second" in inputs[1][-1]
         assert "child" in inputs[2][-1] and "second" not in str(inputs[2])
+
+
+async def test_answer_workspace_delivery(tmp_path, monkeypatch):
+    """NH-01: real account, OpenCode, private Python, simulated upstream."""
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
+
+    class Delivery(Fixture):
+        def inference(self, actor, ctx, header, data):
+            assert header.get("authorization") == "Bearer " + actor.key
+            assert actor.key not in json.dumps(data)
+            assert "opencode_worktree_remove" not in {
+                t["function"]["name"] for t in data["tools"]
+            }
+            self.requests.append(data)
+            if len(self.requests) == 1:
+                return completion(
+                    data["model"],
+                    tool=("write", {"path": "/work/marker.txt", "content": "created"}),
+                )
+            if len(self.requests) == 2:
+                return completion(
+                    data["model"],
+                    tool=(
+                        "runtime_execute_code",
+                        {
+                            "runtime": "python",
+                            "code": "from pathlib import Path\nPath('/outputs/table.csv').write_text('x,y\\n2,3')\nprint(Path('/work/marker.txt').read_text())",
+                        },
+                    ),
+                )
+            assert "created" in json.dumps(data["messages"][-1])
+            return completion(data["model"], "[下载](outputs/table.csv)")
+
+    service = Delivery()
+    monkeypatch.setattr(egress, "exchange", service.exchange)
+    async with accounts(tmp_path, members=1) as (admin, user):
+        await enable(admin)
+        _, choice = await connect(user, service, "answer")
+        run = await done(user, await ask(user, choice, "deliver"))
+        assert run["status"] == "completed", run.get("error")
+        path = "/branches/" + run["branch_id"]
+        branch = await user.get(path)
+        (file,) = branch["turns"][0]["answer_versions"][0]["answer_files"]
+        download = await user.send(
+            "GET",
+            path + "/attachments/" + file["attachment_id"] + "/content?download=true",
+        )
+        assert download.content == b"x,y\n2,3"
+        assert len(service.requests) == 3

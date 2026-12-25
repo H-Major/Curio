@@ -83,6 +83,48 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     return { wrapper, host, router };
   }
 
+  it('downloads only the generated attachment bound to the displayed answer (NH-03)', async () => {
+    const tree = useTreeStore();
+    const [entry] = await tree.fetchTrees();
+    const id = entry.root_branch_id;
+    const last = mock.state.branches[id].turns.at(-1)!;
+    const version = mock.state.versions[last.active_answer_version_id!];
+    const file = {
+      attachment_id: 'output-a', name: '报告.csv', extension: 'csv',
+      media_type: 'text/csv', availability: 'available' as const, size_bytes: 3, preview_kind: 'text' as const,
+    };
+    mock.state.attachments[file.attachment_id] = { ...file, blob_id: 'a', created_at: version.created_at };
+    mock.state.blobs.a = { id: 'a', size_bytes: 3, availability: 'available', media_type: 'text/csv', text_content: 'xyz' };
+    version.answer_files = [file];
+    version.raw_text = '[获取报告](outputs/报告.csv)';
+    await tree.loadTree(entry.id);
+    const { wrapper, host } = await mountWorkspace(entry.id, id, true);
+    const read = vi.spyOn(mock.api, 'getAttachmentContent');
+    const original = URL.createObjectURL;
+    URL.createObjectURL = () => "blob:output";
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await waitUntil(() => wrapper.find('[data-download-id="output-a"]').exists());
+      expect(read).not.toHaveBeenCalled();
+      await wrapper.get('[data-download-id="output-a"]').trigger('click');
+      await flushPromises();
+      expect(read).toHaveBeenCalledWith(id, 'output-a', { version_id: version.id }, expect.anything(), true);
+      expect(save).toHaveBeenCalledOnce();
+      await waitUntil(() => wrapper.find('a[href^="#ct-output/"]').exists());
+      await wrapper.get('a[href^="#ct-output/"]').trigger('click');
+      await flushPromises();
+      expect(save).toHaveBeenCalledTimes(2);
+      const list = await mock.api.getBranchAttachments(id);
+      expect(list.items.find((item) => item.attachment_id === 'output-a')?.origin).toBe('generated');
+    } finally {
+      URL.createObjectURL = original;
+      save.mockRestore();
+      read.mockRestore();
+      wrapper.unmount();
+      host.remove();
+    }
+  });
+
   it('isolates dual-layer left/right drop zones, drafts, and materials drawer without merging permissions (FE-FP-01/12)', async () => {
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();

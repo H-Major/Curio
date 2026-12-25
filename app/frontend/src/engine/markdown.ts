@@ -113,6 +113,10 @@ function createMarkdownParser(): MarkdownIt {
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const href = token.attrGet('href') ?? '';
+    if (href.startsWith('outputs/')) {
+      token.attrSet('href', '#ct-output/' + href.slice(8));
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    }
     if (href.trim().startsWith('#ct-file/')) {
       const parsed = parseAttachmentCitationHref(href);
       if (parsed) {

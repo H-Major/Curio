@@ -50,6 +50,7 @@ _QUERY = {
     "/branches/{id}/attachments/{attachment_id}/content": {
         "version_id",
         "fork_version_id",
+        "download",
         "draft_id",
     },
     "/trees/{id}/impact": {"action"},

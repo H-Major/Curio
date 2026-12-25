@@ -2,6 +2,7 @@
 
 from pydantic import ValidationError
 
+import answer_files
 from db import Fault, require
 from harness_plugins import activity as clock
 
@@ -72,7 +73,7 @@ class Answer:
     def check(self):
         if self._run and self._run.generation_error:
             raise Fault(self._run.generation_error, 503)
-        require(self.nonempty, "EMPTY_RESPONSE", 503)
+        require(self.nonempty or answer_files.awaiting_files(), "EMPTY_RESPONSE", 503)
 
 
 # These fields describe telemetry or presentation only. Strip them at the

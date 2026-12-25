@@ -4,6 +4,7 @@ import asyncio
 from contextvars import Context
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import Header, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
@@ -388,6 +389,7 @@ def register(router, jobs):
     async def attachment_content_route(
         id: str,
         attachment_id: str,
+        download: bool = False,
         version_id: str | None = Query(default=None),
         fork_version_id: str | None = Query(default=None),
         draft_id: str | None = Query(default=None),
@@ -397,6 +399,7 @@ def register(router, jobs):
                 d,
                 id,
                 attachment_id,
+                download=download,
                 version_id=version_id,
                 fork_version_id=fork_version_id,
                 draft_id=draft_id,
@@ -436,9 +439,13 @@ def register(router, jobs):
             blob_id,
             body_stream(),
             status_code=200,
-            media_type=content_type,
+            media_type="application/octet-stream" if download else content_type,
             headers={
-                "Content-Disposition": "inline",
+                "Content-Length": str(meta["size_bytes"]),
+                "Content-Disposition": "attachment; filename*=UTF-8''"
+                + quote(meta["name"], safe="")
+                if download
+                else "inline",
                 "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "private, no-store",
                 "Cross-Origin-Resource-Policy": "same-origin",

@@ -69,6 +69,8 @@ def format_materials_block(
         focus_tag = " · 本轮重点" if aid in focus_set else ""
         if avail != "available":
             channel = "原件缺失（不可读取）"
+        elif item.get("origin") == "generated" and ext == "zip":
+            channel = "先前交付的压缩包，不自动解压"
         elif aid in native_set:
             channel = "已随本轮消息原生图片输入" + (
                 "（亦支持 read_attachment ocr=true）" if ocr_ready else ""
