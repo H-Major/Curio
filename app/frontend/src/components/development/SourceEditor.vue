@@ -262,7 +262,7 @@ function reconcile(load: boolean) {
           <div v-if="conflict" class="mb-2 text-xs">
             <p>磁盘上的最新内容</p>
             <pre
-              class="my-1 max-h-36 overflow-auto bg-[var(--bg-subtle)] p-2 max-[960px]:whitespace-break-spaces max-[960px]:wrap-anywhere"
+              class="my-1 max-h-36 overflow-auto whitespace-break-spaces wrap-anywhere bg-[var(--bg-subtle)] p-2"
               >{{ conflict.text }}</pre>
             <Button size="xs" variant="outline" @click="reconcile(true)">载入磁盘版本</Button>
             <Button size="xs" variant="outline" @click="reconcile(false)"
@@ -275,7 +275,7 @@ function reconcile(load: boolean) {
             spellcheck="false"
             autocorrect="off"
             autocapitalize="off"
-            :wrap="isMobile ? 'soft' : 'off'"
+            wrap="soft"
             class="min-h-0 w-full flex-1 resize-none rounded-lg bg-[var(--bg-canvas)] p-3 font-mono text-base leading-6 outline-none focus:ring-1 focus:ring-[var(--accent-primary)] sm:text-sm"
             @input="!saving && cancel()"
             @keydown.ctrl.s.prevent="save"

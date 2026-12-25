@@ -152,10 +152,10 @@ it('DEV-12 checks the created folder without submitting mkdir again', async () =
   expect(view.find('[role=alert]').exists()).toBe(false);
 });
 
-it('DEV-12 preserves a mobile edit while checking an uncertain save and never resends it', async ({
+it('DEV-12 preserves edits with soft wrapping on mobile and desktop while checking an uncertain save', async ({
   onTestFinished,
 }) => {
-  vi.stubGlobal('innerWidth', 390);
+  vi.stubGlobal('innerWidth', 1280);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
@@ -188,6 +188,10 @@ it('DEV-12 preserves a mobile edit while checking an uncertain save and never re
   await view.get('ul button').trigger('click');
   await flushPromises();
   const input = view.get('textarea');
+  expect(input.element.wrap).toBe('soft');
+  vi.stubGlobal('innerWidth', 390);
+  window.dispatchEvent(new Event('resize'));
+  await flushPromises();
   expect(input.element.wrap).toBe('soft');
   await input.setValue(edited);
   await input.trigger('keydown', { key: 's', ctrlKey: true });
