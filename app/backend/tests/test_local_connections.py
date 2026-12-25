@@ -462,6 +462,7 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert key not in str(listing) and listing["items"][0]["state"] == "ready", (
             listing
         )
+        assert listing["items"][0]["alias"] == "gateway"
         cid = listing["items"][0]["id"]
         assert not store.list(h).connections and not await opencode_options(user)
         caps = next(

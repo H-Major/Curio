@@ -992,7 +992,7 @@ it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Goo
   await openPanel();
   send.mockResolvedValueOnce(Response.json(mode)).mockResolvedValueOnce(
     Response.json({
-      items: [{ id: crypto.randomUUID(), alias: '原生 · Google 订阅', state: 'ready', models: 2 }],
+      items: [{ id: crypto.randomUUID(), alias: 'Google 订阅', state: 'ready', models: 2 }],
       unsupported: 0,
       program_changed: false,
       components: [],
@@ -1000,7 +1000,7 @@ it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Goo
     }),
   );
   await click('刷新来源');
-  expect(panel().text()).toContain('原生 · Google 订阅');
+  expect(panel().text()).toContain('Google 订阅');
   expect(panel().text()).toContain('2 个模型');
   expect(panel().text()).not.toContain('暂不支持');
   await click('添加连接');

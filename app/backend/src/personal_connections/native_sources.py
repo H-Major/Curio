@@ -55,7 +55,6 @@ class Candidate:
         item = NativeConnection(
             **{
                 **p.model_dump(),
-                "alias": ("原生 · " + p.alias)[:128],
                 "identity": identity,
                 "connection_id": cid,
                 "enabled": p.purpose != "oauth" or bool(identity),
