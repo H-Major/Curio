@@ -25,13 +25,17 @@ const devices = [
             <span class="rail-item active" />
             <span class="rail-item short" />
           </div>
+          <div class="rail-footer">
+            <span class="avatar" />
+            <span class="rail-user" />
+          </div>
         </div>
 
         <div class="main">
           <div class="topbar">
             <span class="crumb" />
             <span class="crumb current" />
-            <span class="view-dot" />
+            <span class="view-pill" />
           </div>
 
           <div class="panes">
@@ -39,21 +43,30 @@ const devices = [
               <span class="bubble w-1/2" />
               <div class="lines">
                 <span class="line w-11/12" />
-                <span class="line w-4/5"><i class="anchor" /></span>
+                <div class="anchor-row">
+                  <span class="seg seg-start" />
+                  <span class="seg seg-anchor" />
+                  <span class="seg seg-end" />
+                </div>
               </div>
               <div class="composer">
+                <span class="composer-dot" />
                 <span class="send muted" />
               </div>
             </div>
 
             <div class="pane">
-              <span class="quote" />
+              <div class="quote">
+                <span class="quote-tick" />
+                <span class="quote-bar" />
+              </div>
               <span class="bubble w-3/5" />
               <div class="lines">
                 <span class="line w-11/12" />
                 <span class="line w-3/4" />
               </div>
               <div class="composer">
+                <span class="composer-dot" />
                 <span class="send" />
               </div>
             </div>
@@ -68,13 +81,17 @@ const devices = [
           <span class="crumb current" />
         </div>
         <div class="phone-body">
-          <span class="quote" />
+          <div class="quote">
+            <span class="quote-tick" />
+            <span class="quote-bar" />
+          </div>
           <span class="bubble w-4/5" />
           <div class="lines">
             <span class="line w-full" />
             <span class="line w-4/5" />
           </div>
           <div class="composer compact">
+            <span class="composer-dot" />
             <span class="send" />
           </div>
         </div>
@@ -121,25 +138,29 @@ const devices = [
 .rail {
   display: flex;
   width: 21%;
+  min-width: 0;
   flex-shrink: 0;
   flex-direction: column;
   gap: 18px;
-  padding: 14px 10px;
+  padding: 14px 10px 12px;
   background: var(--bg-sidebar);
 }
 .brand {
   width: 46%;
   height: 8px;
+  flex-shrink: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--text-primary) 50%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 52%, transparent);
 }
 .rail-items {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 7px;
 }
 .rail-item {
   height: 16px;
+  flex-shrink: 0;
   border-radius: 5px;
   background: color-mix(in srgb, var(--text-muted) 15%, transparent);
 }
@@ -148,6 +169,28 @@ const devices = [
 }
 .rail-item.active {
   background: var(--accent-primary-soft);
+}
+.rail-footer {
+  margin-top: auto;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  padding-top: 8px;
+}
+.avatar {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 68%, transparent);
+  box-shadow: 0 0 0 2px var(--accent-primary-soft);
+}
+.rail-user {
+  width: 58%;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 26%, transparent);
 }
 .main {
   display: flex;
@@ -165,19 +208,21 @@ const devices = [
   border-bottom: 1px solid color-mix(in srgb, var(--border-default) 50%, transparent);
 }
 .crumb {
-  width: 38px;
+  width: 34px;
   height: 6px;
+  flex-shrink: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-muted) 26%, transparent);
 }
 .crumb.current {
-  width: 48px;
+  width: 44px;
   background: color-mix(in srgb, var(--text-primary) 42%, transparent);
 }
-.view-dot {
+.view-pill {
   margin-left: auto;
   width: 14px;
   height: 8px;
+  flex-shrink: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent-primary) 65%, transparent);
 }
@@ -200,56 +245,108 @@ const devices = [
 }
 .quote {
   align-self: flex-end;
-  width: 38%;
-  height: 7px;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  width: 46%;
+}
+.quote-tick {
+  width: 2px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+.quote-bar {
+  flex: 1;
+  height: 6px;
   border-radius: 999px;
   background: var(--accent-primary-soft);
-  border-left: 2px solid var(--accent-primary);
 }
 .bubble {
   align-self: flex-end;
   height: 18px;
+  flex-shrink: 0;
   border-radius: 999px;
   background: var(--bg-user-bubble);
 }
 .lines {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 .line {
-  position: relative;
+  display: block;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 24%, transparent);
+}
+.anchor-row {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  width: 82%;
+}
+.seg {
   display: block;
   height: 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-secondary) 24%, transparent);
 }
-.anchor {
-  position: absolute;
-  inset: -1px auto -1px 22%;
-  width: 34%;
+.seg-start {
+  width: 24%;
+}
+.seg-anchor {
+  position: relative;
+  width: 38%;
   border-radius: 3px;
   background: var(--accent-primary-soft);
-  border-bottom: 2px solid var(--accent-primary);
+}
+.seg-anchor::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+.seg-end {
+  flex: 1;
 }
 .composer {
   margin-top: auto;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 6px;
   height: 28px;
-  padding: 0 6px;
+  padding: 0 6px 0 8px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--border-default) 70%, transparent);
   background: var(--bg-surface);
 }
 .composer.compact {
   height: 24px;
-  padding: 0 5px;
+  padding: 0 5px 0 7px;
+}
+.composer-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
 }
 .send {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
   border-radius: 999px;
   background: var(--accent-primary);
 }
@@ -281,6 +378,7 @@ const devices = [
 .phone-topbar {
   display: flex;
   height: 26px;
+  flex-shrink: 0;
   align-items: center;
   gap: 7px;
   padding: 0 11px;
@@ -301,9 +399,13 @@ const devices = [
   gap: 11px;
   padding: 16px 11px 10px;
 }
+.phone .quote {
+  width: 58%;
+}
 .home {
   width: 34%;
   height: 3px;
+  flex-shrink: 0;
   margin: 0 auto 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-primary) 60%, transparent);
@@ -311,17 +413,51 @@ const devices = [
 @media (max-width: 560px) {
   .screens {
     grid-template-columns: minmax(0, 1fr) 98px;
-    gap: 16px;
+    gap: 14px;
   }
-  .source {
+  .desktop {
+    aspect-ratio: 4 / 3;
+  }
+  .source,
+  .crumb:not(.current) {
     display: none;
+  }
+  .topbar {
+    height: 26px;
+    padding: 0 10px;
   }
   .rail {
     width: 24%;
-    padding: 10px 7px;
+    gap: 10px;
+    padding: 10px 7px 9px;
+  }
+  .brand {
+    height: 7px;
+  }
+  .rail-items {
+    gap: 6px;
+  }
+  .rail-item {
+    height: 13px;
+  }
+  .avatar {
+    width: 13px;
+    height: 13px;
   }
   .pane {
-    padding: 14px 12px 10px;
+    gap: 8px;
+    padding: 12px 10px 9px;
+  }
+  .bubble {
+    height: 14px;
+  }
+  .composer {
+    height: 24px;
+    padding: 0 5px 0 7px;
+  }
+  .send {
+    width: 14px;
+    height: 14px;
   }
   .phone {
     width: 98px;
@@ -330,6 +466,19 @@ const devices = [
   .phone-body {
     padding: 10px 8px 8px;
     gap: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .screens {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .desktop {
+    aspect-ratio: 16 / 10;
+  }
+  .phone {
+    width: 128px;
+    border-radius: 24px;
   }
 }
 </style>
