@@ -15,6 +15,7 @@ const harness = computed(() =>
 );
 
 const open = ref(false);
+const pressed = ref(false);
 const panel = ref<InstanceType<typeof ComposerOptionsPanel>>();
 type Picker = Parameters<InstanceType<typeof ComposerOptionsPanel>['openPicker']>[0];
 let initialFocus: Picker | null = null;
@@ -41,10 +42,15 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
       <button
         type="button"
         data-testid="composer-harness"
+        :class="{ pressed }"
+        @pointerdown="pressed = !disabled && $event.button === 0"
+        @pointerup="pressed = false"
+        @pointercancel="pressed = false"
+        @pointerleave="pressed = false"
         :disabled="disabled"
         :aria-busy="!initialized"
         :aria-label="initialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
-        class="flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent min-[960px]:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors min-[960px]:hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] min-[960px]:focus-visible:border-[var(--accent-primary)] disabled:cursor-default min-[960px]:aria-expanded:bg-[var(--border-default)]"
+        class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent min-[960px]:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors min-[960px]:hover:bg-[var(--border-default)] min-[960px]:hover:text-[var(--text-primary)] min-[960px]:focus-visible:border-[var(--accent-primary)] disabled:cursor-default min-[960px]:aria-expanded:bg-[var(--border-default)]"
       >
         <HarnessIcon
           v-if="initialized && harnessId"
@@ -80,3 +86,26 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
     </PopoverPortal>
   </PopoverRoot>
 </template>
+
+<style scoped>
+@media (width < 960px) {
+  .harness-trigger.pressed:enabled {
+    color: var(--text-primary);
+  }
+
+  .harness-trigger[aria-expanded='true'] {
+    color: var(--accent-primary);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .harness-trigger > svg {
+      transition: transform 150ms ease-out;
+    }
+
+    .harness-trigger.pressed:enabled > svg {
+      transform: scale(0.85);
+      transition-duration: 80ms;
+    }
+  }
+}
+</style>
