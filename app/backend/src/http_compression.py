@@ -17,6 +17,7 @@ ROUTES = frozenset(
         "/trees/{id}",
         "/branches/{id}",
         "/branches/{id}/sync",
+        "/branches/{id}/switch-history",
         "/versions/{id}",
         "/runs/{id}",
     )

@@ -114,6 +114,7 @@ declare(
     Permission(Audience.OWNER, library=True, demo=True),
     "WS /ws",
     "GET /branches/{id}/sync",
+    "GET /branches/{id}/switch-history",
     "PATCH /settings",
     "POST /projects",
     "POST /trees",

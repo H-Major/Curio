@@ -4,15 +4,16 @@ import asyncio
 import hashlib
 import json
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass
+from itertools import islice
 from typing import Annotated, Literal
 
 from fastapi import Header, Query, Request
 
 import contracts as c
 import records
-from db import remote_request, require, uid
+from db import Fault, remote_request, require, uid
 
 PAGE_SIZE = 20
 ID_PATTERN = (
@@ -200,7 +201,114 @@ def compare(scope, old, page):
     return Baseline(scope, fields, rows), changes
 
 
+def inherited(d, child):
+    """Newest first, never follow a manual edge or the current parent tail."""
+    seen = {child["id"]}
+    while edge := d.value(
+        "SELECT message_version_id FROM anchors WHERE child_branch_id=? AND is_harness_switch=1",
+        child["id"],
+    ):
+        parent = child["parent_id"]
+        require(parent and parent not in seen, "NOT_FOUND", 404)
+        seen.add(parent)
+        path = records.PathView(d, parent)
+        require(
+            path.b["tree_id"] == child["tree_id"]
+            and edge in path.path
+            and path.b["harness_id"] != child["harness_id"],
+            "NOT_FOUND",
+            404,
+        )
+        end = path.path.index(edge) + 1
+        require(end % 2 == 0, "INVALID_ANCHOR", 422)
+        for pos in range(end - 2, -1, -2):
+            q, a = path.path[pos : pos + 2]
+            run = path.attempts.get(a)
+            require(
+                run
+                and records.visible(run) == "completed"
+                and run["question_version_id"] == q
+                and run["answer_version_id"] == a,
+                "INVALID_ANCHOR",
+                422,
+            )
+            yield path, q, a, pos == 0
+        child = path.b
+
+
+def switch_page(d, branch, library, before, after, at):
+    child = d.get("branches", branch)
+    tree = records.require_tree(d, child["tree_id"])
+    rows = inherited(d, child)
+    cursor = before or after or at
+    newer = deque(maxlen=PAGE_SIZE + 1)
+    if cursor:
+        for row in rows:
+            if row[1] == cursor:
+                break
+            newer.append(row)
+        else:
+            raise Fault("NOT_FOUND", 404)
+    if after:
+        page = list(newer)[-PAGE_SIZE:]
+        has_before, has_after = True, len(newer) > PAGE_SIZE
+    else:
+        page = [row] if at else []
+        page.extend(islice(rows, PAGE_SIZE + 1 - len(page)))
+        require(cursor or page, "NOT_FOUND", 404)
+        has_before, has_after = len(page) > PAGE_SIZE, bool(before or newer)
+        page = page[:PAGE_SIZE]
+    files = records.batch_question_files(d, [q for _, q, _, _ in page])
+    outputs = {}
+    for path, _, a, _ in page:
+        outputs.setdefault(path, []).append(a)
+    for path, versions in outputs.items():
+        path.load_outputs(versions)
+    items = []
+    for path, q, a, first in reversed(page):
+        question = path.versions[q]
+        items.append(
+            {
+                "branch_id": path.b["id"],
+                "harness_id": path.b["harness_id"],
+                "question_message_id": question["message_id"],
+                "question_version_id": q,
+                "question_created_at": question["created_at"],
+                "question_text": question["body"],
+                "question_files": files[q],
+                "answer": dict(path.detail(a), anchors=[]),
+                "source": path.branch_fields()["source"] if first else None,
+            }
+        )
+    return {
+        "branch_id": branch,
+        "library_id": library,
+        "revision": tree["revision"],
+        "items": items,
+        "has_before": has_before,
+        "has_after": has_after,
+    }
+
+
 def register(router, jobs, index: Index):
+    @router.get("/branches/{id}/switch-history", response_model=c.SwitchPage)
+    async def switch_history(
+        id: str,
+        request: Request,
+        library: Annotated[str, Header(alias="X-Library-Id", min_length=1)],
+        before: Annotated[str | None, Query(min_length=1)] = None,
+        after: Annotated[str | None, Query(min_length=1)] = None,
+        at: Annotated[str | None, Query(min_length=1)] = None,
+    ):
+        params = request.query_params
+        require(
+            len(params.multi_items()) <= 1
+            and params.keys() <= {"before", "after", "at"},
+            "VALIDATION_ERROR",
+            422,
+        )
+        return await jobs.db.read(switch_page, id, library, before, after, at)
+
     @router.get(
         "/branches/{id}/sync",
         response_model=c.BranchSyncResponse | c.BranchActivityResponse,

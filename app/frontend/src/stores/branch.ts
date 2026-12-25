@@ -7,6 +7,8 @@ import { hasPreviewEnds, turnCount } from '@/engine/branchSync';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useSessionOpening } from '@/composables/useSessionOpening';
 import { useQuestionDraftSync } from '@/composables/useQuestionDraftSync';
+import { useSwitchHistory } from '@/composables/useSwitchHistory';
+import { useHarnessSwitch } from '@/composables/useHarnessSwitch';
 import { useChildDrafts } from '@/composables/useChildDrafts';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
@@ -226,6 +228,8 @@ export const useBranchStore = defineStore('branch', () => {
     slot.question = text;
     draftByBranch.value[branchId] = text;
     if (changed) {
+      if (!text.trim() && !slot.uploads.length && !slot.focusAttachmentIds.length)
+        slot.target = undefined;
       slot.hasUnsyncedText = true;
       if (slot.conflict === undefined) slot.syncError = null;
       if (branchActionError.value[branchId]) {
@@ -538,6 +542,7 @@ export const useBranchStore = defineStore('branch', () => {
   const actions = useBranchCommands({
     detail: (id) => branchesById.value[id],
     blocked: (id) =>
+      !!switches.switching.value[id] ||
       !!historicalViewByBranch.value[id]?.is_historical ||
       versions.versionBusy(id) ||
       !!useRunStore().knownDeletedBranchIds[id] ||
@@ -561,6 +566,7 @@ export const useBranchStore = defineStore('branch', () => {
     subscribe: syncActiveSubscriptions,
   });
   const { submittingByBranch, retryingByBranch } = actions;
+  const switches = useHarnessSwitch(submittingByBranch, refreshBranchIfLoaded, () => device.live());
   const draftSync = useQuestionDraftSync(
     questionDraftsByBranch,
     draftByBranch,
@@ -764,7 +770,7 @@ export const useBranchStore = defineStore('branch', () => {
     const { accepted, rejected } = validateCandidateFiles(
       files,
       activeCount,
-      settingsStore.harness(combo(branchId).harnessId)?.files ?? null,
+      settingsStore.harness(slot.target?.harnessId ?? combo(branchId).harnessId)?.files ?? null,
     );
 
     if (accepted.length > 0) {
@@ -791,7 +797,15 @@ export const useBranchStore = defineStore('branch', () => {
         uploadId,
         file,
         getUploadsList: () => (live() ? slot.uploads : []),
-        ensureDraft: () => ensureQuestionServerDraft(branchId),
+        ensureDraft: async () => {
+          if (slot.target || slot.savedTarget) {
+            slot.hasUnsyncedText = true;
+            await flushQuestionDraftSync(branchId);
+            if (!live() || slot.hasUnsyncedText || slot.conflict !== undefined)
+              throw new Error(slot.syncError || '请等待草稿保存');
+          }
+          return ensureQuestionServerDraft(branchId);
+        },
         updateDraftRevision: (rev) => {
           if (live() && rev !== null && rev > slot.draftRevision) slot.draftRevision = rev;
         },
@@ -835,6 +849,8 @@ export const useBranchStore = defineStore('branch', () => {
       );
     }
 
+    if (!slot.question.trim() && !slot.uploads.length && !slot.focusAttachmentIds.length && slot.target)
+      setDraftTarget(branchId);
     if (slot.draftId && target && target.state !== 'queued_local') {
       try {
         const res = await getApiClient().deleteDraftUpload(slot.draftId, uploadId);
@@ -871,6 +887,8 @@ export const useBranchStore = defineStore('branch', () => {
     } else {
       slot.focusAttachmentIds = [...slot.focusAttachmentIds, attachmentId];
     }
+    if (!slot.question.trim() && !slot.uploads.length && !slot.focusAttachmentIds.length)
+      slot.target = undefined;
     slot.hasUnsyncedFocus = true;
     scheduleQuestionDraftPatch(branchId, true);
     return !exists;
@@ -1072,6 +1090,8 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
+  const inherited = useSwitchHistory(branchesById, readFailure);
+
   function publish(detail: BranchDetail, reset = false) {
     const id = detail.id;
     const prior = branchesById.value[id];
@@ -1093,6 +1113,7 @@ export const useBranchStore = defineStore('branch', () => {
     ) {
       versions.invalidate(id);
     }
+    inherited.seed(detail);
     branchesById.value[id] = detail;
     delete previewsById.value[id];
     if (detail.active_run) useRunStore().applyRunSnapshot(detail.active_run);
@@ -1132,10 +1153,14 @@ export const useBranchStore = defineStore('branch', () => {
         if (detail.id !== branchId) throw new Error('对话加载异常，请重新加载');
         if (!incremental) publish(detail);
         actions.restore(branchId);
+        void switches.run(detail);
         const shown = historicalViewByBranch.value[branchId];
         if (shown?.is_historical) versions.revalidate(branchId, shown);
         // Never reuse an older draft read across a write or subscription boundary.
-        void loadBranchDrafts(branchId, true, staged?.drafts(), draftsEmpty);
+        void loadBranchDrafts(branchId, true, staged?.drafts(), draftsEmpty).then(read => {
+          const lock = read.questionDraft?.preparing_request_id;
+          if (lock && read.status === 'ready' && valid()) void switches.run(detail, undefined, lock);
+        });
         return branchesById.value[branchId] ?? detail;
       })
       .catch((error) => {
@@ -1382,9 +1407,19 @@ export const useBranchStore = defineStore('branch', () => {
     }
   }
 
+  function setDraftTarget(id:string, target?: QuestionDraftSlot['target']) {
+    if (!device.live() || submittingByBranch.value[id] === 'sending') return;
+    const slot = ensureQuestionSlot(id);
+    slot.target = target;
+    slot.hasUnsyncedText = true;
+    clearModelRecoveryBanner(id);
+    branchActionError.value[id] = null;
+    scheduleQuestionDraftPatch(id);
+  }
+
   async function submitQuestion(id: string): Promise<void> {
     const branch = branchesById.value[id];
-    if (!branch || actions.commands.value[id]) return;
+    if (!branch || actions.commands.value[id] || switches.switching.value[id]) return;
     const slot = ensureQuestionSlot(id);
     const question = slot.question.trim();
     if (
@@ -1394,7 +1429,9 @@ export const useBranchStore = defineStore('branch', () => {
       slot.uploads.some((u) => u.state !== 'ready' || !u.attachment)
     )
       return;
-    const choice = combo(id);
+    const runs = useRunStore();
+    if (runs.stoppingRun(id) || runs.getActiveRunForBranch(id) || historicalViewByBranch.value[id]?.is_historical) return;
+    const choice = slot.target ?? combo(id);
     useSettingsStore().validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
       ...useProjectStore().developmentTarget(),
@@ -1409,7 +1446,7 @@ export const useBranchStore = defineStore('branch', () => {
     const focus = [...slot.focusAttachmentIds];
     const files = slot.uploads.map((u) => u.attachment!.attachment_id);
     branchActionError.value[id] = modelRecoveryBanner.value = null;
-    await actions.question(id, question, async () => {
+    const prepare = async () => {
       await flushQuestionDraftSync(id);
       if (
         slot !== questionDraftsByBranch.value[id] ||
@@ -1448,8 +1485,9 @@ export const useBranchStore = defineStore('branch', () => {
         });
       }
       if (
-        ((body.harness_id !== combo(id).harnessId ||
-          body.model !== combo(id).model || body.effort !== combo(id).effort)) ||
+        body.harness_id !== (slot.target ?? combo(id)).harnessId ||
+        body.model !== (slot.target ?? combo(id)).model ||
+        body.effort !== (slot.target ?? combo(id)).effort ||
         body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
         loadErrors.value[id] ||
         historicalViewByBranch.value[id]?.is_historical ||
@@ -1459,7 +1497,28 @@ export const useBranchStore = defineStore('branch', () => {
         throw new Error('对话刚发生变化，请确认后再发送');
       }
       return body;
+    };
+    if (!slot.target) return actions.question(id, question, prepare);
+    const tip = branch.current_tip_version_id;
+    if (!tip) throw new Error('当前对话还没有已完成的回答。可重新发送原问题或新建聊天。');
+    const revision = branch.revision;
+    const result = await switches.run(branch, async () => {
+      const { tip_version_id, ...payload } = await prepare();
+      if (
+        !payload.draft_id ||
+        tip_version_id !== tip ||
+        branchesById.value[id]?.revision !== revision
+      )
+        throw new Error('对话或草稿刚发生变化，请确认后再发送');
+      return {
+        ...payload,
+        question: slot.question,
+        origin: 'harness_switch',
+        revision,
+        anchor: { kind: 'answer', message_version_id: tip },
+      };
     });
+    if (result?.body && questionDraftsByBranch.value[id] === slot) acceptQuestion(id, body);
   }
 
   async function regenerateTurn(
@@ -1512,6 +1571,8 @@ export const useBranchStore = defineStore('branch', () => {
       nextSnapshot(id);
       snapshots.delete(id);
       pages.clear(id);
+      switches.clear(id);
+      inherited.clear(id);
       delete loadErrors.value[id];
       inflightPreviewRequests.delete(id);
       const slot = questionDraftsByBranch.value[id];
@@ -1566,6 +1627,9 @@ export const useBranchStore = defineStore('branch', () => {
     }
     snapshots.clear();
     pages.clear();
+    inherited.clear();
+    for (const id of Object.keys(switches.switching.value)) switches.clear(id);
+    switches.created.value = undefined;
     loadErrors.value = {};
     openings.removeSessions();
     children.removeParents();
@@ -1707,6 +1771,14 @@ export const useBranchStore = defineStore('branch', () => {
     saveCombo,
     canChooseHarness,
     submitQuestion,
+    setDraftTarget,
+    switching: switches.switching,
+    switchCreated: switches.created,
+    switchHistory: inherited.history,
+    loadSwitchHistory: inherited.load,
+    switchPositions: inherited.positions,
+    switchVisit: switches.visit,
+    cancelSwitch: switches.cancelSwitch,
     regenerateTurn,
     retryRun,
     flushTreeDrafts,

@@ -284,11 +284,13 @@ watch(
   ({ treeId, branchId, draft }, prev) => {
     // 首问创建成功时，左栏仍是原来的来源面板，不重新滚动定位。
     const created = branchStore.childCreated;
+    const switched = !draft && branchStore.switchCreated?.branchId === branchId &&
+      branchStore.switchCreated.visit + 1 === branchStore.switchVisit;
     autoLocatedLeftForVisit.value =
       isDualActive.value &&
       !draft &&
-      created?.branchId === branchId &&
-      prev?.draft?.requestId === created.requestId;
+      (switched || (created?.branchId === branchId &&
+      prev?.draft?.requestId === created.requestId));
     leftLocateRequestSeq += 1;
 
     // 层级深度变化时（切向父/祖或子/后代），在 DOM 更新前抓取旧窗口快照并触发 GPU 推挤过渡
@@ -306,7 +308,7 @@ watch(
       activeSlideTransition?.cancel();
       activeSlideTransition = null;
 
-      if (direction !== 'none' && workspaceStageRef.value && splitContainerRef.value) {
+      if (!switched && direction !== 'none' && workspaceStageRef.value && splitContainerRef.value) {
         const wasDual =
           viewMode.value === 'dual' &&
           !isMobile.value &&
@@ -390,6 +392,17 @@ function handleUpdateViewMode(mode: WorkspaceViewMode) {
     pushToast('已开启双栏对照：当前是主对话，进入任意分支后左侧会自动显示上级对话', {
       variant: 'info',
     });
+  }
+}
+
+async function openSource(branchId:string, version:string) {
+  const target = { name:'branch',params:{treeId:props.treeId,branchId} };
+  const current = () => router.currentRoute.value.params.branchId === branchId;
+  try {
+    await (navigation ? navigation.go(target) : router.push(target));
+    if (current()) await branchStore.openVersionView(version, undefined, {branchId,targetPane:'primary',current});
+  } catch (error) {
+    if (current()) pushToast(error instanceof Error ? error.message : '原对话定位失败', { variant: 'danger' });
   }
 }
 
@@ -555,7 +568,7 @@ onBeforeUnmount(() => {
                 :branch-id="parentBranchId"
                 role="parent"
                 :load-error="parentLoadError"
-                @jump-child="navigateBranch"
+                @jump-child="navigateBranch" @open-source="openSource"
                 @open-anchor-popover="anchorPopover = $event"
                 @branch-source="handleBranchSource"
                 @reload="loadParentBranch($event, true)"
@@ -597,7 +610,7 @@ onBeforeUnmount(() => {
             :branch-id="branchId"
             :role="isDualActive ? 'current' : 'single'"
             :load-error="loadError"
-            @jump-child="navigateBranch"
+            @jump-child="navigateBranch" @open-source="openSource"
             @open-anchor-popover="anchorPopover = $event"
             @branch-source="handleBranchSource"
             @reload="syncRouteTarget(treeId, branchId, true)"

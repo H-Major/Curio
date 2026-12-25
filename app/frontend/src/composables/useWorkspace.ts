@@ -28,6 +28,27 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     projects = useProjectStore(),
     trees = useTreeStore(),
     branches = useBranchStore();
+  watch(
+    router.currentRoute,
+    () => {
+      branches.switchVisit++;
+    },
+    { flush: 'sync' },
+  );
+  watch(
+    () => branches.switchCreated,
+    (result) => {
+      if (!result || result.visit !== branches.switchVisit) return;
+      const route = router.currentRoute.value;
+      const fromPrimary = !route.query.draft && route.params.branchId === result.parent;
+      if (
+        route.params.treeId !== result.treeId ||
+        (!fromPrimary && branches.secondaryBranchId !== result.parent)
+      )
+        return;
+      void router.push(branchPath(result.treeId, result.branchId));
+    },
+  );
   const runs = useRunStore(),
     usage = useUsageStore(),
     settings = useSettingsStore();

@@ -112,6 +112,7 @@ export interface CurioApiClient {
   ): Promise<import('@/types/api').NodePreference>;
   cancelPreparation(id: string): Promise<AsyncRequestStatus>;
   getBranch(branchId: string): Promise<BranchDetail>;
+  getSwitchHistory(id: string, params?: {before?: string; after?: string; at?: string}): Promise<import('@/types/api').SwitchPage>;
   syncBranch(branchId: string, read: BranchRead, base?: string, signal?: AbortSignal): Promise<BranchSyncResponse>;
   getBranchActivity(branchId: string): Promise<BranchActivityResponse>;
   getBranchPreview(branchId: string, allowLegacy?: boolean): Promise<BranchPreview>;
@@ -262,7 +263,7 @@ export class RealHttpClient implements CurioApiClient {
         const send = axios.getAdapter('fetch');
         return this.run(
           method,
-          !personal && (method !== 'GET' || path.endsWith('/sync')),
+          !personal && (method !== 'GET' || path.endsWith('/sync') || path.endsWith('/switch-history')),
           async (headers, signal) => {
             const previous = config.headers.get('X-Library-Id');
             if (previous && previous !== this.library) aborted();
@@ -543,6 +544,10 @@ export class RealHttpClient implements CurioApiClient {
       this.http.post('/requests/' + encodeURIComponent(id) + '/cancel', {}),
     );
   }
+  getSwitchHistory(id: string, params = {}): Promise<import('@/types/api').SwitchPage> {
+    return this.request(() => this.http.get(`/branches/${encodeURIComponent(id)}/switch-history`, {params}));
+  }
+
   getBranch(branchId: string): Promise<BranchDetail> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(branchId)}`));
   }

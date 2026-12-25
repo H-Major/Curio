@@ -273,7 +273,7 @@ it('桌面加号菜单展开模型时保留文件操作，保留原布局、多�
   expect(view.get('.composer-layout').classes()).not.toContain('stacked');
   const menu = body.get(panel);
   expect(menu.find('[data-testid="composer-materials-trigger"]').exists()).toBe(false);
-  expect(menu.get('[data-field="harness"]').attributes('disabled')).toBeDefined();
+  expect(menu.get('[data-field="harness"]').attributes('disabled')).toBeUndefined();
   const model = menu.get('[data-field="model"]');
   await model.trigger('click');
   expect(menu.get('[data-field="model"]').attributes('aria-expanded')).toBe('true');
@@ -448,9 +448,13 @@ it('停止请求失败后核对运行状态，可以再次停止且不丢下一�
   await view.get(send).trigger('click');
   await flushPromises();
   await view.get('textarea').setValue('下一问');
-  vi.spyOn(mock.api, 'cancelRun').mockRejectedValueOnce(new Error('停止请求失败'));
+  // 本轮先核实并自动补停一次。两次回执都丢失且仍在运行才恢复手动停止。
+  const cancel = vi.spyOn(mock.api, 'cancelRun')
+    .mockRejectedValueOnce(new Error('停止请求失败'))
+    .mockRejectedValueOnce(new Error('补停请求失败'));
   await view.get(stop).trigger('click');
   await flushPromises();
+  expect(cancel).toHaveBeenCalledTimes(2);
   expect(view.get(stop).attributes('disabled')).toBeUndefined();
   await view.get(stop).trigger('click');
   await flushPromises();

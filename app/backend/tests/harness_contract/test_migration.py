@@ -276,7 +276,7 @@ async def test_hp03_restore_original_0013_bundle_preserves_source(tmp_path, capl
         )
         assert paths.checksum(path) == digest
         assert "无法还原旧目录的连接数 1" in caplog.text and cid not in caplog.text
-        assert backups.create()["schema_version"] == "0014"
+        assert backups.create()["schema_version"] == "0015"
     finally:
         await db.engine.dispose()
 
@@ -371,3 +371,24 @@ def test_hp03_conversion_detects_replaced_source(tmp_path, monkeypatch):
         upgrade.upgrade_registered(cfg)
     assert owned_library.verify_owner(cfg.path, owner, allow_legacy=True) == library
     assert preferences(cfg.path) == {"model": "initial"}
+
+
+def test_upgrade_0014_keeps_manual_anchors_and_settings(tmp_path):
+    from account_data import _history
+
+    owner, cfg = config(tmp_path)
+    cfg.path.parent.mkdir(mode=0o700, parents=True)
+    config_db = Config(str(ROOT / "alembic.ini"))
+    config_db.attributes.update(path=cfg.path, owner_id=owner, staged=True)
+    with MIGRATION_LOCK:
+        command.upgrade(config_db, "0014")
+    with connection(cfg.path, write=True) as d:
+        _history(d)
+    previous = preferences(cfg.path)
+    upgrade.upgrade_registered(cfg)
+    assert preferences(cfg.path) == previous
+    with connection(cfg.path) as d:
+        assert d.value("select is_harness_switch from anchors") == 0
+        assert (
+            d.value("select version_num from alembic_version") == owned_library.VERSION
+        )

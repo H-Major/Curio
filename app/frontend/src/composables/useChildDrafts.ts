@@ -1,3 +1,4 @@
+import { readPreparation } from './useHarnessSwitch';
 import { pendingCommand, readForCommand, recoverSubmission, recoverStop, trackCommand } from '@/lib/commandRecovery';
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, reactive, ref } from 'vue';
@@ -585,16 +586,6 @@ export function useChildDrafts(deps: {
     } catch (e) {
       report(s, e);
     }
-  }
-
-  async function readPreparation(requestId: string) {
-    const state = await getApiClient().getRequest(requestId);
-    if (
-      state.request_id !== requestId ||
-      !['ready', 'preparing', 'failed'].includes(state.status) ||
-      (state.status === 'ready' && !state.branch_id)
-    ) throw new Error('分支状态不完整');
-    return state;
   }
 
   function poll(s: ChildSession, key?: string): Promise<Created | null> {

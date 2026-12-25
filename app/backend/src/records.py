@@ -949,13 +949,20 @@ class PathView:
         b = self.b
         source = None
         if b["parent_id"]:
+            parent = self.d.get("branches", b["parent_id"])
             source = {
                 "parent_branch_id": b["parent_id"],
-                "parent_branch_title": self.d.get("branches", b["parent_id"])["title"],
+                "parent_branch_title": parent["title"],
                 "anchor": next(
                     a for a in self.anchors if a["child_branch_id"] == b["id"]
                 ),
             }
+            if self.d.value(
+                "select is_harness_switch from anchors where child_branch_id=?", b["id"]
+            ):
+                source.update(
+                    origin="harness_switch", parent_harness_id=parent["harness_id"]
+                )
         return {
             "tree_id": b["tree_id"],
             "parent_branch_id": b["parent_id"],

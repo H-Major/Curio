@@ -29,11 +29,11 @@ describe('ComposerOptions', () => {
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
       await menu.get('[data-field="harness"]').trigger('click');
-      expect(menu.get('[data-field="model"]').exists()).toBe(true);
+      expect(menu.find('[data-field="model"]').exists()).toBe(true);
       expect(menu.find('.back').exists()).toBe(false);
       await wrapper.setProps({ mobile: true });
       expect(menu.find('[data-field="model"]').exists()).toBe(false);
-      expect(menu.get('.back').exists()).toBe(true);
+      expect(menu.find('.back').exists()).toBe(true);
       for (const id of settings.availableHarnessIds) {
         const option = menu.get(`[data-testid="harness-option-${id}"]`);
         expect(option.getComponent(HarnessIcon).props('harness')).toBe(

@@ -85,7 +85,14 @@ export interface ClientUploadItem {
   justCompleted: boolean;
 }
 
+export type DraftTarget = { harnessId: string; model: string | null; effort: string | null };
+export function draftTarget(d: DraftRecord): DraftTarget | undefined {
+  if (d.harness_id) return { harnessId: d.harness_id, model: d.model, effort: d.effort };
+}
+
 export interface QuestionDraftSlot {
+  target?: DraftTarget;
+  savedTarget?: DraftTarget;
   branchId: string;
   draftId: string | null;
   draftRevision: number;
@@ -225,6 +232,8 @@ export function mergeServerDraftIntoSlot(
         ? [...slot.focusAttachmentIds]
         : [...serverDraft.focus_attachment_ids],
     uploads: mergedUploads,
+    target: preserveUnsyncedText && slot.hasUnsyncedText ? slot.target : draftTarget(serverDraft),
+    savedTarget: draftTarget(serverDraft),
     savedQuestion: serverDraft.question,
     savedFocus: [...serverDraft.focus_attachment_ids],
     updatedAt: serverDraft.updated_at,

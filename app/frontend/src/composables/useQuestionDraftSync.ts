@@ -5,6 +5,7 @@ import { recoverRead } from '@/lib/readRecovery';
 import {
   createEmptyQuestionDraftSlot,
   mergeServerDraftIntoSlot,
+  type DraftTarget,
   type QuestionDraftSlot,
 } from '@/lib/attachmentHelpers';
 import type { DraftRecord, PatchDraftRequest } from '@/types/api';
@@ -17,9 +18,11 @@ interface DraftRead {
 }
 type DraftState = { status: 'loading' | 'ready' | 'failed'; started: number };
 
-function matches(remote: DraftRecord, question: string, focus: string[]) {
+function matches(remote: DraftRecord, question: string, focus: string[], target?: DraftTarget) {
   return (
     remote.question === question &&
+    (remote.harness_id ?? undefined) === target?.harnessId &&
+    (!target || (remote.model === target.model && remote.effort === target.effort)) &&
     JSON.stringify(remote.focus_attachment_ids) === JSON.stringify(focus)
   );
 }
@@ -84,12 +87,12 @@ export function useQuestionDraftSync(
       }
       if (
         (slot.draftId && remote.draft_id !== slot.draftId) ||
-        !matches(remote, slot.savedQuestion, slot.savedFocus) ||
+        !matches(remote, slot.savedQuestion, slot.savedFocus, slot.savedTarget) ||
         (!slot.draftId && remote.uploads.length)
       ) {
         if (
           slot.draftId === remote.draft_id &&
-          matches(remote, slot.question, slot.focusAttachmentIds)
+          matches(remote, slot.question, slot.focusAttachmentIds, slot.target)
         ) {
           merge(slot, remote, false);
           slot.dirtySince = undefined;
@@ -111,6 +114,7 @@ export function useQuestionDraftSync(
     const remote = slot.conflict;
     if (remote === undefined || frozen(id)) return;
     const local = slot.question;
+    const target = slot.target;
     slot.conflict = undefined;
     slot.syncError = null;
     if (remote) merge(slot, remote, false);
@@ -120,7 +124,8 @@ export function useQuestionDraftSync(
     }
     const next = slotFor(id);
     next.dirtySince = undefined;
-    if (keepLocal && local !== next.question) {
+    if (keepLocal && (local !== next.question || target !== next.target)) {
+      next.target = target;
       next.question = text.value[id] = local;
       next.hasUnsyncedText = true;
       scheduleQuestionDraftPatch(id, true);
@@ -137,9 +142,17 @@ export function useQuestionDraftSync(
     if (!fresh && pending) return pending;
     const slot = slotFor(id);
     const revision = slot.draftRevision;
-    if (emptyAtSnapshot && !prepared && draftReads.value[id]?.status === 'ready' &&
-        !reads.has(id) && !slot.draftId && !dirty(slot) &&
-        !creates.has(id) && !writes.has(id) && !frozen(id)) {
+    if (
+      emptyAtSnapshot &&
+      !prepared &&
+      draftReads.value[id]?.status === 'ready' &&
+      !reads.has(id) &&
+      !slot.draftId &&
+      !dirty(slot) &&
+      !creates.has(id) &&
+      !writes.has(id) &&
+      !frozen(id)
+    ) {
       prepared = Promise.resolve([]);
     }
     const started = performance.now();
@@ -268,7 +281,15 @@ export function useQuestionDraftSync(
       await ensureQuestionServerDraft(id);
       if (!current(slot) || !slot.draftId || slot.conflict !== undefined) return;
       for (let attempt = 0; attempt < 2; attempt++) {
+        const target = slot.target;
         const patch = {
+          ...(target || slot.savedTarget
+            ? {
+                harness_id: target?.harnessId ?? null,
+                model: target?.model ?? null,
+                effort: target?.effort ?? null,
+              }
+            : {}),
           question: slot.question,
           focus_attachment_ids: [...slot.focusAttachmentIds],
         } satisfies PatchDraftRequest;
@@ -283,7 +304,7 @@ export function useQuestionDraftSync(
             if (!current(slot)) return;
             if (updated.draft_revision < slot.draftRevision)
               throw new Error('草稿刚有更新，请刷新后再试');
-            if (!matches(updated, patch.question, patch.focus_attachment_ids))
+            if (!matches(updated, patch.question, patch.focus_attachment_ids, target))
               return conflict(slot, updated);
           }
           const newer = slot.edit !== edit;

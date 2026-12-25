@@ -508,7 +508,28 @@ export interface BranchOrigin {
   anchor: AnchorInput | AnchorRecord;
 }
 
+export interface SwitchTurn {
+  branch_id: string;
+  harness_id: string;
+  question_message_id: string;
+  question_version_id: string;
+  question_created_at: string;
+  question_text: string;
+  question_files?: QuestionFiles;
+  answer: MessageVersionDetail;
+  source: BranchSourceInfo | null;
+}
+export interface SwitchPage {
+  library_id: string;
+  branch_id: string;
+  revision: number;
+  items: SwitchTurn[];
+  has_before: boolean;
+  has_after: boolean;
+}
 export interface BranchSourceInfo extends BranchOrigin {
+  origin?: 'harness_switch';
+  parent_harness_id?: string;
   parent_branch_id: string;
   parent_branch_title: string;
   anchor: AnchorRecord;
@@ -620,6 +641,7 @@ export interface VersionLookupResponse {
 }
 
 export interface CreateChildBranchRequest {
+  origin?: 'harness_switch';
   development_id?: string;
   harness_id?: string;
   revision: number;

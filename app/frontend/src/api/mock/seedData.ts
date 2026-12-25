@@ -58,6 +58,7 @@ export interface MockTurnRecord {
 }
 
 export interface MockBranchRecord {
+  origin?: 'harness_switch';
   summary_turns?: number;
   harness_id?: string | null;
   next_model?: string | null;

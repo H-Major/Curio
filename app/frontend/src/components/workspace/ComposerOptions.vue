@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores/settings';
 import type { ResponseVerbosity } from '@/types/api';
 import ComposerOptionsPanel from './ComposerOptionsPanel.vue';
 import ComposerOptionsMenu from './ComposerOptionsMenu.vue';
 
-defineProps<{
+const props = defineProps<{
+  previousHarness?: string;
   inline?: boolean;
   mobile?: boolean;
   harnessId: string;
@@ -25,6 +26,14 @@ const emit = defineEmits<{
 }>();
 
 const settings = useSettingsStore();
+const panelProps = computed(() => {
+  const { previousHarness, ...fields } = props;
+  const ids = settings.availableHarnessIds;
+  return {
+    ...fields,
+    harnessIds: previousHarness && !ids.includes(previousHarness) ? [...ids, previousHarness] : ids,
+  };
+});
 const menu = ref<InstanceType<typeof ComposerOptionsMenu | typeof ComposerOptionsPanel>>();
 defineExpose({
   escape(event: Event) {
@@ -40,9 +49,8 @@ defineExpose({
   <component
     :is="inline ? ComposerOptionsPanel : ComposerOptionsMenu"
     ref="menu"
-    v-bind="$props"
+    v-bind="panelProps"
     :initialized="settings.isInitialized"
-    :harness-ids="settings.availableHarnessIds"
     :harness-label="harnessLabel"
     :harness-icon-key="harnessIconKey"
     :models="settings.modelsFor(harnessId)"

@@ -22,6 +22,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'jump-child': [branchId: string];
+  'open-source': [branchId:string,versionId:string];
   'open-anchor-popover': [
     payload: {
       anchors: AnchorRecord[];
@@ -166,6 +167,7 @@ defineExpose({
       :pane-role="paneRole"
       @finish-editing="composerRef?.finishEditing()"
       @jump-child="emit('jump-child', $event)"
+      @open-source="(id,version) => emit('open-source',id,version)"
       @open-anchor-popover="emit('open-anchor-popover', $event)"
       @branch-source="handleBranchSource"
       @switch-version="handleSwitchVersion"

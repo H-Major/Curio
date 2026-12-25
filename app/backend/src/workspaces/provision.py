@@ -113,7 +113,7 @@ class Install:
         stamp = owned_library.verify_owner(
             directory / SOURCE,
             self.owner,
-            allow_legacy=report["database"]["schema_version"] == owned_library.PREVIOUS,
+            allow_legacy=report["database"]["schema_version"] in owned_library.LEGACY,
         )
         paths.validate(stamp == report["database"]["library_id"])
         credentials.verify_connections(directory, self.owner, self.root)

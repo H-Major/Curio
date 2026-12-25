@@ -380,3 +380,136 @@ def test_archive_can_finish_during_encoding_and_blocks_the_old_response(
     assert result.status_code == 409
     assert result.json()["code"] == "PROJECT_ARCHIVED"
     assert "不可返回的正文" not in result.text
+
+
+def test_switch_from_offline_harness_uses_question_draft(ui):
+    from account_data import _history, sample_id
+    from test_api import COMBO
+
+    from project_export import connection
+
+    with connection(ui.cfg.path, write=True) as d:
+        _history(d)
+    parent = sample_id("root")
+    api = f"branches/{parent}"
+    branch = ui.branch(parent)
+    anchor = {"kind": "answer", "message_version_id": branch["current_tip_version_id"]}
+    manual = ui.post(api + "/drafts", {"kind": "child", "anchor": anchor}, 201)
+    draft = ui.post(api + "/drafts", {"kind": "question"}, 201)
+    choice = dict(**COMBO, harness_id="fake", question="continue")
+    updated = (
+        ui.http.patch(
+            "drafts/" + draft["draft_id"],
+            json=choice,
+            headers={"If-Match": str(draft["draft_revision"])},
+        )
+        .raise_for_status()
+        .json()
+    )
+    body = dict(
+        **choice,
+        origin="harness_switch",
+        revision=branch["revision"],
+        anchor=anchor,
+        draft_id=draft["draft_id"],
+        draft_revision=updated["draft_revision"],
+        attachment_ids=[],
+        focus_attachment_ids=[],
+    )
+    ui.post(api + "/children", dict(body, draft_id=manual["draft_id"]), 404)
+    key = uid()
+    receipt = ui.post(api + "/children", body, key=key)
+    ready = ui.wait("requests/" + receipt["request_id"])
+    assert ready["status"] == "ready", ready
+    assert ui.post(api + "/children", body, key=key) == receipt
+    assert ui.wait("runs/" + ready["run_id"])["status"] == "completed"
+    assert "历史问题" in ui.agent.calls[-1][-1]
+    assert ui.get(api + "/drafts") == [manual]
+    child = ready["branch_id"]
+    source = sync(ui, child)["changes"]["source"]
+    assert (
+        source["origin"] == "harness_switch" and source["parent_harness_id"] == "codex"
+    )
+    url = f"branches/{child}/switch-history"
+    page = ui.get(url)
+    assert [item["question_text"] for item in page["items"]] == ["历史问题"]
+    assert not page["has_before"] and not page["has_after"]
+    assert ui.http.get(url, params={"before": uid()}).status_code == 404
+    assert ui.http.get(api + "/switch-history").status_code == 404
+
+
+def test_switch_history_paging_across_fixed_edges(ui):
+    from account_data import _history, sample_id
+
+    from db import now
+    from project_export import connection
+    from records import question, version
+
+    with connection(ui.cfg.path, write=True) as d:
+        _history(d)
+        root = sample_id("root")
+        stamp = {"created_at": now(), "updated_at": now()}
+
+        def fork(parent, tip, h, depth):
+            child = uid()
+            d.insert(
+                "branches",
+                id=child,
+                tree_id=sample_id("tree"),
+                depth=depth,
+                title=h,
+                parent_id=parent,
+                harness_id=h,
+                **stamp,
+            )
+            d.insert(
+                "anchors",
+                id=uid(),
+                child_branch_id=child,
+                created_at=now(),
+                message_version_id=tip,
+                anchor_kind="answer",
+                is_harness_switch=1,
+            )
+            return child
+
+        middle = fork(root, sample_id("assistant-v1"), "fake", 1)
+        tip = None
+        for i in range(102):
+            q = question(d, middle, str(i), tip)
+            m = d.value("select id from messages where predecessor_version_id=?", q)
+            tip = uid()
+            version(d, m, tip, str(i))
+            d.insert(
+                "runs",
+                id=uid(),
+                branch_id=middle,
+                planned_id=tip,
+                message_id=m,
+                answer_version_id=tip,
+                question_version_id=q,
+                status="completed",
+                harness_id="fake",
+                search_enabled=False,
+                model="gpt-6-luna",
+                **stamp,
+            )
+            d.update("branches", middle, active_tip_id=tip)
+            if i == 99:
+                child = fork(middle, tip, "codex", 2)
+    url = f"branches/{child}/switch-history"
+    page = ui.get(url)
+    assert len(page["items"]) == 20 and not page["has_after"]
+    assert page["items"][-1]["question_text"] == "99"
+    assert ui.http.get(url, params={"at": q}).status_code == 404
+    items = page["items"]
+    while page["has_before"]:
+        page = ui.get(url + "?before=" + items[0]["question_version_id"])
+        assert page["items"] and page["has_after"]
+        items = page["items"] + items
+    assert [t["question_text"] for t in items] == ["历史问题", *map(str, range(100))]
+    assert items[1]["source"]["origin"] == "harness_switch"
+    assert (
+        ui.get(url + "?after=" + items[0]["question_version_id"])["items"]
+        == items[1:21]
+    )

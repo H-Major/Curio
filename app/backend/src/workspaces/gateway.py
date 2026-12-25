@@ -48,6 +48,7 @@ _QUERY = {
     "/projects": {"state"},
     "/trees": {"project_id", "flat_limit", "flat_target"},
     "/branches/{id}/sync": {"at", "mode"},
+    "/branches/{id}/switch-history": {"at", "before", "after"},
     "/branches/{id}/attachments": {"version_id", "fork_version_id", "draft_id"},
     "/branches/{id}/attachments/{attachment_id}/content": {
         "version_id",

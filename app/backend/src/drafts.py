@@ -87,10 +87,11 @@ def check_targets(d, op, target, data, *, replay):
         _branch_version(d, target, version)
     if draft_id := data.get("draft_id"):
         draft = d.get("drafts", draft_id)
+        manual = op == "children" and not data.get("origin")
         require(
             draft["branch_id"] == target
-            and draft["kind"] == ("child" if op == "children" else "question")
-            and (not anchor or draft["anchor_version_id"] == version),
+            and draft["kind"] == ("child" if manual else "question")
+            and (not manual or draft["anchor_version_id"] == version),
             "NOT_FOUND",
             404,
         )
@@ -676,8 +677,26 @@ def patch_draft(
         updates["question"] = patch["question"]
     if "title" in patch:
         updates["title"] = patch["title"] if row["kind"] == "child" else ""
-    if patch.get("harness_id") is not None:
-        require(row["kind"] == "child", "HARNESS_MISMATCH", 422)
+    if row["kind"] == "question" and (
+        "harness_id" in patch
+        or (row["harness_id"] and {"model", "effort"} & patch.keys())
+    ):
+        require(
+            {"harness_id", "model", "effort"} <= patch.keys(), "HARNESS_MISMATCH", 422
+        )
+        h = patch["harness_id"]
+        if h is None:
+            require(
+                patch["model"] is None and patch["effort"] is None,
+                "HARNESS_MISMATCH",
+                422,
+            )
+        else:
+            require(
+                h and h != p.b["harness_id"] and p.versions, "HARNESS_MISMATCH", 422
+            )
+        updates["harness_id"] = h
+    elif patch.get("harness_id") is not None:
         updates["harness_id"] = patch["harness_id"]
     if "model" in patch:
         updates["model"] = patch["model"]

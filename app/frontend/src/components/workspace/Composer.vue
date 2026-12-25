@@ -133,7 +133,7 @@ const verbosity = computed({
 
 const draft = computed({
   get: () =>
-    isSubmitting.value
+    isSubmitting.value && !question.value?.target
       ? ''
       : (home.value?.text ?? props.child?.question ?? branchStore.getDraft(props.branchId)),
   set: (val: string) => {
@@ -212,7 +212,7 @@ const branchError = computed(() =>
 // A connection can be used before setting a global default. Commit only a complete choice.
 const choosingHarness = ref<string>();
 const original = computed(() => {
-  if (!home.value) return props.child ?? branchStore.combo(props.branchId);
+  if (!home.value) return props.child ?? question.value?.target ?? branchStore.combo(props.branchId);
   const harnessId = settingsStore.sessionHarness(props.homeProjectId) ?? '';
   return home.value.choice ?? { harnessId, ...settingsStore.newSessionCombo(harnessId, props.homeProjectId) };
 });
@@ -383,24 +383,31 @@ async function selectHarness(id: string) {
   }
   const branchId = props.branchId;
   const scope = choiceScope;
+  if (!firstQuestion.value && id === branchStore.combo(branchId).harnessId) {
+    branchStore.setDraftTarget(branchId);
+    pendingModel.value = null;
+    return;
+  }
   saving.value = true;
   try {
     const pending = settingsStore.resolveModels(id, settingsStore.newSessionCombo(id, props.homeProjectId).model);
     if (pending) {
       await pending;
-      if (scope !== choiceScope || !firstQuestion.value || isSubmitting.value) return;
+      if (scope !== choiceScope || isSubmitting.value) return;
     }
     const { model, effort } = settingsStore.newSessionCombo(id, props.homeProjectId);
     if (!model || !availableChoice(id, model, effort)) {
       const empty = { harnessId: id, model: null, effort: null };
       if (home.value) updateHome({ choice: empty });
       else if (props.child) branchStore.updateChild(empty);
+      else if (!firstQuestion.value) branchStore.setDraftTarget(branchId, empty);
       else choosingHarness.value = id;
       pendingModel.value = null;
       return;
     }
     if (home.value) updateHome({ choice: { harnessId: id, model, effort } });
     else if (props.child) branchStore.setChildHarness(id);
+    else if (!firstQuestion.value) branchStore.setDraftTarget(branchId, {harnessId:id,model,effort});
     else await branchStore.saveCombo(branchId, model, effort, id);
     if (scope === choiceScope) {
       choosingHarness.value = undefined;
@@ -428,6 +435,7 @@ async function selectCombo(model: string | null, effort: string | null) {
     const selection = { model, effort: cap.supports_effort ? effort : null };
     if (home.value) updateHome({ choice: { harnessId: saved.value.harnessId, ...selection } });
     else if (props.child) branchStore.updateChild(selection);
+    else if (question.value?.target) branchStore.setDraftTarget(props.branchId, {harnessId:id,...selection});
     else
       await branchStore.saveCombo(props.branchId, model, selection.effort, choosingHarness.value);
     choosingHarness.value = undefined;
@@ -451,7 +459,7 @@ const access = computed(() =>
     !settingsStore.development && settingsStore.globalSettings.search_enabled,
   ),
 );
-const needsTarget = computed(() => firstQuestion.value &&
+const needsTarget = computed(() => (firstQuestion.value || !!question.value?.target) &&
   (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
 const filesEnabled = computed(() => !needsTarget.value && access.value.uploadExtensions.length > 0);
 const repairReason = computed(() => {
@@ -475,7 +483,8 @@ const toolOptions = ref<InstanceType<typeof ComposerOptions>>();
 const optionProps = computed(() => ({
   mobile: isMobile.value,
   harnessId: saved.value.harnessId,
-  canChangeHarness: firstQuestion.value,
+  canChangeHarness: true,
+  previousHarness: question.value?.target && !props.child ? branchStore.combo(props.branchId).harnessId : undefined,
   model: selected.value.model,
   effort: selected.value.effort,
   verbosity: verbosity.value,
@@ -732,7 +741,7 @@ function handlePreviewDraftAttachment(payload: {
 }
 
 async function handleSend() {
-  if (voice.active || composing.value || blocked.value || activeRun.value || command.value || needsDraftRetry.value)
+  if (voice.active || composing.value || blocked.value || activeRun.value || command.value || isSubmitting.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
@@ -878,7 +887,7 @@ defineExpose({
           }}</span>
           <div class="flex flex-wrap gap-2">
             <Button
-              v-if="firstQuestion && repairTarget && settingsStore.askableHarnessIds.length"
+              v-if="repairTarget && settingsStore.askableHarnessIds.length"
               size="sm"
               variant="subtle"
               @click="chooseTarget(true)"
@@ -1052,6 +1061,12 @@ defineExpose({
             {{ access.hint }}
           </p>
           <CompressionProgress
+            v-if="!child && branchStore.switching[branchId]?.compression"
+            :state="branchStore.switching[branchId]!.compression!"
+            :readonly="branchStore.switching[branchId]?.can_cancel === false"
+            @cancel="branchStore.cancelSwitch(branchId)"
+          />
+          <CompressionProgress
             v-if="child?.status === 'preparing' && child.compression"
             :state="child.compression"
             @cancel="branchStore.cancelPreparation()"
@@ -1122,7 +1137,7 @@ defineExpose({
             <ComposerWriting
               ref="textareaRef"
               v-model="draft"
-              :disabled="frozen"
+              :disabled="frozen || isSubmitting"
               :readonly="isSubmitting || awaitingDraft"
               :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
               :placeholder="voice.active || isSubmitting || awaitingDraft ? '' : undefined"
@@ -1180,7 +1195,7 @@ defineExpose({
                 @open-materials="emit('open-materials')"
               >
                 <template #context>
-                  <ContextRemainingBadge :branch-id="child || home ? null : branchId">—</ContextRemainingBadge>
+                  <ContextRemainingBadge :branch-id="child || home || question?.target ? null : branchId">—</ContextRemainingBadge>
                 </template>
                 <template #quota>
                   <UsageBar

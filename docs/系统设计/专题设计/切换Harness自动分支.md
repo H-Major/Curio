@@ -1,10 +1,10 @@
 # 切换 Harness 自动分支实施设计
 
-2026-12-25 · AC-44 · 待实施。[产品规则与 SW-01～11](../../产品设计/切换Harness自动分支PRD.md) · [界面](../UI设计规范.md#切换-harness-分隔线) · [HTTP 契约](../接口设计.md#切换-harness-自动分支) · [来源标记与升级](../数据库设计.md#自动切换来源)。
+2026-12-25 · AC-44 · 已接入。[产品规则与 SW-01～11](../../产品设计/切换Harness自动分支PRD.md) · [界面](../UI设计规范.md#切换-harness-分隔线) · [HTTP 契约](../接口设计.md#切换-harness-自动分支) · [来源标记与升级](../数据库设计.md#自动切换来源)。
 
 ## 1. 实现边界
 
-当前 [Composer](../../../app/frontend/src/components/workspace/Composer.vue) 以 firstQuestion 控制改选，已有分支走 saveCombo 和 submitQuestion。[偏好接口](../../../app/backend/src/workspaces/study.py) 只允许无消息根改绑。[commands.admit](../../../app/backend/src/commands.py) 对非 children 的跨工具请求返回 HARNESS_MISMATCH。这两条服务端保护保留。新增入口复用 children 的准备、计费与事务，对所有已注册 Harness 使用同一规则，无需扩展插件或 ACP 协议。
+[Composer](../../../app/frontend/src/components/workspace/Composer.vue) 对已绑定的输入框开放下一问目标，异工具用 setDraftTarget 保存，发送走 [useHarnessSwitch](../../../app/frontend/src/composables/useHarnessSwitch.ts)。[useSwitchHistory](../../../app/frontend/src/composables/useSwitchHistory.ts) 负责继承区缓存和补页，[SwitchDivider](../../../app/frontend/src/components/workspace/SwitchDivider.vue) 负责显示切换线。[偏好接口](../../../app/backend/src/workspaces/study.py) 只允许无消息根改绑。[commands.admit](../../../app/backend/src/commands.py) 对非 children 的跨工具请求返回 HARNESS_MISMATCH。这两条服务端保护保留。新增入口复用 children 的准备、计费与事务，对所有已注册 Harness 使用同一规则，无需扩展插件或 ACP 协议。
 
 | 判断顺序 | 发送动作 |
 | --- | --- |
@@ -35,7 +35,7 @@
 | 提交 | commit_child 重新核对父节点、树版本、当前末端、任务、来源范围、请求仍在准备、草稿锁归属及冻结内容。锁本身会推进草稿版本，不用锁前版本直接比较。事务内保存子节点、带标记的原回答锚点、首问、重点和授权附件、执行快照、任务及结果，校验最终输入，消费普通稿一次。按现有子首问时序记住目标组合，父节点偏好和账号最近根首问不变 |
 | 侧栏与故障 | [mark_tree_used](../../../app/backend/src/records.py) 及 [sidebar_activity](../../../app/backend/src/sidebar_activity.py) 不把普通 draft_id 当作手动子草稿行去提升或替换。成功才新增正式行。试算与失败不留下正式记录或通知。取消、准备失败和进程恢复按 preparing_request_id 解锁原稿并推进版本，释放临时资源。ready 后首答失败保留节点与首问 |
 
-**回执丢失。** 复用 [commandRecovery](../../../app/frontend/src/lib/commandRecovery.ts) 与[同键补发条件](远程访问延迟反馈.md)。当前 children 凭父节点和手动首问草稿 ID 恢复，[普通问题](../../../app/frontend/src/composables/useBranchCommands.ts)按节点查找且跳过 children。为自动入口另设按账号、库、父节点可查的标签页记录，保存操作、原键及必要的草稿 ID，和手动草稿、普通提交分开。不能依赖已被消费的稿件或手动草稿 URL 才能找到记录。获得 request_id 后只查原请求。采用[原回执协议](远程访问延迟反馈.md)，只有明确 missing、原页面仍有冻结载荷且目标仍有效，才可在首次提交后 60 秒内原键补发一次。刷新后无原始请求体，仅核实原键及必要的 close_if_missing。若服务端稿件存在准备锁，按所属请求续查。其它页面只同步结果，不抢导航。确认 ready 后校验父子、树、来源标记与任务对应关系。切号、换库或撤权后禁止旧响应落入当前页面。
+**回执丢失。** 复用 [commandRecovery](../../../app/frontend/src/lib/commandRecovery.ts) 与[同键补发条件](远程访问延迟反馈.md)。手动 children 凭父节点和手动首问草稿 ID 恢复，[普通问题](../../../app/frontend/src/composables/useBranchCommands.ts)按节点查找且跳过 children。为自动入口另设按账号、库、父节点可查的标签页记录，在固定的 harness-switch 槽保存操作与原键，和手动草稿、普通提交分开。不能依赖已被消费的稿件或手动草稿 URL 才能找到记录。获得 request_id 后只查原请求。采用[原回执协议](远程访问延迟反馈.md)，只有明确 missing、原页面仍有冻结载荷且目标仍有效，才可在首次提交后 60 秒内原键补发一次。刷新后无原始请求体，仅核实原键及必要的 close_if_missing。若服务端稿件存在准备锁，按所属请求续查。其它页面只同步结果，不抢导航。确认 ready 后校验父子、树、来源标记与任务对应关系。切号、换库或撤权后禁止旧响应落入当前页面。
 
 ## 4. 连续阅读的实现
 
@@ -56,4 +56,4 @@
 | P2 草稿与路由 | 扩展 [Composer](../../../app/frontend/tests/components/composer.test.ts)、[普通稿](../../../app/frontend/tests/stores/attachmentsAndDrafts.test.ts)、[手动首问](../../../app/frontend/tests/stores/childDrafts.test.ts) 的差异路径。覆盖 SW-01、03、05、07、08，核对已绑定输入框旧的禁用断言 |
 | P3 阅读与验收 | 扩展[滚动](../../../app/frontend/tests/components/messageScroll.test.ts)和[分页](../../../app/frontend/tests/components/branchPaging.test.ts)，核对 SW-02～04、09。用实际浏览器检查桌面单双栏、窄屏、切换中滚动、断线刷新和真实传输。以两种可用 Harness 核实上下文边界，分别记录模拟、真实程序、上游和手机范围 |
 
-每阶段按[仓库选测规则](../../../AGENTS.md)执行。迁移、备份恢复、权限与隔离改动跑对应完整专项，已有用例的相同断言不跨层重复。文档阶段不运行以上检查。
+每阶段按[仓库选测规则](../../../AGENTS.md)执行。迁移、备份恢复、权限与隔离改动跑对应完整专项，已有用例的相同断言不跨层重复。已完成项目与未验范围见[实施与验证](../../docs-for-agents/开发日志/2026-12-25-18-切换Harness自动分支.md#实施与验证)。

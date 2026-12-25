@@ -245,6 +245,38 @@ def remember_question(d, prefs, harness, choice, *, first_root=False):
         preferences(d, patch)
 
 
+def check_switch(d, path, data):
+    if not data.get("origin"):
+        return
+    b = path.b["id"]
+    require(not active(d, b), "BRANCH_BUSY")
+    require(
+        data.get("harness_id") and data["harness_id"] != path.b["harness_id"],
+        "HARNESS_MISMATCH",
+        422,
+    )
+    require(
+        data.get("model") and data.get("draft_id") and not data.get("title"),
+        "VALIDATION_ERROR",
+        422,
+    )
+    require(data["anchor"].get("kind") == "answer", "INVALID_ANCHOR", 422)
+    require(
+        path.tip and path.tip == data["anchor"]["message_version_id"],
+        "REVISION_CONFLICT",
+    )
+    draft = d.get("drafts", data["draft_id"])
+    require(
+        all(
+            draft[key] == data.get(key)
+            for key in ("question", "harness_id", "model", "effort")
+        )
+        and set(data["focus_attachment_ids"])
+        == set(drafts.format_draft(d, draft, path)["focus_attachment_ids"]),
+        "DRAFT_CONFLICT",
+    )
+
+
 def admit(d, scheduler, op, i, data, key):
     digest = _canonical_payload(op, i, data)
     old = d.rows("select * from requests where key=?", key)
@@ -372,6 +404,7 @@ def admit(d, scheduler, op, i, data, key):
         created_at=admitted,
     )
     if op == "children":
+        check_switch(d, p, data)
         history, source_info = p.validate(data["anchor"])
         d.update("requests", req, revision=data["revision"])
         require(
@@ -384,7 +417,7 @@ def admit(d, scheduler, op, i, data, key):
             drafts.validate_submission_draft(
                 d,
                 branch_id=b,
-                kind="child",
+                kind="question" if data.get("origin") else "child",
                 draft_id=draft_id,
                 draft_revision=draft_rev,
                 attachment_ids=att_ids,
@@ -442,7 +475,12 @@ def admit(d, scheduler, op, i, data, key):
             item = prefs["harness_preferences"].get(provider.harness_id, {})
             child_data["previous_default"] = item.get("default")
         # Count admission, not a later background completion or the budget trial.
-        mark_tree_used(d, b, child=True, draft_id=dtuple[0] if dtuple else None)
+        mark_tree_used(
+            d,
+            b,
+            child=True,
+            draft_id=dtuple[0] if dtuple and not data.get("origin") else None,
+        )
         return accepted(d, d.get("requests", req)), (
             b,
             child_data,
@@ -469,7 +507,7 @@ def admit(d, scheduler, op, i, data, key):
         dtuple = _extract_draft_tuple(data)
         if dtuple is not None:
             draft_id, draft_rev, att_ids, focus_ids = dtuple
-            drafts.validate_submission_draft(
+            draft = drafts.validate_submission_draft(
                 d,
                 branch_id=b,
                 kind="question",
@@ -478,6 +516,7 @@ def admit(d, scheduler, op, i, data, key):
                 attachment_ids=att_ids,
                 focus_attachment_ids=focus_ids,
             )
+            require(not draft["harness_id"], "HARNESS_MISMATCH", 422)
         rebuild([], p.quote, data["question"], budget)
         if choice:
             project_choices.remember(d, node["tree_id"], owner, choice, admitted)
@@ -519,6 +558,7 @@ def schedule_title(d, run, title):
 
 def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
     p = PathView(d, b)
+    check_switch(d, p, data)
     history, _ = p.validate(data["anchor"])
     if background is not None:
         require(history == background.turns, "REVISION_CONFLICT")
@@ -528,7 +568,7 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         drafts.validate_submission_draft(
             d,
             branch_id=b,
-            kind="child",
+            kind="question" if data.get("origin") else "child",
             draft_id=draft_id,
             draft_revision=draft_rev,
             attachment_ids=att_ids,
@@ -562,10 +602,15 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         child_branch_id=child,
         created_at=now(),
         message_version_id=data["anchor"]["message_version_id"],
+        is_harness_switch=int(bool(data.get("origin"))),
         **anchor_columns(data["anchor"]),
     )
     sidebar_activity.touch(
-        d, t, child, replace=dtuple[0] if dtuple else None, admitted_at=request["created_at"]
+        d,
+        t,
+        child,
+        replace=dtuple[0] if dtuple and not data.get("origin") else None,
+        admitted_at=request["created_at"],
     )
     q = question(d, child, data["question"], None)
     if dtuple is not None:

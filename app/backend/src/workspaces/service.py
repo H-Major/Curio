@@ -129,7 +129,7 @@ class Workspaces:
             report = await asyncio.to_thread(checked_json, home / REPORT, reference)
             needs_upgrade = report["database"][
                 "schema_version"
-            ] == owned_library.PREVIOUS or any(
+            ] in owned_library.LEGACY or any(
                 f"connections/{h}/connections.json" not in report["installed"]
                 for h in BUILTINS.ids
             )

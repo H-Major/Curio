@@ -20,11 +20,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0014"
+VERSION = "0015"
+LEGACY = ("0013", "0014")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0015": "b0b95c7800a4ace69d26207326ecea2ecec5b90038ec4fba4b4d5a194193ad66",
     "0013": "f91f27947ca6fa8c6f9b139df63f7c6dab1eecc33453a14e92cc1afee69cbc11",
     "0014": "7aa6ae7feced313524baf7df6dbc7f9afac3b9a9042e0936d8d1915c6b77bfa4",
 }
@@ -133,7 +135,7 @@ def check_catalog(cursor, owner_id: str, version: str = VERSION) -> str:
 
 def _version(db: sqlite3.Connection) -> str:
     rows = db.execute("SELECT version_num FROM alembic_version").fetchall()
-    require(len(rows) == 1 and rows[0][0] in {PREVIOUS, VERSION}, *_INVALID)
+    require(len(rows) == 1 and rows[0][0] in (*LEGACY, VERSION), *_INVALID)
     return rows[0][0]
 
 
@@ -149,10 +151,10 @@ def verify_owner(path: Path, owner_id: str, *, allow_legacy=False) -> str:
             db.execute("BEGIN")
             version = _version(db)
             require(
-                version == VERSION or (allow_legacy and version == PREVIOUS), *_INVALID
+                version == VERSION or (allow_legacy and version in LEGACY), *_INVALID
             )
             library = check_catalog(db.cursor(), owner_id, version)
-            if version == VERSION:
+            if version != PREVIOUS:
                 row = db.execute(
                     "SELECT value_json FROM settings WHERE key='global'"
                 ).fetchone()
@@ -270,6 +272,8 @@ def _digest(
             mutable = set() if live else _MUTABLE.get(table, set())
             for row in d.execute(f"SELECT * FROM {table} ORDER BY rowid").mappings():
                 value = {k: v for k, v in row.items() if k not in mutable}
+                if table == "anchors":
+                    value.setdefault("is_harness_switch", 0)
                 if (
                     not live
                     and table == "requests"
@@ -299,6 +303,15 @@ def _validate(d: Query):
         *_INVALID,
     )
     lifecycle.validate(d)
+    if d.value("SELECT version_num FROM alembic_version") == VERSION:
+        require(
+            not d.value("""SELECT 1 FROM anchors a
+            JOIN branches c ON a.child_branch_id=c.id
+            LEFT JOIN branches p ON c.parent_id=p.id
+            WHERE a.is_harness_switch AND (p.id IS NULL OR p.tree_id!=c.tree_id
+            OR p.harness_id=c.harness_id) LIMIT 1"""),
+            *_INVALID,
+        )
     # Foreign keys alone do not enforce that the referenced message is
     # on the correct predecessor chain or even in the same branch.
     require(
@@ -380,7 +393,7 @@ def _prepare(
     if source is None:
         migrate(path, owner_id, staged=True)
     snapshot = restore or backup
-    live = source == PREVIOUS and not snapshot
+    live = source in LEGACY and not snapshot
     canonical = conversion = None
     with connection(path) as d:
         d.execute("PRAGMA trusted_schema=OFF")
@@ -398,7 +411,7 @@ def _prepare(
         before = _digest(
             d, snapshot=snapshot, restore=restore, canonical=canonical, live=live
         )
-    if source == PREVIOUS:
+    if source in LEGACY:
         migrate(
             path,
             owner_id,

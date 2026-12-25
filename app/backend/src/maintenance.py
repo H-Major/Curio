@@ -15,10 +15,10 @@ from db import Fault, now, require, uid
 from private_files import is_link
 
 from harness_plugins.preferences import stored_settings as preferences
-from owned_library import PREVIOUS, VERSION
+from owned_library import LEGACY, VERSION
 
 CURRENT_SCHEMA_VERSION = VERSION
-ACCOUNT_VERSIONS = (PREVIOUS, VERSION)
+ACCOUNT_VERSIONS = (*LEGACY, VERSION)
 
 __all__ = ["preferences", "Backups", "copy_db", "inspect_sqlite"]
 

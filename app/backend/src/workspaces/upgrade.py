@@ -1,4 +1,4 @@
-"""Cold-start only. Publish an owner's verified 0013 → 0014 copy beside its source."""
+"""Cold-start only. Publish an owner's verified legacy → current copy beside its source."""
 
 import json
 import os
@@ -65,7 +65,7 @@ def _stage(cfg: Settings, owner: str, library: str, stage: Path):
         legacy_id="fake" if cfg.provider == "fake" else "codex",
     )
     paths.validate(
-        report["source_version"] == owned_library.PREVIOUS
+        report["source_version"] in owned_library.LEGACY
         and report["library_id"] == library
     )
     paths.sync_tree(stage)
@@ -99,17 +99,18 @@ def _publish(path: Path, owner: str, library: str, stage: Path):
         paths.validate(
             paths.checksum(path) == record["source"]
             and paths.checksum(target) == record["target"]
-            and owned_library.verify_owner(target, owner) == library
+            and owned_library.verify_owner(target, owner, allow_legacy=True) == library
         )
         target.replace(path)
     paths.sync(path.parent)
     paths.sync(stage)
     paths.validate(
         paths.checksum(path) == record["target"]
-        and owned_library.verify_owner(path, owner) == library
+        and owned_library.verify_owner(path, owner, allow_legacy=True) == library
     )
     # No paths, models, connection IDs or credentials in the retained report.
-    write_private(path.parent / REPORT, record["conversion"])
+    if record["conversion"] is not None:
+        write_private(path.parent / REPORT, record["conversion"])
     paths.sync(path.parent)
     journal.unlink()
     paths.sync(stage)
@@ -129,13 +130,13 @@ def upgrade_registered(cfg: Settings):
         paths.check_tree(stage)
         if os.path.lexists(stage / "ready.json"):
             _publish(path, owner, library, stage)
-            return
+            return upgrade_registered(cfg)
         # No switch can occur before ready.json. Failed staging and a crash
         # after completion both leave the installed library authoritative.
         paths.remove_tree(stage)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         version = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    if version == owned_library.PREVIOUS:
+    if version in owned_library.LEGACY:
         _stage(cfg, owner, library, stage)
         _publish(path, owner, library, stage)

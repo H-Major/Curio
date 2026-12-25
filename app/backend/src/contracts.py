@@ -500,9 +500,34 @@ class BranchTurn(TurnFields):
 
 
 class BranchSourceInfo(Contract):
+    origin: Literal["harness_switch"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    parent_harness_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     parent_branch_id: str
     parent_branch_title: str
     anchor: AnchorRecord
+
+
+class SwitchTurn(Contract):
+    branch_id: str
+    harness_id: str
+    question_message_id: str
+    question_version_id: str
+    question_created_at: str
+    question_text: str
+    question_files: QuestionFiles
+    answer: MessageVersionDetail
+    source: BranchSourceInfo | None
+
+
+class SwitchPage(Contract):
+    library_id: str
+    branch_id: str
+    revision: int
+    items: list[SwitchTurn]
+    has_before: bool
+    has_after: bool
 
 
 class BranchFields(Contract):
@@ -690,6 +715,7 @@ class _DraftTupleMixin(Contract):
 
 
 class CreateChildBranchRequest(_DraftTupleMixin):
+    origin: Literal["harness_switch"] | None = None
     development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
     revision: int

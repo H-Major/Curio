@@ -205,3 +205,119 @@ it('shows the confirmed version while selecting, retries locally and restores th
   expect(app.get(scroll).text()).toContain('v5 / 5');
   expect(lookup.mock.calls.every((call) => call[0] !== 'answer-5-5')).toBe(true);
 });
+
+it('SW-02 从已离线的工具直接发送，自动分支保留来源和分隔线', async () => {
+  workspace.mock.state.branches['b-root'].harness_id = 'opencode';
+  const { app, mock, router } = await workspace.open();
+  const store = useBranchStore();
+  const submit = vi.spyOn(mock.api, 'createChildBranch');
+  const before = app.findAll(question).map((q) => q.text());
+  await app.get('textarea').setValue('从这里继续');
+  await app.get('[data-testid="composer-harness"]').trigger('click');
+  await flushPromises();
+  document.querySelector<HTMLButtonElement>('[data-testid="harness-picker-trigger"]')!.click();
+  await flushPromises();
+  document.querySelector<HTMLButtonElement>('[data-testid="harness-option-codex"]')!.click();
+  await flushPromises();
+  expect(store.getQuestionDraft('b-root').target?.harnessId).toBe('codex');
+  expect(store.combo('b-root').harnessId).toBe('opencode');
+  expect(submit).not.toHaveBeenCalled();
+  await app.get('[data-testid="composer-send-button"]').trigger('click');
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(router.currentRoute.value.params.branchId).not.toBe('b-root'), {
+    timeout: 3000,
+  });
+  await flushPromises();
+  expect(app.get('[role="separator"][aria-label*="切换至"]').text()).toContain('Codex');
+  expect(app.findAll(question).map((q) => q.text())).toEqual([...before, '从这里继续']);
+  expect(store.getDraft('b-root')).toBe('');
+});
+
+it('SW-07 自动派生准备失败后保留下一问选择与附件，切回不另建分支', async () => {
+  workspace.mock.state.branches[id].harness_id = 'opencode';
+  const { mock } = await workspace.open();
+  const store = useBranchStore();
+  const choice = { harnessId: 'codex', model: 'gpt-6-luna', effort: 'low' };
+  store.setDraftTarget(id, choice);
+  store.enqueueQuestionFiles(id, [new File(['1'], 'a.txt', { type: 'text/plain' })]);
+  await vi.waitFor(() => expect(store.getQuestionDraft(id).uploads[0]?.state).toBe('ready'));
+  store.setDraft(id, '[超限]');
+  const count = Object.keys(mock.state.branches).length;
+  await store.submitQuestion(id);
+  await flushPromises();
+  const draft = store.getQuestionDraft(id);
+  expect(draft.target).toEqual(choice);
+  expect(draft.question).toBe('[超限]');
+  expect(draft.uploads[0].state).toBe('ready');
+  expect(Object.keys(mock.state.branches)).toHaveLength(count);
+  store.setDraftTarget(id);
+  await store.flushQuestionDraftSync(id);
+  expect((await mock.api.getDraft(draft.draftId!)).harness_id).toBeNull();
+});
+
+it('SW-09 直达连续切换的分支只显示截止版本，继承区不计入本地轮数', async () => {
+  const { branches, anchors } = workspace.mock.state;
+  const child = branches['b-tco'],
+    leaf = branches['b-stack'];
+  branches[id].harness_id = 'codex';
+  child.harness_id = 'opencode';
+  leaf.harness_id = 'codex';
+  for (const branch of [child, leaf]) {
+    branch.origin = 'harness_switch';
+    const key = branch.source_anchor_id!;
+    const {
+      id: anchorId,
+      message_version_id,
+      child_branch_id,
+      child_branch_title,
+      created_at,
+    } = anchors[key]!;
+    anchors[key] = {
+      id: anchorId,
+      kind: 'answer',
+      message_version_id,
+      child_branch_id,
+      child_branch_title,
+      created_at,
+    };
+  }
+  const { app } = await workspace.open('/trees/tree-recursion/branches/b-stack');
+  await vi.waitFor(() =>
+    expect(app.findAll('[role="separator"][aria-label*="切换至"]')).toHaveLength(2),
+  );
+  const questions = app.findAll(question).map((q) => q.text());
+  expect(questions).toEqual([
+    branches[id].turns[0].question_text,
+    child.turns[0].question_text,
+    ...leaf.turns.map((t) => t.question_text),
+  ]);
+  expect(useBranchStore().branchesById[leaf.id]?.total_turns).toBe(leaf.turns.length);
+});
+
+it('SW-08 自动分支回执丢失后按键核实，用户已切走时不跳回', async () => {
+  workspace.mock.state.branches[id].harness_id = 'opencode';
+  const { mock, router } = await workspace.open();
+  const store = useBranchStore();
+  const create = mock.api.createChildBranch;
+  const sent = deferred<void>();
+  const submit = vi.spyOn(mock.api, 'createChildBranch').mockImplementation(async (...args) => {
+    await create(...args);
+    sent.resolve();
+    throw new Error('lost');
+  });
+  const lookup = vi.spyOn(mock.api, 'resolveReceipt');
+  store.setDraft(id, 'new branch');
+  store.setDraftTarget(id, { harnessId: 'codex', model: 'gpt-6-luna', effort: 'low' });
+  const pending = store.submitQuestion(id);
+  await sent.promise;
+  await router.push('/trees/tree-recursion/branches/b-ast');
+  await pending;
+  await flushPromises();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(lookup).toHaveBeenCalledWith(id, 'children', submit.mock.calls[0][2], false);
+  expect(router.currentRoute.value.params.branchId).toBe('b-ast');
+  expect(store.getDraft(id)).toBe('');
+  expect(
+    Object.values(mock.state.branches).filter((b) => b.origin === 'harness_switch'),
+  ).toHaveLength(1);
+});

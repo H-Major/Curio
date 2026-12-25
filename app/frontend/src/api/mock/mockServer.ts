@@ -645,6 +645,7 @@ export class MockCurioServer {
       source:
         sourceAnchor && parentBranch
           ? {
+              ...(branch.origin ? {origin:branch.origin,parent_harness_id:parentBranch.harness_id ?? undefined}:{}),
               parent_branch_id: parentBranch.id,
               parent_branch_title: parentBranch.title,
               anchor: structuredClone(sourceAnchor),
@@ -2054,6 +2055,57 @@ export class MockCurioServer {
         return this.buildBranchDetail(branchId);
       },
 
+      getSwitchHistory: async (branchId, params = {}) => {
+        const items: import('@/types/api').SwitchTurn[] = [];
+        let child = this.buildBranchDetail(branchId);
+        const revision = child.revision;
+        const seen = new Set<string>();
+        while (child.source?.origin === 'harness_switch' && !seen.has(child.id)) {
+          seen.add(child.id);
+          const parent = this.buildBranchDetail(child.source.parent_branch_id);
+          const anchor = child.source.anchor.message_version_id;
+          const end = parent.turns.findIndex((t) => t.active_answer_version_id === anchor);
+          if (end < 0) failure('NOT_FOUND');
+          const block: typeof items = [];
+          for (const t of parent.turns.slice(0, end + 1)) {
+            const answer = t.answer_versions.find(
+              (a) => a.id === t.active_answer_version_id && a.status === 'completed',
+            );
+            if (answer)
+              block.push({
+                branch_id: parent.id,
+                harness_id: parent.harness_id!,
+                question_version_id: t.question_version_id,
+                question_message_id: t.question_message_id,
+                question_created_at: t.question_created_at,
+                question_files: t.question_files,
+                question_text: t.question_text,
+                answer: { ...answer, anchors: [] },
+                source: block.length ? null : parent.source,
+              });
+          }
+          items.unshift(...block);
+          child = parent;
+        }
+        const cursor = params.before ?? params.after ?? params.at;
+        const index = cursor
+          ? items.findIndex((t) => t.question_version_id === cursor)
+          : items.length;
+        if (!items.length || index < 0) failure('NOT_FOUND');
+        const end = params.after
+          ? Math.min(items.length, index + 21)
+          : index + Number(!!params.at);
+        const start = params.after ? index + 1 : Math.max(0, end - 20);
+        return {
+          library_id: readLibrary(),
+          branch_id: branchId,
+          revision,
+          items: items.slice(start, end),
+          has_before: start > 0,
+          has_after: end < items.length,
+        };
+      },
+
       syncBranch: async (branchId, read, base) => {
         const scope = readLibrary();
         const detail = this.buildBranchDetail(branchId);
@@ -2200,7 +2252,7 @@ export class MockCurioServer {
         }
         const { draft, attachmentIds, focusIds } = this.validateAndPrepareDraftSubmission({
           branchId,
-          kind: 'child',
+          kind: req.origin ? 'question':'child',
           draft_id: req.draft_id,
           draft_revision: req.draft_revision,
           attachment_ids: req.attachment_ids,
@@ -2208,7 +2260,25 @@ export class MockCurioServer {
           forkVersionId: sourceVersion.id,
         });
 
-        if (draft && findDraftByScope(this.state, branchId, 'child', req.anchor) !== draft) {
+        if (
+          req.origin &&
+          (!draft ||
+            req.anchor.kind !== 'answer' ||
+            !req.harness_id ||
+            parent.harness_id === req.harness_id ||
+            draft.harness_id !== req.harness_id ||
+            draft.question !== req.question ||
+            draft.model !== req.model ||
+            draft.effort !== req.effort ||
+            parent.active_run_id ||
+            sourceVersion.id !== this.buildBranchDetail(branchId).current_tip_version_id)
+        )
+          failure('INVALID_ANCHOR');
+        if (
+          !req.origin &&
+          draft &&
+          findDraftByScope(this.state, branchId, 'child', req.anchor) !== draft
+        ) {
           throw new ApiError(422, {
             code: 'INVALID_ANCHOR',
             message: '分支来源与草稿不符。',
@@ -2299,6 +2369,8 @@ export class MockCurioServer {
           }
           if (
             !this.state.branches[branchId] ||
+            (req.origin && (parent.active_run_id || tree.summary.revision !== req.revision ||
+              sourceVersion.id !== this.buildBranchDetail(branchId).current_tip_version_id)) ||
             this.state.versions[sourceVersion.id]?.status !== 'completed' ||
             !this.isVersionOnCurrentPath(parent, sourceVersion.id)
           ) {
@@ -2352,6 +2424,7 @@ export class MockCurioServer {
           };
 
           const newBranch: MockBranchRecord = {
+            origin:req.origin,
             summary_turns: summaryTurns,
             harness_id: harness,
             next_model: resolvedModel,
@@ -2544,6 +2617,7 @@ export class MockCurioServer {
           failure('HARNESS_REQUIRED');
         }
         if (req.harness_id && req.harness_id !== owner) failure('HARNESS_MISMATCH');
+        if (req.draft_id && this.state.drafts[req.draft_id]?.harness_id) failure('HARNESS_MISMATCH');
 
         const lastTurn = branch.turns[branch.turns.length - 1];
         const currentTip = lastTurn?.active_answer_version_id ?? null;
@@ -3257,7 +3331,7 @@ export class MockCurioServer {
 
         if (req.question !== undefined) draft.question = req.question;
         if (req.title !== undefined) draft.title = draft.kind === 'child' ? req.title : '';
-        if (req.harness_id && draft.kind === 'child') draft.harness_id = req.harness_id;
+        if (req.harness_id !== undefined) draft.harness_id = req.harness_id;
         if (req.model !== undefined) draft.model = req.model;
         if (req.effort !== undefined) draft.effort = req.effort;
 

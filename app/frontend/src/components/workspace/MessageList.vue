@@ -18,6 +18,7 @@ import type {
   ResponseVerbosity,
   VersionLookupResponse,
 } from '@/types/api';
+import SwitchDivider from './SwitchDivider.vue';
 import MessageBubble from './MessageBubble.vue';
 import SourceQuote from './SourceQuote.vue';
 
@@ -37,6 +38,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'finish-editing': [];
   'jump-child': [branchId: string];
+  'open-source': [branchId:string, versionId:string];
   'open-anchor-popover': [
     payload: {
       anchors: AnchorRecord[];
@@ -281,10 +283,16 @@ const pages = useMessagePages(
     follow = null;
   },
 );
-const { turns, before: hasBefore, after: hasAfter, failed: pageFailed, pending: pagePending } = pages;
+const { turns, inherited, localBefore, before: hasBefore, after: hasAfter, failed: pageFailed, pending: pagePending } = pages;
+const laterFailure = ref(false);
+async function loadLaterHistory() {
+  laterFailure.value=false;
+  try { await branchStore.loadSwitchHistory(props.branch.id,'after'); }
+  catch { laterFailure.value=true; }
+}
 const showSource = computed(() => {
   const first = props.branch.first_question_version_id;
-  if (!isHistorical.value) return !hasBefore.value;
+  if (!isHistorical.value) return !localBefore.value;
   return first
     ? props.historicalView?.question_files?.question_version_id === first
     : props.historicalView?.question_message_id === props.branch.turns[0]?.question_message_id;
@@ -395,8 +403,34 @@ onBeforeUnmount(() => {
             重试
           </button>
         </div>
+        <template v-if="showSource && !firstQuestion && !isHistorical && branch.source?.origin === 'harness_switch'">
+          <template v-for="item in inherited?.items" :key="item.question_version_id">
+            <SwitchDivider v-if="item.source?.origin === 'harness_switch'" :source="item.source" :target="item.harness_id" />
+            <SourceQuote v-else-if="item.source" :anchor="item.source.anchor" />
+            <div class="flow-root">
+              <MessageBubble
+                :branch-id="item.branch_id"
+                :question-message-id="item.question_message_id"
+                :question-version-id="item.question_version_id"
+                :question-text="item.question_text"
+                :question-created-at="item.question_created_at"
+                :question-files="item.question_files"
+                :version="item.answer"
+                :all-versions="[item.answer]"
+                :is-historical-mode="true"
+                :compact="compact"
+                :pane-role="paneRole"
+              />
+              <button type="button" class="text-xs text-[var(--text-secondary)] hover:underline"
+                @click="emit('open-source',item.branch_id,item.answer.id)">回到原对话</button>
+            </div>
+          </template>
+          <button v-if="inherited?.after" type="button" class="mx-auto block text-xs text-[var(--text-secondary)]"
+            @click="loadLaterHistory">{{ laterFailure ? '加载失败，重试' : '下方还有对话' }}</button>
+          <SwitchDivider :source="branch.source" :target="branch.harness_id" />
+        </template>
         <SourceQuote
-          v-if="showSource && !firstQuestion"
+          v-else-if="showSource && !firstQuestion"
           :anchor="branch.source?.anchor"
           class="mb-2!"
         />

@@ -28,7 +28,11 @@ export function useMessagePages(
 ) {
   const store = useBranchStore();
   const turns = computed(() => visibleRange(branch(), store.reading[branch().id]));
-  const before = computed(() => !historical.value && (turns.value[0]?.position ?? 1) > 1);
+  const inherited = computed(() =>
+    historical.value ? undefined : store.switchHistory[branch().id],
+  );
+  const localBefore = computed(() => !historical.value && (turns.value[0]?.position ?? 1) > 1);
+  const before = computed(() => localBefore.value || !!inherited.value?.before);
   const after = computed(
     () => !historical.value && (turns.value.at(-1)?.position ?? Infinity) < turnCount(branch()),
   );
@@ -97,7 +101,7 @@ export function useMessagePages(
     if (!container || historical.value || locating.value || branch().total_turns === undefined)
       return;
     const q = firstVisible(container)?.row.dataset.questionVersion;
-    if (q) store.reading[branch().id] = q;
+    if (q && turns.value.some((t) => t.question_version_id === q)) store.reading[branch().id] = q;
   }
 
   async function load(direction: Direction, retry = false) {
@@ -113,6 +117,10 @@ export function useMessagePages(
     loading.value = { direction, started: performance.now() };
     try {
       const id = branch().id;
+      if (direction === 'before' && !localBefore.value) {
+        await store.loadSwitchHistory(id);
+        return;
+      }
       await recoverRead(
         () => store.loadPage(id, direction, boundary.question_version_id),
         () => visit === generation && branch().id === id,
@@ -124,6 +132,77 @@ export function useMessagePages(
       if (visit === generation) loading.value = undefined;
     }
   }
+
+  watch(
+    () => inherited.value?.items[0]?.question_version_id,
+    () => {
+      const container = el.value;
+      if (!container || historical.value || locating.value || !inherited.value) return;
+      pin = firstVisible(container);
+      armed = undefined;
+      void nextTick(adjust);
+    },
+  );
+
+  watch(
+    () => store.switchCreated,
+    (result) => {
+      const container = el.value;
+      if (
+        !result ||
+        result.parent !== branch().id ||
+        !container ||
+        historical.value ||
+        (!after.value && container.scrollHeight - container.scrollTop - container.clientHeight <= 1)
+      )
+        return;
+      const anchor = firstVisible(container);
+      const question = anchor?.row.dataset.questionVersion;
+      if (anchor && question)
+        store.switchPositions.set(result.branchId, {
+          question,
+          offset: anchor.offset,
+          index: anchor.index,
+        });
+    },
+    { flush: 'sync' },
+  );
+
+  watch(
+    [() => branch().id, localBefore, historical],
+    async ([id, earlier, old]) => {
+      if (old || earlier || !inherited.value) return;
+      const visit = generation;
+      await nextTick();
+      const container = el.value;
+      if (!container || visit !== generation || !inherited.value || locating.value) return;
+      const anchor = store.switchPositions.get(id);
+      if (anchor) {
+        store.switchPositions.delete(id);
+        if (!inherited.value.items.some((t) => t.question_version_id === anchor.question)) {
+          try {
+            await store.loadSwitchHistory(id, 'at', anchor.question);
+            await nextTick();
+          } catch {
+            if (visit === generation) failed.value.before = true;
+            return;
+          }
+        }
+        if (visit !== generation) return;
+        const row = Array.from(
+          container.querySelectorAll<HTMLElement>('[data-question-version]'),
+        ).find((node) => node.dataset.questionVersion === anchor.question);
+        if (row) {
+          unpin();
+          pin = { row, offset: anchor.offset, index: anchor.index };
+          adjust();
+        }
+      } else if (inherited.value.before && container.scrollHeight <= container.clientHeight) {
+        await load('before');
+      }
+    },
+    { immediate: true },
+  );
 
   function near(direction: Direction) {
     const container = el.value;
@@ -188,6 +267,8 @@ export function useMessagePages(
 
   return {
     turns,
+    localBefore,
+    inherited,
     before,
     after,
     adjust,
