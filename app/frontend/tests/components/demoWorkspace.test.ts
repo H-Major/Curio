@@ -230,8 +230,10 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.text()).toContain('交互终端');
     expect(normal.text()).toContain('本地语音输入');
     expect(normal.text()).toContain('怎么开分支或中途切换 Harness？');
-    expect(normal.get('.screen.desktop .path').text()).toBe(`${search.title}${delay.title}`);
-    expect(normal.get('.screen.phone .path').text()).toBe(delay.title);
+    expect(normal.find('.screen.desktop').exists()).toBe(true);
+    expect(normal.find('.screen.phone').exists()).toBe(true);
+    expect(normal.get('#access').text()).not.toContain('300 毫秒');
+    expect(normal.get('#access').text()).not.toContain('demo@example.com');
 
     // 重点能力区的预览入口可直接跳转到对应面板或触发语音模拟
     await normal.get('#feature-editor a[href="#preview"]').trigger('click');

@@ -1,39 +1,11 @@
 <script setup lang="ts">
-import {
-  ArrowUp,
-  ArrowUpRight,
-  BatteryFull,
-  ChevronDown,
-  ChevronRight,
-  Columns2,
-  Copy,
-  Ellipsis,
-  FolderCode,
-  FolderOpen,
-  GitBranchPlus,
-  List,
-  Menu,
-  Mic,
-  MoveLeft,
-  PanelLeft,
-  PanelRight,
-  Plus,
-  Signal,
-  SquarePen,
-  Wifi,
-} from 'lucide-vue-next';
-import BrandBadge from '@/components/layout/BrandBadge.vue';
-import SidebarTitle from '@/components/layout/SidebarTitle.vue';
-import HarnessIcon from '@/components/modals/HarnessIcon.vue';
-import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
-import { checklist, debounce, delay, explanation, search } from './conversation';
+import { ArrowUpRight } from 'lucide-vue-next';
 
 defineEmits<{ select: [phone: boolean] }>();
 const devices = [
-  { label: '电脑端', phone: false, panes: ['source', 'branch'] },
-  { label: '手机端', phone: true, panes: ['branch'] },
+  { label: '电脑端', phone: false },
+  { label: '手机端', phone: true },
 ];
-const flatTopics = [delay, debounce, search];
 </script>
 
 <template>
@@ -42,158 +14,124 @@ const flatTopics = [delay, debounce, search];
       v-for="device in devices"
       :key="device.label"
       href="#preview"
-      class="grid min-w-0 justify-items-center gap-5 text-zinc-300 hover:text-white"
+      class="group grid min-w-0 justify-items-center gap-4 text-sm text-zinc-300 transition-colors hover:text-white"
       @click="$emit('select', device.phone)"
     >
-      <div class="screen" :class="device.phone ? 'phone' : 'desktop'" aria-hidden="true">
-        <div v-if="device.phone" class="status">
-          9:41 <i class="absolute left-1/2 h-5 w-20 -translate-x-1/2 rounded-full bg-black"></i>
-          <span class="flex items-center gap-1"
-            ><Signal :size="12" /><Wifi :size="12" /><BatteryFull :size="15"
-          /></span>
-        </div>
-        <div v-else class="sidebar">
-          <div class="flex h-[var(--workspace-header-height)] items-center gap-1 pr-1 pl-2.5">
-            <BrandBadge />
-            <PanelLeft
-              class="collapse-icon ml-auto shrink-0 text-[var(--text-secondary)]"
-              :size="18"
-              :stroke-width="1.75"
-            />
+      <div
+        v-if="!device.phone"
+        class="screen desktop transition-transform duration-200 group-hover:-translate-y-0.5"
+        aria-hidden="true"
+      >
+        <div class="sidebar">
+          <span class="bar brand-bar" />
+          <span class="bar nav-bar mt-3" />
+          <span class="bar nav-bar short mt-1.5" />
+          <div class="nav-group mt-4">
+            <span class="bar item-bar" />
+            <span class="bar item-bar active" />
+            <span class="bar item-bar short" />
           </div>
-          <div class="row mt-1 mb-2 font-medium">
-            <SquarePen :size="18" :stroke-width="1.7" />新聊天
+          <div class="nav-group mt-4">
+            <span class="bar item-bar short" />
+            <span class="bar item-bar" />
           </div>
-          <div class="row font-medium text-[var(--text-secondary)]">
-            <span class="inline-flex items-center gap-1">项目<ChevronDown :size="16" /></span>
-          </div>
-          <div class="row font-semibold"><FolderOpen :size="18" :stroke-width="1.7" />默认项目</div>
-          <div
-            v-for="topic in flatTopics"
-            :key="topic.id"
-            class="row"
-            :class="{ active: topic === delay }"
-          >
-            <span class="child-indent w-[18px] shrink-0"></span>
-            <SidebarTitle>{{ topic.title }}</SidebarTitle>
-          </div>
-          <div class="row text-[var(--text-secondary)]">
-            <FolderCode :size="18" :stroke-width="1.7" class="shrink-0" />
-            <SidebarTitle>search-ui</SidebarTitle>
-          </div>
-          <div class="row mt-2.5 font-medium text-[var(--text-secondary)]">聊天</div>
-          <div class="row">
-            <SidebarTitle>{{ checklist.title }}</SidebarTitle>
-          </div>
-          <div class="row account">
-            <span
-              class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] font-semibold text-[var(--accent-primary-foreground)]"
-              >D</span
-            >
-            <SidebarTitle>demo@example.com</SidebarTitle>
-            <Ellipsis class="shrink-0 text-[var(--text-muted)]" :size="16" />
+          <div class="account-bar">
+            <span class="avatar-dot" />
+            <span class="bar flex-1" />
           </div>
         </div>
-        <div class="flex min-w-0 flex-1 flex-col">
-          <div class="path">
-            <Menu v-if="device.phone" :size="17" />
-            <span v-if="!device.phone" class="ancestor"
-              ><span class="truncate">{{ search.title }}</span
-              ><ChevronRight class="shrink-0" :size="14"
-            /></span>
-            <span class="font-medium" :class="device.phone ? 'min-w-0 truncate' : 'shrink-0'">{{
-              delay.title
-            }}</span>
-            <span class="ml-auto flex shrink-0 items-center gap-2.5 text-[var(--text-secondary)]">
-              <MoveLeft :size="19" />
-              <Columns2
-                v-if="!device.phone"
-                class="desktop-toggle text-[var(--accent-primary)]"
-                :size="19"
-                :stroke-width="1.75"
-              />
-              <List
-                v-if="!device.phone"
-                class="desktop-toggle"
-                :size="19"
-                :stroke-width="1.75"
-              />
-              <PanoramaIcon />
-              <SquarePen v-if="device.phone" :size="18" :stroke-width="1.7" />
-              <PanelRight v-if="!device.phone" :size="19" :stroke-width="1.75" />
+
+        <div class="main">
+          <div class="topbar">
+            <span class="bar crumb-parent" />
+            <span class="bar crumb-current" />
+            <span class="topbar-actions">
+              <span class="dot" />
+              <span class="dot active" />
+              <span class="dot" />
             </span>
           </div>
-          <div class="flex flex-1">
-            <div v-for="pane in device.panes" :key="pane" class="thread" :class="pane">
-              <template v-if="pane === 'source'">
-                <p class="question">怎样减少搜索请求？</p>
-                <div class="curio-prose">
-                  <p>
-                    <template v-for="(part, i) in explanation" :key="i">
-                      <template v-if="typeof part === 'string'">{{ part }}</template>
-                      <span v-else class="curio-anchor-mark">{{ part.quote }}</span>
-                    </template>
-                  </p>
-                  <div class="curio-code-block">
-                    <div class="curio-code-header">JavaScript</div>
-                    <pre><code>clearTimeout(timer)
-timer = setTimeout(
-  search, 300
-)</code></pre>
-                  </div>
-                </div>
-              </template>
-              <template v-else>
-                <p
-                  class="mb-2 ml-auto max-w-[85%] border-l-2 border-[var(--text-muted)]/55 pl-3 text-sm leading-relaxed text-[var(--text-secondary)]"
-                >
-                  {{ delay.quote }}
-                </p>
-                <template v-for="turn in delay.turns.slice(0, 2)" :key="turn.prompt">
-                  <p class="question">{{ turn.prompt }}</p>
-                  <p class="curio-prose">{{ turn.answer }}</p>
-                </template>
-              </template>
-              <div class="flex items-center gap-4 pt-4 pb-5 text-[var(--text-secondary)]">
-                <Copy :size="17" /><GitBranchPlus :size="17" /><Ellipsis :size="18" />
+
+          <div class="panes">
+            <div class="pane source">
+              <span class="bubble w-3/5" />
+              <div class="lines">
+                <span class="line w-11/12" />
+                <span class="line w-full">
+                  <i class="anchor-highlight" />
+                </span>
+                <span class="line w-3/4" />
               </div>
-              <div class="composer-surface mt-auto">
-                <p v-if="device.phone" class="px-2 pt-1 pb-2">{{ delay.turns[2].prompt }}</p>
-                <div class="flex items-center gap-2">
-                  <Plus class="shrink-0 text-[var(--accent-primary)]" :size="20" />
-                  <span v-if="!device.phone" class="placeholder truncate text-[var(--text-muted)]"
-                    >输入你的问题…</span
-                  >
-                  <span
-                    v-if="device.phone"
-                    class="ml-auto inline-flex h-8 shrink-0 items-center px-1 text-[var(--text-muted)]"
-                  >
-                    <HarnessIcon harness="codex" :size="16" />
-                  </span>
-                  <span
-                    v-else
-                    class="harness ml-auto flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)]"
-                  >
-                    <HarnessIcon harness="codex" :size="16" />Codex
-                  </span>
-                  <Mic
-                    :size="17"
-                    class="shrink-0 text-[var(--text-secondary)]"
-                  />
-                  <ArrowUp
-                    v-if="device.phone"
-                    class="size-8 rounded-full bg-[var(--accent-primary)] p-1.5 text-[var(--accent-primary-foreground)]"
-                    :stroke-width="2.5"
-                  />
-                </div>
+              <div class="code-skeleton" />
+              <div class="composer">
+                <span class="icon-dot" />
+                <span class="bar flex-1" />
+                <span class="send-dot muted" />
+              </div>
+            </div>
+
+            <div class="pane branch">
+              <div class="quote-bar" />
+              <span class="bubble w-2/3" />
+              <div class="lines">
+                <span class="line w-11/12" />
+                <span class="line w-4/5" />
+              </div>
+              <span class="bubble w-1/2 mt-2" />
+              <div class="lines">
+                <span class="line w-10/12" />
+                <span class="line w-2/3" />
+              </div>
+              <div class="composer">
+                <span class="icon-dot" />
+                <span class="bar flex-1" />
+                <span class="send-dot" />
               </div>
             </div>
           </div>
         </div>
       </div>
-      <span class="inline-flex items-center gap-1"
-        >体验{{ device.label }} <ArrowUpRight :size="16"
-      /></span>
+
+      <div
+        v-else
+        class="screen phone transition-transform duration-200 group-hover:-translate-y-0.5"
+        aria-hidden="true"
+      >
+        <div class="notch-row">
+          <span class="notch" />
+        </div>
+        <div class="phone-topbar">
+          <span class="menu-lines" />
+          <span class="bar crumb-current" />
+          <span class="topbar-actions">
+            <span class="dot" />
+            <span class="dot" />
+          </span>
+        </div>
+        <div class="phone-body">
+          <div class="quote-bar" />
+          <span class="bubble w-4/5" />
+          <div class="lines">
+            <span class="line w-full" />
+            <span class="line w-5/6" />
+          </div>
+          <span class="bubble w-3/5 mt-2" />
+          <div class="lines">
+            <span class="line w-11/12" />
+            <span class="line w-2/3" />
+          </div>
+          <div class="composer phone-composer">
+            <span class="icon-dot" />
+            <span class="bar flex-1" />
+            <span class="send-dot" />
+          </div>
+        </div>
+        <span class="home-indicator" />
+      </div>
+
+      <span class="inline-flex items-center gap-1">
+        体验{{ device.label }} <ArrowUpRight :size="15" aria-hidden="true" />
+      </span>
     </a>
   </div>
 </template>
@@ -201,10 +139,10 @@ timer = setTimeout(
 <style scoped>
 .screens {
   display: grid;
-  grid-template-columns: 1fr 282px;
+  grid-template-columns: minmax(0, 1fr) 208px;
   align-items: end;
-  gap: 32px;
-  width: min(1180px, 92vw);
+  gap: 28px;
+  width: min(920px, 92vw);
   position: relative;
   left: 50%;
   transform: translateX(-50%);
@@ -212,184 +150,271 @@ timer = setTimeout(
 .screen {
   display: flex;
   width: 100%;
-  background: var(--bg-canvas);
-  color: var(--text-primary);
-  line-height: 1.5;
-  box-shadow: var(--brand-preview-shadow);
   overflow: hidden;
+  background: var(--bg-canvas);
+  box-shadow: var(--brand-preview-shadow);
 }
 .desktop {
-  min-height: 540px;
+  aspect-ratio: 16 / 10;
   border: 1px solid var(--brand-preview-border);
-  border-radius: 18px;
+  border-radius: 16px;
 }
 .sidebar {
   display: flex;
-  flex-direction: column;
-  background: var(--bg-sidebar);
   width: 22%;
-  min-width: 172px;
-  padding: 0 8px 8px;
-  font-size: 14px;
+  min-width: 108px;
+  flex-direction: column;
+  padding: 16px 12px 12px;
+  background: var(--bg-sidebar);
 }
-.row,
-.path,
-.ancestor,
-.status {
+.bar {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
+}
+.brand-bar {
+  width: 44%;
+  height: 10px;
+  background: color-mix(in srgb, var(--text-primary) 55%, transparent);
+}
+.nav-bar {
+  width: 72%;
+}
+.nav-bar.short {
+  width: 50%;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.item-bar {
+  width: 84%;
+  height: 20px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+}
+.item-bar.short {
+  width: 62%;
+}
+.item-bar.active {
+  width: 100%;
+  background: var(--accent-primary-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 35%, transparent);
+}
+.account-bar {
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding-top: 10px;
 }
-.row {
-  height: 36px;
-  padding-inline: 6px;
-  white-space: nowrap;
+.avatar-dot {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 75%, transparent);
 }
-.active {
-  border-radius: var(--radius-md);
-  font-weight: 500;
-  background: var(--accent-primary-soft);
-}
-.account {
-  margin-top: auto;
-  height: 44px;
-}
-.path {
-  height: var(--workspace-header-height);
-  padding: 0 20px;
-}
-.ancestor {
-  min-width: 0;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.thread {
-  container-type: inline-size;
+.main {
+  display: flex;
   min-width: 0;
   flex: 1;
-  display: flex;
   flex-direction: column;
-  padding: 16px 14px 12px;
+}
+.topbar {
+  display: flex;
+  height: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-default) 55%, transparent);
+}
+.crumb-parent {
+  width: 56px;
+}
+.crumb-current {
+  width: 72px;
+  background: color-mix(in srgb, var(--text-primary) 42%, transparent);
+}
+.topbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 30%, transparent);
+}
+.dot.active {
+  background: var(--accent-primary);
+}
+.panes {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.pane {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 18px 14px;
 }
 .source {
   background: color-mix(in srgb, var(--bg-sidebar) 35%, transparent);
-  border-right: 1px solid var(--border-default);
+  border-right: 1px solid color-mix(in srgb, var(--border-default) 65%, transparent);
 }
-.question {
-  align-self: end;
-  max-width: 85%;
+.bubble {
+  align-self: flex-end;
+  height: 22px;
+  border-radius: 999px;
   background: var(--bg-user-bubble);
-  padding: 10px 16px;
-  margin-bottom: 24px;
-  border-radius: 22px;
 }
-.branch .question {
-  margin-bottom: 14px;
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
-.branch .curio-prose + .question {
-  margin-top: 20px;
+.line {
+  position: relative;
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 24%, transparent);
 }
-.composer-surface {
-  padding-inline: 14px 9px;
+.anchor-highlight {
+  position: absolute;
+  inset: -2px auto -2px 24%;
+  width: 34%;
+  border-radius: 4px;
+  background: var(--accent-primary-soft);
+  border-bottom: 2px solid var(--accent-primary);
 }
-@container (width < 265px) {
-  .composer-surface {
-    font-size: 14px;
-    min-height: 0;
-    padding: 8px;
-  }
-  .harness {
-    font-size: 12px;
-    padding-inline: 8px;
-    gap: 4px;
-  }
+.code-skeleton {
+  height: 54px;
+  margin-top: 2px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-default) 70%, transparent);
+  background: var(--bg-sidebar);
 }
-@container (width < 210px) {
-  .composer-surface > div {
-    flex-wrap: wrap;
-  }
-  .placeholder {
-    order: -1;
-    flex-basis: 100%;
-    padding: 0.25rem 0.5rem 0;
-  }
+.quote-bar {
+  align-self: flex-end;
+  width: 38%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--accent-primary-soft);
+  border-left: 2px solid var(--accent-primary);
+}
+.composer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 7px 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border-default) 80%, transparent);
+  background: var(--bg-surface);
+}
+.icon-dot {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+.send-dot {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+.send-dot.muted {
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
 }
 .phone {
-  width: min(282px, 100%);
-  min-height: 590px;
+  width: 208px;
+  aspect-ratio: 71.5 / 149.6;
   flex-direction: column;
   border: 5px solid var(--brand-preview-frame);
   outline: 2px solid var(--brand-preview-outline);
-  border-radius: 38px;
+  border-radius: 34px;
 }
-.status {
-  position: relative;
-  justify-content: space-between;
-  padding: 11px 17px 5px 26px;
-  font-size: 11px;
-  font-weight: 600;
+.notch-row {
+  display: flex;
+  justify-content: center;
+  padding: 9px 0 4px;
 }
-.phone .path {
-  padding-inline: 12px;
-  font-size: 13px;
-  gap: 4px;
-  height: 40px;
+.notch {
+  width: 34%;
+  height: 14px;
+  border-radius: 999px;
+  background: black;
 }
-.phone .path :deep(svg) {
-  width: 16px;
+.phone-topbar {
+  display: flex;
+  height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
 }
-.phone::after {
-  content: '';
-  width: 84px;
+.menu-lines {
+  width: 13px;
+  height: 8px;
+  flex-shrink: 0;
+  border-top: 1.5px solid color-mix(in srgb, var(--text-secondary) 60%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--text-secondary) 60%, transparent);
+}
+.phone-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px 12px 10px;
+}
+.phone-composer {
+  height: 30px;
+}
+.home-indicator {
+  width: 34%;
   height: 3px;
-  background: white;
-  border-radius: 5px;
   margin: 0 auto 7px;
+  border-radius: 999px;
+  background: white;
 }
-@media (max-width: 1100px) {
+@media (max-width: 860px) {
   .screens {
     grid-template-columns: 1fr;
-    max-width: 888px;
+    max-width: 680px;
+  }
+  .phone {
+    width: min(210px, 64vw);
   }
 }
-@media (max-width: 760px) {
-  .source,
-  .desktop-toggle {
-    display: none;
-  }
-  .sidebar {
-    width: 30%;
-    min-width: 144px;
-    max-width: 180px;
-  }
+@media (max-width: 600px) {
   .desktop {
-    min-height: 400px;
+    aspect-ratio: 4 / 3;
   }
-}
-@media (max-width: 500px) {
-  .sidebar {
-    width: 106px;
-    min-width: 0;
-    font-size: 13px;
-    padding-inline: 4px;
-  }
-  .row {
-    gap: 5px;
-  }
-  .collapse-icon,
-  .child-indent,
-  .desktop .ancestor {
+  .source,
+  .crumb-parent {
     display: none;
   }
-  .desktop .path {
-    padding-inline: 10px;
-    font-size: 14px;
+  .sidebar {
+    width: 28%;
+    min-width: 86px;
+    padding: 12px 8px;
   }
-  .desktop .thread {
-    padding: 6px 10px 12px;
-  }
-  .desktop .question {
-    padding-inline: 9px;
+  .pane {
+    padding: 14px 12px 12px;
   }
 }
 </style>
