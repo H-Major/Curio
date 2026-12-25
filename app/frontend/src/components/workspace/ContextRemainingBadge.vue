@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useBranchStore, useUsageStore } from '@/stores';
+import RemainingRing from './RemainingRing.vue';
 
 const props = defineProps<{
   branchId: string | null;
@@ -8,9 +9,6 @@ const props = defineProps<{
 
 const usageStore = useUsageStore();
 const branchStore = useBranchStore();
-
-const RING_RADIUS = 6;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 const reading = computed(() => {
   // 首页和子首问都没有自己的分支，不能借用父分支的读数。
@@ -54,10 +52,6 @@ const hint = computed(() => {
   return `当前对话剩余容量 ${roundedPercent.value}%`;
 });
 
-const strokeDashoffset = computed<number>(
-  () => RING_CIRCUMFERENCE * (1 - roundedPercent.value / 100),
-);
-
 const ringStrokeVar = computed<string>(() => {
   const suffix = historical.value ? '-muted' : '';
   if (level.value === 'danger') return `var(--status-danger${suffix})`;
@@ -77,44 +71,7 @@ const ringStrokeVar = computed<string>(() => {
     :data-historical="String(historical)"
     :title="hint"
   >
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 16 16"
-      fill="none"
-      role="progressbar"
-      aria-label="剩余容量"
-      :aria-valuenow="roundedPercent"
-      aria-valuemin="0"
-      aria-valuemax="100"
-      class="shrink-0"
-    >
-      <circle
-        cx="8"
-        cy="8"
-        :r="RING_RADIUS"
-        :stroke="
-          roundedPercent === 0
-            ? historical
-              ? 'var(--status-danger-muted)'
-              : 'var(--status-danger)'
-            : 'var(--border-default)'
-        "
-        stroke-width="2"
-      />
-      <circle
-        v-if="roundedPercent > 0"
-        cx="8"
-        cy="8"
-        :r="RING_RADIUS"
-        :stroke="ringStrokeVar"
-        stroke-width="2"
-        stroke-linecap="round"
-        :stroke-dasharray="RING_CIRCUMFERENCE.toFixed(2)"
-        :stroke-dashoffset="strokeDashoffset.toFixed(2)"
-        transform="rotate(-90 8 8)"
-      />
-    </svg>
+    <RemainingRing :percent="percent!" :historical="historical" label="剩余容量" />
 
     <span>剩余容量</span>
     <span

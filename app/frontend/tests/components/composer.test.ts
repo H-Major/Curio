@@ -257,7 +257,7 @@ it('AC-26 提交失败后可切换，固定强度只接受原来的默认档', a
   expect(branches.combo(branchId)).toMatchObject({ model: 'fixed', effort: null });
 });
 
-it('桌面加号菜单展开模型时保留文件操作，保留原布局、多行选区和真实余量', async () => {
+it('桌面加号菜单仅保留文件操作与用量圆环，保留原布局、多行选区和真实余量', async () => {
   mock.state.question_files_by_qv = {};
   await useBranchStore().loadBranchAttachments(branchId);
   const view = open();
@@ -273,17 +273,13 @@ it('桌面加号菜单展开模型时保留文件操作，保留原布局、多�
   expect(view.get('.composer-layout').classes()).not.toContain('stacked');
   const menu = body.get(panel);
   expect(menu.find('[data-testid="composer-materials-trigger"]').exists()).toBe(false);
-  expect(menu.get('[data-field="harness"]').attributes('disabled')).toBeUndefined();
-  const model = menu.get('[data-field="model"]');
-  await model.trigger('click');
-  expect(menu.get('[data-field="model"]').attributes('aria-expanded')).toBe('true');
-  expect(menu.find('[data-testid^="model-option-"]').exists()).toBe(true);
-  await menu.trigger('keydown', { key: 'Escape' });
-  expect(model.attributes('aria-expanded')).toBe('false');
-  expect(button.attributes('aria-expanded')).toBe('true');
+  expect(menu.find('[data-field="harness"]').exists()).toBe(false);
+  expect(menu.find('[data-field="model"]').exists()).toBe(false);
+  expect(menu.find('input[type="range"]').exists()).toBe(false);
   expect(menu.text()).toContain('上下文');
   expect(menu.text()).toContain('额度余量');
   expect(menu.text()).toContain('42%');
+  expect(menu.get('svg[role="progressbar"]').attributes('aria-valuenow')).toBe('42');
   await menu.get('button').trigger('click');
   expect(picker).toHaveBeenCalledOnce();
   expect(button.attributes('aria-expanded')).toBe('false');

@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue';
 import { useQuotaValue } from '@/stores/usage';
 import { useSettingsStore, useUsageStore } from '@/stores';
+import RemainingRing from './RemainingRing.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -146,6 +147,11 @@ function textColorClass(level: UsageLevel): string {
 <template>
   <template v-if="mode === 'summary'">
     <span v-if="metrics[0]" class="inline-flex items-center gap-2 tabular-nums">
+      <RemainingRing
+        :percent="metrics[0].percent"
+        :historical="metrics[0].historical"
+        :label="metrics[0].label"
+      />
       <span v-if="metrics[0].historical" title="上次读数，可能已变化">上次</span>
       {{ metrics[0].label }}
       <span :class="metrics[0].historical ? 'text-[var(--text-muted)]' : textColorClass(getLevel(metrics[0].percent))">

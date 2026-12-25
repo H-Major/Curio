@@ -258,7 +258,7 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get('[data-testid="question-bubble"]').text()).toContain('可以发送的首问');
 });
 
-it('IN-02 桌面加号菜单悬浮即可切换 Harness 和模型列表且不偏移主菜单，窄屏只保留文件与用量', async () => {
+it('IN-02 桌面和窄屏加号菜单均只保留文件与用量，不显示 Harness、模型和思考强度', async () => {
   const { app } = await workspace.open('/app');
   await app.get(toolsButton).trigger('click');
   await flushPromises();
@@ -266,31 +266,17 @@ it('IN-02 桌面加号菜单悬浮即可切换 Harness 和模型列表且不偏�
   expect(menu.classes()).toContain('composer-options-popover');
   expect(menu.classes()).toContain('relative');
   expect(menu.classes()).toContain('w-[15.125rem]');
-  const main = menu.get('[data-testid="composer-tools-main"]');
-  await menu.get('[data-field="harness"]').trigger('mouseenter');
-  const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
-  expect(main.element.contains(subpanel.element)).toBe(false);
-  expect(subpanel.classes()).toContain('absolute');
-  expect(subpanel.get('[data-testid="options-subpanel-header"]').text()).toBe('Harness');
-  expect(subpanel.find('[data-testid="options-subpanel-header"] svg').exists()).toBe(true);
-  expect(subpanel.find('[data-testid="harness-option-codex"]').exists()).toBe(true);
-  await menu.get('[data-field="model"]').trigger('mouseenter');
-  expect(menu.get('[data-testid="options-subpanel-header"]').text()).toBe('模型');
-  expect(menu.find('[data-testid="options-subpanel-header"] svg').exists()).toBe(true);
-  expect(menu.find('input[type="search"]').exists()).toBe(false);
-  expect(menu.find('[data-testid="harness-option-codex"]').exists()).toBe(false);
-  await menu.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
-  await flushPromises();
-  expect(menu.get('[data-field="model"]').attributes('aria-expanded')).toBe('false');
-  await menu.get('input[type="range"]').setValue('2');
-  await flushPromises();
-  expect(useBranchStore().homeDrafts[CHATS]?.choice).toMatchObject({ model: 'gpt-5.4', effort: 'high' });
+  expect(menu.find('[data-testid="composer-tools-main"]').exists()).toBe(true);
+  expect(menu.find('[data-field]').exists()).toBe(false);
+  expect(menu.find('input[type="range"]').exists()).toBe(false);
+  expect(menu.find('[data-testid="composer-attach-button"]').exists()).toBe(true);
 
   try {
     vi.stubGlobal('innerWidth', 959);
     window.dispatchEvent(new Event('resize'));
     await nextTick();
     expect(menu.find('[data-field]').exists()).toBe(false);
+    expect(menu.find('input[type="range"]').exists()).toBe(false);
     expect(menu.find('[data-testid="composer-attach-button"]').exists()).toBe(true);
   } finally {
     vi.unstubAllGlobals();

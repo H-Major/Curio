@@ -39,12 +39,22 @@ describe('用量和上下文余量', () => {
       return wrapper.text();
     }
     expect(await update(1, null, 75)).toBe('本周 75%');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
+      'var(--status-success)',
+    );
     expect(await update(2, 35.4, 35.1)).toBe('本周 35%');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[1]?.attributes('stroke')).toBe(
+      'var(--status-caution)',
+    );
     expect(await update(3, 42, 42)).toBe('5 小时 42%');
     expect(await update(4, 0, 40)).toBe('5 小时 0%');
+    expect(wrapper.findAll('svg[role="progressbar"] circle')[0]?.attributes('stroke')).toBe(
+      'var(--status-danger)',
+    );
     expect(await update(5, 0, 40, false)).toBe('本周 40%');
     await wrapper.setProps({ modelId: null });
     expect(wrapper.text()).toBe('—');
+    expect(wrapper.find('svg[role="progressbar"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

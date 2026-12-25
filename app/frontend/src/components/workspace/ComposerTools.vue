@@ -1,18 +1,8 @@
-<script lang="ts">
-import type { InjectionKey, Ref } from 'vue';
-
-export const composerToolsSideKey: InjectionKey<Ref<HTMLElement | undefined>> =
-  Symbol('composerToolsSide');
-</script>
-
 <script setup lang="ts">
-import { provide, ref } from 'vue';
 import { Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 const open = defineModel<boolean>('open', { default: false });
-const sideSlot = ref<HTMLElement>();
-provide(composerToolsSideKey, sideSlot);
 withDefaults(
   defineProps<{
     label?: string;
@@ -24,7 +14,7 @@ withDefaults(
   }>(),
   { showQuota: true },
 );
-const emit = defineEmits<{ attach: []; 'open-materials': []; escape: [event: KeyboardEvent] }>();
+const emit = defineEmits<{ attach: []; 'open-materials': [] }>();
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -63,7 +53,6 @@ function openMaterials() {
         hide-when-detached
         :aria-label="label ?? '文件与用量'"
         data-testid="composer-tools"
-        @escape-key-down="emit('escape', $event)"
         class="composer-options-popover group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
         <div
@@ -104,9 +93,7 @@ function openMaterials() {
             额度余量
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
           </div>
-          <slot />
         </div>
-        <div ref="sideSlot" class="contents" />
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>

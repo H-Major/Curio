@@ -141,15 +141,24 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
     expect(modeSwitch.attributes('aria-checked')).toBe('true');
     expect(wrapper.find('button[aria-label="折叠下级分支"]').exists()).toBe(true);
 
-    // 桌面端当前面板「＋」菜单内含提问选项，向右展开 Harness 列表并切换至 OpenCode
+    // 桌面端当前面板「＋」菜单仅显示文件与用量圆环，不含 Harness、模型与思考强度
     const currentPane = () => wrapper.get('[aria-label="当前对话面板"]');
     await currentPane().get('[data-testid="composer-toggle"]').trigger('click');
     await flushPromises();
     const toolsMenu = body.get('[data-testid="composer-tools"]');
-    await toolsMenu.get('[data-field="harness"]').trigger('click');
-    expect(toolsMenu.find('[data-field="model"]').exists()).toBe(true);
-    await toolsMenu.get('[data-testid="harness-option-opencode"]').trigger('click');
+    expect(toolsMenu.find('[data-field]').exists()).toBe(false);
+    expect(toolsMenu.find('input[type="range"]').exists()).toBe(false);
+    expect(toolsMenu.findAll('svg[role="progressbar"]')).toHaveLength(2);
     await currentPane().get('[data-testid="composer-toggle"]').trigger('click');
+
+    // 通过 Harness 按钮浮层向右展开 Harness 列表并切换至 OpenCode
+    await currentPane().get('[data-testid="composer-harness"]').trigger('click');
+    await flushPromises();
+    const optionsMenu = body.get('[data-testid="composer-options"]');
+    await optionsMenu.get('[data-field="harness"]').trigger('click');
+    expect(optionsMenu.find('[data-field="model"]').exists()).toBe(true);
+    await optionsMenu.get('[data-testid="harness-option-opencode"]').trigger('click');
+    await currentPane().get('[data-testid="composer-harness"]').trigger('click');
     expect(currentPane().text()).toContain('发送时将自动新建分支并切换至 OpenCode');
 
     // 点击麦克风模拟本地语音输入并完成后填入示例问题

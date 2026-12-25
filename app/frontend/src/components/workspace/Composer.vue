@@ -479,7 +479,6 @@ const repairReason = computed(() => {
   );
 });
 const { isMobile } = useSidebarLayout();
-const toolOptions = ref<InstanceType<typeof ComposerOptions>>();
 const optionProps = computed(() => ({
   mobile: isMobile.value,
   harnessId: saved.value.harnessId,
@@ -1186,12 +1185,10 @@ defineExpose({
               <ComposerTools
                 v-else
                 v-model:open="toolsOpen"
-                :label="isMobile ? undefined : '文件、用量与提问选项'"
                 :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                 :attach-hint="attachHint"
                 :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
                 :show-quota="hasQuota"
-                @escape="toolOptions?.escape($event)"
                 @attach="handleOpenFilePicker"
                 @open-materials="emit('open-materials')"
               >
@@ -1205,16 +1202,6 @@ defineExpose({
                     :model-id="selected.model"
                   />
                 </template>
-                <ComposerOptions
-                  v-if="!isMobile"
-                  ref="toolOptions"
-                  inline
-                  v-bind="optionProps"
-                  @update:verbosity="verbosity = $event"
-                  @update:harness-id="selectHarness"
-                  @update:model="selectCombo($event, selected.effort)"
-                  @update:effort="selectCombo(selected.model, $event)"
-                />
               </ComposerTools>
             </template>
             <template v-if="voice.active" #recording>

@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { ArrowUp, FolderCode, Mic, Square, X } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import ComposerOptionsMenu from '@/components/workspace/ComposerOptionsMenu.vue';
-import ComposerOptionsPanel from '@/components/workspace/ComposerOptionsPanel.vue';
 import ComposerTools from '@/components/workspace/ComposerTools.vue';
+import RemainingRing from '@/components/workspace/RemainingRing.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 import type { ResponseVerbosity } from '@/types/api';
 import { demoHarness, demoHarnesses, harnessForModel } from './harnesses';
@@ -48,7 +48,6 @@ const willSwitchHarness = computed(
 );
 
 const toolsOpen = ref(false);
-const toolOptions = ref<InstanceType<typeof ComposerOptionsPanel>>();
 
 const recording = ref(false);
 const voiceSeconds = ref(0);
@@ -179,11 +178,9 @@ const optionProps = computed(() => ({
         <ComposerTools
           v-else
           v-model:open="toolsOpen"
-          :label="mobile ? undefined : '文件、用量与提问选项'"
           disabled
           attach-hint="预览不支持上传附件"
           :materials-count="materialsCount"
-          @escape="toolOptions?.escape($event)"
           @open-materials="emit('openMaterials')"
         >
           <template #context>
@@ -191,33 +188,18 @@ const optionProps = computed(() => ({
               class="inline-flex items-center gap-2 tabular-nums"
               :title="`模型上下文窗口 ${current.contextWindow} tokens，示例剩余容量 ${contextRemaining}%`"
             >
-              <span
-                class="ring-meter"
-                role="progressbar"
-                aria-label="上下文窗口剩余容量"
-                :aria-valuenow="contextRemaining"
-                :style="{ '--remaining': contextRemaining + '%' }"
-              />
+              <RemainingRing :percent="contextRemaining" label="上下文窗口剩余容量" />
               {{ current.contextWindow }} · 剩余
               <span class="font-medium text-[var(--status-success)]">{{ contextRemaining }}%</span>
             </span>
           </template>
           <template #quota>
             <span class="inline-flex items-center gap-2 tabular-nums">
+              <RemainingRing :percent="harness.quota" label="额度余量" />
               示例
               <span class="font-medium text-[var(--status-success)]">{{ harness.quota }}%</span>
             </span>
           </template>
-          <ComposerOptionsPanel
-            v-if="!mobile"
-            ref="toolOptions"
-            inline
-            v-bind="optionProps"
-            @update:harness-id="changeHarness"
-            @update:model="changeModel"
-            @update:effort="effort = $event"
-            @update:verbosity="verbosity = $event"
-          />
         </ComposerTools>
 
         <VoiceInputStatus
@@ -307,14 +289,6 @@ const optionProps = computed(() => ({
 
 .is-desktop :deep(.harness-trigger > span) {
   display: inline;
-}
-
-.ring-meter {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: conic-gradient(var(--status-success) var(--remaining), var(--border-default) 0);
-  mask: radial-gradient(closest-side, transparent 68%, black 75%);
 }
 
 @container (width < 28rem) {
