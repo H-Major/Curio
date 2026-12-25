@@ -298,8 +298,104 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 3. 在本机目录中工作 -->
-    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
+    <!-- 3. 本地语音输入 -->
+    <article
+      id="feature-voice"
+      class="showcase-row"
+      aria-labelledby="feature-voice-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <Mic :size="15" aria-hidden="true" />
+          本地语音输入
+        </p>
+        <h3 id="feature-voice-title" class="text-2xl font-semibold tracking-tight text-white">
+          按住说话、边说边预览
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          浏览器采集音频并经 HTTPS 传至服务电脑，在 CPU 上本地转写文字；独立于回答模型与计费，原始录音和预览不写入数据库、附件或日志。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">按需下载与来源校验：</strong>
+            管理员在「设置 → 输入」下载一次约 242 MB 的模型（支持断点续传与备用源校验）即可启用，麦克风显隐按账号跨浏览器保存。
+          </li>
+          <li>
+            <strong class="font-medium text-white">点按与长按双重手势：</strong>
+            轻点开始／结束；按住麦克风或空输入框约 350 ms 即可说话，上滑约 60 px 取消，空框短按仍正常聚焦调起键盘。
+          </li>
+          <li>
+            <strong class="font-medium text-white">分段预览与安全回填：</strong>
+            中英文混合听写边说边显示，单次最长 120 秒；结束后插入原光标处且不自动发送，期间继续编辑也不会覆盖新文字。
+          </li>
+          <li>
+            <strong class="font-medium text-white">自动恢复与原生回退：</strong>
+            实时采集受阻时自动切换原生录音；短时断网保留音频自动重试一次，静音仅灰色提示「未识别到语音」。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'voice')">
+          在预览中体验语音输入
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel voice-stage" aria-hidden="true">
+        <div class="mb-3 flex justify-center">
+          <span
+            class="rounded-full border border-white/12 bg-white/6 px-3.5 py-1 text-xs text-zinc-300"
+          >
+            松手完成录音，上移取消
+          </span>
+        </div>
+
+        <div class="voice-composer">
+          <p class="px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+            帮我检查一下搜索框的防抖逻辑，按回车也要…
+          </p>
+          <div class="flex items-center gap-2">
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-full text-[var(--text-primary)]"
+            >
+              <X :size="20" :stroke-width="1.9" />
+            </span>
+            <VoiceInputStatus
+              class="min-w-0 flex-1"
+              phase="recording"
+              :seconds="6"
+              :levels="sampleLevels"
+              :slipping="false"
+            />
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
+            >
+              <Square :size="13" fill="currentColor" />
+            </span>
+          </div>
+        </div>
+
+        <div class="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] text-zinc-400">
+          <div class="voice-meta">
+            <strong class="block font-medium text-zinc-200">CPU 转写</strong>
+            本地识别 · 约 242 MB
+          </div>
+          <div class="voice-meta">
+            <strong class="block font-medium text-zinc-200">最长 120 s</strong>
+            停顿分段 · 光标回填
+          </div>
+          <div class="voice-meta">
+            <strong class="block font-medium text-zinc-200">隐私优先</strong>
+            录音不落盘 · 校对再发
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4. 在本机目录中工作 -->
+    <article
+      id="feature-directory"
+      class="showcase-row showcase-reverse"
+      aria-labelledby="feature-directory-title"
+    >
       <div class="showcase-copy">
         <p class="eyebrow">
           <FolderCode :size="15" aria-hidden="true" />
@@ -412,10 +508,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 4. 执行详情（真实问答页样式） -->
+    <!-- 5. 执行详情（真实问答页样式） -->
     <article
       id="feature-run-details"
-      class="showcase-row showcase-reverse"
+      class="showcase-row"
       aria-labelledby="feature-run-details-title"
     >
       <div class="showcase-copy">
@@ -508,98 +604,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             <Copy :size="14" />
             <GitBranchPlus :size="14" />
             <Ellipsis :size="15" />
-          </div>
-        </div>
-      </div>
-    </article>
-
-    <!-- 5. 本地语音输入 -->
-    <article
-      id="feature-voice"
-      class="showcase-row"
-      aria-labelledby="feature-voice-title"
-    >
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <Mic :size="15" aria-hidden="true" />
-          本地语音输入
-        </p>
-        <h3 id="feature-voice-title" class="text-2xl font-semibold tracking-tight text-white">
-          无须独显，按住说话、边说边预览
-        </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          浏览器采集音频并经 HTTPS 传至服务电脑，在 CPU 上本地转写文字；独立于回答模型与计费，原始录音和预览不写入数据库、附件或日志。
-        </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">按需下载与来源校验：</strong>
-            管理员在「设置 → 输入」下载一次约 242 MB 的模型（支持断点续传与备用源校验）即可启用，麦克风显隐按账号跨浏览器保存。
-          </li>
-          <li>
-            <strong class="font-medium text-white">点按与长按双重手势：</strong>
-            轻点开始／结束；按住麦克风或空输入框约 350 ms 即可说话，上滑约 60 px 取消，空框短按仍正常聚焦调起键盘。
-          </li>
-          <li>
-            <strong class="font-medium text-white">分段预览与安全回填：</strong>
-            中英文混合听写边说边显示，单次最长 120 秒；结束后插入原光标处且不自动发送，期间继续编辑也不会覆盖新文字。
-          </li>
-          <li>
-            <strong class="font-medium text-white">自动恢复与原生回退：</strong>
-            实时采集受阻时自动切换原生录音；短时断网保留音频自动重试一次，静音仅灰色提示「未识别到语音」。
-          </li>
-        </ul>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'voice')">
-          在预览中体验语音输入
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div class="showcase-panel voice-stage" aria-hidden="true">
-        <div class="mb-3 flex justify-center">
-          <span
-            class="rounded-full border border-white/12 bg-white/6 px-3.5 py-1 text-xs text-zinc-300"
-          >
-            松手完成录音，上移取消
-          </span>
-        </div>
-
-        <div class="voice-composer">
-          <p class="px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            帮我检查一下搜索框的防抖逻辑，按回车也要…
-          </p>
-          <div class="flex items-center gap-2">
-            <span
-              class="grid size-9 shrink-0 place-items-center rounded-full text-[var(--text-primary)]"
-            >
-              <X :size="20" :stroke-width="1.9" />
-            </span>
-            <VoiceInputStatus
-              class="min-w-0 flex-1"
-              phase="recording"
-              :seconds="6"
-              :levels="sampleLevels"
-              :slipping="false"
-            />
-            <span
-              class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
-            >
-              <Square :size="13" fill="currentColor" />
-            </span>
-          </div>
-        </div>
-
-        <div class="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] text-zinc-400">
-          <div class="voice-meta">
-            <strong class="block font-medium text-zinc-200">CPU 转写</strong>
-            无须独显 · 约 242 MB
-          </div>
-          <div class="voice-meta">
-            <strong class="block font-medium text-zinc-200">最长 120 s</strong>
-            停顿分段 · 光标回填
-          </div>
-          <div class="voice-meta">
-            <strong class="block font-medium text-zinc-200">隐私优先</strong>
-            录音不落盘 · 校对再发
           </div>
         </div>
       </div>

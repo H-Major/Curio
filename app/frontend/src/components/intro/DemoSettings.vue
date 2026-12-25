@@ -155,7 +155,7 @@ function demoModelsFor(iconKey: string) {
               <div>
                 <div class="font-medium">显示麦克风（本地语音输入）</div>
                 <p>
-                  服务电脑 CPU 本地转写，无需独显，支持按住说话与分段预览。关闭后将隐藏预览输入框的麦克风按钮。
+                  服务电脑 CPU 本地转写，支持按住说话与分段预览。关闭后将隐藏预览输入框的麦克风按钮。
                 </p>
               </div>
               <button

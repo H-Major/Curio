@@ -231,7 +231,7 @@ const questions = [
             <span class="inline-block">不止聊天，</span><span class="inline-block">文件、终端与语音</span>
           </h2>
           <p class="mt-6 text-zinc-300">
-            从多项目日常问答到部署机开发项目，Curio 把文件树与文本编辑器、交互终端、本机目录绑定、执行详情、本地语音输入和分支阅读统一收进同一个工作区。
+            从多项目日常问答到部署机开发项目，Curio 把文件树与文本编辑器、交互终端、本地语音输入、本机目录绑定、执行详情和分支阅读统一收进同一个工作区。
           </p>
         </div>
 
