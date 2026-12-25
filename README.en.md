@@ -4,7 +4,7 @@
   <p><strong>A non-linear AI workspace: branch out anytime, connect multiple Harnesses, deploy on any platform, and access it from any device.</strong></p>
   <p>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.3.9-green.svg" />
+    <img alt="Version" src="https://img.shields.io/badge/version-0.3.10-green.svg" />
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
     <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
     <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />

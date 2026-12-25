@@ -6,6 +6,24 @@
 
 ## [未发布]
 
+## [0.3.10] - 2026-12-25
+
+> **升级提示**　请先停服，保留[整机备份](app/backend/README.md#账号版整机恢复)和旧程序。同步更新前后端及后端依赖，启动后个人库自动从 0014 升至 0015。回退需恢复对应的离线备份。已有手动分支的展示方式不变。
+
+### 新增
+
+- 管理员在「设置 → 输入」下载语音模型后，用户可按账号设置是否显示麦克风。录音在运行 Curio 的电脑上转写，支持分段预览，核对文字后再发送。
+- 续问时改选其他 Harness，发送时自动从上一轮回答创建分支。可沿分隔线上翻阅读切换前的对话。
+
+### 变更
+
+- 桌面端可从加号菜单或提问选项右侧展开工具和模型列表。手机端以图标显示工具，侧栏的「新聊天」固定在设置上方。
+
+### 修复
+
+- 修复首次长按录音可能卡住的问题，减少空输入框长按录音与系统选词的冲突。
+- 统一手机首问和续问输入框的底部位置，避开屏幕圆角。
+
 ## [0.3.9] - 2026-12-25
 
 升级后，使用过「原生默认」的旧会话仍可查看，继续提问时需选择具体模型。无需迁移数据库。
@@ -436,7 +454,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.9-project-preferences...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.10-voice-and-harness-switch...main
+[0.3.10]: https://github.com/H-Major/Curio/compare/dev-v0.3.9-project-preferences...dev-v0.3.10-voice-and-harness-switch
 [0.3.9]: https://github.com/H-Major/Curio/compare/dev-v0.3.8-session-files...dev-v0.3.9-project-preferences
 [0.3.8]: https://github.com/H-Major/Curio/compare/dev-v0.3.7-acp-native-fork...dev-v0.3.8-session-files
 [0.3.7]: https://github.com/H-Major/Curio/compare/dev-v0.3.6-admin-dev-projects...dev-v0.3.7-acp-native-fork
