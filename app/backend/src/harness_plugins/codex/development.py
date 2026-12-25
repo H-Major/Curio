@@ -6,6 +6,7 @@ from pathlib import Path
 
 from codex_programs.paths import host_codex_home
 from db import ROOT, Fault, require
+from harness_plugins.delivery import Delivery
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import VaultError
 
@@ -25,6 +26,7 @@ def check_subscription(home, identity):
 
 
 def prepare(plan):
+    plan.delivery = Terminals()
     binary = plan.command[0]
     program = plan.program
     adapter = (
@@ -114,3 +116,23 @@ def temporary_profile(plan):
         shutil.copyfile(prior / "config.toml", home / "config.toml")
     plan.env["CODEX_HOME"] = str(home)
     plan.write("codex/auth.json", plan.secret)
+
+
+class Terminals(Delivery):
+    def observe(self, update):
+        key = update.get("toolCallId")
+        if not key:
+            return
+        meta = update.get("_meta") or {}
+        if update.get("status") == "in_progress" and (
+            "terminal_info" in meta or update.get("name") == "exec_command"
+        ):
+            self.start(key)
+        result = meta.get("terminal_exit")
+        status = update.get("status")
+        if result is not None or status in ("completed", "failed", "cancelled"):
+            # A failure observed before the reply can still be handled by the agent.
+            failed = status in ("failed", "cancelled") or (
+                result is not None and result.get("exit_code") != 0
+            )
+            self.finish(key, failed=self.after_prompt and failed)

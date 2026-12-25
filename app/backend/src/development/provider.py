@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 import answer_files
 from acp_proxy.history import signature
 from db import Fault, current_principal, require
+from harness_plugins.delivery import Delivery
 from harness_plugins.registry import BUILTINS
 from personal_connections.driver import Operation
 from personal_credentials import VaultError
@@ -111,6 +112,7 @@ class Launch:
         self.auth = None
         self.check_connection = None
         self.fork_before = None
+        self.delivery: Delivery | None = None
         self.identity_files = []
         self.internal_fork = None
 

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -225,15 +226,55 @@ for line in sys.stdin:
     elif q.get("id")=="tool":
         assert q["result"]["outcome"]["optionId"]=="yes"
         open("marker","w").write("ok")
-        open(os.path.join(outputs,"report.txt"),"w").write("v1")
-        send(method="session/update",params=dict(sessionId="test",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text="done"))))
+        def update(**data):
+            send(method="session/update",params=dict(sessionId="test",update=data))
+        update(sessionUpdate="tool_call_update",toolCallId="t",status="completed",
+               rawOutput={"metadata":{"toolCalls":[{"metadata":{"jobID":"result","path":os.path.join(outputs,"report")}}]}})
+        update(sessionUpdate="agent_message_chunk",messageId="a",content=dict(type="text",text="submitted"))
         send(id=turn,result={"stopReason":"end_turn"})
+        send(method="session/update",params=dict(sessionId="other",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text="foreign"))))
+        import time
+        while not os.path.exists("release"):
+            time.sleep(.01)
+        open(os.path.join(outputs,"report.txt"),"w").write("v1")
+        update(sessionUpdate="agent_message_chunk",messageId="b",content=dict(type="text",text="done"))
 """
 
 
 async def test_native_question_and_approval(tmp_path, monkeypatch):
+    import httpx
+
+    from harness_plugins.opencode import delivery
+
     root = tmp_path / "code"
     root.mkdir()
+    waiting = asyncio.Event()
+
+    def messages(request):
+        waiting.set()
+        rows: list[dict] = [{"type": "idle", "outcome": "succeeded"}]
+        if (root / "release").exists():
+            rows.extend(
+                [
+                    {
+                        "type": "assistant",
+                        "id": "b",
+                        "content": [{"type": "text", "text": "done"}],
+                    },
+                    {
+                        "type": "synthetic",
+                        "metadata": {"jobID": "result", "state": "completed"},
+                    },
+                ]
+            )
+        return httpx.Response(200, json={"data": rows})
+
+    @asynccontextmanager
+    async def api(launch, directory, session, check):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(messages)) as client:
+            yield client, "http://localhost/session"
+
+    monkeypatch.setattr(delivery, "session_api", api)
     stub = tmp_path / "opencode"
     stub.write_text(ACP)
     stub.chmod(0o700)
@@ -287,13 +328,18 @@ async def test_native_question_and_approval(tmp_path, monkeypatch):
         reply = {"request_id": progress["questions"][0]["id"], "value": "yes"}
         await admin.request("POST", f"/development/runs/{run}/reply", reply)
         await admin.request("POST", f"/development/runs/{run}/reply", reply, status=409)
+        await asyncio.wait_for(waiting.wait(), 3)
+        assert (await admin.get("/runs/" + run))["status"] == "running"
+        (root / "release").touch()
         await admin.wait_jobs()
         result = await admin.get("/runs/" + run)
         assert result["status"] == "completed", result
         assert (root / "marker").read_text() == "ok"
         detail = await admin.get("/branches/" + b)
         assert detail["next_model"] == "@native"
-        (file,) = detail["turns"][0]["answer_versions"][0]["answer_files"]
+        (version,) = detail["turns"][0]["answer_versions"]
+        assert version["raw_text"] == "submitted\n\ndone"
+        (file,) = version["answer_files"]
         (root / "report.txt").write_text("v2")
         saved = await admin.send(
             "GET",

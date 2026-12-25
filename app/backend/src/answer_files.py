@@ -274,6 +274,8 @@ class Workspace:
         self.items = []
         self.objects = {}
         self.warnings = []
+        self.delivery_failed = False
+        self.expected_outputs: dict[str, str] = {}
         self.manifest = {"out": [], "work": []}
         self.created = []
         self.pending_commit = False
@@ -384,6 +386,21 @@ class Workspace:
             require(src is not None, "ATTACHMENT_MISSING", 410)
             await file_io(shutil.copyfile, src, target)
 
+    def check_delivery(self):
+        """Only validated, staged outputs can satisfy a declared deliverable."""
+        if not self.delivery_failed and not self.expected_outputs:
+            return
+        missing = self.expected_outputs.copy()
+        for item, _ in self.items:
+            if item["id"] not in self.manifest["out"]:
+                continue
+            for name in (item["name"], Path(item["name"]).stem):
+                if name in missing and item["media_type"].startswith(missing[name]):
+                    del missing[name]
+        if self.delivery_failed or missing:
+            require(self.manifest["out"], "DELIVERY_FAILED", 503)
+            self.warnings.append("部分后台任务未成功交付，请查看执行详情。")
+
     async def collect(self, r):
         if not self.base:
             return
@@ -441,6 +458,7 @@ class Workspace:
                 self.objects.setdefault(sha, (tmp, size))
                 self.items.append((item, sha))
                 self.manifest[field].append(item["id"])
+        self.check_delivery()
         if not r["partial_text"].strip():
             require(self.manifest["out"], "EMPTY_RESPONSE", 503)
         for sha in sorted(self.objects):

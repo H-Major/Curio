@@ -7,6 +7,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   DEVELOPMENT_PLATFORM: '当前开发执行器支持 Linux 和 WSL2。',
   DEVELOPMENT_UNAVAILABLE: '开发程序启动失败，请检查部署机环境和登录。',
   DEVELOPMENT_PROTOCOL: '原生 Harness 返回错误，请检查当前项目配置和登录。',
+  DELIVERY_FAILED: '后台任务失败或未交付预期文件，请查看执行详情。',
   DEVELOPMENT_EXITED: '原生 Harness 已退出，请检查项目环境和登录。',
   DEVELOPMENT_INTERACTION: '原生请求无法处理，请在终端核对。',
   TERMINAL_EXITED: '终端已退出，请新建终端。',

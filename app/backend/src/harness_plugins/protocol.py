@@ -27,11 +27,20 @@ async def prompt_reason(connection, **params) -> str | None:
     return getattr(reply, "stop_reason", None)
 
 
+def completed(reason: object) -> bool:
+    return isinstance(reason, str) and reason in {
+        "end_turn",
+        "stop",
+        "completed",
+        "complete",
+    }
+
+
 def finish_reason(reason: object) -> None:
     """Only a positive session terminator can advance the local history."""
     if not isinstance(reason, str):
         raise Fault("UNCONFIRMED_COMPLETION", 503)
-    if reason in {"end_turn", "stop", "completed", "complete"}:
+    if completed(reason):
         return
     code = {
         "cancelled": "HARNESS_CANCELLED",

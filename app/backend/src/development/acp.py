@@ -12,7 +12,8 @@ from acp_proxy.history import CannotResume, Transcript, signature
 from acp_proxy.native import Native
 from db import Fault, require
 from harness_plugins import activity
-from harness_plugins.protocol import finish_reason
+from harness_plugins.delivery import Context
+from harness_plugins.protocol import completed, finish_reason
 
 from . import host
 
@@ -69,6 +70,9 @@ class Conversation:
         self.finished = False
         self.answered = False
         self.generating = False
+        self.delivery = getattr(launch, "delivery", None)
+        self.prompt_key = None
+        self.last_message = None
         self.model = None
         self.active = set()
         self.tools = {}
@@ -115,10 +119,24 @@ class Conversation:
 
     def update(self, change):
         kind = change.get("sessionUpdate")
+        if self.delivery:
+            self.delivery.observe(change)
         if kind == "agent_message_chunk":
             message = block_text(change.get("content"))
             if message:
+                identifier = change.get("messageId")
+                if (
+                    self.answered
+                    and identifier
+                    and self.last_message
+                    and identifier != self.last_message
+                    and not message.startswith("\n")
+                ):
+                    self.delta("\n\n")
+                self.last_message = identifier
                 self.delta(message)
+                if not self.generating:
+                    activity.progress()
                 self.answered |= bool(message.strip())
         elif kind in ("tool_call", "tool_call_update"):
             cid = change.get("toolCallId")
@@ -137,7 +155,7 @@ class Conversation:
                 self.active.discard(cid)
             elif tool == "execute" and status == "in_progress":
                 self.active.add(cid)
-            if self.active and not self.waiting:
+            if self.active and not self.waiting and self.generating:
                 self.waiting = activity.waiting()
                 self.waiting.__enter__()
             elif not self.active:
@@ -170,6 +188,15 @@ class Conversation:
             if not method:
                 result = self.responses.get(key)
                 if result and not result.done():
+                    # The reader can drain multiple lines before send() resumes.
+                    if key == self.prompt_key:
+                        self.generating = False
+                        self.resume()
+                        reply = packet.get("result")
+                        if self.delivery and isinstance(reply, dict):
+                            self.delivery.after_prompt = completed(
+                                reply.get("stopReason")
+                            )
                     result.set_result(packet)
             elif key is not None:
                 if not self.generating:
@@ -186,10 +213,13 @@ class Conversation:
                 data = packet["params"]
                 if self.replaying and data.get("sessionId") == self.replaying[0]:
                     self.replaying[1].observe(data["update"])
-                elif self.generating and data.get("sessionId") == self.sid and self.sid:
+                elif (
+                    self.accepting() and data.get("sessionId") == self.sid and self.sid
+                ):
                     self.record.observe(data["update"])
                     self.update(data["update"])
-                    activity.progress()
+                    if self.generating:
+                        activity.progress()
         raise Fault("DEVELOPMENT_EXITED", 503)
 
     def replied(self, task):
@@ -204,6 +234,8 @@ class Conversation:
 
     async def exchange(self, packet):
         key = packet["id"]
+        if packet["method"] == "session/prompt":
+            self.prompt_key = key
         self.responses[key] = result = asyncio.get_running_loop().create_future()
         try:
             await self.write(**packet)
@@ -215,6 +247,35 @@ class Conversation:
             return result.result()
         finally:
             self.responses.pop(key, None)
+
+    def accepting(self):
+        return self.generating or bool(
+            self.delivery and self.delivery.after_prompt and self.delivery.pending
+        )
+
+    async def deliver(self):
+        delivery = self.delivery
+        if not delivery:
+            return
+        if delivery.pending:
+            self.trace.write("\n等待后台任务交付…\n")
+            assert self.sid
+            context = Context(self.sid, self.directory, self.check)
+            waiter = asyncio.create_task(delivery.wait(context))
+            try:
+                await asyncio.wait(
+                    [waiter, self.reader], return_when=asyncio.FIRST_COMPLETED
+                )
+                self.check()
+                if not waiter.done():
+                    self.reader.result()
+                waiter.result()
+                require(not delivery.pending, "UNCONFIRMED_COMPLETION", 503)
+            finally:
+                delivery.after_prompt = False
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
+        delivery.verify(answer_files.current.get())
 
     async def select(self, state, effort):
         for name, value in (("model", self.launch.model), ("effort", effort)):
@@ -427,6 +488,7 @@ class Conversation:
             finally:
                 self.generating = False
             finish_reason(result.get("stopReason"))
+            await self.deliver()
             self.finished = True
             require(
                 self.answered or answer_files.awaiting_files(), "EMPTY_RESPONSE", 503

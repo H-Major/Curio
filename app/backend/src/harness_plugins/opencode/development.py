@@ -5,8 +5,10 @@ from pathlib import Path
 
 
 def prepare(plan):
+    from .delivery import Jobs
     from .fork import before
 
+    plan.delivery = Jobs(plan)
     plan.fork_before = before
     plan.command += ["acp"]
     if not plan.binding:
