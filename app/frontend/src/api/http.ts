@@ -46,6 +46,7 @@ import type {
   ChildDraftSummary,
   CreateDraftRequest,
   DraftRecord,
+  MarkBranchReadResponse,
   PatchDraftRequest,
   RegenerateAccepted,
   RegenerateMessageRequest,
@@ -111,6 +112,7 @@ export interface CurioApiClient {
   getTree(treeId: string): Promise<TreeDetail>;
 
   renameBranch(branchId: string, req: RenameRequest): Promise<RenameBranchResponse>;
+  markBranchRead(branchId: string, eventVersion: number): Promise<MarkBranchReadResponse>;
   deleteBranch(branchId: string, revision: number): Promise<void>;
   savePreference(
     id: string,
@@ -527,6 +529,14 @@ export class RealHttpClient implements CurioApiClient {
 
   renameBranch(branchId: string, req: RenameRequest): Promise<RenameBranchResponse> {
     return this.request(() => this.http.patch(`/branches/${encodeURIComponent(branchId)}`, req));
+  }
+
+  markBranchRead(branchId: string, eventVersion: number): Promise<MarkBranchReadResponse> {
+    return this.request(() =>
+      this.http.post(`/branches/${encodeURIComponent(branchId)}/read`, {
+        event_version: eventVersion,
+      }),
+    );
   }
 
   async deleteBranch(branchId: string, revision: number): Promise<void> {

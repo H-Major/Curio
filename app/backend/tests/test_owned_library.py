@@ -56,7 +56,7 @@ def test_immutable_owner_even_with_replace_and_recursive_triggers_off(tmp_path):
     path = tmp_path / "learning.sqlite3"
     result = prepare_library(path, owner)
     assert result["source_version"] is None
-    assert result["schema_version"] == "0015"
+    assert result["schema_version"] == "0016"
     assert result["owner_id"] == owner
     assert prepare_library(path, owner)["library_id"] == result["library_id"]
     assert list(tmp_path.iterdir()) == [path]

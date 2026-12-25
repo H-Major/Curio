@@ -118,6 +118,10 @@ def register(router, jobs):
                 pool.select(id, body.model)
         return result
 
+    @router.post("/branches/{id}/read", response_model=c.MarkBranchReadResponse)
+    async def mark_read(id: str, body: c.MarkBranchReadRequest):
+        return await db.call(commands.mark_read, id, body.event_version)
+
     @router.get("/trees/{id}", response_model=c.TreeDetail)
     async def tree(id: str):
         return await db.read(records.tree, id, jobs.pending)

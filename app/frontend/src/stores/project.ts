@@ -18,7 +18,7 @@ import type {
   TreeSummary,
 } from '@/types/api';
 import { useSidebarLists } from '@/composables/useSidebarLists';
-import type { WsCatalogChangedEvent } from '@/types/ws';
+import type { WsBranchUnreadEvent, WsCatalogChangedEvent } from '@/types/ws';
 import { useTreeStore } from './tree';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { shareReads } from '@/lib/inflight';
@@ -523,6 +523,32 @@ export const useProjectStore = defineStore('project', () => {
       throw new Error('项目文件不完整');
     return data;
   }
+  function applyBranchUnread(event: WsBranchUnreadEvent) {
+    if (revoked || (libraryId.value && event.library_id !== libraryId.value)) return;
+    const proj = projects.value.find((p) => p.id === event.project_id);
+    if (proj) {
+      proj.unread_danger_count = event.project_unread_danger;
+      proj.unread_completed_count = event.project_unread_completed;
+    }
+    const page = flatPages.value[event.project_id];
+    const target = page?.branches.find((b) => b.id === event.branch_id);
+    if (target) {
+      const prevVer = target.event_version ?? 0;
+      if (event.event_version > prevVer || (event.event_version === 0 && event.unread === null)) {
+        target.event_version = event.event_version;
+        target.unread = event.unread;
+      } else if (event.event_version === prevVer && event.unread === null) {
+        target.unread = null;
+      }
+      if ('last_visible_status' in event && event.last_visible_status !== undefined) {
+        target.last_visible_status = event.last_visible_status;
+      }
+      if ('active_run' in event && event.active_run !== undefined) {
+        target.active_run = event.active_run;
+      }
+    }
+  }
+
   return {
     libraryId,
     voiceHint,
@@ -573,6 +599,7 @@ export const useProjectStore = defineStore('project', () => {
     undo,
     remember,
     invalidate,
+    applyBranchUnread,
     exportProject,
     recent: (id: string) => memory.recent[id],
     last: () => memory.last,

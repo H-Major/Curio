@@ -112,7 +112,9 @@ def workspace_guard(path, method, library, *, owned=False):
 def projects(d, state, only=None):
     rows = d.rows(
         """select p.id,p.title,p.state,p.archived_at,p.created_at,p.updated_at,
-        count(distinct t.id) tree_count,count(b.id) branch_count
+        count(distinct t.id) tree_count,count(b.id) branch_count,
+        coalesce(sum(case when b.unread_kind='danger' then 1 else 0 end),0) unread_danger_count,
+        coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) unread_completed_count
         from projects p left join trees t on t.project_id=p.id and t.state='active'
         left join branches b on b.tree_id=t.id where p.state=? and p.id not in (?,?)
         and (? is null or p.id=?) group by p.id

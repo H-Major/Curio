@@ -15,6 +15,7 @@ import type {
   TreeSummary,
   VisibleRunStatus,
 } from '@/types/api';
+import type { WsBranchUnreadEvent } from '@/types/ws';
 
 export const useTreeStore = defineStore('tree', () => {
   const device = useDevicePreferences();
@@ -393,6 +394,58 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
 
+  function applyBranchUnread(event: WsBranchUnreadEvent): void {
+    const summary = summaries.value[event.tree_id];
+    if (summary) {
+      summary.unread_descendant_danger = event.tree_unread_descendant_danger;
+      summary.unread_descendant_completed = event.tree_unread_descendant_completed;
+      if (summary.root.id === event.branch_id) {
+        patchNodeUnread(summary.root, event);
+      }
+    }
+    const detail = treeDetailsById.value[event.tree_id];
+    const target = detail?.branches.find((b) => b.id === event.branch_id);
+    if (target) {
+      patchNodeUnread(target, event);
+    }
+  }
+
+  function patchNodeUnread(node: BranchNodeSummary, event: WsBranchUnreadEvent): void {
+    const prevVer = node.event_version ?? 0;
+    if (event.event_version > prevVer || (event.event_version === 0 && event.unread === null)) {
+      node.event_version = event.event_version;
+      node.unread = event.unread;
+    } else if (event.event_version === prevVer && event.unread === null) {
+      node.unread = null;
+    }
+    if ('last_visible_status' in event && event.last_visible_status !== undefined) {
+      node.last_visible_status = event.last_visible_status;
+    }
+    if ('active_run' in event && event.active_run !== undefined) {
+      node.active_run = event.active_run;
+    }
+  }
+
+  function clearLocalBranchUnread(branchId: string, eventVersion: number): void {
+    for (const summary of Object.values(summaries.value)) {
+      if (summary.root.id === branchId && (summary.root.event_version ?? 0) <= eventVersion) {
+        summary.root.unread = null;
+      }
+    }
+    for (const detail of Object.values(treeDetailsById.value)) {
+      const target = detail.branches.find((b) => b.id === branchId);
+      if (target && (target.event_version ?? 0) <= eventVersion) {
+        target.unread = null;
+      }
+    }
+    for (const page of Object.values(directory.flatPages)) {
+      const target = page.branches.find((b) => b.id === branchId);
+      if (target && (target.event_version ?? 0) <= eventVersion) {
+        target.unread = null;
+      }
+    }
+  }
+
   function updateBranchRunStatus(
     branchId: string,
     activeRun: ActiveRunBrief | null,
@@ -403,6 +456,13 @@ export const useTreeStore = defineStore('tree', () => {
     if (root) {
       root.active_run = activeRun;
       if (lastVisibleStatus !== undefined) root.last_visible_status = lastVisibleStatus;
+    }
+    for (const page of Object.values(directory.flatPages)) {
+      const flatTarget = page.branches.find((b) => b.id === branchId);
+      if (flatTarget) {
+        flatTarget.active_run = activeRun;
+        if (lastVisibleStatus !== undefined) flatTarget.last_visible_status = lastVisibleStatus;
+      }
     }
     for (const detail of Object.values(treeDetailsById.value)) {
       const target = detail.branches.find((b) => b.id === branchId);
@@ -464,6 +524,8 @@ export const useTreeStore = defineStore('tree', () => {
     deleteBranch,
 
     handleTreeChanged,
+    applyBranchUnread,
+    clearLocalBranchUnread,
     updateBranchRunStatus,
     resetAll,
   };

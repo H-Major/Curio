@@ -249,6 +249,8 @@ export interface Project {
   archived_at: string | null;
   tree_count: number;
   branch_count: number;
+  unread_danger_count?: number;
+  unread_completed_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -334,6 +336,8 @@ export interface LegacyTitles {
   tree_title: string | null;
   root_title: string | null;
 }
+export type UnreadKind = 'completed' | 'danger';
+
 export interface TreeSummary {
   project_id:string;
   root:BranchNodeSummary;
@@ -342,6 +346,8 @@ export interface TreeSummary {
   root_branch_id: string;
   revision: number;
   branch_count: number;
+  unread_descendant_danger?: number;
+  unread_descendant_completed?: number;
   created_at: string;
   updated_at: string;
 }
@@ -365,6 +371,8 @@ export interface BranchNodeSummary {
   updated_at: string;
   active_run: ActiveRunBrief | null;
   last_visible_status: VisibleRunStatus | null;
+  unread?: UnreadKind | null;
+  event_version?: number;
 }
 
 export interface TreeDetail extends CatalogSnapshot {
@@ -550,9 +558,22 @@ export interface BranchDetail {
   revision: number;
   session_generation: number;
   current_tip_version_id: string | null;
+  unread?: UnreadKind | null;
+  event_version?: number;
   source: BranchSourceInfo | null;
   turns: BranchTurn[];
   active_run: RunSnapshot | null;
+}
+
+export interface MarkBranchReadRequest {
+  event_version: number;
+}
+
+export interface MarkBranchReadResponse {
+  branch_id: string;
+  event_version: number;
+  read_version: number;
+  unread: UnreadKind | null;
 }
 
 export type BranchRead = { mode: 'tail' } | { mode: 'before' | 'after' | 'locate'; at: string };

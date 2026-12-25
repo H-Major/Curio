@@ -45,6 +45,7 @@ import type {
   SubmitQuestionRequest,
   VersionLookupResponse,
 } from '@/types/api';
+import type { WsBranchUnreadEvent } from '@/types/ws';
 import { useProjectStore } from './project';
 import { useRunStore } from './run';
 import { useSettingsStore } from './settings';
@@ -445,6 +446,136 @@ export const useBranchStore = defineStore('branch', () => {
     if (secondaryBranchId.value) ids.push(secondaryBranchId.value);
     ids.push(...activeInTree, ...Object.keys(runStore.activeRunIdByBranch), ...extraBranchIds);
     return runStore.syncSubscriptions(ids);
+  }
+
+  const localReadVersion = ref<Record<string, number>>({});
+  const viewMounted = ref(false);
+  const readingObscured = ref(false);
+  const pendingReadMarks = new Map<string, number>();
+  const inflightReadMarks = new Set<string>();
+
+  function setViewMounted(mounted: boolean): void {
+    viewMounted.value = mounted;
+    if (mounted) syncVisibleReadState();
+  }
+
+  function setReadingObscured(obscured: boolean): void {
+    readingObscured.value = obscured;
+    if (!obscured) syncVisibleReadState();
+  }
+
+  function isActivelyViewed(branchId: string): boolean {
+    if (!branchId || !viewMounted.value || readingObscured.value) return false;
+    const isPrimary =
+      currentBranchId.value === branchId &&
+      !openings.activeSession.value &&
+      !children.api.childSession.value;
+    const isSecondary = secondaryBranchId.value === branchId;
+    if (!isPrimary && !isSecondary) return false;
+    if (historicalViewByBranch.value[branchId]?.is_historical) return false;
+    return true;
+  }
+
+  function isVisiblyViewing(branchId: string): boolean {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+    return isActivelyViewed(branchId);
+  }
+
+  function localRead(branchId: string): number {
+    return localReadVersion.value[branchId] ?? 0;
+  }
+
+  function markBranchRead(branchId: string, eventVersion: number): void {
+    if (!device.live() || !branchId || eventVersion <= 0) return;
+    const prev = localReadVersion.value[branchId] ?? 0;
+    if (eventVersion > prev) {
+      localReadVersion.value[branchId] = eventVersion;
+    }
+    const prevPending = pendingReadMarks.get(branchId) ?? 0;
+    if (eventVersion > prevPending) {
+      pendingReadMarks.set(branchId, eventVersion);
+    }
+    const detail = branchesById.value[branchId];
+    if (detail && (detail.event_version ?? 0) <= eventVersion) {
+      detail.unread = null;
+    }
+    useTreeStore().clearLocalBranchUnread(branchId, eventVersion);
+    void flushReadMark(branchId);
+  }
+
+  async function flushReadMark(branchId: string): Promise<void> {
+    if (inflightReadMarks.has(branchId)) return;
+    const target = pendingReadMarks.get(branchId);
+    if (!target || !device.live()) return;
+    inflightReadMarks.add(branchId);
+    const epoch = scopeEpoch.get(branchId) ?? 0;
+    try {
+      const res = await getApiClient().markBranchRead(branchId, target);
+      if (!device.live() || (scopeEpoch.get(branchId) ?? 0) !== epoch) return;
+      if (pendingReadMarks.get(branchId) === target) {
+        pendingReadMarks.delete(branchId);
+      }
+      const detail = branchesById.value[branchId];
+      if (detail && res.event_version >= (detail.event_version ?? 0)) {
+        detail.event_version = res.event_version;
+        detail.unread = res.unread;
+      }
+      if (res.unread && res.event_version > target && isVisiblyViewing(branchId)) {
+        markBranchRead(branchId, res.event_version);
+      }
+    } catch {
+      // 后台静默保留，等待重连或页面重新可见时自动补发。
+    } finally {
+      inflightReadMarks.delete(branchId);
+      if (pendingReadMarks.has(branchId) && (pendingReadMarks.get(branchId) ?? 0) > target) {
+        void flushReadMark(branchId);
+      }
+    }
+  }
+
+  function flushPendingReadMarks(): void {
+    if (!device.live()) return;
+    for (const branchId of [...pendingReadMarks.keys()]) {
+      void flushReadMark(branchId);
+    }
+  }
+
+  function syncVisibleReadState(): void {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const treeStore = useTreeStore();
+    const candidates = new Set<string>();
+    if (
+      currentBranchId.value &&
+      !openings.activeSession.value &&
+      !children.api.childSession.value
+    ) {
+      candidates.add(currentBranchId.value);
+    }
+    if (secondaryBranchId.value) {
+      candidates.add(secondaryBranchId.value);
+    }
+    for (const bid of candidates) {
+      if (!isActivelyViewed(bid)) continue;
+      const summary = treeStore.getBranchById(bid);
+      const detail = branchesById.value[bid];
+      const eventVersion = Math.max(summary?.event_version ?? 0, detail?.event_version ?? 0);
+      const hasUnread = Boolean(summary?.unread || detail?.unread);
+      if (hasUnread && eventVersion > localRead(bid)) {
+        markBranchRead(bid, eventVersion);
+      }
+    }
+  }
+
+  function applyBranchUnread(event: WsBranchUnreadEvent): void {
+    const detail = branchesById.value[event.branch_id];
+    if (!detail) return;
+    const prevVer = detail.event_version ?? 0;
+    if (event.event_version > prevVer || (event.event_version === 0 && event.unread === null)) {
+      detail.event_version = event.event_version;
+      detail.unread = event.unread;
+    } else if (event.event_version === prevVer && event.unread === null) {
+      detail.unread = null;
+    }
   }
 
   function setSecondaryBranch(branchId: string | null): void {
@@ -1669,6 +1800,11 @@ export const useBranchStore = defineStore('branch', () => {
     activeSelection.value = null;
     modelRecoveryBanner.value = null;
     branchActionError.value = {};
+    localReadVersion.value = {};
+    viewMounted.value = false;
+    readingObscured.value = false;
+    pendingReadMarks.clear();
+    inflightReadMarks.clear();
   }
 
   return {
@@ -1708,6 +1844,15 @@ export const useBranchStore = defineStore('branch', () => {
     getOrProjectPreview,
     fetchBranchPreview,
     invalidatePreview,
+    setViewMounted,
+    setReadingObscured,
+    isActivelyViewed,
+    isVisiblyViewing,
+    localRead,
+    markBranchRead,
+    flushPendingReadMarks,
+    syncVisibleReadState,
+    applyBranchUnread,
     setSecondaryBranch,
     syncActiveSubscriptions,
     getQuestionDraft,

@@ -75,18 +75,53 @@ const { row, failed, retry } = useSidebarRead(
   },
 );
 
-const statusIndicator = computed<'approval' | 'running' | 'danger' | null>(() => {
+function effectiveUnread(node: BranchNodeSummary): 'danger' | 'completed' | null {
+  if (!node.unread) return null;
+  if ((node.event_version ?? 0) <= branches.localRead(node.id)) return null;
+  return node.unread;
+}
+
+const ownUnread = computed(() => effectiveUnread(props.node));
+
+const collapsedDescendantUnread = computed<'danger' | 'completed' | null>(() => {
+  if (props.flat || !hasChildren.value || expanded.value) return null;
+  const tid = props.node.tree_id;
+  const detail = treeStore.treeDetailsById[tid];
+  const rootSummary = treeStore.summaries[tid];
+  const canWalkLoaded = Boolean(
+    detail && (props.depth > 0 || !rootSummary || detail.revision >= rootSummary.revision),
+  );
+  if (canWalkLoaded) {
+    let foundCompleted = false;
+    const queue = [...(treeStore.childrenMap[props.node.id] ?? [])];
+    const visited = new Set<string>([props.node.id]);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      const u = effectiveUnread(cur);
+      if (u === 'danger') return 'danger';
+      if (u === 'completed') foundCompleted = true;
+      for (const next of treeStore.childrenMap[cur.id] ?? []) queue.push(next);
+    }
+    return foundCompleted ? 'completed' : null;
+  }
+  if (!props.depth && rootSummary) {
+    if ((rootSummary.unread_descendant_danger ?? 0) > 0) return 'danger';
+    if ((rootSummary.unread_descendant_completed ?? 0) > 0) return 'completed';
+  }
+  return null;
+});
+
+const statusIndicator = computed<'approval' | 'running' | 'danger' | 'unread' | null>(() => {
   const activeRun = props.node.active_run;
   if (activeRun) {
     if (activeRun.has_pending_approval) return 'approval';
     return 'running';
   }
-  if (
-    props.node.last_visible_status === 'failed' ||
-    props.node.last_visible_status === 'interrupted'
-  ) {
-    return 'danger';
-  }
+  if (ownUnread.value === 'danger' || collapsedDescendantUnread.value === 'danger') return 'danger';
+  if (ownUnread.value === 'completed' || collapsedDescendantUnread.value === 'completed')
+    return 'unread';
   return null;
 });
 
@@ -94,7 +129,15 @@ const statusLabel = computed(() => {
   if (statusIndicator.value === 'approval') return '等待操作确认';
   if (statusIndicator.value === 'running') return '正在生成';
   if (statusIndicator.value === 'danger') {
-    return props.node.last_visible_status === 'interrupted' ? '回答已中断' : '上次生成失败';
+    if (ownUnread.value === 'danger') {
+      return props.node.last_visible_status === 'interrupted'
+        ? '回答已中断（未读）'
+        : '回答失败（未读）';
+    }
+    return '下级分支有未读失败';
+  }
+  if (statusIndicator.value === 'unread') {
+    return ownUnread.value === 'completed' ? '有未读回答' : '下级分支有未读回答';
   }
   return '';
 });
@@ -169,7 +212,9 @@ function selectNode() {
             'bg-[var(--accent-primary)] curio-status-pulse': statusIndicator === 'running',
             'bg-[var(--status-warning)]': statusIndicator === 'approval',
             'bg-[var(--status-danger)]': statusIndicator === 'danger',
+            'bg-[var(--status-success)]': statusIndicator === 'unread',
           }"
+          :data-status-indicator="statusIndicator"
           :title="statusLabel"
           :aria-label="statusLabel"
         />

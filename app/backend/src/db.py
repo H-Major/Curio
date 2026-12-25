@@ -184,18 +184,23 @@ class Query:
         self.conn = session.connection()
         self.events = []
 
+    def emit(self, event):
+        if event:
+            self.events.append(event)
+
     def catalog_changed(self, projects=(), trees=()):
-        if not self.events:
+        event_data = next(
+            (e for e in self.events if e.get("type") == "catalog.changed"), None
+        )
+        if event_data is None:
             self.execute("update catalog_state set catalog_revision=catalog_revision+1")
-            self.events.append(
-                dict(
-                    type="catalog.changed",
-                    **self.one("select library_id,catalog_revision from catalog_state"),
-                    project_ids=[],
-                    tree_ids=[],
-                )
+            event_data = dict(
+                type="catalog.changed",
+                **self.one("select library_id,catalog_revision from catalog_state"),
+                project_ids=[],
+                tree_ids=[],
             )
-        event_data = self.events[0]
+            self.events.append(event_data)
         for key, ids in (("project_ids", projects), ("tree_ids", trees)):
             event_data[key] = list(dict.fromkeys([*event_data[key], *ids]))
 

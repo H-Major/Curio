@@ -1,8 +1,10 @@
 import type {
+  ActiveRunBrief,
   ApiErrorPayload,
   ContextUsage,
   QuotaUsage,
   RunExecutionStatus,
+  UnreadKind,
   VisibleRunStatus,
 } from './api';
 
@@ -101,10 +103,28 @@ export interface WsCatalogChangedEvent {
   project_ids: string[];
   tree_ids: string[];
 }
+
+export interface WsBranchUnreadEvent {
+  type: 'branch.unread';
+  library_id: string;
+  project_id: string;
+  tree_id: string;
+  branch_id: string;
+  event_version: number;
+  unread: UnreadKind | null;
+  project_unread_danger: number;
+  project_unread_completed: number;
+  tree_unread_descendant_danger: number;
+  tree_unread_descendant_completed: number;
+  last_visible_status?: VisibleRunStatus | null;
+  active_run?: ActiveRunBrief | null;
+}
+
 export type WsServerEvent =
   | { type: 'approval_mode.changed'; settings_revision: number }
   | { type: 'capabilities.changed' }
   | WsCatalogChangedEvent
+  | WsBranchUnreadEvent
   | WsSubscribedEvent
   | WsTaskEvent
   | WsTreeChangedEvent

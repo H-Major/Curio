@@ -169,7 +169,9 @@ class _Device:
     def enqueue(self, event: dict, *, acknowledgement=False):
         if not self.ready or not self.check():
             return
-        branch = event.get("branch_id")
+        branch = (
+            None if event.get("type") == "branch.unread" else event.get("branch_id")
+        )
         if branch is not None and branch not in self.ids:
             return
         if event.get("library_id", self.library) != self.library:

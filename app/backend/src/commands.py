@@ -28,6 +28,7 @@ from records import (
     question,
     rename,
     run_row,
+    unread_event,
     version,
     visible,
 )
@@ -182,9 +183,27 @@ def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
         updated_at=ts,
     )
     d.update("requests", req, state="ready", result_id=rid)
-    d.update("branches", b, updated_at=ts)
+    d.execute(
+        "update branches set updated_at=?,read_version=event_version,unread_kind=null where id=?",
+        ts,
+        b,
+    )
     row = run_row(d, rid)
     row["question_files"] = batch_question_files(d, [q])[q]
+    d.emit(
+        unread_event(
+            d,
+            b,
+            include_status=True,
+            last_visible_status="queued",
+            active_run={
+                "run_id": rid,
+                "status": "queued",
+                "visible_status": "queued",
+                "has_pending_approval": False,
+            },
+        )
+    )
     return row
 
 
@@ -907,6 +926,48 @@ def finish(d, r):
             )
         },
     )
+    vis = visible(r)
+    unread_kind = (
+        "completed"
+        if vis == "completed"
+        else "danger"
+        if vis in ("failed", "interrupted")
+        else None
+    )
+    if unread_kind is not None:
+        d.execute(
+            "update branches set event_version=event_version+1,unread_kind=? where id=?",
+            unread_kind,
+            b,
+        )
+    d.emit(
+        unread_event(
+            d,
+            b,
+            include_status=True,
+            last_visible_status=vis,
+            active_run=None,
+        )
+    )
+
+
+def mark_read(d, branch_id, event_version):
+    b = d.get("branches", branch_id)
+    target = min(event_version, b["event_version"])
+    if target > b["read_version"]:
+        unread = None if target == b["event_version"] else b["unread_kind"]
+        d.update("branches", branch_id, read_version=target, unread_kind=unread)
+        d.emit(unread_event(d, branch_id))
+        read_version = target
+    else:
+        read_version = b["read_version"]
+        unread = b["unread_kind"]
+    return {
+        "branch_id": branch_id,
+        "event_version": b["event_version"],
+        "read_version": read_version,
+        "unread": unread,
+    }
 
 
 def late_cancel(d, rid, seq):
@@ -919,8 +980,22 @@ def late_cancel(d, rid, seq):
         )
         require(not d.protected(r["question_version_id"]), "HAS_DESCENDANT_ANCHOR")
         d.update("branches", b, active_tip_id=r["previous_tip"])
+        d.execute(
+            "update branches set read_version=event_version,unread_kind=null where id=? and read_version<event_version",
+            b,
+        )
         d.execute("update sessions set state='stale' where branch_id=?", b)
         d.update("runs", rid, cancelled_by_user=1, seq=r["seq"] + 1, updated_at=now())
         drafts.prune_question_draft_focus(d, b)
-        return run_row(d, rid), True
+        updated = run_row(d, rid)
+        d.emit(
+            unread_event(
+                d,
+                b,
+                include_status=True,
+                last_visible_status=visible(updated),
+                active_run=None,
+            )
+        )
+        return updated, True
     return r, False

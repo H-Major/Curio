@@ -512,12 +512,47 @@ function stopResizeSplit() {
   device.write(splitKey, String(leftPanePercent.value));
 }
 
+function syncReadOnVisibility() {
+  if (document.visibilityState === 'visible') {
+    branchStore.syncVisibleReadState();
+  }
+}
+
+watch(
+  () => [
+    branchStore.currentBranchId,
+    branchStore.secondaryBranchId,
+    Boolean(child.value),
+    Boolean(branchStore.activeSession),
+    branchStore.branchesById[props.branchId]?.event_version ?? 0,
+    branchStore.branchesById[props.branchId]?.unread ?? null,
+    treeStore.getBranchById(props.branchId)?.event_version ?? 0,
+    treeStore.getBranchById(props.branchId)?.unread ?? null,
+    branchStore.historicalViewByBranch[props.branchId]?.is_historical ?? false,
+    parentBranchId.value ? (branchStore.branchesById[parentBranchId.value]?.event_version ?? 0) : 0,
+    parentBranchId.value ? (branchStore.branchesById[parentBranchId.value]?.unread ?? null) : null,
+    parentBranchId.value ? (treeStore.getBranchById(parentBranchId.value)?.event_version ?? 0) : 0,
+    parentBranchId.value ? (treeStore.getBranchById(parentBranchId.value)?.unread ?? null) : null,
+    parentBranchId.value
+      ? (branchStore.historicalViewByBranch[parentBranchId.value]?.is_historical ?? false)
+      : false,
+  ],
+  () => {
+    branchStore.syncVisibleReadState();
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
+  branchStore.setViewMounted(true);
+  document.addEventListener('visibilitychange', syncReadOnVisibility);
   window.addEventListener('mousemove', onSplitMouseMove);
   window.addEventListener('mouseup', stopResizeSplit);
 });
 
 onBeforeUnmount(() => {
+  branchStore.setViewMounted(false);
+  document.removeEventListener('visibilitychange', syncReadOnVisibility);
   if (isResizingSplit.value) {
     document.body.style.cursor = document.body.style.userSelect = '';
     isResizingSplit.value = false;

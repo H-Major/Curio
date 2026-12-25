@@ -432,6 +432,44 @@ export const useRunStore = defineStore('run', () => {
       useProjectStore().invalidate(event);
       return;
     }
+    if (event.type === 'branch.unread') {
+      const branchStore = useBranchStore();
+      const autoRead = Boolean(event.unread && branchStore.isVisiblyViewing(event.branch_id));
+      if (autoRead) {
+        branchStore.markBranchRead(event.branch_id, event.event_version);
+      }
+      const isDescendant =
+        treeStore.summaries[event.tree_id]?.root_branch_id !== undefined &&
+        treeStore.summaries[event.tree_id]?.root_branch_id !== event.branch_id;
+      const effectiveEvent = autoRead
+        ? {
+            ...event,
+            unread: null,
+            project_unread_danger: Math.max(
+              0,
+              event.project_unread_danger - (event.unread === 'danger' ? 1 : 0),
+            ),
+            project_unread_completed: Math.max(
+              0,
+              event.project_unread_completed - (event.unread === 'completed' ? 1 : 0),
+            ),
+            tree_unread_descendant_danger: Math.max(
+              0,
+              event.tree_unread_descendant_danger -
+                (isDescendant && event.unread === 'danger' ? 1 : 0),
+            ),
+            tree_unread_descendant_completed: Math.max(
+              0,
+              event.tree_unread_descendant_completed -
+                (isDescendant && event.unread === 'completed' ? 1 : 0),
+            ),
+          }
+        : event;
+      useProjectStore().applyBranchUnread(effectiveEvent);
+      treeStore.applyBranchUnread(effectiveEvent);
+      branchStore.applyBranchUnread(effectiveEvent);
+      return;
+    }
     if (event.type === 'subscribed') {
       for (const branchId of event.branch_ids) void syncBranchAfterSubscribed(branchId);
       return;
@@ -508,6 +546,7 @@ export const useRunStore = defineStore('run', () => {
           for (const id of subscribedBranchSet) syncingBranches.value.add(id);
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
           useUsageStore().reconnect();
+          useBranchStore().flushPendingReadMarks();
           void useSettingsStore().refreshSettings().catch(() => {});
           void useSettingsStore()
             .refreshCapabilities()

@@ -20,6 +20,7 @@ import type {
   QuotaUsage,
   RunSnapshot,
   TreeSummary,
+  UnreadKind,
   UsageSnapshot,
 } from '@/types/api';
 
@@ -76,6 +77,9 @@ export interface MockBranchRecord {
   turns: MockTurnRecord[];
   active_run_id: string | null;
   last_visible_status: RunSnapshot['visible_status'] | null;
+  event_version?: number;
+  read_version?: number;
+  unread_kind?: UnreadKind | null;
 }
 
 export interface MockTreeRecord {
@@ -1110,6 +1114,8 @@ export function buildBranchNodeSummary(
         }
       : null,
     last_visible_status: branch.last_visible_status,
+    unread: branch.unread_kind ?? null,
+    event_version: branch.event_version ?? 0,
   };
 }
 

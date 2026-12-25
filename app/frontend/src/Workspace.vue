@@ -167,6 +167,13 @@ const PanoramaOverlay = lazyPanel(
 );
 provide(settingsVisibleKey, settingsOpen);
 provide(openConnectionKey, settingsPage.open);
+watch(
+  [settingsOpen, panoramaOpen],
+  ([settings, panorama]) => {
+    branches.setReadingObscured(settings || panorama);
+  },
+  { immediate: true },
+);
 const activeTreeId = computed(() => trees.currentTreeId);
 const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
 const busy = ref(false),

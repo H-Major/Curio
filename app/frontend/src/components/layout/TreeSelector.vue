@@ -48,6 +48,21 @@ const outer = computed(() => projects.sidebar.outer);
 const visible = computed(() =>
   outer.value.open ? projects.projects.slice(0, outer.value.limit) : [],
 );
+const outerUnread = computed<'danger' | 'completed' | null>(() => {
+  if (outer.value.open) return null;
+  let hasCompleted = false;
+  for (const p of projects.projects) {
+    if ((p.unread_danger_count ?? 0) > 0) return 'danger';
+    if ((p.unread_completed_count ?? 0) > 0) hasCompleted = true;
+  }
+  return hasCompleted ? 'completed' : null;
+});
+function projectUnread(p: Project): 'danger' | 'completed' | null {
+  if (projects.sidebar.projects[p.id]?.open) return null;
+  if ((p.unread_danger_count ?? 0) > 0) return 'danger';
+  if ((p.unread_completed_count ?? 0) > 0) return 'completed';
+  return null;
+}
 const menu = ref<{ id: string; x: number; y: number }>();
 const target = computed(() => visible.value.find((p) => p.id === menu.value?.id));
 const viewport = ref<HTMLElement>();
@@ -170,6 +185,16 @@ watch(
       >
         <span>项目</span>
         <component :is="outer.open ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
+        <span
+          v-if="outerUnread"
+          class="ml-1 inline-block h-[7px] w-[7px] shrink-0 rounded-full"
+          :class="
+            outerUnread === 'danger' ? 'bg-[var(--status-danger)]' : 'bg-[var(--status-success)]'
+          "
+          :data-status-indicator="outerUnread === 'danger' ? 'danger' : 'unread'"
+          :title="outerUnread === 'danger' ? '项目中有未读失败' : '项目中有未读回答'"
+          :aria-label="outerUnread === 'danger' ? '项目中有未读失败' : '项目中有未读回答'"
+        />
       </button>
       <button
         type="button"
@@ -225,6 +250,18 @@ watch(
               v-if="pending === p.id"
               aria-label="正在打开"
               class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
+            />
+            <span
+              v-if="projectUnread(p)"
+              class="inline-block h-[7px] w-[7px] shrink-0 rounded-full"
+              :class="
+                projectUnread(p) === 'danger'
+                  ? 'bg-[var(--status-danger)]'
+                  : 'bg-[var(--status-success)]'
+              "
+              :data-status-indicator="projectUnread(p) === 'danger' ? 'danger' : 'unread'"
+              :title="projectUnread(p) === 'danger' ? '项目内有未读失败' : '项目内有未读回答'"
+              :aria-label="projectUnread(p) === 'danger' ? '项目内有未读失败' : '项目内有未读回答'"
             />
           </button>
           <button

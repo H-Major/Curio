@@ -117,6 +117,8 @@ export class MockBranchSync {
         next_model: head.next_model ?? null,
         next_effort: head.next_effort ?? null,
         preference_revision: head.preference_revision ?? 1,
+        unread: head.unread ?? null,
+        event_version: head.event_version ?? 0,
         total_turns: turns.length,
         first_question_version_id: turns[0]?.question_version_id ?? null,
       },

@@ -676,3 +676,162 @@ it('DEV-01 selects the deployment folder at creation and uses only Curio models'
   await vi.waitFor(() => expect(useProjectStore().currentId).toBe('chats'));
   expect(useSettingsStore().newSessionCombo('codex')).toEqual(before);
 });
+
+it('shows green/red unread dots on tabs and collapsed containers, and clears on visible entry', async () => {
+  const originalTitle = document.title;
+  const { app, mock } = await workspace.open();
+  const markSpy = vi.spyOn(mock.api, 'markBranchRead');
+  const pid = await add('未读项目');
+  const { root_branch: root } = await useTreeStore().openSession(pid, 'codex');
+  await useProjectStore().refresh();
+  await vi.waitFor(() => expect(app.find(`#project-${pid}`).exists()).toBe(true));
+  await app.get(`#project-${pid}`).trigger('click');
+  await vi.waitFor(() => expect(app.find(`#branch-row-${root.id}`).exists()).toBe(true));
+
+  // Switch back to default branch so the new branch finishes in background.
+  await app.get('#branch-row-b-root').trigger('click');
+  await flushPromises();
+
+  // Trigger a completed run on the background branch -> green dot on tab, title unchanged.
+  await mock.api.submitQuestion(
+    root.id,
+    { harness_id: 'codex', tip_version_id: null, question: '后台问题', model: 'gpt-6-luna', effort: 'low' },
+    'unread-bg-ok',
+  );
+  await vi.waitFor(() => {
+    const dot = app.find(`#branch-row-${root.id} [data-status-indicator="unread"]`);
+    expect(dot.exists()).toBe(true);
+    expect(dot.classes()).toContain('bg-[var(--status-success)]');
+  });
+  expect(document.title).toBe(originalTitle);
+
+  // Collapse the project -> project row displays aggregated green dot.
+  await app.get(`#project-${pid}`).trigger('click');
+  await flushPromises();
+  expect(app.get(`#project-${pid} [data-status-indicator="unread"]`).classes()).toContain(
+    'bg-[var(--status-success)]',
+  );
+
+  // Collapse outer Projects heading -> heading shows aggregated green dot.
+  await app.get('#projects-heading').trigger('click');
+  await flushPromises();
+  expect(app.get('#projects-heading [data-status-indicator="unread"]').classes()).toContain(
+    'bg-[var(--status-success)]',
+  );
+
+  // Re-open Projects heading & project, then click the unread branch -> dot clears and API called.
+  await app.get('#projects-heading').trigger('click');
+  await flushPromises();
+  await app.get(`#project-${pid}`).trigger('click');
+  await flushPromises();
+  await app.get(`#branch-row-${root.id}`).trigger('click');
+  await flushPromises();
+  await vi.waitFor(() => {
+    expect(markSpy).toHaveBeenCalledWith(root.id, 1);
+    expect(app.find(`#branch-row-${root.id} [data-status-indicator]`).exists()).toBe(false);
+  });
+
+  // Create a child branch that fails in background -> collapsed root in tree mode shows red dot.
+  const tip = mock.state.branches[root.id].turns.at(-1)!.active_answer_version_id!;
+  await app.get('#branch-row-b-root').trigger('click');
+  await flushPromises();
+  await app.get(treeMode).trigger('click');
+  await flushPromises();
+  if (useTreeStore().isExpanded(root.id)) {
+    useTreeStore().toggleExpand(root.id);
+    await nextTick();
+  }
+  const childAcc = await mock.api.createChildBranch(
+    root.id,
+    {
+      revision: mock.state.trees[root.tree_id].summary.revision,
+      anchor: { kind: 'answer', message_version_id: tip },
+      question: '[失败] 后台失败子分支',
+      harness_id: 'codex',
+      model: 'gpt-6-luna',
+      effort: 'low',
+    },
+    'unread-bg-fail',
+  );
+  let childBranchId = '';
+  await vi.waitFor(async () => {
+    const req = await mock.api.getRequest(childAcc.request_id);
+    expect(req.status).toBe('ready');
+    const run = await mock.api.getRun(req.run_id!);
+    expect(run.visible_status).toBe('failed');
+    childBranchId = run.branch_id;
+  });
+
+  // Collapsed parent root shows red dot; collapsed project also shows red dot (priority over green).
+  await vi.waitFor(() => {
+    const dot = app.find(`#branch-row-${root.id} [data-status-indicator="danger"]`);
+    expect(dot.exists()).toBe(true);
+    expect(dot.classes()).toContain('bg-[var(--status-danger)]');
+  });
+  await app.get(`#project-${pid}`).trigger('click');
+  await flushPromises();
+  expect(app.get(`#project-${pid} [data-status-indicator="danger"]`).classes()).toContain(
+    'bg-[var(--status-danger)]',
+  );
+
+  // Expand project & root, open failed child -> red dot clears.
+  await app.get(`#project-${pid}`).trigger('click');
+  await flushPromises();
+  await app.get(`#branch-row-${root.id} [aria-label="展开下级分支"]`).trigger('click');
+  await flushPromises();
+  await vi.waitFor(() =>
+    expect(app.find(`#branch-row-${childBranchId} [data-status-indicator="danger"]`).exists()).toBe(
+      true,
+    ),
+  );
+  await app.get(`#branch-row-${childBranchId}`).trigger('click');
+  await flushPromises();
+  await vi.waitFor(() => {
+    expect(markSpy).toHaveBeenCalledWith(childBranchId, 1);
+    expect(app.find(`#branch-row-${childBranchId} [data-status-indicator]`).exists()).toBe(false);
+  });
+  expect(document.title).toBe(originalTitle);
+});
+
+it('auto-reads actively viewed branch on completion unless tab is hidden or settings overlay is open', async () => {
+  const { app, mock } = await workspace.open();
+  const markSpy = vi.spyOn(mock.api, 'markBranchRead');
+  const pid = await add('前台已读');
+  const { root_branch: root } = await useTreeStore().openSession(pid, 'codex');
+  await useProjectStore().refresh();
+  await vi.waitFor(() => expect(app.find(`#project-${pid}`).exists()).toBe(true));
+  await app.get(`#project-${pid}`).trigger('click');
+  await vi.waitFor(() => expect(app.find(`#branch-row-${root.id}`).exists()).toBe(true));
+
+  await app.get(`#branch-row-${root.id}`).trigger('click');
+  await flushPromises();
+
+  // Foreground visible run finishes -> immediately auto-marked read, no unread dot left behind.
+  await mock.api.submitQuestion(
+    root.id,
+    { harness_id: 'codex', tip_version_id: null, question: '前台完成', model: 'gpt-6-luna', effort: 'low' },
+    'fg-ok',
+  );
+  await vi.waitFor(() => expect(markSpy).toHaveBeenCalledWith(root.id, 1));
+  expect(app.find(`#branch-row-${root.id} [data-status-indicator]`).exists()).toBe(false);
+
+  // When settings overlay obscures the branch, completion stays unread until settings closes.
+  const tip = mock.state.branches[root.id].turns.at(-1)!.active_answer_version_id!;
+  useBranchStore().setReadingObscured(true);
+  await mock.api.submitQuestion(
+    root.id,
+    { harness_id: 'codex', tip_version_id: tip, question: '遮挡期间完成', model: 'gpt-6-luna', effort: 'low' },
+    'obscured-ok',
+  );
+  await vi.waitFor(() =>
+    expect(app.find(`#branch-row-${root.id} [data-status-indicator="unread"]`).exists()).toBe(true),
+  );
+  expect(markSpy).not.toHaveBeenCalledWith(root.id, 2);
+
+  useBranchStore().setReadingObscured(false);
+  await flushPromises();
+  await vi.waitFor(() => {
+    expect(markSpy).toHaveBeenCalledWith(root.id, 2);
+    expect(app.find(`#branch-row-${root.id} [data-status-indicator]`).exists()).toBe(false);
+  });
+});

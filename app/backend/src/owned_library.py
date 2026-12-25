@@ -20,12 +20,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0015"
-LEGACY = ("0013", "0014")
+VERSION = "0016"
+LEGACY = ("0013", "0014", "0015")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0016": "27fc02745dc5a6a598491d21723a5f3755dfa8f1cfbbe19d501f0387db61405e",
     "0015": "b0b95c7800a4ace69d26207326ecea2ecec5b90038ec4fba4b4d5a194193ad66",
     "0013": "f91f27947ca6fa8c6f9b139df63f7c6dab1eecc33453a14e92cc1afee69cbc11",
     "0014": "7aa6ae7feced313524baf7df6dbc7f9afac3b9a9042e0936d8d1915c6b77bfa4",
@@ -274,6 +275,10 @@ def _digest(
                 value = {k: v for k, v in row.items() if k not in mutable}
                 if table == "anchors":
                     value.setdefault("is_harness_switch", 0)
+                if table == "branches":
+                    value.setdefault("event_version", 0)
+                    value.setdefault("read_version", 0)
+                    value.setdefault("unread_kind", None)
                 if (
                     not live
                     and table == "requests"
@@ -303,7 +308,7 @@ def _validate(d: Query):
         *_INVALID,
     )
     lifecycle.validate(d)
-    if d.value("SELECT version_num FROM alembic_version") == VERSION:
+    if d.value("SELECT version_num FROM alembic_version") in ("0015", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id

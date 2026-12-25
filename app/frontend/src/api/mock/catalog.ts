@@ -210,19 +210,39 @@ export function roots(s: MockDbState, pid: string): TreeSummary[] {
     .filter((id) => !c.ops.some((o) => o.kind === 'delete_tree' && o.target_id === id))
     .map((id) => {
       const { summary: t, branch_ids } = s.trees[id];
+      let unread_descendant_danger = 0;
+      let unread_descendant_completed = 0;
+      for (const bid of branch_ids) {
+        if (bid === t.root_branch_id) continue;
+        const kind = s.branches[bid]?.unread_kind;
+        if (kind === 'danger') unread_descendant_danger += 1;
+        else if (kind === 'completed') unread_descendant_completed += 1;
+      }
       return {
         ...t,
         branch_count: branch_ids.length,
+        unread_descendant_danger,
+        unread_descendant_completed,
         root: buildBranchNodeSummary(s.branches[t.root_branch_id], s.runs, s.anchors),
       };
     });
 }
 export function count(s: MockDbState, p: Project) {
   const trees = roots(s, p.id);
+  let unread_danger_count = 0;
+  let unread_completed_count = 0;
+  for (const t of trees) {
+    unread_danger_count +=
+      (t.root.unread === 'danger' ? 1 : 0) + (t.unread_descendant_danger ?? 0);
+    unread_completed_count +=
+      (t.root.unread === 'completed' ? 1 : 0) + (t.unread_descendant_completed ?? 0);
+  }
   return {
     ...p,
     tree_count: trees.length,
     branch_count: trees.reduce((n, t) => n + t.branch_count, 0),
+    unread_danger_count,
+    unread_completed_count,
   };
 }
 export function preview(s: MockDbState, action: ImpactKind, id: string): Impact {

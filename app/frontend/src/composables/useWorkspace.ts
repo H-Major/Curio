@@ -583,6 +583,8 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
       runs.initWs();
     } else if (recovering.value && !foreground) return;
     foreground = recovering.value = true;
+    branches.flushPendingReadMarks();
+    branches.syncVisibleReadState();
     schedule();
   }
   let refreshAfterCheck = false;

@@ -431,9 +431,30 @@ def summaries(d, project_id, pending=(), tree_id=None):
             tree_id,
         )
     }
+    desc_counts = {
+        r["tree_id"]: (r["danger"], r["completed"])
+        for r in d.rows(
+            """select b.tree_id,
+            coalesce(sum(case when b.unread_kind='danger' then 1 else 0 end),0) danger,
+            coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) completed
+            from branches b join trees t on t.id=b.tree_id
+            where b.parent_id is not null and b.unread_kind is not null
+            and t.project_id=? and t.state='active' and (? is null or t.id=?)
+            group by b.tree_id""",
+            project_id,
+            tree_id,
+            tree_id,
+        )
+    }
     for row in trees:
         root = roots[row["id"]]
-        row.update(root=root, root_branch_id=root["id"])
+        danger, completed = desc_counts.get(row["id"], (0, 0))
+        row.update(
+            root=root,
+            root_branch_id=root["id"],
+            unread_descendant_danger=danger,
+            unread_descendant_completed=completed,
+        )
     return trees
 
 
@@ -448,7 +469,7 @@ def tree(d, t, pending=()):
 
 def nodes_for(d, condition, pending, *params):
     nodes = d.rows(
-        """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,a.message_version_id source_message_version_id,
+        """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,b.event_version,b.unread_kind,a.message_version_id source_message_version_id,
     r.id run_id,r.status,r.cancelled_by_user from branches b left join anchors a on a.child_branch_id=b.id
     left join runs r on r.id=(select id from runs where branch_id=b.id order by created_at desc limit 1)
     where """
@@ -460,6 +481,7 @@ def nodes_for(d, condition, pending, *params):
         status = visible(n)
         rid = n.pop("run_id")
         n.pop("cancelled_by_user")
+        n["unread"] = n.pop("unread_kind")
         n["last_visible_status"] = status
         execution = n.pop("status")
         n["active_run"] = (
@@ -564,9 +586,96 @@ def subtree(d, table, i, revision):
     return ids
 
 
+def unread_event(
+    d,
+    branch_id,
+    *,
+    include_status=False,
+    last_visible_status=None,
+    active_run=None,
+    deleted=False,
+    tree_id=None,
+    project_id=None,
+):
+    if not deleted:
+        row = (
+            d.execute(
+                """select b.id,b.tree_id,b.event_version,b.unread_kind,t.project_id,
+                t.state tree_state,p.state project_state
+                from branches b join trees t on t.id=b.tree_id join projects p on p.id=t.project_id
+                where b.id=?""",
+                branch_id,
+            )
+            .mappings()
+            .first()
+        )
+        if not row or row["tree_state"] != "active" or row["project_state"] != "active":
+            return None
+        tree_id = row["tree_id"]
+        project_id = row["project_id"]
+        event_version = row["event_version"]
+        unread = row["unread_kind"]
+    else:
+        row = (
+            d.execute(
+                """select t.id,t.project_id,t.state tree_state,p.state project_state
+                from trees t join projects p on p.id=t.project_id where t.id=?""",
+                tree_id,
+            )
+            .mappings()
+            .first()
+        )
+        if not row or row["tree_state"] != "active" or row["project_state"] != "active":
+            return None
+        project_id = project_id or row["project_id"]
+        event_version = 0
+        unread = None
+    lib = d.value("select library_id from catalog_state")
+    proj = d.one(
+        """select coalesce(sum(case when b.unread_kind='danger' then 1 else 0 end),0) danger,
+        coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) completed
+        from trees t join branches b on b.tree_id=t.id
+        where t.project_id=? and t.state='active'""",
+        project_id,
+    )
+    desc = d.one(
+        """select coalesce(sum(case when unread_kind='danger' then 1 else 0 end),0) danger,
+        coalesce(sum(case when unread_kind='completed' then 1 else 0 end),0) completed
+        from branches where tree_id=? and parent_id is not null""",
+        tree_id,
+    )
+    payload = {
+        "type": "branch.unread",
+        "library_id": lib,
+        "project_id": project_id,
+        "tree_id": tree_id,
+        "branch_id": branch_id,
+        "event_version": event_version,
+        "unread": unread,
+        "project_unread_danger": proj["danger"],
+        "project_unread_completed": proj["completed"],
+        "tree_unread_descendant_danger": desc["danger"],
+        "tree_unread_descendant_completed": desc["completed"],
+    }
+    if include_status:
+        payload["last_visible_status"] = last_visible_status
+        payload["active_run"] = active_run
+    return payload
+
+
 def remove(d, table, i, revision):
     ids = subtree(d, table, i, revision)
     t = d.get(table, i).get("tree_id", i)
+    had_unread = bool(
+        table == "branches"
+        and ids
+        and d.value(
+            "select 1 from branches where unread_kind is not null and id in ("
+            + ",".join("?" for _ in ids)
+            + ") limit 1",
+            *ids,
+        )
+    )
     info = bump(d, t, revision)
     d.execute(
         "update branches set active_tip_id=null where id in ("
@@ -577,6 +686,8 @@ def remove(d, table, i, revision):
     d.execute(f"delete from {table} where id=?", i)
     sidebar_activity.prune(d, t)
     cleanup_orphans(d)
+    if had_unread:
+        d.emit(unread_event(d, i, deleted=True, tree_id=t))
     return t, info["revision"], ids
 
 
@@ -979,6 +1090,8 @@ class PathView:
             },
             "session_generation": generation(self.d, b["id"]),
             "current_tip_version_id": self.tip,
+            "unread": b["unread_kind"],
+            "event_version": b["event_version"],
             "source": source,
         }
 

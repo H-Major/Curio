@@ -112,6 +112,9 @@ class ActiveRunBrief(Contract):
     has_pending_approval: bool
 
 
+UnreadKind = Literal["completed", "danger"]
+
+
 class BranchNodeSummary(Contract):
     harness_id: str | None
     id: str
@@ -124,6 +127,8 @@ class BranchNodeSummary(Contract):
     updated_at: str
     active_run: ActiveRunBrief | None
     last_visible_status: VisibleRunStatus | None
+    unread: UnreadKind | None = None
+    event_version: int = 0
 
 
 class CatalogSnapshot(Contract):
@@ -157,6 +162,8 @@ class Project(Contract):
     archived_at: str | None
     tree_count: int
     branch_count: int
+    unread_danger_count: int = 0
+    unread_completed_count: int = 0
     created_at: str
     updated_at: str
 
@@ -201,6 +208,8 @@ class TreeSummary(Contract):
     root_branch_id: str
     revision: int
     branch_count: int
+    unread_descendant_danger: int = 0
+    unread_descendant_completed: int = 0
     created_at: str
     updated_at: str
 
@@ -542,6 +551,19 @@ class BranchFields(Contract):
     revision: int
     session_generation: int
     current_tip_version_id: str | None
+    unread: UnreadKind | None = None
+    event_version: int = 0
+
+
+class MarkBranchReadRequest(Contract):
+    event_version: int = Field(ge=0)
+
+
+class MarkBranchReadResponse(Contract):
+    branch_id: str
+    event_version: int
+    read_version: int
+    unread: UnreadKind | None
 
 
 class BranchDetail(BranchFields):
@@ -1158,6 +1180,22 @@ class WsTreeChangedEvent(Contract):
     reason: str | None = None
 
 
+class WsBranchUnreadEvent(Contract):
+    type: Literal["branch.unread"]
+    library_id: str
+    project_id: str
+    tree_id: str
+    branch_id: str
+    event_version: int
+    unread: UnreadKind | None
+    project_unread_danger: int
+    project_unread_completed: int
+    tree_unread_descendant_danger: int
+    tree_unread_descendant_completed: int
+    last_visible_status: VisibleRunStatus | None = None
+    active_run: ActiveRunBrief | None = None
+
+
 class WsUsageUpdatedEvent(Contract):
     type: Literal["usage.updated"]
     branch_id: str
@@ -1178,6 +1216,7 @@ server_events = TypeAdapter(
         | WsApprovalRequestedEvent
         | WsTreeChangedEvent
         | WsCatalogChangedEvent
+        | WsBranchUnreadEvent
         | WsApprovalModeChangedEvent
         | WsCapabilitiesChangedEvent
         | WsUsageUpdatedEvent,

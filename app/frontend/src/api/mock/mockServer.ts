@@ -65,6 +65,7 @@ import type {
   CreateTreeRequest,
   DraftRecord,
   FilesCapability,
+  MarkBranchReadResponse,
   MessageVersionDetail,
   ModelChoice,
   PatchDraftRequest,
@@ -643,6 +644,8 @@ export class MockCurioServer {
       next_effort: branch.next_effort,
       preference_revision: branch.preference_revision ?? 1,
       current_tip_version_id: tipVersionId,
+      unread: branch.unread_kind ?? null,
+      event_version: branch.event_version ?? 0,
       source:
         sourceAnchor && parentBranch
           ? {
@@ -818,8 +821,20 @@ export class MockCurioServer {
     params.answerVersion.status = 'running';
     params.branch.active_run_id = runId;
     params.branch.last_visible_status = 'running';
+    params.branch.read_version = params.branch.event_version ?? 0;
+    params.branch.unread_kind = null;
     this.state.runs[runId] = snapshot;
     this.saveState();
+    this.emitBranchUnread(params.branch.id, {
+      includeStatus: true,
+      lastVisibleStatus: 'running',
+      activeRun: {
+        run_id: runId,
+        status: 'running',
+        visible_status: 'running',
+        has_pending_approval: false,
+      },
+    });
 
     const q = params.questionText;
     const persistent = q.includes('[长期审批]');
@@ -1111,10 +1126,17 @@ export class MockCurioServer {
 
     branch.active_run_id = null;
     branch.last_visible_status = 'completed';
+    branch.event_version = (branch.event_version ?? 0) + 1;
+    branch.unread_kind = 'completed';
     branch.updated_at = nowIso();
     this.simulations.delete(sim.runId);
     this.saveState();
 
+    this.emitBranchUnread(branch.id, {
+      includeStatus: true,
+      lastVisibleStatus: 'completed',
+      activeRun: null,
+    });
     this.emitWsEvent({
       type: 'run.status',
       branch_id: run.branch_id,
@@ -1160,6 +1182,11 @@ export class MockCurioServer {
     this.simulations.delete(sim.runId);
     this.saveState();
 
+    this.emitBranchUnread(branch.id, {
+      includeStatus: true,
+      lastVisibleStatus: 'cancelled',
+      activeRun: null,
+    });
     this.emitWsEvent({
       type: 'run.status',
       branch_id: run.branch_id,
@@ -1201,10 +1228,17 @@ export class MockCurioServer {
 
     branch.active_run_id = null;
     branch.last_visible_status = 'failed';
+    branch.event_version = (branch.event_version ?? 0) + 1;
+    branch.unread_kind = 'danger';
     branch.updated_at = nowIso();
     this.simulations.delete(sim.runId);
     this.saveState();
 
+    this.emitBranchUnread(branch.id, {
+      includeStatus: true,
+      lastVisibleStatus: 'failed',
+      activeRun: null,
+    });
     this.emitWsEvent({
       type: 'run.status',
       branch_id: run.branch_id,
@@ -1213,6 +1247,58 @@ export class MockCurioServer {
       status: 'failed',
       visible_status: 'failed',
       error,
+    });
+  }
+
+  private emitBranchUnread(
+    branchId: string,
+    opts?: {
+      includeStatus?: boolean;
+      lastVisibleStatus?: RunSnapshot['visible_status'] | null;
+      activeRun?: import('@/types/api').ActiveRunBrief | null;
+      deleted?: boolean;
+      treeId?: string;
+    },
+  ): void {
+    const cat = directory(this.state);
+    const branch = opts?.deleted ? undefined : this.state.branches[branchId];
+    const treeId = opts?.treeId ?? branch?.tree_id;
+    if (!treeId) return;
+    const tree = this.state.trees[treeId];
+    if (!tree) return;
+    const pid = tree.summary.project_id;
+    if (pid === ARCHIVED_CHATS) return;
+    if (pid !== CHATS) {
+      const proj = cat.projects.find((p) => p.id === pid);
+      if (!proj || proj.state !== 'active') return;
+    }
+    const projectTrees = roots(this.state, pid);
+    let projectDanger = 0;
+    let projectCompleted = 0;
+    for (const t of projectTrees) {
+      projectDanger += (t.root.unread === 'danger' ? 1 : 0) + (t.unread_descendant_danger ?? 0);
+      projectCompleted +=
+        (t.root.unread === 'completed' ? 1 : 0) + (t.unread_descendant_completed ?? 0);
+    }
+    const thisTree = projectTrees.find((t) => t.id === treeId);
+    this.emitWsEvent({
+      type: 'branch.unread',
+      library_id: cat.library,
+      project_id: pid,
+      tree_id: treeId,
+      branch_id: branchId,
+      event_version: branch?.event_version ?? 0,
+      unread: branch?.unread_kind ?? null,
+      project_unread_danger: projectDanger,
+      project_unread_completed: projectCompleted,
+      tree_unread_descendant_danger: thisTree?.unread_descendant_danger ?? 0,
+      tree_unread_descendant_completed: thisTree?.unread_descendant_completed ?? 0,
+      ...(opts?.includeStatus
+        ? {
+            last_visible_status: opts.lastVisibleStatus ?? null,
+            active_run: opts.activeRun ?? null,
+          }
+        : {}),
     });
   }
 
@@ -2021,6 +2107,35 @@ export class MockCurioServer {
         };
       },
 
+      markBranchRead: async (
+        branchId: string,
+        eventVersion: number,
+      ): Promise<MarkBranchReadResponse> => {
+        const branch = this.visibleBranch(branchId);
+        if (!branch) {
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
+        }
+        const currentEvent = branch.event_version ?? 0;
+        const currentRead = branch.read_version ?? 0;
+        const target = Math.min(Math.max(0, Math.floor(eventVersion)), currentEvent);
+        if (target > currentRead) {
+          branch.read_version = target;
+          branch.unread_kind = target === currentEvent ? null : (branch.unread_kind ?? null);
+          this.saveState();
+          this.emitBranchUnread(branchId);
+        }
+        return {
+          branch_id: branchId,
+          event_version: currentEvent,
+          read_version: branch.read_version ?? 0,
+          unread: branch.unread_kind ?? null,
+        };
+      },
+
       deleteBranch: async (branchId: string, revision: number): Promise<void> => {
         const branch = this.visibleBranch(branchId);
         if (!branch) {
@@ -2048,6 +2163,7 @@ export class MockCurioServer {
 
         const subtreeIds = this.collectSubtreeBranchIds(branchId);
         const subtreeSet = new Set(subtreeIds);
+        const hadUnread = subtreeIds.some((id) => Boolean(this.state.branches[id]?.unread_kind));
 
         for (const id of subtreeIds) {
           this.cancelActiveRunInBranch(id);
@@ -2081,6 +2197,9 @@ export class MockCurioServer {
             revision: tree.summary.revision,
             reason: 'branch_deleted',
           });
+          if (hadUnread) {
+            this.emitBranchUnread(branchId, { deleted: true, treeId: tree.summary.id });
+          }
         }
       },
 
