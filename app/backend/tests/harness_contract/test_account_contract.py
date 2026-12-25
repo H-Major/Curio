@@ -28,7 +28,11 @@ async def patch(actor, body, rev, status=200):
     )
 
 
-async def test_versioned_preferences_and_old_tab(actor):
+async def test_versioned_preferences_and_old_tab(actor, monkeypatch):
+    from speech import models
+
+    assert not (await actor.get("/projects"))["voice"]["enabled"]
+    monkeypatch.setattr(models, "FILES", ())
     response = await actor.send("GET", "/capabilities", headers=V2)
     assert response.headers["x-harness-contract"] == "2"
     assert "X-Harness-Contract" in response.headers["vary"]
@@ -37,6 +41,8 @@ async def test_versioned_preferences_and_old_tab(actor):
     assert {x["harness_id"] for x in caps["harnesses"]} == {"fake", *BUILTINS.ids}
     current = await actor.get("/settings", headers=V2)
     assert current["preferences_version"] == 2 and not current["first_use_confirmed"]
+    assert current["voice_input"] is None
+    assert (await actor.get("/projects"))["voice"]["enabled"]
     assert "model" not in current
     rev = current["settings_revision"]
     assert (await actor.request("PATCH", "/settings", {}, headers=V2, status=428))[
@@ -48,7 +54,7 @@ async def test_versioned_preferences_and_old_tab(actor):
     await patch(actor, {"last_root_combo": COMBO}, rev, 422)
     await patch(actor, {"confirm_selection": dict(CHOICE, effort="unknown")}, rev, 422)
     assert (await actor.get("/settings", headers=V2)) == current
-    saved = await patch(actor, {"confirm_selection": CHOICE}, rev)
+    saved = await patch(actor, {"confirm_selection": CHOICE, "voice_input": False}, rev)
     assert (
         saved["first_use_confirmed"]
         and saved["harness_preferences"]["fake"]["default"] is None
@@ -68,6 +74,8 @@ async def test_versioned_preferences_and_old_tab(actor):
         rev + 1,
     )
     assert saved["branch_summary"] == summary
+    assert saved["voice_input"] is False
+    assert not (await actor.get("/projects"))["voice"]["enabled"]
     conflict = await patch(
         actor, {"search_enabled": False, "title_config": summary}, rev + 2, 422
     )

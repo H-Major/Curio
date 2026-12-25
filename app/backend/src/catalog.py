@@ -438,7 +438,7 @@ def execute(
     return result, isolation
 
 
-def register(router, jobs, wake, *, branch_sync=True):
+def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
     db = jobs.db
 
     async def write(key, kind, target, body=None, *conditions):
@@ -482,7 +482,20 @@ def register(router, jobs, wake, *, branch_sync=True):
     async def get_projects(
         response: Response, state: Literal["active", "archived"] = "active"
     ):
-        data = await db.read(listing, state)
+        def read(d):
+            data = listing(d, state)
+            if state == "active" and speech_status:
+                prefs = preferences(d)
+                enabled = prefs["voice_input"]
+                status = speech_status().state if enabled is None else None
+                data["voice"] = {
+                    "settings_revision": prefs["settings_revision"],
+                    "enabled": status == "ready" if enabled is None else enabled,
+                    "downloading": status == "downloading",
+                }
+            return data
+
+        data = await db.read(read)
         if hub := getattr(jobs, "development", None):
             terminals = {t.project_id for t in hub.terminals.values()}
             for project in data["projects"]:

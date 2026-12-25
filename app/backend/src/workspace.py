@@ -107,7 +107,10 @@ def build(runtime=None):
 
 
 def register(router, jobs, runtime):
-    catalog.register(router, jobs, runtime.wake if runtime else None)
+    catalog.register(
+        router, jobs, runtime.wake if runtime else None,
+        speech_status=runtime.gateway.speech_status if runtime and not runtime.demo else None,
+    )
     branch_sync.register(
         router, jobs, runtime.index if runtime else branch_sync.Index()
     )

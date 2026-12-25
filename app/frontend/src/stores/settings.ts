@@ -6,7 +6,7 @@ import { recoverRead } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
 import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { reloadLibrary } from '@/lib/workspaceAccess';
-import { useAuthStore } from './auth';
+import { useAuthStore, type SpeechAction, type SpeechModel } from './auth';
 import { useUsageStore } from './usage';
 import { useProjectStore } from './project';
 import { getApiClient, type WorkspaceReads } from '@/api/transport';
@@ -60,8 +60,6 @@ export interface LocalUiPreferences {
   fontSize: number;
   chatWidth: number;
   sendShortcut: SendShortcut;
-  voiceInput: boolean;
-  voicePreview: boolean;
   workspaceViewMode: WorkspaceViewMode;
   materialsDrawerOpen: boolean;
 }
@@ -110,8 +108,6 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   fontSize: FONT_SIZE_PRESETS[1].value,
   chatWidth: CHAT_WIDTH_PRESETS[1].value,
   sendShortcut: 'enter',
-  voiceInput: false,
-  voicePreview: true,
   workspaceViewMode: 'single',
   materialsDrawerOpen: false,
 };
@@ -144,8 +140,6 @@ function readLocalPrefs(raw: string | null): LocalUiPreferences {
         typeof parsed.chatWidth === 'number' && Number.isFinite(parsed.chatWidth)
           ? clamp(Math.round(parsed.chatWidth), CHAT_WIDTH_MIN, CHAT_WIDTH_MAX)
           : DEFAULT_LOCAL_PREFS.chatWidth,
-      voiceInput: parsed.voiceInput === true,
-      voicePreview: parsed.voicePreview !== false,
       sendShortcut:
         parsed.sendShortcut === 'ctrl_enter' || parsed.sendShortcut === 'enter'
           ? parsed.sendShortcut
@@ -169,6 +163,46 @@ export const useSettingsStore = defineStore('settings', () => {
   const localPrefs = ref<LocalUiPreferences>(readLocalPrefs(device.read(uiKey)));
   const accountCapabilities = ref<AccountCapabilities | null>(null);
   const accountSettings = ref<AccountSettings | null>(null);
+  const auth = useAuthStore();
+  const speechModel = ref<SpeechModel>();
+  const voiceEnabled = computed(() => {
+    const view = auth.view;
+    if (view?.state !== 'authenticated' || view.user.role === 'demo') return false;
+    // The directory can render the composer before settings and capabilities arrive.
+    const hint = useProjectStore().voiceHint;
+    const prefs = accountSettings.value;
+    if (hint && (!prefs || hint.settings_revision > prefs.settings_revision)) return hint.enabled;
+    if (prefs?.voice_input != null) return prefs.voice_input;
+    return speechModel.value ? speechModel.value.state === 'ready' : !!hint?.enabled;
+  });
+  let speechGeneration = 0;
+  let speechBusy = false;
+  let speechTimer: number | undefined;
+  async function updateSpeechModel(action?: SpeechAction) {
+    if (
+      speechBusy || auth.masked || !device.live() ||
+      auth.view?.state !== 'authenticated' || auth.view.user.role === 'demo'
+    ) return;
+    window.clearTimeout(speechTimer);
+    const generation = ++speechGeneration;
+    speechBusy = !!action;
+    const current = () => generation === speechGeneration && device.live();
+    try {
+      const result = action
+        ? await auth.client.speechModel(action)
+        : await recoverRead(() => auth.client.speechModel(), () => current() && !auth.masked);
+      if (current()) speechModel.value = result;
+    } catch (error) {
+      if (action) throw error;
+    } finally {
+      if (current()) {
+        speechBusy = false;
+        // Keep following an installation after the settings page closes.
+        if (speechModel.value?.state === 'downloading')
+          speechTimer = window.setTimeout(() => updateSpeechModel(), 1000);
+      }
+    }
+  }
   const registered = computed(
     () => new Map(accountCapabilities.value?.harnesses.map((item) => [item.harness_id, item])),
   );
@@ -346,11 +380,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function setChatWidth(width: number): void {
     localPrefs.value.chatWidth = clamp(Math.round(width), CHAT_WIDTH_MIN, CHAT_WIDTH_MAX);
-    persistLocalPrefs();
-  }
-
-  function setVoicePreference(key: 'voiceInput' | 'voicePreview', enabled: boolean) {
-    localPrefs.value[key] = enabled;
     persistLocalPrefs();
   }
 
@@ -577,7 +606,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const scanning = new Set<string>();
   async function syncNative(id?: string, exclude?: string) {
     if (!accountCapabilities.value?.native_enabled) return;
-    const auth = useAuthStore();
     if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
     const epoch = lifetime;
     const client = auth.client.admin;
@@ -822,6 +850,10 @@ export const useSettingsStore = defineStore('settings', () => {
     requests.clear();
     accountCapabilities.value = null;
     accountSettings.value = null;
+    window.clearTimeout(speechTimer);
+    speechGeneration++;
+    speechBusy = false;
+    speechModel.value = undefined;
     preferenceConflict.value = undefined;
     isInitialized.value = false;
     backups.value = [];
@@ -875,7 +907,9 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setChatWidth,
     setSendShortcut,
-    setVoicePreference,
+    voiceEnabled,
+    speechModel,
+    updateSpeechModel,
     setWorkspaceViewMode,
     toggleWorkspaceViewMode,
     setMaterialsDrawerOpen,

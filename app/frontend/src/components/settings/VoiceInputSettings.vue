@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Check, Download, Trash2 } from 'lucide-vue-next';
-import { useAuthStore, type SpeechAction, type SpeechModel } from '@/stores/auth';
+import { useAuthStore, type SpeechAction } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -11,53 +11,43 @@ import SettingRow from './SettingRow.vue';
 defineProps<{ admin: boolean }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
-const prefs = computed(() => settings.localPrefs);
-const model = ref<SpeechModel>();
+const model = computed(() => settings.speechModel);
+const saveIssue = ref('');
 const busy = ref(false);
 const removing = ref(false);
 const issue = ref('');
 const progress = computed(() =>
   model.value ? Math.floor((100 * model.value.received) / model.value.total) : 0,
 );
-let timer: number | undefined;
-let generation = 0;
-
-async function update(action?: SpeechAction) {
-  if (auth.masked || busy.value) return;
-  window.clearTimeout(timer);
-  const id = ++generation;
-  if (action) busy.value = true;
+async function saveVoiceInput(enabled: boolean) {
+  saveIssue.value = '';
   try {
-    const result = await auth.client.speechModel(action);
-    if (generation !== id) return;
-    model.value = result;
+    await settings.savePreferences({ voice_input: enabled });
+  } catch (error) {
+    saveIssue.value = error instanceof Error ? error.message : '麦克风设置保存失败，请重试。';
+  }
+}
+
+async function update(action: SpeechAction) {
+  if (auth.masked || busy.value) return;
+  busy.value = true;
+  try {
+    await settings.updateSpeechModel(action);
     issue.value = '';
-    removing.value = false;
   } catch {
-    if (generation !== id) return;
-    if (action) {
-      removing.value = false;
-      issue.value = '暂时无法更改模型，请在听写结束后再试。';
-    }
+    issue.value = '暂时无法更改模型，请在听写结束后再试。';
   } finally {
-    if (generation === id) {
-      busy.value = false;
-      if (model.value?.state === 'downloading' || !model.value)
-        timer = window.setTimeout(() => update(), model.value ? 1000 : 5000);
-    }
+    removing.value = false;
+    busy.value = false;
   }
 }
 watch(
   () => auth.masked,
   (masked) => {
-    if (!masked) void update();
+    if (!masked) void settings.updateSpeechModel();
   },
   { immediate: true },
 );
-onBeforeUnmount(() => {
-  generation++;
-  window.clearTimeout(timer);
-});
 </script>
 
 <template>
@@ -72,27 +62,15 @@ onBeforeUnmount(() => {
       <div class="flex items-center justify-between gap-2">
         <span class="font-medium">显示麦克风按钮</span>
         <Switch
-          :model-value="prefs.voiceInput"
+          :model-value="settings.voiceEnabled"
+          :disabled="!settings.accountSettings || settings.isSavingSettings || auth.masked"
           aria-label="启用语音输入"
-          @update:model-value="settings.setVoicePreference('voiceInput', $event)"
+          @update:model-value="saveVoiceInput"
         />
       </div>
-      <template v-if="prefs.voiceInput">
-        <div class="flex items-center justify-between gap-2">
-          <span>录音时分段识别并显示文字</span>
-          <Switch
-            :model-value="prefs.voicePreview"
-            aria-label="录音时显示文字"
-            @update:model-value="settings.setVoicePreference('voicePreview', $event)"
-          />
-        </div>
-        <p class="leading-relaxed text-[var(--text-secondary)]">
-          点麦克风开始，再点结束。也可按住麦克风或未聚焦的空输入框说话，松开完成，上滑取消。每次最多
-          2 分钟，发送前请核对专业术语。
-        </p>
-      </template>
+      <p v-if="saveIssue" role="alert" class="text-[var(--status-danger)]">{{ saveIssue }}</p>
       <div
-        v-if="admin || prefs.voiceInput"
+        v-if="admin || settings.voiceEnabled"
         class="space-y-2 border-t border-[var(--border-default)] pt-3"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">

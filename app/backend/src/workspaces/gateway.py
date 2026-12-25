@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starlette.datastructures import Headers
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
     from identity.common import Principal, Revocation
     from identity.core import Identity
+    from speech.models import ModelStatus
 
     from .registry import Registry, Workspace
 
@@ -221,7 +223,8 @@ class Transfer:
 
 
 class Gateway:
-    def __init__(self, auth: Identity, registry: Registry):
+    def __init__(self, auth: Identity, registry: Registry, speech_status: Callable[[], ModelStatus]):
+        self.speech_status = speech_status
         self.auth = auth
         self.registry = registry
         self.capacity = Capacity(auth)

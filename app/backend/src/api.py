@@ -42,8 +42,8 @@ def build(
     )
     auth = Identity(cfg, clock, tunnel_configured)
     workspaces = Workspaces(auth)
-    gateway = Gateway(auth, workspaces.registry)
     voice = speech.routes.Speech(cfg.data / "speech-models")
+    gateway = Gateway(auth, workspaces.registry, voice.models.status)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

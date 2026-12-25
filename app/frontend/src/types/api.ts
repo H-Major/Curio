@@ -265,6 +265,7 @@ export interface CatalogOperation {
 }
 export type ArchivedChat = Pick<TreeSummary, 'id' | 'title' | 'revision'>;
 export interface Directory extends CatalogSnapshot {
+  voice?: { settings_revision: number; enabled: boolean; downloading: boolean } | null;
   /** Negotiated from the successful active directory response, never persisted. */
   branchSync?: boolean;
   projects: Project[];
@@ -742,6 +743,7 @@ export interface TitleConfig {
 export interface ModelChoice { model: string; effort: string | null }
 export interface AccountPreference { default: ModelChoice | null; hidden_models: string[] }
 export interface AccountSettings {
+  voice_input?: boolean | null;
   first_use_confirmed: boolean;
   search_enabled: boolean;
   response_verbosity: ResponseVerbosity;
@@ -755,7 +757,7 @@ export interface AccountSettings {
   configuration_model?: TitleConfig | null;
 }
 export type PersonalPatch = Partial<Pick<AccountSettings,
-  'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary' | 'configuration_model'>> & {
+  'voice_input' | 'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary' | 'configuration_model'>> & {
     harness_preferences?: Record<string, Partial<AccountPreference>>;
     confirm_selection?: ModelChoice & { harness_id: string };
   };

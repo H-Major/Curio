@@ -178,7 +178,14 @@ class ArchivedChat(Contract):
     revision: int
 
 
+class VoiceHint(Contract):
+    settings_revision: int
+    enabled: bool
+    downloading: bool
+
+
 class Projects(CatalogSnapshot):
+    voice: VoiceHint | None = None
     projects: list[Project]
     has_chats: bool
     archived_chats: list[ArchivedChat]
@@ -795,6 +802,7 @@ class HarnessUpdate(Contract):
 
 
 class PersonalSettingsV2(Contract):
+    voice_input: bool | None = None
     preferences_version: Literal[2]
     settings_revision: int = Field(ge=1)
     first_use_confirmed: bool
@@ -809,6 +817,7 @@ class PersonalSettingsV2(Contract):
 
 
 class PersonalPatchV2(Contract):
+    voice_input: bool | None = None
     search_enabled: bool = True
     response_verbosity: ResponseVerbosity = "balanced"
     harness_preferences: dict[str, HarnessUpdate] = Field(default_factory=dict)

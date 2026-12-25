@@ -62,6 +62,13 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     else void navigation.go({ name: 'home' });
   }
   const canRead = () => !auth.masked && device.live();
+  watch(
+    () => canRead() && !!projects.libraryId && projects.voiceHint?.downloading,
+    (downloading) => {
+      if (downloading) void settings.updateSpeechModel();
+    },
+    { immediate: true },
+  );
   const settingsError = ref('');
   let settingsGeneration = 0;
   const settingsRecovery = readRecovery(loadSettings);

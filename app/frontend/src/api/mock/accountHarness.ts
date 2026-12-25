@@ -86,6 +86,7 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
     last_root_combo: null,
     title_config: null,
     branch_summary: null,
+    voice_input: null,
     search_enabled: true,
     response_verbosity: 'balanced',
     harness_preferences: Object.fromEntries(

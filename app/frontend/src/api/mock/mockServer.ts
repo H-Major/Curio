@@ -143,6 +143,7 @@ interface PendingAsyncRequest {
 export interface MockServerOptions {
   wsProof?: () => WsProof | null;
   branchSync?: boolean;
+  speechInstalled?: () => boolean;
   persist?: boolean;
   chunkIntervalMs?: number;
   prepareDelayMs?: number;
@@ -183,6 +184,7 @@ export class MockCurioServer {
   }
   public state: MockDbState;
   public branchSync: boolean;
+  private readonly speechInstalled: () => boolean;
   public readonly syncIndex = new MockBranchSync();
   public runVerbosityById: Record<string, ResponseVerbosity> = {};
   private readonly persistEnabled: boolean;
@@ -212,6 +214,7 @@ export class MockCurioServer {
 
   constructor(options: MockServerOptions = {}) {
     this.branchSync = options.branchSync ?? true;
+    this.speechInstalled = options.speechInstalled ?? (() => false);
     this.persistEnabled = options.persist ?? true;
     this.chunkIntervalMs = options.chunkIntervalMs ?? 70;
     this.prepareDelayMs = options.prepareDelayMs ?? 450;
@@ -1622,6 +1625,11 @@ export class MockCurioServer {
         return {
           ...snapshot(this.state),
           branchSync: this.branchSync && state === 'active',
+          voice: state === 'active' ? {
+            settings_revision: this.state.settings.settings_revision,
+            enabled: this.state.settings.voice_input ?? this.speechInstalled(),
+            downloading: false,
+          } : null,
           projects,
           has_chats: !!c.order[CHATS]?.length,
           archived_chats: state === 'archived'

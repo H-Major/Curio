@@ -44,6 +44,7 @@ export const useProjectStore = defineStore('project', () => {
   function hasGroup(pid: string) {
     return pid === CHATS || projects.value.some((p) => p.id === pid);
   }
+  const voiceHint = ref<Directory['voice']>();
   const branchSync = ref(false);
   const libraryId = ref(''),
     revision = ref(0),
@@ -191,6 +192,7 @@ export const useProjectStore = defineStore('project', () => {
   let revoked = false;
   function revoke() {
     revoked = true;
+    voiceHint.value = undefined;
     restartReads();
     archiveSeq++;
     deadlines.clear();
@@ -274,6 +276,7 @@ export const useProjectStore = defineStore('project', () => {
       loaded.set(state, seq);
       loadedAt.set(state, data.catalog_revision);
       if (state === 'active') {
+        voiceHint.value = data.voice;
         branchSync.value = data.branchSync === true;
         projects.value = data.projects;
         hasChats.value = !!data.has_chats;
@@ -522,6 +525,7 @@ export const useProjectStore = defineStore('project', () => {
   }
   return {
     libraryId,
+    voiceHint,
     branchSync,
     current,
     developmentTarget,

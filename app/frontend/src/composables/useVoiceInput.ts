@@ -56,12 +56,7 @@ export function useVoiceInput(input: Input) {
   const key = Symbol();
   const phase = ref<Phase>('idle');
   const active = computed(() => phase.value !== 'idle');
-  const enabled = computed(
-    () =>
-      settings.localPrefs.voiceInput &&
-      auth.view?.state === 'authenticated' &&
-      auth.view.user.role !== 'demo',
-  );
+  const enabled = computed(() => settings.voiceEnabled);
   const blocked = computed(() => input.locked() || inSettings?.value || !enabled.value);
   const disabled = computed(
     () =>
@@ -116,7 +111,6 @@ export function useVoiceInput(input: Input) {
     if (!field) return;
     const original = input.draft.value;
     const cursor = field.selectionStart;
-    const preview = settings.localPrefs.voicePreview;
     const controller = new AbortController();
     const { signal } = controller;
     const device = auth.client.signal;
@@ -173,7 +167,6 @@ export function useVoiceInput(input: Input) {
     let result = '';
     let failure = '';
     let queue = Promise.resolve();
-    const held: ArrayBuffer[] = [];
     // Local transcription is stateless. Retry only the unfinished segment,
     // never a conversation send, and never under a replacement device session.
     async function transcribe(audio: ArrayBuffer) {
@@ -202,7 +195,7 @@ export function useVoiceInput(input: Input) {
           const { text } = await transcribe(audio);
           if (signal.aborted) return;
           result = join(result, text.trim());
-          if (preview) transcript.value = result;
+          transcript.value = result;
         } catch (error) {
           if (signal.aborted) return;
           failure = explain(error, true);
@@ -210,7 +203,7 @@ export function useVoiceInput(input: Input) {
         }
       });
     };
-    const segments = new SpeechSegments((audio) => (preview ? enqueue(audio) : held.push(audio)));
+    const segments = new SpeechSegments(enqueue);
     const frame = (samples: Int16Array) => {
       const level = segments.add(samples);
       levels.value = [...levels.value.slice(-23), Math.min(1, Math.sqrt(level * 5))];
@@ -232,7 +225,6 @@ export function useVoiceInput(input: Input) {
           await end();
           if (signal.aborted) return;
           segments.flush();
-          held.forEach(enqueue);
           await queue;
           if (signal.aborted) return;
           if (!result) {

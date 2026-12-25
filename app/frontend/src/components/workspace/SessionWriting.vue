@@ -211,7 +211,7 @@ defineExpose({ focus });
                     :saving="false"
                     disabled
                   />
-                  <Button v-if="settings.localPrefs.voiceInput" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
+                  <Button v-if="settings.voiceEnabled" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
                     <Mic :size="19" aria-hidden="true" />
                   </Button>
                   <ComposerSendButton v-if="text.trim() || item.action" :busy="sending" disabled />

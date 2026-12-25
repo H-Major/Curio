@@ -146,6 +146,7 @@ def merge(jobs, current, patch):
     values = deepcopy(current)
     items = values["harness_preferences"]
     for key in (
+        "voice_input",
         "search_enabled",
         "response_verbosity",
         "title_config",

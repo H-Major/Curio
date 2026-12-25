@@ -12,7 +12,7 @@ import { SpeechSegments } from '@/lib/speech/segments';
 import { clearToasts, useToasts } from '@/lib/toast';
 import * as audio from '@/lib/speech/capture';
 
-workspaceFixture();
+const workspace = workspaceFixture();
 enableAutoUnmount(afterEach);
 const mic = '.voice-mic';
 const harness = '[data-testid="composer-harness"]';
@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 function start() {
-  useSettingsStore().setVoicePreference('voiceInput', true);
+  useSettingsStore().speechModel = ready;
   const capture = vi.spyOn(audio, 'capture').mockImplementation(async (_signal, next) => {
     frame = next;
     return async () => {};
@@ -42,15 +42,62 @@ function sentence() {
   for (let i = 0; i < 11; i++) frame(new Int16Array(800));
 }
 
+it.each([true, false])('VO-02 首屏按账号预载麦克风 %s，无需等待提问设置或另查模型', async (enabled) => {
+  const settings = useSettingsStore();
+  await settings.savePreferences({ voice_input: enabled });
+  settings.resetBackendCache();
+  const api = workspace.mock.api;
+  const gate = deferred<void>();
+  const capabilities = api.getAccountCapabilities;
+  vi.spyOn(api, 'getAccountCapabilities').mockImplementation(async () => {
+    await gate.promise;
+    return capabilities();
+  });
+  const { app } = await workspace.open('/app');
+  expect(settings.isInitialized).toBe(false);
+  expect(app.get('[data-testid="composer-section"]').find(mic).exists()).toBe(enabled);
+  gate.resolve();
+  await flushPromises();
+  expect(app.find(mic).exists()).toBe(enabled);
+  expect(useAuthStore().client.speechModel).not.toHaveBeenCalled();
+});
+
+it('VO-02 下载完成后无需打开设置', async () => {
+  const api = workspace.mock.api;
+  const list = api.listProjects;
+  vi.spyOn(api, 'listProjects').mockImplementation(async (state) => ({
+    ...await list(state),
+    voice: { enabled: false, downloading: true, settings_revision: 2 },
+  }));
+  vi.mocked(useAuthStore().client.speechModel).mockResolvedValueOnce({
+    state: 'downloading', received: 1, total: 3,
+  });
+  vi.useFakeTimers();
+  const { app } = await workspace.open('/app');
+  expect(app.find(mic).exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  await flushPromises();
+  expect(app.find(mic).exists()).toBe(true);
+  expect(useSettingsStore().accountSettings?.voice_input).toBeNull();
+});
+
 it('VO-02 仅管理员能操作共享模型，个人开关可独立保存和恢复', async () => {
   const settings = useSettingsStore();
   const view = mount(VoiceInputSettings, { props: { admin: false } });
-  expect(settings.localPrefs.voiceInput).toBe(false);
-  await view.get('[role=switch]').trigger('click');
-  await view.findAll('[role=switch]')[1].trigger('click');
-  settings.reloadPreferences();
-  expect(settings.localPrefs).toMatchObject({ voiceInput: true, voicePreview: false });
+  expect(settings.voiceEnabled).toBe(false);
   await flushPromises();
+  expect(settings.voiceEnabled).toBe(true);
+  expect(view.findAll('[role=switch]')).toHaveLength(1);
+  await view.get('[role=switch]').trigger('click');
+  await flushPromises();
+  expect(settings.accountSettings?.voice_input).toBe(false);
+  settings.resetBackendCache();
+  await settings.init();
+  settings.speechModel = ready;
+  expect(settings.voiceEnabled).toBe(false);
+  await view.get('[role=switch]').trigger('click');
+  await flushPromises();
+  expect(settings.accountSettings?.voice_input).toBe(true);
   expect(view.findAll('button:not([role=switch])')).toHaveLength(0);
   await view.setProps({ admin: true });
   await view.get('button:not([role=switch])').trigger('click');
@@ -146,7 +193,7 @@ it('VO-04 空框短按松手聚焦，已聚焦、有文字或关闭语音时交�
   expect(view.find('.voice-touch').exists()).toBe(false);
   await input.setValue('');
   expect(view.find('.voice-touch').exists()).toBe(true);
-  useSettingsStore().setVoicePreference('voiceInput', false);
+  await useSettingsStore().savePreferences({ voice_input: false });
   await flushPromises();
   expect(view.find('.voice-touch').exists()).toBe(false);
   expect(capture).not.toHaveBeenCalled();
@@ -198,14 +245,15 @@ it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () =
   expect(input.element.value).toBe('');
 });
 
-it('VO-05 关闭预览后才上传，保留等待期间的编辑，切换项目丢弃迟到结果', async () => {
+it('VO-05 录音中分段上传并预览，保留等待期间的编辑，切换项目丢弃迟到结果', async () => {
   const { input, button, view, transcribe } = start();
-  useSettingsStore().setVoicePreference('voicePreview', false);
   await button.trigger('click');
   await flushPromises();
   sentence();
   await input.setValue('编辑');
-  expect(transcribe).not.toHaveBeenCalled();
+  await flushPromises();
+  expect(transcribe).toHaveBeenCalledTimes(1);
+  expect(view.get('[data-voice-active]').text()).toContain('句子。');
   await button.trigger('click');
   await flushPromises();
   expect(input.element.value).toBe('编辑句子。');

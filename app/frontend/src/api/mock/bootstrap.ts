@@ -28,7 +28,7 @@ export async function startMock() {
   });
   await auth.check();
   await auth.client.login({ email, password, remember: false });
-  setTransportForTest(new MockCurioServer({ persist: true }));
+  setTransportForTest(new MockCurioServer({ persist: true, speechInstalled: () => server.speechInstalled }));
   guardIdentity(router, auth);
   app.use(router).mount('#root');
 }

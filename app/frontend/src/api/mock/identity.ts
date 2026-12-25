@@ -54,7 +54,7 @@ async function fixtureTag(value: string) {
 }
 
 export class MockIdentityServer {
-  private speechInstalled = false;
+  speechInstalled = false;
   private native = { enabled: false, revision: 1 };
   readonly setupCode = id();
   private readonly setupExpires: number;
