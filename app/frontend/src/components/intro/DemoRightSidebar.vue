@@ -60,10 +60,10 @@ export async function runSearch(query: string) {
   test: {
     path: 'tests/search.test.ts',
     code: `it('ignores stale response after newer input', async () => {
-  const first = runSearch('好')
-  const second = runSearch('好奇树')
+  const first = runSearch('笔')
+  const second = runSearch('笔记本')
   expect(await first).toBeNull()
-  expect(await second).toEqual(['好奇树'])
+  expect(await second).toEqual(['笔记本'])
 })`,
   },
 };
