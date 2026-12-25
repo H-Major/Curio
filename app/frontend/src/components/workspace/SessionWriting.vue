@@ -131,16 +131,18 @@ defineExpose({ focus });
       <FirstQuestionLayout class="min-w-0" @finish-editing="input?.el?.blur()">
         <div class="shrink-0 px-4 sm:px-6">
           <div
-            class="relative mx-auto grid w-full grid-cols-1 gap-2 pb-4 text-xs text-[var(--text-secondary)]"
+            class="composer-spacing relative mx-auto grid w-full grid-cols-1 gap-2 text-xs text-[var(--text-secondary)]"
             :class="{ 'sm:grid-cols-2': comparing }"
             style="max-width: var(--reading-max-width)"
           >
             <!-- 首页发起的发送或添加附件正在交接，只有手动暂存或需处理的草稿显示操作栏。 -->
             <div
               v-if="(text && !item.action) || !pending || comparing"
-              class="flex flex-wrap items-center gap-2"
+              class="col-span-full flex flex-wrap items-center gap-2"
               :class="
-                pending && !comparing ? 'absolute inset-x-0 top-full' : 'order-last col-span-full'
+                pending && !comparing
+                  ? 'min-[960px]:absolute min-[960px]:inset-x-0 min-[960px]:top-full'
+                  : 'min-[960px]:order-last'
               "
             >
               <span v-if="item.error" role="alert" class="text-[var(--status-warning)]">{{
@@ -175,7 +177,7 @@ defineExpose({ focus });
               </div>
             </div>
             <ComposerDirectory disabled class="col-span-full justify-self-start" />
-            <div class="composer-surface @container min-w-0">
+            <div class="composer-surface @container min-w-0 max-sm:order-last">
               <ComposerLayout :text="text">
                 <ComposerWriting
                   ref="input"

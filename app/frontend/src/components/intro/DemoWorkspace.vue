@@ -360,7 +360,7 @@ function showSettings() {
             :anchor="item.anchor"
             :compact="split"
           >
-            <div :class="split ? 'px-3.5 pb-3' : mobile ? 'px-4 pb-4' : 'px-6 pb-4'">
+            <div :class="split ? 'px-3.5 pb-3' : mobile ? 'composer-spacing px-4' : 'composer-spacing px-6'">
               <DemoComposer
                 v-model:model="item.draft.model"
                 v-model:effort="item.draft.effort"

@@ -846,7 +846,7 @@ defineExpose({
     data-testid="composer-section"
     :data-branch-id="branchId || undefined"
     class="pointer-events-none relative shrink-0"
-    :class="compact ? 'px-3.5 pb-3' : 'px-4 pb-4 sm:px-6'"
+    :class="compact ? 'px-3.5 pb-3' : 'composer-spacing px-4 sm:px-6'"
   >
     <div
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"

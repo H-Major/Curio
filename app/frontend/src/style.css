@@ -577,6 +577,16 @@
   }
 }
 
+.composer-spacing {
+  padding-bottom: 1rem;
+}
+
+@media (width < 960px) {
+  .composer-spacing {
+    padding-bottom: max(28px, calc(env(safe-area-inset-bottom, 0px) + 8px));
+  }
+}
+
 .first-question-heading {
   @apply text-2xl sm:text-[28px] sm:leading-9;
 }
