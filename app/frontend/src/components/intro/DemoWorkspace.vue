@@ -4,9 +4,11 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
+  FolderCode,
   FolderOpen,
   PanelLeft,
   PanelLeftClose,
+  PanelRight,
   Plus,
   SquarePen,
   X,
@@ -15,35 +17,39 @@ import IntroAction from './IntroAction.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import SidebarTitle from '@/components/layout/SidebarTitle.vue';
-import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
+import Button from '@/components/ui/Button.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
-import MobileNewChatButton from '@/components/workspace/MobileNewChatButton.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { CHATS } from '@/engine/catalog';
 import type { ResponseVerbosity } from '@/types/api';
 import DemoComposer from './DemoComposer.vue';
 import DemoPanorama from './DemoPanorama.vue';
+import DemoRightSidebar, { type DemoRightTab } from './DemoRightSidebar.vue';
 import DemoSettings from './DemoSettings.vue';
 import DemoThread from './DemoThread.vue';
 import {
   checklist,
   debounce,
   delay,
+  devFix,
   race,
   search,
   thread,
   type ExampleThread,
   type ExampleTree,
 } from './conversation';
-import { demoHarnesses } from './harnesses';
+import { demoHarnesses, harnessForModel } from './harnesses';
 
 const props = defineProps<{ mobile: boolean }>();
 const pinned = ref(true);
 const drawer = ref(false);
 const showProjects = ref(true);
-const showThreads = ref(true);
+const projectOpen = ref<Record<'default' | 'dev', boolean>>({ default: true, dev: false });
+const treeMode = ref(false);
 const dual = ref(true);
 const panel = ref<'settings' | 'panorama' | 'project'>();
+const rightOpen = ref(false);
+const rightTab = ref<DemoRightTab>('materials');
 const closePanel = ref<HTMLButtonElement>();
 watch(panel, () => closePanel.value?.focus({ preventScroll: true }), { flush: 'post' });
 const sidebar = computed(() => (props.mobile ? drawer.value : pinned.value));
@@ -51,35 +57,70 @@ watch(
   () => props.mobile,
   () => {
     drawer.value = false;
+    if (props.mobile) rightOpen.value = false;
   },
 );
 
 const defaultModel = demoHarnesses[0].models[0].id;
 const verbosity = ref<ResponseVerbosity>('balanced');
+const approvalMode = ref<'auto' | 'manual'>('auto');
+const voiceEnabled = ref(true);
+
+const demoProjects = [
+  { id: 'default' as const, title: '默认项目', development: false, workDir: undefined },
+  {
+    id: 'dev' as const,
+    title: 'search-ui',
+    development: true,
+    workDir: '~/projects/search-ui',
+  },
+];
 
 const trees = ref<ExampleTree[]>([
   {
+    project: 'default',
     standalone: false,
     root: thread(search, defaultModel, 1),
     children: [debounce, delay].map((topic) => thread(topic, defaultModel, 2, topic.quote)),
     expanded: true,
   },
-  { standalone: true, root: thread(checklist, defaultModel, 2), children: [], expanded: true },
+  {
+    project: 'dev',
+    standalone: false,
+    root: thread(devFix, defaultModel, 1),
+    children: [],
+    expanded: true,
+  },
+  {
+    project: 'chats',
+    standalone: true,
+    root: thread(checklist, defaultModel, 2),
+    children: [],
+    expanded: true,
+  },
 ]);
-const groups = computed(() =>
-  [false, true].map((standalone) => ({
-    standalone,
-    trees: trees.value.filter((tree) => tree.standalone === standalone),
-  })),
-);
+
 const conversation = ref(trees.value[0]);
 const standalone = computed(() => conversation.value.standalone);
-// 复用会话顶栏的手机入口，所有操作都留在示例数据内。
+const currentProject = computed(() =>
+  demoProjects.find((item) => item.id === conversation.value.project),
+);
+const isDevProject = computed(() => !!currentProject.value?.development);
+
+// 复用会话顶栏的排列开关与手机新聊天入口，所有操作都留在示例数据内。
 provide('workspaceActions', {
   isMobile: toRef(props, 'mobile'),
-  newSessionProject: computed(() => (standalone.value ? CHATS : 'default')),
-  createTree: (projectId: string) => start(projectId === CHATS),
+  treeMode,
+  toggleTreeMode: () => {
+    treeMode.value = !treeMode.value;
+  },
+  newSessionProject: computed(() =>
+    standalone.value ? CHATS : conversation.value.project,
+  ),
+  createTree: (projectId: string) =>
+    start(projectId === CHATS, projectId === 'dev' ? 'dev' : 'default'),
 });
+
 const root = computed(() => conversation.value.root);
 const children = computed(() => conversation.value.children);
 const current = ref(children.value[0]);
@@ -93,17 +134,71 @@ const branches = computed(() => children.value.map((item) => item.node));
 const split = computed(() => child.value && dual.value && !props.mobile);
 const panes = computed(() => (split.value ? [root.value, current.value] : [current.value]));
 
+const sessionFiles = computed(() => {
+  const turns = [
+    ...root.value.history,
+    ...(current.value === root.value ? [] : current.value.history),
+  ];
+  return turns.flatMap((turn) => turn.files ?? []);
+});
+
+const showRightToggle = computed(
+  () => !props.mobile || isDevProject.value || sessionFiles.value.length > 0,
+);
+
+watch(isDevProject, (dev) => {
+  rightTab.value = dev ? 'git' : 'materials';
+});
+
+function treesFor(projectId: 'default' | 'dev' | 'chats') {
+  return trees.value.filter((tree) => tree.project === projectId);
+}
+
+function flatItemsFor(projectId: 'default' | 'dev' | 'chats') {
+  const list: { tree: ExampleTree; item: ExampleThread; isDraft?: boolean }[] = [];
+  for (const tree of treesFor(projectId)) {
+    if (tree === conversation.value && composing.value && child.value) {
+      list.push({ tree, item: current.value, isDraft: true });
+    }
+    for (const item of tree.children) list.push({ tree, item });
+    list.push({ tree, item: tree.root });
+  }
+  return list;
+}
+
+function openRight(tab: DemoRightTab) {
+  rightTab.value = tab;
+  rightOpen.value = true;
+  drawer.value = false;
+}
+
+function toggleRight() {
+  if (!rightOpen.value) {
+    rightTab.value = isDevProject.value ? 'git' : 'materials';
+  }
+  rightOpen.value = !rightOpen.value;
+}
+
 function composerAction(item: ExampleThread) {
   if (item.remaining.length) item.draft.filled = true;
   else if (item.anchor) select(root.value);
   else branch(item.history[0].answer);
 }
 
-function start(standalone: boolean) {
-  const id = standalone ? 'new-chat' : 'new-session';
-  const item = thread({ ...search, id, title: '给搜索框加防抖' }, current.value.draft.model);
-  if (!standalone) showThreads.value = true;
-  select(item, { root: item, standalone, children: [], expanded: true });
+function start(standaloneChat: boolean, projectId: 'default' | 'dev' = 'default') {
+  const id = standaloneChat ? 'new-chat' : `new-session-${projectId}`;
+  const item = thread(
+    { ...search, id, title: '给搜索框加防抖' },
+    current.value.draft.model,
+  );
+  if (!standaloneChat) projectOpen.value[projectId] = true;
+  select(item, {
+    project: standaloneChat ? 'chats' : projectId,
+    root: item,
+    standalone: standaloneChat,
+    children: [],
+    expanded: true,
+  });
 }
 
 function select(item: ExampleThread, tree = conversation.value) {
@@ -112,10 +207,15 @@ function select(item: ExampleThread, tree = conversation.value) {
   panel.value = undefined;
   drawer.value = false;
   if (item.anchor) tree.expanded = true;
+  if (tree.project === 'default' || tree.project === 'dev') {
+    projectOpen.value[tree.project] = true;
+  }
 }
+
 function selectBranch(id: string) {
   select(children.value.find((item) => item.node.id === id) ?? root.value);
 }
+
 // 从「多端访问」进入时接上图中的问题。访客已操作过的对话和草稿优先。
 const interacted = ref(false);
 function openAccessExample(mobile: boolean) {
@@ -128,11 +228,18 @@ defineExpose({ openAccessExample });
 function branch(quote: string) {
   select(thread(race, root.value.draft.model, 0, quote, root.value.node.id));
 }
+
 function send(item: ExampleThread) {
   const turn = item.remaining.shift();
   if (!turn) return;
+  const prev = item.history.at(-1);
+  const prevHarness = prev ? harnessForModel(prev.model).icon_key : undefined;
+  const nextHarness = harnessForModel(item.draft.model).icon_key;
+  const switchedFrom =
+    prevHarness && prevHarness !== nextHarness ? prevHarness : undefined;
+
   item.draft.filled = false;
-  item.history.push({ ...turn, model: item.draft.model });
+  item.history.push({ ...turn, model: item.draft.model, switchedFrom });
   if (item.history.length > 1) return;
 
   if (item.anchor) {
@@ -149,10 +256,12 @@ function send(item: ExampleThread) {
     ];
   }
 }
+
 function openSidebar() {
   if (props.mobile) drawer.value = true;
   else pinned.value = true;
 }
+
 function showSettings() {
   drawer.value = false;
   panel.value = 'settings';
@@ -169,6 +278,7 @@ function showSettings() {
     @keydown.esc="
       panel = undefined;
       drawer = false;
+      rightOpen = false;
     "
   >
     <div
@@ -183,7 +293,7 @@ function showSettings() {
       :inert="!!panel"
     >
       <div
-        class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-4"
+        class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
       >
         <BrandBadge />
         <button
@@ -198,7 +308,7 @@ function showSettings() {
           />
         </button>
       </div>
-      <div class="sidebar-navigation flex min-h-0 flex-1 flex-col px-2 pt-1 text-sm">
+      <div class="sidebar-navigation flex min-h-0 flex-1 flex-col pt-1 text-sm [--row-inset:13.5px]">
         <button
           class="sidebar-new-chat row mb-2 font-medium"
           :aria-pressed="standalone && composing && !child"
@@ -225,164 +335,253 @@ function showSettings() {
             <Plus :size="18" />
           </button>
         </div>
-        <div class="min-h-0 overflow-y-auto">
-          <template v-for="group in groups" :key="String(group.standalone)">
-            <h3
-              v-if="group.standalone"
-              class="mt-2.5 flex h-9 items-center pl-1.5 font-medium text-[var(--text-secondary)]"
-            >
-              聊天
-            </h3>
-            <div v-else-if="showProjects" class="sidebar-row flex items-center">
-              <button
-                class="row min-w-0 flex-1"
-                :class="{ 'font-semibold': !standalone }"
-                :aria-expanded="showThreads"
-                @click="showThreads = !showThreads"
-              >
-                <component
-                  :is="showThreads ? FolderOpen : Folder"
-                  :size="18"
-                  :stroke-width="1.7"
-                  class="shrink-0"
-                  aria-hidden="true"
-                />
-                <SidebarTitle>默认项目</SidebarTitle>
-              </button>
-              <button
-                class="sidebar-action"
-                aria-label="在默认项目中新建会话"
-                @click="start(false)"
-              >
-                <Plus :size="17" />
-              </button>
-            </div>
-            <div v-if="group.standalone || (showProjects && showThreads)" class="space-y-0.5">
-              <div v-for="tree in group.trees" :key="tree.root.node.id">
-                <div
-                  class="flex items-center rounded-[var(--radius-md)]"
-                  :class="{ active: tree.root === current }"
+
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <template v-if="showProjects">
+            <section v-for="proj in demoProjects" :key="proj.id" class="mb-0.5">
+              <div class="sidebar-row flex items-center">
+                <button
+                  class="row min-w-0 flex-1"
+                  :class="{ 'font-semibold': !standalone && conversation.project === proj.id }"
+                  :aria-expanded="projectOpen[proj.id]"
+                  @click="projectOpen[proj.id] = !projectOpen[proj.id]"
                 >
-                  <button class="row min-w-0 flex-1" @click="select(tree.root, tree)">
-                    <span v-if="!tree.standalone" class="w-[18px] shrink-0" aria-hidden="true" />
-                    <SidebarTitle>{{ tree.root.node.title }}</SidebarTitle>
-                  </button>
-                  <button
-                    v-if="
-                      !tree.standalone &&
-                      (tree.children.length || (tree === conversation && composing && child))
+                  <component
+                    :is="
+                      proj.development
+                        ? FolderCode
+                        : projectOpen[proj.id]
+                          ? FolderOpen
+                          : Folder
                     "
-                    class="mr-1 grid size-5 place-items-center text-[var(--text-muted)]"
-                    :aria-label="tree.expanded ? '折叠下级分支' : '展开下级分支'"
-                    :aria-expanded="tree.expanded"
-                    @click="tree.expanded = !tree.expanded"
-                  >
-                    <component
-                      :is="tree.expanded ? ChevronDown : ChevronRight"
-                      :size="16"
-                      :stroke-width="1.75"
-                    />
-                  </button>
-                </div>
-                <div v-if="tree.expanded" class="mt-0.5 space-y-0.5">
-                  <div v-if="tree === conversation && composing && child" class="row branch active">
-                    <span class="draft"></span>新建分支
-                  </div>
-                  <button
-                    v-for="item in tree.children"
-                    :key="item.node.id"
-                    class="row branch"
-                    :aria-pressed="item === current"
-                    @click="select(item, tree)"
-                  >
-                    <span class="dot" aria-hidden="true"></span>
-                    <SidebarTitle>{{ item.node.title }}</SidebarTitle>
-                  </button>
-                </div>
+                    :size="18"
+                    :stroke-width="1.7"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
+                  <SidebarTitle>{{ proj.title }}</SidebarTitle>
+                </button>
+                <button
+                  class="sidebar-action"
+                  :aria-label="'在' + proj.title + '中新建会话'"
+                  @click="start(false, proj.id)"
+                >
+                  <Plus :size="17" />
+                </button>
               </div>
-            </div>
+
+              <div v-if="projectOpen[proj.id]" class="space-y-0.5">
+                <template v-if="!treeMode">
+                  <template
+                    v-for="entry in flatItemsFor(proj.id)"
+                    :key="entry.item.node.id + (entry.isDraft ? '-draft' : '')"
+                  >
+                    <div v-if="entry.isDraft" class="row active">
+                      <span class="w-[18px] shrink-0" aria-hidden="true" />
+                      <span class="draft" />新建分支
+                    </div>
+                    <button
+                      v-else
+                      class="row"
+                      :class="{ active: entry.item === current }"
+                      :aria-pressed="entry.item === current"
+                      @click="select(entry.item, entry.tree)"
+                    >
+                      <span class="w-[18px] shrink-0" aria-hidden="true" />
+                      <SidebarTitle>{{ entry.item.node.title }}</SidebarTitle>
+                    </button>
+                  </template>
+                </template>
+                <template v-else>
+                  <div v-for="tree in treesFor(proj.id)" :key="tree.root.node.id">
+                    <div
+                      class="flex items-center rounded-[var(--radius-md)]"
+                      :class="{ active: tree.root === current }"
+                    >
+                      <button class="row min-w-0 flex-1" @click="select(tree.root, tree)">
+                        <span class="w-[18px] shrink-0" aria-hidden="true" />
+                        <SidebarTitle>{{ tree.root.node.title }}</SidebarTitle>
+                      </button>
+                      <button
+                        v-if="
+                          tree.children.length || (tree === conversation && composing && child)
+                        "
+                        class="mr-1 grid size-5 place-items-center text-[var(--text-muted)]"
+                        :aria-label="tree.expanded ? '折叠下级分支' : '展开下级分支'"
+                        :aria-expanded="tree.expanded"
+                        @click="tree.expanded = !tree.expanded"
+                      >
+                        <component
+                          :is="tree.expanded ? ChevronDown : ChevronRight"
+                          :size="16"
+                          :stroke-width="1.75"
+                        />
+                      </button>
+                    </div>
+                    <div v-if="tree.expanded" class="mt-0.5 space-y-0.5">
+                      <div v-if="tree === conversation && composing && child" class="row branch active">
+                        <span class="draft"></span>新建分支
+                      </div>
+                      <button
+                        v-for="item in tree.children"
+                        :key="item.node.id"
+                        class="row branch"
+                        :aria-pressed="item === current"
+                        @click="select(item, tree)"
+                      >
+                        <span class="dot" aria-hidden="true"></span>
+                        <SidebarTitle>{{ item.node.title }}</SidebarTitle>
+                      </button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </section>
           </template>
+
+          <h3
+            class="mt-2.5 flex h-9 items-center pl-1.5 font-medium text-[var(--text-secondary)]"
+          >
+            聊天
+          </h3>
+          <div class="space-y-0.5">
+            <div v-for="tree in treesFor('chats')" :key="tree.root.node.id">
+              <button
+                class="row"
+                :class="{ active: tree.root === current }"
+                :aria-pressed="tree.root === current"
+                @click="select(tree.root, tree)"
+              >
+                <SidebarTitle>{{ tree.root.node.title }}</SidebarTitle>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="flex shrink-0 px-2 pt-2.5 pb-2">
+      <div
+        class="flex shrink-0 py-2"
+        :class="mobile ? 'px-[13.5px]' : 'pr-2 pl-4'"
+      >
         <SidebarAccountMenu :mobile="mobile" email="demo@example.com" @open-settings="showSettings" />
       </div>
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col" :inert="drawer || !!panel">
-      <header
-        v-if="composing && !child"
-        class="workspace-header flex h-[var(--workspace-header-height)] shrink-0 items-center px-4"
-      >
-        <SidebarTrigger v-if="mobile || !pinned" :mobile="mobile" @click="openSidebar" />
-        <span class="ml-2 truncate text-sm font-medium text-[var(--text-secondary)]">
-          {{ standalone ? '新聊天' : '默认项目' }}
-        </span>
-        <MobileNewChatButton class="ml-auto" />
-      </header>
-      <WorkspaceHeader
-        v-else
-        :ancestor-path="path"
-        :children-map="{ [root.node.id]: branches }"
-        :is-mobile="mobile"
-        :is-sidebar-collapsed="!pinned"
-        :view-mode="dual ? 'dual' : 'single'"
-        :composing-child="composing && child"
-        :parent-anchor="current.anchor"
-        :can-open-panorama="path.length > 0"
-        @update:view-mode="dual = $event === 'dual'"
-        @open-sidebar="openSidebar"
-        @jump-parent="select(root)"
-        @select-branch="selectBranch"
-        @open-panorama="panel = 'panorama'"
-      />
-      <div class="flex min-h-0 flex-1">
-        <section
-          v-for="item in panes"
-          :key="item.node.id"
-          class="pane flex min-w-0 flex-1 flex-col overflow-hidden"
-          :class="{ parent: item !== current }"
-          :aria-label="item !== current ? '上级对话面板' : '当前对话面板'"
+      <div class="header-wrap flex shrink-0 items-center bg-[var(--bg-canvas)]">
+        <WorkspaceHeader
+          class="min-w-0 flex-1"
+          :title="composing && !child ? (standalone ? '新聊天' : currentProject?.title ?? '默认项目') : undefined"
+          :ancestor-path="path"
+          :children-map="{ [root.node.id]: branches }"
+          :is-mobile="mobile"
+          :is-sidebar-collapsed="!pinned"
+          :view-mode="dual ? 'dual' : 'single'"
+          :composing-child="composing && child"
+          :parent-anchor="current.anchor"
+          :can-open-panorama="path.length > 0"
+          @update:view-mode="dual = $event === 'dual'"
+          @open-sidebar="openSidebar"
+          @jump-parent="select(root)"
+          @select-branch="selectBranch"
+          @open-panorama="panel = 'panorama'"
+        />
+        <Button
+          v-if="showRightToggle"
+          variant="ghost"
+          size="iconSm"
+          data-testid="demo-right-sidebar-toggle"
+          class="mr-2 size-9 shrink-0 rounded-full aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)] sm:mr-3"
+          :title="rightOpen ? '收起右侧栏' : '展开右侧栏'"
+          :aria-label="rightOpen ? '收起右侧栏' : '展开右侧栏'"
+          :aria-expanded="rightOpen"
+          @click="toggleRight"
         >
-          <DemoThread
-            v-if="item.history.length"
-            :thread="item"
-            :compact="split"
-            :mobile="mobile"
-            :readonly="composing"
-            @branch="branch"
-            :branches="branches"
-            @open-branch="selectBranch"
-            @parent="select(root)"
-          />
-          <FirstQuestionLayout
-            :centered="!item.history.length"
-            :anchor="item.anchor"
-            :compact="split"
+          <PanelRight :size="20" :stroke-width="1.75" aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div class="relative flex min-h-0 flex-1 overflow-hidden">
+        <div class="flex min-h-0 min-w-0 flex-1">
+          <section
+            v-for="item in panes"
+            :key="item.node.id"
+            class="pane flex min-w-0 flex-1 flex-col overflow-hidden"
+            :class="{ parent: item !== current }"
+            :aria-label="item !== current ? '上级对话面板' : '当前对话面板'"
           >
-            <div :class="split ? 'px-3.5 pb-3' : mobile ? 'composer-spacing px-4' : 'composer-spacing px-6'">
-              <DemoComposer
-                v-model:model="item.draft.model"
-                v-model:effort="item.draft.effort"
-                v-model:verbosity="verbosity"
-                :context-remaining="item.contextRemaining"
-                :show-model="item.draft.model !== item.history.at(-1)?.model"
-                :prompt="item.draft.filled ? item.remaining[0]?.prompt : undefined"
-                :shortcut="
-                  item.remaining.length ? undefined : item.anchor ? '回到原对话' : '从回答新建分支'
+            <DemoThread
+              v-if="item.history.length"
+              :thread="item"
+              :compact="split"
+              :mobile="mobile"
+              :readonly="composing"
+              :branches="branches"
+              @branch="branch"
+              @open-branch="selectBranch"
+              @parent="select(root)"
+              @open-materials="openRight('materials')"
+            />
+            <FirstQuestionLayout
+              :centered="!item.history.length"
+              :anchor="item.anchor"
+              :compact="split"
+            >
+              <div
+                :class="
+                  split
+                    ? 'px-3.5 pb-3'
+                    : mobile
+                      ? 'composer-spacing px-4'
+                      : 'composer-spacing px-6'
                 "
-                @action="composerAction(item)"
-                @send="send(item)"
-              />
-            </div>
-          </FirstQuestionLayout>
-        </section>
+              >
+                <DemoComposer
+                  v-model:model="item.draft.model"
+                  v-model:effort="item.draft.effort"
+                  v-model:verbosity="verbosity"
+                  :mobile="mobile"
+                  :voice-enabled="voiceEnabled"
+                  :work-dir="currentProject?.workDir"
+                  :materials-count="sessionFiles.length || undefined"
+                  :context-remaining="item.contextRemaining"
+                  :previous-harness="
+                    item.history.length
+                      ? harnessForModel(item.history.at(-1)!.model).icon_key
+                      : undefined
+                  "
+                  :show-model="item.draft.model !== item.history.at(-1)?.model"
+                  :prompt="item.draft.filled ? item.remaining[0]?.prompt : undefined"
+                  :next-prompt="item.remaining[0]?.prompt"
+                  :shortcut="
+                    item.remaining.length ? undefined : item.anchor ? '回到原对话' : '从回答新建分支'
+                  "
+                  @action="composerAction(item)"
+                  @send="send(item)"
+                  @open-materials="openRight('materials')"
+                  @open-files="openRight('files')"
+                />
+              </div>
+            </FirstQuestionLayout>
+          </section>
+        </div>
+
+        <DemoRightSidebar
+          v-if="rightOpen"
+          v-model:active="rightTab"
+          :mobile="mobile"
+          :development="isDevProject"
+          :work-dir="currentProject?.workDir"
+          :files="sessionFiles"
+          @close="rightOpen = false"
+        />
       </div>
     </div>
 
     <DemoSettings
       v-if="panel === 'settings'"
       v-model:verbosity="verbosity"
+      v-model:approval-mode="approvalMode"
+      v-model:voice-enabled="voiceEnabled"
       :mobile="mobile"
       @back="panel = undefined"
     />
@@ -411,7 +610,7 @@ function showSettings() {
           </button>
         </div>
         <p class="px-2 pb-3 text-[var(--text-secondary)]">
-          预览中只展示默认项目。进入工作区后即可创建自己的项目。
+          预览内置普通项目和开发项目示例。进入工作区后即可创建项目或绑定部署机目录。
         </p>
         <IntroAction class="row active" label="进入工作区" />
       </section>
@@ -420,13 +619,16 @@ function showSettings() {
 </template>
 
 <style scoped>
-aside {
+aside:not(.right-sidebar) {
   width: 260px;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-default);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+}
+.sidebar-navigation {
+  padding-inline: var(--row-inset);
 }
 [data-sidebar-drawer] {
   position: absolute;
@@ -445,6 +647,14 @@ aside {
   pointer-events: none;
   background: var(--bg-sidebar);
   mask-image: linear-gradient(to right, black 1px, transparent);
+}
+.mobile [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+.mobile [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) > :deep(svg) {
+  width: 20px;
+  height: 20px;
 }
 .workspace {
   container-type: inline-size;
@@ -510,8 +720,11 @@ button:not(:disabled) {
   border: 1px dashed var(--accent-primary);
   border-radius: 50%;
 }
+.header-wrap :deep(.workspace-header) {
+  padding-right: 0.25rem;
+}
 .mobile :deep(.workspace-header) {
-  padding-inline: 8px;
+  padding-inline: 8px 4px;
   gap: 4px;
 }
 .mobile :deep(.workspace-header::after) {

@@ -8,14 +8,17 @@ import {
   Columns2,
   Copy,
   Ellipsis,
+  FolderCode,
   FolderOpen,
   GitBranchPlus,
+  List,
   Menu,
+  Mic,
   MoveLeft,
   PanelLeft,
+  PanelRight,
   Plus,
   Signal,
-  Square,
   SquarePen,
   Wifi,
 } from 'lucide-vue-next';
@@ -30,6 +33,7 @@ const devices = [
   { label: '电脑端', phone: false, panes: ['source', 'branch'] },
   { label: '手机端', phone: true, panes: ['branch'] },
 ];
+const flatTopics = [delay, debounce, search];
 </script>
 
 <template>
@@ -49,7 +53,7 @@ const devices = [
           /></span>
         </div>
         <div v-else class="sidebar">
-          <div class="flex h-[var(--workspace-header-height)] items-center gap-1 px-1.5">
+          <div class="flex h-[var(--workspace-header-height)] items-center gap-1 pr-1 pl-2.5">
             <BrandBadge />
             <PanelLeft
               class="collapse-icon ml-auto shrink-0 text-[var(--text-secondary)]"
@@ -64,23 +68,18 @@ const devices = [
             <span class="inline-flex items-center gap-1">项目<ChevronDown :size="16" /></span>
           </div>
           <div class="row font-semibold"><FolderOpen :size="18" :stroke-width="1.7" />默认项目</div>
-          <div class="row">
-            <span class="w-[18px] shrink-0"></span><SidebarTitle>{{ search.title }}</SidebarTitle>
-            <ChevronDown class="collapse-icon ml-auto text-[var(--text-muted)]" :size="16" />
-          </div>
           <div
-            v-for="topic in [debounce, delay]"
+            v-for="topic in flatTopics"
             :key="topic.id"
-            class="row child"
+            class="row"
             :class="{ active: topic === delay }"
           >
-            <span
-              class="mx-1.5 size-[5px] shrink-0 rounded-full"
-              :class="
-                topic === delay ? 'bg-[var(--accent-primary)]/80' : 'bg-[var(--text-muted)]/60'
-              "
-            ></span>
+            <span class="child-indent w-[18px] shrink-0"></span>
             <SidebarTitle>{{ topic.title }}</SidebarTitle>
+          </div>
+          <div class="row text-[var(--text-secondary)]">
+            <FolderCode :size="18" :stroke-width="1.7" class="shrink-0" />
+            <SidebarTitle>search-ui</SidebarTitle>
           </div>
           <div class="row mt-2.5 font-medium text-[var(--text-secondary)]">聊天</div>
           <div class="row">
@@ -103,15 +102,23 @@ const devices = [
               ><ChevronRight class="shrink-0" :size="14"
             /></span>
             <span class="shrink-0 font-medium">{{ delay.title }}</span>
-            <span class="ml-auto flex shrink-0 items-center gap-3 text-[var(--text-secondary)]">
+            <span class="ml-auto flex shrink-0 items-center gap-2.5 text-[var(--text-secondary)]">
               <MoveLeft :size="19" />
-              <span v-if="!device.phone" class="mode">
-                <Square :size="16" /><Columns2
-                  class="size-8 rounded-full bg-[var(--accent-primary)] p-2 text-[var(--accent-primary-foreground)]"
-                />
-              </span>
+              <Columns2
+                v-if="!device.phone"
+                class="desktop-toggle text-[var(--accent-primary)]"
+                :size="19"
+                :stroke-width="1.75"
+              />
+              <List
+                v-if="!device.phone"
+                class="desktop-toggle"
+                :size="19"
+                :stroke-width="1.75"
+              />
               <PanoramaIcon />
               <SquarePen v-if="device.phone" :size="18" :stroke-width="1.7" />
+              <PanelRight v-if="!device.phone" :size="19" :stroke-width="1.75" />
             </span>
           </div>
           <div class="flex flex-1">
@@ -156,10 +163,21 @@ timer = setTimeout(
                     >输入你的问题…</span
                   >
                   <span
+                    v-if="device.phone"
+                    class="ml-auto inline-flex h-8 shrink-0 items-center px-1 text-[var(--text-muted)]"
+                  >
+                    <HarnessIcon harness="codex" :size="16" />
+                  </span>
+                  <span
+                    v-else
                     class="harness ml-auto flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)]"
                   >
                     <HarnessIcon harness="codex" :size="16" />Codex
                   </span>
+                  <Mic
+                    :size="17"
+                    class="shrink-0 text-[var(--text-secondary)]"
+                  />
                   <ArrowUp
                     v-if="device.phone"
                     class="size-8 rounded-full bg-[var(--accent-primary)] p-1.5 text-[var(--accent-primary-foreground)]"
@@ -216,7 +234,6 @@ timer = setTimeout(
 .row,
 .path,
 .ancestor,
-.mode,
 .status {
   display: flex;
   align-items: center;
@@ -226,10 +243,6 @@ timer = setTimeout(
   height: 36px;
   padding-inline: 6px;
   white-space: nowrap;
-}
-.child {
-  margin-top: 2px;
-  padding-left: 22px;
 }
 .active {
   border-radius: var(--radius-md);
@@ -248,11 +261,6 @@ timer = setTimeout(
   min-width: 0;
   font-size: 14px;
   color: var(--text-secondary);
-}
-.mode {
-  border-radius: 50px;
-  padding: 2px 2px 2px 10px;
-  background: var(--bg-subtle);
 }
 .thread {
   container-type: inline-size;
@@ -349,7 +357,7 @@ timer = setTimeout(
 }
 @media (max-width: 760px) {
   .source,
-  .mode {
+  .desktop-toggle {
     display: none;
   }
   .sidebar {
@@ -372,11 +380,9 @@ timer = setTimeout(
     gap: 5px;
   }
   .collapse-icon,
+  .child-indent,
   .desktop .ancestor {
     display: none;
-  }
-  .child {
-    padding-left: 3px;
   }
   .desktop .path {
     padding-inline: 10px;

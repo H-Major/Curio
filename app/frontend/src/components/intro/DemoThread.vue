@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
+import { FileText } from 'lucide-vue-next';
 import SourceQuote from '@/components/workspace/SourceQuote.vue';
 import type { BranchNodeSummary } from '@/types/api';
 import DemoAnswerActions from './DemoAnswerActions.vue';
+import { demoHarness, harnessForModel } from './harnesses';
 import { explanation, search, type ExampleThread } from './conversation';
 
 const props = defineProps<{
@@ -12,7 +14,12 @@ const props = defineProps<{
   compact: boolean;
   mobile: boolean;
 }>();
-const emit = defineEmits<{ branch: [quote: string]; parent: []; openBranch: [id: string] }>();
+const emit = defineEmits<{
+  branch: [quote: string];
+  parent: [];
+  openBranch: [id: string];
+  openMaterials: [];
+}>();
 const messages = ref<HTMLElement>();
 
 watch(
@@ -39,6 +46,10 @@ function branch() {
       : '';
   emit('branch', quote || props.thread.history[0].answer);
 }
+
+function switchLabel(fromId: string, model: string) {
+  return `已从 ${demoHarness(fromId).display_name} 切换至 ${harnessForModel(model).display_name}`;
+}
 </script>
 
 <template>
@@ -58,6 +69,16 @@ function branch() {
         <SourceQuote :anchor="thread.anchor" />
       </button>
       <div v-for="(turn, index) in thread.history" :key="index" :class="{ 'mt-5': index }">
+        <div
+          v-if="turn.switchedFrom"
+          role="separator"
+          :aria-label="switchLabel(turn.switchedFrom, turn.model)"
+          class="mb-5 clear-both flex items-center gap-2 text-center text-xs text-[var(--text-secondary)]"
+        >
+          <span aria-hidden="true" class="h-px flex-1 bg-[var(--border-default)]" />
+          <span class="min-w-0 break-words">{{ switchLabel(turn.switchedFrom, turn.model) }}</span>
+          <span aria-hidden="true" class="h-px flex-1 bg-[var(--border-default)]" />
+        </div>
         <p class="question">{{ turn.prompt }}</p>
         <div class="curio-prose" @contextmenu="index === 0 && onContextMenu($event)">
           <p v-if="thread.node.id === search.id && index === 0">
@@ -79,6 +100,20 @@ function branch() {
             <div class="curio-code-header">JavaScript</div>
             <pre><code>{{ turn.code }}</code></pre>
           </div>
+        </div>
+        <div v-if="turn.files?.length" class="mt-3 flex flex-wrap gap-2">
+          <button
+            v-for="file in turn.files"
+            :key="file.name + file.version"
+            type="button"
+            class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
+            title="在右侧资料栏查看此文件版本"
+            @click="emit('openMaterials')"
+          >
+            <FileText :size="14" class="shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+            <span class="font-medium">{{ file.name }}</span>
+            <span class="text-[var(--text-muted)]">{{ file.version }} · {{ file.size }}</span>
+          </button>
         </div>
         <DemoAnswerActions
           v-if="!readonly"

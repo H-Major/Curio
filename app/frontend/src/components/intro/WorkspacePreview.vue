@@ -4,7 +4,7 @@ import { BatteryFull, Monitor, RotateCcw, Signal, Smartphone, Wifi } from 'lucid
 import BrandWave from './BrandWave.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
 
-const phone = ref(window.matchMedia('(width < 960px)').matches);
+const phone = ref(window.matchMedia?.('(width < 960px)')?.matches ?? false);
 const screen = ref<HTMLElement>();
 const desktopZoom = ref(1);
 let observer: ResizeObserver | undefined;
@@ -61,9 +61,11 @@ defineExpose({ openAccessExample });
       </div>
     </div>
     <p class="relative mt-6 px-5 text-center text-sm leading-relaxed text-balance text-zinc-400">
-      {{ phone ? '点左上角菜单切换分支' : '点原文里带下划线的词查看分支' }}，点输入框继续追问。<br
-        class="sm:hidden"
-      />预览使用预设问答，不会调用真实服务。
+      {{
+        phone
+          ? '点左上角菜单切换分支或开发项目，点麦克风体验语音'
+          : '点原文下划线看分支，也可切换 Harness、点麦克风或打开右侧栏'
+      }}。<br class="sm:hidden" />预览使用预设数据，不会调用真实服务。
     </p>
   </section>
 </template>

@@ -1,10 +1,18 @@
 import type { BranchNodeSummary, SelectionAnchor } from '@/types/api';
 import { demoPercent } from './harnesses';
 
+export interface DemoFile {
+  name: string;
+  size: string;
+  version: string;
+  source: string;
+}
+
 interface Turn {
   prompt: string;
   answer: string;
   code?: string;
+  files?: DemoFile[];
 }
 
 interface Topic {
@@ -80,6 +88,7 @@ input.oninput = () => {
   clearTimeout(timer)
   timer = setTimeout(search, 300)
 }`,
+      files: [{ name: 'debounce.ts', size: '0.8 KB', version: 'v1', source: '回答生成' }],
     },
     {
       prompt: '清空搜索框时怎么办？',
@@ -128,16 +137,34 @@ export const race = {
   ],
 };
 
+export const devFix = {
+  id: 'dev-fix',
+  title: '修复搜索框单测',
+  turns: [
+    {
+      prompt: '运行搜索框单测并修复竞态失败，告诉我改了哪些文件',
+      answer:
+        '已为请求加上递增序号并在清空时中止旧请求。2 项搜索框单测全部通过，改动集中在 src/search.ts 和 tests/search.test.ts，可在右侧栏查看 Git 差异、源码或终端输出。',
+      files: [{ name: 'test-report.md', size: '1.2 KB', version: 'v1', source: '回答生成' }],
+    },
+    {
+      prompt: '把回车立即搜索也补进测试用例',
+      answer: '已补充按回车取消防抖并立即触发搜索的断言，3 项单测全部通过。',
+    },
+  ],
+};
+
 export interface ExampleThread {
   node: BranchNodeSummary;
   contextRemaining: number;
-  history: (Turn & { model: string })[];
+  history: (Turn & { model: string; switchedFrom?: string })[];
   remaining: Turn[];
   anchor?: SelectionAnchor;
   draft: { model: string; effort: string | null; filled: boolean };
 }
 
 export interface ExampleTree {
+  project: 'default' | 'dev' | 'chats';
   standalone: boolean;
   root: ExampleThread;
   children: ExampleThread[];

@@ -1,7 +1,9 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
+import IntroductionPage from '@/components/views/IntroductionPage.vue';
 import { debounce, delay, search } from '@/components/intro/conversation';
+import { experienceKey } from '@/lib/experience';
 
 it('从原文打开不同分支，双栏草稿和已发送的追问在切换设备时各自保留', async () => {
   const wrapper = mount(DemoWorkspace, { props: { mobile: false } });
@@ -55,6 +57,11 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
     const settings = wrapper.get('[aria-label="设置"]');
     await settings.findAll('nav button')[1].trigger('click');
     await settings.findAll('button[aria-pressed]')[2].trigger('click');
+    expect(settings.text()).toContain('工具权限');
+    expect(settings.text()).toContain('自动审批（默认）');
+    await settings.findAll('nav button')[3].trigger('click');
+    expect(settings.text()).toContain('Antigravity');
+    expect(settings.text()).toContain('DeepSeek Harness');
     await settings.get('button').trigger('click');
     await wrapper.setProps({ mobile: true });
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
@@ -110,5 +117,111 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
   } finally {
     wrapper.unmount();
     HTMLElement.prototype.scrollIntoView = scroll;
+  }
+});
+
+it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harness 分隔线、语音输入与开发项目右侧栏', async () => {
+  const scroll = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  const wrapper = mount(DemoWorkspace, {
+    attachTo: document.body,
+    props: { mobile: false },
+  });
+  const body = new DOMWrapper(document.body);
+  try {
+    // 默认平铺，点击顶栏「树形排列」切为树形展示折叠箭头
+    const modeSwitch = wrapper.get('button[aria-label="树形排列"]');
+    expect(modeSwitch.attributes('aria-checked')).toBe('false');
+    await modeSwitch.trigger('click');
+    expect(modeSwitch.attributes('aria-checked')).toBe('true');
+    expect(wrapper.find('button[aria-label="折叠下级分支"]').exists()).toBe(true);
+
+    // 桌面端当前面板「＋」菜单内含提问选项，向右展开 Harness 列表并切换至 OpenCode
+    const currentPane = () => wrapper.get('[aria-label="当前对话面板"]');
+    await currentPane().get('[data-testid="composer-toggle"]').trigger('click');
+    await flushPromises();
+    const toolsMenu = body.get('[data-testid="composer-tools"]');
+    await toolsMenu.get('[data-field="harness"]').trigger('click');
+    expect(toolsMenu.find('[data-field="model"]').exists()).toBe(true);
+    await toolsMenu.get('[data-testid="harness-option-opencode"]').trigger('click');
+    await currentPane().get('[data-testid="composer-toggle"]').trigger('click');
+    expect(currentPane().text()).toContain('发送时将自动新建分支并切换至 OpenCode');
+
+    // 点击麦克风模拟本地语音输入并完成后填入示例问题
+    await currentPane().get('button[aria-label="体验语音输入"]').trigger('click');
+    expect(currentPane().find('button[aria-label="取消录音"]').exists()).toBe(true);
+    await currentPane().get('button[aria-label="完成语音输入"]').trigger('click');
+    expect(currentPane().text()).toContain(debounce.turns[2].prompt);
+
+    // 发送后展示切换 Harness 分隔线并保留先前对话
+    await currentPane().get('button[aria-label="发送示例问题"]').trigger('click');
+    const divider = currentPane().get('[role="separator"]');
+    expect(divider.text()).toContain('已从 Codex 切换至 OpenCode');
+    expect(currentPane().text()).toContain(debounce.turns[0].prompt);
+
+    // 普通项目打开右侧栏显示「资料」及回答生成的文件
+    await wrapper.get('[data-testid="demo-right-sidebar-toggle"]').trigger('click');
+    expect(wrapper.get('[aria-label="会话右侧栏"]').text()).toContain('debounce.ts');
+
+    // 切换到开发项目 search-ui，点击工作目录打开右侧「文件系统」及 Git/终端选项卡
+    await wrapper
+      .get('aside')
+      .findAll('button')
+      .find((b) => b.text().includes('search-ui'))!
+      .trigger('click');
+    await wrapper
+      .get('aside')
+      .findAll('button')
+      .find((b) => b.text().includes('修复搜索框单测'))!
+      .trigger('click');
+    expect(wrapper.text()).toContain('~/projects/search-ui');
+    const rightSidebar = wrapper.get('[aria-label="会话右侧栏"]');
+    expect(rightSidebar.text()).toContain('feat/search-debounce');
+    await wrapper.get('button[title="打开开发工具"]').trigger('click');
+    expect(rightSidebar.text()).toContain('src/search.ts');
+
+    // 移动端设置先展示分类菜单，点选进入详情并可返回设置菜单
+    await wrapper.setProps({ mobile: true });
+    await wrapper.get('[data-sidebar-trigger]').trigger('click');
+    await wrapper.get('aside').findAll('button').find((b) => b.text().trim() === '设置')!.trigger('click');
+    const mobileSettings = wrapper.get('[aria-label="设置"]');
+    expect(mobileSettings.find('nav[aria-label="设置分类"]').exists()).toBe(true);
+    expect(mobileSettings.find('h2').exists()).toBe(false);
+    await mobileSettings.findAll('nav button').find((b) => b.text().includes('输入'))!.trigger('click');
+    expect(mobileSettings.get('h2').text()).toBe('输入');
+    await mobileSettings.get('button[role="switch"]').trigger('click');
+    await mobileSettings.findAll('button').find((b) => b.text().includes('返回对话'))!.trigger('click');
+    expect(wrapper.find('button[aria-label="体验语音输入"]').exists()).toBe(false);
+  } finally {
+    wrapper.unmount();
+    HTMLElement.prototype.scrollIntoView = scroll;
+  }
+});
+
+it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', () => {
+  const normal = mount(IntroductionPage);
+  try {
+    expect(normal.text()).toContain('登录 / 注册');
+    expect(normal.text()).toContain('不止聊天');
+    expect(normal.text()).toContain('部署机开发项目');
+    expect(normal.text()).toContain('本地语音');
+    expect(normal.text()).toContain('怎么开分支或中途切换 Harness？');
+  } finally {
+    normal.unmount();
+  }
+
+  const demo = mount(IntroductionPage, {
+    global: {
+      provide: {
+        [experienceKey as symbol]: { busy: false, message: '', enter: vi.fn() },
+      },
+    },
+  });
+  try {
+    expect(demo.text()).toContain('立即体验');
+    expect(demo.text()).toContain('体验内容会和谁共享？');
+    expect(demo.text()).not.toContain('登录 / 注册');
+  } finally {
+    demo.unmount();
   }
 });
