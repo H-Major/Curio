@@ -201,7 +201,12 @@ export function useVoiceInput(input: Input) {
           held.forEach(enqueue);
           await queue;
           if (signal.aborted) return;
-          if (!result) return fail(failure || '没有听到语音，请靠近麦克风再试。');
+          if (!result) {
+            if (failure) return fail(failure);
+            reset();
+            pushToast('未识别到语音', { variant: 'neutral' });
+            return;
+          }
           if (input.composing.value || auth.masked) await whenReady(true);
           if (signal.aborted || blocked.value) return;
           const current = input.draft.value;

@@ -16,7 +16,7 @@ const toasts = useToasts();
         :key="item.id"
         class="pointer-events-auto flex items-start gap-2.5 rounded-[var(--radius-lg)] border bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm shadow-[var(--shadow-popover)]"
         :class="{
-          'border-[var(--border-default)]': item.variant === 'info',
+          'border-[var(--border-default)]': item.variant === 'info' || item.variant === 'neutral',
           'border-[var(--status-success)]/45': item.variant === 'success',
           'border-[var(--status-warning)]/45': item.variant === 'warning',
           'border-[var(--status-danger)]/50': item.variant === 'danger',
@@ -44,10 +44,23 @@ const toasts = useToasts();
           v-else
           :size="16"
           :stroke-width="1.75"
-          class="mt-0.5 shrink-0 text-[var(--accent-primary)]"
+          class="mt-0.5 shrink-0"
+          :class="
+            item.variant === 'neutral'
+              ? 'text-[var(--text-secondary)]'
+              : 'text-[var(--accent-primary)]'
+          "
         />
         <div class="min-w-0 flex-1">
-          <p class="font-medium text-[var(--text-primary)]">{{ item.title }}</p>
+          <p
+            :class="
+              item.variant === 'neutral'
+                ? 'text-[var(--text-secondary)]'
+                : 'font-medium text-[var(--text-primary)]'
+            "
+          >
+            {{ item.title }}
+          </p>
           <p v-if="item.description" class="mt-0.5 text-xs text-[var(--text-secondary)]">
             {{ item.description }}
           </p>

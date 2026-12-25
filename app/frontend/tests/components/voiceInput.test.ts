@@ -6,11 +6,13 @@ import { useSettingsStore } from '@/stores/settings';
 import Composer from '@/components/workspace/Composer.vue';
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
 import { SpeechSegments } from '@/lib/speech/segments';
+import { clearToasts, useToasts } from '@/lib/toast';
 import * as audio from '@/lib/speech/capture';
 
 workspaceFixture();
 enableAutoUnmount(afterEach);
 const mic = '.voice-mic';
+const harness = '[data-testid="composer-harness"]';
 const ready = { state: 'ready' as const, received: 3, total: 3 };
 let frame: (samples: Int16Array) => void;
 
@@ -53,8 +55,29 @@ it('VO-02 仅管理员能操作共享模型，个人开关可独立保存和恢�
   expect(useAuthStore().client.speechModel).toHaveBeenCalledTimes(1);
 });
 
+it('VO-03 静音仅作中性提示，识别失败仍警告，两者均保留草稿', async () => {
+  const { input, button, transcribe } = start();
+  await input.setValue('原文');
+  transcribe.mockResolvedValueOnce({ text: '' }).mockRejectedValueOnce(new Error());
+  try {
+    for (const variant of ['neutral', 'warning']) {
+      clearToasts();
+      await button.trigger('click');
+      await flushPromises();
+      frame(new Int16Array(800));
+      await button.trigger('click');
+      await flushPromises();
+      expect(useToasts().items).toMatchObject([{ variant }]);
+      expect(input.element.value).toBe('原文');
+    }
+  } finally {
+    clearToasts();
+  }
+});
+
 it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能误发', async () => {
   const { input, button, view, transcribe } = start();
+  const original = view.get(harness).attributes('aria-label');
   await input.setValue('开头结尾');
   input.element.setSelectionRange(2, 2);
   await button.trigger('click');
@@ -62,6 +85,7 @@ it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能�
   sentence();
   await flushPromises();
   expect(view.get('[data-voice-active]').text()).toContain('句子。');
+  expect(view.find(harness).exists()).toBe(false);
   expect(input.element.value).toBe('开头结尾');
   expect(view.get('[data-testid=composer-send-button]').attributes('disabled')).toBeDefined();
   frame(new Int16Array(800).fill(4000));
@@ -70,19 +94,22 @@ it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能�
   expect(transcribe).toHaveBeenCalledTimes(2);
   expect(input.element.value).toBe('开头句子。句子。结尾');
   expect(input.element.selectionStart).toBe(8);
+  expect(view.get(harness).attributes('aria-label')).toBe(original);
 });
 
 it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () => {
-  const { input, button, capture, transcribe } = start();
+  const { input, button, capture, transcribe, view } = start();
   vi.useFakeTimers();
   const e = { button: 0, pointerId: 3, clientX: 20, clientY: 140 };
   await button.trigger('pointerdown', e);
   await vi.advanceTimersByTimeAsync(360);
+  expect(view.find(harness).exists()).toBe(false);
   sentence();
   await button.trigger('pointermove', { ...e, clientY: 60 });
   await button.trigger('pointerup', { ...e, clientY: 60 });
   await button.trigger('click', { detail: 1 });
   expect(capture).toHaveBeenCalledTimes(1);
+  expect(view.find(harness).exists()).toBe(true);
   expect(capture.mock.calls[0][0].aborted).toBe(true);
   expect(transcribe.mock.calls[0][1].aborted).toBe(true);
   expect(input.element.value).toBe('');

@@ -1126,6 +1126,7 @@ defineExpose({
             </template>
             <template #actions>
               <ComposerOptions
+                v-if="!voice.active"
                 ref="options"
                 :key="child?.key ?? homeProjectId ?? branchId"
                 v-model:verbosity="verbosity"

@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { generateUuid } from './utils';
 
-export type ToastVariant = 'info' | 'success' | 'warning' | 'danger';
+export type ToastVariant = 'info' | 'neutral' | 'success' | 'warning' | 'danger';
 
 export interface ToastItem {
   id: string;
