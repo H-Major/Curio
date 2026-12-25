@@ -124,7 +124,8 @@ defineExpose({ openPicker });
           :harness="harnessIconKey(harnessId)"
           :size="16"
         />
-        <span class="truncate">{{ harness }}</span>
+        <Box v-else :size="16" aria-hidden="true" class="shrink-0 min-[960px]:hidden" />
+        <span class="truncate max-[960px]:hidden">{{ harness }}</span>
       </button>
     </PopoverTrigger>
     <PopoverPortal>
