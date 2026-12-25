@@ -60,11 +60,11 @@ function openMaterials() {
         :aria-label="label ?? '文件与用量'"
         data-testid="composer-tools"
         @escape-key-down="emit('escape', $event)"
-        class="z-50 flex items-end gap-2 max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
+        class="group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"
-          class="w-[15.125rem] max-w-full shrink-0 overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
+          class="w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
           style="max-height: var(--reka-popover-content-available-height)"
         >
           <button

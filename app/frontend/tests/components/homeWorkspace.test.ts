@@ -258,21 +258,25 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get('[data-testid="question-bubble"]').text()).toContain('可以发送的首问');
 });
 
-it('IN-02 桌面加号菜单可直接切换 Harness 和模型列表，窄屏只保留文件与用量', async () => {
+it('IN-02 桌面加号菜单悬浮即可切换 Harness 和模型列表且不偏移主菜单，窄屏只保留文件与用量', async () => {
   const { app } = await workspace.open('/app');
   await app.get(toolsButton).trigger('click');
   await flushPromises();
   const menu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+  expect(menu.classes()).toContain('relative');
+  expect(menu.classes()).toContain('w-[15.125rem]');
   const main = menu.get('[data-testid="composer-tools-main"]');
-  await menu.get('[data-field="harness"]').trigger('click');
+  await menu.get('[data-field="harness"]').trigger('mouseenter');
   const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
   expect(main.element.contains(subpanel.element)).toBe(false);
+  expect(subpanel.classes()).toContain('absolute');
   expect(subpanel.get('[data-testid="options-subpanel-header"]').text()).toBe('Harness');
   expect(subpanel.find('[data-testid="options-subpanel-header"] svg').exists()).toBe(true);
   expect(subpanel.find('[data-testid="harness-option-codex"]').exists()).toBe(true);
-  await menu.get('[data-field="model"]').trigger('click');
+  await menu.get('[data-field="model"]').trigger('mouseenter');
   expect(menu.get('[data-testid="options-subpanel-header"]').text()).toBe('模型');
   expect(menu.find('[data-testid="options-subpanel-header"] svg').exists()).toBe(true);
+  expect(menu.find('input[type="search"]').exists()).toBe(false);
   expect(menu.find('[data-testid="harness-option-codex"]').exists()).toBe(false);
   await menu.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
   await flushPromises();

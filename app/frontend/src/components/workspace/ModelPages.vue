@@ -4,7 +4,9 @@ import PulseDots from '@/components/ui/PulseDots.vue';
 import { recoverRead } from '@/lib/readRecovery';
 import { useSettingsStore } from '@/stores/settings';
 
-const props = defineProps<{ harnessId?: string }>();
+const props = withDefaults(defineProps<{ harnessId?: string; searchable?: boolean }>(), {
+  searchable: true,
+});
 // Static lists (including the public preview) have no account or paged catalog.
 const settings = computed(() => (props.harnessId ? useSettingsStore() : null));
 const page = computed(() => settings.value?.harness(props.harnessId)?.catalog);
@@ -79,7 +81,9 @@ onScopeDispose(() => {
 <template>
   <input
     v-if="
-      page && (!page.complete || keyword || (settings?.harness(harnessId)?.models.length ?? 0) > 20)
+      searchable &&
+      page &&
+      (!page.complete || keyword || (settings?.harness(harnessId)?.models.length ?? 0) > 20)
     "
     v-model="keyword"
     type="search"

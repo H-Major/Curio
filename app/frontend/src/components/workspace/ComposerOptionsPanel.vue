@@ -28,7 +28,7 @@ export interface OptionPanelEvents {
 
 <script setup lang="ts">
 import ModelPages from './ModelPages.vue';
-import { computed, inject, nextTick, ref } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
 import { composerToolsSideKey } from './ComposerTools.vue';
@@ -58,8 +58,83 @@ const fields = computed(() => ({
 type Field = keyof typeof fields.value;
 type Picker = Field | 'effort';
 const page = ref<Field | null>(null);
+const pinned = ref(false);
+const mainCard = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
 const list = ref<HTMLElement>();
+const SUBPANEL_GAP = 8;
+const SUBPANEL_WIDTH = 256;
+const EDGE_PADDING = 12;
+const subpanelSide = ref<'right' | 'left'>('right');
+const subpanelMaxWidth = ref<number | null>(null);
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clearCloseTimer() {
+  if (closeTimer === undefined) return;
+  clearTimeout(closeTimer);
+  closeTimer = undefined;
+}
+
+function isHoverDisabled() {
+  return props.mobile || !!window.matchMedia?.('(hover: none)').matches;
+}
+
+function updateSubpanelPlacement() {
+  if (props.mobile) {
+    subpanelSide.value = 'right';
+    subpanelMaxWidth.value = null;
+    return;
+  }
+  const host =
+    mainCard.value?.closest<HTMLElement>(
+      '[data-testid="composer-options"], [data-testid="composer-tools"]',
+    ) ?? mainCard.value;
+  const rect = host?.getBoundingClientRect();
+  if (!rect || rect.width === 0) {
+    subpanelSide.value = 'right';
+    subpanelMaxWidth.value = null;
+    return;
+  }
+  const spaceRight = window.innerWidth - rect.right - EDGE_PADDING - SUBPANEL_GAP;
+  const spaceLeft = rect.left - EDGE_PADDING - SUBPANEL_GAP;
+  if (spaceRight >= SUBPANEL_WIDTH) {
+    subpanelSide.value = 'right';
+    subpanelMaxWidth.value = null;
+  } else if (spaceRight >= 180) {
+    // 优先保持在右侧出现，略窄时收窄列表宽度避免溢出或跳到左侧。
+    subpanelSide.value = 'right';
+    subpanelMaxWidth.value = Math.floor(spaceRight);
+  } else if (spaceLeft > spaceRight) {
+    subpanelSide.value = 'left';
+    subpanelMaxWidth.value = spaceLeft >= SUBPANEL_WIDTH ? null : Math.max(160, Math.floor(spaceLeft));
+  } else {
+    subpanelSide.value = 'right';
+    subpanelMaxWidth.value = Math.max(160, Math.floor(spaceRight));
+  }
+}
+
+function handleResize() {
+  if (page.value && !props.mobile) updateSubpanelPlacement();
+}
+
+onMounted(() => window.addEventListener('resize', handleResize));
+onBeforeUnmount(() => {
+  clearCloseTimer();
+  window.removeEventListener('resize', handleResize);
+});
+
+watch(
+  () => props.mobile,
+  () => {
+    clearCloseTimer();
+    updateSubpanelPlacement();
+  },
+);
+
+const subpanelStyle = computed(() => {
+  if (props.mobile || subpanelMaxWidth.value === null) return undefined;
+  return { width: `${subpanelMaxWidth.value}px`, maxWidth: `${subpanelMaxWidth.value}px` };
+});
 const choices = computed(() => {
   switch (page.value) {
     case 'harness':
@@ -83,8 +158,12 @@ const choices = computed(() => {
   }
 });
 
-async function navigate(to: Field | null, previous: Picker | null = page.value) {
+async function navigate(to: Field | null, previous: Picker | null = page.value, focus = true) {
+  clearCloseTimer();
+  if (to === null) pinned.value = false;
+  else updateSubpanelPlacement();
   page.value = to;
+  if (!focus) return;
   await nextTick();
   const target = to ? '[aria-pressed="true"]:enabled' : `[data-field="${previous}"]:enabled`;
   const root = to ? list.value : panel.value;
@@ -95,13 +174,51 @@ async function navigate(to: Field | null, previous: Picker | null = page.value) 
   control?.scrollIntoView?.({ block: 'nearest' });
 }
 
+function hoverField(event: MouseEvent, key: Field) {
+  if (isHoverDisabled() || event.buttons || props.disabled || fields.value[key].disabled) return;
+  clearCloseTimer();
+  pinned.value = false;
+  if (page.value !== key) void navigate(key, key, false);
+}
+
+function scheduleSubpanelClose() {
+  if (isHoverDisabled() || pinned.value || !page.value) return;
+  clearCloseTimer();
+  closeTimer = setTimeout(() => {
+    if (!pinned.value) page.value = null;
+  }, 150);
+}
+
+function clickField(event: MouseEvent, key: Field) {
+  clearCloseTimer();
+  if (props.mobile) {
+    void navigate(page.value === key ? null : key);
+    return;
+  }
+  if (page.value === key && pinned.value) {
+    void navigate(null);
+    return;
+  }
+  const wasOpen = page.value === key;
+  pinned.value = true;
+  void navigate(key, key, !wasOpen || event.detail === 0);
+}
+
+function openPinned(key: Field) {
+  clearCloseTimer();
+  pinned.value = true;
+  void navigate(key, key, true);
+}
+
 function escape(event: Event) {
   if (!page.value) return;
   event.preventDefault();
   void navigate(null);
 }
 function openPicker(field: Picker) {
+  clearCloseTimer();
   const to = field === 'effort' || fields.value[field].disabled ? null : field;
+  pinned.value = to !== null;
   void navigate(to, field);
 }
 defineExpose({ openPicker, escape });
@@ -110,11 +227,12 @@ defineExpose({ openPicker, escape });
 <template>
   <div
     v-if="!mobile || !page"
+    ref="mainCard"
     data-testid="composer-options-main"
     :class="
       inline
         ? 'mt-1 border-t border-[var(--border-default)] pt-1'
-        : 'w-64 max-w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]'
+        : 'w-full overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]'
     "
   >
     <div ref="panel" class="options" :class="!inline && 'overflow-y-auto overscroll-contain'">
@@ -126,8 +244,10 @@ defineExpose({ openPicker, escape });
         :data-testid="`${key}-picker-trigger`"
         :disabled="disabled || field.disabled"
         :aria-expanded="mobile ? undefined : page === key"
-        @keydown.right="!mobile && navigate(key)"
-        @click="navigate(page === key ? null : key)"
+        @mouseenter="hoverField($event, key)"
+        @mouseleave="scheduleSubpanelClose"
+        @keydown.right="!mobile && openPinned(key)"
+        @click="clickField($event, key)"
       >
         <HarnessIcon
           v-if="key === 'harness' && initialized && harnessId"
@@ -186,7 +306,19 @@ defineExpose({ openPicker, escape });
     <div
       v-if="page"
       data-testid="composer-options-subpanel"
-      class="w-64 max-w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
+      :data-side="mobile ? undefined : subpanelSide"
+      :style="subpanelStyle"
+      class="shrink-0 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
+      :class="
+        mobile
+          ? 'w-full overflow-hidden'
+          : [
+              'subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0',
+              subpanelSide === 'left' ? 'right-[calc(100%+0.5rem)]' : 'left-[calc(100%+0.5rem)]',
+            ]
+      "
+      @mouseenter="clearCloseTimer"
+      @mouseleave="scheduleSubpanelClose"
     >
       <div
         ref="list"
@@ -207,7 +339,7 @@ defineExpose({ openPicker, escape });
         <div
           v-else
           data-testid="options-subpanel-header"
-          class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
+          class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 rounded-t-[0.625rem] bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
         >
           <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
           <span>{{ fields[page].label }}</span>
@@ -217,6 +349,7 @@ defineExpose({ openPicker, escape });
           :key="page"
           v-slot="{ visible }"
           :harness-id="page === 'model' && paged ? harnessId : undefined"
+          :searchable="false"
         >
           <button
             v-for="item in choices.filter((o) => visible(o.value))"
@@ -243,6 +376,19 @@ defineExpose({ openPicker, escape });
 <style scoped>
 .options {
   max-height: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
+}
+.subpanel-floating::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0.5rem;
+}
+.subpanel-floating[data-side='right']::before {
+  left: -0.5rem;
+}
+.subpanel-floating[data-side='left']::before {
+  right: -0.5rem;
 }
 .back-list {
   scroll-padding-top: 3rem;

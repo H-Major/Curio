@@ -64,7 +64,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         hide-when-detached
         aria-label="提问选项"
         data-testid="composer-options"
-        class="z-50 flex items-end gap-2 max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
+        class="group/popover relative z-50 w-64 max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
         @open-auto-focus="focusOnOpen"
         @escape-key-down="panel?.escape($event)"
       >
