@@ -3,7 +3,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useAuthStore } from '@/stores/auth';
 import { ApiError } from '@/api/errors';
 import { pushToast } from '@/lib/toast';
-import { capture } from '@/lib/speech/capture';
+import { capture, CaptureError } from '@/lib/speech/capture';
 import { SpeechSegments } from '@/lib/speech/segments';
 import { settingsVisibleKey } from './useSettingsNavigation';
 
@@ -21,9 +21,20 @@ interface Input {
   activate: () => void;
 }
 
-function explain(error: unknown) {
+function explain(error: unknown, transcribing = false) {
+  if (error instanceof CaptureError) return error.message;
   if (error instanceof ApiError && error.status === 409) return missing;
   if (error instanceof ApiError && error.status === 429) return '语音识别正忙，请稍后再试。';
+  if (transcribing) {
+    if (error instanceof ApiError) {
+      if (error.code === 'NETWORK_ERROR' || error.status === 502 || error.status === 504)
+        return '录音传输失败，请检查网络后重试。';
+      if (error.status === 401 || error.status === 403)
+        return '登录状态已变化，请确认账号后再录音。';
+      if (error.status === 503) return '语音识别服务暂时不可用，请稍后再试。';
+    }
+    return '录音转写失败，请重新录制。';
+  }
   if (error instanceof DOMException) {
     if (error.name === 'NotAllowedError') return '无法录音，请在浏览器的站点权限中允许使用麦克风。';
     if (error.name === 'NotFoundError') return '未找到麦克风，请连接后再试。';
@@ -31,7 +42,7 @@ function explain(error: unknown) {
       return '当前浏览器无法录音，请使用支持麦克风的浏览器并通过 HTTPS 访问。';
     if (error.name === 'NotReadableError') return '无法使用麦克风，请检查设备是否被占用。';
   }
-  return '语音输入失败，请检查麦克风、网络和语音模型后重试。';
+  return '无法启动录音，请轻点麦克风重试。';
 }
 
 function join(left: string, right: string) {
@@ -64,7 +75,8 @@ export function useVoiceInput(input: Input) {
   const slipping = ref(false);
   let session: AbortController | undefined;
   let finish: (() => Promise<void>) | undefined;
-  let hold: { id: number; x: number; y: number; timer: number; field?: HTMLTextAreaElement } | undefined;
+  let hold:
+    { id: number; x: number; y: number; timer: number; field?: HTMLTextAreaElement } | undefined;
   let suppressClick = false;
 
   function clearHold() {
@@ -107,6 +119,7 @@ export function useVoiceInput(input: Input) {
     const preview = settings.localPrefs.voicePreview;
     const controller = new AbortController();
     const { signal } = controller;
+    const device = auth.client.signal;
     session = controller;
     owner.value = key;
     phase.value = 'starting';
@@ -161,19 +174,38 @@ export function useVoiceInput(input: Input) {
     let failure = '';
     let queue = Promise.resolve();
     const held: ArrayBuffer[] = [];
+    // Local transcription is stateless. Retry only the unfinished segment,
+    // never a conversation send, and never under a replacement device session.
+    async function transcribe(audio: ArrayBuffer) {
+      for (let attempt = 0; ; attempt++) {
+        if (auth.masked) await whenReady();
+        signal.throwIfAborted();
+        device.throwIfAborted();
+        try {
+          return await auth.client.transcribe(audio, signal);
+        } catch (error) {
+          const temporary =
+            error instanceof ApiError
+              ? error.code === 'NETWORK_ERROR' ||
+                error.code === 'ACCESS_EXPIRED' ||
+                [502, 503, 504].includes(error.status)
+              : error instanceof DOMException && error.name === 'AbortError' && auth.masked;
+          if (attempt || !temporary || signal.aborted || device.aborted) throw error;
+          if (!auth.masked) await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+      }
+    }
     const enqueue = (audio: ArrayBuffer) => {
       queue = queue.then(async () => {
         if (signal.aborted || failure) return;
         try {
-          if (auth.masked) await whenReady();
-          if (signal.aborted) return;
-          const { text } = await auth.client.transcribe(audio, signal);
+          const { text } = await transcribe(audio);
           if (signal.aborted) return;
           result = join(result, text.trim());
           if (preview) transcript.value = result;
         } catch (error) {
           if (signal.aborted) return;
-          failure = explain(error);
+          failure = explain(error, true);
           stop();
         }
       });
@@ -184,7 +216,7 @@ export function useVoiceInput(input: Input) {
       levels.value = [...levels.value.slice(-23), Math.min(1, Math.sqrt(level * 5))];
     };
 
-    void capture(signal, frame, () => fail('录音已中断，请检查麦克风后重试。'))
+    void capture(signal, frame, () => fail('录音已中断，请检查麦克风后重试。'), holding.value)
       .then((end) => {
         if (signal.aborted) return;
         phase.value = 'recording';

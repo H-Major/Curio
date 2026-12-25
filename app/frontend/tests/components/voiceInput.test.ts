@@ -1,7 +1,9 @@
+import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 import { useAuthStore } from '@/stores/auth';
+import { responseError } from '@/api/errors';
 import { useRunStore } from '@/stores/run';
 import { useSettingsStore } from '@/stores/settings';
 import Composer from '@/components/workspace/Composer.vue';
@@ -246,6 +248,131 @@ it('VO-04 取消后授权才返回也立即释放麦克风', async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('VO-04 首次长按先取得麦克风，音频启动挂起时改用原生录音，松手后解析', async () => {
+  vi.useFakeTimers();
+  const permission = deferred<MediaStream>();
+  const stop = vi.fn();
+  const resume = vi.fn(() => new Promise<void>(() => {}));
+  const close = vi.fn(async () => {});
+  const track = { addEventListener: vi.fn(), stop };
+  const frame = vi.fn();
+  const nativeStart = vi.fn();
+  vi.stubGlobal('Blob', NodeBlob);
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => permission.promise } });
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      resume = resume;
+      close = close;
+    },
+  );
+  vi.stubGlobal('AudioWorkletNode', class {});
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      start = nativeStart;
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      state = 'recording';
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['audio']) });
+        this.onstop?.();
+      }
+    },
+  );
+  vi.stubGlobal(
+    'OfflineAudioContext',
+    class {
+      async decodeAudioData() {
+        return {
+          numberOfChannels: 1,
+          length: 801,
+          getChannelData: () => new Float32Array(801).fill(0.5),
+        };
+      }
+    },
+  );
+  try {
+    const pending = audio.capture(new AbortController().signal, frame, vi.fn(), true);
+    expect(resume).not.toHaveBeenCalled();
+    permission.resolve({
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    } as unknown as MediaStream);
+    await vi.advanceTimersByTimeAsync(1000);
+    const finish = await pending;
+    expect(resume).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(nativeStart).toHaveBeenCalledOnce();
+    expect(frame).not.toHaveBeenCalled();
+    await finish();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(frame.mock.calls.map(([data]) => data.length)).toEqual([800, 1]);
+    expect(frame.mock.calls[0][0][0]).toBe(16384);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('VO-04 麦克风授权无响应时结束等待，迟到的轨道立即关闭', async () => {
+  vi.useFakeTimers();
+  const permission = deferred<MediaStream>();
+  const stop = vi.fn();
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => permission.promise } });
+  try {
+    const pending = audio.capture(new AbortController().signal, vi.fn(), vi.fn(), true);
+    const failure = expect(pending).rejects.toBeInstanceOf(audio.CaptureError);
+    await vi.advanceTimersByTimeAsync(16000);
+    await failure;
+    permission.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+    await flushPromises();
+    expect(stop).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('VO-05 首次转写网络中断，复核后仅重试原音频一次且只写入一次', async () => {
+  const { button, input, transcribe } = start();
+  const auth = useAuthStore();
+  transcribe.mockImplementationOnce(async () => {
+    auth.masked = true;
+    throw responseError(0);
+  });
+  await button.trigger('click');
+  await flushPromises();
+  frame(new Int16Array(800).fill(1000));
+  await button.trigger('click');
+  await flushPromises();
+  expect(transcribe).toHaveBeenCalledOnce();
+  expect(input.element.value).toBe('');
+  auth.masked = false;
+  await flushPromises();
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect(transcribe.mock.calls[0][0]).toBe(transcribe.mock.calls[1][0]);
+  expect(input.element.value).toBe('句子。');
+});
+
+it('VO-05 自动恢复期间取消不会再次上传，明确拒绝不重试', async () => {
+  const { button, view, transcribe, input } = start();
+  vi.useFakeTimers();
+  transcribe.mockRejectedValueOnce(responseError(503)).mockRejectedValueOnce(responseError(403));
+  await button.trigger('click');
+  await flushPromises();
+  sentence();
+  await flushPromises();
+  await view.get('[aria-label="取消录音"]').trigger('click');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(transcribe).toHaveBeenCalledOnce();
+  await button.trigger('click');
+  await flushPromises();
+  sentence();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect(input.element.value).toBe('');
 });
 
 it('VO-05 持续讲话按硬上限切段，保留最后的不完整帧并输出小端 PCM', () => {
