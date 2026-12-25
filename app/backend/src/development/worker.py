@@ -172,30 +172,11 @@ def git_page(*args, limit=MAX_TEXT, no_index=False):
             return data, False
 
 
-def git_status(previous):
-    # Porcelain v2 uses repository-root paths even when the binding is a subdirectory.
-    prefix = git("rev-parse", "--show-prefix")[:-1]
-    raw, truncated = git_page(
-        "status",
-        "--porcelain=v2",
-        "--branch",
-        "-z",
-        "--untracked-files=all",
-        "--find-renames",
-        "--",
-        ".",
-        limit=4 * 1024**2,
-    )
-    branches = git("branch", "--format=%(refname:short)")
-    worktrees = git("worktree", "list", "--porcelain")
-    # The list can stay identical while the actual patch changes. Never cache a diff by this ID.
-    digest = hashlib.sha256(raw)
-    digest.update(json.dumps([truncated, prefix, branches, worktrees]).encode())
-    revision = digest.hexdigest()
-    if previous == revision:
-        return {"unchanged": True}
+def parse_porcelain_v2(raw, prefix, *, include_ignored=False):
     headers = {}
     changes = []
+    ignored = []
+    truncated = False
     # Drop any incomplete last record, including renames missing the second path.
     records = iter(raw.split(b"\0")[:-1])
     for row in records:
@@ -203,13 +184,31 @@ def git_status(previous):
             key, _, value = row[2:].decode(errors="replace").partition(" ")
             headers[key] = value
             continue
-        if len(changes) >= 10000:
-            truncated = True
-            break
         kind = row[:1]
+        if kind == b"!":
+            if not include_ignored:
+                continue
+            if len(ignored) >= 10000:
+                truncated = True
+                continue
+            try:
+                path = row[2:].decode()
+            except UnicodeError:
+                truncated = True
+                continue
+            if path.startswith(prefix):
+                ignored.append(path[len(prefix) :])
+            elif prefix and path.endswith("/") and prefix.startswith(path):
+                ignored.append("")
+            continue
         original = next(records, None) if kind == b"2" else b""
         if original is None:
             break
+        if len(changes) >= 10000:
+            truncated = True
+            if not include_ignored:
+                break
+            continue
         if kind == b"?":
             xy, name = "??", row[2:]
         elif kind in (b"1", b"2", b"u"):
@@ -235,6 +234,33 @@ def git_status(previous):
                 "xy": xy,
             }
         )
+    return headers, changes, ignored, truncated
+
+
+def git_status(previous):
+    # Porcelain v2 uses repository-root paths even when the binding is a subdirectory.
+    prefix = git("rev-parse", "--show-prefix")[:-1]
+    raw, truncated = git_page(
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+        "--find-renames",
+        "--",
+        ".",
+        limit=4 * 1024**2,
+    )
+    branches = git("branch", "--format=%(refname:short)")
+    worktrees = git("worktree", "list", "--porcelain")
+    # The list can stay identical while the actual patch changes. Never cache a diff by this ID.
+    digest = hashlib.sha256(raw)
+    digest.update(json.dumps([truncated, prefix, branches, worktrees]).encode())
+    revision = digest.hexdigest()
+    if previous == revision:
+        return {"unchanged": True}
+    headers, changes, _, extra_truncated = parse_porcelain_v2(raw, prefix)
+    truncated = truncated or extra_truncated
     branch = headers.get("branch.head", "")
     head = headers.get("branch.oid", "")
     ahead = behind = None
@@ -264,6 +290,53 @@ def git_status(previous):
         "changes": changes,
         "worktrees": trees,
         "truncated": truncated,
+    }
+
+
+def git_tree_status(previous):
+    empty = {
+        "repository": False,
+        "revision": "",
+        "changes": [],
+        "ignored": [],
+        "truncated": False,
+    }
+    try:
+        probe = git("rev-parse", "--is-inside-work-tree", "--show-prefix")
+    except (Problem, FileNotFoundError):
+        return empty
+    inside, _, rest = probe.partition("\n")
+    if inside.strip() != "true":
+        return empty
+    prefix = rest[:-1]
+    try:
+        raw, truncated = git_page(
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--find-renames",
+            "--",
+            ".",
+            limit=4 * 1024**2,
+        )
+    except (Problem, FileNotFoundError):
+        return empty
+    digest = hashlib.sha256(raw)
+    digest.update(json.dumps([truncated, prefix]).encode())
+    revision = digest.hexdigest()
+    if previous == revision:
+        return {"unchanged": True}
+    _, changes, ignored, extra_truncated = parse_porcelain_v2(
+        raw, prefix, include_ignored=True
+    )
+    return {
+        "repository": True,
+        "revision": revision,
+        "changes": changes,
+        "ignored": ignored,
+        "truncated": truncated or extra_truncated,
     }
 
 
@@ -329,6 +402,8 @@ def git_file_diff(body):
 
 def repository(body):
     op = body["action"]
+    if op == "tree_status":
+        return git_tree_status(body.get("revision"))
     if op == "switch":
         git("switch", "--", body["branch"])
     elif op == "worktree":
@@ -381,7 +456,7 @@ def operate(body):
             parent=str(Path.cwd().parent),
             **listing(".", body["offset"], for_picker=True),
         )
-    if op in ("status", "diff", "history", "switch", "worktree"):
+    if op in ("status", "tree_status", "diff", "history", "switch", "worktree"):
         return repository(body)
     p = relative(name)
     if op == "list":

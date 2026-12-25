@@ -60,6 +60,57 @@ def test_working_directory_picker_filters_before_paging(tmp_path):
     assert second["next_offset"] is None
 
 
+def test_git_tree_status_handles_non_git_and_subdirectories(tmp_path, monkeypatch):
+    from development.worker import git_tree_status
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    monkeypatch.chdir(plain)
+    assert git_tree_status(None) == {
+        "repository": False,
+        "revision": "",
+        "changes": [],
+        "ignored": [],
+        "truncated": False,
+    }
+
+    repo = tmp_path / "repo"
+    sub = repo / "pkg"
+    sub.mkdir(parents=True)
+    (repo / ".gitignore").write_text("pkg/build/\nroot_ignored/\n")
+    (sub / "tracked.py").write_text("a = 1\n")
+    for args in [
+        ["init"],
+        ["add", ".gitignore", "pkg/tracked.py"],
+        [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.test",
+            "commit",
+            "-m",
+            "init",
+        ],
+    ]:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    (sub / "tracked.py").write_text("a = 2\n")
+    (sub / "new.py").write_text("b = 1\n")
+    (sub / "build").mkdir()
+    (sub / "build" / "out.js").write_text("x\n")
+    (repo / "root_ignored").mkdir()
+    (repo / "root_ignored" / "z.txt").write_text("z\n")
+
+    monkeypatch.chdir(sub)
+    state = git_tree_status(None)
+    assert state["repository"] is True and not state["truncated"]
+    assert {c["path"]: c["xy"] for c in state["changes"]} == {
+        "tracked.py": ".M",
+        "new.py": "??",
+    }
+    assert state["ignored"] == ["build/"]
+    assert git_tree_status(state["revision"]) == {"unchanged": True}
+
+
 async def test_files_git_and_binding(tmp_path):
     root = tmp_path / "demo 空格"
     root.mkdir()
@@ -141,6 +192,21 @@ async def test_files_git_and_binding(tmp_path):
         }
         same = await files("status", panel=True, revision=panel["revision"])
         assert same == {"unchanged": True}
+        (root / ".gitignore").write_text("ignored_dir/\n*.log\n")
+        (root / "ignored_dir").mkdir()
+        (root / "ignored_dir" / "a.txt").write_text("x\n")
+        (root / "debug.log").write_text("log\n")
+        tree = await files("tree_status")
+        assert tree["repository"] is True and not tree["truncated"]
+        assert {c["path"]: c["xy"] for c in tree["changes"]} == {
+            ".gitignore": "??",
+            "code.py": "MM",
+            other: "??",
+        }
+        assert set(tree["ignored"]) == {"ignored_dir/", "debug.log"}
+        assert await files("tree_status", revision=tree["revision"]) == {
+            "unchanged": True
+        }
         first = await files("history", revision=panel["head"])
         assert first["commits"][0]["title"] == "first" and first["next_offset"] is None
         await files("history", revision="--all", status=422)

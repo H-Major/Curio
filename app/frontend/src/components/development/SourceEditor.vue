@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
 import { ChevronLeft, FileCode2, Save, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { useSourceEditor } from '@/composables/useSourceDrafts';
 import { useLatestRead } from '@/composables/useLatestRead';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import { buildGitTreeIndex } from '@/engine/gitPanel';
 import { interruptedRead } from '@/lib/readRecovery';
 import ActionNotice from './ActionNotice.vue';
-import { files, problem, type Source } from '@/lib/development';
+import { files, problem, type GitTreeStatus, type Source } from '@/lib/development';
 import { ApiError } from '@/lib/errorMessages';
 import type { Project } from '@/types/api';
 import Button from '@/components/ui/Button.vue';
@@ -26,6 +27,40 @@ function readSource(name: string) {
   return read((signal) => files<Source>(props.project, 'read', { path: name }, signal));
 }
 const version = ref(0);
+const gitStatus = shallowRef<GitTreeStatus>();
+const gitLoaded = ref(false);
+const gitTree = computed(() =>
+  gitStatus.value?.repository
+    ? buildGitTreeIndex(gitStatus.value.changes, gitStatus.value.ignored)
+    : undefined,
+);
+const { read: readGit } = useLatestRead();
+async function loadGitStatus() {
+  try {
+    const result = await readGit((signal) =>
+      files<GitTreeStatus | { unchanged: true }>(
+        props.project,
+        'tree_status',
+        { revision: gitStatus.value?.revision ?? '' },
+        signal,
+      ),
+    );
+    if (!result) return;
+    gitLoaded.value = true;
+    if ('unchanged' in result) return;
+    gitStatus.value = result;
+  } catch {
+    // 非 Git 目录或后台读取不可用时静默保持默认文件树颜色。
+  }
+}
+function refreshTree() {
+  version.value++;
+  void loadGitStatus();
+}
+onMounted(() => void loadGitStatus());
+onActivated(() => {
+  if (gitLoaded.value) void loadGitStatus();
+});
 async function open(name: string) {
   if (saving.value || (dirty.value && !window.confirm('放弃当前文件尚未保存的修改？'))) return;
   error.value = undefined;
@@ -54,6 +89,7 @@ async function save() {
     });
     source.value = { text, revision: result.revision };
     conflict.value = undefined;
+    void loadGitStatus();
   } catch (e) {
     const uncertain = interruptedRead(e);
     if (uncertain || (e instanceof ApiError && e.code === 'SOURCE_CHANGED')) {
@@ -62,6 +98,7 @@ async function save() {
         if (!disk) return;
         if (uncertain && disk.text.replace(/\r\n/g, '\n') === text.replace(/\r\n/g, '\n')) {
           source.value = { text, revision: disk.revision };
+          void loadGitStatus();
           return;
         }
         if (disk.revision !== source.value.revision) conflict.value = disk;
@@ -101,11 +138,18 @@ function reconcile(load: boolean) {
             >项目文件
             <PulseDots v-if="reading" />
           </span>
-          <Button variant="ghost" size="iconSm" title="刷新文件树" @click="version++"
+          <Button variant="ghost" size="iconSm" title="刷新文件树" @click="refreshTree"
             ><RefreshCw :size="14"
           /></Button>
         </div>
-        <FileTree :version="version" :project="project" path="" :current="path" @select="open" />
+        <FileTree
+          :version="version"
+          :project="project"
+          path=""
+          :current="path"
+          :git-tree="gitTree"
+          @select="open"
+        />
         <Button
           v-if="source"
           size="sm"

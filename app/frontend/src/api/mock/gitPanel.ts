@@ -1,4 +1,4 @@
-import type { GitHistory, GitPatch, Repository } from '@/lib/development';
+import type { GitHistory, GitPatch, GitTreeStatus, Repository } from '@/lib/development';
 
 // 单机 Mock 只模拟读取，分支切换和创建工作树仍须连接部署机。
 export function mockGitStatus(root: string): Repository {
@@ -19,6 +19,17 @@ export function mockGitStatus(root: string): Repository {
       { xy: '??', path: 'notes.md', original_path: '' },
     ],
     worktrees: [{ path: root, branch: 'main', head }],
+    truncated: false,
+  };
+}
+
+export function mockGitTreeStatus(root: string): GitTreeStatus {
+  const status = mockGitStatus(root);
+  return {
+    repository: true,
+    revision: 'tree-' + status.revision,
+    changes: status.changes,
+    ignored: ['dist/', '.env'],
     truncated: false,
   };
 }

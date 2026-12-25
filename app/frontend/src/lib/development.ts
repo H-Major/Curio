@@ -33,6 +33,13 @@ export interface Repository {
   worktrees: { path: string; branch: string; head: string }[];
   truncated: boolean;
 }
+export interface GitTreeStatus {
+  repository: boolean;
+  revision: string;
+  changes: Repository['changes'];
+  ignored: string[];
+  truncated: boolean;
+}
 export interface GitHistory {
   commits: { hash: string; title: string; author: string; date: string }[];
   next_offset: number | null;
@@ -100,7 +107,16 @@ export function target(project: Project) {
 }
 export async function files<T>(
   project: Project,
-  action: 'list' | 'read' | 'status' | 'diff' | 'history' | 'save' | 'switch' | 'worktree',
+  action:
+    | 'list'
+    | 'read'
+    | 'status'
+    | 'tree_status'
+    | 'diff'
+    | 'history'
+    | 'save'
+    | 'switch'
+    | 'worktree',
   body: object = {},
   signal?: AbortSignal,
 ) {

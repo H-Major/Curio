@@ -36,7 +36,15 @@ class Target(Contract):
 
 class FileOperation(Target):
     action: Literal[
-        "list", "read", "save", "status", "diff", "history", "switch", "worktree"
+        "list",
+        "read",
+        "save",
+        "status",
+        "tree_status",
+        "diff",
+        "history",
+        "switch",
+        "worktree",
     ]
     panel: bool = False
     scope: Literal["staged", "unstaged", "untracked", "conflict"] | None = None
@@ -136,6 +144,13 @@ class GitPanel(Revision):
     behind: int | None
     changes: list[GitChange]
     worktrees: list[Worktree]
+    truncated: bool
+
+
+class GitTreeStatus(Revision):
+    repository: bool
+    changes: list[GitChange]
+    ignored: list[str]
     truncated: bool
 
 
@@ -252,6 +267,7 @@ def register(router, runtime):
         | Revision
         | Repository
         | GitPanel
+        | GitTreeStatus
         | GitUnchanged
         | History
         | Difference

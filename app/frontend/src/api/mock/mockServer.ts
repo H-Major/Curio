@@ -1701,16 +1701,43 @@ export class MockCurioServer {
         if (path.endsWith('/events'))
           return { done: true, data: '', questions: [], cursor: 0 } as T;
         if (path.endsWith('/terminals') && data.action === 'list') return [] as T;
-        if (path.endsWith('/files') && ['status', 'diff', 'history'].includes(data.action ?? '')) {
-          const { mockGitStatus, mockGitHistory, mockGitPatch } = await import('./gitPanel');
+        if (
+          path.endsWith('/files') &&
+          ['status', 'tree_status', 'diff', 'history'].includes(data.action ?? '')
+        ) {
+          const { mockGitStatus, mockGitTreeStatus, mockGitHistory, mockGitPatch } = await import(
+            './gitPanel'
+          );
           const { project_id, scope, revision } = payload as { project_id: string; scope?: string; revision?: string };
           if (data.action === 'history') return mockGitHistory() as T;
           if (data.action === 'diff') return mockGitPatch(data.path ?? '', scope) as T;
-          const status = mockGitStatus(getProject(this.state, project_id).development?.path ?? directory);
+          const root = getProject(this.state, project_id).development?.path ?? directory;
+          if (data.action === 'tree_status') {
+            const tree = mockGitTreeStatus(root);
+            return (revision === tree.revision ? { unchanged: true } : tree) as T;
+          }
+          const status = mockGitStatus(root);
           return (revision === status.revision ? { unchanged: true } : status) as T;
         }
-        if (path.endsWith('/files') && data.action === 'list')
-          return { entries: [{ name: 'sample.txt', folder: false }], next_offset: null } as T;
+        if (path.endsWith('/files') && data.action === 'list') {
+          const mockEntries: Record<string, { name: string; folder: boolean }[]> = {
+            '': [
+              { name: 'dist', folder: true },
+              { name: 'docs', folder: true },
+              { name: 'src', folder: true },
+              { name: '.env', folder: false },
+              { name: 'notes.md', folder: false },
+              { name: 'sample.txt', folder: false },
+            ],
+            docs: [{ name: '指南.md', folder: false }],
+            src: [
+              { name: 'main.ts', folder: false },
+              { name: 'theme.css', folder: false },
+            ],
+            dist: [{ name: 'bundle.js', folder: false }],
+          };
+          return { entries: mockEntries[data.path ?? ''] ?? [], next_offset: null } as T;
+        }
         if (data.action === 'read') return { text: 'Mock', revision: '1' } as T;
         throw new Error('模拟工作区不执行部署机操作。');
       },
