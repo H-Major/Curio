@@ -13,13 +13,17 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka
 const open = defineModel<boolean>('open', { default: false });
 const sideSlot = ref<HTMLElement>();
 provide(composerToolsSideKey, sideSlot);
-defineProps<{
-  label?: string;
-  disabled: boolean;
-  triggerDisabled?: boolean;
-  attachHint: string;
-  materialsCount?: number;
-}>();
+withDefaults(
+  defineProps<{
+    label?: string;
+    disabled: boolean;
+    triggerDisabled?: boolean;
+    attachHint: string;
+    materialsCount?: number;
+    showQuota?: boolean;
+  }>(),
+  { showQuota: true },
+);
 const emit = defineEmits<{ attach: []; 'open-materials': []; escape: [event: KeyboardEvent] }>();
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
@@ -95,7 +99,7 @@ function openMaterials() {
             上下文
             <div class="ml-auto text-xs"><slot name="context">—</slot></div>
           </div>
-          <div class="reading">
+          <div v-if="showQuota && $slots.quota" class="reading">
             <Gauge :size="18" :stroke-width="1.75" aria-hidden="true" />
             额度余量
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>

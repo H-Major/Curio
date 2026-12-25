@@ -309,7 +309,7 @@ const caps = computed(() => settingsStore.harness(saved.value.harnessId));
 const currentCap = computed(() =>
   settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === selected.value.model),
 );
-useComposerQuota(() => saved.value.harnessId, currentCap, toolsOpen);
+const { hasQuota } = useComposerQuota(() => saved.value.harnessId, currentCap, toolsOpen);
 const needsConfirmation = computed(
   () => !settingsStore.development && settingsStore.needsFirstUseConfirmation,
 );
@@ -1190,6 +1190,7 @@ defineExpose({
                 :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                 :attach-hint="attachHint"
                 :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
+                :show-quota="hasQuota"
                 @escape="toolOptions?.escape($event)"
                 @attach="handleOpenFilePicker"
                 @open-materials="emit('open-materials')"

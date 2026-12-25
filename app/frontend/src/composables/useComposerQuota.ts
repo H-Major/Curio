@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, watch, watchEffect, type Ref } from 'vue';
 import { useProjectStore, useRunStore, useSettingsStore, useUsageStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
-import { quotaFields } from '@/stores/usage';
+import { quotaFields, useQuotaValue } from '@/stores/usage';
 import type { ModelCapability } from '@/types/api';
 
 export function useComposerQuota(
@@ -77,4 +77,31 @@ export function useComposerQuota(
     schedule();
     cleanup(() => clearTimeout(timer));
   });
+
+  const quotaPool = computed(() => {
+    const m = model.value;
+    if (settings.accountCapabilities || m?.pool_id || (m?.id && m.connection_id)) {
+      return usage.quotaFor('', m?.pool_id ?? harnessId() + ':pending');
+    }
+    return usage.quota;
+  });
+  const { value } = useQuotaValue(() => quotaPool.value);
+  const hasQuota = computed(() => {
+    const m = model.value;
+    if (!m?.available || !m.pool_id) return false;
+    const h = harnessId();
+    const fields =
+      quotaPool.value.supported_usage_fields ??
+      m.supported_usage_fields ??
+      settings.harness(h)?.supported_usage_fields;
+    const includeMonth =
+      fields?.monthly === true &&
+      (m.supported_usage_fields?.monthly ??
+        settings.harness(h)?.supported_usage_fields.monthly ??
+        false);
+    const active = includeMonth ? quotaFields : (['five_hour', 'week'] as const);
+    return active.some((key) => fields?.[key] !== false && value(key) !== null);
+  });
+
+  return { hasQuota };
 }

@@ -9,7 +9,7 @@ import { setTransportForTest } from '@/api/transport';
 import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
 import ModelPages from '@/components/workspace/ModelPages.vue';
 import Composer from '@/components/workspace/Composer.vue';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
 
 const branchId = 'b-ast';
 const send = '[data-testid="composer-send-button"]';
@@ -297,6 +297,46 @@ it('桌面加号菜单展开模型时保留文件操作，保留原布局、多�
   expect(button.attributes('aria-expanded')).toBe('false');
   expect(view.get('textarea').element).toBe(input.element);
   expect([input.element.selectionStart, input.element.selectionEnd]).toEqual([1, 5]);
+});
+
+it('IN-05 加号菜单无可用额度信息时隐藏额度余量行，有真实 0% 时保留', async () => {
+  const usage = useUsageStore();
+  const poolId = mock.state.quota.pool_id;
+  usage.applyQuota({
+    pool_id: poolId,
+    seq: 100,
+    supported_usage_fields: { context: true, five_hour: false, week: false },
+    five_hour_percent: null,
+    week_percent: null,
+  });
+  const view = open();
+  await view.get(toggle).trigger('click');
+  await flushPromises();
+  const menu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+  expect(menu.text()).toContain('上下文');
+  expect(menu.text()).not.toContain('额度余量');
+
+  usage.applyQuota({
+    pool_id: poolId,
+    seq: 101,
+    supported_usage_fields: { context: true, five_hour: true, week: true },
+    five_hour_percent: 0,
+    week_percent: null,
+  });
+  await flushPromises();
+  expect(menu.text()).toContain('额度余量');
+  expect(menu.text()).toContain('0%');
+
+  usage.applyQuota({
+    pool_id: poolId,
+    seq: 102,
+    supported_usage_fields: { context: true, five_hour: true, week: true },
+    five_hour_percent: 0,
+    week_percent: null,
+    resets_at: { five_hour: Date.now() - 1000 },
+  });
+  await flushPromises();
+  expect(menu.text()).not.toContain('额度余量');
 });
 
 it('输入法选词、按键连发和提交中的连击均不误发，失败后保留草稿', async () => {
