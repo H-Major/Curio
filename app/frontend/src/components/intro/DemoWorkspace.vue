@@ -200,7 +200,7 @@ function showSettings() {
       </div>
       <div class="sidebar-navigation flex min-h-0 flex-1 flex-col px-2 pt-1 text-sm">
         <button
-          class="row mb-2 font-medium"
+          class="sidebar-new-chat row mb-2 font-medium"
           :aria-pressed="standalone && composing && !child"
           @click="start(true)"
         >

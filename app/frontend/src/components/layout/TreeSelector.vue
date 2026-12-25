@@ -140,7 +140,7 @@ watch(
     <button
       id="new-chat"
       type="button"
-      class="mb-2 flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-1.5 text-left font-medium"
+      class="sidebar-new-chat mb-2 flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-1.5 text-left font-medium"
       :class="
         newChatActive
           ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
@@ -329,7 +329,7 @@ watch(
   padding-inline: var(--row-inset);
 }
 
-/* 滚动条靠近分割线，行宽仍与上方「新聊天」一致。 */
+/* 滚动条靠近分割线，行宽仍与「新聊天」一致。 */
 .branch-tree {
   margin-right: calc(2px - var(--row-inset));
 }

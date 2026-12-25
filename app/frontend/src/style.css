@@ -600,6 +600,10 @@
   @apply text-base;
 }
 
+[data-sidebar-drawer] .sidebar-new-chat {
+  @apply order-last mt-auto mb-0 shrink-0;
+}
+
 [data-sidebar-drawer] .sidebar-list-actions {
   @apply text-sm;
 }
