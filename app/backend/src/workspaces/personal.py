@@ -3,7 +3,7 @@
 from fastapi import Request
 
 import contracts as c
-from db import Fault, now, remote_request, require
+from db import Fault, current_principal, now, remote_request, require
 from harness_plugins import preferences as settings_v2
 from harness_plugins.contracts import Features
 from harness_plugins.registry import BUILTINS
@@ -227,12 +227,17 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
 
 def register(router, runtime):
 
-    def view(data):
-        return settings_v2.public(data, runtime.jobs.providers)
+    def view(d, data):
+        who = current_principal.get()
+        assert who
+        return settings_v2.public(
+            dict(data, approval_mode=settings_v2.approval_mode(d, who, data)),
+            runtime.jobs.providers,
+        )
 
     @router.get("/settings", response_model=c.PersonalSettingsV2)
     async def settings():
-        return await runtime.jobs.db.read(lambda d: view(preferences(d)))
+        return await runtime.jobs.db.read(lambda d: view(d, preferences(d)))
 
     @router.patch("/settings", response_model=c.PersonalSettingsV2)
     async def patch(body: c.PersonalPatchV2, req: Request, match: Match = None):
@@ -240,6 +245,9 @@ def register(router, runtime):
         require(len(req.headers.getlist("if-match")) <= 1, "VALIDATION_ERROR", 422)
         expected = revision(match)
         data = body.model_dump(exclude_unset=True)
+        who = current_principal.get()
+        assert who
+        mode = data.pop("approval_mode", None) if runtime.demo else None
         if runtime.demo:
             require(
                 all(
@@ -258,9 +266,25 @@ def register(router, runtime):
             current = preferences(d)
             require(current["settings_revision"] == expected, "REVISION_CONFLICT")
             updated = settings_v2.merge(jobs, current, data)
-            return view(preferences(d, updated))
+            if mode and mode != settings_v2.approval_mode(d, who):
+                auth = runtime.gateway.auth
+                session = auth.by_id(who.session_id)
+                require(session is not None, "SESSION_INVALID", 401)
+                settings_v2.set_demo_mode(
+                    d, who, mode, auth.clock(), session["absolute_expires_at"]
+                )
+                updated["settings_revision"] = expected + 1
+            return view(d, preferences(d, updated))
 
-        return await jobs.db.call(update)
+        saved = await jobs.db.call(update)
+        if "approval_mode" in data and saved["settings_revision"] != expected:
+            jobs.emit(
+                {
+                    "type": "approval_mode.changed",
+                    "settings_revision": saved["settings_revision"],
+                }
+            )
+        return saved
 
     @router.post("/admin/harness-qualifications/compare", response_model=bool)
     async def compare(body: version_advice.Comparison, req: Request):

@@ -128,7 +128,6 @@ class _Device:
                 self.runtime.remote_sockets.pop(self.queue, None)
             self.ids.clear()
             self.generation.clear()
-            jobs.disconnect()
 
     def check(self) -> float:
         """No await between this check and enqueue or entry into ASGI send."""
@@ -321,7 +320,6 @@ class _Device:
         await self.ws.send_text(c.WsAuthOk(library_id=self.library).model_dump_json())
 
     async def receiver(self):
-        jobs = self.runtime.jobs
         while True:
             raw = await self.receive()
             if not self.check():
@@ -336,7 +334,6 @@ class _Device:
                 self.ids.difference_update(requested)
                 for bid in requested:
                     self.generation.pop(bid, None)
-                jobs.disconnect()
                 continue
             db = self.runtime.workspace.db
             async with db.lock:

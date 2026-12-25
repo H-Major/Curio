@@ -108,6 +108,7 @@ class Launch:
         self.delivery: Delivery | None = None
         self.identity_files = []
         self.internal_fork = None
+        self.approval_mode = None
 
     @property
     def persistent(self):
@@ -132,6 +133,7 @@ class Launch:
         return signature(
             [
                 parts,
+                self.approval_mode,
                 os.getuid(),
                 {
                     k: v
@@ -237,6 +239,9 @@ class Developer:
             factory = self.plugin.development
             assert factory
             factory()(launch)
+            # Compare the source with this turn's policy without granting a
+            # non-generating fork any auto-approval flags.
+            launch.approval_mode = ticket.approval_mode
             if model != DEFAULT:
                 launch.model = model[len(DEFAULT) + 1 :]
             client = Conversation(launch, directory, ticket.check, None, None, None)
@@ -318,6 +323,7 @@ class Developer:
             async with AsyncExitStack() as stack:
                 root = stack.enter_context(TemporaryDirectory(prefix="curio-run-"))
                 launch = Launch(root, executable, program, binding, secret)
+                launch.approval_mode = ticket.approval_mode
                 factory = self.plugin.development
                 assert factory
                 factory()(launch)

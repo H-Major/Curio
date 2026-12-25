@@ -258,7 +258,7 @@ export const useSettingsStore = defineStore('settings', () => {
     branch_summary: null,
     first_use_confirmed: false,
     search_enabled: true,
-
+    approval_mode: 'auto',
     response_verbosity: 'balanced',
   });
   const globalSettings = computed<WorkspaceSettings>(
@@ -690,6 +690,13 @@ export const useSettingsStore = defineStore('settings', () => {
       adopt(result);
     } catch (err) {
       valid(epoch);
+      if (patch.approval_mode && !(err instanceof ApiError && err.code === 'REVISION_CONFLICT')) {
+        // The write may have succeeded despite a lost response. Never replay it.
+        await refreshSettings().catch(() => {});
+        valid(epoch);
+        if (Object.keys(patch).length === 1 &&
+            accountSettings.value?.approval_mode === patch.approval_mode) return;
+      }
       if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
         await refreshSettings();
         valid(epoch);
@@ -731,6 +738,7 @@ export const useSettingsStore = defineStore('settings', () => {
       ),
       title_config: null,
       search_enabled: true,
+      approval_mode: 'auto',
       response_verbosity: 'balanced',
     });
     return globalSettings.value;

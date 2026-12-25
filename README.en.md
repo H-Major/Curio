@@ -127,6 +127,7 @@ In Settings → Harness settings, choose a service. Setup has two steps:
 **Everyday use**:
 
 - New conversations reuse your last service, model and reasoning effort, so you can just send. To switch, click the service name next to the input box.
+- Tool approvals start in automatic mode without a first-use prompt. In Settings → Models and search → Tool permissions, select manual approval to review each permission request from the Harness. Changes apply to new tasks. If the only grant would be permanent, Curio asks you first. Automatic approval can let a project modify real files and run commands.
 - Being listed does not guarantee a model has quota. Testing a connection and asking questions may incur charges, even for requests already sent before you disconnect.
 - Without a service, you can still read history and edit drafts.
 

@@ -128,6 +128,7 @@ interface ActiveSimulation {
   chunkIndex: number;
   timer: ReturnType<typeof setTimeout> | null;
   approvalTimer: ReturnType<typeof setTimeout> | null;
+  persistent: boolean;
   pausedForApproval: boolean;
   cancelRequested: boolean;
   failWithCode: 'SEARCH_UNAVAILABLE' | 'CODEX_UNREACHABLE' | 'PERMISSION_DENIED' | null;
@@ -821,7 +822,9 @@ export class MockCurioServer {
     this.saveState();
 
     const q = params.questionText;
-    const needsApproval = params.answerVersion.search_enabled && (q.includes('[审批]') || q.includes('搜索审批'));
+    const persistent = q.includes('[长期审批]');
+    const needsApproval = params.answerVersion.search_enabled && (persistent ||
+      (this.state.settings.approval_mode === 'manual' && (q.includes('[审批]') || q.includes('搜索审批'))));
     const failWithCode = params.answerVersion.search_enabled && q.includes('[断网]')
       ? 'SEARCH_UNAVAILABLE'
       : q.includes('[断连]')
@@ -874,6 +877,7 @@ export class MockCurioServer {
       chunkIndex: 0,
       timer: null,
       approvalTimer: null,
+      persistent,
       pausedForApproval: false,
       cancelRequested: false,
       failWithCode,
@@ -932,7 +936,8 @@ export class MockCurioServer {
         run_id: run.run_id,
         branch_id: run.branch_id,
         capability: 'web_search',
-        description: '请求单次联网搜索以核验最新参考资料。',
+        persistent: sim.persistent,
+        description: sim.persistent ? '允许后，Harness 可能记住该选择，今后不再询问。' : '请求单次联网搜索以核验最新参考资料。',
         expires_at: expiresAt,
       };
       run.updated_at = nowIso();
@@ -945,6 +950,7 @@ export class MockCurioServer {
         seq: run.seq,
         approval_id: approvalId,
         capability: run.pending_approval.capability,
+        persistent: sim.persistent,
         description: run.pending_approval.description,
         expires_at: expiresAt,
       });
@@ -3006,6 +3012,9 @@ export class MockCurioServer {
           });
         }
 
+        const allow = run.pending_approval.persistent ? 'allow_always' : 'allow_once';
+        if (req.decision !== 'deny' && req.decision !== allow)
+          throw new ApiError(403, { code: 'PERMISSION_DENIED', message: '授权范围不匹配', retryable: false });
         if (Date.now() > new Date(run.pending_approval.expires_at).getTime()) {
           throw new ApiError(403, {
             code: 'PERMISSION_DENIED',
@@ -3026,7 +3035,7 @@ export class MockCurioServer {
           }
           sim.pausedForApproval = false;
 
-          if (req.decision === 'allow_once') {
+          if (req.decision !== 'deny') {
             const scheduleNext = () => {
               sim.timer = setTimeout(() => {
                 this.advanceSimulation(sim, false, scheduleNext);

@@ -17,7 +17,6 @@ from acp.schema import (
     EnvVariable,
     ImageContentBlock,
     McpServerStdio,
-    RequestPermissionResponse,
     TextContentBlock,
 )
 
@@ -32,6 +31,7 @@ from credentials import (
 )
 from db import Fault, Settings, require
 from harness_plugins import activity as clock
+from harness_plugins import permissions
 from harness_plugins.protocol import finish_reason, prompt_reason
 from providers import AgentProvider, capabilities, default_files_capability
 from tool_activity import ActivityKind, ToolActivity
@@ -172,7 +172,7 @@ def _tool_kind(item: dict) -> ActivityKind | None:
 class _Turn:
     delta: Callable[[str], None]
     usage: Callable[[int, int], None]
-    approve: Callable[[], Awaitable[bool]] | None
+    approve: Callable[..., Awaitable[bool]] | None
     model: str
     activity: Callable[[ActivityKind | None], None] | None
     tools: ToolActivity = field(default_factory=ToolActivity)
@@ -221,44 +221,41 @@ class Client:
 
     async def request_permission(self, options, session_id, tool_call, **kwargs):
         callback = self.callbacks.get(session_id)
-        allow = next((o for o in options if o.kind == "allow_once"), None)
-        if (
-            callback
-            and callback.invocation
-            and allow
-            and not getattr(tool_call, "locations", None)
-        ):
+        if not callback:
+            return permissions.response()
+        invocation = callback.invocation
+        capability = None
+        if not getattr(tool_call, "locations", None):
             raw = getattr(tool_call, "raw_input", None)
-            invocation = callback.invocation
-            if isinstance(raw, dict) and (
-                invocation.reader
-                and raw.get("server") == "curio-attachments"
-                and raw.get("tool") == "read_attachment"
-                or raw.get("server") == "runtime"
-                and raw.get("tool") in invocation.operation_names("")
+            if invocation and isinstance(raw, dict):
+                if (
+                    invocation.reader
+                    and raw.get("server") == "curio-attachments"
+                    and raw.get("tool") == "read_attachment"
+                ):
+                    capability = "attachment"
+                elif (
+                    raw.get("server") == "runtime"
+                    and isinstance(raw.get("tool"), str)
+                    and raw["tool"] in invocation.operation_names("")
+                ):
+                    capability = raw["tool"]
+            if (
+                self.search
+                and not (isinstance(raw, dict) and ("server" in raw or "tool" in raw))
+                and tool_call.kind == "search"
+                and getattr(tool_call, "name", None) in (None, "web_search")
             ):
-                return RequestPermissionResponse.model_validate(
-                    {"outcome": {"outcome": "selected", "optionId": allow.option_id}}
-                )
-        if (
-            callback
-            and self.search
-            and tool_call.kind == "search"
-            and getattr(tool_call, "name", None) in (None, "web_search")
-            and not getattr(tool_call, "locations", None)
-            and allow
-            and callback.approve
-            and await callback.approve()
-            and self.callbacks.get(session_id) is callback
-        ):
-            return RequestPermissionResponse.model_validate(
-                {"outcome": {"outcome": "selected", "optionId": allow.option_id}}
+                capability = "search"
+        if capability:
+            key = await permissions.select(
+                options, capability, invocation, callback.approve
             )
-        if callback and not callback.invocation:
+            if key and self.callbacks.get(session_id) is callback:
+                return permissions.response(key)
+        if not invocation:
             callback.error = "PERMISSION_DENIED"
-        return RequestPermissionResponse.model_validate(
-            {"outcome": {"outcome": "cancelled"}}
-        )
+        return permissions.response()
 
     async def session_update(self, session_id, update, **kwargs):
         turn = self.callbacks.get(session_id)

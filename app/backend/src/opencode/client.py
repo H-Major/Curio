@@ -10,13 +10,12 @@ import acp
 from acp.schema import (
     ClientCapabilities,
     McpServerStdio,
-    RequestPermissionResponse,
     TextContentBlock,
 )
 
 from db import Fault, require
 from harness_plugins import activity as clock
-from harness_plugins import agent
+from harness_plugins import agent, permissions
 from harness_plugins.catalog import choices
 from harness_plugins.protocol import finish_reason, prompt_reason
 from tool_activity import ToolActivity
@@ -26,6 +25,7 @@ from .runtime import (
     READER,
     SEARCH,
     UNAVAILABLE,
+    WORK_TOOLS,
     Manager,
     Runtime,
     configuration,
@@ -119,14 +119,41 @@ class Client:
         with suppress(Exception):
             await asyncio.wait_for(self.conn.cancel(session_id=session_id), 2)
 
-    async def request_permission(self, session_id, **kwargs):
-        # The account sandbox can reject an ungranted action in place. No host
-        # execution or unapproved request is reachable from this session.
+    async def request_permission(
+        self, session_id, options=(), tool_call=None, **kwargs
+    ):
+        turn = getattr(self.runtime, "turn", None)
+        calls = self.calls.get(session_id)
+        callback = self.callbacks.get(session_id)
+        if (
+            turn
+            and turn.approval_mode
+            and calls
+            and callback
+            and tool_call
+            and session_id not in self.interrupted
+        ):
+            call = tool_call.model_dump(mode="json", by_alias=True)
+            tool = calls.name_for(call.get("toolCallId"))
+            if (
+                tool
+                and tool in self.runtime.tools
+                and call.get("name") in (None, tool)
+                and (tool in WORK_TOOLS or not call.get("locations"))
+            ):
+                capability = {SEARCH: "search", READER: "attachment"}.get(
+                    tool, tool.removeprefix("runtime_")
+                )
+                key = await permissions.select(options, capability, turn, turn.approve)
+                if (
+                    self.callbacks.get(session_id) is callback
+                    and session_id not in self.interrupted
+                    and calls.name_for(call.get("toolCallId")) == tool
+                ):
+                    return permissions.response(key)
         if not self.program:
             await self.interrupt(session_id, Fault("PERMISSION_DENIED", 403))
-        return RequestPermissionResponse.model_validate(
-            {"outcome": {"outcome": "cancelled"}}
-        )
+        return permissions.response()
 
     async def session_update(self, session_id, update, **kwargs):
         if session_id not in self.callbacks or session_id in self.interrupted:

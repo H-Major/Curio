@@ -799,13 +799,16 @@ class Provider(AgentProvider):
                 if type(used) is int and used >= 0:
                     usage(used, size)
 
-        async def permission():
-            parent = clock.current()
-            if not parent:
-                return await approve()
-            async with parent.resources.approvals:
+        parent = clock.current()
+        approvals = parent.resources.approvals if parent else asyncio.Lock()
+
+        async def permission(*args):
+            # Transport tasks need not inherit the caller's activity context.
+            async with approvals:
                 ctx.authorize()
-                return await approve()
+                granted = await approve(*args)
+                ctx.authorize()
+                return granted
 
         turn = Turn(
             binding.native,
@@ -828,6 +831,9 @@ class Provider(AgentProvider):
             if self.demo
             else frozen,
             private=entry.private,
+            approval_mode=ticket.approval_mode
+            if not entry.private and ticket.run
+            else None,
             native=ticket.native if not entry.private and ticket.run else None,
         )
         order = next(self.directory.sequence)

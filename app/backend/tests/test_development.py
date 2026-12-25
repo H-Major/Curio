@@ -332,6 +332,34 @@ async def test_project_choice_with_working_directory(tmp_path, monkeypatch):
         )
 
 
+async def test_native_auto_approval_only_answers_an_unambiguous_one_time_grant():
+    from unittest.mock import AsyncMock
+
+    from development.acp import Conversation
+
+    launch = SimpleNamespace(approval_mode="auto")
+    trace = SimpleNamespace(ask=AsyncMock(side_effect=["no", "English", "yes"]))
+    client = Conversation(launch, {}, lambda: None, trace, None, None)
+    client.sid = "session"
+    client.write = AsyncMock()
+    options = [
+        {"optionId": "long", "kind": "allow_always", "name": "Allow"},
+        {"optionId": "no", "kind": "reject_once", "name": "No"},
+        {"optionId": "yes", "kind": "allow_once", "name": "OK"},
+    ]
+    params = {"sessionId": client.sid, "toolCall": {"title": "Write"}, "options": options}
+    await client.answer(1, "session/request_permission", params)
+    trace.ask.assert_not_awaited()
+    assert client.write.call_args.kwargs["result"]["outcome"]["optionId"] == "yes"
+    await client.answer(2, "session/request_permission", dict(params, options=options[:2]))
+    assert client.write.call_args.kwargs["result"]["outcome"]["optionId"] == "no"
+    await client.answer(3, "session/request_input", {"sessionId": client.sid, "question": "Language?"})
+    assert client.write.call_args.kwargs["result"] == {"text": "English"}
+    launch.approval_mode = "manual"
+    await client.answer(4, "session/request_permission", params)
+    assert trace.ask.await_count == 3
+
+
 async def test_native_question_and_approval(tmp_path, monkeypatch):
     import httpx
 

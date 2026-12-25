@@ -780,15 +780,15 @@ async function handleCancelRun() {
   }
 }
 
-async function handleApprovalReply(decision: 'allow_once' | 'deny') {
+async function handleApprovalReply(decision: 'allow_once' | 'allow_always' | 'deny') {
   if (!canApprove.value) return;
   const approval = pendingApproval.value;
   if (!approval) return;
   isApproving.value = true;
   try {
     await runStore.replyApproval(approval.approval_id, approval.run_id, decision);
-    pushToast(decision === 'allow_once' ? '已允许本次操作' : '已拒绝该操作', {
-      variant: decision === 'allow_once' ? 'success' : 'info',
+    pushToast(decision === 'deny' ? '已拒绝该操作' : decision === 'allow_always' ? '已选择始终允许' : '已允许本次操作', {
+      variant: decision === 'deny' ? 'info' : 'success',
     });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '提交确认结果失败', { variant: 'danger' });

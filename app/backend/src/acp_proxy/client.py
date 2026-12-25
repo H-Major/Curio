@@ -62,11 +62,11 @@ class Client:
         elif method == "_" + NS + "usage" and sink.quota:
             sink.quota(params["reading"])
 
-    async def permission(self, session):
+    async def permission(self, session, *args):
         self.check()
         if self.session != session or self.sink is None:
             return False
-        allowed = await self.sink.approve()
+        allowed = await self.sink.approve(*args)
         self.check()
         return allowed and self.session == session
 

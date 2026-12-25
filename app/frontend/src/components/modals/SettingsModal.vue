@@ -42,6 +42,7 @@ import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
 import MyAccount from '@/components/settings/MyAccount.vue';
 import SettingsLayout from '@/components/settings/SettingsLayout.vue';
 import SettingRow from '@/components/settings/SettingRow.vue';
+import ApprovalSettings from '@/components/settings/ApprovalSettings.vue';
 import Input from '@/components/ui/Input.vue';
 import Separator from '@/components/ui/Separator.vue';
 import Slider from '@/components/ui/Slider.vue';
@@ -907,9 +908,13 @@ async function handleConfirmRestore() {
 
           <Separator />
 
+          <ApprovalSettings :demo="demo" />
+
+          <Separator />
+
           <div class="flex items-center justify-between gap-3">
             <p class="text-xs text-[var(--text-secondary)]">
-              恢复默认的回答篇幅、联网搜索与默认模型，并清空「自动起标题」设置。
+              恢复自动审批、默认回答篇幅、联网搜索与默认模型，并清空「自动起标题」设置。
             </p>
             <Button
               variant="outline"

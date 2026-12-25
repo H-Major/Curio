@@ -22,6 +22,10 @@ const changes = computed(() => {
   if (!pending || !current) return '';
   const { patch, origin } = pending;
   const result: string[] = [];
+  if (patch.approval_mode) {
+    const label = (mode?: string) => mode === 'manual' ? '手动审批' : '自动审批';
+    result.push('工具权限：' + label(current.approval_mode) + ' → ' + label(patch.approval_mode));
+  }
   if (patch.response_verbosity) {
     const label = (v: string) => RESPONSE_VERBOSITY_OPTIONS.find((o) => o.value === v)?.label;
     result.push(

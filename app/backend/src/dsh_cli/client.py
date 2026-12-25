@@ -8,7 +8,7 @@ from contextlib import suppress
 import answer_files
 from db import Fault, require
 from harness_plugins import activity as clock
-from harness_plugins import agent
+from harness_plugins import agent, permissions
 from harness_plugins.catalog import valid
 from harness_plugins.protocol import finish_reason
 
@@ -343,42 +343,53 @@ class Client:
     async def permission(self, packet):
         p = packet["params"]
         cid = p.get("toolCall", {}).get("toolCallId")
-        grant = False
+        options = p.get("options", [])
+        key = None
+        callbacks = self.callbacks
         if (
-            self.callbacks
+            callbacks
             and p.get("sessionId") == self.sid
+            and isinstance(cid, str)
+            and cid
             and cid not in self.applied
         ):
-            _, approve, authorize, activity = self.callbacks
+            _, approve, authorize, activity = callbacks
             self.applied.add(cid)
             name, args = self.calls.get(cid, (None, None))
             authorize()
+            capability = None
             if (
                 name == READ
                 and self.runtime.reader
                 and isinstance(args, dict)
                 and isinstance(args.get("attachment_id"), str)
             ):
-                grant = True  # ReaderBroker checks the active run, identity and blob.
+                capability = "attachment"
             elif name == CHECKLIST and getattr(self.runtime, "checklist", False):
-                grant = agent.checklist(args, "todos", "content")
+                if agent.checklist(args, "todos", "content"):
+                    capability = "checklist"
             elif name in getattr(self.runtime, "operations", ()) and isinstance(
                 args, dict
             ):
-                grant = True  # Only the isolated runtime bridge can handle these names.
+                capability = name.removeprefix("mcp__runtime__")
             elif name == SEARCH and self.runtime.search and isinstance(args, dict):
-                grant = await approve()
+                capability = "search"
+            if capability:
+                key = await permissions.select(
+                    options, capability, getattr(self.runtime, "turn", None), approve
+                )
             authorize()
-            if grant:
+            if self.callbacks is not callbacks or self.calls.get(cid) != (name, args):
+                key = None
+            if key:
                 clock.progress()
                 self.allowed[cid] = name
                 if activity:
                     activity(self.activity())
-        kind = "allow_once" if grant else "reject_once"
-        opts = [o["optionId"] for o in p.get("options", []) if o.get("kind") == kind]
+        key = key or permissions.option_id(options, "reject_once")
         outcome = (
-            {"outcome": "selected", "optionId": opts[0]}
-            if len(opts) == 1
+            {"outcome": "selected", "optionId": key}
+            if key
             else {"outcome": "cancelled"}
         )
         self.send(id=packet["id"], result={"outcome": outcome})

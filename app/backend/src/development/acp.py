@@ -13,6 +13,7 @@ from acp_proxy.native import Native
 from db import Fault, require
 from harness_plugins import activity
 from harness_plugins.delivery import Context
+from harness_plugins.permissions import option_id
 from harness_plugins.protocol import completed, finish_reason
 
 from . import host
@@ -97,13 +98,27 @@ class Conversation:
             title = call.get("title") or call.get("name") or "Harness 请求授权"
             if detail := call.get("rawInput"):
                 title += "\n" + json.dumps(detail, ensure_ascii=False, indent=2)
-            options = [
-                {"id": o["optionId"], "label": o.get("name", o["optionId"])}
-                for o in data.get("options", [])
-                if o.get("optionId")
-            ]
-            require(options, "DEVELOPMENT_INTERACTION", 503)
-            selection = await self.trace.ask(title, options)
+            raw = data.get("options", [])
+            self.check()
+            selection = None
+            if self.launch.approval_mode == "auto":
+                selection = option_id(raw, "allow_once")
+            if not selection:
+                options = [
+                    {
+                        "id": o["optionId"],
+                        "label": (
+                            "始终允许 · " if o.get("kind") == "allow_always" else ""
+                        )
+                        + (o.get("name") or o["optionId"]),
+                    }
+                    for o in raw
+                    if o.get("optionId")
+                ]
+                require(options, "DEVELOPMENT_INTERACTION", 503)
+                if any(o.get("kind") == "allow_always" for o in raw):
+                    title += "\n选择始终允许后，Harness 可能记住该授权，今后不再询问。"
+                selection = await self.trace.ask(title, options)
             result = {"outcome": {"outcome": "selected", "optionId": selection}}
         elif method in ("session/request_input", "session/request_user_input"):
             value = await self.trace.ask(

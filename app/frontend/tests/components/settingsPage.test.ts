@@ -126,6 +126,36 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
   expect(body().find(page).exists()).toBe(false);
 });
 
+it('PA-01 只有主动切回自动审批才确认，取消保留手动，重置恢复自动', async () => {
+  await openFromApp();
+  await button('模型与搜索').trigger('click');
+  await flushPromises();
+  const choice = (id: string) => body().get<HTMLInputElement>(`input[name="approval-mode"][value="${id}"]`);
+  expect(choice('auto').element.checked).toBe(true);
+  expect(body().findAll('[role="dialog"]')).toHaveLength(1);
+  await choice('manual').trigger('click');
+  await flushPromises();
+  expect(mock.state.settings.approval_mode).toBe('manual');
+  expect(choice('manual').element.checked).toBe(true);
+  await choice('auto').trigger('click');
+  await flushPromises();
+  const cancel = body().findAll('[role="dialog"] button').find((el) => el.text() === '取消')!;
+  await cancel.trigger('click');
+  await flushPromises();
+  expect(choice('manual').element.checked).toBe(true);
+  await choice('auto').trigger('click');
+  await flushPromises();
+  const confirm = body().findAll('[role="dialog"] button').find((el) => el.text() === '开启自动审批')!;
+  await confirm.trigger('click');
+  await flushPromises();
+  expect(mock.state.settings.approval_mode).toBe('auto');
+  await choice('manual').trigger('click');
+  await flushPromises();
+  await button('恢复默认设置').trigger('click');
+  await flushPromises();
+  expect(mock.state.settings.approval_mode).toBe('auto');
+});
+
 it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图标', async () => {
   useSettingsStore().accountCapabilities = {harnesses:['codex','opencode','antigravity','dsh','custom'].map(mockHarness)};
   const dialog = mount(SettingsModal, { global:{stubs:{AccountHarnessPanel:true}}, props: { open: true } });

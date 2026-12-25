@@ -210,7 +210,7 @@ async def generate(ctx, secret, turn):
             delta=delta,
             usage=usage,
             replace=correct if turn.replace else None,
-            approve=lambda: client.permission(proxy.session),
+            approve=lambda *args: client.permission(proxy.session, *args),
             activity=(lambda value: notify("_" + NS + "activity", activity=value))
             if turn.activity
             else None,

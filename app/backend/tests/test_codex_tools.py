@@ -66,6 +66,21 @@ async def test_attachment_status_without_search_never_grants_tool_permissions():
     assert turn.error == "PERMISSION_DENIED"
 
 
+async def test_managed_attachment_request_reaches_decision_even_without_search():
+    client = Client(False, None)
+    approve = AsyncMock(side_effect=[False, True])
+    invocation = SimpleNamespace(approval_mode="manual", reader=True)
+    client.callbacks["a"] = _Turn(Mock(), Mock(), approve, "test", None, invocation=invocation)
+    call = start("r", "execute", rawInput={"server": "curio-attachments", "tool": "read_attachment"})
+    once = SimpleNamespace(kind="allow_once", option_id="once")
+    always = SimpleNamespace(kind="allow_always", option_id="always")
+    assert (await client.request_permission([once, always], "a", call)).outcome.outcome == "cancelled"
+    approve.assert_awaited_with("attachment", False)
+    allowed = await client.request_permission([always], "a", call)
+    approve.assert_awaited_with("attachment", True)
+    assert allowed.outcome.option_id == "always"
+
+
 async def test_only_current_web_search_can_receive_one_time_approval():
     client = Client(True, None)
     approve = AsyncMock(return_value=True)
@@ -73,7 +88,11 @@ async def test_only_current_web_search_can_receive_one_time_approval():
     client.callbacks["a"] = _Turn(Mock(), Mock(), approve, "test", None)
     accepted = await client.request_permission(options, "a", start("web"))
     assert accepted.outcome.outcome == "selected"
-    for other in (start("local", name="shell"), start("reader", "execute")):
+    for other in (
+        start("local", name="shell"),
+        start("reader", "execute"),
+        start("spoof", rawInput={"server": "other", "tool": "web_search"}),
+    ):
         denied = await client.request_permission(options, "a", other)
         assert denied.outcome.outcome == "cancelled"
     approve.assert_awaited_once()

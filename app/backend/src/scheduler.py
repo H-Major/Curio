@@ -174,11 +174,12 @@ class Scheduler:
             "updated_at": r["updated_at"],
         }
 
-    def status(self, r):
+    def status(self, r, *, resolved=None):
         s = self.snapshot(r)
         self.emit(
             dict(
                 type="run.status",
+                **({"resolved_approval_id": resolved} if resolved else {}),
                 **{
                     k: s[k]
                     for k in (
@@ -241,24 +242,30 @@ class Scheduler:
         r["partial_text"] = text
         self.emit(dict(type="run.replace", text=text, **self.tick(r)))
 
-    async def approve(self, r):
+    async def approve(self, r, capability="search", persistent=False):
         i, b = r["id"], r["branch_id"]
         if (
-            not r["search_enabled"]
+            (capability == "search" and not r["search_enabled"])
             or self.runs.get(i) is not r
             or not self.live(i)
             or i in self.pending
             or r["status"] != "running"
-            or not any(b in ids for ids in self.listeners.values())
+            or r.get("cancelled_by_user")
         ):
             return False
+        if self.tickets[i].approval_mode == "auto" and not persistent:
+            return True
         timeout = self.cfg.approval_timeout
         expires = datetime.now(UTC) + timedelta(seconds=timeout)
         info = {
             "approval_id": uid(),
             "run_id": i,
             "branch_id": b,
-            "capability": "search",
+            "capability": capability,
+            "persistent": persistent,
+            "description": "允许后，Harness 可能记住该选择，今后不再询问。"
+            if persistent
+            else None,
             "expires_at": expires.isoformat(),
         }
         future = asyncio.get_running_loop().create_future()
@@ -278,14 +285,7 @@ class Scheduler:
             self.pending.pop(i, None)
             if i in self.runs and r["status"] == "running":
                 self.tick(r)
-                self.status(r)
-
-    def disconnect(self):
-        for info, future in self.pending.values():
-            if not future.done() and not any(
-                info["branch_id"] in ids for ids in self.listeners.values()
-            ):
-                future.set_result(False)
+                self.status(r, resolved=info["approval_id"])
 
     def reply(self, i, decision):
         self.check_actor()
@@ -306,7 +306,9 @@ class Scheduler:
                     "PERMISSION_DENIED",
                     403,
                 )
-                future.set_result(decision == "allow_once")
+                expected = "allow_always" if info["persistent"] else "allow_once"
+                require(decision in ("deny", expected), "PERMISSION_DENIED", 403)
+                future.set_result(decision == expected)
                 return {"approval_id": i, "decision": decision, "resolved_at": now()}
         if not known:
             raise Fault("NOT_FOUND", 404)
@@ -1032,7 +1034,7 @@ class Scheduler:
                     if self.live(r["id"])
                     else None
                 ),
-                lambda: self.approve(r),
+                lambda *args: self.approve(r, *args),
                 images=images,
                 activity=activity,
                 **(
@@ -1263,7 +1265,6 @@ class Scheduler:
             self.on_revoke(branches=branches)
         for ids in self.listeners.values():
             ids.difference_update(branches)
-        self.disconnect()
         for upload in upload_ids:
             self.store.cancel_upload(upload)
         tasks = []

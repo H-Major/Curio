@@ -348,6 +348,7 @@ class PendingApproval(Contract):
     run_id: str
     branch_id: str
     capability: str
+    persistent: bool = False
     description: str | None = None
     expires_at: str
 
@@ -804,12 +805,12 @@ class CancelRunRequest(Contract):
 
 
 class ApprovalReplyRequest(Contract):
-    decision: Literal["allow_once", "deny"]
+    decision: Literal["allow_once", "allow_always", "deny"]
 
 
 class ApprovalReplyResponse(Contract):
     approval_id: str
-    decision: Literal["allow_once", "deny"]
+    decision: Literal["allow_once", "allow_always", "deny"]
     resolved_at: str
 
 
@@ -827,7 +828,11 @@ class HarnessUpdate(Contract):
     hidden_models: list[str] = Field(default_factory=list)
 
 
+ApprovalMode = Literal["auto", "manual"]
+
+
 class PersonalSettingsV2(Contract):
+    approval_mode: ApprovalMode = "auto"
     voice_input: bool | None = None
     preferences_version: Literal[2]
     settings_revision: int = Field(ge=1)
@@ -843,6 +848,7 @@ class PersonalSettingsV2(Contract):
 
 
 class PersonalPatchV2(Contract):
+    approval_mode: ApprovalMode = "auto"
     voice_input: bool | None = None
     search_enabled: bool = True
     response_verbosity: ResponseVerbosity = "balanced"
@@ -1099,6 +1105,9 @@ class WsRunReplaceEvent(Contract):
 
 
 class WsRunStatusEvent(Contract):
+    resolved_approval_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     can_cancel: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
@@ -1120,8 +1129,14 @@ class WsApprovalRequestedEvent(Contract):
     seq: int
     approval_id: str
     capability: str
+    persistent: bool = False
     description: str | None = None
     expires_at: str
+
+
+class WsApprovalModeChangedEvent(Contract):
+    type: Literal["approval_mode.changed"]
+    settings_revision: int
 
 
 class WsCapabilitiesChangedEvent(Contract):
@@ -1163,6 +1178,7 @@ server_events = TypeAdapter(
         | WsApprovalRequestedEvent
         | WsTreeChangedEvent
         | WsCatalogChangedEvent
+        | WsApprovalModeChangedEvent
         | WsCapabilitiesChangedEvent
         | WsUsageUpdatedEvent,
         Field(discriminator="type"),

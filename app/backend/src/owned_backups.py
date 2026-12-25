@@ -24,6 +24,7 @@ from maintenance import (
     _safe_no_symlinks,
     _safe_node,
     inspect_sqlite,
+    preferences,
 )
 from owned_library import prepare_backup, prepare_library, verify_owner
 from private_files import is_link, write_private
@@ -255,8 +256,12 @@ class OwnedBackups:
                 "旧备份偏好转换，无法还原旧目录的连接数 %d",
                 report["unresolved_connections"],
             )
+        # A personal restore must not replace the current approval policy.
+        with connection(self.b.path) as current:
+            mode = preferences(current)["approval_mode"]
         with connection(new_db, write=True) as d:
             recover(d)
+            preferences(d, {"approval_mode": mode})
         _check(verify_owner(new_db, self.owner) == prepared["library_id"])
         inspect_sqlite(new_db, True, owner_id=self.owner)
         _flush(new_db)

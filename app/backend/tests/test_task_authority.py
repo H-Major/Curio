@@ -401,14 +401,53 @@ async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
         await asyncio.wait_for(task, 5)
 
 
+async def test_approval_choice_is_frozen_before_queue_and_scoped_to_request(pair, monkeypatch):
+    _, user = pair
+    entered, release = pause(user, monkeypatch)
+    user.provider.approval = True
+    await user.ask("first")
+    await until(entered.is_set)
+    queued = await user.ask("queued")
+    await user.db.call(preferences, {"approval_mode": "manual"})
+    release.set()
+    await until(lambda: not user.jobs.jobs)
+    assert (await user.row(queued))["status"] == "completed"
+    assert not any(event["type"] == "approval.requested" for event in user.events)
+
+
+async def test_persistent_permission_needs_explicit_consent_even_in_auto(pair, monkeypatch):
+    _, user = pair
+    await user.db.call(preferences, {"search_enabled": False})
+    async def generate(sid, model, effort, prompt, delta, usage, approve, **kwargs):
+        assert not await approve("search", False)
+        assert await approve("attachment", False)
+        assert await approve("attachment", True)
+        delta("ok")
+    monkeypatch.setattr(user.provider, "generate", generate)
+    result = await user.ask()
+    await until(lambda: bool(user.jobs.pending))
+    info, _ = user.jobs.pending[result["run_id"]]
+    assert info["persistent"] and info["capability"] == "attachment"
+    with user.request():
+        with pytest.raises(Fault, match="PERMISSION_DENIED"):
+            user.jobs.reply(info["approval_id"], "allow_once")
+        user.jobs.reply(info["approval_id"], "allow_always")
+    await until(lambda: not user.jobs.jobs)
+    assert (await user.row(result))["status"] == "completed"
+    assert any(event.get("resolved_approval_id") == info["approval_id"] for event in user.events)
+
+
 async def test_approval_scoped_to_current_user_and_stale_approval_rejected(pair):
     admin, user = pair
+    await user.db.call(preferences, {"approval_mode": "manual"})
     user.provider.approval = True
     user.jobs.listeners[asyncio.Queue()] = set()
     result = await user.ask()
     next(iter(user.jobs.listeners.values())).add(result["branch_id"])
     await until(lambda: bool(user.jobs.pending))
     approval = user.jobs.pending[result["run_id"]][0]["approval_id"]
+    await user.db.call(preferences, {"approval_mode": "auto"})
+    assert user.jobs.pending[result["run_id"]][0]["approval_id"] == approval
     with admin.request():
         with pytest.raises(Fault, match="NOT_FOUND"):
             admin.jobs.reply(approval, "allow_once")
@@ -553,6 +592,7 @@ async def test_title_rechecks_revocation_even_if_provider_ignores_cancellation(
 
 async def test_pending_approval_cannot_restart_after_access_reopens(pair):
     admin, user = pair
+    await user.db.call(preferences, {"approval_mode": "manual"})
     user.provider.approval = True
     user.jobs.listeners[asyncio.Queue()] = set()
     result = await user.ask()

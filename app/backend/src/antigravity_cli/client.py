@@ -9,13 +9,13 @@ import acp
 from acp.schema import (
     ClientCapabilities,
     McpServerStdio,
-    RequestPermissionResponse,
     TextContentBlock,
 )
 
 from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins import agent as native_agent
+from harness_plugins import permissions
 from harness_plugins.catalog import choices as native_choices
 from harness_plugins.protocol import finish_reason, prompt_reason
 from tool_activity import ToolActivity
@@ -302,37 +302,34 @@ class Client:
 
     async def request_permission(self, options, session_id, tool_call, **kwargs):
         item = tool_call.model_dump(mode="json", by_alias=True)
-        once = next((o for o in options if o.kind == "allow_once"), None)
         turn = self.callbacks
-        if (
-            turn
-            and session_id == self.sid
-            and self.alive
-            and once
-            and not item.get("locations")
-        ):
-            permitted = (
-                bool(self.runtime.reader and allowed_read(item))
-                or allowed_operation(item, self.operations)
-                or self.checklist
+        if turn and session_id == self.sid and self.alive and not item.get("locations"):
+            capability = None
+            if self.runtime.reader and allowed_read(item):
+                capability = "attachment"
+            elif allowed_operation(item, self.operations):
+                capability = item["rawInput"]["ToolName"]
+            elif (
+                self.checklist
                 and item.get("name") == STEPS
                 and native_agent.checklist(item.get("rawInput"), "steps", "title")
-            )
-            if (
+            ):
+                capability = "checklist"
+            elif (
                 self.runtime.search
                 and item.get("name") == SEARCH
                 and item.get("kind") == "search"
             ):
-                permitted = await turn[2]()
-            if permitted and self.callbacks is turn and self.alive:
-                return RequestPermissionResponse.model_validate(
-                    {"outcome": {"outcome": "selected", "optionId": once.option_id}}
+                capability = "search"
+            if capability:
+                key = await permissions.select(
+                    options, capability, getattr(self.runtime, "turn", None), turn[2]
                 )
+                if key and self.callbacks is turn and self.alive:
+                    return permissions.response(key)
         if not self.program:
             await self.interrupt(Fault("PERMISSION_DENIED", 403))
-        return RequestPermissionResponse.model_validate(
-            {"outcome": {"outcome": "cancelled"}}
-        )
+        return permissions.response()
 
     async def session_update(self, session_id, update, **kwargs):
         if self.sid and session_id != self.sid:

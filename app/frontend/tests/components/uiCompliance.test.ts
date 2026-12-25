@@ -354,6 +354,25 @@ describe('工作区导航和审批', () => {
     }
   });
 
+  it('ApprovalCard only sends explicit persistent consent for a persistent request', async () => {
+    const card = mount(ApprovalCard, {
+      props: {
+        approval: {
+          approval_id: 'long',
+          run_id: 'run-1',
+          branch_id: 'b-1',
+          capability: 'attachment',
+          persistent: true,
+          expires_at: new Date(Date.now() + 30_000).toISOString(),
+        },
+      },
+    });
+    const grant = card.findAll('button').find((button) => button.text() === '始终允许')!;
+    await grant.trigger('click');
+    expect(card.emitted('reply')).toEqual([['allow_always']]);
+    card.unmount();
+  });
+
   it('ApprovalCard disables decision buttons when approval expires', () => {
     const expiredWrapper = mount(ApprovalCard, {
       props: {

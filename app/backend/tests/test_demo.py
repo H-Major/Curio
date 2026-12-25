@@ -119,6 +119,13 @@ def test_shared_link(site):
         == ok(call(b, two, "GET", "/projects"))["library_id"]
         != ok(admin("/projects"))["library_id"]
     )
+    headers = {"X-Harness-Contract": "2", "X-Library-Id": lib}
+    first = ok(call(a, one, "GET", "/settings", **headers))
+    saved = ok(call(a, one, "PATCH", "/settings", {"approval_mode": "manual"},
+                    version=first["settings_revision"], **headers))
+    assert saved["approval_mode"] == "manual"
+    assert ok(call(a, one, "GET", "/settings", **headers))["approval_mode"] == "manual"
+    assert ok(call(b, two, "GET", "/settings", **headers))["approval_mode"] == "auto"
     for value in (True, False):
         ok(admin("/admin/policy", "PATCH", {"user_access_enabled": value}))
         assert bootstrap(b)["user"] == two["user"]

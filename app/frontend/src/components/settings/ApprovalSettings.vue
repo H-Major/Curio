@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { Check } from 'lucide-vue-next';
+import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
+import { useSettingsStore } from '@/stores/settings';
+import type { ApprovalMode } from '@/types/api';
+import SettingRow from './SettingRow.vue';
+
+defineProps<{ demo: boolean }>();
+const settings = useSettingsStore();
+const selected = computed(() => settings.globalSettings.approval_mode ?? 'auto');
+const confirming = ref(false);
+const saving = ref<ApprovalMode>();
+const checked = computed(() => (confirming.value ? 'auto' : (saving.value ?? selected.value)));
+const error = ref('');
+const options = [
+  { id: 'auto', label: '自动审批', detail: '允许直接操作，剩余的单次请求由 Curio 批准。' },
+  { id: 'manual', label: '手动审批', detail: 'Harness 每次请求权限时，都由你确认。' },
+] as const;
+
+function choose(mode: ApprovalMode) {
+  if (mode === selected.value) return;
+  if (mode === 'auto') confirming.value = true;
+  else void save(mode);
+}
+
+async function save(mode: ApprovalMode) {
+  saving.value = mode;
+  confirming.value = false;
+  error.value = '';
+  try {
+    await settings.savePreferences({ approval_mode: mode });
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '未能保存工具权限，请重新选择。';
+  } finally {
+    saving.value = undefined;
+  }
+}
+</script>
+
+<template>
+  <SettingRow
+    label="工具权限"
+    wide
+    :description="
+      demo ? '所有 Harness 共用，仅限本次体验登录。' : '所有 Harness 共用，同一账号跨设备同步。'
+    "
+  >
+    <div
+      role="radiogroup"
+      aria-label="工具权限"
+      class="grid grid-cols-[repeat(auto-fit,minmax(min(165px,100%),1fr))] gap-2"
+    >
+      <label
+        v-for="option in options"
+        :key="option.id"
+        class="relative flex cursor-pointer flex-col gap-1 rounded-[var(--radius-md)] border px-3 py-2 focus-within:ring-2 focus-within:ring-[var(--accent-primary)] has-disabled:cursor-wait"
+        :class="
+          checked === option.id
+            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+            : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+        "
+      >
+        <input
+          type="radio"
+          name="approval-mode"
+          class="sr-only"
+          :aria-label="option.label"
+          :value="option.id"
+          :checked="checked === option.id"
+          :disabled="!settings.accountSettings || settings.isSavingSettings"
+          @change="choose(option.id)"
+        />
+        <span class="flex items-center justify-between text-xs font-semibold">
+          {{ option.label }}
+          <Check v-if="checked === option.id" :size="14" aria-hidden="true" />
+        </span>
+        <span class="text-[11px] leading-snug text-[var(--text-muted)]">{{ option.detail }}</span>
+      </label>
+    </div>
+    <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
+      从下一次发送起生效。自动审批可能直接运行命令或修改文件，长期授权仍需确认。
+    </p>
+    <p v-if="error" role="alert" class="text-xs text-[var(--status-danger)]">{{ error }}</p>
+  </SettingRow>
+  <ConfirmDialog
+    v-model:open="confirming"
+    title="开启自动审批？"
+    description="所有 Harness 都可以在已有权限内直接执行操作。绑定工作目录的项目可能改动真实文件。"
+    confirm-label="开启自动审批"
+    focus-cancel
+    @confirm="save('auto')"
+  />
+</template>

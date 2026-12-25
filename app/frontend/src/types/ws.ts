@@ -49,6 +49,7 @@ export interface WsRunDeltaEvent {
 }
 
 export interface WsRunStatusEvent {
+  resolved_approval_id?: string;
   tool_activity?: 'search' | 'attachment' | null;
   type: 'run.status';
   can_cancel?: boolean;
@@ -63,6 +64,7 @@ export interface WsRunStatusEvent {
 }
 
 export interface WsApprovalRequestedEvent {
+  persistent?: boolean;
   type: 'approval.requested';
   can_approve?: boolean;
   branch_id: string;
@@ -100,6 +102,7 @@ export interface WsCatalogChangedEvent {
   tree_ids: string[];
 }
 export type WsServerEvent =
+  | { type: 'approval_mode.changed'; settings_revision: number }
   | { type: 'capabilities.changed' }
   | WsCatalogChangedEvent
   | WsSubscribedEvent

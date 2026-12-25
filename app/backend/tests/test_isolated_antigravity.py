@@ -731,7 +731,8 @@ async def test_gemini_binds_actually_observed_tool_ids_arguments_and_search(tmp_
         track.accept(rows, turn)
 
 
-async def test_native_runtime_mcp_permissions(program, monkeypatch):
+@pytest.mark.parametrize("mode", ["auto", "manual"])
+async def test_native_runtime_mcp_permissions(program, monkeypatch, mode):
     from reviewed_program import controlled
 
     ctx = operation(program)
@@ -793,7 +794,10 @@ async def test_native_runtime_mcp_permissions(program, monkeypatch):
     models = (await adapter.inspect(ctx, "synthetic")).models
     assert models
     model = models[0]
-    assert await controlled(ctx, "synthetic", model) == "reply"
+    grant = AsyncMock(return_value=True)
+    assert await controlled(ctx, "synthetic", model, approval_mode=mode, approve=grant) == "reply"
+    for args, _ in grant.await_args_list:
+        assert args in (("execute_code", False), ("checklist", False))
     assert len(calls) == 3 and "2853" in str(calls[-1][-1])
 
 

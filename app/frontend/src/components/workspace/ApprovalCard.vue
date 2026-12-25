@@ -11,9 +11,15 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  reply: [decision: 'allow_once' | 'deny'];
+  reply: [decision: 'allow_once' | 'allow_always' | 'deny'];
 }>();
 
+const capabilityLabels: Record<string, string> = {
+  search: '联网搜索', web_search: '联网搜索', attachment: '读取附件',
+  execute_code: '运行代码', delegate_task: '分派子任务', checklist: '更新任务清单',
+  read: '读取文件', write: '写入文件', edit: '修改文件', apply_patch: '应用修改',
+  glob: '查找文件', grep: '搜索文件内容',
+};
 const nowMs = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -55,7 +61,7 @@ onBeforeUnmount(() => {
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-              AI 请求执行操作：{{ approval.capability }}
+              {{ capabilityLabels[approval.capability] ?? approval.capability }}
             </h3>
             <span
               class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
@@ -73,7 +79,7 @@ onBeforeUnmount(() => {
           <p class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
             {{
               approval.description ||
-              '为了安全，此类操作每次都需要你手动确认；超时或断网会自动拒绝。'
+              '是否允许本次操作？超时后将自动拒绝。'
             }}
           </p>
         </div>
@@ -92,9 +98,9 @@ onBeforeUnmount(() => {
           variant="default"
           size="sm"
           :disabled="readonly || isExpired || submitting"
-          @click="emit('reply', 'allow_once')"
+          @click="emit('reply', approval.persistent ? 'allow_always' : 'allow_once')"
         >
-          仅本次允许
+          {{ approval.persistent ? '始终允许' : '仅本次允许' }}
         </Button>
       </div>
     </div>

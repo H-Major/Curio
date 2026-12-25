@@ -33,7 +33,7 @@ def reviewed(harness: str, entry: Path, *, node=None, acp=None) -> Program:
     return candidate
 
 
-async def controlled(ctx, secret, model):
+async def controlled(ctx, secret, model, *, approval_mode=None, approve=None):
     """Exercise a reviewed binary and real operation bridge without a live account."""
     from dataclasses import replace
 
@@ -76,7 +76,8 @@ async def controlled(ctx, secret, model):
         "parent-only",
         output.append,
         lambda *_: None,
-        None,
+        approve,
+        approval_mode=approval_mode,
         target=target,
     )
     original = ctx.program

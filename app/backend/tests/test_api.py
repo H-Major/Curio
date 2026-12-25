@@ -394,6 +394,37 @@ def subscribe(ws, b):
     assert ws.receive_json() == {"type": "subscribed", "branch_ids": [b]}
 
 
+def test_auto_approval_without_subscriber(ui):
+    assert ui.get("settings")["approval_mode"] == "auto"
+    assert ui.patch_settings({"approval_mode": "default"}).status_code == 422
+    ui.agent.approval = True
+    run = ui.submit(ui.root(), "Q")["run_id"]
+    assert ui.wait("runs/" + run)["status"] == "completed"
+
+
+def test_approval_change_notifies_other_pages_and_reconnect_keeps_request(ui):
+    with ui.socket() as ws:
+        saved = ui.patch_settings({"approval_mode": "manual"}).json()
+        assert ws.receive_json() == {
+            "type": "approval_mode.changed",
+            "settings_revision": saved["settings_revision"],
+        }
+    ui.cfg.approval_timeout = 3
+    ui.agent.approval = True
+    run = ui.submit(ui.root(), "Q")["run_id"]
+    for _ in range(100):
+        pending = ui.get("runs/" + run)["pending_approval"]
+        if pending:
+            break
+        time.sleep(0.005)
+    assert pending and pending["capability"] == "search"
+    with ui.socket() as ws:
+        subscribe(ws, pending["branch_id"])
+        assert ui.get("runs/" + run)["pending_approval"] == pending
+        ui.post("approvals/" + pending["approval_id"] + "/reply", {"decision": "allow_once"}, 200)
+    assert ui.wait("runs/" + run)["status"] == "completed"
+
+
 def test_websocket_snapshot_and_quota(ui):
     a, b = ui.root(), ui.root()
     ui.agent.delay = 0.05
@@ -433,6 +464,7 @@ def test_websocket_snapshot_and_quota(ui):
 @pytest.mark.parametrize("decision", ["allow_once", "deny", "disconnect", "timeout"])
 def test_approval(ui, decision):
     a = ui.root()
+    ui.patch_settings({"approval_mode": "manual"}).raise_for_status()
     ui.agent.approval = True
     with ui.socket() as ws:
         subscribe(ws, a)

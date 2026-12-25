@@ -163,7 +163,8 @@ describe('communication layer, mock server, and 6-domain stores', () => {
     runStore.initWs();
     runStore.setBranchRefreshHook((bid) => branchStore.refreshBranchIfLoaded(bid));
 
-    // 已有授权附件时，搜索仍按原有规则申请审批。
+    await settingsStore.savePreferences({ approval_mode: 'manual' });
+    // 已有授权附件时，搜索仍需单独批准。
     await treeStore.loadTree('tree-recursion');
     treeStore.activate('tree-recursion');
     await branchStore.loadBranch('b-root');

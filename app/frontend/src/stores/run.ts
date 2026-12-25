@@ -225,6 +225,7 @@ export const useRunStore = defineStore('run', () => {
         seq: event.seq,
         pending_approval: {
           can_approve: event.can_approve,
+          persistent: event.persistent,
           approval_id: event.approval_id,
           run_id: event.run_id,
           branch_id: event.branch_id,
@@ -255,7 +256,11 @@ export const useRunStore = defineStore('run', () => {
         tool_activity: event.tool_activity,
         completed_version_id: event.completed_version_id ?? existing.completed_version_id,
         error: event.error ?? existing.error,
-        pending_approval: isUnfinishedStatus(effectiveVisible) ? existing.pending_approval : null,
+        pending_approval:
+          isUnfinishedStatus(effectiveVisible) &&
+          existing.pending_approval?.approval_id !== event.resolved_approval_id
+            ? existing.pending_approval
+            : null,
         updated_at: new Date().toISOString(),
       };
       runsById.value[event.run_id] = updated;
@@ -411,6 +416,12 @@ export const useRunStore = defineStore('run', () => {
     const treeStore = useTreeStore();
     const usageStore = useUsageStore();
 
+    if (event.type === 'approval_mode.changed') {
+      const settings = useSettingsStore();
+      if ((settings.accountSettings?.settings_revision ?? 0) < event.settings_revision)
+        void settings.refreshSettings().catch(() => {});
+      return;
+    }
     if (event.type === 'capabilities.changed') {
       void useSettingsStore()
         .refreshCapabilities()
@@ -497,6 +508,7 @@ export const useRunStore = defineStore('run', () => {
           for (const id of subscribedBranchSet) syncingBranches.value.add(id);
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
           useUsageStore().reconnect();
+          void useSettingsStore().refreshSettings().catch(() => {});
           void useSettingsStore()
             .refreshCapabilities()
             .catch(() => {});
@@ -640,7 +652,7 @@ export const useRunStore = defineStore('run', () => {
   async function replyApproval(
     approvalId: string,
     runId: string,
-    decision: 'allow_once' | 'deny',
+    decision: 'allow_once' | 'allow_always' | 'deny',
   ): Promise<void> {
     const epoch = lastReset;
     if (!device.live()) return;

@@ -31,6 +31,7 @@ uv run --frozen --project app/backend python .agents/skills/curio-harness-adapte
 | 请求或数据会去哪里，断开后还有什么权限 | [进程、账号与网络隔离](references/isolation.md) |
 | 首字、流事件、超时、取消、上下文与计费 | [问答与终态](references/runtime.md) |
 | 附件、搜索、计算、分派与续轮 | [工具与回执](references/tools.md) |
+| 工具权限请求、审批卡片与原生交互 | [追踪一次审批](references/tools.md#追踪一次审批) |
 | 选择检查、真实 CLI 演练、报告缺口 | [按改动验证](references/testing.md) |
 | 出现异常，想查相似案例 | [按症状排障](references/lessons.md) |
 

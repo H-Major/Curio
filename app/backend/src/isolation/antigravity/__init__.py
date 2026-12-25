@@ -11,6 +11,7 @@ from antigravity_cli.runtime import policy
 from antigravity_cli.verification import question
 from db import Fault, require, uid
 from harness_plugins import activity as clock
+from harness_plugins.antigravity import permission_flags
 from harness_plugins.antigravity.quota import quota_windows
 from harness_plugins.catalog import effort_fields
 from personal_connections import Result, Verification
@@ -115,6 +116,10 @@ class Runtime:
         self.ctx.authorize()
         plan = image(self.ctx.program)
         plan.command.extend(args)
+        if self.turn:
+            plan.command.extend(
+                permission_flags(self.ctx.program, self.turn.approval_mode)
+            )
         settings = policy(not self.oauth, bool(self.reader or self.operations))
         settings.pop("agentMode", None)
         plan.files[google.private("settings.json")] = encode(settings)

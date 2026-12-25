@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from hashlib import sha256
 
 from contracts import PersonalSettingsV2
 from db import require
@@ -120,6 +121,33 @@ def stored_settings(d, patch=None):
     return current
 
 
+def demo_key(who):
+    return "manual-approval:" + sha256(who.session_id.encode()).hexdigest()
+
+
+def approval_mode(d, who, prefs=None):
+    if who.role == "demo":
+        manual = d.value("SELECT 1 FROM settings WHERE key=?", demo_key(who))
+        return "manual" if manual else "auto"
+    return (prefs or stored_settings(d))["approval_mode"]
+
+
+def set_demo_mode(d, who, mode, now, expires):
+    # Only a marker for this login. The auth layer checks actual expiry/revocation.
+    d.execute(
+        "DELETE FROM settings WHERE key GLOB 'manual-approval:*' AND CAST(value_json AS REAL)<=?",
+        now,
+    )
+    if mode == "manual":
+        d.execute(
+            "INSERT OR REPLACE INTO settings VALUES (?,?)",
+            demo_key(who),
+            json.dumps(expires),
+        )
+    else:
+        d.execute("DELETE FROM settings WHERE key=?", demo_key(who))
+
+
 def public(data, ids):
     items = data["harness_preferences"]
     return dict(data, harness_preferences={h: items.get(h, EMPTY) for h in ids})
@@ -146,6 +174,7 @@ def merge(jobs, current, patch):
     values = deepcopy(current)
     items = values["harness_preferences"]
     for key in (
+        "approval_mode",
         "voice_input",
         "search_enabled",
         "response_verbosity",

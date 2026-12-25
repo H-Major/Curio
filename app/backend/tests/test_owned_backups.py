@@ -75,7 +75,11 @@ async def test_owned_backup_cleans_private_data_without_changing_live_preference
         assert d.value("select count(*) from settings") == 3
     db = Database(b.cfg)
     try:
+        from maintenance import preferences
+
+        await db.call(preferences, {"approval_mode": "manual"})
         await b.restore(db, op["id"], recover)
+        assert (await db.read(preferences))["approval_mode"] == "manual"
         assert await db.read(lambda d: d.value("select count(*) from settings")) == 1
         assert (
             await db.read(lambda d: d.value("select provider_session_id from sessions"))

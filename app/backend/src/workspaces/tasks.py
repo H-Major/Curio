@@ -18,6 +18,7 @@ import db
 from acp_proxy.history import Attempt
 from acp_proxy.history import scope as position_scope
 from db import Fault, require
+from harness_plugins.preferences import approval_mode
 from identity.common import Revocation
 from identity.security import RateLimit
 from personal_credentials import Vault, VaultError
@@ -448,7 +449,10 @@ class TaskAuthority:
                 ]
             else:
                 snapshots = [asdict(x) for x in targets]
-            data.update(asdict(grant), targets=snapshots)
+            ticket.approval_mode = approval_mode(d, who)
+            data.update(
+                asdict(grant), targets=snapshots, approval_mode=ticket.approval_mode
+            )
             ticket.snapshot = json.dumps(data)
             d.update("requests", req["id"], execution_json=ticket.snapshot)
             return ticket
@@ -547,6 +551,7 @@ class Ticket:
         # A one-shot configuration query has normal answer capabilities but
         # no conversation row, draft or output to persist on revocation.
         self.ephemeral = ephemeral
+        self.approval_mode: str | None = None
         self.authority = authority
         self.jobs = jobs
         self.grant = grant

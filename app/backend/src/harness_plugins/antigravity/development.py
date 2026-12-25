@@ -5,12 +5,14 @@ from pathlib import Path
 
 from harness_plugins.delivery import Delivery
 
+from . import permission_flags
+
 
 def prepare(plan):
     from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
 
     plan.delivery = Commands()
-    plan.command += ["acp"]
+    plan.command += ["acp", *permission_flags(plan.program, plan.approval_mode)]
     if not plan.binding:
         plan.identity_files = [Path.home() / CLI_DIR / name for name in GOOGLE_FILES]
         return

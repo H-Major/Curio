@@ -35,6 +35,7 @@ class Turn:
     target: Any = None
     results: dict[str, str] = field(default_factory=dict)
     private: bool = False
+    approval_mode: str | None = None
     operations: Any = None
     native: Any = None
     feedback: Feedback = field(default_factory=Feedback)

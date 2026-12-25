@@ -106,6 +106,7 @@ def test_live_regen_and_history(ui):
     ui.ask(b, "B")
     ui.ask(b, "C")
     original = preview(ui, b)
+    ui.patch_settings({"approval_mode": "manual"}).raise_for_status()
     ui.agent.approval = True
     ui.agent.response = "新  答案"
     with ui.socket() as ws:
@@ -156,6 +157,7 @@ def test_partial_and_retry(ui, failure, status):
     turn = preview(ui, b)["latest_turn"]
     assert turn["visible_status"] == status and turn["answer"]["text"] == snap["text"]
     ui.agent.failure = None
+    ui.patch_settings({"approval_mode": "manual"}).raise_for_status()
     ui.agent.approval = True
     with ui.socket() as ws:
         subscribe(ws, b)

@@ -432,6 +432,7 @@ export type AnchorRecord = AnchorInput & {
 export type SelectionAnchorRecord = AnchorRecord & SelectionAnchor;
 
 export interface PendingApproval {
+  persistent?: boolean;
   can_approve?: boolean;
   approval_id: string;
   run_id: string;
@@ -728,12 +729,12 @@ export interface CancelRunRequest {
 }
 
 export interface ApprovalReplyRequest {
-  decision: 'allow_once' | 'deny';
+  decision: 'allow_once' | 'allow_always' | 'deny';
 }
 
 export interface ApprovalReplyResponse {
   approval_id: string;
-  decision: 'allow_once' | 'deny';
+  decision: 'allow_once' | 'allow_always' | 'deny';
   resolved_at: string;
 }
 
@@ -764,7 +765,9 @@ export interface TitleConfig {
 
 export interface ModelChoice { model: string; effort: string | null }
 export interface AccountPreference { default: ModelChoice | null; hidden_models: string[] }
+export type ApprovalMode = 'auto' | 'manual';
 export interface AccountSettings {
+  approval_mode?: ApprovalMode;
   voice_input?: boolean | null;
   first_use_confirmed: boolean;
   search_enabled: boolean;
@@ -779,7 +782,7 @@ export interface AccountSettings {
   configuration_model?: TitleConfig | null;
 }
 export type PersonalPatch = Partial<Pick<AccountSettings,
-  'voice_input' | 'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary' | 'configuration_model'>> & {
+  'approval_mode' | 'voice_input' | 'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary' | 'configuration_model'>> & {
     harness_preferences?: Record<string, Partial<AccountPreference>>;
     confirm_selection?: ModelChoice & { harness_id: string };
   };
