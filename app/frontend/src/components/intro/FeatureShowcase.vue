@@ -7,6 +7,8 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsLeft,
+  Copy,
+  Ellipsis,
   FileCode2,
   Files,
   Folder,
@@ -15,6 +17,7 @@ import {
   FolderPlus,
   FolderTree,
   GitBranch,
+  GitBranchPlus,
   Mic,
   Plus,
   RefreshCw,
@@ -90,10 +93,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             <strong class="font-medium text-white">灵活改绑与并行分支：</strong>
             可随时更换或解除绑定，历史与草稿保留每轮实际目录；多分支默认共享目录，也可通过独立工作树并行开发。
           </li>
-          <li>
-            <strong class="font-medium text-white">执行详情与就地交互：</strong>
-            回答下方可按需展开「执行详情」查看命令输出（展开自动滚到底部，上翻保留阅读位置，断线重连自动续传）；Harness 需要补充输入或选择时直接就地作答，多设备同步结果。
-          </li>
         </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
@@ -103,37 +102,37 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 
       <div class="showcase-panel directory-stage" aria-hidden="true">
         <div class="directory-card">
-          <div class="flex items-start justify-between gap-3 border-b border-[var(--border-default)] px-4 py-3">
+          <div class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5">
             <div>
-              <p class="text-sm font-semibold text-[var(--text-primary)]">选择工作目录</p>
-              <p class="mt-0.5 text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
+              <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
+              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
             </div>
-            <X :size="15" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+            <X :size="14" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
           </div>
 
-          <div class="space-y-2.5 p-3.5">
-            <div class="flex items-center gap-1.5 text-[var(--text-secondary)]">
-              <span class="grid size-7 shrink-0 place-items-center rounded-md hover:bg-[var(--bg-subtle)]">
-                <ArrowUp :size="14" />
+          <div class="space-y-2 p-3">
+            <div class="flex items-center gap-1 text-[var(--text-secondary)]">
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <ArrowUp :size="13" />
               </span>
               <span
-                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)]"
+                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
               >
                 /home/dev/projects
               </span>
-              <span class="grid size-7 shrink-0 place-items-center rounded-md">
-                <ArrowRight :size="14" />
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <ArrowRight :size="13" />
               </span>
-              <span class="grid size-7 shrink-0 place-items-center rounded-md">
-                <FolderPlus :size="14" />
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <FolderPlus :size="13" />
               </span>
             </div>
 
-            <ul class="space-y-1 text-xs">
+            <ul class="space-y-0.5 text-xs">
               <li
                 v-for="dir in sampleDirectories"
                 :key="dir.name"
-                class="flex items-center gap-2 rounded-md px-2.5 py-2"
+                class="flex items-center gap-2 rounded-md px-2 py-1.5"
                 :class="
                   dir.active
                     ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
@@ -141,82 +140,138 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 "
               >
                 <Folder
-                  :size="15"
+                  :size="14"
                   class="shrink-0"
                   :class="dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'"
                 />
                 <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
                 <Check
                   v-if="dir.active"
-                  :size="14"
+                  :size="13"
                   class="shrink-0 text-[var(--accent-primary)]"
                 />
               </li>
             </ul>
           </div>
 
-          <div class="flex items-center justify-between gap-2 border-t border-[var(--border-default)] px-4 py-2.5 text-[11px]">
-            <span class="truncate text-[var(--text-muted)]">仅读取当前层，不上传源码</span>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <span class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]">
-                取消
-              </span>
-              <span
-                class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 font-medium text-[var(--accent-primary-foreground)]"
-              >
-                <Check :size="11" />选择此目录
-              </span>
-            </div>
+          <div class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]">
+            <span class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]">
+              取消
+            </span>
+            <span
+              class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 font-medium text-[var(--accent-primary-foreground)]"
+            >
+              <Check :size="11" />选择此目录
+            </span>
           </div>
         </div>
 
-        <div class="mt-3 flex items-center justify-center">
+        <div class="mt-2.5 flex items-center justify-center">
           <span
-            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-3 py-1 font-mono text-[11px] text-zinc-300"
+            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
           >
-            <FolderCode :size="13" class="shrink-0 text-[var(--accent-primary)]" />
+            <FolderCode :size="12" class="shrink-0 text-[var(--accent-primary)]" />
             <span class="truncate">~/projects/search-ui</span>
           </span>
         </div>
+      </div>
+    </article>
 
-        <div class="run-details-card mt-3">
-          <div class="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-            <Terminal :size="13" class="shrink-0" />
-            <span class="font-medium text-[var(--text-primary)]">执行详情</span>
-            <ChevronDown :size="13" class="shrink-0 text-[var(--text-muted)]" />
-          </div>
-          <div
-            class="mt-2 rounded-lg bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]"
-          >
-            <p>$ pnpm test search</p>
-            <p class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</p>
-            <p class="text-[var(--text-muted)]">退出码 0</p>
-          </div>
-          <div
-            class="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px]"
-          >
-            <p class="text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
-            <div class="mt-2 flex flex-wrap gap-1.5">
-              <span
-                class="rounded-md border border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] px-2 py-0.5 text-[var(--accent-primary)]"
-              >
-                补充并复测
-              </span>
-              <span
-                class="rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[var(--text-secondary)]"
-              >
-                保持现状
-              </span>
+    <!-- 2. 执行详情（真实问答页样式） -->
+    <article
+      id="feature-run-details"
+      class="showcase-row showcase-reverse"
+      aria-labelledby="feature-run-details-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <Terminal :size="15" aria-hidden="true" />
+          执行详情
+        </p>
+        <h3 id="feature-run-details-title" class="text-2xl font-semibold tracking-tight text-white">
+          执行过程收在回答下方，随时展开与就地作答
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          在开发项目对话中，Agent 读写文件与运行命令的输出统一折叠在对应回答的「执行详情」内，主对话保持清爽易读。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">展开即看最新输出：</strong>
+            点击「执行详情」自动滚至底部并随输出跟随；向上翻阅历史日志时保留阅读位置，不强行跳回。
+          </li>
+          <li>
+            <strong class="font-medium text-white">就地交互、多端同步：</strong>
+            Harness 需要补充输入或确认选项时直接在回答内弹出卡片，电脑或手机任一设备答复即可，同一请求只处理一次。
+          </li>
+          <li>
+            <strong class="font-medium text-white">断线自动续传：</strong>
+            弱网或重连时自动补齐未读输出，不会重复执行命令，停止与查看旧版也不会回滚磁盘文件。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
+          在预览中查看开发项目
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel qa-stage" aria-hidden="true">
+        <div class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs">
+          <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
+          <span class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
+            <FolderCode :size="12" class="shrink-0" />
+            search-ui
+          </span>
+        </div>
+
+        <div class="p-4 text-[13px] leading-relaxed">
+          <p class="qa-question">运行搜索框单测并修复竞态失败</p>
+
+          <p class="text-[var(--text-primary)]">
+            已为请求加上递增序号并在清空时中止旧请求，改动集中在
+            <code class="qa-code">src/search.ts</code>，单测现已通过。
+          </p>
+
+          <div class="mt-3 text-xs">
+            <div class="flex items-center gap-1.5 py-1 text-[var(--text-secondary)]">
+              <Terminal :size="14" class="shrink-0" />
+              <span>执行详情</span>
+              <ChevronDown :size="14" class="shrink-0" />
             </div>
+            <pre class="qa-log">$ pnpm test search
+<span class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</span>
+<span class="text-[var(--text-muted)]">Test Files  1 passed (1) · 退出码 0</span></pre>
+            <div
+              class="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+            >
+              <p class="text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <span
+                  class="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--text-primary)]"
+                >
+                  补充并复测
+                </span>
+                <span
+                  class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]"
+                >
+                  保持现状
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 flex items-center gap-3.5 text-[var(--text-secondary)]">
+            <Copy :size="14" />
+            <GitBranchPlus :size="14" />
+            <Ellipsis :size="15" />
           </div>
         </div>
       </div>
     </article>
 
-    <!-- 2. 文件系统 / 文本编辑器 -->
+    <!-- 3. 文件系统 / 文本编辑器 -->
     <article
       id="feature-editor"
-      class="showcase-row showcase-reverse"
+      class="showcase-row"
       aria-labelledby="feature-editor-title"
     >
       <div class="showcase-copy">
@@ -334,10 +389,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 3. 交互终端 -->
+    <!-- 4. 交互终端 -->
     <article
       id="feature-terminal"
-      class="showcase-row"
+      class="showcase-row showcase-reverse"
       aria-labelledby="feature-terminal-title"
     >
       <div class="showcase-copy">
@@ -447,10 +502,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 4. 本地语音输入 -->
+    <!-- 5. 本地语音输入 -->
     <article
       id="feature-voice"
-      class="showcase-row showcase-reverse"
+      class="showcase-row"
       aria-labelledby="feature-voice-title"
     >
       <div class="showcase-copy">
@@ -673,21 +728,49 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   color: var(--text-secondary);
 }
 .directory-stage {
-  padding: 1.25rem;
+  padding: 1.5rem 1.25rem 1.25rem;
   background: var(--bg-canvas);
 }
 .directory-card {
+  max-width: 340px;
+  margin-inline: auto;
   overflow: hidden;
   border-radius: 14px;
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   box-shadow: var(--shadow-composer);
 }
-.run-details-card {
-  border-radius: 12px;
-  border: 1px solid var(--border-default);
+.qa-stage {
+  background: var(--bg-canvas);
+}
+.qa-question {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  margin-bottom: 1rem;
+  border-radius: 22px;
+  background: var(--bg-user-bubble);
+  padding: 0.55rem 0.9rem;
+  color: var(--text-primary);
+}
+.qa-code {
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  padding: 0.1rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.qa-log {
+  margin-top: 0.25rem;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  border-radius: 8px;
   background: var(--bg-sidebar);
-  padding: 0.625rem 0.75rem;
+  padding: 0.65rem 0.75rem;
+  font-family: var(--font-mono);
+  line-height: 1.65;
+  color: var(--text-primary);
 }
 .voice-stage {
   padding: 1.75rem 1.25rem 1.25rem;

@@ -229,7 +229,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.text()).toContain('不止聊天');
     expect(normal.text()).toContain('部署机开发项目');
     expect(normal.text()).toContain('在本机目录中工作');
-    expect(normal.get('#feature-directory').text()).toContain('执行详情');
+    expect(normal.get('#feature-directory').text()).not.toContain('执行详情');
+    expect(normal.get('#feature-run-details').text()).toContain('执行详情');
     expect(normal.text()).toContain('文件系统 / 文本编辑器');
     expect(normal.text()).toContain('交互终端');
     expect(normal.text()).toContain('本地语音输入');
