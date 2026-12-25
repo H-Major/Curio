@@ -21,6 +21,28 @@ async function add(title: string) {
 const chatGroup = 'section[aria-labelledby="chats-heading"]';
 const chatRows = chatGroup + ' [id^="branch-row-"]';
 
+it('MP-10 distinguishes a pending directory from a confirmed empty chat group', async () => {
+  vi.useFakeTimers();
+  const api = workspace.mock.api;
+  const directory = deferred<void>();
+  const listProjects = api.listProjects;
+  vi.spyOn(api, 'listProjects').mockImplementationOnce(async () => {
+    await directory.promise;
+    return listProjects();
+  });
+  const list = vi.spyOn(api, 'listTrees');
+  const { app } = await workspace.open('/app');
+  const chats = app.get(chatGroup);
+  await vi.advanceTimersByTimeAsync(179);
+  expect(chats.find('.skeleton').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(chats.find('[aria-busy="true"] .skeleton').exists()).toBe(true);
+  directory.resolve();
+  await flushPromises();
+  expect(chats.find('[aria-busy="true"]').exists()).toBe(false);
+  expect(list.mock.calls.some(([pid]) => pid === 'chats')).toBe(false);
+});
+
 it('MP-11 keeps the draft on New chat across visits and rejection, publishing only on acceptance', async () => {
   const { app, router, mock } = await workspace.open();
   const input = '[data-testid="composer-section"] textarea';
@@ -75,6 +97,48 @@ async function seedChats(count: number) {
     await projects.refresh();
   }
 }
+
+it('MP-10 replaces each sidebar placeholder independently and keeps loaded rows on refresh', async () => {
+  await seedChats(1);
+  vi.useFakeTimers();
+  const api = workspace.mock.api;
+  const listTrees = api.listTrees;
+  let project = deferred<void>();
+  const chat = deferred<void>();
+  vi.spyOn(api, 'listTrees').mockImplementation(async (...args) => {
+    await (args[0] === 'chats' ? chat : project).promise;
+    return listTrees(...args);
+  });
+  const { app } = await workspace.open('/app');
+  const group = app.get('[data-project-id="default"]');
+  const loading = '[aria-busy="true"] .skeleton';
+  await vi.advanceTimersByTimeAsync(180);
+  expect(group.find(loading).exists()).toBe(true);
+  expect(group.text()).not.toContain('暂无会话');
+  expect(app.get(chatGroup).find(loading).exists()).toBe(true);
+  await app.get('#project-default').trigger('click');
+  expect(group.find(loading).exists()).toBe(false);
+  chat.resolve();
+  await flushPromises();
+  expect(app.findAll(chatRows)).toHaveLength(1);
+  expect(app.get(chatGroup).find(loading).exists()).toBe(false);
+  await app.get('#project-default').trigger('click');
+  await vi.advanceTimersByTimeAsync(180);
+  expect(group.find(loading).exists()).toBe(true);
+  project.resolve();
+  await flushPromises();
+  const row = group.get('[id^="branch-row-"]').element;
+  expect(group.find(loading).exists()).toBe(false);
+
+  project = deferred<void>();
+  useProjectStore().expireLists();
+  await vi.advanceTimersByTimeAsync(180);
+  expect(group.get('[id^="branch-row-"]').element).toBe(row);
+  expect(app.findAll(chatRows)).toHaveLength(1);
+  expect(group.find(loading).exists()).toBe(false);
+  project.resolve();
+  await flushPromises();
+});
 
 it('MOB-06 keeps the mobile header action in the current group', async ({ onTestFinished }) => {
   vi.stubGlobal('innerWidth', 390);

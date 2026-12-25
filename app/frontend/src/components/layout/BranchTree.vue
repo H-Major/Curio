@@ -2,6 +2,8 @@
 import { computed } from 'vue';
 import { useTreeStore, useProjectStore } from '@/stores';
 import { useSidebarRead } from '@/composables/useSidebarRead';
+import { useWaitPhase } from '@/composables/useWaitPhase';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { CHATS } from '@/engine/catalog';
 import type { BranchNodeSummary, Project } from '@/types/api';
 import { useFlatRows } from '@/composables/useFlatRows';
@@ -31,10 +33,13 @@ const { row, failed, retry } = useSidebarRead(
     if (!projects.rowsReady(pid)) await projects.list(pid);
   },
 );
+// An empty array is a confirmed result. Keep it and any visible rows during refreshes.
+const loading = computed(() => !failed.value && !projects.order[pid]);
+const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined));
 </script>
 
 <template>
-  <div ref="row" class="space-y-0.5">
+  <div ref="row" class="space-y-0.5" :aria-busy="loading">
     <template v-if="showFlat">
       <template
         v-for="item in [...flat.pending, ...flat.rows.slice(0, state.limit)]"
@@ -72,8 +77,11 @@ const { row, failed, retry } = useSidebarRead(
         @delete="emit('delete', $event)"
       />
     </template>
+    <div v-if="loading" class="flex h-9 items-center" :class="project ? 'pl-8' : 'pl-1.5'">
+      <ContentSkeleton v-if="phase !== 'immediate'" shape="line" class="w-2/3" />
+    </div>
     <button
-      v-if="failed"
+      v-else-if="failed"
       type="button"
       class="min-h-9 text-[var(--text-secondary)] hover:underline"
       :class="project ? 'pl-8' : 'pl-1.5'"
@@ -82,7 +90,7 @@ const { row, failed, retry } = useSidebarRead(
       加载{{ project ? '会话' : '聊天' }}失败，重试
     </button>
     <p
-      v-else-if="project && projects.order[pid] && !roots.length"
+      v-else-if="project && !roots.length"
       class="py-2 pl-8 text-[13px] text-[var(--text-muted)]"
     >
       暂无会话

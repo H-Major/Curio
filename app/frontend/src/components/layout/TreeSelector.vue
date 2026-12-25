@@ -20,6 +20,7 @@ import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import { vNodeMenu } from '@/composables/nodeMenu';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { provideSidebarReads } from '@/composables/useSidebarRead';
+import { useNavigation } from '@/composables/workspaceNavigation';
 import type { BranchNodeSummary, Project } from '@/types/api';
 import SidebarListActions from './SidebarListActions.vue';
 import SidebarMenu from './SidebarMenu.vue';
@@ -35,6 +36,10 @@ const emit = defineEmits<{
 }>();
 provideSidebarReads();
 const projects = useProjectStore();
+const navigation = useNavigation();
+const waitingForDirectory = computed(
+  () => !projects.libraryId && navigation?.opening.value && !navigation.error.value,
+);
 const identity = useAuthStore();
 const trees = useTreeStore();
 const branches = useBranchStore();
@@ -261,7 +266,7 @@ watch(
           聊天
         </h2>
         <BranchTree
-          v-if="projects.hasChats || projects.order[CHATS]?.length"
+          v-if="waitingForDirectory || projects.hasChats || projects.order[CHATS]?.length"
           :active-branch-id="activeBranchId"
           @select="emit('select', $event)"
           @rename="emit('rename', $event)"
