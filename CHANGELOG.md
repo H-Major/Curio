@@ -6,6 +6,23 @@
 
 ## [未发布]
 
+## [0.3.9] - 2026-12-25
+
+升级后，使用过「原生默认」的旧会话仍可查看，继续提问时需选择具体模型。无需迁移数据库。
+
+### 新增
+
+- 普通项目和开发项目各自记住最近使用的工具，以及每个工具上次使用的模型和强度。独立聊天继续沿用账号偏好。
+
+### 变更
+
+- 项目提问选项移除「原生默认」。本机复用连接直接显示来源别名，不再添加「原生 ·」前缀。
+- 新聊天的首问标题改为「我们从哪里开始？」。
+
+### 修复
+
+- 开发项目根据原生工具的任务回执等待异步任务完成，避免提前结束回答而遗漏续答或文件。续答和文件保存在同一回答版本中。
+
 ## [0.3.8] - 2026-12-25
 
 ### 新增
@@ -419,7 +436,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.8-session-files...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.9-project-preferences...main
+[0.3.9]: https://github.com/H-Major/Curio/compare/dev-v0.3.8-session-files...dev-v0.3.9-project-preferences
 [0.3.8]: https://github.com/H-Major/Curio/compare/dev-v0.3.7-acp-native-fork...dev-v0.3.8-session-files
 [0.3.7]: https://github.com/H-Major/Curio/compare/dev-v0.3.6-admin-dev-projects...dev-v0.3.7-acp-native-fork
 [0.3.6]: https://github.com/H-Major/Curio/compare/dev-v0.3.5-demo-and-mobile...dev-v0.3.6-admin-dev-projects
