@@ -263,6 +263,7 @@ it('IN-02 桌面加号菜单悬浮即可切换 Harness 和模型列表且不偏�
   await app.get(toolsButton).trigger('click');
   await flushPromises();
   const menu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+  expect(menu.classes()).toContain('composer-options-popover');
   expect(menu.classes()).toContain('relative');
   expect(menu.classes()).toContain('w-[15.125rem]');
   const main = menu.get('[data-testid="composer-tools-main"]');

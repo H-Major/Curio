@@ -64,7 +64,7 @@ function openMaterials() {
         :aria-label="label ?? '文件与用量'"
         data-testid="composer-tools"
         @escape-key-down="emit('escape', $event)"
-        class="group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"

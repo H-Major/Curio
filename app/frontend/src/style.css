@@ -1067,6 +1067,10 @@
   transform-origin: var(--reka-popover-content-transform-origin, right bottom);
 }
 
+.composer-options-popover[data-align='start'] {
+  transform-origin: var(--reka-popover-content-transform-origin, left bottom);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .composer-options-popover[data-state='open'] {
     animation: curio-pop-in 180ms var(--ease-standard) both;
