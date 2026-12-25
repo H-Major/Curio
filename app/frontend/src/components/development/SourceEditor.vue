@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue';
 import { ChevronLeft, FileCode2, Save, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
+import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSourceEditor } from '@/composables/useSourceDrafts';
 import { useLatestRead } from '@/composables/useLatestRead';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { buildGitTreeIndex } from '@/engine/gitPanel';
+import { fileTreeWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { interruptedRead } from '@/lib/readRecovery';
+import { clamp } from '@/lib/utils';
 import ActionNotice from './ActionNotice.vue';
 import { files, problem, type GitTreeStatus, type Source } from '@/lib/development';
 import { ApiError } from '@/lib/errorMessages';
@@ -14,9 +17,49 @@ import type { Project } from '@/types/api';
 import Button from '@/components/ui/Button.vue';
 import FileTree from './FileTree.vue';
 
+const FILE_TREE_DEFAULT = 192;
+const FILE_TREE_MIN = 140;
+const FILE_TREE_MAX = 480;
+const EDITOR_MIN = 200;
+
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ dirty: [dirty: boolean] }>();
 const { isMobile } = useSidebarLayout();
+const device = useDevicePreferences();
+const rootEl = ref<HTMLElement>();
+const containerWidth = ref(0);
+function storedTreeWidth() {
+  const raw = device.preference(fileTreeWidthKey);
+  return raw?.trim() && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+}
+const preferredTreeWidth = ref(storedTreeWidth());
+const treeMax = computed(() =>
+  Math.max(
+    FILE_TREE_MIN,
+    Math.min(
+      FILE_TREE_MAX,
+      containerWidth.value > 0 ? Math.floor(containerWidth.value - EDITOR_MIN) : FILE_TREE_MAX,
+    ),
+  ),
+);
+const treeWidth = computed(() =>
+  clamp(preferredTreeWidth.value ?? FILE_TREE_DEFAULT, FILE_TREE_MIN, treeMax.value),
+);
+function resizeTree(value: number, persist = false) {
+  preferredTreeWidth.value = clamp(Math.round(value), FILE_TREE_MIN, treeMax.value);
+  if (persist) device.write(fileTreeWidthKey, String(preferredTreeWidth.value));
+}
+let sizeObserver: ResizeObserver | undefined;
+onMounted(() => {
+  if (rootEl.value && typeof ResizeObserver !== 'undefined') {
+    containerWidth.value = rootEl.value.getBoundingClientRect().width;
+    sizeObserver = new ResizeObserver(([entry]) => {
+      containerWidth.value = entry?.contentRect.width ?? 0;
+    });
+    sizeObserver.observe(rootEl.value);
+  }
+});
+onBeforeUnmount(() => sizeObserver?.disconnect());
 const { path, source, draft, conflict, error, saving, remember } = useSourceEditor(props.project);
 const showingTree = ref(!source.value);
 const dirty = computed(() => !!source.value && draft.value !== source.value.text);
@@ -27,6 +70,25 @@ function readSource(name: string) {
   return read((signal) => files<Source>(props.project, 'read', { path: name }, signal));
 }
 const version = ref(0);
+const scrolling = ref(false);
+let hideTimer: number | undefined;
+function clearScrollTimer() {
+  window.clearTimeout(hideTimer);
+  hideTimer = undefined;
+}
+function onTreeScroll() {
+  if (isMobile.value) return;
+  scrolling.value = true;
+  clearScrollTimer();
+  hideTimer = window.setTimeout(() => {
+    scrolling.value = false;
+  }, 400);
+}
+onDeactivated(() => {
+  clearScrollTimer();
+  scrolling.value = false;
+});
+onBeforeUnmount(clearScrollTimer);
 const gitStatus = shallowRef<GitTreeStatus>();
 const gitLoaded = ref(false);
 const gitTree = computed(() =>
@@ -124,40 +186,57 @@ function reconcile(load: boolean) {
 </script>
 
 <template>
-  <div class="@container flex h-full min-h-0 flex-col">
+  <div ref="rootEl" class="@container flex h-full min-h-0 flex-col">
     <ActionNotice :notice="error" class="mb-2" />
     <div class="flex min-h-0 flex-1 gap-3">
       <div
         :class="{ '@max-xl:hidden': !showingTree }"
-        class="w-full shrink-0 overflow-auto @xl:w-48 @xl:border-r @xl:border-[var(--border-default)] @xl:pr-2"
+        :style="{ '--file-tree-width': `${treeWidth}px` }"
+        class="relative flex min-h-0 w-full shrink-0 flex-col @xl:w-[var(--file-tree-width)] @xl:border-r @xl:border-[var(--border-default)] @xl:pr-0.5"
       >
-        <div class="mb-2 flex items-center justify-between">
-          <span
-            class="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
-            :aria-busy="reading"
-            >项目文件
-            <PulseDots v-if="reading" />
-          </span>
-          <Button variant="ghost" size="iconSm" title="刷新文件树" @click="refreshTree"
-            ><RefreshCw :size="14"
-          /></Button>
-        </div>
-        <FileTree
-          :version="version"
-          :project="project"
-          path=""
-          :current="path"
-          :git-tree="gitTree"
-          @select="open"
+        <SidebarResizer
+          relative
+          class="hidden @xl:block"
+          :width="treeWidth"
+          :min="FILE_TREE_MIN"
+          :max="treeMax"
+          label="调整项目文件栏宽度"
+          test-id="file-tree-resizer"
+          @resize="resizeTree"
         />
-        <Button
-          v-if="source"
-          size="sm"
-          variant="outline"
-          class="mt-3 @xl:hidden"
-          @click="showingTree = false"
-          >返回编辑器</Button
+        <div
+          class="file-tree-scroll min-h-0 flex-1 overflow-auto @xl:pr-1.5"
+          :class="{ scrolling, 'is-mobile': isMobile }"
+          @scroll.passive="onTreeScroll"
         >
+          <div class="mb-2 flex items-center justify-between">
+            <span
+              class="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+              :aria-busy="reading"
+              >项目文件
+              <PulseDots v-if="reading" />
+            </span>
+            <Button variant="ghost" size="iconSm" title="刷新文件树" @click="refreshTree"
+              ><RefreshCw :size="14"
+            /></Button>
+          </div>
+          <FileTree
+            :version="version"
+            :project="project"
+            path=""
+            :current="path"
+            :git-tree="gitTree"
+            @select="open"
+          />
+          <Button
+            v-if="source"
+            size="sm"
+            variant="outline"
+            class="mt-3 @xl:hidden"
+            @click="showingTree = false"
+            >返回编辑器</Button
+          >
+        </div>
       </div>
       <div :class="{ '@max-xl:hidden': showingTree }" class="flex min-w-0 flex-1 flex-col">
         <template v-if="source">
@@ -221,3 +300,32 @@ function reconcile(load: boolean) {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 与左侧栏列表保持同一滚动条策略：窄幅、距分割线约 2 px、滚动时显示。 */
+.file-tree-scroll::-webkit-scrollbar {
+  width: 3.5px;
+}
+
+.file-tree-scroll:not(.scrolling)::-webkit-scrollbar-thumb,
+.file-tree-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .file-tree-scroll {
+    scrollbar-width: thin;
+  }
+  .file-tree-scroll:not(.scrolling) {
+    scrollbar-color: transparent transparent;
+  }
+}
+
+.file-tree-scroll.is-mobile {
+  scrollbar-width: none;
+}
+
+.file-tree-scroll.is-mobile::-webkit-scrollbar {
+  display: none;
+}
+</style>

@@ -6,6 +6,7 @@ import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
 import RunDetails from '@/components/development/RunDetails.vue';
 import { buildGitTreeIndex, resolveGitTreeEntry } from '@/engine/gitPanel';
+import { fileTreeWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { workspacePinia } from '../workspaceAccount';
 import { mockGitStatus } from '@/api/mock/gitPanel';
 import type { Project } from '@/types/api';
@@ -494,4 +495,59 @@ it('DEV-13 limits mounted rows and keeps the last file and wrapped diff lines re
   diff.element.scrollTop = Number.MAX_SAFE_INTEGER;
   await diff.trigger('scroll');
   expect(diff.text()).toContain('1000+src/999.ts');
+});
+
+it('DEV-12 shows the file tree scrollbar while scrolling and resizes the pane persistently', async () => {
+  const pinia = workspacePinia();
+  development.mockImplementation(async (_kind, body) => {
+    if (body.action === 'list') return { entries: [{ name: 'a.ts', folder: false }], next_offset: null };
+    if (body.action === 'tree_status')
+      return { repository: false, revision: '', changes: [], ignored: [], truncated: false };
+    throw new Error('unexpected ' + body.action);
+  });
+  const view = mount(SourceEditor, {
+    props: { project },
+    global: { plugins: [pinia] },
+  });
+  await flushPromises();
+
+  const scroller = view.get('.file-tree-scroll');
+  expect(scroller.classes()).not.toContain('scrolling');
+  await scroller.trigger('scroll');
+  expect(scroller.classes()).toContain('scrolling');
+  await vi.advanceTimersByTimeAsync(399);
+  expect(scroller.classes()).toContain('scrolling');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(scroller.classes()).not.toContain('scrolling');
+
+  const device = useDevicePreferences();
+  const handle = view.get('[data-testid="file-tree-resizer"]');
+  expect(handle.attributes('aria-valuenow')).toBe('192');
+  await handle.trigger('keydown', { key: 'ArrowRight' });
+  expect(handle.attributes('aria-valuenow')).toBe('202');
+  expect(device.read(fileTreeWidthKey)).toBe('202');
+
+  const pane = handle.element.parentElement!;
+  vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue({
+    left: 300,
+    top: 0,
+    right: 502,
+    bottom: 600,
+    width: 202,
+    height: 600,
+    x: 300,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  await handle.trigger('pointerdown', { button: 0, clientX: 502 });
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 560, buttons: 1 }));
+  await flushPromises();
+  expect(handle.attributes('aria-valuenow')).toBe('260');
+  expect(device.read(fileTreeWidthKey)).toBe('202');
+  window.dispatchEvent(new MouseEvent('pointerup'));
+  expect(device.read(fileTreeWidthKey)).toBe('260');
+
+  await handle.trigger('keydown', { key: 'Home' });
+  expect(handle.attributes('aria-valuenow')).toBe('140');
+  expect(device.read(fileTreeWidthKey)).toBe('140');
 });
