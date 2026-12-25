@@ -29,10 +29,22 @@ describe('ComposerOptions', () => {
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
       await menu.get('[data-field="harness"]').trigger('click');
+      const main = menu.get('[data-testid="composer-options-main"]');
+      const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
+      expect(main.element.contains(subpanel.element)).toBe(false);
       expect(menu.find('[data-field="model"]').exists()).toBe(true);
       expect(menu.find('.back').exists()).toBe(false);
+      const harnessHeader = subpanel.get('[data-testid="options-subpanel-header"]');
+      expect(harnessHeader.text()).toBe('Harness');
+      expect(harnessHeader.find('svg').exists()).toBe(true);
+      await menu.get('[data-field="model"]').trigger('click');
+      const modelHeader = menu.get('[data-testid="options-subpanel-header"]');
+      expect(modelHeader.text()).toBe('模型');
+      expect(modelHeader.find('svg').exists()).toBe(true);
+      await menu.get('[data-field="harness"]').trigger('click');
       await wrapper.setProps({ mobile: true });
       expect(menu.find('[data-field="model"]').exists()).toBe(false);
+      expect(menu.find('[data-testid="options-subpanel-header"]').exists()).toBe(false);
       expect(menu.find('.back').exists()).toBe(true);
       for (const id of settings.availableHarnessIds) {
         const option = menu.get(`[data-testid="harness-option-${id}"]`);

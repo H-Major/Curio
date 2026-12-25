@@ -1,8 +1,18 @@
+<script lang="ts">
+import type { InjectionKey, Ref } from 'vue';
+
+export const composerToolsSideKey: InjectionKey<Ref<HTMLElement | undefined>> =
+  Symbol('composerToolsSide');
+</script>
+
 <script setup lang="ts">
+import { provide, ref } from 'vue';
 import { Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 const open = defineModel<boolean>('open', { default: false });
+const sideSlot = ref<HTMLElement>();
+provide(composerToolsSideKey, sideSlot);
 defineProps<{
   label?: string;
   disabled: boolean;
@@ -50,10 +60,13 @@ function openMaterials() {
         :aria-label="label ?? '文件与用量'"
         data-testid="composer-tools"
         @escape-key-down="emit('escape', $event)"
-        class="z-50 grid grid-cols-[minmax(0,15.125rem)] grid-rows-[1fr_auto] auto-cols-max max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
-        style="max-height: var(--reka-popover-content-available-height)"
+        class="z-50 flex items-end gap-2 max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
-        <div class="w-[15.125rem] max-w-full self-end">
+        <div
+          data-testid="composer-tools-main"
+          class="w-[15.125rem] max-w-full shrink-0 overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
+          style="max-height: var(--reka-popover-content-available-height)"
+        >
           <button
             type="button"
             data-testid="composer-attach-button"
@@ -87,8 +100,9 @@ function openMaterials() {
             额度余量
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
           </div>
+          <slot />
         </div>
-        <slot />
+        <div ref="sideSlot" class="contents" />
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>

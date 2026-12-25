@@ -263,9 +263,16 @@ it('IN-02 桌面加号菜单可直接切换 Harness 和模型列表，窄屏只�
   await app.get(toolsButton).trigger('click');
   await flushPromises();
   const menu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+  const main = menu.get('[data-testid="composer-tools-main"]');
   await menu.get('[data-field="harness"]').trigger('click');
-  expect(menu.find('[data-testid="harness-option-codex"]').exists()).toBe(true);
+  const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
+  expect(main.element.contains(subpanel.element)).toBe(false);
+  expect(subpanel.get('[data-testid="options-subpanel-header"]').text()).toBe('Harness');
+  expect(subpanel.find('[data-testid="options-subpanel-header"] svg').exists()).toBe(true);
+  expect(subpanel.find('[data-testid="harness-option-codex"]').exists()).toBe(true);
   await menu.get('[data-field="model"]').trigger('click');
+  expect(menu.get('[data-testid="options-subpanel-header"]').text()).toBe('模型');
+  expect(menu.find('[data-testid="options-subpanel-header"] svg').exists()).toBe(true);
   expect(menu.find('[data-testid="harness-option-codex"]').exists()).toBe(false);
   await menu.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
   await flushPromises();

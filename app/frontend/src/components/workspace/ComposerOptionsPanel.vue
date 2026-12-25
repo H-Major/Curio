@@ -28,13 +28,15 @@ export interface OptionPanelEvents {
 
 <script setup lang="ts">
 import ModelPages from './ModelPages.vue';
-import { computed, nextTick, ref } from 'vue';
+import { computed, inject, nextTick, ref } from 'vue';
 import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
+import { composerToolsSideKey } from './ComposerTools.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 const props = defineProps<OptionPanelProps>();
 const emit = defineEmits<OptionPanelEvents>();
+const sideSlot = inject(composerToolsSideKey, ref<HTMLElement>());
 
 const current = computed(() => props.models.find((m) => m.id === props.model));
 
@@ -108,123 +110,135 @@ defineExpose({ openPicker, escape });
 <template>
   <div
     v-if="!mobile || !page"
-    ref="panel"
-    class="options overflow-y-auto overscroll-contain"
+    data-testid="composer-options-main"
     :class="
       inline
-        ? 'col-start-1 row-start-2 border-t border-[var(--border-default)] mt-1 pt-1'
-        : 'w-64 max-w-full shrink-0'
+        ? 'mt-1 border-t border-[var(--border-default)] pt-1'
+        : 'w-64 max-w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]'
     "
   >
-    <button
-      v-for="(field, key) in fields"
-      :key="key"
-      type="button"
-      :data-field="key"
-      :data-testid="`${key}-picker-trigger`"
-      :disabled="disabled || field.disabled"
-      :aria-expanded="mobile ? undefined : page === key"
-      @keydown.right="!mobile && navigate(key)"
-      @click="navigate(page === key ? null : key)"
-    >
-      <HarnessIcon
-        v-if="key === 'harness' && initialized && harnessId"
-        :harness="harnessIconKey(harnessId)"
-        :size="17"
-      />
-      <component :is="field.icon" v-else :size="17" :stroke-width="1.7" aria-hidden="true" />
-      <span class="sr-only">{{ field.label }}</span>
-      <span class="min-w-0 flex-1 truncate text-left" :title="field.value">{{ field.value }}</span>
-      <LockKeyhole
-        v-if="key === 'harness' && !canChangeHarness"
-        :size="14"
-        aria-label="当前对话已锁定 Harness"
-      />
-      <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
-    </button>
-    <template v-if="!inline || current?.supports_effort">
-      <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-      <div class="px-2.5 pb-1">
-        <ComposerEffort
-          :key="current?.id"
-          :model="current"
-          :effort="effort"
-          :disabled="disabled"
-          :saving="saving"
-          @select="emit('update:effort', $event)"
+    <div ref="panel" class="options" :class="!inline && 'overflow-y-auto overscroll-contain'">
+      <button
+        v-for="(field, key) in fields"
+        :key="key"
+        type="button"
+        :data-field="key"
+        :data-testid="`${key}-picker-trigger`"
+        :disabled="disabled || field.disabled"
+        :aria-expanded="mobile ? undefined : page === key"
+        @keydown.right="!mobile && navigate(key)"
+        @click="navigate(page === key ? null : key)"
+      >
+        <HarnessIcon
+          v-if="key === 'harness' && initialized && harnessId"
+          :harness="harnessIconKey(harnessId)"
+          :size="17"
         />
-        <div
-          v-if="!inline"
-          role="group"
-          aria-label="回答篇幅"
-          class="flex h-[2.625rem] items-center gap-2.5"
-        >
-          <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
-          <div class="segments grid min-w-0 flex-1 grid-cols-3 rounded-full p-0.5">
-            <button
-              v-for="option in RESPONSE_VERBOSITY_OPTIONS"
-              :key="option.value"
-              type="button"
-              class="h-8 truncate rounded-full text-[13px] transition-colors"
-              :data-testid="`verbosity-option-${option.value}`"
-              :title="option.description"
-              :aria-pressed="verbosity === option.value"
-              :disabled="disabled"
-              @click="emit('update:verbosity', option.value)"
-            >
-              {{ option.label }}
-            </button>
+        <component :is="field.icon" v-else :size="17" :stroke-width="1.7" aria-hidden="true" />
+        <span class="sr-only">{{ field.label }}</span>
+        <span class="min-w-0 flex-1 truncate text-left" :title="field.value">{{ field.value }}</span>
+        <LockKeyhole
+          v-if="key === 'harness' && !canChangeHarness"
+          :size="14"
+          aria-label="当前对话已锁定 Harness"
+        />
+        <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
+      </button>
+      <template v-if="!inline || current?.supports_effort">
+        <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
+        <div class="px-2.5 pb-1">
+          <ComposerEffort
+            :key="current?.id"
+            :model="current"
+            :effort="effort"
+            :disabled="disabled"
+            :saving="saving"
+            @select="emit('update:effort', $event)"
+          />
+          <div
+            v-if="!inline"
+            role="group"
+            aria-label="回答篇幅"
+            class="flex h-[2.625rem] items-center gap-2.5"
+          >
+            <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
+            <div class="segments grid min-w-0 flex-1 grid-cols-3 rounded-full p-0.5">
+              <button
+                v-for="option in RESPONSE_VERBOSITY_OPTIONS"
+                :key="option.value"
+                type="button"
+                class="h-8 truncate rounded-full text-[13px] transition-colors"
+                :data-testid="`verbosity-option-${option.value}`"
+                :title="option.description"
+                :aria-pressed="verbosity === option.value"
+                :disabled="disabled"
+                @click="emit('update:verbosity', option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </template>
+      </template>
+    </div>
   </div>
-  <div
-    v-if="page"
-    ref="list"
-    role="group"
-    :aria-label="fields[page].label"
-    class="options w-64 max-w-full overflow-y-auto overscroll-contain"
-    :class="[
-      mobile ? 'back-list' : 'border-l border-[var(--border-default)] pl-1.5 ml-1.5',
-      inline && 'col-start-2 row-start-1 row-span-2 self-end',
-    ]"
-  >
-    <button
-      v-if="mobile"
-      type="button"
-      class="back sticky top-0 bg-[var(--bg-surface)] font-medium"
-      @click="navigate(null)"
+  <Teleport :to="sideSlot" :disabled="!inline || !sideSlot">
+    <div
+      v-if="page"
+      data-testid="composer-options-subpanel"
+      class="w-64 max-w-full shrink-0 overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
     >
-      <ChevronLeft :size="17" aria-hidden="true" />
-      <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
-      <span class="sr-only">返回提问选项，</span>{{ fields[page].label }}
-    </button>
-    <div v-if="mobile" class="mx-2 my-1 border-t border-[var(--border-default)]" />
-    <ModelPages
-      :key="page"
-      v-slot="{ visible }"
-      :harness-id="page === 'model' && paged ? harnessId : undefined"
-    >
-      <button
-        v-for="item in choices.filter((o) => visible(o.value))"
-        :key="item.value"
-        type="button"
-        :data-testid="`${page}-option-${item.value}`"
-        :aria-pressed="item.selected"
-        @keydown.left="!mobile && escape($event)"
-        :disabled="disabled || fields[page].disabled || item.disabled"
-        @click="
-          item.choose();
-          navigate(null);
-        "
+      <div
+        ref="list"
+        role="group"
+        :aria-label="fields[page].label"
+        class="options back-list overflow-y-auto overscroll-contain"
       >
-        <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
-        <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
-        <Check v-if="item.selected" :size="17" aria-hidden="true" />
-      </button>
-    </ModelPages>
-  </div>
+        <button
+          v-if="mobile"
+          type="button"
+          class="back sticky top-0 z-10 bg-[var(--bg-surface)] font-medium"
+          @click="navigate(null)"
+        >
+          <ChevronLeft :size="17" aria-hidden="true" />
+          <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+          <span class="sr-only">返回提问选项，</span>{{ fields[page].label }}
+        </button>
+        <div
+          v-else
+          data-testid="options-subpanel-header"
+          class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
+        >
+          <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+          <span>{{ fields[page].label }}</span>
+        </div>
+        <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
+        <ModelPages
+          :key="page"
+          v-slot="{ visible }"
+          :harness-id="page === 'model' && paged ? harnessId : undefined"
+        >
+          <button
+            v-for="item in choices.filter((o) => visible(o.value))"
+            :key="item.value"
+            type="button"
+            :data-testid="`${page}-option-${item.value}`"
+            :aria-pressed="item.selected"
+            @keydown.left="!mobile && escape($event)"
+            :disabled="disabled || fields[page].disabled || item.disabled"
+            @click="
+              item.choose();
+              navigate(null);
+            "
+          >
+            <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
+            <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
+            <Check v-if="item.selected" :size="17" aria-hidden="true" />
+          </button>
+        </ModelPages>
+      </div>
+    </div>
+  </Teleport>
 </template>
 <style scoped>
 .options {
