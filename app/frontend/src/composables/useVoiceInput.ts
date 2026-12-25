@@ -60,15 +60,17 @@ export function useVoiceInput(input: Input) {
   const transcript = ref('');
   const levels = ref<number[]>([]);
   const seconds = ref(0);
+  const holding = ref(false);
   const slipping = ref(false);
   let session: AbortController | undefined;
   let finish: (() => Promise<void>) | undefined;
-  let hold: { id: number; x: number; y: number; timer: number; started: boolean } | undefined;
+  let hold: { id: number; x: number; y: number; timer: number } | undefined;
   let suppressClick = false;
 
   function clearHold() {
     clearTimeout(hold?.timer);
     hold = undefined;
+    holding.value = false;
     slipping.value = false;
   }
 
@@ -241,10 +243,9 @@ export function useVoiceInput(input: Input) {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      started: false,
       timer: window.setTimeout(() => {
         if (!hold) return;
-        hold.started = true;
+        holding.value = true;
         suppressClick = true;
         if (writing) field?.blur();
         start();
@@ -254,7 +255,7 @@ export function useVoiceInput(input: Input) {
 
   function move(event: PointerEvent) {
     if (!hold || hold.id !== event.pointerId) return;
-    if (hold.started) slipping.value = hold.y - event.clientY >= 60;
+    if (holding.value) slipping.value = hold.y - event.clientY >= 60;
     else if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 12) {
       suppressClick = true;
       clearHold();
@@ -263,7 +264,7 @@ export function useVoiceInput(input: Input) {
 
   function up(event: PointerEvent) {
     if (!hold || hold.id !== event.pointerId) return;
-    if (hold.started) {
+    if (holding.value) {
       event.preventDefault();
       if (slipping.value || event.type !== 'pointerup') reset();
       else stop();
@@ -291,6 +292,7 @@ export function useVoiceInput(input: Input) {
     seconds,
     transcript,
     levels,
+    holding,
     slipping,
     down,
     move,

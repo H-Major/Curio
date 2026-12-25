@@ -1019,6 +1019,14 @@ defineExpose({
     </div>
 
     <div class="mx-auto w-full" style="max-width: var(--reading-max-width)">
+      <p
+        v-if="voice.holding && voice.phase === 'recording'"
+        role="status"
+        class="select-none pb-2 text-center text-[13px]"
+        :class="voice.slipping ? 'text-[var(--status-danger)]' : 'text-[var(--text-secondary)]'"
+      >
+        {{ voice.slipping ? '松开取消' : '松手完成录音，上移取消' }}
+      </p>
       <AttachmentDropZone
         :disabled="filesLocked || !filesEnabled"
         :test-id="`composer-drop-zone-${paneRole}`"

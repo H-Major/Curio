@@ -86,6 +86,7 @@ it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能�
   sentence();
   await flushPromises();
   expect(view.get('[data-voice-active]').text()).toContain('句子。');
+  expect(view.text()).not.toContain('松手完成录音，上移取消');
   expect(view.find(harness).exists()).toBe(false);
   expect(input.element.value).toBe('开头结尾');
   expect(view.find('[data-testid=composer-send-button]').exists()).toBe(false);
@@ -137,10 +138,13 @@ it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () =
   expect(view.find(harness).exists()).toBe(false);
   const status = view.get('.composer-recording [role="status"]');
   expect(status.classes()).toContain('sr-only');
+  expect(view.text()).toContain('松手完成录音，上移取消');
   sentence();
   await button.trigger('pointermove', { ...e, clientY: 60 });
-  expect(status.classes()).not.toContain('sr-only');
+  expect(view.text()).toContain('松开取消');
+  expect(view.text()).not.toContain('松手完成录音，上移取消');
   await button.trigger('pointerup', { ...e, clientY: 60 });
+  expect(view.text()).not.toContain('松开取消');
   await button.trigger('click', { detail: 1 });
   expect(capture).toHaveBeenCalledTimes(1);
   expect(view.find(harness).exists()).toBe(true);

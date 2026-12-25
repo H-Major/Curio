@@ -8,7 +8,6 @@ const props = defineProps<{
   slipping: boolean;
 }>();
 const label = computed(() => {
-  if (props.slipping) return '松开取消';
   if (props.phase === 'starting') return '正在打开麦克风…';
   if (props.phase === 'finishing') return '正在识别…';
   return '录音中';
@@ -21,7 +20,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
     class="flex h-9 min-w-0 items-center justify-center gap-3 text-xs"
     :class="slipping ? 'text-[var(--status-danger)]' : 'text-[var(--text-secondary)]'"
   >
-    <span role="status" :class="phase === 'recording' && !slipping ? 'sr-only' : 'truncate'">
+    <span role="status" :class="phase === 'recording' ? 'sr-only' : 'truncate'">
       {{ label }}
     </span>
     <template v-if="phase === 'recording'">
