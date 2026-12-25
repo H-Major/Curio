@@ -9,128 +9,38 @@ const devices = [
 </script>
 
 <template>
-  <div class="screens mt-9">
+  <div class="screens mt-8">
     <a
       v-for="device in devices"
       :key="device.label"
       href="#preview"
-      class="group grid min-w-0 justify-items-center gap-4 text-sm text-zinc-300 transition-colors hover:text-white"
+      class="group grid min-w-0 justify-items-center gap-3 text-sm text-zinc-400 transition-colors hover:text-white"
       @click="$emit('select', device.phone)"
     >
-      <div
-        v-if="!device.phone"
-        class="screen desktop transition-transform duration-200 group-hover:-translate-y-0.5"
-        aria-hidden="true"
-      >
-        <div class="sidebar">
-          <span class="bar brand-bar" />
-          <span class="bar nav-bar mt-3" />
-          <span class="bar nav-bar short mt-1.5" />
-          <div class="nav-group mt-4">
-            <span class="bar item-bar" />
-            <span class="bar item-bar active" />
-            <span class="bar item-bar short" />
-          </div>
-          <div class="nav-group mt-4">
-            <span class="bar item-bar short" />
-            <span class="bar item-bar" />
-          </div>
-          <div class="account-bar">
-            <span class="avatar-dot" />
-            <span class="bar flex-1" />
-          </div>
+      <div v-if="!device.phone" class="screen desktop" aria-hidden="true">
+        <div class="rail" />
+        <div class="pane source">
+          <span class="mark" />
         </div>
-
-        <div class="main">
-          <div class="topbar">
-            <span class="bar crumb-parent" />
-            <span class="bar crumb-current" />
-            <span class="topbar-actions">
-              <span class="dot" />
-              <span class="dot active" />
-              <span class="dot" />
-            </span>
-          </div>
-
-          <div class="panes">
-            <div class="pane source">
-              <span class="bubble w-3/5" />
-              <div class="lines">
-                <span class="line w-11/12" />
-                <span class="line w-full">
-                  <i class="anchor-highlight" />
-                </span>
-                <span class="line w-3/4" />
-              </div>
-              <div class="code-skeleton" />
-              <div class="composer">
-                <span class="icon-dot" />
-                <span class="bar flex-1" />
-                <span class="send-dot muted" />
-              </div>
-            </div>
-
-            <div class="pane branch">
-              <div class="quote-bar" />
-              <span class="bubble w-2/3" />
-              <div class="lines">
-                <span class="line w-11/12" />
-                <span class="line w-4/5" />
-              </div>
-              <span class="bubble w-1/2 mt-2" />
-              <div class="lines">
-                <span class="line w-10/12" />
-                <span class="line w-2/3" />
-              </div>
-              <div class="composer">
-                <span class="icon-dot" />
-                <span class="bar flex-1" />
-                <span class="send-dot" />
-              </div>
-            </div>
-          </div>
+        <div class="pane active">
+          <span class="pill" />
+          <span class="line w-4/5" />
+          <span class="line w-3/5" />
         </div>
       </div>
 
-      <div
-        v-else
-        class="screen phone transition-transform duration-200 group-hover:-translate-y-0.5"
-        aria-hidden="true"
-      >
-        <div class="notch-row">
-          <span class="notch" />
-        </div>
-        <div class="phone-topbar">
-          <span class="menu-lines" />
-          <span class="bar crumb-current" />
-          <span class="topbar-actions">
-            <span class="dot" />
-            <span class="dot" />
-          </span>
-        </div>
+      <div v-else class="screen phone" aria-hidden="true">
+        <span class="island" />
         <div class="phone-body">
-          <div class="quote-bar" />
-          <span class="bubble w-4/5" />
-          <div class="lines">
-            <span class="line w-full" />
-            <span class="line w-5/6" />
-          </div>
-          <span class="bubble w-3/5 mt-2" />
-          <div class="lines">
-            <span class="line w-11/12" />
-            <span class="line w-2/3" />
-          </div>
-          <div class="composer phone-composer">
-            <span class="icon-dot" />
-            <span class="bar flex-1" />
-            <span class="send-dot" />
-          </div>
+          <span class="pill" />
+          <span class="line w-4/5" />
+          <span class="line w-3/5" />
         </div>
-        <span class="home-indicator" />
+        <span class="home" />
       </div>
 
       <span class="inline-flex items-center gap-1">
-        体验{{ device.label }} <ArrowUpRight :size="15" aria-hidden="true" />
+        体验{{ device.label }} <ArrowUpRight :size="14" aria-hidden="true" />
       </span>
     </a>
   </div>
@@ -139,282 +49,113 @@ const devices = [
 <style scoped>
 .screens {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 208px;
+  grid-template-columns: minmax(0, 1fr) 108px;
   align-items: end;
-  gap: 28px;
-  width: min(920px, 92vw);
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
+  gap: 24px;
+  max-width: 500px;
+  margin-inline: auto;
 }
 .screen {
   display: flex;
   width: 100%;
   overflow: hidden;
   background: var(--bg-canvas);
-  box-shadow: var(--brand-preview-shadow);
+  transition: border-color 180ms;
 }
 .desktop {
   aspect-ratio: 16 / 10;
-  border: 1px solid var(--brand-preview-border);
-  border-radius: 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border-default) 85%, transparent);
 }
-.sidebar {
-  display: flex;
+.group:hover .desktop {
+  border-color: var(--border-strong);
+}
+.rail {
   width: 22%;
-  min-width: 108px;
-  flex-direction: column;
-  padding: 16px 12px 12px;
+  flex-shrink: 0;
   background: var(--bg-sidebar);
-}
-.bar {
-  display: block;
-  height: 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
-}
-.brand-bar {
-  width: 44%;
-  height: 10px;
-  background: color-mix(in srgb, var(--text-primary) 55%, transparent);
-}
-.nav-bar {
-  width: 72%;
-}
-.nav-bar.short {
-  width: 50%;
-}
-.nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.item-bar {
-  width: 84%;
-  height: 20px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
-}
-.item-bar.short {
-  width: 62%;
-}
-.item-bar.active {
-  width: 100%;
-  background: var(--accent-primary-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 35%, transparent);
-}
-.account-bar {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 10px;
-}
-.avatar-dot {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-primary) 75%, transparent);
-}
-.main {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-}
-.topbar {
-  display: flex;
-  height: 40px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
-  padding: 0 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border-default) 55%, transparent);
-}
-.crumb-parent {
-  width: 56px;
-}
-.crumb-current {
-  width: 72px;
-  background: color-mix(in srgb, var(--text-primary) 42%, transparent);
-}
-.topbar-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-muted) 30%, transparent);
-}
-.dot.active {
-  background: var(--accent-primary);
-}
-.panes {
-  display: flex;
-  min-height: 0;
-  flex: 1;
 }
 .pane {
   display: flex;
-  min-width: 0;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
-  gap: 12px;
-  padding: 18px 18px 14px;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 18px;
 }
 .source {
-  background: color-mix(in srgb, var(--bg-sidebar) 35%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--border-default) 65%, transparent);
+  background: color-mix(in srgb, var(--bg-sidebar) 40%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--border-default) 55%, transparent);
 }
-.bubble {
-  align-self: flex-end;
-  height: 22px;
+.mark {
+  width: 48%;
+  height: 6px;
   border-radius: 999px;
-  background: var(--bg-user-bubble);
+  background: color-mix(in srgb, var(--text-muted) 30%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, var(--accent-primary) 75%, transparent);
 }
-.lines {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+.pill {
+  align-self: flex-end;
+  width: 46%;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-primary) 65%, transparent);
 }
 .line {
-  position: relative;
-  display: block;
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--text-secondary) 24%, transparent);
-}
-.anchor-highlight {
-  position: absolute;
-  inset: -2px auto -2px 24%;
-  width: 34%;
-  border-radius: 4px;
-  background: var(--accent-primary-soft);
-  border-bottom: 2px solid var(--accent-primary);
-}
-.code-skeleton {
-  height: 54px;
-  margin-top: 2px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--border-default) 70%, transparent);
-  background: var(--bg-sidebar);
-}
-.quote-bar {
-  align-self: flex-end;
-  width: 38%;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--accent-primary-soft);
-  border-left: 2px solid var(--accent-primary);
-}
-.composer {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 7px 0 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--border-default) 80%, transparent);
-  background: var(--bg-surface);
-}
-.icon-dot {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-primary) 55%, transparent);
-}
-.send-dot {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: var(--accent-primary);
-}
-.send-dot.muted {
-  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 26%, transparent);
 }
 .phone {
-  width: 208px;
+  width: 108px;
   aspect-ratio: 71.5 / 149.6;
   flex-direction: column;
-  border: 5px solid var(--brand-preview-frame);
-  outline: 2px solid var(--brand-preview-outline);
-  border-radius: 34px;
+  border-radius: 22px;
+  border: 3px solid var(--brand-preview-frame);
+  outline: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent);
 }
-.notch-row {
-  display: flex;
-  justify-content: center;
-  padding: 9px 0 4px;
+.group:hover .phone {
+  outline-color: var(--text-secondary);
 }
-.notch {
+.island {
   width: 34%;
-  height: 14px;
+  height: 8px;
+  margin: 8px auto 0;
   border-radius: 999px;
   background: black;
 }
-.phone-topbar {
-  display: flex;
-  height: 30px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-}
-.menu-lines {
-  width: 13px;
-  height: 8px;
-  flex-shrink: 0;
-  border-top: 1.5px solid color-mix(in srgb, var(--text-secondary) 60%, transparent);
-  border-bottom: 1.5px solid color-mix(in srgb, var(--text-secondary) 60%, transparent);
-}
 .phone-body {
   display: flex;
-  min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 11px;
-  padding: 12px 12px 10px;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 12px;
 }
-.phone-composer {
-  height: 30px;
-}
-.home-indicator {
+.home {
   width: 34%;
-  height: 3px;
-  margin: 0 auto 7px;
+  height: 2.5px;
+  margin: 0 auto 6px;
   border-radius: 999px;
-  background: white;
+  background: color-mix(in srgb, var(--text-primary) 55%, transparent);
 }
-@media (max-width: 860px) {
+@media (max-width: 480px) {
   .screens {
-    grid-template-columns: 1fr;
-    max-width: 680px;
-  }
-  .phone {
-    width: min(210px, 64vw);
-  }
-}
-@media (max-width: 600px) {
-  .desktop {
-    aspect-ratio: 4 / 3;
-  }
-  .source,
-  .crumb-parent {
-    display: none;
-  }
-  .sidebar {
-    width: 28%;
-    min-width: 86px;
-    padding: 12px 8px;
+    grid-template-columns: minmax(0, 1fr) 82px;
+    gap: 16px;
   }
   .pane {
-    padding: 14px 12px 12px;
+    padding: 12px 10px;
+    gap: 7px;
+  }
+  .phone {
+    width: 82px;
+    border-radius: 18px;
+  }
+  .phone-body {
+    padding: 0 9px;
+    gap: 7px;
   }
 }
 </style>
