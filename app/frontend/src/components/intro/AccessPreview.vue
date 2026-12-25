@@ -97,11 +97,13 @@ const flatTopics = [delay, debounce, search];
         <div class="flex min-w-0 flex-1 flex-col">
           <div class="path">
             <Menu v-if="device.phone" :size="17" />
-            <span class="ancestor"
+            <span v-if="!device.phone" class="ancestor"
               ><span class="truncate">{{ search.title }}</span
               ><ChevronRight class="shrink-0" :size="14"
             /></span>
-            <span class="shrink-0 font-medium">{{ delay.title }}</span>
+            <span class="font-medium" :class="device.phone ? 'min-w-0 truncate' : 'shrink-0'">{{
+              delay.title
+            }}</span>
             <span class="ml-auto flex shrink-0 items-center gap-2.5 text-[var(--text-secondary)]">
               <MoveLeft :size="19" />
               <Columns2
@@ -333,10 +335,6 @@ timer = setTimeout(
   font-size: 13px;
   gap: 4px;
   height: 40px;
-}
-.phone .ancestor {
-  font-size: inherit;
-  gap: 0;
 }
 .phone .path :deep(svg) {
   width: 16px;

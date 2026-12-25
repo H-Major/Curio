@@ -18,12 +18,15 @@ it('从原文打开不同分支，双栏草稿和已发送的追问在切换设�
       .find((b) => b.text() === delay.quote)!
       .trigger('click');
     expect(current().get('blockquote').text()).toBe(delay.quote);
+    expect(wrapper.get('header nav').text()).toBe(`${search.title}${delay.title}`);
     await current().get(fill).trigger('click');
     await wrapper.setProps({ mobile: true });
+    expect(wrapper.get('header nav').text()).toBe(delay.title);
     expect(wrapper.find('[aria-label="上级对话面板"]').exists()).toBe(false);
     expect(current().text()).toContain(delay.turns[2].prompt);
     await current().get('[aria-label="发送示例问题"]').trigger('click');
     await wrapper.setProps({ mobile: false });
+    expect(wrapper.get('header nav').text()).toBe(`${search.title}${delay.title}`);
     expect(current().text()).toContain(delay.turns[2].answer);
     expect(parent().text()).toContain(search.turns[1].prompt);
     expect(parent().text()).not.toContain(search.turns[1].answer);
@@ -206,6 +209,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', (
     expect(normal.text()).toContain('部署机开发项目');
     expect(normal.text()).toContain('本地语音');
     expect(normal.text()).toContain('怎么开分支或中途切换 Harness？');
+    expect(normal.get('.screen.desktop .path').text()).toBe(`${search.title}${delay.title}`);
+    expect(normal.get('.screen.phone .path').text()).toBe(delay.title);
   } finally {
     normal.unmount();
   }

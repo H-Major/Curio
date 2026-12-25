@@ -14,18 +14,21 @@ const emit = defineEmits<{ select: [branchId: string] }>();
 
 const currentId = computed(() => (props.composingChild ? null : props.path.at(-1)?.id));
 const sidebarPreview = inject(sidebarPreviewKey, null);
-// 窄屏首问页只保留根节点和「新建分支」，其余祖先收入省略号菜单。
+// 窄屏只显示当前会话名称（或「新建分支」），不展示祖先路径；桌面端超过 4 层折叠中间祖先。
 const folded = computed(() => {
-  if (props.isMobile && props.composingChild) {
-    return props.path.length > 2 ? props.path.slice(1) : [];
-  }
+  if (props.isMobile) return [];
   return props.path.length > 4 ? props.path.slice(1, -2) : [];
 });
-const visible = computed(() =>
-  folded.value.length
+const visible = computed(() => {
+  if (props.isMobile) {
+    if (props.composingChild) return [];
+    const current = props.path.at(-1);
+    return current ? [current] : [];
+  }
+  return folded.value.length
     ? [props.path[0], null, ...props.path.slice(folded.value.length + 1)]
-    : props.path,
-);
+    : props.path;
+});
 
 // 各节点和省略号共用一个菜单。切换悬停目标不会同时留下两个浮层。
 const menu = shallowRef<{ trigger: HTMLElement; parentId: string | null } | null>(null);
@@ -112,7 +115,7 @@ function onEscape(event: KeyboardEvent) {
   close();
 }
 
-watch([currentId, () => props.path.at(-1)?.id], close);
+watch([currentId, () => props.path.at(-1)?.id, () => props.isMobile], close);
 if (sidebarPreview) {
   watch(sidebarPreview.visible, (visible) => {
     if (visible) close();
@@ -139,7 +142,7 @@ onBeforeUnmount(keepOpen);
 
 <template>
   <nav
-    aria-label="对话路径"
+    :aria-label="isMobile ? '当前会话' : '对话路径'"
     class="relative flex min-w-0 flex-1 items-center text-sm sm:gap-1 max-sm:[&>svg]:size-3"
   >
     <span v-if="!path.length" class="truncate text-[var(--text-muted)]">未选择对话</span>
@@ -153,6 +156,7 @@ onBeforeUnmount(keepOpen);
       <button
         type="button"
         :data-testid="node ? 'breadcrumb-' + node.id : 'breadcrumb-ellipsis'"
+        :title="node?.title"
         :aria-label="node ? undefined : '查看被折叠的上级对话'"
         :aria-current="node && node.id === currentId ? 'page' : undefined"
         :aria-expanded="menu?.parentId === (node?.id ?? null)"
@@ -160,9 +164,12 @@ onBeforeUnmount(keepOpen);
         aria-keyshortcuts="ArrowDown"
         class="cursor-pointer rounded-[var(--radius-md)] py-2 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
         :class="[
-          node ? 'truncate sm:px-1.5' : 'shrink-0 px-1.5',
+          node ? 'min-w-0 truncate sm:px-1.5' : 'shrink-0 px-1.5',
           node && node.id === currentId
-            ? 'max-w-[240px] font-medium sm:text-base text-[var(--text-primary)]'
+            ? [
+                'font-medium text-[var(--text-primary)] sm:text-base',
+                isMobile ? 'max-w-full' : 'max-w-[240px]',
+              ]
             : 'max-w-[160px] text-[var(--text-secondary)]',
         ]"
         @mousemove="node && hoverTab($event, node.id)"
@@ -175,8 +182,16 @@ onBeforeUnmount(keepOpen);
       </button>
     </template>
     <template v-if="composingChild">
-      <ChevronRight :size="16" class="shrink-0 text-[var(--text-muted)]" />
-      <span aria-current="page" class="shrink-0 font-semibold">新建分支</span>
+      <ChevronRight v-if="visible.length" :size="16" class="shrink-0 text-[var(--text-muted)]" />
+      <span
+        aria-current="page"
+        :class="
+          isMobile
+            ? 'min-w-0 truncate font-medium text-[var(--text-primary)] sm:px-1.5 sm:text-base'
+            : 'shrink-0 font-semibold'
+        "
+        >新建分支</span
+      >
     </template>
 
     <div

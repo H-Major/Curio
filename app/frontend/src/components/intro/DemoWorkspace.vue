@@ -733,11 +733,7 @@ button:not(:disabled) {
 .mobile :deep(.sidebar-heading) {
   gap: 0;
 }
-.mobile :deep(.sidebar-heading > svg) {
-  width: 12px;
-  height: 12px;
-}
-.mobile :deep(.sidebar-heading > button) {
+.mobile :deep(.sidebar-heading > :is(button, span)) {
   font-size: 14px;
   padding-inline: 0;
 }

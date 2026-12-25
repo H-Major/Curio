@@ -127,28 +127,48 @@ describe('工作区导航和审批', () => {
     wrapper.unmount();
   });
 
-  it('keeps all ancestors reachable when a narrow draft header folds the path', async () => {
+  it('shows only current session title on mobile and restores breadcrumb path on desktop', async () => {
+    const b1 = makeNode('b1', '根分支', 0, null);
+    const b2 = makeNode('b2', '二层', 1, 'b1');
+    const b3 = makeNode('b3', '当前会话', 2, 'b2');
+    const child = makeNode('b4', '子分支', 3, 'b3');
     const wrapper = mount(WorkspaceHeader, {
       props: {
-        ancestorPath: [
-          makeNode('b1', '根分支', 0, null),
-          makeNode('b2', '二层', 1, 'b1'),
-          makeNode('b3', '父分支', 2, 'b2'),
-        ],
+        ancestorPath: [b1, b2, b3],
         isMobile: true,
         isSidebarCollapsed: true,
-        childrenMap: {},
+        childrenMap: { b3: [child] },
         parentAnchor: { kind: 'answer', message_version_id: 'v' },
-        composingChild: true,
+        composingChild: false,
       },
     });
     const nav = wrapper.get('nav');
-    expect(nav.text()).toBe('根分支新建分支');
-    await nav.get('[data-testid="breadcrumb-ellipsis"]').trigger('click');
+    expect(nav.attributes('aria-label')).toBe('当前会话');
+    expect(nav.text()).toBe('当前会话');
+    expect(nav.find('[data-testid="breadcrumb-b1"]').exists()).toBe(false);
+    expect(nav.find('[data-testid="breadcrumb-b2"]').exists()).toBe(false);
+    expect(nav.find('[data-testid="breadcrumb-ellipsis"]').exists()).toBe(false);
+    expect(nav.findAll('svg')).toHaveLength(0);
+
+    // 点击当前会话名仍可查看并进入直接子分支
+    await nav.get('[data-testid="breadcrumb-b3"]').trigger('click');
     const items = nav.findAll('[role="menuitem"]');
-    expect(items).toHaveLength(2);
-    await items[1].trigger('click');
-    expect(wrapper.emitted('select-branch')).toEqual([['b3']]);
+    expect(items.map((item) => item.text())).toEqual(['子分支']);
+    await items[0].trigger('click');
+    expect(wrapper.emitted('select-branch')).toEqual([['b4']]);
+
+    // 手机端新建分支首问页只显示「新建分支」，无路径和箭头
+    await wrapper.setProps({ composingChild: true });
+    expect(nav.text()).toBe('新建分支');
+    expect(nav.find('button').exists()).toBe(false);
+    expect(nav.findAll('svg')).toHaveLength(0);
+
+    // 回到桌面端恢复完整路径
+    await wrapper.setProps({ isMobile: false, composingChild: false });
+    expect(nav.attributes('aria-label')).toBe('对话路径');
+    expect(nav.find('[data-testid="breadcrumb-b1"]').exists()).toBe(true);
+    expect(nav.find('[data-testid="breadcrumb-b2"]').exists()).toBe(true);
+    expect(nav.find('[data-testid="breadcrumb-b3"]').exists()).toBe(true);
     wrapper.unmount();
   });
 
