@@ -231,7 +231,7 @@ function openAccessExample(mobile: boolean) {
   selectBranch(delay.id);
   if (mobile) current.value.draft.filled = true;
 }
-async function openFeature(feature: 'files' | 'terminal' | 'voice') {
+async function openFeature(feature: 'directory' | 'files' | 'terminal' | 'voice') {
   panel.value = undefined;
   drawer.value = false;
   if (feature === 'voice') {
@@ -245,7 +245,7 @@ async function openFeature(feature: 'files' | 'terminal' | 'voice') {
   if (!devTree) return;
   select(devTree.root, devTree);
   await nextTick();
-  openRight(feature);
+  openRight(feature === 'directory' ? 'git' : feature);
 }
 defineExpose({ openAccessExample, openFeature });
 

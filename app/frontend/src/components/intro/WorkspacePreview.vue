@@ -25,7 +25,7 @@ function openAccessExample(mobile: boolean) {
   phone.value = mobile;
   workspace.value?.openAccessExample(mobile);
 }
-function openFeature(feature: 'files' | 'terminal' | 'voice') {
+function openFeature(feature: 'directory' | 'files' | 'terminal' | 'voice') {
   workspace.value?.openFeature(feature);
 }
 defineExpose({ openAccessExample, openFeature });

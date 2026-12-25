@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import {
+  ArrowRight,
+  ArrowUp,
   ArrowUpRight,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsLeft,
   FileCode2,
   Files,
   Folder,
+  FolderCode,
   FolderOpen,
+  FolderPlus,
   FolderTree,
   GitBranch,
   Mic,
@@ -20,8 +25,14 @@ import {
 } from 'lucide-vue-next';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
-export type IntroFeature = 'files' | 'terminal' | 'voice';
+export type IntroFeature = 'directory' | 'files' | 'terminal' | 'voice';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
+
+const sampleDirectories = [
+  { name: 'api-gateway', active: false },
+  { name: 'docs-site', active: false },
+  { name: 'search-ui', active: true },
+];
 
 const sampleLevels = [
   0.22, 0.36, 0.62, 0.45, 0.78, 0.55, 0.34, 0.72, 0.88, 0.5, 0.4, 0.66, 0.84, 0.52, 0.38, 0.74,
@@ -49,8 +60,129 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 
 <template>
   <div class="showcase-list mt-12 space-y-16 sm:space-y-24">
-    <!-- 1. 文件系统 / 文本编辑器 -->
-    <article id="feature-editor" class="showcase-row" aria-labelledby="feature-editor-title">
+    <!-- 1. 在本机目录中工作 -->
+    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <FolderCode :size="15" aria-hidden="true" />
+          在本机目录中工作
+        </p>
+        <h3 id="feature-directory-title" class="text-2xl font-semibold tracking-tight text-white">
+          直接绑定部署机文件夹，无需上传或复制仓库
+        </h3>
+        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
+          正式管理员新建项目时，可直接选取 Linux 或 WSL2 部署机上的已有仓库、普通文件夹或空目录；Agent 在原目录读写源码并调用本机工具链，改动真实落盘。
+        </p>
+        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
+          <li>
+            <strong class="font-medium text-white">按层浏览与路径直达：</strong>
+            支持逐级进入、返回上级、粘贴绝对路径和就地新建文件夹；默认隐藏以 <code>.</code> 开头的目录、<code>node_modules</code> 与 <code>__pycache__</code>，大目录分批显示。
+          </li>
+          <li>
+            <strong class="font-medium text-white">复用本机完整环境：</strong>
+            直接沿用原有 Shell、虚拟环境、工具链、代理与项目配置（如 AGENTS.md、Skills、MCP 与钩子），非 Git 目录同样可用。
+          </li>
+          <li>
+            <strong class="font-medium text-white">权限与数据边界清晰：</strong>
+            仅正式管理员可用，本机与远程浏览器同权操作；普通项目与独立聊天继续使用隔离目录，归档或删除项目不会删除真实源码。
+          </li>
+          <li>
+            <strong class="font-medium text-white">灵活改绑与并行分支：</strong>
+            可随时更换或解除绑定，历史与草稿保留每轮实际目录；多分支默认共享目录，也可通过独立工作树并行开发。
+          </li>
+        </ul>
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
+          在预览中查看开发项目
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div class="showcase-panel directory-stage" aria-hidden="true">
+        <div class="directory-card">
+          <div class="flex items-start justify-between gap-3 border-b border-[var(--border-default)] px-4 py-3">
+            <div>
+              <p class="text-sm font-semibold text-[var(--text-primary)]">选择工作目录</p>
+              <p class="mt-0.5 text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
+            </div>
+            <X :size="15" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+          </div>
+
+          <div class="space-y-2.5 p-3.5">
+            <div class="flex items-center gap-1.5 text-[var(--text-secondary)]">
+              <span class="grid size-7 shrink-0 place-items-center rounded-md hover:bg-[var(--bg-subtle)]">
+                <ArrowUp :size="14" />
+              </span>
+              <span
+                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)]"
+              >
+                /home/dev/projects
+              </span>
+              <span class="grid size-7 shrink-0 place-items-center rounded-md">
+                <ArrowRight :size="14" />
+              </span>
+              <span class="grid size-7 shrink-0 place-items-center rounded-md">
+                <FolderPlus :size="14" />
+              </span>
+            </div>
+
+            <ul class="space-y-1 text-xs">
+              <li
+                v-for="dir in sampleDirectories"
+                :key="dir.name"
+                class="flex items-center gap-2 rounded-md px-2.5 py-2"
+                :class="
+                  dir.active
+                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)]'
+                "
+              >
+                <Folder
+                  :size="15"
+                  class="shrink-0"
+                  :class="dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'"
+                />
+                <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
+                <Check
+                  v-if="dir.active"
+                  :size="14"
+                  class="shrink-0 text-[var(--accent-primary)]"
+                />
+              </li>
+            </ul>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 border-t border-[var(--border-default)] px-4 py-2.5 text-[11px]">
+            <span class="truncate text-[var(--text-muted)]">仅读取当前层，不上传源码</span>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <span class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]">
+                取消
+              </span>
+              <span
+                class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 font-medium text-[var(--accent-primary-foreground)]"
+              >
+                <Check :size="11" />选择此目录
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex items-center justify-center">
+          <span
+            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-3 py-1 font-mono text-[11px] text-zinc-300"
+          >
+            <FolderCode :size="13" class="shrink-0 text-[var(--accent-primary)]" />
+            <span class="truncate">~/projects/search-ui</span>
+          </span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2. 文件系统 / 文本编辑器 -->
+    <article
+      id="feature-editor"
+      class="showcase-row showcase-reverse"
+      aria-labelledby="feature-editor-title"
+    >
       <div class="showcase-copy">
         <p class="eyebrow">
           <FolderTree :size="15" aria-hidden="true" />
@@ -166,10 +298,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 2. 交互终端 -->
+    <!-- 3. 交互终端 -->
     <article
       id="feature-terminal"
-      class="showcase-row showcase-reverse"
+      class="showcase-row"
       aria-labelledby="feature-terminal-title"
     >
       <div class="showcase-copy">
@@ -279,8 +411,12 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 3. 本地语音输入 -->
-    <article id="feature-voice" class="showcase-row" aria-labelledby="feature-voice-title">
+    <!-- 4. 本地语音输入 -->
+    <article
+      id="feature-voice"
+      class="showcase-row showcase-reverse"
+      aria-labelledby="feature-voice-title"
+    >
       <div class="showcase-copy">
         <p class="eyebrow">
           <Mic :size="15" aria-hidden="true" />
@@ -499,6 +635,17 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   color: var(--text-secondary);
+}
+.directory-stage {
+  padding: 1.25rem;
+  background: var(--bg-canvas);
+}
+.directory-card {
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-composer);
 }
 .voice-stage {
   padding: 1.75rem 1.25rem 1.25rem;

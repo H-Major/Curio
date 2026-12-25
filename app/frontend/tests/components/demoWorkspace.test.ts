@@ -228,6 +228,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.text()).toContain('登录 / 注册');
     expect(normal.text()).toContain('不止聊天');
     expect(normal.text()).toContain('部署机开发项目');
+    expect(normal.text()).toContain('在本机目录中工作');
     expect(normal.text()).toContain('文件系统 / 文本编辑器');
     expect(normal.text()).toContain('交互终端');
     expect(normal.text()).toContain('本地语音输入');
@@ -238,6 +239,11 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.get('#access').text()).not.toContain('demo@example.com');
 
     // 重点能力区的预览入口可直接跳转到对应面板或触发语音模拟
+    await normal.get('#feature-directory a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('feat/search-debounce');
+    expect(normal.text()).toContain('~/projects/search-ui');
+
     await normal.get('#feature-editor a[href="#preview"]').trigger('click');
     await flushPromises();
     expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('src/search.ts');
