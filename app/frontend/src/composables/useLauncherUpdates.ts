@@ -7,6 +7,7 @@ export function hasPendingWork() {
   const branches = useBranchStore();
   const runs = useRunStore();
   return Boolean(
+    document.querySelector('[data-voice-active]') ||
     branches.activeSession ||
     Object.values(branches.homeDrafts).some((draft) => draft.text) ||
     Object.values(branches.sessions).some((s) => s.text || s.composing || s.append) ||

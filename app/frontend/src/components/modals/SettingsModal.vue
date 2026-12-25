@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import {
@@ -834,6 +835,7 @@ async function handleConfirmRestore() {
               </label>
             </div>
           </SettingRow>
+          <VoiceInputSettings v-if="viewer && !demo && detailVisible" :admin="admin" />
         </section>
 
         <!-- 3. 模型与搜索 -->

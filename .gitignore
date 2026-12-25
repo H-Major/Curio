@@ -11,6 +11,7 @@ antigravity-home/
 sandbox.json
 public-domains.json
 sandbox-cache/
+speech-models/
 sandbox-components/
 /app/backend/components/macos/
 /app/backend/components/windows/

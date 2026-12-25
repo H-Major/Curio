@@ -60,6 +60,8 @@ export interface LocalUiPreferences {
   fontSize: number;
   chatWidth: number;
   sendShortcut: SendShortcut;
+  voiceInput: boolean;
+  voicePreview: boolean;
   workspaceViewMode: WorkspaceViewMode;
   materialsDrawerOpen: boolean;
 }
@@ -108,6 +110,8 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   fontSize: FONT_SIZE_PRESETS[1].value,
   chatWidth: CHAT_WIDTH_PRESETS[1].value,
   sendShortcut: 'enter',
+  voiceInput: false,
+  voicePreview: true,
   workspaceViewMode: 'single',
   materialsDrawerOpen: false,
 };
@@ -140,6 +144,8 @@ function readLocalPrefs(raw: string | null): LocalUiPreferences {
         typeof parsed.chatWidth === 'number' && Number.isFinite(parsed.chatWidth)
           ? clamp(Math.round(parsed.chatWidth), CHAT_WIDTH_MIN, CHAT_WIDTH_MAX)
           : DEFAULT_LOCAL_PREFS.chatWidth,
+      voiceInput: parsed.voiceInput === true,
+      voicePreview: parsed.voicePreview !== false,
       sendShortcut:
         parsed.sendShortcut === 'ctrl_enter' || parsed.sendShortcut === 'enter'
           ? parsed.sendShortcut
@@ -340,6 +346,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function setChatWidth(width: number): void {
     localPrefs.value.chatWidth = clamp(Math.round(width), CHAT_WIDTH_MIN, CHAT_WIDTH_MAX);
+    persistLocalPrefs();
+  }
+
+  function setVoicePreference(key: 'voiceInput' | 'voicePreview', enabled: boolean) {
+    localPrefs.value[key] = enabled;
     persistLocalPrefs();
   }
 
@@ -864,6 +875,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setFontSize,
     setChatWidth,
     setSendShortcut,
+    setVoicePreference,
     setWorkspaceViewMode,
     toggleWorkspaceViewMode,
     setMaterialsDrawerOpen,

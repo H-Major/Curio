@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 import account_programs
+import speech.routes
 from contracts import error_responses
 from db import ROOT, Fault, Settings
 from entry import Boundary, failure
@@ -42,12 +43,14 @@ def build(
     auth = Identity(cfg, clock, tunnel_configured)
     workspaces = Workspaces(auth)
     gateway = Gateway(auth, workspaces.registry)
+    voice = speech.routes.Speech(cfg.data / "speech-models")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         validate(app, SYSTEM, exact=True)
         async with AsyncExitStack() as stack:
             stack.push_async_callback(ui.close)
+            stack.push_async_callback(voice.close)
             await ui.start()
             if ui.ready:
                 await stack.enter_async_context(services(app))
@@ -91,6 +94,7 @@ def build(
     app.state.ready = False
     app.state.frontend = ui
     app.state.identity = auth
+    app.state.speech = voice
     app.state.workspaces = workspaces
     app.state.gateway = gateway
     app.state.public_allowed = auth.public_allowed
@@ -122,6 +126,7 @@ def build(
     router.prefix = "/api/v1/admin"
     admin.register(router, auth)
     router.prefix = "/api/v1"
+    speech.routes.register(router, voice)
     policy.register(router, auth)
     demo.register(router, gateway)
     account_programs.register(router, gateway.programs)

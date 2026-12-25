@@ -269,3 +269,5 @@ export const useAuthStore = defineStore('auth', () => {
 });
 
 export type PersonalClient = ReturnType<ReturnType<typeof useAuthStore>['client']['connections']>;
+
+export type { SpeechAction, SpeechModel } from '@/api/auth';

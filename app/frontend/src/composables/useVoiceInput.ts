@@ -1,0 +1,296 @@
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import { useSettingsStore } from '@/stores/settings';
+import { useAuthStore } from '@/stores/auth';
+import { ApiError } from '@/api/errors';
+import { pushToast } from '@/lib/toast';
+import { capture } from '@/lib/speech/capture';
+import { SpeechSegments } from '@/lib/speech/segments';
+import { settingsVisibleKey } from './useSettingsNavigation';
+
+const owner = ref<symbol>();
+const voiceActive = computed(() => !!owner.value);
+type Phase = 'idle' | 'starting' | 'recording' | 'finishing';
+const missing = '语音模型尚未就绪，请在「设置 → 输入」查看安装状态。';
+
+interface Input {
+  field: () => HTMLTextAreaElement | undefined;
+  draft: Ref<string>;
+  target: () => string;
+  locked: () => boolean;
+  composing: Ref<boolean>;
+  activate: () => void;
+}
+
+function explain(error: unknown) {
+  if (error instanceof ApiError && error.status === 409) return missing;
+  if (error instanceof ApiError && error.status === 429) return '语音识别正忙，请稍后再试。';
+  if (error instanceof DOMException) {
+    if (error.name === 'NotAllowedError') return '无法录音，请在浏览器的站点权限中允许使用麦克风。';
+    if (error.name === 'NotFoundError') return '未找到麦克风，请连接后再试。';
+    if (error.name === 'NotSupportedError')
+      return '当前浏览器无法录音，请使用支持麦克风的浏览器并通过 HTTPS 访问。';
+    if (error.name === 'NotReadableError') return '无法使用麦克风，请检查设备是否被占用。';
+  }
+  return '语音输入失败，请检查麦克风、网络和语音模型后重试。';
+}
+
+function join(left: string, right: string) {
+  return left + (/[a-z0-9.!?]$/i.test(left) && /^[a-z0-9]/i.test(right) ? ' ' : '') + right;
+}
+
+export function useVoiceInput(input: Input) {
+  const auth = useAuthStore();
+  const settings = useSettingsStore();
+  const inSettings = inject(settingsVisibleKey, null);
+  const key = Symbol();
+  const phase = ref<Phase>('idle');
+  const active = computed(() => phase.value !== 'idle');
+  const enabled = computed(
+    () =>
+      settings.localPrefs.voiceInput &&
+      auth.view?.state === 'authenticated' &&
+      auth.view.user.role !== 'demo',
+  );
+  const blocked = computed(() => input.locked() || inSettings?.value || !enabled.value);
+  const disabled = computed(
+    () =>
+      blocked.value ||
+      (!active.value && (auth.masked || input.composing.value || voiceActive.value)),
+  );
+  const transcript = ref('');
+  const levels = ref<number[]>([]);
+  const seconds = ref(0);
+  const slipping = ref(false);
+  let session: AbortController | undefined;
+  let finish: (() => Promise<void>) | undefined;
+  let hold: { id: number; x: number; y: number; timer: number; started: boolean } | undefined;
+  let suppressClick = false;
+
+  function clearHold() {
+    clearTimeout(hold?.timer);
+    hold = undefined;
+    slipping.value = false;
+  }
+
+  function reset() {
+    clearHold();
+    if (owner.value === key) owner.value = undefined;
+    session?.abort();
+    session = undefined;
+    finish = undefined;
+    phase.value = 'idle';
+    seconds.value = 0;
+    levels.value = [];
+    transcript.value = '';
+  }
+
+  function stop() {
+    if (phase.value === 'starting') reset();
+    else if (phase.value === 'recording') {
+      const current = session;
+      void finish?.().catch((error) => {
+        if (current !== session) return;
+        reset();
+        pushToast(explain(error), { variant: 'warning' });
+      });
+    }
+  }
+
+  function start() {
+    if (disabled.value || active.value) return;
+    const field = input.field();
+    if (!field) return;
+    const original = input.draft.value;
+    const cursor = field.selectionStart;
+    const preview = settings.localPrefs.voicePreview;
+    const controller = new AbortController();
+    const { signal } = controller;
+    session = controller;
+    owner.value = key;
+    phase.value = 'starting';
+    input.activate();
+    const fail = (message: string) => {
+      if (signal.aborted) return;
+      reset();
+      pushToast(message, { variant: 'warning' });
+    };
+    const cancelOnHide = () => {
+      if (document.hidden) reset();
+    };
+    document.addEventListener('visibilitychange', cancelOnHide, { signal });
+    window.addEventListener('pagehide', reset, { signal });
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape' && !event.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          reset();
+        }
+      },
+      { capture: true, signal },
+    );
+    // A pending permission prompt must not delay feedback about a missing model.
+    void auth.client
+      .speechModel()
+      .then((model) => {
+        if (model.state !== 'ready') fail(missing);
+      })
+      .catch(() => {});
+
+    // Keep captured audio in this session during a silent account recheck.
+    function whenReady(editing = false) {
+      return new Promise<void>((resolve) => {
+        const listener = watch(
+          () => !auth.masked && (!editing || !input.composing.value),
+          (ready) => {
+            if (ready) done();
+          },
+        );
+        function done() {
+          listener();
+          signal.removeEventListener('abort', done);
+          resolve();
+        }
+        signal.addEventListener('abort', done, { once: true });
+      });
+    }
+    let result = '';
+    let failure = '';
+    let queue = Promise.resolve();
+    const held: ArrayBuffer[] = [];
+    const enqueue = (audio: ArrayBuffer) => {
+      queue = queue.then(async () => {
+        if (signal.aborted || failure) return;
+        try {
+          if (auth.masked) await whenReady();
+          if (signal.aborted) return;
+          const { text } = await auth.client.transcribe(audio, signal);
+          if (signal.aborted) return;
+          result = join(result, text.trim());
+          if (preview) transcript.value = result;
+        } catch (error) {
+          if (signal.aborted) return;
+          failure = explain(error);
+          stop();
+        }
+      });
+    };
+    const segments = new SpeechSegments((audio) => (preview ? enqueue(audio) : held.push(audio)));
+    const frame = (samples: Int16Array) => {
+      const level = segments.add(samples);
+      levels.value = [...levels.value.slice(-23), Math.min(1, Math.sqrt(level * 5))];
+    };
+
+    void capture(signal, frame, () => fail('录音已中断，请检查麦克风后重试。'))
+      .then((end) => {
+        if (signal.aborted) return;
+        phase.value = 'recording';
+        const began = performance.now();
+        const timer = window.setInterval(() => {
+          seconds.value = Math.floor((performance.now() - began) / 1000);
+          if (seconds.value >= 120) stop();
+        }, 250);
+        signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+        finish = async () => {
+          phase.value = 'finishing';
+          clearInterval(timer);
+          await end();
+          if (signal.aborted) return;
+          segments.flush();
+          held.forEach(enqueue);
+          await queue;
+          if (signal.aborted) return;
+          if (!result) return fail(failure || '没有听到语音，请靠近麦克风再试。');
+          if (input.composing.value || auth.masked) await whenReady(true);
+          if (signal.aborted || blocked.value) return;
+          const current = input.draft.value;
+          const at = current === original ? cursor : current.length;
+          const before = join(current.slice(0, at), result);
+          input.draft.value = before + current.slice(at);
+          reset();
+          if (failure) pushToast('仅保留已识别的部分。' + failure, { variant: 'warning' });
+          await nextTick();
+          if (input.field() === field) field.setSelectionRange(before.length, before.length);
+        };
+      })
+      .catch((error) => fail(explain(error)));
+  }
+
+  function down(event: PointerEvent, writing = false) {
+    if (!writing) suppressClick = false;
+    if (event.button !== 0 || event.isPrimary === false || hold || disabled.value || active.value)
+      return;
+    const field = input.field();
+    if (
+      writing &&
+      (event.pointerType !== 'touch' ||
+        event.target !== field ||
+        input.draft.value ||
+        document.activeElement === field)
+    )
+      return;
+    const element = (writing ? field : event.currentTarget) as Element;
+    element.setPointerCapture?.(event.pointerId);
+    hold = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      started: false,
+      timer: window.setTimeout(() => {
+        if (!hold) return;
+        hold.started = true;
+        suppressClick = true;
+        if (writing) field?.blur();
+        start();
+      }, 350),
+    };
+  }
+
+  function move(event: PointerEvent) {
+    if (!hold || hold.id !== event.pointerId) return;
+    if (hold.started) slipping.value = hold.y - event.clientY >= 60;
+    else if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 12) {
+      suppressClick = true;
+      clearHold();
+    }
+  }
+
+  function up(event: PointerEvent) {
+    if (!hold || hold.id !== event.pointerId) return;
+    if (hold.started) {
+      event.preventDefault();
+      if (slipping.value || event.type !== 'pointerup') reset();
+      else stop();
+    }
+    clearHold();
+  }
+
+  function click(event: MouseEvent) {
+    if (event.detail && suppressClick) return;
+    if (active.value) stop();
+    else start();
+  }
+
+  watch(
+    [input.target, blocked, () => auth.view?.state === 'authenticated' && auth.view.session.id],
+    reset,
+    { flush: 'sync' },
+  );
+  onBeforeUnmount(reset);
+  return {
+    enabled,
+    active,
+    phase,
+    disabled,
+    seconds,
+    transcript,
+    levels,
+    slipping,
+    down,
+    move,
+    up,
+    click,
+    cancel: reset,
+  };
+}

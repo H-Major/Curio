@@ -312,6 +312,8 @@ declare(
     "POST /auth/password",
     "GET /auth/sessions",
     "GET /connection/endpoints",
+    "GET /speech/model",
+    "POST /speech/transcribe",
 )
 declare(
     SYSTEM,
@@ -330,6 +332,9 @@ declare(
 declare(
     SYSTEM,
     Permission(Audience.ADMIN),
+    "POST /speech/model/download",
+    "POST /speech/model/cancel",
+    "DELETE /speech/model",
     "POST /admin/users/{id}/enable",
     "POST /admin/users/{id}/disable",
     "POST /admin/users/{id}/undo-delete",

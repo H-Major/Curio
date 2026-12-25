@@ -290,6 +290,9 @@ async def identity_body(scope: Scope, receive: Receive) -> Receive:
         "VALIDATION_ERROR",
         422,
     )
+    if template == "/api/v1/speech/transcribe":
+        # The authenticated handler bounds binary audio while reading the stream.
+        return receive
     return await json_body(scope, receive, 16 * 1024, allow_empty=False)
 
 

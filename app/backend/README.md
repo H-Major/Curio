@@ -104,6 +104,10 @@ macOS 改用 `./scripts/macos/dev.sh --mode development`。Windows PowerShell �
 
 开发公网入口使用与生产相同的分块与缓存策略。前端改动会自动打包，成功后在空闲时刷新。失败期间继续提供上一版。本机 Vite 热更新不受影响。修改启动器、构建配置或依赖后需完整重启。
 
+## 语音输入
+
+[AC-43](../../docs/产品设计/语音输入PRD.md) 使用 uv 锁定的 CPU 运行库，启动无需下载模型。管理员在「设置 → 输入」下载共享模型。默认存储在 `~/.curio-local/instance/speech-models/`，指定实例时使用 `CURIO_DATA/speech-models/`。按[固定清单](src/speech/models.py)核对文件，取消保留断点，删除会影响所有账号。模型损坏时可从设置重新下载。运行时不调用第三方识别服务。识别进程空闲约两分钟后退出。调试请勿记录音频或转写内容。
+
 ## 单独启动后端
 
 以下命令在 `app/backend/` 执行，与三端脚本共用上述数据目录和 HTTPS 规则。默认使用 `registered`，可传 `--provider fake`。生产模式不加 `--build` 需要已有的同版构建。直接运行 `uv run --frozen python src/main.py --mode development` 则需 Node 和已安装的前端依赖，无需 dist。SQLite 需为 3.51.3 以上或已验证的 3.44.6、3.50.7。

@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { deferred, workspaceFixture } from '../workspaceFixture';
+import { useAuthStore } from '@/stores/auth';
+import { useSettingsStore } from '@/stores/settings';
+import Composer from '@/components/workspace/Composer.vue';
+import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
+import { SpeechSegments } from '@/lib/speech/segments';
+import * as audio from '@/lib/speech/capture';
+
+workspaceFixture();
+enableAutoUnmount(afterEach);
+const mic = '.voice-mic';
+const ready = { state: 'ready' as const, received: 3, total: 3 };
+let frame: (samples: Int16Array) => void;
+
+beforeEach(() => {
+  vi.spyOn(useAuthStore().client, 'speechModel').mockResolvedValue(ready);
+});
+
+function start() {
+  useSettingsStore().setVoicePreference('voiceInput', true);
+  const capture = vi.spyOn(audio, 'capture').mockImplementation(async (_signal, next) => {
+    frame = next;
+    return async () => {};
+  });
+  const transcribe = vi
+    .spyOn(useAuthStore().client, 'transcribe')
+    .mockResolvedValue({ text: '句子。' });
+  const view = mount(Composer, { props: { homeProjectId: 'one' }, attachTo: document.body });
+  const input = view.get('textarea');
+  return { view, input, transcribe, capture, button: view.get(mic) };
+}
+
+function sentence() {
+  for (let i = 0; i < 20; i++) frame(new Int16Array(800).fill(3000));
+  for (let i = 0; i < 11; i++) frame(new Int16Array(800));
+}
+
+it('VO-02 仅管理员能操作共享模型，个人开关可独立保存和恢复', async () => {
+  const settings = useSettingsStore();
+  const view = mount(VoiceInputSettings, { props: { admin: false } });
+  expect(settings.localPrefs.voiceInput).toBe(false);
+  await view.get('[role=switch]').trigger('click');
+  await view.findAll('[role=switch]')[1].trigger('click');
+  settings.reloadPreferences();
+  expect(settings.localPrefs).toMatchObject({ voiceInput: true, voicePreview: false });
+  await flushPromises();
+  expect(view.findAll('button:not([role=switch])')).toHaveLength(0);
+  await view.setProps({ admin: true });
+  await view.get('button:not([role=switch])').trigger('click');
+  expect(document.querySelector('[role=dialog]')).toBeTruthy();
+  expect(useAuthStore().client.speechModel).toHaveBeenCalledTimes(1);
+});
+
+it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能误发', async () => {
+  const { input, button, view, transcribe } = start();
+  await input.setValue('开头结尾');
+  input.element.setSelectionRange(2, 2);
+  await button.trigger('click');
+  await flushPromises();
+  sentence();
+  await flushPromises();
+  expect(view.get('[data-voice-active]').text()).toContain('句子。');
+  expect(input.element.value).toBe('开头结尾');
+  expect(view.get('[data-testid=composer-send-button]').attributes('disabled')).toBeDefined();
+  frame(new Int16Array(800).fill(4000));
+  await button.trigger('click');
+  await flushPromises();
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect(input.element.value).toBe('开头句子。句子。结尾');
+  expect(input.element.selectionStart).toBe(8);
+});
+
+it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () => {
+  const { input, button, capture, transcribe } = start();
+  vi.useFakeTimers();
+  const e = { button: 0, pointerId: 3, clientX: 20, clientY: 140 };
+  await button.trigger('pointerdown', e);
+  await vi.advanceTimersByTimeAsync(360);
+  sentence();
+  await button.trigger('pointermove', { ...e, clientY: 60 });
+  await button.trigger('pointerup', { ...e, clientY: 60 });
+  await button.trigger('click', { detail: 1 });
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(capture.mock.calls[0][0].aborted).toBe(true);
+  expect(transcribe.mock.calls[0][1].aborted).toBe(true);
+  expect(input.element.value).toBe('');
+});
+
+it('VO-05 关闭预览后才上传，保留等待期间的编辑，切换项目丢弃迟到结果', async () => {
+  const { input, button, view, transcribe } = start();
+  useSettingsStore().setVoicePreference('voicePreview', false);
+  await button.trigger('click');
+  await flushPromises();
+  sentence();
+  await input.setValue('编辑');
+  expect(transcribe).not.toHaveBeenCalled();
+  await button.trigger('click');
+  await flushPromises();
+  expect(input.element.value).toBe('编辑句子。');
+  const pending = deferred<{ text: string }>();
+  transcribe.mockReturnValueOnce(pending.promise);
+  await button.trigger('click');
+  await flushPromises();
+  sentence();
+  await button.trigger('click');
+  await flushPromises();
+  await view.setProps({ homeProjectId: 'other' });
+  pending.resolve({ text: '旧结果' });
+  await flushPromises();
+  expect(input.element.value).toBe('');
+  expect(transcribe.mock.calls[1][1].aborted).toBe(true);
+});
+
+it('VO-04 取消后授权才返回也立即释放麦克风', async () => {
+  const pending = deferred<MediaStream>();
+  const stop = vi.fn();
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      resume = async () => {};
+      audioWorklet = { addModule: async () => {} };
+      close = close;
+    },
+  );
+  vi.stubGlobal('AudioWorkletNode', class {});
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => pending.promise } });
+  try {
+    const controller = new AbortController();
+    const work = audio.capture(controller.signal, vi.fn(), vi.fn());
+    controller.abort();
+    pending.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+    await expect(work).rejects.toMatchObject({ name: 'AbortError' });
+    expect(stop).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('VO-05 持续讲话按硬上限切段，保留最后的不完整帧并输出小端 PCM', () => {
+  const chunks: ArrayBuffer[] = [];
+  const queue = new SpeechSegments((chunk) => chunks.push(chunk));
+  for (let i = 0; i < 320; i++) queue.add(new Int16Array(800).fill(3000));
+  expect(chunks[0].byteLength).toBe(16 * 32000);
+  queue.add(Int16Array.of(-2, 255));
+  queue.flush();
+  queue.flush();
+  expect(chunks).toHaveLength(2);
+  expect([...new Uint8Array(chunks[1])]).toEqual([254, 255, 255, 0]);
+});
+
+it('VO-05 复核设备时暂存采样，部分失败保留前文，取消后不再上传', async () => {
+  const { input, button, transcribe } = start();
+  const auth = useAuthStore();
+  await button.trigger('click');
+  await flushPromises();
+  auth.masked = true;
+  sentence();
+  await flushPromises();
+  expect(transcribe).not.toHaveBeenCalled();
+  auth.masked = false;
+  await flushPromises();
+  transcribe.mockRejectedValueOnce(new Error());
+  sentence();
+  await flushPromises();
+  expect(input.element.value).toBe('句子。');
+  await button.trigger('click');
+  await flushPromises();
+  auth.masked = true;
+  sentence();
+  await flushPromises();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  auth.masked = false;
+  await flushPromises();
+  expect(transcribe).toHaveBeenCalledTimes(2);
+});
+
+it('VO-03 登录设备变化停止录音，另一面板不能同时占用麦克风', async () => {
+  const { view, button, capture, transcribe } = start();
+  const other = mount(Composer, { props: { homeProjectId: 'two' } });
+  await button.trigger('click');
+  await flushPromises();
+  expect(other.get(mic).attributes('disabled')).toBeDefined();
+  useAuthStore().view = null;
+  await flushPromises();
+  expect(capture.mock.calls[0][0].aborted).toBe(true);
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(view.find(mic).exists()).toBe(false);
+});

@@ -76,7 +76,16 @@ export interface BrowserSession {
   unknown(): void;
 }
 
+export interface SpeechModel {
+  state: 'missing' | 'downloading' | 'ready' | 'failed';
+  received: number;
+  total: number;
+}
+export type SpeechAction = 'download' | 'cancel' | 'delete';
+
 interface Options {
+  audio?: ArrayBuffer;
+  signal?: AbortSignal;
   library?: string;
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   body?: object;
@@ -98,6 +107,7 @@ export function connectionCheckTimeout(harness: string) {
 }
 
 function requestTimeout(path: string, method: string) {
+  if (path === '/speech/transcribe') return 85_000;
   if (path === '/admin/harness-qualifications/compare') return 130_000;
   if (path.endsWith('/native/refresh')) return 190_000;
   if (/^\/connection\/[a-zA-Z0-9_-]+\/models\/verify$/.test(path)) return 190_000;
@@ -324,7 +334,8 @@ export class IdentityClient {
     if (path.startsWith('/connection/') || path.startsWith('/admin/'))
       headers.set('X-Harness-Contract', '2');
     if (path.startsWith('/connection/')) headers.set('X-Model-Catalog', 'paged');
-    if (body !== undefined) headers.set('Content-Type', 'application/json');
+    if (options.audio) headers.set('Content-Type', 'application/octet-stream');
+    else if (body !== undefined) headers.set('Content-Type', 'application/json');
     if (revision !== undefined) {
       if (
         !Number.isSafeInteger(revision) ||
@@ -335,6 +346,8 @@ export class IdentityClient {
     }
     const abort = new AbortController();
     const cancel = () => abort.abort();
+    if (options.signal?.aborted) stale();
+    options.signal?.addEventListener('abort', cancel, { once: true });
     const timeout = setTimeout(cancel, requestTimeout(path, method));
     epoch.signal.addEventListener('abort', cancel, { once: true });
     try {
@@ -347,7 +360,7 @@ export class IdentityClient {
         redirect: 'error',
         referrerPolicy: apiReferrerPolicy(method),
         signal: abort.signal,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: options.audio ?? (body === undefined ? undefined : JSON.stringify(body)),
       });
       if (epoch !== this.lifetime) stale();
       if (!response.ok) throw await rejection(response);
@@ -368,6 +381,7 @@ export class IdentityClient {
       return result;
     } catch (reason) {
       if (epoch !== this.lifetime) stale();
+      if (options.signal?.aborted) stale();
       if (!(reason instanceof ApiError)) throw error('NETWORK_ERROR', 0, true);
       if (
         !authorized &&
@@ -391,6 +405,7 @@ export class IdentityClient {
       }
       throw reason;
     } finally {
+      options.signal?.removeEventListener('abort', cancel);
       clearTimeout(timeout);
       epoch.signal.removeEventListener('abort', cancel);
     }
@@ -568,6 +583,16 @@ export class IdentityClient {
     });
     this.renewing = pending;
     return pending;
+  }
+
+  speechModel(action?: SpeechAction) {
+    if (!action) return this.request<SpeechModel>('/speech/model');
+    if (action === 'delete') return this.request<SpeechModel>('/speech/model', { method: 'DELETE' });
+    return this.request<SpeechModel>('/speech/model/' + action, { method: 'POST', body: {} });
+  }
+
+  transcribe(audio: ArrayBuffer, signal: AbortSignal) {
+    return this.request<{ text: string }>('/speech/transcribe', { method: 'POST', audio, signal });
   }
 
   async sessions() {

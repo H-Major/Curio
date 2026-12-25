@@ -54,6 +54,7 @@ async function fixtureTag(value: string) {
 }
 
 export class MockIdentityServer {
+  private speechInstalled = false;
   private native = { enabled: false, revision: 1 };
   readonly setupCode = id();
   private readonly setupExpires: number;
@@ -180,7 +181,9 @@ export class MockIdentityServer {
       const method = init.method ?? 'GET';
       const headers = new Headers(init.headers);
       const write = method !== 'GET';
-      const payload = JSON.parse(String(init.body ?? '{}'));
+      const audio = route === '/speech/transcribe' && method === 'POST' &&
+        headers.get('Content-Type') === 'application/octet-stream' && init.body instanceof ArrayBuffer;
+      const payload = audio ? {} : JSON.parse(String(init.body ?? '{}'));
       const pwd = payload.password && (await fixtureTag(payload.password));
       const prior = payload.current_password && (await fixtureTag(payload.current_password));
       const time = this.now();
@@ -194,7 +197,7 @@ export class MockIdentityServer {
         return denied('SESSION_INVALID', 401);
       if (write && headers.get('X-CSRF-Token') !== (session?.csrf ?? csrf))
         return denied('CSRF_INVALID');
-      if (init.body && headers.get('Content-Type') !== 'application/json')
+      if (init.body && !audio && headers.get('Content-Type') !== 'application/json')
         return denied('VALIDATION_ERROR', 422);
       if (method === 'POST' && route === '/auth/logout') {
         this.sessions.delete(sessionId);
@@ -323,6 +326,16 @@ export class MockIdentityServer {
         return ok(view());
       }
       if (view().state !== 'authenticated') return denied('ACCESS_EXPIRED', 401);
+      if (route.startsWith('/speech/')) {
+        if (audio) return this.speechInstalled ? ok({ text: '模拟语音输入。' }) : conflict();
+        if (write && owner.role !== 'admin') return denied();
+        if (method === 'POST' && route === '/speech/model/download') this.speechInstalled = true;
+        else if (method === 'DELETE' && route === '/speech/model') this.speechInstalled = false;
+        else if (!(method === 'GET' && route === '/speech/model') &&
+                 !(method === 'POST' && route === '/speech/model/cancel')) return absent();
+        const total = 241877259;
+        return ok({ state: this.speechInstalled ? 'ready' : 'missing', total, received: this.speechInstalled ? total : 0 });
+      }
       const recent = owner.role === 'admin' || Date.parse(details.reauth_until) > time;
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });

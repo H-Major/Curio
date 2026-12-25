@@ -106,6 +106,8 @@ def test_shared_link(site):
         ("PATCH", "/admin/demo"),
         ("POST", "/auth/password"),
         ("GET", "/auth/sessions"),
+        ("GET", "/speech/model"),
+        ("POST", "/speech/transcribe"),
         ("GET", "/backups"),
         ("PATCH", "/connection/fake/activation"),
         ("POST", "/usage/quota"),

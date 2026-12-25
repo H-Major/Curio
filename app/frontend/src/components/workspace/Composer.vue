@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { AlertTriangle, LoaderCircle, Square } from 'lucide-vue-next';
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { AlertTriangle, LoaderCircle, Mic, Square } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
@@ -11,6 +11,8 @@ import ComposerSendButton from './ComposerSendButton.vue';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ComposerLayout from './ComposerLayout.vue';
+import { useVoiceInput } from '@/composables/useVoiceInput';
+import VoiceInputStatus from './VoiceInputStatus.vue';
 import ComposerWriting from './ComposerWriting.vue';
 import {
   buildAcceptAttribute,
@@ -139,6 +141,19 @@ const draft = computed({
     else branchStore.setDraft(props.branchId, val);
   },
 });
+
+const voice = reactive(useVoiceInput({
+  draft,
+  composing,
+  target: () => JSON.stringify([props.branchId, props.child?.key, props.homeProjectId, props.paneRole]),
+  locked: () => !!branchStore.activeSession || frozen.value || isSubmitting.value || awaitingDraft.value ||
+    !!props.child?.conflict || question.value?.conflict !== undefined || waitingForSettings.value,
+  field: () => textareaRef.value?.el ?? undefined,
+  activate: activateComposer,
+}));
+watch(question, (_next, prior) => {
+  if (prior && !props.child && !home.value) voice.cancel();
+}, { flush: 'sync' });
 
 const currentMaterialsResp = computed(() => {
   if (home.value) return null;
@@ -692,7 +707,7 @@ function handlePreviewDraftAttachment(payload: {
 }
 
 async function handleSend() {
-  if (composing.value || blocked.value || activeRun.value || command.value || needsDraftRetry.value)
+  if (voice.active || composing.value || blocked.value || activeRun.value || command.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
@@ -1052,14 +1067,30 @@ defineExpose({
             />
           </div>
 
+          <VoiceInputStatus
+            v-if="voice.active"
+            :phase="voice.phase"
+            :seconds="voice.seconds"
+            :levels="voice.levels"
+            :transcript="voice.transcript"
+            :slipping="voice.slipping"
+            @cancel="voice.cancel"
+          />
           <ComposerLayout :text="draft">
             <ComposerWriting
               ref="textareaRef"
               v-model="draft"
+              :class="{ 'voice-hold': voice.enabled && !draft }"
               :disabled="frozen"
               :readonly="isSubmitting || awaitingDraft"
               :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
               :placeholder="isSubmitting || awaitingDraft ? '' : undefined"
+              @pointerdown="voice.down($event, true)"
+              @pointermove="voice.move"
+              @pointerup="voice.up"
+              @pointercancel="voice.up"
+              @lostpointercapture="voice.up"
+              @contextmenu="voice.active && $event.preventDefault()"
               @compositionstart="composing = true"
               @compositionend="composing = false"
               @keydown="handleTextareaKeydown"
@@ -1109,6 +1140,26 @@ defineExpose({
                 @update:effort="selectCombo(selected.model, $event)"
               />
               <Button
+                v-if="voice.enabled"
+                variant="ghost"
+                size="icon"
+                class="voice-mic size-9 touch-none rounded-full"
+                :class="voice.active ? 'text-[var(--status-danger)]' : ''"
+                :disabled="voice.disabled || voice.phase === 'finishing'"
+                :aria-label="voice.active ? '结束语音输入' : '开始语音输入'"
+                :aria-pressed="voice.active"
+                :title="voice.active ? '点击结束录音' : '点击录音，也可按住说话'"
+                @pointerdown="voice.down($event)"
+                @pointermove="voice.move"
+                @pointerup="voice.up"
+                @pointercancel="voice.up"
+                @lostpointercapture="voice.up"
+                @contextmenu.prevent
+                @click="voice.click"
+              >
+                <Mic :size="19" :fill="voice.active ? 'currentColor' : 'none'" aria-hidden="true" />
+              </Button>
+              <Button
                 v-if="stopId"
                 data-testid="composer-stop-button"
                 size="icon"
@@ -1129,7 +1180,7 @@ defineExpose({
               </Button>
               <ComposerSendButton
                 v-else-if="hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild"
-                :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
+                :disabled="voice.active || (!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
                 :busy="isSubmitting || preparingChild"
                 :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
                 @click="handleSend"
@@ -1141,3 +1192,12 @@ defineExpose({
     </div>
   </section>
 </template>
+
+<style scoped>
+.voice-mic, .voice-hold :deep(textarea:not(:focus)) {
+  -webkit-touch-callout: none;
+}
+.voice-hold :deep(textarea:not(:focus)) {
+  touch-action: none;
+}
+</style>

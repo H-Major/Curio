@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import { Mic } from 'lucide-vue-next';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import type { OpeningSession } from '@/composables/useSessionOpening';
@@ -208,6 +209,9 @@ defineExpose({ focus });
                     :saving="false"
                     disabled
                   />
+                  <Button v-if="settings.localPrefs.voiceInput" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
+                    <Mic :size="19" aria-hidden="true" />
+                  </Button>
                   <ComposerSendButton v-if="text.trim() || item.action" :busy="sending" disabled />
                 </template>
               </ComposerLayout>

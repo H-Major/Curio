@@ -5,10 +5,14 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | 依赖清单 | 收录记录 | 分类 |
 | --- | ---: | --- |
 | [前端 pnpm](app/frontend/pnpm-lock.yaml) | 572 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
-| [后端 uv](app/backend/uv.lock) | 64 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
+| [后端 uv](app/backend/uv.lock) | 67 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
-统计日期为 2026-12-20。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
+统计日期为 2026-12-20，语音依赖更新于 2026-12-25。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
+
+## 按需安装的语音模型
+
+[SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) 由 FunAudioLLM 团队提供，使用 [sherpa-onnx 转换的 INT8 权重和词表](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)，见模型卡的 FunASR Model License v1.1 及特别说明。[Silero VAD v5.1.2](https://github.com/snakers4/silero-vad/tree/v5.1.2) 由 Silero Team 提供，见 [MIT 许可](https://github.com/snakers4/silero-vad/blob/v5.1.2/LICENSE)。模型由管理员另行下载，仓库仅包含[来源和校验值](app/backend/src/speech/models.py)。
 
 ## 字体与高亮资源
 
@@ -81,6 +85,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [httpx](https://pypi.org/project/httpx/0.29.0/) | 0.29.0 | 2019, Encode OSS Ltd | [BSD-3-Clause](license/pypi/httpx.txt) |
 | [itsdangerous](https://pypi.org/project/itsdangerous/2.2.0/) | 2.2.0 | 2011 Pallets | [BSD-3-Clause](license/pypi/itsdangerous.txt) |
 | [markdown-it-py](https://pypi.org/project/markdown-it-py/4.3.0/) | 4.3.0 | 2020 ExecutableBookProject | [MIT](license/pypi/markdown-it-py.txt) |
+| [numpy](https://pypi.org/project/numpy/2.5.5/) | 2.5.5 | 2005–2025 NumPy Developers | [BSD-3-Clause 与 Linux x64 wheel 附带声明](license/pypi/numpy.txt) |
 | [openpyxl](https://pypi.org/project/openpyxl/3.1.5/) | 3.1.5 | 2010 openpyxl | [MIT](license/pypi/openpyxl.txt) |
 | [packaging](https://pypi.org/project/packaging/26.4/) | 26.4 | Donald Stufft and individual contributors | [Apache-2.0 OR BSD-2-Clause](license/pypi/packaging.txt) |
 | [pillow](https://pypi.org/project/pillow/13.0.0/) | 13.0.0 | Secret Labs AB、Fredrik Lundh、Jeffrey “Alex” Clark 及贡献者 | [MIT-CMU](license/pypi/pillow.txt) |
@@ -91,6 +96,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [python-pptx](https://pypi.org/project/python-pptx/1.0.2/) | 1.0.2 | 2013 Steve Canny | [MIT](license/shared/MIT-7652f271e4.txt) |
 | [pywin32](https://pypi.org/project/pywin32/312/) | 312 | Greg Stein、Mark Hammond 等，按子组件列示 | [PSF / BSD / MIT / LGPL-2.1 等](license/pypi/pywin32.txt) |
 | [pyyaml](https://pypi.org/project/pyyaml/6.0.4/) | 6.0.4 | 2017-2021 Ingy döt Net / 2006-2016 Kirill Simonov | [MIT](license/pypi/pyyaml.txt) |
+| [sherpa-onnx](https://pypi.org/project/sherpa-onnx/2.0.4/) | 2.0.4 | The sherpa-onnx development team | [Apache-2.0](license/pypi/sherpa-onnx.txt) |
 | [sqlalchemy](https://pypi.org/project/sqlalchemy/2.1.10/) | 2.1.10 | 2005–2026 SQLAlchemy authors and contributors | [MIT](license/pypi/sqlalchemy.txt) |
 | [uvicorn](https://pypi.org/project/uvicorn/0.56.0/) | 0.56.0 | 2017-present, Encode OSS Ltd | [BSD-3-Clause](license/pypi/uvicorn.txt) |
 | [zstandard](https://pypi.org/project/zstandard/0.26.0/) | 0.26.0 | 2016, Gregory Szorc | [BSD-3-Clause](license/pypi/zstandard.txt) |
@@ -178,6 +184,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [pydantic-core](https://pypi.org/project/pydantic-core/2.50.5/) | 2.50.5 | 2022 Samuel Colvin | [MIT](license/pypi/pydantic-core.txt) |
 | [pygments](https://pypi.org/project/pygments/2.21.0/) | 2.21.0 | 2006–2022 Pygments authors | [BSD-2-Clause](license/pypi/pygments.txt) |
 | [python-dotenv](https://pypi.org/project/python-dotenv/1.2.4/) | 1.2.4 | Saurabh Kumar、Ted Tieken、Jacob Kaplan-Moss | [BSD-3-Clause](license/pypi/python-dotenv.txt) |
+| [sherpa-onnx-core](https://pypi.org/project/sherpa-onnx-core/2.0.4/) | 2.0.4 | The sherpa-onnx development team | [Apache-2.0](license/pypi/sherpa-onnx.txt) |
 | [starlette](https://pypi.org/project/starlette/1.10.0/) | 1.10.0 | 2018, Encode OSS Ltd | [BSD-3-Clause](license/pypi/starlette.txt) |
 | [truststore](https://pypi.org/project/truststore/0.10.5/) | 0.10.5 | 2022 Seth Michael Larson | [MIT](license/pypi/truststore.txt) |
 | [typing-extensions](https://pypi.org/project/typing-extensions/4.16.0/) | 4.16.0 | Python Software Foundation 等 | [PSF-2.0](license/pypi/typing-extensions.txt) |
