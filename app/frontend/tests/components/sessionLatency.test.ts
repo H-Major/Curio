@@ -21,7 +21,7 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   const create = vi.spyOn(mock.api, 'createBranchDraft');
   await app.get(newSession).trigger('click');
-  expect(app.get(temp + ' [data-testid="first-question-layout"] h1').text()).toBe('想聊点什么？');
+  expect(app.get(temp + ' [data-testid="first-question-layout"] h1').text()).toBe('我们从哪里开始？');
   expect(app.get(temp).find('[class*="animate-spin"]').exists()).toBe(false);
   expect(app.get(temp).text()).not.toContain('暂未保存');
   const field = app.get<HTMLTextAreaElement>(temp + ' textarea');

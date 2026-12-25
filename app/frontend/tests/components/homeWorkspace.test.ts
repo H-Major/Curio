@@ -105,7 +105,7 @@ it('PJ-03a opens New chat on /app and restores recent position only on project e
   expect(router.currentRoute.value.fullPath).toBe('/app');
   expect(app.get(home + ' header').text()).toContain('新聊天');
   expect(app.get('#new-chat').attributes('aria-current')).toBe('page');
-  expect(app.get(home + ' ' + centered + ' h1').text()).toBe('想聊点什么？');
+  expect(app.get(home + ' ' + centered + ' h1').text()).toBe('我们从哪里开始？');
   expect(app.find('[id^="branch-row-"]').exists()).toBe(true);
   expect(app.get(newSession).attributes('aria-current')).toBeUndefined();
   expect(app.find('.branch-tree [aria-current="page"]').exists()).toBe(false);
@@ -186,7 +186,7 @@ it('PJ-03a never substitutes the last child draft for /app and keeps its explici
   await flushPromises();
   expect(branches.childSession?.question).toBe('仅属于此分支的草稿');
   const pane = app.get('[data-testid="child-pane"] ' + centered);
-  expect(pane.get('h1').text()).toBe('想聊点什么？');
+  expect(pane.get('h1').text()).toBe('我们从哪里开始？');
   expect(pane.get('textarea').element.value).toBe('仅属于此分支的草稿');
   expect(pane.find('[data-testid="source-quote-content"]').exists()).toBe(false);
   expect(pane.find('[data-testid="child-draft-discard"]').exists()).toBe(true);
@@ -231,7 +231,7 @@ it('IN-02 centers a blank session until sending and restores the original editor
   const { app } = await workspace.open('/app');
   await app.get(newSession).trigger('click');
   await flushPromises();
-  expect(app.get(centered + ' h1').text()).toBe('想聊点什么？');
+  expect(app.get(centered + ' h1').text()).toBe('我们从哪里开始？');
   const field = app.get<HTMLTextAreaElement>(centered + ' textarea');
   await field.setValue('[超限] 保留首问');
   await app.get(toolsButton).trigger('click');

@@ -800,7 +800,7 @@ describe('sidebar minimum width and floating tooltip', () => {
         normalization_version: 1,
       });
       const wrapper = mount(ChildPane, { props: { session, dual: false } });
-      expect(wrapper.text()).toContain('想聊点什么？');
+      expect(wrapper.text()).toContain('我们从哪里开始？');
       expect(wrapper.get('[data-testid="source-quote-content"]').text()).toBe('递归');
       expect(wrapper.find('input[type="text"]').exists()).toBe(false);
       const input = wrapper.get('textarea');

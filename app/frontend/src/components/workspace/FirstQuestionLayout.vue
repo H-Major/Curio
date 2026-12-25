@@ -42,7 +42,7 @@ function onPress(event: PointerEvent) {
           <h1
             class="first-question-heading text-center font-medium tracking-tight text-[var(--text-primary)]"
           >
-            想聊点什么？
+            我们从哪里开始？
           </h1>
           <div
             v-if="$slots.action"

@@ -279,7 +279,7 @@ describe('single and dual-layer workspace view', () => {
     expect(branchStore.childSession?.parentBranchId).toBe(rootBranch.id);
     const pane = wrapper.get('[data-testid="child-pane"]');
     const centered = pane.get('[data-testid="first-question-layout"]');
-    expect(centered.get('h1').text()).toBe('想聊点什么？');
+    expect(centered.get('h1').text()).toBe('我们从哪里开始？');
     expect(centered.get('[data-testid="source-quote-content"]').text()).toBe(sampleText.trim());
     expect(centered.get('textarea').element.value).toBe('');
     expect(wrapper.findAll('[data-testid="first-question-layout"]')).toHaveLength(1);
