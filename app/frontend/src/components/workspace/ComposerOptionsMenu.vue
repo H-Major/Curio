@@ -44,7 +44,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         :disabled="disabled"
         :aria-busy="!initialized"
         :aria-label="initialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
-        class="flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] focus-visible:border-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--border-default)]"
+        class="flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent min-[960px]:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors min-[960px]:hover:bg-[var(--border-default)] hover:text-[var(--text-primary)] min-[960px]:focus-visible:border-[var(--accent-primary)] disabled:cursor-default min-[960px]:aria-expanded:bg-[var(--border-default)]"
       >
         <HarnessIcon
           v-if="initialized && harnessId"
