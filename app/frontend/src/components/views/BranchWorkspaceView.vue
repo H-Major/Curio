@@ -8,6 +8,7 @@ import AttachmentPreviewPopover from '@/components/attachments/AttachmentPreview
 import AttachmentViewerModal from '@/components/attachments/AttachmentViewerModal.vue';
 import MaterialsPanel from '@/components/attachments/MaterialsPanel.vue';
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import WorkspaceSplit from '@/components/workspace/WorkspaceSplit.vue';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
 import AnchorBranchesPopover from '@/components/workspace/AnchorBranchesPopover.vue';
 import BranchPane from '@/components/workspace/BranchPane.vue';
@@ -200,7 +201,14 @@ function handleAskHarnessFromPreview(payload: {
   pushToast('已将该附件设为本轮重点参考，输入问题后即可发送', { variant: 'info' });
 }
 
+const rightSidebarExpanded = computed(
+  () => !isMobile.value && rightSidebar.open.value && rightSidebar.expanded.value,
+);
+watch(rightSidebarExpanded, (full) => {
+  if (full) anchorPopover.value = null;
+});
 const visibleSelection = computed(() => {
+  if (rightSidebarExpanded.value) return null;
   const sel = branchStore.activeSelection;
   if (!sel || blocked.value || branchStore.versionBusy(sel.branchId)) return null;
   const isVisibleBranch =
@@ -546,7 +554,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- 工作区主体：单层/双层对话区 + 会话右侧栏 -->
-    <div class="flex min-h-0 flex-1 overflow-hidden">
+    <WorkspaceSplit class="min-h-0 flex-1">
       <div
         ref="workspaceStageRef"
         data-testid="workspace-stage"
@@ -629,18 +637,20 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <RightSidebar v-if="!branchStore.activeSession" :mobile="isMobile" :inert="blocked">
-        <MaterialsPanel
-          :is-mobile="isMobile"
-          :is-dual-active="isDualActive"
-          :active-pane="branchStore.activeComposerPane"
-          :current-branch-id="branchId"
-          :parent-branch-id="parentBranchId"
-          @switch-pane="branchStore.setActiveComposerPane($event)"
-          @locate-source="handleLocateSourceQuestion"
-        />
-      </RightSidebar>
-    </div>
+      <template #sidebar>
+        <RightSidebar v-if="!branchStore.activeSession" :mobile="isMobile" :inert="blocked">
+          <MaterialsPanel
+            :is-mobile="isMobile"
+            :is-dual-active="isDualActive"
+            :active-pane="branchStore.activeComposerPane"
+            :current-branch-id="branchId"
+            :parent-branch-id="parentBranchId"
+            @switch-pane="branchStore.setActiveComposerPane($event)"
+            @locate-source="handleLocateSourceQuestion"
+          />
+        </RightSidebar>
+      </template>
+    </WorkspaceSplit>
 
     <!-- 划词正上方浮条（支持左侧上一层与右侧当前层任一有效选区） -->
     <SelectionPopover

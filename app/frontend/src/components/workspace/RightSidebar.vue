@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, useId } from 'vue';
-import { Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue';
+import { ChevronsLeft, ChevronsRight, Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
 import Sheet from '@/components/ui/Sheet.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -42,16 +42,24 @@ const tabs = computed(() => (props.standalone ? tools.value : [...tools.value, m
 const mobileTabs = computed(() => props.mobile && tabs.value.length > 1);
 const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
 const inline = computed(() => !props.standalone && !props.mobile);
+const expanded = computed(() => inline.value && sidebar.expanded.value);
 const { viewportWidth, rightWidth, rightMax, resizeRight } = useSidebarLayout();
 const width = computed(() => {
   if (props.mobile) return viewportWidth.value;
   return props.standalone ? 640 : rightWidth(!!project.value);
 });
+const sheetWidth = computed(() => (expanded.value ? '100%' : width.value + 'px'));
 const id = useId();
 function close() {
   if (props.standalone) emit('close');
   else sidebar.change(false);
 }
+function afterLeave() {
+  if (inline.value && !sidebar.open.value) sidebar.resetExpanded();
+}
+onBeforeUnmount(() => {
+  if (inline.value && !sidebar.open.value) sidebar.resetExpanded();
+});
 function move(event: KeyboardEvent) {
   const list = tabs.value;
   const current = list.findIndex((t) => t.id === active.value);
@@ -77,25 +85,39 @@ function move(event: KeyboardEvent) {
     :prevent-escape="!!(branches.activeAttachmentPreview || branches.activeAttachmentViewer)"
     close-label="关闭右侧栏"
     :title="standalone?.title ?? '会话右侧栏'"
-    :width="width + 'px'"
+    :width="sheetWidth"
     :swipe-to-close="mobile"
     :class="
       mobile
         ? 'rounded-none border-0 bg-[var(--bg-sidebar)] shadow-none'
         : inline
-          ? 'rounded-none border-l-0 bg-[var(--bg-sidebar)]/65'
+          ? 'right-sidebar-inline rounded-none border-l-0 bg-[var(--bg-sidebar)]/65'
           : ''
     "
     @close="close"
+    @after-leave="afterLeave"
   >
     <template #header>
       <SidebarResizer
-        v-if="inline && sidebar.open.value"
+        v-if="inline && sidebar.open.value && !expanded"
         right
         :width="width"
         :max="rightMax"
         @resize="resizeRight"
       />
+      <button
+        v-if="inline"
+        type="button"
+        data-testid="right-sidebar-expand-toggle"
+        class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        :title="expanded ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话'"
+        :aria-label="expanded ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话'"
+        :aria-expanded="expanded"
+        @click="sidebar.toggleExpanded()"
+      >
+        <ChevronsRight v-if="expanded" :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <ChevronsLeft v-else :size="16" :stroke-width="1.75" aria-hidden="true" />
+      </button>
       <div class="@container min-w-0 flex-1">
         <h2 v-if="standalone" class="mb-1.5 truncate px-2 text-sm font-medium">
           {{ standalone.title }}

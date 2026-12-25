@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import WorkspaceSplit from '@/components/workspace/WorkspaceSplit.vue';
 import { Mic } from 'lucide-vue-next';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Button from '@/components/ui/Button.vue';
@@ -127,7 +128,7 @@ defineExpose({ focus });
       @open-sidebar="actions?.openSidebar()"
       @update:view-mode="settings.setWorkspaceViewMode"
     />
-    <div class="flex min-h-0 flex-1 overflow-hidden">
+    <WorkspaceSplit class="min-h-0 flex-1">
       <FirstQuestionLayout class="min-w-0" @finish-editing="input?.el?.blur()">
         <div class="shrink-0 px-4 sm:px-6">
           <div
@@ -239,7 +240,9 @@ defineExpose({ focus });
           </div>
         </div>
       </FirstQuestionLayout>
-      <RightSidebar :mobile="actions?.isMobile.value" />
-    </div>
+      <template #sidebar>
+        <RightSidebar :mobile="actions?.isMobile.value" />
+      </template>
+    </WorkspaceSplit>
   </div>
 </template>

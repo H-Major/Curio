@@ -13,6 +13,7 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
   const auth = useAuthStore();
   const active = ref<RightTab>('materials');
   const drawer = ref(false);
+  const expanded = ref(false);
   const project = computed(() => {
     if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
     const id = branches.activeSession?.project ?? projects.currentId;
@@ -33,12 +34,23 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
       settings.setMaterialsDrawerOpen(visible);
     }
   }
+  function setExpanded(value: boolean) {
+    if (value && (mobile.value || !open.value)) return;
+    expanded.value = value;
+  }
+  function toggleExpanded() {
+    setExpanded(!expanded.value);
+  }
+  function resetExpanded() {
+    expanded.value = false;
+  }
   function show(tab: RightTab) {
     active.value = tab;
     if (!open.value) change(true);
   }
   watch(mobile, () => {
     drawer.value = false;
+    expanded.value = false;
   });
   watch(
     () => project.value?.development?.id,
@@ -47,7 +59,18 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     },
     { immediate: true },
   );
-  return { active, open, project, showToggle, show, change };
+  return {
+    active,
+    open,
+    expanded,
+    project,
+    showToggle,
+    show,
+    change,
+    setExpanded,
+    toggleExpanded,
+    resetExpanded,
+  };
 }
 
 export function provideRightSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {

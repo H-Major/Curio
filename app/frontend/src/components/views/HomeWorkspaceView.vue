@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
+import WorkspaceSplit from '@/components/workspace/WorkspaceSplit.vue';
 import { inject, ref } from 'vue';
 import Composer from '@/components/workspace/Composer.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
@@ -29,7 +30,7 @@ const actions = inject<{
       @open-sidebar="actions?.openSidebar()"
       @update:view-mode="settings.setWorkspaceViewMode"
     />
-    <div class="flex min-h-0 flex-1 overflow-hidden">
+    <WorkspaceSplit class="min-h-0 flex-1">
       <FirstQuestionLayout
         class="min-w-0"
         :inert="navigation?.blocked.value"
@@ -42,11 +43,13 @@ const actions = inject<{
           :home-project-id="projects.currentId"
         />
       </FirstQuestionLayout>
-      <RightSidebar
-        v-if="!branches.activeSession"
-        :inert="navigation?.blocked.value"
-        :mobile="actions?.isMobile.value"
-      />
-    </div>
+      <template #sidebar>
+        <RightSidebar
+          v-if="!branches.activeSession"
+          :inert="navigation?.blocked.value"
+          :mobile="actions?.isMobile.value"
+        />
+      </template>
+    </WorkspaceSplit>
   </div>
 </template>

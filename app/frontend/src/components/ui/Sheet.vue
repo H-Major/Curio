@@ -34,6 +34,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   'update:open': [value: boolean];
   close: [];
+  'after-leave': [];
 }>();
 
 function requestClose() {
@@ -74,7 +75,10 @@ watch(
     await nextTick();
     const animations = panel.value?.getAnimations?.() ?? [];
     await Promise.allSettled(animations.map((animation) => animation.finished));
-    if (current) moving.value = false;
+    if (current) {
+      moving.value = false;
+      if (!props.open) emit('after-leave');
+    }
   },
 );
 

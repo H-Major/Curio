@@ -208,3 +208,80 @@ it('resizes the right sidebar independently and only limits the visible width on
   expect(app.find(collapse).exists()).toBe(true);
   expect(app.get('[aria-label="调整右侧栏宽度"]').attributes('aria-valuenow')).toBe('560');
 });
+
+it('expands the desktop right sidebar across the middle pane without changing the saved width', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 1360);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const device = useDevicePreferences();
+  device.write(sidebarWidthKey, '260');
+  device.write(rightSidebarWidthKey, '450');
+  const { app } = await workspace.open();
+  const body = new DOMWrapper(document.body);
+  const fullExpand = '[data-testid="right-sidebar-expand-toggle"]';
+  const middlePane = '[data-testid="workspace-middle-pane"]';
+  const aside = () => app.get('aside[aria-label="会话右侧栏"]');
+
+  await app.get(expand).trigger('click');
+  expect(app.get(fullExpand).attributes('aria-label')).toBe('展开右侧栏并收起对话');
+  expect(app.get(fullExpand).attributes('aria-expanded')).toBe('false');
+  expect(aside().attributes('style')).toContain('--sheet-width: 450px');
+  expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(true);
+  expect(app.get(middlePane).attributes('inert')).toBeUndefined();
+
+  await app.get(fullExpand).trigger('click');
+  await flushPromises();
+  expect(app.get(fullExpand).attributes('aria-label')).toBe('还原右侧栏并展开对话');
+  expect(app.get(fullExpand).attributes('aria-expanded')).toBe('true');
+  expect(aside().attributes('style')).toContain('--sheet-width: 100%');
+  expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(false);
+  expect(app.get(middlePane).attributes('inert')).toBeDefined();
+  expect(device.read(rightSidebarWidthKey)).toBe('450');
+
+  await app.get(fullExpand).trigger('click');
+  await flushPromises();
+  expect(app.get(fullExpand).attributes('aria-label')).toBe('展开右侧栏并收起对话');
+  expect(aside().attributes('style')).toContain('--sheet-width: 450px');
+  expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(true);
+  expect(app.get(middlePane).attributes('inert')).toBeUndefined();
+
+  // 全宽态下直接收起右侧栏后重新展开，应回到原分栏宽度。
+  await app.get(fullExpand).trigger('click');
+  await flushPromises();
+  await app.get(collapse).trigger('click');
+  await flushPromises();
+  expect(app.find('aside[aria-label="会话右侧栏"]').exists()).toBe(false);
+  expect(app.get(middlePane).attributes('inert')).toBeUndefined();
+  await app.get(expand).trigger('click');
+  await flushPromises();
+  expect(aside().attributes('style')).toContain('--sheet-width: 450px');
+  expect(app.get(fullExpand).attributes('aria-expanded')).toBe('false');
+
+  // 窄屏全屏抽屉与独立项目工具抽屉不显示该按钮，切到窄屏再切回桌面后恢复分栏。
+  await app.get(fullExpand).trigger('click');
+  await flushPromises();
+  vi.stubGlobal('innerWidth', 390);
+  window.dispatchEvent(new Event('resize'));
+  await flushPromises();
+  expect(body.find(fullExpand).exists()).toBe(false);
+
+  vi.stubGlobal('innerWidth', 1360);
+  window.dispatchEvent(new Event('resize'));
+  await flushPromises();
+  expect(aside().attributes('style')).toContain('--sheet-width: 450px');
+  expect(app.get(fullExpand).attributes('aria-expanded')).toBe('false');
+
+  await bindDirectory(useProjectStore().current!, '/workspace/sample');
+  await flushPromises();
+  await app.get('#new-chat').trigger('click');
+  await flushPromises();
+  await app.get('[data-project-id="default"] [aria-haspopup="menu"]').trigger('click');
+  await body
+    .findAll('[role="menuitem"]')
+    .find((button) => button.text() === '开发工具')!
+    .trigger('click');
+  expect(body.get('[role="dialog"]').find(fullExpand).exists()).toBe(false);
+});
