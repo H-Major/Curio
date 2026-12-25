@@ -650,13 +650,13 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
 
       <div class="showcase-panel panorama-stage curio-panorama-grid" aria-hidden="true">
-        <div class="mb-5 flex items-center justify-between gap-2">
+        <div class="mb-4 flex items-center justify-between gap-2">
           <div
             class="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs shadow-[var(--shadow-popover)]"
           >
             <PanoramaIcon class="h-3.5 w-4 shrink-0 text-[var(--accent-primary)]" />
             <span class="truncate font-semibold text-[var(--text-primary)]">优化搜索框请求</span>
-            <span class="shrink-0 text-[var(--text-muted)]">4 个分支</span>
+            <span class="shrink-0 text-[var(--text-muted)]">9 个分支</span>
           </div>
           <span
             class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
@@ -665,39 +665,85 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           </span>
         </div>
 
-        <div class="panorama-tree">
-          <div class="panorama-node">
-            <span class="truncate">优化搜索框请求</span>
-          </div>
-
-          <svg
-            viewBox="0 0 64 136"
-            preserveAspectRatio="none"
-            class="h-34 w-full text-[var(--accent-primary)]"
-          >
-            <path
-              d="M0 68 C34 68 30 28 64 28"
-              stroke="currentColor"
-              stroke-width="1.8"
-              fill="none"
-              vector-effect="non-scaling-stroke"
-            />
-            <path
-              d="M0 68 C34 68 30 108 64 108"
-              stroke="var(--border-strong)"
-              stroke-width="1.5"
-              fill="none"
-              vector-effect="non-scaling-stroke"
-            />
-          </svg>
-
-          <div class="flex flex-col justify-between gap-6">
-            <div class="panorama-node active">
-              <span class="truncate">防抖与节流</span>
-              <span class="panorama-count">+2</span>
+        <div class="overflow-x-auto pb-1">
+          <div class="panorama-tree">
+            <div class="panorama-col">
+              <div class="panorama-node ancestor" style="top: 66px">
+                <span class="truncate">优化搜索框请求</span>
+              </div>
             </div>
-            <div class="panorama-node">
-              <span class="truncate">选择等待时间</span>
+
+            <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
+              <path
+                d="M0 82 C18 82 18 38 36 38"
+                stroke="var(--accent-primary)"
+                stroke-width="1.8"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+              />
+              <path
+                d="M0 82 C18 82 18 104 36 104"
+                stroke="var(--border-strong)"
+                stroke-width="1.4"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+              />
+              <path
+                d="M0 82 C18 82 18 148 36 148"
+                stroke="var(--border-strong)"
+                stroke-width="1.4"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+              />
+            </svg>
+
+            <div class="panorama-col">
+              <div class="panorama-node ancestor" style="top: 22px">
+                <span class="truncate">防抖与节流</span>
+              </div>
+              <div class="panorama-node" style="top: 88px">
+                <span class="truncate">选择等待时间</span>
+              </div>
+              <div class="panorama-node" style="top: 132px">
+                <span class="truncate">请求竞态处理</span>
+                <span class="panorama-count">+2</span>
+              </div>
+            </div>
+
+            <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
+              <path
+                d="M0 38 C18 38 18 16 36 16"
+                stroke="var(--accent-primary)"
+                stroke-width="1.8"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+              />
+              <path
+                d="M0 38 C18 38 18 60 36 60"
+                stroke="var(--border-strong)"
+                stroke-width="1.4"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+              />
+              <path
+                d="M0 104 C18 104 18 104 36 104"
+                stroke="var(--border-strong)"
+                stroke-width="1.4"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+              />
+            </svg>
+
+            <div class="panorama-col">
+              <div class="panorama-node active" style="top: 0px">
+                <span class="truncate">拼音组词处理</span>
+              </div>
+              <div class="panorama-node" style="top: 44px">
+                <span class="truncate">鼠标粘贴触发</span>
+              </div>
+              <div class="panorama-node" style="top: 88px">
+                <span class="truncate">回车立即搜索</span>
+              </div>
             </div>
           </div>
         </div>
@@ -744,30 +790,46 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       <div class="showcase-panel tabs-stage" aria-hidden="true">
         <div class="tabs-compare">
           <div class="tabs-column">
-            <div class="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
               <ListTree :size="14" class="text-[var(--accent-primary)]" />
               <span>树形排列</span>
             </div>
             <div class="tab-row">
-              <ChevronDown :size="13" class="shrink-0 text-[var(--text-muted)]" />
+              <ChevronDown :size="12" class="shrink-0 text-[var(--text-muted)]" />
               <span class="truncate">优化搜索框请求</span>
             </div>
-            <div class="tab-row pl-5 text-[var(--text-secondary)]">
-              <span class="tab-dot" />
+            <div class="tab-row tab-indent-1 text-[var(--text-secondary)]">
+              <ChevronDown :size="12" class="shrink-0 text-[var(--text-muted)]" />
               <span class="truncate">防抖与节流</span>
             </div>
-            <div class="tab-row active pl-5">
+            <div class="tab-row active tab-indent-2">
               <span class="tab-dot active" />
+              <span class="truncate">拼音组词处理</span>
+            </div>
+            <div class="tab-row tab-indent-2 text-[var(--text-secondary)]">
+              <span class="tab-dot" />
+              <span class="truncate">鼠标粘贴触发</span>
+            </div>
+            <div class="tab-row tab-indent-1 text-[var(--text-secondary)]">
+              <ChevronDown :size="12" class="shrink-0 text-[var(--text-muted)]" />
               <span class="truncate">选择等待时间</span>
             </div>
-            <div class="tab-row mt-1 text-[var(--text-secondary)]">
-              <span class="w-[13px] shrink-0" />
+            <div class="tab-row tab-indent-2 text-[var(--text-secondary)]">
+              <span class="tab-dot" />
+              <span class="truncate">回车立即搜索</span>
+            </div>
+            <div class="tab-row tab-indent-1 text-[var(--text-secondary)]">
+              <ChevronRight :size="12" class="shrink-0 text-[var(--text-muted)]" />
+              <span class="truncate">请求竞态处理</span>
+            </div>
+            <div class="tab-row mt-0.5 text-[var(--text-secondary)]">
+              <span class="w-[12px] shrink-0" />
               <span class="truncate">搜索框测试清单</span>
             </div>
           </div>
 
           <div class="tabs-column">
-            <div class="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
               <List :size="14" class="text-[var(--text-secondary)]" />
               <span>平铺列表</span>
               <span class="ml-auto rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
@@ -775,16 +837,32 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
               </span>
             </div>
             <div class="tab-row active">
-              <span class="min-w-0 flex-1 truncate">选择等待时间</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:40</span>
+              <span class="min-w-0 flex-1 truncate">拼音组词处理</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:52</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">回车立即搜索</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:46</span>
             </div>
             <div class="tab-row text-[var(--text-secondary)]">
               <span class="min-w-0 flex-1 truncate">搜索框测试清单</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:30</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:40</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">鼠标粘贴触发</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:32</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">选择等待时间</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:24</span>
+            </div>
+            <div class="tab-row text-[var(--text-secondary)]">
+              <span class="min-w-0 flex-1 truncate">请求竞态处理</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:18</span>
             </div>
             <div class="tab-row text-[var(--text-secondary)]">
               <span class="min-w-0 flex-1 truncate">防抖与节流</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:20</span>
+              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:12</span>
             </div>
             <div class="tab-row text-[var(--text-secondary)]">
               <span class="min-w-0 flex-1 truncate">优化搜索框请求</span>
@@ -996,25 +1074,35 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 }
 .panorama-tree {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 16% minmax(0, 1fr);
-  align-items: center;
-  padding-block: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr);
+  align-items: start;
+  min-width: 390px;
+  padding-block: 0.25rem;
+}
+.panorama-col {
+  position: relative;
+  height: 164px;
 }
 .panorama-node {
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
   display: flex;
   min-width: 0;
   align-items: center;
   justify-content: center;
-  height: 44px;
-  padding: 0 0.75rem;
-  border-radius: 12px;
+  height: 32px;
+  padding: 0 0.55rem;
+  border-radius: 10px;
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   box-shadow: var(--shadow-bubble);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   color: var(--text-primary);
+}
+.panorama-node.ancestor {
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-default));
 }
 .panorama-node.active {
   border-color: var(--accent-primary);
@@ -1024,13 +1112,13 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 }
 .panorama-count {
   position: absolute;
-  right: -10px;
+  right: -8px;
   border-radius: 999px;
   border: 1px solid var(--border-default);
   background: var(--bg-canvas);
-  padding: 0 0.35rem;
-  font-size: 0.625rem;
-  line-height: 1.6;
+  padding: 0 0.3rem;
+  font-size: 0.6rem;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 .tabs-stage {
@@ -1051,13 +1139,20 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 }
 .tab-row {
   display: flex;
-  min-height: 30px;
+  min-height: 27px;
   align-items: center;
-  gap: 0.4rem;
-  border-radius: 8px;
-  padding: 0 0.5rem;
-  font-size: 0.75rem;
+  gap: 0.35rem;
+  border-radius: 7px;
+  padding-right: 0.45rem;
+  padding-left: 0.4rem;
+  font-size: 0.72rem;
   color: var(--text-primary);
+}
+.tab-indent-1 {
+  padding-left: 1.15rem;
+}
+.tab-indent-2 {
+  padding-left: 2.15rem;
 }
 .tab-row.active {
   background: var(--accent-primary-soft);
