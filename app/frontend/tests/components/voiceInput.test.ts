@@ -135,8 +135,11 @@ it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () =
   await button.trigger('pointerdown', e);
   await vi.advanceTimersByTimeAsync(360);
   expect(view.find(harness).exists()).toBe(false);
+  const status = view.get('.composer-recording [role="status"]');
+  expect(status.classes()).toContain('sr-only');
   sentence();
   await button.trigger('pointermove', { ...e, clientY: 60 });
+  expect(status.classes()).not.toContain('sr-only');
   await button.trigger('pointerup', { ...e, clientY: 60 });
   await button.trigger('click', { detail: 1 });
   expect(capture).toHaveBeenCalledTimes(1);

@@ -21,7 +21,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
     class="flex h-9 min-w-0 items-center justify-center gap-3 text-xs"
     :class="slipping ? 'text-[var(--status-danger)]' : 'text-[var(--text-secondary)]'"
   >
-    <span role="status" class="truncate">{{ label }}</span>
+    <span role="status" :class="phase === 'recording' && !slipping ? 'sr-only' : 'truncate'">
+      {{ label }}
+    </span>
     <template v-if="phase === 'recording'">
       <div
         aria-hidden="true"
