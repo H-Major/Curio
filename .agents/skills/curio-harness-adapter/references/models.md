@@ -7,6 +7,10 @@
 3. **Curio 展示**　插件 `selection(owner, cid, native)` 生成稳定且可区分来源的选择值。经 [Directory.publish / selections](../../../../app/backend/src/personal_connections/catalog.py)、[分页](../../../../app/backend/src/personal_connections/paging.py)与 [Provider.resolve](../../../../app/backend/src/workspaces/provider.py)反查。禁止按展示名去重、解析 UI 拼接文本或在前端静态枚举模型。检查两个连接有同名模型、一个连接移除和旧会话读取。
 4. **实际请求**　用所选模型和档位重建预期上游目标，发送前比对最终请求。分别核对显式档、默认档、错档以及目录变更后的旧选择。冻结的目标失效时仅终止受影响的调用。
 
+## 项目级记忆
+
+新建会话选错模型或强度时，按目标项目 ID 对照 [settings.ts](../../../../app/frontend/src/stores/settings.ts) 的 `sessionHarness`、`newSessionCombo` 和 [create_tree](../../../../app/backend/src/catalog.py)。项目列表的 `question_choices` 来自[个人库](../../../../app/backend/src/project_choices.py)，先看项目再看账号。核对 [admit 与 commit_child](../../../../app/backend/src/commands.py) 的受理时间、是否真正创建子分支及目录变化通知。禁止从显示名、未发草稿或历史 `@native` 推断连接。验收见[项目级问答组合](../../../../docs/docs-for-agents/开发日志/2026-12-25-08-项目级问答组合.md)。
+
 ## 旧对话切换同一模型的连接
 
 AC-26 先按选择 ID 补取原项。原项缺失或实际提交被拒且连接目录异常时，[目录查询](../../../../docs/系统设计/接口设计.md#按需读取模型目录)的 `recover` 只收原选择 ID。[prior_connection](../../../../app/backend/src/personal_connections/actions.py)从本人已提交问答取原连接标识。[Provider.alternatives](../../../../app/backend/src/workspaces/provider.py)也可核对仍留在目录中的绑定。用原连接标识和当前候选的原生信息调用插件 `selection`，只有精确复现旧选择值，才返回其他就绪连接上的已确认项。新插件应保证选择值可稳定复现且包含必要限定信息。没有可靠依据时留给用户重选。

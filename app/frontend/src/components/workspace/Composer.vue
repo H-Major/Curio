@@ -185,8 +185,8 @@ const branchError = computed(() =>
 const choosingHarness = ref<string>();
 const original = computed(() => {
   if (!home.value) return props.child ?? branchStore.combo(props.branchId);
-  const harnessId = settingsStore.newSessionHarnessId ?? '';
-  return home.value.choice ?? { harnessId, ...settingsStore.newSessionCombo(harnessId) };
+  const harnessId = settingsStore.sessionHarness(props.homeProjectId) ?? '';
+  return home.value.choice ?? { harnessId, ...settingsStore.newSessionCombo(harnessId, props.homeProjectId) };
 });
 const saved = computed(() =>
   choosingHarness.value
@@ -357,12 +357,12 @@ async function selectHarness(id: string) {
   const scope = choiceScope;
   saving.value = true;
   try {
-    const pending = settingsStore.resolveModels(id, settingsStore.newSessionCombo(id).model);
+    const pending = settingsStore.resolveModels(id, settingsStore.newSessionCombo(id, props.homeProjectId).model);
     if (pending) {
       await pending;
       if (scope !== choiceScope || !firstQuestion.value || isSubmitting.value) return;
     }
-    const { model, effort } = settingsStore.newSessionCombo(id);
+    const { model, effort } = settingsStore.newSessionCombo(id, props.homeProjectId);
     if (!model || !availableChoice(id, model, effort)) {
       const empty = { harnessId: id, model: null, effort: null };
       if (home.value) updateHome({ choice: empty });

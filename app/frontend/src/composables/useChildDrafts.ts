@@ -279,10 +279,8 @@ export function useChildDrafts(deps: {
     const anchor = draft?.anchor ?? pending?.anchor;
     if (!anchor) return null;
     const original = deps.combo(parentId);
-    const settings = useSettingsStore();
     s ??= reactive<ChildSession>({
       ...original,
-      ...(settings.development ? settings.newSessionCombo(original.harnessId) : {}),
       key: id,
       parentBranchId: parentId,
       anchor,

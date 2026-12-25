@@ -138,7 +138,15 @@ class WorkingDirectory(Contract):
     environment: str
 
 
+class QuestionChoices(Contract):
+    last_harness_id: str
+    by_harness: dict[str, Combo]
+
+
 class Project(Contract):
+    question_choices: QuestionChoices | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     has_terminals: bool = Field(default=False, exclude_if=lambda v: not v)
     development: WorkingDirectory | None = Field(
         default=None, exclude_if=lambda v: v is None

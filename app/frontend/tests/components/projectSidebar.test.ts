@@ -626,7 +626,7 @@ it('TAB-06 keeps the latest choice when paging finishes after a switch and resto
   expect(prefs.treeMode.value).toBe(false);
 });
 
-it('DEV-01 selects the deployment folder at creation and keeps the native choice project-local', async () => {
+it('DEV-01 selects the deployment folder at creation and uses only Curio models', async () => {
   const { app, mock } = await workspace.open();
   const before = useSettingsStore().newSessionCombo('codex');
   const catalog = vi.spyOn(mock.api, 'catalog');
@@ -654,7 +654,24 @@ it('DEV-01 selects the deployment folder at creation and keeps the native choice
     { kind: 'create_project', title: 'sample', working_directory: '/workspace/sample' },
     expect.anything(),
   );
-  expect(useSettingsStore().newSessionCombo('codex').model).toBe('@native');
+  const settings = useSettingsStore();
+  expect(settings.newSessionCombo('codex')).toEqual(before);
+  expect(settings.modelsFor('codex').map((m) => m.id)).not.toContain('@native');
+  const projects = useProjectStore();
+  const pid = projects.currentId;
+  const { root_branch: root } = await useTreeStore().openSession(pid, 'codex');
+  const choice = { model: 'gpt-5.4', effort: 'high' };
+  await mock.api.submitQuestion(
+    root.id,
+    { harness_id: 'codex', tip_version_id: null, question: '记住组合', ...choice },
+    'dev-choice',
+  );
+  await vi.waitFor(() => expect(settings.newSessionCombo('codex', pid)).toEqual(choice));
+  const next = await useTreeStore().openSession(pid, settings.sessionHarness(pid));
+  expect(mock.state.branches[next.root_branch.id]).toMatchObject({
+    next_model: choice.model,
+    next_effort: choice.effort,
+  });
   await app.get('#new-chat').trigger('click');
   await vi.waitFor(() => expect(useProjectStore().currentId).toBe('chats'));
   expect(useSettingsStore().newSessionCombo('codex')).toEqual(before);

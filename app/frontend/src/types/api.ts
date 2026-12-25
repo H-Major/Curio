@@ -237,6 +237,10 @@ export interface WorkingDirectory {
 }
 
 export interface Project {
+  question_choices?: {
+    last_harness_id: string;
+    by_harness: Record<string, ModelChoice>;
+  };
   development?: WorkingDirectory;
   has_terminals?: boolean;
   id: string;

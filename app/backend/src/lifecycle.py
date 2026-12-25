@@ -8,6 +8,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import records
+import project_choices
 import sidebar_activity
 from chat_groups import GROUPS, require_project
 from db import ACTIVE, now, require, uid
@@ -322,6 +323,7 @@ def finalize(d, oid):
         "delete from trees where project_id=? and (? is null or id=?)", pid, tid, tid
     )
     if not tid:
+        d.execute("delete from settings where key=?", project_choices.PREFIX + pid)
         d.execute("delete from settings where key=?", "development:" + pid)
         d.execute("delete from projects where id=?", pid)
     table = "trees" if tid else "projects"

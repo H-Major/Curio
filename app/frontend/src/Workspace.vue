@@ -302,13 +302,7 @@ function createTree(pid: string, retryCheck = false) {
   if (retryCheck && failure.value) retry();
   if (branches.activeSession?.project !== pid && activeBranchId.value)
     void branches.flushQuestionDraftSync(activeBranchId.value).catch(() => {});
-  const dev = projects.projects.find((p) => p.id === pid)?.development;
-  const harness = dev
-    ? settings.developmentHarness()
-    : settings.development
-      ? settings.globalSettings.last_root_harness_id
-      : settings.newSessionHarnessId;
-  void branches.beginSession(pid, harness, retryCheck);
+  void branches.beginSession(pid, settings.sessionHarness(pid), retryCheck);
   void nextTick(() => writing.value?.focus());
 }
 

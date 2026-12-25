@@ -84,6 +84,7 @@ def _previous_root_combo(d, harness_id):
         JOIN runs r ON r.id=q.result_id
         JOIN branches b ON b.id=r.branch_id
         WHERE q.operation='questions' AND b.parent_id IS NULL AND r.previous_tip IS NULL
+          AND json_extract(q.execution_json, '$.development') IS NULL
         ORDER BY q.rowid DESC LIMIT 1
     """)
     if rows and rows[0]["harness_id"] == harness_id:

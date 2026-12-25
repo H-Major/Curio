@@ -241,6 +241,97 @@ for line in sys.stdin:
 """
 
 
+async def test_project_choice_with_working_directory(tmp_path, monkeypatch):
+    from personal_driver import enable_driver
+
+    from development.provider import Developer
+    from personal_credentials import Model, Profile
+    from workspaces.provider import selection
+
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys"))
+    async with accounts(tmp_path, members=0) as (admin,):
+        h = "opencode"
+        gateway = admin.app.state.gateway
+        driver = enable_driver(admin.app)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        vault = gateway.tasks.vault(admin.jobs)
+        state = vault.list(h)
+        if not state.enabled:
+            vault.set_enabled(h, True, expected_revision=state.revision)
+        model = Model(
+            id="demo",
+            source="go",
+            billing="paid",
+            efforts=["low", "high"],
+            program_fingerprint=driver.programs[h].fingerprint,
+        )
+        item = vault.create(
+            h,
+            Profile(
+                alias="test",
+                kind="free",
+                provider="demo",
+                purpose="anonymous",
+                models=[model],
+            ),
+            None,
+            expected_revision=vault.list(h).revision,
+        )
+        chosen = {"model": selection(h, admin.id, item, model), "effort": "high"}
+        before = await admin.get("/settings")
+        project = (await create(admin, tmp_path))["project"]
+
+        async def new_root():
+            tree = await admin.request(
+                "POST",
+                "/trees",
+                {
+                    "project_id": project["id"],
+                    "harness_id": h,
+                    "title": "新建会话",
+                    "reuse_blank": True,
+                },
+                status=201,
+                headers={
+                    "idempotency-key": uid(),
+                    "x-catalog-revision": str(
+                        (await admin.get("/projects"))["catalog_revision"]
+                    ),
+                },
+            )
+            return await admin.get("/branches/" + tree["root_branch"]["id"])
+
+        async def generate(self, sid, model, effort, prompt, delta, *args, **kwargs):
+            delta("ok")
+
+        monkeypatch.setattr(Developer, "generate", generate)
+        branch = await new_root()
+        await admin.request(
+            "POST",
+            f"/branches/{branch['id']}/questions",
+            dict(
+                chosen,
+                question="test",
+                harness_id=h,
+                tip_version_id=None,
+                development_id=project["development"]["id"],
+            ),
+            headers={"idempotency-key": uid()},
+            status=202,
+        )
+        await admin.wait_jobs()
+        assert await admin.get("/settings") == before
+        projects = {p["id"]: p for p in (await admin.get("/projects"))["projects"]}
+        assert "question_choices" not in projects[admin.project]
+        assert projects[project["id"]]["question_choices"]["by_harness"][h] == chosen
+        next_root = await new_root()
+        assert (next_root["next_model"], next_root["next_effort"]) == (
+            chosen["model"],
+            "high",
+        )
+
+
 async def test_native_question_and_approval(tmp_path, monkeypatch):
     import httpx
 
@@ -336,7 +427,9 @@ async def test_native_question_and_approval(tmp_path, monkeypatch):
         assert result["status"] == "completed", result
         assert (root / "marker").read_text() == "ok"
         detail = await admin.get("/branches/" + b)
-        assert detail["next_model"] == "@native"
+        # A legacy request still runs, without seeding a new native default.
+        assert detail["next_model"] is None
+        assert "question_choices" not in (await admin.get("/projects"))["projects"][0]
         (version,) = detail["turns"][0]["answer_versions"]
         assert version["raw_text"] == "submitted\n\ndone"
         (file,) = version["answer_files"]

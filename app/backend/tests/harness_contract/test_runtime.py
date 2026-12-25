@@ -213,6 +213,11 @@ async def exercise(path, patch, h):
         await actor.wait_jobs()
         assert len(turns) == 1
         saved = await actor.get("/settings", headers=V2)
+        project = (await actor.get("/projects"))["projects"][0]
+        assert project["question_choices"] == {
+            "last_harness_id": "fake",
+            "by_harness": {h: default, "fake": COMBO},
+        }
         assert saved["last_root_harness_id"] == h
         assert saved["harness_preferences"][h] == updated["harness_preferences"][h]
         assert saved["harness_preferences"]["fake"]["default"] == COMBO

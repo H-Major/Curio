@@ -174,6 +174,12 @@ async def test_unselected_root_and_first_admission(actor):
     await actor.request("POST", url, question, headers=key, status=202)
     assert await actor.get("/settings", headers=V2) == followup
 
+    project = (await actor.get("/projects"))["projects"][0]
+    assert project["question_choices"] == {
+        "last_harness_id": "fake",
+        "by_harness": {"fake": fixed},
+    }
+
     async def open_root():
         current = await actor.get("/projects")
         result = await actor.request(
@@ -211,6 +217,7 @@ async def test_unselected_root_and_first_admission(actor):
     latest = await actor.get("/settings", headers=V2)
     assert latest["settings_revision"] == followup["settings_revision"] + 1
     assert latest["last_root_combo"] == fixed
+    await actor.patch_settings({"harness_preferences": {"fake": {"default": COMBO}}})
     third = await open_root()
     assert (third["next_model"], third["next_effort"]) == ("fixed", None)
     cleared = await actor.patch_settings({"harness_preferences": {"fake": {"default": None}}})

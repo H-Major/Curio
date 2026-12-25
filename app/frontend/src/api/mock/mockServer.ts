@@ -192,6 +192,7 @@ export class MockCurioServer {
   private readonly uploadStepDelayMs: number;
 
   private readonly idempotencyStore = new Map<string, IdempotencyEntry>();
+  private readonly choiceTimes = new Map<string, Map<string, number>>();
   private readonly asyncRequests = new Map<string, PendingAsyncRequest>();
   private readonly simulations = new Map<string, ActiveSimulation>();
   private readonly subscribedBranches = new Set<string>();
@@ -1443,11 +1444,34 @@ export class MockCurioServer {
     if (remove)
       for (const bid of this.state.trees[id].branch_ids) this.cancelActiveRunInBranch(bid);
   }
-  private rememberQuestion(id: string, model: string, effort: string | null, root = false) {
+
+  private rememberQuestion(
+    pid: string, id: string, model: string, effort: string | null,
+    admitted: number, root = false, updateAccount = true,
+  ) {
     const { settings, capabilities } = this.state;
     const pref = settings.harness_preferences[id];
     const unconfirmed = capabilities.models.find((m) => m.id === model)?.catalog_status === 'unconfirmed';
     const choice = unconfirmed ? null : { model, effort };
+    const catalog = directory(this.state);
+    const project = catalog.projects.find((p) => p.id === pid);
+    let changed = false;
+    if (project && choice) {
+      const times = this.choiceTimes.get(pid) ?? new Map<string, number>();
+      if (admitted > (times.get(id) ?? 0)) {
+        const saved = project.question_choices;
+        const last = saved && admitted < (times.get(saved.last_harness_id) ?? 0)
+          ? saved.last_harness_id : id;
+        times.set(id, admitted);
+        this.choiceTimes.set(pid, times);
+        changed = last !== saved?.last_harness_id || !sameChoice(saved.by_harness[id], choice);
+        project.question_choices = {
+          last_harness_id: last,
+          by_harness: { ...saved?.by_harness, [id]: choice },
+        };
+      }
+    }
+    if (project?.development || !updateAccount) return changed;
     const update = choice && pref && !pref.hidden_models.includes(model) && !sameChoice(pref.default, choice);
     const updateRoot = root &&
       (settings.last_root_harness_id !== id || !sameChoice(settings.last_root_combo, choice));
@@ -1457,6 +1481,7 @@ export class MockCurioServer {
     }
     if (update) pref.default = choice;
     if (update || updateRoot) settings.settings_revision++;
+    return changed;
   }
 
   private newTree(req: CreateTreeRequest) {
@@ -1475,12 +1500,10 @@ export class MockCurioServer {
       req.reuse_blank && harness === settings.last_root_harness_id
         ? settings.last_root_combo
         : null;
-    const development = directory(this.state).projects.find(
-      (item) => item.id === req.project_id,
-    )?.development;
-    const defaults = development
-      ? { model: '@native', effort: null }
-      : ((harness ? settings.harness_preferences[harness]?.default : null) ?? last);
+    const project = directory(this.state).projects.find((item) => item.id === req.project_id);
+    const defaults = harness
+      ? project?.question_choices?.by_harness[harness] ?? settings.harness_preferences[harness]?.default ?? last
+      : null;
     const rootBranch: MockBranchRecord = {
       harness_id: harness,
       next_model: req.harness_id === null ? null : defaults?.model ?? this.state.capabilities.default_model,
@@ -2354,8 +2377,17 @@ export class MockCurioServer {
           const activity = (directory(this.state).activity ??= {});
           if (draft) delete activity[draft.draft_id];
           activity[newBranchId] = admittedAt;
-          if (sameChoice(previous, this.state.settings.harness_preferences[harness]?.default))
-            this.rememberQuestion(harness, resolvedModel, resolvedEffort);
+          const pid = tree.summary.project_id;
+          if (this.rememberQuestion(
+            pid, harness, resolvedModel, resolvedEffort, admittedAt, false,
+            sameChoice(previous, this.state.settings.harness_preferences[harness]?.default),
+          )) {
+            const catalog = directory(this.state);
+            this.emitWsEvent({
+              type: 'catalog.changed', library_id: catalog.library, catalog_revision: ++catalog.revision,
+              project_ids: [pid], tree_ids: [],
+            });
+          }
           if (attachmentIds.length > 0 || focusIds.length > 0) {
             this.state.question_files_by_qv[qVerId] = {
               attachment_ids: attachmentIds,
@@ -2582,7 +2614,10 @@ export class MockCurioServer {
         }
         let renamed = false;
         const firstRoot = !branch.turns.length && !branch.parent_branch_id;
-        this.rememberQuestion(owner, resolvedModel, resolvedEffort, firstRoot);
+        const choiceChanged = this.rememberQuestion(
+          this.state.trees[branch.tree_id].summary.project_id, owner, resolvedModel, resolvedEffort,
+          (directory(this.state).lastActivity ?? 0) + 1, firstRoot,
+        );
         if (firstRoot) {
           if (['新建对话', '新建会话'].includes(branch.title)) {
             const tree = this.state.trees[branch.tree_id].summary;
@@ -2604,7 +2639,7 @@ export class MockCurioServer {
           active_answer_version_id: aVerId,
           answer_version_ids: [aVerId],
         });
-        this.markTreeUsed(branch.id, renamed || (firstRoot && this.state.trees[branch.tree_id].summary.project_id === CHATS));
+        this.markTreeUsed(branch.id, choiceChanged || renamed || (firstRoot && this.state.trees[branch.tree_id].summary.project_id === CHATS));
 
         const run = this.startRunSimulation({
           branch,

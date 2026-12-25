@@ -263,6 +263,27 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
   await settings.refreshCapabilities();
   expect(view.text()).toContain('还没有可用的 Harness');
 });
+it('HP-05 新会话按目标项目恢复最近工具和每个工具的组合', async () => {
+  const { settings } = await setup([fifth, 'codex'], 'codex');
+  const projects = useProjectStore();
+  await projects.refresh();
+  const base = projects.projects[0];
+  const fixed = { model: 'choice-2', effort: null };
+  const high = { model: 'choice-3', effort: 'high' };
+  projects.projects = [
+    { ...base, id: 'a', question_choices: { last_harness_id: fifth, by_harness: { [fifth]: fixed, codex: high } } },
+    { ...base, id: 'b', development: { id: 'binding', environment: 'host', path: '/project' },
+      question_choices: { last_harness_id: 'codex', by_harness: { codex: fixed } } },
+  ];
+  projects.currentId = 'b';
+  expect(settings.sessionHarness('a')).toBe(fifth);
+  expect(settings.newSessionCombo('codex', 'a')).toEqual(high);
+  expect(settings.newSessionHarnessId).toBe('codex');
+  expect(settings.newSessionCombo('codex')).toEqual(fixed);
+  projects.currentId = 'a';
+  expect(settings.newSessionCombo(fifth)).toEqual(fixed);
+  expect(settings.sessionHarness('chats')).toBe('codex');
+});
 it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投默认模型', async () => {
   const { api, rows, settings } = await setup([fifth, 'codex'], fifth);
   rows[0].models[2].supports_effort = true;

@@ -49,7 +49,7 @@ const choice = computed(() => {
   const root = id ? trees.summaries[id]?.root : undefined;
   if (root && store.branchesById[root.id]) return store.combo(root.id);
   const harnessId = (root?.harness_id === undefined ? requestedHarnessId : root.harness_id) ?? '';
-  return { harnessId, ...settings.newSessionCombo(harnessId) };
+  return { harnessId, ...settings.newSessionCombo(harnessId, project) };
 });
 const pending = computed(() =>
   ['opening', 'opened', 'checking', 'appending'].includes(item.value.state),

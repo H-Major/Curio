@@ -1247,6 +1247,9 @@ export const useBranchStore = defineStore('branch', () => {
       settings = useSettingsStore();
     // The empty UI value represents a pending (null) root, never a registered ID.
     const harnessId = branch?.harness_id ?? '';
+    // Legacy native requests remain replayable, but new turns need a Curio model.
+    if (branch?.next_model === '@native' || branch?.next_model?.startsWith('@native/'))
+      return { harnessId, model: null, effort: null };
     const selection = branch?.next_model
       ? {
           model: branch.next_model,

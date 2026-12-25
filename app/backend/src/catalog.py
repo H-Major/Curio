@@ -8,6 +8,7 @@ from fastapi import Header, Response
 import contracts as c
 import drafts
 import lifecycle
+import project_choices
 import records
 import sidebar_activity
 from chat_groups import (
@@ -122,6 +123,7 @@ def projects(d, state, only=None):
         only,
     )
 
+    project_choices.attach(d, rows)
     actor = current_principal.get()
     if actor and actor.role == "admin":
         directories = dict(
@@ -247,33 +249,41 @@ def create_tree(d, jobs, body):
         pid = body["project_id"]
         active(d, pid)
         require(body["title"] in ("新建对话", "新建会话"), "VALIDATION_ERROR", 422)
-        existing = draft_id(d) if pid == CHATS else d.value(
-            """select t.id from trees t join branches b on b.tree_id=t.id
+        existing = (
+            draft_id(d)
+            if pid == CHATS
+            else d.value(
+                """select t.id from trees t join branches b on b.tree_id=t.id
                where t.project_id=? and t.state='active' and t.title in ('新建对话', '新建会话') and b.parent_id is null
                and not exists (select 1 from messages where branch_id=b.id)
                order by t.position limit 1""",
-            pid,
+                pid,
+            )
         )
         if existing:
             return existing
-        prefs = preferences(d)
-        if h is None:
-            return records.create(d, pid, body["title"], None)
+    pid = body["project_id"]
+    if h is None:
+        require(body.get("reuse_blank"), "HARNESS_REQUIRED", 422)
+        return records.create(d, pid, body["title"], None)
+    prefs = preferences(d)
+    project = project_choices.read(d, pid)
+    saved = project.get("by_harness", {}).get(h)
+    development = bindings.read(d, pid)
+    if development:
+        bindings.admin()
+    if body.get("reuse_blank") or development:
         require(
-            h in jobs.providers or h == prefs["last_root_harness_id"],
+            h in jobs.providers
+            or (
+                body.get("reuse_blank")
+                and (saved or h == prefs["last_root_harness_id"])
+            ),
             "HARNESS_UNAVAILABLE",
             422,
         )
-        if (
-            bindings.read(d, pid)
-            and h in jobs.providers
-            and getattr(jobs.providers[h], "spec", None)
-        ):
-            bindings.admin()
-            return records.create(d, pid, body["title"], h, bindings.DEFAULT, None)
-        saved = prefs["harness_preferences"].get(h, {}).get("default")
+        saved = saved or prefs["harness_preferences"].get(h, {}).get("default")
         if not saved and h == prefs["last_root_harness_id"]:
-            # Older accounts may only have the most recent root question.
             saved = prefs.get("last_root_combo")
         if saved:
             combo = saved["model"], saved["effort"]
@@ -281,17 +291,9 @@ def create_tree(d, jobs, body):
             combo = defaults(jobs.providers[h], prefs)
         else:
             combo = None, None
-        return records.create(d, pid, body["title"], h, *combo)
-    require(h, "HARNESS_REQUIRED", 422)
-    if bindings.read(d, body["project_id"]):
-        bindings.admin()
-        require(h in jobs.providers, "HARNESS_UNAVAILABLE", 422)
-        return records.create(
-            d, body["project_id"], body["title"].strip(), h, bindings.DEFAULT, None
-        )
+        return records.create(d, pid, body["title"].strip(), h, *combo)
     target = jobs.resolve(h)
-    prefs = preferences(d)
-    combo = defaults(target, prefs)
+    combo = (saved["model"], saved["effort"]) if saved else defaults(target, prefs)
     require(
         target.caps["connection_status"] == "connected"
         and target.caps["auth_status"] == "authenticated",

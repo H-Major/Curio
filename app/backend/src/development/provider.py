@@ -20,14 +20,7 @@ from personal_credentials import VaultError
 from workspaces.tasks import Target
 
 from . import host
-from .bindings import DEFAULT
-
-
-def is_native(model):
-    return model == DEFAULT or (
-        isinstance(model, str) and model.startswith(DEFAULT + "/")
-    )
-
+from .bindings import DEFAULT, is_native
 
 OMITTED = "\n【上下文超过容量，已省略中间历史】\n"
 

@@ -14,6 +14,12 @@ PREFIX = "development:"
 DEFAULT = "@native"
 
 
+def is_native(model):
+    return model == DEFAULT or (
+        isinstance(model, str) and model.startswith(DEFAULT + "/")
+    )
+
+
 class Binding(Contract):
     id: str = Field(min_length=1)
     path: str = Field(min_length=1)

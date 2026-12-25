@@ -375,27 +375,27 @@ export const useSettingsStore = defineStore('settings', () => {
   const nativeAvailable = (id: string) =>
     development.value && registered.value.get(id)?.development_available;
   const configuredHarnessIds = computed(() => [...registered.value.keys()]);
-  const availableHarnessIds = computed(() =>
-    configuredHarnessIds.value.filter(
-      (id) => modelsFor(id).some((m) => m.available) || !!harness(id)?.catalog?.next_cursor,
-    ),
-  );
-  const askableHarnessIds = availableHarnessIds;
-  const newSessionHarnessId = computed(() => {
-    const last = globalSettings.value.last_root_harness_id;
-    if (!isInitialized.value) return null;
-    if (development.value) return developmentHarness();
-    if (last) return last;
-    const choices = askableHarnessIds.value;
-    return choices.length === 1 ? choices[0] : null;
-  });
-  function developmentHarness() {
-    const last = globalSettings.value.last_root_harness_id;
-    const list = configuredHarnessIds.value.filter(
-      (id) => registered.value.get(id)?.development_available,
+  function askableFor(isDevelopment: boolean) {
+    return configuredHarnessIds.value.filter((id) =>
+      (!isDevelopment || registered.value.get(id)?.development_available) &&
+      (modelsFor(id, 'ask', isDevelopment).length || byId.value.get(id)?.catalog?.next_cursor),
     );
-    return last && list.includes(last) ? last : (list[0] ?? null);
   }
+  const availableHarnessIds = computed(() => askableFor(development.value));
+  const askableHarnessIds = availableHarnessIds;
+  function targetProject(pid?: string) {
+    const store = useProjectStore();
+    return pid === undefined ? store.current : store.projects.find((p) => p.id === pid);
+  }
+  function sessionHarness(pid?: string) {
+    if (!isInitialized.value) return null;
+    const project = targetProject(pid);
+    const last = project?.question_choices?.last_harness_id ?? globalSettings.value.last_root_harness_id;
+    if (last) return last;
+    const choices = askableFor(!!project?.development);
+    return choices.length === 1 ? choices[0] : null;
+  }
+  const newSessionHarnessId = computed(() => sessionHarness());
   function harness(id?: string | null) {
     if (!id) return null;
     const caps = byId.value.get(id);
@@ -480,8 +480,9 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  function newSessionCombo(id: string) {
-    if (nativeAvailable(id)) return { model: '@native', effort: null };
+  function newSessionCombo(id: string, pid?: string) {
+    const projectChoice = targetProject(pid)?.question_choices?.by_harness[id];
+    if (projectChoice) return projectChoice;
     // The per-Harness choice may have changed since the last root question.
     const choice = accountSettings.value?.harness_preferences[id]?.default;
     if (choice) return choice;
@@ -520,10 +521,12 @@ export const useSettingsStore = defineStore('settings', () => {
   function modelsFor(
     id?: string | null,
     purpose: 'ask' | 'manage' | 'title' | 'summary' | 'configuration' = 'ask',
+    isDevelopment = development.value,
   ): ModelCapability[] {
     if (!id) return [];
     const all = harness(id)?.models ?? [];
-    if (purpose === 'ask' && development.value && !nativeAvailable(id)) return [];
+    if (purpose === 'ask' && isDevelopment && !registered.value.get(id)?.development_available)
+      return [];
     if (purpose === 'manage') return all;
     const hidden = new Set(accountSettings.value?.harness_preferences[id]?.hidden_models);
     const models = all.filter(
@@ -533,23 +536,6 @@ export const useSettingsStore = defineStore('settings', () => {
           ? model.supports_summary === true
           : !hidden.has(model.id) && (purpose !== 'title' || model.supports_title === true)),
     );
-    if (purpose === 'ask' && nativeAvailable(id)) {
-      models.unshift({
-        id: '@native',
-        label: '项目原生默认',
-        available: true,
-        supports_effort: false,
-        efforts: [],
-        native: true,
-        connection_label: '部署机',
-        read_search_available: true,
-        files: {
-          vision: false,
-          native_image_extensions: [],
-          readable_extensions: harness(id)?.files?.extensions ?? [],
-        },
-      });
-    }
     return models;
   }
   const filesCapability = computed(() => catalog.value.find((h) => h.files)?.files ?? null);
@@ -857,7 +843,7 @@ export const useSettingsStore = defineStore('settings', () => {
     availableHarnessIds,
     askableHarnessIds,
     development,
-    developmentHarness,
+    sessionHarness,
     newSessionHarnessId,
     newSessionCombo,
     refreshCapabilities,

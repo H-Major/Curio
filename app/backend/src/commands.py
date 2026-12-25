@@ -2,6 +2,7 @@ import hashlib
 import json
 
 import drafts
+import project_choices
 import sidebar_activity
 from acp_proxy.history import CannotResume
 from context import (
@@ -305,12 +306,18 @@ def admit(d, scheduler, op, i, data, key):
             q = d.value("select id from message_versions where message_id=?", i)
         if "model" in data:
             model, effort = data["model"], None
-        elif development and (op == "children" or not node["next_model"]):
-            model, effort = bindings.DEFAULT, None
         elif provider.harness_id == owner and node["next_model"]:
             model, effort = node["next_model"], node["next_effort"]
         else:
-            model, effort = defaults(provider, prefs)
+            pid = d.value("SELECT project_id FROM trees WHERE id=?", node["tree_id"])
+            saved = project_choices.read(d, pid).get("by_harness", {}).get(harness)
+            if saved:
+                model, effort = saved["model"], saved["effort"]
+            else:
+                model, effort = defaults(
+                    provider.managed if development else provider, prefs
+                )
+            require(model, "MODEL_UNAVAILABLE", 422)
         combo = (
             model,
             data.get("effort", effort),
@@ -340,13 +347,19 @@ def admit(d, scheduler, op, i, data, key):
         if combo[0] != bindings.DEFAULT:
             development.pop("native_model", None)
         execution["development"] = development
-        choice = None
+        if bindings.is_native(combo[0]):
+            choice = None
+        elif (
+            provider.managed.resolve(combo[0])[1].get("catalog_status") == "unconfirmed"
+        ):
+            choice = None
     elif hasattr(provider, "resolve"):
         # The opaque model ID also binds retries to this non-reusable identity.
         binding, model_info = provider.resolve(combo[0])
         execution["connection_id"] = binding.id
         if model_info.get("catalog_status") == "unconfirmed":
             choice = None
+    admitted = now()
     d.insert(
         "requests",
         id=req,
@@ -356,7 +369,7 @@ def admit(d, scheduler, op, i, data, key):
         operation=op,
         parent_id=b,
         state="preparing",
-        created_at=now(),
+        created_at=admitted,
     )
     if op == "children":
         history, source_info = p.validate(data["anchor"])
@@ -422,6 +435,8 @@ def admit(d, scheduler, op, i, data, key):
             d.update("requests", req, execution_json=json.dumps(execution))
         child_data["branch_summary"] = execution["summary"]
         if choice:
+            child_data["project_choice"] = choice
+        if choice and not development:
             # Only a real child commit may update the default. A later choice
             # made during preparation takes precedence over this request.
             item = prefs["harness_preferences"].get(provider.harness_id, {})
@@ -464,6 +479,8 @@ def admit(d, scheduler, op, i, data, key):
                 focus_attachment_ids=focus_ids,
             )
         rebuild([], p.quote, data["question"], budget)
+        if choice:
+            project_choices.remember(d, node["tree_id"], owner, choice, admitted)
         if not development:
             remember_question(d, prefs, owner, choice, first_root=first_root)
         if name_root:
@@ -569,6 +586,10 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         or "balanced"
     )
     run = enqueue(d, req, child, q, None, combo, verbosity)
+    if "project_choice" in data:
+        project_choices.remember(
+            d, t, data["harness_id"], data["project_choice"], request["created_at"]
+        )
     if "previous_default" in data:
         prefs = preferences(d)
         harness = data["harness_id"]
