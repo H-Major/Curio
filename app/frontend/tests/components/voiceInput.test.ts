@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 import { useAuthStore } from '@/stores/auth';
+import { useRunStore } from '@/stores/run';
 import { useSettingsStore } from '@/stores/settings';
 import Composer from '@/components/workspace/Composer.vue';
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
@@ -87,14 +88,44 @@ it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能�
   expect(view.get('[data-voice-active]').text()).toContain('句子。');
   expect(view.find(harness).exists()).toBe(false);
   expect(input.element.value).toBe('开头结尾');
-  expect(view.get('[data-testid=composer-send-button]').attributes('disabled')).toBeDefined();
+  expect(view.find('[data-testid=composer-send-button]').exists()).toBe(false);
+  expect(view.find('[data-testid=composer-toggle]').exists()).toBe(false);
   frame(new Int16Array(800).fill(4000));
-  await button.trigger('click');
+  await view.get('[aria-label="完成录音"]').trigger('click');
   await flushPromises();
   expect(transcribe).toHaveBeenCalledTimes(2);
   expect(input.element.value).toBe('开头句子。句子。结尾');
   expect(input.element.selectionStart).toBe(8);
   expect(view.get(harness).attributes('aria-label')).toBe(original);
+});
+
+it('VO-03 左侧取消丢弃转写并恢复加号和草稿', async () => {
+  const { input, button, view, capture } = start();
+  await input.setValue('原文');
+  await button.trigger('click');
+  await flushPromises();
+  sentence();
+  await flushPromises();
+  await view.get('.composer-left [aria-label="取消录音"]').trigger('click');
+  expect(capture.mock.calls[0][0].aborted).toBe(true);
+  expect(input.element.value).toBe('原文');
+  expect(view.find('[data-voice-active]').exists()).toBe(false);
+  expect(view.find('[data-testid=composer-toggle]').exists()).toBe(true);
+});
+
+it('VO-03 录音中单独显示停止生成，完成录音不会停止回答', async () => {
+  const runs = useRunStore();
+  vi.spyOn(runs, 'stoppingRun').mockReturnValue('run');
+  const cancelRun = vi.spyOn(runs, 'cancelRun');
+  const { button, view } = start();
+  await button.trigger('click');
+  await flushPromises();
+  expect(view.get('[data-testid=composer-stop-button]').text()).toBe('停止生成');
+  sentence();
+  await view.get('.composer-right [aria-label="完成录音"]').trigger('click');
+  await flushPromises();
+  expect(cancelRun).not.toHaveBeenCalled();
+  expect(view.find('[data-voice-active]').exists()).toBe(false);
 });
 
 it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () => {

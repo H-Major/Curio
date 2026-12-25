@@ -18,7 +18,7 @@ watch(lineProbe, (el, _, cleanup) => {
 </script>
 
 <template>
-  <div class="composer-layout" :class="{ stacked }">
+  <div class="composer-layout" :class="{ stacked: $slots.recording ? !!text : stacked }">
     <span
       ref="lineProbe"
       aria-hidden="true"
@@ -29,6 +29,9 @@ watch(lineProbe, (el, _, cleanup) => {
     <div class="composer-footer">
       <div class="composer-left">
         <slot name="tools" />
+      </div>
+      <div v-if="$slots.recording" class="composer-recording pointer-events-none min-w-0 flex-1">
+        <slot name="recording" />
       </div>
       <div
         data-testid="composer-right-actions"
@@ -82,11 +85,15 @@ watch(lineProbe, (el, _, cleanup) => {
   grid-column: 1;
 }
 
+.composer-recording {
+  grid-column: 2;
+}
+
 .composer-right {
   grid-column: 3;
 }
 
-.composer-layout:not(.stacked) :is(.composer-left, .composer-right) {
+.composer-layout:not(.stacked) :is(.composer-left, .composer-recording, .composer-right) {
   grid-row: 1;
 }
 
