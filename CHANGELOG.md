@@ -6,6 +6,21 @@
 
 ## [未发布]
 
+## [0.3.8] - 2026-12-25
+
+### 新增
+
+- 三类聊天都支持在隔离的工作目录中处理文件。回答成功后，生成的文件随回答版本保存。即使后来修改了同名文件，从旧回答下载的仍是当时的内容。
+- 可从回答中的文件卡片或链接按需下载，资料面板按来源分组展示文件。
+
+### 变更
+
+- 展开的项目和聊天列表首次加载会话时显示进度条。手机端简化设置入口，右侧栏开关随会话工作目录的可用性显示。
+
+### 修复
+
+- 修复手机输入框折行后高度不变的问题。新聊天按钮与输入框同时出现，减少首次提问时的布局跳动。
+
 ## [0.3.7] - 2026-12-24
 
 ### 新增
@@ -404,7 +419,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.7-acp-native-fork...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.8-session-files...main
+[0.3.8]: https://github.com/H-Major/Curio/compare/dev-v0.3.7-acp-native-fork...dev-v0.3.8-session-files
 [0.3.7]: https://github.com/H-Major/Curio/compare/dev-v0.3.6-admin-dev-projects...dev-v0.3.7-acp-native-fork
 [0.3.6]: https://github.com/H-Major/Curio/compare/dev-v0.3.5-demo-and-mobile...dev-v0.3.6-admin-dev-projects
 [0.3.5]: https://github.com/H-Major/Curio/compare/dev-v0.3.4-builtin-harness-acceptance...dev-v0.3.5-demo-and-mobile
