@@ -6,6 +6,7 @@ import type { MarkdownThemeId } from '@/lib/markdownTheme';
 
 const props = defineProps<{
   active: boolean;
+  readonly?: boolean;
   theme: 'light' | 'dark';
   markdownTheme?: MarkdownThemeId;
 }>();
@@ -20,7 +21,13 @@ function validOffset(offset: number) {
 }
 function changeTask(event: Event) {
   const box = event.target;
-  if (!props.active || !(box instanceof HTMLInputElement) || draft.value !== current) return;
+  if (
+    props.readonly ||
+    !props.active ||
+    !(box instanceof HTMLInputElement) ||
+    draft.value !== current
+  )
+    return;
   const offset = Number(box.dataset.offset);
   if (!validOffset(offset)) return;
   const mark = box.checked ? (box.value === 'X' ? 'X' : 'x') : ' ';
@@ -39,11 +46,16 @@ const renderer = new ThrottledRenderController({
         : undefined;
     // 仅在净化后的列表上创建原生控件。异步高亮完成时以最新草稿恢复勾选与焦点。
     container.innerHTML = html;
+    // 附件中的链接只显示内容，不允许从文件跳转或启动外部应用。
+    if (props.readonly) {
+      for (const link of container.querySelectorAll('a')) link.replaceWith(...link.childNodes);
+    }
     for (const item of container.querySelectorAll<HTMLLIElement>('li[data-task-offset]')) {
       const offset = Number(item.dataset.taskOffset);
       if (!validOffset(offset)) continue;
       const box = document.createElement('input');
       box.type = 'checkbox';
+      box.disabled = !!props.readonly;
       box.dataset.offset = String(offset);
       box.checked = current[offset] !== ' ';
       box.value = current[offset] === 'X' ? 'X' : 'x';
@@ -87,7 +99,10 @@ function toggleSource(event: MouseEvent) {
 <template>
   <div
     ref="root"
-    class="curio-prose file-preview min-h-0 min-w-0 flex-1 overflow-auto rounded-lg bg-[var(--bg-canvas)] p-3"
+    class="curio-prose file-preview min-h-0 min-w-0 overflow-auto"
+    :class="
+      readonly ? 'read-only overscroll-contain p-4' : 'flex-1 rounded-lg bg-[var(--bg-canvas)] p-3'
+    "
     aria-label="Markdown 预览"
     role="region"
     tabindex="0"
@@ -97,9 +112,18 @@ function toggleSource(event: MouseEvent) {
 </template>
 
 <style scoped>
+.file-preview {
+  overflow-wrap: anywhere;
+}
+
 .file-preview :deep(pre) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.file-preview.read-only :deep(table) {
+  display: table;
+  table-layout: fixed;
 }
 
 .file-preview :deep(ul > li[data-task-offset]) {
@@ -111,8 +135,11 @@ function toggleSource(event: MouseEvent) {
   height: 1em;
   margin-inline-end: 0.5em;
   vertical-align: -0.1em;
-  cursor: pointer;
   accent-color: var(--text-secondary);
+}
+
+.file-preview :deep(input[type='checkbox']:enabled) {
+  cursor: pointer;
 }
 
 .file-preview :deep(ul > li[data-task-offset] > input),

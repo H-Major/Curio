@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import {
-  AlertTriangle,
-  ExternalLink,
-  MessageSquarePlus,
-  X,
-} from 'lucide-vue-next';
+import { AlertTriangle, ExternalLink, MessageSquarePlus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { formatFileSize, resolveEffectivePreviewKind } from '@/engine/attachmentRules';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
+import { isMarkdownFile } from '@/components/ui/markdownFile';
+import { resolveEffectivePreviewKind } from '@/engine/attachmentRules';
 import { readBlobAsText } from '@/lib/attachmentHelpers';
 import { computeFloatingCardPosition } from '@/lib/floatingPosition';
 import { useBranchStore } from '@/stores';
-import AttachmentTypeIcon from './AttachmentTypeIcon.vue';
+import AttachmentPreviewHeader from './AttachmentPreviewHeader.vue';
+import AttachmentTextPreview from './AttachmentTextPreview.vue';
 
 const emit = defineEmits<{
   'ask-harness': [
@@ -24,6 +21,7 @@ const emit = defineEmits<{
   ];
 }>();
 
+const TEXT_PREVIEW_BYTES = 16 * 1024;
 const branchStore = useBranchStore();
 const popoverRef = ref<HTMLElement | null>(null);
 const loading = ref(false);
@@ -46,21 +44,36 @@ const effectiveKind = computed(() => {
   });
 });
 
-const positionStyle = computed(() => {
-  const p = preview.value;
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const pos = computeFloatingCardPosition(
-    p?.anchorRect ?? null,
-    { width: 320, height: effectiveKind.value === 'none' ? 190 : 270 },
-    { width: vw, height: vh },
-    { gap: 10, margin: 12 },
-  );
-  return {
-    left: `${pos.left}px`,
-    top: `${pos.top}px`,
-  };
-});
+const showSource = ref(false);
+const markdown = computed(
+  () => textSnippet.value !== null && isMarkdownFile(preview.value?.attachment.name ?? ''),
+);
+
+const positionStyle = ref<{ left: string; top: string }>();
+watch(
+  [popoverRef, preview],
+  ([el, current], _, onCleanup) => {
+    if (!el || !current) return;
+    // 按实际排版尺寸避让视口，排除进场缩放对测量的影响。
+    const reposition = () => {
+      const { left, top } = computeFloatingCardPosition(
+        current.anchorRect ?? null,
+        { width: el.offsetWidth, height: el.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      positionStyle.value = { left: `${left}px`, top: `${top}px` };
+    };
+    reposition();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reposition) : null;
+    observer?.observe(el);
+    window.addEventListener('resize', reposition);
+    onCleanup(() => {
+      observer?.disconnect();
+      window.removeEventListener('resize', reposition);
+    });
+  },
+  { flush: 'post' },
+);
 
 function cleanupContent() {
   if (abortCtrl) {
@@ -72,6 +85,7 @@ function cleanupContent() {
     imageUrl.value = null;
   }
   textSnippet.value = null;
+  showSource.value = false;
   errorMessage.value = null;
   degradedToNonPreview.value = false;
   loading.value = false;
@@ -90,7 +104,7 @@ async function loadLightweightPreview() {
     pdfSupported: typeof navigator !== 'undefined' ? navigator.pdfViewerEnabled : undefined,
   });
   if (kind === 'none' || kind === 'pdf') {
-    // PDF 不在微型浮层里内嵌，点击「打开」进入隔离只读查看器
+    // PDF 仅在站内只读查看器中展示。
     return;
   }
 
@@ -107,17 +121,21 @@ async function loadLightweightPreview() {
     );
     if (!current()) return;
     const type = res.contentType.split(';')[0].trim().toLowerCase();
-    if ((kind === 'image' && (!/^image\/(png|jpeg|webp)$/.test(type) ||
-        type !== p.attachment.media_type)) || (kind === 'text' && type !== 'text/plain')) {
+    if (
+      (kind === 'image' &&
+        (!/^image\/(png|jpeg|webp)$/.test(type) || type !== p.attachment.media_type)) ||
+      (kind === 'text' && type !== 'text/plain')
+    ) {
       degradedToNonPreview.value = true;
       return;
     }
 
     if (kind === 'text') {
-      const fullText = await readBlobAsText(res.blob);
+      const snippet = await readBlobAsText(res.blob.slice(0, TEXT_PREVIEW_BYTES));
       if (!current()) return;
-      const lines = fullText.replace(/\r\n?/g, '\n').split('\n');
-      textSnippet.value = lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…' : '');
+      // 按字节限制长单行的排版开销，去掉截断多字节字符产生的替代符。
+      textSnippet.value =
+        res.blob.size > TEXT_PREVIEW_BYTES ? snippet.replace(/\uFFFD$/, '') + '\n…' : snippet;
     } else if (kind === 'image') {
       const url = URL.createObjectURL(res.blob);
       imageUrl.value = branchStore.trackObjectUrl(url);
@@ -161,6 +179,7 @@ function handleOpenViewer() {
   if (!p || p.attachment.availability === 'missing') return;
   branchStore.openAttachmentViewer({
     branchId: p.branchId,
+    showSource: showSource.value,
     attachment: p.attachment,
     contextQuery: p.contextQuery,
     citation: p.citation ?? null,
@@ -220,109 +239,83 @@ onBeforeUnmount(() => {
         aria-modal="false"
         aria-label="附件预览"
         data-testid="attachment-preview-popover"
-        class="fixed z-[70] w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
+        class="fixed z-[70] flex max-h-[min(480px,75dvh)] w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         :style="positionStyle"
       >
-        <!-- 顶部元信息 -->
-        <div class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/60 px-3 py-2.5">
-          <div class="flex min-w-0 items-start gap-2">
-            <AttachmentTypeIcon :extension="preview.attachment.extension" :size="16" class="mt-0.5" />
-            <div class="min-w-0">
-              <p class="break-all text-xs font-semibold text-[var(--text-primary)]">
-                {{ preview.attachment.name }}
-              </p>
-              <p class="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                .{{ preview.attachment.extension || 'file' }} · {{ formatFileSize(preview.attachment.size_bytes) }}
-                <span v-if="preview.sourceLabel"> · {{ preview.sourceLabel }}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            data-testid="preview-popover-close"
-            class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            aria-label="关闭附件预览"
-            @click="branchStore.closeAttachmentPreview()"
+        <AttachmentPreviewHeader
+          v-model:source="showSource"
+          :attachment="preview.attachment"
+          :source-label="preview.sourceLabel"
+          :markdown="markdown"
+          @close="branchStore.closeAttachmentPreview()"
+        >
+          <Button
+            v-if="
+              effectiveKind !== 'none' &&
+              preview.attachment.availability === 'available' &&
+              !errorMessage
+            "
+            variant="ghost"
+            size="icon"
+            class="size-10 rounded-full"
+            data-testid="preview-open-viewer"
+            aria-label="打开文件"
+            title="打开文件"
+            @click="handleOpenViewer"
           >
-            <X :size="14" :stroke-width="1.75" />
-          </button>
-        </div>
+            <ExternalLink :size="18" :stroke-width="1.75" aria-hidden="true" />
+          </Button>
+        </AttachmentPreviewHeader>
 
-        <!-- 预览主体 -->
-        <div class="p-3 space-y-2.5">
+        <AttachmentTextPreview
+          v-if="textSnippet !== null"
+          :key="preview.attachment.attachment_id"
+          :text="textSnippet"
+          :markdown="markdown"
+          :source="showSource"
+        />
+        <div
+          v-else
+          class="min-h-0 overflow-y-auto overscroll-contain p-4 text-sm leading-relaxed [overflow-wrap:anywhere]"
+        >
           <div
             v-if="preview.attachment.availability === 'missing' || errorMessage"
-            class="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--status-danger)]/40 bg-[var(--status-danger-soft)] px-2.5 py-2 text-xs text-[var(--status-danger)]"
+            class="flex items-start gap-2 text-[var(--status-danger)]"
           >
-            <AlertTriangle :size="14" class="mt-0.5 shrink-0" />
+            <AlertTriangle :size="16" class="mt-1 shrink-0" />
             <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或设为星标。' }}</span>
           </div>
 
           <div v-else-if="loading" aria-busy="true">
-            <ContentSkeleton
-              v-if="effectiveKind === 'image' || effectiveKind === 'pdf'"
-              shape="image"
-              class="h-36"
-            />
-            <ContentSkeleton v-else class="py-3" />
+            <ContentSkeleton v-if="effectiveKind === 'image'" shape="image" class="h-64" />
+            <ContentSkeleton v-else class="py-2" />
           </div>
 
-          <template v-else-if="effectiveKind === 'image' && imageUrl">
-            <div class="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1">
-              <img
-                :src="imageUrl"
-                :alt="preview.attachment.name"
-                class="mx-auto max-h-40 w-auto rounded-[var(--radius-sm)] object-contain"
-              />
-            </div>
-          </template>
+          <img
+            v-else-if="effectiveKind === 'image' && imageUrl"
+            :src="imageUrl"
+            :alt="preview.attachment.name"
+            class="mx-auto max-h-[min(380px,52dvh)] rounded-[var(--radius-sm)] object-contain"
+          />
 
-          <template v-else-if="effectiveKind === 'text' && textSnippet !== null">
-            <pre
-              class="max-h-36 overflow-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)]/70 p-2 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-words"
-              v-text="textSnippet"
-            />
-          </template>
+          <p v-else-if="effectiveKind === 'pdf'" class="text-[var(--text-secondary)]">
+            点击右上角的打开图标查看 PDF。
+          </p>
 
-          <template v-else-if="effectiveKind === 'pdf'">
-            <p class="rounded-[var(--radius-md)] bg-[var(--bg-subtle)]/65 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              PDF 文件可在站内预览窗口中打开查看。
-            </p>
-          </template>
-
-          <!-- 非原生安全预览格式：清晰说明 + 「星标并提问」入口（不自动发问） -->
-          <template v-else>
-            <p class="rounded-[var(--radius-md)] bg-[var(--bg-subtle)]/65 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              当前格式（.{{ preview.attachment.extension || '未知' }}）暂不支持直接预览。你可以先将它设为星标，发送问题后让 Harness 读取内容。
-            </p>
-            <p
-              v-if="preview.isHistorical"
-              class="text-[11px] text-[var(--status-warning)]"
-            >
+          <div v-else class="space-y-3 text-[var(--text-secondary)]">
+            <p>当前格式暂不支持直接预览。可以先将文件设为星标，再发送问题让 AI 阅读。</p>
+            <p v-if="preview.isHistorical" class="text-xs text-[var(--status-warning)]">
               历史版本只读，回到最新对话后才能提问。
             </p>
-          </template>
-
-          <!-- 底部操作按钮 -->
-          <div class="flex items-center justify-end gap-2 pt-0.5">
             <Button
-              v-if="effectiveKind !== 'none' && preview.attachment.availability === 'available' && !errorMessage"
-              size="xs"
-              data-testid="preview-open-viewer"
-              @click="handleOpenViewer"
-            >
-              <ExternalLink :size="12" :stroke-width="1.8" />
-              打开
-            </Button>
-
-            <Button
-              v-if="effectiveKind === 'none' && preview.attachment.availability === 'available'"
-              size="xs"
+              v-if="preview.attachment.availability === 'available'"
+              size="sm"
+              class="ml-auto flex"
               data-testid="preview-ask-harness"
               :disabled="Boolean(preview.isHistorical || preview.canFocusInTarget === false)"
               @click="handleAskHarness"
             >
-              <MessageSquarePlus :size="12" :stroke-width="1.8" />
+              <MessageSquarePlus :size="14" :stroke-width="1.75" />
               星标并提问
             </Button>
           </div>

@@ -304,10 +304,16 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const pyChip = chips.find((c) => c.text().includes('.py'))!;
     await pyChip.trigger('click');
     await flushPromises();
-    const openBtn = document.body.querySelector('[data-testid="preview-open-viewer"]') as HTMLButtonElement;
-    expect(openBtn).not.toBeNull();
+    const popover = new DOMWrapper(document.body).get('[data-testid="attachment-preview-popover"]');
+    await waitUntil(() => popover.text().includes('while n > 1:'));
+    const openBtn = popover.get('[data-testid="preview-open-viewer"]');
+    expect(openBtn.text()).toBe('');
+    expect(openBtn.attributes('aria-label')).toContain('打开');
+    expect(
+      popover.get('header').findAll('button').map((button) => button.attributes('data-testid')),
+    ).toEqual(['preview-open-viewer', 'preview-popover-close']);
     const read = vi.spyOn(mock.api, 'getAttachmentContent').mockRejectedValueOnce(responseError(0));
-    openBtn.click();
+    await openBtn.trigger('click');
     await flushPromises();
     expect(
       document.body.querySelector('[data-testid="attachment-viewer-modal"] [aria-busy="true"]'),
@@ -324,6 +330,43 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
 
     wrapper.unmount();
     host.remove();
+  });
+
+  it('switches Markdown attachments between rendered and source views without editing (FE-FP-08)', async () => {
+    const file = Object.values(mock.state.attachments).find((item) => item.preview_kind === 'text')!;
+    file.name = 'plan.MD';
+    file.extension = 'md';
+    file.media_type = 'text/markdown';
+    const raw = '# 计划\n\n- [x] 复核\n\n[参考](https://example.org)\n\n<input>\n';
+    mock.state.blobs[file.blob_id].text_content = raw;
+    const treeStore = useTreeStore();
+    const [tree] = await treeStore.fetchTrees();
+    await treeStore.loadTree(tree.id);
+    const { wrapper, host } = await mountWorkspace(tree.id, tree.root_branch_id);
+    try {
+      const body = new DOMWrapper(document.body);
+      const chip = '[data-testid="attachment-chip"][aria-label*="plan.MD"]';
+      await waitUntil(() => wrapper.find(chip).exists());
+      await wrapper.get(chip).trigger('click');
+      const popover = body.get('[data-testid="attachment-preview-popover"]');
+      await waitUntil(() => popover.find('h1').exists());
+      expect(popover.get('h1').text()).toBe('计划');
+      const task = popover.get<HTMLInputElement>('input[type=checkbox]').element;
+      expect(task.checked && task.disabled).toBe(true);
+      expect(popover.find('input:enabled, a[href], textarea').exists()).toBe(false);
+      await popover.get('[aria-label="查看源码"]').trigger('click');
+      expect(popover.get('pre').element.textContent).toBe(raw);
+      await popover.get('[data-testid="preview-open-viewer"]').trigger('click');
+      const viewer = body.get('[data-testid="attachment-viewer-modal"]');
+      await waitUntil(() => viewer.find('[data-line-number="1"]').exists());
+      expect(viewer.get('[data-line-number="1"]').text()).toContain('# 计划');
+      await viewer.get('[aria-label="查看 Markdown 预览"]').trigger('click');
+      expect(viewer.get('h1').text()).toBe('计划');
+      expect(viewer.find('input:enabled, textarea, [contenteditable=true]').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+      host.remove();
+    }
   });
 
   it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and updates model capability hints on model switch (FE-FP-12)', async () => {
@@ -394,7 +437,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const viewerEl = document.body.querySelector('[data-testid="attachment-viewer-modal"]') as HTMLElement;
     expect(viewerEl.textContent).toContain('def factorial_tail');
     // 定位到行区间后应高亮对应行
-    expect(viewerEl.querySelector('[data-line-number="2"]')).not.toBeNull();
+    expect(viewerEl.querySelector('[data-line-number="2"]')?.getAttribute('data-highlighted')).toBe('true');
     branchStore.closeAttachmentViewer();
     await flushPromises();
 

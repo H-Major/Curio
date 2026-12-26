@@ -1,18 +1,14 @@
 <script setup lang="ts">
-import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import {
-  AlertTriangle,
-  Info,
-  MessageSquarePlus,
-  Star,
-  X,
-} from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { AlertTriangle, Info, MessageSquarePlus, Star } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { formatFileSize, resolveEffectivePreviewKind } from '@/engine/attachmentRules';
+import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
+import { isMarkdownFile } from '@/components/ui/markdownFile';
+import { resolveEffectivePreviewKind } from '@/engine/attachmentRules';
 import { hasPdfMagicHeader, readBlobAsText } from '@/lib/attachmentHelpers';
 import { useBranchStore } from '@/stores';
-import AttachmentTypeIcon from './AttachmentTypeIcon.vue';
+import AttachmentPreviewHeader from './AttachmentPreviewHeader.vue';
+import AttachmentTextPreview from './AttachmentTextPreview.vue';
 
 const emit = defineEmits<{
   'ask-harness': [
@@ -29,15 +25,16 @@ const branchStore = useBranchStore();
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
 const degradedPreview = ref(false);
-const textLines = ref<string[]>([]);
+const text = ref<string | null>(null);
+const showSource = ref(false);
 const objectUrl = ref<string | null>(null);
 const locateNotice = ref<string | null>(null);
 const highlightedLineRange = ref<{ start: number; end: number } | null>(null);
-const textContainerRef = ref<HTMLElement | null>(null);
 let abortCtrl: AbortController | null = null;
 
 const viewer = computed(() => branchStore.activeAttachmentViewer);
 
+const markdown = computed(() => text.value !== null && isMarkdownFile(viewer.value?.attachment.name ?? ''));
 const effectiveKind = computed(() => {
   const v = viewer.value;
   if (!v) return 'none';
@@ -77,7 +74,8 @@ function cleanupContent() {
     branchStore.revokeObjectUrl(objectUrl.value);
     objectUrl.value = null;
   }
-  textLines.value = [];
+  text.value = null;
+  showSource.value = false;
   errorMessage.value = null;
   degradedPreview.value = false;
   locateNotice.value = null;
@@ -124,12 +122,13 @@ async function loadViewerContent() {
     if (kind === 'text') {
       const fullText = await readBlobAsText(res.blob);
       if (!current()) return;
-      const lines = fullText.replace(/\r\n?/g, '\n').split('\n');
-      textLines.value = lines;
+      text.value = fullText.replace(/\r\n?/g, '\n');
+      showSource.value = !!v.showSource;
 
       // 解析文本/源码引用定位坐标（绝不猜测位置）
       const c = v.citation;
       if (c) {
+        const lines = text.value.split('\n');
         if (c.lineStart && c.lineStart <= lines.length) {
           const end = Math.min(lines.length, c.lineEnd ?? c.lineStart);
           highlightedLineRange.value = { start: c.lineStart, end };
@@ -146,16 +145,8 @@ async function loadViewerContent() {
         }
       }
 
-      if (highlightedLineRange.value) {
-        void nextTick(() => {
-          const lineEl = textContainerRef.value?.querySelector(
-            `[data-line-number="${highlightedLineRange.value?.start}"]`,
-          );
-          if (lineEl && typeof lineEl.scrollIntoView === 'function') {
-            lineEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        });
-      }
+      // 引用行号对应原文，直接展示已定位的源码。
+      if (highlightedLineRange.value) showSource.value = true;
     } else if (kind === 'image' || kind === 'pdf') {
       if (kind === 'pdf') {
         const valid = type === 'application/pdf' && await hasPdfMagicHeader(res.blob);
@@ -256,45 +247,28 @@ onBeforeUnmount(() => {
         <div
           class="curio-modal-panel relative z-10 flex h-[min(84vh,780px)] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
         >
-        <!-- 顶部元信息与控制栏 -->
-        <header class="flex items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/70 px-4 py-3">
-          <div class="flex min-w-0 items-center gap-2.5">
-            <AttachmentTypeIcon :extension="viewer.attachment.extension" :size="18" />
-            <div class="min-w-0">
-              <h2 class="truncate text-sm font-semibold text-[var(--text-primary)]">
-                {{ viewer.attachment.name }}
-              </h2>
-              <p class="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                只读查看 · {{ formatFileSize(viewer.attachment.size_bytes) }}
-                <span v-if="citationSummary" class="ml-1.5 font-medium text-[var(--accent-primary)]">
-                  · 引用：{{ citationSummary }}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <div class="flex shrink-0 items-center gap-2">
-            <Button
-              v-if="!viewer.isHistorical && viewer.attachment.availability === 'available' && viewer.canFocusInTarget !== false"
-              variant="outline"
-              size="xs"
-              data-testid="viewer-focus-button"
-              @click="handleAskOrFocus"
-            >
-              <Star :size="12" :stroke-width="1.8" />
-              设为星标
-            </Button>
-            <button
-              type="button"
-              data-testid="viewer-close-button"
-              class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-              aria-label="关闭附件预览"
-              @click="handleClose"
-            >
-              <X :size="16" :stroke-width="1.75" />
-            </button>
-          </div>
-        </header>
+        <AttachmentPreviewHeader
+          v-model:source="showSource"
+          :attachment="viewer.attachment"
+          :markdown="markdown"
+          :citation="citationSummary"
+          source-label="只读查看"
+          viewer
+          @close="handleClose"
+        >
+          <Button
+            v-if="!viewer.isHistorical && viewer.attachment.availability === 'available' && viewer.canFocusInTarget !== false"
+            variant="ghost"
+            size="icon"
+            class="size-10 rounded-full"
+            data-testid="viewer-focus-button"
+            aria-label="设为星标"
+            title="设为星标"
+            @click="handleAskOrFocus"
+          >
+            <Star :size="18" :stroke-width="1.75" aria-hidden="true" />
+          </Button>
+        </AttachmentPreviewHeader>
 
         <!-- 无法精确定位时的轻提示（绝不猜测位置） -->
         <div
@@ -306,8 +280,16 @@ onBeforeUnmount(() => {
           <span>{{ locateNotice }}</span>
         </div>
 
-        <!-- 主体只读展示区 -->
-        <div class="min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)]/45 p-4">
+        <AttachmentTextPreview
+          v-if="text !== null"
+          :key="viewer.attachment.attachment_id"
+          :text="text"
+          :markdown="markdown"
+          :source="showSource"
+          :highlight="highlightedLineRange"
+          numbered
+        />
+        <div v-else class="min-h-0 flex-1 overflow-auto bg-[var(--bg-canvas)]/45 p-4">
           <div
             v-if="errorMessage"
             class="mx-auto mt-10 flex max-w-md items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--status-danger)]/40 bg-[var(--status-danger-soft)] p-4 text-xs text-[var(--status-danger)]"
@@ -325,7 +307,7 @@ onBeforeUnmount(() => {
             <ContentSkeleton v-else class="py-3" />
           </div>
 
-          <!-- 1. 图片原件只读展示 -->
+          <!-- 图片原件只读展示 -->
           <div
             v-else-if="effectiveKind === 'image' && objectUrl"
             class="flex min-h-full items-center justify-center"
@@ -337,43 +319,7 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <!-- 2. 文本/源码纯 textContent 按行只读展示（支持行号高亮与定位） -->
-          <div
-            v-else-if="effectiveKind === 'text'"
-            ref="textContainerRef"
-            data-testid="viewer-text-content"
-            class="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] py-2 font-mono text-xs leading-6"
-          >
-            <div
-              v-for="(line, idx) in textLines"
-              :key="idx"
-              :data-line-number="idx + 1"
-              :data-highlighted="
-                String(
-                  Boolean(
-                    highlightedLineRange &&
-                      idx + 1 >= highlightedLineRange.start &&
-                      idx + 1 <= highlightedLineRange.end,
-                  ),
-                )
-              "
-              class="flex px-3 transition-colors duration-200 motion-reduce:transition-none"
-              :class="
-                highlightedLineRange &&
-                idx + 1 >= highlightedLineRange.start &&
-                idx + 1 <= highlightedLineRange.end
-                  ? 'bg-[var(--anchor-tint-hover)] ring-1 ring-inset ring-[var(--accent-primary)]/35'
-                  : ''
-              "
-            >
-              <span class="mr-4 w-9 shrink-0 select-none text-right tabular-nums text-[var(--text-muted)]">
-                {{ idx + 1 }}
-              </span>
-              <span class="min-w-0 flex-1 whitespace-pre-wrap break-all text-[var(--text-primary)]" v-text="line || ' '" />
-            </div>
-          </div>
-
-          <!-- 3. PDF 受控只读查看（已校验 MIME 与 %PDF- 魔数并以严格 application/pdf Blob 承载；移除 sandbox="" 避免浏览器内置 PDF 插件被阻止） -->
+          <!-- PDF 受控只读查看（已校验 MIME 与 %PDF- 魔数并以严格 application/pdf Blob 承载；移除 sandbox="" 避免浏览器内置 PDF 插件被阻止） -->
           <div
             v-else-if="effectiveKind === 'pdf' && pdfViewerSrc"
             class="flex h-full flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
@@ -387,7 +333,7 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <!-- 4. 不可原生安全预览降级态 -->
+          <!-- 不可原生安全预览降级态 -->
           <div
             v-else
             class="mx-auto mt-12 max-w-md space-y-3 rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-center"

@@ -137,6 +137,7 @@ export interface ActiveAttachmentPreview {
 }
 
 export interface ActiveAttachmentViewer {
+  showSource?: boolean;
   branchId: string;
   attachment: Attachment;
   contextQuery: AttachmentContextQuery;
