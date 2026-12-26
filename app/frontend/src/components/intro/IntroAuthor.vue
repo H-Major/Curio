@@ -73,7 +73,7 @@ a:hover .profile {
   display: grid;
   grid-template-columns: auto auto 1fr;
   grid-template-areas:
-    'portrait role role'
+    '. role role'
     'portrait name profile';
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.75rem;
