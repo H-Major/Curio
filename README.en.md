@@ -2,7 +2,7 @@
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
   <p><strong>An open-source, self-hosted AI workspace.</strong></p>
-  <p>Branch any thought. Switch AI engines mid-conversation.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
+  <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.3.11" src="https://img.shields.io/badge/version-0.3.11-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
@@ -28,9 +28,17 @@
   </p>
 </div>
 
-Curio brings the AI coding tools on your computer together in one unified web workspace. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
+Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
 ## Features
+
+### Leading harnesses. Ready out of the box.
+
+Stop juggling separate clients for every model. Curio drives multiple mainstream AI tools (harnesses) on your computer directly, all inside one workspace.
+
+- **Four mainstream harnesses, natively integrated.** Run **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness**—install in one click or reuse the programs already on your machine.
+- **Bring your own subscriptions and keys.** Connect your existing ChatGPT, Google, DeepSeek, or OpenCode subscriptions alongside official or custom API keys—no duplicate billing, no wrapper lock-in.
+- **Mix, match, and hand off seamlessly.** Switch harnesses mid-conversation to get a second opinion on the same problem. Each project remembers your preferred harness and model automatically.
 
 ### One question. Every direction.
 
@@ -47,7 +55,7 @@ Search box requests
 └── 300 ms → How many more requests would 200 ms send?
 ```
 
-- **Switch engines, gain perspective.** Return to the original thread, switch from Codex to OpenCode to ask about race conditions, and Curio automatically branches from the last reply. Full context carried over; original thread untouched.
+- **Switch harnesses, gain perspective.** Return to the original thread, switch from Codex to OpenCode to ask about race conditions, and Curio automatically branches from the last reply. Full context carried over; original thread untouched.
 - **See the forest and the trees.** Compare parent and child branches side by side on desktop, zoom out to a full tree overview, or toggle the sidebar between tree view and recent activity.
 
 ### Code, terminals, and Git. All in one view.
@@ -94,11 +102,9 @@ Click **登录 / 注册** at the top right and enter the **setup code** printed 
 
 <a id="4-connect-a-service"></a>
 
-### 3. Connect an AI engine (Harness)
+### 3. Connect mainstream harnesses
 
-Curio uses the term **Harness** for the underlying AI program that calls models, edits files, and runs commands. On startup, Curio discovers compatible programs in the background and connects the administrator’s existing sign-ins, subscriptions, and API keys—**if a model is already ready in the message box, pick it and start chatting.**
-
-To add more tools, open **设置 → Harness 设置**, install a program or select an existing local installation, enable it, and add a connection:
+On startup, Curio discovers compatible programs in the background and connects the administrator’s existing sign-ins, subscriptions, and API keys—**if a model is already ready in the message box, pick it and start chatting.** To add more harnesses, open **设置 → Harness 设置**, install a program or select an existing local installation, enable it, and add a connection:
 
 | Harness | Connection options |
 | --- | --- |
