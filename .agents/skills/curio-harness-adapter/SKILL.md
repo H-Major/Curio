@@ -30,6 +30,7 @@ uv run --frozen --project app/backend python .agents/skills/curio-harness-adapte
 | 部署机工作目录、管理员开发、原生工具和后台命令 | [管理员开发项目](references/isolation.md#管理员开发项目) |
 | 请求或数据会去哪里，断开后还有什么权限 | [进程、账号与网络隔离](references/isolation.md) |
 | 首字、流事件、超时、取消、上下文与计费 | [问答与终态](references/runtime.md) |
+| 排队、运行中追加消息、引导与提前终态 | [运行中引导](references/runtime.md#运行中引导) |
 | 附件、搜索、计算、分派与续轮 | [工具与回执](references/tools.md) |
 | 工具权限请求、审批卡片与原生交互 | [追踪一次审批](references/tools.md#追踪一次审批) |
 | 选择检查、真实 CLI 演练、报告缺口 | [按改动验证](references/testing.md) |
