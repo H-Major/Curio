@@ -2,18 +2,23 @@
 import { ArrowUpRight, Github } from 'lucide-vue-next';
 import { author, authorProfile } from '@/lib/projectLinks';
 import avatar from './author.jpg';
+
+defineProps<{ signature?: boolean }>();
 </script>
 
 <template>
-  <address class="author">
+  <address class="author" :class="{ signature }">
     <a
       :href="authorProfile"
       target="_blank"
       rel="noopener noreferrer"
-      :aria-label="`作者 ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
+      :aria-label="`${signature ? '开发者' : '作者'} ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
     >
       <img :src="avatar" width="52" height="52" alt="" />
-      <span class="name">{{ author.name }}</span>
+      <span class="name">
+        {{ author.name }}
+        <span v-if="signature" class="role">开发者</span>
+      </span>
       <span class="profile">
         <Github :size="16" aria-hidden="true" />@{{ author.login }}
         <ArrowUpRight :size="14" aria-hidden="true" />
@@ -43,8 +48,20 @@ a {
   color: white;
 }
 .name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 1.125rem;
   font-weight: 500;
+}
+.role {
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--brand-panel-border);
+  color: var(--brand-hero-copy);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 .profile {
   gap: 0.375rem;

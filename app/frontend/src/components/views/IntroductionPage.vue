@@ -209,7 +209,7 @@ const questions = [
                 : '本站凭邀请码注册。自行部署无需邀请码。'
             }}
           </p>
-          <IntroAuthor class="signature" />
+          <IntroAuthor signature />
         </div>
       </section>
 
