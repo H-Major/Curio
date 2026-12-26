@@ -5,6 +5,7 @@ import DirectoryPicker from '@/components/development/DirectoryPicker.vue';
 import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
 import RunDetails from '@/components/development/RunDetails.vue';
+import RunDetailsStep from '@/components/development/RunDetailsStep.vue';
 import { buildGitTreeIndex, resolveGitTreeEntry } from '@/engine/gitPanel';
 import {
   buildDiffPreviewLines,
@@ -712,6 +713,20 @@ it('DEV-12 groups read steps, builds hunk diffs, and caps live preview rows', ()
   });
 });
 
+it.each([false, true])('DEV-12 preserves expanded=%s when a running step fails', async (expanded) => {
+  const step = {
+    id: 'c1', kind: 'execute', title: 'pnpm test', status: 'in_progress',
+    locations: [], diffs: [], additions: 0, deletions: 0, output: 'running tests',
+  };
+  const view = mount(RunDetailsStep, { props: { step } });
+  const toggle = view.get('button[aria-expanded]');
+  if (expanded) await toggle.trigger('click');
+
+  await view.setProps({ step: { ...step, status: 'failed', output: 'boom error' } });
+  expect(toggle.attributes('aria-expanded')).toBe(String(expanded));
+  expect(view.text().includes('boom error')).toBe(expanded);
+});
+
 it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and supports structured L1/L2 + expired summary', async () => {
   const runningSnapshot = {
     meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
@@ -857,7 +872,7 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   expect(view.get('button').text()).toContain('-1');
   expect(view.get('button').text()).toContain('1 项失败');
 
-  // Expanding L1 shows Plan, collapsed Thought, Read group, auto-expanded failed command, and changed files
+  // Failed commands show their exit code but keep output collapsed until clicked.
   await view.get('button').trigger('click');
   await flushPromises();
   expect(view.get('[data-testid="run-details-plan"]').text()).toContain('Inspect files');
@@ -867,7 +882,12 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   expect(thought.text()).toContain('Need to check race condition first.');
   expect(view.get('[data-testid="run-details-read-group"]').text()).toContain('已探索：读取 1 项 · 搜索 1 次');
   expect(view.text()).toContain('退出 7');
+  expect(view.text()).not.toContain('boom error');
+  const command = view.get('[title="pnpm test"]');
+  await command.trigger('click');
   expect(view.text()).toContain('boom error');
+  await command.trigger('click');
+  expect(view.text()).not.toContain('boom error');
   expect(view.get('[data-testid="run-details-files"]').text()).toContain('src/a.ts');
 
   // Expired historical snapshot renders structured summary instead of raw log
