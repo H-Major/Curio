@@ -71,10 +71,10 @@ a:hover .profile {
 }
 .signature a {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto 1fr;
   grid-template-areas:
-    'portrait name role'
-    'portrait profile profile';
+    'portrait role role'
+    'portrait name profile';
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.75rem;
 }
@@ -102,6 +102,7 @@ a:hover .profile {
 .signature .profile {
   grid-area: profile;
   font-size: 0.8125rem;
+  white-space: nowrap;
 }
 .signature .profile svg {
   width: 14px;
