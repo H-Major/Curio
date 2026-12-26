@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue';
-import { ChevronsLeft, ChevronsRight, Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
+import { Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
 import Sheet from '@/components/ui/Sheet.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -87,7 +87,7 @@ function move(event: KeyboardEvent) {
     :title="standalone?.title ?? '会话右侧栏'"
     :width="sheetWidth"
     :swipe-to-close="mobile"
-    :header-class="inline ? 'h-[var(--workspace-header-height)] py-0 pr-0' : undefined"
+    :header-class="inline ? 'h-[var(--workspace-header-height)] py-0 pr-0 pl-1' : undefined"
     :class="
       mobile
         ? 'rounded-none border-0 bg-[var(--bg-sidebar)] shadow-none'
@@ -106,19 +106,6 @@ function move(event: KeyboardEvent) {
         :max="rightMax"
         @resize="resizeRight"
       />
-      <button
-        v-if="inline"
-        type="button"
-        data-testid="right-sidebar-expand-toggle"
-        class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-        :title="expanded ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话'"
-        :aria-label="expanded ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话'"
-        :aria-expanded="expanded"
-        @click="sidebar.toggleExpanded()"
-      >
-        <ChevronsRight v-if="expanded" :size="16" :stroke-width="1.75" aria-hidden="true" />
-        <ChevronsLeft v-else :size="16" :stroke-width="1.75" aria-hidden="true" />
-      </button>
       <div class="@container min-w-0 flex-1">
         <h2 v-if="standalone" class="mb-1.5 truncate px-2 text-sm font-medium">
           {{ standalone.title }}
@@ -162,11 +149,11 @@ function move(event: KeyboardEvent) {
           </button>
         </div>
       </div>
-      <!-- 开合动画中也为固定开关留位，避免选项卡从图标下方穿过。 -->
+      <!-- 右上角的两个按钮各留 36 px，原有 8 px 间距分到全宽按钮两侧。 -->
       <span
         v-if="inline"
         aria-hidden="true"
-        class="sticky right-0 -ml-1 h-full w-[var(--right-toggle-space)] shrink-0 bg-[var(--bg-sidebar)]"
+        class="sticky right-0 -ml-1 h-full w-[calc(var(--right-toggle-space)+2.25rem)] shrink-0 bg-[var(--bg-sidebar)]"
       />
     </template>
     <div

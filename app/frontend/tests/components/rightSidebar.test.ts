@@ -230,9 +230,12 @@ it('expands the desktop right sidebar across the middle pane without changing th
   const navigation = app.get('[data-testid="view-mode-toggle"]').element;
   const toggle = app.get<HTMLButtonElement>(expand);
 
+  expect(app.find(fullExpand).exists()).toBe(false);
   toggle.element.focus();
   await toggle.trigger('click');
   expect(document.activeElement).toBe(app.get(collapse).element);
+  expect(app.get(fullExpand).element.nextElementSibling).toBe(toggle.element);
+  const expandIcon = app.get(fullExpand).get('svg').html();
   expect(app.get(fullExpand).attributes('aria-label')).toBe('展开右侧栏并收起对话');
   expect(app.get(fullExpand).attributes('aria-expanded')).toBe('false');
   expect(aside().attributes('style')).toContain('--sheet-width: 450px');
@@ -243,6 +246,8 @@ it('expands the desktop right sidebar across the middle pane without changing th
   await flushPromises();
   expect(app.get(fullExpand).attributes('aria-label')).toBe('还原右侧栏并展开对话');
   expect(app.get(fullExpand).attributes('aria-expanded')).toBe('true');
+  expect(app.get(fullExpand).get('svg').html()).not.toBe(expandIcon);
+  expect(app.get(fullExpand).element.closest('header [inert]')).toBeNull();
   expect(aside().attributes('style')).toContain('--sheet-width: 100%');
   expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(false);
   expect(app.get(middlePane).attributes('inert')).toBeDefined();

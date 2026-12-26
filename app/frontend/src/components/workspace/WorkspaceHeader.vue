@@ -2,7 +2,7 @@
 import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed } from 'vue';
 import { useRightSidebar } from '@/composables/useRightSidebar';
-import { Columns2, Square } from 'lucide-vue-next';
+import { Columns2, Maximize, Minimize, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
 import WorkspaceModeToggle from './WorkspaceModeToggle.vue';
@@ -43,6 +43,9 @@ const emit = defineEmits<{
 
 const sidebar = useRightSidebar();
 const fullWidth = sidebar?.coversConversation;
+const expandLabel = computed(() =>
+  fullWidth?.value ? '还原右侧栏并展开对话' : '展开右侧栏并收起对话',
+);
 
 const showPanorama = computed(() => {
   const current = props.ancestorPath.at(-1);
@@ -146,8 +149,21 @@ function toggleViewMode() {
       </Button>
       <MobileNewChatButton />
     </div>
-    <div :class="{ 'absolute right-4 z-10': !isMobile }" class="flex shrink-0 empty:hidden">
+    <div :class="{ 'absolute right-4 z-10': !isMobile }" class="flex shrink-0 gap-1 empty:hidden">
       <slot name="right-toggle">
+        <Button
+          v-if="!isMobile && sidebar?.open.value"
+          variant="ghost"
+          size="iconSm"
+          data-testid="right-sidebar-expand-toggle"
+          class="size-9 rounded-full motion-safe:transition-opacity motion-safe:starting:opacity-0"
+          :title="expandLabel"
+          :aria-label="expandLabel"
+          :aria-expanded="fullWidth"
+          @click="sidebar.toggleExpanded()"
+        >
+          <component :is="fullWidth ? Minimize : Maximize" :size="18" :stroke-width="1.75" aria-hidden="true" />
+        </Button>
         <RightSidebarToggle
           v-if="sidebar?.showToggle.value"
           :open="sidebar.open.value"
