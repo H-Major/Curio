@@ -61,6 +61,7 @@ test-results/
 /draft.md
 /简历描述.md
 /简历/
+/海报/
 
 # 独立 HTTPS 入口、实例身份及个人目录
 *.pem
