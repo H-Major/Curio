@@ -29,6 +29,7 @@ from personal_credentials.models import NativeConnection
 from personal_credentials.safe import VaultError, encode
 
 from .. import egress
+from ..acp_tools import Tools
 from ..decisions import check_turn
 from ..egress import Forward
 from ..process import Process, target
@@ -95,11 +96,16 @@ class Session(codex.Client):
         turn = self.channel.turn
         plan = auth.plan_for(self.ctx, acp=True, search=self.search)
         plan.files[auth.credential_path()] = encode(auth.snapshot(self.channel.auth))
-        servers = (
-            [McpServerStdio.model_validate(m) for m in turn.servers(plan)]
-            if turn
-            else []
-        )
+        exchange = target().acp_exchange
+        tools = Tools(turn, exchange, self.ctx.authorize) if turn and exchange else None
+        if tools:
+            servers = tools.servers
+        else:
+            servers = (
+                [McpServerStdio.model_validate(m) for m in turn.servers(plan)]
+                if turn
+                else []
+            )
         child = await self.sandbox.start(plan)
         assert child.stdout and child.stdin
         conn: Any = acp.connect_to_agent(
@@ -109,6 +115,8 @@ class Session(codex.Client):
         original = conn._conn._handler
 
         async def route(method, params, notification):
+            if method == "mcp/message" and tools and not notification:
+                return await tools.handle(params, self.sid, self.channel.ready)
             if method == "quota/status_update":
                 if notification and self.sid:
                     self.publish_quota(params)
@@ -136,6 +144,12 @@ class Session(codex.Client):
         )
         conn.curio_images = self.supports_image
         if not self.channel.reporting:
+            if tools and servers:
+                require(
+                    getattr(reply.agent_capabilities.mcp_capabilities, "acp", False),
+                    "TOOL_EXECUTION_UNAVAILABLE",
+                    503,
+                )
             session = await conn.new_session(
                 cwd=target().paths.work, mcp_servers=servers
             )

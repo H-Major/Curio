@@ -51,6 +51,9 @@ class Target:
     system: str
     device_model: str
     paths: Layout
+    # Platforms where children cannot create stdio pipes can service MCP
+    # requests over the existing ACP link and the same authorized endpoints.
+    acp_exchange: Callable[[Path, bytes], Awaitable[bytes]] | None = None
 
 
 @dataclass(slots=True, repr=False)

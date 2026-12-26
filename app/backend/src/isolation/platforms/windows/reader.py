@@ -1,12 +1,11 @@
 """Offline one-file parser. No inherited application environment or network."""
 
 import asyncio
-import shutil
 from contextlib import suppress
 from pathlib import Path
 
 from db import finish_io
-from sandbox import windows, windows_host
+from sandbox import windows_host
 
 from . import host, runtime
 from .channel import listen
@@ -64,8 +63,7 @@ async def spawn(launcher, worker, tools_dir, tessdata_dir, blob_path, ext):
             await close(proc)
         else:
             job.close()
-            windows.remove_profile(root)
-            shutil.rmtree(root)
+            host.discard(root)
         raise
 
 
@@ -80,5 +78,4 @@ async def close(proc):
         job, root = entry
         job.close()
         await proc.wait()
-        await asyncio.to_thread(windows.remove_profile, root)
-        await asyncio.to_thread(shutil.rmtree, root)
+        await asyncio.to_thread(host.discard, root)

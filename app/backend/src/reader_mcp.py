@@ -65,6 +65,19 @@ def call_broker(sock_path: str, token: str, arguments: Any) -> dict[str, Any]:
     return json.loads(raw)
 
 
+def tool_result(resp: dict[str, Any]) -> dict[str, Any]:
+    if resp.get("ok"):
+        meta = resp.get("meta") or {}
+        header = f"[meta: {json.dumps(meta, ensure_ascii=False)}]\n" if meta else ""
+        text = header + str(resp.get("text", ""))
+    else:
+        text = str(resp.get("message", "读取失败"))
+    return {
+        "isError": not resp.get("ok"),
+        "content": [{"type": "text", "text": text}],
+    }
+
+
 def main() -> None:
     os.umask(0o077)
     sock_path = os.environ.get("CURIO_READER_SOCK", "")
@@ -119,18 +132,7 @@ def main() -> None:
                     resp = call_broker(sock_path, key, params.get("arguments"))
                 except (OSError, TimeoutError, json.JSONDecodeError, ValueError):
                     resp = {"ok": False, "message": "附件读取通道暂不可用"}
-                if resp.get("ok"):
-                    meta = resp.get("meta") or {}
-                    header = f"[meta: {json.dumps(meta, ensure_ascii=False)}]\n" if meta else ""
-                    result = {
-                        "isError": False,
-                        "content": [{"type": "text", "text": header + str(resp.get("text", ""))}],
-                    }
-                else:
-                    result = {
-                        "isError": True,
-                        "content": [{"type": "text", "text": str(resp.get("message", "读取失败"))}],
-                    }
+                result = tool_result(resp)
         else:
             sys.stdout.write(
                 json.dumps(

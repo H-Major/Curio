@@ -8,14 +8,7 @@ from pathlib import PurePosixPath
 from db import require
 
 from .files import entry_digest
-
-
-def runtime(platform):
-    return (
-        "deepseek-harness-sdk-runtime-"
-        + platform.replace("windows", "win32")
-        + (".exe" if platform.startswith("windows") else "")
-    )
+from .metadata import wheel_runtime as runtime
 
 
 def extract(stream, folder, item):

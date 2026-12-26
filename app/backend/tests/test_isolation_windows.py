@@ -135,6 +135,44 @@ async def test_windows_reader_and_work_files(tmp_path):
             )
             assert child.returncode == 0 and out.strip() == b"[42]"
         assert (space.out / "report.txt").read_bytes() == b"saved"
+        async with (
+            PLATFORM.group() as group,
+            PLATFORM.compute("shell", b"[]", group, lambda: None) as child,
+        ):
+            # No trailing newline. PowerShell must use the answer workspace even
+            # when the root of its volume is inaccessible to the container.
+            script = "Set-Content -Encoding utf8 'outputs/中文.txt' '已保存'; Write-Output '完成'"
+            data, _ = await asyncio.wait_for(child.communicate(script.encode()), 20)
+            assert child.returncode == 0 and data.decode().strip() == "完成"
+        assert (space.out / "中文.txt").read_text("utf-8-sig").strip() == "已保存"
+
+
+@native
+async def test_windows_paired_node_streams(monkeypatch):
+    """The adapter must receive all three streams inside the same container."""
+    from isolation.process import Image, Process
+
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    node = PLATFORM.target.paths.binary("node")
+    code = r"""
+const {spawn} = require('node:child_process');
+const child = spawn(process.execPath, ['-e', `
+    process.stdin.pipe(process.stdout);
+    process.stderr.write("diagnostic");
+`]);
+let stdout = "", stderr = "";
+child.stdout.on("data", data => stdout += data);
+child.stderr.on("data", data => stderr += data);
+child.stdin.end("message".repeat(16384));
+Promise.all([child.stdout, child.stderr].map(s =>
+    require("node:stream/promises").finished(s)
+)).then(() => {
+    if (stdout === "message".repeat(16384) && stderr === "diagnostic")
+        process.stdout.write("ok");
+});
+"""
+    plan = Image([node, "-e", code], {node: host.node()}, cli=node)
+    assert await Process(lambda: None).output(plan, timeout=30) == b"ok"
 
 
 @native
@@ -334,9 +372,45 @@ def test_sweep_respects_live_and_replaced_directories(tmp_path, monkeypatch):
     live = parent / f"curio-win-{os.getpid()}-{secrets.token_hex(16)}"
     other = parent / f"curio-win-{process.pid}-{secrets.token_hex(16)}"
     host.create(dead)
+    # Some CLIs embed the full working directory in their session store.
+    deep = Path("\\\\?\\" + str(dead)) / ("a" * 128) / ("b" * 128)
+    deep.mkdir(parents=True)
+    (deep / "result").write_bytes(b"test")
     host.create(live)
     other.mkdir()
     (other / ".curio-session").write_bytes(host.marker(dead))
     host.sweep()
     assert not dead.exists()
     assert live.is_dir() and other.is_dir()
+
+
+@native
+def test_windows_job_enforces_process_budget_and_terminates_on_close():
+    """Exercise exhaustion with two idle helpers, never 192 real processes."""
+    import subprocess
+    from contextlib import closing
+    from importlib import import_module
+
+    jobs = import_module("win32job")
+    errors = import_module("pywintypes")
+    cmd = [
+        getattr(sys, "_base_executable", sys.executable),
+        "-IB",
+        "-c",
+        "import sys; sys.stdin.buffer.read(1)",
+    ]
+    with (
+        subprocess.Popen(cmd, stdin=subprocess.PIPE) as active,
+        subprocess.Popen(cmd, stdin=subprocess.PIPE) as excess,
+    ):
+        with closing(host.Job()) as group:
+            kind = jobs.JobObjectExtendedLimitInformation
+            info = jobs.QueryInformationJobObject(group.handle, kind)
+            # Keep the launcher's limit flags. Only shrink the test budget.
+            info["BasicLimitInformation"]["ActiveProcessLimit"] = 1
+            jobs.SetInformationJobObject(group.handle, kind, info)
+            group.attach(active.pid)
+            with pytest.raises(errors.error):
+                group.attach(excess.pid)
+            assert active.poll() is None
+        active.wait(timeout=5)

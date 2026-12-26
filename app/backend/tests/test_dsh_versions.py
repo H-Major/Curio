@@ -84,6 +84,24 @@ def release(samples, version, extra=""):
     )
 
 
+def test_windows_wheel_uses_pypi_names_and_binds_helper(samples, tmp_path, monkeypatch):
+    monkeypatch.setattr(md, "system", lambda: "windows-x64")
+    candidate = release(samples, "0.3.0-rc.2")
+    item = files.Artifact(H, candidate.program, candidate.platform)
+    folder = tmp_path / "stage"
+    staging.unpack(io.BytesIO(samples.data[item.key]), folder, item)
+    assert {path.name for path in folder.iterdir()} == {
+        "deepseek-harness-sdk-runtime-win-x64.exe",
+        "deepseek-harness-sdk-runtime-win-x64-rg.exe",
+    }
+    invalid = candidate.model_dump()
+    invalid["program"]["wheel"]["helpers"] = {
+        "deepseek-harness-sdk-runtime-linux-x64-rg": "0" * 64
+    }
+    with pytest.raises(ValueError):
+        md.Release.model_validate(invalid)
+
+
 @pytest.mark.parametrize(
     "extra",
     ["../escape", "/absolute", "extra.exe", "C:/another", "unexpected\\payload"],

@@ -24,6 +24,7 @@ Codex / Antigravity / OpenCode / DeepSeek
 - **新增 Harness**　在[插件声明](../harness_plugins/contracts.py)中描述入口、依赖布局、允许写入的环境变量和可选的证书变量。驱动通过 [image、target 和 Process](process.py) 使用隔离区内的路径和命令。只声明必要输入及可取回的私有文件。登录和检查用 `read_files`、`manager`，退出后用 `collect`。驱动不探测操作系统、不拼接沙箱命令，也不处理底层 IPC 报文。
 - **公共策略**　[Driver](driver.py) 核对程序与授权。[Process](process.py) 管理本次调用的期限、复核和撤权。[Network](egress.py) 按授权构造 `Binding`，每个绑定只提供隔离区可见的名称、端口和受控处理函数。真实目标、DNS、代理、凭据与请求校验由宿主的公共策略和协议适配器掌握。撤权先关闭外发，再停止进程树并等待管道回收。
 - **新增操作系统**　在 [platforms](platforms/__init__.py) 注册一套[接口实现](platforms/contract.py)，提供隔离区布局、会话、私有通信、临时 TLS 身份、资源组、离线计算、读取器和独立验收进程。实现只接收执行计划与受限回调，不按 Harness ID 分支。把可验收的机器、架构与包格式登记到[平台清单](platforms/catalog.py)。登记不会授予程序执行资格，仍须逐组合验收。未注册的系统不能启动账号版 Harness，Windows [受管实现](platforms/windows/)正在[分项验证](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)，未开放。macOS 尚未实现。
+- **受管工具通信**　[执行目标](platforms/contract.py)可提供 `acp_exchange`，支持 MCP over ACP 的适配器可通过[会话内工具](acp_tools.py)访问已绑定的读取与执行端点。先核对对端能力，建会前只响应发现和列表，实际调用要求当前问题和会话匹配。端点、凭据与工具回执均由 Curio 持有。普通 stdio 的程序沿用原有启动声明。见[Windows 复验](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版复验)。
 - **核对边界**　[替代平台用例](../../tests/test_isolation_platform.py)让四个内置驱动和陌生程序使用完全不同的目录、后缀和命令，并验证越权请求在启动前被拒绝。[Linux 进程用例](../../tests/test_isolated_process.py)核对真实资源限制、握手、撤权和回收。
 
 ## 运行条件

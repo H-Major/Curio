@@ -3,6 +3,7 @@
 import ctypes
 import os
 import secrets
+import shutil
 import socket
 import sys
 import tempfile
@@ -18,6 +19,7 @@ from sandbox import windows_host
 from .. import guest_target as _context
 from ..catalog import WINDOWS_X64 as BUILD
 from ..contract import FAILURE, Layout, Target
+from .channel import request
 
 HERE = Path(__file__).parent
 
@@ -118,6 +120,7 @@ def new_target() -> Target:
             command_work=".",
             service_port=port,
         ),
+        acp_exchange=request,
     )
     return active
 
@@ -222,14 +225,24 @@ def marker(root: Path) -> bytes:
     return f"{root.name}:{info.st_dev}:{info.st_ino}".encode("ascii")
 
 
+def discard(root: Path):
+    """A guest can create descendants beyond MAX_PATH even on a default host."""
+    from sandbox.windows import remove_profile
+    from windows_files import checked
+
+    checked(root)
+    remove_profile(root)
+    # Use the extended prefix only for removal under our verified local root.
+    # Never accept device paths as input or change the system long-path policy.
+    shutil.rmtree("\\\\?\\" + str(root))
+
+
 def sweep(folder=None):
     """Remove only a verified dead process's own staging tree. Never kill a PID."""
     import re
-    import shutil
     from contextlib import suppress
 
     from identity.storage import require_owned
-    from sandbox.windows import remove_profile
     from windows_files import open_regular
 
     parent = guest_parent(folder or _exercise)
@@ -262,8 +275,7 @@ def sweep(folder=None):
                         continue
                 finally:
                     handle.Close()
-            remove_profile(path)
-            shutil.rmtree(path)
+            discard(path)
 
 
 def create(root: Path):

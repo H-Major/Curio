@@ -5,6 +5,7 @@
 ## 选最短证据
 
 - [原生 Windows 专项](../../../../app/backend/tests/test_isolation_windows.py)分开核对真实作业回收、TLS 路由、读写权限、独立签发恢复。真实 CLI 配合模拟上游和真实账号分列，按 [WIN-01～20](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)记录版本、来源和缺口。Windows 家庭版、专业版和四款联合验收未齐时不改生产入口。
+- 在 Windows 11 独立副本中运行 [check-native.ps1](../../../../scripts/windows/check-native.ps1)。按[样本表](../../../../docs/技术验证/Windows原生适配验证方案.md#检查入口)传入 `-Samples` 可追加真实程序与合成上游。单项失败先定位版本、握手、建会或交付阶段，不重放真实推理。
 
 | 改动 | 从哪里开始 |
 | --- | --- |

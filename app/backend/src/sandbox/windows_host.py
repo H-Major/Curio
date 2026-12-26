@@ -202,6 +202,7 @@ async def spawn(
     root = home / "run"
     root.mkdir(mode=0o700, exist_ok=antigravity or restricted)
     (home / "work").mkdir(exist_ok=True)
+    profile = manager_id or container_id(data or home)
     # Stage the selected executable. Never grant access to the user's CLI tree.
     if restricted:
         if components or manager_id or data or fixture or local_model or antigravity:
@@ -209,6 +210,11 @@ async def spawn(
         program = binary
         if not program.is_relative_to(home) or not program.is_file():
             raise NotStarted()
+        # AppContainer redirects GetTempPathW into this package directory.
+        # Our synthetic LOCALAPPDATA has no profile skeleton. Prepare it before
+        # granting this one container access, including for SQLite temp tables.
+        temp = root / "local" / "Packages" / profile.lower() / "AC" / "Temp"
+        temp.mkdir(parents=True)
     elif fixture:
         program = system() / "cmd.exe"
     elif local_model:
@@ -234,7 +240,7 @@ async def spawn(
     block = "".join(f"{k}={v}\0" for k, v in sorted(env.items())) + "\0"
     params = {
         "CT_RESTRICTED": "1" if restricted else "0",
-        "CT_ID": manager_id or container_id(data or home),
+        "CT_ID": profile,
         "CT_TEMPORARY": "1" if data is None and not manager_id else "0",
         "CT_HOME": str(home),
         "CT_DATA": str(data or ""),

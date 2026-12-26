@@ -918,3 +918,72 @@ def test_responses_bind_prompt_images_and_fresh_reader_calls_only():
     assert channel.epoch == 65
     with pytest.raises(Fault):
         send(next_input)
+
+
+async def test_acp_tools_bind_one_prompt_and_recheck_delivery():
+    from isolation.acp_tools import Tools
+
+    granted = True
+    calls = []
+    turn = SimpleNamespace(
+        operations=SimpleNamespace(path="ops", token="execution-secret"),
+        reader="reader",
+        token="attachment-secret",
+    )
+
+    def check():
+        if not granted:
+            raise Fault("PERMISSION_DENIED", 403)
+
+    async def exchange(endpoint, data):
+        nonlocal granted
+        calls.append((endpoint, decode(data)))
+        if endpoint == "reader":
+            granted = False
+            return encode({"ok": True, "text": "revoked-content"})
+        return encode({"content": [{"type": "text", "text": "ok"}]})
+
+    tools = Tools(turn, exchange, check)
+    other = Tools(turn, exchange, check)
+    runtime, reader = tools.servers
+    assert "secret" not in repr(tools.servers)
+    packet = {
+        "method": "tools/call",
+        "requestId": "wire",
+        "sessionId": "active",
+        "serverId": runtime.server_id,
+        "toolCallId": "call",
+        "params": {"name": "execute_code", "arguments": {}, "token": "foreign"},
+    }
+    for change in (
+        {"sessionId": "other"},
+        {"sessionId": None},
+        {"serverId": other.servers[0].server_id},
+        {"serverId": reader.server_id},
+        {"method": "resources/read"},
+        {"toolCallId": None},
+    ):
+        assert "error" in await tools.handle(packet | change, "active", True)
+    assert "error" in await tools.handle(packet, "active", False)
+    assert not calls
+    assert "result" in await tools.handle(packet, "active", True)
+    assert calls == [
+        (
+            "ops",
+            {
+                "method": "tools/call",
+                "id": "call",
+                "token": turn.operations.token,
+                "name": "execute_code",
+                "arguments": {},
+            },
+        )
+    ]
+    read = packet | {
+        "serverId": reader.server_id,
+        "params": {"name": "read_attachment", "arguments": {}},
+    }
+    answer = await tools.handle(read, "active", True)
+    assert "error" in answer and "revoked-content" not in repr(answer)
+    assert "error" in await tools.handle(packet, "active", True)
+    assert len(calls) == 2

@@ -12,11 +12,21 @@ from pathlib import Path
 
 import answer_files
 from db import Fault, finish_io, require
-from sandbox import windows, windows_host
+from sandbox import windows_host
 from windows_files import checked, open_regular, pinned
 
 from ..contract import FAILURE, Image
 from . import channel, host
+
+# PowerShell can fall back to an unrelated drive if the container cannot stat
+# the drive root. Mount only its actual working directory in this runspace.
+SHELL = r"""
+[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$ErrorActionPreference = 'Stop'
+New-PSDrive -PSProvider FileSystem -Name Curio -Root ([Environment]::CurrentDirectory) | Out-Null
+Set-Location -LiteralPath 'Curio:\'
+& ([scriptblock]::Create([Console]::In.ReadToEnd()))
+"""
 
 
 def copy(source, target):
@@ -121,7 +131,7 @@ class Session:
                     "-NoProfile",
                     "-NonInteractive",
                     "-Command",
-                    "-",
+                    SHELL,
                 ]
         else:
             require(command[0] in plan.mounts, FAILURE, 503)
@@ -160,10 +170,19 @@ class Session:
                 self.handles.enter_context(pinned(folder, directory=True))
             self.workspace = workspace
             work = str(plan.work)
+        paired = None
+        if command[0] == self.paths.binary("node") and plan.cli in plan.mounts:
+            # A JS adapter spawns its paired CLI with redirected standard streams.
+            # Keep both processes in the same restricted session and Job.
+            preload = self.root / "stdio.cjs"
+            copy(host.HERE / preload.name, preload)
+            command[1:1] = ["--require", str(preload)]
+            paired = plan.cli
         (self.root / "plan.json").write_text(
             json.dumps(
                 {
                     "command": command,
+                    "paired": paired,
                     "work": work,
                     "routes": routes,
                     "merge": bool(self.computation),
@@ -388,8 +407,7 @@ class Session:
                 if delay:
                     await asyncio.sleep(delay)
                 try:
-                    await asyncio.to_thread(windows.remove_profile, self.root)
-                    await asyncio.to_thread(shutil.rmtree, self.root)
+                    await asyncio.to_thread(host.discard, self.root)
                     break
                 except PermissionError:
                     if delay == 1:

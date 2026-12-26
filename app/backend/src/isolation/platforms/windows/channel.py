@@ -58,3 +58,16 @@ async def pair():
         left.close()
         right.close()
         raise
+
+
+async def request(endpoint: Path, data: bytes) -> bytes:
+    """One request to an existing lease, with no extra guest listener."""
+    route = binding(endpoint)
+    service, (reader, writer) = await pair()
+    try:
+        route.receive(*service)
+        writer.write(data + b"\n")
+        await writer.drain()
+        return await reader.readline()
+    finally:
+        writer.close()

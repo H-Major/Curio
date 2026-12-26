@@ -1,14 +1,17 @@
-"""Opt-in AC-47 integration. Use signed samples with no user profiles or paid models."""
+"""Opt-in AC-47 integration. Use pinned samples with no user profiles or paid models."""
 
 import os
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from account_programs import Program, inventory
 from harness_plugins.registry import BUILTINS
+from harness_versions import files, staging, storage
+from harness_versions import metadata as md
 from isolation import platforms
 from isolation.platforms.windows import PLATFORM, host
 from prepare_harnesses import read_catalog, recommendation
@@ -18,14 +21,90 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+# Test-only upstream pins. Not installation manifests or production permissions.
+# https://pypi.org/pypi/deepseek-harness-runtime-bin/0.3.0rc2/json
+DSH = md.Package(
+    origin="pypi",
+    version="0.3.0-rc.2",
+    size=91234085,
+    checksum="869fa6783aaf9034771276c6550729380be4cb2414c80a53f5443f076ee1884c",
+    entry="6b8cc6498a7ba84b58d1042754ded337fab176374a2e4a4b6fe49775d38bdc39",
+    mirror=False,
+    wheel=md.Wheel(
+        version="0.3.0rc2",
+        location="08/8b/14c50463b89eb3da57555e471ed0a1051a85d4bb48da967fe6538f5c1082",
+        tag="win_amd64",
+        bridge=1,
+        helpers={
+            "deepseek-harness-sdk-runtime-win-x64-rg.exe": "f9dde63498b3193f098355dbec97af99dc4f6b8fa0df5ed04114a03012c042cb"
+        },
+    ),
+)
+
+
+# Google updater manifest windows_amd64.json. Use files.google_path to
+# reproduce the fixed download URL from this version and build.
+AGY = md.Package(
+    origin="google",
+    version="1.6.4",
+    build="4620199824064512",
+    size=335365632,
+    checksum=(
+        "23a63ac81eac53b55b62f41638b684a38c80a961a875999e71a14279e6e33858"
+        "2264a270c1fa09871006522839c3af8dd1e22a980f14e6e6728c90fced14bb2c"
+    ),
+    entry="a96005a611213c9136a0d54c3b842076c2ee93ee7fd40455e24bd84da1203018",
+    mirror=False,
+)
+UPSTREAM = {"dsh": (DSH, "CURIO_TEST_DSH"), "antigravity": (AGY, "CURIO_TEST_AGY")}
+
+
+def upstream_sample(harness, tmp_path):
+    package, variable = UPSTREAM[harness]
+    archive = inventory.check_path(Path(os.environ[variable]), tmp_path, harness)
+    item = files.Artifact(harness, package, "windows-x64")
+    copy = tmp_path / "archive"
+    inventory.copied(archive, copy, executable=False)
+    folder = tmp_path / "unpacked"
+    with copy.open("rb") as stream:
+        assert item.valid(stream)
+        stream.seek(0)
+        staging.unpack(stream, folder, item)
+    program = Program(
+        harness,
+        storage.executable(folder, harness),
+        source="managed",
+        version=package.version,
+        fingerprint=package.entry,
+        artifact_digest=package.entry,
+        dependencies=tuple(folder / name for name in package.wheel.helpers)
+        if package.wheel
+        else (),
+        wheel_package=package if package.wheel else None,
+    )
+    return replace(program, permits=lambda actual: actual == program)
+
+
 @pytest.fixture
 def candidate(monkeypatch, tmp_path):
-    """Pin independent copies to the current installation manifest, for tests only."""
+    """Bind independent copies to the current manifest or an exact upstream pin."""
     if not __debug__ or not PLATFORM.installed():
         pytest.fail("Requires a verified native Windows test installation")
+    if directory := os.getenv("CURIO_WINDOWS_SAMPLES"):
+        assert DSH.wheel
+        for key, name in {
+            "CODEX": "codex.exe",
+            "CODEX_ACP": "codex-acp.mjs",
+            "OPENCODE": "opencode.exe",
+            "AGY": "agy.exe",
+            "DSH": DSH.wheel.filename,
+        }.items():
+            monkeypatch.setenv("CURIO_TEST_" + key, str(Path(directory) / name))
     monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
 
     def prepare(harness):
+        if harness in UPSTREAM:
+            return upstream_sample(harness, tmp_path)
         envelope = read_catalog(BUILTINS.require(harness).release)
         assert envelope.current(int(time.time()))
         release = recommendation(envelope, harness, "windows-x64")
@@ -48,6 +127,7 @@ def candidate(monkeypatch, tmp_path):
             harness,
             cli,
             version=release.program.version,
+            acp_version=release.adapter.version if release.adapter else None,
             fingerprint=release.program.entry,
             node=host.node() if paired else None,
             acp=copy("adapter", "CURIO_TEST_CODEX_ACP", "adapter.mjs")
@@ -76,3 +156,59 @@ async def test_codex_cli_app_server_and_acp(candidate):
 
     program = candidate("codex")
     assert await probe_program(program) == program.version
+
+
+async def test_codex_answer_and_delivery(candidate, monkeypatch, tmp_path):
+    import check_isolated_codex as cases
+
+    program = candidate("codex")
+    monkeypatch.setattr(cases, "program", lambda: program)
+    await cases.test_native_device_directory_rotation_ask(tmp_path, monkeypatch, False)
+    await cases.test_native_runtime_tool_discovery(tmp_path, monkeypatch)
+
+
+async def test_dsh_wheel_and_acp(candidate):
+    from isolation.probe import initialize_acp, probe_program
+    from isolation.process import image, target
+
+    program = candidate("dsh")
+    assert await probe_program(program) == program.version
+    plan = image(program)
+    plan.env["DSH_HOME"] = target().paths.private("dsh")
+    plan.command.extend(["--profile", "acp"])
+    reply = await initialize_acp(plan)
+    assert reply["agentInfo"]["name"] == "deepseek-harness-acp"
+
+
+async def test_dsh_delivery(candidate):
+    import check_isolated_dsh as cases
+
+    await cases.controlled_tool(candidate("dsh"))
+
+
+async def test_agy_gemini_and_delivery(candidate, monkeypatch):
+    import test_isolated_antigravity as cases
+
+    from isolation.probe import probe_program
+
+    program = candidate("antigravity")
+    assert await probe_program(program) == program.version
+    await cases.test_native_runtime_mcp_permissions(program, monkeypatch, "auto")
+
+
+async def test_codex_attachment_and_search(candidate, monkeypatch, tmp_path):
+    import check_isolated_codex as cases
+
+    program = candidate("codex")
+    monkeypatch.setattr(cases, "program", lambda: program)
+    await cases.test_native_combined_private_attachment_search_and_image(
+        tmp_path, monkeypatch, False, "gpt-6.3-astra"
+    )
+
+
+async def test_agy_two_accounts_and_search(candidate, monkeypatch):
+    import test_isolated_antigravity as cases
+
+    await cases.test_real_isolated_gemini_concurrent_accounts_and_tools(
+        candidate("antigravity"), monkeypatch
+    )

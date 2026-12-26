@@ -5,6 +5,7 @@
 ## 用户选用程序
 
 - Windows 用 [平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)查 `windows-x64` 的受审 `node.exe`，用 [host_files](../../../../app/backend/src/account_programs/host_files.py) 校验固定句柄。按文件名推断的执行位和旧 `ctime` 可能与句柄不同。不要跳过卷、文件 ID 与内容摘要校验。
+- [dsh wheel 文件名](../../../../app/backend/src/harness_versions/metadata.py)从目标包名生成。Windows x64 的平台为 `windows-x64`，PyPI 标签为 `win_amd64`，原生入口与助手使用 `win-x64`。不要套用 npm 命名，核对整包、入口和助手摘要后再分开检查握手与建会。
 
 [AC-46](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md) 的[自动接入入口](../../../../app/backend/src/account_programs/automatic.py)在正式管理员个人库就绪后、发现文件变化和恢复沙箱时检查。先查 `harness_auto.stopped`、当前占用、入口和实际解析目标，再查 `/versions` 的 `automatic` 与 `readiness`。手动关闭、解除关联或撤销后不能靠重启绕过。新增插件在 `Program.components` 里按依赖顺序声明，区分主程序、`internal` 和共享运行时。现有下载布局支持单个配套适配器。
 

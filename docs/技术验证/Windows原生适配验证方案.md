@@ -13,6 +13,8 @@ AC-47 · 2026-12-26 · **执行中，首发未放行**　[PRD](../产品设计/W
 
 ## 原生账号版实测
 
+最近一次接续见[专业版复验](#专业版复验)。以下保留最初的复现条件。
+
 2026-12-26 · Windows 11 专业版 x64，内部版本 26300，Windows PowerShell 5.1、原生 Python 3.12.16、Node 22.22.2。使用临时源码副本、独立数据和合成身份。由 WSL 调度原生进程，不能计作无 WSL 的全新系统。以下只标分项，不授予生产资格。
 
 | 编号 | 实测 | 判定和剩余范围 |
@@ -28,6 +30,21 @@ AC-47 · 2026-12-26 · **执行中，首发未放行**　[PRD](../产品设计/W
 
 Windows 11 家庭版、无 WSL 主机、真实登录与计费未执行。四款共同首发条件未满足。缺失证据不可由模拟结果折算。
 
+### 专业版复验
+
+2026-12-26～27 · 在同一台 Windows 11 专业版 x64 26300 由 WSL2 调度原生进程。使用独立源码、依赖、数据、浏览器配置和合成连接。下表更新上次同项结论。程序来源、测试入口与未覆盖范围分别记录，详见[接续日志](../docs-for-agents/开发日志/2026-12-26-15-Windows原生适配.md#专业版独立副本接续)。
+
+| 范围 | 本次观察 | 剩余范围 |
+| --- | --- | --- |
+| WIN-01～03 | Windows PowerShell 5.1 国内镜像完成配置。PowerShell 7.6.9 标准入口在中文空格目录复用已核验的 uv 和 Node 归档，修复损坏的 Node。独立实例用假提供者及手动临时证书启动，原生 Edge 加载打包的 `/app`、渲染初始化页，正常停止并释放端口 | 未覆盖全新无缓存两源交叉安装、系统信任写入、公开入口及真实登录 |
+| WIN-05～08 | [原生专项](../../app/backend/tests/test_isolation_windows.py)覆盖并行撤权、TLS、签发中断、文件、Node 三路标准流、长路径残留和 PowerShell 中文交付。临时缩小 Job 上限后第二个进程被拒，关闭时第一个退出 | 未耗尽实际 CPU、内存与磁盘，未测断电和异机恢复 |
+| WIN-12～14、17、18 | Codex 0.178.0、ACP 2.14.1、Node 22.22.2 联合探测通过。合成 Key 普通问答只收到 1 次推理请求。附件、图片和搜索通过，受控 Python 写出 `answer.txt`，委派子任务并回传，共 6 次推理请求。OpenCode 2.5.1 的读搜、成品和子任务复验通过 | 以上均为真实程序与模拟上游。未验真实订阅和费用、逐款下载分叉、取消与中断发布 |
+| WIN-15 | Google 独立 agy 1.6.4 原生 ACP 握手通过。模拟 Gemini 双账号并发、附件与搜索组合通过。3 次受控推理请求完成清单和 PowerShell 工具，核对计算值及 `answer.txt` | 未验 Windows 桌面版、Google 订阅和真实 Gemini |
+| WIN-16 | PyPI `win_amd64` wheel 0.3.0rc2 归档、主程序和 rg 助手摘要均匹配，CLI 0.3.0-rc.2 的版本与 ACP 初始化通过。受管 `session/new` 失败，插件预检和会话落盘分别在盘符根目录 lstat 和 stat 收到 EPERM。长路径清理已修复 | 受管提问和文件交付未通过。保留失败用例。不能给整盘或父目录增加权限、在宿主执行或把旧桌面握手计为通过 |
+| WIN-19、20 前置 | 临时本机 Git 工程与第二工作树在中文空格路径下各自保持改动。普通用户 ConPTY 样本启动 PowerShell，中文输入、调整窗口、尾部输出、退出码 7 和排空通过 | 单独验证系统能力。尚未通过 Curio 的绑定、委托、拒绝网络目录、跨设备续读和撤权检查 |
+
+合入队列变更后的原生联合检查共 18 项，隔离专项 10 项全部通过，四款程序 8 项中 7 项通过，只有 `test_dsh_delivery` 失败。四款仍关闭，尚缺 WIN-16、家庭版、无 WSL 环境、真实上游和完整放行检查。
+
 ## 环境与复现
 
 1. 从待验提交准备原生 Windows 的干净用户环境和同机升级环境。按 Q1 分开记录系统版本、版本号、版本类型、主机及进程架构、实际 CLI 架构和虚拟化情况。分别验证 Windows 11 x64 家庭版与专业版。至少有一组目标机没有安装 WSL。模拟架构、WSL2、Windows 浏览器访问 Linux 分列，不能互相替代。
@@ -41,14 +58,30 @@ Windows 11 家庭版、无 WSL 主机、真实登录与计费未执行。四款�
 
 ```powershell
 .\scripts\windows\setup.ps1
-uv run --frozen --project app/backend pytest -q app/backend/tests/test_isolation_windows.py
+.\scripts\windows\check-native.ps1
 .\scripts\windows\dev.ps1
 .\scripts\windows\stop.ps1
 .\scripts\windows\dev.ps1 -Mode development
 .\scripts\windows\stop.ps1 -Mode development
 ```
 
-- [签名样本实测](../../app/backend/tests/check_windows_native.py)单独运行。先把已解包的本机 Windows 样本放在临时实例外。OpenCode 使用环境变量 `CURIO_TEST_OPENCODE` 指向实际 exe，运行 `uv run --frozen --project app/backend pytest -q app/backend/tests/check_windows_native.py::test_opencode_read_search_and_delivery`。Codex 使用 `CURIO_TEST_CODEX` 和 `CURIO_TEST_CODEX_ACP` 指向 CLI 与适配器的 JS 入口，改选同文件的 `test_codex_cli_app_server_and_acp`。每次复制副本后按当前有效安装清单核对内容，不读取个人登录，不签发实例资格。后者当前预期会暴露阻塞，禁止改成跳过或计作通过。
+[原生复验脚本](../../scripts/windows/check-native.ps1)默认只跑隔离专项，复用项目自带的 uv 和虚拟环境。加 `-Samples` 指向独立本地样本目录时，另跑[四款原生用例](../../app/backend/tests/check_windows_native.py)。使用测试专用副本，离线校验，按用例报告失败，缺包不得计作通过。脚本不下载程序、不加载个人账号、不写实例资格。
+
+```powershell
+.\scripts\windows\check-native.ps1 -Samples ..\AC47-samples
+```
+
+| 样本文件 | 单项复验时可用的环境变量 | 核对依据 |
+| --- | --- | --- |
+| `codex.exe`、`codex-acp.mjs` | `CURIO_TEST_CODEX`、`CURIO_TEST_CODEX_ACP` | [有效签名清单](../../app/backend/src/harness_versions/catalog.json)的 Windows x64 组合，适配器为包内 `dist/index.js`，Node 使用已核验的项目副本 |
+| `opencode.exe` | `CURIO_TEST_OPENCODE` | 同一清单的 Windows x64 程序 |
+| `agy.exe` | `CURIO_TEST_AGY` | [Google Windows 发布清单](https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json)的 1.6.4 构建 4620199824064512，测试中固定大小和双摘要 |
+| `deepseek_harness_runtime_bin-0.3.0rc2-py3-none-win_amd64.whl` | `CURIO_TEST_DSH` | [PyPI 发行信息](https://pypi.org/pypi/deepseek-harness-runtime-bin/0.3.0rc2/json)，按完整归档和两份原生文件逐个校验 |
+
+只复验一项时设置对应变量，在仓库根运行 `.\.local\windows\uv\uv.exe run --offline --no-sync --project app/backend python -m pytest -q app/backend/tests/check_windows_native.py::test_dsh_delivery`，按目标替换用例名。每个程序均使用原生容器和受控上游。agy 和 dsh 的固定样本只在测试进程内生效，不签发推荐包。
+
+[Windows 预检工作流](../../.github/workflows/windows-preflight.yml)只跑托管 Windows Server 可复现的路径、文件权限、回收、来源和工具授权检查，不能代替 Windows 11 原生专项。
+
 - 按[选测规则](../../CONTRIBUTING.md#验证与检查)先用 `uv run scripts/check.py --plan` 附本阶段文件。启动、程序、隔离按 `launcher`、`harness`、`isolation` 对应专项。触及权限、凭据、存储、恢复时执行受影响的完整专项。大重构及发布前执行 `uv run scripts/check.py --full`，不重复跑已覆盖且环境未变的项目。
 - 优先扩展[启动器](../../app/backend/tests/test_run_modes.py)、[证书](../../app/backend/tests/test_local_https.py)、[平台契约](../../app/backend/tests/test_isolation_platform.py)、[程序管理](../../app/backend/tests/test_account_programs.py)、[自动接入](../../app/backend/tests/test_automatic.py)、[回答文件](../../app/backend/tests/test_answer_files.py)和[开发项目](../../app/backend/tests/test_development.py)。现有 Linux 专属用例须拆出公共断言并补 Windows 原生夹具。导入失败、未收集或平台跳过都不计通过。
 - 每个系统分别登记自动化、原生进程、浏览器、实际公网与真实上游覆盖。共用逻辑改动在 Linux 和 WSL2 对照旧证据及相关行为。复查 [XP-01～05](../系统设计/专题设计/跨平台执行解耦.md#验收条件)，不能为了通过 Windows 在驱动里增加平台特例。

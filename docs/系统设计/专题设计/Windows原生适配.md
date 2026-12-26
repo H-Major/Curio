@@ -16,6 +16,14 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 [分项结果与失败原因](../../技术验证/Windows原生适配验证方案.md#原生账号版实测)按系统和程序分别记录。下文列出完整设计与尚待验证的要求。
 
+### 专业版兼容处理
+
+- AppContainer 会把临时路径重定向到合成 `LOCALAPPDATA` 下的 `Packages/<容器名>/AC/Temp`。[启动器](../../../app/backend/src/sandbox/windows_host.py)在授权前为本次容器创建该目录，SQLite 迁移可创建临时表。回收只对已核对的本地根使用扩展路径删除深层文件，继续拒绝外部传入的设备路径。
+- Node 配套适配器在创建子进程时使用[同容器标准流](../../../app/backend/src/isolation/platforms/windows/stdio.cjs)。[固定版本 libuv](https://github.com/nodejs/node/blob/v22.22.2/deps/uv/src/win/pipe.c)会把部分访问拒绝当作管道重名重试。预加载仅为本次已暂存的配套程序建立 [LOCAL 管道](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea)，将已连接的描述符交给原生 spawn。其他启动方式保持原语义，子进程仍由原 Job 约束。
+- 目标提供 `Target.acp_exchange` 且对端声明支持时，Codex 使用 [MCP over ACP](../../../app/backend/src/isolation/acp_tools.py)。发现与列举可在建会期间进行，调用须绑定本次服务标识、当前会话、活跃提问和工具调用 ID。按[发现协议](https://py.sdk.modelcontextprotocol.io/api/mcp_types/DiscoverResult/)声明不共享缓存。只允许经已登记的私有端点访问原有读取器和操作授权，参数不能选择端点或传入令牌。结果交付前再复核授权。不支持该协议时拒绝依赖它的工具调用。其他平台保留标准流。
+- PowerShell 的初始位置可能落在其他盘。只在本次运行空间内创建指向已授权工作目录的 `Curio:` 文件系统驱动器，标准输入和输出统一用 UTF-8，脚本错误中止运行。此设置不创建系统盘符或网络映射。
+- dsh 的 PyPI 标签为 `win_amd64`，包内[程序与助手前缀](../../../app/backend/src/harness_versions/metadata.py)使用 `win-x64`。按平台核对助手后缀与摘要。测试副本经过现有解包校验，尚未授予 Windows 发行资格。
+
 ## 入口与依赖方向
 
 ```text
@@ -96,6 +104,8 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 - **目录和 Git。** 从本地盘符开始，处理中文、空格、长路径、大小写、换行、锁和并发保存。保留目录绑定、编辑版本、冲突提示与工作树归属。按 Q4 在访问前拒绝 UNC、映射网络盘与指向共享目录的联接。不能借此访问 WSL 凭据或把共享盘当成受管存储。
 - **终端和后台任务。** 参考 [ConPTY 生命周期](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)，读写分别处理，调整尺寸、排空剩余字节后再报告退出。交互终端优先现有可用 PowerShell，明确记录实际解释器及编码。原生工具自带命令保持其语义。显式后台任务由工作区独立持有，普通回答进程结束不误杀。停止、撤权、项目移除和停服按现有生命周期回收。
+
+[ConPTY 前置实测](../../技术验证/Windows原生适配验证方案.md#专业版复验)发现父进程的标准流重定向可能使 PowerShell 直接读写父端。在单独的临时进程中消除这三处重定向后验证中文输入、调整尺寸、排空和退出码。后续实现要隔离启动器，不能修改并发运行中的 Web 进程或其他终端的标准句柄。
 
 ## 交付和回退
 

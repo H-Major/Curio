@@ -125,6 +125,14 @@ WHEEL_TAGS = {
 }
 
 
+def wheel_runtime(platform: str) -> str:
+    # The PyPI wheel uses win-x64, independently of npm's win32-x64.
+    target = platform.replace("windows-", "win-")
+    return f"deepseek-harness-sdk-runtime-{target}" + (
+        ".exe" if platform.startswith("windows-") else ""
+    )
+
+
 class Wheel(Contract):
     version: str = Field(pattern=r"^\d{1,6}\.\d{1,6}\.\d{1,6}((rc|a|b)\d{1,6})?$")
     location: str = Field(pattern=r"^[a-f0-9]{2}/[a-f0-9]{2}/[a-f0-9]{60}$")
@@ -142,7 +150,7 @@ class Wheel(Contract):
     def safe_helpers(self):
         if not self.helpers or any(
             not re.fullmatch(
-                r"deepseek-harness-sdk-runtime-(?:linux|darwin|win32)-(?:x64|arm64)-(?:rg|sandbox|sandbox-helper)(?:\.exe)?",
+                r"deepseek-harness-sdk-runtime-(?:linux|darwin|win)-(?:x64|arm64)-(?:rg|sandbox|sandbox-helper)(?:\.exe)?",
                 k,
             )
             for k in self.helpers
@@ -231,10 +239,9 @@ class Release(Contract):
                 or w.tag != WHEEL_TAGS.get(self.platform)
                 or any(
                     not k.startswith(
-                        "deepseek-harness-sdk-runtime-"
-                        + self.platform.replace("windows", "win32")
-                        + "-"
+                        wheel_runtime(self.platform).removesuffix(".exe") + "-"
                     )
+                    or k.endswith(".exe") != self.platform.startswith("windows-")
                     for k in w.helpers
                 )
                 or self.capability != "dsh-acp-v1"

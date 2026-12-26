@@ -1,0 +1,45 @@
+name: Windows preflight
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-preflight.yml'
+      - 'scripts/windows/**'
+      - 'app/backend/src/isolation/platforms/windows/**'
+      - 'app/backend/src/isolation/acp_tools.py'
+      - 'app/backend/src/sandbox/windows*.py'
+      - 'app/backend/src/sandbox/*.cs'
+      - 'app/backend/src/windows_files.py'
+      - 'app/backend/src/harness_versions/metadata.py'
+      - 'app/backend/src/harness_versions/wheel.py'
+      - 'app/backend/tests/test_isolation_windows.py'
+
+permissions:
+  contents: read
+
+jobs:
+  # Hosted Windows Server checks portable contracts only. It cannot qualify a
+  # Windows 11 Home or Pro installation or run the opt-in CLI samples.
+  preflight:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Check Windows paths, permissions, package identities and tool routing
+        run: >-
+          uv run --frozen --project app/backend python -m pytest -q -rs
+          app/backend/tests/test_isolation_windows.py::test_windows_release_requires_both_editions_and_four_drivers
+          app/backend/tests/test_isolation_windows.py::test_device_and_share_paths_rejected_before_io
+          app/backend/tests/test_isolation_windows.py::test_private_files_and_account_recovery
+          app/backend/tests/test_isolation_windows.py::test_sweep_respects_live_and_replaced_directories
+          app/backend/tests/test_sandbox_platforms.py::test_windows_adapter_sources_match_application
+          app/backend/tests/test_sandbox_platforms.py::test_windows_source_archive_requires_install_manifest
+          app/backend/tests/test_dsh_versions.py::test_windows_wheel_uses_pypi_names_and_binds_helper
+          app/backend/tests/test_isolated_codex.py::test_acp_tools_bind_one_prompt_and_recheck_delivery
