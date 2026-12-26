@@ -37,6 +37,8 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
+介绍页、登录和注册页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。首屏、预览内「新建项目」和页尾使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的页眉显示「进入体验区」。
+
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，切换网页端与移动端预览。[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
 [提问选项图示](src/components/intro/HarnessShowcase.vue)静态展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)。
@@ -69,7 +71,7 @@ Mock 模式内置丰富演示与验证场景：
 
 [身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。登录、注册、恢复及本机初始化用[独立页面](src/components/auth/AccessPage.vue)。修改密码、注销设备和管理操作按[权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)显示。管理员登录后直接确认操作，改密只填两次新密码。普通用户按需验证当前密码后再确认。发码等请求结果不明时先恢复连接、复核身份、核对记录，丢失的码要先作废。网络错误与退出登录分开提示。
 
-登录与注册沿用介绍页的深色样式。品牌与「返回首页」使用原生链接访问 `/`，由入口单独挂载介绍页。登录页的「忘记密码」始终提供[管理员离线重置指引](../backend/README.md#离线重置唯一管理员密码)。只有开放普通用户访问时，恢复页才显示普通用户的定向恢复码表单。
+登录与注册沿用介绍页的深色样式。账号切换入口下方提供 GitHub 下载和自行部署链接。品牌与「返回首页」使用原生链接访问 `/`，由入口单独挂载介绍页。登录页的「忘记密码」始终提供[管理员离线重置指引](../backend/README.md#离线重置唯一管理员密码)。只有开放普通用户访问时，恢复页才显示普通用户的定向恢复码表单。
 
 [会话状态](src/stores/auth.ts)在隐藏、离线、历史恢复和跨标签变更时先遮蔽工作区，同一会话核验成功后保留输入。切号、撤权与换库时清理旧订阅和请求，重新加载首页。浏览器 Web Locks 串行化同源续期，令牌和私人表单不写入设备存储。管理与工作区的失效恢复见[前端设计](../../docs/系统设计/前端架构设计.md#多用户身份与设置)。
 

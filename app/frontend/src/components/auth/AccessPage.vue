@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
-import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-vue-next';
+import { ArrowLeft, ArrowRight, ArrowUpRight, LoaderCircle } from 'lucide-vue-next';
 import BrandWave from '@/components/intro/BrandWave.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import Button from '@/components/ui/Button.vue';
 import { APP_VERSION } from '@/lib/appVersion';
+import { deploymentGuide } from '@/lib/projectLinks';
 import { useAuthStore } from '@/stores/auth';
 import {
   authMessage,
@@ -355,6 +356,16 @@ async function submit() {
           >已有账号？<strong>登录</strong></RouterLink
         >
         <RouterLink v-else to="/login">返回登录</RouterLink>
+        <a
+          v-if="branded"
+          :href="deploymentGuide"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="deploy-link"
+        >
+          没有邀请码？<span>去 GitHub 下载并自行部署</span>
+          <ArrowUpRight :size="14" aria-hidden="true" />
+        </a>
       </nav>
     </section>
   </main>
@@ -454,6 +465,7 @@ async function submit() {
   gap: 8px;
 }
 .branded .access-links {
+  flex-direction: column;
   justify-content: center;
   padding: 6px 0;
   margin: 22px calc(-1 * var(--inset)) 0;
@@ -463,6 +475,14 @@ async function submit() {
 }
 .branded .access-links a {
   color: var(--text-secondary);
+}
+.branded .access-links .deploy-link {
+  font-size: 13px;
+  gap: 3px;
+}
+.deploy-link span,
+.deploy-link svg {
+  color: var(--brand-link);
 }
 .branded .access-links strong {
   margin-left: 4px;

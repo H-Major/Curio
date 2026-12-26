@@ -232,9 +232,14 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
 });
 
 it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async () => {
+  const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);
   try {
-    expect(normal.text()).toContain('登录 / 注册');
+    expect(normal.get('header a[href="/app"]').text()).toContain('登录 / 注册');
+    expect(normal.get('.hero').text()).toContain('邀请码');
+    for (const area of ['.hero', '#deploy', 'footer']) {
+      expect(normal.get(area + ' a').attributes('href')).toBe(guide);
+    }
     expect(normal.text()).toContain('不止聊天');
     const menu = normal.get('#harnesses figure');
     expect(menu.findAll('li').map((item) => item.text())).toEqual([
@@ -326,15 +331,24 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     normal.unmount();
   }
 
+  const enter = vi.fn();
   const demo = mount(IntroductionPage, {
     global: {
       provide: {
-        [experienceKey as symbol]: { busy: false, message: '', enter: vi.fn() },
+        [experienceKey as symbol]: { busy: false, message: '', enter },
       },
     },
   });
   try {
-    expect(demo.text()).toContain('立即体验');
+    await demo.get('button[aria-label="新建项目"]').trigger('click');
+    for (const area of ['.hero', '[role="dialog"]', 'footer']) {
+      const link = demo.get(area + ' a');
+      expect(link.attributes('href')).toBe(guide);
+      expect(link.attributes('rel')).toContain('noreferrer');
+    }
+    expect(enter).not.toHaveBeenCalled();
+    await demo.get('header button').trigger('click');
+    expect(enter).toHaveBeenCalledOnce();
     expect(demo.text()).toContain('体验内容会和谁共享？');
     expect(demo.text()).not.toContain('登录 / 注册');
   } finally {

@@ -13,7 +13,7 @@ import {
   SquarePen,
   X,
 } from 'lucide-vue-next';
-import IntroAction from './IntroAction.vue';
+import DeploymentLink from './DeploymentLink.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import SidebarTitle from '@/components/layout/SidebarTitle.vue';
@@ -650,9 +650,9 @@ function showSettings() {
           </button>
         </div>
         <p class="px-2 pb-3 text-[var(--text-secondary)]">
-          预览内置普通项目和开发项目示例。进入工作区后即可创建项目或绑定部署机目录。
+          在自己的电脑上部署 Curio，就能创建项目、选择本机工作目录。
         </p>
-        <IntroAction class="row active" label="进入工作区" />
+        <DeploymentLink class="row active justify-center" />
       </section>
     </div>
   </div>

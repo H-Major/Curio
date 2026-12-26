@@ -161,7 +161,7 @@ BACK_RULES = {
 
 FRONT_RULES = {
     "components/settings/VoiceInputSettings.vue components/workspace/VoiceInputStatus.vue composables/useVoiceInput.ts lib/speech/*": "components/voiceInput",
-    "components/intro/IntroAction.vue components/intro/DemoWorkspace.vue components/views/IntroductionPage.vue lib/experience.ts": "components/demoWorkspace components/identityShell",
+    "components/intro/DeploymentLink.vue lib/projectLinks.ts components/intro/DemoWorkspace.vue components/views/IntroductionPage.vue lib/experience.ts": "components/demoWorkspace components/identityShell",
     "components/settings/Demo*.vue api/mock/experience.ts api/mock/bootstrap.ts": "components/accountSettings stores/identity",
     "components/settings/Acceptance*.vue components/settings/VersionCheck.vue composables/useAcceptance*.ts": "components/accountPrograms components/accountSettings",
     "components/auth/* stores/auth.ts api/auth.ts api/admin.ts api/mock/identity.ts types/auth.ts router/* lib/authForms.ts composables/useReauth.ts": AUTH_UI,

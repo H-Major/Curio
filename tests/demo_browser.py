@@ -35,7 +35,7 @@ async def visit(page, link, *, refresh=False):
     assert not urlsplit(page.url).fragment
     if refresh:
         await page.reload()
-    enter = button(page.locator("header").first, "立即体验")
+    enter = button(page.locator("header").first, "进入体验区")
     await expect(enter).to_be_visible()
     await no_spill(page)
     await enter.click()

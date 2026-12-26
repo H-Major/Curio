@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
-import { ArrowDown, ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
+import { ArrowUp, ArrowUpRight, Github, Plus } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
@@ -9,8 +9,10 @@ import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
-import IntroAction from '@/components/intro/IntroAction.vue';
+import DeploymentLink from '@/components/intro/DeploymentLink.vue';
+import { workspacePath } from '@/router';
 import { APP_VERSION } from '@/lib/appVersion';
+import { repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 const demo = inject(experienceKey, null);
 const header = ref<HTMLElement>();
@@ -28,7 +30,6 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect());
 
 const preview = ref<InstanceType<typeof WorkspacePreview>>();
-const repository = 'https://github.com/H-Major/Curio';
 const platforms = [
   { name: 'Linux / WSL2', icon: linux },
   { name: 'Windows', icon: windows },
@@ -65,7 +66,7 @@ const questions = [
     ? [
         {
           title: '如何开始体验？',
-          answer: '点「立即体验」就能使用分享者开放的模型。',
+          answer: '点右上角「进入体验区」，使用分享者开放的模型。',
         },
         {
           title: '体验内容会和谁共享？',
@@ -73,7 +74,7 @@ const questions = [
         },
         {
           title: '如何换设备继续？',
-          answer: '在新设备上打开同一条链接，点「立即体验」。',
+          answer: '在新设备上打开同一条链接，点右上角「进入体验区」。',
         },
       ]
     : [
@@ -130,22 +131,29 @@ const questions = [
           <a href="#deploy">多平台部署</a>
           <a href="#faq">常见问题</a>
         </nav>
-        <div class="ml-auto flex items-center gap-2 sm:gap-5">
+        <div class="ml-auto flex items-center gap-2 max-[360px]:gap-1 sm:gap-5">
           <a
             :href="repository"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub 项目（新窗口打开）"
-            class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white sm:gap-2"
+            class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white max-[360px]:text-xs sm:gap-2"
           >
             <Github :size="19" aria-hidden="true" />GitHub
           </a>
-          <IntroAction
-            label="登录 / 注册"
-            class="action shrink-0 whitespace-nowrap border border-white/15 bg-white/6 hover:bg-white/12"
+          <button
+            v-if="demo"
+            type="button"
+            class="action account cursor-pointer disabled:opacity-60"
+            :disabled="demo.busy"
+            @click="demo.enter"
           >
+            进入体验区
+          </button>
+          <a v-else :href="workspacePath" class="action account">
+            登录 / 注册
             <ArrowUpRight :size="16" aria-hidden="true" class="hidden min-[420px]:block" />
-          </IntroAction>
+          </a>
         </div>
       </div>
       <p
@@ -160,24 +168,17 @@ const questions = [
     <main>
       <section class="hero px-4 text-center" aria-labelledby="intro-title">
         <h1 id="intro-title" class="font-semibold tracking-tight">
-          直接调用<span class="inline-block">主流 <span class="highlight">Harness</span></span>
+          <span class="inline-block">直接调用</span><span class="inline-block">主流 <span class="highlight">Harness</span></span>
         </h1>
         <p
           class="mx-auto mt-5 max-w-[26em] text-base leading-relaxed text-balance text-zinc-400 sm:max-w-none sm:text-lg"
         >
-          从任意回答开分支，换一款 Harness 接着问。<br class="sm:hidden" />在浏览器里改代码、跑命令、用语音提问。
+          随时开分支，换个 Harness 接着问。<br class="sm:hidden" />在浏览器里改代码、跑命令、语音提问。
         </p>
-        <div class="mt-7 flex items-center justify-center gap-6">
-          <IntroAction label="开始使用 Curio" class="action primary">
-            <ArrowUpRight :size="17" aria-hidden="true" />
-          </IntroAction>
-          <a
-            href="#preview"
-            class="inline-flex items-center gap-1 py-3 text-sm font-medium text-zinc-300 hover:text-white"
-          >
-            体验预览 <ArrowDown :size="16" aria-hidden="true" />
-          </a>
-        </div>
+        <DeploymentLink class="action primary mt-7" />
+        <p class="mt-3 text-sm leading-relaxed text-zinc-400">
+          {{ demo ? '在自己的电脑上运行 Curio，无需邀请码。' : '本站凭邀请码注册。自行部署无需邀请码。' }}
+        </p>
       </section>
 
       <WorkspacePreview ref="preview" />
@@ -250,15 +251,9 @@ const questions = [
         <p class="mt-4 text-sm text-zinc-400">
           Linux / WSL2（x86_64）已验证，Windows 原生版和 macOS 适配中。
         </p>
-        <a
-          :href="repository"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="mt-6 inline-flex items-center gap-2 font-medium hover:underline"
-        >
-          <Github :size="19" aria-hidden="true" />前往 GitHub 查看部署指南
-          <ArrowUpRight :size="17" aria-hidden="true" />
-        </a>
+        <DeploymentLink class="mt-6 inline-flex items-center gap-2 font-medium hover:underline">
+          前往 GitHub 查看部署指南
+        </DeploymentLink>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
@@ -283,10 +278,8 @@ const questions = [
       </section>
     </main>
 
-    <footer class="reading flex items-center justify-between pb-12 text-sm">
-      <IntroAction label="开始使用 Curio" class="action primary">
-        <ArrowUpRight :size="17" aria-hidden="true" />
-      </IntroAction>
+    <footer class="reading flex flex-wrap items-center justify-between gap-2 pb-12 text-sm">
+      <DeploymentLink class="action primary">GitHub 部署指南</DeploymentLink>
       <a
         href="#overview"
         class="inline-flex items-center gap-1 py-3 text-zinc-300 hover:text-white"
@@ -344,8 +337,23 @@ h1 {
   font-weight: 500;
   transition: background-color 150ms;
 }
+.account {
+  flex-shrink: 0;
+  border: 1px solid rgb(255 255 255 / 15%);
+  background: rgb(255 255 255 / 6%);
+  white-space: nowrap;
+}
+.account:hover {
+  background: rgb(255 255 255 / 12%);
+}
+.hero .primary {
+  min-height: 3.25rem;
+  padding-inline: 1.75rem;
+  font-size: 1rem;
+}
 .primary {
   min-height: 2.875rem;
+  font-weight: 600;
   padding: 0 1.25rem;
   background: white;
   color: var(--brand-action-text);
@@ -360,8 +368,21 @@ summary::-webkit-details-marker {
   display: none;
 }
 @media (max-width: 419px) {
+  footer .primary {
+    padding-inline: 0.625rem;
+    gap: 0.25rem;
+    font-size: 0.8125rem;
+  }
   header .action {
     padding-inline: 0.5rem;
+  }
+}
+@media (max-width: 360px) {
+  header .action {
+    font-size: 0.75rem;
+  }
+  .hero p {
+    font-size: 0.875rem;
   }
 }
 @media (max-width: 600px) {
