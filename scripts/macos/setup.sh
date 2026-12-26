@@ -45,12 +45,10 @@ case "$(uname -sm)" in
     "Darwin arm64")
         node_arch=arm64
         uv_arch=aarch64
-        node_hash=db4b275b83736df67533529a18cc55de2549a8329ace6c7bcc68f8d22d3c9000
         uv_hash=fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21 ;;
     "Darwin x86_64")
         node_arch=x64
         uv_arch=x86_64
-        node_hash=12a6abb9c2902cf48a21120da13f87fde1ed1b71a13330712949e8db818708ba
         uv_hash=75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5 ;;
     *) echo '仅支持 macOS 的 Apple Silicon (arm64) 与 Intel (x86_64)。' >&2; exit 1 ;;
 esac
@@ -100,18 +98,7 @@ if ! command -v uv >/dev/null; then
 else
     echo "  -> uv 已就绪，跳过下载: $(command -v uv)"
 fi
-if ! command -v npm >/dev/null || ! node -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>22 || (m===22 && n>=12) ? 0 : 1)' 2>/dev/null; then
-    node_official="https://nodejs.org/dist/v22.22.2/node-v22.22.2-darwin-${node_arch}.tar.gz"
-    if [ "$use_cn" = 1 ]; then
-        install_archive node "$node_hash" \
-            "https://registry.npmmirror.com/-/binary/node/v22.22.2/node-v22.22.2-darwin-${node_arch}.tar.gz" \
-            "$node_official"
-    else
-        install_archive node "$node_hash" "$node_official"
-    fi
-else
-    echo "  -> Node.js 已满足要求，跳过下载: $(node --version)"
-fi
+CURIO_CN_MIRROR="$use_cn" uv run --no-project --python 3.12 python app/backend/src/node_runtime.py
 hash -r
 
 pnpm_spec=$(node -p 'require("./app/frontend/package.json").packageManager')

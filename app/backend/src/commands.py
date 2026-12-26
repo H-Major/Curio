@@ -248,7 +248,7 @@ def remember_question(d, prefs, harness, choice, *, first_root=False):
     """Persist only the admitted answer choice, alongside its question and run."""
     items = prefs["harness_preferences"]
     item = items.get(harness, {"hidden_models": []})
-    patch = {}
+    patch: dict = {} if prefs["first_use_confirmed"] else {"first_use_confirmed": True}
     if first_root:
         patch.update(last_root_harness_id=harness, last_root_combo=choice)
     if (
@@ -333,7 +333,13 @@ def admit(d, scheduler, op, i, data, key):
         if development
         else scheduler.resolve(harness)
     )
-    require(development or prefs["first_use_confirmed"], "MODEL_CONFIRMATION_REQUIRED")
+    # An explicit submission confirms exactly the choice the composer displayed.
+    require(
+        development
+        or prefs["first_use_confirmed"]
+        or (op in ("questions", "children") and data.get("model")),
+        "MODEL_CONFIRMATION_REQUIRED",
+    )
     target = None
     q = None
     default_verbosity = prefs.get("response_verbosity") or "balanced"
@@ -398,9 +404,7 @@ def admit(d, scheduler, op, i, data, key):
         if combo[0] != bindings.DEFAULT:
             development.pop("native_model", None)
         execution["development"] = development
-        if bindings.is_native(combo[0]):
-            choice = None
-        elif (
+        if bindings.is_native(combo[0]) or (
             provider.managed.resolve(combo[0])[1].get("catalog_status") == "unconfirmed"
         ):
             choice = None
@@ -488,6 +492,8 @@ def admit(d, scheduler, op, i, data, key):
         child_data["branch_summary"] = execution["summary"]
         if choice:
             child_data["project_choice"] = choice
+        if not development and not prefs["first_use_confirmed"]:
+            child_data["confirm_first"] = True
         if choice and not development:
             # Only a real child commit may update the default. A later choice
             # made during preparation takes precedence over this request.
@@ -654,12 +660,16 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         project_choices.remember(
             d, t, data["harness_id"], data["project_choice"], request["created_at"]
         )
+    if data.get("confirm_first") and not preferences(d)["first_use_confirmed"]:
+        preferences(d, {"first_use_confirmed": True})
     if "previous_default" in data:
         prefs = preferences(d)
         harness = data["harness_id"]
         current = prefs["harness_preferences"].get(harness, {})
         if current.get("default") == data["previous_default"]:
-            remember_question(d, prefs, harness, {"model": combo[0], "effort": combo[1]})
+            remember_question(
+                d, prefs, harness, {"model": combo[0], "effort": combo[1]}
+            )
     if not data["title"].strip():
         schedule_title(d, run, data.get("title_config"))
     return run, t, info["revision"]

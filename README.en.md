@@ -117,12 +117,11 @@ Turning regular access off signs out all regular users and cancels unused invita
 
 ### 4. Connect an AI service
 
-In Settings → Harness settings, choose a service. Setup has two steps:
+On supported Linux and WSL2 x86_64 hosts, Curio checks installed programs in the background and prepares their adapters. The administrator can choose a model and send the first question directly. Other users use their own connections. Demo users can only use explicitly shared models.
 
-1. **The administrator installs the program** under "程序管理" (program management). Curio checks compatibility in an isolated environment. When ready, enable the program for everyone. Everyday use requires no separate testing service.
-   - **一键安装 (one-click install, recommended)**: Curio installs an approved version, labeled "由 Curio 管理" (managed by Curio). You can do this from a phone or another computer.
-   - **使用已有程序 (use an existing program)**: Select "检测服务电脑程序" or enter the path on the service computer. Confirm that you trust the source. To recover an older selection, choose "重新检测并使用" (check and use again). Where available, "换用推荐版" switches to a compatible managed release while keeping the original program.
-2. **Everyone connects their own account**: Enable the program for yourself, add your account or key under "我的连接" (my connections), and choose a default model. Curio never uses accounts already signed in on the service computer or anyone else's credentials.
+**Upgrading an existing installation also enables eligible host credentials for the administrator.** They work across the administrator’s signed-in devices. Catalog queries can send credentials to configured providers, including over plaintext HTTP. Run Curio under a trusted system account. You can disable individual sources or turn off native reuse in Settings → Harness settings. Curio remembers these choices.
+
+If a program is missing, the administrator can install an approved release or select an existing program in Settings. After a local upgrade, Curio tests unfamiliar combinations in isolation and keeps existing connections. If the new version fails, open that program’s settings to switch to a recommended version when available.
 
 **Everyday use**:
 
@@ -135,7 +134,7 @@ In Settings → Harness settings, choose a service. Setup has two steps:
 
 #### Using Codex
 
-The administrator prepares the Codex program (with its adapter and Node). Each person signs in with their own ChatGPT subscription or uses their own OpenAI API key.
+Curio manages the Codex adapter and Node automatically. Each person signs in with their own ChatGPT subscription or uses their own OpenAI API key.
 
 - **On the service computer**: Open the local address, go to "设置 → Codex → 我的连接", choose "登录 Codex", then continue and confirm "开始授权". The official sign-in page opens; if the popup is blocked, use "手动打开登录页".
 - **On a public domain** (or if local port 1455 is busy): Use [device code login](https://developers.openai.com/codex/auth/). Enable it under Settings → Security in your ChatGPT account first. Only enter the code on the official page, and never share it.
@@ -147,7 +146,7 @@ Choose free models, OpenCode account sign-in, a Console key, a supported provide
 
 #### Using Antigravity
 
-If Antigravity is already signed in to Google on the server, the administrator can enable native reuse under Settings → Harness settings → Antigravity. Once the Google subscription shows a model count, choose a model in chat. Only that administrator can use this sign-in.
+If Antigravity is already signed in to Google on the server, the administrator can manage the detected connection under Settings → Harness settings → Antigravity. Once the Google subscription shows a model count, choose a model in chat. Only that administrator can use this sign-in.
 
 For a separate login, add a connection under Settings → Harness settings → Antigravity → Connections and choose Google sign-in. Authorize on Google's page, then paste the full address of the resulting page back into the original Curio tab. Keep that one-time link private.
 
@@ -155,7 +154,7 @@ For separate sign-in, use a personal account with exactly one active plan. You c
 
 #### Using DeepSeek Harness
 
-On **native Linux or WSL2 x86_64** with glibc 2.28 or later and a supported signed release, administrators can choose one-click installation. The official package includes its own runtime. Elsewhere, choose an existing npm installation and Node on the service computer. Each person adds their own connection: an official subscription (authorized once on the service computer, then usable on all devices), an official API key, or an approved custom OpenAI Chat or Anthropic Messages service.
+On **native Linux or WSL2 x86_64** with glibc 2.28 or later and a supported signed release, administrators can choose one-click installation. The official package includes its own runtime. Curio supplies Node for supported npm installations. Each person adds their own connection: an official subscription (authorized once on the service computer, then usable on all devices), an official API key, or an approved custom OpenAI Chat or Anthropic Messages service.
 
 #### Updating programs
 

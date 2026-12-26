@@ -133,7 +133,7 @@ export interface Network {
 export type NativeMode = { enabled: boolean; revision: number };
 export type NativeListing = {
   program_changed: boolean;
-  items: { id: string; alias: string; models: number; state: string }[];
+  items: { id: string; origin?: string; alias: string; models: number; state: string }[];
   unsupported: number;
   components: string[];
   approval: string | null;

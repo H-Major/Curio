@@ -12,6 +12,8 @@
 
 ## 接入下一款 Harness 时检查两条验证路径
 
+日常自动接入另查[固定组合验收](../../../../app/backend/src/account_programs/automatic_evidence.py)。`entry=automatic` 的任务使用本机临时副本，签发仅限本实例，不可借管理员网页会话、自动下载主程序或推送版本清单。按[自动接入与升级用例](../../../../app/backend/tests/test_automatic.py)核对完整组合、原选择修订和撤权。下列用户确认下载与发布步骤针对手动验收。
+
 1. **候选与身份**　在各插件的 `releases.py` 声明 [AcceptanceSource](../../../../app/backend/src/harness_plugins/releases.py)，通过 `Release.acceptance` 注册。实现最新版和精确版本的来源选择、名称规范化及依赖版本绑定，缺包不可改取其他版本。复用[本机查找](../../../../app/backend/src/account_programs/acceptance_target.py)和[隔离副本](../../../../app/backend/src/account_programs/local_copy.py)，本机验收不得下载或比对官方包。缺包必须等待 download 或 recheck，仅同意下载且本机仍无目标版本时才取包。对照[区间计算](../../../../app/backend/src/account_programs/compatibility.py)验证预发布、版本边界、区间内免重复验收和换构建。辅助配置模型只判断区间，取包和签名仍由适配器与验收服务完成。沿 [registry.discover / candidate](../../../../scripts/harness/registry.py) 和 [execution.combo](../../../../app/backend/src/account_programs/execution.py) 核对实际入口、依赖、平台、架构、布局与协议版本。下载时额外检查官方来源和归档。按完整组合比较，不能只比版本号。原生 Linux 与 WSL2 x86_64 共用仓库区间，报告保留各自来源。预发布候选出现 `needs_choice` 时等明确选择，禁止静默改投其他构建。
 2. **独立验收**　检查 [check_acceptance.exercise](../../../../app/backend/tests/check_acceptance.py) 的临时程序构造、测试清单、工具和双账号分派。现有用例按插件或包布局分派，新增注册项不会自动获得真实程序覆盖。复用[双账号](../../../../app/backend/tests/check_isolated_accounts.py)和[托管程序](../../../../app/backend/tests/check_managed_programs.py)夹具，缺少适用样本时明确标未支持，不能落到另一厂商的用例。测试只使用隔离临时实例，不把测试授权或夹具引入 Web 生产路径。
 3. **推荐包审核**　用 `uv run --frozen --project app/backend python -m scripts.harness matrix` 查看注册项与平台，接着核对 [audit.execute](../../../../scripts/harness/audit.py) 是否选中了正确的入口、隔离环境和实包用例。`audit` 默认只查元数据与地址，实际执行候选的 `--test` 仅用于无密钥的专用测试环境。对照 [HP-11/12](../../../../app/backend/tests/harness_contract/test_release.py) 检查单项失败不遗漏其他平台、共享清单更新冲突和陌生 ID。

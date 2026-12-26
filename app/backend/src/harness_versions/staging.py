@@ -157,6 +157,8 @@ async def staged(
     components: list[md.Component],
     source: Source,
     progress: Installation,
+    *,
+    retained=None,
 ):
     files.private_dir(root)
     files.private_dir(root / "releases")
@@ -200,6 +202,8 @@ async def staged(
         catalog.ensure(revision)
         yield selected
     except BaseException:
+        if retained and retained():
+            raise
         for folder in folders:
             shutil.rmtree(folder, ignore_errors=True)
         raise

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useModelChoices } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -93,6 +94,7 @@ const combo = computed(() => branchStore.combo(props.branchId));
 const moreOpen = ref(false);
 const page = ref<'更多操作' | '回答详情' | '重新回答'>('更多操作');
 const panel = ref<HTMLElement>();
+const modelRows = useModelChoices();
 const models = computed(() => settingsStore.modelsFor(combo.value.harnessId));
 const regenCap = computed(() => models.value.find((m) => m.id === regenModel.value));
 
@@ -326,13 +328,14 @@ const panelProps = {
                   <p v-if="!models.length" role="status" class="p-2">暂无可用模型</p>
                   <ModelPages v-slot="{ visible }" :harness-id="combo.harnessId">
                     <button
-                      v-for="model in models.filter((row) => visible(row.id))"
+                      v-for="model in modelRows(models.filter((row) => visible(row.id)), null)"
                       :key="model.id"
                       type="button"
                       :data-testid="`model-option-${model.id}`"
                       :title="model.label"
                       class="block w-full [overflow-wrap:anywhere] rounded-lg px-2 py-2.5 text-left text-sm hover:bg-[var(--bg-subtle)]"
-                      @click="handleRegenModelChange(model.id)"
+                      :aria-expanded="model.expanded"
+                      @click="model.toggle ? model.toggle() : handleRegenModelChange(model.id)"
                     >
                       {{ model.label }}
                       <small

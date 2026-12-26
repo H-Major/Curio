@@ -300,6 +300,11 @@ def test_order_reserves_hidden_slots(ui):
     with ui.socket() as ws:
         ui.ask(ui.get("trees/" + a)["root_branch_id"], "first tree again")
         event = ws.receive_json()
+        # Admission may first clear this branch's unread state.
+        if event["type"] == "branch.unread":
+            assert event["tree_id"] == a and event["unread"] is None
+            event = ws.receive_json()
+        assert event["type"] == "catalog.changed"
         assert event["project_ids"] == [ui.pid] and event["tree_ids"] == []
         assert event["catalog_revision"] == before["catalog_revision"] + 1
     assert ids(ui.get("projects")["projects"]) == [ui.pid, first]

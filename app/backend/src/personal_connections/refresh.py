@@ -45,6 +45,7 @@ class RefreshQueue:
         self.checked = {}
         self.registry = None
         self.boot = set()
+        self.updates = asyncio.Lock()
         self.loading = {}
         self.workers = set()
         self.draining = {}
@@ -74,6 +75,36 @@ class RefreshQueue:
             task = asyncio.create_task(self._worker(owners), context=Context())
             self.workers.add(task)
             task.add_done_callback(self.workers.discard)
+
+    def after_switch(self, h, admin):
+        # Do not load every offline workspace into memory at once. Active sessions
+        # can join discovery immediately through the existing capabilities event.
+        async def check():
+            async with self.updates:
+                for owner in tuple(self.libraries):
+                    if owner == admin or self.service.closed:
+                        continue
+                    loaded = False
+                    try:
+                        library = self.libraries[owner]
+                        actor = CatalogOwner.current(self.service, owner, library)
+                        if not any(self.connections(owner, h)):
+                            continue
+                        loaded=True
+                        await self.load(owner, library)
+                        actor.check(self.service)
+                        self.offer(owner, h, native=True)
+                        if owner in self.draining:
+                            await asyncio.shield(self.draining[owner])
+                    except (Fault, VaultError):
+                        continue
+                    finally:
+                        if loaded:
+                            await self.release(owner)
+
+        task = asyncio.create_task(check(), context=Context())
+        self.workers.add(task)
+        task.add_done_callback(self.workers.discard)
 
     async def _worker(self, owners):
         for owner in owners:

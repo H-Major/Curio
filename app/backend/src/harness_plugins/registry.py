@@ -111,6 +111,7 @@ class Registry:
                 if (
                     not _ID.fullmatch(component.id)
                     or component.id in seen
+                    or len(set(component.dependencies)) != len(component.dependencies)
                     or not seen.issuperset(component.dependencies)
                 ):
                     raise ValueError(f"Invalid component graph: {name}")

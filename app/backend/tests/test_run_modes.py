@@ -27,6 +27,7 @@ def instance(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_DATA", str(data))
     monkeypatch.setenv("CURIO_NO_OPEN", "1")
     monkeypatch.setattr(main, "manual", lambda mode: True)
+    monkeypatch.setattr("node_runtime.ensure", lambda: ROOT / "test-node" / "node")
     monkeypatch.setattr(main, "ManagedHTTPS", Mock(side_effect=AssertionError))
     monkeypatch.setattr(main, "LocalTLS", Mock())
     monkeypatch.setattr(main, "build_frontend", Mock(side_effect=AssertionError))

@@ -514,7 +514,8 @@ class Acceptance(Publications):
 
             if receipt and report and resolved:
                 self.remember(receipt["signed"]["combo"])
-                self.version_sync.add(report, resolved)
+                if not isinstance(actor, maintenance.LocalAcceptance):
+                    self.version_sync.add(report, resolved)
 
         async def progress(n):
             maintenance.check(self.auth, actor)
@@ -547,7 +548,20 @@ class Acceptance(Publications):
                 plugin = spec.release.acceptance
                 if not plugin:
                     return await stage("blocked", "unsupported")
-                if current:
+                if isinstance(actor, maintenance.LocalAcceptance):
+                    p = actor.program
+                    require(
+                        current
+                        and not download
+                        and not choice
+                        and not request.versions
+                        and p.harness_id == h
+                        and self.decision(p)[0] == key == actor.key,
+                        CONFLICT,
+                    )
+                    await actor.verify()
+                    version, adapter = p.version, p.acp_version
+                elif current:
                     if not key:
                         return await stage("blocked", "no_current")
                     p = await self.programs.verify(h)
@@ -703,10 +717,14 @@ class Acceptance(Publications):
                         retried = True
                         task, nonce = uid(), secrets.token_hex(32)
                 if "choice" in response:
+                    if isinstance(actor, maintenance.LocalAcceptance):
+                        return await stage("blocked", "unsupported")
                     value = Combo.model_validate(response["choice"])
                     if choice or not matches(value):
                         return await stage("failed", "file_mismatch")
                     return await self.ask(actor, digest, value.model_dump())
+                if isinstance(actor, maintenance.LocalAcceptance):
+                    await actor.verify()
                 if selected and await self.programs.verify(h) != p:
                     return await stage("failed", "file_mismatch")
                 if not self.trust:

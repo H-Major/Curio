@@ -129,6 +129,48 @@ def bindings(gateway, h, owner, state, key=None, frozen=False):
                 yield label, binding
 
 
+def equivalent_subscriptions(items):
+    """Link only an unambiguous pair within a single authorized directory."""
+    groups = {}
+    for key, binding in items:
+        c, m = binding.item, binding.native
+        if (
+            c.purpose != "oauth"
+            or not c.identity
+            or c.pending_approval
+            or c.needs_reauth
+        ):
+            continue
+        identity = (
+            c.identity,
+            c.kind,
+            c.provider,
+            c.base_url,
+            c.protocol,
+            binding.endpoint_revision,
+            binding.program_fingerprint,
+            m.id,
+            m.billing,
+            m.source,
+            m.agent,
+        )
+        groups.setdefault(identity, []).append((key, binding))
+    links = {}
+    for group in groups.values():
+        if len(group) != 2:
+            continue
+        (ka, a), (kb, b) = group
+        if (
+            isinstance(a.item, NativeConnection) != isinstance(b.item, NativeConnection)
+            and a.native == b.native
+            and a.item.effort_overrides.get(a.native.id)
+            == b.item.effort_overrides.get(b.native.id)
+        ):
+            links[ka] = kb
+            links[kb] = ka
+    return links
+
+
 class Provider(AgentProvider):
     """A session here is a single-use reader and model lease, never a host process."""
 
@@ -238,7 +280,8 @@ class Provider(AgentProvider):
         if status == "ready":
             return True
         if status != "refreshing" and not (
-            status == "stale" and directory.errors.get((h, cid)) in TRANSIENT_CATALOG_ERRORS
+            status == "stale"
+            and directory.errors.get((h, cid)) in TRANSIENT_CATALOG_ERRORS
         ):
             return False
         # A missed refresh does not invalidate a matching snapshot. A detected
@@ -495,6 +538,23 @@ class Provider(AgentProvider):
             for k, b in items
             if b.native.catalog_status != "unconfirmed" or self.facts(b)[1].observed
         ]
+        pairs = {} if self.demo else equivalent_subscriptions(automatic)
+        if pairs:
+            candidates = dict(automatic)
+            for key, peer in tuple(pairs.items()):
+                if key not in pairs:
+                    continue
+                a, b = candidates[key], candidates[peer]
+                if any(
+                    self.directory.status(self.harness_id, item.id) != "ready"
+                    for item in (a, b)
+                ) or self.access(a) != self.access(b):
+                    del pairs[key], pairs[peer]
+        automatic = [
+            (k, b)
+            for k, b in automatic
+            if k not in pairs or isinstance(b.item, NativeConnection)
+        ]
         defaults = [
             (k, b)
             for k, b in automatic
@@ -557,6 +617,9 @@ class Provider(AgentProvider):
             shown = out["models"]
             page["catalog"] = out["catalog"]
         models = [self.project(k, v, execution=execution) for k, v in shown]
+        for model in models:
+            if model["id"] in pairs:
+                model["equivalent_model"] = pairs[model["id"]]
         first = items[0][1].native
         default = first.default_effort
         values = items[0][1].item.effort_overrides.get(first.id, first.efforts)

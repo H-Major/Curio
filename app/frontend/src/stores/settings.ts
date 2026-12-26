@@ -208,6 +208,24 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const catalog = computed(() => [...registered.value.values()].map(visibleCapabilities));
   const byId = computed(() => new Map(catalog.value.map((item) => [item.harness_id, item])));
+  let claiming = false;
+  async function showActivations() {
+    if (claiming || !isInitialized.value || !accountCapabilities.value?.activation_pending || document.hidden ||
+        auth.masked || auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
+    const epoch = lifetime;
+    const snapshot = accountCapabilities.value;
+    claiming = true;
+    try {
+      const names = await auth.client.admin.activationNotices();
+      if (snapshot === accountCapabilities.value) snapshot.activation_pending = false;
+      if (lifetime === epoch && device.live() && names.length)
+        pushToast('已检测到可用的本机 ' + names.join('、') + '，已启用。', { variant: 'success' });
+    } catch {
+      // The next capabilities event will reconcile an unclaimed batch.
+    } finally {
+      claiming = false;
+    }
+  }
   function setCapabilities(data: AccountCapabilities) {
     if (
       !Array.isArray(data.harnesses) ||
@@ -232,7 +250,9 @@ export const useSettingsStore = defineStore('settings', () => {
         catalog: previous.catalog,
       };
     });
-    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses };
+    accountCapabilities.value = { activation_pending: data.activation_pending, native_enabled: data.native_enabled, harnesses };
+    if (data.activation_pending) void showActivations();
+    for (const h of harnesses) void resolveModels(h.harness_id, ...h.models.map(m => m.equivalent_model).filter(Boolean).slice(0, 200));
     restoreChoices();
   }
   function adopt(next: AccountSettings) {
@@ -286,6 +306,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const backups = ref<BackupRecord[]>([]);
 
   const isInitialized = ref(false);
+  watch([isInitialized, () => auth.masked], () => {
+    if (isInitialized.value && !auth.masked) void showActivations();
+  });
   const savingSince = ref<number>();
   let saves = 0;
   const isSavingSettings = computed(() => savingSince.value !== undefined);
@@ -462,6 +485,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const target = registered.value.get(id)!;
       const known = new Set(target.models.map((m) => m.id));
       target.models.push(...data.models.filter((m) => !known.has(m.id)));
+      if (!query.ids) void resolveModels(id, ...data.models.map(m => m.equivalent_model));
       if (
         !query.q && !query.ids && !query.recover &&
         (query.cursor ?? null) === target.catalog?.next_cursor
@@ -552,8 +576,6 @@ export const useSettingsStore = defineStore('settings', () => {
     effort: string | null;
   }) {
     if (!harnessId) throw new Error('请先选择 Harness。');
-    if (!development.value && needsFirstUseConfirmation.value)
-      throw new Error('请先确认模型和思考强度。');
     const option = modelsFor(harnessId).find((item) => item.id === model);
     if (!option || (effort !== null && !option.efforts.some((e) => e.value === effort)))
       throw new Error('模型或思考强度不可用，请重新选择。');
@@ -587,6 +609,7 @@ export const useSettingsStore = defineStore('settings', () => {
     valid(lifetime);
     reloadPreferences();
     bindSystemThemeListener();
+    document.addEventListener('visibilitychange', showActivations);
     const api = getApiClient();
     const version = ++initVersion;
     const epoch = lifetime;
@@ -642,7 +665,7 @@ export const useSettingsStore = defineStore('settings', () => {
   function refreshAfterQuestion(id: string, model: string | null, effort: string | null, root = false) {
     if (development.value) return;
     const choice = accountSettings.value?.harness_preferences[id]?.default;
-    if (!root && !refreshingChoices && choice?.model === model && choice?.effort === effort) return;
+    if (!root && !needsFirstUseConfirmation.value && !refreshingChoices && choice?.model === model && choice?.effort === effort) return;
     const epoch = lifetime;
     refreshingChoices++;
     void refreshSettings()
@@ -836,6 +859,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function resetBackendCache(): void {
+    document.removeEventListener('visibilitychange', showActivations);
     lifetime++;
     refreshingChoices = 0;
     initVersion++;

@@ -19,7 +19,7 @@ def check_subscription(home, identity):
     try:
         matched = home == host_codex_home() and any(
             source.profile.purpose == "oauth" and source.profile.identity == identity
-            for source in codex()
+            for source in codex(native=True)
         )
     except (Fault, OSError, VaultError, ValueError, AttributeError, RecursionError):
         matched = False
@@ -147,7 +147,9 @@ class CodexTraceAdapter:
         patch = {}
         raw_input = update.get("rawInput")
         meta = update.get("_meta") or {}
-        if isinstance(raw_input, dict) and ("server" in raw_input or "tool" in raw_input):
+        if isinstance(raw_input, dict) and (
+            "server" in raw_input or "tool" in raw_input
+        ):
             server = str(raw_input.get("server") or "").strip()
             tool = str(raw_input.get("tool") or "").strip()
             if tool:

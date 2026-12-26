@@ -241,7 +241,7 @@ it('两个旧路径同时失效时能一起解除关联', async () => {
 });
 it('远程缺少可信的运行时须提示本机准备且不探测主机', async () => {
   const calls = await fixture('public', 'codex', 'not_selected');
-  expect(doc().text()).toContain('准备 Node 运行环境');
+  expect(doc().text()).not.toContain('Node');
   expect(calls.some((item) => item.path.endsWith('/program/check'))).toBe(false);
 });
 it.each([
@@ -387,6 +387,8 @@ it.each(['missing', 'managed'])(
     });
     expect(doc().text()).not.toMatch(/检查更新|更新版本|回退版本/);
     expect(doc().text()).toContain('一键安装');
+    expect(doc().text()).not.toMatch(/ACP|Node/);
+    await click('高级管理');
     expect(doc().text()).toContain('ACP');
   },
 );
@@ -503,6 +505,17 @@ it('首次安装失败时保留原因，不提示操作缺失的更新按钮', a
   expect(doc().text()).toContain('安装包已下架');
   expect(doc().text()).toContain('一键安装');
   expect(doc().text()).not.toContain('检查更新');
+});
+
+it('AC-46 自动接入失败后只需点一次推荐安装，使用后端核对的操作 ID', async () => {
+  const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
+    if (url.includes('/versions'))
+      return Response.json({ ...listing, automatic: 'incompatible', readiness: 'not_selected', repair: target });
+  });
+  await click('下载安装推荐版本');
+  expect(doc().find('[role="dialog"]').exists()).toBe(false);
+  expect(calls.filter(c => c.path.endsWith('/versions/update')).map(c => c.body))
+    .toEqual([{ action_id }]);
 });
 
 it('程序失效时可直接换用推荐版，不会先卸载或发送本机路径', async () => {

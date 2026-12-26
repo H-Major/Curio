@@ -224,7 +224,12 @@ class Transfer:
 
 
 class Gateway:
-    def __init__(self, auth: Identity, registry: Registry, speech_status: Callable[[], ModelStatus]):
+    def __init__(
+        self,
+        auth: Identity,
+        registry: Registry,
+        speech_status: Callable[[], ModelStatus],
+    ):
         self.speech_status = speech_status
         self.auth = auth
         self.registry = registry
@@ -274,6 +279,8 @@ class Gateway:
 
     def revoke(self, event: Revocation):
         self.connections.revoke(event)
+        if event.reason == "sandbox" and self.programs.automatic:
+            self.programs.automatic.rescan()
         if (
             event.user_id
             and self.demo.uses(event.user_id)

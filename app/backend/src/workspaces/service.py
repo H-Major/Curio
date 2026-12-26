@@ -4,6 +4,7 @@ import asyncio
 import errno
 import os
 import sqlite3
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -56,6 +57,7 @@ class Workspaces:
         self.wake = asyncio.Event()
         self.stopping = False
         self.worker: asyncio.Task | None = None
+        self.admin_ready: Callable[[dict[str, str]], Awaitable[None]] | None = None
         # Bound concurrent workspace creation and disk writes.
         self.builders = asyncio.Semaphore(2)
         self.erasers = asyncio.Semaphore(1)
@@ -139,8 +141,12 @@ class Workspaces:
                 self.registry.blocked.add(owner)
             await self._advance(row, "ready")
             if needs_upgrade:
-                await recover_registered(self.auth, owner)
+                library = await recover_registered(self.auth, owner)
                 self.registry.blocked.discard(owner)
+            else:
+                library = report["database"]["library_id"]
+            if row["role"] == "admin" and self.admin_ready:
+                await self.admin_ready({owner: library})
         else:
             raise Fault("WORKSPACE_UNAVAILABLE", 503)
 
@@ -275,11 +281,11 @@ class Workspaces:
         self.stopping = False
         self.registry.stopping = False
         self.registry.blocked.clear()
+        await self.scan(startup=True)
         current = self.auth.db.execute(
             "SELECT id FROM users WHERE state IN ('active','disabled','pending_delete')"
         ).fetchall()
         registered = {}
-        await self.scan(startup=True)
         for item in current:
             owner = item[0]
             if not self.auth.db.execute(

@@ -242,9 +242,10 @@ const pendingCatalog = computed(() => {
   const entries = id ? [settingsStore.registered.get(id)] : [...settingsStore.registered.values()];
   return entries.some(
     (entry) =>
-      entry?.global_enabled &&
-      entry.personal_enabled &&
-      (entry.catalog_state === 'loading' || entry.catalog_state === 'refreshing'),
+      entry?.automatic_setup ||
+      (entry?.global_enabled &&
+        entry.personal_enabled &&
+        (entry.catalog_state === 'loading' || entry.catalog_state === 'refreshing')),
   );
 });
 const showSetup = computed(
@@ -440,8 +441,6 @@ async function selectCombo(model: string | null, effort: string | null) {
       await branchStore.saveCombo(props.branchId, model, selection.effort, choosingHarness.value);
     choosingHarness.value = undefined;
     pendingModel.value = null;
-    if (needsConfirmation.value)
-      await settingsStore.confirmChoice(id, model, selection.effort);
     return true;
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型失败', { variant: 'danger' });
@@ -581,7 +580,6 @@ const isModelBlocked = computed(
   () =>
     showSetup.value ||
     !!repairTarget.value ||
-    needsConfirmation.value ||
     mismatch.value ||
     saving.value ||
     unavailable.value ||
@@ -1166,9 +1164,8 @@ defineExpose({
               v-if="!voice.active && !waitingForSettings && needsConfirmation && selected.model && !showSetup && !repairTarget"
               :harness-id="saved.harnessId"
               :model-label="currentCap?.label ?? selected.model"
+              :connection="currentCap?.connection_label"
               :effort="selected.effort"
-              :disabled="frozen || !!activeRun || saving || unavailable || mismatch"
-              @confirm="selectCombo(selected.model, selected.effort)"
             />
             <template #tools>
               <Button

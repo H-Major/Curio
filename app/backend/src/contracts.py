@@ -922,6 +922,7 @@ CatalogState = Literal["ready", "refreshing", "loading", "stale", "failed"]
 
 
 class PersonalModel(Contract):
+    equivalent_model: str | None = Field(default=None, exclude_if=lambda v: v is None)
     catalog_state: CatalogState = "ready"
     catalog_error: str | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -983,6 +984,7 @@ class ModelV2(PersonalModel):
 
 
 class AccountHarnessV2(HarnessFields):
+    automatic_setup: bool = Field(default=False, exclude_if=lambda v: not v)
     development_available: bool = Field(default=False, exclude_if=lambda v: not v)
     development_files: FilesCapability | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -1002,6 +1004,7 @@ class AccountHarnessV2(HarnessFields):
 
 
 class CapabilitiesV2(Contract):
+    activation_pending: bool = Field(default=False, exclude_if=lambda value: not value)
     native_enabled: bool = Field(default=False, exclude_if=lambda value: not value)
     harnesses: list[AccountHarnessV2]
 

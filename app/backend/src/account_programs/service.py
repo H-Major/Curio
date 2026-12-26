@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from personal_connections.native import Native
+
+    from .automatic import Automatic
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -84,6 +86,7 @@ class Programs:
         self.errors: dict[str, str] = {}
         self.security = Security(self)
         self.closed = False
+        self.automatic: Automatic | None = None
         self.discovering: set[str] = set()
         self.node_available: dict[str, bool] = {}
 
@@ -118,6 +121,10 @@ class Programs:
                 try:
                     state = Selection.model_validate_json(raw)
                     self.selection[h] = state
+                    if state.node == dependency.APPROVED:
+                        self.node_available[h] = await file_io(
+                            dependency.prepare, self.base / h, self.instance
+                        )
                     program = await selected.resolve(
                         self.base / h, self.instance, self.catalog[h], h, state
                     )
@@ -154,6 +161,8 @@ class Programs:
             self.node_available[h] = False
         if self.current.pop(h, None):
             self._notify(h)
+            if self.automatic and code != "VERSION_REVOKED":
+                self.automatic.schedule(h)
 
     def _revocations(self):
         for h in list(self.current):
@@ -175,6 +184,14 @@ class Programs:
             or self.get(h) is not original
         ):
             return None
+        if (
+            self.automatic
+            and self.selection[h].auto_entry
+            and self.selection[h].auto_entry
+            != getattr(self.selection[h].pins.get(selected.primary(h)), "path", None)
+            and not await file_io(self.automatic._unchanged, h, self.selection[h])
+        ):
+            self.automatic.schedule(h)
         if development:
             layout = BUILTINS.require(h).program
             pin = self.selection[h].pins.get(layout.entry)
@@ -284,6 +301,21 @@ class Programs:
             "UPDATE harness_policy SET program_state=?,revision=(SELECT revision FROM system_policy WHERE id=1) WHERE harness_id=?",
             (new.model_dump_json(), h),
         )
+        if event in {
+            "program.uninstall",
+            "program.select",
+            "program.install",
+            "program.update",
+            "program.rollback",
+        }:
+            stopped = event == "program.uninstall" or (
+                event == "program.select"
+                and bool(self.selection[h].pins.keys() - new.pins.keys())
+            )
+            db.execute(
+                "UPDATE harness_auto SET stopped=?,notice=0,failure=NULL,personal_revision=NULL WHERE harness_id=?",
+                (stopped, h),
+            )
         audit(db, scope, now, event, target=h)
 
     async def source(self, scope, h, source):
@@ -298,6 +330,9 @@ class Programs:
 
     async def follow_native(self, scope, h, mode):
         """Auto-adopt only an exact, newer release found at the confirmed path."""
+        if self.automatic:
+            self.automatic.schedule(h)
+            return False
         old = self.selection[h]
         key = selected.primary(h)
         pin = old.pins.get(key)
@@ -400,6 +435,8 @@ class Programs:
                         True,
                     )
                     pin = new.pins[key]
+                    if key == selected.primary(h):
+                        new.auto_entry = str(entry)
                     if key == "adapter" or BUILTINS.require(h).program.script:
                         # Explicitly reselecting the script also recaptures
                         # its runtime. A stale Node pin cannot repair itself.
@@ -508,6 +545,9 @@ class Programs:
                 p = await selected.resolve(
                     root, self.instance, catalog, h, new, probe=probe, install=True
                 )
+                new.range_fingerprint = None
+                if selected.primary(h) not in new.pins:
+                    new.auto_entry = None
                 new.native_fingerprint = None
                 new.native_abi = None
                 # Only an explicit administrator selection, after the offline
@@ -540,7 +580,22 @@ class Programs:
                     != self.acceptance.decision(p)[0]
                 ):
                     db.execute("DELETE FROM hq_holds WHERE harness_id=?", (h,))
+                restore = (
+                    repair and self.automatic and self.automatic.state(h)["failure"]
+                )
                 self._write(db, scope, h, new, now, event)
+                if restore and self.automatic and self.automatic.admin:
+                    from personal_credentials import Vault
+
+                    manifest = Vault(self.instance, self.automatic.admin).list(h)
+                    db.execute(
+                        "UPDATE harness_policy SET enabled=1 WHERE harness_id=?", (h,)
+                    )
+                    if not manifest.enabled and manifest.activation_revision == 1:
+                        db.execute(
+                            "UPDATE harness_auto SET personal_revision=? WHERE harness_id=?",
+                            (manifest.revision, h),
+                        )
         except BaseException as exc:
             if (
                 BUILTINS.require(h).program.paired
@@ -560,6 +615,8 @@ class Programs:
             await stack.aclose()
         try:
             self._notify(h)
+            if self.automatic:
+                self.automatic.schedule(h)
             await file_io(selected.clean, root, old, new)
             await file_io(storage.cleanup, root, old.history, new.history, catalog)
         except Exception:  # noqa: BLE001 - the committed files must never be rolled back here
@@ -621,10 +678,17 @@ class Programs:
     def recovery(self, plans):
         """Prepare a clean managed replacement, bound to the original selection."""
         h = plans.harness
-        if not selected.bundled(h) <= plans.active.keys() or not (
-            h in self.errors
-            or self.selection[h].pins
-            or not self.acceptance.allows(self.current.get(h))
+        recovering = self.automatic and self.automatic.status(h) in (
+            "unavailable",
+            "incompatible",
+        )
+        if not recovering and (
+            not selected.bundled(h) <= plans.active.keys()
+            or not (
+                h in self.errors
+                or self.selection[h].pins
+                or not self.acceptance.allows(self.current.get(h))
+            )
         ):
             return None
         # Keep the original selection digest in the action ID. Never reuse
@@ -685,6 +749,7 @@ class Programs:
         recovery = None if busy else self.recovery(plans)
         return Versions(
             **snapshot.model_dump(),
+            automatic=self.automatic.status(h) if self.automatic else None,
             repair=recovery[0].describe(recovery[1]) if recovery else None,
             components=components,
             install_reason=reason,

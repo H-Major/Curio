@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 import account_programs
 import speech.routes
+from account_programs.automatic import Automatic
 from contracts import error_responses
 from db import ROOT, Fault, Settings
 from entry import Boundary, failure
@@ -59,6 +60,7 @@ def build(
     @asynccontextmanager
     async def services(app: FastAPI):
         gateway.start()
+        automatic = Automatic(gateway)
         maintenance = None
         try:
             await asyncio.to_thread(auth.start)
@@ -70,10 +72,14 @@ def build(
             maintenance = asyncio.create_task(auth.maintain())
             app.state.ready = True
             gateway.connections.refresh.start(registered, workspaces.registry)
+            workspaces.admin_ready = automatic.start
+            await automatic.start(registered)
             yield
         finally:
             app.state.ready = False
             gateway.shutdown()
+            workspaces.admin_ready = None
+            await automatic.close()
             if maintenance:
                 maintenance.cancel()
                 await asyncio.gather(maintenance, return_exceptions=True)

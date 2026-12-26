@@ -13,6 +13,21 @@ from . import selection
 from .models import Selection
 
 
+class LocalAcceptance(dict):
+    """Server only. No web principal, download permission or deployment authority."""
+
+    def __init__(self, auth, admin, program, key, guard, verify):
+        from db import uid
+
+        super().__init__({"curio.request_id": uid()})
+        self.auth = auth
+        self.admin = admin
+        self.program = program
+        self.key = key
+        self.guard = guard
+        self.verify = verify
+
+
 def actor(scope):
     return {
         k: scope[k]
@@ -31,6 +46,10 @@ def can_manage(scope):
 
 
 def check(auth, scope):
+    if isinstance(scope, LocalAcceptance):
+        require(scope.auth is auth, "PERMISSION_DENIED", 403)
+        scope.guard()
+        return
     who = scope["curio.principal"]
     require(auth.live(who) and auth.same_entry(scope), "SESSION_INVALID", 401)
     require(who.role == "admin" and can_manage(scope), "PERMISSION_DENIED", 403)

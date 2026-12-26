@@ -1576,7 +1576,8 @@ export class MockCurioServer {
       settings.last_root_combo = choice;
     }
     if (update) pref.default = choice;
-    if (update || updateRoot) settings.settings_revision++;
+    if (update || updateRoot || !settings.first_use_confirmed) settings.settings_revision++;
+    settings.first_use_confirmed = true;
     return changed;
   }
 

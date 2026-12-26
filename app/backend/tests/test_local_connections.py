@@ -30,7 +30,6 @@ async def opencode_options(actor):
     return {model["connection_id"]: model["id"] for model in caps["models"]}
 
 
-
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     for name in (
@@ -471,6 +470,16 @@ async def test_native_remote_discovery_rotation_and_revocation(
             if c["harness_id"] == h
         )
         assert cid in caps["default_model"] and caps["default_model"].endswith("/demo")
+        origin = listing["items"][0]["origin"]
+        off = await remote.request(
+            "POST", refresh, {"origin": origin, "enabled": False}, headers=condition(2)
+        )
+        assert off["items"][0]["state"] == "off"
+        assert not await opencode_options(admin)
+        assert (await remote.request("POST", refresh))["items"][0]["state"] == "off"
+        await remote.request(
+            "POST", refresh, {"origin": origin, "enabled": True}, headers=condition(3)
+        )
         rotated = token()
         configure(rotated)
         seen = []
@@ -488,7 +497,7 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert (
             changed["items"][0]["id"] != cid and changed["items"][1]["state"] == "stale"
         )
-        await remote.request("PATCH", path, {"enabled": False}, headers=condition(2))
+        await remote.request("PATCH", path, {"enabled": False}, headers=condition(4))
         assert not await opencode_options(admin)
 
 
@@ -535,7 +544,7 @@ async def test_native_google_subscription_is_bound_to_current_host_account(
     async with site(tmp_path, h) as (driver, admin, user):
         service = admin.app.state.gateway.connections
         driver.inspect = antigravity.inspect
-        driver.rotate = antigravity.rotate
+        monkeypatch.setattr(driver, "rotate", antigravity.rotate, raising=False)
         monkeypatch.setattr(antigravity, "supports", lambda *_: True)
         monkeypatch.setattr(antigravity.google, "status", status)
         monkeypatch.setattr(antigravity, "catalog", catalog)
@@ -679,3 +688,52 @@ async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeyp
         assert changed["approval"] and changed["approval"] != page["approval"]
         await admin.request("POST", path, body, headers=condition(3), status=409)
         assert calls == [["/bin/helper", "one"]]
+
+
+def test_native_codex_both_sources_and_exact_subscription_pair(home):
+    from personal_connections.native_sources import scan
+    from personal_credentials import Connection
+    from workspaces.provider import Binding, equivalent_subscriptions
+
+    folder = home / ".codex"
+    folder.mkdir()
+    auth_file = folder / "auth.json"
+    credentials = {
+        "tokens": {
+            "id_token": token(),
+            "account_id": uid(),
+            "access_token": token(),
+            "refresh_token": token(),
+        },
+        "OPENAI_API_KEY": token(),
+    }
+    write_private(auth_file, credentials)
+    owner = uid()
+    sources, failed = scan(owner, "codex")
+    assert len(sources) == 2 and not failed
+    oauth, key = sorted(sources.values(), key=lambda s: s.profile.purpose, reverse=True)
+    assert "tokens" not in key.secret and not oauth.secret["OPENAI_API_KEY"]
+    assert not oauth.secret["tokens"]["refresh_token"]
+    original = oauth.connection(owner, "codex")
+    saved = Connection(
+        **oauth.profile.model_dump(),
+        connection_id=uid(),
+        credential_ref=uid().replace("-", ""),
+    )
+    model = Model(id="demo", efforts=["low"])
+
+    def pair(other):
+        return equivalent_subscriptions(
+            [
+                ("native", Binding(original, model, None, "fp")),
+                ("stored", Binding(other, model, None, "fp")),
+            ]
+        )
+
+    assert pair(saved) == {"native": "stored", "stored": "native"}
+    assert not pair(saved.model_copy(update={"identity": "0" * 64}))
+    assert not pair(saved.model_copy(update={"effort_overrides": {"demo": []}}))
+    assert not pair(key.connection(owner, "codex"))
+    credentials["tokens"] = {}
+    write_private(auth_file, credentials)
+    assert list(scan(owner, "codex")[0]) == [key.connection(owner, "codex").origin]

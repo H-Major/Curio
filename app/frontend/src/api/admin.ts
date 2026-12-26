@@ -113,6 +113,13 @@ export class ManagementClient {
     );
   }
 
+  activationNotices() {
+    return this.request<string[]>('harness.manage', '/admin/harnesses/activation-notices', {
+      method: 'POST',
+      body: {},
+    });
+  }
+
   nativeMode() {
     return this.request<NativeMode>('harness.manage', '/connection/native');
   }
@@ -125,14 +132,14 @@ export class ManagementClient {
     });
   }
 
-  nativeRefresh(id: string, force = false, approve?: string, revision?: number) {
+  nativeRefresh(id: string, force = false, approve?: string, revision?: number, source?: {origin: string; enabled: boolean}) {
     return this.request<NativeListing>(
       'harness.manage',
       '/connection/' + pathId(id) + '/native/refresh',
       {
         method: 'POST',
         revision,
-        body: { force, approve },
+        body: { force, approve, ...source },
       },
     );
   }

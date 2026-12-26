@@ -80,6 +80,11 @@ class Program:
     development_helper: DevelopmentHelper | None = None
 
     @property
+    def internal(self) -> tuple[str, ...]:
+        """Only bundled non-entry components may be fetched without a primary install."""
+        return tuple(c.id for c in self.components if c.bundled and c.id != self.entry)
+
+    @property
     def targets(self) -> dict[str, ComponentSource]:
         return {c.id: c.acceptance for c in self.components if c.acceptance}
 

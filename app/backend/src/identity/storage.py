@@ -26,13 +26,14 @@ _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有�
 # Frozen on-disk seal prefixes for existing identity stores.
 _FIRST = b"CurioTree:s0001:"
 _PROGRAMS = b"CurioTree:s0002:"
-_CURRENT = b"CurioTree:s0005:"
+_CURRENT = b"CurioTree:s0006:"
 _SEALS = {
     "s0001": _FIRST,
     "s0002": _PROGRAMS,
     "s0003": b"CurioTree:s0003:",
     "s0004": b"CurioTree:s0004:",
-    "s0005": _CURRENT,
+    "s0005": b"CurioTree:s0005:",
+    "s0006": _CURRENT,
 }
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"
@@ -196,6 +197,12 @@ def sync_harnesses(db: sqlite3.Connection, registered: tuple[str, ...]):
     db.executemany(
         "UPDATE harness_policy SET enabled=0,revision=revision+1 WHERE harness_id=?",
         inactive,
+    )
+    db.execute(
+        "INSERT OR IGNORE INTO harness_auto(harness_id) SELECT harness_id FROM harness_policy"
+    )
+    db.executemany(
+        "UPDATE harness_auto SET stopped=1,notice=0 WHERE harness_id=?", inactive
     )
     if added or inactive:
         db.execute("UPDATE system_policy SET revision=revision+1 WHERE id=1")

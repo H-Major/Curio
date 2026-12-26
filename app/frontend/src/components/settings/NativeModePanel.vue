@@ -33,6 +33,8 @@ watch(
 
 function status(entry: NativeListing['items'][number]) {
   switch (entry.state) {
+    case 'off':
+      return '已停用';
     case 'ready':
       return entry.models + ' 个模型';
     case 'stale':
@@ -50,6 +52,18 @@ function status(entry: NativeListing['items'][number]) {
     default:
       return '请检查原程序的登录、服务地址和模型后刷新';
   }
+}
+
+function setSource(origin: string, enabled: boolean) {
+  const revision = mode.value?.revision;
+  if (!revision) return;
+  void actions.ask({
+    title: enabled ? '启用本机连接' : '停用本机连接',
+    target: '仅管理员本人',
+    description: enabled ? '使用本机已有的登录或密钥查询模型。' : '停止这条连接上的任务，保留原程序登录和对话。',
+    danger: !enabled,
+    submit: () => api.nativeRefresh(props.harnessId, false, undefined, revision, { origin, enabled }),
+  });
 }
 
 function toggle(enabled: boolean) {
@@ -87,7 +101,7 @@ function approve() {
 <template>
   <AccountActions :actions="actions" compact>
     <template #intro>
-      <span v-if="mode?.enabled && actions.busy" role="status">正在检查本机连接和可用模型…</span>
+
     </template>
     <section
       v-if="mode"
@@ -114,7 +128,7 @@ function approve() {
       <p class="meta">
         {{
           mode.enabled
-            ? '所有设备共用原程序的最新配置。请先确认下方程序并全局启用。'
+            ? '仅你本人使用本机连接。HTTP 服务可能明文传输密钥和问题。'
             : '一次开启，自动查找服务电脑上所有 Harness 的连接和模型。'
         }}
       </p>
@@ -130,6 +144,10 @@ function approve() {
         >
           <span class="break-all">{{ entry.alias }}</span>
           <span class="meta">{{ status(entry) }}</span>
+          <Switch
+v-if="entry.origin" :aria-label="'使用 ' + entry.alias"
+            :disabled="actions.busy" :model-value="entry.state !== 'off'"
+            @update:model-value="setSource(entry.origin!, $event)" />
         </div>
         <p v-if="listing.unsupported" class="meta">
           {{ listing.unsupported }} 项本机配置无法读取。请检查原程序的登录和配置后刷新来源。

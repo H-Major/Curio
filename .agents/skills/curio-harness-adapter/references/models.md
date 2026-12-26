@@ -9,6 +9,8 @@
 
 ## 项目级记忆
 
+[AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md) 首问确认随明确选择的提交完成。重复订阅先查 [equivalent_subscriptions](../../../../app/backend/src/workspaces/provider.py) 的身份、目标和模型能力，再查 [useModelChoices](../../../../app/frontend/src/composables/useModelChoices.ts)。只合并展示，切换来源必须提交真实选择 ID。不能用标签、页面次序或同名 Key 推导等价关系。
+
 新建会话选错模型或强度时，按目标项目 ID 对照 [settings.ts](../../../../app/frontend/src/stores/settings.ts) 的 `sessionHarness`、`newSessionCombo` 和 [create_tree](../../../../app/backend/src/catalog.py)。项目列表的 `question_choices` 来自[个人库](../../../../app/backend/src/project_choices.py)，先看项目再看账号。核对 [admit 与 commit_child](../../../../app/backend/src/commands.py) 的受理时间、是否真正创建子分支及目录变化通知。禁止从显示名、未发草稿或历史 `@native` 推断连接。验收见[项目级问答组合](../../../../docs/docs-for-agents/开发日志/2026-12-25-08-项目级问答组合.md)。
 
 ## 旧对话切换同一模型的连接

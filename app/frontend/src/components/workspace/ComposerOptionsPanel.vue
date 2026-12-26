@@ -26,6 +26,7 @@ export interface OptionPanelEvents {
 </script>
 
 <script setup lang="ts">
+import { useModelChoices } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
@@ -152,10 +153,12 @@ const subpanelStyle = computed(() => {
   }
   return style;
 });
+const modelRows = useModelChoices();
 const choices = computed(() => {
   switch (page.value) {
     case 'harness':
       return props.harnessIds.map((id) => ({
+        expanded: undefined,
         value: id,
         label: props.harnessLabel(id),
         selected: id === props.harnessId,
@@ -163,12 +166,13 @@ const choices = computed(() => {
         choose: () => emit('update:harnessId', id),
       }));
     case 'model':
-      return props.models.map((m) => ({
+      return modelRows(props.models, props.model).map((m) => ({
+        expanded: m.expanded,
         value: m.id,
-        label: m.label,
+        label: m.connection_label ? m.label + ' · ' + m.connection_label : m.label,
         selected: m.id === props.model,
         disabled: !m.available,
-        choose: () => emit('update:model', m.id),
+        choose: m.toggle ?? (() => emit('update:model', m.id)),
       }));
     default:
       return [];
@@ -366,17 +370,19 @@ defineExpose({ openPicker, escape });
             :key="item.value"
             type="button"
             :data-testid="`${page}-option-${item.value}`"
-            :aria-pressed="item.selected"
-            @keydown.left="!mobile && escape($event)"
+            :aria-expanded="item.expanded"
+            :aria-pressed="item.expanded === undefined ? item.selected : undefined"
             :disabled="disabled || fields[page].disabled || item.disabled"
+            @keydown.left="!mobile && escape($event)"
             @click="
               item.choose();
-              navigate(null);
+              if (item.expanded === undefined) navigate(null);
             "
           >
             <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
             <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
-            <Check v-if="item.selected" :size="17" aria-hidden="true" />
+            <ChevronRight v-if="item.expanded !== undefined" :class="{ 'rotate-90': item.expanded }" :size="16" />
+            <Check v-else-if="item.selected" :size="17" aria-hidden="true" />
           </button>
         </ModelPages>
       </div>

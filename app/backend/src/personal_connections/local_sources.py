@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from db import require
+from db import Fault, require
 from opencode.models import PROVIDERS, endpoint
 from personal_credentials import Model, Profile
 from personal_credentials.safe import decode, read
@@ -36,17 +36,26 @@ def valid_key(value, limit=8192):
     )
 
 
-def codex():
+def codex(*, native=False):
     from codex_programs.paths import host_auth_file
     from isolation.codex import authorization
 
     path = host_auth_file()
     data = decode(read(path, private=False, limit=256 * 1024)) if path.is_file() else {}
     key = data.get("OPENAI_API_KEY")
-    if not key and data.get("tokens"):
-        identity = authorization.identity(data)
+    subscription = {**data, "OPENAI_API_KEY": None}
+    if (not key or native) and data.get("tokens"):
+        try:
+            identity = authorization.identity(subscription)
+        except Fault:
+            if not native:
+                raise
+            identity = None
+    else:
+        identity = None
+    if identity:
         # The original CLI remains the sole owner of the refresh token.
-        auth = authorization.snapshot(data)
+        auth = authorization.snapshot(subscription)
         auth.pop("last_refresh", None)
         auth["local_access"] = True
         yield Source(

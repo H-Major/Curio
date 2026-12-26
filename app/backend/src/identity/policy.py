@@ -502,6 +502,10 @@ def register(router: APIRouter, auth: Identity) -> None:
                     "UPDATE harness_policy SET enabled=?,revision=? WHERE harness_id=?",
                     (body.enabled, row["revision"] + 1, harness_id),
                 )
+                db.execute(
+                    "UPDATE harness_auto SET stopped=?,notice=0,personal_revision=NULL,failure=NULL WHERE harness_id=?",
+                    (not body.enabled, harness_id),
+                )
                 if not body.enabled:
                     db.execute("DELETE FROM hq_holds WHERE harness_id=?", (harness_id,))
                 audit(

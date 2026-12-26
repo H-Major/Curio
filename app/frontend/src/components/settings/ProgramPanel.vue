@@ -20,7 +20,7 @@ import { authFailure } from '@/lib/authForms';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
-const { harnessId: id, native } = defineProps<{ harnessId: string; native?: boolean }>();
+const { harnessId: id } = defineProps<{ harnessId: string }>();
 const emit = defineEmits<{ changed: []; ready: [value: boolean]; security: [] }>();
 const auth = useAuthStore();
 const allowed = computed(
@@ -36,7 +36,7 @@ const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
 const installMessages = {
   no_approved_package: '当前系统暂无现成的安装包。',
-  runtime_required: '请点击「检测服务电脑程序」以准备 Node 运行环境。',
+  runtime_required: '暂时无法准备运行环境，请检查网络和磁盘空间。',
   busy: '程序正在使用中，请等当前对话结束后再试。',
   unavailable: '当前系统暂不支持自动安装这个程序。',
 };
@@ -45,6 +45,7 @@ function componentName(key: string) {
 }
 function names(items: Record<string, string>) {
   return Object.entries(items)
+    .filter(([key]) => managing.value || !api?.dual || key === 'cli')
     .map(([key, version]) => componentName(key) + ' ' + version)
     .join('、');
 }
@@ -105,17 +106,18 @@ const actions = useAccountActions(async () => {
   }
   poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
 });
-defineExpose({ reload: () => actions.reload() });
+defineExpose({ reload: () => actions.reload(), get checking() { return checking.value; } });
 const disabled = computed(() => actions.busy || maintaining.value || !!versions.value?.busy);
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const managing = ref(false);
 const existing = ref(false);
 watch(
   () =>
-    native &&
+    managing.value &&
     actions.ready &&
     !actions.busy &&
     !maintaining.value &&
+    !versions.value?.automatic &&
     versions.value?.readiness === 'not_selected',
   (ready) => {
     if (!ready || searched.value || !api) return;
@@ -146,24 +148,26 @@ const installed = computed(
     components.value.every((item) => item.source !== 'missing'),
 );
 const summary = computed(() => {
+  if (versions.value?.automatic && !installed.value) return program.value[0]?.version ?? '';
   if (!installed.value)
     return program.value.some((c) => c.source !== 'missing') ? '缺少部分组件' : '未安装';
   const main = program.value[0];
-  const source = program.value.some((c) => c.source !== main.source)
-    ? '混合来源'
-    : programSources[main.source];
+  const source = programSources[main.source];
   return [main.version, source].filter(Boolean).join(' · ');
 });
 const revoked = computed(() =>
   Object.values(versions.value?.current ?? {}).some((v) => v?.revoked),
 );
 const details = computed(() => !installed.value || managing.value);
+const checking = computed(() => versions.value?.automatic === 'checking');
+const failed = computed(() => versions.value?.automatic && !checking.value);
 const repair = computed(() => {
   const state = versions.value;
   if (!state?.repair || state.readiness === 'sandbox_off' || state.readiness === 'unavailable')
-    return;
+    return undefined;
   if (details.value || state.readiness !== 'ready' || revoked.value || host.value?.error)
     return state.repair;
+  return undefined;
 });
 const canUseExisting = computed(() => !!host.value && fields.value.length > 0);
 watch(installed, (complete) => {
@@ -180,6 +184,10 @@ const notices: Record<ProgramStatus['readiness'], string> = {
 };
 const problem = computed(() => {
   const state = versions.value;
+  if (checking.value) return '';
+  if (failed.value) return state?.automatic === 'incompatible'
+    ? '当前本机版本未通过兼容性检测。'
+    : '暂时无法使用本机版本。';
   if (!state || state.readiness !== 'unqualified') return state && notices[state.readiness];
   switch (state.qualification?.reason) {
     case 'revoked':
@@ -291,6 +299,25 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
 }
 function useRecommended(state: VersionAction) {
+  if (failed.value && api) {
+    // The recovery button names the installation. Reconcile an unclear receipt
+    // with a read only, never replay the update.
+    void actions.reload(async () => {
+      ++epoch;
+      opening = false;
+      try {
+        versions.value = await api.apply('versions/update', { action_id: state.action_id });
+        uncertain.value = false;
+      } catch (err) {
+        if (!authFailure(err).uncertain) throw err;
+        uncertain.value = true;
+        versions.value = await api.versions();
+      }
+      emit('changed');
+      poll(() => maintaining.value, actions.reload);
+    });
+    return;
+  }
   const download = state.download_size ? `需下载 ${size(state.download_size)}。` : '';
   ask(
     '换用推荐版',
@@ -368,14 +395,14 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         </p>
         <div class="ml-auto flex items-center gap-2">
           <Button
-            v-if="actions.ready && installed"
+            v-if="actions.ready && (installed || api.dual || failed)"
             size="sm"
             variant="ghost"
             :aria-expanded="managing"
             :aria-controls="'program-' + id"
             @click="managing = !managing"
           >
-            {{ managing ? '收起' : '管理' }}
+            {{ managing ? '收起' : api.dual || failed ? '高级管理' : '管理' }}
             <ChevronDown :size="14" :class="managing && 'rotate-180'" />
           </Button>
           <slot name="switch" />
@@ -383,10 +410,10 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       </header>
     </template>
     <div v-if="versions" class="space-y-3 text-sm empty:hidden">
-      <p v-if="problem && !installing && !revoked && !host?.error" class="meta" role="status">
+      <p v-if="problem && !installing && !revoked && (!host?.error || failed)" class="meta" role="status">
         {{ problem }}
       </p>
-      <Button v-if="recheck" size="sm" :disabled="disabled" @click="checkAgain">
+      <Button v-if="recheck && !checking && !failed" size="sm" :disabled="disabled" @click="checkAgain">
         <RefreshCw :size="14" />重新检测并使用
       </Button>
       <Button
@@ -402,7 +429,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       >
       <template
         v-else-if="
-          !repair && !details && (versions.readiness === 'unqualified' || revoked || host?.error)
+          !checking && !failed && !repair && !details && (versions.readiness === 'unqualified' || revoked || host?.error)
         "
       >
         <Button
@@ -429,8 +456,8 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           >检查更新</Button
         >
       </template>
-      <Button v-if="repair" size="sm" :disabled="disabled" @click="useRecommended(repair)">
-        <Download :size="14" />换用推荐版
+      <Button v-if="repair && !checking" size="sm" :disabled="disabled" @click="useRecommended(repair)">
+        <Download :size="14" />{{ failed ? '下载安装推荐版本' : '换用推荐版' }}
       </Button>
       <p v-if="uncertain" role="status" class="meta">
         {{
@@ -439,7 +466,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             : '暂不确定操作是否生效，请查看下方的最新程序状态。'
         }}
       </p>
-      <p v-if="host?.error" role="alert" class="text-[var(--status-warning)]">
+      <p v-if="host?.error && !versions.automatic" role="alert" class="text-[var(--status-warning)]">
         服务电脑程序已变动或不兼容，请重新检测并确认。
       </p>
       <p v-if="revoked" role="alert" class="text-[var(--status-danger)]">
@@ -480,12 +507,12 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           "
         />
       </div>
-      <div v-if="details" :id="'program-' + id" class="space-y-3">
+      <div v-if="details && (!versions.automatic || managing)" :id="'program-' + id" class="space-y-3">
         <div
           v-if="installed || program.some((c) => c.source !== 'missing') || !install"
           class="space-y-1 text-xs text-[var(--text-secondary)]"
         >
-          <p v-for="component in components" :key="component.id" class="flex flex-wrap gap-x-2">
+          <p v-for="component in components.filter(c => managing || (c.id !== 'node' && c.id !== 'adapter'))" :key="component.id" class="flex flex-wrap gap-x-2">
             <span class="font-medium text-[var(--text-primary)]"
               >{{ component.label }} {{ component.version }}</span
             >
@@ -545,7 +572,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             <FolderOpen :size="15" />{{ existingProgramLabel }}
           </Button>
         </div>
-        <p v-if="!installed && install" class="meta">
+        <p v-if="!installed && install && names(install.versions)" class="meta">
           {{ names(install.versions) }} ·
           <span class="whitespace-nowrap">{{
             install.download_size ? '需下载 ' + size(install.download_size) : '无需下载'

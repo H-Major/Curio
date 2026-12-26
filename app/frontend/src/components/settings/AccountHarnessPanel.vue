@@ -84,7 +84,8 @@ const needsCheck = computed(
 );
 // A WS invalidation can change the sample reader, credentials or endpoints
 // without changing model IDs. Don't fetch capabilities again on this path.
-watch(capability, () => {
+watch(capability, (next, before) => {
+  if (next?.global_enabled !== before?.global_enabled || program.value?.checking) void program.value?.reload();
   if (actions.ready) void actions.reload(() => loadPage(false));
 });
 const status = computed(() => {
@@ -146,7 +147,6 @@ function personalChange(value: boolean) {
     <ProgramPanel
       v-if="canManage && global"
       ref="program"
-      :native="settings.accountCapabilities?.native_enabled"
       :key="id"
       :harness-id="id"
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"

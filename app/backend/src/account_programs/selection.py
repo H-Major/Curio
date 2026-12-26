@@ -103,11 +103,7 @@ def runtime(state: Selection, root, instance, catalog, local):
             dependency.verify(root)
             state.node = dependency.APPROVED.model_copy()
             return
-        if (
-            not pin
-            and "adapter" in state.history.current.files
-            and dependency.prepare(root, instance)
-        ):
+        if dependency.prepare(root, instance):
             state.node = dependency.APPROVED.model_copy()
             return
         entry = inventory.node(Path(pin.path) if pin else None)
@@ -197,7 +193,12 @@ def checked_paths(root, instance, catalog, h, state: Selection):
     # maintenance cannot retire its snapshot before verification has stopped.
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="runtime-check") as pool:
         if state.node == dependency.APPROVED:
-            require(BUILTINS.require(h).program.paired, BAD, 503)
+            require(
+                BUILTINS.require(h).program.paired
+                or BUILTINS.require(h).program.script,
+                BAD,
+                503,
+            )
             node = pool.submit(dependency.verify, root)
         else:
             node = pool.submit(

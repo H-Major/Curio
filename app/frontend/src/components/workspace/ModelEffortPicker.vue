@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useModelChoices } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, watch } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
@@ -64,6 +65,7 @@ const triggerStyle = computed(() =>
 const auxiliaryTrigger =
   'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
 
+const modelRows = useModelChoices();
 const models = computed(() => {
   const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ?? 'ask');
   return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
@@ -250,7 +252,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
 
           <ModelPages v-slot="{ visible }" :harness-id="harnessId">
             <button
-              v-for="m in models.filter((row) => visible(row.id))"
+              v-for="m in modelRows(models.filter((row) => visible(row.id)), model)"
               :key="m.id"
               type="button"
               role="menuitem"
@@ -264,7 +266,8 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                     ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
                     : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
               "
-              @click="selectModel(m.id, close)"
+              :aria-expanded="m.expanded"
+              @click="m.toggle ? m.toggle() : selectModel(m.id, close)"
             >
               <span class="min-w-0 break-words [overflow-wrap:anywhere]" :title="m.label">
                 {{ m.label }}
@@ -272,7 +275,8 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                   {{ m.connection_label }}
                 </small>
               </span>
-              <Check v-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
+              <ChevronDown v-if="m.toggle" :size="13" />
+              <Check v-else-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
             </button>
           </ModelPages>
         </div>

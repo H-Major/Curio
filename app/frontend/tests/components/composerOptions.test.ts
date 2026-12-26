@@ -2,6 +2,7 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerOptions from '@/components/workspace/ComposerOptions.vue';
+import { useModelChoices } from '@/composables/useModelChoices';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import ModelPages from '@/components/workspace/ModelPages.vue';
 import { useSettingsStore } from '@/stores/settings';
@@ -9,6 +10,20 @@ import { workspaceFixture } from '../workspaceFixture';
 
 describe('ComposerOptions', () => {
   workspaceFixture();
+
+  it('等价订阅只显示一行，展开保留来源和原选择，隐藏其中一项不影响另一项', () => {
+    const rows = useModelChoices();
+    const [base] = useSettingsStore().modelsFor('codex');
+    const native = { ...base, id: 'local', native: true, equivalent_model: 'saved' };
+    const saved = { ...base, id: 'saved', native: false, equivalent_model: 'local' };
+    const key = { ...base, id: 'key' };
+    expect(rows([saved, native, key], null).map(m => m.id)).toEqual(['sources-local', 'key']);
+    const [header] = rows([native, saved], 'saved');
+    expect(header.connection_label).toBe('Curio 登录');
+    header.toggle!();
+    expect(rows([native, saved], 'saved').slice(1).map(m => m.id)).toEqual(['local', 'saved']);
+    expect(rows([saved], 'saved')).toEqual([saved]);
+  });
 
   afterEach(() => {
     vi.useRealTimers();

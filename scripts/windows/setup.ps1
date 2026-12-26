@@ -12,15 +12,11 @@ $frontend = Join-Path $root 'app\frontend'
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 switch ($arch) {
     'AMD64' {
-        $nodeArch = 'x64'
         $uvArch = 'x86_64'
-        $nodeHash = '7c93e9d92bf68c07182b471aa187e35ee6cd08ef0f24ab060dfff605fcc1c57c'
         $uvHash = 'acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c'
     }
     'ARM64' {
-        $nodeArch = 'arm64'
         $uvArch = 'aarch64'
-        $nodeHash = '380d375cf650c5a7f2ef3ce29ac6ea9a1c9d2ec8ea8e8391e1a34fd543886ab3'
         $uvHash = '3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055'
     }
     default { throw "Expected Windows x64 or ARM64, found $arch." }
@@ -91,13 +87,9 @@ try {
     $uvUrls = if ($useCn) { @("https://gh-proxy.org/$uvOfficial", $uvOfficial) } else { @($uvOfficial) }
     Install-CurioTool 'uv' 'uv.exe' $uvUrls $uvHash
 
-    $nodeOfficial = "https://nodejs.org/dist/v22.22.2/node-v22.22.2-win-$nodeArch.zip"
-    $nodeUrls = if ($useCn) {
-        @("https://registry.npmmirror.com/-/binary/node/v22.22.2/node-v22.22.2-win-$nodeArch.zip", $nodeOfficial)
-    } else {
-        @($nodeOfficial)
-    }
-    Install-CurioTool 'node' 'node.exe' $nodeUrls $nodeHash
+    $nodeArgs = @('run', '--no-project', '--python', '3.12', 'python', 'app/backend/src/node_runtime.py')
+    if ($useCn) { $nodeArgs += '--cn' }
+    Invoke-CurioTool "$tools\uv\uv.exe" $nodeArgs
 
     $env:Path = "$tools\node;$tools\uv;$oldPath"
     $env:UV_PROJECT_ENVIRONMENT = "$backend\.venv"

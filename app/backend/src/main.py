@@ -254,6 +254,18 @@ def run_service(
             local = stack.enter_context(bind(settings.port, strict=strict))
             settings.port = session.port = local.getsockname()[1]
             session.publish(False)
+            if mode == "development" or build:
+                from node_runtime import ensure
+
+                try:
+                    node = ensure()
+                    os.environ["PATH"] = (
+                        str(node.parent) + os.pathsep + os.environ.get("PATH", "")
+                    )
+                except OSError as exc:
+                    raise LaunchError(
+                        "无法准备 Curio 的运行环境，请检查网络和磁盘空间。"
+                    ) from exc
             if mode == "development":
                 from development_supervisor import supervise
 

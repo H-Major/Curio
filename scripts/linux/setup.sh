@@ -48,11 +48,9 @@ done
 case "$(uname -sm)" in
     "Linux x86_64")
         node_arch=x64
-        node_hash=978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3
         uv_hash=0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab ;;
     "Linux aarch64")
         node_arch=arm64
-        node_hash=b2f3a96f31486bfc365192ad65ced14833ad2a3c2e1bcefec4846902f264fa28
         uv_hash=9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767 ;;
     *) echo '仅支持 Linux / WSL2 的 x86_64 和 aarch64。' >&2; exit 1 ;;
 esac
@@ -101,25 +99,7 @@ if ! command -v uv >/dev/null; then
 else
     echo "  -> uv 已就绪，跳过下载: $(command -v uv)"
 fi
-# Acceptance must use the reviewed runtime, even when a newer frontend Node is present.
-reviewed_node() {
-    [[ "$node_arch" != x64 ]] && return 0
-    local node_path
-    node_path=$(command -v node) || return 1
-    [[ "$(sha256sum -- "$node_path" | cut -d' ' -f1)" == 81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90 ]]
-}
-if ! reviewed_node || ! command -v npm >/dev/null || ! node -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>22 || (m===22 && n>=12) ? 0 : 1)' 2>/dev/null; then
-    node_official="https://nodejs.org/dist/v22.22.2/node-v22.22.2-linux-$node_arch.tar.gz"
-    if [[ "$use_cn" == 1 ]]; then
-        install_archive node "$node_hash" \
-            "https://registry.npmmirror.com/-/binary/node/v22.22.2/node-v22.22.2-linux-$node_arch.tar.gz" \
-            "$node_official"
-    else
-        install_archive node "$node_hash" "$node_official"
-    fi
-else
-    echo "  -> Node.js 已满足要求，跳过下载: $(node --version)"
-fi
+CURIO_CN_MIRROR="$use_cn" uv run --no-project --python 3.12 python app/backend/src/node_runtime.py
 hash -r
 
 npm_extra_flags=()

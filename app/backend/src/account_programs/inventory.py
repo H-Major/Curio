@@ -392,28 +392,29 @@ def candidate_id(identity, key, path, checksum, development):
     return md.digest(parts)
 
 
-def discover(h, instance, catalog, identity):
-    def entries():
-        spec = BUILTINS.require(h)
-        if spec.program.paired:
-            for path in discovery.cli_locations():
-                yield "cli", path
-            for d in paths.search_dirs():
-                yield "adapter", d / ("codex-acp" + EXE)
-            yield "adapter", discovery.LEGACY / discovery.NPM_ADAPTER
-            yield "adapter", discovery.EXPERIMENT / discovery.NPM_ADAPTER
-        else:
-            key = spec.program.entry
-            name = spec.program.binary_name or key
-            for d in (*paths.search_dirs(), Path.home() / ".local/bin"):
-                yield key, d / (name + EXE)
-                if spec.program.script and os.name == "nt":
-                    yield key, d / (name + ".cmd")
-            if spec.release.profile == "github_cli":
-                yield key, Path.home() / ("." + name) / "bin" / (name + EXE)
+def locations(h):
+    spec = BUILTINS.require(h)
+    if spec.program.paired:
+        for path in discovery.cli_locations():
+            yield "cli", path
+        for d in paths.search_dirs():
+            yield "adapter", d / ("codex-acp" + EXE)
+        yield "adapter", discovery.LEGACY / discovery.NPM_ADAPTER
+        yield "adapter", discovery.EXPERIMENT / discovery.NPM_ADAPTER
+    else:
+        key = spec.program.entry
+        name = spec.program.binary_name or key
+        for d in (*paths.search_dirs(), Path.home() / ".local/bin"):
+            yield key, d / (name + EXE)
+            if spec.program.script and os.name == "nt":
+                yield key, d / (name + ".cmd")
+        if spec.release.profile == "github_cli":
+            yield key, Path.home() / ("." + name) / "bin" / (name + EXE)
 
+
+def discover(h, instance, catalog, identity):
     found = {}
-    for key, entry in entries():
+    for key, entry in locations(h):
         if len(found) >= 16:
             break
         with suppress(*IGNORED):
@@ -617,6 +618,12 @@ def prepare_development_helper(
 
 
 def node(entry: Path | None = None):
+    from node_runtime import LINUX_X64, NODE, TOOLS
+
+    managed = TOOLS / "node" / NODE
+    with suppress(*IGNORED):
+        if digest(managed) == LINUX_X64:
+            return managed
     if entry:
         adjacent = entry.parents[3] if len(entry.parents) > 3 else None
         if adjacent and adjacent.name == "lib":

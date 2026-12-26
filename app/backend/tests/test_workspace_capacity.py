@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from account_client import API, LOCAL, application, browser, call, initialize
-from leased_client import accounts
 from account_data import BLOB, sample_id, seed
+from leased_client import accounts
 from test_identity_api import ok
 
 import catalog
@@ -171,7 +171,10 @@ async def test_guard_parent_chains_and_hidden_attachment_membership(server):
         with denied():
             await a.db.read(
                 lambda d, key=key: drafts.authorize_content(
-                    d, root, attachment, **{key: uid()}
+                    d, root, attachment,
+                    draft_id=uid() if key == "draft_id" else None,
+                    version_id=uid() if key == "version_id" else None,
+                    fork_version_id=uid() if key == "fork_version_id" else None,
                 )
             )
     with denied():
@@ -729,6 +732,7 @@ def test_ten_distinct_100_mib_uploads_in_one_draft(tmp_path, monkeypatch):
 
 
 def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypatch):
+    monkeypatch.setattr("account_programs.inventory.locations", lambda h: ())
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
     codes = []
     app = application(

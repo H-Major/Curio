@@ -7,6 +7,7 @@ import type { Part, DownloadSource, VersionAction, VersionSnapshot } from '@/typ
 import type { SandboxState } from '@/types/sandbox';
 
 export interface ProgramStatus extends VersionSnapshot {
+  automatic?: 'checking' | 'incompatible' | 'unavailable';
   components: {
     id: string;
     label: string;

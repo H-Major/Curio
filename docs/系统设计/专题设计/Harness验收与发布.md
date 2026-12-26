@@ -1,5 +1,7 @@
 # Harness 验收与发布实施设计
 
+> [AC-46](Harness自动接入与依赖托管.md) 的自动验收固定本机实际副本，复用 HQ-01～06 和实例签发。自动任务不进入仓库同步或项目提交。本文按钮、预览和下载选择规则继续适用于管理员手动任务。
+
 AC-36 · V1.0 · 2026-12-21 · **首版已接入，实机及公开发布待验**　[决策](../../docs-for-agents/开发日志/2026-12-21-49-Harness验收与发布.md#答卷决策记录) · [产品](../../产品设计/Harness验收与发布PRD.md) · [接口与状态](../接口设计.md#harness-验收与发布) · [持久化](../数据库设计.md#harness-验收与发布) · [交付验证](../../技术验证/Harness验收与发布验证方案.md)
 
 [qualification.py](../../../app/backend/src/account_programs/qualification.py) 保留内置资格，[实例解析器](../../../app/backend/src/account_programs/execution.py) 叠加已核验的授权与停用。部署及当前差异见[运行说明](../../../scripts/harness/验收服务.md)和[实测范围](../../技术验证/Harness验收与发布验证方案.md#本次实施范围)。平台范围由 [machine](../../../app/backend/src/isolation/process.py) 决定。首批支持原生 Linux 和 WSL2 的 x86_64，共用仓库版本区间，各自保留实际验收来源。新增程序版本可以独立获批，新增协议、运行时布局、下载来源和平台驱动仍随应用审核交付。

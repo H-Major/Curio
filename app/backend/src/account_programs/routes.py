@@ -83,6 +83,13 @@ def register(api: APIRouter, programs) -> None:
     from . import acceptance_routes
 
     acceptance_routes.register(api, programs)
+
+    @api.post("/admin/harnesses/activation-notices", response_model=list[str])
+    async def notices(request: Request, body: Empty):
+        if programs.automatic:
+            return await programs.automatic.claim(request.scope)
+        return []
+
     for h in HARNESSES:
         connection(api, programs, h)
 

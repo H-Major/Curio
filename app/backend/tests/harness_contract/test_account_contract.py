@@ -81,11 +81,20 @@ async def test_versioned_preferences_and_old_tab(actor, monkeypatch):
     )
     assert conflict["code"] == "MODEL_VISIBILITY_CONFLICT"
     assert await actor.get("/settings", headers=V2) == saved
-    for method, path in (("GET", "/settings"), ("GET", "/capabilities"), ("PATCH", "/settings")):
+    for method, path in (
+        ("GET", "/settings"),
+        ("GET", "/capabilities"),
+        ("PATCH", "/settings"),
+    ):
         headers = dict(actor.headers)
         headers.pop("x-harness-contract", None)
-        response = await actor.client.request(method, "/api/v1"+path, headers=headers, json={})
-        assert response.status_code == 409 and response.json()["code"] == "CLIENT_REFRESH_REQUIRED"
+        response = await actor.client.request(
+            method, "/api/v1" + path, headers=headers, json={}
+        )
+        assert (
+            response.status_code == 409
+            and response.json()["code"] == "CLIENT_REFRESH_REQUIRED"
+        )
     assert await actor.get("/settings") == saved
 
 
@@ -145,13 +154,15 @@ async def test_unselected_root_and_first_admission(actor):
     await actor.request(
         "PATCH", f"/branches/{bid}/preferences", selection, headers=V2, status=409
     )
-    assert (await actor.request("POST", url, question, headers=key, status=409))[
-        "code"
-    ] == "MODEL_CONFIRMATION_REQUIRED"
+    assert (
+        await actor.request(
+            "POST", url, {**question, "model": None}, headers=key, status=409
+        )
+    )["code"] == "MODEL_CONFIRMATION_REQUIRED"
     before = await actor.get("/settings", headers=V2)
     assert before["last_root_harness_id"] is None
     assert before["last_root_combo"] is None
-    await patch(actor, {"confirm_selection": CHOICE}, before["settings_revision"])
+    assert not before["first_use_confirmed"]
     accepted = await actor.request("POST", url, question, headers=key, status=202)
     repeated = await actor.request("POST", url, question, headers=key, status=202)
     assert accepted["run_id"] == repeated["run_id"]
@@ -159,7 +170,8 @@ async def test_unselected_root_and_first_admission(actor):
     after = await actor.get("/settings", headers=V2)
     assert (
         after["last_root_harness_id"] == "fake"
-        and after["settings_revision"] == before["settings_revision"] + 2
+        and after["first_use_confirmed"]
+        and after["settings_revision"] == before["settings_revision"] + 1
     )
     assert len(actor.jobs.providers["fake"].calls) == 1
     assert after["last_root_combo"] == COMBO
@@ -228,6 +240,8 @@ async def test_unselected_root_and_first_admission(actor):
     await actor.patch_settings({"harness_preferences": {"fake": {"default": COMBO}}})
     third = await open_root()
     assert (third["next_model"], third["next_effort"]) == ("fixed", None)
-    cleared = await actor.patch_settings({"harness_preferences": {"fake": {"default": None}}})
+    cleared = await actor.patch_settings(
+        {"harness_preferences": {"fake": {"default": None}}}
+    )
     assert cleared["last_root_combo"] is None
     assert (await actor.get(f"/branches/{third['id']}"))["next_model"] == "fixed"

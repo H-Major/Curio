@@ -1,6 +1,7 @@
 """Owner-only, in-memory projection over the current host configuration."""
 
 import asyncio
+import os
 import platform
 import time
 from dataclasses import replace
@@ -9,7 +10,7 @@ from pathlib import Path
 from pydantic import Field
 
 from contracts import Contract
-from db import Fault, require
+from db import Fault, require, uid
 from identity.common import Revocation, audit, revision
 from personal_credentials.safe import VaultError, decode, read, write
 from personal_credentials.vault import check_metadata
@@ -25,11 +26,14 @@ class Mode(Contract):
 
 
 class Refresh(Contract):
+    origin: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    enabled: bool | None = None
     approve: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     force: bool = False
 
 
 class Entry(Contract):
+    origin: str | None = Field(default=None, exclude_if=lambda v: v is None)
     id: str
     alias: str
     models: int
@@ -63,6 +67,7 @@ class Native:
         self.owner = None
         self.loaded = False
         self.grants = {}
+        self.disabled: set[str] = set()
         self.catalogs = {}
         self.inspected = {}
         self.locks = {}
@@ -72,11 +77,17 @@ class Native:
         if self.loaded:
             return
         self.path = self.auth.store.root / "native.json"
-        if self.path.exists():
+        if os.path.lexists(self.path):
             try:
-                data = decode(read(self.path, limit=65536))
+                data = decode(read(self.path, limit=512 * 1024))
                 mode = Mode.model_validate(data["mode"])
-                if data["host"] == host_id() and isinstance(data["grants"], dict):
+                if (
+                    data["host"] == host_id()
+                    and data.get("uid", os.getuid() if os.name == "posix" else None)
+                    == (os.getuid() if os.name == "posix" else None)
+                    and isinstance(data["grants"], dict)
+                ):
+                    self.disabled = set(data.get("disabled", []))
                     self.owner, self.grants = data["owner"], data["grants"]
                     self.mode = mode
                 else:
@@ -84,6 +95,49 @@ class Native:
             except (OSError, VaultError, ValueError, KeyError, TypeError):
                 self.mode = Mode()
         self.loaded = True
+
+    def _save(self, owner, mode, grants, disabled):
+        write(
+            self.path,
+            {
+                "mode": mode.model_dump(),
+                "host": host_id(),
+                "uid": os.getuid() if os.name == "posix" else None,
+                "owner": owner,
+                "grants": grants,
+                "disabled": sorted(disabled),
+            },
+        )
+
+    def bootstrap(self, owner):
+        """Run under the system write gate, once for the original host and admin."""
+        self.load()
+        if (
+            self.owner
+            or os.path.lexists(self.path)
+            or self.auth.db.execute(
+                "SELECT 1 FROM audit_events WHERE event IN ('native.activation','native.automatic','site.offline_restore') LIMIT 1"
+            ).fetchone()
+        ):
+            return
+        require(
+            self.auth.db.execute(
+                "SELECT 1 FROM users WHERE id=? AND role='admin' AND state='active' AND NOT is_demo",
+                (owner,),
+            ).fetchone(),
+            "PERMISSION_DENIED",
+            403,
+        )
+        mode = Mode(enabled=True, revision=self.mode.revision + 1)
+        audit(
+            self.auth.db,
+            {"curio.request_id": uid()},
+            self.auth.clock(),
+            "native.automatic",
+            target=owner,
+        )
+        self._save(owner, mode, {}, set())
+        self.owner, self.mode = owner, mode
 
     def active(self, owner):
         self.load()
@@ -110,7 +164,7 @@ class Native:
         )
         return self.mode
 
-    async def change(self, scope, enabled, match, *, approval=None):
+    async def change(self, scope, enabled, match, *, approval=None, source=None):
         who = scope["curio.principal"]
         async with self.auth.write(scope) as (db, now):
             current = self.admin(who)
@@ -121,19 +175,20 @@ class Native:
             if approval:
                 require(current.enabled and enabled, "PERMISSION_DENIED", 403)
                 grants[approval[0]] = approval[1]
-            audit(
-                db, scope, now, "native.components" if approval else "native.activation"
-            )
-            write(
-                self.path,
-                {
-                    "mode": mode.model_dump(),
-                    "host": host_id(),
-                    "owner": who.user_id,
-                    "grants": grants,
-                },
-            )
-        self.owner, self.mode, self.grants = who.user_id, mode, grants
+            disabled = self.disabled.copy()
+            event = "native.components" if approval else "native.activation"
+            if source:
+                require(current.enabled and enabled, "PERMISSION_DENIED", 403)
+                (disabled.discard if source[1] else disabled.add)(source[0])
+                event = "native.source"
+            audit(db, scope, now, event)
+            self._save(who.user_id, mode, grants, disabled)
+        self.owner, self.mode, self.grants, self.disabled = (
+            who.user_id,
+            mode,
+            grants,
+            disabled,
+        )
         if not enabled:
             for h in list(self.catalogs):
                 self.publish(h, {})
@@ -243,9 +298,31 @@ class Native:
                 # Invalidate the old program before any directory probe can use it.
                 await programs.verify(h)
         sources, failed = await asyncio.to_thread(scan, owner, h)
+        if body.origin is not None or body.enabled is not None:
+            require(
+                not isinstance(a.who, CatalogOwner)
+                and body.origin in sources
+                and body.enabled is not None
+                and not body.approve,
+                "REVISION_CONFLICT",
+            )
+            mode = await self.change(
+                scope, True, match, source=(body.origin, body.enabled)
+            )
+            if not body.enabled:
+                self.publish(
+                    h,
+                    {
+                        k: v
+                        for k, v in self.catalogs.get(h, {}).items()
+                        if v.origin != body.origin
+                    },
+                )
         components = {}
         pending = set()
-        for source in sources.values():
+        for origin, source in sources.items():
+            if origin in self.disabled:
+                continue
             if source.helper:
                 try:
                     key = await asyncio.to_thread(helper_id, source.helper)
@@ -294,7 +371,9 @@ class Native:
         for source in sources.values():
             item = source.connection(owner, h)
             state = "disabled"
-            if source.helper in pending:
+            if item.origin in self.disabled:
+                state = "off"
+            elif source.helper in pending:
                 state = "approval_required"
             elif available:
                 cid = item.connection_id
@@ -422,6 +501,7 @@ class Native:
             entries.append(
                 Entry(
                     id=item.connection_id,
+                    origin=item.origin,
                     alias=item.alias,
                     models=len(item.models),
                     state=state,
@@ -464,6 +544,7 @@ class Native:
             require(
                 owner == vault.owner_id
                 and self.active(owner)
+                and item.origin not in self.disabled
                 and ctx.profile == item
                 and self.catalogs.get(h, {}).get(item.connection_id) == item,
                 "PERMISSION_DENIED",

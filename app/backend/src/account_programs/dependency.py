@@ -1,7 +1,8 @@
-"""One fixed, reviewed Node runtime for managed Codex. No remote PATH lookup."""
+"""Content-addressed runtime shared by managed adapters and npm packages."""
 
 from contextlib import suppress
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 
 from codex_programs import probe
@@ -13,6 +14,7 @@ from . import inventory
 from .models import Pin
 from .qualification import NODE_22_22_2
 
+_lock = Lock()
 REQUIRED = "PROGRAM_RUNTIME_REQUIRED"
 # Internal value only. No browser request accepts a dependency or path tag.
 APPROVED = Pin(
@@ -24,13 +26,13 @@ APPROVED = Pin(
 
 
 def location(root: Path) -> Path:
-    return root / "dependencies" / NODE_22_22_2
+    return root.parent / "runtimes" / "node" / "linux-x64" / NODE_22_22_2 / "node"
 
 
 def verify(root: Path) -> Path:
     target = location(root)
     with suppress(*inventory.IGNORED):
-        inventory.checked_tree(root, target)
+        inventory.checked_tree(root.parent, target)
         if (
             not is_link(root.parent)
             and not is_link(root)
@@ -51,15 +53,42 @@ def available(root: Path) -> bool:
 
 
 def prepare(root: Path, instance: Path) -> bool:
-    """Only called on explicit local-admin discovery or selection."""
+    with _lock:
+        return _prepare(root, instance)
+
+
+def ensure(root: Path, instance: Path) -> bool:
+    """Also repair a direct backend launch with no pre-build launcher."""
+    from node_runtime import ensure as bootstrap
+
+    with _lock:
+        if _prepare(root, instance):
+            return True
+        with suppress(OSError):
+            bootstrap()
+            return _prepare(root, instance)
+        return False
+
+
+def _prepare(root, instance):
     if available(root):
         return True
     with suppress(*inventory.IGNORED):
         require(not is_link(root.parent) and not is_link(root), REQUIRED, 503)
-        source = inventory.check_path(inventory.node(), instance, "node")
+        legacy = root.parent / "codex" / "dependencies" / NODE_22_22_2
+        source = None
+        with suppress(*inventory.IGNORED):
+            inventory.checked_tree(root.parent, legacy)
+            if inventory.digest(legacy, snapshot=True) == NODE_22_22_2:
+                source = legacy
+        if source is None:
+            source = inventory.check_path(inventory.node(), instance, "node")
         require(inventory.digest(source) == NODE_22_22_2, REQUIRED, 503)
         destination = location(root)
-        private_dir(destination.parent)
+        folder = root.parent
+        for part in destination.parent.relative_to(folder).parts:
+            folder /= part
+            private_dir(folder)
         staging = destination.parent / uuid4().hex
         try:
             inventory.copied(source, staging)

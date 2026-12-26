@@ -61,6 +61,13 @@ class Pin(Contract):
 
 
 class Selection(Contract):
+    # The original shim may resolve to a different release after a package update.
+    auto_entry: str | None = Field(
+        default=None, max_length=4096, exclude_if=lambda v: v is None
+    )
+    range_fingerprint: md.Digest | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     native_fingerprint: md.Digest | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -126,6 +133,9 @@ class Qualification(Contract):
 
 
 class Versions(Snapshot):
+    automatic: Literal["checking", "incompatible", "unavailable"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     qualification: Qualification
     repair: Action | None = None
     components: list[ComponentState]

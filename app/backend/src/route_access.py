@@ -266,6 +266,7 @@ declare(
     SYSTEM,
     Permission(Audience.ADMIN),
     "POST /admin/harnesses/{harness_id}/program/check",
+    "POST /admin/harnesses/activation-notices",
 )
 declare(
     SYSTEM,

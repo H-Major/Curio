@@ -1045,7 +1045,7 @@ def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
             app.state.identity.db.execute(
                 "SELECT version_num FROM alembic_version"
             ).fetchone()[0]
-            == "s0005"
+            == "s0006"
         )
         with closing(sqlite3.connect(restored)) as db:
             assert (

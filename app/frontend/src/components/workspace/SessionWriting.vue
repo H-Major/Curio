@@ -67,7 +67,7 @@ const confirmationModel = computed(() => {
     return;
   const { harnessId, model } = choice.value;
   if (!model || !settings.askableHarnessIds.includes(harnessId)) return;
-  return settings.modelsFor(harnessId).find((m) => m.id === model)?.label ?? model;
+  return settings.modelsFor(harnessId).find((m) => m.id === model);
 });
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || item.value.composing || event.keyCode === 229 || event.key !== 'Enter')
@@ -195,9 +195,9 @@ defineExpose({ focus });
                 <ComposerFirstUse
                   v-if="confirmationModel"
                   :harness-id="choice.harnessId"
-                  :model-label="confirmationModel"
+                  :model-label="confirmationModel.label"
+                  :connection="confirmationModel.connection_label"
                   :effort="choice.effort"
-                  disabled
                 />
                 <template #tools>
                   <ComposerTools trigger-disabled disabled attach-hint="等待会话就绪" />

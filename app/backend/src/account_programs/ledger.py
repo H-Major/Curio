@@ -28,6 +28,10 @@ def machine():
 
 
 def owner(scope):
+    from .maintenance import LocalAcceptance
+
+    if isinstance(scope, LocalAcceptance):
+        return (scope.admin, "", "automatic", scope.key)
     user = scope["curio.principal"]
     return (
         user.user_id,
@@ -83,9 +87,13 @@ class Ledger:
 
     def decision(self, p, *, holds=True):
         key, sources, reason = self.resolver.resolve(p, machine(), self.now)
-        if key and "repository" in sources and any(
-            (part.name, part.version) in self.programs.catalog[p.harness_id].denied
-            for part in repository.bundled()[key].components
+        if (
+            key
+            and "repository" in sources
+            and any(
+                (part.name, part.version) in self.programs.catalog[p.harness_id].denied
+                for part in repository.bundled()[key].components
+            )
         ):
             return key, [], "revoked"
         if key and reason == "unqualified":
@@ -105,11 +113,22 @@ class Ledger:
                 and not confirmation_current(selection, p.harness_id)
             ):
                 return key, [], "retest_required"
+            adopted = bool(
+                selection
+                and p.source == "host"
+                and p.fingerprint
+                and selection.range_fingerprint
+                == selection.fingerprint
+                == p.fingerprint
+                and self.programs.current.get(p.harness_id) == p
+            )
             # Independent component ranges cannot qualify an untested combination.
             bounds = (
                 None
                 if BUILTINS.require(p.harness_id).program.targets
-                else interval(self, p.harness_id, machine(), p, confirmed=native)
+                else interval(
+                    self, p.harness_id, machine(), p, confirmed=native or adopted
+                )
             )
             if bounds and bounds.covered:
                 sources, reason = ["range"], "qualified"

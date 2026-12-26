@@ -1,0 +1,319 @@
+"""AC-46. Isolated host fixtures with a signed catalog, no host login or downloads."""
+
+import asyncio
+import sys
+
+import pytest
+from account_client import application, browser, call, initialize
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from test_account_programs import SECRET, compatible, native
+from version_samples import Samples
+
+from account_programs import dependency, helpers, inventory, qualification
+from account_programs.receipts import CASES, SUITE
+from account_programs.workers.binding import Trust
+from account_programs.workers.common import atomic, envelope
+from account_programs.workers.signer import Signer
+from db import Settings
+from isolation import process
+from personal_credentials import Vault
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux execution profiles"
+)
+
+
+@pytest.fixture
+def auto_site(monkeypatch, tmp_path):
+    samples = Samples(monkeypatch, tmp_path)
+    codes = []
+    monkeypatch.setattr(process, "machine", lambda: "linux")
+    monkeypatch.setattr("account_programs.workers.signer.machine", process.machine)
+    monkeypatch.setattr(process, "installed", lambda: True)
+    monkeypatch.setattr("personal_connections.native.scan", lambda *_: ({}, 0))
+    monkeypatch.setattr(inventory, "locations", lambda _h: ())
+    app = application(
+        tmp_path,
+        settings=Settings(data=tmp_path / "state", provider="registered"),
+        display_setup=codes.append,
+    )
+    programs = app.state.gateway.programs
+    programs.probe = compatible
+    with browser(app) as client:
+
+        def settle():
+            async def wait():
+                await asyncio.wait_for(
+                    asyncio.gather(*programs.automatic.work.values()), 10
+                )
+
+            assert client.portal
+            client.portal.call(wait)
+
+        yield programs, client, codes, samples, settle
+
+
+def test_first_setup_shared_program_one_notice_and_manual_stop(
+    auto_site, tmp_path, monkeypatch
+):
+    programs, client, codes, samples, settle = auto_site
+    h = "codex"
+    path = native(tmp_path, "first/codex")
+    other = native(tmp_path, "second/codex")
+    node = native(tmp_path, "tools/node")
+    monkeypatch.setattr(inventory, "node", lambda *_: node)
+    sha = inventory.digest(node)
+    monkeypatch.setattr(dependency, "NODE_22_22_2", sha)
+    monkeypatch.setattr(
+        dependency,
+        "APPROVED",
+        dependency.APPROVED.model_copy(update={"digest": sha, "directory": sha[:32]}),
+    )
+    monkeypatch.setattr(
+        inventory,
+        "locations",
+        lambda name: [("cli", path), ("cli", other)] if name == h else (),
+    )
+    release = samples.initial[0]
+    samples.cache(programs.base / h, release)
+    monkeypatch.setitem(
+        qualification.QUALIFIED,
+        "linux",
+        (
+            {
+                h: (
+                    "9.0.1",
+                    inventory.digest(path),
+                    sha,
+                    release.adapter.version,
+                    release.adapter.entry,
+                )
+            },
+        ),
+    )
+    view = initialize(client, codes.pop(), SECRET)
+    settle()
+    p = programs.get(h)
+    assert p and p.accepted() and p.acp.read_bytes() == b"adapter 2.14.1"
+    assert programs.selection[h].pins["cli"].path == str(path)
+    owner = programs.automatic.admin
+    assert Vault(programs.instance, owner).list(h).enabled and programs.native.active(
+        owner
+    )
+    notices = "/admin/harnesses/activation-notices"
+    assert call(client, view, "POST", notices).json() == ["Codex"]
+    assert call(client, view, "POST", notices).json() == []
+    revision = call(client, view, "GET", "/admin/policy").json()["revision"]
+    assert call(
+        client,
+        view,
+        "PATCH",
+        "/admin/harnesses/codex",
+        {"enabled": False},
+        version=revision,
+    ).is_success
+    client.portal.call(programs.automatic.schedule, h)
+    settle()
+    assert (
+        programs.automatic.state(h)["stopped"]
+        and not programs.automatic.state(h)["enabled"]
+    )
+    assert not programs.automatic.pending()
+
+
+def test_external_upgrade_runs_local_suite_once_and_never_syncs(
+    auto_site, tmp_path, monkeypatch
+):
+    programs, client, codes, _samples, settle = auto_site
+    service = programs.acceptance
+    h = "opencode"
+    path = native(tmp_path, "bin/opencode")
+    monkeypatch.setattr(
+        inventory, "locations", lambda name: [(h, path)] if name == h else ()
+    )
+    keys = [Ed25519PrivateKey.generate() for _ in range(2)]
+    trust = Trust(
+        instance=service.instance,
+        runner=keys[0].public_key().public_bytes_raw().hex(),
+        signer=keys[1].public_key().public_bytes_raw().hex(),
+    )
+    service.workers.trust = trust
+    atomic(tmp_path / "state.json", {"head": None, "pending": None})
+    signer = Signer(trust, keys[1], tmp_path)
+    runs = []
+
+    async def local(role, action, **fields):
+        if role == "signer":
+            return await signer.dispatch(dict(action=action, **fields), None)
+        if action == "status":
+            return {"machine": "linux", "suite": SUITE, "ready": True}
+        assert action == "run" and not fields["allow_download"]
+        runs.append(fields["expected"])
+        if len(runs) == 3:
+            raise helpers.Rejected("test_failed")
+        return envelope(
+            keys[0],
+            {
+                "task": fields["task"],
+                "nonce": fields["nonce"],
+                "suite": SUITE,
+                "combo": fields["local"]["combo"],
+                "release": None,
+                "cleaned": True,
+                "created_at": int(service.now),
+                "checks": [
+                    {"id": c, "state": "passed", "duration_ms": 1} for c in CASES
+                ],
+            },
+        )
+
+    monkeypatch.setattr(service.workers, "call", local)
+    monkeypatch.setattr(
+        service.version_sync,
+        "add",
+        lambda *_: pytest.fail("Automatic report escaped the instance"),
+    )
+    view = initialize(client, codes.pop(), SECRET)
+    settle()
+    p = programs.get(h)
+    assert p and service.decision(p)[1] == ["instance"]
+    owner = programs.automatic.admin
+    vault = Vault(programs.instance, owner)
+    original = vault.list(h)
+
+    def upgrade():
+        path.chmod(0o700)
+        with path.open("ab") as f:
+            f.write(b"upgrade")
+        path.chmod(0o500)
+        assert client.portal.call(programs.verify, h) is None
+        settle()
+
+    upgrade()
+    assert programs.get(h).fingerprint != p.fingerprint and vault.list(h) == original
+    assert len(runs) == 2
+    upgrade()
+    assert programs.get(h) is None and programs.automatic.status(h) == "incompatible"
+    client.portal.call(programs.automatic.schedule, h)
+    settle()
+    assert len(runs) == 3 and vault.list(h) == original
+    assert (
+        call(client, view, "POST", "/admin/harnesses/activation-notices").json() == []
+    )
+
+
+def test_existing_site_keeps_program_personal_switch_and_native_opt_out(
+    tmp_path, monkeypatch
+):
+    from account_client import login
+
+    h = "opencode"
+    monkeypatch.setattr(process, "machine", lambda: "linux")
+    monkeypatch.setattr(process, "installed", lambda: True)
+    monkeypatch.setattr(inventory, "locations", lambda name: ())
+    requests = []
+
+    def sources(owner, harness):
+        requests.append(harness)
+        return {}, 0
+
+    monkeypatch.setattr("personal_connections.native.scan", sources)
+    codes = []
+    db = tmp_path / "state"
+    old = application(tmp_path, display_setup=codes.append)
+    with browser(old) as client:
+        admin = initialize(client, codes.pop(), SECRET)
+        programs = old.state.gateway.programs
+        programs.probe = compatible
+        path = native(tmp_path, "bin/opencode")
+        assert call(
+            client, admin, "PATCH", "/connection/opencode/program", {"path": str(path)}
+        ).is_success
+        rev = call(client, admin, "GET", "/admin/policy").json()["revision"]
+        assert call(
+            client,
+            admin,
+            "PATCH",
+            "/admin/harnesses/opencode",
+            {"enabled": True},
+            version=rev,
+        ).is_success
+        expected = programs.get(h).fingerprint
+        assert not (db / "native.json").exists()
+    for i in (1, 2):
+        folder = tmp_path / f"client-{i}"
+        app = application(folder, settings=Settings(data=db, provider="registered"))
+        with browser(app) as client:
+            admin = login(client, "admin@example.org", SECRET)
+            gateway = app.state.gateway
+            programs = gateway.programs
+
+            async def wait(programs=programs, gateway=gateway):
+                await asyncio.gather(*programs.automatic.work.values())
+                await asyncio.gather(*gateway.connections.refresh.workers)
+
+            assert client.portal
+            client.portal.call(wait)
+            assert programs.get(h).fingerprint == expected
+            assert not programs.automatic.pending()
+            mode = call(client, admin, "GET", "/connection/native").json()
+            assert mode["enabled"] == (i == 1)
+            if i == 1:
+                assert requests == [h]
+                assert call(
+                    client,
+                    admin,
+                    "PATCH",
+                    "/connection/native",
+                    {"enabled": False},
+                    version=mode["revision"],
+                ).is_success
+                vault = Vault(db, programs.automatic.admin)
+                vault.set_enabled(h, False, expected_revision=vault.list(h).revision)
+                requests.clear()
+            else:
+                assert not requests
+                assert not Vault(db, programs.automatic.admin).list(h).enabled
+
+
+def test_failed_first_probe_can_recover_without_selecting_bad_program(
+    auto_site, tmp_path, monkeypatch
+):
+    from test_account_programs import OC, finish
+
+    from db import Fault
+
+    programs, client, codes, samples, settle = auto_site
+    h = "opencode"
+    path = native(tmp_path, "bin/opencode")
+    monkeypatch.setattr(
+        inventory, "locations", lambda name: [(h, path)] if name == h else ()
+    )
+    release = samples.initial[1]
+    samples.cache(programs.base / h, release)
+    monkeypatch.setitem(
+        qualification.QUALIFIED,
+        "linux",
+        ({h: (release.program.version, release.program.entry, None, None, None)},),
+    )
+
+    async def check(p):
+        if p.source == "host":
+            raise Fault("PROGRAM_INCOMPATIBLE", 422)
+        return p.version
+
+    programs.probe = check
+    admin = initialize(client, codes.pop(), SECRET)
+    settle()
+
+    def send(method, route, body=None):
+        return call(client, admin, method, route, body).raise_for_status().json()
+
+    info = send("GET", OC + "/versions")
+    assert not programs.get(h) and info["automatic"] == "incompatible"
+    send("POST", OC + "/versions/update", {"action_id": info["repair"]["action_id"]})
+    assert finish(send)["readiness"] == "ready"
+    settle()
+    assert programs.automatic.state(h)["enabled"] and path.is_file()
+    assert Vault(programs.instance, programs.automatic.admin).list(h).enabled
+    assert not programs.automatic.pending()

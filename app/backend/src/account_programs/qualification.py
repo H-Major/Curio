@@ -9,11 +9,11 @@ from dataclasses import dataclass
 
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
+from node_runtime import LINUX_X64 as NODE_22_22_2
 
 from .models import Program, Selection
 
 # Explicit architecture: isolation.process.machine() reports only x86_64.
-NODE_22_22_2 = "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
 DSH_TREE = "55f136537757656f21f985d6bef4d962f48b4455c5ca91a9be0430aedea315d6"
 # (CLI version, CLI binary or tree, runtime, adapter version, adapter binary)
 LINUX_X64 = {

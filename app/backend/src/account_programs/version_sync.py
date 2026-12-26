@@ -66,7 +66,7 @@ class VersionSync:
             # covers a shutdown between the database commit and task creation.
             for row in self.ledger.db.execute(
                 """SELECT r.id,r.execution_id FROM hq_reports r JOIN hq_items i ON i.id=r.item_id
-                WHERE i.stage='passed' AND i.report_id=r.id AND r.created_at>=? ORDER BY r.rowid""",
+                JOIN hq_jobs j ON j.id=i.job_id WHERE j.entry!='automatic' AND i.stage='passed' AND i.report_id=r.id AND r.created_at>=? ORDER BY r.rowid""",
                 (self.config.since,),
             ):
                 self.add(row["id"], row["execution_id"])

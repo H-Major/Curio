@@ -954,6 +954,7 @@ export interface ModelQuery {
 }
 export type ModelEvidence = 'supported' | 'unsupported' | 'unknown';
 export interface ModelCapability {
+  equivalent_model?: string;
   catalog_state?: CatalogState;
   catalog_error?: ApiErrorCode | null;
   default_effort?: string | null;
@@ -1014,6 +1015,7 @@ export interface AccountHarness extends Omit<
 > {
   development_available?: boolean;
   development_files?: FilesCapability;
+  automatic_setup?: boolean;
   global_enabled: boolean;
   personal_enabled: boolean;
   available: boolean;
@@ -1030,6 +1032,7 @@ export interface AccountHarnessV2 extends AccountHarness {
 }
 
 export interface AccountCapabilities {
+  activation_pending?: boolean;
   native_enabled?: boolean;
   harnesses: AccountHarnessV2[];
 }

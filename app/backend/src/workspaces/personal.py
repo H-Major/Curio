@@ -309,6 +309,15 @@ def register(router, runtime):
             if not paged:
                 paging.legacy(entry["models"])
         if who.role == "admin":
+            automatic = runtime.gateway.programs.automatic
+            data["activation_pending"] = bool(automatic and automatic.pending())
+            if automatic:
+                for entry in data["harnesses"]:
+                    h = entry["harness_id"]
+                    if h in HARNESSES and not entry["available"]:
+                        entry["automatic_setup"] = bool(
+                            h in automatic.batch or automatic.status(h)
+                        )
             data["native_enabled"] = runtime.gateway.connections.native.active(
                 who.user_id
             )

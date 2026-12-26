@@ -115,6 +115,8 @@ class Security:
                 self.service.component.status == "ready", "INSTALL_CHECK_FAILED", 503
             )
             self.progress.stage = "completed"
+            if self.programs.automatic:
+                self.programs.automatic.rescan()
         except asyncio.CancelledError:
             self.progress.stage = "cancelled"
         except Exception as exc:  # noqa: BLE001 - no OS diagnostic or argument goes on the wire

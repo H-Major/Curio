@@ -17,7 +17,7 @@ import { choices } from '@/components/settings/connections/choices';
 import { useSettingsStore, useBranchStore, useTreeStore, useProjectStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
 import { harnessLabel } from '@/lib/harnessLabel';
-import { clearToasts } from '@/lib/toast';
+import { clearToasts, useToasts } from '@/lib/toast';
 import { deferred } from '../workspaceFixture';
 
 let server: MockCurioServer;
@@ -49,6 +49,30 @@ async function setup(list: string[], last: string | null = null) {
   await settings.init();
   return { rows, api, settings, patch };
 }
+it.each(['admin', 'user'] as const)('AC-46 · %s 的跨端自动启用提示', async (role) => {
+  const auth = useAuthStore();
+  if (auth.view?.state !== 'authenticated') throw new Error();
+  auth.view.user.role = role;
+  const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const claim = vi.spyOn(auth.client, 'managementRequest').mockResolvedValue(['Codex', 'OpenCode']);
+  const api = mockAccount([plugin('codex')]);
+  Object.assign(server.api, api);
+  vi.spyOn(server.api, 'getAccountCapabilities').mockResolvedValue({
+    activation_pending: true, harnesses: [plugin('codex')],
+  });
+  await useSettingsStore().init();
+  await flushPromises();
+  expect(claim).not.toHaveBeenCalled();
+  visibility.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flushPromises();
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(claim).toHaveBeenCalledTimes(role === 'admin' ? 1 : 0);
+  expect(useToasts().items.map(item => item.title)).toEqual(
+    role === 'admin' ? ['已检测到可用的本机 Codex、OpenCode，已启用。'] : [],
+  );
+});
+
 enableAutoUnmount(afterEach);
 beforeEach(() => {
   localStorage.clear();
@@ -192,7 +216,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
   it('首次确认可调档提交 default，固定档仅接受 null，隐藏与离线均阻止新问题', async () => {
     const { rows, settings, patch } = await setup([id]);
     const choice = { harnessId: id, model: 'choice-1', effort: 'default' };
-    expect(() => settings.validateQuestionChoice(choice)).toThrow('确认');
+    expect(() => settings.validateQuestionChoice({ ...choice, effort: null })).not.toThrow();
     rows[0].models[1].supports_effort = true;
     rows[0].models[1].efforts = [{ value: 'default', label: '默认' }];
     await settings.refreshCapabilities();

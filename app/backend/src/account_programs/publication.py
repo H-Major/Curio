@@ -97,6 +97,11 @@ class Publications(ProjectReview):
 
         action = body.action
         dest = "project" if action == "submit" else "instance"
+        if isinstance(scope, maintenance.LocalAcceptance):
+            maintenance.check(self.auth, scope)
+            require(
+                action == "grant" and not body.deploy and len(body.items) == 1, CONFLICT
+            )
         require(
             not self.resolver.suspended
             and (self.trust if dest == "instance" else self.project_available()),
@@ -161,6 +166,10 @@ class Publications(ProjectReview):
                 }
                 if body.deploy:
                     change.update(deployment.describe(self.programs, h, combination))
+                elif isinstance(scope, maintenance.LocalAcceptance):
+                    require(
+                        key == scope.key and h == scope.program.harness_id, CONFLICT
+                    )
                 elif dest == "instance":
                     entry = self.handle(scope, h, item.candidate_id)
                     require(entry[4] == key, CONFLICT)
@@ -241,7 +250,9 @@ class Publications(ProjectReview):
                 body.preview_id,
                 dest,
                 preview["action"],
-                scope["curio.principal"].user_id,
+                scope.admin
+                if isinstance(scope, maintenance.LocalAcceptance)
+                else scope["curio.principal"].user_id,
                 rev,
                 self.now,
                 self.now,
@@ -253,6 +264,14 @@ class Publications(ProjectReview):
                 VALUES(?,?,?,?,'pending')""",
                 (id, c["harness_id"], c["execution_id"], c.get("evidence_id")),
             )
+        if isinstance(scope, maintenance.LocalAcceptance):
+            require(
+                dest == "instance"
+                and preview["action"] == "grant"
+                and not preview["deploy"],
+                CONFLICT,
+            )
+            return id
         asyncio.get_running_loop().call_soon(
             self.launch,
             maintenance.actor(scope),
@@ -291,7 +310,12 @@ class Publications(ProjectReview):
                 changes.append({"execution_id": key, "reason": c["reason"]})
             else:
                 h = c["harness_id"]
-                if not preview.get("deploy"):
+                if isinstance(actor, maintenance.LocalAcceptance):
+                    require(
+                        key == actor.key and actor.program.harness_id == h, CONFLICT
+                    )
+                    await actor.verify()
+                elif not preview.get("deploy"):
                     await self.verify_handle(actor, h, c["candidate_id"], c["combo"])
                     require(
                         self.handle(actor, h, c["candidate_id"])[4] == key, CONFLICT

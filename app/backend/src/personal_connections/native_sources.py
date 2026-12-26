@@ -82,7 +82,7 @@ def codex():
     base = os.getenv("OPENAI_BASE_URL")
     file_key = None
     try:
-        for source in local.codex():
+        for source in local.codex(native=True):
             p, key = source.selected()
             if p.purpose == "api_key":
                 if p.alias == "Codex":

@@ -4,6 +4,7 @@ import ast
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from version_samples import Samples
@@ -186,3 +187,30 @@ def test_real_setup_command_does_not_consume_host_or_instance(tmp_path, explicit
     assert b"Metadata only" in result.stdout and b"(qualified)" in result.stdout
     assert all(h.encode() + b":" in result.stdout for h in BUILTINS.ids)
     assert b"sentinel" not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux executable digest")
+def test_reviewed_node_repair_without_global_install(tmp_path, monkeypatch):
+    import node_runtime as runtime
+
+    tools = tmp_path / "tools"
+    source = tmp_path / "system"
+    source.mkdir()
+    node = source / "node"
+    node.write_bytes(b"approved")
+    monkeypatch.setattr(runtime, "TOOLS", tools)
+    monkeypatch.setattr(runtime, "NODE", Path("bin/node"))
+    monkeypatch.setattr(runtime, "LINUX_X64", runtime.digest(node))
+    monkeypatch.setattr(runtime.sys, "platform", "linux")
+    monkeypatch.setattr(runtime.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(runtime.os, "get_exec_path", lambda: [str(source)])
+    monkeypatch.setattr(runtime.shutil, "which", lambda _: "npm")
+    monkeypatch.setattr(
+        runtime, "download", lambda *_: pytest.fail("unexpected download")
+    )
+    installed = runtime.ensure()
+    assert installed != node
+    installed.write_bytes(b"broken")
+    assert runtime.ensure().read_bytes() == node.read_bytes() == b"approved"
+    node.unlink()
+    assert runtime.ensure() == installed

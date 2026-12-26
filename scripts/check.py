@@ -68,7 +68,7 @@ GROUPS = {
         "workspace_transfers site_recovery",
     ),
     "harness": Suite(
-        "harness_contract/ setup_preflight harness_maintenance account_programs",
+        "harness_contract/ setup_preflight harness_maintenance account_programs automatic",
         HARNESS_UI,
     ),
     "launcher": Suite(
@@ -90,7 +90,7 @@ BACK_RULES = {
     ],
     "speech/*": Suite("speech"),
     "account_programs/*": Suite(
-        "account_programs harness_contract/programs workspace_gateway",
+        "account_programs automatic harness_contract/programs workspace_gateway",
         "components/accountPrograms",
     ),
     "personal_credentials/* personal_connections/* private_files.py": GROUPS[
@@ -115,6 +115,7 @@ BACK_RULES = {
     "workspaces/realtime.py workspaces/meters.py workspaces/usage_watch.py": Suite(
         "realtime realtime_entry task_authority"
     ),
+    "node_runtime.py": GROUPS["launcher"],
     "main.py development*.py frontend.py lifecycle.py listeners.py local_*.py": GROUPS[
         "launcher"
     ],
