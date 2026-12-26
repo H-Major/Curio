@@ -144,15 +144,55 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     );
     await flushPromises();
 
-    // 向左侧上一层与右侧当前层分别添加不同文件（拖放目标隔离）
+    // 光标从正文跨栏进入输入框，即使旧面板未收到 dragleave，也只高亮落点一侧。
     const leftDrop = wrapper.get('[data-testid="composer-drop-zone-parent"]');
     const rightDrop = wrapper.get('[data-testid="composer-drop-zone-primary"]');
+    const leftBody = wrapper.get('[data-testid="branch-pane-parent"] [data-message-scroll]');
+    const rightBody = wrapper.get('[data-testid="branch-pane-current"] [data-message-scroll]');
+    const hint = '[data-testid="drop-zone-overlay"]';
+    const dragging = { dataTransfer: { files: [], types: ['Files'] } };
+    await leftBody.trigger('dragenter', dragging);
+    expect(leftDrop.find(hint).exists()).toBe(true);
+    expect(rightDrop.find(hint).exists()).toBe(false);
+    await rightBody.trigger('dragover', dragging);
+    expect(leftDrop.find(hint).exists()).toBe(false);
+    expect(rightDrop.find(hint).exists()).toBe(true);
+    await rightDrop.trigger('dragenter', dragging);
+    await rightBody.trigger('dragleave', dragging);
+    expect(rightDrop.find(hint).exists()).toBe(true);
+    await rightDrop.trigger('dragleave', dragging);
+    expect(wrapper.find(hint).exists()).toBe(false);
 
     const leftFile = makeMockFile('left-only.txt', 'LEFT');
     const rightFile = makeMockFile('right-only.md', 'RIGHT');
 
-    await leftDrop.trigger('drop', { dataTransfer: { files: [leftFile], types: ['Files'] } });
-    await rightDrop.trigger('drop', { dataTransfer: { files: [rightFile], types: ['Files'] } });
+    function release(target: Element, file?: File) {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.assign(event, {
+        dataTransfer: { files: file ? [file] : [], types: [file ? 'Files' : 'text/plain'] },
+      });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    // 面板外只拦截浏览器打开文件，不向上次悬停的发送框兜底投递。
+    await leftBody.trigger('dragover', dragging);
+    expect(release(document.body, makeMockFile('outside.pdf', 'PDF', 'application/pdf'))).toBe(true);
+    expect(release(document.body)).toBe(false);
+    await flushPromises();
+    expect(wrapper.find(hint).exists()).toBe(false);
+
+    // 系统取消文件拖动时可能没有 dragleave / dragend。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await leftBody.trigger('dragover', dragging);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(wrapper.find(hint).exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(release(leftBody.element, leftFile)).toBe(true);
+    expect(release(rightDrop.element, rightFile)).toBe(true);
 
     await waitUntil(
       () =>

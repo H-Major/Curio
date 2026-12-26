@@ -34,6 +34,7 @@ const actions = inject<{
         />
       </template>
       <FirstQuestionLayout
+        data-attachment-pane
         class="min-w-0"
         :inert="navigation?.blocked.value"
         @finish-editing="composer?.finishEditing()"

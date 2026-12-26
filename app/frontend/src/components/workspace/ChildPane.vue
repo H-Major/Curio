@@ -24,6 +24,7 @@ defineExpose({ focusComposer: () => composer.value?.focus() });
 </script>
 <template>
   <section
+    data-attachment-pane
     data-testid="child-pane"
     aria-label="新建分支"
     class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]"

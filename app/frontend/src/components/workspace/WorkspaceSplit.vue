@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useFileNavigationGuard } from '@/composables/useAttachmentDrop';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { prefersReducedMotion } from '@/lib/layerTransition';
+
+useFileNavigationGuard();
 
 const EXPAND_DURATION_MS = 180;
 const EXPAND_EASING = 'cubic-bezier(0.2, 0, 0, 1)';

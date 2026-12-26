@@ -136,6 +136,7 @@ defineExpose({
           ? '当前对话面板'
           : '当前对话工作区'
     "
+    data-attachment-pane
     :data-testid="`branch-pane-${role}`"
     :data-branch-id="branchId"
   >
