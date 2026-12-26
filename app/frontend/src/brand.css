@@ -81,6 +81,7 @@
   --brand-screen-border: #ffffff45;
   --brand-screen-shadow: 0 28px 80px #02050b99, 0 0 0 6px #ffffff0f, 0 0 0 7px #ffffff21;
   --brand-phone-frame: #080809;
+  --brand-camera: radial-gradient(circle at 50% 35%, #273775, #0a0c21 24%, #040508 55%, black);
   --brand-phone-shadow:
     0 0 0 1px #aaa9a6,
     0 0 0 3px #514f50,

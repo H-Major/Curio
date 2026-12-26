@@ -11,6 +11,7 @@ const props = defineProps<{
   thread: ExampleThread;
   branches: BranchNodeSummary[];
   readonly?: boolean;
+  streaming?: boolean;
   compact: boolean;
   mobile: boolean;
 }>();
@@ -23,7 +24,7 @@ const emit = defineEmits<{
 const messages = ref<HTMLElement>();
 
 watch(
-  () => props.thread.history.length,
+  () => (props.streaming ? props.thread.history.at(-1)?.answer : props.thread.history.length),
   async () => {
     await nextTick();
     if (messages.value) messages.value.scrollTop = messages.value.scrollHeight;
@@ -57,7 +58,7 @@ function switchLabel(fromId: string, model: string) {
     ref="messages"
     class="min-h-0 flex-1 overflow-y-auto"
     :class="[compact ? 'px-3.5 py-4' : mobile ? 'px-4 py-5' : 'px-6 py-5', { mobile }]"
-    aria-live="polite"
+    :aria-live="streaming ? 'off' : 'polite'"
   >
     <div class="mx-auto max-w-[var(--reading-max-width)]">
       <button
@@ -95,7 +96,9 @@ function switchLabel(fromId: string, model: string) {
               <template v-else>{{ part.quote }}</template>
             </template>
           </p>
-          <p v-else>{{ turn.answer }}</p>
+          <p v-else :class="{ generating: streaming && index === thread.history.length - 1 }">
+            {{ turn.answer }}
+          </p>
           <div v-if="turn.code" class="curio-code-block">
             <div class="curio-code-header">JavaScript</div>
             <pre><code>{{ turn.code }}</code></pre>
@@ -116,7 +119,7 @@ function switchLabel(fromId: string, model: string) {
           </button>
         </div>
         <DemoAnswerActions
-          v-if="!readonly"
+          v-if="!readonly && (!streaming || index !== thread.history.length - 1)"
           :model="turn.model"
           :text="[turn.answer, turn.code].filter(Boolean).join('\n\n')"
           :can-branch="!thread.anchor && index === 0"
@@ -139,5 +142,14 @@ function switchLabel(fromId: string, model: string) {
 }
 .mobile .question {
   max-width: 85%;
+}
+.generating::after {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-left: 0.25em;
+  border-radius: 50%;
+  background: currentColor;
 }
 </style>

@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
-import {
-  BatteryFull,
-  Monitor,
-  Pause,
-  Play,
-  RotateCcw,
-  Signal,
-  Smartphone,
-  Wifi,
-} from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Monitor, Pause, Play, RotateCcw, Smartphone } from 'lucide-vue-next';
 import DemoWorkspace from './DemoWorkspace.vue';
 import type { IntroFeature } from './FeatureShowcase.vue';
 
-const motion = defineModel<boolean>('motion', { default: true });
+const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const reduced = ref(preference?.matches ?? false);
+const automatic = ref(true);
+const motion = computed(() => automatic.value && !reduced.value);
+function syncPreference(event: MediaQueryListEvent) {
+  reduced.value = event.matches;
+  if (reduced.value) {
+    hasManualSession = true;
+    clearTarget();
+  }
+}
 const phone = ref(window.matchMedia?.('(width < 960px)')?.matches ?? false);
 const screen = ref<HTMLElement>();
 const desktopZoom = ref(1);
@@ -21,22 +22,67 @@ let observer: ResizeObserver | undefined;
 
 // 设备选择决定布局。宿主页较窄时，按比例缩放完整的桌面预览。
 onMounted(() => {
+  preference?.addEventListener?.('change', syncPreference);
   if (!screen.value || typeof ResizeObserver === 'undefined') return;
   observer = new ResizeObserver(([entry]) => {
     desktopZoom.value = Math.min(1, entry.contentRect.width / 960);
   });
   observer.observe(screen.value);
 });
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+  preference?.removeEventListener?.('change', syncPreference);
+  observer?.disconnect();
+  clearTimeout(resume);
+});
 
 const revision = ref(0);
+const restart = ref(0);
+const tour = ref<InstanceType<typeof DemoWorkspace>>();
 const workspace = ref<InstanceType<typeof DemoWorkspace>>();
-function openAccessExample(mobile: boolean) {
-  phone.value = mobile;
-  workspace.value?.openAccessExample(mobile);
+const showingTarget = ref(false);
+const touring = computed(() => motion.value && !showingTarget.value);
+let resume: ReturnType<typeof setTimeout> | undefined;
+let hasManualSession = reduced.value;
+
+async function toggleMotion() {
+  // On first takeover open the scene on screen, then prefer the visitor's own progress.
+  const target = !hasManualSession && tour.value?.tourTarget();
+  automatic.value = !automatic.value;
+  clearTarget();
+  hasManualSession = true;
+  if (!target) return;
+  await nextTick();
+  if (target === 'delay') workspace.value?.openAccessExample(false);
+  else workspace.value?.openFeature(target);
 }
-function openFeature(feature: IntroFeature) {
-  workspace.value?.openFeature(feature);
+function clearTarget() {
+  clearTimeout(resume);
+  showingTarget.value = false;
+}
+function reset() {
+  clearTarget();
+  if (motion.value) restart.value++;
+  else revision.value++;
+}
+
+// A section link previews its target under the same interaction lock. Pausing
+// before the tour resumes leaves that panel in place for manual exploration.
+async function showTarget() {
+  hasManualSession = true;
+  if (motion.value) {
+    clearTimeout(resume);
+    showingTarget.value = true;
+    resume = setTimeout(clearTarget, 10000);
+  }
+  await nextTick();
+  return workspace.value;
+}
+async function openAccessExample(mobile: boolean) {
+  phone.value = mobile;
+  (await showTarget())?.openAccessExample(mobile);
+}
+async function openFeature(feature: IntroFeature) {
+  (await showTarget())?.openFeature(feature);
 }
 defineExpose({ openAccessExample, openFeature });
 </script>
@@ -48,9 +94,9 @@ defineExpose({ openAccessExample, openFeature });
         <span v-if="!phone" class="lights" aria-hidden="true" />
         <button
           class="motion"
-          :title="motion ? '关闭页面动画' : '开启页面动画'"
-          :aria-label="motion ? '关闭页面动画' : '开启页面动画'"
-          @click="motion = !motion"
+          :title="motion ? '关闭动画' : '开启动画'"
+          :aria-label="motion ? '关闭动画' : '开启动画'"
+          @click="toggleMotion"
         >
           <Pause v-if="motion" :size="15" />
           <Play v-else :size="15" />
@@ -64,29 +110,47 @@ defineExpose({ openAccessExample, openFeature });
             <Smartphone :size="16" />移动端
           </button>
         </div>
-        <button class="reset" title="重置预览" aria-label="重置预览" @click="revision++">
+        <button class="reset" title="重置预览" aria-label="重置预览" @click="reset">
           <RotateCcw :size="16" />
           <span>重置预览</span>
         </button>
       </div>
 
       <div ref="screen" class="screen" :class="{ phone }">
-        <div class="display" :style="{ zoom: phone ? 0.75 : desktopZoom }">
+        <div
+          class="display"
+          :inert="motion || undefined"
+          :style="{ zoom: phone ? 0.75 : desktopZoom }"
+        >
           <div v-if="phone" class="status" aria-hidden="true">
-            9:41
-            <span class="flex items-center gap-1">
-              <Signal :size="17" /><Wifi :size="17" /><BatteryFull :size="22" />
-            </span>
+            <span>9:41</span>
+            <span class="island" />
+            <svg viewBox="0 0 78 16" fill="currentColor">
+              <rect
+                v-for="i in 4"
+                :key="i"
+                :x="(i - 1) * 5.5"
+                :y="12 - i * 2.5"
+                width="4"
+                :height="2 + i * 2.5"
+                rx="1.1"
+              />
+              <path
+                d="M26 5a14 14 0 0 1 19 0l-2.1 2.2a11 11 0 0 0-14.8 0z
+                M29.5 8.6a9 9 0 0 1 12 0l-2.1 2.2a6 6 0 0 0-7.8 0z
+                M33 12.2a3.8 3.8 0 0 1 5 0l-2.5 2.7z"
+              />
+              <rect x="50.5" y="1.5" width="24.5" height="13" rx="4.3" />
+              <path d="M76.4 5.5a2.8 2.8 0 0 1 0 5Z" opacity=".6" />
+            </svg>
           </div>
-          <DemoWorkspace ref="workspace" :key="revision" :mobile="phone" />
+          <DemoWorkspace v-if="touring" ref="tour" :key="restart" :mobile="phone" autoplay />
+          <KeepAlive :key="revision">
+            <DemoWorkspace v-if="!touring" ref="workspace" :mobile="phone" />
+          </KeepAlive>
         </div>
       </div>
     </div>
-    <p class="relative mt-7 px-5 text-center text-sm leading-relaxed text-balance text-zinc-400">
-      交互预览使用示例数据。{{
-        phone ? '点左上角菜单，切换示例项目。' : '点示例回答中带下划线的文字，查看分支。'
-      }}
-    </p>
   </section>
 </template>
 
@@ -198,6 +262,9 @@ defineExpose({ openAccessExample, openFeature });
   min-height: 0;
   flex: 1;
 }
+.display[inert] {
+  pointer-events: none;
+}
 /* iPhone 16 Pro body proportions, with a 402-point portrait workspace. */
 .phone {
   width: min(314px, 94%);
@@ -207,24 +274,43 @@ defineExpose({ openAccessExample, openFeature });
   box-shadow: var(--brand-phone-shadow);
 }
 .status {
-  position: relative;
-  display: flex;
-  height: 56px;
-  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 24% 1fr;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 9% 0 13%;
-  font-weight: 600;
+  justify-items: center;
+  height: 62px;
+  flex-shrink: 0;
+  color: white;
+  font:
+    600 17px/1 -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.025em;
 }
-.status::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  height: 34px;
-  width: 31%;
-  border-radius: 40px;
+.status > span:first-child {
+  margin-left: 8%;
+}
+.status svg {
+  width: min(78px, 62%);
+  margin-right: 6%;
+}
+.island {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  width: 100%;
+  height: 36px;
+  padding-right: 10px;
+  border-radius: 999px;
   background: black;
+}
+.island::after {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--brand-camera);
 }
 .phone::after {
   content: '';

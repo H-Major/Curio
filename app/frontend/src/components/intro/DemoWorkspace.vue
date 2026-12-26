@@ -40,8 +40,9 @@ import {
 } from './conversation';
 import { demoHarnesses, harnessForModel } from './harnesses';
 import type { IntroFeature } from './FeatureShowcase.vue';
+import { usePreviewTour } from './previewTour';
 
-const props = defineProps<{ mobile: boolean }>();
+const props = defineProps<{ mobile: boolean; autoplay?: boolean }>();
 const pinned = ref(true);
 const drawer = ref(false);
 const showProjects = ref(true);
@@ -58,7 +59,7 @@ watch(
   () => props.mobile,
   () => {
     drawer.value = false;
-    if (props.mobile) rightOpen.value = false;
+    if (props.mobile && !props.autoplay) rightOpen.value = false;
   },
 );
 
@@ -265,7 +266,13 @@ async function openFeature(feature: IntroFeature) {
   await nextTick();
   openRight(feature === 'directory' ? 'git' : feature);
 }
-defineExpose({ openAccessExample, openFeature });
+function tourTarget(): IntroFeature | 'delay' | undefined {
+  if (panel.value === 'panorama') return 'panorama';
+  if (rightOpen.value && rightTab.value !== 'materials') return rightTab.value;
+  if (treeMode.value) return 'tabs';
+  if (current.value.node.id === delay.id) return 'delay';
+}
+defineExpose({ openAccessExample, openFeature, tourTarget });
 
 function branch(quote: string) {
   select(thread(race, root.value.draft.model, 0, quote, root.value.node.id));
@@ -308,12 +315,73 @@ function showSettings() {
   drawer.value = false;
   panel.value = 'settings';
 }
+
+// Only the inert instance runs this sequence. Use fresh threads on each lap so
+// streaming never mutates the shared examples or a visitor's manual progress.
+const stage = ref<HTMLElement>();
+const typing = ref('');
+const streaming = ref(false);
+if (props.autoplay) usePreviewTour(stage, tour());
+
+function* streamAnswer(item: ExampleThread) {
+  const turn = item.history.at(-1)!;
+  const full = turn.answer;
+  streaming.value = true;
+  turn.answer = '';
+  yield 360;
+  for (let i = 0; i < full.length; i += 2) {
+    turn.answer = full.slice(0, i + 2);
+    yield 72;
+  }
+  streaming.value = false;
+  yield 1500;
+}
+
+function* tour() {
+  const example = trees.value[0];
+  while (true) {
+    projectOpen.value.dev = false;
+    rightOpen.value = false;
+    treeMode.value = false;
+    const first = thread(debounce, defaultModel, 1, debounce.quote);
+    example.children = [first, thread(delay, defaultModel, 2, delay.quote)];
+    select(example.children[0], example);
+    yield* streamAnswer(current.value);
+
+    const prompt = current.value.remaining[0].prompt;
+    for (const char of prompt) {
+      typing.value += char;
+      yield 110;
+    }
+    yield 550;
+    typing.value = '';
+    send(current.value);
+    yield* streamAnswer(current.value);
+
+    panel.value = 'panorama';
+    yield 2200;
+    selectBranch(delay.id);
+    yield* streamAnswer(current.value);
+
+    treeMode.value = true;
+    projectOpen.value.dev = true;
+    drawer.value = props.mobile;
+    yield 1700;
+    void openFeature('files');
+    yield 2600;
+    openRight('terminal');
+    yield 2300;
+    openRight('git');
+    yield 2600;
+  }
+}
 </script>
 
 <template>
   <div
+    ref="stage"
     class="workspace relative flex min-h-0 flex-1 bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-    :class="{ mobile }"
+    :class="{ mobile, autoplay }"
     @click.capture="interacted = true"
     @contextmenu.capture="interacted = true"
     @keydown.capture="interacted = true"
@@ -332,7 +400,7 @@ function showSettings() {
       v-if="sidebar"
       :data-sidebar-drawer="drawer ? '' : undefined"
       aria-label="示例会话"
-      :inert="!!panel"
+      :inert="panel ? true : undefined"
     >
       <div
         class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
@@ -505,7 +573,7 @@ function showSettings() {
       </div>
     </aside>
 
-    <div class="flex min-w-0 flex-1 flex-col" :inert="drawer || !!panel">
+    <div class="flex min-w-0 flex-1 flex-col" :inert="drawer || panel ? true : undefined">
       <div class="header-wrap flex shrink-0 items-center bg-[var(--bg-canvas)]">
         <WorkspaceHeader
           class="min-w-0 flex-1"
@@ -554,6 +622,7 @@ function showSettings() {
               :compact="split"
               :mobile="mobile"
               :readonly="composing"
+              :streaming="streaming && item === current"
               :branches="branches"
               @branch="branch"
               @open-branch="selectBranch"
@@ -590,7 +659,11 @@ function showSettings() {
                       : undefined
                   "
                   :show-model="item.draft.model !== item.history.at(-1)?.model"
-                  :prompt="item.draft.filled ? item.remaining[0]?.prompt : undefined"
+                  :prompt="
+                    autoplay && item === current
+                      ? typing
+                      : item.draft.filled ? item.remaining[0]?.prompt : undefined
+                  "
                   :next-prompt="item.remaining[0]?.prompt"
                   :shortcut="
                     item.remaining.length ? undefined : item.anchor ? '回到原对话' : '从回答新建分支'
@@ -779,5 +852,33 @@ button:not(:disabled) {
 .mobile :deep(.first-question-heading) {
   font-size: 24px;
   line-height: 32px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .autoplay .pane:not(.parent),
+  .autoplay :deep([role="dialog"]) {
+    animation: enter-scene .4s var(--ease-standard);
+  }
+  .autoplay :deep([data-sidebar-drawer]) {
+    animation: open-drawer .4s var(--ease-standard);
+  }
+  .autoplay :deep(.right-sidebar) {
+    animation: open-tools .4s var(--ease-standard);
+  }
+  .autoplay :deep(.diff-line) {
+    animation: enter-scene .28s calc(var(--step) * .14s) backwards;
+  }
+  .autoplay :deep(.prompt)::after {
+    content: '';
+    border-right: 2px solid var(--accent-primary);
+  }
+}
+@keyframes enter-scene {
+  from { opacity: 0; translate: 0 10px; }
+}
+@keyframes open-drawer {
+  from { transform: translateX(-100%); }
+}
+@keyframes open-tools {
+  from { transform: translateX(100%); }
 }
 </style>

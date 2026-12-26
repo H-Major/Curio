@@ -1,6 +1,7 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
+import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
 import { debounce, delay, search } from '@/components/intro/conversation';
 import { experienceKey } from '@/lib/experience';
@@ -238,6 +239,36 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
   }
 });
 
+it('预览自动播放时锁住工作区，关闭动画后双端共用手动进度', async () => {
+  vi.useFakeTimers();
+  const wrapper = mount(WorkspacePreview);
+  const current = () => wrapper.get('[aria-label="当前对话面板"]');
+  const locked = () => !!current().element.closest('[inert]');
+  try {
+    expect(locked()).toBe(true);
+    const before = current().text();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(current().text()).not.toBe(before);
+    await wrapper.get('button[aria-label="关闭动画"]').trigger('click');
+    expect(locked()).toBe(false);
+    await current().get('[aria-label="填入示例追问"]').trigger('click');
+    const draft = current().text();
+    expect(draft).toContain(debounce.turns[2].prompt);
+
+    await wrapper.get('button[aria-label="开启动画"]').trigger('click');
+    await wrapper.get('[aria-label="预览设备"] button:last-child').trigger('click');
+    expect(locked()).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(current().text()).not.toContain(debounce.turns[2].prompt);
+    await wrapper.get('button[aria-label="关闭动画"]').trigger('click');
+    expect(locked()).toBe(false);
+    expect(current().text()).toContain(debounce.turns[2].prompt);
+  } finally {
+    wrapper.unmount();
+    vi.useRealTimers();
+  }
+});
+
 it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async () => {
   const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);
@@ -247,6 +278,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     for (const area of ['.hero', '#deploy', 'footer']) {
       expect(normal.get(area + ' a').attributes('href')).toBe(guide);
     }
+    expect(normal.get('footer address a').attributes('href')).toBe('https://github.com/H-Major');
     expect(normal.text()).toContain('不止聊天');
     const menu = normal.get('#harnesses figure');
     expect(menu.findAll('li').map((item) => item.text())).toEqual([
@@ -347,6 +379,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     },
   });
   try {
+    await demo.get('button[aria-label="关闭动画"]').trigger('click');
     await demo.get('button[aria-label="新建项目"]').trigger('click');
     for (const area of ['.hero', '[role="dialog"]', 'footer']) {
       const link = demo.get(area + ' a');

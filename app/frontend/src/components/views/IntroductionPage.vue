@@ -5,6 +5,7 @@ import apple from '@/components/intro/apple.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
 import IntroSky from '@/components/intro/IntroSky.vue';
+import avatar from '@/components/intro/author.jpg';
 import AccessPreview from '@/components/intro/AccessPreview.vue';
 import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
@@ -13,14 +14,13 @@ import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { workspacePath } from '@/router';
 import { APP_VERSION } from '@/lib/appVersion';
-import { repository } from '@/lib/projectLinks';
+import { author, authorProfile, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 
 const demo = inject(experienceKey, null);
 const header = ref<HTMLElement>();
 const topMarker = ref<HTMLElement>();
 const compact = ref(typeof IntersectionObserver === 'undefined');
-const motion = ref(true);
 let visibility: IntersectionObserver | undefined;
 let headerSize: ResizeObserver | undefined;
 
@@ -113,7 +113,7 @@ const questions = [
 </script>
 
 <template>
-  <div id="overview" class="overview" :class="{ still: !motion }">
+  <div id="overview" class="overview">
     <span ref="topMarker" class="absolute top-0 h-20 w-px" aria-hidden="true" />
     <header ref="header" class="masthead sticky top-0 z-20" :class="{ compact }">
       <div class="bar mx-auto flex flex-wrap items-center gap-x-2">
@@ -208,7 +208,7 @@ const questions = [
         </p>
       </section>
 
-      <WorkspacePreview ref="preview" v-model:motion="motion" />
+      <WorkspacePreview ref="preview" />
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
@@ -301,6 +301,22 @@ const questions = [
     <footer class="text-center">
       <h2 class="section-title">部署自己的 Curio</h2>
       <DeploymentLink class="action primary mt-7">GitHub 部署指南</DeploymentLink>
+      <address class="author">
+        <a
+          :href="authorProfile"
+          target="_blank"
+          rel="noopener noreferrer"
+          :aria-label="`作者 ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
+        >
+          <img :src="avatar" width="52" height="52" loading="lazy" alt="" />
+          <span class="text-lg font-medium">{{ author.name }}</span>
+          <span class="inline-flex items-center gap-1.5 text-[var(--brand-link)]">
+            <Github :size="16" aria-hidden="true" />@{{ author.login }}
+            <ArrowUpRight :size="14" aria-hidden="true" />
+          </span>
+        </a>
+        <p>南京航空航天大学 · 计算机科学与技术学院</p>
+      </address>
       <div class="footer-row">
         <span>Curio · AGPL-3.0-only</span>
         <a
@@ -467,9 +483,30 @@ footer {
   background: var(--brand-haze);
   border-top: 1px solid var(--brand-panel-border);
 }
+.author {
+  margin: 4rem auto 0;
+  padding-inline: 0.75rem;
+  color: var(--brand-hero-copy);
+  font-size: clamp(0.8125rem, 3.7vw, 0.9375rem);
+  font-style: normal;
+}
+.author a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.875rem;
+  color: white;
+}
+.author img {
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--brand-panel-border);
+}
+.author a:hover span {
+  color: white;
+}
 .footer-row {
   width: min(1140px, 90%);
-  margin: 5rem auto 0;
+  margin: 3rem auto 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -479,7 +516,7 @@ footer {
   padding-top: 0.875rem;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :global(html:has(#overview:not(.still))) {
+  :global(html:has(#overview)) {
     scroll-behavior: smooth;
   }
   .hero > :where(.kicker, h1, .intro-copy, .primary, .invitation),
@@ -504,10 +541,6 @@ footer {
       translate: 0 18px;
     }
   }
-}
-.still :deep([data-scene]),
-.still :deep([data-scene] *) {
-  animation: none !important;
 }
 @media (width < 640px) {
   .bar {

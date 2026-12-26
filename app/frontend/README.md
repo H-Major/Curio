@@ -41,7 +41,9 @@ Mock 模式内置丰富演示与验证场景：
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，切换网页端与移动端预览。[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
-[星空背景](src/components/intro/IntroSky.vue)与[功能演示](src/components/intro/featureMotion.css)共用介绍页的可见性观察器。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。预览工具栏可单独关闭动画。不要把可操作的工作区纳入演示动画。
+[星空背景](src/components/intro/IntroSky.vue)与[功能演示](src/components/intro/featureMotion.css)共用介绍页的可见性观察器。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。预览工具栏的开关不控制这些区域。
+
+预览默认运行[自动演示](src/components/intro/previewTour.ts)。点「关闭动画」后可手动操作，系统开启减少动态效果时直接进入手动预览。扩展示例时复用 [DemoWorkspace](src/components/intro/DemoWorkspace.vue) 的操作和会话数据，为每轮演示创建独立对话，避免改动手动草稿。页尾使用[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
 [提问选项图示](src/components/intro/HarnessShowcase.vue)展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)。
 
