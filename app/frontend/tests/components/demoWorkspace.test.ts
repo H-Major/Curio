@@ -313,13 +313,13 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.findAll('.showcase-row').map((row) => row.attributes('id'))).toEqual([
       'feature-editor',
       'feature-terminal',
+      'feature-branches',
       'feature-voice',
       'feature-directory',
       'feature-run-details',
       'feature-git',
       'feature-materials',
       'feature-users',
-      'feature-branches',
     ]);
     expect(normal.get('#feature-branches').text()).toContain('分支全景图');
     expect(normal.get('#feature-tabs').text()).toContain('平铺列表');

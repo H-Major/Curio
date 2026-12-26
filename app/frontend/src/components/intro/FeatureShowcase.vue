@@ -276,362 +276,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 3. 本地语音输入 -->
-    <article id="feature-voice" class="showcase-row" aria-labelledby="feature-voice-title">
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <Mic :size="15" aria-hidden="true" />
-          本地语音输入
-        </p>
-        <h3 id="feature-voice-title" class="feature-title">一边说，一边看转写结果</h3>
-        <p class="feature-description">
-          服务电脑用 CPU 本地转写，每次最长两分钟。松手后，文字会插入光标处，改好再发。
-        </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
-          在预览中体验语音输入
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div data-scene class="showcase-panel voice-stage" aria-hidden="true">
-        <div class="mb-3 flex justify-center">
-          <span
-            class="rounded-full border border-white/12 bg-white/6 px-3.5 py-1 text-xs text-zinc-300"
-          >
-            松手完成录音，上移取消
-          </span>
-        </div>
-
-        <div class="voice-composer">
-          <p class="dictation px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            <span>帮我检查搜索框的防抖逻辑，</span><span>按回车时直接搜索。</span>
-          </p>
-          <div class="flex items-center gap-2">
-            <span
-              class="grid size-9 shrink-0 place-items-center rounded-full text-[var(--text-primary)]"
-            >
-              <X :size="20" :stroke-width="1.9" />
-            </span>
-            <VoiceInputStatus
-              class="waveform min-w-0 flex-1"
-              phase="recording"
-              :seconds="6"
-              :levels="sampleLevels"
-              :slipping="false"
-            />
-            <span
-              class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
-            >
-              <Square :size="13" fill="currentColor" />
-            </span>
-          </div>
-        </div>
-      </div>
-    </article>
-
-    <!-- 4. 在本机目录中工作 -->
-    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <FolderCode :size="15" aria-hidden="true" />
-          在本机目录中工作
-        </p>
-        <h3 id="feature-directory-title" class="feature-title">直接打开本机项目</h3>
-        <p class="feature-description">
-          管理员选好工作目录，Agent 就能使用本机的开发环境。无需上传或复制仓库。
-        </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
-          在预览中查看开发项目
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div data-scene class="showcase-panel directory-stage" aria-hidden="true">
-        <div class="directory-card">
-          <div
-            class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5"
-          >
-            <div>
-              <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
-              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
-            </div>
-            <X :size="14" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
-          </div>
-
-          <div class="space-y-2 p-3">
-            <div class="flex items-center gap-1 text-[var(--text-secondary)]">
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <ArrowUp :size="13" />
-              </span>
-              <span
-                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
-              >
-                /home/dev/projects
-              </span>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <ArrowRight :size="13" />
-              </span>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <FolderPlus :size="13" />
-              </span>
-            </div>
-
-            <ul class="space-y-0.5 text-xs">
-              <li
-                v-for="dir in sampleDirectories"
-                :key="dir.name"
-                class="flex items-center gap-2 rounded-md px-2 py-1.5"
-                :class="
-                  dir.active
-                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)]'
-                "
-              >
-                <Folder
-                  :size="14"
-                  class="shrink-0"
-                  :class="
-                    dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
-                  "
-                />
-                <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
-                <Check v-if="dir.active" :size="13" class="shrink-0 text-[var(--accent-primary)]" />
-              </li>
-            </ul>
-          </div>
-
-          <div
-            class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]"
-          >
-            <span
-              class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]"
-            >
-              取消
-            </span>
-            <span
-              class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 font-medium text-[var(--accent-primary-foreground)]"
-            >
-              <Check :size="11" />选择此目录
-            </span>
-          </div>
-        </div>
-
-        <div class="directory-path mt-2.5 flex items-center justify-center">
-          <span
-            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
-          >
-            <FolderCode :size="12" class="shrink-0 text-[var(--accent-primary)]" />
-            <span class="truncate">~/projects/search-ui</span>
-          </span>
-        </div>
-      </div>
-    </article>
-
-    <!-- 5. 执行详情（真实问答页样式） -->
-    <article
-      id="feature-run-details"
-      class="showcase-row"
-      aria-labelledby="feature-run-details-title"
-    >
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <SquareTerminal :size="15" :stroke-width="1.75" aria-hidden="true" />
-          执行详情
-        </p>
-        <h3 id="feature-run-details-title" class="feature-title">随时查看 Agent 的执行过程</h3>
-        <p class="feature-description">
-          展开「执行详情」查看改了哪些文件、跑了哪些命令。需要你做选择时，直接在回答下方点选。
-        </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
-          在预览中查看开发项目
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div data-scene class="showcase-panel qa-stage" aria-hidden="true">
-        <div
-          class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs"
-        >
-          <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
-          <span
-            class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]"
-          >
-            <FolderCode :size="12" class="shrink-0" />
-            search-ui
-          </span>
-        </div>
-
-        <div class="p-4 text-[13px] leading-relaxed">
-          <p class="qa-question">运行搜索框单测并修复竞态失败</p>
-
-          <p class="text-[var(--text-primary)]">
-            已为请求加上递增序号并在清空时中止旧请求，改动集中在
-            <code class="qa-code">src/search.ts</code>，单测现已通过。
-          </p>
-
-          <div class="mt-3 text-xs">
-            <div
-              class="flex flex-wrap items-center gap-1.5 py-1 text-[var(--text-primary)] max-[370px]:gap-1 max-[370px]:text-[11px]"
-            >
-              <SquareTerminal
-                :size="15"
-                :stroke-width="1.75"
-                aria-hidden="true"
-                class="shrink-0 text-[var(--run-details-icon)]"
-              />
-              <span>已完成 4 步 · 修改 1 个文件</span>
-              <span class="font-mono text-[11px] text-[var(--status-success)]">+8</span>
-              <span class="font-mono text-[11px] text-[var(--status-danger)]">-2</span>
-              <span
-                class="text-[11px] whitespace-nowrap text-[var(--text-muted)] max-[370px]:hidden"
-                >· 4.2s</span
-              >
-              <ChevronDown
-                :size="14"
-                :stroke-width="1.75"
-                aria-hidden="true"
-                class="shrink-0 text-[var(--text-secondary)]"
-              />
-            </div>
-            <div
-              class="run-log mt-1 space-y-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
-            >
-              <div class="flex items-center justify-between text-[var(--text-muted)]">
-                <span>Codex · search-ui</span>
-                <span>执行详情</span>
-              </div>
-              <div class="rounded-md px-1.5 py-0.5 text-[var(--text-secondary)]">
-                ▸ 已探索：读取 2 项 · 搜索 1 次
-              </div>
-              <div class="flex items-center justify-between rounded-md px-1.5 py-0.5">
-                <span class="font-mono text-[var(--text-primary)]">修改 src/search.ts</span>
-                <span class="font-mono">
-                  <span class="text-[var(--status-success)]">+8</span>
-                  <span class="ml-1 text-[var(--status-danger)]">-2</span>
-                </span>
-              </div>
-              <div class="rounded-md bg-[var(--bg-surface)] px-2 py-1.5 font-mono leading-relaxed">
-                <div class="text-[var(--text-primary)]">$ pnpm test search</div>
-                <div class="text-[var(--status-success)]">
-                  ✓ tests/search.test.ts (2 tests) 14ms
-                </div>
-              </div>
-            </div>
-            <div
-              class="run-choice mt-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
-            >
-              <p class="font-medium text-[var(--text-primary)]">
-                是否同步补充按回车立即搜索的用例？
-              </p>
-              <div class="mt-2 flex flex-wrap gap-2">
-                <span
-                  class="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[var(--accent-primary-foreground)]"
-                >
-                  补充并复测
-                </span>
-                <span
-                  class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]"
-                >
-                  保持现状
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-3 flex items-center gap-3.5 text-[var(--text-secondary)]">
-            <Copy :size="14" />
-            <GitBranchPlus :size="14" />
-            <Ellipsis :size="15" />
-          </div>
-        </div>
-      </div>
-    </article>
-
-    <!-- 6. Git 工作树与差异 -->
-    <article id="feature-git" class="showcase-row" aria-labelledby="feature-git-title">
-      <div class="showcase-copy">
-        <p class="eyebrow"><GitBranch :size="15" aria-hidden="true" />Git</p>
-        <h3 id="feature-git-title" class="feature-title">切换工作树，逐行看差异</h3>
-        <p class="feature-description">
-          为不同分支创建独立工作树，随时切换。点开改过的文件，逐行对比代码增删。
-        </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'git')">
-          在预览中查看 Git 差异
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-      <div data-scene class="showcase-panel git-stage p-3 text-xs sm:p-5" aria-hidden="true">
-        <DemoGitPanel work-dir="~/projects/search-ui" />
-      </div>
-    </article>
-
-    <!-- 7. 上传文件与会话资料 -->
-    <article
-      id="feature-materials"
-      class="showcase-row wide"
-      aria-labelledby="feature-materials-title"
-    >
-      <div class="showcase-copy">
-        <p class="eyebrow"><Upload :size="15" aria-hidden="true" />上传文件 / 资料</p>
-        <h3 id="feature-materials-title" class="feature-title">上传一次，追问时接着用</h3>
-        <p class="feature-description">
-          拖入文档或粘贴截图，随问题一起发送。在<span class="whitespace-nowrap">「资料」</span>里找到附件和回答生成的文件，加上星标，下一问就会优先参考。
-        </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'materials')">
-          在预览中查看会话资料
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-      <MaterialsShowcase class="showcase-panel" />
-    </article>
-
-    <!-- 8. 多用户模式 -->
-    <article id="feature-users" class="showcase-row wide" aria-labelledby="feature-users-title">
-      <div class="showcase-copy">
-        <p class="eyebrow"><Users :size="15" aria-hidden="true" />用户管理</p>
-        <h3 id="feature-users-title" class="feature-title">多用户模式</h3>
-        <p class="feature-description">
-          管理员生成邀请码，普通用户凭码注册。每个人都有独立的工作区、对话和模型连接。
-        </p>
-      </div>
-      <div data-scene class="showcase-panel users-stage p-4 text-sm sm:p-6" aria-hidden="true">
-        <div class="mb-4 flex items-center justify-between gap-2">
-          <span class="flex items-center gap-2 font-semibold"><Users :size="17" />用户管理</span>
-          <span
-            class="flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-medium text-[var(--accent-primary-foreground)]"
-          >
-            <Plus :size="14" />生成邀请码
-          </span>
-        </div>
-        <ul class="divide-y divide-[var(--border-default)] rounded-xl bg-[var(--bg-surface)] px-3">
-          <li
-            v-for="(user, index) in [
-              { name: '林悦', role: '管理员', icon: ShieldCheck },
-              { name: '陈晓', role: '普通用户', icon: UserRound },
-              { name: '周宁', role: '普通用户', icon: UserRound },
-            ]"
-            :key="user.name"
-            :style="{ '--step': index }"
-            class="flex items-center gap-3 py-3"
-          >
-            <span
-              class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
-            >
-              <component :is="user.icon" :size="17" />
-            </span>
-            <span>
-              {{ user.name }}
-              <span class="block text-xs text-[var(--text-secondary)]">{{ user.role }}</span>
-            </span>
-            <span class="ml-auto flex items-center gap-1.5 text-xs text-[var(--status-success)]">
-              <span class="size-1.5 rounded-full bg-current" />已启用
-            </span>
-          </li>
-        </ul>
-      </div>
-    </article>
-
-    <!-- 9. 分支全景图与会话排列 -->
+    <!-- 3. 分支全景图与会话排列 -->
     <article id="feature-branches" class="showcase-row branches" aria-labelledby="branches-title">
       <div class="col-span-full">
         <h3 id="branches-title" class="eyebrow">
@@ -799,6 +444,361 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           在预览中切换树形排列
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
+      </div>
+    </article>
+
+    <!-- 4. 本地语音输入 -->
+    <article id="feature-voice" class="showcase-row" aria-labelledby="feature-voice-title">
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <Mic :size="15" aria-hidden="true" />
+          本地语音输入
+        </p>
+        <h3 id="feature-voice-title" class="feature-title">一边说，一边看转写结果</h3>
+        <p class="feature-description">
+          服务电脑用 CPU 本地转写，每次最长两分钟。松手后，文字会插入光标处，改好再发。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
+          在预览中体验语音输入
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div data-scene class="showcase-panel voice-stage" aria-hidden="true">
+        <div class="mb-3 flex justify-center">
+          <span
+            class="rounded-full border border-white/12 bg-white/6 px-3.5 py-1 text-xs text-zinc-300"
+          >
+            松手完成录音，上移取消
+          </span>
+        </div>
+
+        <div class="voice-composer">
+          <p class="dictation px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+            <span>帮我检查搜索框的防抖逻辑，</span><span>按回车时直接搜索。</span>
+          </p>
+          <div class="flex items-center gap-2">
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-full text-[var(--text-primary)]"
+            >
+              <X :size="20" :stroke-width="1.9" />
+            </span>
+            <VoiceInputStatus
+              class="waveform min-w-0 flex-1"
+              phase="recording"
+              :seconds="6"
+              :levels="sampleLevels"
+              :slipping="false"
+            />
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
+            >
+              <Square :size="13" fill="currentColor" />
+            </span>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 5. 在本机目录中工作 -->
+    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <FolderCode :size="15" aria-hidden="true" />
+          在本机目录中工作
+        </p>
+        <h3 id="feature-directory-title" class="feature-title">直接打开本机项目</h3>
+        <p class="feature-description">
+          管理员选好工作目录，Agent 就能使用本机的开发环境。无需上传或复制仓库。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
+          在预览中查看开发项目
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div data-scene class="showcase-panel directory-stage" aria-hidden="true">
+        <div class="directory-card">
+          <div
+            class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5"
+          >
+            <div>
+              <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
+              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
+            </div>
+            <X :size="14" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+          </div>
+
+          <div class="space-y-2 p-3">
+            <div class="flex items-center gap-1 text-[var(--text-secondary)]">
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <ArrowUp :size="13" />
+              </span>
+              <span
+                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
+              >
+                /home/dev/projects
+              </span>
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <ArrowRight :size="13" />
+              </span>
+              <span class="grid size-6 shrink-0 place-items-center rounded-md">
+                <FolderPlus :size="13" />
+              </span>
+            </div>
+
+            <ul class="space-y-0.5 text-xs">
+              <li
+                v-for="dir in sampleDirectories"
+                :key="dir.name"
+                class="flex items-center gap-2 rounded-md px-2 py-1.5"
+                :class="
+                  dir.active
+                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)]'
+                "
+              >
+                <Folder
+                  :size="14"
+                  class="shrink-0"
+                  :class="
+                    dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+                  "
+                />
+                <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
+                <Check v-if="dir.active" :size="13" class="shrink-0 text-[var(--accent-primary)]" />
+              </li>
+            </ul>
+          </div>
+
+          <div
+            class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]"
+          >
+            <span
+              class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]"
+            >
+              取消
+            </span>
+            <span
+              class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 font-medium text-[var(--accent-primary-foreground)]"
+            >
+              <Check :size="11" />选择此目录
+            </span>
+          </div>
+        </div>
+
+        <div class="directory-path mt-2.5 flex items-center justify-center">
+          <span
+            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
+          >
+            <FolderCode :size="12" class="shrink-0 text-[var(--accent-primary)]" />
+            <span class="truncate">~/projects/search-ui</span>
+          </span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 6. 执行详情（真实问答页样式） -->
+    <article
+      id="feature-run-details"
+      class="showcase-row"
+      aria-labelledby="feature-run-details-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <SquareTerminal :size="15" :stroke-width="1.75" aria-hidden="true" />
+          执行详情
+        </p>
+        <h3 id="feature-run-details-title" class="feature-title">随时查看 Agent 的执行过程</h3>
+        <p class="feature-description">
+          展开「执行详情」查看改了哪些文件、跑了哪些命令。需要你做选择时，直接在回答下方点选。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
+          在预览中查看开发项目
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div data-scene class="showcase-panel qa-stage" aria-hidden="true">
+        <div
+          class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs"
+        >
+          <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
+          <span
+            class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]"
+          >
+            <FolderCode :size="12" class="shrink-0" />
+            search-ui
+          </span>
+        </div>
+
+        <div class="p-4 text-[13px] leading-relaxed">
+          <p class="qa-question">运行搜索框单测并修复竞态失败</p>
+
+          <p class="text-[var(--text-primary)]">
+            已为请求加上递增序号并在清空时中止旧请求，改动集中在
+            <code class="qa-code">src/search.ts</code>，单测现已通过。
+          </p>
+
+          <div class="mt-3 text-xs">
+            <div
+              class="flex flex-wrap items-center gap-1.5 py-1 text-[var(--text-primary)] max-[370px]:gap-1 max-[370px]:text-[11px]"
+            >
+              <SquareTerminal
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+                class="shrink-0 text-[var(--run-details-icon)]"
+              />
+              <span>已完成 4 步 · 修改 1 个文件</span>
+              <span class="font-mono text-[11px] text-[var(--status-success)]">+8</span>
+              <span class="font-mono text-[11px] text-[var(--status-danger)]">-2</span>
+              <span
+                class="text-[11px] whitespace-nowrap text-[var(--text-muted)] max-[370px]:hidden"
+                >· 4.2s</span
+              >
+              <ChevronDown
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+                class="shrink-0 text-[var(--text-secondary)]"
+              />
+            </div>
+            <div
+              class="run-log mt-1 space-y-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
+            >
+              <div class="flex items-center justify-between text-[var(--text-muted)]">
+                <span>Codex · search-ui</span>
+                <span>执行详情</span>
+              </div>
+              <div class="rounded-md px-1.5 py-0.5 text-[var(--text-secondary)]">
+                ▸ 已探索：读取 2 项 · 搜索 1 次
+              </div>
+              <div class="flex items-center justify-between rounded-md px-1.5 py-0.5">
+                <span class="font-mono text-[var(--text-primary)]">修改 src/search.ts</span>
+                <span class="font-mono">
+                  <span class="text-[var(--status-success)]">+8</span>
+                  <span class="ml-1 text-[var(--status-danger)]">-2</span>
+                </span>
+              </div>
+              <div class="rounded-md bg-[var(--bg-surface)] px-2 py-1.5 font-mono leading-relaxed">
+                <div class="text-[var(--text-primary)]">$ pnpm test search</div>
+                <div class="text-[var(--status-success)]">
+                  ✓ tests/search.test.ts (2 tests) 14ms
+                </div>
+              </div>
+            </div>
+            <div
+              class="run-choice mt-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+            >
+              <p class="font-medium text-[var(--text-primary)]">
+                是否同步补充按回车立即搜索的用例？
+              </p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <span
+                  class="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[var(--accent-primary-foreground)]"
+                >
+                  补充并复测
+                </span>
+                <span
+                  class="rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[var(--text-secondary)]"
+                >
+                  保持现状
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-3 flex items-center gap-3.5 text-[var(--text-secondary)]">
+            <Copy :size="14" />
+            <GitBranchPlus :size="14" />
+            <Ellipsis :size="15" />
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 7. Git 工作树与差异 -->
+    <article id="feature-git" class="showcase-row" aria-labelledby="feature-git-title">
+      <div class="showcase-copy">
+        <p class="eyebrow"><GitBranch :size="15" aria-hidden="true" />Git</p>
+        <h3 id="feature-git-title" class="feature-title">切换工作树，逐行看差异</h3>
+        <p class="feature-description">
+          为不同分支创建独立工作树，随时切换。点开改过的文件，逐行对比代码增删。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'git')">
+          在预览中查看 Git 差异
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+      <div data-scene class="showcase-panel git-stage p-3 text-xs sm:p-5" aria-hidden="true">
+        <DemoGitPanel work-dir="~/projects/search-ui" />
+      </div>
+    </article>
+
+    <!-- 8. 上传文件与会话资料 -->
+    <article
+      id="feature-materials"
+      class="showcase-row wide"
+      aria-labelledby="feature-materials-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow"><Upload :size="15" aria-hidden="true" />上传文件 / 资料</p>
+        <h3 id="feature-materials-title" class="feature-title">上传一次，追问时接着用</h3>
+        <p class="feature-description">
+          拖入文档或粘贴截图，随问题一起发送。在<span class="whitespace-nowrap">「资料」</span>里找到附件和回答生成的文件，加上星标，下一问就会优先参考。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'materials')">
+          在预览中查看会话资料
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+      <MaterialsShowcase class="showcase-panel" />
+    </article>
+
+    <!-- 9. 多用户模式 -->
+    <article id="feature-users" class="showcase-row wide" aria-labelledby="feature-users-title">
+      <div class="showcase-copy">
+        <p class="eyebrow"><Users :size="15" aria-hidden="true" />用户管理</p>
+        <h3 id="feature-users-title" class="feature-title">多用户模式</h3>
+        <p class="feature-description">
+          管理员生成邀请码，普通用户凭码注册。每个人都有独立的工作区、对话和模型连接。
+        </p>
+      </div>
+      <div data-scene class="showcase-panel users-stage p-4 text-sm sm:p-6" aria-hidden="true">
+        <div class="mb-4 flex items-center justify-between gap-2">
+          <span class="flex items-center gap-2 font-semibold"><Users :size="17" />用户管理</span>
+          <span
+            class="flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-medium text-[var(--accent-primary-foreground)]"
+          >
+            <Plus :size="14" />生成邀请码
+          </span>
+        </div>
+        <ul class="divide-y divide-[var(--border-default)] rounded-xl bg-[var(--bg-surface)] px-3">
+          <li
+            v-for="(user, index) in [
+              { name: '林悦', role: '管理员', icon: ShieldCheck },
+              { name: '陈晓', role: '普通用户', icon: UserRound },
+              { name: '周宁', role: '普通用户', icon: UserRound },
+            ]"
+            :key="user.name"
+            :style="{ '--step': index }"
+            class="flex items-center gap-3 py-3"
+          >
+            <span
+              class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+            >
+              <component :is="user.icon" :size="17" />
+            </span>
+            <span>
+              {{ user.name }}
+              <span class="block text-xs text-[var(--text-secondary)]">{{ user.role }}</span>
+            </span>
+            <span class="ml-auto flex items-center gap-1.5 text-xs text-[var(--status-success)]">
+              <span class="size-1.5 rounded-full bg-current" />已启用
+            </span>
+          </li>
+        </ul>
       </div>
     </article>
   </div>
