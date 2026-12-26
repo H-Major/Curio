@@ -5,6 +5,12 @@ from .quota import quota_group
 from .releases import SOURCE
 
 
+def installations():
+    from antigravity_cli.programs import installed
+
+    return installed()
+
+
 def driver():
     from isolation import antigravity
 
@@ -49,6 +55,7 @@ SPEC = HarnessSpec(
         "antigravity",
         (Component("antigravity"),),
         binary_name="agy",
+        installations=installations,
         probe=probe,
         environment=frozenset({"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"}),
     ),

@@ -55,6 +55,10 @@ class Registry:
                 or not callable(spec.selection)
                 or (spec.program.probe is not None and not callable(spec.program.probe))
                 or (
+                    spec.program.installations is not None
+                    and not callable(spec.program.installations)
+                )
+                or (
                     spec.program.desktop is not None
                     and not (
                         callable(spec.program.desktop.locations)

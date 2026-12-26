@@ -97,6 +97,7 @@ class Listing(Contract):
 
 
 class DirectoryPage(Listing):
+    drives: list[str] = Field(default_factory=list)
     path: str
     environment: str
     parent: str

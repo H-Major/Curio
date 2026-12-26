@@ -12,6 +12,7 @@ from pathlib import Path
 
 from db import require
 from private_files import is_link
+from windows_files import io_path
 
 from . import projection
 
@@ -36,6 +37,7 @@ def indirect(path: Path) -> bool:
 
 
 def regular(path: Path):
+    path = io_path(path)
     info = path.lstat()
     require(
         stat.S_ISREG(info.st_mode)
@@ -72,6 +74,7 @@ def stamp(info):
 
 
 def checked_parent(path: Path, *, managed: bool):
+    path = io_path(path)
     info = path.lstat()
     require(stat.S_ISDIR(info.st_mode) and not is_link(path), INVALID, 422)
     if os.name == "nt" and managed:
@@ -158,6 +161,7 @@ def write_copy(handles, source, target, executable, expected):
     info = regular(source)
     require(expected is None or stamp(info) == expected, "PROGRAM_CHANGED")
     expected = stamp(info)
+    target = io_path(target)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with read_file(source, expected) as stream:
         out = handles.enter_context(target.open("xb"))
@@ -181,7 +185,7 @@ def copied(source: Path, target: Path, executable=True, *, expected=None):
         fd = write_copy(handles, source, target, executable, expected)
         os.fsync(fd)
     if os.name != "posix":
-        target.chmod(0o500 if executable else 0o400)
+        io_path(target).chmod(0o500 if executable else 0o400)
 
 
 def batch_limit():

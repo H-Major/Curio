@@ -27,8 +27,14 @@ def execute(msg):
     if msg["method"] == "tools/list":
         return {"tools": [TOOL]}
     if msg["method"] == "tools/call" and msg["params"]["name"] == TOOL["name"]:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            client.connect(os.environ["CURIO_TASK_SOCKET"])
+        with socket.socket(
+            socket.AF_INET if os.name == "nt" else socket.AF_UNIX
+        ) as client:
+            if os.name == "nt":
+                client.connect(("127.0.0.1", int(os.environ["CURIO_TASK_PORT"])))
+                client.sendall(os.environ["CURIO_TASK_GRANT"].encode())
+            else:
+                client.connect(os.environ["CURIO_TASK_SOCKET"])
             client.sendall(json.dumps(msg["params"]["arguments"]).encode() + b"\n")
             result = client.recv(256).decode()
         return {

@@ -366,3 +366,13 @@ async def test_trace_read_events_versioning_and_persisted_expired_summary():
     assert expired["summary"]["total_steps"] == 1
     assert expired["summary"]["files"] == [{"path": "src/main.ts", "additions": 1, "deletions": 0, "created": False}]
     assert expired["meta"]["model"] == "gpt-5"
+
+
+def test_windows_tool_locations_use_project_relative_paths():
+    from development.trace import relative_path, relativize_title
+
+    cwd = r"D:\项目 A"
+    assert TraceCollector(cwd=cwd).meta["directory"] == "项目 A"
+    assert relative_path("d:/项目 A/src/file", cwd) == "src/file"
+    assert relative_path("D:/项目 AB/file", cwd) == "D:/项目 AB/file"
+    assert relativize_title(r"Read D:\项目 A\file", cwd) == "Read file"

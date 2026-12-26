@@ -30,9 +30,22 @@ def checked(path: Path):
         raise ValueError("Expected a local path")
 
 
+def extended(path: Path) -> Path:
+    """Internal Win32 spelling only, never an input accepted by checked()."""
+    checked(path)
+    return Path("\\\\?\\" + str(path))
+
+
+def io_path(path: Path) -> Path:
+    # Account for surrogate pairs and the legacy directory creation limit.
+    if os.name == "nt" and len(str(path).encode("utf-16-le")) >= 2 * 240:
+        return extended(path)
+    return path
+
+
 def installed_apps(name: str):
     """Read only the named installation from the standard uninstall registers."""
-    import winreg
+    winreg = import_module("winreg")
 
     def value(key, field):
         with suppress(OSError):
@@ -65,7 +78,7 @@ def _pin(stack, path, directory):
     # Pin every parent against rename/replacement. Deny writers on the leaf.
     flags = 0x00200000 | (0x02000000 if directory else 0)
     handle = api.CreateFile(
-        str(path),
+        str(io_path(path)),
         0x80 if directory else api.GENERIC_READ,
         api.FILE_SHARE_READ | (api.FILE_SHARE_WRITE if directory else 0),
         None,
@@ -136,3 +149,14 @@ def publish(temp: Path, path: Path):
             api.MoveFileEx(str(temp), str(path), 0x1 | 0x8)
         except import_module("pywintypes").error as exc:
             raise OSError("Cannot commit Windows file") from exc
+
+
+def current_sid():
+    api = import_module("win32api")
+    security = import_module("win32security")
+    token = security.OpenProcessToken(api.GetCurrentProcess(), 8)  # TOKEN_QUERY
+    try:
+        sid = security.GetTokenInformation(token, security.TokenUser)[0]
+        return security.ConvertSidToStringSid(sid)
+    finally:
+        token.Close()

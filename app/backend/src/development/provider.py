@@ -349,7 +349,10 @@ class Developer:
                         key="omitted",
                     )
                     trace.write(OMITTED)
-                mcp = [p.broker.mcp_server_config(entry.token)] if entry.token else []
+                mcp = []
+                if entry.token:
+                    reader = host.backend().attachments(p.broker, entry.token, check)
+                    mcp.append(await stack.enter_async_context(reader))
                 background = await stack.enter_async_context(
                     bridge(
                         hub, trace, ticket.run, directory, root, check, launch.delegated

@@ -31,9 +31,14 @@ class Backend(Protocol):
     async def terminal(
         self, directory, command, cols, rows, output: Callable[[bytes], None]
     ) -> Terminal: ...
+    def attachments(self, broker, token, check) -> AbstractAsyncContextManager[dict]: ...
     def background(
         self, root, handle, delegated
     ) -> AbstractAsyncContextManager[dict]: ...
+
+
+# Windows development has its own release decision (WIN-19 and WIN-20).
+WINDOWS_RELEASED = False
 
 
 def backend() -> Backend:
@@ -41,6 +46,13 @@ def backend() -> Backend:
         from . import linux
 
         return linux
+    if sys.platform == "win32" and WINDOWS_RELEASED:
+        from isolation.platforms.windows.host import machine
+
+        from . import windows
+
+        if machine():
+            return windows
     raise Fault("DEVELOPMENT_PLATFORM", 503)
 
 

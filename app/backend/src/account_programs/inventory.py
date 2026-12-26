@@ -324,6 +324,9 @@ def locations(h):
             except IGNORED:
                 continue
         yield key, entry
+    if spec.program.installations:
+        for entry in spec.program.installations():
+            yield spec.program.entry, entry
     if desktop:
         for entry in aliases:
             yield spec.program.entry, entry
@@ -422,10 +425,11 @@ def discard_import(folder: Path):
     # Imported Windows binaries are read-only. Retry removal only for verified
     # private files, never by changing attributes on an external installation.
     if os.name == "nt":
+        from windows_files import extended
         from workspaces.paths import remove_tree
 
         with suppress(*IGNORED):
-            remove_tree(folder)
+            remove_tree(extended(folder))
     else:
         shutil.rmtree(folder, ignore_errors=True)
 

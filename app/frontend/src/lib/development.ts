@@ -12,7 +12,17 @@ export interface Listing {
   entries: Entry[];
   next_offset: number | null;
 }
+export function directoryKey(path: string) {
+  // Only normalize drive paths. A backslash can be part of a Unix filename.
+  if (!/^[a-z]:[\\/]/i.test(path)) return path;
+  return path.replaceAll('\\', '/').replace(/\/$/, '').toLowerCase();
+}
+export function childDirectory(parent: string, name: string) {
+  const separator = /^[a-z]:\\/i.test(parent) ? '\\' : '/';
+  return parent + (parent.endsWith(separator) ? '' : separator) + name;
+}
 export interface DirectoryPage extends Listing {
+  drives?: string[];
   path: string;
   parent: string;
   environment: string;

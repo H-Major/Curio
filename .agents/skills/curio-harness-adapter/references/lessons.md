@@ -4,6 +4,8 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| Windows 上 agy 看似未登录 | 在本地磁盘目录用同一 exe 执行 `login --status`，分开确认宿主 Google OAuth、受管凭据文件和 Gemini Key。不要从 WSL 共享路径的单次结果推断宿主登录状态 | [实测差异](../../../../docs/技术验证/Antigravity接入验证.md#windows-独立-cli) |
+| Codex 目录返回 200 但没有模型 | 分开计时远端目录和本地 `debug models --bundled`。后者在 Windows 首次暂存可能超过 8 秒。若固定 API 官方域名在 CONNECT 后握手失败，另核对同一代理的备用解析，不能重放推理 | [探测预算](../../../../app/backend/src/isolation/codex/capabilities.py)和[代理条件](../../../../app/backend/src/isolation/README.md#codex-订阅的备用解析) |
 | 手填路径能找到程序，账号版自动检测却没有桌面候选 | 隐藏终端 CLI，从服务账号执行 `inventory.locations` 并逐个解析。核对 Store 实装磁盘、OpenCode 根目录与 resources，以及 dsh 的归档和外置依赖。WSL2 不应发现 Windows 文件 | [桌面端入口](installation.md#桌面端内置-cli)与[实测证据](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md) |
 | Windows dsh 桌面端版本可读，建会或提问失败 | 分开检查 ACP 初始化、建会、扩展 ready 及模拟问答。ENOENT 核对归档外的原生组件，根目录 EPERM 核对 AC-47 受管环境与私有会话路径，不扩大系统盘访问 | [固定文件集](../../../../app/backend/src/account_programs/dsh_electron.py)与[联合验证](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md#验证) |
 | Windows 验收进程已就绪但连接超时或报 10038 | 从虚拟环境启动，核对父进程持有的 PID 与执行解释器的 PID。转发进程不能替真实子进程导入套接字 | [Supervisor](../../../../app/backend/src/isolation/platforms/windows/supervisor.py)直接启动基础解释器并保留虚拟环境，用[签发中断用例](../../../../app/backend/tests/test_isolation_windows.py)复核 |

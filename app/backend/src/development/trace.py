@@ -6,7 +6,7 @@ import difflib
 import os
 import re
 import time
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 MAX_STEPS = 200
@@ -38,6 +38,10 @@ def normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def directory_name(cwd: str) -> str:
+    return (PureWindowsPath(cwd) if re.match(r"^[a-zA-Z]:[\\/]", cwd) else PurePosixPath(cwd)).name
+
+
 def relative_path(raw: str | None, cwd: str) -> str:
     if not raw or not isinstance(raw, str):
         return ""
@@ -46,6 +50,9 @@ def relative_path(raw: str | None, cwd: str) -> str:
         return ""
     if not cwd:
         return value
+    if re.match(r"^[a-zA-Z]:[\\/]", cwd):
+        path = PureWindowsPath(value)
+        return path.relative_to(cwd).as_posix() if path.is_relative_to(cwd) else value
     norm_cwd = cwd.rstrip("/") or "/"
     if value == norm_cwd:
         return "."
@@ -58,6 +65,8 @@ def relative_path(raw: str | None, cwd: str) -> str:
 def is_cwd_path(raw: str | None, cwd: str) -> bool:
     if not raw or not cwd:
         return False
+    if re.match(r"^[a-zA-Z]:[\\/]", cwd):
+        return PureWindowsPath(raw) == PureWindowsPath(cwd)
     return raw.rstrip("/") == cwd.rstrip("/")
 
 
@@ -246,6 +255,9 @@ def parse_apply_patch(patch_text: str, cwd: str) -> list[dict[str, Any]]:
 def relativize_title(title: str, cwd: str) -> str:
     if not title or not cwd:
         return title
+    if re.match(r"^[a-zA-Z]:[\\/]", cwd):
+        path = PureWindowsPath(cwd)
+        return title.replace(str(path).rstrip("\\") + "\\", "").replace(path.as_posix().rstrip("/") + "/", "")
     norm_cwd = cwd.rstrip("/")
     if not norm_cwd or norm_cwd == "/":
         return title
@@ -347,7 +359,7 @@ class TraceCollector:
         self.meta: dict[str, Any] = {
             "harness": harness or "",
             "path": cwd or "",
-            "directory": PurePosixPath(cwd).name if cwd else "",
+            "directory": directory_name(cwd) if cwd else "",
             "model": None,
             "duration_ms": None,
         }
@@ -371,7 +383,7 @@ class TraceCollector:
         if cwd and self.cwd != cwd:
             self.cwd = cwd
             self.meta["path"] = cwd
-            self.meta["directory"] = PurePosixPath(cwd).name or os.path.basename(cwd.rstrip("/")) or cwd
+            self.meta["directory"] = directory_name(cwd) or os.path.basename(cwd.rstrip("/")) or cwd
             changed = True
         if adapter is not None:
             self.adapter = adapter
@@ -768,7 +780,7 @@ def expired_snapshot(saved_dev: dict[str, Any]) -> dict[str, Any]:
     path = saved_dev.get("path") or ""
     persisted_raw = saved_dev.get("summary")
     persisted: dict[str, Any] = persisted_raw if isinstance(persisted_raw, dict) else {}
-    directory = PurePosixPath(path).name if path else str(persisted.get("directory") or "")
+    directory = directory_name(path) if path else str(persisted.get("directory") or "")
     model = persisted.get("model") or saved_dev.get("native_model")
     harness = str(persisted.get("harness") or "")
     duration_ms = persisted.get("duration_ms")

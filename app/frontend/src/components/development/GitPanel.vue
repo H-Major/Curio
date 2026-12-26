@@ -22,7 +22,7 @@ import { interruptedRead } from '@/lib/readRecovery';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
-import { files, problem, type Notice, type Repository } from '@/lib/development';
+import { directoryKey, files, problem, type Notice, type Repository } from '@/lib/development';
 
 const props = defineProps<{ project: Project; dirty: boolean }>();
 const emit = defineEmits<{ worktree: [path: string] }>();
@@ -40,10 +40,12 @@ const upstreamLabel = computed(() => {
 const currentTree = computed(() => {
   const path = props.project.development?.path;
   if (!path || !repo.value) return;
+  const key = directoryKey(path);
   let current: Repository['worktrees'][number] | undefined;
   for (const tree of repo.value.worktrees) {
-    if (tree.path === path) return tree;
-    if (path.startsWith(tree.path + '/') && tree.path.length > (current?.path.length ?? 0))
+    const root = directoryKey(tree.path);
+    if (root === key) return tree;
+    if (key.startsWith(root + '/') && tree.path.length > (current?.path.length ?? 0))
       current = tree;
   }
   return current;
@@ -128,7 +130,8 @@ async function load(action: 'status' | 'switch' | 'worktree' = 'status') {
           action === 'switch'
             ? result?.branch === selected
             : result?.worktrees.some(
-                (tree) => tree.path === destination && tree.branch === selected,
+                (tree) =>
+                  directoryKey(tree.path) === directoryKey(destination) && tree.branch === selected,
               );
         if (!confirmed) throw e;
       }
@@ -272,7 +275,10 @@ onActivated(() => {
             </div>
           </div>
           <div
-            v-if="currentTree && currentTree.path !== project.development?.path"
+            v-if="
+              currentTree &&
+              directoryKey(currentTree.path) !== directoryKey(project.development?.path ?? '')
+            "
             class="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
           >
             <span class="min-w-0 flex-1 break-all">工作树根目录 {{ currentTree.path }}</span>

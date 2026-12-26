@@ -112,6 +112,14 @@ async def terminate(proc):
 
 
 @asynccontextmanager
+async def attachments(broker, token, check):
+    check()
+    config = broker.mcp_server_config(token)
+    require(config, "FILE_READER_UNAVAILABLE", 422)
+    yield config
+
+
+@asynccontextmanager
 async def background(root, handle, delegated):
     endpoint = str(Path(root) / "jobs.sock")
     async with await asyncio.start_unix_server(handle, endpoint):

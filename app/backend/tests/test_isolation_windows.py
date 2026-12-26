@@ -458,3 +458,35 @@ def test_windows_job_enforces_process_budget_and_terminates_on_close():
                 group.attach(excess.pid)
             assert active.poll() is None
         active.wait(timeout=5)
+
+
+@native
+def test_installed_agy_is_visible_before_terminal_path_refresh(tmp_path, monkeypatch):
+    from account_programs import inventory
+    from codex_programs import paths
+
+    primary = tmp_path / "bin"
+    monkeypatch.setattr(paths, "search_dirs", lambda: [primary])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    entries = list(inventory.locations("antigravity"))
+    assert entries[0] == ("antigravity", primary / "agy.exe")
+    assert ("antigravity", tmp_path / "agy/bin/agy.exe") in entries
+
+
+@native
+def test_deep_program_snapshot_rechecked_and_removed(tmp_path):
+    from account_programs import host_files, inventory
+    from windows_files import io_path
+
+    source = tmp_path / "source"
+    source.write_bytes(b"private")
+    folder = tmp_path / "disposable"
+    target = folder / ("native-" * 20) / ("module-" * 13) / "part.node"
+    assert len(str(target)) > 260
+    host_files.copied(source, target, False)
+    try:
+        assert inventory.digest(target, snapshot=True) == inventory.digest(source)
+        assert io_path(target).exists()
+    finally:
+        inventory.discard_import(folder)
+    assert not folder.exists()

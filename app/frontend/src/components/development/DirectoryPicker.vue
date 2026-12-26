@@ -3,7 +3,14 @@ import { computed, onMounted, ref } from 'vue';
 import { ArrowUp, ArrowRight, Folder, FolderPlus, Check } from 'lucide-vue-next';
 import Dialog from '@/components/ui/Dialog.vue';
 import Button from '@/components/ui/Button.vue';
-import { browse, createFolder, problem, type DirectoryPage, type Notice } from '@/lib/development';
+import {
+  browse,
+  childDirectory,
+  createFolder,
+  problem,
+  type DirectoryPage,
+  type Notice,
+} from '@/lib/development';
 import { useLatestRead } from '@/composables/useLatestRead';
 import { interruptedRead } from '@/lib/readRecovery';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
@@ -62,7 +69,7 @@ async function mkdir() {
   } catch (e) {
     // The server may have created it before the response was lost. Only read the result.
     if (interruptedRead(e) && !name.includes('/') && name !== '.' && name !== '..') {
-      const child = (parent === '/' ? '' : parent) + '/' + name;
+      const child = childDirectory(parent, name);
       const result = await read((signal) => browse(child, 0, signal)).catch(() => undefined);
       if (result) return show(result);
     }
@@ -123,6 +130,17 @@ onMounted(() => load(path.value));
         <FolderPlus :size="18" :stroke-width="1.75" />
       </button>
     </form>
+    <div v-if="selected?.drives?.length" class="mt-2 flex flex-wrap gap-1">
+      <Button
+        v-for="drive in selected.drives"
+        :key="drive"
+        size="sm"
+        variant="ghost"
+        :disabled="locked"
+        @click="load(drive)"
+        >{{ drive }}</Button
+      >
+    </div>
     <form v-if="folder !== undefined" class="mt-3 flex items-center gap-2" @submit.prevent="mkdir">
       <input
         v-model="folder"
@@ -162,12 +180,13 @@ onMounted(() => load(path.value));
         :key="item.name"
         :disabled="locked"
         class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]"
-        @click="selected && load((selected.path === '/' ? '' : selected.path) + '/' + item.name)"
+        @click="selected && load(childDirectory(selected.path, item.name))"
       >
-        <Folder :size="17" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" /><span
-          class="break-all"
-          >{{ item.name }}</span
-        >
+        <Folder
+          :size="17"
+          :stroke-width="1.75"
+          class="shrink-0 text-[var(--text-secondary)]"
+        /><span class="break-all">{{ item.name }}</span>
       </button>
       <button
         v-if="selected?.next_offset"

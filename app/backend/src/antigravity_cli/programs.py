@@ -50,9 +50,13 @@ class Candidate:
         }
 
 
-def entries():
+def installed():
     if os.name == "nt" and os.getenv("LOCALAPPDATA"):
         yield Path(os.environ["LOCALAPPDATA"]) / "agy" / "bin" / EXE
+
+
+def entries():
+    yield from installed()
     if os.name != "nt":
         yield Path.home() / ".local/bin" / EXE
     for directory in search_dirs():

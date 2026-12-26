@@ -33,6 +33,8 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | DeepSeek Harness | npm 安装使用审核过的程序树和公共 Node。托管 wheel 复用发行包与内置助手。Windows 桌面端使用自带运行时 | 三种布局分别验收。不得把 npm 版的 Node 要求套到 wheel，裸文件不能取得托管包资格 |
 | OpenCode、Antigravity | 按插件识别独立入口和必要协议 | 保留各自的程序探测与服务身份检查，不引入 Codex 配套依赖 |
 
+[Program.installations](../../../app/backend/src/harness_plugins/contracts.py) 可声明同系统安装器的标准位置。终端候选优先，随后检查安装器，再按原规则检查桌面来源。Windows 独立 [agy](../../../app/backend/src/antigravity_cli/programs.py) 使用 `%LOCALAPPDATA%\agy\bin\agy.exe`，安装后即使服务的 PATH 尚未刷新也可发现。候选仍须通过文件与运行资格检查。
+
 ### 桌面端程序来源
 
 [Program.desktop](../../../app/backend/src/harness_plugins/contracts.py) 声明安装位置、内置入口识别和平台签名检查。账号版的[手动检测](../../../app/backend/src/account_programs/inventory.py)和[自动接入](../../../app/backend/src/account_programs/automatic.py)共用来源，按实际入口与内容去重。终端链接若指向桌面包，排在独立 CLI 之后。自动接入逐个试用，前一项通过即停止，不预先读取大型桌面包。每个来源都要通过同系统路径检查、私有副本复核、离线探测与执行资格检查。桌面签名不能代替组合验收。

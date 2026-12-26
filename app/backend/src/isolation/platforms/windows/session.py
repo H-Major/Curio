@@ -13,7 +13,7 @@ from pathlib import Path
 import answer_files
 from db import Fault, finish_io, require
 from sandbox import windows_host
-from windows_files import checked, open_regular, pinned
+from windows_files import checked, io_path, open_regular, pinned
 
 from ..contract import FAILURE, Image
 from . import channel, host
@@ -30,6 +30,7 @@ Set-Location -LiteralPath 'Curio:\'
 
 
 def copy(source, target):
+    target = io_path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     with os.fdopen(open_regular(source), "rb") as src, target.open("xb") as dst:
         shutil.copyfileobj(src, dst)

@@ -6,6 +6,7 @@ from codex_programs import paths, probe
 from db import require
 from harness_versions import metadata as md
 from private_files import is_link
+from windows_files import io_path
 
 from . import dsh_desktop, host_files
 from .host_files import INVALID
@@ -138,9 +139,10 @@ def digest(binary, *, snapshot=False, manifest=None):
             if parent.is_relative_to(binary.parent)
         }
         for folder in folders:
-            for path in folder.iterdir():
+            for member in io_path(folder).iterdir():
+                path = folder / member.name
                 require(
-                    not is_link(path) and (path in expected or path in folders),
+                    not is_link(member) and (path in expected or path in folders),
                     INVALID,
                     422,
                 )

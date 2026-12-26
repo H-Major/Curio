@@ -89,6 +89,8 @@ class Program:
     ca_variable: str | None = None
     development_helper: DevelopmentHelper | None = None
     desktop: Desktop | None = None
+    # Known local installers, after the current terminal's search path.
+    installations: Callable[[], Iterable[Path]] | None = None
 
     @property
     def internal(self) -> tuple[str, ...]:

@@ -389,8 +389,10 @@ async def test_metadata_uses_one_verified_dns_source(monkeypatch, tmp_path, case
         assert len(contacts) == (3 if case == "valid" else 2)
 
 
-@pytest.mark.parametrize("host", ["auth.openai.com", "chatgpt.com"])
-async def test_subscription_replaces_bad_dns_before_http(monkeypatch, tmp_path, host):
+@pytest.mark.parametrize("host", ["auth.openai.com", "chatgpt.com", "api.openai.com"])
+async def test_fixed_codex_origin_replaces_bad_dns_before_http(
+    monkeypatch, tmp_path, host
+):
     wrong = tmp_path / "wrong"
     wrong.mkdir()
     untrusted = certificates(wrong, monkeypatch, ("elsewhere.example.org",))
@@ -400,11 +402,15 @@ async def test_subscription_replaces_bad_dns_before_http(monkeypatch, tmp_path, 
     attempts, sent = [], []
     secret = token().encode()
     origin = "https://" + host
-    monkeypatch.setitem(auth.RESOLVERS, origin, proxy_dns.Resolver(host))
+    resolver = auth.RESOLVERS[origin]
+    monkeypatch.setattr(resolver, "pin", None)
     route = auth.upstream(origin, lambda _: None)
     ctx = context()
     ctx.profile = Profile(
-        alias="local", kind="codex", provider="openai", purpose="oauth"
+        alias="local",
+        kind="codex",
+        provider="openai",
+        purpose="api_key" if origin == auth.API else "oauth",
     )
 
     async def respond(reader, writer):

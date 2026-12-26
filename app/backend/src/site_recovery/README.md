@@ -66,6 +66,8 @@ uv run --frozen --group recovery --project .. python -m site_recovery restore --
 2. 先将维护目标和服务目录都切到新实例。Bash 执行 `export INSTANCE="$TARGET/instance"` 和 `export CURIO_DATA="$INSTANCE"`。PowerShell 执行 `$env:INSTANCE = Join-Path $env:TARGET 'instance'` 和 `$env:CURIO_DATA = $env:INSTANCE`。确认 `CURIO_VAULT_KEY_FILE` 指向新环境独立的主密钥工作副本，使用新的备份文件路径执行[主密钥核验、轮换与旧钥退休](../personal_credentials/README.md#停服维护)，保留与各时点匹配的独立密钥备份。从未初始化过主密钥且无密文的实例可跳过密钥维护。核对本机服务账号、构建、凭据密钥路径、密码字典、证书、主机程序及运行时。不得重启原机复用同一密钥。
 3. 保持外部保护，先仅本机管理员重新登录。确认旧设备、未用码和旧库代次均不能操作。逐项复核程序资格、个人授权、端点和沙箱配置，按需重新授权。确认禁用状态和墓碑仍然有效。公网、普通用户、程序与端点未核清前均保持关闭。实际切换遵守[取消 Basic Auth 前的检查](../../../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)。
 
+Windows 解包使用目标目录旁的短随机暂存路径，以免临时目录额外占用路径长度。仍应选择较短的本地目标路径并先运行 `verify`。如果验证失败，不会发布未完成的副本。
+
 ## 故障处理
 
 | 状况 | 处理 |

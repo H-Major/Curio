@@ -163,10 +163,12 @@ def restore(
     check(not os.path.lexists(target))
     entry = current(ledger, generation)
     site, proof = entry.site, entry.proof.model_dump()
+    # Keep the private Windows staging path as short as the final instance.
+    # A longer temporary name can exceed MAX_PATH even when the target fits.
     with tempfile.TemporaryDirectory(
-        dir=target.parent, prefix=".curio-recovery-"
+        dir=target.parent, prefix="" if os.name == "nt" else ".curio-recovery-"
     ) as tmp:
-        stage = Path(tmp) / "instance"
+        stage = Path(tmp) / ("i" if os.name == "nt" else "instance")
         stage.mkdir(mode=0o700)
         hold = stage / RECOVERY_HOLD
         safe.write(hold, {"v": 1}, new=True)

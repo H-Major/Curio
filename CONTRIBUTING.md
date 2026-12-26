@@ -90,7 +90,7 @@ uv run scripts/check.py --full              # 完整离线回归
 
 需要指定可信 CLI、浏览器环境、真实账号或平台资格的检查仍按各自方案执行，跳过项单独报告。根目录 `tests/` 的浏览器脚本不会由选测命令自动启动。
 
-[Windows 预检](.github/workflows/windows-preflight.yml)在相关拉取请求和手动触发时使用 Windows Server，覆盖文件、授权、回收和包校验。[Windows 11 原生复验](docs/技术验证/Windows原生适配验证方案.md#检查入口)在独立副本配置后运行 `.\scripts\windows\check-native.ps1`。可选 `-Samples` 只读取本地固定样本，不访问真实模型。严禁把托管预检或模拟结果当成实机放行。
+[Windows 预检](.github/workflows/windows-preflight.yml)在相关拉取请求和手动触发时使用 Windows Server，覆盖文件、授权、回收和包校验。[Windows 11 原生复验](docs/技术验证/Windows原生适配验证方案.md#检查入口)在独立副本配置后运行 `.\scripts\windows\check-native.ps1`。传 `-IncludeSite` 可用 Git for Windows 验证临时账号、开发项目和恢复。可选 `-Samples` 使用本地固定样本，再加 `-Desktop` 验证三款实际桌面程序副本。均使用模拟上游。严禁把托管预检或模拟结果当成实机放行。
 
 ### 按需补充检查
 

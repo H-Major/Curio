@@ -179,7 +179,7 @@ async def test_files_git_and_binding(tmp_path):
             subprocess.run, ["git", "add", "code.py"], cwd=root, check=True
         )
         src.write_text("local\n")
-        other = "新 文件[0]\n.txt"
+        other = "新 文件[0].txt" if os.name == "nt" else "新 文件[0]\n.txt"
         (root / other).write_text("new file\n")
         panel = await files("status", panel=True)
         assert panel["branch"] == "main" and not panel["truncated"]
@@ -462,7 +462,7 @@ async def test_native_question_and_approval(tmp_path, monkeypatch):
 
     monkeypatch.setattr(delivery, "session_api", api)
     stub = tmp_path / "opencode"
-    stub.write_text(ACP)
+    stub.write_text(ACP, encoding="utf-8")
     stub.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     async with accounts(tmp_path, members=0) as (admin,):
@@ -818,7 +818,13 @@ async def test_background_tool_runs_in_bound_directory(tmp_path):
         "method": "tools/call",
         "params": {
             "name": "start_background",
-            "arguments": {"command": "printf done > result"},
+            "arguments": {
+                "command": (
+                    "[IO.File]::WriteAllText((Join-Path $pwd result), 'done')"
+                    if os.name == "nt"
+                    else "printf done > result"
+                )
+            },
         },
     }
     try:

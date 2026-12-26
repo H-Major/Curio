@@ -4,7 +4,7 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 ## 本次实现
 
-[平台选择](../../../app/backend/src/isolation/platforms/__init__.py)中的 `WINDOWS_RELEASED` 保持关闭。只有测试在本进程显式传入 [Windows 实现](../../../app/backend/src/isolation/platforms/windows/)。没有请求参数、环境变量或用户设置可以提前启用。机器身份 `windows`、架构 `x86_64` 和安装包 `windows-x64` 独立登记。Windows 不加入 Linux 与 WSL2 的资格共享组。管理员开发入口继续拒绝未实现的平台。
+[平台选择](../../../app/backend/src/isolation/platforms/__init__.py)中的 `WINDOWS_RELEASED` 保持关闭。只有测试在本进程显式传入 [Windows 实现](../../../app/backend/src/isolation/platforms/windows/)。没有请求参数、环境变量或用户设置可以提前启用。机器身份 `windows`、架构 `x86_64` 和安装包 `windows-x64` 独立登记。Windows 不加入 Linux 与 WSL2 的资格共享组。[管理员开发入口](../../../app/backend/src/development/host.py)有独立的 Windows 发布决定，当前同样关闭。
 
 | 已接入部分 | 关键约束 | 还需验证 |
 | --- | --- | --- |
@@ -23,6 +23,9 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 - 目标提供 `Target.acp_exchange` 且对端声明支持时，Codex 使用 [MCP over ACP](../../../app/backend/src/isolation/acp_tools.py)。发现与列举可在建会期间进行，调用须绑定本次服务标识、当前会话、活跃提问和工具调用 ID。按[发现协议](https://py.sdk.modelcontextprotocol.io/api/mcp_types/DiscoverResult/)声明不共享缓存。只允许经已登记的私有端点访问原有读取器和操作授权，参数不能选择端点或传入令牌。结果交付前再复核授权。不支持该协议时拒绝依赖它的工具调用。其他平台保留标准流。
 - PowerShell 的初始位置可能落在其他盘。只在本次运行空间内创建指向已授权工作目录的 `Curio:` 文件系统驱动器，标准输入和输出统一用 UTF-8，脚本错误中止运行。此设置不创建系统盘符或网络映射。
 - dsh 的 PyPI 标签为 `win_amd64`，包内[程序与助手前缀](../../../app/backend/src/harness_versions/metadata.py)使用 `win-x64`。按平台核对助手后缀与摘要。测试副本经过现有解包校验，尚未授予 Windows 发行资格。
+
+- [本机程序目录](../../../app/backend/src/account_programs/inventory.py)按终端顺序后检查插件声明的标准安装位置，覆盖未刷新 PATH 的独立 agy。DeepSeek 桌面端依赖可能超过 MAX_PATH。[扩展路径](../../../app/backend/src/windows_files.py)仅在校验盘符和组件后用于内部文件操作，原始设备路径仍被拒绝。
+- 当前实机[四款短问答和开发项目](../../技术验证/Windows原生适配验证方案.md#专业版合并后验收)与真实浏览器、模拟上游分别记录。
 
 ### 嵌入式 Node 的会话目录
 
@@ -117,6 +120,12 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 - **终端和后台任务。** 参考 [ConPTY 生命周期](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)，读写分别处理，调整尺寸、排空剩余字节后再报告退出。交互终端优先现有可用 PowerShell，明确记录实际解释器及编码。原生工具自带命令保持其语义。显式后台任务由工作区独立持有，普通回答进程结束不误杀。停止、撤权、项目移除和停服按现有生命周期回收。
 
 [ConPTY 前置实测](../../技术验证/Windows原生适配验证方案.md#专业版复验)发现父进程的标准流重定向可能使 PowerShell 直接读写父端。在单独的临时进程中消除这三处重定向后验证中文输入、调整尺寸、排空和退出码。后续实现要隔离启动器，不能修改并发运行中的 Web 进程或其他终端的标准句柄。
+
+### 专业版开发项目实现
+
+- [进程入口](../../../app/backend/src/development/windows.py)只选择符合首批条件的主机。服务持有 Job 的唯一句柄，先绑定基础解释器的实际 PID，再通过标准输入交付任务。ACP 和终端使用同一个目录身份校验。启动用户的 SID 参与绑定，指定其他账号无法取得身份时返回 `DEVELOPMENT_ACCOUNT`。目前尚不支持切换至另一 Windows 账号运行。
+- [文件工作进程](../../../app/backend/src/development/windows_worker.py)在访问前核对本地固定盘，逐层固定目录并校验文件身份。目录选择器只列固定盘，隐藏重解析点。保存按卷和目录文件 ID 串行化，复核旧内容和换行后用 `ReplaceFileW` 保留目标 ACL。Git 入口在进入项目之前确定。
+- [ConPTY](../../../app/backend/src/development/conpty.py)在独立辅助进程中创建。输入和调整尺寸通过同一有序通道，输出另行读取，排空后才报告退出码。优先 PowerShell 7 的标准安装位置，其次系统 Windows PowerShell。显式后台命令由工作区持有独立 Job。附件工具和后台命令分别使用本轮认证的临时回环端口，读取请求转给原有代理，启动或交付时复查权限。
 
 ## 交付和回退
 

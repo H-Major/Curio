@@ -26,7 +26,9 @@ DEVICE = AUTH + "/codex/device"
 TOKEN = "/oauth/token"
 CHECK = "/backend-api/wham/accounts/check"
 ERROR = "LOGIN_REQUIRED"
-RESOLVERS = {site: Resolver(site.removeprefix("https://")) for site in (AUTH, CHAT)}
+RESOLVERS = {
+    site: Resolver(site.removeprefix("https://")) for site in (AUTH, CHAT, API)
+}
 # Only the fixed, server-constructed subscription metadata GETs use this
 # policy. No sandbox request, user-supplied endpoint or token exchange can opt in.
 METADATA = Service(

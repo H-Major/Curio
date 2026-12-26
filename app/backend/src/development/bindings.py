@@ -1,7 +1,7 @@
 """Project-directory references live in the same transaction as the project."""
 
 import json
-from pathlib import PurePosixPath
+from pathlib import Path
 
 from pydantic import Field
 
@@ -38,7 +38,7 @@ def admin():
 
 async def resolve(path):
     admin()
-    require(path and PurePosixPath(path).is_absolute(), "INVALID_PATH", 422)
+    require(path and Path(path).is_absolute(), "INVALID_PATH", 422)
     info = await host.call("resolve", path=path)
     return Binding(id=uid(), **info)
 

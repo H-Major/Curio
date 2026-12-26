@@ -4,6 +4,8 @@
 
 ## 用户选用程序
 
+若终端 PATH 尚未更新，使用 [Program.installations](../../../../app/backend/src/harness_plugins/contracts.py) 返回安装器的固定本地入口。参考 [Windows agy](../../../../app/backend/src/antigravity_cli/programs.py) 和[候选排序检查](../../../../app/backend/tests/test_isolation_windows.py)。候选依次按文件、摘要和执行组合验证，不因位置固定而预先授权。
+
 ### 桌面端内置 CLI
 
 在 [Program.desktop](../../../../app/backend/src/harness_plugins/contracts.py) 提供安装位置、入口识别和来源校验，回调延迟加载驱动。在文件工作线程调用 [inventory.locations](../../../../app/backend/src/account_programs/inventory.py) 与 `resolve`。手动候选和后台发现都应保留真实入口，自动接入按需逐个尝试。目录能解析后还要核对程序副本、离线协议、联合资格、升级重验与解除关联。不要在旧版 Provider 加了检测就认为账号版能发现。

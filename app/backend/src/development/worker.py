@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 MAX_TEXT = 1536 * 1024
+GIT = "git"
 
 
 class Problem(Exception):
@@ -19,10 +20,16 @@ class Problem(Exception):
 
 def identity():
     info = os.stat(".")
-    machine = Path("/etc/machine-id")
-    name = machine.read_text().strip() if machine.is_file() else platform.node()
+    if os.name == "nt":
+        from windows_files import current_sid
+
+        name, account = platform.node(), current_sid()
+    else:
+        machine = Path("/etc/machine-id")
+        name = machine.read_text().strip() if machine.is_file() else platform.node()
+        account = os.getuid()
     return hashlib.sha256(
-        f"{name}:{os.getuid()}:{info.st_dev}:{info.st_ino}".encode()
+        f"{name}:{account}:{info.st_dev}:{info.st_ino}".encode()
     ).hexdigest()
 
 
@@ -43,6 +50,12 @@ def inspect(path):
 
 def relative(name):
     p = Path(name)
+    if os.name == "nt":
+        from windows_files import component
+
+        if p.anchor or any(not component(piece) for piece in p.parts):
+            raise Problem("INVALID_PATH")
+        return Path.cwd() / p
     if p.is_absolute() or ".." in p.parts:
         raise Problem("INVALID_PATH")
     result = p.resolve()
@@ -63,6 +76,12 @@ def listing(path, offset, *, for_picker):
             ):
                 continue
             try:
+                if (
+                    os.name == "nt"
+                    and entry.stat(follow_symlinks=False).st_file_attributes
+                    & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                ):
+                    continue
                 folder = entry.is_dir()
                 if not folder and (for_picker or not entry.is_file()):
                     continue
@@ -81,51 +100,78 @@ def listing(path, offset, *, for_picker):
 
 
 def contents(p):
+    if os.name == "nt":
+        from windows_files import open_regular
+
+        with os.fdopen(open_regular(p), "rb") as stream:
+            return read_text(stream)
     s = p.stat()
     if not stat.S_ISREG(s.st_mode):
         raise Problem("INVALID_PATH")
     with p.open("rb") as f:
-        data = f.read(MAX_TEXT + 1)
+        return read_text(f)
+
+
+def read_text(f):
+    data = f.read(MAX_TEXT + 1)
     if len(data) > MAX_TEXT or b"\0" in data:
         raise Problem("SOURCE_FORMAT")
     return data, hashlib.sha256(data).hexdigest()
 
 
 def edit(p, text, revision):
+    if os.name == "nt":
+        from development.windows_worker import lock
+
+        with lock(p.parent):
+            return save(p, text, revision)
+
     import fcntl
 
     # Serialize Curio editors on the directory, including across worker processes.
     fd = os.open(p.parent, os.O_DIRECTORY | os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        original, digest = contents(p)
-        if digest != revision:
-            raise Problem("SOURCE_CHANGED")
-        if b"\r\n" in original and b"\n" not in original.replace(b"\r\n", b""):
-            text = text.replace("\r\n", "\n").replace("\n", "\r\n")
-        data = text.encode("utf-8")
-        if len(data) > MAX_TEXT or b"\0" in data:
-            raise Problem("SOURCE_FORMAT")
-        with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as f:
-            temp = Path(f.name)
-            try:
-                f.write(data)
-                f.flush()
-                os.fchmod(f.fileno(), p.stat().st_mode & 0o777)
-                os.fsync(f.fileno())
-                if contents(p)[1] != revision:
-                    raise Problem("SOURCE_CHANGED")
-                temp.replace(p)
-            finally:
-                temp.unlink(missing_ok=True)
-        return hashlib.sha256(data).hexdigest()
+        return save(p, text, revision)
     finally:
         os.close(fd)
 
 
+def save(p, text, revision):
+    original, digest = contents(p)
+    if digest != revision:
+        raise Problem("SOURCE_CHANGED")
+    if b"\r\n" in original and b"\n" not in original.replace(b"\r\n", b""):
+        text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    data = text.encode("utf-8")
+    if len(data) > MAX_TEXT or b"\0" in data:
+        raise Problem("SOURCE_FORMAT")
+    with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as f:
+        temp = Path(f.name)
+        try:
+            f.write(data)
+            f.flush()
+            if os.name != "nt":
+                os.fchmod(f.fileno(), p.stat().st_mode & 0o777)
+            os.fsync(f.fileno())
+            f.close()
+            if contents(p)[1] != revision:
+                raise Problem("SOURCE_CHANGED")
+            if os.name == "nt":
+                from development.windows_worker import replace
+
+                replace(temp, p)
+            else:
+                temp.replace(p)
+        finally:
+            f.close()
+            temp.unlink(missing_ok=True)
+    return hashlib.sha256(data).hexdigest()
+
+
 def git(*args):
     result = subprocess.run(
-        ["git", "--no-pager", "-c", "color.ui=false", *args],
+        [GIT, "--no-pager", "-c", "color.ui=false", *args],
         check=False,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -139,7 +185,7 @@ def git(*args):
 def git_page(*args, limit=MAX_TEXT, no_index=False):
     # Stop consuming large patches/status output at the worker, before JSON encoding.
     command = [
-        "git",
+        GIT,
         "--no-pager",
         "--no-optional-locks",
         "--literal-pathspecs",
@@ -274,7 +320,7 @@ def git_status(previous):
         if "worktree" in fields:
             trees.append(
                 {
-                    "path": fields["worktree"],
+                    "path": str(Path(fields["worktree"])),
                     "branch": fields.get("branch", "")[len("refs/heads/") :],
                     "head": fields.get("HEAD", ""),
                 }
@@ -430,7 +476,7 @@ def repository(body):
         ],
         "branches": git("branch", "--format=%(refname:short)").splitlines(),
         "branch": git("branch", "--show-current").strip(),
-        "worktrees": [i[9:] for i in records if i.startswith("worktree ")],
+        "worktrees": [str(Path(i[9:])) for i in records if i.startswith("worktree ")],
     }
 
 

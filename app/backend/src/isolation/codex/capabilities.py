@@ -69,8 +69,9 @@ async def bundled_capabilities(ctx) -> dict[str, Capability]:
         plan.command.extend(("debug", "models", "--bundled"))
         plan.outputs = ()
         try:
+            # Use the same bounded startup budget as other CLI probes.
             raw = await Process(ctx.authorize).output(
-                plan, limit=4 * 1024**2, timeout=8
+                plan, limit=4 * 1024**2, timeout=12
             )
             result = model_capabilities(raw)
         except Fault as exc:

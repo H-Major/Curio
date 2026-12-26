@@ -19,6 +19,8 @@
 3. [目录与真实进程测试](../../../../app/backend/tests/test_development.py)使用临时仓库、实际 PTY 和替身 ACP。验证新插件时，用真实 CLI 和受控上游触发一次实际读写或后台工具，检查指定目录、文件内容、退出结果和工具回传。仅收到工具列表不能证明工具执行成功。见[四款实测](../../../../docs/docs-for-agents/开发日志/2026-12-24-10-管理员开发项目.md#原生程序证据)。
 4. 复用可变的本机登录时，参考 [Codex](../../../../app/backend/src/harness_plugins/codex/development.py) 区分 `NativeConnection`、导入副本和委托账号。可用 `Launch.check_connection` 在会话初始化后、问题交付前复核身份，允许同账号续签。模型与思考强度交给 `Conversation.select`，保留用户默认值。见[适用边界](../../../../docs/系统设计/专题设计/管理员开发项目.md#codex-本机原生连接)。
 
+Windows 开发项目从 [原生执行器](../../../../app/backend/src/development/windows.py) 到 [工作进程](../../../../app/backend/src/development/windows_worker.py) 和 [ConPTY](../../../../app/backend/src/development/conpty.py)。先将实际解释器绑定到 Job 再交付任务。标准句柄仅在终端辅助进程中处理。开发项目的读取器由 `Backend.attachments` 按本轮令牌绑定，禁止直接将受管进程内的句柄当成本机 TCP 端口或共享令牌。
+
 ## 平台执行接口
 
 - Windows 原生适配先读[执行与放行边界](../../../../docs/系统设计/专题设计/Windows原生适配.md#本次实现)。插件需要内部 HTTP 服务时用 `platforms.loopback` 同时生成客户端和 `Binding` 地址。并行启动管理进程要用 `separate_layout()` 分隔目录与端口。工具文案使用 `command_work` 或客体工作目录，禁止发送宿主暂存路径。未验证的直连、系统服务或宿主执行不能作降级。

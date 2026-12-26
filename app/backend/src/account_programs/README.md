@@ -6,6 +6,8 @@
 
 [Program.desktop](../harness_plugins/contracts.py) 的三个回调只提供候选、来源识别与校验。后台和手动检测都从 [inventory.locations](inventory.py) 进入，在文件工作线程中执行。选择顺序、Windows Store 联接、两种 OpenCode 目录和 dsh 运行时见[设计](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)。[独立验收](local_copy.py)按固定相对位置传送和重验 Windows dsh 的 Electron 文件集。每次更新都须重新核对完整摘要。不得挂载宿主安装目录。
 
+独立 CLI 的标准安装位置由 [Program.installations](../harness_plugins/contracts.py) 提供。Windows 版 agy 未刷新终端环境时也能发现。Electron 私有文件集复制、重验和回收中的长路径在[校验本地路径](../windows_files.py)后内部转换。
+
 ## 维护边界
 
 [Windows 11 x64](../../../../docs/系统设计/专题设计/Windows原生适配.md#本次实现)有独立的 Node 摘要、[句柄校验](../windows_files.py)与[工作进程](../isolation/platforms/windows/supervisor.py)。按文件 ID、创建与修改时间、权限和长度核对实际句柄，重新读取文件内容。生产入口关闭，不共用 Linux 资格。签名安装清单可用于核对 Codex 和 OpenCode 测试样本。[Windows 测试入口](../../tests/check_windows_native.py)另固定 agy 和 dsh 的独立样本，后者按 PyPI 的 `win_amd64` 标签和 `win-x64` 文件名核对主程序与助手。测试进程内的匹配不会写入正式安装许可或执行资格。

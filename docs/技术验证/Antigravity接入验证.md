@@ -2,6 +2,14 @@
 
 2026-12-18 · AC-21d · [验收条件](../产品设计/Antigravity接入与设置PRD.md#7-验收场景) · [本次实施日志](../docs-for-agents/开发日志/2026-12-18-26-Antigravity接入实施.md) · [早期调研](Antigravity接入可行性分析.md)
 
+## Windows 独立 CLI
+
+Windows 11 专业版的独立 agy 1.6.4 已核对标准安装路径、签名、ACP、模拟双账号和工具交付。同摘要固定样本通过真实 Gemini Key 短问答。见 [AC-47 分项记录](Windows原生适配验证方案.md#专业版合并后验收)。
+
+2026-12-27 · 同一安装程序从 WSL 仓库目录直接执行 `login --status` 返回未登录，切到 Windows 本地目录后成功。原生 PowerShell 下普通模式和 `--no-server` 均确认 Google OAuth。另在临时空目录由官方 CLI 使用现有 Google 登录完成一次真实短问答。
+
+[官方登录说明](https://antigravity.google/docs/install/?tab=cli)列出 Windows 凭据管理器。该环境未发现 [Curio 原生来源](../../app/backend/src/personal_connections/native_sources.py)所需的两份文件。未注入凭据的独立 AppContainer 未获得宿主身份。宿主登录和 Curio 内的 Gemini Key 已分开验证，Google 订阅在 Windows 受管问答中的复用尚未通过。不能要求已经登录的用户反复登录，不能以直接执行替代受管问答。
+
 ## 账号版 Google 订阅
 
 2026-12-22 · [实施与检查](../docs-for-agents/开发日志/2026-12-22-22-Antigravity订阅.md) · WSL2 x86_64 · 真实 agy 1.5.30、1.6.0，模拟 OAuth、账号目录、生成与搜索。未使用私人凭据。

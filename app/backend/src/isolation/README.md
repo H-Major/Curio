@@ -67,7 +67,7 @@ Codex / Antigravity / OpenCode / DeepSeek
 
 ## Codex 联网搜索
 
-登录、添加 API Key 和「检查个人连接」按完整 ID 取本人目录和 ACP 选项交集。[能力识别](codex/capabilities.py)在无网络、无凭据的沙箱中读取已核准 CLI 的 `debug models --bundled`，每次刷新一次，最多 8 秒、4 MiB。必需授权与 ACP 精确选中均通过后，内置资料单项缺失可标为未确认，图片仍要求目录及 ACP 正面支持。已声明的禁用、冲突和未知工具格式不得突破。整个资料探测失败保留原快照。
+登录、添加 API Key 和「检查个人连接」按完整 ID 取本人目录和 ACP 选项交集。[能力识别](codex/capabilities.py)在无网络、无凭据的沙箱中读取已核准 CLI 的 `debug models --bundled`，每次刷新一次，沿用程序探测的 12 秒上限，最多 4 MiB。必需授权与 ACP 精确选中均通过后，内置资料单项缺失可标为未确认，图片仍要求目录及 ACP 正面支持。已声明的禁用、冲突和未知工具格式不得突破。整个资料探测失败保留原快照。
 
 [出口](codex/transport.py)过滤普通请求的工具列表。遇到开发者 `additional_tools` 时丢弃整项，按本轮授权重建搜索和附件工具发现声明，禁止混用顶层工具或透传本地执行器。续轮仍校验提示词、图片、工具返回、调用配对和重放。`configuration_update` 只可重复已声明档位，档位与用户选择不一致时拒绝转发。用[原生用例](../../tests/check_isolated_codex.py)配合合成上游验证两种协议。
 
@@ -103,10 +103,10 @@ Codex / Antigravity / OpenCode / DeepSeek
 
 ### Codex 订阅的备用解析
 
-仅为 [Codex 订阅](codex/authorization.py)的两个固定官方域名注册[加密解析](proxy_dns.py)。后端经业务请求所用的同一代理查询 [Cloudflare DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)（`1.1.1.1:443`，按 `cloudflare-dns.com` 验证证书）。只查询固定域名的 A 和 AAAA，独立构造请求，不带业务头、授权码或令牌。将 `cloudflare-dns.com` 加入生效的 `NO_PROXY` 名单可禁止此查询，不会直连解析器。
+仅为 [Codex](codex/authorization.py) 的两个订阅域名及固定 API 域名注册[加密解析](proxy_dns.py)。后端经业务请求所用的同一代理查询 [Cloudflare DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)（`1.1.1.1:443`，按 `cloudflare-dns.com` 验证证书）。只查询固定域名的 A 和 AAAA，独立构造请求，不带业务头、授权码或令牌。将 `cloudflare-dns.com` 加入生效的 `NO_PROXY` 名单可禁止此查询，不会直连解析器。
 
 - 服务端自行构造的 `chatgpt.com` 订阅模型目录、账号核验和额度 GET，在目标与解析器使用同一代理且策略允许时，直接使用上述加密解析。解析器被排除或入口策略禁止访问解析器时使用系统解析。发起查询前确定来源，拒绝混合公网与非公网的结果，不从中挑选可用地址，不在解析失败后切换来源。这些请求不复用之前的备用地址。
-- 其他订阅请求仍先完整验证系统解析结果。仅在 `auth.openai.com` 或 `chatgpt.com` 的 CONNECT 成功后目标 TLS 握手失败，尚未交付业务数据时，才可在原建连时限内经同一代理备用解析。最多换一个地址，仅在系统首地址相同且仍合规时复用已验证的备用地址，进程内保留时间取 DNS TTL 与 60 秒的较小值。
+- 其他订阅请求和官方 API Key 请求先完整验证系统解析结果。仅在 `auth.openai.com`、`chatgpt.com` 或 `api.openai.com` 的 CONNECT 成功后目标 TLS 握手失败，尚未交付业务数据时，才可在原建连时限内经同一代理备用解析。最多换一个地址，仅在系统首地址相同且仍合规时复用已验证的备用地址，进程内保留时间取 DNS TTL 与 60 秒的较小值。
 
 两组记录都要通过名称、类型和非本机公网地址校验。仅同一计时操作中目标域名、代理配置、解析方式及系统首地址（如有）一致的并发请求可以合并在途查询。查询完成或取消即移除任务。每个请求在拨号前复核权限和公网地址，各自建立隧道并验证原域名的证书。业务请求只发送一次。其他服务、直连和自定义端点不启用此机制。见[代理回归](../../tests/test_egress_proxy.py)。
 
