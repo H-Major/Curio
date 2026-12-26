@@ -6,6 +6,22 @@
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.3.11" src="https://img.shields.io/badge/version-0.3.11-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
+    <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
+    <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
+    <br />
+    <a href="#3-choose-a-harness"><img alt="Codex" src="https://img.shields.io/badge/Codex-20262E.svg" /></a>
+    <a href="#3-choose-a-harness"><img alt="OpenCode" src="https://img.shields.io/badge/OpenCode-544F68.svg" /></a>
+    <a href="#3-choose-a-harness"><img alt="Antigravity" src="https://img.shields.io/badge/Antigravity-7249C5.svg" /></a>
+    <a href="#3-choose-a-harness"><img alt="DeepSeek Harness" src="https://img.shields.io/badge/DeepSeek%20Harness-3169DD.svg" /></a>
+    <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
+    <br />
+    <a href="app/backend/README.md"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&amp;logoColor=white" /></a>
+    <a href="app/backend/README.md"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-00877D.svg?logo=fastapi&amp;logoColor=white" /></a>
+    <a href="app/backend/README.md"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-155A82.svg?logo=sqlite&amp;logoColor=white" /></a>
+    <a href="app/frontend/README.md"><img alt="Vue 3" src="https://img.shields.io/badge/Vue-3-29865F.svg?logo=vuedotjs&amp;logoColor=white" /></a>
+    <a href="app/frontend/README.md"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6.svg?logo=typescript&amp;logoColor=white" /></a>
+    <a href="app/frontend/README.md"><img alt="Vite 6" src="https://img.shields.io/badge/Vite-6-7053BE.svg?logo=vite&amp;logoColor=white" /></a>
+    <a href="app/frontend/README.md"><img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind%20CSS-4-087C9A.svg?logo=tailwindcss&amp;logoColor=white" /></a>
   </p>
   <p>
     <a href="README.md">简体中文</a> · <b>English</b>
