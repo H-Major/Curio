@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
-import { ArrowUp, SlidersHorizontal } from 'lucide-vue-next';
+import { ArrowUp, Info, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import Tooltip from '@/components/ui/Tooltip.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
 import { sortEfforts } from '@/lib/effortOrder';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -95,7 +96,7 @@ function details(m: ModelCapability) {
     m.delegation_available && '可分派子任务',
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join('\n');
 }
 function use(m: ModelCapability, blocking = false) {
   const list = [];
@@ -276,12 +277,12 @@ async function check(m: ModelCapability) {
           <div
             class="model-row grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1"
           >
-            <label
-              :for="checkboxId + m.id"
-              class="min-w-0 space-y-0.5 [overflow-wrap:anywhere]"
-              :class="{ 'cursor-pointer': m.available && !busy }"
-            >
-              <span class="flex flex-wrap items-center gap-1.5">
+            <div class="flex min-w-0 items-center gap-1">
+              <label
+                :for="checkboxId + m.id"
+                class="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]"
+                :class="{ 'cursor-pointer': m.available && !busy }"
+              >
                 <span
                   class="text-sm font-medium"
                   :class="{ 'text-[var(--text-secondary)]': hidden.has(m.id) }"
@@ -295,9 +296,25 @@ async function check(m: ModelCapability) {
                 <span v-if="!m.available" class="text-xs text-[var(--status-warning)]"
                   >暂不可用</span
                 >
-              </span>
-              <span class="block text-xs text-[var(--text-secondary)]">{{ details(m) }}</span>
-            </label>
+              </label>
+              <Tooltip
+                v-slot="{ description }"
+                :text="details(m)"
+                show-on-click
+                class="shrink-0"
+                content-class="z-[79] max-w-[min(320px,calc(100vw-16px))] leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]"
+              >
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  class="rounded-full"
+                  :aria-label="m.label + ' 详细信息'"
+                  :aria-description="description"
+                >
+                  <Info :size="15" aria-hidden="true" />
+                </Button>
+              </Tooltip>
+            </div>
             <div class="model-actions flex flex-wrap gap-1 empty:hidden">
               <Button
                 v-if="editEfforts && !m.native"

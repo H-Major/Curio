@@ -7,6 +7,7 @@ interface Props {
   position?: 'top' | 'bottom' | 'right' | 'left';
   delay?: number;
   disabled?: boolean;
+  showOnClick?: boolean;
   class?: string;
   contentClass?: string;
 }
@@ -96,16 +97,32 @@ function onViewportChange() {
   updatePosition();
 }
 
+function onPointerDown(event: PointerEvent) {
+  if (!triggerRef.value?.contains(event.target as Node)) hide();
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  event.preventDefault();
+  hide();
+}
+
 function attachListeners() {
   if (typeof window === 'undefined') return;
   window.addEventListener('scroll', onViewportChange, true);
   window.addEventListener('resize', onViewportChange);
+  if (props.showOnClick) {
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeydown, true);
+  }
 }
 
 function detachListeners() {
   if (typeof window === 'undefined') return;
   window.removeEventListener('scroll', onViewportChange, true);
   window.removeEventListener('resize', onViewportChange);
+  window.removeEventListener('pointerdown', onPointerDown, true);
+  window.removeEventListener('keydown', onKeydown, true);
 }
 
 function clearHoverTimer() {
@@ -160,14 +177,20 @@ onBeforeUnmount(() => {
     @mouseleave="hide"
     @focusin="show"
     @focusout="hide"
+    @click="showOnClick && show()"
   >
-    <slot />
+    <slot :description="text" />
     <Teleport to="body">
       <Transition name="curio-tooltip">
         <span
           v-if="visible && !disabled && text"
           ref="tooltipRef"
-          :class="cn('text-xs', props.contentClass)"
+          :class="
+            cn(
+              'pointer-events-none fixed z-[60] max-w-[320px] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs leading-snug text-[var(--text-primary)] shadow-[var(--shadow-popover)] whitespace-normal break-words',
+              props.contentClass,
+            )
+          "
           role="tooltip"
           data-testid="floating-tooltip"
           :style="{
@@ -175,7 +198,6 @@ onBeforeUnmount(() => {
             top: `${coords.top}px`,
             visibility: positioned ? 'visible' : 'hidden',
           }"
-          class="pointer-events-none fixed z-[60] max-w-[320px] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 leading-snug text-[var(--text-primary)] shadow-[var(--shadow-popover)] whitespace-normal break-words"
         >
           {{ text }}
         </span>

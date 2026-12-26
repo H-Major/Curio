@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
+import Tooltip from '@/components/ui/Tooltip.vue';
 import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
 
@@ -64,6 +65,58 @@ const second: ModelCapability = {
   connection_label: '备用连接',
   source: 'gemini_key',
 };
+
+it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变模型偏好', async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { panel, patch } = catalog('codex', [
+    {
+      ...first,
+      supports_effort: true,
+      efforts: [{ value: 'high', label: '高' }],
+      tool_evidence: { read: 'supported', search: 'unknown', read_search: 'unsupported' },
+      sandbox_execution_available: true,
+      delegation_available: true,
+    },
+    { ...second, label: 'Model B', available: false },
+  ]);
+  const tip = () => document.body.querySelector('[role="tooltip"]');
+  const rows = panel.get('[data-model-group]').text();
+  expect(rows).not.toMatch(/思考强度|读附件|联网搜索|同轮读搜|沙箱执行|分派子任务|native-beta/);
+  expect(rows).toContain('暂不可用');
+  expect(tip()).toBeNull();
+
+  const hover = panel.getComponent(Tooltip);
+  await hover.trigger('mouseenter');
+  await vi.runOnlyPendingTimersAsync();
+  const details = tip()?.textContent;
+  expect(details).toMatch(/思考强度（1 档）/);
+  expect(details).toContain('读附件 已支持');
+  expect(details).toContain('联网搜索 尚未使用');
+  expect(details).toContain('同轮读搜 不支持');
+  expect(details).toContain('可在沙箱执行');
+  expect(details).toContain('可分派子任务');
+  await hover.trigger('mouseleave');
+  expect(tip()).toBeNull();
+
+  const info = panel.get('button[aria-label="Model B 详细信息"]');
+  await info.trigger('focusin');
+  expect(tip()?.textContent).toContain('native-beta');
+  expect(info.attributes('aria-description')).toBe(tip()?.textContent);
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+  window.dispatchEvent(escape);
+  await flushPromises();
+  expect(escape.defaultPrevented).toBe(true);
+  expect(tip()).toBeNull();
+  await info.trigger('click');
+  expect(tip()?.textContent).toContain('固定思考强度');
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  await flushPromises();
+  expect(tip()).toBeNull();
+  expect(patch).not.toHaveBeenCalled();
+});
 
 it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢复之前的展开状态', async () => {
   const { panel, filter, search, checkboxes, click, patch } = catalog('antigravity', [
