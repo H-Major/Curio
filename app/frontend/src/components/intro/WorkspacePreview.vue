@@ -15,7 +15,7 @@ function syncPreference(event: MediaQueryListEvent) {
     clearTarget();
   }
 }
-const phone = ref(window.matchMedia?.('(width < 960px)')?.matches ?? false);
+const phone = ref(false);
 const screen = ref<HTMLElement>();
 const desktopZoom = ref(1);
 let observer: ResizeObserver | undefined;

@@ -39,7 +39,7 @@ Mock 模式内置丰富演示与验证场景：
 
 介绍页、登录和注册页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。首屏、预览内「新建项目」和页尾使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的页眉显示「进入体验区」。
 
-访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，切换网页端与移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
+访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
 [星空背景](src/components/intro/IntroSky.vue)与[功能演示](src/components/intro/featureMotion.css)共用介绍页的可见性观察器。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。预览工具栏的开关不控制这些区域。
 
