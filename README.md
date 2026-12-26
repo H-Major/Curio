@@ -12,11 +12,8 @@
     <br />
     <a href="app/backend/README.md"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&amp;logoColor=white" /></a>
     <a href="app/backend/README.md"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-00877D.svg?logo=fastapi&amp;logoColor=white" /></a>
-    <a href="app/backend/README.md"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-155A82.svg?logo=sqlite&amp;logoColor=white" /></a>
     <a href="app/frontend/README.md"><img alt="Vue 3" src="https://img.shields.io/badge/Vue-3-29865F.svg?logo=vuedotjs&amp;logoColor=white" /></a>
-    <a href="app/frontend/README.md"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6.svg?logo=typescript&amp;logoColor=white" /></a>
     <a href="app/frontend/README.md"><img alt="Vite 6" src="https://img.shields.io/badge/Vite-6-7053BE.svg?logo=vite&amp;logoColor=white" /></a>
-    <a href="app/frontend/README.md"><img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind%20CSS-4-087C9A.svg?logo=tailwindcss&amp;logoColor=white" /></a>
   </p>
   <p>
     <b>简体中文</b> · <a href="README.en.md">English</a>
