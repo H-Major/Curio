@@ -1,230 +1,210 @@
 <div align="center">
-  <img src="app/frontend/public/favicon.svg" alt="Curio" width="96" height="96" />
+  <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
-  <p><strong>A non-linear AI workspace: branch out anytime, connect multiple Harnesses, deploy on any platform, and access it from any device.</strong></p>
+  <p><strong>Use Codex, OpenCode, Antigravity and DeepSeek Harness from your browser</strong></p>
+  <p>Branch from a sentence, switch tools mid-conversation and run tests. Check the results and dictate a follow-up from your phone.</p>
   <p>
+    <a href="CHANGELOG.md"><img alt="Version 0.3.11" src="https://img.shields.io/badge/version-0.3.11-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.3.11-green.svg" />
-    <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
-    <img alt="Python" src="https://img.shields.io/badge/python-3.12-3776AB.svg" />
-    <img alt="Vue" src="https://img.shields.io/badge/vue-3-42b883.svg" />
   </p>
   <p>
-    <b>English</b> | <a href="README.md">简体中文</a>
+    <a href="README.md">简体中文</a> · <b>English</b>
   </p>
   <p>
-    <a href="#quick-start">Quick Start</a> ·
+    <a href="#quick-start">Quick start</a> ·
     <a href="#features">Features</a> ·
-    <a href="CHANGELOG.md">Changelog (Chinese)</a> ·
+    <a href="#access-from-other-devices">Other devices</a> ·
     <a href="#faq">FAQ</a> ·
-    <a href="#documentation">Documentation</a> ·
-    <a href="#contributing">Contributing</a>
+    <a href="CHANGELOG.md">Changelog</a> ·
+    <a href="#documentation">Documentation</a>
   </p>
 </div>
 
----
-
-## Introduction
-
-When you research a topic, plan a design, debug code or polish a long document, one question quickly leads to several more. Thinking naturally **branches like a tree**, but a regular chat window forces everything into one ever-growing thread. Side topics bury the main line, and the model's context gets messy.
-
-**Curio** lets conversations grow as a tree. Start a branch from any passage or an entire reply. Each branch carries only the context it needs, so threads never interfere with each other. Side-by-side views and a full-tree overview always show where you are.
-
-Curio runs on one computer (the "service computer"). Use it on your own, or invite family and colleagues. Everyone gets a private account and workspace, and connects AI services such as Codex, OpenCode, Antigravity and DeepSeek Harness with their own accounts or keys.
-
-> [!NOTE]
-> Conversations, drafts and attachments are stored on the service computer. When you ask a question, your prompt, the relevant context and any attachment content you allow are sent to the selected AI service. With web search on, search queries go to the search provider.
+**Curio is an open-source AI workspace you can host yourself.** It runs the AI tools on your computer and puts a file editor, terminals and Git alongside your conversations. You can also drop in a document and ask the agent to combine it with web research in a downloadable report.
 
 ## Features
 
-- **Chats and projects** — Start a chat without choosing a project. Return to your draft with New chat. A conversation appears under Chats once your first question is accepted. Use its menu to rename it, archive it or move the whole conversation into a project. Restore archived chats in Settings.
-- **Tree conversations**: Select any passage in a reply (text, code, math or Mermaid diagrams) or a whole reply to start a branch. The source is highlighted, and one click jumps back and forth. Each branch inherits only its own path and is compressed automatically when it grows too long. Ask in several branches at once, with stop, resend and regenerate.
-- **Side-by-side view and tree overview**: On desktop, view the parent conversation and the current branch side by side, and keep asking in the parent without losing your place. The overview shows the whole tree at a glance; click to jump anywhere.
-- **Multi-user system**: For personal use, just create one administrator account. To share, the administrator sends an invitation code. Each person's projects, conversations, drafts, files, backups and AI connections are fully separate. Administrators manage users and global settings but cannot see anyone else's workspace.
-- **Works on every device**: Sign in to the same account on a phone or another computer and everything is there: conversations, connections and preferences. No setup needed.
-- **Multiple AI services**: Codex, OpenCode, Antigravity and DeepSeek Harness. The administrator installs the programs; everyone connects their own account or key. An offline mock mode lets you try the interface without any service.
-- **Per-branch model choice**: Pick the service, model, reasoning effort and answer length for each branch. Use a cheaper model for auto-titles and long-conversation summaries. Account quota and remaining context are shown live.
-- **Voice input** — An admin downloads the model once (about 242 MB) in Settings → Input. Once installed, the microphone button appears by default. Its visibility follows your account across browsers. Live transcription previews are automatic. Tap twice or hold to dictate, then edit before sending. Audio goes to the computer running Curio for CPU transcription. No dedicated GPU is required.
-- **Attachments and web search**: Drag in, multi-select or paste screenshots to upload documents and images. Attachments carry into later branches automatically, and you can mark key files for a turn. Files are parsed read-only in an isolated environment, and one answer can use attachments and web search together.
-- **Secure remote access**: Pages and APIs are served over HTTPS. The local entrance on the service computer and the public entrance are kept separate, and direct LAN IP access is disabled.
-- **Comfortable reading**: Native Markdown, code highlighting, math and Mermaid diagrams. Several soft, paper-like themes, with adjustable accent color, font size and reading width. Start writing your next question while an answer is still streaming.
+### One question, several lines of inquiry
 
-## Quick Start
+> My search box sends a request on every keystroke. How can I cut down on requests?
+
+Suppose Codex suggests “**Debounce** the input and search **300 ms** after the last keystroke.” Highlight either phrase and choose **New branch** (新建分支) to explore it.
+
+```text
+Search box requests
+├── Debounce → When would throttling work better?
+│   └── Text composition → How do I wait for someone to finish typing in Chinese?
+└── 300 ms → How many more requests would we send at 200 ms?
+```
+
+Want a second opinion? Go back to the original conversation, pick OpenCode in the message box and ask “What if an older request finishes last?” When you send, Curio starts a branch from the last completed reply. Each branch inherits the conversation up to that point. You can return to the original thread and keep working with Codex.
+
+On a desktop, read the source and the follow-up side by side. Preview the whole tree in the overview and double-click a branch to open it. The sidebar can show the tree or a flat list sorted by recent activity.
+
+### Work directly in your repository
+
+As the administrator, choose a project directory so the agent can use the tools already installed on the host. Try asking “Debounce the search box, handle text composition and add a test for responses arriving out of order.”
+
+| Task | How to do it |
+| --- | --- |
+| Follow the agent’s work | Expand the execution details below a reply to see the plan, commands and diffs. Click a filename to open it. Respond to approval requests right in the conversation. |
+| Make an edit | Find changed files by their Git colors, edit source code or check tasks in Markdown preview. Press Ctrl+S or ⌘+S to save. |
+| Run a server and tests | Open multiple terminals. Start a long command in the background, close the tab and check its output from another device. |
+| Try two implementations | Review diffs and commit history in the Git panel. Conversation branches share the project directory. To try another approach in parallel, create a Git worktree and open it as a separate project. |
+
+### Dictate questions and download results
+
+- **Voice input.** The administrator downloads the speech model once under Settings → Input (设置 → 输入). Hold to dictate for up to two minutes on a phone or computer. The host CPU transcribes as you speak. Release to insert the text at the cursor, then edit and send.
+- **Files and web search.** Drop files into a new chat, paste screenshots or use **+** to attach documents. Ask the agent to combine your material with web research in the same reply. Move related chats into a project whenever you like.
+- **Files by reply version.** Each standalone chat or conversation in a regular project gets its own working directory. Download a file from the reply that produced it. If you revise a report and reuse its filename, the earlier reply still has the original copy.
+
+## Quick start
+
+For your own installation, use the **setup code** printed on first launch to create the administrator account. To join an existing site, use an **invitation code** from its administrator. If you received a demo link, open it and select **Enter demo** (进入体验区).
 
 ### Prerequisites
 
-- **Systems that can send real requests**: Currently only x86_64 Linux and WSL2 pass the [runtime checks](app/backend/src/isolation/README.md#运行条件), and the service must not run as root. On other systems, try the interface in mock mode.
-- **Internet access** to download dependencies. The setup script prepares `uv`, Node.js, `pnpm` and Python 3.12 without `sudo`.
-- **Linux / WSL2 tools**: Bash 4.3+, `curl`, `tar`, `gzip`, `sha256sum` and `setsid`.
+Use a regular user account on **x86_64 Linux or WSL2**. On Windows, install Curio and your AI tools in the same WSL2 distribution. Other computers, tablets and phones [connect through a browser](#access-from-other-devices).
 
-### 1. Clone and set up
+Start with Git, Bash 4.3+, curl, tar, gzip, sha256sum and setsid. The setup script downloads Python 3.12, uv, Node.js and pnpm and checks the [sandbox requirements](app/backend/src/isolation/README.md#运行条件).
+
+### 1. Install and start Curio
 
 ```bash
 git clone https://github.com/H-Major/Curio.git
 cd Curio
+./scripts/linux/setup.sh
+./scripts/linux/dev.sh
 ```
 
-Run the setup script for your OS (safe to re-run). In mainland China, use the `-cn` variant for faster downloads:
+For download mirrors in mainland China, replace the third line with `./scripts/linux/setup-cn.sh`.
 
-| Platform             | Default                         | Mainland China mirror              |
-| -------------------- | ------------------------------- | ---------------------------------- |
-| Linux / WSL2         | `./scripts/linux/setup.sh`    | `./scripts/linux/setup-cn.sh`    |
-| macOS                | `./scripts/macos/setup.sh`    | `./scripts/macos/setup-cn.sh`    |
-| Windows (PowerShell) | `.\scripts\windows\setup.ps1` | `.\scripts\windows\setup-cn.ps1` |
+The launcher sets up local HTTPS and opens `https://localhost:8000/`. If the port is busy, use the URL printed in the terminal. Switch between desktop and mobile previews on the home page. Select **关闭动画** to pause the tour and try the search box example yourself.
 
-### 2. Start Curio
+### 2. Create the administrator account
 
-**For your first run, use the foreground command below.** Your browser opens `https://localhost:8000/` (if the port is busy, use the address printed in the terminal). Press Ctrl+C to stop.
+On the host, click **登录 / 注册** at the top right. Enter the setup code from the terminal, your email and a password. The code lasts 10 minutes. To get a fresh one, stop Curio with Ctrl+C and run `./scripts/linux/dev.sh` again. Bookmark `/app` on your site to go straight to the workspace.
 
-| Platform     | Foreground                    | Background                            | Stop background service        |
-| ------------ | ----------------------------- | ------------------------------------- | ------------------------------ |
-| Linux / WSL2 | `./scripts/linux/dev.sh`    | `./scripts/linux/dev.sh --silent`   | `./scripts/linux/stop.sh`    |
-| macOS        | `./scripts/macos/dev.sh`    | `./scripts/macos/dev.sh --silent`   | `./scripts/macos/stop.sh`    |
-| Windows      | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Silent` | `.\scripts\windows\stop.ps1` |
+<a id="4-connect-a-service"></a>
 
-- The root URL opens the product overview. Bookmark `/app` on the same site to open the workspace directly. You’ll be asked to sign in if your session has expired.
-- Data is stored in `~/.curio-local/instance` by default.
-- The launcher sets up and renews a local HTTPS certificate automatically. Your OS may show a one-time security prompt. Manually configured certificates take precedence. See the [backend guide](app/backend/README.md).
-- This version is still being verified. Do not point it at data you rely on, and keep any external authentication in place.
+### 3. Choose a harness
 
-#### Development mode
+A harness is the program that calls the model, works with files and runs commands. On startup, Curio looks for compatible programs in the background and connects the administrator’s existing sign-ins, subscriptions and API keys. **If a model is already available in the message box, select it and start chatting.**
 
-The commands above run production mode. While editing code, use development mode instead: Vue and style changes appear instantly, and the Python backend restarts automatically when the current task finishes.
+Go to **设置 → Harness 设置** and select a harness. Under **程序管理**, the administrator can install a program (一键安装) or pick an existing one (使用已有程序), then enable it for the site (全局启用). For an enabled program, select **添加连接** to sign in or add a key.
 
-| Platform | Start | Stop |
-| --- | --- | --- |
-| Linux / WSL2 | `./scripts/linux/dev.sh --mode development` | `./scripts/linux/stop.sh --mode development` |
-| macOS | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
-| Windows | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
+| Harness | Connection options |
+| --- | --- |
+| [Codex](#using-codex) | ChatGPT subscription or OpenAI API key |
+| OpenCode | OpenCode Free, an OpenCode account, workspace key, provider API key or custom service |
+| Antigravity | Google subscription or Gemini API key. When signing in separately with Google, paste the full redirect URL back into Curio. |
+| DeepSeek Harness | DeepSeek subscription, official API key or custom service. Authorize subscriptions on the host, then use them on your other devices. |
 
-- Both modes **share the same data**, so saving, deleting and model calls in development mode are real. Stop the current mode before switching and keep `CURIO_DATA` unchanged.
-- The local development address is `https://curio-dev.localhost:8100/`; sign in with your existing account.
-- To preview only the interface, run `pnpm dev` in `app/frontend` with [mock data](app/frontend/README.md). No need to stop the service.
+Administrators can manage local sign-ins (本机原生复用), update programs or roll back versions in each harness’s settings. Add approved custom service addresses under **设置 → 安全**.
 
-### 3. Create the administrator and invite others
+### 4. Ask your first question
 
-**Create the administrator**: On first start, the terminal shows an initialization code valid for 10 minutes. Open the local address on the service computer, click “登录 / 注册” (Sign in / Register) in the upper right, enter the code and create the single administrator account. See [account setup](app/backend/README.md#认领与会话) if the code expires or is lost.
+Open **新聊天**, choose a harness and model, and try the [search box question](#one-question-several-lines-of-inquiry). Highlight a phrase to start a branch or right-click a reply to branch from the whole answer.
 
-**Sign in**: Use your email and password. Select "保持登录" (stay signed in) to renew automatically on that device, and manage your devices under "我的账号" (my account).
+Select the harness name or icon to change the model, reasoning effort and reply length. Each project remembers the last harness and the model and effort you used with each tool. Select **+** to check remaining context and any available quota information.
 
-**Invite others** (skip this for personal use):
+### 5. Open a development project
 
-1. The administrator turns on the automatic sandbox under Settings → Security.
-2. Under User management, enable regular user registration and sign-in.
-3. Generate a single-use invitation code and share it privately.
+1. As administrator, click **+** next to **项目**. Under **工作目录**, click **浏览** to pick a repository or create a directory. Leave it blank for a regular project. For an existing project, choose **… → 工作目录**.
+2. Ask “Read the project guide, find the search box and show me which files to change.” Click the directory next to the message box to open the file editor, terminals and Git panel.
+3. To review individual tool requests, select **手动审批** under **设置 → 模型与搜索 → 工具权限**. This takes effect on the next message. The default automatic approval mode allows tools to edit files and run commands directly.
 
-Turning regular access off signs out all regular users and cancels unused invitation and password-reset codes. Their data stays in place.
+Development commands inherit the file permissions of the system account running Curio. You can set up a [separate development account](docs/系统设计/专题设计/管理员开发项目.md#独立开发账号) to control access.
 
-### 4. Connect an AI service
+## Access from other devices
 
-On supported Linux and WSL2 x86_64 hosts, Curio checks installed programs in the background and prepares their adapters. The administrator can choose a model and send the first question directly. Other users use their own connections. Demo users can only use explicitly shared models.
+Start a task on a computer and use your phone to check progress, approve requests or ask a follow-up. Conversations, drafts and read status sync across devices signed in to the same account. A green dot marks a completed background reply. Red means it failed or stopped unexpectedly.
 
-**Upgrading an existing installation also enables eligible host credentials for the administrator.** They work across the administrator’s signed-in devices. Catalog queries can send credentials to configured providers, including over plaintext HTTP. Run Curio under a trusted system account. You can disable individual sources or turn off native reuse in Settings → Harness settings. Curio remembers these choices.
+### Connect your phone
 
-If a program is missing, the administrator can install an approved release or select an existing program in Settings. After a local upgrade, Curio tests unfamiliar combinations in isolation and keeps existing connections. If the new version fails, open that program’s settings to switch to a recommended version when available.
+1. Prepare an HTTPS domain and an encrypted tunnel to the host. Stop the foreground service with Ctrl+C. From the repository root, run the following commands. If you use a custom data directory, keep its original absolute path on the first line.
 
-**Everyday use**:
+   ```bash
+   export CURIO_DATA="$HOME/.curio-local/instance"
+   export CURIO_TUNNEL_PORT=8001
+   ./scripts/linux/dev.sh
+   ```
 
-- New conversations reuse your last service, model and reasoning effort, so you can just send. To switch, click the service name next to the input box.
-- Tool approvals start in automatic mode without a first-use prompt. In Settings → Models and search → Tool permissions, select manual approval to review each permission request from the Harness. Changes apply to new tasks. If the only grant would be permanent, Curio asks you first. Automatic approval can let a project modify real files and run commands.
-- Being listed does not guarantee a model has quota. Testing a connection and asking questions may incur charges, even for requests already sent before you disconnect.
-- Without a service, you can still read history and edit drafts.
+2. Point the tunnel to the dedicated endpoint at `http://127.0.0.1:8001`. Preserve the original Host and Origin and support HTTPS and secure WebSockets (WSS). For Cloudflare Tunnel, keep Access authentication enabled. See [tunnel configuration](docs/系统设计/专题设计/多用户管理与身份认证系统.md#独立入口).
+3. On the host, open **设置 → 公网访问** as administrator, add your domain and enable **开放公网访问**. Open the domain in your phone’s browser and sign in with the same account.
 
-**Need a proxy?** Set `HTTPS_PROXY` or `HTTP_PROXY` in a terminal and start Curio from it. All accounts' AI requests then [use the proxy](app/backend/src/isolation/README.md#继承主机代理). Restart after changing it. On WSL, make sure the proxy is reachable from that distribution.
+### Invite people to their own workspaces
 
-#### Using Codex
+Enable the sandbox under **设置 → 安全**. Under **设置 → 用户管理**, turn on **开放普通用户注册、登录** and generate a one-time invitation code. Each person gets their own projects, conversations, files and model connections.
 
-Curio manages the Codex adapter and Node automatically. Each person signs in with their own ChatGPT subscription or uses their own OpenAI API key.
+### Share a demo link
 
-- **On the service computer**: Open the local address, go to "设置 → Codex → 我的连接", choose "登录 Codex", then continue and confirm "开始授权". The official sign-in page opens; if the popup is blocked, use "手动打开登录页".
-- **On a public domain** (or if local port 1455 is busy): Use [device code login](https://developers.openai.com/codex/auth/). Enable it under Settings → Security in your ChatGPT account first. Only enter the code on the official page, and never share it.
-- **If the browser cannot reach the callback** (for example, WSL port forwarding is unavailable): Cancel, add the connection again and choose "改用设备码登录" (use device code instead). There is no need to open port 1455 to the internet.
+With the sandbox and public domain ready, open **设置 → 用户管理 → 体验模式**. Select the connections and models to share, enable demo mode and click **复制体验链接**.
 
-#### Using OpenCode
-
-Choose free models, OpenCode account sign-in, a Console key, a supported provider key, or an OpenAI-compatible service approved by the administrator. Custom services must be approved by the administrator on the service computer first.
-
-#### Using Antigravity
-
-If Antigravity is already signed in to Google on the server, the administrator can manage the detected connection under Settings → Harness settings → Antigravity. Once the Google subscription shows a model count, choose a model in chat. Only that administrator can use this sign-in.
-
-For a separate login, add a connection under Settings → Harness settings → Antigravity → Connections and choose Google sign-in. Authorize on Google's page, then paste the full address of the resulting page back into the original Curio tab. Keep that one-time link private.
-
-For separate sign-in, use a personal account with exactly one active plan. You can add a Gemini API key separately. Curio never switches to it automatically. The multi-user integration passed chat and search tests with the real CLI and simulated services. [Live subscription and combined attachment and search checks](docs/技术验证/Antigravity接入验证.md#账号版-google-订阅) are pending.
-
-#### Using DeepSeek Harness
-
-On **native Linux or WSL2 x86_64** with glibc 2.28 or later and a supported signed release, administrators can choose one-click installation. The official package includes its own runtime. Curio supplies Node for supported npm installations. Each person adds their own connection: an official subscription (authorized once on the service computer, then usable on all devices), an official API key, or an approved custom OpenAI Chat or Anthropic Messages service.
-
-#### Updating programs
-
-Curio reads the [compatible version ranges and verified combinations](app/backend/src/harness_versions/accepted.json) from the checkout at startup. Native Linux and WSL2 share these ranges on x86_64. A fresh clone needs no private acceptance reports. Select or install the program and connect your own account as usual.
-
-When no questions or sign-ins are in progress, administrators can choose "更新版本" (update), "回退版本" (roll back) or "卸载程序" (uninstall) for programs managed by Curio. For an existing program, "解除关联" (unlink) disconnects it and keeps the original files. Disabling a service globally stops everyone's running tasks for it, but keeps personal settings, connections and history.
+Everyone who selects **进入体验区** shares one workspace. Visitors can view, edit and delete shared content, including each other’s drafts. Model requests use the host’s selected connections and quota. The administrator can turn off the demo or generate a new link at any time.
 
 ## FAQ
 
-<details>
-<summary><b>How do I use it from a phone or another computer?</b></summary>
+<a id="using-codex"></a>
 
-Set up a public HTTPS domain through the dedicated tunnel. Direct LAN IP access is not supported, and never share the local entrance's port. Keep external authentication enabled until [release verification](docs/技术验证/多用户管理与身份认证系统验证方案.md) is complete.
+<details>
+<summary><b>How do I sign in to Codex with my ChatGPT subscription?</b></summary>
+
+Under **设置 → Harness 设置 → Codex**, choose **添加连接 → 登录 Codex**. On the host, follow the browser sign-in flow. On a phone using the public domain, Curio offers a device code. If the local browser cannot return to Curio, cancel the sign-in, add the connection again and select **改用设备码登录**.
+
+Before using a device code, enable device code login in ChatGPT’s security settings. Enter the code on the official sign-in page. See [proxy settings](app/backend/README.md#harness-出站代理).
 
 </details>
 
 <details>
-<summary><b>Do I need to restart after editing code?</b></summary>
+<summary><b>How do I start and stop Curio after setup?</b></summary>
 
-In production mode, stop and run the launcher again. In development mode, the frontend updates instantly and the backend restarts when idle. Restart fully after changing dependencies, environment variables or launcher settings.
-
-</details>
-
-<details>
-<summary><b>Why can't I sign in to Codex on Windows?</b></summary>
-
-Native Windows has not passed the account isolation checks yet. Use WSL2 instead: prepare the program and sandbox in the same distribution and sign in within Curio. Do not mount Windows login folders into the program environment.
+Run `./scripts/linux/dev.sh --silent` to start in the background and `./scripts/linux/stop.sh` to stop it. In the foreground, press Ctrl+C. Keep the same environment variables for custom data directories and tunnels when starting and stopping the service.
 
 </details>
 
 <details>
-<summary><b>Where is my data stored? Can I back it up?</b></summary>
+<summary><b>Where are conversations and files stored? How do I back them up?</b></summary>
 
-By default in `~/.curio-local/instance`. Set `CURIO_DATA` to use another directory or before enabling public access. Keep protected offline backups and test upgrades on a separate copy.
+Curio stores accounts, conversations, drafts and attachments under `~/.curio-local/instance` on the host by default. The selected model service receives your question, relevant context and the file content used for the request. Web search queries go to the search provider.
+
+Manage personal backups under **设置 → 数据备份与恢复**. Back up development directories with their repositories. For upgrades and migrations, see [full instance backup and recovery](app/backend/README.md#账号版整机恢复).
 
 </details>
 
-> [!NOTE]
-> The macOS scripts have not been fully verified on real hardware. If you use both Windows and WSL2, keep a separate copy of the code for each.
+<details>
+<summary><b>How do I update a NATAPP certificate issued in WSL?</b></summary>
+
+Open `/etc/letsencrypt/live/<domain>/` in the WSL distribution where you issued the certificate. In your NATAPP configuration, paste the full contents of `fullchain.pem` into **Certificate** and `privkey.pem` into **Private Key**. Keep the BEGIN and END lines and all line breaks. Save and check the new expiration date in your browser.
+
+</details>
+
+## Development and demos
+
+The default launcher runs in production mode. When working on Curio itself, development mode adds frontend hot reload and restarts the backend when idle. Both modes share accounts and data, so stop one before switching to the other. The development site opens at `https://curio-dev.localhost:8100/`.
+
+| Environment | Setup | Start development mode | Stop development mode |
+| --- | --- | --- | --- |
+| Linux / WSL2 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh --mode development` | `./scripts/linux/stop.sh --mode development` |
+| macOS | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
+| Windows PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
+
+Native Windows and macOS support for running harnesses is in development. To explore the UI with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` from `app/frontend`. All three platforms have a `setup-cn` script for regional download mirrors.
 
 ## Documentation
 
-Most project documents are written in Chinese.
+Most project documents are in Chinese.
 
-| To learn about                              | Read                                                 |
-| ------------------------------------------- | ---------------------------------------------------- |
-| Product positioning and scope               | [Product requirements](docs/产品设计/产品需求文档.md) |
-| Overall architecture                        | [System design](docs/系统设计/系统总体设计.md)        |
-| Backend: startup, Harness integration, checks | [app/backend/README.md](app/backend/README.md)      |
-| Frontend: mock mode, layout, commands       | [app/frontend/README.md](app/frontend/README.md)      |
-| Multi-user and account design               | [Multi-user PRD](docs/产品设计/多用户管理与身份认证系统PRD.md) |
-| Full documentation index                    | [docs/AGENTS.md](docs/AGENTS.md)                      |
-| Current progress and known issues           | [Project status](docs/docs-for-agents/项目状态.md)    |
-
-## Tech Stack
-
-- **Frontend**: Vue 3, TypeScript, Pinia, Vue Router, Tailwind CSS v4, shadcn-vue, Vite
-- **Backend**: Python 3.12, FastAPI, SQLAlchemy, Alembic, SQLite
-- **AI services**: Codex, OpenCode, Antigravity, DeepSeek Harness and an offline mock (Fake) Harness
+- [Frontend](app/frontend/README.md) · [Backend and deployment](app/backend/README.md) · [Run modes](docs/系统设计/专题设计/三种运行模式.md)
+- [Automatic harness setup](docs/产品设计/Harness自动接入与依赖托管PRD.md) · [Development projects](docs/产品设计/管理员开发项目PRD.md) · [Branch context](docs/系统设计/专题设计/上下文管理.md)
+- [Architecture](docs/系统设计/系统总体设计.md) · [Documentation index](docs/AGENTS.md) · [Project status](docs/docs-for-agents/项目状态.md) · [Release notes](CHANGELOG.md)
 
 ## Contributing
 
-Issues and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, commit conventions and verification commands.
+Share a use case or report a bug in [Issues](https://github.com/H-Major/Curio/issues), or open a pull request. See the [contributing guide](CONTRIBUTING.md) for the development workflow and checks.
 
 ## License
 
-Curio is open source under the [GNU Affero General Public License, version 3 only](LICENSE.txt) (`AGPL-3.0-only`). You may use it commercially, modify it and redistribute it under the license terms. See [NOTICE](NOTICE) for copyright and licensing information.
+Curio uses the [GNU AGPLv3](LICENSE.txt) (`AGPL-3.0-only`). When serving a modified version over a network, offer users its complete corresponding source under section 13.
 
-If you modify Curio and run it as a network service, section 13 requires you to prominently offer all remote users free access to the complete source code of the running version, for example through a download link in the interface that includes your changes and the necessary build and installation scripts.
-
-Earlier releases keep the licenses they shipped with. Third-party dependencies and assets keep their own licenses. See [third-party notices and license texts](THIRD_PARTY_NOTICES.md).
-
-Copyright 2026 H-Major
+[Copyright notice](NOTICE) · [Third-party licenses](THIRD_PARTY_NOTICES.md) · Copyright 2026 H-Major
