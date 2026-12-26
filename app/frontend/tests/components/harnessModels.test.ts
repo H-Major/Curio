@@ -144,7 +144,7 @@ it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢�
   expect(patch).not.toHaveBeenCalled();
 });
 
-it('同一提供商的同名模型按来源区分，隐藏项设为默认后退出隐藏筛选，保留强度确认', async () => {
+it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改档和清空直接保存', async () => {
   const { panel, filter, checkboxes, click, patch } = catalog('opencode', [
     { ...first, source: 'zen', billing: 'unknown' },
     {
@@ -173,22 +173,43 @@ it('同一提供商的同名模型按来源区分，隐藏项设为默认后退�
   expect(choices.slice(1)).toEqual(['None', 'LOW', 'high']);
   await click('保存');
   expect(panel.props('editEfforts')).toHaveBeenCalledWith('two', ['default', 'high', 'LOW', 'None']);
-  await click('设为默认');
-  expect(panel.find('[aria-label="配置思考强度"]').exists()).toBe(false);
-  const effort = panel.get<HTMLSelectElement>('[aria-label="默认思考强度"]');
-  expect(effort.element.value).toBe('default');
-  expect(Array.from(effort.element.options, (o) => o.value).slice(-2)).toEqual(['LOW', 'high']);
-  await effort.setValue('high');
+  expect(panel.text()).not.toContain('设为默认');
+  const picker = panel.get('[aria-label="默认模型"]');
+  await picker.trigger('click');
+  expect(panel.get('[data-testid="model-option-one"]').text()).toContain('Zen');
+  expect(panel.get('[data-testid="model-option-two"]').text()).toContain('Go');
   expect(patch).not.toHaveBeenCalled();
-  await click('确认保存');
+  await panel.get('[data-testid="model-option-two"]').trigger('click');
   await flushPromises();
   expect(patch).toHaveBeenCalledWith({
-    harness_preferences: { opencode: { default: { model: 'two', effort: 'high' } } },
-    confirm_selection: { harness_id: 'opencode', model: 'two', effort: 'high' },
+    harness_preferences: { opencode: { default: { model: 'two', effort: 'default' } } },
+    confirm_selection: { harness_id: 'opencode', model: 'two', effort: 'default' },
   });
-  expect(panel.text()).toContain('Model A · 高 · 主连接 · Go');
+  expect(picker.text()).toContain('Model A · 主连接 · Go');
   expect(checkboxes()).toHaveLength(0);
   await click('清除筛选');
+  expect(checkboxes().every((c) => c.element.checked)).toBe(true);
+  expect(panel.text()).not.toContain('改思考强度');
+  const effort = panel.get('[aria-label="默认思考强度"]');
+  await effort.trigger('click');
+  expect(panel.findAll('[role="menuitem"]').map((o) => o.text())).toEqual(['自动', '低', '高']);
+  await click('高');
+  await flushPromises();
+  expect(patch).toHaveBeenLastCalledWith({
+    harness_preferences: { opencode: { default: { model: 'two', effort: 'high' } } },
+  });
+  expect(effort.text()).toContain('高');
+  await picker.trigger('click');
+  await panel.get('[data-testid="model-option-one"]').trigger('click');
+  await flushPromises();
+  expect(patch).toHaveBeenLastCalledWith({
+    harness_preferences: { opencode: { default: { model: 'one', effort: null } } },
+  });
+  expect(panel.find('[aria-label="默认思考强度"]').exists()).toBe(false);
+  await click('清空默认');
+  await flushPromises();
+  expect(patch).toHaveBeenLastCalledWith({ harness_preferences: { opencode: { default: null } } });
+  expect(picker.text()).toContain('未设置');
   expect(checkboxes().every((c) => c.element.checked)).toBe(true);
 });
 

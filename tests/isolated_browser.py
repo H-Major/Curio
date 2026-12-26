@@ -178,15 +178,8 @@ async def exercise(ui, program, secret, *, edge=None):
         await settings(desk, "OpenCode")
         await ready(desk)
         await expect(panel(desk)).to_contain_text("独立连接")
-        first = desk.locator("[data-model-group] h4 button").first
-        if await first.get_attribute("aria-expanded") == "false":
-            await first.click()
-        await button(desk, "设为默认").first.click()
-        save = button(desk, "确认默认组合")
-        if await save.is_visible():
-            if await save.is_disabled():
-                await desk.get_by_label("默认思考强度").select_option(index=1)
-            await save.click()
+        await button(desk, "默认模型").click()
+        await desk.get_by_role("menuitem", name="独立连接").first.click()
         await expect(button(desk, "清空默认")).to_be_visible()
         await back(desk)
         picker = desk.get_by_role("button", name="选择 Harness", exact=False).first

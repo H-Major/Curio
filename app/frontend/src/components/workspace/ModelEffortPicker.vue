@@ -8,6 +8,7 @@ import Tooltip from '@/components/ui/Tooltip.vue';
 import { sortEfforts } from '@/lib/effortOrder';
 import { sourceKey } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
+import type { ModelCapability } from '@/types/api';
 
 const props = withDefaults(
   defineProps<{
@@ -18,6 +19,7 @@ const props = withDefaults(
     disabled?: boolean;
     compact?: boolean;
     lightText?: boolean;
+    defaultModels?: ModelCapability[];
     auxiliary?: 'title' | 'summary' | 'configuration';
     stacked?: boolean;
     embedded?: boolean;
@@ -62,11 +64,21 @@ const triggerStyle = computed(() =>
     : 'border-[var(--border-default)] text-[var(--text-primary)]',
 );
 
-const auxiliaryTrigger =
+const settingsMode = computed(() => !!(props.auxiliary || props.defaultModels));
+const pickerLabels = computed(() => {
+  if (props.defaultModels) return ['默认模型', '默认思考强度'];
+  if (props.auxiliary === 'configuration') return ['辅助配置模型', '辅助配置模型思考强度'];
+  if (props.auxiliary === 'summary') return ['长对话自动总结模型', '长对话自动总结思考强度'];
+  if (props.auxiliary === 'title') return ['自动起标题模型', '自动起标题思考强度'];
+  return ['选择模型', '选择思考强度'];
+});
+const settingsTrigger =
   'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
 
 const modelRows = useModelChoices();
 const models = computed(() => {
+  // The management list includes hidden models and excludes unauthorized connections.
+  if (props.defaultModels) return props.defaultModels;
   const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ?? 'ask');
   return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
 });
@@ -88,7 +100,7 @@ const effortDisabled = computed(() => {
   if (!activeModelCap.value) return !!props.auxiliary;
   return (
     (!activeModelCap.value.supports_effort && !props.effort) ||
-    (!!props.auxiliary && !activeModelCap.value.available)
+    (settingsMode.value && !activeModelCap.value.available)
   );
 });
 
@@ -110,6 +122,7 @@ const displayModelLabel = computed(() => {
   if (activeModelCap.value) {
     return `${activeModelCap.value.label}${!activeModelCap.value.available ? '（不可用）' : ''}`;
   }
+  if (props.defaultModels) return '未设置';
   if (props.auxiliary) {
     return props.model ? `${props.model}（不可用）` : '未设置';
   }
@@ -158,8 +171,8 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :side="menuSide"
       :align="modelAlign"
       :disabled="modelMenuDisabled"
-      :wrapper-class="stacked || auxiliary ? 'block w-full min-w-0' : 'inline-block'"
-      :class="stacked ? 'w-full min-w-[200px]' : auxiliary ? 'min-w-0 w-full' : 'w-56'"
+      :wrapper-class="stacked || settingsMode ? 'block w-full min-w-0' : 'inline-block'"
+      :class="stacked ? 'w-full min-w-[200px]' : settingsMode ? 'min-w-0 w-full' : 'w-56'"
       @opening="settingsStore.syncNative(harnessId)"
     >
       <template #trigger="{ open }">
@@ -167,21 +180,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           type="button"
           data-testid="model-picker-trigger"
           :disabled="modelMenuDisabled"
-          :aria-label="
-            auxiliary === 'configuration'
-              ? '辅助配置模型'
-              : auxiliary === 'summary'
-                ? '长对话自动总结模型'
-                : auxiliary
-                  ? '自动起标题模型'
-                  : '选择模型'
-          "
+          :aria-label="pickerLabels[0]"
           :aria-expanded="open"
           aria-haspopup="menu"
           class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           :class="[
-            auxiliary && embedded
-              ? auxiliaryTrigger
+            settingsMode && embedded
+              ? settingsTrigger
               : stacked
                 ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
                 : compact
@@ -289,38 +294,31 @@ function selectEffort(nextEffort: string | null, close: () => void) {
 
     <!-- 思考强度选择（与 WebApp DropdownMenu 统一的纸感菜单） -->
     <Tooltip
+      v-if="!defaultModels || activeModelCap?.supports_effort || effortMismatch"
       :text="activeModelCap && !activeModelCap.supports_effort ? effortDisabledReason : ''"
       :disabled="!(activeModelCap && !activeModelCap.supports_effort)"
       position="top"
-      :class="stacked || auxiliary ? 'block w-full min-w-0' : 'inline-block'"
+      :class="stacked || settingsMode ? 'block w-full min-w-0' : 'inline-block'"
     >
       <DropdownMenu
         :side="menuSide"
-        :align="auxiliary ? 'right' : 'left'"
+        :align="settingsMode ? 'right' : 'left'"
         :disabled="effortDisabled"
-        :wrapper-class="stacked || (auxiliary && embedded) ? 'block w-full' : 'inline-block'"
-        :class="stacked ? 'w-full min-w-[180px]' : auxiliary ? 'min-w-0 w-full' : 'w-44'"
+        :wrapper-class="stacked || (settingsMode && embedded) ? 'block w-full' : 'inline-block'"
+        :class="stacked ? 'w-full min-w-[180px]' : settingsMode ? 'min-w-0 w-full' : 'w-44'"
       >
         <template #trigger="{ open }">
           <button
             type="button"
             data-testid="effort-picker-trigger"
             :disabled="effortDisabled"
-            :aria-label="
-              auxiliary === 'configuration'
-                ? '辅助配置模型思考强度'
-                : auxiliary === 'summary'
-                  ? '长对话自动总结思考强度'
-                  : auxiliary
-                    ? '自动起标题思考强度'
-                    : '选择思考强度'
-            "
+            :aria-label="pickerLabels[1]"
             :aria-expanded="open"
             aria-haspopup="menu"
             class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"
             :class="[
-              auxiliary && embedded
-                ? auxiliaryTrigger
+              settingsMode && embedded
+                ? settingsTrigger
                 : stacked
                   ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
                   : compact

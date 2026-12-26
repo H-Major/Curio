@@ -782,6 +782,7 @@ it('公网直接使用本人的模型，测试模型仍需确认', async () => {
     connection_id: item.id,
     connection_label: item.alias,
     label: '学习模型',
+    default_effort: 'high',
     native_id: 'native',
     source: 'api_key',
     available: true,
@@ -794,9 +795,9 @@ it('公网直接使用本人的模型，测试模型仍需确认', async () => {
   expect(panel().text()).not.toContain('允许跨设备使用');
   expect(read).toHaveBeenCalledTimes(1);
   const patch = vi.spyOn(settings, 'savePreferences').mockResolvedValue();
-  await click('设为默认');
-  await panel().get('[aria-label="默认思考强度"]').setValue('high');
-  await click('确认保存');
+  await panel().get('[aria-label="默认模型"]').trigger('click');
+  expect(panel().text()).not.toContain('不可用连接');
+  await panel().get('[data-testid="model-option-opaque"]').trigger('click');
   expect(patch).toHaveBeenCalledWith({
     harness_preferences: { dsh: { default: { model: 'opaque', effort: 'high' } } },
   });

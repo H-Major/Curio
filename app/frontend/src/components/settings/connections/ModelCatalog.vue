@@ -4,7 +4,7 @@ import { ArrowUp, Info, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
-import { sortEfforts } from '@/lib/effortOrder';
+import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { sourceNames } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
@@ -46,22 +46,14 @@ const checkboxId = useId();
 const hidden = computed(() => new Set(prefs.value.hidden_models));
 const shown = computed(() => props.models.filter((m) => !hidden.value.has(m.id)).length);
 const selected = computed(() => props.models.find((m) => m.id === prefs.value.model));
-const selection = computed(() => {
-  const m = selected.value;
-  if (!m?.available) return prefs.value.model ? '原连接或模型不可用' : '未设置，可在提问时选择';
-  const effort = m.efforts.find((option) => option.value === prefs.value.effort);
-  return [
-    label(m),
-    m.supports_effort &&
-      (effort?.label ?? (prefs.value.effort ? '请重新选择思考强度' : '模型默认')),
-    groupBy.value !== 'flat' && m.connection_label,
-    groupBy.value === 'provider' && m.source && sourceNames[m.source],
-  ]
-    .filter(Boolean)
-    .join(' · ');
+const defaultModels = computed(() => {
+  if (groupBy.value === 'flat') return props.models;
+  return props.models.map((m) => {
+    const source = groupBy.value === 'provider' && m.source && sourceNames[m.source];
+    const label = [m.label, m.connection_label, source].filter(Boolean).join(' · ');
+    return { ...m, label, connection_label: null };
+  });
 });
-const edit = ref('');
-const effort = ref<string | null>(null);
 const verify = ref('');
 const read = ref(false);
 const search = ref(false);
@@ -123,7 +115,6 @@ async function patch(value: HarnessPreferences, visibility = false) {
         ? { confirm_selection: { harness_id: props.harnessId, ...choice } }
         : {}),
     });
-    edit.value = '';
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
   }
@@ -139,34 +130,27 @@ function toggle(m: ModelCapability) {
   } else next.add(m.id);
   void patch({ ...prefs.value, hidden_models: [...next] }, true);
 }
-function setDefault(m: ModelCapability) {
-  if (!m.available) return;
-  if (
-    m.supports_effort &&
-    effort.value !== null &&
-    !m.efforts.some((e) => e.value === effort.value)
-  )
-    return;
-  void patch({
-    model: m.id,
-    effort: m.supports_effort ? effort.value : null,
-    hidden_models: prefs.value.hidden_models.filter((id) => id !== m.id),
-  });
+function chooseDefault(id: string) {
+  const model = props.models.find((m) => m.id === id);
+  if (!model?.available || id === prefs.value.model) return;
+  const preferred = model.default_effort === undefined ? 'default' : model.default_effort;
+  const effort = model.supports_effort
+    ? model.efforts.find((option) => option.value === preferred)?.value ?? null
+    : null;
+  void patch({ ...prefs.value, model: id, effort });
 }
-function choose(m: ModelCapability) {
-  verify.value = editing.value = '';
-  if (!m.supports_effort) return setDefault(m);
-  edit.value = m.id;
-  const native = m.default_effort === undefined ? 'default' : m.default_effort;
-  const preferred = prefs.value.model === m.id ? prefs.value.effort : native;
-  effort.value = m.efforts.find((option) => option.value === preferred)?.value ?? null;
+function chooseEffort(effort: string | null) {
+  const model = selected.value;
+  if (!model?.available || effort === prefs.value.effort) return;
+  if (effort !== null && (!model.supports_effort || !model.efforts.some((o) => o.value === effort)))
+    return;
+  void patch({ ...prefs.value, effort });
 }
 function toggleEditor(m: ModelCapability) {
-  edit.value = verify.value = '';
+  verify.value = '';
   editing.value = editing.value === m.id ? '' : m.id;
 }
 function confirmCheck(m: ModelCapability) {
-  edit.value = '';
   editing.value = '';
   verify.value = m.id;
   status.value = '';
@@ -218,6 +202,39 @@ async function check(m: ModelCapability) {
 <template>
   <section class="space-y-3">
     <div
+      v-if="models.length || prefs.model"
+      class="space-y-2 rounded-lg bg-[var(--bg-subtle)] px-3 py-2"
+    >
+      <div class="flex min-h-7 items-center justify-between gap-2">
+        <h4 class="text-sm font-medium">默认模型</h4>
+        <Button
+          v-if="prefs.model"
+          variant="ghost"
+          size="xs"
+          :disabled="busy"
+          @click="patch({ ...prefs, model: null, effort: null })"
+          >清空默认</Button
+        >
+      </div>
+      <div
+        class="grid min-w-0 items-center gap-2"
+        :class="{
+          '@min-[30rem]:grid-cols-[minmax(0,1fr)_10rem]': selected?.supports_effort || prefs.effort,
+        }"
+      >
+        <ModelEffortPicker
+          embedded
+          :harness-id="service"
+          :default-models="defaultModels"
+          :model="prefs.model"
+          :effort="prefs.effort"
+          :disabled="busy"
+          @update:model="chooseDefault"
+          @update:effort="chooseEffort"
+        />
+      </div>
+    </div>
+    <div
       v-if="!models.length"
       class="space-y-2 rounded-lg border border-[var(--border-default)] p-3"
     >
@@ -228,29 +245,6 @@ async function check(m: ModelCapability) {
       /></Button>
     </div>
     <template v-else>
-      <div
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[var(--bg-subtle)] px-3 py-2"
-      >
-        <h4 class="text-sm font-medium">默认模型</h4>
-        <p
-          class="min-w-0 flex-1 basis-36 text-sm [overflow-wrap:anywhere]"
-          :class="
-            prefs.model && !selected?.available
-              ? 'text-[var(--status-warning)]'
-              : 'text-[var(--text-secondary)]'
-          "
-        >
-          {{ selection }}
-        </p>
-        <Button
-          v-if="prefs.model"
-          variant="ghost"
-          size="xs"
-          :disabled="busy"
-          @click="patch({ ...prefs, model: null, effort: null })"
-          >清空默认</Button
-        >
-      </div>
       <div class="space-y-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <p>新会话优先沿用本项目上次使用的模型和思考强度。项目里首次使用这个 Harness 时，才会用这里的默认值。</p>
         <p>
@@ -337,14 +331,6 @@ async function check(m: ModelCapability) {
                 @click="verify === m.id ? (verify = '') : confirmCheck(m)"
                 >{{ verifyText ? '测试模型' : '测试能力' }}</Button
               >
-              <Button
-                v-if="edit !== m.id && (prefs.model !== m.id || m.supports_effort)"
-                size="xs"
-                variant="ghost"
-                :disabled="busy || !m.available"
-                @click="choose(m)"
-                >{{ prefs.model === m.id ? '改思考强度' : '设为默认' }}</Button
-              >
             </div>
             <label class="col-start-3 row-start-1 grid size-8 cursor-pointer place-items-center">
               <input
@@ -369,30 +355,6 @@ async function check(m: ModelCapability) {
             @save="saveEfforts(m.id, $event)"
             @close="editing = ''"
           />
-          <div v-if="edit === m.id && m.supports_effort" class="flex flex-wrap items-center gap-2">
-            <select
-              v-model="effort"
-              aria-label="默认思考强度"
-              :disabled="busy"
-              class="curio-select h-8 max-w-full pl-2.5 text-xs"
-            >
-              <option :value="null">模型默认</option>
-              <option v-for="o in sortEfforts(m.efforts)" :key="o.value" :value="o.value">
-                {{ o.label }}
-              </option>
-            </select>
-            <Button
-              size="xs"
-              :disabled="
-                busy ||
-                !m.available ||
-                (effort !== null && !m.efforts.some((o) => o.value === effort))
-              "
-              @click="setDefault(m)"
-              >确认保存</Button
-            >
-            <Button size="xs" variant="ghost" :disabled="busy" @click="edit = ''">取消</Button>
-          </div>
           <div
             v-if="!paused && verify === m.id"
             class="space-y-2 rounded-md bg-[var(--bg-subtle)] p-2.5"
