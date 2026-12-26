@@ -129,29 +129,29 @@ class Transcript:
         history = tuple(digest(row) for row in contents)
         if not self.prefix:
             allow(len(contents) == 1)
-            value = text(contents[0])
-            prompt = turn.prompt
-            allow(isinstance(prompt, str) and prompt.strip())
-            if prompt.lstrip().startswith("/"):
-                prompt = "用户输入（按原文处理）\n" + prompt
-            # agy wraps the user message with environment metadata.
-            opening = "<USER_REQUEST>\n" + prompt + "\n</USER_REQUEST>"
-            tail = value[len(opening) :].strip()
-            allow(
-                value == prompt
-                or (
-                    value.startswith(opening)
-                    and tail.startswith("<ADDITIONAL_METADATA>")
-                    and tail.endswith(
-                        ("</USER_SETTINGS_CHANGE>", "</ADDITIONAL_METADATA>")
-                    )
-                    and "<USER_REQUEST>" not in tail
-                )
-            )
+            check_input(contents[0], turn.prompt)
         else:
             offset = len(self.prefix)
             allow(history[:offset] == self.prefix and len(history) > offset)
-            self.continuation(contents[offset:], turn)
+            added = contents[offset:]
+            window = getattr(turn, "steering", None)
+            if added[-1].get("role") == "user" and window and window.pending:
+                check_input(added[-1], window.pending[0]["text"])
+                prior = added[:-1]
+                while (
+                    prior
+                    and prior[-1].get("role") == "model"
+                    and all(
+                        p and set(p) <= {"text", "thought", "thoughtSignature"}
+                        for p in prior[-1]["parts"]
+                    )
+                ):
+                    prior.pop()
+                if prior:
+                    self.continuation(prior, turn)
+                window.consume()
+            else:
+                self.continuation(added, turn)
         self.prefix = history
 
     def continuation(self, rows, turn):
@@ -212,3 +212,22 @@ class Transcript:
         self.completed.update(used)
         for key in used:
             del self.events[key]
+
+
+def check_input(content, prompt):
+    value = text(content)
+    allow(isinstance(prompt, str) and prompt.strip())
+    if prompt.lstrip().startswith("/"):
+        prompt = "用户输入（按原文处理）\n" + prompt
+    # agy wraps the user message with environment metadata.
+    opening = "<USER_REQUEST>\n" + prompt + "\n</USER_REQUEST>"
+    tail = value[len(opening) :].strip()
+    allow(
+        value == prompt
+        or (
+            value.startswith(opening)
+            and tail.startswith("<ADDITIONAL_METADATA>")
+            and tail.endswith(("</USER_SETTINGS_CHANGE>", "</ADDITIONAL_METADATA>"))
+            and "<USER_REQUEST>" not in tail
+        )
+    )

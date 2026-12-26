@@ -1,3 +1,4 @@
+import { MockQuestionQueue } from './questionQueue';
 import { historicalLocation, MockBranchSync } from './branchSync';
 import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
 import {mockAccount, mockHarness} from './accountHarness';
@@ -211,6 +212,12 @@ export class MockCurioServer {
   private dropResponseAfterUploadOnce = false;
   private dropResponseAfterSubmitOnce = false;
 
+  private followups = new MockQuestionQueue(
+    () => this.state,
+    () => this.api,
+    (e) => this.emitWsEvent(e),
+    () => this.saveState(),
+  );
   public readonly api: CurioApiClient;
   public readonly ws: CurioWsClient;
 
@@ -644,6 +651,7 @@ export class MockCurioServer {
       next_effort: branch.next_effort,
       preference_revision: branch.preference_revision ?? 1,
       current_tip_version_id: tipVersionId,
+      ...this.followups.meta(branch.id),
       unread: branch.unread_kind ?? null,
       event_version: branch.event_version ?? 0,
       source:
@@ -799,6 +807,7 @@ export class MockCurioServer {
     const questionFiles = buildQuestionFilesDto(this.state, params.questionVersionId);
     params.answerVersion.harness_id = params.branch.harness_id ?? this.state.capabilities.harness_id;
     const snapshot: RunSnapshot = {
+      accepting_guidance: true,
       harness_id: params.answerVersion.harness_id,
       branch_id: params.branch.id,
       run_id: runId,
@@ -932,6 +941,7 @@ export class MockCurioServer {
     const version = this.state.versions[sim.answerVersionId];
     if (!run || !branch || !version) {
       this.simulations.delete(sim.runId);
+      this.followups.finished(run);
       return;
     }
 
@@ -1130,6 +1140,7 @@ export class MockCurioServer {
     branch.unread_kind = 'completed';
     branch.updated_at = nowIso();
     this.simulations.delete(sim.runId);
+    this.followups.finished(run);
     this.saveState();
 
     this.emitBranchUnread(branch.id, {
@@ -1180,6 +1191,7 @@ export class MockCurioServer {
     branch.last_visible_status = 'cancelled';
     branch.updated_at = nowIso();
     this.simulations.delete(sim.runId);
+    this.followups.finished(run);
     this.saveState();
 
     this.emitBranchUnread(branch.id, {
@@ -2265,7 +2277,10 @@ export class MockCurioServer {
         const at = read.mode === 'tail' ? null : read.at;
         const history = at ? historicalLocation(this.state, at) : undefined;
         const question = history?.branch === branchId ? history.question : undefined;
-        const result = this.syncIndex.read(scope, detail, read, base, question);
+        const result = {
+          ...this.syncIndex.read(scope, detail, read, base, question),
+          ...this.followups.meta(branchId),
+        };
         if (read.mode !== 'tail' && read.mode !== 'locate') return result;
         const empty = !Object.values(this.state.drafts).some((d) => d.branch_id === branchId);
         return { ...result, drafts_empty: empty };
@@ -2715,6 +2730,9 @@ export class MockCurioServer {
         }
         return structuredClone(pending.status);
       },
+      questionQueue: async (id) => this.followups.snapshot(id),
+      queueCommand: async (id, cmd, rev, key) => this.followups.command(id, cmd, rev, key),
+      queueReceipt: async (id, op, key) => this.followups.lookup(key, id, op),
       resolveReceipt: async (branchId, operation, key, closeIfMissing) => {
         if (!this.visibleBranch(branchId)) failure('NOT_FOUND');
         const entry = this.idempotencyStore.get(key);
@@ -3921,7 +3939,13 @@ export class MockCurioServer {
           });
         }
         const authList = computeAuthorizedMaterials(this.state, branchId, query);
-        const allowedIds = new Set<string>(authList.items.map((i) => i.attachment_id));
+        const pending =
+          query && 'queue_item_id' in query
+            ? (this.state.queues?.[branchId]?.items.find(
+                (item) => item.item_id === query.queue_item_id,
+              )?.question_files.attachments ?? [])
+            : authList.items;
+        const allowedIds = new Set<string>(pending.map((i) => i.attachment_id));
 
         // 仅 draft_id 模式额外允许该草稿自身的 ready 原件
         if (query && 'draft_id' in query && query.draft_id) {

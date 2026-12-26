@@ -104,6 +104,7 @@ class Client:
         self.options = {}
         self.events = []
         self.broken = False
+        self.steering = None
         self.stream = None
         self.callbacks = None
 
@@ -136,7 +137,13 @@ class Client:
         elif packet.get("method") == "session/update":
             p = packet["params"]
             if self.callbacks and p.get("sessionId") == self.sid:
-                self.update(p["update"])
+                if (
+                    p["update"].get("sessionUpdate") == "cn.curio/steer"
+                    and self.steering
+                ):
+                    self.steering.dsh_result(p["update"])
+                else:
+                    self.update(p["update"])
         elif "method" in packet and "id" in packet:
             if packet["method"] == "session/request_permission":
                 await self.permission(packet)
@@ -420,11 +427,25 @@ class Client:
             if prompt.lstrip().startswith("/"):
                 prompt = "用户输入（按原文处理）\n" + prompt
             clock.generating()
-            result = await self.call(
-                "session/prompt",
-                sessionId=self.sid,
-                prompt=[{"type": "text", "text": prompt}],
+            from acp_proxy.steering import foreground
+
+            self.steering = getattr(
+                getattr(self.runtime, "turn", None), "steering", None
             )
+
+            async def notify(method, params):
+                self.send(method=method, params=params)
+
+            async def steer(op, blocks):
+                assert self.steering is not None
+                return await self.steering.dsh(notify, self.sid, op, blocks)
+
+            async with foreground(steer if self.steering else None):
+                result = await self.call(
+                    "session/prompt",
+                    sessionId=self.sid,
+                    prompt=[{"type": "text", "text": prompt}],
+                )
             finish_reason(result.get("stopReason"))
             self.stream.finish()
         except BaseException:

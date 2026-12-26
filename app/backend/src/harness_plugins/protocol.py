@@ -15,7 +15,14 @@ async def prompt_reason(connection, **params) -> str | None:
     """
     clock.generating()
     try:
-        reply = await connection.prompt(**params)
+        from acp_proxy.steering import sdk_window
+
+        async with sdk_window(
+            connection,
+            params.get("session_id"),
+            parallel=getattr(connection, "curio_parallel", False),
+        ):
+            reply = await connection.prompt(**params)
     except ValidationError as exc:
         if exc.title == "PromptResponse" and exc.error_count() == 1:
             error = exc.errors(include_url=False)[0]

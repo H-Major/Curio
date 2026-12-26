@@ -22,7 +22,8 @@ class Client:
         self.check = check
         self.seq = 0
         self.sink: Any = None
-        self.session = None
+        self.session: str | None = None
+        self.native_steering = False
         self.capabilities: dict[str, Any] = {}
 
     async def initialize(self, *, cursors=False):
@@ -31,11 +32,16 @@ class Client:
             "initialize", protocolVersion=1, clientCapabilities=capabilities
         )
         require(info.get("protocolVersion") == 1, PROTOCOL, 503)
+        from .steering import supports
+
+        self.native_steering = supports(info)
         self.capabilities = info.get("agentCapabilities") or {}
         require(isinstance(self.capabilities, dict), PROTOCOL, 503)
         return info
 
     def supports(self, name):
+        if name == "_session/steering":
+            return self.native_steering
         if name.startswith("_"):
             meta = self.capabilities.get("_meta") or {}
             option = meta.get(name[1:]) if isinstance(meta, dict) else None

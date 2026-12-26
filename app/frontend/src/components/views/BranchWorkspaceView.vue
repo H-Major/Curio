@@ -133,9 +133,14 @@ async function handleLocateSourceQuestion(material: MaterialRecord) {
   if (isMobile.value) rightSidebar.change(false);
   const targetBranchId = material.source_branch_id;
   const targetMsgId = material.source_question_message_id;
-  const targetQVerId = material.source_question_version_id;
+  const targetQVerId = material.source_answer_version_id ?? material.source_question_version_id;
 
-  branchStore.setQuestionHighlight(targetBranchId, targetMsgId, targetQVerId);
+  branchStore.setQuestionHighlight(
+    targetBranchId,
+    targetMsgId,
+    targetQVerId,
+    material.source_guidance_item_id,
+  );
   const pending = branchStore.questionHighlightTarget;
   if (targetBranchId !== props.branchId || (child.value && !isDualActive.value)) {
     await router.push({

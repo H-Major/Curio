@@ -38,6 +38,7 @@ class Turn:
     approval_mode: str | None = None
     operations: Any = None
     native: Any = None
+    steering: Any = None
     feedback: Feedback = field(default_factory=Feedback)
 
     @property

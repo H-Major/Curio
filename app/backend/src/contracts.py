@@ -373,6 +373,13 @@ class Attachment(Contract):
 
 
 class Material(Attachment):
+    source_guidance_item_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    source_run_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    source_answer_version_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     origin: Literal["new", "inherited", "generated"]
     source_branch_id: str
     source_question_message_id: str
@@ -445,7 +452,23 @@ class BranchAttachmentsResponse(Contract):
     available_count: int
 
 
+class ItemFiles(Contract):
+    attachments: list[Attachment]
+    focus_attachment_ids: list[str]
+
+
+class Guidance(Contract):
+    item_id: str
+    ordinal: int
+    question: str
+    question_files: ItemFiles
+    delivery: Literal["accepted", "observed"]
+    created_at: str
+
+
 class RunSnapshot(Contract):
+    guidance: list[Guidance] = Field(default_factory=list, exclude_if=lambda v: not v)
+    accepting_guidance: bool = Field(default=False, exclude_if=lambda v: not v)
     can_cancel: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     tool_activity: Literal["search", "attachment"] | None = None
     compression: Compression | None = None
@@ -468,6 +491,7 @@ class RunSnapshot(Contract):
 
 
 class MessageDisplay(Contract):
+    guidance: list[Guidance] = Field(default_factory=list, exclude_if=lambda v: not v)
     answer_files: list[Attachment] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
@@ -566,7 +590,12 @@ class MarkBranchReadResponse(Contract):
     unread: UnreadKind | None
 
 
-class BranchDetail(BranchFields):
+class QueueMeta(Contract):
+    queue_revision: int = 0
+    has_queue_items: bool = False
+
+
+class BranchDetail(BranchFields, QueueMeta):
     id: str
     source: BranchSourceInfo | None
     turns: list[BranchTurn]
@@ -629,13 +658,13 @@ class BranchSyncTarget(Contract):
     view: Literal["current", "history"]
 
 
-class BranchActivityResponse(Contract):
+class BranchActivityResponse(QueueMeta):
     library_id: str
     branch_id: str
     active_run: RunSnapshot | None
 
 
-class BranchSyncEnvelope(Contract):
+class BranchSyncEnvelope(QueueMeta):
     library_id: str
     branch_id: str
     base: str | None
@@ -808,8 +837,109 @@ class RetryRunAccepted(Contract):
     answer_version_id: str
 
 
+QueueOperation = Literal[
+    "queue_add",
+    "queue_steer",
+    "queue_withdraw",
+    "queue_restore",
+    "queue_resume",
+    "queue_resolve",
+]
+
+
+class QueueAdd(_DraftTupleMixin):
+    development_id: str | None = None
+    question: str = Field(pattern=r"\S")
+    tip_version_id: str | None
+    effort: str | None = None
+    response_verbosity: ResponseVerbosity | None = None
+    queue_revision: int = Field(ge=0)
+    expected_run_id: str | None
+    harness_id: str
+    model: str
+
+
+class QueueChange(Contract):
+    queue_revision: int = Field(ge=0)
+
+
+class QueueSteer(QueueChange):
+    expected_run_id: str
+
+
+class QueueResume(QueueChange):
+    after_run_id: str | None
+    tip_version_id: str | None
+
+
+class QueueResolve(QueueChange):
+    restore_if_empty: bool = True
+    decision: Literal["skip", "recover_draft"]
+
+
+class QueueWithdraw(QueueChange):
+    restore_if_empty: bool = False
+
+
+class QueueItem(Contract):
+    item_id: str
+    position: int
+    state: Literal["waiting", "withdrawn", "preparing", "steering", "uncertain"]
+    question: str
+    harness_id: str
+    model: str
+    effort: str | None
+    response_verbosity: ResponseVerbosity
+    question_files: ItemFiles
+    can_withdraw: bool
+    can_steer: bool
+    can_control: bool
+    steer_unavailable_reason: str | None
+    target_run_id: str | None
+    preparation_request_id: str | None
+
+
+class QueueSnapshot(Contract):
+    branch_id: str
+    library_id: str
+    queue_revision: int
+    paused: bool
+    reason: str | None
+    after_run_id: str | None
+    tip_version_id: str | None
+    items: list[QueueItem]
+    withdrawn: list[QueueItem]
+
+
+class QueueReceipt(Contract):
+    operation: QueueOperation
+    request_id: str
+    branch_id: str
+    queue_revision: int
+    item_id: str | None = None
+    target_run_id: str | None = None
+    draft_id: str | None = None
+    draft_revision: int | None = None
+
+
+class QueueProgress(Contract):
+    state: str
+    current_branch_id: str
+    item_id: str | None
+    run_id: str | None
+    answer_version_id: str | None
+    preparation_request_id: str | None
+    reason: str | None
+
+
+class QueueCommandReceipt(Contract):
+    status: Literal["accepted"]
+    receipt: QueueReceipt
+    progress: QueueProgress
+
+
 class ReceiptQuery(Contract):
-    operation: Literal["questions", "children", "regenerate", "retry"]
+    operation: Literal["questions", "children", "regenerate", "retry"] | QueueOperation
     close_if_missing: bool = False
 
 
@@ -1094,11 +1224,13 @@ class WsAuthMessage(Contract):
 
 
 class WsAuthOk(Contract):
+    question_queue: Literal[1] = 1
     type: Literal["auth.ok"] = "auth.ok"
     library_id: str
 
 
 class WsSubscribeMessage(Contract):
+    question_queue: Literal[1] | None = None
     type: Literal["subscribe"]
     branch_ids: list[str]
 
@@ -1129,7 +1261,23 @@ class WsRunReplaceEvent(Contract):
     text: str
 
 
+class WsQueueChanged(QueueMeta):
+    type: Literal["queue.changed"]
+    branch_id: str
+    moved_to_branch_id: str | None = None
+    item_id: str | None = None
+
+
+class WsRunGuidance(Contract):
+    type: Literal["run.guidance"]
+    branch_id: str
+    run_id: str
+    seq: int
+    guidance: Guidance
+
+
 class WsRunStatusEvent(Contract):
+    accepting_guidance: bool = False
     resolved_approval_id: str | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -1216,6 +1364,8 @@ server_events = TypeAdapter(
         | WsRunDeltaEvent
         | WsRunReplaceEvent
         | WsRunStatusEvent
+        | WsRunGuidance
+        | WsQueueChanged
         | WsApprovalRequestedEvent
         | WsTreeChangedEvent
         | WsCatalogChangedEvent

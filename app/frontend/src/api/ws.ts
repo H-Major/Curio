@@ -37,6 +37,7 @@ export class RealWsClient implements CurioWsClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private authTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
+  private queueSupported = false;
   private proof: WsProof | null = null;
 
   constructor(private readonly access: WsAccess) {}
@@ -88,6 +89,7 @@ export class RealWsClient implements CurioWsClient {
         if (this.authTimer === null || parsed.type !== 'auth.ok') return this.disconnect();
         if (parsed.library_id !== proof.library_id) return this.changed();
         this.clearAuthTimer();
+        this.queueSupported = parsed.question_queue === 1;
         this.reconnectAttempt = 0;
         this.setState('connected');
         if (this.desiredBranches.size > 0)
@@ -231,6 +233,7 @@ export class RealWsClient implements CurioWsClient {
       this.active(this.socket) &&
       this.socket.readyState === WebSocket.OPEN
     ) {
+      if (msg.type === 'subscribe' && this.queueSupported) msg.question_queue = 1;
       this.socket.send(JSON.stringify(msg));
     }
   }

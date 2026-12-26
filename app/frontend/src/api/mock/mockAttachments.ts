@@ -278,6 +278,12 @@ export function computeAuthorizedMaterials(
     throw new ApiError(404, { code: 'NOT_FOUND', message: '目标分支不存在。', retryable: false });
   }
 
+  if (query && 'run_id' in query && query.run_id) {
+    const run = state.runs[query.run_id];
+    if (!run || run.branch_id !== branchId)
+      throw new ApiError(404, { code: 'NOT_FOUND', message: '找不到这次回答', retryable: false });
+    query = { version_id: run.answer_version_id };
+  }
   // 校验互斥查询参数
   const paramKeys = [
     query && 'version_id' in query && query.version_id ? 'version_id' : null,
@@ -400,6 +406,21 @@ export function computeAuthorizedMaterials(
           source_question_version_id: step.questionVersionId,
         });
       }
+    }
+    if (answer && tipVersionId !== step.questionVersionId) {
+      for (const note of answer.guidance ?? [])
+        for (const file of note.question_files.attachments) {
+          seen.add(file.attachment_id);
+          items.push({
+            ...file,
+            origin: markTargetAsNew && step.isTargetTurn ? 'new' : 'inherited',
+            source_guidance_item_id: note.item_id,
+            source_answer_version_id: answer.id,
+            source_branch_id: step.branchId,
+            source_question_message_id: step.questionMessageId,
+            source_question_version_id: step.questionVersionId,
+          });
+        }
     }
     const binding = state.question_files_by_qv[step.questionVersionId];
     if (!binding) continue;

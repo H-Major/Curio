@@ -7,8 +7,8 @@ import logging
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
-import records
 import project_choices
+import records
 import sidebar_activity
 from chat_groups import GROUPS, require_project
 from db import ACTIVE, now, require, uid
@@ -119,7 +119,9 @@ def impact(d, action, target, hub=None):
         left join draft_uploads u on u.id=a.upload_id left join drafts dr on dr.id=u.draft_id
         left join question_attachments qa on qa.attachment_id=a.id
         left join message_versions v on v.id=qa.question_version_id left join messages m on m.id=v.message_id
-        where dr.branch_id in affected or m.branch_id in affected order by a.id""")
+        left join queue_files qf on qf.attachment_id=a.id and qf.position is not null
+        left join queue_items qi on qi.id=qf.item_id
+        where dr.branch_id in affected or m.branch_id in affected or qi.branch_id in affected order by a.id""")
     active = d.value(
         f"select count(*) from runs where branch_id in affected and status in {ACTIVE}"
     )
@@ -201,6 +203,15 @@ def freeze(d, jobs, remove, ts):
     d.execute(
         "update requests set state='failed',error_code='SUMMARY_CANCELLED' where state='preparing' and parent_id in affected"
     )
+    from question_queue import storage
+
+    for branch in branches:
+        for row in storage.pending(d, branch):
+            if row["state"] == "preparing":
+                storage.failed_prepare(d, row["preparation_request_id"])
+            if row["state"] == "steering":
+                storage.interrupt(d, row["target_run_id"])
+        storage.pause(d, branch, "archived")
     if remove:
         for row in d.rows(
             f"select * from runs where branch_id in affected and status in {ACTIVE}"

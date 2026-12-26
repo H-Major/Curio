@@ -223,6 +223,7 @@ class TaskAuthority:
             or jobs.title_tasks
             or jobs.preparing
             or jobs.retiring
+            or jobs.followups.busy
             or jobs in self.retiring.values()
             or any(t.jobs is jobs for t in self.active.values())
         )
@@ -253,6 +254,7 @@ class TaskAuthority:
             if ticket.matches(event):
                 ticket.revoke()
         for jobs, workspace in self.workspaces.items():
+            jobs.followups.revoke(event)
             if event.user_id and event.user_id != workspace.owner:
                 continue
             if (
@@ -350,7 +352,7 @@ class TaskAuthority:
             role, model, version, search, state=state, frozen=frozen
         )
 
-    def claim(self, jobs, d, key, *, origin=None):
+    def grant(self, jobs, d):
         workspace = self.workspaces[jobs]
         who = db.current_principal.get()
         if who is None or who.user_id != workspace.owner or not self.auth.live(who):
@@ -360,7 +362,7 @@ class TaskAuthority:
             library == workspace.library_id and not workspace.restoring,
             "LIBRARY_CHANGED",
         )
-        grant = Grant(
+        return Grant(
             who.user_id,
             library,
             who.role,
@@ -368,12 +370,16 @@ class TaskAuthority:
             who.task_epoch,
             who.access_epoch,
         )
+
+    def claim(self, jobs, d, key, *, origin=None, permit=None):
+        grant = self.grant(jobs, d) if permit is None else permit.grant
+        who = db.current_principal.get()
         req = d.one("SELECT id,execution_json FROM requests WHERE key=?", key)
         data = json.loads(req["execution_json"])
 
         def freeze(h, model, purpose, *, search=False):
             dev = data.get("development") if purpose == "answer" else None
-            require(not dev or who.role == "admin", "PERMISSION_DENIED", 403)
+            require(not dev or grant.role == "admin", "PERMISSION_DENIED", 403)
             frozen = self.target(
                 jobs,
                 h,
@@ -382,12 +388,14 @@ class TaskAuthority:
                 search=search,
                 development=json.dumps(dev) if dev else None,
             )
+            if permit and purpose != "answer":
+                require(frozen in permit.auxiliary, "MODEL_UNAVAILABLE", 503)
             if frozen.connection_id:
                 # A manual check may already be redeeming a one-use refresh
                 # token. Reject before the request and its draft are committed.
                 service = jobs.providers[h].gateway.connections
                 key = (
-                    jobs.demo.vault.owner_id if who.role == "demo" else who.user_id,
+                    jobs.demo.vault.owner_id if grant.role == "demo" else grant.user_id,
                     h,
                     frozen.connection_id,
                 )
@@ -425,6 +433,8 @@ class TaskAuthority:
                         raise Fault("SUMMARY_UNAVAILABLE", 503) from None
                     raise
                 summary_error = "SUMMARY_UNAVAILABLE" if unavailable else exc.code
+        if permit:
+            require(targets[0] == permit.target, "PERMISSION_DENIED", 403)
         ticket = Ticket(self, jobs, grant, req["id"], tuple(targets))
         ticket.summary_error = summary_error
         try:
@@ -436,7 +446,10 @@ class TaskAuthority:
                 except Fault:
                     # Naming is optional; keep the durable fallback label.
                     data["title"] = None
-            if who.role == "demo":
+            if permit:
+                ticket.initiator = permit.initiator
+                ticket.check()
+            if grant.role == "demo":
                 data.pop("connection_id", None)
                 snapshots = [
                     {
@@ -449,7 +462,7 @@ class TaskAuthority:
                 ]
             else:
                 snapshots = [asdict(x) for x in targets]
-            ticket.approval_mode = approval_mode(d, who)
+            ticket.approval_mode = permit.approval if permit else approval_mode(d, who)
             data.update(
                 asdict(grant), targets=snapshots, approval_mode=ticket.approval_mode
             )
@@ -610,7 +623,10 @@ class Ticket:
             self.title.close()
         for h in self.reserved:
             self.authority.pool(h).release(self.grant.user_id)
-        self.reserved.clear()
+        if self.reserved:
+            self.reserved.clear()
+            for jobs in self.authority.workspaces:
+                jobs.followups.capacity_available()
 
     def scope(self):
         workspace = self.authority.workspaces.get(self.jobs)

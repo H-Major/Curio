@@ -5,6 +5,7 @@ import sidebar_activity
 from chat_groups import CHATS, GROUPS
 from context import pair, selection
 from db import ACTIVE, Fault, now, require, uid
+from question_queue import storage as followups
 from selectable import selectable
 
 
@@ -177,6 +178,9 @@ def error(code):
         "MODEL_VISIBILITY_CONFLICT": "请先改选或清空默认模型或辅助配置模型，再隐藏这个模型",
         "MODEL_UNAVAILABLE": "所选模型暂不可用，请换一个模型",
         "UNSUPPORTED_EFFORT": "当前模型不支持这个思考强度，请重新选择",
+        "QUEUE_CHANGED": "排队的问题已变化，已保留当前输入",
+        "RUN_CHANGED": "当前回答已结束或切换，请查看队列",
+        "GUIDANCE_UNAVAILABLE": "当前回答无法接收引导，问题已保留在队列中",
         "BRANCH_BUSY": "正在生成回答，请等完成后再试",
         "INVALID_ANCHOR": "来源回答已失效，请回到原回答重新操作",
         "REVISION_CONFLICT": "对话内容已更新，请刷新页面",
@@ -296,6 +300,7 @@ def cleanup_orphans(d):
         WHERE upload_id IS NULL
         AND id NOT IN (SELECT f.value FROM settings s, json_each(s.value_json,'$.out') f WHERE s.key GLOB 'answer-files:*'
           UNION SELECT f.value FROM settings s, json_each(s.value_json,'$.work') f WHERE s.key GLOB 'answer-files:*')
+        AND NOT EXISTS (SELECT 1 FROM queue_files q WHERE q.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_attachments qa WHERE qa.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_focus qf WHERE qf.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM draft_focus df WHERE df.attachment_id=attachments.id)"""
@@ -785,6 +790,13 @@ class PathView:
                 b,
             )
         }
+        self.supplements = {}
+        for part in d.rows(
+            """SELECT r.planned_id,q.question FROM runs r JOIN run_guidance g ON g.run_id=r.id
+                               JOIN queue_items q ON g.item_id=q.id WHERE r.branch_id=? ORDER BY g.ordinal""",
+            b,
+        ):
+            self.supplements.setdefault(part["planned_id"], []).append(part)
         self.path = []
         cursor = self.tip
         while cursor:
@@ -818,7 +830,16 @@ class PathView:
                 self.b["parent_id"],
             )
             self.quote = a.get("exact_text")
-            self.source = (source["question"], source["answer"], self.quote)
+            notes = d.rows(
+                """SELECT q.question FROM runs r JOIN run_guidance g ON r.id=g.run_id
+                           JOIN queue_items q ON q.id=g.item_id WHERE r.answer_version_id=? ORDER BY g.ordinal""",
+                self.source_id,
+            )
+            self.source = (
+                followups.joined(source["question"], notes),
+                source["answer"],
+                self.quote,
+            )
 
     def _pairs(self, tip):
         if not tip:
@@ -839,7 +860,14 @@ class PathView:
                 "INVALID_ANCHOR",
                 422,
             )
-            turns.append(pair(self.versions[q]["body"], self.versions[a]["body"]))
+            turns.append(
+                pair(
+                    followups.joined(
+                        self.versions[q]["body"], self.supplements.get(a, [])
+                    ),
+                    self.versions[a]["body"],
+                )
+            )
         return turns
 
     def originals(self, tip):
@@ -901,7 +929,7 @@ class PathView:
         history = self.originals(v)[:-1]
         q = self.versions[before[-1]]
         return history, (
-            q["body"],
+            followups.joined(q["body"], self.supplements.get(v, [])),
             self.versions[v]["body"],
             a.get("exact_text"),
         )
@@ -928,6 +956,14 @@ class PathView:
 
     def load_outputs(self, versions):
         self.loaded_outputs = set(versions)
+        self.notes = followups.guidance(
+            self.d,
+            [
+                self.attempts[v]["id"]
+                for v in self.loaded_outputs
+                if v in self.supplements
+            ],
+        )
         self.outputs = answer_files.by_version(self.d, versions)
         self.file_warnings = answer_files.warnings_by_version(self.d, versions)
 
@@ -955,6 +991,9 @@ class PathView:
             "branch_id": item["branch_id"],
             "role": item["role"],
             "version_index": item["ordinal"],
+            **(
+                {"guidance": self.notes[r["id"]]} if r and r["id"] in self.notes else {}
+            ),
             **({"answer_files": self.outputs[v]} if v in self.outputs else {}),
             **(
                 {"file_warnings": self.file_warnings[v]}
@@ -1100,6 +1139,7 @@ class PathView:
         current = snapshot(runs[0]) if runs else None
         return dict(
             **self.branch_fields(),
+            **followups.meta(self.d, self.b["id"]),
             id=self.b["id"],
             turns=self.turns(current),
             active_run=current,

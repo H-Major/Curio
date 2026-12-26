@@ -219,6 +219,18 @@ export const useRunStore = defineStore('run', () => {
       return;
     }
 
+    if (event.type === 'run.guidance') {
+      if (!isUnfinishedStatus(existing.visible_status)) return;
+      const prior =
+        existing.guidance?.filter((item) => item.item_id !== event.guidance.item_id) ?? [];
+      runsById.value[event.run_id] = {
+        ...existing,
+        seq: event.seq,
+        guidance: [...prior, event.guidance],
+      };
+      return;
+    }
+
     if (event.type === 'approval.requested') {
       const updated: RunSnapshot = {
         ...existing,
@@ -241,7 +253,7 @@ export const useRunStore = defineStore('run', () => {
     }
 
     if (event.type === 'run.status') {
-      // 排队、生成和取消中的进度都不是取消确认，仍须阻止下一问提交。
+      // 仅当前任务的终态能够解除停止等待。
       const effectiveVisible = event.visible_status;
       if (!isUnfinishedStatus(existing.visible_status) && isUnfinishedStatus(effectiveVisible))
         return;
@@ -250,6 +262,7 @@ export const useRunStore = defineStore('run', () => {
         ...existing,
         seq: event.seq,
         can_cancel: event.can_cancel ?? existing.can_cancel,
+        accepting_guidance: event.accepting_guidance ?? existing.accepting_guidance,
         status: event.status,
         visible_status: effectiveVisible,
         compression: event.compression,
@@ -428,6 +441,10 @@ export const useRunStore = defineStore('run', () => {
         .catch(() => {});
       return;
     }
+    if (event.type === 'queue.changed') {
+      useBranchStore().queueChanged(event);
+      return;
+    }
     if (event.type === 'catalog.changed') {
       useProjectStore().invalidate(event);
       return;
@@ -468,6 +485,12 @@ export const useRunStore = defineStore('run', () => {
       useProjectStore().applyBranchUnread(effectiveEvent);
       treeStore.applyBranchUnread(effectiveEvent);
       branchStore.applyBranchUnread(effectiveEvent);
+      if (
+        event.active_run &&
+        branchStore.questionQueues[event.branch_id] &&
+        getActiveRunForBranch(event.branch_id)?.run_id !== event.active_run.run_id
+      )
+        void branchStore.refreshBranchIfLoaded(event.branch_id);
       return;
     }
     if (event.type === 'subscribed') {
@@ -503,6 +526,7 @@ export const useRunStore = defineStore('run', () => {
     }
 
     if (
+      event.type !== 'run.guidance' &&
       event.type !== 'run.delta' &&
       event.type !== 'run.replace' &&
       event.type !== 'run.status' &&

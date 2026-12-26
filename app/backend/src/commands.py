@@ -17,6 +17,7 @@ from db import ACTIVE, Fault, now, remote_request, require, uid
 from development import bindings
 from harness_plugins.registry import BUILTINS
 from maintenance import preferences
+from question_queue import storage as followups
 from records import (
     PathView,
     active,
@@ -40,6 +41,7 @@ MAX_NATIVE_IMAGE_TOTAL_BYTES = 12 * 1024 * 1024
 
 
 def recover(d):
+    followups.recover(d)
     ts = now()
     d.execute(
         f"update runs set status='interrupted',seq=seq+1,updated_at=? where status in {ACTIVE}",
@@ -84,6 +86,7 @@ def recover(d):
 
 
 def unlock_child_draft(d, req_id):
+    followups.failed_prepare(d, req_id)
     ts = now()
     rows = d.rows("select id from drafts where preparing_request_id=?", req_id)
     for row in rows:
@@ -125,6 +128,10 @@ def resolve_receipt(d, branch, key, query):
         )
         if req["error_code"] == "OPERATION_CLOSED":
             return {"status": "closed"}
+        if query.operation.startswith("queue_"):
+            from question_queue.service import receipt
+
+            return receipt(d, req["id"])
         return {"status": "accepted", "receipt": accepted(d, req)}
     if not query.close_if_missing:
         return {"status": "missing"}
@@ -275,7 +282,9 @@ def check_switch(d, path, data):
         422,
     )
     require(
-        data.get("model") and data.get("draft_id") and not data.get("title"),
+        data.get("model")
+        and (data.get("draft_id") or data.get("_queue"))
+        and not data.get("title"),
         "VALIDATION_ERROR",
         422,
     )
@@ -284,6 +293,15 @@ def check_switch(d, path, data):
         path.tip and path.tip == data["anchor"]["message_version_id"],
         "REVISION_CONFLICT",
     )
+    if item := data.get("_queue"):
+        row = d.get("queue_items", item)
+        require(
+            row["branch_id"] == b
+            and row["state"] == "preparing"
+            and row["question"] == data["question"],
+            "QUEUE_CHANGED",
+        )
+        return
     draft = d.get("drafts", data["draft_id"])
     require(
         all(
@@ -316,6 +334,19 @@ def admit(d, scheduler, op, i, data, key):
         else i
     )
     node = d.get("branches", b)
+    item = data.get("_queue")
+    if (
+        not item
+        and (op != "children" or data.get("origin"))
+        and followups.pending(d, b)
+    ):
+        require(
+            op == "retry"
+            and node["queue_paused_reason"]
+            and node["queue_after_run_id"] == i
+            and not any(x["state"] != "waiting" for x in followups.pending(d, b)),
+            "BRANCH_BUSY",
+        )
     owner = node["harness_id"]
     selected = data.get("harness_id")
     require(owner, "HARNESS_REQUIRED", 422)
@@ -381,6 +412,22 @@ def admit(d, scheduler, op, i, data, key):
             prefs["search_enabled"] and provider.supports_search(model),
         )
         verbosity = data.get("response_verbosity") or default_verbosity
+    queued = d.get("queue_items", item) if item else None
+    previous_default = None
+    if queued:
+        frozen = json.loads(queued["choice_json"])
+        previous_default = frozen.get("previous_default")
+        require(
+            not frozen["search"] or provider.supports_search(combo[0]),
+            "SEARCH_UNAVAILABLE",
+            422,
+        )
+        combo = (*combo[:2], frozen["search"])
+        prefs = dict(
+            prefs,
+            title_config=frozen["title_config"],
+            branch_summary=frozen["branch_summary"],
+        )
     if op != "retry":
         scheduler.check_visible(provider, prefs, combo[0])
     provider.validate(*combo[:2])
@@ -415,6 +462,7 @@ def admit(d, scheduler, op, i, data, key):
         if model_info.get("catalog_status") == "unconfirmed":
             choice = None
     admitted = now()
+    choice_time = queued["created_at"] if queued else admitted
     d.insert(
         "requests",
         id=req,
@@ -427,6 +475,8 @@ def admit(d, scheduler, op, i, data, key):
         created_at=admitted,
     )
     if op == "children":
+        if item:
+            d.update("queue_items", item, state="preparing", preparation_request_id=req)
         check_switch(d, p, data)
         history, source_info = p.validate(data["anchor"])
         d.update("requests", req, revision=data["revision"])
@@ -468,12 +518,18 @@ def admit(d, scheduler, op, i, data, key):
             harness_id=provider.harness_id,
             title_config=title,
         )
+        if queued:
+            child_data["_choice_time"] = choice_time
+            child_data["_has_files"] = bool(
+                d.value("SELECT 1 FROM queue_files WHERE item_id=? LIMIT 1", item)
+            )
         child_data["response_verbosity"] = verbosity
         child_data["same_harness"] = harness == owner
         # Use the same attachment binding, permissions and prompt as the final
         # transaction. Roll back before releasing the DB lock for any model calls.
         if (
             dtuple
+            or item
             or drafts.compute_materials(
                 d, b, fork_version_id=data["anchor"]["message_version_id"]
             )[0]["items"]
@@ -497,8 +553,12 @@ def admit(d, scheduler, op, i, data, key):
         if choice and not development:
             # Only a real child commit may update the default. A later choice
             # made during preparation takes precedence over this request.
-            item = prefs["harness_preferences"].get(provider.harness_id, {})
-            child_data["previous_default"] = item.get("default")
+            defaults_for_provider = prefs["harness_preferences"].get(
+                provider.harness_id, {}
+            )
+            child_data["previous_default"] = (
+                previous_default if queued else defaults_for_provider.get("default")
+            )
         # Count admission, not a later background completion or the budget trial.
         mark_tree_used(
             d,
@@ -544,8 +604,12 @@ def admit(d, scheduler, op, i, data, key):
             require(not draft["harness_id"], "HARNESS_MISMATCH", 422)
         rebuild([], p.quote, data["question"], budget)
         if choice:
-            project_choices.remember(d, node["tree_id"], owner, choice, admitted)
-        if not development:
+            project_choices.remember(d, node["tree_id"], owner, choice, choice_time)
+        if not development and (
+            not queued
+            or prefs["harness_preferences"].get(owner, {}).get("default")
+            == previous_default
+        ):
             remember_question(d, prefs, owner, choice, first_root=first_root)
         if name_root:
             # Persist a fallback even if the optional title task never finishes.
@@ -562,10 +626,22 @@ def admit(d, scheduler, op, i, data, key):
                 attachment_ids=att_ids,
                 focus_attachment_ids=focus_ids,
             )
+        if item:
+            followups.bind(d, item, q)
     require(q)
     _, materials = drafts.compute_materials(d, b, version_id=q)
     check_materials(provider, combo[0], materials, search=bool(combo[2]))
     run = enqueue(d, req, b, q, target, combo, verbosity)
+    if item:
+        followups.started(d, item, b, run, req)
+    if op in ("retry", "regenerate"):
+        original = i if op == "retry" else p.attempts[target]["id"]
+        followups.inherit(d, original, run["id"])
+        if op == "retry" and followups.pending(d, b):
+            d.update(
+                "branches", b, queue_after_run_id=run["id"], queue_paused_reason=None
+            )
+            followups.changed(d, b)
     mark_tree_used(d, b, first_root=first_root)
     if name_root:
         schedule_title(d, run, title)
@@ -647,6 +723,12 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
             attachment_ids=att_ids,
             focus_attachment_ids=focus_ids,
         )
+    item = data.get("_queue")
+    if item:
+        require(
+            d.get("queue_items", item)["preparation_request_id"] == req, "QUEUE_CHANGED"
+        )
+        followups.bind(d, item, q)
     if sid:
         bind(d, child, sid, None, combo[2])
     d.update("requests", req, revision=info["revision"])
@@ -656,9 +738,15 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         or "balanced"
     )
     run = enqueue(d, req, child, q, None, combo, verbosity)
+    if item:
+        followups.started(d, item, b, run, req)
     if "project_choice" in data:
         project_choices.remember(
-            d, t, data["harness_id"], data["project_choice"], request["created_at"]
+            d,
+            t,
+            data["harness_id"],
+            data["project_choice"],
+            data.get("_choice_time", request["created_at"]),
         )
     if data.get("confirm_first") and not preferences(d)["first_use_confirmed"]:
         preferences(d, {"first_use_confirmed": True})
@@ -747,10 +835,12 @@ def plan(
     b = r["branch_id"]
     p = PathView(d, b)
     qv = r["question_version_id"]
-    q = p.versions[qv]
+    notes = followups.guidance(d, [r["id"]]).get(r["id"], [])
+    q = dict(p.versions[qv])
+    q["body"] = followups.joined(q["body"], notes)
     previous = q["predecessor_version_id"]
 
-    mats_resp, internal = drafts.compute_materials(d, b, version_id=qv)
+    mats_resp, internal = drafts.compute_materials(d, b, run_id=r["id"])
     items = mats_resp["items"]
     focus_ids = [
         row["attachment_id"]
@@ -759,6 +849,8 @@ def plan(
             qv,
         )
     ]
+    for note in notes:
+        focus_ids.extend(note["question_files"]["focus_attachment_ids"])
     auth_sig = frozenset(
         (m["attachment_id"], internal[m["attachment_id"]]["blob_id"], m["availability"])
         for m in items
@@ -889,6 +981,8 @@ def revoke_job(d, request_id, snapshot, library_id, seq):
         run_id,
     )
     if stopped.rowcount:
+        followups.interrupt(d, run_id)
+        followups.pause(d, d.get("runs", run_id)["branch_id"], "revoked")
         d.execute(
             "update sessions set state='stale' where branch_id=(select branch_id from runs where id=?) and state='active'",
             run_id,
@@ -898,6 +992,7 @@ def revoke_job(d, request_id, snapshot, library_id, seq):
 
 def finish(d, r):
     b = r["branch_id"]
+    followups.interrupt(d, r["id"])
     require(
         d.value(f"select 1 from runs where id=? and status in {ACTIVE}", r["id"]),
         "INTERRUPTED",
@@ -936,6 +1031,7 @@ def finish(d, r):
             )
         },
     )
+    followups.finish(d, r)
     vis = visible(r)
     unread_kind = (
         "completed"
@@ -987,9 +1083,15 @@ def late_cancel(d, rid, seq):
         require(
             d.get("branches", b)["active_tip_id"] == r["answer_version_id"]
             and not active(d, b)
+            and not d.value(
+                "SELECT 1 FROM queue_items WHERE branch_id=? AND state='preparing'", b
+            )
         )
         require(not d.protected(r["question_version_id"]), "HAS_DESCENDANT_ANCHOR")
         d.update("branches", b, active_tip_id=r["previous_tip"])
+        if followups.pending(d, b):
+            d.update("branches", b, queue_tip_id=r["previous_tip"])
+            followups.pause(d, b, "cancelled")
         d.execute(
             "update branches set read_version=event_version,unread_kind=null where id=? and read_version<event_version",
             b,

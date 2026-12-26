@@ -8,6 +8,8 @@ import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useSessionOpening } from '@/composables/useSessionOpening';
 import { useQuestionDraftSync } from '@/composables/useQuestionDraftSync';
 import { useSwitchHistory } from '@/composables/useSwitchHistory';
+import { useQuestionQueue } from '@/composables/useQuestionQueue';
+import type { QueueCommand, QueueItem } from '@/types/api';
 import { useHarnessSwitch } from '@/composables/useHarnessSwitch';
 import { useChildDrafts } from '@/composables/useChildDrafts';
 import { computed, ref } from 'vue';
@@ -268,6 +270,7 @@ export const useBranchStore = defineStore('branch', () => {
     branchId: string,
     messageId: string,
     versionId?: string | null,
+    guidanceItemId?: string,
   ): void {
     // 来源定位请求优先于来源划词定位
     jumpHighlightTarget.value = null;
@@ -275,6 +278,7 @@ export const useBranchStore = defineStore('branch', () => {
       branchId,
       messageId,
       versionId: versionId ?? null,
+      guidanceItemId,
       timestamp: Date.now(),
     };
   }
@@ -594,6 +598,8 @@ export const useBranchStore = defineStore('branch', () => {
   function getViewMaterialsQuery(branchId: string): AttachmentContextQuery {
     const view = historicalViewByBranch.value[branchId];
     if (!view?.is_historical) return {};
+    if (view.version.guidance?.length && view.version.run_id)
+      return { run_id: view.version.run_id };
     // 未完成的回答只有预分配 ID。回看时用原问题版本读取该轮资料。
     return { version_id: view.version.answer_files?.length ? view.version.id : view.question_files?.question_version_id ?? view.version.id };
   }
@@ -698,6 +704,76 @@ export const useBranchStore = defineStore('branch', () => {
   });
   const { submittingByBranch, retryingByBranch } = actions;
   const switches = useHarnessSwitch(submittingByBranch, refreshBranchIfLoaded, () => device.live());
+  const queuedVisits = new Map<string, number>();
+  const pendingQueue = ref<Record<string, { question: string; revision: number }>>({});
+  const queueFollow = new Map<string, () => boolean>();
+  function setQueueFollow(id: string, check?: () => boolean) {
+    if (check) queueFollow.set(id, check);
+    else queueFollow.delete(id);
+  }
+  const queue = useQuestionQueue(
+    () => device.live(),
+    (event) => {
+      const id = event.branch_id;
+      const child = event.moved_to_branch_id;
+      const visit = queuedVisits.get(event.item_id!);
+      const treeId = branchesById.value[id]?.tree_id;
+      if (!child || !treeId || visit === undefined) return;
+      queuedVisits.delete(event.item_id!);
+      const canFollow = () =>
+        visit === switches.visit.value &&
+        queueFollow.get(id)?.() &&
+        !historicalViewByBranch.value[id]?.is_historical &&
+        !hasNewInput(id);
+      if (!canFollow()) return;
+      void useTreeStore()
+        .loadTree(treeId, true)
+        .then((tree) => {
+          if (canFollow() && tree.branches.some((x) => x.id === child && x.parent_branch_id === id))
+            switches.created.value = { parent: id, branchId: child, treeId, visit };
+        })
+        .catch(() => {});
+    },
+  );
+
+  const dictating = ref(new Set<string>());
+  function hasNewInput(id: string) {
+    const slot = questionDraftsByBranch.value[id];
+    return (
+      dictating.value.has(id) ||
+      Boolean(
+        slot &&
+        (slot.question ||
+          slot.uploads.length ||
+          slot.focusAttachmentIds.length ||
+          slot.hasUnsyncedText ||
+          slot.hasUnsyncedFocus ||
+          slot.target ||
+          slot.conflict !== undefined),
+      ) ||
+      submittingByBranch.value[id] === 'sending'
+    );
+  }
+
+  async function changeQueue(id: string, cmd: QueueCommand, item?: QueueItem) {
+    if (!device.live() || historicalViewByBranch.value[id]?.is_historical || queue.busy.value[id])
+      return;
+    if (cmd.action === 'restore' && hasNewInput(id)) return;
+    const result = await queue.commit(id, cmd);
+    if (result?.item_id && cmd.action !== 'steer') queuedVisits.delete(result.item_id);
+    if (result?.draft_id && item) {
+      await loadBranchDrafts(id, true);
+      if (questionDraftsByBranch.value[id]?.draftId === result.draft_id) {
+        setQuestionVerbosity(id, item.response_verbosity);
+        const branch = branchesById.value[id];
+        if (branch?.harness_id === item.harness_id) {
+          branch.next_model = item.model;
+          branch.next_effort = item.effort;
+        }
+      }
+    }
+    if (result) void refreshBranchIfLoaded(id);
+  }
   const draftSync = useQuestionDraftSync(
     questionDraftsByBranch,
     draftByBranch,
@@ -1248,6 +1324,7 @@ export const useBranchStore = defineStore('branch', () => {
     branchesById.value[id] = detail;
     delete previewsById.value[id];
     if (detail.active_run) useRunStore().applyRunSnapshot(detail.active_run);
+    queue.observe(id, detail);
     return detail;
   }
 
@@ -1550,7 +1627,14 @@ export const useBranchStore = defineStore('branch', () => {
 
   async function submitQuestion(id: string): Promise<void> {
     const branch = branchesById.value[id];
-    if (!branch || actions.commands.value[id] || switches.switching.value[id]) return;
+    if (
+      !branch ||
+      actions.commands.value[id] ||
+      switches.switching.value[id] ||
+      submittingByBranch.value[id] === 'sending' ||
+      queue.busy.value[id]
+    )
+      return;
     const slot = ensureQuestionSlot(id);
     const question = slot.question.trim();
     if (
@@ -1561,7 +1645,15 @@ export const useBranchStore = defineStore('branch', () => {
     )
       return;
     const runs = useRunStore();
-    if (runs.stoppingRun(id) || runs.getActiveRunForBranch(id) || historicalViewByBranch.value[id]?.is_historical) return;
+    const active = runs.getActiveRunForBranch(id);
+    if (
+      runs.stoppingRun(id) ||
+      active?.status === 'cancelling' ||
+      historicalViewByBranch.value[id]?.is_historical
+    )
+      return;
+    const queued = Boolean(active || queue.snapshots.value[id]?.items.length);
+    if (active && queue.versions.value[id] === undefined) return;
     const choice = slot.target ?? combo(id);
     useSettingsStore().validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
@@ -1629,6 +1721,30 @@ export const useBranchStore = defineStore('branch', () => {
       }
       return body;
     };
+    if (queued) {
+      submittingByBranch.value[id] = 'sending';
+      pendingQueue.value[id] = { question, revision: queue.versions.value[id] };
+      const preview = pendingQueue.value[id];
+      const visit = switches.visit.value;
+      try {
+        const payload = await prepare();
+        const receipt = await queue.commit(id, {
+          action: 'add',
+          body: { ...payload, expected_run_id: active?.run_id ?? null },
+        });
+        if (receipt && questionDraftsByBranch.value[id] === slot) {
+          if (receipt.item_id && payload.harness_id !== branch.harness_id)
+            queuedVisits.set(receipt.item_id, visit);
+          acceptQuestion(id, { ...payload, harness_id: undefined });
+        }
+      } finally {
+        if (pendingQueue.value[id] === preview) {
+          delete pendingQueue.value[id];
+          if (submittingByBranch.value[id] === 'sending') delete submittingByBranch.value[id];
+        }
+      }
+      return;
+    }
     if (!slot.target) return actions.question(id, question, prepare);
     const tip = branch.current_tip_version_id;
     if (!tip) throw new Error('当前对话还没有已完成的回答。可重新发送原问题或新建聊天。');
@@ -1703,6 +1819,9 @@ export const useBranchStore = defineStore('branch', () => {
       snapshots.delete(id);
       pages.clear(id);
       switches.clear(id);
+      queue.clear(id);
+      delete pendingQueue.value[id];
+      queueFollow.delete(id);
       inherited.clear(id);
       delete loadErrors.value[id];
       inflightPreviewRequests.delete(id);
@@ -1783,6 +1902,11 @@ export const useBranchStore = defineStore('branch', () => {
     secondaryBranchId.value = null;
     loadingByBranch.value = {};
     actions.reset();
+    queue.reset();
+    queuedVisits.clear();
+    pendingQueue.value = {};
+    dictating.value.clear();
+    queueFollow.clear();
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
     questionVerbosityByBranch.value = {};
@@ -1818,6 +1942,16 @@ export const useBranchStore = defineStore('branch', () => {
     retryingByBranch,
     submittingByBranch,
     commands: actions.commands,
+    pendingQueue,
+    questionQueues: queue.snapshots,
+    queueBusy: queue.busy,
+    queueRevisions: queue.versions,
+    queueChanged: queue.changed,
+    refreshQueue: queue.refresh,
+    setQueueFollow,
+    hasNewInput,
+    dictating,
+    changeQueue,
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,

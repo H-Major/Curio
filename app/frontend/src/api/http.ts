@@ -66,6 +66,8 @@ import type {
   VersionLookupResponse,
 } from '@/types/api';
 
+import type { QueueCommand, QueueReceipt, QueueResult, QueueSnapshot } from '@/types/api';
+
 export interface UploadMutationResult {
   upload: UploadRecord;
   draftRevision: number | null;
@@ -97,6 +99,9 @@ export interface PublicDomainUpdate {
 }
 
 export interface CurioApiClient {
+  questionQueue(id: string): Promise<QueueSnapshot>;
+  queueCommand(id: string, cmd: QueueCommand, revision: number, key: string): Promise<QueueReceipt>;
+  queueReceipt(id: string, operation: QueueReceipt['operation'], key: string): Promise<QueueResult>;
   development<T>(path: string, data: object, signal?: AbortSignal): Promise<T>;
   getPersonalSettings(): Promise<AccountSettings>;
   patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings>;
@@ -209,6 +214,8 @@ function parseDraftRevisionHeader(
 
 function buildAttachmentQueryParams(query?: AttachmentContextQuery): Record<string, string> {
   if (!query) return {};
+  if ('run_id' in query) return { run_id: query.run_id };
+  if ('queue_item_id' in query) return { queue_item_id: query.queue_item_id };
   if ('version_id' in query && query.version_id) {
     return { version_id: query.version_id };
   }
@@ -614,6 +621,43 @@ export class RealHttpClient implements CurioApiClient {
       this.http.post(`/branches/${encodeURIComponent(branchId)}/children`, req, {
         headers: { 'Idempotency-Key': idempotencyKey },
       }),
+    );
+  }
+
+  questionQueue(id: string): Promise<QueueSnapshot> {
+    return this.request(() => this.http.get(`/branches/${encodeURIComponent(id)}/question-queue`));
+  }
+  queueCommand(
+    id: string,
+    cmd: QueueCommand,
+    revision: number,
+    key: string,
+  ): Promise<QueueReceipt> {
+    const path =
+      'item' in cmd
+        ? `/${encodeURIComponent(cmd.item)}/${cmd.action}`
+        : cmd.action === 'resume'
+          ? '/resume'
+          : '';
+    return this.request(() =>
+      this.http.post(
+        `/branches/${encodeURIComponent(id)}/question-queue${path}`,
+        { ...cmd.body, queue_revision: revision },
+        { headers: { 'Idempotency-Key': key } },
+      ),
+    );
+  }
+  queueReceipt(
+    id: string,
+    operation: QueueReceipt['operation'],
+    key: string,
+  ): Promise<QueueResult> {
+    return this.request(() =>
+      this.http.post(
+        `/branches/${encodeURIComponent(id)}/receipt`,
+        { operation, close_if_missing: true },
+        { headers: { 'Idempotency-Key': key } },
+      ),
     );
   }
 

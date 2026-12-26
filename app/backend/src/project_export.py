@@ -14,6 +14,7 @@ import answer_files
 from chat_groups import require_project
 from contracts import AnchorRecord
 from db import Fault, Query, now, require
+from question_queue import storage as followups
 from records import anchor_record, batch_question_files
 from workspaces import paths
 from workspaces.capacity import export_budget
@@ -42,7 +43,7 @@ def versions(d, bid):
         """select v.id,v.message_id,m.branch_id,m.role,v.ordinal version_index,
         m.predecessor_version_id,v.body raw_text,v.normalized_text,v.normalization_version,v.created_at,
         case when r.cancelled_by_user then 'cancelled' else coalesce(r.status,'completed') end status,
-        r.harness_id,r.model,r.effort,r.search_enabled
+        r.id run_id,r.harness_id,r.model,r.effort,r.search_enabled
         from messages m join message_versions v on v.message_id=m.id
         left join runs r on r.answer_version_id=v.id where m.branch_id=? order by v.rowid""",
         bid,
@@ -52,8 +53,14 @@ def versions(d, bid):
         outputs = answer_files.by_version(
             d, [v["id"] for v in batch if v["role"] == "assistant"]
         )
+        notes = followups.guidance(d, [row["run_id"] for row in batch])
         for row in batch:
             v = dict(row)
+            if parts := notes.get(v.pop("run_id")):
+                v["guidance"] = [
+                    {k: x[k] for k in ("ordinal", "question", "question_files")}
+                    for x in parts
+                ]
             if v["search_enabled"] is not None:
                 v["search_enabled"] = bool(v["search_enabled"])
             v["question_files"] = files.get(v["id"])
@@ -101,6 +108,11 @@ def write_tree(d, out, t):
             require(not pred or known.get(pred) == b["id"], "INVALID_BACKUP", 422)
             known[v["id"]] = b["id"]
             refs.update(a["attachment_id"] for a in v.get("answer_files", []))
+            for note in v.get("guidance", []):
+                refs.update(
+                    a["attachment_id"] for a in note["question_files"]["attachments"]
+                )
+                focus.update(note["question_files"]["focus_attachment_ids"])
             if files := v["question_files"]:
                 refs.update(a["attachment_id"] for a in files["attachments"])
                 focus.update(files["focus_attachment_ids"])

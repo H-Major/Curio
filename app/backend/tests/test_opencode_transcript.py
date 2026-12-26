@@ -146,3 +146,29 @@ def test_literal_commands_and_single_inference_without_tools():
         with pytest.raises(Fault):
             bound.accept(body, CHAT, scope)
     assert bound.rounds == 1
+
+
+def test_only_registered_guidance_can_extend_a_live_transcript():
+    from acp_proxy.steering import Window
+
+    ticket = SimpleNamespace(jobs=None, run="r", check=lambda: None)
+    window = Window(ticket, None, None, None, 4096, 0, 0)
+    scope = SimpleNamespace(prompt=QUESTION, token=None, search=False, steering=window)
+    history = Transcript()
+    items = [initial(CHAT)]
+
+    def step(*extra):
+        history.accept({"messages": [*items, *extra]}, CHAT, scope)
+
+    step()
+    for text in ("supplement", "corrected"):
+        window.pending = [{"type": "text", "text": text}]
+        with pytest.raises(Fault):
+            step(initial(CHAT, text + " with extra"))
+        with pytest.raises(Fault):
+            step(initial(CHAT, "other"), initial(CHAT, text))
+        items.extend([{"role": "assistant", "content": "partial"}, initial(CHAT, text)])
+        step()
+        assert window.pending is None
+        with pytest.raises(Fault):
+            step(initial(CHAT, text))

@@ -276,7 +276,7 @@ async def test_hp03_restore_original_0013_bundle_preserves_source(tmp_path, capl
         )
         assert paths.checksum(path) == digest
         assert "无法还原旧目录的连接数 1" in caplog.text and cid not in caplog.text
-        assert backups.create()["schema_version"] == "0016"
+        assert backups.create()["schema_version"] == "0017"
     finally:
         await db.engine.dispose()
 

@@ -9,6 +9,7 @@ from test_realtime import CHANGED, Pipe
 from test_realtime import LOCAL as SITE
 from test_task_authority import until
 
+from db import Settings
 from identity.core import authenticated
 from listeners import Entry
 
@@ -45,7 +46,11 @@ async def socket(actor):
                 "library_id": actor.library,
             }
         )
-        assert await pipe.json() == {"type": "auth.ok", "library_id": actor.library}
+        assert await pipe.json() == {
+            "type": "auth.ok",
+            "question_queue": 1,
+            "library_id": actor.library,
+        }
         yield pipe
     finally:
         pipe.pause.set()
@@ -91,7 +96,8 @@ async def saturated_uploads(actor):
 async def test_queue_upload_backpressure_cancel_and_disable_together(
     tmp_path, monkeypatch
 ):
-    async with accounts(tmp_path) as (admin, a, b):
+    settings = Settings(data=tmp_path / "state", provider="fake", concurrency=3)
+    async with accounts(tmp_path, settings=settings) as (admin, a, b):
         gateway = a.app.state.gateway
         pool = gateway.tasks.pool("fake")
         assert pool.capacity == 3 and pool.per_user == 8

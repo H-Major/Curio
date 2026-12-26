@@ -41,7 +41,11 @@ def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path):
             assert ws.receive()["code"] == 4403
         with client.websocket_connect(WS, headers={"origin": LOCAL}) as ws:
             ws.send_json(proof)
-            assert ws.receive_json() == {"type": "auth.ok", "library_id": lib}
+            assert ws.receive_json() == {
+                "type": "auth.ok",
+                "question_queue": 1,
+                "library_id": lib,
+            }
             ws.send_json({"type": "subscribe", "branch_ids": [uid()]})
             assert ws.receive_json() == {"type": "subscribed", "branch_ids": []}
             assert call(client, view, "POST", "/auth/logout").status_code == 204
@@ -102,7 +106,11 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
                     "csrf_token": view["csrf_token"],
                 }
             )
-            assert ws.receive_json() == {"type": "auth.ok", "library_id": lib}
+            assert ws.receive_json() == {
+                "type": "auth.ok",
+                "question_queue": 1,
+                "library_id": lib,
+            }
             ws.send_json({"type": "subscribe", "branch_ids": [uid(), branch]})
             assert ws.receive_json() == {"type": "subscribed", "branch_ids": [branch]}
             submit = call(
@@ -231,7 +239,11 @@ def test_removing_public_site_revokes_only_that_entrance(tmp_path):
                             "library_id": lib,
                         }
                     )
-                    assert ws.receive_json() == {"type": "auth.ok", "library_id": lib}
+                    assert ws.receive_json() == {
+                        "type": "auth.ok",
+                        "question_queue": 1,
+                        "library_id": lib,
+                    }
                 call(
                     client,
                     view,

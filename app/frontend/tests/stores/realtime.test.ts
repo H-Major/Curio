@@ -72,10 +72,10 @@ describe('会话与库绑定的实时客户端', () => {
     expect(socket.send).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify({ type: 'auth', ...credentials }),
     );
-    socket.receive(ok);
+    socket.receive({ ...ok, question_queue: 1 });
     expect(client.getState()).toBe('connected');
     expect(socket.send).toHaveBeenLastCalledWith(
-      JSON.stringify({ type: 'subscribe', branch_ids: ['a'] }),
+      JSON.stringify({ type: 'subscribe', branch_ids: ['a'], question_queue: 1 }),
     );
     socket.receive({ type: 'subscribed', branch_ids: ['a', 'b'] });
     socket.receive({ type: 'run.delta', branch_id: 'b' });

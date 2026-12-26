@@ -125,6 +125,7 @@ class Runtime:
                 pipe.put(self.hello(subject))
                 assert await pipe.json() == {
                     "type": "auth.ok",
+                    "question_queue": 1,
                     "library_id": self.workspace.library_id,
                 }
             yield pipe

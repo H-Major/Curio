@@ -5,6 +5,9 @@ import type { OpenCodeSource } from './opencode';
  */
 
 export type ApiErrorCode =
+  | 'GUIDANCE_UNAVAILABLE'
+  | 'QUEUE_CHANGED'
+  | 'RUN_CHANGED'
   | 'DIRECTORY_CHANGED'
   | 'DEVELOPMENT_ACCOUNT'
   | 'DEVELOPMENT_ADAPTER'
@@ -450,7 +453,80 @@ export interface PendingApproval {
   expires_at: string;
 }
 
+export interface Guidance {
+  item_id: string;
+  ordinal: number;
+  question: string;
+  question_files: Pick<QuestionFiles, 'attachments' | 'focus_attachment_ids'>;
+  delivery: 'accepted' | 'observed';
+  created_at: string;
+}
+
+export interface QueueItem extends Pick<Guidance, 'item_id' | 'question' | 'question_files'> {
+  position: number;
+  state: 'waiting' | 'withdrawn' | 'preparing' | 'steering' | 'uncertain';
+  harness_id: string;
+  model: string;
+  effort: string | null;
+  response_verbosity: ResponseVerbosity;
+  can_steer: boolean;
+  can_withdraw: boolean;
+  can_control: boolean;
+  steer_unavailable_reason: string | null;
+  target_run_id: string | null;
+  preparation_request_id: string | null;
+}
+
+export interface QueueMeta {
+  queue_revision?: number;
+  has_queue_items?: boolean;
+}
+
+export interface QueueSnapshot {
+  library_id: string;
+  branch_id: string;
+  queue_revision: number;
+  paused: boolean;
+  reason: string | null;
+  after_run_id: string | null;
+  tip_version_id: string | null;
+  items: QueueItem[];
+  withdrawn: QueueItem[];
+}
+
+export type QueueCommand =
+  | { action: 'add'; body: SubmitQuestionRequest & { expected_run_id: string | null } }
+  | { action: 'resume'; body: { after_run_id: string | null; tip_version_id: string | null } }
+  | { action: 'steer'; item: string; body: { expected_run_id: string } }
+  | {
+      action: 'resolve';
+      item: string;
+      body: { decision: 'skip' | 'recover_draft'; restore_if_empty?: boolean };
+    }
+  | { action: 'withdraw'; item: string; body: { restore_if_empty: boolean } }
+  | { action: 'restore'; item: string; body: Record<string, never> };
+
+export interface QueueReceipt {
+  operation: `queue_${QueueCommand['action']}`;
+  request_id: string;
+  item_id?: string | null;
+  branch_id: string;
+  queue_revision: number;
+  draft_id?: string | null;
+  draft_revision?: number | null;
+  target_run_id?: string | null;
+}
+export type QueueResult =
+  | {
+      status: 'accepted';
+      receipt: QueueReceipt;
+      progress: { state: string; current_branch_id: string; run_id: string | null };
+    }
+  | { status: 'missing' | 'closed' };
+
 export interface RunSnapshot {
+  guidance?: Guidance[];
+  accepting_guidance?: boolean;
   can_cancel?: boolean;
   tool_activity?: 'search' | 'attachment' | null;
   compression?: Compression | null;
@@ -473,6 +549,7 @@ export interface RunSnapshot {
 }
 
 export interface MessageVersionDetail {
+  guidance?: Guidance[];
   answer_files?: Attachment[];
   file_warnings?: string[];
   harness_id?: string | null;
@@ -544,7 +621,7 @@ export interface BranchSourceInfo extends BranchOrigin {
   anchor: AnchorRecord;
 }
 
-export interface BranchDetail {
+export interface BranchDetail extends QueueMeta {
   total_turns?: number;
   first_question_version_id?: string | null;
   next_model?: string | null;
@@ -577,7 +654,9 @@ export interface MarkBranchReadResponse {
 }
 
 export type BranchRead = { mode: 'tail' } | { mode: 'before' | 'after' | 'locate'; at: string };
-export type BranchHead = Required<Omit<BranchDetail, 'id' | 'source' | 'turns' | 'active_run'>>;
+export type BranchHead = Required<
+  Omit<BranchDetail, 'id' | 'source' | 'turns' | 'active_run' | keyof QueueMeta>
+>;
 export type SyncTurn = Omit<BranchTurn, 'question_text' | 'answer_versions'> & {
   position: number;
   versions: AnswerIndex[];
@@ -600,13 +679,13 @@ export interface BranchTarget {
   view: 'current' | 'history';
 }
 
-export interface BranchActivityResponse {
+export interface BranchActivityResponse extends QueueMeta {
   library_id: string;
   branch_id: string;
   active_run: RunSnapshot | null;
 }
 
-export type BranchSyncResponse = {
+export type BranchSyncResponse = QueueMeta & {
   drafts_empty?: boolean | null;
   library_id: string;
   branch_id: string;
@@ -918,6 +997,9 @@ export interface MaterialRecord extends Attachment {
   source_branch_id: string;
   source_question_message_id: string;
   source_question_version_id: string;
+  source_guidance_item_id?: string;
+  source_run_id?: string;
+  source_answer_version_id?: string;
 }
 
 export interface BranchAttachmentsResponse {
@@ -928,6 +1010,8 @@ export interface BranchAttachmentsResponse {
 }
 
 export type AttachmentContextQuery =
+  | { run_id: string; version_id?: never; fork_version_id?: never; draft_id?: never }
+  | { queue_item_id: string; version_id?: never; fork_version_id?: never; draft_id?: never }
   | { version_id: string; fork_version_id?: never; draft_id?: never }
   | { fork_version_id: string; version_id?: never; draft_id?: never }
   | { draft_id: string; version_id?: never; fork_version_id?: never }

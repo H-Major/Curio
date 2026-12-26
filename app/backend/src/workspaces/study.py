@@ -174,11 +174,43 @@ def register(router, jobs):
 
     @router.post(
         "/branches/{id}/receipt",
-        response_model=c.CommandReceipt | c.UnacceptedCommand,
+        response_model=c.CommandReceipt | c.QueueCommandReceipt | c.UnacceptedCommand,
     )
     async def receipt(id: str, body: c.ReceiptQuery, key: Key):
         run = db.call if body.close_if_missing else db.read
         return await run(commands.resolve_receipt, id, key, body)
+
+    queue_path = "/branches/{id}/question-queue"
+
+    @router.get(queue_path, response_model=c.QueueSnapshot)
+    async def question_queue(id: str):
+        return await db.read(jobs.followups.snapshot, id)
+
+    @router.post(queue_path, response_model=c.QueueReceipt, status_code=202)
+    async def enqueue_question(id: str, body: c.QueueAdd, key: Key):
+        return await jobs.followups.command(id, "queue_add", body, key)
+
+    @router.post(queue_path + "/resume", response_model=c.QueueReceipt, status_code=202)
+    async def resume_questions(id: str, body: c.QueueResume, key: Key):
+        return await jobs.followups.command(id, "queue_resume", body, key)
+
+    @router.post(
+        queue_path + "/{item_id}/steer", response_model=c.QueueReceipt, status_code=202
+    )
+    async def steer_question(id: str, item_id: str, body: c.QueueSteer, key: Key):
+        return await jobs.followups.command(id, "queue_steer", body, key, item_id)
+
+    @router.post(queue_path + "/{item_id}/withdraw", response_model=c.QueueReceipt)
+    async def withdraw_question(id: str, item_id: str, body: c.QueueWithdraw, key: Key):
+        return await jobs.followups.command(id, "queue_withdraw", body, key, item_id)
+
+    @router.post(queue_path + "/{item_id}/restore", response_model=c.QueueReceipt)
+    async def restore_question(id: str, item_id: str, body: c.QueueChange, key: Key):
+        return await jobs.followups.command(id, "queue_restore", body, key, item_id)
+
+    @router.post(queue_path + "/{item_id}/resolve", response_model=c.QueueReceipt)
+    async def resolve_question(id: str, item_id: str, body: c.QueueResolve, key: Key):
+        return await jobs.followups.command(id, "queue_resolve", body, key, item_id)
 
     @router.post("/requests/{id}/cancel", response_model=c.AsyncRequestStatus)
     async def cancel_prepare(id: str):
@@ -376,6 +408,7 @@ def register(router, jobs):
         id: str,
         version_id: str | None = Query(default=None),
         fork_version_id: str | None = Query(default=None),
+        run_id: str | None = Query(default=None),
         draft_id: str | None = Query(default=None),
     ):
         resp, _ = await db.read(
@@ -383,6 +416,7 @@ def register(router, jobs):
                 d,
                 id,
                 version_id=version_id,
+                run_id=run_id,
                 fork_version_id=fork_version_id,
                 draft_id=draft_id,
             )
@@ -393,9 +427,11 @@ def register(router, jobs):
     async def attachment_content_route(
         id: str,
         attachment_id: str,
+        queue_item_id: str | None = Query(default=None),
         download: bool = False,
         version_id: str | None = Query(default=None),
         fork_version_id: str | None = Query(default=None),
+        run_id: str | None = Query(default=None),
         draft_id: str | None = Query(default=None),
     ):
         meta = await db.read(
@@ -403,8 +439,10 @@ def register(router, jobs):
                 d,
                 id,
                 attachment_id,
+                queue_item_id=queue_item_id,
                 download=download,
                 version_id=version_id,
+                run_id=run_id,
                 fork_version_id=fork_version_id,
                 draft_id=draft_id,
             )

@@ -129,6 +129,7 @@ class Transcript:
     path: str | None = None
     results: list[bytes] = field(default_factory=list)
     rounds: int = 0
+    guided: dict[int, bytes] = field(default_factory=dict)
 
     def accept(self, data, path, turn):
         allow(self.path in (None, path))
@@ -159,22 +160,91 @@ class Transcript:
             text = "用户输入（按原文处理）\n" + text
         allow(user_text(items[start]) == text)
         tail = items[start + 1 :]
+        for index, digest in self.guided.items():
+            allow(
+                index < len(tail)
+                and hashlib.sha256(encode(tail[index])).digest() == digest
+            )
+        window = getattr(turn, "steering", None)
+        last = tail[-1] if tail else {}
+        parts = last.get("content")
+        tool_reply = (
+            path.endswith("/messages")
+            and isinstance(parts, list)
+            and any(
+                isinstance(p, dict) and p.get("type") == "tool_result" for p in parts
+            )
+        )
+        steering = bool(
+            self.rounds
+            and window
+            and window.pending
+            and not tool_reply
+            and (last.get("role") == "user" or last.get("type") == "user_input")
+            and len(tail) - 1 not in self.guided
+        )
+        pending_index, pending_digest = -1, b""
+        if steering and window is not None:
+            allow(window.match(user_text(tail[-1])))
+            pending_index = len(tail) - 1
+            pending_digest = hashlib.sha256(encode(tail[-1])).digest()
+            tail = tail[:-1]
+        fresh = [(i, item) for i, item in enumerate(tail) if i not in self.guided]
+        tail = [item for _, item in fresh]
+        completed = {}
         if not self.rounds:
             allow(not tail)
         else:
-            allow(tail)
-            last = tail[-1]
-            if path.endswith("/chat/completions"):
+            if steering:
+                while tail:
+                    row = tail[-1]
+                    if row.get("type") not in ("reasoning", "thought", "model_output"):
+                        if row.get("role") != "assistant" or row.get("tool_calls"):
+                            break
+                        blocks_ = row.get("content")
+                        if not (
+                            isinstance(blocks_, str)
+                            or isinstance(blocks_, list)
+                            and all(
+                                isinstance(p, dict)
+                                and p.get("type")
+                                in (
+                                    "text",
+                                    "output_text",
+                                    "thinking",
+                                    "redacted_thinking",
+                                )
+                                for p in blocks_
+                            )
+                        ):
+                            break
+                    completed[fresh[len(tail) - 1][0]] = hashlib.sha256(
+                        encode(tail.pop())
+                    ).digest()
+            allow(tail or steering)
+            last = tail[-1] if tail else {}
+            if not tail:
+                pass
+            elif path.endswith("/chat/completions"):
                 allow(last.get("role") == "tool")
             elif path.endswith("/messages"):
                 allow(last.get("role") == "user")
             else:
                 allow(last.get("type") in ("function_result", "function_call_output"))
-            results, operations = self.check_results(tail, path, turn)
+            results, operations = (
+                self.check_results(tail, path, turn) if tail else ([], [])
+            )
             # Native cache markers and request metadata can change. The approved
             # input, prior calls and outputs must stay identical on all rounds.
             previous = len(self.results)
-            allow(len(results) > previous and results[:previous] == self.results)
+            allow(
+                (len(results) > previous or steering and len(results) == previous)
+                and results[:previous] == self.results
+            )
+            if steering and window is not None:
+                self.guided.update(completed)
+                self.guided[pending_index] = pending_digest
+                window.consume()
             clock.reserve((len(results) - previous) * 80)
             if operations:
                 turn.operations.confirm(operations)

@@ -158,6 +158,30 @@ class ReaderBroker:
         self._tokens_by_run[run_id] = token
         return token
 
+    def extend_run(self, run_id, token, entries):
+        grant = self._grants_by_token.get(token)
+        require(
+            grant
+            and grant.active
+            and grant.run_id == run_id
+            and self._tokens_by_run.get(run_id) == token,
+            "PERMISSION_DENIED",
+            403,
+        )
+        assert grant is not None
+        require(
+            all(a.attachment_id not in grant.attachments for a in entries),
+            "INVALID_ATTACHMENT_INPUT",
+            422,
+        )
+        grant.attachments.update({a.attachment_id: a for a in entries})
+
+        def undo():
+            for entry in entries:
+                grant.attachments.pop(entry.attachment_id, None)
+
+        return undo
+
     def delivered(self, token: str | None) -> bool:
         grant = self._grants_by_token.get(token or "")
         return bool(grant and grant.active and grant.delivered)

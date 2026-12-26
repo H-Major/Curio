@@ -5,12 +5,13 @@ from pathlib import Path
 
 from harness_plugins.delivery import Delivery
 
-from . import permission_flags
+from . import PARALLEL_PROMPT_VERSIONS, permission_flags
 
 
 def prepare(plan):
     from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
 
+    plan.parallel_prompt_versions = PARALLEL_PROMPT_VERSIONS
     plan.delivery = Commands()
     plan.trace_adapter = AntigravityTraceAdapter()
     plan.command += ["acp", *permission_flags(plan.program, plan.approval_mode)]

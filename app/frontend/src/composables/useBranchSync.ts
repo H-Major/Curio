@@ -123,7 +123,19 @@ export function useBranchSync(bindings: {
           : getApiClient().syncBranch(id, intent, base?.token));
         if (!valid()) stale();
         try {
-          const next = mergeBranch(base, response, intent, library, id);
+          const merged = mergeBranch(base, response, intent, library, id);
+          const next =
+            response.queue_revision !== undefined &&
+            merged.detail.queue_revision !== response.queue_revision
+              ? {
+                  ...merged,
+                  detail: {
+                    ...merged.detail,
+                    queue_revision: response.queue_revision,
+                    has_queue_items: response.has_queue_items,
+                  },
+                }
+              : merged;
           if (options.tree && next.head.tree_id !== options.tree) throw new InvalidBranchSync();
           if (
             baseline &&

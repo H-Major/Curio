@@ -155,6 +155,15 @@ const voice = reactive(useVoiceInput({
     activateComposer();
   },
 }));
+watch(
+  () => (!home.value && !props.child && voice.active ? props.branchId : null),
+  (id, _, cleanup) => {
+    if (!id) return;
+    branchStore.dictating.add(id);
+    cleanup(() => branchStore.dictating.delete(id));
+  },
+  { flush: 'sync' },
+);
 const voicePreview = ref<HTMLElement>();
 const voiceLabel = computed(() => {
   if (voice.phase === 'starting') return '正在打开麦克风';
@@ -195,6 +204,8 @@ watch(
 const activeRun = computed(() =>
   props.child ? null : runStore.getActiveRunForBranch(props.branchId),
 );
+const queueSupported = computed(() => branchStore.queueRevisions[props.branchId] !== undefined);
+const canQueue = computed(() => !!activeRun.value && queueSupported.value);
 const stopId = computed(() => {
   if (props.child) return null;
   const pending = runStore.stoppingRun(props.branchId);
@@ -605,7 +616,7 @@ const sendGate = computed(() =>
     isStale: draftSlot.value.isStale,
     isBranchBusy: props.child
       ? !!props.child.conflict
-      : !!stopId.value ||
+      : (!!stopId.value && !canQueue.value) || stopping.value || !!branchStore.queueBusy[props.branchId] ||
         !!command.value ||
         !!branchStore.loadErrors[props.branchId] ||
         branchStore.versionBusy(props.branchId),
@@ -738,7 +749,7 @@ function handlePreviewDraftAttachment(payload: {
 }
 
 async function handleSend() {
-  if (voice.active || composing.value || blocked.value || activeRun.value || command.value || isSubmitting.value || needsDraftRetry.value)
+  if (voice.active || composing.value || blocked.value || (activeRun.value && !canQueue.value) || stopping.value || command.value || isSubmitting.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
@@ -1261,10 +1272,11 @@ defineExpose({
                 <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
               </Button>
               <ComposerSendButton
-                v-else-if="!voice.active && (hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild)"
+                v-if="!voice.active && (!stopId || canQueue) && (hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild)"
+                :queued="canQueue || !!branchStore.questionQueues[branchId]?.items.length"
                 :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
                 :busy="isSubmitting || preparingChild"
-                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? '发送问题')"
+                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? (canQueue ? '排队发送' : '发送问题'))"
                 @click="handleSend"
               />
             </template>

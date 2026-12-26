@@ -20,12 +20,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0016"
-LEGACY = ("0013", "0014", "0015")
+VERSION = "0017"
+LEGACY = ("0013", "0014", "0015", "0016")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0017": "d4523b5596db0f89e3d879f0a27965c0d8202a69ca91ba25541ae630369fceac",
     "0016": "27fc02745dc5a6a598491d21723a5f3755dfa8f1cfbbe19d501f0387db61405e",
     "0015": "b0b95c7800a4ace69d26207326ecea2ecec5b90038ec4fba4b4d5a194193ad66",
     "0013": "f91f27947ca6fa8c6f9b139df63f7c6dab1eecc33453a14e92cc1afee69cbc11",
@@ -33,6 +34,7 @@ _SCHEMAS = {
 }
 
 _INVALID = ("INVALID_BACKUP", 422)
+_QUEUE_TABLES = {"queue_items", "queue_files", "run_guidance", "queue_receipts"}
 _TABLES = frozenset(
     [
         "projects",
@@ -62,6 +64,9 @@ _TABLES = frozenset(
 # Only these recovery fields may change. The stable projection includes every
 # primary key, historical body, attachment reference, partial answer and order.
 _MUTABLE = {
+    "branches": {"queue_revision", "queue_paused_reason"},
+    "queue_items": {"state", "preparation_request_id"},
+    "queue_receipts": {"outcome", "result_run_id", "execution_request_id"},
     "catalog_state": {"owner_id", "library_id"},
     "sessions": {"provider_session_id", "state"},
     "runs": {"status", "seq", "updated_at"},
@@ -253,12 +258,18 @@ def _digest(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'"
         )
     }
-    require(tables == _TABLES | {"alembic_version"}, *_INVALID)
+    current = d.value("SELECT version_num FROM alembic_version") == VERSION
+    require(
+        tables == _TABLES | {"alembic_version"} | (_QUEUE_TABLES if current else set()),
+        *_INVALID,
+    )
     summary = {}
-    for table in sorted(_TABLES):
+    for table in sorted(_TABLES | _QUEUE_TABLES):
         digest = sha256()
         count = 0
-        if table == "settings":
+        if not current and table in _QUEUE_TABLES:
+            pass
+        elif table == "settings":
             digest.update(
                 json.dumps(
                     canonical if canonical is not None else _preferences(d),
@@ -276,6 +287,11 @@ def _digest(
                 if table == "anchors":
                     value.setdefault("is_harness_switch", 0)
                 if table == "branches":
+                    if live:
+                        value.setdefault("queue_revision", 0)
+                        value.setdefault("queue_paused_reason", None)
+                    value.setdefault("queue_tip_id", None)
+                    value.setdefault("queue_after_run_id", None)
                     value.setdefault("event_version", 0)
                     value.setdefault("read_version", 0)
                     value.setdefault("unread_kind", None)
@@ -308,7 +324,12 @@ def _validate(d: Query):
         *_INVALID,
     )
     lifecycle.validate(d)
-    if d.value("SELECT version_num FROM alembic_version") in ("0015", VERSION):
+    version = d.value("SELECT version_num FROM alembic_version")
+    if version == VERSION:
+        from question_queue.storage import validate
+
+        validate(d)
+    if version in ("0015", "0016", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id

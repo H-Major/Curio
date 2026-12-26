@@ -16,6 +16,7 @@ from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins import agent as native_agent
 from harness_plugins import permissions
+from harness_plugins.antigravity import PARALLEL_PROMPT_VERSIONS
 from harness_plugins.catalog import choices as native_choices
 from harness_plugins.protocol import finish_reason, prompt_reason
 from tool_activity import ToolActivity
@@ -144,6 +145,7 @@ class Client:
             client_capabilities=ClientCapabilities(),
         )
         clock.progress()
+        self.conn.curio_parallel = self.version in PARALLEL_PROMPT_VERSIONS
         agent = info.agent_info
         require(
             info.protocol_version == acp.PROTOCOL_VERSION

@@ -80,7 +80,20 @@ def check(d, project_id, expected):
 def snapshot(d, node, data, operation, item):
     """Pin work to the admitted target. Moving a tree never retargets an old command."""
     pid = d.value("SELECT project_id FROM trees WHERE id=?", node["tree_id"])
-    binding = check(d, pid, data.get("development_id"))
+    if data.get("_queue"):
+        from workspaces.tasks import current_ticket
+
+        ticket = current_ticket.get()
+        require(ticket and ticket.grant.user_id == d.owner_id, "PERMISSION_DENIED", 403)
+        assert ticket is not None
+        binding = read(d, pid)
+        require(
+            (binding.id if binding else None) == data.get("development_id")
+            and (not binding or ticket.grant.role == "admin"),
+            "DIRECTORY_CHANGED",
+        )
+    else:
+        binding = check(d, pid, data.get("development_id"))
     replay = operation in {"retry", "regenerate"}
     old = None
     if replay or (binding and operation == "questions" and node["active_tip_id"]):

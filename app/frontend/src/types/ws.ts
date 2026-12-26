@@ -1,5 +1,6 @@
 import type {
   ActiveRunBrief,
+  Guidance,
   ApiErrorPayload,
   ContextUsage,
   QuotaUsage,
@@ -15,10 +16,11 @@ export interface WsProof {
 }
 
 export type WsAuthMessage = WsProof & { type: 'auth' };
-export type WsAuthOk = { type: 'auth.ok'; library_id: string };
+export type WsAuthOk = { type: 'auth.ok'; library_id: string; question_queue?: 1 };
 
 export interface WsSubscribeMessage {
   type: 'subscribe';
+  question_queue?: 1;
   branch_ids: string[];
 }
 
@@ -51,6 +53,7 @@ export interface WsRunDeltaEvent {
 }
 
 export interface WsRunStatusEvent {
+  accepting_guidance?: boolean;
   resolved_approval_id?: string;
   tool_activity?: 'search' | 'attachment' | null;
   type: 'run.status';
@@ -93,8 +96,21 @@ export interface WsUsageUpdatedEvent {
   quota: QuotaUsage;
 }
 
+export interface QueueChanged {
+  type: 'queue.changed';
+  branch_id: string;
+  queue_revision: number;
+  has_queue_items: boolean;
+  moved_to_branch_id?: string;
+  item_id?: string;
+}
+
 export type WsTaskEvent =
-  WsRunDeltaEvent | WsRunReplaceEvent | WsRunStatusEvent | WsApprovalRequestedEvent;
+  | { type: 'run.guidance'; branch_id: string; run_id: string; seq: number; guidance: Guidance }
+  | WsRunDeltaEvent
+  | WsRunReplaceEvent
+  | WsRunStatusEvent
+  | WsApprovalRequestedEvent;
 
 export interface WsCatalogChangedEvent {
   type: 'catalog.changed';
@@ -123,6 +139,7 @@ export interface WsBranchUnreadEvent {
 export type WsServerEvent =
   | { type: 'approval_mode.changed'; settings_revision: number }
   | { type: 'capabilities.changed' }
+  | QueueChanged
   | WsCatalogChangedEvent
   | WsBranchUnreadEvent
   | WsSubscribedEvent

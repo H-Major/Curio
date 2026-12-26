@@ -231,23 +231,27 @@ def _collect_question_chain(
                 expected_tree_id=tree_id,
             )
 
+            if ancestor_chain:
+                ancestor_chain[-1]["answer_id"] = parent_ans_vid
+
     if cutoff_qv is None:
         return ancestor_chain
 
     # Walk backwards from cutoff_qv within branch_id along predecessor_version_id
     rows = d.rows(
-        """WITH RECURSIVE chain(vid, mid, role, pred, depth) AS (
-               SELECT v.id, m.id, m.role, m.predecessor_version_id, 0
+        """WITH RECURSIVE chain(vid, mid, role, pred, depth, answer_id) AS (
+               SELECT v.id, m.id, m.role, m.predecessor_version_id, 0, NULL
                FROM message_versions v JOIN messages m ON m.id=v.message_id
                WHERE v.id=? AND m.branch_id=?
                UNION ALL
-               SELECT pv.id, pm.id, pm.role, pm.predecessor_version_id, c.depth + 1
+               SELECT pv.id, pm.id, pm.role, pm.predecessor_version_id, c.depth + 1, c.vid
                FROM chain c
                JOIN message_versions pv ON pv.id=c.pred
                JOIN messages pm ON pm.id=pv.message_id
                WHERE pm.branch_id=? AND c.depth < 10000
            )
-           SELECT vid, mid, role, depth FROM chain WHERE role='user' ORDER BY depth DESC""",
+           SELECT vid,mid,role,depth,answer_id
+           FROM chain c WHERE role='user' ORDER BY depth DESC""",
         cutoff_qv,
         branch_id,
         branch_id,
@@ -256,6 +260,7 @@ def _collect_question_chain(
         {
             "branch_id": branch_id,
             "question_message_id": r["mid"],
+            "answer_id": r["answer_id"],
             "question_version_id": r["vid"],
         }
         for r in rows
@@ -287,15 +292,25 @@ def compute_materials(
     version_id: str | None = None,
     fork_version_id: str | None = None,
     draft_id: str | None = None,
+    run_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Compute S(Q) materials response and an internal map {attachment_id: blob_meta}."""
-    provided = sum(1 for x in (version_id, fork_version_id, draft_id) if x is not None)
+    provided = sum(
+        1 for x in (version_id, fork_version_id, draft_id, run_id) if x is not None
+    )
     require(provided <= 1, "INVALID_ATTACHMENT_INPUT", 422)
 
     b = d.get("branches", branch_id)
     new_qv: str | None = None
     tip_out: str | None = b["active_tip_id"]
 
+    if run_id is not None:
+        current = d.one(
+            "SELECT question_version_id FROM runs WHERE id=? AND branch_id=?",
+            run_id,
+            branch_id,
+        )
+        version_id = current["question_version_id"]
     if version_id is not None:
         # Must be a real message_versions.id belonging to branch_id (never a pre-allocated planned_id)
         rows = d.rows(
@@ -372,6 +387,23 @@ def compute_materials(
             WHERE qa.question_version_id IN ({placeholders})""",
         *[item["question_version_id"] for item in chain],
     )
+    if target_qv and tip_out != target_qv:
+        chain[-1]["answer_id"] = tip_out
+    answers = [q["answer_id"] for q in chain if q.get("answer_id")]
+    if answers or run_id:
+        rows.extend(
+            d.rows(
+                f"""SELECT r.question_version_id, (10*g.ordinal+f.position) position,
+                a.id,a.blob_id,a.name,a.extension,a.media_type,a.preview_kind,b.sha256,b.size_bytes,b.state AS blob_state,
+                g.item_id, g.run_id, r.answer_version_id
+            FROM run_guidance g JOIN runs r ON g.run_id=r.id
+            JOIN queue_files f ON f.item_id=g.item_id AND f.position IS NOT NULL
+            JOIN attachments a ON a.id=f.attachment_id JOIN attachment_blobs b ON b.id=a.blob_id
+            WHERE r.id=? OR r.answer_version_id IN ({",".join("?" for _ in answers) or "NULL"})""",
+                run_id,
+                *answers,
+            )
+        )
     rows.sort(key=lambda r: (order_map[r["question_version_id"]], r["position"]))
 
     items: list[dict[str, Any]] = []
@@ -399,6 +431,15 @@ def compute_materials(
                 "origin": "new"
                 if (new_qv and r["question_version_id"] == new_qv)
                 else "inherited",
+                **(
+                    {
+                        "source_guidance_item_id": r["item_id"],
+                        "source_run_id": r["run_id"],
+                        "source_answer_version_id": r["answer_version_id"],
+                    }
+                    if "item_id" in r
+                    else {}
+                ),
                 "source_branch_id": src["branch_id"],
                 "source_question_message_id": src["question_message_id"],
                 "source_question_version_id": src["question_version_id"],
@@ -439,6 +480,8 @@ def authorize_content(
     version_id: str | None = None,
     fork_version_id: str | None = None,
     draft_id: str | None = None,
+    run_id: str | None = None,
+    queue_item_id: str | None = None,
     download: bool = False,
 ) -> dict[str, Any]:
     """Authorize before revealing existence, file type or missing content."""
@@ -448,7 +491,25 @@ def authorize_content(
         version_id=version_id,
         fork_version_id=fork_version_id,
         draft_id=draft_id,
+        run_id=run_id,
     )
+    if queue_item_id is not None:
+        require(
+            all(x is None for x in (version_id, fork_version_id, draft_id, run_id)),
+            "INVALID_ATTACHMENT_INPUT",
+            422,
+        )
+        internal = {
+            r["attachment_id"]: r
+            for r in d.rows(
+                """SELECT a.id attachment_id,a.blob_id,a.name,a.extension,a.media_type,a.preview_kind,b.sha256,b.size_bytes,b.state blob_state
+          FROM queue_files f JOIN queue_items q ON f.item_id=q.id JOIN attachments a ON a.id=f.attachment_id
+          JOIN attachment_blobs b ON b.id=a.blob_id
+          WHERE q.branch_id=? AND q.id=? AND q.state!='guided' AND f.position IS NOT NULL""",
+                branch_id,
+                queue_item_id,
+            )
+        }
     if draft_id is not None:
         # Draft mode additionally allows previewing this draft's own ready uploads
         draft_rows = d.rows(

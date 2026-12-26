@@ -17,12 +17,16 @@ class Jobs(Delivery):
         super().__init__()
         self.launch = launch
         self.received = {}
+        self.new_message = asyncio.Event()
+        self.claimed = set()
 
     def observe(self, update):
         if update.get("sessionUpdate") == "agent_message_chunk":
             key = update.get("messageId")
             block = update.get("content") or {}
             if key and block.get("type") == "text":
+                if key not in self.received:
+                    self.new_message.set()
                 self.received[key] = self.received.get(key, 0) + len(block["text"])
             return
         if (
@@ -40,6 +44,45 @@ class Jobs(Delivery):
         for call in meta.get("toolCalls") or ():
             if isinstance(call, dict):
                 self.register(call.get("metadata"), call.get("tool"))
+
+    async def confirm_guidance(self, context: Context, text: str, ended: asyncio.Event):
+        """An injected prompt may still be in the inbox after the last model step."""
+        seen = set(self.received)
+        # An earlier answer can still be streaming. Require a later assistant
+        # message on this prompt before treating an identical text as new.
+        while not ended.is_set() and len(self.received.keys() - seen) < 2:
+            self.new_message.clear()
+            tasks = [asyncio.create_task(e.wait()) for e in (self.new_message, ended)]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+        async with session_api(
+            self.launch, context.directory, context.session, context.check
+        ) as (api, path), api.stream("GET", path + "/message") as response:
+            response.raise_for_status()
+            rows = await read(response, 16 * 1024**2)
+        context.check()
+        replied = False
+        for row in rows:
+            if (
+                row.get("type") == "assistant"
+                and row.get("id") in self.received.keys() - seen
+            ):
+                replied = True
+            if row.get("type") == "user":
+                key = row.get("id")
+                if (
+                    replied
+                    and key
+                    and key not in self.claimed
+                    and row.get("text") == text
+                ):
+                    self.claimed.add(key)
+                    return "observed"
+                break
+        return "uncertain"
 
     def register(self, meta, tool):
         if not isinstance(meta, dict):

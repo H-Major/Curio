@@ -390,6 +390,21 @@ class Workspace:
                     target.write_bytes(b"")
                 if entry["extension"].startswith("exec"):
                     target.chmod(0o700)
+        await self.add_inputs(materials)
+
+    def discard_inputs(self, materials):
+        for aid, entry in materials.items():
+            if canonical_id(aid) and Path(entry["name"]).name == entry["name"]:
+                folder = self.inputs / aid
+                dest = folder / entry["name"]
+                self.sources.pop(dest, None)
+                if not folder.is_symlink():
+                    dest.unlink(missing_ok=True)
+                    if folder.exists():
+                        folder.rmdir()
+
+    async def add_inputs(self, materials, *, created=None):
+        private = self.private
         for aid, entry in materials.items():
             if entry["blob_state"] != "available":
                 continue
@@ -406,6 +421,8 @@ class Workspace:
                 require(component(entry["name"]), "INVALID_FILE", 422)
             folder = self.inputs / aid
             folder.mkdir()
+            if created is not None:
+                created[aid] = entry
             dest = folder / entry["name"]
             if private:
                 self.sources[dest] = entry
@@ -421,7 +438,7 @@ class Workspace:
             self.ticket.check()
             await self.copy(entry, dest)
             dest.chmod(0o400)
-            self.sources.pop(dest)
+            self.sources.pop(dest, None)
 
     async def copy(self, entry, target):
         async with self.store.leases.lease(entry["blob_id"]):

@@ -233,6 +233,9 @@ class Client:
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(),
         )
+        from acp_proxy.steering import supports
+
+        self.conn.curio_steering = supports(info)
         self.capabilities = info.agent_capabilities
         clock.progress()
         require(info.protocol_version == acp.PROTOCOL_VERSION, "OPENCODE_VERSION", 503)

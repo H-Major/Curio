@@ -15,6 +15,10 @@ def prepare(plan):
     module = Path(__file__).with_name("delivery.mjs")
     hook = Path(plan.write(module.name, module.read_bytes())).as_uri()
     patch: list[dict] = [{"insert": [{"id": "curio-delivery", "name": hook}]}]
+    plugin = module.with_name("steering.mjs")
+    path = Path(plan.write(plugin.name, plugin.read_bytes())).as_uri()
+    patch[0]["insert"].append({"id": "curio-steering", "name": path})
+    plan.inbox_steering = True
     if not plan.binding:
         home = Path(plan.env.get("DSH_HOME") or Path.home() / ".dsh")
         plan.identity_files = [home / ".credentials.yaml"]

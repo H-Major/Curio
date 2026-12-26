@@ -208,6 +208,7 @@ class FakeAgentProvider(AgentProvider):
         self.summary_failure = False
         self.approval = False
         self.cite_attachments = False
+        self.steers = []
         self.response = "递归 🌱 是用更小的同类问题来求解。"
         self.matrix = {"gpt-6-luna": ["low", "medium", "high"], "fixed": []}
         self.caps = self._build_caps()
@@ -273,6 +274,16 @@ class FakeAgentProvider(AgentProvider):
         if self.context_full_once:
             self.context_full_once = False
             raise Fault("CONTEXT_FULL", 503)
+        from acp_proxy.steering import foreground
+
+        async def accept(operation, blocks):
+            self.steers.append((sid, blocks))
+            return "observed"
+
+        async with foreground(accept, images=True):
+            await self.stream(prompt, delta, usage, sid, approve)
+
+    async def stream(self, prompt, delta, usage, sid, approve):
         text = self.response
         if self.cite_attachments:
             match = re.search(r"- id=([0-9a-f-]+) \| name=([^|]+?)\s*\|", prompt)

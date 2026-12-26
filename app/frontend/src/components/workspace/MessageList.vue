@@ -20,6 +20,7 @@ import type {
 } from '@/types/api';
 import SwitchDivider from './SwitchDivider.vue';
 import MessageBubble from './MessageBubble.vue';
+import QuestionQueue from './QuestionQueue.vue';
 import SourceQuote from './SourceQuote.vue';
 
 const props = withDefaults(
@@ -111,6 +112,24 @@ const historicalTurnAllVersions = computed(() => {
 function bottomOf(el: HTMLElement) {
   return Math.max(0, el.scrollHeight - el.clientHeight);
 }
+
+watch(
+  () => props.branch.id,
+  (id, _, cleanup) => {
+    branchStore.setQueueFollow(id, () => {
+      const el = scrollContainer.value;
+      return (
+        !!el &&
+        !document.hidden &&
+        !isHistorical.value &&
+        !hasAfter.value &&
+        (Boolean(follow) || bottomOf(el) - el.scrollTop <= 1)
+      );
+    });
+    cleanup(() => branchStore.setQueueFollow(id));
+  },
+  { immediate: true },
+);
 
 function shouldShowBottomButton(atBottom: boolean) {
   if (hasAfter.value) return true;
@@ -421,12 +440,23 @@ onBeforeUnmount(() => {
                 :compact="compact"
                 :pane-role="paneRole"
               />
-              <button type="button" class="text-xs text-[var(--text-secondary)] hover:underline"
-                @click="emit('open-source',item.branch_id,item.answer.id)">回到原对话</button>
+              <button
+                type="button"
+                class="text-xs text-[var(--text-secondary)] hover:underline"
+                @click="emit('open-source', item.branch_id, item.answer.id)"
+              >
+                回到原对话
+              </button>
             </div>
           </template>
-          <button v-if="inherited?.after" type="button" class="mx-auto block text-xs text-[var(--text-secondary)]"
-            @click="loadLaterHistory">{{ laterFailure ? '加载失败，重试' : '下方还有对话' }}</button>
+          <button
+            v-if="inherited?.after"
+            type="button"
+            class="mx-auto block text-xs text-[var(--text-secondary)]"
+            @click="loadLaterHistory"
+          >
+            {{ laterFailure ? '加载失败，重试' : '下方还有对话' }}
+          </button>
           <SwitchDivider :source="branch.source" :target="branch.harness_id" />
         </template>
         <SourceQuote
@@ -501,7 +531,9 @@ onBeforeUnmount(() => {
               null
             "
             :all-versions="versionsOf(turn)"
-            :can-regenerate="turn.can_regenerate"
+            :can-regenerate="
+              turn.can_regenerate && !branchStore.questionQueues[branch.id]?.items.length
+            "
             :regenerate-disabled-reason="turn.regenerate_disabled_reason"
             :is-last-turn="!outgoing && (turn.position ?? idx + 1) === turnCount(branch)"
             :is-historical-mode="false"
@@ -560,6 +592,7 @@ onBeforeUnmount(() => {
             :active-run="outgoing.receipt ? runStore.runsById[outgoing.receipt.run_id] : null"
             :pane-role="paneRole"
           />
+          <QuestionQueue v-if="!hasAfter" :branch-id="branch.id" :compact="compact" />
         </template>
       </div>
     </div>

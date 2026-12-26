@@ -60,7 +60,15 @@ def equivalent(view, result, full, positions):
         {
             k: v
             for k, v in full.items()
-            if k not in ("id", "turns", "active_run", "source")
+            if k
+            not in (
+                "id",
+                "turns",
+                "active_run",
+                "source",
+                "queue_revision",
+                "has_queue_items",
+            )
         },
         total_turns=len(turns),
         first_question_version_id=turns[0]["question_version_id"] if turns else None,
@@ -243,7 +251,13 @@ def test_activity_live_preview_cancellation_retry_and_failure(ui):
     assert run["message_id"] == q["question_message_id"]
     assert not live["changes"]["answers"]
     activity = sync(ui, b, mode="activity")
-    assert set(activity) == {"branch_id", "library_id", "active_run"}
+    assert set(activity) == {
+        "branch_id",
+        "library_id",
+        "active_run",
+        "queue_revision",
+        "has_queue_items",
+    }
     assert activity["active_run"]["run_id"] == q["run_id"]
     ui.post(f"runs/{q['run_id']}/cancel", {"displayed_seq": 0}, 200)
     ui.wait("runs/" + q["run_id"])

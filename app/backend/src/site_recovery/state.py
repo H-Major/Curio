@@ -117,7 +117,7 @@ def validate(store: SystemStore):
         )
     versions = {"0013"} if schema == "s0002" else {"0014"}
     if schema in ("s0005", "s0006"):
-        versions.update({"0015", owned_library.VERSION})
+        versions.update({"0015", "0016", owned_library.VERSION})
     check(db.execute("SELECT 1 FROM maintenance_jobs LIMIT 1").fetchone() is None)
     for name in (".curio-purge", ".curio-preparation"):
         if os.path.lexists(root / name):

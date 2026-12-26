@@ -9,7 +9,14 @@ import { setTransportForTest } from '@/api/transport';
 import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
 import ModelPages from '@/components/workspace/ModelPages.vue';
 import Composer from '@/components/workspace/Composer.vue';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore, useUsageStore } from '@/stores';
+import QuestionQueue from '@/components/workspace/QuestionQueue.vue';
+import {
+  useBranchStore,
+  useRunStore,
+  useSettingsStore,
+  useTreeStore,
+  useUsageStore,
+} from '@/stores';
 
 const branchId = 'b-ast';
 const send = '[data-testid="composer-send-button"]';
@@ -397,9 +404,8 @@ it.each(['completed', 'failed', 'interrupted'] as const)(
     expect(view.find('[data-testid="composer-harness"]').exists()).toBe(true);
     await input.setValue('下一问\n保留这行');
     expect(view.find('[data-testid="composer-quota"]').exists()).toBe(false);
-    await input.trigger('keydown', { key: 'Enter' });
+    expect(view.get(send).attributes('aria-label')).toBe('排队发送');
     useSettingsStore().setSendShortcut('ctrl_enter');
-    await input.trigger('keydown', { key: 'Enter', ctrlKey: true });
     expect(view.find(stop).exists()).toBe(true);
     expect(cancel).not.toHaveBeenCalled();
     expect(submit).toHaveBeenCalledTimes(1);
@@ -536,7 +542,7 @@ it('附件排队和确认时仅显示文件信息，传输时显示真实进度'
   expect(chip.text()).toBe(info);
   expect(chip.find('[data-testid="upload-just-completed-tick"]').exists()).toBe(false);
   await chip.setProps({ state: 'ready', justCompleted: true });
-  expect(chip.get('[data-testid="upload-just-completed-tick"]').exists()).toBe(true);
+  expect(chip.find('[data-testid="upload-just-completed-tick"]').exists()).toBe(true);
   await chip.setProps({ state: 'failed', justCompleted: false });
   expect(chip.find('[role=progressbar]').exists()).toBe(false);
   expect(chip.text()).toContain('上传失败');
@@ -643,4 +649,69 @@ it.each(['refreshing', 'stale'] as const)('目录 %s 时直接发送原选择，
   expect(query.mock.calls.some(([, body]) => body.prepare)).toBe(false);
   expect(submit).toHaveBeenCalledTimes(1);
   expect(submit.mock.calls[0][1].question).toBe('原始问题');
+});
+
+it('AC-48 生成期间发送键入队，可引导单条并自动发送剩余问题',async()=>{
+  vi.useFakeTimers();
+  const store=useBranchStore();
+  const view=open();
+  const input=view.get('textarea');
+  const submit=vi.spyOn(mock.api,'submitQuestion');
+  await input.setValue('正在回答');
+  await view.get(send).trigger('click');
+  await flushPromises();
+  await input.setValue('正常追问');
+  await input.trigger('keydown', { key: 'Enter' });
+  await flushPromises();
+  expect(view.find(stop).exists()).toBe(true);
+  expect(input.element.value).toBe('');
+  expect(store.questionQueues[branchId]?.items.map((x) => x.question)).toEqual(['正常追问']);
+  await input.setValue('请先检查');
+  await view.get(send).trigger('click');
+  await flushPromises();
+  const q = store.questionQueues[branchId]!;
+  expect(q.items).toHaveLength(2);
+  const active = useRunStore().getActiveRunForBranch(branchId)!;
+  const list = mount(QuestionQueue, { props: { branchId } });
+  await list.get('[aria-label="引导第 2 个排队问题"]').trigger('click');
+  await flushPromises();
+  expect(store.questionQueues[branchId].items.map((x) => x.question)).toEqual(['正常追问']);
+  expect(mock.state.runs[active.run_id].guidance?.[0].question).toBe('请先检查');
+  await vi.advanceTimersByTimeAsync(30000);
+  await flushPromises();
+  expect(submit.mock.calls.map(([, q]) => q.question)).toEqual(['正在回答', '正常追问']);
+  view.unmount();
+});
+
+it('AC-48 回执丢失只核实一次，撤回和取回不会覆盖另写的草稿', async () => {
+  vi.useFakeTimers();
+  const composer = open();
+  const queue = mount(QuestionQueue, { props: { branchId } });
+  const input = composer.get('textarea');
+  await input.setValue('A');
+  await composer.get(send).trigger('click');
+  await flushPromises();
+  const submit = mock.api.queueCommand;
+  const writes = vi.spyOn(mock.api, 'queueCommand').mockImplementationOnce(async (...args) => {
+    await submit(...args);
+    throw responseError(504);
+  });
+  const lookup = vi.spyOn(mock.api, 'queueReceipt');
+  await input.setValue('B');
+  await composer.get(send).trigger('click');
+  await flushPromises();
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(writes).toHaveBeenCalledTimes(1);
+  await input.setValue('D');
+  await queue.get('[aria-label="撤回第 1 个排队问题"]').trigger('click');
+  await flushPromises();
+  expect(input.element.value).toBe('D');
+  expect(queue.get('details button').attributes('disabled')).toBeDefined();
+  await input.setValue('');
+  await useBranchStore().flushQuestionDraftSync(branchId);
+  await flushPromises();
+  await queue.get('details button').trigger('click');
+  await flushPromises();
+  expect(input.element.value).toBe('B');
+  expect(queue.find('[data-question-queue]').exists()).toBe(false);
 });

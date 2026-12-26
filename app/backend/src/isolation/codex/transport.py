@@ -391,7 +391,14 @@ class Channel:
             )
         )
         declared = native_tools(body, turn, effort)
-        content(body["input"], read, turn.search, bool(turn.images), operations)
+        window = getattr(turn, "steering", None)
+        content(
+            body["input"],
+            read,
+            turn.search,
+            bool(turn.images) or bool(window and window.images),
+            operations,
+        )
         if effort != turn.effort:
             # Some native effort modes also append developer messages after
             # the user input. Never forward those or retry at another effort.
@@ -531,10 +538,30 @@ class Channel:
                 )
         else:
             size = len(self.prefix)
-            allow(
-                (self.turn.reader or names(self.turn, ""))
-                and items[-1]["type"] in ("function_call_output", "tool_search_output")
-            )
+            window = getattr(self.turn, "steering", None)
+            steering = items[-1].get("role") == "user"
+            if steering:
+                allow(
+                    window is not None
+                    and window.pending
+                    and items[-1]["type"] == "message"
+                )
+                assert window is not None
+                parts = items[-1]["content"]
+                allow(
+                    parts
+                    and parts[0]["type"] == "input_text"
+                    and all(p["type"] == "input_image" for p in parts[1:])
+                    and window.match(
+                        parts[0].get("text"), [p["image_url"] for p in parts[1:]]
+                    )
+                )
+            else:
+                allow(
+                    (self.turn.reader or names(self.turn, ""))
+                    and items[-1]["type"]
+                    in ("function_call_output", "tool_search_output")
+                )
             if prefix[:size] != self.prefix:
                 # The native service can compact a suffix or the full input.
                 # No new user/developer messages may appear in its place.
@@ -550,7 +577,7 @@ class Channel:
             compressed = False
             pending = {}
             operations = []
-            for item in items[size:]:
+            for item in items[size:-1] if steering else items[size:]:
                 kind = item["type"]
                 if kind == "compaction":
                     allow(
@@ -593,6 +620,8 @@ class Channel:
             if operations:
                 self.turn.operations.confirm(operations)
             self.consumed.update(seen)
+            if steering and window is not None:
+                window.consume()
         self.epoch += 1
         self.assistant = False
         self.compaction = None

@@ -1,7 +1,9 @@
 """One ACP process and one explicitly bound egress service per operation."""
 
+import json
 import secrets
 from contextlib import asynccontextmanager, nullcontext
+from pathlib import Path
 
 from db import Fault, require
 from dsh_cli.profiles import OFFICIAL, POLICY, Model, Route
@@ -280,6 +282,15 @@ class Runtime:
                 else next(iter(self.inspected), None),
             )
         )
+        if self.turn and getattr(self.turn, "steering", None):
+            plugin = (
+                Path(__file__).parents[2] / "harness_plugins" / "dsh" / "steering.mjs"
+            )
+            hook = private(plugin.name)
+            plan.files[hook] = plugin.read_bytes()
+            patches = json.loads(plan.files[private("patch.yml")])
+            patches[-1]["insert"].append({"name": hook, "id": "curio-steering"})
+            plan.files[private("patch.yml")] = encode(patches)
         plan.command.extend(["--profile", "acp", "--patch", private("patch.yml")])
         self.process = Process(self.ctx.authorize, self.network)
         self.proc = await self.process.start(plan)

@@ -91,6 +91,7 @@ class _Device:
         self.library = runtime.workspace.library_id
         self.done = asyncio.get_running_loop().create_future()
         self.ready = False
+        self.question_queue = False
         self.queue: asyncio.Queue[_Packet | None] = asyncio.Queue(QUEUE_ITEMS)
         self.waiting: _Packet | None = None
         self.used = 0
@@ -169,6 +170,21 @@ class _Device:
     def enqueue(self, event: dict, *, acknowledgement=False):
         if not self.ready or not self.check():
             return
+        if not self.question_queue:
+            if event.get("type") == "queue.changed":
+                return
+            if event.get("type") == "run.guidance":
+                active = self.runtime.jobs.runs.get(event["run_id"])
+                if not active:
+                    return
+                event = {
+                    "type": "run.status",
+                    "branch_id": event["branch_id"],
+                    "run_id": active["id"],
+                    "seq": event["seq"],
+                    "status": active["status"],
+                    "visible_status": active["status"],
+                }
         branch = (
             None if event.get("type") == "branch.unread" else event.get("branch_id")
         )
@@ -337,6 +353,7 @@ class _Device:
                 for bid in requested:
                     self.generation.pop(bid, None)
                 continue
+            self.question_queue = self.question_queue or msg.question_queue == 1
             db = self.runtime.workspace.db
             async with db.lock:
                 visible = await db.transact(

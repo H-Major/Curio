@@ -14,6 +14,7 @@ from fastapi import Header, Query, Request
 import contracts as c
 import records
 from db import Fault, remote_request, require, uid
+from question_queue import storage as followups
 
 PAGE_SIZE = 20
 ID_PATTERN = (
@@ -242,6 +243,7 @@ def switch_page(d, branch, library, before, after, at):
     rows = inherited(d, child)
     cursor = before or after or at
     newer = deque(maxlen=PAGE_SIZE + 1)
+    row = None
     if cursor:
         for row in rows:
             if row[1] == cursor:
@@ -253,7 +255,7 @@ def switch_page(d, branch, library, before, after, at):
         page = list(newer)[-PAGE_SIZE:]
         has_before, has_after = True, len(newer) > PAGE_SIZE
     else:
-        page = [row] if at else []
+        page = [row] if at and row is not None else []
         page.extend(islice(rows, PAGE_SIZE + 1 - len(page)))
         require(cursor or page, "NOT_FOUND", 404)
         has_before, has_after = len(page) > PAGE_SIZE, bool(before or newer)
@@ -348,7 +350,7 @@ def register(router, jobs, index: Index):
             old = index.get(base, scope) if base else None
             data = project(d, jobs, scope, old, mode, at)
             # Drafts may change without advancing the conversation token.
-            hint = {}
+            hint = followups.meta(d, id)
             if mode in ("tail", "locate"):
                 hint["drafts_empty"] = not d.value(
                     "select 1 from drafts where branch_id=? limit 1", id
@@ -357,7 +359,7 @@ def register(router, jobs, index: Index):
 
         old, data, hint = await jobs.db.read(read)
         if mode == "activity":
-            return data
+            return {**data, **hint}
         target, page = data
         item, changes = await asyncio.to_thread(compare, scope, old, page)
         envelope = {

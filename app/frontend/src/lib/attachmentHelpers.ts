@@ -116,6 +116,7 @@ export interface QuestionDraftSlot {
 }
 
 export interface QuestionHighlightTarget {
+  guidanceItemId?: string;
   branchId: string;
   messageId: string;
   versionId?: string | null;
@@ -168,6 +169,8 @@ export function createEmptyQuestionDraftSlot(branchId: string): QuestionDraftSlo
 
 export function buildMaterialsCacheKey(branchId: string, query?: AttachmentContextQuery): string {
   if (!query) return `${branchId}|current`;
+  if ('run_id' in query) return `${branchId}|run|${query.run_id}`;
+  if ('queue_item_id' in query) return `${branchId}|queue|${query.queue_item_id}`;
   if ('version_id' in query && query.version_id) return `${branchId}|version|${query.version_id}`;
   if ('fork_version_id' in query && query.fork_version_id) {
     return `${branchId}|fork|${query.fork_version_id}`;

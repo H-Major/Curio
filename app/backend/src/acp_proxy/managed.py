@@ -183,7 +183,15 @@ async def fork(ctx, model, effort, ref, state, ticket):
 @isolated_call
 async def generate(ctx, secret, turn):
     """Propagate cancellation to the same in-flight driver, never retry a prompt."""
+    from .steering import current
+
     module = adapter(ctx.harness_id)
+    window = current.get()
+    if window and turn.native is window.ticket.native and not turn.private:
+        turn.steering = window
+        window.managed = True
+    else:
+        current.set(None)
 
     def notify(method, **fields):
         client.notify(method, {"sessionId": proxy.session, **fields})

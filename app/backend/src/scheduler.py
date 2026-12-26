@@ -11,6 +11,7 @@ import answer_files
 import commands as cmd
 import drafts
 import titles
+from acp_proxy import steering
 from acp_proxy.history import CannotResume, History
 from acp_proxy.history import scope as position_scope
 from attachments import BlobStore, ToolEnv
@@ -81,6 +82,9 @@ class Scheduler:
         self.retiring = set()
         self.stopping = False
         self.gate = asyncio.Lock()
+        from question_queue.service import Followups
+
+        self.followups = Followups(self)
 
     def callback_allowed(self):
         ticket = current_ticket.get()
@@ -142,6 +146,12 @@ class Scheduler:
                 }
         pending = self.pending[i][0] if i in self.pending else None
         extra = {}
+        notes = (
+            cmd.followups.guidance(d, [i]).get(i, []) if d else r.get("guidance", [])
+        )
+        if notes:
+            extra["guidance"] = notes
+        extra["accepting_guidance"] = self.followups.accepting(i)
         who = current_principal.get()
         if who and who.role == "demo":
             own = self.demo_control(who, i)
@@ -192,6 +202,7 @@ class Scheduler:
                         "error",
                         "compression",
                         "tool_activity",
+                        "accepting_guidance",
                     )
                 },
             )
@@ -446,6 +457,7 @@ class Scheduler:
         async with self.gate, self.db.lock:
             require(not self.stopping, "BRANCH_BUSY")
             ticket = None
+            renewals = {}
 
             def admission(d):
                 nonlocal ticket
@@ -453,6 +465,13 @@ class Scheduler:
                 if work:
                     if self.authority is None:
                         raise Fault("PERMISSION_DENIED", 403)
+                    if op == "retry":
+                        b = work["branch_id"]
+                        renewals.update(
+                            self.followups.renew(
+                                d, d.get("branches", b), cmd.followups.pending(d, b)
+                            )
+                        )
                     origin = None
                     if op == "children" and work[1]["same_harness"]:
                         origin = work[0], work[1]["anchor"]["message_version_id"]
@@ -476,32 +495,35 @@ class Scheduler:
                     ticket.close()
                 raise
             if work:
-                if ticket is None:
-                    raise Fault("PERMISSION_DENIED", 403)
-                ticket.native.resume = op == "questions"
-                if op == "children":
-                    req = result["request_id"]
-                    payload = work[1]
-                    self.prepare_owners[req] = {payload["harness_id"]}
-                    self.prepare_models[req] = {work[2][0]}
-                    if title := payload.get("title_config"):
-                        self.prepare_models[req].add(title["model"])
-                        self.prepare_owners[req].add(title["harness_id"])
-                    if payload["branch_summary"]:
-                        self.prepare_models[req].add(payload["branch_summary"]["model"])
-                        self.prepare_owners[req].add(
-                            payload["branch_summary"]["harness_id"]
-                        )
-                    coro = self.prepare(req, *work)
-                    self.preparing[req] = (
-                        work[0],
-                        ticket.start(coro),
-                    )
-                else:
-                    self.queue(work, ticket)
+                if renewals:
+                    self.followups.register(work["branch_id"], renewals)
+                self.start_work(op, result, work, ticket)
             if disconnected:
                 raise asyncio.CancelledError
             return result
+
+    def start_work(self, op, result, work, ticket):
+        if ticket is None:
+            raise Fault("PERMISSION_DENIED", 403)
+        ticket.native.resume = op == "questions"
+        if op == "children":
+            req = result["request_id"]
+            payload = work[1]
+            self.prepare_owners[req] = {payload["harness_id"]}
+            self.prepare_models[req] = {work[2][0]}
+            if title := payload.get("title_config"):
+                self.prepare_models[req].add(title["model"])
+                self.prepare_owners[req].add(title["harness_id"])
+            if payload["branch_summary"]:
+                self.prepare_models[req].add(payload["branch_summary"]["model"])
+                self.prepare_owners[req].add(payload["branch_summary"]["harness_id"])
+            coro = self.prepare(req, *work)
+            self.preparing[req] = (
+                work[0],
+                ticket.start(coro),
+            )
+        else:
+            self.queue(work, ticket)
 
     async def prepare(self, req, b, data, combo, background: BranchHistory):
         sid = None
@@ -580,7 +602,11 @@ class Scheduler:
                         expand=background.expand,
                     )
             async with asyncio.timeout(180):
-                if not data.get("attachment_ids") and not inherited["items"]:
+                if (
+                    not data.get("attachment_ids")
+                    and not data.get("_has_files")
+                    and not inherited["items"]
+                ):
                     async with self.slot(provider.harness_id):
                         sid = await provider.open_for(combo[0], combo[2])
 
@@ -604,6 +630,8 @@ class Scheduler:
                         r["branch_id"], sid, 1, model=r["model"], scope=self.scope()
                     )
                     sid = None
+                if item := data.get("_queue"):
+                    self.followups.transferred(b, r["branch_id"], item)
                 ticket.native.source = child
                 self.queue(r, ticket)
                 self.changed(t, revision)
@@ -647,7 +675,13 @@ class Scheduler:
         ticket.ready(r)
         self.tickets[i] = ticket
         handle = ticket.start(self.execute(r))
-        handle.add_done_callback(lambda _: self.tickets.pop(i, None), context=Context())
+
+        def release(_):
+            self.tickets.pop(i, None)
+            if not self.stopping:
+                self.followups.wake(r["branch_id"])
+
+        handle.add_done_callback(release, context=Context())
         self.jobs[i] = handle
         job = r.pop("title_job", None)
         if job and ticket.title and not ticket.title.closed:
@@ -863,6 +897,16 @@ class Scheduler:
         # Account grants for native images can authorize vision without any
         if internal_materials.keys() <= native_image_ids:
             needs_reader = False
+        # A live follow-up may supply the first file. Announce the existing
+        # reader only when the selected model and execution grant allow it.
+        if (
+            not internal_materials
+            and reader_ready
+            and self.broker.ready
+            and (ticket.targets[0].read or provider.harness_id == "fake")
+            and not attempt.source
+        ):
+            needs_reader = True
         cmd.check_materials(
             provider,
             r["model"],
@@ -1021,6 +1065,16 @@ class Scheduler:
             self.tick(r)
             self.status(r)
 
+        window = steering.Window(
+            ticket,
+            provider,
+            session_token,
+            workspace,
+            budget - len(text.encode()) - 2048 * len(images),
+            len(images),
+            sum(internal_materials[x]["size_bytes"] for x in native_image_ids),
+        )
+        token = steering.current.set(window)
         try:
             self.scope()
             await provider.generate(
@@ -1047,6 +1101,8 @@ class Scheduler:
         except Fault as exc:
             if (
                 force
+                or window.sent
+                or window.received
                 or not provider.rebuild_on_session_error
                 or exc.code not in ("CONTEXT_FULL", "SESSION_LOST")
                 or r["partial_text"]
@@ -1056,6 +1112,10 @@ class Scheduler:
                 raise
             await self.prompt(r, True)
         finally:
+            steering.current.reset(token)
+            if window.received or window.sent:
+                ticket.native.completed = None
+                sessions.auth_sigs.pop(b, None)
             self.broker.revoke_run(r["id"])
 
     async def execute(self, r):
@@ -1207,8 +1267,10 @@ class Scheduler:
                     cancelled_by_user=1, status="cancelled" if queued else "cancelling"
                 )
                 self.tick(r)
-                await self.db.transact(
-                    lambda d: d.update(
+
+                def cancel_run(d):
+                    cmd.followups.pause(d, r["branch_id"], "cancelled")
+                    d.update(
                         "runs",
                         i,
                         cancelled_by_user=1,
@@ -1217,7 +1279,8 @@ class Scheduler:
                         partial_text=r["partial_text"],
                         updated_at=r["updated_at"],
                     )
-                )
+
+                await self.db.transact(cancel_run)
                 if ticket := self.tickets.get(i):
                     ticket.checkpoint.confirm(r["seq"])
                 if i in self.pending:
@@ -1261,6 +1324,7 @@ class Scheduler:
 
     def isolate(self, branches, upload_ids, remove):
         """Detach old handles under db.lock. Never release a replacement session."""
+        self.followups.detach(branches)
         if self.on_revoke:
             self.on_revoke(branches=branches)
         for ids in self.listeners.values():
@@ -1317,8 +1381,11 @@ class Scheduler:
         self.store.cancel_all_uploads()
         async with self.db.lock:
             self.stopping = True
+            self.followups.close()
             tasks = [*self.jobs.values(), *(job for _, job in self.preparing.values())]
             tasks.extend(self.title_tasks.values())
+            tasks.extend(self.followups.workers.values())
+            tasks.extend(self.followups.deliveries.values())
             for task in tasks:
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

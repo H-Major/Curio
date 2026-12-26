@@ -14,6 +14,7 @@ import { AlertTriangle, FileText, Globe, RotateCcw } from 'lucide-vue-next';
 import AnswerDownload from '@/components/attachments/AnswerDownload.vue';
 import AttachmentTypeIcon from '@/components/attachments/AttachmentTypeIcon.vue';
 import { formatFileSize } from '@/engine/attachmentRules';
+import FollowupBubble from './FollowupBubble.vue';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -118,6 +119,8 @@ const renderedHtml = ref('');
 const degradedJumpAnchor = ref<SelectionAnchorRecord | null>(null);
 const activeFlashAnchorId = ref<string | null>(null);
 const questionFlashing = ref(false);
+const flashingGuidance = ref<string>();
+const guidance = computed(() => shownRun.value?.guidance ?? props.version?.guidance ?? []);
 let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
 let questionFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -464,8 +467,8 @@ onBeforeUnmount(() => {
 
 // 跨祖先/同分支「定位来源问题」一次性滚动与柔和闪烁高亮
 watch(
-  () => branchStore.questionHighlightTarget,
-  (target) => {
+  [() => branchStore.questionHighlightTarget, guidance],
+  ([target]) => {
     if (
       !target ||
       target.branchId !== props.branchId ||
@@ -476,14 +479,22 @@ watch(
     void nextTick(() => {
       if (branchStore.questionHighlightTarget !== target || target.branchId !== props.branchId)
         return;
+      const bubble = target.guidanceItemId
+        ? Array.from(
+            questionBubbleRef.value?.parentElement?.querySelectorAll<HTMLElement>(
+              '[data-queue-item]',
+            ) ?? [],
+          ).find((el) => el.dataset.queueItem === target.guidanceItemId)
+        : questionBubbleRef.value;
+      if (!bubble) return;
       branchStore.clearQuestionHighlight();
-      if (typeof questionBubbleRef.value?.scrollIntoView === 'function') {
-        questionBubbleRef.value.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      questionFlashing.value = true;
+      bubble.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      flashingGuidance.value = target.guidanceItemId;
+      questionFlashing.value = !target.guidanceItemId;
       if (questionFlashTimer) clearTimeout(questionFlashTimer);
       questionFlashTimer = setTimeout(() => {
         questionFlashing.value = false;
+        flashingGuidance.value = undefined;
         questionFlashTimer = null;
       }, 1600);
     });
@@ -547,10 +558,13 @@ async function handleCitationClick(
   const versionId = effectiveQuestionVersionId.value;
   if (!versionId) return;
 
+  const guided = guidance.value.length;
+  const runId = shownRun.value?.run_id ?? props.version?.run_id;
+  const query = guided && runId ? { run_id: runId } : { version_id: versionId };
   // 严格按该问题所属版本校验授权清单，禁止绕过或凭文件 ID 越权打开
   const auth =
-    branchStore.getCachedMaterials(props.branchId, { version_id: versionId }) ??
-    (await branchStore.loadBranchAttachments(props.branchId, { version_id: versionId }));
+    branchStore.getCachedMaterials(props.branchId, query) ??
+    (await branchStore.loadBranchAttachments(props.branchId, query));
   if (!auth) return;
 
   const matched = auth.items.find(
@@ -571,7 +585,7 @@ async function handleCitationClick(
     branchStore.openAttachmentPreview({
       branchId: props.branchId,
       attachment: matched,
-      contextQuery: { version_id: versionId },
+      contextQuery: query,
       sourceLabel: '回答引用的附件',
       canFocusInTarget: !props.isHistoricalMode,
       targetComposerBranchId: props.branchId,
@@ -585,7 +599,7 @@ async function handleCitationClick(
   branchStore.openAttachmentViewer({
     branchId: props.branchId,
     attachment: matched,
-    contextQuery: { version_id: versionId },
+    contextQuery: query,
     citation: parsed,
     canFocusInTarget: !props.isHistoricalMode,
     targetComposerBranchId: props.branchId,
@@ -766,6 +780,18 @@ function handleSelectionCheck() {
         @preview="handlePreviewQuestionAttachment"
       />
     </div>
+
+    <FollowupBubble
+      v-for="note in guidance"
+      :key="note.item_id"
+      :flashing="flashingGuidance === note.item_id"
+      class="mt-2"
+      :item="note"
+      :branch-id="branchId"
+      :run-id="shownRun?.run_id ?? version?.run_id"
+      :compact="compact"
+      :historical="isHistoricalMode"
+    />
 
     <!-- 回答与正文栏齐边，保留整块定位和键盘操作区域 -->
     <div

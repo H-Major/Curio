@@ -127,10 +127,14 @@ class Session(codex.Client):
             ERROR,
             503,
         )
+        from acp_proxy.steering import supports
+
+        conn.curio_steering = supports(reply)
         clock.progress()
         self.supports_image = bool(
             getattr(reply.agent_capabilities.prompt_capabilities, "image", False)
         )
+        conn.curio_images = self.supports_image
         if not self.channel.reporting:
             session = await conn.new_session(
                 cwd=target().paths.work, mcp_servers=servers

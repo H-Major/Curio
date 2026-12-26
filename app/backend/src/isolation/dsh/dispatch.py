@@ -205,14 +205,38 @@ class Dispatch:
                 len(rows) > self.length
                 and fingerprint(rows[: self.length]) == self.previous
             )
-            continuation(
-                rows[self.length :],
-                anthropic,
-                allowed,
-                client.results,
-                getattr(client, "failures", frozenset()),
-            )
             runtime = getattr(client, "runtime", None)
+            window = getattr(getattr(runtime, "turn", None), "steering", None)
+            added = rows[self.length :]
+            steering = False
+            if window and window.pending and added[-1].get("role") == "user":
+                last = added[-1]
+                if last.keys() == {"role", "content"} and (
+                    isinstance(last["content"], str)
+                    or all(p.get("type") == "text" for p in last["content"])
+                ):
+                    allow(content(last["content"]) == [window.pending[0]["text"]])
+                    added.pop()
+                    steering = True
+                    if (
+                        added
+                        and added[-1].get("role") == "assistant"
+                        and not added[-1].get("tool_calls")
+                    ):
+                        allow(
+                            added[-1].keys() <= {"role", "content", "reasoning_content"}
+                        )
+                        content(added.pop()["content"])
+            if added or not steering:
+                continuation(
+                    added,
+                    anthropic,
+                    allowed,
+                    client.results,
+                    getattr(client, "failures", frozenset()),
+                )
+            if steering and window is not None:
+                window.consume()
             if runtime and runtime.operations:
                 runtime.turn.operations.confirm(
                     [

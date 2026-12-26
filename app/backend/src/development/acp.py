@@ -79,6 +79,7 @@ class Conversation:
         self.generating = False
         self.delivery = getattr(launch, "delivery", None)
         self.prompt_key = None
+        self.steering = None
         self.last_message = None
         self.model = None
         self.active = set()
@@ -165,6 +166,10 @@ class Conversation:
 
     def update(self, change):
         kind = change.get("sessionUpdate")
+        if kind == "cn.curio/steer":
+            if self.steering:
+                self.steering.dsh_result(change)
+            return
         if self.delivery:
             self.delivery.observe(change)
         if kind == "agent_message_chunk":
@@ -508,6 +513,55 @@ class Conversation:
                 raise
             return None
 
+    def live_window(self, info):
+        from acp_proxy.steering import current, foreground, supports
+
+        window = current.get()
+        if not window:
+            return foreground(None)
+        self.steering = window
+        version = (info.get("agentInfo") or {}).get("version")
+        parallel = version in getattr(self.launch, "parallel_prompt_versions", ())
+        inbox = getattr(self.launch, "inbox_steering", False)
+        if not (supports(info) or parallel or inbox):
+            return foreground(None)
+        window.parallel = parallel
+
+        async def call(method, args):
+            return await self.call(method, **args)
+
+        async def notify(method, args):
+            await self.write(method=method, params=args)
+
+        async def steer(op, blocks):
+            self.check()
+            self.record.unsafe = True
+            if inbox:
+                return await window.dsh(notify, self.sid, op, blocks)
+            if parallel:
+                response = await self.call(
+                    "session/prompt", sessionId=self.sid, prompt=blocks
+                )
+                finish_reason(response.get("stopReason"))
+                return "accepted"
+            outcome = await window.extension(call, self.sid, op, blocks)
+            confirm = getattr(self.delivery, "confirm_guidance", None)
+            if outcome == "accepted" and confirm:
+                assert self.sid
+                return await confirm(
+                    Context(self.sid, self.directory, self.check),
+                    blocks[0]["text"],
+                    window.ended,
+                )
+            return outcome
+
+        caps = info.get("agentCapabilities", {}).get("promptCapabilities", {})
+        return foreground(
+            steer,
+            lambda: self.generating and not self.replies,
+            images=not inbox and caps.get("image", False),
+        )
+
     async def send(self, prompt, effort, servers, *, images=None, attempt=None):
         source = attempt.source if attempt else None
         async with self.connected() as result:
@@ -545,9 +599,10 @@ class Conversation:
                 attempt.delivered = True
             self.generating = True
             try:
-                result = await self.call(
-                    "session/prompt", sessionId=self.sid, prompt=blocks
-                )
+                async with self.live_window(result):
+                    result = await self.call(
+                        "session/prompt", sessionId=self.sid, prompt=blocks
+                    )
             finally:
                 self.generating = False
             finish_reason(result.get("stopReason"))
