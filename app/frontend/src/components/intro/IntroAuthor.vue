@@ -84,9 +84,13 @@ a:hover .profile {
 .role {
   grid-area: role;
   place-self: start end;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--brand-panel-border);
   color: var(--brand-hero-copy);
-  font-size: 0.75rem;
-  letter-spacing: 0.1em;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 .signature img {
   grid-area: portrait;
