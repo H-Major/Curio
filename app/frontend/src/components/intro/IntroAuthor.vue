@@ -58,13 +58,15 @@ img {
 a:hover .profile {
   color: white;
 }
+.signature {
+  border-radius: 1.375rem;
+  border: 1px solid var(--brand-device-border);
+  background: var(--brand-author-surface);
+  backdrop-filter: blur(12px);
+}
 @media (width >= 960px) {
   .signature {
     padding: 1.125rem 1.375rem;
-    border-radius: 1.375rem;
-    border: 1px solid var(--brand-device-border);
-    background: var(--brand-author-surface);
-    backdrop-filter: blur(12px);
     text-align: left;
     font-size: 0.8125rem;
     line-height: 1.65;
@@ -94,7 +96,10 @@ a:hover .profile {
 }
 @media (width < 960px) {
   .signature {
+    width: fit-content;
+    max-width: 100%;
     margin: 1.125rem auto 0;
+    padding: 0.75rem min(5vw, 1.375rem);
     text-align: center;
     font-size: clamp(0.75rem, 3.3vw, 0.875rem);
   }
