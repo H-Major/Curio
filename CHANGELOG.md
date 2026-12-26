@@ -6,6 +6,26 @@
 
 ## [未发布]
 
+## [0.3.11] - 2026-12-26
+
+> **升级提示**　请先停服并保留[整机备份](app/backend/README.md#账号版整机恢复)和旧程序。同步更新前后端，启动后个人库自动从 0015 升至 0016。回退需恢复对应的离线备份。
+
+### 新增
+
+- 后台回答完成时，会话选项卡显示绿点，失败或中断显示红点。折叠的分支和项目也能看到提醒，阅读后跨设备同步已读状态。
+- 开发项目在回答下方实时展示计划、命令和文件差异。点击文件名可在右侧栏打开，任务结束后自动收起，历史记录保留执行摘要。
+
+### 变更
+
+- 桌面右侧栏可展开到全宽并还原，文件树可拖动调宽，源码和 Git 差异随栏宽自动换行。
+- 桌面端从提问选项悬停展开模型列表，移除模型搜索框和加号菜单中的模型入口。加号菜单仅在有额度信息时显示余量圆环。
+- 桌面左下角改为「设置」入口。介绍页补充分支、开发工具和多用户示意，登录注册页突出 GitHub 自部署入口并说明邀请注册方式。
+- 单个 Harness 默认并发上限从 3 提高到 5，已显式配置的上限保持不变。
+
+### 修复
+
+- 修复 Codex 和 Antigravity 订阅余量查询超时或显示不完整的问题。
+
 ## [0.3.10] - 2026-12-25
 
 > **升级提示**　请先停服，保留[整机备份](app/backend/README.md#账号版整机恢复)和旧程序。同步更新前后端及后端依赖，启动后个人库自动从 0014 升至 0015。回退需恢复对应的离线备份。已有手动分支的展示方式不变。
@@ -459,7 +479,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.10-voice-and-harness-switch...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.11-unread-and-execution-details...main
+[0.3.11]: https://github.com/H-Major/Curio/compare/dev-v0.3.10-voice-and-harness-switch...dev-v0.3.11-unread-and-execution-details
 [0.3.10]: https://github.com/H-Major/Curio/compare/dev-v0.3.9-project-preferences...dev-v0.3.10-voice-and-harness-switch
 [0.3.9]: https://github.com/H-Major/Curio/compare/dev-v0.3.8-session-files...dev-v0.3.9-project-preferences
 [0.3.8]: https://github.com/H-Major/Curio/compare/dev-v0.3.7-acp-native-fork...dev-v0.3.8-session-files
