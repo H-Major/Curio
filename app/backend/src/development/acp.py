@@ -520,8 +520,7 @@ class Conversation:
         if not window:
             return foreground(None)
         self.steering = window
-        version = (info.get("agentInfo") or {}).get("version")
-        parallel = version in getattr(self.launch, "parallel_prompt_versions", ())
+        parallel = getattr(self.launch, "steer_with_prompt", False)
         inbox = getattr(self.launch, "inbox_steering", False)
         if not (supports(info) or parallel or inbox):
             return foreground(None)
