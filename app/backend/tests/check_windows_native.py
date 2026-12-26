@@ -180,10 +180,20 @@ async def test_dsh_wheel_and_acp(candidate):
     assert reply["agentInfo"]["name"] == "deepseek-harness-acp"
 
 
-async def test_dsh_delivery(candidate):
+async def test_dsh_delivery(candidate, monkeypatch, tmp_path):
     import check_isolated_dsh as cases
 
+    # Native modules below the wheel's hashed package cache can exceed MAX_PATH.
+    monkeypatch.setattr(host, "_exercise", tmp_path / "隔离测试 工作目录")
     await cases.controlled_tool(candidate("dsh"))
+    assert host.clean()
+
+
+async def test_dsh_key_read_search_and_interrupt(candidate):
+    import check_isolated_dsh as cases
+
+    # None selects the official API-key protocol against the in-memory upstream.
+    await cases.scenario(candidate("dsh"), protocols=(None,))
 
 
 async def test_agy_gemini_and_delivery(candidate, monkeypatch):

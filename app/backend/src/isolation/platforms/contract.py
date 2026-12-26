@@ -72,6 +72,9 @@ class Image:
     cli: str = ""
     allowed_env: frozenset[str] = frozenset()
     ca_variable: str | None = None
+    # Some embedded Node runtimes create their store by walking every
+    # ancestor. Platforms may bind that walk to the private profile instead.
+    node_store: str | None = None
 
     def validate(self):
         require(

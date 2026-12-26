@@ -24,6 +24,17 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 - PowerShell 的初始位置可能落在其他盘。只在本次运行空间内创建指向已授权工作目录的 `Curio:` 文件系统驱动器，标准输入和输出统一用 UTF-8，脚本错误中止运行。此设置不创建系统盘符或网络映射。
 - dsh 的 PyPI 标签为 `win_amd64`，包内[程序与助手前缀](../../../app/backend/src/harness_versions/metadata.py)使用 `win-x64`。按平台核对助手后缀与摘要。测试副本经过现有解包校验，尚未授予 Windows 发行资格。
 
+### 嵌入式 Node 的会话目录
+
+[受管 dsh](../../../app/backend/src/isolation/dsh/runtime.py) 声明 `Image.node_store` 为本次 `DSH_HOME/sessions`。问答不加载祖先工作区指令、文件系统技能、会话日志上传和遥测采集，保留原有工具许可和出站字段校验。只影响受管问答配置，开发项目另行处理。
+
+1. [Windows 会话](../../../app/backend/src/isolation/platforms/windows/session.py)先核对存储目录在私有 HOME 内且其父目录已经建立。只在有声明的容器中预加载[本地模块](../../../app/backend/src/isolation/platforms/windows/node-profile.cjs)。模块文件放在只读暂存根，私有 HOME 内的包清单限定插件清单查找范围。
+2. 仅对已暂存的顶层 mjs 文件使用原生真实路径解析，返回路径必须相同。存储库逐级建目录时，对规范化的指定存储路径及其子路径从私有父目录开始遍历。其余路径仍用原始解析。stat、文件读写和目录创建由系统检查，不给宿主父目录授权，不映射盘符。
+3. 注册了读取器或操作工具时，[标准流适配](../../../app/backend/src/isolation/platforms/windows/stdio.cjs)按实际命令和完整参数匹配 Python 子进程。标准输入、输出使用容器内的 LOCAL 管道，错误流保留原有管道、忽略或继承语义。未知命令、shell 和其他布局不使用此转换。工具仍需要本次令牌和对应授权。
+4. 内嵌运行时会把原生模块解包到带长摘要的子目录。`PKG_NATIVE_CACHE_PATH` 只指向本次私有 HOME 内的 `.cache`，对这个由平台生成的路径使用 Windows 扩展长度格式，避免原生模块加载受 MAX_PATH 影响。退出时随同一容器目录删除，用户提供的设备路径继续拒绝。
+
+复验时分开核对插件加载、会话写入、首次推理、工具进程及中断清理，见 [WIN-16](../../技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)。
+
 ## 入口与依赖方向
 
 ```text

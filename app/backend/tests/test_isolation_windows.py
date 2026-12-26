@@ -176,6 +176,50 @@ Promise.all([child.stdout, child.stderr].map(s =>
 
 
 @native
+async def test_windows_node_store_is_scoped_to_its_profile(tmp_path, monkeypatch):
+    from db import Fault
+    from isolation.process import Image, Process
+
+    parent = tmp_path / "独立 会话"
+    monkeypatch.setattr(host, "_exercise", parent)
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    canary = tmp_path / "outside"
+    canary.write_text("protected")
+    with platforms.separate_layout():
+        paths = PLATFORM.target.paths
+        node = paths.binary("node")
+        module = paths.private("bridge.mjs")
+        store = paths.private("profile/sessions")
+        code = r"""
+const fs = require('node:fs'), path = require('node:path');
+const [store, plugin, outside] = process.argv.slice(1);
+const prefix = path.dirname(store) + path.sep;
+const nested = path.join(store, '中文');
+if (path.parse(nested).root !== prefix) process.exit(2);
+for (const other of [store + '-other', store + '\\..\\sibling', outside]) {
+    if (path.parse(other).root !== path.parse(process.cwd()).root) process.exit(3);
+}
+if (fs.realpathSync(plugin) !== plugin || fs.existsSync(outside)) process.exit(4);
+fs.mkdirSync(nested, {recursive: true});
+fs.writeFileSync(path.join(nested, 'answer'), 'ok');
+process.stdout.write(fs.readFileSync(path.join(nested, 'answer')));
+"""
+        plan = Image(
+            [node, "-e", code, store, module, str(canary)],
+            {node: host.node()},
+            files={module: b"export {}", paths.private("profile/config"): b"{}"},
+            node_store=store,
+        )
+        assert await Process(lambda: None).output(plan, timeout=30) == b"ok"
+        plan.node_store = str(canary.parent / "sessions")
+        with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
+            await Process(lambda: None).output(plan, timeout=30)
+    assert canary.read_text() == "protected"
+    assert not (tmp_path / "sessions").exists()
+    assert host.clean()
+
+
+@native
 async def test_windows_tls_and_sandbox(monkeypatch, tmp_path):
     from isolation import egress
     from isolation.process import Image, Process

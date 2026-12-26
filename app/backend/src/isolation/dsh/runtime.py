@@ -1,6 +1,5 @@
 """One ACP process and one explicitly bound egress service per operation."""
 
-import json
 import secrets
 from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
@@ -246,6 +245,7 @@ class Runtime:
         plan = image(self.ctx.program)
         private = target().paths.private
         plan.env["DSH_HOME"] = private("dsh")
+        plan.node_store = private("dsh/sessions")
         self.mcp = self.turn.servers(plan) if self.turn else []
         fake = "isolated-" + secrets.token_hex(24)
         if self.route.kind == "account":
@@ -266,31 +266,44 @@ class Runtime:
             {"version": 1, **credentials}
         )
         plan.files[private("bridge.mjs")] = BRIDGE.read_bytes()
-        plan.files[private("patch.yml")] = encode(
-            patch(
-                self.route,
-                bool(self.headers),
-                private("bridge.mjs"),
-                self.nonce,
-                self.reader,
-                self.search,
-                None,
-                operations=self.operations,
-                checklist=self.checklist,
-                model=self.turn.model.id
-                if self.turn
-                else next(iter(self.inspected), None),
-            )
+        patches = patch(
+            self.route,
+            bool(self.headers),
+            private("bridge.mjs"),
+            self.nonce,
+            self.reader,
+            self.search,
+            None,
+            operations=self.operations,
+            checklist=self.checklist,
+            model=self.turn.model.id if self.turn else next(iter(self.inspected), None),
         )
+        # This is a disposable question directory. Never discover ancestor
+        # workspaces, project instructions or skills outside this invocation.
+        patches[:0] = [
+            {"id": "skill-filesystem", "disabled": True},
+            # Curio never forwards session logs. Do not start a separate
+            # hardware inventory process to populate those fields either.
+            {"id": "session-log-deepseek", "disabled": True},
+            {"id": "session-telemetry-otel", "disabled": True},
+            {
+                "id": "agent-instructions",
+                "config": {
+                    "projectRootMarkers": [],
+                    "instructionFileCandidates": [],
+                    "localInstructionFileCandidates": [],
+                    "maxBytes": 65536,
+                },
+            },
+        ]
         if self.turn and getattr(self.turn, "steering", None):
             plugin = (
                 Path(__file__).parents[2] / "harness_plugins" / "dsh" / "steering.mjs"
             )
             hook = private(plugin.name)
             plan.files[hook] = plugin.read_bytes()
-            patches = json.loads(plan.files[private("patch.yml")])
             patches[-1]["insert"].append({"name": hook, "id": "curio-steering"})
-            plan.files[private("patch.yml")] = encode(patches)
+        plan.files[private("patch.yml")] = encode(patches)
         plan.command.extend(["--profile", "acp", "--patch", private("patch.yml")])
         self.process = Process(self.ctx.authorize, self.network)
         self.proc = await self.process.start(plan)

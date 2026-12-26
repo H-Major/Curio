@@ -79,6 +79,28 @@ class Session:
         self.workspace = None
         self.computation: tuple[str, bytes] | None = None
 
+    def node_profile(self, plan: Image):
+        """Only the declared store, staged modules and active MCP commands."""
+        if not plan.node_store:
+            return None
+        store = private(self.home, plan.node_store)
+        require(store.parent != self.home and store.parent.is_dir(), FAILURE, 503)
+        modules = [
+            name
+            for name in plan.files
+            if Path(name).parent == self.home and Path(name).suffix == ".mjs"
+        ]
+        commands = []
+        if plan.reader:
+            commands.append(self.paths.reader[:2])
+        if plan.operations:
+            commands.append(self.paths.operations)
+        # Stop package manifest discovery at the private module directory.
+        with (self.home / "package.json").open("xb") as manifest:
+            manifest.write(b'{"private":true,"type":"module"}')
+        copy(host.HERE / "node-profile.cjs", self.root / "node-profile.cjs")
+        return {"store": str(store), "modules": modules, "commands": commands}
+
     def stage(self, plan, routes):
         # Process validated the declaration before attaching platform TLS
         # variables. Rechecking the plugin-only allowlist here rejects trusted CAs.
@@ -170,19 +192,22 @@ class Session:
                 self.handles.enter_context(pinned(folder, directory=True))
             self.workspace = workspace
             work = str(plan.work)
+        profile = self.node_profile(plan)
         paired = None
         if command[0] == self.paths.binary("node") and plan.cli in plan.mounts:
             # A JS adapter spawns its paired CLI with redirected standard streams.
             # Keep both processes in the same restricted session and Job.
             preload = self.root / "stdio.cjs"
-            copy(host.HERE / preload.name, preload)
             command[1:1] = ["--require", str(preload)]
             paired = plan.cli
+        if paired or profile:
+            copy(host.HERE / "stdio.cjs", self.root / "stdio.cjs")
         (self.root / "plan.json").write_text(
             json.dumps(
                 {
                     "command": command,
                     "paired": paired,
+                    "nodeProfile": profile,
                     "work": work,
                     "routes": routes,
                     "merge": bool(self.computation),
@@ -203,6 +228,13 @@ class Session:
         if self.computation and self.workspace:
             env["PIP_TARGET"] = str(self.workspace.packages)
         env.update(plan.env)
+        if profile:
+            # Packaged Node materializes native modules below a content digest.
+            # LoadLibrary needs the long-path spelling for deep private homes.
+            env["PKG_NATIVE_CACHE_PATH"] = "\\\\?\\" + str(self.home / ".cache")
+            # Embedded Node takes application arguments on the command line.
+            hook = (self.root / "node-profile.cjs").as_posix()
+            env["NODE_OPTIONS"] += f' --require "{hook}"'
         require(
             all("=" not in k and "\0" not in k + v for k, v in env.items()),
             FAILURE,

@@ -27,6 +27,8 @@ Codex / Antigravity / OpenCode / DeepSeek
 - **受管工具通信**　[执行目标](platforms/contract.py)可提供 `acp_exchange`，支持 MCP over ACP 的适配器可通过[会话内工具](acp_tools.py)访问已绑定的读取与执行端点。先核对对端能力，建会前只响应发现和列表，实际调用要求当前问题和会话匹配。端点、凭据与工具回执均由 Curio 持有。普通 stdio 的程序沿用原有启动声明。见[Windows 复验](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版复验)。
 - **核对边界**　[替代平台用例](../../tests/test_isolation_platform.py)让四个内置驱动和陌生程序使用完全不同的目录、后缀和命令，并验证越权请求在启动前被拒绝。[Linux 进程用例](../../tests/test_isolated_process.py)核对真实资源限制、握手、撤权和回收。
 
+若 Node 程序需要逐级创建自己的会话库，可在 [Image](platforms/contract.py) 声明客体路径 `node_store`。其父目录必须位于本次私有 HOME 内，且在启动前创建。Windows 用[预加载模块](platforms/windows/node-profile.cjs)限制祖先遍历范围，原生解析仅适用于启动计划内的顶层 mjs。读取器和操作命令仍由实际绑定决定，见[平台设计](../../../../docs/系统设计/专题设计/Windows原生适配.md#嵌入式-node-的会话目录)。
+
 ## 运行条件
 
 - 以非 root 服务账号运行在 [Linux 平台实现](platforms/linux/host.py)支持的机器上。使用可信的 Bubblewrap、systemd 用户总线和用户作用域、统一 cgroup v2、libseccomp 及独立用户命名空间。WSL2 仅使用当前发行版内的程序。主机用户和系统软件、主机管理员、内核、服务进程及保管主密钥者属于信任边界。

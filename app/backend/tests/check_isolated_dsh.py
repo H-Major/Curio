@@ -266,10 +266,12 @@ class Synthetic:
         yield sse(data["model"], "messages" in msg.path, text, tool)
 
 
-async def scenario(program):
+async def scenario(
+    program, *, protocols=("openai_chat", "anthropic_messages", None, "oauth")
+):
     synthetic = Synthetic()
     with patch.object(egress, "exchange", synthetic.exchange):
-        for proto in ("openai_chat", "anthropic_messages", None, "oauth"):
+        for proto in protocols:
             if proto == "oauth":
                 profile = Profile(
                     alias="sample",
