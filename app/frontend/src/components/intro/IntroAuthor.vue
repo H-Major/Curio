@@ -8,6 +8,7 @@ defineProps<{ signature?: boolean }>();
 
 <template>
   <address class="author" :class="{ signature }">
+    <span v-if="signature" class="role" aria-hidden="true">开发者</span>
     <a
       :href="authorProfile"
       target="_blank"
@@ -15,10 +16,7 @@ defineProps<{ signature?: boolean }>();
       :aria-label="`${signature ? '开发者' : '作者'} ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
     >
       <img :src="avatar" width="52" height="52" alt="" />
-      <span class="name">
-        {{ author.name }}
-        <span v-if="signature" class="role">开发者</span>
-      </span>
+      <span class="name">{{ author.name }}</span>
       <span class="profile">
         <Github :size="16" aria-hidden="true" />@{{ author.login }}
         <ArrowUpRight :size="14" aria-hidden="true" />
@@ -48,15 +46,16 @@ a {
   color: white;
 }
 .name {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
   font-size: 1.125rem;
   font-weight: 500;
 }
 .role {
-  padding: 0.125rem 0.375rem;
-  border-radius: 0.375rem;
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0.25rem 0.75rem 0.25rem 0.875rem;
+  border-top-left-radius: inherit;
+  border-bottom-right-radius: 0.75rem;
   background: var(--brand-panel-border);
   color: var(--brand-hero-copy);
   font-size: 0.6875rem;
@@ -76,6 +75,7 @@ a:hover .profile {
   color: white;
 }
 .signature {
+  position: relative;
   border-radius: 1.375rem;
   border: 1px solid var(--brand-device-border);
   background: var(--brand-author-surface);
@@ -83,7 +83,7 @@ a:hover .profile {
 }
 @media (width >= 960px) {
   .signature {
-    padding: 1.125rem 1.375rem;
+    padding: 2.125rem 1.375rem 1.125rem;
     text-align: left;
     font-size: 0.8125rem;
     line-height: 1.65;
@@ -116,7 +116,7 @@ a:hover .profile {
     width: fit-content;
     max-width: 100%;
     margin: 1.125rem auto 0;
-    padding: 0.75rem min(5vw, 1.375rem);
+    padding: 1.875rem min(5vw, 1.375rem) 0.75rem;
     text-align: center;
     font-size: clamp(0.75rem, 3.3vw, 0.875rem);
   }
