@@ -541,6 +541,10 @@ footer {
   .hero {
     padding-block: clamp(1rem, 3.4svh, 2rem) 1.5rem;
   }
+  .wordmark {
+    padding-right: 0.02em;
+    letter-spacing: -0.02em;
+  }
   .intro-copy {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);
   }
