@@ -83,7 +83,10 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
     { ...second, label: 'Model B', available: false },
   ]);
   const tip = () => document.body.querySelector('[role="tooltip"]');
-  const rows = panel.get('[data-model-group]').text();
+  const rows = panel
+    .findAll('[data-model-group]')
+    .map((group) => group.text())
+    .join('\n');
   expect(rows).not.toMatch(/思考强度|读附件|联网搜索|同轮读搜|沙箱执行|分派子任务|native-beta/);
   expect(rows).toContain('暂不可用');
   expect(tip()).toBeNull();
