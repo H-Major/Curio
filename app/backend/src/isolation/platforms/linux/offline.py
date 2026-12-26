@@ -10,8 +10,9 @@ from pathlib import Path
 import answer_files
 from db import finish_io, require
 
+from .. import public_web
 from ..contract import Image
-from . import ipc, public_web
+from . import ipc
 from .host import PYTHON, environment, kill, trusted_file
 from .launch import command
 from .resources import groups_available
@@ -63,7 +64,7 @@ async def compute(language, inputs, group, check):
         web = None
         if workspace and workspace.base and workspace.private:
             await workspace.stage_inputs()
-            web = await stack.enter_async_context(public_web.bridge(check))
+            web = await stack.enter_async_context(public_web.bridge(check, ipc.operations))
             require(web is not None, UNAVAILABLE, 503)
         # Parser results use a read-only anonymous file. Only service-owned
         # directories can be mounted as a writable working area.

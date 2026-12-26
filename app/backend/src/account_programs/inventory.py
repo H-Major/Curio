@@ -92,7 +92,8 @@ def read_metadata(path: Path):
     return json.loads(body)
 
 
-@lru_cache(maxsize=32768)
+# A Windows file's creation and last-write times can both survive a rewrite.
+@lru_cache(maxsize=0 if os.name == "nt" else 32768)
 def _hash(path, identity):
     if host_files.USE_PROJECTION:
         return projection.rehash(str(path), identity).hex()

@@ -96,9 +96,10 @@ public static class CurioContainer {
         bool creatingProfile = true;
         string name = Read("ID");
         try {
+            bool managed = Read("RESTRICTED") == "1";
             IntPtr sid;
             int created = CreateAppContainerProfile(name, "Curio", "OpenCode", IntPtr.Zero, 0, out sid);
-            if (created == unchecked((int)0x800700B7))
+            if (!managed && created == unchecked((int)0x800700B7))
                 Check(DeriveAppContainerSidFromAppContainerName(name, out sid) == 0);
             else
                 Check(created == 0);
@@ -110,6 +111,15 @@ public static class CurioContainer {
             Grant(Path.Combine(root, "work"), principal, "(OI)(CI)RX");
             Grant(Path.Combine(root, "run"), principal, "(OI)(CI)M");
             if (!String.IsNullOrEmpty(Read("DATA"))) Grant(Read("DATA"), principal, "(OI)(CI)M");
+            if (managed && !String.IsNullOrEmpty(Read("WORK"))) {
+                // Only pre-validated disposable answer directories are eligible.
+                Grant(Read("WORK"), principal, "(OI)(CI)M");
+                Grant(Path.Combine(Read("WORK"), "outputs"), principal, "(OI)(CI)M");
+                if (!String.IsNullOrEmpty(Read("INPUTS"))) {
+                    Grant(Read("INPUTS"), principal, "(OI)(CI)RX");
+                    Grant(Read("PACKAGES"), principal, "(OI)(CI)M");
+                }
+            }
             var handles = new IntPtr[] { GetStdHandle(-10), GetStdHandle(-11), GetStdHandle(-12) };
             var list = Marshal.AllocHGlobal(IntPtr.Size * handles.Length);
             for (int i = 0; i < handles.Length; ++i) {
@@ -121,7 +131,8 @@ public static class CurioContainer {
             var attrs = Marshal.AllocHGlobal(size);
             Check(InitializeProcThreadAttributeList(attrs, 2, 0, ref size));
             Check(UpdateProcThreadAttribute(attrs, 0, (IntPtr)0x20002, list, (IntPtr)(IntPtr.Size * handles.Length), IntPtr.Zero, IntPtr.Zero));
-            // internetClient only. No inbound server or private network capability.
+            // Only the legacy, single-user launcher may request internetClient.
+            // Account processes communicate with Curio over inherited pipes.
             var internet = new SecurityIdentifier("S-1-15-3-1");
             var buffer = new byte[internet.BinaryLength];
             internet.GetBinaryForm(buffer, 0);
@@ -130,6 +141,7 @@ public static class CurioContainer {
             var caps = new Capabilities {
                 sid = sid, count = 1, list = Native(new SidAttributes { sid = bytes, attributes = 4 })
             };
+            if (managed) caps = new Capabilities { sid = sid };
             Check(UpdateProcThreadAttribute(attrs, 0, (IntPtr)0x20009, Native(caps), (IntPtr)Marshal.SizeOf(caps), IntPtr.Zero, IntPtr.Zero));
             var startup = new Startup {
                 size = Marshal.SizeOf(typeof(Startup)), flags = 0x100,
@@ -137,6 +149,12 @@ public static class CurioContainer {
             };
             IntPtr job = CreateJobObject(IntPtr.Zero, null);
             var limits = new JobLimits { flags = 0x2000, counters = new ulong[6] };
+            if (managed) {
+                // Terminate the entire job on last close, cap memory and active processes.
+                limits.flags |= 0x200 | 0x8;
+                limits.jobMemory = (UIntPtr)(2048U * 1024 * 1024);
+                limits.active = 192;
+            }
             Check(job != IntPtr.Zero && SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)));
             var env = Marshal.StringToHGlobalUni(Encoding.Unicode.GetString(Convert.FromBase64String(Read("ENV"))));
             Check(CreateProcess(Read("PROGRAM"), new StringBuilder(Read("ARGS")), IntPtr.Zero, IntPtr.Zero, true,
@@ -148,7 +166,7 @@ public static class CurioContainer {
             var info = Marshal.AllocHGlobal(256);
             Check(GetTokenInformation(token, 29, info, 256, out len) && Marshal.ReadInt32(info) == 1);
             Check(GetTokenInformation(token, 31, info, 256, out len) && EqualSid(sid, Marshal.ReadIntPtr(info)));
-            Signal("CT-CONTAINER");
+            Signal(managed ? "CT-PRIVATE" : "CT-CONTAINER");
             Check(ResumeThread(child.thread) != UInt32.MaxValue);
             resumed = true;
             WaitForSingleObject(child.process, UInt32.MaxValue);

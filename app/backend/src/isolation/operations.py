@@ -56,7 +56,7 @@ def definitions(turn):
                 "openWorldHint": True,
             },
             "description": (
-                f"Run Python or shell in your private environment. When {paths.outputs} exists, use {paths.work} for "
+                f"Run Python or shell in your private environment. When {paths.outputs} exists, use {paths.command_work or paths.work} for "
                 f"scripts and intermediate files (saved with this answer), {inputs} "
                 f"for read-only authorized copies and {paths.outputs} for finished files only. "
                 f"When asked for files, save them directly in {paths.outputs} and link [download](outputs/name.ext). "
@@ -407,7 +407,7 @@ async def attach(ctx, turn, dispatch):
                 inputs = paths.attachments / "<附件ID>" / "<文件名>"
                 turn.prompt += (
                     "\n\n【本轮工作环境】按需使用 runtime 的 execute_code（Python 或 Shell）。"
-                    f"工作目录 {paths.work} 随回答保存。授权输入位于 {inputs}，只读。"
+                    f"工作目录 {paths.command_work or paths.work} 随回答保存。授权输入位于 {inputs}，只读。"
                     f"缺库可在此环境运行 {paths.install}，按需从公网获取依赖。"
                     f"只把要交付的成品放在 {paths.outputs} 顶层，用 [下载](outputs/文件名) 引用。"
                     "先检查结果，工具失败时尝试安全的解决办法。"

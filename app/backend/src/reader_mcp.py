@@ -1,6 +1,6 @@
 """Fixed stdio MCP server exposing only the restricted read_attachment tool.
 
-Forwards every call over the private Curio Unix domain socket with the per-run token.
+Forwards every call over the private Curio channel with the per-run token.
 Never accesses filesystem paths or SQLite directly.
 """
 
@@ -42,9 +42,14 @@ TOOL = {
 
 def call_broker(sock_path: str, token: str, arguments: Any) -> dict[str, Any]:
     req = json.dumps({"token": token, "arguments": arguments}, ensure_ascii=False) + "\n"
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+    if os.name == "nt":
+        connection = socket.create_connection(("127.0.0.1", int(os.environ["CURIO_READER_PORT"])), timeout=5)
+    else:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    with connection as conn:
         conn.settimeout(35.0)
-        conn.connect(sock_path)
+        if os.name != "nt":
+            conn.connect(sock_path)
         conn.sendall(req.encode("utf-8"))
         chunks: list[bytes] = []
         while True:

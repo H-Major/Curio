@@ -12,6 +12,7 @@ from personal_credentials.safe import decode, encode
 
 from ..egress import Forward, Local, Network, Service, allow
 from ..operations import names
+from ..platforms import loopback
 from ..turn import refusals
 from .runtime import INTERNAL, OFFICIAL, native_id, workspace_tools
 from .transcript import Transcript
@@ -198,7 +199,7 @@ class Inference:
                 and profile.protocol == "openai_chat"
                 and self.name == "ct-custom"
             )
-            origin, upstream = INTERNAL, profile.base_url
+            origin, upstream = loopback(INTERNAL), profile.base_url
             self.path = "/v1/chat/completions"
         elif profile.provider == "opencode":
             allow(

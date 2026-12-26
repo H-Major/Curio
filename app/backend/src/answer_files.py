@@ -22,6 +22,7 @@ from attachments import (
     validate_filename,
 )
 from db import Fault, canonical_id, file_io, now, require, uid
+from private_files import is_link
 from selectable import MD
 
 PREFIX = "answer-files:"
@@ -160,8 +161,17 @@ def link_order(text):
     return result
 
 
-def copy_regular(root, relative, dest):
+def _open_regular(root, relative):
     """Open each component relative to a pinned directory without following links."""
+    require(
+        relative.parts and not relative.anchor and ".." not in relative.parts,
+        "INVALID_FILE",
+        422,
+    )
+    if os.name == "nt":
+        from windows_files import open_regular
+
+        return open_regular(root / relative)
     with_root = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
     fd = os.open(root, with_root)
     try:
@@ -174,6 +184,11 @@ def copy_regular(root, relative, dest):
         )
     finally:
         os.close(fd)
+    return source
+
+
+def copy_regular(root, relative, dest):
+    source = _open_regular(root, relative)
     with os.fdopen(source, "rb") as fh:
         before = os.fstat(source)
         require(
@@ -215,7 +230,7 @@ def inspect_file(root, rel, dest, output):
         else:
             mime, preview = sniff_and_validate(dest, ext)
     else:
-        name = str(rel)
+        name = rel.as_posix()
         ext = "exec" if info.st_mode & 0o111 else "data"
         mime, preview = "application/octet-stream", "none"
         if not info.st_size:
@@ -237,7 +252,7 @@ def inspect_file(root, rel, dest, output):
 
 def candidates(root, text, output):
     paths = []
-    if root.is_symlink() or not root.is_dir():
+    if is_link(root) or not root.is_dir():
         raise Fault("INVALID_FILE", 422)
     visited = 0
     for parent, dirs, files in os.walk(root):
@@ -247,15 +262,26 @@ def candidates(root, text, output):
             "EXECUTION_RESOURCE_LIMIT",
             503,
         )
+        excluded = SKIP | ({"outputs"} if Path(parent) == root else set())
         dirs[:] = (
             []
             if output
-            else sorted(
-                set(dirs) - SKIP - ({"outputs"} if Path(parent) == root else set())
-            )
+            else sorted(name for name in dirs if os.path.normcase(name) not in excluded)
         )
+        if os.name == "nt":
+            from windows_files import component
+
+            require(
+                all(component(name) for name in [*files, *dirs]), "INVALID_FILE", 422
+            )
+            require(
+                not any(is_link(Path(parent) / name) for name in dirs),
+                "INVALID_FILE",
+                422,
+            )
         for name in files:
-            if not output and (name == ".env" or name.startswith(".env.")):
+            normalized = os.path.normcase(name)
+            if not output and (normalized == ".env" or normalized.startswith(".env.")):
                 continue
             paths.append((Path(parent) / name).relative_to(root))
             require(len(paths) <= MAX_ENTRIES, "EXECUTION_RESOURCE_LIMIT", 503)
@@ -303,9 +329,13 @@ class Workspace:
     def make(self):
         if self.base:
             return
-        # Child writes to tmpfs are charged to the command resource group.
-        # Do not give untrusted commands a writable bind on a host disk.
-        scratch = "/dev/shm" if self.private and Path("/dev/shm").is_dir() else None
+        # Linux charges tmpfs writes to the command resource group. Windows
+        # uses an ACL-restricted scratch directory, pending disk-budget tests.
+        scratch = (
+            "/dev/shm"
+            if os.name == "posix" and self.private and Path("/dev/shm").is_dir()
+            else None
+        )
         self.base = Path(
             self.stack.enter_context(
                 tempfile.TemporaryDirectory(
@@ -335,14 +365,25 @@ class Workspace:
             for entry in await self.jobs.db.read(lookup):
                 rel = Path(entry["name"])
                 require(
-                    not rel.is_absolute()
+                    not rel.anchor
                     and ".." not in rel.parts
                     and rel.parts
                     and rel.parts[0] != "outputs",
                     "INVALID_BACKUP",
                     422,
                 )
+                if os.name == "nt":
+                    from windows_files import component
+
+                    require(
+                        all(map(component, rel.parts))
+                        and rel.parts[0].casefold() != "outputs",
+                        "INVALID_BACKUP",
+                        422,
+                    )
                 target = self.work / rel
+                if os.name == "nt":
+                    require(not target.exists(), "INVALID_BACKUP", 422)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 await self.copy(entry, target)
                 if entry["extension"].endswith(":empty"):
@@ -359,6 +400,10 @@ class Workspace:
                 "INVALID_FILE",
                 422,
             )
+            if os.name == "nt":
+                from windows_files import component
+
+                require(component(entry["name"]), "INVALID_FILE", 422)
             folder = self.inputs / aid
             folder.mkdir()
             dest = folder / entry["name"]

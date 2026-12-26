@@ -11,6 +11,7 @@ from dataclasses import asdict, replace
 from db import Fault, require, uid
 from harness_plugins.protocol import finish_reason
 from harness_plugins.registry import BUILTINS
+from isolation.platforms import isolated_call
 from personal_connections.driver import Result, Verification
 from personal_credentials import Model
 
@@ -125,6 +126,7 @@ class Proxy:
         return dict(reply, result=result)
 
 
+@isolated_call
 async def manage(h, action, check, *args):
     if action == "probe":
         from isolation.probe import inspect_program
@@ -152,6 +154,7 @@ async def manage(h, action, check, *args):
     return None
 
 
+@isolated_call
 async def fork(ctx, model, effort, ref, state, ticket):
     handler = getattr(adapter(ctx.harness_id), "fork_at", None)
     if not handler:
@@ -177,6 +180,7 @@ async def fork(ctx, model, effort, ref, state, ticket):
         return None
 
 
+@isolated_call
 async def generate(ctx, secret, turn):
     """Propagate cancellation to the same in-flight driver, never retry a prompt."""
     module = adapter(ctx.harness_id)

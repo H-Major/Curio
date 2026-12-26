@@ -33,6 +33,18 @@ def reviewed(harness: str, entry: Path, *, node=None, acp=None) -> Program:
     return candidate
 
 
+def answer_script(expression, *, shell=False):
+    """Write the sentinel using the tool-facing layout under test."""
+    from isolation.process import target
+
+    path = (target().paths.outputs / "answer.txt").as_posix()
+    if not shell:
+        return f"open({path!r},'w').write('ready')\nprint({expression})"
+    if target().system == "Windows":
+        return f"Set-Content -Encoding ascii '{path}' ready; Write-Output ({expression})"
+    return f"echo ready > {path}; echo $(({expression}))"
+
+
 async def controlled(ctx, secret, model, *, approval_mode=None, approve=None):
     """Exercise a reviewed binary and real operation bridge without a live account."""
     from dataclasses import replace

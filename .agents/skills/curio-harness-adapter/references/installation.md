@@ -4,6 +4,8 @@
 
 ## 用户选用程序
 
+- Windows 用 [平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)查 `windows-x64` 的受审 `node.exe`，用 [host_files](../../../../app/backend/src/account_programs/host_files.py) 校验固定句柄。按文件名推断的执行位和旧 `ctime` 可能与句柄不同。不要跳过卷、文件 ID 与内容摘要校验。
+
 [AC-46](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md) 的[自动接入入口](../../../../app/backend/src/account_programs/automatic.py)在正式管理员个人库就绪后、发现文件变化和恢复沙箱时检查。先查 `harness_auto.stopped`、当前占用、入口和实际解析目标，再查 `/versions` 的 `automatic` 与 `readiness`。手动关闭、解除关联或撤销后不能靠重启绕过。新增插件在 `Program.components` 里按依赖顺序声明，区分主程序、`internal` 和共享运行时。现有下载布局支持单个配套适配器。
 
 宿主文件导入与权限校验查[文件操作](../../../../app/backend/src/account_programs/host_files.py)。若安装成功却缺少运行时，按[平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)依次核对实际机器、目标包、`NODE` 的执行文件摘要及文件名。新增可下载的归档不自动授予受管执行权限。仓库版本区间仅按 `repository_hosts` 显式共享。

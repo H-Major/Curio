@@ -14,6 +14,7 @@ from personal_credentials.safe import decode, encode
 
 from .. import egress
 from ..egress import Forward, Local, Network, Request, Service, allow
+from ..platforms import loopback
 from ..turn import refusals
 from .transcript import Transcript, text
 
@@ -226,8 +227,8 @@ def gateway(ctx, secret, turn, history=None):
         )
         return history.search(ctx, query, message) if query is not None else message
 
-    return Network(ctx, {BRIDGE: Service(ORIGIN, dispatch)})
+    return Network(ctx, {loopback(BRIDGE): Service(ORIGIN, dispatch)})
 
 
 def configure(plan):
-    plan.env.update(GEMINI_API_KEY="noncredential", GOOGLE_GEMINI_BASE_URL=BRIDGE)
+    plan.env.update(GEMINI_API_KEY="noncredential", GOOGLE_GEMINI_BASE_URL=loopback(BRIDGE))

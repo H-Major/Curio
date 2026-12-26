@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from attachments import BlobStore, ToolEnv
-from db import Fault, require
+from db import Fault, finish_io, require
 from identity.security import RateLimit
 from isolation import platforms
 from workspaces.capacity import Capacity
@@ -421,6 +421,8 @@ class ReaderBroker:
                 bucket.discard(proc)
                 if not bucket:
                     self._active_procs.pop(grant.run_id, None)
+                if cleanup := getattr(self._reader, "close", None):
+                    await finish_io(asyncio.create_task(cleanup(proc)))
 
             # Re-verify grant still active before returning content
             if not grant.active:

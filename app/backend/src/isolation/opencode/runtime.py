@@ -24,6 +24,7 @@ from personal_credentials.safe import decode, encode
 
 from ..egress import Local, Network, Service
 from ..operations import names
+from ..platforms import loopback, separate_layout
 from ..process import Process, image, target
 from ..turn import Turn
 from . import history
@@ -59,7 +60,7 @@ def descriptor(p):
     if p.kind == "custom":
         names = [native_id(p, m).split("/", 1)[1] for m in p.models]
         require(names, "MODEL_UNAVAILABLE", 503)
-        profile.update(base_url=INTERNAL + "/v1", model_id=names[0], model_ids=names)
+        profile.update(base_url=loopback(INTERNAL) + "/v1", model_id=names[0], model_ids=names)
     return profile
 
 
@@ -206,7 +207,7 @@ async def manager(ctx, network=None):
         )
     api = Manager(ctx, runner)
     try:
-        with ctx.bootstrap():
+        with separate_layout(), ctx.bootstrap():
             await api.ready(login=bool(network))
         yield api
     finally:

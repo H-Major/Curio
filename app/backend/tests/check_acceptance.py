@@ -25,7 +25,6 @@ import check_isolated_opencode
 import check_managed_programs
 import check_wheel_accounts
 import test_isolated_antigravity
-import test_isolated_process as boundary
 from check_managed_offline import archive_transport
 from pytest import MonkeyPatch
 from version_samples import Samples
@@ -151,13 +150,24 @@ def exercise(release=None, local_data=None):
     assert asyncio.run(probe_program(program)) == program.version
     step(1)
     with MonkeyPatch.context() as patch:
-        asyncio.run(
-            boundary.test_host_file_process_environment_memory_and_namespaces(
-                patch, directory("sentinel")
+        if sys.platform == "win32":
+            import test_isolation_windows as native
+
+            native.test_private_files_and_account_recovery(directory("files"))
+            asyncio.run(
+                native.test_windows_tls_and_sandbox(patch, directory("sentinel"))
             )
-        )
-        asyncio.run(boundary.test_tls_proxy_and_exact_egress(patch))
-        asyncio.run(boundary.test_concurrent_private_state_and_termination())
+            asyncio.run(native.test_windows_reader_and_work_files(directory("reader")))
+        else:
+            import test_isolated_process as boundary
+
+            asyncio.run(
+                boundary.test_host_file_process_environment_memory_and_namespaces(
+                    patch, directory("sentinel")
+                )
+            )
+            asyncio.run(boundary.test_tls_proxy_and_exact_egress(patch))
+            asyncio.run(boundary.test_concurrent_private_state_and_termination())
     step(2)
     with MonkeyPatch.context() as patch:
         patch.setattr(Acceptance, "start", temporary)
@@ -302,7 +312,11 @@ def exercise(release=None, local_data=None):
                     route="official" if route == "official" else "domestic_first",
                 )
         step(5)
-    asyncio.run(boundary.test_start_revoke_limits_and_cleanup())
+    if sys.platform == "win32":
+        with MonkeyPatch.context() as patch:
+            asyncio.run(native.test_windows_revoke_concurrent_jobs(patch))
+    else:
+        asyncio.run(boundary.test_start_revoke_limits_and_cleanup())
     assert platforms.required().supervisor.exercise_clean()
     assert allowed(program)
     if local_data:
@@ -312,7 +326,9 @@ def exercise(release=None, local_data=None):
 
 
 def step(n):
-    print(f"HQ-{n:02d}", file=sys.__stdout__, flush=True)
+    assert sys.__stdout__ is not None
+    sys.__stdout__.buffer.write(f"HQ-{n:02d}\n".encode())
+    sys.__stdout__.buffer.flush()
 
 
 if __name__ == "__main__":

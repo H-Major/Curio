@@ -40,6 +40,11 @@ def site(tmp_path, monkeypatch):
     external.mkdir(mode=0o700)
     monkeypatch.setenv("HOME", str(tmp_path / "not-a-real-home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "host-config"))
+    if os.name == "nt":
+        # Known Folder lookup ignores XDG_CONFIG_HOME on Windows.
+        monkeypatch.setattr(
+            keys, "user_config_path", lambda name, **kw: tmp_path / "host-config" / name
+        )
     monkeypatch.setenv(keys.ENV, str(external / "master.json"))
     return instance
 

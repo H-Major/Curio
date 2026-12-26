@@ -22,5 +22,10 @@ def atomic(path, data):
         stream.write(md.canonical(data))
         stream.flush()
         os.fsync(stream.fileno())
-    temp.replace(path)
-    sync_directory(path.parent)
+    if os.name == "nt":
+        from windows_files import publish
+
+        publish(temp, path)
+    else:
+        temp.replace(path)
+        sync_directory(path.parent)

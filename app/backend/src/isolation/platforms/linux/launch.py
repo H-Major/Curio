@@ -201,7 +201,7 @@ def command(
             FAILURE,
             503,
         )
-        sources[target.paths.operations[-1]] = HERE / "agent_mcp.py"
+        sources[target.paths.operations[-1]] = HERE.parent / "agent_mcp.py"
         sources["/run/operations"] = plan.operations
     if plan.reader:
         require(plan.reader.is_socket() and not plan.reader.is_symlink(), FAILURE, 503)

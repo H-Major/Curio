@@ -14,6 +14,7 @@ from uuid import uuid4
 
 VERSION = "22.22.2"
 LINUX_X64 = "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
+WINDOWS_X64 = "ae1a50511be58e987483fdbc12125407443926d2d394669ade2352776e920dd3"
 ARCHIVES = {
     "linux-x64": "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
     "linux-arm64": "b2f3a96f31486bfc365192ad65ced14833ad2a3c2e1bcefec4846902f264fa28",
@@ -122,6 +123,8 @@ def ensure(*, cn=False):
             with zipfile.ZipFile(cache) as z:
                 with z.open(member) as stream:
                     expected = _member_digest(stream)
+                if target == "win-x64" and expected != WINDOWS_X64:
+                    raise OSError("unexpected Node executable")
                 if (
                     binary.is_file()
                     and (folder / NPM).is_file()

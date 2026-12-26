@@ -21,6 +21,8 @@
 
 ## 平台执行接口
 
+- Windows 原生适配先读[执行与放行边界](../../../../docs/系统设计/专题设计/Windows原生适配.md#本次实现)。插件需要内部 HTTP 服务时用 `platforms.loopback` 同时生成客户端和 `Binding` 地址。并行启动管理进程要用 `separate_layout()` 分隔目录与端口。工具文案使用 `command_work` 或客体工作目录，禁止发送宿主暂存路径。未验证的直连、系统服务或宿主执行不能作降级。
+
 - 先查[跨平台接入点](../../../../docs/系统设计/专题设计/跨平台执行解耦.md#后续接入点)。受管问答使用 `Platform`，开发项目走独立的 [Backend 与 Terminal](../../../../app/backend/src/development/host.py)。新增系统分别验证两条路径。终端实现须排空尾部输出再返回退出码，复用会话层的解码、幂等与撤权。保留部署机 sudo 规则中的工作进程路径。
 - ACP 新建和恢复均使用 `target().paths.work`。计算工具把 `inputs` 作为解析结果，`attachments` 作为原附件副本目录，`outputs` 作为成品目录。按[替代平台用例](../../../../app/backend/tests/test_isolation_platform.py)核对提示中的路径与挂载，下载链接仍是相对路径。
 

@@ -1,0 +1,342 @@
+"""AC-47. No release override, user logins, system services or external upstream."""
+
+import asyncio
+import json
+import sys
+from pathlib import Path, PureWindowsPath
+from types import SimpleNamespace
+
+import pytest
+
+from isolation import platforms
+from isolation.platforms import catalog
+from isolation.platforms.windows import PLATFORM, host
+
+native = pytest.mark.skipif(sys.platform != "win32", reason="native Windows required")
+
+
+def test_windows_release_requires_both_editions_and_four_drivers(monkeypatch):
+    monkeypatch.setattr(platforms, "sys", SimpleNamespace(platform="win32"))
+    assert platforms.current() is None
+    assert catalog.repository_hosts("windows", "x86_64") == ("windows",)
+    assert catalog.runtime("linux") != catalog.runtime("windows")
+    for edition in ("Core", "Professional"):
+        assert host.eligible(26100, edition, 0x8664, 0)
+        assert not host.eligible(19045, edition, 0x8664, 0)
+        assert not host.eligible(26100, edition, 0xAA64, 0x8664)
+    assert not host.eligible(26100, "ServerStandard", 0x8664, 0)
+
+
+def test_device_and_share_paths_rejected_before_io():
+    from windows_files import local
+
+    for source in (
+        r"\\server\share\dir",
+        r"\\?\C:\untrusted",
+        r"C:relative",
+        r"C:\docs\NUL.txt",
+        r"C:\dir\file:stream",
+        r"C:\a\..\b",
+        r"C:\dir.\f",
+    ):
+        assert not local(PureWindowsPath(source))
+
+
+@native
+def test_private_files_and_account_recovery(tmp_path):
+    import answer_files
+    from account_programs.workers.binding import create, read
+    from identity.storage import require_owned
+    from windows_files import open_regular, pinned
+
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    require_owned(private)
+    assert create(private / "workers", "sample") == read(private / "workers", "sample")
+    scratch = tmp_path / "work"
+    scratch.mkdir()
+    (scratch / ".ENV.local").write_bytes(b"private")
+    (scratch / ".GIT").mkdir()
+    (scratch / ".GIT" / "config").write_bytes(b"private")
+    assert not answer_files.candidates(scratch, "", False)
+    src = private / "中文 文件.txt"
+    src.write_bytes(b"answer")
+    target = private / "published"
+    answer_files.copy_regular(private, Path(src.name), target)
+    assert target.read_bytes() == b"answer"
+    with pinned(src), pytest.raises(PermissionError):
+        src.write_bytes(b"changed")
+    from importlib import import_module
+
+    shortcut = tmp_path / "junction"
+    import_module("_winapi").CreateJunction(str(private), str(shortcut))
+    try:
+        with pytest.raises((OSError, ValueError)):
+            open_regular(shortcut / src.name)
+    finally:
+        shortcut.rmdir()
+    from account_programs import inventory
+
+    program = private / "demo.exe"
+    program.write_bytes(b"demo")
+    digest = inventory.digest(program)
+    program.write_bytes(b"Demo")
+    assert inventory.digest(program) != digest
+    other = private / "another"
+    other.hardlink_to(src)
+    with pytest.raises((OSError, ValueError)):
+        open_regular(other)
+
+
+@native
+async def test_windows_reader_and_work_files(tmp_path):
+    import answer_files
+    from isolation.platforms.windows import reader
+
+    work = Path(answer_files.__file__).with_name("reader_worker.py")
+    from openpyxl import Workbook
+
+    src = tmp_path / "工作 表.xlsx"
+    book = Workbook()
+    assert book.active
+    book.active.append(["已授权"])
+    book.save(src)
+    book.close()
+    proc, name = await reader.spawn(reader.launcher(), work, None, None, src, "xlsx")
+    try:
+        data, _ = await asyncio.wait_for(
+            proc.communicate(json.dumps({"path": name, "extension": "xlsx"}).encode()),
+            30,
+        )
+        assert proc.returncode == 0 and "已授权" in json.loads(data)["text"]
+    finally:
+        await reader.close(proc)
+    assert not Path(name).exists()
+    async with answer_files.Workspace(SimpleNamespace(store=None), None) as space:
+        space.make()
+        (space.inputs / "original").write_bytes(b"protected")
+        assert PLATFORM.target.paths.command_work == "."
+        assert not PLATFORM.target.paths.attachments.is_absolute()
+        async with (
+            PLATFORM.group() as group,
+            PLATFORM.compute("python", b"[42]", group, lambda: None) as child,
+        ):
+            out, _ = await asyncio.wait_for(
+                child.communicate(
+                    b"import json,os\n"
+                    b"assert open('../inputs/original','rb').read()==b'protected'\n"
+                    b"try: open('../inputs/original','wb').close()\n"
+                    b"except PermissionError: pass\n"
+                    b"else: raise AssertionError\n"
+                    b"print(json.load(open(os.environ['CURIO_INPUTS'])))\n"
+                    b"open('outputs/report.txt','w').write('saved')"
+                ),
+                20,
+            )
+            assert child.returncode == 0 and out.strip() == b"[42]"
+        assert (space.out / "report.txt").read_bytes() == b"saved"
+
+
+@native
+async def test_windows_tls_and_sandbox(monkeypatch, tmp_path):
+    from isolation import egress
+    from isolation.process import Image, Process
+
+    # A private upstream is supplied in memory; no real DNS or model request.
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    canary = tmp_path / "private"
+    canary.write_text("private")
+    accepted = []
+
+    def approve(request):
+        egress.allow(request.method == "GET" and request.path == "/model")
+        accepted.append(request.path)
+        return egress.Local(200, b"accepted")
+
+    ctx = SimpleNamespace(
+        authorize=lambda: None,
+        denied_hosts=frozenset,
+        profile=SimpleNamespace(endpoint_id=None),
+    )
+    origin = "https://api.example.org"
+    network = egress.Network(ctx, {origin: egress.Service(origin, approve)})
+    node = PLATFORM.target.paths.binary("node")
+    code = """
+const net=require('node:net'),tls=require('node:tls'),fs=require('node:fs');
+if (fs.existsSync(process.argv[1])) process.exit(21)
+const proxy=new URL(process.env.HTTPS_PROXY)
+async function run(path){
+  return new Promise((resolve,reject)=>{
+    const s=net.connect(+proxy.port,'127.0.0.1',()=>s.write('CONNECT api.example.org:443 HTTP/1.1\\r\\nHost: api.example.org\\r\\n\\r\\n'))
+    s.on('error',reject)
+    s.once('data',()=>{
+      const c=tls.connect({socket:s,servername:'api.example.org',ca:fs.readFileSync(process.env.SSL_CERT_FILE)},()=>{
+        c.write('GET /'+path+' HTTP/1.1\\r\\nHost: api.example.org\\r\\nConnection: close\\r\\n\\r\\n')
+      })
+      c.on('error',reject)
+      let reply=''
+      c.on('data',chunk=>reply+=chunk)
+      c.on('end',()=>resolve(reply.split(' ')[1]))
+    })
+  })
+}
+(async()=>{console.log(await run('denied'),await run('model'))})().catch(e=>console.log(e.code))
+"""
+    plan = Image([node, "-e", code, str(canary)], {node: host.node()})
+    output = await Process(ctx.authorize, network).output(plan, timeout=45)
+    assert output.strip() == b"403 200" and accepted == ["/model"]
+
+
+@native
+async def test_windows_revoke_concurrent_jobs(monkeypatch):
+    """Check two live containers, an inaccessible host listener and tree exit."""
+    from importlib import import_module
+
+    from db import Fault
+    from isolation.process import Image, Process
+
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    jobs = import_module("win32job")
+    leaked = asyncio.Event()
+
+    def host_only(_, writer):
+        leaked.set()
+        writer.close()
+
+    @platforms.isolated_call
+    async def session(port, marker, live):
+        revoked = False
+
+        def check():
+            if revoked:
+                raise Fault("PERMISSION_DENIED", 403)
+
+        runtime = Process(check)
+        node = PLATFORM.target.paths.binary("node")
+        script = """
+const fs=require('node:fs'), net=require('node:net')
+const file=process.env.HOME+'/marker'
+fs.writeFileSync(file, process.argv[2])
+const conn=net.connect(+process.argv[1],'127.0.0.1')
+conn.on('connect',()=>process.exit(9))
+conn.on('error',()=>console.log(fs.readFileSync(file,'utf8')))
+setInterval(()=>{},1000)
+"""
+        async with PLATFORM.group() as group:
+            from isolation.platforms.windows.session import Session
+
+            runner = Session(check, runtime.kill, lambda: None)
+            runtime.session = runner
+            try:
+                proc = await runner.start(
+                    Image([node, "-e", script, str(port), marker], {node: host.node()}),
+                    [],
+                    group,
+                )
+                assert proc.stdout
+                assert (
+                    await asyncio.wait_for(proc.stdout.readline(), 10)
+                ).strip() == marker.encode()
+                await live.wait()
+                revoked = True
+                with pytest.raises(Fault, match="PERMISSION_DENIED"):
+                    await runtime.read_files()
+            finally:
+                await runtime.close()
+            assert not runner.root.exists()
+            status = jobs.QueryInformationJobObject(
+                group.handle, jobs.JobObjectBasicAccountingInformation
+            )
+            assert status["ActiveProcesses"] == 0
+
+    async with await asyncio.start_server(host_only, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        barrier = asyncio.Barrier(2)
+        async with asyncio.timeout(65), asyncio.TaskGroup() as tasks:
+            for name in ("alpha", "bravo"):
+                tasks.create_task(session(port, name, barrier))
+        assert not leaked.is_set()
+
+
+@native
+async def test_worker_channel_is_parent_bound(tmp_path, monkeypatch):
+    import time
+    from uuid import uuid4
+
+    from account_programs.helpers import Workers
+    from isolation.platforms.windows import supervisor
+
+    # Inject the candidate only into this disposable test's own interpreter.
+    # The children run the real roles and journal against a fresh instance.
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    entry = tmp_path / "worker.py"
+    entry.write_text(
+        "import runpy,sys\n"
+        f"sys.path.insert(0,{str(Path(host.__file__).parents[3])!r})\n"
+        "from isolation import platforms\n"
+        "from isolation.platforms.windows import PLATFORM\n"
+        "platforms.current=lambda:PLATFORM\n"
+        "sys.argv.pop(0)\n"
+        "runpy.run_path(sys.argv[0],run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    spawn = supervisor.spawn
+
+    async def worker(real_entry, args, *rest, **kwargs):
+        return await spawn(entry, (str(real_entry), *args), *rest, **kwargs)
+
+    monkeypatch.setattr(supervisor, "spawn", worker)
+    workers = Workers(tmp_path)
+    try:
+        await workers.initialize(str(uuid4()))
+        with pytest.raises(OSError):
+            await supervisor.connect("unknown")
+        status = await asyncio.gather(
+            *(workers.call(role, "status") for role in workers.children)
+        )
+        assert all(item["machine"] == "windows" and item["ready"] for item in status)
+        operation = str(uuid4())
+        await workers.call(
+            "signer",
+            "prepare",
+            operation=operation,
+            decision="disable",
+            changes=[{"execution_id": "f" * 64, "reason": "security"}],
+            issued=int(time.time()),
+            base=0,
+        )
+        child = workers.children["signer"].child
+        assert child
+        child.kill()
+        await asyncio.wait_for(child.wait(), 10)
+        first, second = await asyncio.gather(
+            *(workers.call("signer", "status") for _ in range(2))
+        )
+        assert first == second and first["pending"] == operation
+        await workers.call("signer", "abort", operation=operation)
+        assert (await workers.call("signer", "status"))["pending"] is None
+    finally:
+        await workers.aclose()
+
+
+@native
+def test_sweep_respects_live_and_replaced_directories(tmp_path, monkeypatch):
+    import os
+    import secrets
+    import subprocess
+
+    parent = tmp_path / "staging"
+    parent.mkdir(mode=0o700)
+    monkeypatch.setattr(host, "_exercise", parent)
+    with subprocess.Popen([sys.executable, "-IB", "-c", "pass"]) as process:
+        process.wait(timeout=10)
+    dead = parent / f"curio-win-{process.pid}-{secrets.token_hex(16)}"
+    live = parent / f"curio-win-{os.getpid()}-{secrets.token_hex(16)}"
+    other = parent / f"curio-win-{process.pid}-{secrets.token_hex(16)}"
+    host.create(dead)
+    host.create(live)
+    other.mkdir()
+    (other / ".curio-session").write_bytes(host.marker(dead))
+    host.sweep()
+    assert not dead.exists()
+    assert live.is_dir() and other.is_dir()

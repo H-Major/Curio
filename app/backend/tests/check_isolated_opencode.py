@@ -597,7 +597,7 @@ async def test_same_approved_service_rechecks_legacy_model_list(program, monkeyp
 
 async def test_native_default_detached_code_and_scoped_delegation(program, monkeypatch):
     """Real MCP and child ACP, one frozen connection, no paid network."""
-    from reviewed_program import controlled
+    from reviewed_program import answer_script, controlled
 
     fixture = Fixture()
     actor = fixture.session(program, "custom", "root")
@@ -624,7 +624,7 @@ async def test_native_default_detached_code_and_scoped_delegation(program, monke
                     "runtime_execute_code",
                     {
                         "runtime": "python",
-                        "code": "open('/outputs/answer.txt','w').write('ready')\nprint(173 * 7)",
+                        "code": answer_script("173 * 7"),
                     },
                 ),
             )

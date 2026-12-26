@@ -514,7 +514,7 @@ async def test_native_combined_private_attachment_search_and_image(
 
 
 async def test_native_runtime_tool_discovery(tmp_path, monkeypatch):
-    from reviewed_program import controlled
+    from reviewed_program import answer_script, controlled
 
     monkeypatch.setenv("HOME", str(tmp_path))
     site = Site(model="gpt-6.3-astra")
@@ -540,7 +540,7 @@ async def test_native_runtime_tool_discovery(tmp_path, monkeypatch):
                 "arguments": json.dumps(
                     {
                         "runtime": "python",
-                        "code": "open('/outputs/answer.txt','w').write('ready')\nprint(317*9)",
+                        "code": answer_script("317*9"),
                     }
                 ),
             },

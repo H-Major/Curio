@@ -733,7 +733,7 @@ async def test_gemini_binds_actually_observed_tool_ids_arguments_and_search(tmp_
 
 @pytest.mark.parametrize("mode", ["auto", "manual"])
 async def test_native_runtime_mcp_permissions(program, monkeypatch, mode):
-    from reviewed_program import controlled
+    from reviewed_program import answer_script, controlled
 
     ctx = operation(program)
     calls = []
@@ -777,7 +777,7 @@ async def test_native_runtime_mcp_permissions(program, monkeypatch, mode):
                         "ToolName": "execute_code",
                         "Arguments": {
                             "runtime": "shell",
-                            "code": "echo ready > /outputs/answer.txt; echo $((317*9))",
+                            "code": answer_script("317*9", shell=True),
                         },
                     },
                 }

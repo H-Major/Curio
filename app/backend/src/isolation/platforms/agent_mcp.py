@@ -22,8 +22,16 @@ def forward(method, identifier, params):
     raw = json.dumps(message, ensure_ascii=False, allow_nan=False).encode()
     if len(raw) > 512 * 1024:
         return FAILURE
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.connect("/run/operations")
+    if os.name == "nt":
+        connection = socket.create_connection(
+            ("127.0.0.1", int(os.environ["CURIO_TOOL_PORT"])), timeout=10
+        )
+        connection.settimeout(None)
+    else:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    with connection as sock:
+        if os.name != "nt":
+            sock.connect("/run/operations")
         sock.sendall(raw + b"\n")
         # The parent has an activity deadline and closes the socket on stop.
         with sock.makefile("rb") as stream:

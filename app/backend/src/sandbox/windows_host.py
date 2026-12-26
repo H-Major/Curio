@@ -194,12 +194,22 @@ async def spawn(
     local_model=False,
     components: Path | None = None,
     antigravity=False,
+    job=None,
+    workspace=None,
+    compute=False,
 ):
+    restricted = job is not None
     root = home / "run"
-    root.mkdir(mode=0o700, exist_ok=antigravity)
+    root.mkdir(mode=0o700, exist_ok=antigravity or restricted)
     (home / "work").mkdir(exist_ok=True)
     # Stage the selected executable. Never grant access to the user's CLI tree.
-    if fixture:
+    if restricted:
+        if components or manager_id or data or fixture or local_model or antigravity:
+            raise NotStarted()
+        program = binary
+        if not program.is_relative_to(home) or not program.is_file():
+            raise NotStarted()
+    elif fixture:
         program = system() / "cmd.exe"
     elif local_model:
         program = home / "LocalModel.exe"
@@ -212,14 +222,18 @@ async def spawn(
         await asyncio.to_thread(shutil.copyfile, binary, program)
     env = env.copy()
     for key, value in env.items():
-        if key not in ("OPENCODE_CONFIG", "OPENCODE_DB") and value.startswith(
-            str(home)
+        if (
+            not restricted
+            and key not in ("OPENCODE_CONFIG", "OPENCODE_DB")
+            and value.startswith(str(home))
         ):
             env[key] = str(root / Path(value).relative_to(home))
     env["SystemRoot"] = os.environ["SystemRoot"]
-    env["PATH"] = str(root / "bin")
+    if not restricted:
+        env["PATH"] = str(root / "bin")
     block = "".join(f"{k}={v}\0" for k, v in sorted(env.items())) + "\0"
     params = {
+        "CT_RESTRICTED": "1" if restricted else "0",
         "CT_ID": manager_id or container_id(data or home),
         "CT_TEMPORARY": "1" if data is None and not manager_id else "0",
         "CT_HOME": str(home),
@@ -228,6 +242,11 @@ async def spawn(
         "CT_ARGS": subprocess.list2cmdline([str(program), *args]),
         "CT_ENV": base64.b64encode(block.encode("utf-16-le")).decode(),
     }
+    if restricted and workspace:
+        params["CT_WORK"] = str(workspace.work)
+        if compute:
+            params["CT_INPUTS"] = str(workspace.inputs)
+            params["CT_PACKAGES"] = str(workspace.packages)
     if components:
         command = [str(components / PROGRAMS[0])]
     else:
@@ -237,6 +256,12 @@ async def spawn(
             "Add-Type -TypeDefinition $env:CT_ADAPTER;"
             "exit [CurioContainer]::Run()"
         )
+        if restricted:
+            # No user code before the parent has placed this launcher in its job.
+            script = (
+                "if ([Console]::OpenStandardInput().ReadByte() -ne 1) {exit 1};"
+                + script
+            )
         if local_model:
             params["CT_MODEL"] = source("LocalModel.cs")
             script = (
@@ -263,11 +288,16 @@ async def spawn(
         creationflags=0x08000000,
     )
     try:
+        if job is not None:
+            job.attach(proc.pid)
+            assert proc.stdin
+            proc.stdin.write(b"\x01")
+            await proc.stdin.drain()
         assert proc.stdout
         signal = await asyncio.wait_for(proc.stdout.readline(), 20)
         if signal == b"CT-START-FAILED\n":
             raise NotStarted()
-        if signal != b"CT-CONTAINER\n":
+        if signal != (b"CT-PRIVATE\n" if restricted else b"CT-CONTAINER\n"):
             raise RuntimeError("AppContainer startup unconfirmed")
         return proc
     except BaseException:

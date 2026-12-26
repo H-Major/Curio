@@ -55,12 +55,29 @@ def regular(path: Path):
 
 
 def stamp(info):
+    if os.name == "nt":
+        # CPython infers executable bits from the *name* only on stat(path).
+        # The CRT's fstat also reports a different legacy ctime. Use the same
+        # volume, file ID, birth and modification times for both observations.
+        return (
+            info.st_dev,
+            info.st_ino,
+            info.st_mode & ~0o111,
+            info.st_nlink,
+            info.st_birthtime_ns,
+            info.st_mtime_ns,
+            info.st_size,
+        )
     return projection.identity(info)
 
 
 def checked_parent(path: Path, *, managed: bool):
     info = path.lstat()
     require(stat.S_ISDIR(info.st_mode) and not is_link(path), INVALID, 422)
+    if os.name == "nt" and managed:
+        from identity.storage import require_owned
+
+        require_owned(path)
     if os.name == "posix":
         require(
             (info.st_uid == os.getuid() or (not managed and info.st_uid == 0))
@@ -86,7 +103,12 @@ def read_file(path, identity):
         | getattr(os, "O_NONBLOCK", 0)
         | getattr(os, "O_BINARY", 0)
     )
-    fd = os.open(path, flags)
+    if os.name == "nt":
+        from windows_files import open_regular
+
+        fd = open_regular(path)
+    else:
+        fd = os.open(path, flags)
     try:
         opened = os.fstat(fd)
         require(
@@ -166,8 +188,13 @@ def batch_limit():
     return max(1, min(64, (soft - used) // 8))
 
 
-def protect_key(fd: int):
-    os.fchmod(fd, 0o600)
+def protect_key(fd: int, path: Path):
+    if os.name == "nt":
+        from identity.storage import require_owned
+
+        require_owned(path)
+    else:
+        os.fchmod(fd, 0o600)
 
 
 def sync_directory(directory: Path):

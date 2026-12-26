@@ -52,7 +52,7 @@ def create(root: Path, instance: str) -> Trust:
             folder = staged / role
             folder.mkdir(mode=0o700)
             with (folder / "key").open("xb") as out:
-                protect_key(out.fileno())
+                protect_key(out.fileno(), folder / "key")
                 out.write(keys[role].private_bytes_raw())
                 out.flush()
                 os.fsync(out.fileno())

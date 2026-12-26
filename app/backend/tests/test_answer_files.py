@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from test_attachments_api import ClientHelper
 
@@ -19,7 +21,14 @@ def test_delivery_and_private_fork(tmp_path, monkeypatch):
             marker.write_text(str(len(steps)))
             (ws.out / "示例.txt").write_text(str(len(steps)))
             (ws.out / "other.txt").write_text("extra")
-            (ws.out / "invalid.txt").symlink_to(marker)
+            invalid = ws.out / "invalid.txt"
+            if os.name == "nt":
+                # Ordinary Windows accounts need no symbolic link privilege.
+                other = ws.base / "outside.txt"
+                other.write_bytes(b"outside")
+                invalid.hardlink_to(other)
+            else:
+                invalid.symlink_to(marker)
             await original(*args, **kwargs)
 
         monkeypatch.setattr(ui.agent, "generate", generate)
@@ -65,7 +74,7 @@ async def test_private_workspace_tools(monkeypatch):
         pytest.skip("Linux user scopes unavailable")
     from db import Fault
     from identity.policy import resolve_public
-    from isolation.platforms.linux import public_web
+    from isolation.platforms import public_web
 
     seen = []
 

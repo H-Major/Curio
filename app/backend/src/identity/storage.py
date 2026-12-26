@@ -68,8 +68,11 @@ def require_owned(path: Path) -> None:
     acl = info.GetSecurityDescriptorDacl()
     if info.GetSecurityDescriptorOwner() != current or acl is None:
         raise StorageError(_PERMISSIONS)
+    # Python 3.12.4+ uses OWNER RIGHTS for directories created with 0700.
+    # It represents the owner checked above, never an arbitrary third party.
     allowed = (
         current,
+        security.ConvertStringSidToSid("S-1-3-4"),
         security.CreateWellKnownSid(security.WinLocalSystemSid),
         security.CreateWellKnownSid(security.WinBuiltinAdministratorsSid),
     )
@@ -245,6 +248,11 @@ class SystemStore:
             raise StorageError("身份目录已经打开。")
         try:
             guard()
+            if os.name == "nt":
+                from windows_files import local
+
+                if not local(self.root):
+                    raise StorageError(_PERMISSIONS)
             if ".." in self.root.parts or any(
                 is_link(p) for p in (self.root, *self.root.parents)
             ):

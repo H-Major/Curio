@@ -4,6 +4,8 @@
 
 ## 选最短证据
 
+- [原生 Windows 专项](../../../../app/backend/tests/test_isolation_windows.py)分开核对真实作业回收、TLS 路由、读写权限、独立签发恢复。真实 CLI 配合模拟上游和真实账号分列，按 [WIN-01～20](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)记录版本、来源和缺口。Windows 家庭版、专业版和四款联合验收未齐时不改生产入口。
+
 | 改动 | 从哪里开始 |
 | --- | --- |
 | 注册、能力声明 | [注册测试](../../../../app/backend/tests/harness_contract/test_runtime.py)和[陌生 ID 夹具](../../../../app/backend/tests/harness_contract/conftest.py)。确认新 ID 被自动收集，空目录、变序、单独启用及移除不影响历史。不要把测试 ID 放进生产 |

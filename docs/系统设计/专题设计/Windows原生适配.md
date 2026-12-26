@@ -1,0 +1,102 @@
+# Windows 原生适配技术设计
+
+AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Windows原生适配PRD.md) · [已确认范围](../../docs-for-agents/开发计划.md#windows-原生适配) · [验证与放行](../../技术验证/Windows原生适配验证方案.md) · [平台公共边界](跨平台执行解耦.md#后续接入点)
+
+## 本次实现
+
+[平台选择](../../../app/backend/src/isolation/platforms/__init__.py)中的 `WINDOWS_RELEASED` 保持关闭。只有测试在本进程显式传入 [Windows 实现](../../../app/backend/src/isolation/platforms/windows/)。没有请求参数、环境变量或用户设置可以提前启用。机器身份 `windows`、架构 `x86_64` 和安装包 `windows-x64` 独立登记。Windows 不加入 Linux 与 WSL2 的资格共享组。管理员开发入口继续拒绝未实现的平台。
+
+| 已接入部分 | 关键约束 | 还需验证 |
+| --- | --- | --- |
+| [主机与资源组](../../../app/backend/src/isolation/platforms/windows/host.py) | 仅识别 Windows 11 客户端家庭版、专业版原生 x64。本轮 Job 最多 192 个进程，共享 2 GiB 内存和至多两个逻辑处理器的 CPU 配额。普通账号进程持有最后句柄 | 资源耗尽、任务管理器强制结束、临时盘空间限额和整机重启 |
+| [受限启动](../../../app/backend/src/sandbox/AppContainer.cs)与[会话](../../../app/backend/src/isolation/platforms/windows/session.py) | 启动器进入 Job 后才收到启动字节。为每次调用创建全新 AppContainer，不复用已有 SID，不授予旧版单用户使用的 `internetClient`。核验挂起子进程后恢复。只传本次文件、环境和标准流 | 受限的签名组件、其他系统账号和复杂撤权竞争 |
+| [客体转发](../../../app/backend/src/isolation/platforms/windows/guest.py)与[宿主通道](../../../app/backend/src/isolation/platforms/windows/channel.py) | 客体回环端口独占绑定。显式来源和 HTTPS CONNECT 都映射为已有 `Binding` 的序号，宿主终止 TLS 并复核协议、授权和地址。接收帧不能指定宿主拨号目标。管理进程与问答进程用不同目录和端口 | 直连拒绝矩阵、固定域名不接受代理的客户端、OAuth 回调和系统代理 |
+| [解析](../../../app/backend/src/isolation/platforms/windows/reader.py)与[命令](../../../app/backend/src/isolation/platforms/windows/offline.py) | 独立暂存解释器和必需库。读取器只收到一份原件，未随镜像提供的 PDF、OCR 和旧 Office 工具不声明可用。计算按需获得只读输入、解析结果和工作目录，用相对路径向模型说明位置。受管公网代理沿用[公共策略](../../../app/backend/src/isolation/platforms/public_web.py) | 依赖安装、所有格式、磁盘与输出上限、异常交付 |
+| [验收工作进程](../../../app/backend/src/isolation/platforms/windows/supervisor.py) | 经继承管道向指定进程传递套接字，导入确认后关闭源端。跳过虚拟环境的转发进程，用基础解释器继承虚拟环境，确保套接字接收者和父进程检查使用真实 PID。父管道断开即退出。独立签发日志支持中断后核实 | 四款完整 HQ 及签发流程、异常恢复和异机复核 |
+
+[分项结果与失败原因](../../技术验证/Windows原生适配验证方案.md#原生账号版实测)按系统和程序分别记录。下文列出完整设计与尚待验证的要求。
+
+## 入口与依赖方向
+
+```text
+现有 UI / API → 账号、工作区、任务票据、调度、插件协议
+                         ├─ 受管问答 → Process + Network → Platform / Session
+                         │                                 ├─ Reader / compute
+                         │                                 └─ Supervisor
+                         └─ 已授权开发项目正文 → development.host → Backend / Terminal
+
+程序管理 → 文件校验、受管运行时、执行证据 → 对应平台实现
+```
+
+下表列出公共入口和各阶段的职责。操作系统层不按品牌选择策略，插件不自行创建沙箱。公共层继续决定谁能读什么、外发到哪里、何时撤权。
+
+| 部分 | 已有入口 | Windows 改动 |
+| --- | --- | --- |
+| 启动 | [PowerShell](../../../scripts/windows/)、[主入口](../../../app/backend/src/main.py)、[开发进程](../../../app/backend/src/development_supervisor.py) | 共用模式、端口、锁和资源版本。核对静默进程、监听句柄交接、退出与重启 |
+| 受管执行 | [平台选择](../../../app/backend/src/isolation/platforms/__init__.py)、[执行契约](../../../app/backend/src/isolation/platforms/contract.py) | 在 [Windows 平台](../../../app/backend/src/isolation/platforms/windows/)实现目标布局、会话、资源组、私有通信、读取器、计算和验收进程。按系统延迟导入 |
+| 数据与程序 | [系统库](../../../app/backend/src/identity/storage.py)、[工作区路径](../../../app/backend/src/workspaces/paths.py)、[程序文件](../../../app/backend/src/account_programs/host_files.py) | 提取 Windows 句柄、文件身份、访问控制和安全替换实现。按用途分别传入校验策略，禁止用普通导入的宽松条件检查密钥 |
+| 开发项目 | [开发接口](../../../app/backend/src/development/host.py)、[会话层](../../../app/backend/src/development/sessions.py) | 拟建 `development/windows.py` 和专用工作进程。复用任务授权、输出游标和幂等，不导入 Linux 的 PTY 或 sudo 实现 |
+| 版本与资格 | [平台清单](../../../app/backend/src/isolation/platforms/catalog.py)、[组合](../../../app/backend/src/account_programs/execution.py)、[签名报告](../../../app/backend/src/account_programs/receipts.py) | 显式区分主机、处理器、包格式、运行时摘要、执行协议和验收结果。下载、自动接入、原生登录、实际执行分别检查 |
+
+## P0 启动与存储
+
+- 保留 `setup.ps1`、`setup-cn.ps1`、`dev.ps1`、`stop.ps1` 和双击入口。部署账号为普通用户。核对 Windows PowerShell 5.1 与 PowerShell 7 的编码、空格、参数引用、退出码和子进程 PATH 还原。依赖锁、下载源、摘要、原子更新与离线预检共用现有流程。配置只准备工具，不扫描个人凭据或发模型请求。
+- [本机证书](../../../app/backend/src/local_https.py)沿用[当前用户信任](../../../app/backend/src/local_trust.py)，只交付需要信任的公开证书，私钥留在受保护位置。开发与生产共用数据但会话按站点隔开。开发模式保留 Windows 监听套接字交接。公网只交付打包资源，沿用专用回环上游、精确域名和外层认证。业务数据不落浏览器持久缓存。
+- 系统库已有 Windows 所有者、DACL 和字节锁检查。沿调用链核对个人库、凭据、附件、日志、备份暂存和恢复目录，创建时就限制访问。首次初始化、迁移与恢复使用同一实例排他锁。进程结束后可重获锁，不能按锁文件是否存在删除实例锁。按[整机恢复](../../../app/backend/src/site_recovery/README.md)验证更换系统账号后的权限、密钥和重新授权。
+- [Python 3.12 的 Windows 事件循环](https://docs.python.org/3.12/library/asyncio-platforms.html)对管道、子进程和文件描述符有不同支持范围。保留支持子进程的事件循环，阻塞 Win32 I/O 交给受控工作线程或异步句柄，回调切回所属循环。取消必须唤醒等待并回收句柄。开发重载、生产服务和独立运行器分别验证。
+
+## P1 隔离、资源与出站
+
+### 启动与回收
+
+1. `current()` 选择实现。`machine()` 只识别目标，`installed()` 检查可用条件，执行前再核对程序、权限、任务代次与必要能力。无实现、无资格、停用和暂时不可用保留各自原因。平台诊断不改变普通用户访问开关。
+2. 复用[启动组件信任检查](../../../app/backend/src/sandbox/windows_host.py)。按[Windows 源码依据](../../docs-for-agents/开发日志/2026-12-22-25-Windows沙箱源码校验.md)分别处理 Git、可信源码包和签名组件，不混用信任来源。只传固定入口、显式参数、最小环境与必要句柄。为每个隔离会话分配独有身份和私有目录。启动前清除宿主代理、登录路径和无关凭据。
+3. 参考 [AppContainer 启动模型](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)和[资源隔离](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)。先挂起，核对容器 SID、令牌、能力、继承句柄和作业归属后再继续。验证普通容器可见的公共资源，必要时评估 LPAC 的兼容性。命令、解析和持有登录材料的进程分身份，不给任意代码同一份 HOME 或凭据。
+4. [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)承载本轮共享的进程与资源预算。核对嵌套作业、子进程归属、CPU、内存和进程数。用[作业限制](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information)设置最后句柄关闭时终止，保护持有者句柄。临时存储、输出量、外发和活动时限另按公共调度与文件预算执行。验证启动器崩溃时挂起进程也可回收。无法约束时拒绝启动。
+5. 撤权先阻止交付和新出站，关闭绑定，再中止相应进程树。排空管道、等待子进程、回收句柄和临时授权，最后删除本次私有目录与容器配置。杀进程与关闭可重复调用。清理中断后仅识别带实例归属、已无活动租约的资源，无法核实则隔离保留。禁止按同名进程、目录前缀或通用配置名批量删除。
+
+### 私有通信与网络
+
+| 流量 | 方案与必须验证的条件 |
+| --- | --- |
+| 标准输入输出、工具、验收 | 优先用显式继承的匿名管道。需连接的端点评估[命名管道访问控制](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)，仅本机，按会话身份设置最小 DACL，复核对端身份和本次授权。不以随机名称代替认证 |
+| 模型、登录、目录、额度 | 每次调用由公共策略生成 `Binding`。先验证无直接网络权限的容器内桥接进程能否用仅本次可达的端点把字节送入宿主处理函数。宿主按协议核对目标、身份、正文和额度后才外发。系统的 HTTP(S) 代理仅由受控宿主使用 |
+| 固定域名、管理回环与 TLS | 分开验证支持显式端点、支持代理和固定域名的客户端。测试局部路由、名称解析、证书信任、流式响应、回调和并发端口冲突。临时 CA 仅给本次 CLI，TLS 私钥只在受保护的宿主侧。管理通道和外部 OAuth 回调各自校验。禁止修改系统 hosts、全局根证书、全局回环豁免或向局域网开放管理端口 |
+| 读取与计算 | 解析器和无工作区的计算任务断网。获准工作区的命令只通过受控公网代理。拦截私网、回环、元数据目标及重定向后的越界访问。已批准的管理员本机连接例外只在对应连接中生效，不能下放给计算或读取进程 |
+
+**未知项与退出条件。** Windows 未验证可等价实现 Linux 的隔离区网络视图。必须分别证明真实程序正常握手、未授权直连失败、宿主只收到授权请求、同机另一个会话无法复用端点。固定域名无法安全接管时，仅关闭该组合。Q3 已排除常驻服务。任何一款未通过时按 Q2 保持四款首发关闭。
+
+### 文件与程序副本
+
+[私有目录](../../../app/backend/src/identity/storage.py)先核对所有者为当前账号，再接受该所有者、系统、管理员和 [OWNER RIGHTS](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers) 的允许项，兼容 [Python 按 0700 创建的目录](https://docs.python.org/3.12/library/os.html#os.mkdir)。拒绝空 DACL 指针及其他账号的允许项。
+
+[Windows 文件操作](../../../app/backend/src/windows_files.py)先拒绝设备、网络路径、保留名和备用流。按 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) 逐层持有禁止删除的目录句柄，检查重解析点，源文件拒绝写共享与额外硬链接。工作目录授权前也要固定目录。读取直接转交同一文件句柄。Windows 的路径和句柄查询对执行位与旧 `ctime` 报告不同，使用卷、文件 ID、类型和写权限、链接数、创建与修改时间、长度核对身份。重新读取内容，禁用 Windows 程序按时间戳缓存摘要。签发日志刷新同目录暂存后用 [MoveFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) 请求写穿替换。断电恢复仍需单独验证。
+
+在创建、打开、复制、发布、恢复和清理时按用途重查文件身份。Windows 上对受管根和每级成员用句柄核对卷、文件 ID、类型、所有者、DACL 与链接数。按[重解析点与文件操作](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-points-and-file-operations)核对父目录联接和叶子替换。拒绝越界路径、设备路径、备用数据流、大小写或尾部字符归一后冲突、受管目录中的非预期链接和可变换目录。不能仅靠字符串前缀或一次路径解析。
+
+已打开的源从同一稳定句柄限量读取，验证前后身份与摘要，写入受保护的同卷暂存，核对内容和权限后再切换。文件占用、磁盘满或替换中止时保留旧版本。为 Windows 单独验证刷新、替换、崩溃恢复和回滚语义，包括带 WAL 的库和签发记录。不能以空实现代替目录同步。宿主程序只读复制，不能改写现有安装或扩大用户目录权限。
+
+## P2 程序与执行资格
+
+- 按[主机及进程架构](https://learn.microsoft.com/en-us/windows/win32/api/wow64apiset/nf-wow64apiset-iswow64process2)核对 Python、CLI、助手和 Node 的实际类型。只接受 Windows 11 x64 家庭版与专业版的原生 x64 进程。区分安装器的 `win-x64`、程序包的 `windows-x64` 和执行身份的架构字段。现有 `BUILDS` 每台机器标识只映射一个架构。后续如需多架构，在扩展前明确每个目标的唯一键或改为按机器和架构查找，保留旧签名序列化和身份摘要，禁止后注册项覆盖先前架构。
+- [受管运行时](../../../app/backend/src/account_programs/dependency.py)按包格式登记 Node 文件名、版本及执行文件摘要。[环境脚本的归档](../../../app/backend/src/node_runtime.py)不单独授予执行资格。检查 PATH、已选路径、官方安装目录、桌面程序和 npm 布局。解析包装器只定位受信实际入口，不运行任意 `.cmd`、`.ps1` 或用户 shell。保留来源、助手与依赖树身份，替换后重新核对。
+- [后台发现](../../../app/backend/src/account_programs/automatic.py)遵守显式停用和升级绑定。先复用有效证据，超出区间或同版本文件变化时在本机独立验收。运行器、签发端与 Web 进程分开，宿主退出时子进程退出，恢复前核对未决签发记录。Windows 不进入 Linux 与 WSL2 的仓库共享组。版本清单的下载许可、实例执行资格、用户连接与管理员授权分别判定。
+- 核对 [WheelEvidence](../../../scripts/harness/reports.py)、[资格表](../../../app/backend/src/account_programs/qualification.py)和[签名元数据](../../../app/backend/src/harness_versions/metadata.py)。已有 Windows 审核矩阵不能提供账号版 wheel 资格。若新增发行格式，先补端到端证据、旧清单回读、撤销和回退。无可用包时不得用别的平台包代替。
+
+## P3 问答、资料与文件
+
+- 四款共用[受管代理](../../../app/backend/src/acp_proxy/managed.py)与平台 `Layout`。用 Windows 客体路径区分工作目录、解析结果、原始附件只读副本和输出目录。新建与恢复共用同一目录。传输中的下载引用继续为 `outputs/文件名`。读取器、MCP、工作进程的端点若不能用现有 `Path` 表达，先在契约层抽象私有端点，不能把管道名当普通磁盘路径处理。
+- [个人连接](../../../app/backend/src/personal_connections/)区分服务账号的有效本机来源、显式导入和个人新授权。管理员来源按 AC-46 处理，普通用户和体验用户不得扫描宿主凭据。网页登录回调、设备码、Key、续签及身份变化按插件分别验证。未支持来源保留相应缺口。
+- [资料代理](../../../app/backend/src/reader_broker.py)和[回答文件](../../../app/backend/src/answer_files.py)继续核对授权与版本。在同一回答内试验输入只读、脚本、依赖、文档和图片生成，公开成品前按句柄重新取证。停止、撤权和结果不明不发布。恢复只读已匹配的状态，分叉不得写穿父目录。原生历史不可用时按既有重建规则处理。
+- 按[四款矩阵](../../技术验证/Windows原生适配验证方案.md#逐款验证)分开核实登录、真实模型、能力与桌面来源。主问题、标题、摘要、后台目录与验证任务分别取得授权。沿用 API、状态管理和按需读取，不增设 Windows 专用页面或独立凭据表。
+
+## P4 管理员开发执行器
+
+正式管理员绑定后，受理时冻结项目、目录身份、执行账号、程序和来源。执行前在实际账号下重查卷与文件 ID。切换目录、换盘、另一个账号看不到映射或工作树已替换时拒绝旧操作。保持默认启动账号和可选独立开发账号的差别。无法委托时禁止回退，不能通过 Web 收集密码。
+
+- **目录和 Git。** 从本地盘符开始，处理中文、空格、长路径、大小写、换行、锁和并发保存。保留目录绑定、编辑版本、冲突提示与工作树归属。按 Q4 在访问前拒绝 UNC、映射网络盘与指向共享目录的联接。不能借此访问 WSL 凭据或把共享盘当成受管存储。
+- **终端和后台任务。** 参考 [ConPTY 生命周期](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)，读写分别处理，调整尺寸、排空剩余字节后再报告退出。交互终端优先现有可用 PowerShell，明确记录实际解释器及编码。原生工具自带命令保持其语义。显式后台任务由工作区独立持有，普通回答进程结束不误杀。停止、撤权、项目移除和停服按现有生命周期回收。
+
+## 交付和回退
+
+每阶段通过对应 WIN 用例后才扩大范围。原生实验使用隔离实例、受控上游和独立配置，不写入用户生产状态。若需要改变数据库、外部接口、执行 ABI 或签名格式，先补迁移、旧版兼容与停用设计。发布资料按已通过的系统、架构、版本、程序来源、登录方式和功能标注。发现越权立即撤销受影响资格，阻止新交付并核实在途任务，保留历史和审计。仅允许恢复仍符合当前权限和资格的旧组合。回退程序不回滚用户数据。

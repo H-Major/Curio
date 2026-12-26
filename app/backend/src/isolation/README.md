@@ -6,7 +6,7 @@
 
 [跨平台接入点与验收](../../../../docs/系统设计/专题设计/跨平台执行解耦.md#后续接入点)列出宿主文件、隔离区、开发终端和审核服务的分工。受管 ACP 和计算工具均取 `target().paths`。开发项目原生进程使用独立的 [Backend](../development/host.py)。
 
-[AC-42](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)为授权主回答加入私有工作文件和[公网 HTTP 代理](platforms/linux/public_web.py)。无上下文的独立计算仍断网。不要把持密进程、临时工作目录和已交付副本混用。
+[AC-42](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)为授权主回答加入私有工作文件和[公网 HTTP 代理](platforms/public_web.py)。无上下文的独立计算仍断网。不要把持密进程、临时工作目录和已交付副本混用。
 
 ```text
 Codex / Antigravity / OpenCode / DeepSeek
@@ -18,11 +18,12 @@ Codex / Antigravity / OpenCode / DeepSeek
          Platform / Session
                  ↓
      Linux 与 WSL2 · Bubblewrap
+     Windows 11 x64 · AppContainer（仅分项验证）
 ```
 
 - **新增 Harness**　在[插件声明](../harness_plugins/contracts.py)中描述入口、依赖布局、允许写入的环境变量和可选的证书变量。驱动通过 [image、target 和 Process](process.py) 使用隔离区内的路径和命令。只声明必要输入及可取回的私有文件。登录和检查用 `read_files`、`manager`，退出后用 `collect`。驱动不探测操作系统、不拼接沙箱命令，也不处理底层 IPC 报文。
 - **公共策略**　[Driver](driver.py) 核对程序与授权。[Process](process.py) 管理本次调用的期限、复核和撤权。[Network](egress.py) 按授权构造 `Binding`，每个绑定只提供隔离区可见的名称、端口和受控处理函数。真实目标、DNS、代理、凭据与请求校验由宿主的公共策略和协议适配器掌握。撤权先关闭外发，再停止进程树并等待管道回收。
-- **新增操作系统**　在 [platforms](platforms/__init__.py) 注册一套[接口实现](platforms/contract.py)，提供隔离区布局、会话、私有通信、临时 TLS 身份、资源组、离线计算、读取器和独立验收进程。实现只接收执行计划与受限回调，不按 Harness ID 分支。把可验收的机器、架构与包格式登记到[平台清单](platforms/catalog.py)。登记不会授予程序执行资格，仍须逐组合验收。未注册的系统不能启动账号版 Harness，Windows 和 macOS 尚未实现。
+- **新增操作系统**　在 [platforms](platforms/__init__.py) 注册一套[接口实现](platforms/contract.py)，提供隔离区布局、会话、私有通信、临时 TLS 身份、资源组、离线计算、读取器和独立验收进程。实现只接收执行计划与受限回调，不按 Harness ID 分支。把可验收的机器、架构与包格式登记到[平台清单](platforms/catalog.py)。登记不会授予程序执行资格，仍须逐组合验收。未注册的系统不能启动账号版 Harness，Windows [受管实现](platforms/windows/)正在[分项验证](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)，未开放。macOS 尚未实现。
 - **核对边界**　[替代平台用例](../../tests/test_isolation_platform.py)让四个内置驱动和陌生程序使用完全不同的目录、后缀和命令，并验证越权请求在启动前被拒绝。[Linux 进程用例](../../tests/test_isolated_process.py)核对真实资源限制、握手、撤权和回收。
 
 ## 运行条件

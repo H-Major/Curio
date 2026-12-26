@@ -121,6 +121,8 @@ class ToolEnv:
         candidate_dirs.append(repo_root / ".local" / "attachment-verify" / "tools")
 
         def find_bin(name: str) -> str | None:
+            if platform and not getattr(platform.reader, "external_tools", True):
+                return None
             for d in candidate_dirs:
                 p = d / name
                 if p.is_file() and os.access(p, os.X_OK):

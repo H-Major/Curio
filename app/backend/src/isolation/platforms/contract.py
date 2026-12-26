@@ -36,6 +36,8 @@ class Layout:
     outputs: PurePath
     install: str
     suffix: str = ""
+    command_work: str | None = None  # tool-facing working directory
+    service_port: int | None = None
 
     def binary(self, name: str) -> str:
         return str(self.binaries / (name + self.suffix))

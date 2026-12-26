@@ -9,8 +9,6 @@ from urllib.parse import urlsplit
 from db import Fault
 from identity.policy import resolve_public
 
-from . import ipc
-
 
 async def pipe(reader, writer, check):
     while block := await reader.read(65536):
@@ -99,7 +97,7 @@ async def serve(reader, client, check):
 
 
 @asynccontextmanager
-async def bridge(check):
+async def bridge(check, listen):
     tasks = set()
 
     def receive(reader, writer):
@@ -111,7 +109,7 @@ async def bridge(check):
         task.add_done_callback(tasks.discard)
 
     try:
-        async with ipc.operations(receive) as path:
+        async with listen(receive) as path:
             yield path
     finally:
         active = list(tasks)

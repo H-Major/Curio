@@ -27,6 +27,11 @@ FRONTEND = ROOT.parent / "frontend"
 def control_directory(data: Path, *, create: bool = True) -> Path:
     if not os.getenv("CURIO_DATA") or not data.is_absolute():
         raise LaunchError("请先将 CURIO_DATA 指向专用实例的绝对目录。")
+    if os.name == "nt":
+        from windows_files import local
+
+        if not local(data):
+            raise LaunchError("请使用本地磁盘上的专用数据目录。")
     if ".." in data.parts or any(is_link(p) for p in (data, *data.parents)):
         raise LaunchError("数据根不能是链接。")
     if not create and not (data / ".launcher").exists():

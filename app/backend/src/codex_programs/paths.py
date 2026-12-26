@@ -42,11 +42,17 @@ def local_path(path: Path) -> Path:
     if not path.is_absolute() or "\0" in str(path) or ".." in path.parts:
         raise ValueError("invalid path")
     if not WSL:
-        if os.name == "nt" and (path.drive.startswith("\\") or ":" in str(path)[2:]):
-            raise ValueError("network path")
+        if os.name == "nt":
+            from private_files import is_link
+            from windows_files import checked
+
+            checked(path)
+            for part in [*reversed(path.parents), path]:
+                if is_link(part):
+                    raise ValueError("indirect path")
         resolved = path.resolve()
-        if os.name == "nt" and resolved.drive.startswith("\\"):
-            raise ValueError("network path")
+        if os.name == "nt":
+            checked(resolved)
         return resolved
     root = Path("/")
     device = root.stat().st_dev

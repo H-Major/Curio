@@ -465,7 +465,7 @@ def check(tmp, entry):
 
 async def controlled_tool(program):
     """The extension must forward only declared operations to the runtime MCP endpoint."""
-    from reviewed_program import controlled
+    from reviewed_program import answer_script, controlled
 
     profile = Profile(
         alias="sample",
@@ -501,7 +501,7 @@ async def controlled_tool(program):
                 "mcp__runtime__execute_code",
                 {
                     "runtime": "python",
-                    "code": "open('/outputs/answer.txt','w').write('ready')\nprint(317*9)",
+                    "code": answer_script("317*9"),
                 },
             )
         yield sse(data["model"], False, "OK！", tool)

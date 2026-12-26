@@ -1,10 +1,46 @@
 """Static host selection. Unsupported hosts can still open the workspace."""
 
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
 
 from db import Fault
 
-from .contract import FAILURE, Platform
+from .contract import FAILURE, Platform, Target
+
+# Platforms with per-session absolute paths allocate lazily in the call context.
+guest_target: ContextVar[Target | None] = ContextVar("guest_target", default=None)
+
+
+@contextmanager
+def separate_layout():
+    token = guest_target.set(None)
+    try:
+        yield
+    finally:
+        guest_target.reset(token)
+
+
+def isolated_call(function):
+    @wraps(function)
+    async def call(*args, **kwargs):
+        with separate_layout():
+            return await function(*args, **kwargs)
+
+    return call
+
+
+def loopback(default: str) -> str:
+    """A single private origin per image. Linux owns a private TCP namespace."""
+    platform = current()
+    port = platform.target.paths.service_port if platform else None
+    return f"http://127.0.0.1:{port}" if port else default
+
+
+# Release decision, not a runtime setting. Native tests use the implementation
+# directly until both Windows editions and all four Harnesses pass WIN-01–18.
+WINDOWS_RELEASED = False
 
 
 def current() -> Platform | None:
@@ -12,6 +48,10 @@ def current() -> Platform | None:
         from . import linux
 
         return linux
+    if sys.platform == "win32" and WINDOWS_RELEASED:
+        from .windows import PLATFORM
+
+        return PLATFORM if PLATFORM.machine() else None
     return None
 
 

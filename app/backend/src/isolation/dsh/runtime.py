@@ -14,6 +14,7 @@ from personal_credentials.models import NativeConnection
 
 from ..egress import Forward, Local, Network, Service, allow
 from ..operations import names
+from ..platforms import loopback
 from ..process import Process, image, target
 from ..turn import refusals
 from .account import API, PLATFORM, decode, encode, fetch, key
@@ -39,7 +40,7 @@ def route(profile):
         raise Fault(POLICY, 403)
     return Route(
         kind="custom",
-        base_url=PRIVATE,
+        base_url=loopback(PRIVATE),
         protocol=profile.protocol,
         models=[
             Model(
@@ -81,7 +82,7 @@ class Runtime:
         self.network = Network(
             ctx,
             {
-                PRIVATE if custom else API: Service(
+                loopback(PRIVATE) if custom else API: Service(
                     ctx.profile.base_url if custom else API, self.check
                 )
             },

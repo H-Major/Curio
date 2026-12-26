@@ -8,6 +8,8 @@ AC-36 · V1.0 · 2026-12-21 · **首版已接入，实机及公开发布待验**
 
 **2026-12-22 分离日常检测与发布**　管理员在独立的「设置 → Harness 版本验收」选择目标，[验收页](../../../app/frontend/src/components/settings/AcceptanceSettings.vue)按需加载所选程序。切换选项卡释放原面板，分类内共享[验收队列](../../../app/frontend/src/composables/useAcceptanceQueue.ts)，任务回读不改变所选程序。完整验收和签发继续遵循下文规则。日常安装与已有程序确认走[断网探测](../../../app/backend/src/isolation/probe.py)和[精确指纹核对](../../../app/backend/src/account_programs/README.md#隔离资格与升级)，无需部署外部服务。个人原生连接复用单独授权。程序停用、撤销、兼容要求变化、待恢复和沙箱检查对所有入口仍有效。
 
+[Windows 11 x64 分项验证](Windows原生适配.md#本次实现)使用独立的 [Supervisor](../../../app/backend/src/isolation/platforms/windows/supervisor.py)、继承管道与按 PID 传递的套接字。[原生用例](../../../app/backend/tests/test_isolation_windows.py)覆盖签发中断恢复。以下 systemd 流程适用于 Linux、WSL2。Windows 不投递到 Linux 本机审核端，尚未取得完整 HQ 或首发资格。
+
 ## 1. 端到端流程
 
 ~~~mermaid
