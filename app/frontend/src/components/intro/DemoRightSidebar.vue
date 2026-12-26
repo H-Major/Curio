@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-vue-next';
 import type { DemoFile } from './conversation';
+import DemoGitPanel from './DemoGitPanel.vue';
 
 export type DemoRightTab = 'files' | 'terminal' | 'git' | 'materials';
 
@@ -242,17 +243,6 @@ function stopCurrentTerminal() {
   job.running = false;
   job.lines.push({ text: '[已退出 · 130]', tone: 'muted' });
 }
-
-const diffLines = [
-  { kind: 'ctx', num: '1', text: ' let timer: ReturnType<typeof setTimeout>' },
-  { kind: 'add', num: '2', text: '+let seq = 0' },
-  { kind: 'add', num: '3', text: '+let controller: AbortController | null = null' },
-  { kind: 'ctx', num: '4', text: ' export async function runSearch(query: string) {' },
-  { kind: 'del', num: '5', text: '-  const res = await fetch(`/api/search?q=${query}`)' },
-  { kind: 'add', num: '5', text: '+  controller?.abort()' },
-  { kind: 'add', num: '6', text: '+  const current = ++seq' },
-  { kind: 'add', num: '7', text: '+  controller = new AbortController()' },
-];
 </script>
 
 <template>
@@ -303,54 +293,7 @@ const diffLines = [
 
     <div class="min-h-0 flex-1 overflow-y-auto p-3">
       <template v-if="active === 'git' && development">
-        <div class="mb-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-medium text-[var(--text-primary)]">feat/search-debounce</span>
-            <span
-              class="rounded bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent-primary)]"
-            >
-              当前工作树
-            </span>
-          </div>
-          <p class="mt-1 truncate text-[11px] text-[var(--text-muted)]">{{ workDir }}</p>
-        </div>
-        <p class="mb-1.5 font-medium text-[var(--text-secondary)]">已修改（2）</p>
-        <ul class="mb-3 space-y-1">
-          <li class="flex items-center justify-between rounded-md bg-[var(--bg-subtle)] px-2 py-1.5">
-            <span class="truncate font-mono text-[11px]">src/search.ts</span>
-            <span class="shrink-0 font-mono text-[11px] text-[var(--status-success)]">+5 -1</span>
-          </li>
-          <li
-            class="flex items-center justify-between rounded-md px-2 py-1.5 text-[var(--text-secondary)]"
-          >
-            <span class="truncate font-mono text-[11px]">tests/search.test.ts</span>
-            <span class="shrink-0 font-mono text-[11px] text-[var(--status-success)]">+6</span>
-          </li>
-        </ul>
-        <div
-          class="overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] font-mono text-[11px]"
-        >
-          <div class="border-b border-[var(--border-default)] px-2.5 py-1.5 text-[var(--text-secondary)]">
-            src/search.ts
-          </div>
-          <div class="space-y-0.5 py-1.5">
-            <div
-              v-for="(line, i) in diffLines"
-              :key="i"
-              class="flex gap-2 px-2 py-0.5 whitespace-pre-wrap break-all"
-              :class="{
-                'bg-[var(--status-success-soft)] text-[var(--status-success)]': line.kind === 'add',
-                'bg-[var(--status-danger-soft)] text-[var(--status-danger)]': line.kind === 'del',
-                'text-[var(--text-secondary)]': line.kind === 'ctx',
-              }"
-            >
-              <span class="w-4 shrink-0 text-right text-[var(--text-muted)] select-none">{{
-                line.num
-              }}</span>
-              <span>{{ line.text }}</span>
-            </div>
-          </div>
-        </div>
+        <DemoGitPanel :work-dir="workDir" />
       </template>
 
       <template v-else-if="active === 'files' && development">

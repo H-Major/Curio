@@ -7,8 +7,7 @@ import windows from '@/components/intro/windows11.svg';
 import AccessPreview from '@/components/intro/AccessPreview.vue';
 import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
-import { harnesses } from '@/components/intro/harnesses';
-import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import IntroAction from '@/components/intro/IntroAction.vue';
 import { APP_VERSION } from '@/lib/appVersion';
@@ -38,72 +37,53 @@ const platforms = [
 const capabilities = [
   {
     title: '分支对话与无缝切换',
-    description:
-      '划词或右键任意回答即可开分支，电脑端支持双栏对照阅读。续问时改选其他 Harness 会自动派生分支，分隔线以上保持连续阅读；支持的程序还可从所选回答原生 Fork 会话。',
+    description: '选中回答里的文字就能开分支。换一款 Harness 追问，还能并排对照两份回答。',
   },
   {
     title: '隔离工作目录与版本化文件',
-    description:
-      '支持拖拽、多选和粘贴截图上传资料，独立聊天、普通项目与开发项目都在隔离工作目录中处理文件。AI 生成的文件随回答版本保存，随时从回答卡片或右侧「资料」栏按需下载，旧版本互不覆盖。',
-  },
-  {
-    title: 'Git 工作树与差异查看',
-    description:
-      '绑定部署机工作目录后，右侧栏 Git 面板集中展示当前分支、上游领先／落后数与分组变更（冲突、暂存、修改、未跟踪），支持逐文件差异、创建和切换工作树及查看提交历史。',
-  },
-  {
-    title: '多人共享与体验模式',
-    description:
-      '管理员可用邀请码开放多人独立隔离使用，各账号拥有独立连接与工作区；开启自动沙箱后也可启用体验模式，分享免注册试玩链接。',
+    description: '拖入文件或粘贴截图就能提问。生成的文件按回答版本保存，随时可下载。',
   },
 ];
 const questions = [
   {
     title: '怎么开分支或中途切换 Harness？',
-    answer:
-      '选中回答里的文字点击「新建分支」，或右键整条回答开分支；在已有对话续问时，直接改选另一款 Harness 发送，Curio 会自动从上一轮创建分支并在分隔线以上保留连续阅读。点击路径可回看原文，电脑端支持双栏对照、全景图以及平铺／树形会话排列切换。',
+    answer: '选中文字后点「新建分支」。换一款 Harness 发送追问，Curio 会自动开分支。',
   },
   {
     title: 'Curio 怎样调用与管理 Harness？',
-    answer:
-      '你在浏览器里提问，Curio 在服务电脑上启动所选的 Harness 并实时流式返回。管理员可在「设置 → Harness 设置」中一键安装或选用本机程序，安装时自动在隔离环境中检测兼容性。每个项目都会记住最近使用的工具、模型和思考强度，工具权限默认自动审批，也可在「设置 → 模型与搜索」改为手动逐项确认。',
+    answer: '管理员在「设置 → Harness 设置」里安装或连接本机程序。提问时，在输入框里选择要用的 Harness。',
   },
   {
     title: '开发项目的文件编辑器和终端怎么用？',
-    answer:
-      '所有聊天都支持隔离工作目录，AI 生成的文件按回答版本保存，可从回答或右侧「资料」栏按需下载。正式管理员还可以为部署机开发项目绑定 Linux 或 WSL2 工作目录：右侧栏「文件系统」提供 Git 状态着色、可调宽文件树、Ctrl/⌘ + S 保存与并发冲突保护，桌面端支持全宽展开，手机端自动软换行；「终端」支持多终端切换、手机快捷按键与断开不中断的后台命令。',
+    answer: '管理员为项目选好工作目录后，打开右侧栏，点「文件系统」改代码，点「终端」运行命令。',
   },
   {
     title: '本地语音输入需要显卡吗？',
-    answer:
-      '不需要。管理员在「设置 → 输入」下载一次约 242 MB 的模型（支持断点续传与备用源校验）后，服务电脑即可用 CPU 本地转写，原始录音不写入数据库、附件或日志。支持点按或长按 350 ms 说话、上滑取消、边说边分段预览，最长 120 秒；结束后插入原光标处且不自动发送，采集受阻时自动回退原生录音，是否显示麦克风可按账号开关。',
+    answer: '不需要。管理员在「设置 → 输入」下载语音模型后，服务电脑就能用 CPU 转写。',
   },
   ...(demo
     ? [
         {
           title: '如何开始体验？',
-          answer: '点击「立即体验」即可使用分享者开放的模型，无需注册或配置连接。',
+          answer: '点「立即体验」就能使用分享者开放的模型。',
         },
         {
           title: '体验内容会和谁共享？',
-          answer:
-            '所有体验者都能看到已保存的草稿、待发附件和对话，可以继续编辑、发送或删除。请勿提交敏感资料。',
+          answer: '所有体验者都能查看、编辑和删除共享工作区的草稿、附件和对话。',
         },
         {
           title: '如何换设备继续？',
-          answer: '在另一台设备上打开同一条体验链接，点击「立即体验」即可继续。',
+          answer: '在新设备上打开同一条链接，点「立即体验」。',
         },
       ]
     : [
         {
           title: '在手机上还要重新配置吗？',
-          answer:
-            '不用。管理员开通公网 HTTPS 访问后，在手机浏览器里打开同一站点，登录同一个 Curio 账号，就能继续对话、使用已有连接、语音输入以及右侧栏文件和开发工具。运行 Harness 的服务电脑需要保持在线。',
+          answer: '不用。在手机浏览器打开同一站点，登录原账号即可。',
         },
         {
           title: '如何获得 Curio 账号？',
-          answer:
-            '自己部署时，首次在服务电脑上点击「登录 / 注册」，用启动时显示的初始化码创建管理员账号。加入已有站点时，请向管理员索取邀请码注册；管理员也可在开启自动沙箱后打开「体验模式」，分享免注册体验链接。',
+          answer: '自己部署时，用启动时显示的初始化码创建管理员账号。加入已有站点，用管理员提供的邀请码注册。',
         },
       ]),
 ];
@@ -185,7 +165,7 @@ const questions = [
         <p
           class="mx-auto mt-5 max-w-[26em] text-base leading-relaxed text-balance text-zinc-400 sm:max-w-none sm:text-lg"
         >
-          多平台部署、多端访问。<br class="sm:hidden" />随时从回答开分支或切换 Harness，内置文件编辑、终端与本地语音输入。
+          从任意回答开分支，换一款 Harness 接着问。<br class="sm:hidden" />在浏览器里改代码、跑命令、用语音提问。
         </p>
         <div class="mt-7 flex items-center justify-center gap-6">
           <IntroAction label="开始使用 Curio" class="action primary">
@@ -207,22 +187,11 @@ const questions = [
           <span class="inline-block">一个工作区，</span
           ><span class="inline-block">四款 Harness</span>
         </h2>
-        <p class="mt-6 text-zinc-300">
-          {{
-            demo
-              ? '体验时可以直接使用分享者开放的 Harness 和模型，续问时也能随时切换对比。'
-              : '用自己的订阅、账号或 API Key 连接。新建会话、开分支，或在续问时直接切换 Harness，都会自动派生分支并保留前后对话；每个项目还能记住各自常用的工具、模型与思考强度。'
-          }}
+        <p class="mt-4 text-zinc-300">
+          {{ demo ? '选用分享者开放的模型。' : '用订阅、账号或 API Key 连接。' }}
+          点 Harness 选模型，调节思考强度和回答篇幅。
         </p>
-        <ul class="mt-8 grid gap-x-8 sm:grid-cols-2">
-          <li v-for="item in harnesses" :key="item.icon_key" class="border-t border-white/15 py-6">
-            <h3 class="mb-3 flex items-center gap-3 text-xl font-semibold">
-              <HarnessIcon :harness="item.icon_key" :size="32" />
-              {{ item.display_name }}
-            </h3>
-            <p class="text-sm text-zinc-300">{{ item.connection }}</p>
-          </li>
-        </ul>
+        <HarnessShowcase />
       </section>
 
       <section id="capabilities" class="capabilities-section" aria-labelledby="capabilities-title">
@@ -230,9 +199,6 @@ const questions = [
           <h2 id="capabilities-title" class="text-3xl font-semibold tracking-tight sm:text-4xl">
             <span class="inline-block">不止聊天，</span><span class="inline-block">文件、终端与语音</span>
           </h2>
-          <p class="mt-6 text-zinc-300">
-            从多项目日常问答到部署机开发项目，Curio 把文件树与文本编辑器、交互终端、本地语音输入、本机目录绑定、执行详情、分支全景图以及会话组织方式统一收进同一个工作区。
-          </p>
         </div>
 
         <FeatureShowcase @try-feature="preview?.openFeature($event)" />
@@ -256,12 +222,8 @@ const questions = [
           多端访问
         </h2>
         <p class="mt-6 text-zinc-300">
-          在电脑上并排对照分支与原文，换到手机也能接着追问、语音输入或查看文件与终端。
-          {{
-            demo
-              ? '在两台设备上打开同一条体验链接即可继续对话。'
-              : '开通公网 HTTPS 访问后，在两台设备上登录同一账号就能同步对话、连接与偏好。'
-          }}
+          电脑上并排看原文和分支，手机上接着问。
+          {{ demo ? '打开同一条体验链接即可继续。' : '登录同一账号，对话自动同步。' }}
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
       </section>
@@ -271,7 +233,7 @@ const questions = [
           多平台部署
         </h2>
         <p class="mt-6 text-zinc-300">
-          选择一台常用的电脑部署 Curio。Harness、语音模型和隔离环境只需在这台电脑上配置一次，其他设备打开浏览器即可使用。
+          在一台电脑上部署 Curio，其他设备用浏览器访问。
         </p>
         <ul
           class="mt-7 flex justify-between border-y border-white/15 py-6 sm:justify-start sm:gap-12"
@@ -286,7 +248,7 @@ const questions = [
           </li>
         </ul>
         <p class="mt-4 text-sm text-zinc-400">
-          目前已在 x86_64 架构的 Linux 和 WSL2 上完成验证。Windows 原生环境和 macOS 正在适配中。
+          Linux / WSL2（x86_64）已验证，Windows 原生版和 macOS 适配中。
         </p>
         <a
           :href="repository"

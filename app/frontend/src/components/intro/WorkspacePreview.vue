@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { BatteryFull, Monitor, RotateCcw, Signal, Smartphone, Wifi } from 'lucide-vue-next';
 import BrandWave from './BrandWave.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
+import type { IntroFeature } from './FeatureShowcase.vue';
 
 const phone = ref(window.matchMedia?.('(width < 960px)')?.matches ?? false);
 const screen = ref<HTMLElement>();
@@ -25,9 +26,7 @@ function openAccessExample(mobile: boolean) {
   phone.value = mobile;
   workspace.value?.openAccessExample(mobile);
 }
-function openFeature(
-  feature: 'directory' | 'files' | 'terminal' | 'voice' | 'panorama' | 'tabs',
-) {
+function openFeature(feature: IntroFeature) {
   workspace.value?.openFeature(feature);
 }
 defineExpose({ openAccessExample, openFeature });
@@ -66,11 +65,7 @@ defineExpose({ openAccessExample, openFeature });
       </div>
     </div>
     <p class="relative mt-6 px-5 text-center text-sm leading-relaxed text-balance text-zinc-400">
-      {{
-        phone
-          ? '点左上角菜单切换开发项目体验文件编辑与终端，点麦克风体验语音'
-          : '点原文下划线看分支，也可切换开发项目编辑文件、试跑终端或体验语音'
-      }}。<br class="sm:hidden" />预览使用预设数据，不会调用真实服务。
+      {{ phone ? '点左上角菜单，切换示例项目。' : '点示例回答中带下划线的文字，查看分支。' }}
     </p>
   </section>
 </template>

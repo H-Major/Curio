@@ -39,6 +39,7 @@ import {
   type ExampleTree,
 } from './conversation';
 import { demoHarnesses, harnessForModel } from './harnesses';
+import type { IntroFeature } from './FeatureShowcase.vue';
 
 const props = defineProps<{ mobile: boolean }>();
 const pinned = ref(true);
@@ -231,9 +232,7 @@ function openAccessExample(mobile: boolean) {
   selectBranch(delay.id);
   if (mobile) current.value.draft.filled = true;
 }
-async function openFeature(
-  feature: 'directory' | 'files' | 'terminal' | 'voice' | 'panorama' | 'tabs',
-) {
+async function openFeature(feature: IntroFeature) {
   panel.value = undefined;
   drawer.value = false;
   if (feature === 'voice') {

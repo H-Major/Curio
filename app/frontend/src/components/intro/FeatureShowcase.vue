@@ -25,14 +25,18 @@ import {
   RefreshCw,
   Save,
   Square,
+  ShieldCheck,
   SquareTerminal,
   Terminal,
+  UserRound,
+  Users,
   X,
 } from 'lucide-vue-next';
+import DemoGitPanel from './DemoGitPanel.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
-export type IntroFeature = 'directory' | 'files' | 'terminal' | 'voice' | 'panorama' | 'tabs';
+export type IntroFeature = 'directory' | 'files' | 'terminal' | 'git' | 'voice' | 'panorama' | 'tabs';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const sampleDirectories = [
@@ -62,6 +66,17 @@ const editorLines = [
   { n: 13, text: '}' },
 ];
 
+const tabExamples = [
+  { title: '搜索优化', depth: 0, time: '09:00', expanded: true },
+  { title: '防抖与节流', depth: 1, time: '09:12', expanded: true },
+  { title: '拼音组词', depth: 2, time: '09:52', active: true },
+  { title: '鼠标粘贴', depth: 2, time: '09:32' },
+  { title: '等待时间', depth: 1, time: '09:24', expanded: true },
+  { title: '回车搜索', depth: 2, time: '09:46' },
+  { title: '请求竞态', depth: 1, time: '09:18', expanded: false },
+];
+const recentTabs = [...tabExamples].sort((a, b) => b.time.localeCompare(a.time));
+
 const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 </script>
 
@@ -81,27 +96,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h3 id="feature-editor-title" class="text-2xl font-semibold tracking-tight text-white">
           在浏览器里直接改部署机代码
         </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          正式管理员为部署机开发项目绑定 Linux 或 WSL2 目录后，右侧栏即提供按层加载的文件树与内置文本编辑器，与 Agent 共享同一份源码。
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          在文件树里按颜色找到改动，点开文件就能编辑。按 Ctrl/⌘ + S 直接保存到项目目录。
         </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">Git 状态实时着色：</strong>
-            修改、新增／未跟踪、重命名、冲突与已忽略项按语义色标注，各级目录自动按优先级汇总；非 Git 目录保持默认样式。
-          </li>
-          <li>
-            <strong class="font-medium text-white">可调宽树与窄幅滚动条：</strong>
-            并排时可在分割线处拖动或键盘调节宽度（140～480 px，自动记忆）；滚动条仅在滚动时显示，停止 400 ms 后隐藏。
-          </li>
-          <li>
-            <strong class="font-medium text-white">安全保存与冲突保护：</strong>
-            支持 Ctrl/⌘ + S 保存与未保存圆点提示；收起侧栏不丢草稿，外部同时改动文件时保留两端内容供核对合并。
-          </li>
-          <li>
-            <strong class="font-medium text-white">宽窄屏与全宽模式：</strong>
-            桌面右栏可一键全宽展开并收起对话区；手机端自动切换列表／编辑视图并软换行，保存不破坏原有换行符。
-          </li>
-        </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'files')">
           在预览中体验文件编辑器
           <ArrowUpRight :size="15" aria-hidden="true" />
@@ -177,12 +174,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 <span class="line-text">{{ line.text || ' ' }}</span>
               </div>
             </div>
-            <div
-              class="flex items-center justify-between border-t border-[var(--border-default)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]"
-            >
-              <span>Ctrl/⌘ + S 保存</span>
-              <span>冲突时保留两端内容</span>
-            </div>
           </div>
         </div>
       </div>
@@ -202,27 +193,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h3 id="feature-terminal-title" class="text-2xl font-semibold tracking-tight text-white">
           交互 Shell 与后台命令，断开也不中断
         </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          基于 xterm.js 的实时终端直接运行在部署机工作目录中，电脑和手机都能随时接续输出、跑测试或管理长任务。
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          开多个终端同时跑服务、做测试。长任务放到后台，换到手机也能接着看输出。
         </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">多终端并行切换：</strong>
-            同一项目可按需开启多个终端，支持连续输入、窗口尺寸自适应与状态圆点标识。
-          </li>
-          <li>
-            <strong class="font-medium text-white">托管后台运行：</strong>
-            输入命令一键放入后台；关闭右侧栏、锁屏、刷新或换设备都不会终止进程，重连自动续传输出。
-          </li>
-          <li>
-            <strong class="font-medium text-white">手机端快捷按键：</strong>
-            内置 Ctrl+C、Tab、Esc、方向键与 Enter，外出单手也能中断或补全命令。
-          </li>
-          <li>
-            <strong class="font-medium text-white">复用部署机原有环境：</strong>
-            直接使用原有 Shell、虚拟环境、工具链与网络配置，改完代码就地验证，无需切回 SSH。
-          </li>
-        </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'terminal')">
           在预览中体验终端
           <ArrowUpRight :size="15" aria-hidden="true" />
@@ -315,27 +288,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h3 id="feature-voice-title" class="text-2xl font-semibold tracking-tight text-white">
           按住说话、边说边预览
         </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          浏览器采集音频并经 HTTPS 传至服务电脑，在 CPU 上本地转写文字；独立于回答模型与计费，原始录音和预览不写入数据库、附件或日志。
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          服务电脑用 CPU 本地转写，每次最长两分钟。松手后，文字会插入光标处，改好再发。
         </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">按需下载与来源校验：</strong>
-            管理员在「设置 → 输入」下载一次约 242 MB 的模型（支持断点续传与备用源校验）即可启用，麦克风显隐按账号跨浏览器保存。
-          </li>
-          <li>
-            <strong class="font-medium text-white">点按与长按双重手势：</strong>
-            轻点开始／结束；按住麦克风或空输入框约 350 ms 即可说话，上滑约 60 px 取消，空框短按仍正常聚焦调起键盘。
-          </li>
-          <li>
-            <strong class="font-medium text-white">分段预览与安全回填：</strong>
-            中英文混合听写边说边显示，单次最长 120 秒；结束后插入原光标处且不自动发送，期间继续编辑也不会覆盖新文字。
-          </li>
-          <li>
-            <strong class="font-medium text-white">自动恢复与原生回退：</strong>
-            实时采集受阻时自动切换原生录音；短时断网保留音频自动重试一次，静音仅灰色提示「未识别到语音」。
-          </li>
-        </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'voice')">
           在预览中体验语音输入
           <ArrowUpRight :size="15" aria-hidden="true" />
@@ -375,21 +330,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             </span>
           </div>
         </div>
-
-        <div class="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] text-zinc-400">
-          <div class="voice-meta">
-            <strong class="block font-medium text-zinc-200">CPU 转写</strong>
-            本地识别 · 约 242 MB
-          </div>
-          <div class="voice-meta">
-            <strong class="block font-medium text-zinc-200">最长 120 s</strong>
-            停顿分段 · 光标回填
-          </div>
-          <div class="voice-meta">
-            <strong class="block font-medium text-zinc-200">隐私优先</strong>
-            录音不落盘 · 校对再发
-          </div>
-        </div>
       </div>
     </article>
 
@@ -407,27 +347,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h3 id="feature-directory-title" class="text-2xl font-semibold tracking-tight text-white">
           直接绑定部署机文件夹，无需上传或复制仓库
         </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          正式管理员新建项目时，可直接选取 Linux 或 WSL2 部署机上的已有仓库、普通文件夹或空目录；Agent 在原目录读写源码并调用本机工具链，改动真实落盘。
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          管理员为开发项目选好工作目录，Agent 就能直接修改里面的文件，沿用本机的开发环境。
         </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">按层浏览与路径直达：</strong>
-            支持逐级进入、返回上级、粘贴绝对路径和就地新建文件夹；默认隐藏以 <code>.</code> 开头的目录、<code>node_modules</code> 与 <code>__pycache__</code>，大目录分批显示。
-          </li>
-          <li>
-            <strong class="font-medium text-white">复用本机完整环境：</strong>
-            直接沿用原有 Shell、虚拟环境、工具链、代理与项目配置（如 AGENTS.md、Skills、MCP 与钩子），非 Git 目录同样可用。
-          </li>
-          <li>
-            <strong class="font-medium text-white">权限与数据边界清晰：</strong>
-            仅正式管理员可用，本机与远程浏览器同权操作；普通项目与独立聊天继续使用隔离目录，归档或删除项目不会删除真实源码。
-          </li>
-          <li>
-            <strong class="font-medium text-white">灵活改绑与并行分支：</strong>
-            可随时更换或解除绑定，历史与草稿保留每轮实际目录；多分支默认共享目录，也可通过独立工作树并行开发。
-          </li>
-        </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
           <ArrowUpRight :size="15" aria-hidden="true" />
@@ -525,23 +447,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h3 id="feature-run-details-title" class="text-2xl font-semibold tracking-tight text-white">
           执行过程收在回答下方，随时展开与就地作答
         </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          在开发项目对话中，Agent 读写文件与运行命令的输出统一折叠在对应回答的「执行详情」内，主对话保持清爽易读。
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          展开「执行详情」查看改了哪些文件、跑了哪些命令。需要你做选择时，直接在回答下方点选。
         </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">展开即看最新输出：</strong>
-            点击「执行详情」自动滚至底部并随输出跟随；向上翻阅历史日志时保留阅读位置，不强行跳回。
-          </li>
-          <li>
-            <strong class="font-medium text-white">就地交互、多端同步：</strong>
-            Harness 需要补充输入或确认选项时直接在回答内弹出卡片，电脑或手机任一设备答复即可，同一请求只处理一次。
-          </li>
-          <li>
-            <strong class="font-medium text-white">断线自动续传：</strong>
-            弱网或重连时自动补齐未读输出，不会重复执行命令，停止与查看旧版也不会回滚磁盘文件。
-          </li>
-        </ul>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
           <ArrowUpRight :size="15" aria-hidden="true" />
@@ -634,264 +542,236 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 6. 分支全景图 -->
-    <article
-      id="feature-panorama"
-      class="showcase-row showcase-reverse"
-      aria-labelledby="feature-panorama-title"
-    >
+    <!-- 6. Git 工作树与差异 -->
+    <article id="feature-git" class="showcase-row showcase-reverse" aria-labelledby="feature-git-title">
       <div class="showcase-copy">
-        <p class="eyebrow">
-          <PanoramaIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
-          分支全景图
-        </p>
-        <h3 id="feature-panorama-title" class="text-2xl font-semibold tracking-tight text-white">
-          整棵分支树的脉络，一张图看全
+        <p class="eyebrow"><GitBranch :size="15" aria-hidden="true" />Git</p>
+        <h3 id="feature-git-title" class="text-2xl font-semibold tracking-tight text-white">
+          Git 工作树与差异查看
         </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          对话层层发散后，点击顶栏全景图图标即可展开全屏横向思维树，一眼看清每个分支从哪里分出、当前停留在哪一处。
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          为不同分支创建独立工作树，随时切换。点开改过的文件，逐行对比代码增删。
         </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">从左到右的树形导览：</strong>
-            根节点居左、子分支逐层向右展开，配合平滑曲线与祖先路径高亮，贴合双栏对照的阅读直觉。
-          </li>
-          <li>
-            <strong class="font-medium text-white">悬停预览、点击即达：</strong>
-            悬停可预览首问与回答摘要，单击查看路径与详情，双击或点「进入对话」直达分支；支持局部折叠子树并标明收起数量。
-          </li>
-          <li>
-            <strong class="font-medium text-white">独立记忆浏览视野：</strong>
-            按对话树自动记住缩放与平移位置，再次打开无缝接回，也可随时按 Esc 返回原对话。
+        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'git')">
+          在预览中查看 Git 差异
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+      <div class="showcase-panel p-3 text-xs sm:p-5" aria-hidden="true">
+        <DemoGitPanel work-dir="~/projects/search-ui" />
+      </div>
+    </article>
+
+    <!-- 7. 多用户模式 -->
+    <article id="feature-users" class="showcase-row" aria-labelledby="feature-users-title">
+      <div class="showcase-copy">
+        <p class="eyebrow"><Users :size="15" aria-hidden="true" />用户管理</p>
+        <h3 id="feature-users-title" class="text-2xl font-semibold tracking-tight text-white">
+          多用户模式
+        </h3>
+        <p class="mt-4 leading-relaxed text-zinc-300">
+          管理员生成邀请码，普通用户凭码注册。每个人都有独立的工作区、对话和模型连接。
+        </p>
+      </div>
+      <div class="showcase-panel p-4 text-sm sm:p-6" aria-hidden="true">
+        <div class="mb-4 flex items-center justify-between gap-2">
+          <span class="flex items-center gap-2 font-semibold"><Users :size="17" />用户管理</span>
+          <span
+            class="flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-medium text-[var(--accent-primary-foreground)]"
+          >
+            <Plus :size="14" />生成邀请码
+          </span>
+        </div>
+        <ul class="divide-y divide-[var(--border-default)] rounded-xl bg-[var(--bg-surface)] px-3">
+          <li
+            v-for="user in [
+              { name: '林悦', role: '管理员', icon: ShieldCheck },
+              { name: '陈晓', role: '普通用户', icon: UserRound },
+              { name: '周宁', role: '普通用户', icon: UserRound },
+            ]"
+            :key="user.name"
+            class="flex items-center gap-3 py-3"
+          >
+            <span class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
+              <component :is="user.icon" :size="17" />
+            </span>
+            <span>
+              {{ user.name }}
+              <span class="block text-xs text-[var(--text-secondary)]">{{ user.role }}</span>
+            </span>
+            <span class="ml-auto flex items-center gap-1.5 text-xs text-[var(--status-success)]">
+              <span class="size-1.5 rounded-full bg-current" />已启用
+            </span>
           </li>
         </ul>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'panorama')">
+      </div>
+    </article>
+
+    <!-- 8. 分支全景图与会话排列 -->
+    <article id="feature-branches" class="showcase-row branches" aria-labelledby="branches-title">
+      <div class="col-span-full">
+        <h3 id="branches-title" class="eyebrow">
+          <PanoramaIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
+          分支全景图与会话选项卡组织
+        </h3>
+        <p class="leading-relaxed text-zinc-300">
+          在全景图里预览分支，双击进入对话。也可以在侧栏按最近使用时间或分支层级找回会话。
+        </p>
+      </div>
+
+      <div id="feature-panorama" class="branch-view">
+        <h4 class="text-xl font-semibold tracking-tight text-white">
+          整棵分支树的脉络，一张图看全
+        </h4>
+        <div class="showcase-panel panorama-stage curio-panorama-grid" aria-hidden="true">
+          <div class="mb-4 flex items-center justify-between gap-2">
+            <div
+              class="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs shadow-[var(--shadow-popover)]"
+            >
+              <PanoramaIcon class="h-3.5 w-4 shrink-0 text-[var(--accent-primary)]" />
+              <span class="truncate font-semibold text-[var(--text-primary)]">搜索优化</span>
+              <span class="shrink-0 text-[var(--text-muted)]">9 个分支</span>
+            </div>
+            <span
+              class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+            >
+              <X :size="13" />
+            </span>
+          </div>
+
+          <div class="pb-1">
+            <div class="panorama-tree">
+              <div class="panorama-col">
+                <div class="panorama-node ancestor" style="top: 66px">
+                  <span class="truncate">搜索优化</span>
+                </div>
+              </div>
+
+              <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
+                <path
+                  d="M0 82 C18 82 18 38 36 38"
+                  stroke="var(--accent-primary)"
+                  stroke-width="1.8"
+                  fill="none"
+                  vector-effect="non-scaling-stroke"
+                />
+                <path
+                  d="M0 82 C18 82 18 104 36 104"
+                  stroke="var(--border-strong)"
+                  stroke-width="1.4"
+                  fill="none"
+                  vector-effect="non-scaling-stroke"
+                />
+                <path
+                  d="M0 82 C18 82 18 148 36 148"
+                  stroke="var(--border-strong)"
+                  stroke-width="1.4"
+                  fill="none"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+
+              <div class="panorama-col">
+                <div class="panorama-node ancestor" style="top: 22px">
+                  <span class="truncate">防抖与节流</span>
+                </div>
+                <div class="panorama-node" style="top: 88px">
+                  <span class="truncate">等待时间</span>
+                </div>
+                <div class="panorama-node" style="top: 132px">
+                  <span class="truncate">请求竞态</span>
+                  <span class="panorama-count">+2</span>
+                </div>
+              </div>
+
+              <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
+                <path
+                  d="M0 38 C18 38 18 16 36 16"
+                  stroke="var(--accent-primary)"
+                  stroke-width="1.8"
+                  fill="none"
+                  vector-effect="non-scaling-stroke"
+                />
+                <path
+                  d="M0 38 C18 38 18 60 36 60"
+                  stroke="var(--border-strong)"
+                  stroke-width="1.4"
+                  fill="none"
+                  vector-effect="non-scaling-stroke"
+                />
+                <path
+                  d="M0 104 C18 104 18 104 36 104"
+                  stroke="var(--border-strong)"
+                  stroke-width="1.4"
+                  fill="none"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+
+              <div class="panorama-col">
+                <div class="panorama-node active" style="top: 0px">
+                  <span class="truncate">拼音组词</span>
+                </div>
+                <div class="panorama-node" style="top: 44px">
+                  <span class="truncate">鼠标粘贴</span>
+                </div>
+                <div class="panorama-node" style="top: 88px">
+                  <span class="truncate">回车搜索</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <a href="#preview" class="try-link" @click="$emit('tryFeature', 'panorama')">
           在预览中体验全景图
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
 
-      <div class="showcase-panel panorama-stage curio-panorama-grid" aria-hidden="true">
-        <div class="mb-4 flex items-center justify-between gap-2">
-          <div
-            class="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs shadow-[var(--shadow-popover)]"
-          >
-            <PanoramaIcon class="h-3.5 w-4 shrink-0 text-[var(--accent-primary)]" />
-            <span class="truncate font-semibold text-[var(--text-primary)]">优化搜索框请求</span>
-            <span class="shrink-0 text-[var(--text-muted)]">9 个分支</span>
-          </div>
-          <span
-            class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-          >
-            <X :size="13" />
-          </span>
-        </div>
-
-        <div class="overflow-x-auto pb-1">
-          <div class="panorama-tree">
-            <div class="panorama-col">
-              <div class="panorama-node ancestor" style="top: 66px">
-                <span class="truncate">优化搜索框请求</span>
-              </div>
-            </div>
-
-            <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
-              <path
-                d="M0 82 C18 82 18 38 36 38"
-                stroke="var(--accent-primary)"
-                stroke-width="1.8"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                d="M0 82 C18 82 18 104 36 104"
-                stroke="var(--border-strong)"
-                stroke-width="1.4"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                d="M0 82 C18 82 18 148 36 148"
-                stroke="var(--border-strong)"
-                stroke-width="1.4"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-              />
-            </svg>
-
-            <div class="panorama-col">
-              <div class="panorama-node ancestor" style="top: 22px">
-                <span class="truncate">防抖与节流</span>
-              </div>
-              <div class="panorama-node" style="top: 88px">
-                <span class="truncate">选择等待时间</span>
-              </div>
-              <div class="panorama-node" style="top: 132px">
-                <span class="truncate">请求竞态处理</span>
-                <span class="panorama-count">+2</span>
-              </div>
-            </div>
-
-            <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
-              <path
-                d="M0 38 C18 38 18 16 36 16"
-                stroke="var(--accent-primary)"
-                stroke-width="1.8"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                d="M0 38 C18 38 18 60 36 60"
-                stroke="var(--border-strong)"
-                stroke-width="1.4"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-              />
-              <path
-                d="M0 104 C18 104 18 104 36 104"
-                stroke="var(--border-strong)"
-                stroke-width="1.4"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-              />
-            </svg>
-
-            <div class="panorama-col">
-              <div class="panorama-node active" style="top: 0px">
-                <span class="truncate">拼音组词处理</span>
-              </div>
-              <div class="panorama-node" style="top: 44px">
-                <span class="truncate">鼠标粘贴触发</span>
-              </div>
-              <div class="panorama-node" style="top: 88px">
-                <span class="truncate">回车立即搜索</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </article>
-
-    <!-- 7. 平铺与树形排列 -->
-    <article
-      id="feature-tabs"
-      class="showcase-row"
-      aria-labelledby="feature-tabs-title"
-    >
-      <div class="showcase-copy">
-        <p class="eyebrow">
-          <ListTree :size="15" aria-hidden="true" />
-          会话选项卡组织
-        </p>
-        <h3 id="feature-tabs-title" class="text-2xl font-semibold tracking-tight text-white">
+      <div id="feature-tabs" class="branch-view">
+        <h4 class="text-xl font-semibold tracking-tight text-white">
           平铺找最近，树形看脉络，一键随时切换
-        </h3>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          左侧栏会话同时支持「平铺」与「树形」两种排列（默认平铺）；切换只改变列表呈现，不打断当前对话、阅读位置或输入草稿。
-        </p>
-        <ul class="mt-5 space-y-3 text-sm leading-relaxed text-zinc-300">
-          <li>
-            <strong class="font-medium text-white">平铺列表直达最新分支：</strong>
-            根会话与任意深度的子分支各自对齐占一行，按最近使用从新到旧排序，不必逐层展开就能直接点进深层分支。
-          </li>
-          <li>
-            <strong class="font-medium text-white">树形排列还原父子层级：</strong>
-            在根会话下逐级缩进展示所有后代分支与展开状态，适合回看问题是如何一步步发散出来的。
-          </li>
-          <li>
-            <strong class="font-medium text-white">按设备记忆、数据互通：</strong>
-            宽屏顶栏一键切换（按账号与设备分别保存偏好），两种视图共用同一份对话，建分支、移树和删除仍按原归属处理。
-          </li>
-        </ul>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'tabs')">
+        </h4>
+        <div class="showcase-panel tabs-stage" aria-hidden="true">
+          <div class="tabs-column">
+            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium">
+              <ListTree :size="14" class="text-[var(--accent-primary)]" />
+              树形排列
+            </div>
+            <div
+              v-for="tab in tabExamples"
+              :key="tab.title"
+              class="tab-row"
+              :class="{ active: tab.active }"
+              :style="{ '--depth': tab.depth }"
+            >
+              <ChevronDown v-if="tab.expanded" :size="12" />
+              <ChevronRight v-else-if="tab.expanded === false" :size="12" />
+              <span v-else class="tab-dot" />
+              <span class="truncate">{{ tab.title }}</span>
+            </div>
+          </div>
+
+          <div class="tabs-column">
+            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium">
+              <List :size="14" />
+              平铺列表
+            </div>
+            <div
+              v-for="tab in recentTabs"
+              :key="tab.title"
+              class="tab-row"
+              :class="{ active: tab.active }"
+            >
+              <span class="min-w-0 flex-1 truncate">{{ tab.title }}</span>
+              <span class="font-mono text-[10px] text-[var(--text-muted)]">{{ tab.time }}</span>
+            </div>
+          </div>
+        </div>
+        <a href="#preview" class="try-link" @click="$emit('tryFeature', 'tabs')">
           在预览中切换树形排列
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
-      </div>
-
-      <div class="showcase-panel tabs-stage" aria-hidden="true">
-        <div class="tabs-compare">
-          <div class="tabs-column">
-            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
-              <ListTree :size="14" class="text-[var(--accent-primary)]" />
-              <span>树形排列</span>
-            </div>
-            <div class="tab-row">
-              <ChevronDown :size="12" class="shrink-0 text-[var(--text-muted)]" />
-              <span class="truncate">优化搜索框请求</span>
-            </div>
-            <div class="tab-row tab-indent-1 text-[var(--text-secondary)]">
-              <ChevronDown :size="12" class="shrink-0 text-[var(--text-muted)]" />
-              <span class="truncate">防抖与节流</span>
-            </div>
-            <div class="tab-row active tab-indent-2">
-              <span class="tab-dot active" />
-              <span class="truncate">拼音组词处理</span>
-            </div>
-            <div class="tab-row tab-indent-2 text-[var(--text-secondary)]">
-              <span class="tab-dot" />
-              <span class="truncate">鼠标粘贴触发</span>
-            </div>
-            <div class="tab-row tab-indent-1 text-[var(--text-secondary)]">
-              <ChevronDown :size="12" class="shrink-0 text-[var(--text-muted)]" />
-              <span class="truncate">选择等待时间</span>
-            </div>
-            <div class="tab-row tab-indent-2 text-[var(--text-secondary)]">
-              <span class="tab-dot" />
-              <span class="truncate">回车立即搜索</span>
-            </div>
-            <div class="tab-row tab-indent-1 text-[var(--text-secondary)]">
-              <ChevronRight :size="12" class="shrink-0 text-[var(--text-muted)]" />
-              <span class="truncate">请求竞态处理</span>
-            </div>
-            <div class="tab-row mt-0.5 text-[var(--text-secondary)]">
-              <span class="w-[12px] shrink-0" />
-              <span class="truncate">搜索框测试清单</span>
-            </div>
-          </div>
-
-          <div class="tabs-column">
-            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
-              <List :size="14" class="text-[var(--text-secondary)]" />
-              <span>平铺列表</span>
-              <span class="ml-auto rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                默认
-              </span>
-            </div>
-            <div class="tab-row active">
-              <span class="min-w-0 flex-1 truncate">拼音组词处理</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:52</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">回车立即搜索</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:46</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">搜索框测试清单</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:40</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">鼠标粘贴触发</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:32</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">选择等待时间</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:24</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">请求竞态处理</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:18</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">防抖与节流</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:12</span>
-            </div>
-            <div class="tab-row text-[var(--text-secondary)]">
-              <span class="min-w-0 flex-1 truncate">优化搜索框请求</span>
-              <span class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">09:00</span>
-            </div>
-          </div>
-        </div>
       </div>
     </article>
   </div>
@@ -1084,21 +964,27 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   padding: 0.875rem 0.875rem 0.75rem;
   box-shadow: var(--shadow-composer);
 }
-.voice-meta {
-  border-radius: 10px;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  background: rgb(255 255 255 / 0.03);
-  padding: 0.625rem 0.375rem;
-  line-height: 1.5;
+.branches {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 2rem;
+}
+.branch-view {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1.25rem;
 }
 .panorama-stage {
-  padding: 1.25rem;
+  display: grid;
+  align-content: center;
+  flex: 1;
+  padding: 1rem;
 }
 .panorama-tree {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr);
   align-items: start;
-  min-width: 390px;
   padding-block: 0.25rem;
 }
 .panorama-col {
@@ -1146,8 +1032,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 .tabs-stage {
   padding: 1rem;
   background: var(--bg-canvas);
-}
-.tabs-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
@@ -1166,17 +1050,12 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   gap: 0.35rem;
   border-radius: 7px;
   padding-right: 0.45rem;
-  padding-left: 0.4rem;
+  padding-left: calc(0.4rem + var(--depth, 0) * 0.9rem);
   font-size: 0.72rem;
-  color: var(--text-primary);
-}
-.tab-indent-1 {
-  padding-left: 1.15rem;
-}
-.tab-indent-2 {
-  padding-left: 2.15rem;
+  color: var(--text-secondary);
 }
 .tab-row.active {
+  color: var(--text-primary);
   background: var(--accent-primary-soft);
   font-weight: 500;
 }
@@ -1187,7 +1066,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-muted) 65%, transparent);
 }
-.tab-dot.active {
+.active .tab-dot {
   background: var(--accent-primary);
 }
 @media (max-width: 860px) {
@@ -1200,8 +1079,27 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   }
 }
 @media (max-width: 480px) {
-  .editor-grid,
-  .tabs-compare {
+  .panorama-stage,
+  .tabs-stage {
+    padding: 0.5rem;
+  }
+  .panorama-tree {
+    grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
+  }
+  .panorama-node {
+    padding: 0 0.25rem;
+  }
+  .tabs-stage {
+    gap: 0.5rem;
+  }
+  .tabs-column {
+    padding: 0.5rem 0.25rem;
+  }
+  .tab-row {
+    gap: 0.25rem;
+    padding-left: calc(0.25rem + var(--depth, 0) * 0.65rem);
+  }
+  .editor-grid {
     grid-template-columns: 1fr;
   }
   .tree-pane {

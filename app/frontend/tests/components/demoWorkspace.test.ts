@@ -236,7 +236,19 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
   try {
     expect(normal.text()).toContain('登录 / 注册');
     expect(normal.text()).toContain('不止聊天');
-    expect(normal.text()).toContain('部署机开发项目');
+    const menu = normal.get('#harnesses figure');
+    expect(menu.findAll('li').map((item) => item.text())).toEqual([
+      'Codex',
+      'OpenCode',
+      'Antigravity',
+      'DeepSeek Harness',
+    ]);
+    expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
+    expect(menu.text()).toContain('详尽');
+    const users = normal.get('#feature-users');
+    expect(users.text()).toContain('管理员');
+    expect(users.text()).toContain('普通用户');
+    expect(users.text()).not.toContain('体验');
     expect(normal.text()).toContain('在本机目录中工作');
     expect(normal.get('#feature-directory').text()).not.toContain('执行详情');
     expect(normal.get('#feature-run-details').text()).toContain('执行详情');
@@ -247,10 +259,11 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'feature-voice',
       'feature-directory',
       'feature-run-details',
-      'feature-panorama',
-      'feature-tabs',
+      'feature-git',
+      'feature-users',
+      'feature-branches',
     ]);
-    expect(normal.get('#feature-panorama').text()).toContain('分支全景图');
+    expect(normal.get('#feature-branches').text()).toContain('分支全景图');
     expect(normal.get('#feature-tabs').text()).toContain('平铺列表');
     expect(normal.get('#feature-tabs').text()).toContain('树形排列');
     expect(normal.text()).toContain('文件系统 / 文本编辑器');
@@ -293,6 +306,10 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     await normal.get('#feature-terminal a[href="#preview"]').trigger('click');
     await flushPromises();
     expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('pnpm test search');
+
+    await normal.get('#feature-git a[href="#preview"]').trigger('click');
+    await flushPromises();
+    expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('当前工作树');
 
     await normal.get('#feature-voice a[href="#preview"]').trigger('click');
     await flushPromises();

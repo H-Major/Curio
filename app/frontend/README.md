@@ -39,6 +39,8 @@ Mock 模式内置丰富演示与验证场景：
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，切换网页端与移动端预览。[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
+[提问选项图示](src/components/intro/HarnessShowcase.vue)静态展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)。
+
 网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。点击右上角「登录 / 注册」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
 
 [页面壳](src/App.vue)只经 [auth Store](src/stores/auth.ts) 请求 `GET /api/v1/auth/session`，不从旧设置、项目或其他业务接口取得身份。网络失败时手动重试。身份未确认前不挂载[工作区](src/Workspace.vue)，不读取偏好、启动 WebSocket、订阅版本通知或加载私人数据。
