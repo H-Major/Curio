@@ -148,7 +148,7 @@ defineExpose({
   <div
     :inert="settingsOpen || mobileDrawerOpen || undefined"
     :style="{ '--sidebar-duration': isCollapsed ? `${exitDuration}ms` : '180ms' }"
-    class="flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    class="workspace-shell flex h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
   >
     <!-- 桌面左侧栏 (>= 960px) -->
     <!-- 滑入时整个目标区域均可接住鼠标，滑回时只保留仍可见的部分。 -->

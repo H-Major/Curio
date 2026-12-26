@@ -21,13 +21,13 @@ function onPress(event: PointerEvent) {
 
 <template>
   <!-- 发送前后保留同一份输入区，避免打断焦点和输入法。 -->
-  <!-- 窄屏从底部开始排版，键盘压缩高度时优先露出输入区，标题仍可滚动查看。 -->
+  <!-- 窄屏从底部开始排版，键盘压缩高度时优先露出输入区。 -->
   <div
     :data-testid="centered ? 'first-question-layout' : undefined"
     :data-sidebar-swipe="centered ? '' : undefined"
     :class="
       centered
-        ? 'flex h-full min-h-0 flex-1 flex-col-reverse overflow-y-auto min-[960px]:flex-col min-[960px]:justify-center-safe min-[960px]:pb-[12dvh]'
+        ? 'first-question-layout flex h-full min-h-0 flex-1 flex-col-reverse overflow-y-auto min-[960px]:flex-col min-[960px]:justify-center-safe min-[960px]:pb-[12dvh]'
         : 'contents'
     "
     @pointerdown.self="onPress"
@@ -64,7 +64,7 @@ function onPress(event: PointerEvent) {
 </template>
 
 <style scoped>
-/* 首问留白只需纵向滚动。触摸开始前就把水平方向留给侧栏。 */
+/* 把水平方向留给侧栏，保留引文、输入区的原生纵滚和双指缩放。 */
 [data-sidebar-swipe] {
   overflow-x: hidden;
   touch-action: pan-y pinch-zoom;

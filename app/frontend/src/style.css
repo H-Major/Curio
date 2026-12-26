@@ -583,6 +583,27 @@
   }
 }
 
+/* 横屏平板也可能使用宽屏布局。只锁工作区所在的页面，介绍页也复用了首问布局。 */
+@media (width < 960px), (any-pointer: coarse) {
+  html:has(.workspace-shell),
+  body:has(.workspace-shell),
+  .workspace-shell .first-question-layout {
+    overflow: hidden;
+    overscroll-behavior-y: none;
+  }
+
+  .workspace-shell [data-message-scroll] {
+    overscroll-behavior-y: none;
+  }
+}
+
+/* 横屏键盘上方空间很小时，给首问的模型信息和操作行留出位置。 */
+@media (width < 960px) and (height < 340px) {
+  .workspace-shell .first-question-layout {
+    --composer-text-limit: 2lh;
+  }
+}
+
 .composer-spacing {
   padding-bottom: 1rem;
 }

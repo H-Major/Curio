@@ -55,7 +55,7 @@ defineExpose({ el: computed(() => input.value?.el), focus: () => input.value?.fo
   grid-area: 1 / 2;
   min-width: 0;
   min-height: 1lh;
-  max-height: clamp(1lh, 36dvh, 6lh);
+  max-height: clamp(1lh, 36dvh, var(--composer-text-limit, 6lh));
   overflow: hidden;
 }
 
