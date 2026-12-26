@@ -198,9 +198,16 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
     const editor = rightSidebar.get('textarea[aria-label="编辑 src/search.ts"]');
     await editor.setValue((editor.element as HTMLTextAreaElement).value + '\n// demo');
     expect(rightSidebar.find('[aria-label="有未保存编辑"]').exists()).toBe(true);
-    await rightSidebar.findAll('button').find((b) => b.text().trim() === '保存')!.trigger('click');
+    expect(rightSidebar.find('[aria-label="查看源码"]').exists()).toBe(false);
+    await rightSidebar.get('button[aria-label="保存"]').trigger('click');
     expect(rightSidebar.find('[aria-label="有未保存编辑"]').exists()).toBe(false);
     expect(rightSidebar.text()).toContain('已保存（预览）');
+    await rightSidebar.findAll('button').find((b) => b.text().trim() === 'README.md')!.trigger('click');
+    await vi.dynamicImportSettled();
+    await rightSidebar.get('input[type=checkbox]').setValue(false);
+    expect(rightSidebar.find('[aria-label="有未保存编辑"]').exists()).toBe(true);
+    await rightSidebar.get('button[aria-label="保存"]').trigger('click');
+    expect(rightSidebar.find('[aria-label="有未保存编辑"]').exists()).toBe(false);
 
     // 终端预览支持运行模拟命令、快捷按键与后台命令
     await rightSidebar.findAll('[role="tab"]').find((t) => t.text().includes('终端'))!.trigger('click');

@@ -21,11 +21,14 @@ import {
   type MarkdownThemeId,
 } from '@/lib/markdownTheme';
 import { parseAttachmentCitationHref } from './attachmentRules';
+import { indexMarkdownTasks } from './markdownTasks';
 
 export interface RenderMarkdownOptions {
   theme?: 'light' | 'dark';
   markdownTheme?: MarkdownThemeId;
   streaming?: boolean;
+  /** 工作目录文件只允许外部链接，任务位置留给预览组件挂载复选框。 */
+  filePreview?: boolean;
   maxCodeBlocks?: number;
   maxMathBlocks?: number;
   maxMermaidBlocks?: number;
@@ -113,6 +116,11 @@ function createMarkdownParser(): MarkdownIt {
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const href = token.attrGet('href') ?? '';
+    if (env.filePreview && !/^(?:https?:\/\/|mailto:)/i.test(href)) {
+      // 工作目录相对路径、会话附件和路由片段不能当成应用内地址打开。
+      token.attrs = token.attrs?.filter(([name]) => name !== 'href') ?? null;
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    }
     if (href.startsWith('outputs/')) {
       token.attrSet('href', '#ct-output/' + href.slice(8));
       return defaultLinkOpen(tokens, idx, options, env, self);
@@ -985,6 +993,19 @@ function replaceBlockToken(html: string, token: string, replacement: string, isB
   return html.replace(token, () => replacement);
 }
 
+function renderBase(source: string, streaming: boolean, filePreview = false) {
+  const tasks = filePreview ? indexMarkdownTasks(mdParser, source) : undefined;
+  const { preprocessed, blocks } = extractSpecialBlocks(tasks?.text ?? source, streaming);
+  const env = { filePreview };
+  if (!tasks) return { html: mdParser.render(preprocessed, env), blocks };
+
+  const tokens = mdParser.parse(preprocessed, env);
+  tasks.apply(tokens);
+  // A list inside display math belongs to the formula, not to the task list.
+  for (const block of blocks) block.raw = tasks.restore(block.raw);
+  return { html: tasks.restore(mdParser.renderer.render(tokens, mdParser.options, env)), blocks };
+}
+
 /**
  * 同步渲染：立即完成 markdown-it + KaTeX + DOMPurify，代码块/Mermaid 先呈现源码占位（极速无卡顿）
  */
@@ -997,8 +1018,8 @@ export function renderMarkdownSync(
   const maxMath = options.maxMathBlocks ?? DEFAULT_MAX_MATH_BLOCKS;
   const maxMermaid = options.maxMermaidBlocks ?? DEFAULT_MAX_MERMAID_BLOCKS;
 
-  const { preprocessed, blocks } = extractSpecialBlocks(rawMarkdown, streaming);
-  let html = mdParser.render(preprocessed);
+  const base = renderBase(rawMarkdown, streaming, options.filePreview);
+  let html = base.html;
 
   let codeCount = 0;
   let mathCount = 0;
@@ -1006,7 +1027,7 @@ export function renderMarkdownSync(
   let fallbackCount = 0;
   let hasAsyncBlocks = false;
 
-  for (const block of blocks) {
+  for (const block of base.blocks) {
     if (block.kind === 'math-block' || block.kind === 'math-inline') {
       mathCount += 1;
       const isDisplay = block.kind === 'math-block';
@@ -1082,15 +1103,15 @@ export async function renderMarkdownAsync(
   const maxMath = options.maxMathBlocks ?? DEFAULT_MAX_MATH_BLOCKS;
   const maxMermaid = options.maxMermaidBlocks ?? DEFAULT_MAX_MERMAID_BLOCKS;
 
-  const { preprocessed, blocks } = extractSpecialBlocks(rawMarkdown, streaming);
-  let html = mdParser.render(preprocessed);
+  const base = renderBase(rawMarkdown, streaming, options.filePreview);
+  let html = base.html;
 
   let codeCount = 0;
   let mathCount = 0;
   let mermaidCount = 0;
   let fallbackCount = 0;
 
-  for (const block of blocks) {
+  for (const block of base.blocks) {
     if (block.kind === 'math-block' || block.kind === 'math-inline') {
       mathCount += 1;
       const isDisplay = block.kind === 'math-block';

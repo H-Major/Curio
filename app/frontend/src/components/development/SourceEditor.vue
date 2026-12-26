@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue';
-import { ChevronLeft, FileCode2, Save, RefreshCw } from 'lucide-vue-next';
+import { ChevronRight, FileCode2, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSourceEditor } from '@/composables/useSourceDrafts';
@@ -16,6 +16,8 @@ import { files, problem, type GitTreeStatus, type Source } from '@/lib/developme
 import { ApiError } from '@/lib/errorMessages';
 import type { Project } from '@/types/api';
 import Button from '@/components/ui/Button.vue';
+import { useSettingsStore } from '@/stores/settings';
+import FileDocument from './FileDocument.vue';
 import FileTree from './FileTree.vue';
 
 const FILE_TREE_DEFAULT = 192;
@@ -26,6 +28,7 @@ const EDITOR_MIN = 200;
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ dirty: [dirty: boolean] }>();
 const { isMobile } = useSidebarLayout();
+const settings = useSettingsStore();
 const rightSidebar = useRightSidebar();
 const device = useDevicePreferences();
 const rootEl = ref<HTMLElement>();
@@ -230,9 +233,29 @@ function reconcile(load: boolean) {
               >项目文件
               <PulseDots v-if="reading" />
             </span>
-            <Button variant="ghost" size="iconSm" title="刷新文件树" @click="refreshTree"
-              ><RefreshCw :size="14"
-            /></Button>
+            <div class="flex items-center">
+              <Button
+                variant="ghost"
+                size="iconSm"
+                class="size-9 rounded-full"
+                title="刷新文件树"
+                aria-label="刷新文件树"
+                @click="refreshTree"
+              >
+                <RefreshCw :size="17" :stroke-width="1.75" aria-hidden="true" />
+              </Button>
+              <Button
+                v-if="source"
+                variant="ghost"
+                size="iconSm"
+                class="size-9 rounded-full @xl:hidden"
+                title="返回编辑器"
+                aria-label="返回编辑器"
+                @click="showingTree = false"
+              >
+                <ChevronRight :size="20" :stroke-width="1.75" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
           <FileTree
             :version="version"
@@ -242,37 +265,25 @@ function reconcile(load: boolean) {
             :git-tree="gitTree"
             @select="open"
           />
-          <Button
-            v-if="source"
-            size="sm"
-            variant="outline"
-            class="mt-3 @xl:hidden"
-            @click="showingTree = false"
-            >返回编辑器</Button
-          >
         </div>
       </div>
       <div :class="{ '@max-xl:hidden': showingTree }" class="flex min-w-0 flex-1 flex-col">
-        <template v-if="source">
-          <div class="mb-2 flex items-center gap-2">
-            <button class="@xl:hidden" aria-label="文件树" @click="showingTree = true">
-              <ChevronLeft :size="18" />
-            </button>
-            <span class="flex-1 truncate font-mono text-xs" :title="path"
-              >{{ dirty ? '● ' : '' }}{{ path }}</span
-            >
-            <Button
-              variant="ghost"
-              size="iconSm"
-              title="重新读取"
-              :disabled="busy"
-              @click="open(path)"
-              ><RefreshCw :size="14"
-            /></Button>
-            <Button size="sm" :disabled="!dirty || busy || !!conflict" @click="save"
-              ><PulseDots v-if="saving" /><Save v-else :size="14" />保存</Button
-            >
-          </div>
+        <FileDocument
+          v-if="source"
+          :key="path"
+          v-model="draft"
+          :path="path"
+          :dirty="dirty"
+          :busy="busy"
+          :saving="saving"
+          :conflict="!!conflict"
+          :theme="settings.resolvedTheme"
+          :markdown-theme="settings.localPrefs.markdownTheme"
+          @update:model-value="!saving && cancel()"
+          @back="showingTree = true"
+          @reload="open(path)"
+          @save="save"
+        >
           <div v-if="conflict" class="mb-2 text-xs">
             <p>磁盘上的最新内容</p>
             <pre
@@ -283,19 +294,7 @@ function reconcile(load: boolean) {
               >保留编辑，继续合并</Button
             >
           </div>
-          <textarea
-            v-model="draft"
-            :aria-label="path"
-            spellcheck="false"
-            autocorrect="off"
-            autocapitalize="off"
-            wrap="soft"
-            class="min-h-0 w-full flex-1 resize-none rounded-lg bg-[var(--bg-canvas)] p-3 font-mono text-base leading-6 outline-none focus:ring-1 focus:ring-[var(--accent-primary)] sm:text-sm"
-            @input="!saving && cancel()"
-            @keydown.ctrl.s.prevent="save"
-            @keydown.meta.s.prevent="save"
-          />
-        </template>
+        </FileDocument>
         <div
           v-else-if="reading"
           role="status"

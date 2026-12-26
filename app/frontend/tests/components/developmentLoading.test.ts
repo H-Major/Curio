@@ -224,6 +224,80 @@ it('DEV-12 preserves edits with soft wrapping on mobile and desktop while checki
   ).toEqual(['list', 'read', 'save', 'read', 'read']);
 });
 
+it('DEV-12 edits Markdown file tasks and source in one draft, saving explicitly with conflict checks', async ({
+  onTestFinished,
+}) => {
+  const markdown = await import('@/engine/markdown');
+  const render = markdown.renderMarkdownAsync;
+  let highlight!: (html: string) => void;
+  const upgrade = vi.spyOn(markdown, 'renderMarkdownAsync').mockImplementationOnce((raw, options) =>
+    render(raw, {
+      ...options,
+      codeHighlighter: () => new Promise<string>((resolve) => { highlight = resolve; }),
+    }),
+  );
+  onTestFinished(() => upgrade.mockRestore());
+  const original = '# 工作\r\n\r\n```js\r\n1\r\n```\r\n\r\n- [ ] 同名\r\n  - [ ] 同名\r\n';
+  const checked = original.replace('  - [ ]', '  - [x]');
+  const writes: { text: string; revision: string }[] = [];
+  development.mockImplementation(async (_kind, body) => {
+    if (body.action === 'list')
+      return { entries: [{ name: 'plan.MD', folder: false }], next_offset: null };
+    if (body.action === 'tree_status') return { repository: false };
+    if (body.action === 'read')
+      return writes.length ? { text: '磁盘内容', revision: 'r3' } : { text: original, revision: 'r1' };
+    if (body.action === 'save') {
+      writes.push({ text: body.text, revision: body.revision });
+      if (writes.length === 2) throw responseError(409, { code: 'SOURCE_CHANGED' });
+      return { revision: 'r2' };
+    }
+    throw new Error('unexpected ' + body.action);
+  });
+  const view = mount(SourceEditor, {
+    props: { project },
+    global: { plugins: [workspacePinia()] },
+  });
+  await flushPromises();
+  await view.get('button[title="plan.MD"]').trigger('click');
+  await flushPromises();
+  await vi.dynamicImportSettled();
+  expect(view.get('h1').text()).toBe('工作');
+  const save = view.get('button[aria-label="保存"]');
+  expect(save.attributes('disabled')).toBeDefined();
+  const boxes = () => view.findAll<HTMLInputElement>('input[type=checkbox]');
+  await boxes()[1].setValue(true);
+  expect(view.emitted('dirty')?.at(-1)).toEqual([true]);
+  highlight('<pre><code><span>1</span></code></pre>');
+  await flushPromises();
+  expect(view.get('pre code span').text()).toBe('1');
+  expect(boxes().map((box) => box.element.checked)).toEqual([false, true]);
+  const preview = view.get('[aria-label="Markdown 预览"]').element;
+  preview.scrollTop = 100;
+  await view.get('[aria-label="返回文件树"]').trigger('click');
+  await view.get('[aria-label="返回编辑器"]').trigger('click');
+  await view.get('[aria-label="查看源码"]').trigger('click');
+  expect(view.get('textarea').element.value).toBe(checked.replaceAll('\r\n', '\n'));
+  expect(writes).toHaveLength(0);
+  await save.trigger('click');
+  await flushPromises();
+  expect(writes).toEqual([{ text: checked, revision: 'r1' }]);
+  expect(save.attributes('disabled')).toBeDefined();
+  const edited = '# 修改\n\n- [X] 已完成';
+  await view.get('textarea').setValue(edited);
+  await view.get('[aria-label="查看 Markdown 预览"]').trigger('click');
+  await flushPromises();
+  expect(view.get('[aria-label="Markdown 预览"]').element.scrollTop).toBe(100);
+  expect(view.get('h1').text()).toBe('修改');
+  expect(boxes()[0].element.checked).toBe(true);
+  await boxes()[0].setValue(false);
+  await boxes()[0].trigger('keydown', { key: 's', metaKey: true });
+  await flushPromises();
+  expect(writes[1]).toEqual({ text: edited.replace('[X]', '[ ]'), revision: 'r2' });
+  expect(save.attributes('disabled')).toBeDefined();
+  expect(view.get('pre').text()).toBe('磁盘内容');
+  expect(boxes()[0].element.checked).toBe(false);
+});
+
 it('DEV-12 colors Git folders and files by status and stays neutral outside Git repositories', async () => {
   const index = buildGitTreeIndex(
     [

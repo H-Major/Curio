@@ -97,7 +97,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           在浏览器里直接改部署机代码
         </h3>
         <p class="mt-4 leading-relaxed text-zinc-300">
-          在文件树里按颜色找到改动，点开文件就能编辑。按 Ctrl/⌘ + S 直接保存到项目目录。
+          在文件树里按颜色找到改动，编辑源码或在 Markdown 预览里勾选任务。按 Ctrl/⌘ + S 保存到项目目录。
         </p>
         <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'files')">
           在预览中体验文件编辑器
@@ -162,11 +162,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             <div class="flex items-center gap-2 border-b border-[var(--border-default)] px-3 py-2 text-xs">
               <span class="truncate font-mono text-[var(--text-primary)]">● src/search.ts</span>
               <RefreshCw :size="12" class="ml-auto shrink-0 text-[var(--text-muted)]" />
-              <span
-                class="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 text-[11px] font-medium text-[var(--accent-primary-foreground)]"
-              >
-                <Save :size="11" />保存
-              </span>
+              <Save :size="13" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" />
             </div>
             <div class="code-body">
               <div v-for="line in editorLines" :key="line.n" class="code-line">

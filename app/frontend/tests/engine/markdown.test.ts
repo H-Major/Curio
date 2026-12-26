@@ -9,6 +9,45 @@ import {
 } from '@/engine';
 
 describe('markdown rendering engine & single-block fallback', () => {
+  it('maps only Markdown file tasks to original offsets across block extraction and highlighting', async () => {
+    const raw = [
+      '📋 [ ] 普通文本 `- [x] 示例`',
+      '',
+      '    - [ ] 缩进代码',
+      '',
+      '```md',
+      '- [ ] 示例',
+      '```',
+      '',
+      '$$',
+      'x = 1',
+      '$$',
+      '',
+      '- [ ] **示例**',
+      '  1. [X] 示例',
+      '',
+      '> + [x] 示例',
+      '',
+      '<input type="checkbox"> [文件](./file.md) [外链](https://example.org)',
+    ].join('\r\n');
+    const options = { filePreview: true, codeHighlighter: async () => '<pre>highlighted</pre>' };
+    for (const { html } of [renderMarkdownSync(raw, options), await renderMarkdownAsync(raw, options)]) {
+      const root = document.createElement('div');
+      root.innerHTML = html;
+      const items = Array.from(root.querySelectorAll('li[data-task-offset]'));
+      expect(items.map((item) => Number(item.getAttribute('data-task-offset')))).toEqual([
+        raw.indexOf('[ ] **') + 1,
+        raw.indexOf('[X]') + 1,
+        raw.lastIndexOf('[x]') + 1,
+      ]);
+      expect(items[0].querySelector('strong')?.textContent).toBe('示例');
+      expect(root.querySelector('input')).toBeNull();
+      expect(Array.from(root.querySelectorAll('a[href]'), (link) => link.getAttribute('href')))
+        .toEqual(['https://example.org']);
+    }
+    expect(renderMarkdownSync(raw).html).not.toContain('data-task-offset');
+  });
+
   it('disables raw HTML, blocks unsafe links and remote images, and keeps safe links isolated', () => {
     const md = [
       '正常文本 <script>alert("xss")</script> <img src="https://evil.test/x.png" onerror="alert(1)">',

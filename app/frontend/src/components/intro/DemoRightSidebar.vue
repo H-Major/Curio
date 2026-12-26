@@ -11,12 +11,11 @@ import {
   FolderTree,
   GitBranch,
   Plus,
-  RefreshCw,
-  Save,
   Square,
   Terminal,
   X,
 } from 'lucide-vue-next';
+import FileDocument from '../development/FileDocument.vue';
 import type { DemoFile } from './conversation';
 import DemoGitPanel from './DemoGitPanel.vue';
 
@@ -82,7 +81,9 @@ export async function runSearch(query: string) {
     code: `# search-ui
 
 输入防抖与请求竞态演示项目。
-可在下方编辑器直接修改并按 Ctrl/⌘ + S 保存（仅预览内存）。`,
+
+- [x] 忽略过期的搜索结果
+- [ ] 补充输入防抖测试`,
   },
 };
 const savedFiles = ref<Record<FileKey, string>>({
@@ -373,43 +374,20 @@ function stopCurrentTerminal() {
         <div
           class="overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]"
         >
-          <div class="flex items-center gap-1.5 border-b border-[var(--border-default)] px-2.5 py-1.5">
-            <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--text-primary)]">
-              {{ currentDirty ? '● ' : '' }}{{ initialFiles[selectedFile].path }}
-            </span>
-            <button
-              v-if="currentDirty"
-              type="button"
-              class="grid size-6 cursor-pointer place-items-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]"
-              title="还原示例内容"
-              aria-label="还原示例内容"
-              @click="resetCurrentFile"
-            >
-              <RefreshCw :size="12" />
-            </button>
-            <button
-              type="button"
-              class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 text-[11px] font-medium text-[var(--accent-primary-foreground)] disabled:cursor-default disabled:opacity-45"
-              :disabled="!currentDirty"
-              @click="saveCurrentFile"
-            >
-              <Save :size="11" />保存
-            </button>
-          </div>
-          <textarea
+          <FileDocument
+            :key="selectedFile"
             v-model="fileDrafts[selectedFile]"
-            :aria-label="`编辑 ${initialFiles[selectedFile].path}`"
-            spellcheck="false"
-            :wrap="mobile ? 'soft' : 'off'"
-            rows="9"
-            class="block w-full resize-y bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--text-primary)] outline-none focus:ring-1 focus:ring-[var(--accent-primary)] focus:ring-inset"
-            @input="savedNotice = ''"
-            @keydown.ctrl.s.prevent="saveCurrentFile"
-            @keydown.meta.s.prevent="saveCurrentFile"
+            demo
+            theme="dark"
+            :path="initialFiles[selectedFile].path"
+            :dirty="currentDirty"
+            @update:model-value="savedNotice = ''"
+            @reload="resetCurrentFile"
+            @save="saveCurrentFile"
           />
         </div>
         <p class="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]" role="status">
-          {{ savedNotice || '可直接编辑并按 Ctrl/⌘ + S 保存，仅在当前预览内存生效。' }}
+          {{ savedNotice || '可编辑源码或勾选 README.md 中的任务。保存只在当前预览中生效。' }}
         </p>
       </template>
 
