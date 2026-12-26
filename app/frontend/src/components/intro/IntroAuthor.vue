@@ -62,7 +62,7 @@ a:hover .profile {
   color: white;
 }
 .signature {
-  width: min(100%, 14.75rem);
+  width: min(100%, 15.75rem);
   padding: 1rem 1.25rem;
   border-radius: 1.25rem;
   border: 1px solid var(--brand-panel-border);
@@ -74,24 +74,22 @@ a:hover .profile {
 }
 .signature a {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto 1fr auto;
   grid-template-areas:
-    'role portrait'
-    'name portrait'
-    'profile portrait';
+    'portrait name role'
+    'portrait profile profile';
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.75rem;
 }
 .role {
   grid-area: role;
+  place-self: start end;
   color: var(--brand-hero-copy);
   font-size: 0.75rem;
   letter-spacing: 0.1em;
 }
 .signature img {
   grid-area: portrait;
-  align-self: start;
-  margin-top: 0.25rem;
 }
 .signature .name {
   grid-area: name;
@@ -126,10 +124,6 @@ a:hover .profile {
     padding: 0.75rem 1rem;
   }
   .signature a {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas:
-      'role role portrait'
-      'name profile portrait';
     column-gap: 0.625rem;
   }
   .signature .name {
@@ -138,7 +132,6 @@ a:hover .profile {
   .signature img {
     width: 44px;
     height: 44px;
-    margin-top: 0;
   }
   .signature p {
     padding-top: 0.5rem;
