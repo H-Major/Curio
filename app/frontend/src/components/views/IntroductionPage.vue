@@ -160,7 +160,12 @@ const questions = [
             aria-label="GitHub 项目（新窗口打开）"
             class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white max-[360px]:text-xs sm:gap-2"
           >
-            <Github :size="19" aria-hidden="true" />GitHub
+            <Github
+              :size="19"
+              class="shrink-0 rounded-full bg-white fill-current p-0.5 text-[var(--brand-action-text)]"
+              aria-hidden="true"
+            />
+            GitHub
           </a>
           <button
             v-if="demo"
