@@ -81,8 +81,8 @@ const tabExamples = [
   { title: '防抖与节流', depth: 1, time: '09:12', expanded: true },
   { title: '拼音组词', depth: 2, time: '09:52', active: true },
   { title: '鼠标粘贴', depth: 2, time: '09:32' },
-  { title: '等待时间', depth: 1, time: '09:24', expanded: true },
-  { title: '回车搜索', depth: 2, time: '09:46' },
+  { title: '等待时间', depth: 2, time: '09:24', expanded: true },
+  { title: '回车搜索', depth: 3, time: '09:46' },
   { title: '请求竞态', depth: 1, time: '09:18', expanded: false },
 ];
 const recentTabs = [...tabExamples].sort((a, b) => b.time.localeCompare(a.time));
