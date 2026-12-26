@@ -22,10 +22,7 @@ defineProps<{ signature?: boolean }>();
         <ArrowUpRight :size="14" aria-hidden="true" />
       </span>
     </a>
-    <p>
-      南京航空航天大学<span class="separator"> · </span
-      ><span class="college">计算机科学与技术学院</span>
-    </p>
+    <p>南京航空航天大学 · 计算机科学与技术学院</p>
   </address>
 </template>
 
@@ -62,8 +59,8 @@ a:hover .profile {
   color: white;
 }
 .signature {
-  width: min(100%, 15.75rem);
-  padding: 1rem 1.25rem;
+  width: min(100%, 18rem);
+  padding: 1rem;
   border-radius: 1.25rem;
   border: 1px solid var(--brand-panel-border);
   background: var(--brand-author-surface);
@@ -114,16 +111,13 @@ a:hover .profile {
   border-top: 1px solid var(--brand-panel-border);
 }
 @media (width >= 960px) {
-  .signature .college {
-    display: block;
-  }
-  .signature .separator {
-    display: none;
+  .signature p {
+    font-size: clamp(0.75rem, 1.2vw, 0.8125rem);
+    white-space: nowrap;
   }
 }
 @media (width < 960px) {
   .signature {
-    width: min(100%, 18rem);
     margin: 1.125rem auto 0;
     padding: 0.75rem 1rem;
   }
