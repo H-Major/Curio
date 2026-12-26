@@ -434,11 +434,11 @@ h1 {
   display: block;
   width: fit-content;
   margin: 0 auto 0.75rem;
-  padding-right: 0.065em;
+  padding-right: 0.02em;
   font-size: clamp(4rem, 6.5vw, 5.625rem);
   font-weight: 600;
   line-height: 1.1;
-  letter-spacing: -0.065em;
+  letter-spacing: -0.02em;
   background: var(--brand-highlight);
   background-clip: text;
   color: transparent;
@@ -540,10 +540,6 @@ footer {
   }
   .hero {
     padding-block: clamp(1rem, 3.4svh, 2rem) 1.5rem;
-  }
-  .wordmark {
-    padding-right: 0.02em;
-    letter-spacing: -0.02em;
   }
   .intro-copy {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);
