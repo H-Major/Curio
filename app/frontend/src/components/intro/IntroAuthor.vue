@@ -8,13 +8,13 @@ defineProps<{ signature?: boolean }>();
 
 <template>
   <address class="author" :class="{ signature }">
-    <span v-if="signature" class="role" aria-hidden="true">开发者</span>
     <a
       :href="authorProfile"
       target="_blank"
       rel="noopener noreferrer"
       :aria-label="`${signature ? '开发者' : '作者'} ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
     >
+      <span v-if="signature" class="role" aria-hidden="true">开发者</span>
       <img :src="avatar" width="52" height="52" alt="" />
       <span class="name">{{ author.name }}</span>
       <span class="profile">
@@ -49,19 +49,6 @@ a {
   font-size: 1.125rem;
   font-weight: 500;
 }
-.role {
-  position: absolute;
-  top: 0;
-  left: 0;
-  padding: 0.25rem 0.75rem 0.25rem 0.875rem;
-  border-top-left-radius: inherit;
-  border-bottom-right-radius: 0.75rem;
-  background: var(--brand-panel-border);
-  color: var(--brand-hero-copy);
-  font-size: 0.6875rem;
-  line-height: 1.4;
-  white-space: nowrap;
-}
 .profile {
   gap: 0.375rem;
   color: var(--brand-link);
@@ -75,35 +62,56 @@ a:hover .profile {
   color: white;
 }
 .signature {
-  position: relative;
-  border-radius: 1.375rem;
-  border: 1px solid var(--brand-device-border);
+  width: min(100%, 14.75rem);
+  padding: 1rem 1.25rem;
+  border-radius: 1.25rem;
+  border: 1px solid var(--brand-panel-border);
   background: var(--brand-author-surface);
   backdrop-filter: blur(12px);
+  text-align: left;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.signature a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'role portrait'
+    'name portrait'
+    'profile portrait';
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.role {
+  grid-area: role;
+  color: var(--brand-hero-copy);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+}
+.signature img {
+  grid-area: portrait;
+  align-self: start;
+  margin-top: 0.25rem;
+}
+.signature .name {
+  grid-area: name;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.signature .profile {
+  grid-area: profile;
+  font-size: 0.8125rem;
+}
+.signature .profile svg {
+  width: 14px;
+}
+.signature p {
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--brand-panel-border);
 }
 @media (width >= 960px) {
-  .signature {
-    padding: 2.125rem 1.375rem 1.125rem;
-    text-align: left;
-    font-size: 0.8125rem;
-    line-height: 1.65;
-  }
-  .signature a {
-    display: grid;
-    grid-template-columns: 52px 1fr;
-    gap: 0 1rem;
-    margin-bottom: 0.875rem;
-  }
-  .signature img {
-    grid-row: span 2;
-  }
-  .signature .name {
-    font-size: 1.25rem;
-    line-height: 1.3;
-  }
-  .signature .profile {
-    font-size: 0.875rem;
-  }
   .signature .college {
     display: block;
   }
@@ -113,23 +121,27 @@ a:hover .profile {
 }
 @media (width < 960px) {
   .signature {
-    width: fit-content;
-    max-width: 100%;
+    width: min(100%, 18rem);
     margin: 1.125rem auto 0;
-    padding: 1.875rem min(5vw, 1.375rem) 0.75rem;
-    text-align: center;
-    font-size: clamp(0.75rem, 3.3vw, 0.875rem);
+    padding: 0.75rem 1rem;
   }
   .signature a {
-    gap: 0.55rem;
-    margin-bottom: 0.4rem;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'role role portrait'
+      'name profile portrait';
+    column-gap: 0.625rem;
   }
   .signature .name {
-    font-size: 1rem;
+    font-size: 1.1875rem;
   }
   .signature img {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
+    margin-top: 0;
+  }
+  .signature p {
+    padding-top: 0.5rem;
   }
 }
 </style>
