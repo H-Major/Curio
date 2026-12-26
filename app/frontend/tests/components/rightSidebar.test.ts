@@ -91,6 +91,8 @@ it('MOB-06 hides the toggle on a bound project home and while opening a session'
 it('shares the materials and directory shortcuts and keeps unsaved edits scoped to the binding', async () => {
   const { app, mock } = await workspace.open();
   const projects = useProjectStore();
+  const shortcut = '[title="打开开发工具"]';
+  expect(app.find(shortcut).exists()).toBe(false);
   await bindDirectory(projects.current!, '/workspace/sample');
   await flushPromises();
   const request = vi.spyOn(mock.api, 'development');
@@ -113,8 +115,8 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   expect(panel.get<HTMLSelectElement>('[aria-label="本地分支"]').element.value).toBe('main');
   expect(request).toHaveBeenCalledTimes(1);
   await app.get(collapse).trigger('click');
-  const path = '[title="打开开发工具"]';
-  await app.get(path).trigger('click');
+  expect(app.get(shortcut).text()).toBe(`${projects.current!.title}·sample`);
+  await app.get(shortcut).trigger('click');
   expect(app.get(selected).text()).toBe('文件系统');
   expect(body.find('[role="dialog"]').exists()).toBe(false);
   await vi.waitFor(() => expect(app.find('[title="sample.txt"]').exists()).toBe(true));
@@ -153,15 +155,16 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   await tools.get('[aria-label="关闭右侧栏"]').trigger('click');
   expect(projects.currentId).toBe('chats');
   await app.get('#branch-row-b-root').trigger('click');
-  await vi.waitFor(() => expect(app.find(path).exists()).toBe(true));
-  await app.get(path).trigger('click');
+  await vi.waitFor(() => expect(app.find(shortcut).exists()).toBe(true));
+  await app.get(shortcut).trigger('click');
   await vi.waitFor(() =>
     expect(app.get<HTMLTextAreaElement>(editor).element.value).toBe('unsaved'),
   );
   await bindDirectory(projects.current!, '/workspace/other');
   await flushPromises();
+  expect(app.get(shortcut).text()).toBe(`${projects.current!.title}·other`);
   expect(app.get(selected).text()).toBe('Git');
-  await app.get(path).trigger('click');
+  await app.get(shortcut).trigger('click');
   await vi.waitFor(() => expect(app.find('[title="sample.txt"]').exists()).toBe(true));
   expect(app.find(editor).exists()).toBe(false);
 });

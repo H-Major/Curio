@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { ArrowUp, FolderCode, Mic, Square, X } from 'lucide-vue-next';
+import { ArrowUp, Mic, Square, X } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import ComposerDirectoryButton from '@/components/workspace/ComposerDirectoryButton.vue';
 import ComposerOptionsMenu from '@/components/workspace/ComposerOptionsMenu.vue';
 import ComposerTools from '@/components/workspace/ComposerTools.vue';
 import RemainingRing from '@/components/workspace/RemainingRing.vue';
@@ -19,7 +20,7 @@ const props = withDefaults(
     contextRemaining: number;
     materialsCount?: number;
     voiceEnabled?: boolean;
-    workDir?: string;
+    project?: { title: string; workDir?: string };
     nextPrompt?: string;
   }>(),
   {
@@ -28,7 +29,7 @@ const props = withDefaults(
     previousHarness: undefined,
     materialsCount: undefined,
     voiceEnabled: true,
-    workDir: undefined,
+    project: undefined,
     nextPrompt: undefined,
   },
 );
@@ -129,16 +130,13 @@ const optionProps = computed(() => ({
 
 <template>
   <div class="mx-auto w-full max-w-[var(--reading-max-width)]">
-    <button
-      v-if="workDir"
-      type="button"
-      title="打开开发工具"
-      class="mb-1.5 flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+    <ComposerDirectoryButton
+      v-if="project?.workDir"
+      :project-title="project.title"
+      :path="project.workDir"
+      class="mb-1.5 cursor-pointer"
       @click="emit('openFiles')"
-    >
-      <FolderCode :size="15" class="shrink-0" aria-hidden="true" />
-      <span class="truncate">{{ workDir }}</span>
-    </button>
+    />
 
     <div class="composer-surface" :class="mobile ? 'is-mobile' : 'is-desktop'">
       <p

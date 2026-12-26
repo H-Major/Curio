@@ -700,7 +700,7 @@ function* tour() {
                   v-model:verbosity="verbosity"
                   :mobile="mobile"
                   :voice-enabled="voiceEnabled"
-                  :work-dir="currentProject?.workDir"
+                  :project="currentProject"
                   :materials-count="sessionFiles.length || undefined"
                   :context-remaining="item.contextRemaining"
                   :previous-harness="

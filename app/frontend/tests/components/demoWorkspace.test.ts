@@ -189,10 +189,11 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
       .findAll('button')
       .find((b) => b.text().includes('修复搜索框单测'))!
       .trigger('click');
-    expect(wrapper.text()).toContain('~/projects/search-ui');
+    const directory = wrapper.get('button[title="打开开发工具"]');
+    expect(directory.text()).toBe('search-ui·search-ui');
     const rightSidebar = wrapper.get('[aria-label="会话右侧栏"]');
     expect(rightSidebar.text()).toContain('feat/search-debounce');
-    await wrapper.get('button[title="打开开发工具"]').trigger('click');
+    await directory.trigger('click');
     expect(rightSidebar.text()).toContain('src/search.ts');
 
     // 文件系统预览支持编辑、未保存指示与本地保存，并可切换文件
