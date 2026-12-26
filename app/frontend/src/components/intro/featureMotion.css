@@ -1,0 +1,160 @@
+/* Reserve the same line boxes during playback and in the complete still frame. */
+.command,
+.dictation span {
+  display: inline-block;
+  vertical-align: bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .showcase-panel[data-playing] {
+    animation: fade-in 0.65s var(--ease-standard);
+  }
+  [data-playing] .code-line {
+    animation: show-step 0.32s calc(var(--step) * 0.12s) backwards;
+  }
+  [data-playing] .tree-item.active,
+  .directory-stage[data-playing] li:last-child {
+    animation: select-row 1.6s ease-out;
+  }
+  [data-playing] .command {
+    animation: type-command 7s steps(16) infinite;
+  }
+  [data-playing] .shell-output p ~ p {
+    animation: output 7s infinite backwards;
+  }
+  [data-playing] .shell-output p:nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  [data-playing] .shell-output p:nth-child(4) {
+    animation-delay: 0.28s;
+  }
+  [data-playing] .shell-output p:last-child {
+    animation-delay: 0.45s;
+  }
+
+  [data-playing] .dictation span {
+    animation: dictate 2s steps(13) 0.4s backwards;
+  }
+  [data-playing] .dictation span + span {
+    animation-delay: 2.4s;
+    animation-duration: 1.5s;
+    animation-timing-function: steps(9);
+  }
+  [data-playing] .waveform :deep([aria-hidden] > span) {
+    animation: volume 0.55s ease-in-out infinite alternate;
+  }
+  [data-playing] .waveform :deep(span:nth-child(2n)) {
+    animation-duration: 0.37s;
+  }
+  [data-playing] .waveform :deep(span:nth-child(3n)) {
+    animation-delay: -0.45s;
+  }
+  [data-playing] .waveform :deep(span:nth-child(5n)) {
+    animation-duration: 0.26s;
+  }
+
+  [data-playing] .directory-path,
+  [data-playing] .run-log > div,
+  [data-playing] .run-choice,
+  .users-stage[data-playing] li,
+  .git-stage[data-playing] :deep(.diff-line),
+  [data-playing] .panorama-col,
+  [data-playing] .tab-row {
+    animation: show-step 0.5s var(--ease-standard) calc(0.35s + var(--step, 0) * 0.22s) backwards;
+  }
+  [data-playing] .run-log > div:nth-child(2) {
+    --step: 1;
+  }
+  [data-playing] .run-log > div:nth-child(3) {
+    --step: 2;
+  }
+  [data-playing] .run-log > div:nth-child(4) {
+    --step: 4;
+  }
+  [data-playing] .directory-path {
+    --step: 5;
+  }
+  [data-playing] .run-choice {
+    --step: 7;
+  }
+
+  [data-playing] .panorama-tree path {
+    stroke-dasharray: 110;
+    animation: branch 0.65s 0.55s backwards;
+  }
+  [data-playing] .panorama-col:nth-child(3) {
+    --step: 3;
+  }
+  [data-playing] .panorama-tree svg:nth-child(4) path {
+    animation-delay: 1.2s;
+  }
+  [data-playing] .panorama-col:last-child {
+    --step: 6;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0.45;
+  }
+}
+@keyframes show-step {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes select-row {
+  0%,
+  30% {
+    background-color: transparent;
+  }
+  65% {
+    background-color: color-mix(in srgb, var(--accent-primary) 35%, transparent);
+  }
+}
+@keyframes type-command {
+  0%,
+  6% {
+    clip-path: inset(0 100% 0 0);
+  }
+  24%,
+  96% {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes output {
+  0%,
+  27%,
+  93%,
+  100% {
+    opacity: 0;
+  }
+  31%,
+  89% {
+    opacity: 1;
+  }
+}
+@keyframes volume {
+  from {
+    transform: scaleY(0.3);
+  }
+  to {
+    transform: scaleY(1.32);
+  }
+}
+@keyframes dictate {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes branch {
+  from {
+    stroke-dashoffset: 110;
+  }
+}

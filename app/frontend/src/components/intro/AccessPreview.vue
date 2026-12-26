@@ -9,7 +9,7 @@ const devices = [
 </script>
 
 <template>
-  <div class="screens mt-9">
+  <div class="screens mt-9" data-scene>
     <a
       v-for="device in devices"
       :key="device.label"
@@ -123,6 +123,26 @@ const devices = [
   transition:
     border-color 180ms,
     transform 180ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-playing] .seg-anchor,
+  [data-playing] .quote,
+  [data-playing] .line {
+    transform-origin: left;
+    animation: sync 0.6s var(--ease-standard) var(--delay, 0s) backwards;
+  }
+  .pane + .pane {
+    --delay: 0.55s;
+  }
+  .phone-body {
+    --delay: 1.15s;
+  }
+}
+@keyframes sync {
+  from {
+    transform: scaleX(0.15);
+    opacity: 0.25;
+  }
 }
 .group:hover .screen {
   transform: translateY(-2px);

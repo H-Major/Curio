@@ -36,7 +36,8 @@ import DemoGitPanel from './DemoGitPanel.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
-export type IntroFeature = 'directory' | 'files' | 'terminal' | 'git' | 'voice' | 'panorama' | 'tabs';
+export type IntroFeature =
+  'directory' | 'files' | 'terminal' | 'git' | 'voice' | 'panorama' | 'tabs';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const sampleDirectories = [
@@ -46,8 +47,8 @@ const sampleDirectories = [
 ];
 
 const sampleLevels = [
-  0.22, 0.36, 0.62, 0.45, 0.78, 0.55, 0.34, 0.72, 0.88, 0.5, 0.4, 0.66, 0.84, 0.52, 0.38, 0.74,
-  0.6, 0.42, 0.8, 0.48, 0.35, 0.65, 0.44, 0.28,
+  0.22, 0.36, 0.62, 0.45, 0.78, 0.55, 0.34, 0.72, 0.88, 0.5, 0.4, 0.66, 0.84, 0.52, 0.38, 0.74, 0.6,
+  0.42, 0.8, 0.48, 0.35, 0.65, 0.44, 0.28,
 ];
 
 const editorLines = [
@@ -81,31 +82,26 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 </script>
 
 <template>
-  <div class="showcase-list mt-12 space-y-16 sm:space-y-24">
+  <div class="showcase-list">
     <!-- 1. 文件系统 / 文本编辑器 -->
-    <article
-      id="feature-editor"
-      class="showcase-row"
-      aria-labelledby="feature-editor-title"
-    >
+    <article id="feature-editor" class="showcase-row" aria-labelledby="feature-editor-title">
       <div class="showcase-copy">
         <p class="eyebrow">
           <FolderTree :size="15" aria-hidden="true" />
           文件系统 / 文本编辑器
         </p>
-        <h3 id="feature-editor-title" class="text-2xl font-semibold tracking-tight text-white">
-          在浏览器里直接改部署机代码
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
-          在文件树里按颜色找到改动，编辑源码或在 Markdown 预览里勾选任务。按 Ctrl/⌘ + S 保存到项目目录。
+        <h3 id="feature-editor-title" class="feature-title">在浏览器里编辑代码</h3>
+        <p class="feature-description">
+          在文件树里按颜色找到改动，编辑源码或在 Markdown 预览里勾选任务。按 Ctrl/⌘ + S
+          保存到项目目录。
         </p>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'files')">
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'files')">
           在预览中体验文件编辑器
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
 
-      <div class="showcase-panel" aria-hidden="true">
+      <div data-scene class="showcase-panel" aria-hidden="true">
         <div class="panel-header">
           <ChevronsLeft :size="15" class="shrink-0 text-[var(--text-muted)]" />
           <div class="panel-tabs">
@@ -119,7 +115,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 
         <div class="editor-grid">
           <div class="tree-pane">
-            <div class="mb-2 flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)]">
+            <div
+              class="mb-2 flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)]"
+            >
               <span>项目文件</span>
               <RefreshCw :size="11" />
             </div>
@@ -159,13 +157,20 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           </div>
 
           <div class="editor-pane">
-            <div class="flex items-center gap-2 border-b border-[var(--border-default)] px-3 py-2 text-xs">
+            <div
+              class="flex items-center gap-2 border-b border-[var(--border-default)] px-3 py-2 text-xs"
+            >
               <span class="truncate font-mono text-[var(--text-primary)]">● src/search.ts</span>
               <RefreshCw :size="12" class="ml-auto shrink-0 text-[var(--text-muted)]" />
               <Save :size="13" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" />
             </div>
             <div class="code-body">
-              <div v-for="line in editorLines" :key="line.n" class="code-line">
+              <div
+                v-for="line in editorLines"
+                :key="line.n"
+                class="code-line"
+                :style="{ '--step': line.n }"
+              >
                 <span class="line-no">{{ line.n }}</span>
                 <span class="line-text">{{ line.text || ' ' }}</span>
               </div>
@@ -176,29 +181,23 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     </article>
 
     <!-- 2. 交互终端 -->
-    <article
-      id="feature-terminal"
-      class="showcase-row showcase-reverse"
-      aria-labelledby="feature-terminal-title"
-    >
+    <article id="feature-terminal" class="showcase-row" aria-labelledby="feature-terminal-title">
       <div class="showcase-copy">
         <p class="eyebrow">
           <Terminal :size="15" aria-hidden="true" />
           交互终端
         </p>
-        <h3 id="feature-terminal-title" class="text-2xl font-semibold tracking-tight text-white">
-          交互 Shell 与后台命令，断开也不中断
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
+        <h3 id="feature-terminal-title" class="feature-title">让长任务在后台运行</h3>
+        <p class="feature-description">
           开多个终端同时跑服务、做测试。长任务放到后台，换到手机也能接着看输出。
         </p>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'terminal')">
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'terminal')">
           在预览中体验终端
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
 
-      <div class="showcase-panel" aria-hidden="true">
+      <div data-scene class="showcase-panel" aria-hidden="true">
         <div class="panel-header">
           <div class="panel-tabs">
             <span class="panel-tab"><FolderTree :size="13" />文件系统</span>
@@ -236,14 +235,12 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           </p>
 
           <div
-            class="rounded-lg bg-[var(--terminal-background)] p-3 font-mono text-xs leading-relaxed text-[var(--terminal-foreground)]"
+            class="shell-output rounded-lg bg-[var(--terminal-background)] p-3 font-mono text-xs leading-relaxed text-[var(--terminal-foreground)]"
           >
-            <p class="text-[var(--text-muted)]">$ pnpm test search</p>
-            <p class="mt-1.5 text-[var(--status-success)]">
-              ✓ tests/search.test.ts (3 tests) 18ms
-            </p>
-            <p class="mt-1 text-[var(--text-muted)]">Test Files  1 passed (1)</p>
-            <p class="text-[var(--text-muted)]">Tests       3 passed (3)</p>
+            <p class="text-[var(--text-muted)]">$ <span class="command">pnpm test search</span></p>
+            <p class="mt-1.5 text-[var(--status-success)]">✓ tests/search.test.ts (3 tests) 18ms</p>
+            <p class="mt-1 text-[var(--text-muted)]">Test Files 1 passed (1)</p>
+            <p class="text-[var(--text-muted)]">Tests 3 passed (3)</p>
             <p class="mt-2 flex items-center gap-1.5">
               <span class="text-[var(--text-muted)]">$</span>
               <span class="inline-block h-3.5 w-2 bg-[var(--terminal-cursor)]" />
@@ -271,29 +268,23 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     </article>
 
     <!-- 3. 本地语音输入 -->
-    <article
-      id="feature-voice"
-      class="showcase-row"
-      aria-labelledby="feature-voice-title"
-    >
+    <article id="feature-voice" class="showcase-row" aria-labelledby="feature-voice-title">
       <div class="showcase-copy">
         <p class="eyebrow">
           <Mic :size="15" aria-hidden="true" />
           本地语音输入
         </p>
-        <h3 id="feature-voice-title" class="text-2xl font-semibold tracking-tight text-white">
-          按住说话、边说边预览
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
+        <h3 id="feature-voice-title" class="feature-title">一边说，一边看转写结果</h3>
+        <p class="feature-description">
           服务电脑用 CPU 本地转写，每次最长两分钟。松手后，文字会插入光标处，改好再发。
         </p>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'voice')">
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
           在预览中体验语音输入
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
 
-      <div class="showcase-panel voice-stage" aria-hidden="true">
+      <div data-scene class="showcase-panel voice-stage" aria-hidden="true">
         <div class="mb-3 flex justify-center">
           <span
             class="rounded-full border border-white/12 bg-white/6 px-3.5 py-1 text-xs text-zinc-300"
@@ -303,8 +294,8 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </div>
 
         <div class="voice-composer">
-          <p class="px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            帮我检查一下搜索框的防抖逻辑，按回车也要…
+          <p class="dictation px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+            <span>帮我检查搜索框的防抖逻辑，</span><span>按回车时直接搜索。</span>
           </p>
           <div class="flex items-center gap-2">
             <span
@@ -313,7 +304,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
               <X :size="20" :stroke-width="1.9" />
             </span>
             <VoiceInputStatus
-              class="min-w-0 flex-1"
+              class="waveform min-w-0 flex-1"
               phase="recording"
               :seconds="6"
               :levels="sampleLevels"
@@ -330,31 +321,27 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     </article>
 
     <!-- 4. 在本机目录中工作 -->
-    <article
-      id="feature-directory"
-      class="showcase-row showcase-reverse"
-      aria-labelledby="feature-directory-title"
-    >
+    <article id="feature-directory" class="showcase-row" aria-labelledby="feature-directory-title">
       <div class="showcase-copy">
         <p class="eyebrow">
           <FolderCode :size="15" aria-hidden="true" />
           在本机目录中工作
         </p>
-        <h3 id="feature-directory-title" class="text-2xl font-semibold tracking-tight text-white">
-          直接绑定部署机文件夹，无需上传或复制仓库
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
-          管理员为开发项目选好工作目录，Agent 就能直接修改里面的文件，沿用本机的开发环境。
+        <h3 id="feature-directory-title" class="feature-title">直接打开本机项目</h3>
+        <p class="feature-description">
+          管理员选好工作目录，Agent 就能使用本机的开发环境。无需上传或复制仓库。
         </p>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
 
-      <div class="showcase-panel directory-stage" aria-hidden="true">
+      <div data-scene class="showcase-panel directory-stage" aria-hidden="true">
         <div class="directory-card">
-          <div class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5">
+          <div
+            class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5"
+          >
             <div>
               <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
               <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
@@ -394,20 +381,22 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 <Folder
                   :size="14"
                   class="shrink-0"
-                  :class="dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'"
+                  :class="
+                    dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+                  "
                 />
                 <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
-                <Check
-                  v-if="dir.active"
-                  :size="13"
-                  class="shrink-0 text-[var(--accent-primary)]"
-                />
+                <Check v-if="dir.active" :size="13" class="shrink-0 text-[var(--accent-primary)]" />
               </li>
             </ul>
           </div>
 
-          <div class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]">
-            <span class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]">
+          <div
+            class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]"
+          >
+            <span
+              class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]"
+            >
               取消
             </span>
             <span
@@ -418,7 +407,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           </div>
         </div>
 
-        <div class="mt-2.5 flex items-center justify-center">
+        <div class="directory-path mt-2.5 flex items-center justify-center">
           <span
             class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
           >
@@ -440,22 +429,24 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           <SquareTerminal :size="15" :stroke-width="1.75" aria-hidden="true" />
           执行详情
         </p>
-        <h3 id="feature-run-details-title" class="text-2xl font-semibold tracking-tight text-white">
-          执行过程收在回答下方，随时展开与就地作答
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
+        <h3 id="feature-run-details-title" class="feature-title">随时查看 Agent 的执行过程</h3>
+        <p class="feature-description">
           展开「执行详情」查看改了哪些文件、跑了哪些命令。需要你做选择时，直接在回答下方点选。
         </p>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'directory')">
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
 
-      <div class="showcase-panel qa-stage" aria-hidden="true">
-        <div class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs">
+      <div data-scene class="showcase-panel qa-stage" aria-hidden="true">
+        <div
+          class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs"
+        >
           <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
-          <span class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]">
+          <span
+            class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-muted)]"
+          >
             <FolderCode :size="12" class="shrink-0" />
             search-ui
           </span>
@@ -470,7 +461,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           </p>
 
           <div class="mt-3 text-xs">
-            <div class="flex items-center gap-1.5 py-1 text-[var(--text-primary)]">
+            <div
+              class="flex flex-wrap items-center gap-1.5 py-1 text-[var(--text-primary)] max-[370px]:gap-1 max-[370px]:text-[11px]"
+            >
               <SquareTerminal
                 :size="15"
                 :stroke-width="1.75"
@@ -480,7 +473,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
               <span>已完成 4 步 · 修改 1 个文件</span>
               <span class="font-mono text-[11px] text-[var(--status-success)]">+8</span>
               <span class="font-mono text-[11px] text-[var(--status-danger)]">-2</span>
-              <span class="text-[11px] text-[var(--text-muted)]">· 4.2s</span>
+              <span
+                class="text-[11px] whitespace-nowrap text-[var(--text-muted)] max-[370px]:hidden"
+                >· 4.2s</span
+              >
               <ChevronDown
                 :size="14"
                 :stroke-width="1.75"
@@ -489,7 +485,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
               />
             </div>
             <div
-              class="mt-1 space-y-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
+              class="run-log mt-1 space-y-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
             >
               <div class="flex items-center justify-between text-[var(--text-muted)]">
                 <span>Codex · search-ui</span>
@@ -507,13 +503,17 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
               </div>
               <div class="rounded-md bg-[var(--bg-surface)] px-2 py-1.5 font-mono leading-relaxed">
                 <div class="text-[var(--text-primary)]">$ pnpm test search</div>
-                <div class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</div>
+                <div class="text-[var(--status-success)]">
+                  ✓ tests/search.test.ts (2 tests) 14ms
+                </div>
               </div>
             </div>
             <div
-              class="mt-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+              class="run-choice mt-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
             >
-              <p class="font-medium text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
+              <p class="font-medium text-[var(--text-primary)]">
+                是否同步补充按回车立即搜索的用例？
+              </p>
               <div class="mt-2 flex flex-wrap gap-2">
                 <span
                   class="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[var(--accent-primary-foreground)]"
@@ -539,21 +539,19 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     </article>
 
     <!-- 6. Git 工作树与差异 -->
-    <article id="feature-git" class="showcase-row showcase-reverse" aria-labelledby="feature-git-title">
+    <article id="feature-git" class="showcase-row" aria-labelledby="feature-git-title">
       <div class="showcase-copy">
         <p class="eyebrow"><GitBranch :size="15" aria-hidden="true" />Git</p>
-        <h3 id="feature-git-title" class="text-2xl font-semibold tracking-tight text-white">
-          Git 工作树与差异查看
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
+        <h3 id="feature-git-title" class="feature-title">切换工作树，逐行看差异</h3>
+        <p class="feature-description">
           为不同分支创建独立工作树，随时切换。点开改过的文件，逐行对比代码增删。
         </p>
-        <a href="#preview" class="try-link mt-6" @click="$emit('tryFeature', 'git')">
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'git')">
           在预览中查看 Git 差异
           <ArrowUpRight :size="15" aria-hidden="true" />
         </a>
       </div>
-      <div class="showcase-panel p-3 text-xs sm:p-5" aria-hidden="true">
+      <div data-scene class="showcase-panel git-stage p-3 text-xs sm:p-5" aria-hidden="true">
         <DemoGitPanel work-dir="~/projects/search-ui" />
       </div>
     </article>
@@ -562,14 +560,12 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     <article id="feature-users" class="showcase-row" aria-labelledby="feature-users-title">
       <div class="showcase-copy">
         <p class="eyebrow"><Users :size="15" aria-hidden="true" />用户管理</p>
-        <h3 id="feature-users-title" class="text-2xl font-semibold tracking-tight text-white">
-          多用户模式
-        </h3>
-        <p class="mt-4 leading-relaxed text-zinc-300">
+        <h3 id="feature-users-title" class="feature-title">多用户模式</h3>
+        <p class="feature-description">
           管理员生成邀请码，普通用户凭码注册。每个人都有独立的工作区、对话和模型连接。
         </p>
       </div>
-      <div class="showcase-panel p-4 text-sm sm:p-6" aria-hidden="true">
+      <div data-scene class="showcase-panel users-stage p-4 text-sm sm:p-6" aria-hidden="true">
         <div class="mb-4 flex items-center justify-between gap-2">
           <span class="flex items-center gap-2 font-semibold"><Users :size="17" />用户管理</span>
           <span
@@ -580,15 +576,18 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </div>
         <ul class="divide-y divide-[var(--border-default)] rounded-xl bg-[var(--bg-surface)] px-3">
           <li
-            v-for="user in [
+            v-for="(user, index) in [
               { name: '林悦', role: '管理员', icon: ShieldCheck },
               { name: '陈晓', role: '普通用户', icon: UserRound },
               { name: '周宁', role: '普通用户', icon: UserRound },
             ]"
             :key="user.name"
+            :style="{ '--step': index }"
             class="flex items-center gap-3 py-3"
           >
-            <span class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
+            <span
+              class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+            >
               <component :is="user.icon" :size="17" />
             </span>
             <span>
@@ -619,7 +618,11 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h4 class="text-xl font-semibold tracking-tight text-white">
           整棵分支树的脉络，一张图看全
         </h4>
-        <div class="showcase-panel panorama-stage curio-panorama-grid" aria-hidden="true">
+        <div
+          data-scene
+          class="showcase-panel panorama-stage curio-panorama-grid"
+          aria-hidden="true"
+        >
           <div class="mb-4 flex items-center justify-between gap-2">
             <div
               class="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs shadow-[var(--shadow-popover)]"
@@ -725,21 +728,19 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
 
       <div id="feature-tabs" class="branch-view">
-        <h4 class="text-xl font-semibold tracking-tight text-white">
-          平铺找最近，树形看脉络，一键随时切换
-        </h4>
-        <div class="showcase-panel tabs-stage" aria-hidden="true">
+        <h4 class="text-xl font-semibold tracking-tight text-white">在平铺和树形排列间切换</h4>
+        <div data-scene class="showcase-panel tabs-stage" aria-hidden="true">
           <div class="tabs-column">
             <div class="mb-2 flex items-center gap-1.5 text-xs font-medium">
               <ListTree :size="14" class="text-[var(--accent-primary)]" />
               树形排列
             </div>
             <div
-              v-for="tab in tabExamples"
+              v-for="(tab, index) in tabExamples"
               :key="tab.title"
               class="tab-row"
               :class="{ active: tab.active }"
-              :style="{ '--depth': tab.depth }"
+              :style="{ '--depth': tab.depth, '--step': index }"
             >
               <ChevronDown v-if="tab.expanded" :size="12" />
               <ChevronRight v-else-if="tab.expanded === false" :size="12" />
@@ -754,10 +755,11 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
               平铺列表
             </div>
             <div
-              v-for="tab in recentTabs"
+              v-for="(tab, index) in recentTabs"
               :key="tab.title"
               class="tab-row"
               :class="{ active: tab.active }"
+              :style="{ '--step': index }"
             >
               <span class="min-w-0 flex-1 truncate">{{ tab.title }}</span>
               <span class="font-mono text-[10px] text-[var(--text-muted)]">{{ tab.time }}</span>
@@ -773,31 +775,58 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   </div>
 </template>
 
+<style scoped src="./featureMotion.css"></style>
+
 <style scoped>
 .showcase-list {
-  width: min(1040px, 92%);
-  margin-inline: auto;
+  display: grid;
+  gap: clamp(1rem, 2vw, 2rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(1140px, 92%);
+  margin: clamp(2rem, 5vw, 4.5rem) auto 0;
 }
 .showcase-row {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2rem;
+  padding: clamp(1.25rem, 2.65vw, 2.5rem);
+  background: var(--brand-panel);
+  border: 1px solid var(--brand-panel-border);
+  border-radius: 20px;
+}
+.showcase-row > .showcase-panel {
+  margin-block: auto;
+}
+#feature-users,
+.branches {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.5rem, 4vw, 4rem);
+}
+#feature-users {
   align-items: center;
-  gap: clamp(2rem, 4.5vw, 4rem);
-}
-.showcase-reverse .showcase-copy {
-  order: 2;
-}
-.showcase-reverse .showcase-panel {
-  order: 1;
 }
 .eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  margin-bottom: 0.875rem;
+  margin-bottom: 0.75rem;
   font-size: 0.8125rem;
+  color: var(--brand-link);
+}
+.feature-title {
+  font-size: clamp(1.25rem, 1.85vw, 1.5rem);
+  line-height: 1.4;
   font-weight: 500;
-  color: var(--accent-primary);
+  letter-spacing: -0.02em;
+}
+.feature-description {
+  margin-top: 0.75rem;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+  color: var(--brand-note);
 }
 .try-link {
   display: inline-flex;
@@ -805,14 +834,15 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   gap: 0.25rem;
   font-size: 0.875rem;
   font-weight: 500;
-  color: white;
+  color: var(--brand-link);
 }
 .try-link:hover {
   text-decoration: underline;
 }
 .showcase-panel {
+  min-width: 0;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid var(--brand-preview-border);
   background: var(--bg-sidebar);
   box-shadow: var(--brand-preview-shadow);
@@ -848,7 +878,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 }
 .editor-grid {
   display: grid;
-  grid-template-columns: 152px minmax(0, 1fr);
+  grid-template-columns: 30% minmax(0, 1fr);
 }
 .tree-pane {
   padding: 0.625rem 0.375rem;
@@ -878,12 +908,12 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   line-height: 1.65;
-  overflow-x: auto;
 }
 .code-line {
   display: flex;
   gap: 0.75rem;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .line-no {
   width: 1.25rem;
@@ -961,9 +991,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   box-shadow: var(--shadow-composer);
 }
 .branches {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 2rem;
+  row-gap: 2rem;
 }
 .branch-view {
   display: flex;
@@ -1065,13 +1093,38 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 .active .tab-dot {
   background: var(--accent-primary);
 }
-@media (max-width: 860px) {
-  .showcase-row {
-    grid-template-columns: 1fr;
+@media (width < 960px) {
+  .showcase-list,
+  #feature-users,
+  .branches {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .showcase-reverse .showcase-copy,
-  .showcase-reverse .showcase-panel {
-    order: initial;
+  .showcase-list {
+    max-width: 660px;
+  }
+}
+@media (width < 600px) {
+  .showcase-row {
+    padding: 1.5rem 0.75rem 0.75rem;
+    gap: 1.5rem;
+  }
+  .showcase-copy,
+  .branches > .col-span-full {
+    padding-inline: 0.5rem;
+  }
+  .feature-description {
+    font-size: 0.875rem;
+  }
+  .branch-view {
+    padding-bottom: 1rem;
+  }
+  .branch-view h4 {
+    font-size: 1rem;
+  }
+  .panel-tab {
+    gap: 0.15rem;
+    padding-inline: 0.25rem;
+    font-size: 0.6875rem;
   }
 }
 @media (max-width: 480px) {

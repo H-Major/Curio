@@ -34,12 +34,16 @@
   --brand-footer-background: #ffffff04;
 }
 
-.brand-wave {
+.brand-wave,
+.overview {
   --brand-wave-blue: #5591ff;
   --brand-wave-cyan: #83e4ff;
   --brand-wave-indigo: #446aff;
   --brand-wave-lilac: #afa0ff;
   --brand-wave-violet: #985dff;
+}
+
+.brand-wave {
   --brand-wave-glow:
     radial-gradient(ellipse 39% 49% at 17% 37%, #446bff80, transparent),
     radial-gradient(ellipse 40% 43% at 88% 35%, #7739e8a8, transparent),
@@ -47,24 +51,42 @@
 }
 
 .overview {
-  --brand-highlight: linear-gradient(110deg, #b8f1ff, #92b5ff 50%, #c2a1ff);
+  --brand-sky:
+    radial-gradient(ellipse 63% 40% at 10% 52%, #145fab80, transparent),
+    radial-gradient(ellipse 60% 48% at 85% 43%, #34398c91, transparent),
+    linear-gradient(178deg, #060911, #0b1933 41%, #0c1324 70%, var(--brand-canvas) 95%);
+  --brand-aurora:
+    radial-gradient(ellipse 32% 26% at 18% 51%, #6dcfff8a, transparent),
+    radial-gradient(ellipse 54% 22% at 42% 56%, #3a83ffbb, transparent),
+    radial-gradient(ellipse 38% 30% at 87% 47%, #9279ff8a, transparent),
+    radial-gradient(ellipse 37% 36% at 77% 30%, #3658ca66, transparent);
+  --brand-haze: radial-gradient(ellipse 56% 100% at 50% 105%, #25437d66, transparent);
+  --brand-header: #151922bf;
+  --brand-header-shadow: 0 8px 28px #0002;
+  --brand-hero-copy: #ccd6ec;
+  --brand-note: #acadb6;
+  --brand-panel: #101013;
+  --brand-panel-border: #ffffff17;
+  --brand-highlight: linear-gradient(165deg, white 38%, #c4dcff 76%, #cccbff);
+  --brand-link: #a8cbff;
   --brand-action-text: #111;
   --brand-action-hover: #e4e4e7;
-  --brand-device-label: #aeafb9;
-  --brand-device-switch: #19191c;
-  --brand-device-border: #ffffff14;
-  --brand-device-selected: #39393e;
-  --brand-screen-border: #ffffff38;
-  --brand-screen-shadow:
-    0 24px 65px #0009,
-    0 0 0 5px #ffffff08;
+  --brand-device-label: #c1c9d9;
+  --brand-device-switch: #080c163d;
+  --brand-device-border: #ffffff12;
+  --brand-device-selected: #ffffff25;
+  --brand-toolbar: #101622dc;
+  --brand-window-light: #f8bf49;
+  --brand-window-lights: -19px 0 #ff655c, 19px 0 #39c959;
+  --brand-screen-border: #ffffff45;
+  --brand-screen-shadow: 0 28px 80px #02050b99, 0 0 0 6px #ffffff0f, 0 0 0 7px #ffffff21;
   --brand-phone-frame: #080809;
   --brand-phone-shadow:
     0 0 0 1px #aaa9a6,
     0 0 0 3px #514f50,
     0 20px 55px #000b;
   --brand-preview-shadow: 0 10px 32px #0007;
-  --brand-preview-border: #ffffff30;
+  --brand-preview-border: #ffffff20;
   --brand-preview-frame: #050505;
   --brand-preview-outline: #777;
 }

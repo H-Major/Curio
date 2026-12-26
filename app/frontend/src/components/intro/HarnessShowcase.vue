@@ -11,6 +11,7 @@ const model = current.models[0];
 
 <template>
   <figure
+    data-scene
     class="stage mt-7 rounded-2xl border border-[var(--brand-preview-border)] text-sm leading-normal text-[var(--text-primary)]"
     role="img"
     :aria-label="`提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型、思考强度和回答篇幅。`"
@@ -21,7 +22,7 @@ const model = current.models[0];
           <HarnessIcon :harness="current.icon_key" :size="17" />
           {{ current.display_name }}
           <MousePointer2
-            class="absolute top-1/2 left-[65%] fill-white stroke-black drop-shadow-md"
+            class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
             :size="23"
             :stroke-width="1.5"
           />
@@ -80,9 +81,7 @@ const model = current.models[0];
 
 <style scoped>
 .stage {
-  background:
-    radial-gradient(ellipse at 50% 100%, var(--accent-primary-soft), transparent 80%),
-    var(--bg-canvas);
+  background: var(--brand-haze), var(--brand-panel);
   padding: clamp(1rem, 5vw, 2.5rem) clamp(0.5rem, 3vw, 1.5rem);
 }
 .menus {
@@ -131,6 +130,32 @@ ul {
 }
 .segments {
   background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-playing] .pointer {
+    animation: point 1.25s var(--ease-standard) backwards;
+  }
+  [data-playing] .card + .card {
+    transform-origin: left bottom;
+    animation: menu 0.48s 0.64s var(--ease-standard) backwards;
+  }
+}
+@keyframes point {
+  from {
+    transform: translate(18px, 220px);
+  }
+  35% {
+    transform: translate(-12px, 90px);
+  }
+  64% {
+    transform: translate(0, 0) scale(0.85);
+  }
+}
+@keyframes menu {
+  from {
+    opacity: 0.4;
+    transform: scale(0.96) translateX(-10px);
+  }
 }
 @media (max-width: 540px) {
   .card {

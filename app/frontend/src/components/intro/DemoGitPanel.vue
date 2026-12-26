@@ -48,7 +48,8 @@ const diffLines = [
       <div
         v-for="(line, i) in diffLines"
         :key="i"
-        class="flex gap-2 px-2 py-0.5 whitespace-pre-wrap break-all"
+        :style="{ '--step': i }"
+        class="diff-line flex gap-2 px-2 py-0.5 whitespace-pre-wrap break-all"
         :class="{
           'bg-[var(--status-success-soft)] text-[var(--status-success)]': line.kind === 'add',
           'bg-[var(--status-danger-soft)] text-[var(--status-danger)]': line.kind === 'del',
