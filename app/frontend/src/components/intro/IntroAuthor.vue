@@ -59,7 +59,8 @@ a:hover .profile {
   color: white;
 }
 .signature {
-  width: min(100%, 18rem);
+  width: fit-content;
+  max-width: 100%;
   padding: 1rem;
   border-radius: 1.25rem;
   border: 1px solid var(--brand-panel-border);
