@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
-import { ArrowUp, ArrowUpRight, Github, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowUp, ArrowUpRight, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
+import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
 import IntroSky from '@/components/intro/IntroSky.vue';
@@ -160,11 +161,7 @@ const questions = [
             aria-label="GitHub 项目（新窗口打开）"
             class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white max-[360px]:text-xs sm:gap-2"
           >
-            <Github
-              :size="19"
-              class="shrink-0 rounded-full bg-white fill-current p-0.5 text-[var(--brand-action-text)]"
-              aria-hidden="true"
-            />
+            <img :src="githubMark" alt="" width="19" height="19" class="shrink-0 object-contain" />
             GitHub
           </a>
           <button
