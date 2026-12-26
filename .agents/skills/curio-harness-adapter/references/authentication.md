@@ -11,6 +11,10 @@
 | `key` | [授权码共用层](../../../../app/backend/src/isolation/authorization_code.py)和 [Google 策略](../../../../app/backend/src/isolation/antigravity/google.py) | 在声明中固定授权主机、路径和 HTTPS 回调。`check_request` 限客户端、字段与范围，`check_extra` 约束额外响应。一次事务内用 `complete` 校验完整链接和 state，在令牌出口用 `consume` 核对授权码、客户端、回调和 S256 PKCE |
 | `oauth_key` | [dsh 账号](../../../../app/backend/src/isolation/dsh/account.py) | 本机回环授权后由用户确认身份。v1 无刷新接口，不能由登录事务的到期时间推测令牌期限 |
 
+[Google](../../../../app/backend/src/isolation/antigravity/google.py) 允许原设备回填官方页面显示的授权码或完整回调。完整链接按原规则校验 state，直接授权码只在发起登录的事务中接收一次。两种输入都必须经原 S256 交换和新进程身份复核。收到空会话标记要核对新旧位置，不能放宽到任意文件。
+
+[Windows Codex 本机复用](../../../../app/backend/src/personal_connections/windows_codex.py)按真实句柄复核标准沙箱组、两名本机成员和继承只读权限。不能把该规则用于个人导入或通用存储。验证只记录来源类型、结果与请求次数。
+
 ## 接入后逐项核查
 
 [AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md#5-已确认的决定) 在同机首次部署和升级后自动接入有效来源，包括已有配置里的 HTTP 服务。复核 [Native.bootstrap / change](../../../../app/backend/src/personal_connections/native.py) 的主机、所有者和停用记录。单条开关按 `origin` 处理，问答仍绑定已核实身份后的连接 ID。Codex 同一文件同时有订阅与 Key 时分别检查，两个授权不可混用。

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from pathlib import Path
 
 import pytest
 from personal_driver import enable_driver
@@ -48,7 +49,7 @@ def home(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     root = tmp_path / "private"
     root.mkdir(mode=0o700)
-    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+    for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         monkeypatch.setenv(name, str(root))
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(root / "keys.json"))
     return root
@@ -737,3 +738,69 @@ def test_native_codex_both_sources_and_exact_subscription_pair(home):
     credentials["tokens"] = {}
     write_private(auth_file, credentials)
     assert list(scan(owner, "codex")[0]) == [key.connection(owner, "codex").origin]
+
+
+def test_codex_default_windows_profile_restricts_group_and_members(home, monkeypatch):
+    from types import SimpleNamespace
+
+    from personal_connections import windows_codex as windows
+    from personal_credentials.safe import VaultError
+
+    users = ["CodexSandboxOffline", "CodexSandboxOnline"]
+    members = [{"sid": name} for name in users]
+    monkeypatch.setattr(Path, "home", lambda: home)
+    group = "CodexSandboxUsers"
+
+    def lookup(_, account):
+        domain, name = account.split("\\")
+        return name, domain, 1 if name in users else 4
+
+    modules = {
+        "win32api": SimpleNamespace(GetComputerName=lambda: "local"),
+        "win32security": SimpleNamespace(
+            SidTypeUser=1, SidTypeAlias=4, LookupAccountName=lookup
+        ),
+        "win32net": SimpleNamespace(
+            NetLocalGroupGetMembers=lambda *_: (members, len(members), 0)
+        ),
+    }
+    monkeypatch.setattr(windows, "import_module", modules.__getitem__)
+    path = home / ".codex/auth.json"
+    ace = ((0, 16), 0x1200A9, group)
+    windows.check_grants([ace], path)
+    for grants, target in [
+        ([ace], home / "other/auth.json"),
+        ([ace, ace], path),
+        ([((0, 0), ace[1], group)], path),
+        ([(ace[0], ace[1] | 2, group)], path),
+        ([(ace[0], ace[1], "unrelated")], path),
+    ]:
+        with pytest.raises(VaultError):
+            windows.check_grants(grants, target)
+    members[0] = {"sid": "another-user"}
+    with pytest.raises(VaultError):
+        windows.check_grants([ace], path)
+
+
+def test_google_unified_session_requires_complete_current_grant(home, monkeypatch):
+    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES, UNIFIED_SESSION
+    from personal_connections.native_sources import scan
+
+    monkeypatch.setattr(Path, "home", lambda: home)
+    folder = home / CLI_DIR
+    folder.mkdir(parents=True)
+    owner = uid()
+    grant = folder / GOOGLE_FILES[0]
+    marker = home / UNIFIED_SESSION
+    marker.touch(mode=0o600)
+    assert not scan(owner, "antigravity")[0]
+    grant.touch(mode=0o600)
+    grant.write_text(token())
+    sources, failed = scan(owner, "antigravity")
+    assert len(sources) == 1 and not failed
+    item = next(iter(sources.values()))
+    assert set(item.secret) == set(GOOGLE_FILES) and not item.secret[GOOGLE_FILES[1]]
+    marker.write_text("unexpected")
+    assert not scan(owner, "antigravity")[0]
+    marker.unlink()
+    assert not scan(owner, "antigravity")[0]

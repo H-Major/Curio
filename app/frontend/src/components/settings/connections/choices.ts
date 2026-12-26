@@ -38,7 +38,7 @@ const subscription: Partial<Record<Adapter, LoginChoice>> = {
   antigravity: {
     title: '登录 Google 账号',
     callbackHint: '仅支持已开通且只有一个订阅方案的账号。',
-    nativeHint: '自动复用服务电脑上 Antigravity 已登录的 Google 订阅和已配置的 Gemini API Key。要使用其他账号，请在下方点「添加连接」并选择「登录 Google 账号」。',
+    nativeHint: '可复用服务电脑上的 Gemini API Key 和可读取的 Google 订阅。若 Windows 已登录 agy 但这里没有显示订阅，请点「添加连接」→「登录 Google 账号」，用同一账号单独授权。',
     localHint: '这里只导入 Gemini API Key。要复用 Google 订阅，请开启「本机原生复用」，或点「添加连接」单独登录 Google 账号。',
   },
   dsh: { title: '登录 DeepSeek 账号' },

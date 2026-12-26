@@ -490,3 +490,57 @@ def test_deep_program_snapshot_rechecked_and_removed(tmp_path):
     finally:
         inventory.discard_import(folder)
     assert not folder.exists()
+
+
+@native
+def test_windows_codex_profile_does_not_relax_the_vault(tmp_path, monkeypatch):
+    from importlib import import_module
+
+    from identity.storage import StorageError, require_owned
+    from personal_connections import windows_codex
+    from personal_credentials.safe import VaultError
+
+    security = import_module("win32security")
+    profile = tmp_path / ".codex"
+    profile.mkdir(mode=0o700)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    auth = profile / "auth.json"
+    auth.write_bytes(b"{}")
+    assert windows_codex.read_profile(auth, 2) == b"{}"
+    with pytest.raises(VaultError):
+        windows_codex.read_profile(auth, 1)
+    # A synthetic principal in an isolated directory. No system accounts
+    # or actual login grants are created or modified by this test.
+    sid = security.ConvertStringSidToSid("S-1-5-21-10000-20000-30000-40000")
+    monkeypatch.setattr(windows_codex, "sandbox_sid", lambda: sid)
+    info = security.DACL_SECURITY_INFORMATION
+    auth.unlink()
+    descriptor = security.GetNamedSecurityInfo(
+        str(profile), security.SE_FILE_OBJECT, info
+    )
+    acl = descriptor.GetSecurityDescriptorDacl()
+    acl.AddAccessAllowedAceEx(security.ACL_REVISION, 0x09, 0x1200A9, sid)
+    security.SetNamedSecurityInfo(
+        str(profile), security.SE_FILE_OBJECT, info, None, None, acl, None
+    )
+    auth.write_bytes(b"{}")
+    with pytest.raises(StorageError):
+        require_owned(auth)
+    assert windows_codex.read_profile(auth, 2) == b"{}"
+    with pytest.raises(VaultError):
+        windows_codex.read_profile(profile / "other.json", 2)
+    alias = profile / "duplicate"
+    alias.hardlink_to(auth)
+    with pytest.raises(VaultError):
+        windows_codex.read_profile(auth, 2)
+    alias.unlink()
+    acl = security.GetNamedSecurityInfo(
+        str(auth), security.SE_FILE_OBJECT, info
+    ).GetSecurityDescriptorDacl()
+    acl.AddAccessAllowedAceEx(security.ACL_REVISION, 0, 2, sid)
+    security.SetNamedSecurityInfo(
+        str(auth), security.SE_FILE_OBJECT, info, None, None, acl, None
+    )
+    with pytest.raises(VaultError):
+        windows_codex.read_profile(auth, 2)

@@ -112,7 +112,7 @@ export function useSubscription(client: PersonalClient, reload: () => void) {
       return;
     if (authCode && !matchesCallback(client.harness, target.url, authCode)) {
       if (code.value) code.value.value = '';
-      message.value = '粘贴的链接不对，请完整复制刚刚授权成功后的页面地址栏链接。';
+      message.value = '请粘贴本次授权码或完整回调链接。';
       return;
     }
     if (Date.now() >= deadline) return finish('授权已过期，请重新登录。');

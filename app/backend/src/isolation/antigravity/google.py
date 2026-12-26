@@ -11,7 +11,7 @@ import hashlib
 import re
 
 from antigravity_cli.profiles import account_id, masked
-from antigravity_cli.runtime import GOOGLE_FILES, google_email, policy
+from antigravity_cli.runtime import GOOGLE_FILES, UNIFIED_SESSION, google_email, policy
 from db import Fault, require
 from harness_plugins.antigravity.spec import SPEC
 from personal_credentials.safe import decode, encode
@@ -44,6 +44,19 @@ AICODE = CLOUD + " https://www.googleapis.com/auth/aicode"
 class Consent(AuthorizationCode):
     def __init__(self, url):
         super().__init__(SPEC, url)
+
+    def complete(self, response):
+        # Google may display only the one-time code. This flow is bound to
+        # the authenticated initiating device. consume() must still verify
+        # the original client, redirect and S256 proof before any exchange.
+        if isinstance(response, str) and re.fullmatch(
+            r"4/[A-Za-z0-9._~+-]{20,4094}", response
+        ):
+            allow(self.state and not self.consumed and self.code is None)
+            self.state = None
+            self.code = response
+            return response
+        return super().complete(response)
 
     def check_request(self, auth):
         allow(
@@ -196,14 +209,20 @@ def private(name):
     return target().paths.private(".gemini/antigravity-cli/" + name)
 
 
+def unified_marker():
+    return target().paths.private(UNIFIED_SESSION.as_posix())
+
+
 def outputs():
-    return tuple(private(name) for name in GOOGLE_FILES)
+    return (*map(private, GOOGLE_FILES), unified_marker())
 
 
 def mount(plan, secret: dict[str, str]):
     allow(type(secret) is dict and secret.keys() == set(GOOGLE_FILES))
     for name, value in secret.items():
         plan.files[private(name)] = base64.b64decode(value, validate=True)
+    if not secret[GOOGLE_FILES[1]]:
+        plan.files[unified_marker()] = b""
 
 
 async def status(ctx, secret):
@@ -249,11 +268,45 @@ async def credentials(ctx, sandbox):
     # Only login and status may publish files. Never accept changes from a turn.
     files = await sandbox.collect()
     ctx.authorize()
-    require(set(files) == set(outputs()), FAILURE, 403)
+    primary, marker, unified = outputs()
+    require(
+        files.get(primary)
+        and set(files) <= {primary, marker, unified}
+        and (marker in files or unified in files)
+        and (unified not in files or files[unified] == files.get(marker, b"") == b""),
+        FAILURE,
+        403,
+    )
     return {
-        name: base64.b64encode(files[private(name)]).decode("ascii")
-        for name in GOOGLE_FILES
+        GOOGLE_FILES[0]: base64.b64encode(files[primary]).decode("ascii"),
+        GOOGLE_FILES[1]: base64.b64encode(files.get(marker, b"")).decode("ascii"),
     }
+
+
+async def select_plan(ctx, child):
+    # Approved plans can already be selected by the provider. EOF alone
+    # proves nothing: the caller checks a clean exit, the consumed PKCE
+    # exchange, both credential files and the CLI identity in a fresh job.
+    try:
+        prompt = await child.stdout.readuntil(b"Enter plan number (")
+    except asyncio.IncompleteReadError as exc:
+        require(
+            len(exc.partial) <= 8192 and b"Select a plan for" not in exc.partial,
+            FAILURE,
+            503,
+        )
+        return
+    suffix = await child.stdout.readuntil(b"): ")
+    require(
+        len(prompt) <= 4096
+        and b"Select a plan for" in prompt
+        and suffix == b"1-1, or q to cancel): ",
+        FAILURE,
+        503,
+    )
+    ctx.authorize()
+    child.stdin.write(b"1\n")
+    await child.stdin.drain()
 
 
 async def qualify(ctx, present, get_code):
@@ -281,20 +334,7 @@ async def qualify(ctx, present, get_code):
             ctx.authorize()
             child.stdin.write((code + "\n").encode("ascii"))
             await child.stdin.drain()
-            # The UI allows only an existing single plan. Never choose among
-            # plans, create a subscription or acknowledge a changed prompt.
-            prompt = await child.stdout.readuntil(b"Enter plan number (")
-            suffix = await child.stdout.readuntil(b"): ")
-            require(
-                len(prompt) <= 4096
-                and b"Select a plan for" in prompt
-                and suffix == b"1-1, or q to cancel): ",
-                FAILURE,
-                503,
-            )
-            ctx.authorize()
-            child.stdin.write(b"1\n")
-            await child.stdin.drain()
+            await select_plan(ctx, child)
             child.stdin.close()
             await finish(child, routes)
             require(routes.consent.consumed, FAILURE, 503)

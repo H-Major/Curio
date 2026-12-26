@@ -416,6 +416,15 @@ def test_google_callback_state_pkce_and_redirect_are_single_use():
         request.consume(dict(fields, code_verifier=token()))
     with pytest.raises(Fault):
         request.consume(dict(fields, scope="email extra"))
+    manual = google.Consent(url)
+    shown = "4/" + token()
+    assert manual.complete(shown) == shown
+    with pytest.raises(Fault):
+        manual.complete(shown)
+    with pytest.raises(Fault):
+        manual.consume(dict(fields, code=shown, code_verifier=token()))
+    manual.consume(dict(fields, code=shown))
+    assert manual.consumed
     request.consume(fields)
     assert request.consumed
     with pytest.raises(Fault):
@@ -1038,3 +1047,58 @@ def test_google_transient_refresh_failure_does_not_revoke_the_grant(tmp_path):
     routes.token(request).transform(200, success)
     with pytest.raises(Fault, match="LOGIN_REQUIRED"):
         routes.check_tokens()
+
+
+async def test_google_session_output_whitelist_and_legacy_compatibility():
+    from isolation.antigravity import google
+
+    first, old, unified = google.outputs()
+    value = b"opaque-test-grant"
+    observed = {}
+    collect = AsyncMock(side_effect=lambda: dict(observed))
+    ctx = SimpleNamespace(authorize=lambda: None)
+    sandbox = SimpleNamespace(collect=collect)
+    for files in ({first: value, old: b""}, {first: value, unified: b""}):
+        observed = files
+        creds = await google.credentials(ctx, sandbox)
+        image = SimpleNamespace(files={})
+        google.mount(image, creds)
+        assert image.files == {first: value, old: b"", unified: b""}
+    for observed in (
+        {first: value},
+        {first: b"", unified: b""},
+        {first: value, unified: b"another"},
+        {first: value, old: b"other", unified: b""},
+        {first: value, old: b"", unified: b"", "unknown": b""},
+    ):
+        with pytest.raises(Fault, match="LOGIN_REQUIRED"):
+            await google.credentials(ctx, sandbox)
+
+
+async def test_google_plan_selection_accepts_automatic_or_one_existing_plan():
+    from isolation.antigravity import google
+
+    ctx = SimpleNamespace(authorize=lambda: None)
+
+    async def select(output):
+        stream = asyncio.StreamReader()
+        stream.feed_data(output)
+        stream.feed_eof()
+        child = SimpleNamespace(
+            stdout=stream, stdin=SimpleNamespace(write=sent.append, drain=AsyncMock())
+        )
+        await google.select_plan(ctx, child)
+
+    sent = []
+    await select(b"Already selected")
+    assert not sent
+    for text in (b"1-2", b"0-1", b"1-10"):
+        with pytest.raises(Fault):
+            await select(
+                b"Select a plan for test. Enter plan number ("
+                + text
+                + b", or q to cancel): "
+            )
+    assert not sent
+    await select(b"Select a plan for test. Enter plan number (1-1, or q to cancel): ")
+    assert sent == [b"1\n"]

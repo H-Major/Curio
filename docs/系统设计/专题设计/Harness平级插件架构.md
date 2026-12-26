@@ -93,7 +93,7 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 适用于 CLI 输出官方授权地址、用户在原设备回填完整 HTTPS 链接、CLI 以 S256 PKCE 交换授权码的多连接插件。参考 [Antigravity 声明](../../../app/backend/src/harness_plugins/antigravity/spec.py) 和[换用另一域名的最小测试](../../../app/backend/tests/harness_contract/test_runtime.py)。
 
 1. 在 `HarnessSpec` 声明 `routes="key"`、`methods=("login", "api_key")`、`login_host`、`login_path`、固定的 `login_redirect`、`login_kind`、`login_provider` 和 `key_profile`。注册后在仓库根运行 `uv run app/frontend/generate_harness_index.py`。通用表单、Mock 和真实回填从生成的索引取值，专属提示可放在[表单文案](../../../app/frontend/src/components/settings/connections/choices.ts)。`features.subscription` 控制额度订阅，只有实现该能力才开启。
-2. 隔离驱动继承 [AuthorizationCode](../../../app/backend/src/isolation/authorization_code.py)，在 `check_request` 限定客户端、请求字段和授权范围，按需在 `check_extra` 验证回调附加字段。展示前构造一次，回填时调用 `complete`，只在固定令牌出口校验字段后调用 `consume`。共用层校验地址、一次性 state、授权码、客户端与 PKCE，厂商协议见 [Google 示例](../../../app/backend/src/isolation/antigravity/google.py)。
+2. 隔离驱动继承 [AuthorizationCode](../../../app/backend/src/isolation/authorization_code.py)，在 `check_request` 限定客户端、请求字段和授权范围，按需在 `check_extra` 验证回调附加字段。展示前构造一次，回填时调用 `complete`，只在固定令牌出口校验字段后调用 `consume`。共用层校验地址、一次性 state、授权码、客户端与 PKCE。[Google 示例](../../../app/backend/src/isolation/antigravity/google.py)另收官方页面显示的一次性授权码，绑定原登录事务及 S256 交换。该入口只属于 Google，其他插件仍按已声明的回调方式处理。
 3. 实现 `supports_login / login / inspect / rotate / generate`。用独立私有目录核实外部身份，变化的授权只通过同身份的 `Result` 交给宿主轮转。认证、模型发现和生成分别限制出口。实际调用绑定本轮选择与工具授权，禁止借用其他连接。
 4. 运行插件契约及凭据、隔离专项，覆盖错误回调、重放、续签拒绝、跨用户、模型目录变化与工具越权。用真实 CLI 加合成上游核对协议，单独记录真实服务与平台验收。
 

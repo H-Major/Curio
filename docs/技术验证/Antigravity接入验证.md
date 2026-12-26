@@ -8,7 +8,11 @@ Windows 11 专业版的独立 agy 1.6.4 已核对标准安装路径、签名、A
 
 2026-12-27 · 同一安装程序从 WSL 仓库目录直接执行 `login --status` 返回未登录，切到 Windows 本地目录后成功。原生 PowerShell 下普通模式和 `--no-server` 均确认 Google OAuth。另在临时空目录由官方 CLI 使用现有 Google 登录完成一次真实短问答。
 
-[官方登录说明](https://antigravity.google/docs/install/?tab=cli)列出 Windows 凭据管理器。该环境未发现 [Curio 原生来源](../../app/backend/src/personal_connections/native_sources.py)所需的两份文件。未注入凭据的独立 AppContainer 未获得宿主身份。宿主登录和 Curio 内的 Gemini Key 已分开验证，Google 订阅在 Windows 受管问答中的复用尚未通过。不能要求已经登录的用户反复登录，不能以直接执行替代受管问答。
+[官方登录说明](https://antigravity.google/docs/install/?tab=cli)列出 Windows 凭据管理器。该环境没有 [Curio 原生来源](../../app/backend/src/personal_connections/native_sources.py)所需的两份文件。独立 AppContainer 无法直接使用宿主登录。宿主 CLI 和 Curio 内的 Gemini Key 分开验证，均不能代替受管订阅问答。
+
+**Windows 独立授权已实测。** 在「添加连接 → 登录 Google 账号」发起授权。Google 只显示授权码时直接粘贴这一串码，也可回填完整的官方回调链接。仅提交给发起授权的 Curio 页面。登录成功后使用该个人连接，无需更改 Windows 原有登录。仅有系统钥匙串记录时不会静默导入。
+
+[隔离授权](../../app/backend/src/isolation/antigravity/google.py)在 agy 1.6.4 上发现非空授权文件和新版空标记 `.gemini/antigravity-unified-session`。兼容旧版同目录标记，保持凭据库原有两个字段。仅接受已生效方案或唯一的已有选项。若没有出现选单，也须依次核验正常退出、授权交换、材料完整性和新进程的同一身份。Windows 实机已用真实 Google 订阅通过模型目录和一条短问答，见 [WIN-15](Windows原生适配验证方案.md#专业版订阅复验)。
 
 ## 账号版 Google 订阅
 

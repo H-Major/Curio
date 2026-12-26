@@ -9,7 +9,7 @@ from . import permission_flags
 
 
 def prepare(plan):
-    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
+    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES, UNIFIED_SESSION
 
     plan.steer_with_prompt = True
     plan.delivery = Commands()
@@ -28,6 +28,8 @@ def prepare(plan):
             plan.write(
                 CLI_DIR / name, base64.b64decode(plan.secret[name], validate=True)
             )
+        if not plan.secret[GOOGLE_FILES[1]]:
+            plan.write(UNIFIED_SESSION, b"")
         plan.auth = "oauth-personal"
 
 

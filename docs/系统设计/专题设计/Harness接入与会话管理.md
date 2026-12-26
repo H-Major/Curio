@@ -51,7 +51,7 @@
 | --- | --- |
 | [Codex ACP](../../../app/backend/src/isolation/codex/__init__.py)、[登录](../../../app/backend/src/isolation/codex/authorization.py) | 订阅在[本机优先网页登录](../../../app/backend/src/isolation/README.md#codex-本机网页登录)，远程走设备代码。也可选择独立计费的 OpenAI API Key。每人仅保留一条连接，按[个人连接契约](../接口设计.md#93-现有路由收口)替换与断开。本人独立 `CODEX_HOME`。保留 CLI 刷新和去刷新令牌的执行快照。原生只读策略之外，CLI、ACP 与其子进程都须纳入外层隔离。[联网搜索](../../../app/backend/src/isolation/README.md#codex-联网搜索)按本人目录、ACP 与已核准 CLI 的能力交集判断，独立于附件权限 |
 | [OpenCode](../../../app/backend/src/isolation/opencode/__init__.py) | 每条提供商连接独立 profile。只在该隔离域启动管理服务，使用随机认证和私有通道，拒绝宿主及其他进程访问。本机管理员可导入支持的个人连接，禁止复用桌面服务。验证免费模型、设备授权与自定义 Key 都按用户隔离 |
-| [Antigravity](../../../app/backend/src/isolation/antigravity/__init__.py) | Google 登录由原设备回填完整官方回调链接，只处理单一已有方案。校验一次性 state、授权码和 PKCE，独立 CLI 授权文件只在私有临时区读写。依赖共享钥匙串的平台不开放此方式。Gemini Key 与 Google 分连接，工具验证结果不得跨身份复用 |
+| [Antigravity](../../../app/backend/src/isolation/antigravity/__init__.py) | Google 登录由原设备回填授权码或完整官方回调链接，后者另校验一次性 state。两者都验证 S256 PKCE，只接受已生效方案或唯一已有选项，独立 CLI 授权文件只在私有临时区读写。依赖共享钥匙串的平台不开放此方式。Gemini Key 与 Google 分连接，工具验证结果不得跨身份复用 |
 | [DeepSeek Harness](../../../app/backend/src/isolation/dsh/__init__.py) | 使用独立 dsh 官方授权流程，确认脱敏身份后提交。仅注入该连接的路由、扩展和必要 Key，拒绝宿主配置、桌面进程、任意扩展和私有管理端口复用。核对余额、正文事件及退出清理 |
 
 **发布验证**　按 [MU-07](../../技术验证/多用户管理与身份认证系统验证方案.md) 先分别验证原生 Linux、WSL2，再分批验证 Windows AppContainer 与 macOS App Sandbox。每项记录平台、架构、程序与适配器版本、授权方式、子进程权限、网络控制和结果。两个普通用户并行登录、换号、刷新和问答，验证交叉回调、同名资源、链接越界、访问宿主与对方进程、绕过代理、DNS 变更、未授权工具、强制停用和异常清理。检查文件、日志和备份无残留秘密。原生 Windows 须证明独立容器身份、目录 ACL 和子进程回收，macOS 须证明签名组件、子进程限制和私有目录。各平台均须证明出站受控。模拟服务或旧单用户验收不能替代对应真实进程的多人实测。

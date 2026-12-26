@@ -52,10 +52,10 @@ defineExpose({ accept, current });
     </p>
     <form v-if="callback && current.url" class="space-y-2" @submit.prevent="act('complete')">
       <p class="meta">
-        {{ loginChoice(client.harness)?.callbackHint }}授权成功后，请复制浏览器地址栏里的完整链接粘贴到下面（不要把链接发给他人）。
+        {{ loginChoice(client.harness)?.callbackHint }}授权后，粘贴页面显示的授权码或地址栏里的完整回调链接。请勿分享给他人。
       </p>
       <label class="block"
-        >授权完成后的页面链接
+        >授权码或完整回调链接
         <input
           ref="code"
           type="password"
@@ -66,7 +66,7 @@ defineExpose({ accept, current });
           class="block w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
         />
       </label>
-      <Button size="sm" type="submit" :disabled="busy">提交链接</Button>
+      <Button size="sm" type="submit" :disabled="busy">提交授权</Button>
     </form>
     <div
       v-else-if="

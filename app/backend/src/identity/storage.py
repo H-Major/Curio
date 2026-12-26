@@ -55,16 +55,26 @@ def require_owned(path: Path) -> None:
     # pywin32 is a Windows-only dependency. Reject null DACLs, callback or
     # object-specific grants, and access by other local or network accounts.
     security = import_module("win32security")
-    api = import_module("win32api")
-    token = security.OpenProcessToken(
-        api.GetCurrentProcess(), import_module("win32con").TOKEN_QUERY
-    )
-    current = security.GetTokenInformation(token, security.TokenUser)[0]
     info = security.GetNamedSecurityInfo(
         str(path),
         security.SE_FILE_OBJECT,
         security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
     )
+    if windows_readers(info):
+        raise StorageError(_PERMISSIONS)
+
+
+def windows_readers(info) -> list:
+    """Verify owner and ACE types. Return all grants outside the private ACL."""
+    security = import_module("win32security")
+    api = import_module("win32api")
+    token = security.OpenProcessToken(
+        api.GetCurrentProcess(), import_module("win32con").TOKEN_QUERY
+    )
+    try:
+        current = security.GetTokenInformation(token, security.TokenUser)[0]
+    finally:
+        token.Close()
     acl = info.GetSecurityDescriptorDacl()
     if info.GetSecurityDescriptorOwner() != current or acl is None:
         raise StorageError(_PERMISSIONS)
@@ -76,12 +86,16 @@ def require_owned(path: Path) -> None:
         security.CreateWellKnownSid(security.WinLocalSystemSid),
         security.CreateWellKnownSid(security.WinBuiltinAdministratorsSid),
     )
+    other = []
     for i in range(acl.GetAceCount()):
         ace = acl.GetAce(i)
         if ace[0][0] == security.ACCESS_DENIED_ACE_TYPE:
             continue
-        if ace[0][0] != security.ACCESS_ALLOWED_ACE_TYPE or ace[2] not in allowed:
+        if ace[0][0] != security.ACCESS_ALLOWED_ACE_TYPE:
             raise StorageError(_PERMISSIONS)
+        if ace[2] not in allowed:
+            other.append(ace)
+    return other
 
 
 def _file(path: Path, *, private: bool = True) -> bool:

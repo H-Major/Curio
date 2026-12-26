@@ -71,7 +71,7 @@ class Candidate:
 def codex():
     path = host_auth_file().with_name("config.toml")
     cfg = (
-        tomllib.loads(read(path, private=False, limit=1024**2).decode())
+        tomllib.loads(local.codex_file(path, 1024**2).decode("utf-8-sig"))
         if path.exists()
         else {}
     )
@@ -209,7 +209,12 @@ def opencode():
 
 
 def google_subscription():
-    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES, auth_files
+    from antigravity_cli.runtime import (
+        CLI_DIR,
+        GOOGLE_FILES,
+        UNIFIED_SESSION,
+        auth_files,
+    )
 
     home = Path.home()
     files = auth_files(home)
@@ -217,6 +222,11 @@ def google_subscription():
         return
     directory(home / CLI_DIR.parent, private=False)
     directory(home / CLI_DIR, private=False)
+    # Some file-backed CLI installations keep the empty session marker in
+    # the shared .gemini directory. It cannot authorize anything on its own.
+    unified = home / UNIFIED_SESSION
+    if len(files) == 1 and files[0].name == GOOGLE_FILES[0]:
+        files.append(unified)
     require(len(files) == len(GOOGLE_FILES), "LOGIN_REQUIRED", 403)
 
     def version(path):
@@ -230,15 +240,16 @@ def google_subscription():
         )
 
     before = [version(path) for path in files]
+    # Only the original independent marker can carry a non-empty value.
+    require(files[1] != unified or before[1][2] == 0, "LOGIN_REQUIRED", 403)
     secret = {}
-    for path in files:
-        # agy can keep a zero-byte session marker beside a non-empty grant.
+    for field, path in zip(GOOGLE_FILES, files, strict=True):
         value = (
             b""
-            if path.name == GOOGLE_FILES[1] and not regular(path).st_size
+            if field == GOOGLE_FILES[1] and not regular(path).st_size
             else read(path, limit=512 * 1024)
         )
-        secret[path.name] = base64.b64encode(value).decode("ascii")
+        secret[field] = base64.b64encode(value).decode("ascii")
     require(before == [version(path) for path in files], "LOCAL_CONNECTION_CHANGED")
     yield Candidate(
         Profile(alias="Google 订阅", provider="google", kind="google", purpose="oauth"),

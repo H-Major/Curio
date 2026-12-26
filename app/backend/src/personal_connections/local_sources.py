@@ -36,12 +36,27 @@ def valid_key(value, limit=8192):
     )
 
 
+def codex_file(path, limit):
+    if os.name == "nt":
+        from .windows_codex import read_profile
+
+        return read_profile(path, limit)
+    return read(path, private=False, limit=limit)
+
+
 def codex(*, native=False):
     from codex_programs.paths import host_auth_file
     from isolation.codex import authorization
 
     path = host_auth_file()
-    data = decode(read(path, private=False, limit=256 * 1024)) if path.is_file() else {}
+    data = {}
+    if path.is_file():
+        raw = (
+            codex_file(path, 256 * 1024)
+            if native
+            else read(path, private=False, limit=256 * 1024)
+        )
+        data = decode(raw)
     key = data.get("OPENAI_API_KEY")
     subscription = {**data, "OPENAI_API_KEY": None}
     if (not key or native) and data.get("tokens"):

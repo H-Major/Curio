@@ -98,12 +98,13 @@ export function matchesCallback(id: string, start: string | null, raw: string) {
     !start ||
     !form ||
     !officialURL(id, start) ||
-    !raw.startsWith(form.redirect + '?') ||
     raw.length > 8192 ||
     !/^[!-~]+$/.test(raw) ||
     /[#\\]/.test(raw)
   )
     return false;
+  if (form.loginKind === 'google' && /^4\/[A-Za-z0-9._~+-]{20,4094}$/.test(raw)) return true;
+  if (!raw.startsWith(form.redirect + '?')) return false;
   const query = new URL(raw).searchParams;
   const state = new URL(start).searchParams.get('state');
   return (

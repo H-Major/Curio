@@ -105,6 +105,8 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 - [后台发现](../../../app/backend/src/account_programs/automatic.py)遵守显式停用和升级绑定。先复用有效证据，超出区间或同版本文件变化时在本机独立验收。运行器、签发端与 Web 进程分开，宿主退出时子进程退出，恢复前核对未决签发记录。Windows 不进入 Linux 与 WSL2 的仓库共享组。版本清单的下载许可、实例执行资格、用户连接与管理员授权分别判定。
 - 核对 [WheelEvidence](../../../scripts/harness/reports.py)、[资格表](../../../app/backend/src/account_programs/qualification.py)和[签名元数据](../../../app/backend/src/harness_versions/metadata.py)。已有 Windows 审核矩阵不能提供账号版 wheel 资格。若新增发行格式，先补端到端证据、旧清单回读、撤销和回退。无可用包时不得用别的平台包代替。
 
+[订阅复验](../../技术验证/Windows原生适配验证方案.md#专业版订阅复验)分别覆盖 Codex 和 Google。前者只在[管理员本机来源](管理员本机原生复用.md#适配范围与限制)核准默认配置的继承只读组，后者通过独立 Google 授权保持账号隔离。两者都不要求修改宿主文件权限。
+
 ## P3 问答、资料与文件
 
 - 四款共用[受管代理](../../../app/backend/src/acp_proxy/managed.py)与平台 `Layout`。用 Windows 客体路径区分工作目录、解析结果、原始附件只读副本和输出目录。新建与恢复共用同一目录。传输中的下载引用继续为 `outputs/文件名`。读取器、MCP、工作进程的端点若不能用现有 `Path` 表达，先在契约层抽象私有端点，不能把管道名当普通磁盘路径处理。

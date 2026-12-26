@@ -32,6 +32,11 @@ GOOGLE_FILES = (
 )
 
 
+# Newer CLI builds put a zero-byte presence marker at the shared profile
+# root. Keep the two existing field names stable in Curio's credential vault.
+UNIFIED_SESSION = CLI_DIR.parent / "antigravity-unified-session"
+
+
 def environment():
     env = {"LANG": "C.UTF-8"}
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):

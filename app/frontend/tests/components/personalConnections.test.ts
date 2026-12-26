@@ -5,7 +5,7 @@ import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
-import { browserLogin, type Adapter } from '@/lib/personal';
+import { browserLogin, matchesCallback, type Adapter } from '@/lib/personal';
 import { clearToasts, useToasts } from '@/lib/toast';
 import type { ModelCapability } from '@/types/api';
 import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
@@ -531,15 +531,20 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
     expect(link.attributes('rel')).toContain('noopener');
     expect(capture()).not.toContain(link.attributes('href'));
     if (harness === 'antigravity') {
-      const code = crypto.randomUUID();
+      const code = `4/${crypto.randomUUID()}`;
       await secret().setValue('https://antigravity.google/oauth-callback?state=old&code=' + code);
       await submit();
       expect(secret().element.value).toBe('');
-      expect(panel().text()).toContain('粘贴的链接不对');
+      expect(panel().text()).toContain('请粘贴本次授权码');
+      expect(
+        matchesCallback(
+          harness,
+          link.attributes('href')!,
+          'https://antigravity.google/oauth-callback?state=synthetic&code=' + code,
+        ),
+      ).toBe(true);
       expect(send.mock.calls.some(([path]) => path.endsWith('/login/complete'))).toBe(false);
-      await secret().setValue(
-        'https://antigravity.google/oauth-callback?state=synthetic&code=' + code,
-      );
+      await secret().setValue(code);
       await submit();
       expect(capture() + body().html()).not.toContain(code);
       expect(send.mock.calls.filter(([, init]) => String(init.body).includes(code))).toHaveLength(

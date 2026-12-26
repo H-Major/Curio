@@ -222,3 +222,11 @@ async def test_agy_two_accounts_and_search(candidate, monkeypatch):
     await cases.test_real_isolated_gemini_concurrent_accounts_and_tools(
         candidate("antigravity"), monkeypatch
     )
+
+
+async def test_agy_google_login_rotation_and_tools(candidate, monkeypatch):
+    import test_isolated_antigravity as cases
+
+    await cases.test_real_google_subscription_login_rotation_and_tools(
+        candidate("antigravity"), monkeypatch
+    )
