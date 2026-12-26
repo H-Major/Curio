@@ -6,10 +6,11 @@ from functools import lru_cache
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.catalog import Catalog
+from isolation.platforms.catalog import runtime as platform_runtime
 
 from . import repository
 from .execution import combo, identity, release_program
-from .qualification import BUILTIN_ABI, NODE_22_22_2, QUALIFIED, WheelPin, requirements
+from .qualification import BUILTIN_ABI, QUALIFIED, WheelPin, requirements
 
 
 @lru_cache
@@ -31,7 +32,10 @@ def baselines(h, host):
             if spec.program.script:
                 layout = "npm_tree"
             if runtime:
-                parts.append(("runtime", "node", "22.22.2", runtime))
+                node = platform_runtime(host)
+                if not node or runtime != node.digest:
+                    continue
+                parts.append(("runtime", "node", node.version, runtime))
             if adapter:
                 parts.append(("adapter", "adapter", adapter, digest))
         parts.append(("cli", spec.program.entry, version, entry))
@@ -137,10 +141,11 @@ def interval(ledger, h, host, program=None, *, confirmed=False, adapter=None):
             and (not data or dependency(point) == dependency(data))
         )
 
+    node = platform_runtime(host)
     if data and (
         not eligible(data)
         or any(
-            c["role"] == "runtime" and c["sha256"] != NODE_22_22_2
+            c["role"] == "runtime" and (not node or c["sha256"] != node.digest)
             for c in dependency(data)
         )
     ):

@@ -11,10 +11,10 @@ from contracts import Contract
 from harness_plugins import versions as observed_versions
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
-from isolation.platforms.catalog import BUILDS, Architecture, Machine
+from isolation.platforms.catalog import BUILDS, NODE, Architecture, Machine, runtime
 
 from .models import Program
-from .qualification import NODE_22_22_2, builtin, managed_wheel, requirements
+from .qualification import builtin, managed_wheel, requirements
 
 
 def combo(p: Program | None, machine: str | None):
@@ -51,10 +51,11 @@ def combo(p: Program | None, machine: str | None):
         if p.script:
             layout = "npm_tree"
         if p.node:
+            node = runtime(machine)
             part(
                 "runtime",
                 "node",
-                "22.22.2" if p.runtime_digest == NODE_22_22_2 else None,
+                node.version if node and p.runtime_digest == node.digest else None,
                 p.runtime_digest,
             )
         if p.acp:
@@ -95,6 +96,7 @@ def wheel_program(h, package):
 def release_program(release):
     """Expected identity for planning only. Recheck actual files before switching."""
     pkg, adapter = release.program, release.adapter
+    node = NODE.get(release.platform) if adapter else None
     if pkg.wheel:
         return wheel_program(release.harness, pkg)
     return Program(
@@ -106,8 +108,8 @@ def release_program(release):
         acp=Path("adapter") if adapter else None,
         acp_version=adapter.version if adapter else None,
         adapter_digest=adapter.entry if adapter else None,
-        node=Path("node") if adapter else None,
-        runtime_digest=NODE_22_22_2 if adapter else None,
+        node=Path(node.filename) if node else None,
+        runtime_digest=node.digest if node else None,
     )
 
 
@@ -131,10 +133,11 @@ class Combo(Contract):
 
     @property
     def current(self) -> bool:
+        node = runtime(self.machine)
         return (self.driver_abi, self.sandbox_abi) == requirements(
             self.harness_id
         ) and all(
-            c.sha256 == NODE_22_22_2 and c.version == "22.22.2"
+            node is not None and c.sha256 == node.digest and c.version == node.version
             for c in self.components
             if c.role == "runtime"
         )

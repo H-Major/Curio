@@ -222,16 +222,19 @@ async def generate(ctx, secret, turn):
     client = Client(proxy.exchange, ctx.authorize)
     client.sink = turn
     try:
+        from isolation.process import target
+
+        cwd = target().paths.work
         await client.initialize()
         source = turn.native.source if turn.native else None
         if source:
             require(client.capabilities.get("loadSession") is True, PROTOCOL, 503)
             await client.call(
-                "session/load", sessionId=source.session, cwd="/work", mcpServers=[]
+                "session/load", sessionId=source.session, cwd=cwd, mcpServers=[]
             )
             client.session = source.session
         else:
-            session = await client.call("session/new", cwd="/work", mcpServers=[])
+            session = await client.call("session/new", cwd=cwd, mcpServers=[])
             client.session = session["sessionId"]
         blocks = [{"type": "text", "text": turn.prompt}]
         for image in turn.images or ():

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import shutil
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -41,12 +40,13 @@ def native_history(turns, room):
 
 
 def binary(runtime, spec):
+    backend = host.backend()
     selected = runtime.gateway.programs.get(spec.id)
     if selected:
         executable = getattr(selected, "executable", None)
         return selected, str(executable) if executable else None
     name = spec.program.binary_name or spec.id
-    path = name if host.delegated_uid() else shutil.which(name)
+    path = name if backend.delegated_account() else shutil.which(name)
     return None, path
 
 
@@ -97,7 +97,7 @@ class Launch:
         self.root = Path(root)
         self.command = [executable]
         self.program = program
-        self.delegated = host.delegated_uid()
+        self.delegated = host.backend().delegated_account()
         self.env = {} if self.delegated else host.environment()
         self.binding = binding
         self.secret = secret
@@ -135,7 +135,7 @@ class Launch:
             [
                 parts,
                 self.approval_mode,
-                os.getuid(),
+                host.backend().identity(),
                 {
                     k: v
                     for k, v in self.env.items()
@@ -229,7 +229,7 @@ class Developer:
             and target.development
             and target.model == model
             and is_native(model)
-            and not host.delegated_uid()
+            and not host.backend().delegated_account()
         ):
             return None
         directory = json.loads(target.development)
@@ -349,10 +349,10 @@ class Developer:
                     trace.write(OMITTED)
                 mcp = [p.broker.mcp_server_config(entry.token)] if entry.token else []
                 background = await stack.enter_async_context(
-                    bridge(hub, trace, ticket.run, directory, root, check)
+                    bridge(
+                        hub, trace, ticket.run, directory, root, check, launch.delegated
+                    )
                 )
-                if launch.delegated:
-                    background["command"] = "/usr/bin/python3"
                 mcp.append(background)
                 workspace = answer_files.current.get()
                 if workspace and workspace.base:

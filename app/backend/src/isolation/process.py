@@ -13,6 +13,7 @@ from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
 
 from . import platforms
+from .platforms.catalog import BUILDS, Build, Runtime, runtime
 from .platforms.contract import FAILURE, Image, Session, Target
 
 if TYPE_CHECKING:
@@ -22,6 +23,15 @@ if TYPE_CHECKING:
 def machine() -> str | None:
     platform = platforms.current()
     return platform.machine() if platform else None
+
+
+def build() -> Build | None:
+    name = machine()
+    return BUILDS.get(name) if name else None
+
+
+def reviewed_node() -> Runtime | None:
+    return runtime(machine())
 
 
 def target() -> Target:

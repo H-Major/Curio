@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+import node_runtime
+
 Machine = Literal["linux", "wsl2"]
 Architecture = Literal["x86_64"]
 
@@ -16,3 +18,35 @@ class Build:
 LINUX_X64 = Build("x86_64", "linux-x64")
 # WSL2 shares the executable format but has separate execution grants.
 BUILDS: dict[str, Build] = {"linux": LINUX_X64, "wsl2": LINUX_X64}
+
+
+@dataclass(frozen=True, slots=True)
+class Runtime:
+    version: str
+    digest: str
+    filename: str
+
+
+# A bootstrap archive alone does not qualify its executable for managed use.
+NODE: dict[str, Runtime] = {
+    LINUX_X64.package: Runtime(node_runtime.VERSION, node_runtime.LINUX_X64, "node"),
+}
+
+
+def runtime(machine: str | None) -> Runtime | None:
+    build = BUILDS.get(machine) if machine else None
+    return NODE.get(build.package) if build else None
+
+
+# Only public repository records can be projected onto explicitly listed peers.
+_REPOSITORY_GROUPS: tuple[tuple[Machine, ...], ...] = (("linux", "wsl2"),)
+
+
+def repository_hosts(machine: Machine, arch: Architecture) -> tuple[Machine, ...]:
+    for group in _REPOSITORY_GROUPS:
+        if machine in group and all(
+            BUILDS[name] == BUILDS[machine] and BUILDS[name].arch == arch
+            for name in group
+        ):
+            return group
+    return (machine,)

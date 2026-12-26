@@ -31,6 +31,9 @@ target = Target(
         reader=MCP,
         operations=(PYTHON, "-ISB", "/opt/operations.py"),
         inputs="/inputs.json",
+        attachments=PurePosixPath("/inputs"),
+        outputs=PurePosixPath("/outputs"),
+        install="python3 -m pip install",
     ),
 )
 

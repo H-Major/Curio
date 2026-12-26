@@ -8,18 +8,15 @@ from functools import cache
 from db import ROOT
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
-from isolation.platforms.catalog import Machine
+from isolation.platforms.catalog import Machine, repository_hosts
 
 from .execution import Combo
 
 PATH = ROOT / "src/harness_versions/accepted.json"
-LINUX: tuple[Machine, ...] = ("linux", "wsl2")
 
 
 def machines(record: Combo) -> tuple[Machine, ...]:
-    if record.arch == "x86_64" and record.machine in LINUX:
-        return LINUX
-    return (record.machine,)
+    return repository_hosts(record.machine, record.arch)
 
 
 def manifest(combinations: Iterable[Combo]) -> dict:

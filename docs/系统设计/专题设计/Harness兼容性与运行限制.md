@@ -14,7 +14,7 @@
 
 | 实施位置 | 接口与最小返回 | 责任 |
 | --- | --- | --- |
-| [平台执行接口](../../../app/backend/src/isolation/README.md#平台执行接口) | `Target.paths` 提供私有布局，`Process` 交付程序计划与受控服务绑定，`Session` 负责一次调用 | 插件负责协议与配置，公共层负责授权、外发及撤权，平台实现负责隔离进程和回收。新增平台无须按插件重写启动器 |
+| [平台执行接口](../../../app/backend/src/isolation/README.md#平台执行接口) | `Target.paths` 提供私有布局，`Process` 交付程序计划与受控服务绑定，`Session` 负责一次调用 | 插件负责协议与配置，公共层负责授权、外发及撤权，平台实现负责隔离进程和回收。[新增平台](跨平台执行解耦.md#后续接入点)无须按插件重写启动器 |
 | [插件声明](../../../app/backend/src/harness_plugins/contracts.py)、[版本解析](../../../app/backend/src/harness_plugins/versions.py)、[原生入口](../../../app/backend/src/harness_plugins/agent.py) | `HarnessSpec.resources` 声明资源类别，`observed` 保留版本，`agent.identity` 将实际默认选择与程序指纹绑定 | 仅做无正文探测。可选说明缺失保留未知。声明本身不授权 |
 | [个人目录](../../../app/backend/src/personal_connections/catalog.py)、[页查询](../../../app/backend/src/personal_connections/paging.py)与驱动 | `Driver.inspect` 获取已核对的模型，`Directory.publish / selections` 发布并反查绑定，`page` 负责快照查询，`Provider.resolve` 返回单个精确目标 | 提供商目录、原生配置、显式名单按各自范围处理。选择、偏好和执行使用同一来源 |
 | [资源策略](../../../app/backend/src/isolation/decisions.py)与[工具调度](../../../app/backend/src/isolation/operations.py) | `decide` 计算每项可用性，`Provider.freeze` 固定权限，`check_turn` 核对目标及通道，`Channel` 逐次核对操作 | [任务绑定](Agent原生能力与沙箱边界.md#1-公共决策与任务绑定)有效且通道受控时允许尝试未知能力。图片仍须明确支持 |

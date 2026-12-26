@@ -28,6 +28,8 @@ flowchart TB
 
 ## 当前实现与限制
 
+[受管代理](../../../app/backend/src/acp_proxy/managed.py)在 `session/new` 和 `session/load` 传入[隔离区布局](跨平台执行解耦.md#后续接入点)的 `work`。管理员开发代理继续使用已授权的真实目录。
+
 [统一客户端](../../../app/backend/src/acp_proxy/client.py)在后端进程内按任务建立双向通道，协商 ACP v1 与 `cn.curio/` 扩展。方法、操作授权和执行环境在服务端绑定，不开放通用转发接口。上层 `sessionId` 只在当前通道有效，原生会话能否跨轮接手由版本关联和回放决定。
 
 - [受管代理](../../../app/backend/src/acp_proxy/managed.py)承接普通问答、体验、标题、总结和受限子任务。模型目录、额度、验证、换发和程序探测分别由专用扩展处理，登录使用 `authenticate`。凭据在本机用一次性引用交接。代理在本轮调用环境内分发进度和授权请求，取消跟随原任务释放进程与通道。

@@ -234,7 +234,8 @@ class Deployment:
         if (
             selection.need_node(self.new)
             and self.old.node
-            and self.old.node.digest == dependency.APPROVED.digest
+            and (node := dependency.approved()) is not None
+            and self.old.node.digest == node.digest
         ):
             self.new.node = self.old.node
         await file_io(
@@ -297,7 +298,7 @@ class Deployment:
         )
         self.programs.errors.pop(self.h, None)
         self.programs.candidates[self.h] = []
-        if self.new.node == dependency.APPROVED:
+        if dependency.matches(self.new.node):
             self.programs.node_available[self.h] = True
 
     def cleanup(self, committed):

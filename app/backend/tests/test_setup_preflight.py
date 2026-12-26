@@ -91,7 +91,13 @@ def test_preflight_checks_release_trust_and_qualification(monkeypatch, tmp_path)
         with pytest.raises(ValueError):
             prepare_codex.prepare()
     md.EMBEDDED.write_bytes(valid)
-    monkeypatch.setattr(prepare_codex, "NODE_22_22_2", "f" * 64)
+    from dataclasses import replace
+
+    from isolation.platforms.catalog import NODE
+
+    monkeypatch.setitem(
+        NODE, pair.platform, replace(NODE[pair.platform], digest="f" * 64)
+    )
     with pytest.raises(ValueError):
         prepare_codex.prepare()
 

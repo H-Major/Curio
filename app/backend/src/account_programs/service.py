@@ -121,7 +121,7 @@ class Programs:
                 try:
                     state = Selection.model_validate_json(raw)
                     self.selection[h] = state
-                    if state.node == dependency.APPROVED:
+                    if dependency.matches(state.node):
                         self.node_available[h] = await file_io(
                             dependency.prepare, self.base / h, self.instance
                         )
@@ -537,10 +537,7 @@ class Programs:
                     catalog,
                     can_manage(scope),
                 )
-                if (
-                    BUILTINS.require(h).program.paired
-                    and new.node == dependency.APPROVED
-                ):
+                if BUILTINS.require(h).program.paired and dependency.matches(new.node):
                     self.node_available[h] = True
                 p = await selected.resolve(
                     root, self.instance, catalog, h, new, probe=probe, install=True
@@ -654,14 +651,14 @@ class Programs:
                 if not spec.program.paired and not state.node:
                     continue
                 pin = state.node or (
-                    dependency.APPROVED if self.node_available.get(h) else None
+                    dependency.approved() if self.node_available.get(h) else None
                 )
                 version = pin.version if pin else None
                 source = (
                     "missing"
                     if not pin
                     else "managed"
-                    if pin == dependency.APPROVED
+                    if dependency.matches(pin)
                     else "host"
                 )
             label = {"node": "Node.js", "adapter": "ACP"}.get(c.id, spec.display_name)

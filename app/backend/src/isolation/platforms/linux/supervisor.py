@@ -6,6 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from ..contract import LocalReview
 from .ipc import begin_exercise, cleanup_exercise, exercise_clean, peer
 
 __all__ = [
@@ -13,9 +14,38 @@ __all__ = [
     "cleanup_exercise",
     "connect",
     "exercise_clean",
+    "local_review",
     "serve",
     "spawn",
 ]
+
+
+LOCAL_KEYS = Path.home() / ".local/state/curio/harness-review/public.json"
+
+
+def local_socket():
+    return Path("/run/user") / str(os.getuid()) / "curio-review/control.sock"
+
+
+def local_review() -> LocalReview | None:
+    import httpx
+
+    endpoint = local_socket()
+    directory = endpoint.parent
+    if (
+        LOCAL_KEYS.is_file()
+        and directory.is_dir()
+        and not directory.is_symlink()
+        and directory.stat().st_uid == os.getuid()
+        and not directory.stat().st_mode & 0o077
+        and endpoint.is_socket()
+        and not endpoint.is_symlink()
+    ):
+        return LocalReview(
+            LOCAL_KEYS,
+            lambda: httpx.AsyncHTTPTransport(uds=str(endpoint), trust_env=False),
+        )
+    return None
 
 
 def environment(home: Path):

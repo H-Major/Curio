@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import codecs
-import os
-import struct
 from collections import OrderedDict, deque
 from contextlib import suppress
 from contextvars import Context
@@ -184,7 +182,7 @@ class Terminal(Stream):
         self.exit_code = None
         self.input_lock = asyncio.Lock()
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        self.loop = asyncio.get_running_loop()
+        self.device: host.Terminal
 
     def summary(self):
         return {
@@ -197,76 +195,33 @@ class Terminal(Stream):
             "exit_code": self.exit_code,
         }
 
-    def resize(self, cols, rows):
-        import fcntl
-        import termios
-
-        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-
     async def start(self, cols, rows):
-        require(hasattr(os, "openpty"), "DEVELOPMENT_PLATFORM", 503)
-        self.fd, slave = os.openpty()
-        try:
-            os.set_blocking(self.fd, False)
-            self.resize(cols, rows)
-            argv = ["/bin/bash", "-lc", self.command] if self.command else []
-            self.proc = await host.spawn(
-                directory=self.directory, command=argv, terminal=slave
-            )
-        except BaseException:
-            os.close(self.fd)
-            raise
-        finally:
-            os.close(slave)
-        Context().run(self.loop.add_reader, self.fd, self.receive)
+        self.device = await host.backend().terminal(
+            self.directory, self.command, cols, rows, self.receive
+        )
         self.monitor = asyncio.create_task(self.watch(), context=Context())
 
-    def receive(self):
-        try:
-            raw = os.read(self.fd, 65536)
-        except BlockingIOError:
-            return False
-        except OSError:
-            raw = b""
-        if not raw:
-            self.loop.remove_reader(self.fd)
-            return False
-        self.write(self.decoder.decode(raw))
-        return True
+    def receive(self, data):
+        self.write(self.decoder.decode(data))
 
     async def watch(self):
-        self.exit_code = await self.proc.wait()
-        while self.receive():
-            pass
-        self.write(self.decoder.decode(b"", final=True))
-        self.closed = True
-        self.loop.remove_reader(self.fd)
-        os.close(self.fd)
-        self.wake()
+        try:
+            self.exit_code = await self.device.wait()
+        finally:
+            self.write(self.decoder.decode(b"", final=True))
+            self.closed = True
+            self.wake()
 
     async def send(self, text, cols, rows):
         async with self.input_lock:
-            data = text.encode()
-            if cols and rows and not self.closed:
-                self.resize(cols, rows)
-            while data:
-                require(not self.closed, "TERMINAL_EXITED")
-                try:
-                    data = data[os.write(self.fd, data) :]
-                except BlockingIOError:
-                    await asyncio.sleep(0.01)
-                except OSError:
-                    raise Fault("TERMINAL_EXITED") from None
+            if self.closed:
+                require(not text, "TERMINAL_EXITED")
+                return
+            await self.device.send(text.encode(), cols, rows)
 
     async def stop(self):
         if not self.closed:
-            with suppress(OSError):
-                foreground = os.tcgetpgrp(self.fd)
-                if foreground > 0 and os.getsid(foreground) == self.proc.pid:
-                    import signal
-
-                    os.killpg(foreground, signal.SIGHUP)
-            await host.terminate(self.proc)
+            await self.device.stop()
             await asyncio.shield(self.monitor)
 
 

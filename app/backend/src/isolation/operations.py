@@ -43,6 +43,8 @@ def definitions(turn):
     )
     languages = compute.languages() if turn.target.execution else []
     if languages:
+        paths = process.target().paths
+        inputs = paths.attachments / "<attachment_id>" / "<name>"
         schemas[EXECUTE] = {
             "name": EXECUTE,
             # This tool cannot edit the caller, repository, or original inputs.
@@ -54,14 +56,14 @@ def definitions(turn):
                 "openWorldHint": True,
             },
             "description": (
-                "Run Python or shell in your private environment. When /outputs exists, use /work for "
-                "scripts and intermediate files (saved with this answer), /inputs/<attachment_id>/<name> "
-                "for read-only authorized copies and /outputs for finished files only. "
-                "When asked for files, save them directly in /outputs and link [download](outputs/name.ext). "
-                "Use python3 -m pip install for missing dependencies and retry tool failures when safe. "
+                f"Run Python or shell in your private environment. When {paths.outputs} exists, use {paths.work} for "
+                f"scripts and intermediate files (saved with this answer), {inputs} "
+                f"for read-only authorized copies and {paths.outputs} for finished files only. "
+                f"When asked for files, save them directly in {paths.outputs} and link [download](outputs/name.ext). "
+                f"Use {paths.install} for missing dependencies and retry tool failures when safe. "
                 "Public HTTP(S) via proxy. Do not send private files or secrets to other services. "
-                f"Optional authorized attachment IDs give read-only parser results in {process.target().paths.inputs}. "
-                "Exit code and bounded stdout/stderr return. Without /outputs, files are temporary and networking is off."
+                f"Optional authorized attachment IDs give read-only parser results in {paths.inputs}. "
+                f"Exit code and bounded stdout/stderr return. Without {paths.outputs}, files are temporary and networking is off."
             ),
             "inputSchema": {
                 "type": "object",
@@ -401,11 +403,13 @@ async def attach(ctx, turn, dispatch):
                 and channel.workspace.base
                 and isinstance(turn.prompt, str)
             ):
+                paths = process.target().paths
+                inputs = paths.attachments / "<附件ID>" / "<文件名>"
                 turn.prompt += (
                     "\n\n【本轮工作环境】按需使用 runtime 的 execute_code（Python 或 Shell）。"
-                    "工作目录 /work 随回答保存。授权输入位于 /inputs/<附件ID>/<文件名>，只读。"
-                    "缺库可在此环境运行 python3 -m pip install，按需从公网获取依赖。"
-                    "只把要交付的成品放在 /outputs 顶层（即 /work/outputs），用 [下载](outputs/文件名) 引用。"
+                    f"工作目录 {paths.work} 随回答保存。授权输入位于 {inputs}，只读。"
+                    f"缺库可在此环境运行 {paths.install}，按需从公网获取依赖。"
+                    f"只把要交付的成品放在 {paths.outputs} 顶层，用 [下载](outputs/文件名) 引用。"
                     "先检查结果，工具失败时尝试安全的解决办法。"
                 )
             try:

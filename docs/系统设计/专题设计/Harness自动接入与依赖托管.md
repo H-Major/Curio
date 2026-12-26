@@ -35,6 +35,8 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 
 ### 共享 Node
 
+[平台清单](../../../app/backend/src/isolation/platforms/catalog.py)的 `NODE` 只收录已审核的执行文件。配置环境能准备工具链的主机范围更广，见[运行时与平台放行](跨平台执行解耦.md#实施顺序)。
+
 - 项目工具目录沿用 `.local/` 下的各平台位置，前端使用该环境的 Node 和配套包管理器。只改变 Curio 子进程环境，不改系统 PATH、全局 npm 或其他项目。系统中已有相同受审文件可作为复制来源。
 - 实例在 `programs/runtimes/node/<平台>/<摘要>/` 保存只读执行副本。同一摘要只准备一次，按摘要互斥，校验文件归属、权限和内容。前端、受管问答、管理员开发项目及独立验收使用同一版本依据。给运行器传受核对的执行文件，候选进程只接收必要挂载，不挂载整份工具目录。
 - 将[组件验收](../../../app/backend/src/account_programs/acceptance_parts.py)、[Codex 组装](../../../app/backend/src/harness_plugins/codex/releases.py)、[运行器启动](../../../app/backend/src/isolation/platforms/linux/supervisor.py)和 npm 版 dsh 的 Node 查找统一到上述来源。避免 PATH 中另一个 Node 造成验收与实际运行不一致。

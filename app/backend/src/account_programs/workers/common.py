@@ -4,6 +4,8 @@ import os
 
 from harness_versions import metadata as md
 
+from ..host_files import sync_directory
+
 
 def ensure(ok):
     if not ok:
@@ -21,8 +23,4 @@ def atomic(path, data):
         stream.flush()
         os.fsync(stream.fileno())
     temp.replace(path)
-    fd = os.open(path.parent, os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    sync_directory(path.parent)

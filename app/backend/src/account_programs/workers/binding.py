@@ -10,6 +10,8 @@ from contracts import Contract
 from harness_versions import metadata as md
 from private_files import write_private
 
+from ..host_files import protect_key
+
 ROLES = ("runner", "signer")
 DIRECTORY = ".curio-hq"
 
@@ -50,7 +52,7 @@ def create(root: Path, instance: str) -> Trust:
             folder = staged / role
             folder.mkdir(mode=0o700)
             with (folder / "key").open("xb") as out:
-                os.fchmod(out.fileno(), 0o600)
+                protect_key(out.fileno())
                 out.write(keys[role].private_bytes_raw())
                 out.flush()
                 os.fsync(out.fileno())

@@ -21,6 +21,9 @@
 
 ## 平台执行接口
 
+- 先查[跨平台接入点](../../../../docs/系统设计/专题设计/跨平台执行解耦.md#后续接入点)。受管问答使用 `Platform`，开发项目走独立的 [Backend 与 Terminal](../../../../app/backend/src/development/host.py)。新增系统分别验证两条路径。终端实现须排空尾部输出再返回退出码，复用会话层的解码、幂等与撤权。保留部署机 sudo 规则中的工作进程路径。
+- ACP 新建和恢复均使用 `target().paths.work`。计算工具把 `inputs` 作为解析结果，`attachments` 作为原附件副本目录，`outputs` 作为成品目录。按[替代平台用例](../../../../app/backend/tests/test_isolation_platform.py)核对提示中的路径与挂载，下载链接仍是相对路径。
+
 - 按[分层说明](../../../../app/backend/src/isolation/README.md#平台执行接口)在驱动调用 `image(program)`、`target().paths` 和 `Process`。私有配置、命令、工具和工作目录使用隔离区路径，程序源文件使用已核验的宿主路径。登录材料只从已声明的 `read_files` 或 `collect` 取回。管理端请求用 `manager`。临时资料验证可复用 [sample_attachment](../../../../app/backend/src/isolation/verification.py)。
 - 新协议在插件内声明目标和校验函数。公共 [Network](../../../../app/backend/src/isolation/egress.py) 交给平台的只有受控 `Binding`。新增操作系统实现一次 [Platform](../../../../app/backend/src/isolation/platforms/contract.py)，按[清单](../../../../app/backend/src/isolation/platforms/catalog.py)分别登记验收目标。禁止在平台判断插件 ID，禁止在驱动分支判断操作系统或直接启动进程。
 - 用[替代平台和陌生程序](../../../../app/backend/tests/test_isolation_platform.py)检查互相独立，隔离行为再按[专项](testing.md)核对。包格式相同不能跨机器复用资格，模拟平台不能替代实机验收。

@@ -238,20 +238,18 @@ def command(
         args.extend(["--bind", str(plan.work), WORK])
     if workspace:
         require(compute and web and web.is_socket(), FAILURE, 503)
-        for guest, directory in (
-            ("/work", workspace.work),
-            ("/packages", workspace.packages),
-            ("/inputs", workspace.inputs),
+        for flag, guest, directory in (
+            ("--bind", WORK, workspace.work),
+            ("--bind", "/packages", workspace.packages),
+            ("--ro-bind", str(target.paths.attachments), workspace.inputs),
         ):
             require(directory.is_dir() and not directory.is_symlink(), FAILURE, 503)
-            args.extend(
-                ["--ro-bind" if guest == "/inputs" else "--bind", str(directory), guest]
-            )
+            args.extend([flag, str(directory), guest])
         args.extend(
             [
                 "--symlink",
-                "/work/outputs",
-                "/outputs",
+                WORK + "/outputs",
+                str(target.paths.outputs),
                 "--ro-bind",
                 str(web),
                 "/run/public-web",

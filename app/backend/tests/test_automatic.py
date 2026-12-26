@@ -6,10 +6,10 @@ import sys
 import pytest
 from account_client import application, browser, call, initialize
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_account_programs import SECRET, compatible, native
+from test_account_programs import SECRET, compatible, native, select_test_runtime
 from version_samples import Samples
 
-from account_programs import dependency, helpers, inventory, qualification
+from account_programs import helpers, inventory, qualification
 from account_programs.receipts import CASES, SUITE
 from account_programs.workers.binding import Trust
 from account_programs.workers.common import atomic, envelope
@@ -63,12 +63,7 @@ def test_first_setup_shared_program_one_notice_and_manual_stop(
     node = native(tmp_path, "tools/node")
     monkeypatch.setattr(inventory, "node", lambda *_: node)
     sha = inventory.digest(node)
-    monkeypatch.setattr(dependency, "NODE_22_22_2", sha)
-    monkeypatch.setattr(
-        dependency,
-        "APPROVED",
-        dependency.APPROVED.model_copy(update={"digest": sha, "directory": sha[:32]}),
-    )
+    select_test_runtime(monkeypatch, sha)
     monkeypatch.setattr(
         inventory,
         "locations",

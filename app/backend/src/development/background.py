@@ -1,63 +1,16 @@
-"""Optional stdio MCP tool for intentionally detached development commands."""
+"""Own per-answer background job authorization and outstanding requests."""
 
 import asyncio
 import json
-import os
-import socket
-import sys
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-TOOL = {
-    "name": "start_background",
-    "description": "Start a persistent program in the current project ONLY when the user explicitly requests background execution. Output and stop controls remain in Curio after this answer.",
-    "inputSchema": {
-        "type": "object",
-        "properties": {"command": {"type": "string", "minLength": 1}},
-        "required": ["command"],
-        "additionalProperties": False,
-    },
-}
+from db import Fault, finish_io, uid
 
-
-def execute(msg):
-    if msg["method"] == "initialize":
-        return {
-            "protocolVersion": msg["params"]["protocolVersion"],
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "curio-jobs", "version": "1"},
-        }
-    if msg["method"] == "tools/list":
-        return {"tools": [TOOL]}
-    if msg["method"] == "tools/call" and msg["params"]["name"] == TOOL["name"]:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            client.connect(os.environ["CURIO_TASK_SOCKET"])
-            client.sendall(json.dumps(msg["params"]["arguments"]).encode() + b"\n")
-            result = client.recv(256).decode()
-        return {
-            "content": [{"type": "text", "text": result or "Job unavailable"}],
-            "isError": not result,
-        }
-    return {}
-
-
-if __name__ == "__main__":
-    for line in sys.stdin:
-        request = json.loads(line)
-        if "id" in request:
-            print(
-                json.dumps(
-                    {"jsonrpc": "2.0", "id": request["id"], "result": execute(request)}
-                ),
-                flush=True,
-            )
+from . import host
 
 
 @asynccontextmanager
-async def bridge(hub, trace, run_id, directory, root, check):
-    from db import Fault, finish_io, uid
-
-    endpoint = str(Path(root) / "jobs.sock")
+async def bridge(hub, trace, run_id, directory, root, check, delegated=None):
     active = set()
 
     async def handle(reader, writer):
@@ -95,17 +48,10 @@ async def bridge(hub, trace, run_id, directory, root, check):
             active.discard(task)
             writer.close()
 
-    server = await asyncio.start_unix_server(handle, endpoint)
     try:
-        yield {
-            "name": "curio-jobs",
-            "command": sys.executable,
-            "args": [__file__],
-            "env": [{"name": "CURIO_TASK_SOCKET", "value": endpoint}],
-        }
+        async with host.backend().background(root, handle, delegated) as config:
+            yield config
     finally:
-        server.close()
-        await server.wait_closed()
         for item in active:
             item.cancel()
         await asyncio.gather(*active, return_exceptions=True)

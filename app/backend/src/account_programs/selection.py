@@ -1,7 +1,6 @@
 """Build the minimal materialized command. No request or user state reaches the probe."""
 
 import asyncio
-import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,7 +13,7 @@ from harness_versions import storage
 from harness_versions.plans import Observed, Plans
 from private_files import is_link
 
-from . import dependency, inventory
+from . import dependency, host_files, inventory
 from .models import Program, Selection
 
 BAD = "INSTALL_INTEGRITY"
@@ -101,10 +100,10 @@ def runtime(state: Selection, root, instance, catalog, local):
         if not local:
             require(not pin, dependency.REQUIRED, 503)
             dependency.verify(root)
-            state.node = dependency.APPROVED.model_copy()
+            state.node = dependency.pin()
             return
         if dependency.prepare(root, instance):
-            state.node = dependency.APPROVED.model_copy()
+            state.node = dependency.pin()
             return
         entry = inventory.node(Path(pin.path) if pin else None)
         state.node = inventory.capture(root, instance, entry, "node", catalog)
@@ -115,7 +114,7 @@ def clean(root: Path, old: Selection, new: Selection):
         return {
             p.directory
             for p in [*value.pins.values(), value.node]
-            if p and p != dependency.APPROVED
+            if p and not dependency.matches(p)
         }
 
     if not is_link(root.parent) and not is_link(root) and not is_link(root / "imports"):
@@ -155,15 +154,9 @@ def payload(root, component, file):
 
 def seal(root, files):
     """Only freshly unpacked system-owned binaries. Never chmod a host file."""
-    if os.name != "posix":
-        return
     for component, file in files.items():
         for path, _ in payload(root, component, file):
-            inventory.checked_tree(root, path)
-            info = inventory.regular(path)
-            require(info.st_uid == os.getuid(), BAD, 503)
-            with inventory.read_file(path, inventory.stamp(info)) as stream:
-                os.fchmod(stream.fileno(), 0o500 if info.st_mode & 0o111 else 0o400)
+            host_files.seal(root, path)
 
 
 def checked_components(root, instance, catalog, state):
@@ -192,7 +185,7 @@ def checked_paths(root, instance, catalog, h, state: Selection):
     # every invocation. Join the one additional reader even on failure so
     # maintenance cannot retire its snapshot before verification has stopped.
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="runtime-check") as pool:
-        if state.node == dependency.APPROVED:
+        if dependency.matches(state.node):
             require(
                 BUILTINS.require(h).program.paired
                 or BUILTINS.require(h).program.script,

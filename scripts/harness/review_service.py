@@ -3,12 +3,11 @@
 import os
 
 import uvicorn
+from account_programs.workers.common import atomic, ensure
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
-
-from account_programs.project_review import LOCAL_KEYS, local_socket
-from account_programs.workers.common import atomic, ensure
+from isolation.platforms.linux.supervisor import LOCAL_KEYS, local_socket
 
 from .hq_project import intake
 

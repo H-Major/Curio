@@ -443,7 +443,7 @@ class Automatic:
                 dependency.REQUIRED,
                 503,
             )
-            new.node = dependency.APPROVED.model_copy()
+            new.node = dependency.pin()
             programs.node_available[h] = True
         new.history.current = selection.plans(h, catalog, root, new).installed()
         candidate = await selection.resolve(

@@ -7,8 +7,6 @@ import json
 import os
 import re
 import shutil
-import stat
-import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack, suppress
@@ -25,13 +23,24 @@ from harness_versions import metadata as md
 from harness_versions.files import private_dir
 from private_files import is_link
 
-from . import projection, repository
+from . import host_files, projection, repository
+from .host_files import (
+    EXE,
+    MAX_BYTES,
+    batch_limit,
+    checked_parent,
+    checked_tree,
+    copied,
+    read_file,
+    regular,
+    stamp,
+    sync_snapshot,
+    write_copy,
+)
 from .models import Candidate, Pin
 
 INVALID = "PROGRAM_INCOMPATIBLE"
 IGNORED = (OSError, ValueError, RuntimeError, Fault)
-MAX_BYTES = 1024**3
-EXE = ".exe" if os.name == "nt" else ""
 _helper_lock = threading.Lock()
 
 
@@ -64,77 +73,10 @@ def check_path(path: Path, instance: Path, key: str):
             }
             for part in path.parts
         )
-        or (
-            os.name == "posix"
-            and path.parts[1:2] in {("proc",), ("dev",), ("sys",), ("run",)}
-        )
+        or host_files.reserved(path)
     ):
         raise ValueError
     return path
-
-
-def regular(path: Path):
-    info = path.lstat()
-    require(
-        stat.S_ISREG(info.st_mode)
-        and not (os.name == "nt" and is_link(path))
-        and info.st_nlink == 1
-        and info.st_size <= MAX_BYTES,
-        INVALID,
-        422,
-    )
-    if os.name == "posix":
-        require(
-            info.st_uid in (0, os.getuid()) and not info.st_mode & 0o6022,
-            "PROGRAM_PERMISSION",
-            422,
-        )
-    return info
-
-
-def stamp(info):
-    return projection.identity(info)
-
-
-def checked_parent(path: Path, *, managed: bool):
-    info = path.lstat()
-    require(stat.S_ISDIR(info.st_mode) and not is_link(path), INVALID, 422)
-    if os.name == "posix":
-        require(
-            (info.st_uid == os.getuid() or (not managed and info.st_uid == 0))
-            and not info.st_mode & 0o022,
-            "PROGRAM_PERMISSION",
-            422,
-        )
-
-
-def checked_tree(root: Path, target: Path):
-    checked_parent(root.parent, managed=True)
-    checked_parent(root, managed=True)
-    for part in target.parent.relative_to(root).parts:
-        root /= part
-        checked_parent(root, managed=True)
-
-
-def read_file(path, identity):
-    # Never follow a leaf link swapped in after lstat, or block on a FIFO.
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_BINARY", 0)
-    )
-    fd = os.open(path, flags)
-    try:
-        opened = os.fstat(fd)
-        require(
-            stat.S_ISREG(opened.st_mode) and stamp(opened) == identity,
-            "PROGRAM_CHANGED",
-        )
-        return os.fdopen(fd, "rb")
-    except BaseException:
-        os.close(fd)
-        raise
 
 
 def read_metadata(path: Path):
@@ -152,7 +94,7 @@ def read_metadata(path: Path):
 
 @lru_cache(maxsize=32768)
 def _hash(path, identity):
-    if os.name == "posix":
+    if host_files.USE_PROJECTION:
         return projection.rehash(str(path), identity).hex()
     with read_file(path, identity) as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -227,7 +169,7 @@ def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None 
             require(
                 len(path.parts) - len(base.parts) < 48
                 and not entry.is_symlink()
-                and not (os.name == "nt" and is_link(path)),
+                and not host_files.indirect(path),
                 INVALID,
                 422,
             )
@@ -279,7 +221,7 @@ def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None 
 def digest(path: Path, npm=False, *, snapshot=False):
     if npm:
         tree = None
-        if os.name == "posix":
+        if host_files.USE_PROJECTION:
             known = projection.cached(path, snapshot)
             if known is not None:
                 return known
@@ -293,16 +235,8 @@ def digest(path: Path, npm=False, *, snapshot=False):
         if tree:
             projection.remember(tree, result)
         return result
-    if snapshot and os.name == "posix":
-        info = regular(path)
-        require(
-            info.st_uid == os.getuid() and not info.st_mode & 0o222,
-            "PROGRAM_PERMISSION",
-            422,
-        )
-        result = projection.rehash(str(path), stamp(info))
-        require(stamp(regular(path)) == stamp(info), "PROGRAM_CHANGED")
-        return result.hex()
+    if snapshot and host_files.USE_PROJECTION:
+        return host_files.snapshot_digest(path)
     return checksum(path)[1]
 
 
@@ -406,8 +340,9 @@ def locations(h):
         name = spec.program.binary_name or key
         for d in (*paths.search_dirs(), Path.home() / ".local/bin"):
             yield key, d / (name + EXE)
-            if spec.program.script and os.name == "nt":
-                yield key, d / (name + ".cmd")
+            if spec.program.script:
+                for suffix in host_files.SCRIPT_SUFFIXES:
+                    yield key, d / (name + suffix)
         if spec.release.profile == "github_cli":
             yield key, Path.home() / ("." + name) / "bin" / (name + EXE)
 
@@ -438,72 +373,6 @@ def destination(root, key, pin):
     if key == "adapter" and Path(pin.path).suffix == ".js":
         return folder / "index.js"
     return folder / (key + EXE)
-
-
-def write_copy(handles, source, target, executable, expected):
-    info = regular(source)
-    require(expected is None or stamp(info) == expected, "PROGRAM_CHANGED")
-    expected = stamp(info)
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with read_file(source, expected) as stream:
-        out = handles.enter_context(target.open("xb"))
-        remaining = info.st_size
-        while chunk := stream.read(min(1024**2, remaining + 1)):
-            remaining -= len(chunk)
-            require(remaining >= 0, "PROGRAM_CHANGED")
-            out.write(chunk)
-        require(
-            remaining == 0 and stamp(os.fstat(stream.fileno())) == expected,
-            "PROGRAM_CHANGED",
-        )
-        out.flush()
-        if os.name == "posix":
-            os.fchmod(out.fileno(), 0o500 if executable else 0o400)
-        return out.fileno()
-
-
-def copied(source: Path, target: Path, executable=True, *, expected=None):
-    with ExitStack() as handles:
-        fd = write_copy(handles, source, target, executable, expected)
-        os.fsync(fd)
-    if os.name != "posix":
-        target.chmod(0o500 if executable else 0o400)
-
-
-def batch_limit():
-    if sys.platform != "linux":
-        return 1
-    import resource
-
-    soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
-    if soft == resource.RLIM_INFINITY:
-        return 64
-    used = len(os.listdir("/proc/self/fd"))
-    # Re-evaluate between batches. Preserve at least seven eighths of spare
-    # descriptors for live operations and leave room for cleanup on failure.
-    require(soft - used >= 16, "VERSION_BUSY")
-    return max(1, min(64, (soft - used) // 8))
-
-
-def sync_snapshot(folder: Path):
-    if sys.platform != "linux":
-        return
-
-    def failed(error):
-        raise error
-
-    def sync(directory):
-        fd = os.open(directory, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    # Sync only the imported subtree and its two private parent entries.
-    for directory, _, _ in os.walk(folder, topdown=False, onerror=failed):
-        sync(directory)
-    sync(folder.parent)
-    sync(folder.parent.parent)
 
 
 def copy_package(path: Path, target: Path, checksum_value: str):
@@ -618,11 +487,12 @@ def prepare_development_helper(
 
 
 def node(entry: Path | None = None):
-    from node_runtime import LINUX_X64, NODE, TOOLS
+    from isolation.process import reviewed_node
+    from node_runtime import NODE, TOOLS
 
     managed = TOOLS / "node" / NODE
     with suppress(*IGNORED):
-        if digest(managed) == LINUX_X64:
+        if (node_pin := reviewed_node()) and digest(managed) == node_pin.digest:
             return managed
     if entry:
         adjacent = entry.parents[3] if len(entry.parents) > 3 else None

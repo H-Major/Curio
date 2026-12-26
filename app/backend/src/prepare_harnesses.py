@@ -2,10 +2,9 @@
 
 import sys
 import time
-from dataclasses import replace
 
 from account_programs.execution import release_program
-from account_programs.qualification import NODE_22_22_2, approved
+from account_programs.qualification import approved
 from db import Fault
 from harness_plugins.registry import BUILTINS
 from harness_versions import layout
@@ -44,16 +43,16 @@ def recommendation(envelope: md.Envelope, harness: str, platform: str):
     )
 
 
-def qualified(release: md.Release, node_digest=NODE_22_22_2):
+def qualified(release: md.Release):
     """Never infer host readiness from a matching package format."""
     from isolation.process import machine
 
-    hosts = {name for name, build in BUILDS.items() if build.package == release.platform}
+    hosts = {
+        name for name, build in BUILDS.items() if build.package == release.platform
+    }
     if not hosts:
         return False
     candidate = release_program(release)
-    if release.adapter:
-        candidate = replace(candidate, runtime_digest=node_digest)
     host = machine()
     if host in hosts:
         return approved(candidate, host)

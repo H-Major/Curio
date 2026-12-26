@@ -101,6 +101,15 @@ def finish(send, prefix=OC):
     pytest.fail("maintenance did not complete")
 
 
+def select_test_runtime(monkeypatch, checksum):
+    from dataclasses import replace
+
+    from isolation.platforms.catalog import LINUX_X64, NODE
+
+    package = LINUX_X64.package
+    monkeypatch.setitem(NODE, package, replace(NODE[package], digest=checksum))
+
+
 def select_test_platform(monkeypatch, name="test-platform"):
     from isolation import process
     from isolation.platforms.catalog import BUILDS
@@ -934,6 +943,22 @@ def test_unqualified_managed_upgrade_preserves_approved_program(site, monkeypatc
     assert service.get("opencode") == old and old.executable.is_file()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Reviewed Linux runtime")
+def test_shared_runtime_reuses_verified_legacy_copy(tmp_path, monkeypatch):
+    from account_programs import dependency
+
+    programs = tmp_path / "programs"
+    cli = native(programs, "codex/dependencies/previous")
+    checksum = inventory.digest(cli)
+    legacy = cli.rename(cli.with_name(checksum))
+    select_test_runtime(monkeypatch, checksum)
+    monkeypatch.setattr(inventory, "node", lambda: pytest.fail("unexpected host search"))
+    assert dependency.prepare(programs / "dsh", tmp_path)
+    copy = dependency.verify(programs / "codex")
+    assert copy == programs / "runtimes/node/linux-x64" / checksum / "node"
+    assert legacy.exists() and not legacy.samefile(copy)
+
+
 def test_remote_codex_prepares_reviewed_runtime(site, tmp_path, monkeypatch):
     from account_programs import dependency
 
@@ -943,13 +968,7 @@ def test_remote_codex_prepares_reviewed_runtime(site, tmp_path, monkeypatch):
     samples.cache(root, samples.initial[0])
     exe = native(tmp_path, "bin/node" + inventory.EXE)
     checksum = inventory.digest(exe)
-    original = dependency.APPROVED
-    monkeypatch.setattr(dependency, "NODE_22_22_2", checksum)
-    monkeypatch.setattr(
-        dependency,
-        "APPROVED",
-        original.model_copy(update={"digest": checksum, "directory": checksum[:32]}),
-    )
+    select_test_runtime(monkeypatch, checksum)
     monkeypatch.setattr(inventory, "discover", lambda *_: [])
     monkeypatch.setattr(inventory, "node", lambda *_: exe)
     c, view = remote(app, send)
@@ -1237,6 +1256,7 @@ def test_grouped_import_syncs_each_descriptor_and_discards_failures(
 
     monkeypatch.setattr(inventory, "write_copy", writing)
     monkeypatch.setattr(inventory, "os", IO())
+    monkeypatch.setattr(inventory.host_files, "os", IO())
     args = (root, instance, npm / "lib/bin.js", "dsh", None)
     if failure:
         with pytest.raises(OSError, match="synthetic I/O failure"):
@@ -1973,7 +1993,6 @@ def test_component_acceptance_reuses_sibling_and_binds_consent(
 async def test_runner_only_retrieves_missing_component(tmp_path, monkeypatch, missing):
     from scripts.harness import registry
 
-    from account_programs import qualification
     from account_programs.workers import runner
 
     samples = Samples(monkeypatch, tmp_path)
@@ -1984,10 +2003,7 @@ async def test_runner_only_retrieves_missing_component(tmp_path, monkeypatch, mi
     local = "cli" if missing == "adapter" else "adapter"
     node = native(tmp_path, "node-test")
     monkeypatch.setattr(inventory, "node", lambda: node)
-    monkeypatch.setattr(qualification, "NODE_22_22_2", inventory.digest(node))
-    from account_programs import execution
-
-    monkeypatch.setattr(execution, "NODE_22_22_2", qualification.NODE_22_22_2)
+    select_test_runtime(monkeypatch, inventory.digest(node))
     monkeypatch.setattr(runner, "machine", lambda: "linux")
     selected = tmp_path / ("codex" if local == "cli" else "index.js")
     selected.write_bytes(f"{local} {packages[local].version}".encode())

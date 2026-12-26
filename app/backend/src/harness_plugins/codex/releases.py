@@ -3,8 +3,12 @@
 import asyncio
 import json
 from functools import partial
+from typing import TYPE_CHECKING
 
 from ..releases import AcceptanceSource, ComponentSource, stable
+
+if TYPE_CHECKING:
+    from harness_versions import metadata as md
 
 CLI_PACKAGE = "@openai/codex"
 ACP_PACKAGE = "@agentclientprotocol/codex-acp"
@@ -95,12 +99,14 @@ async def download(component, source, version):
 
 def assemble(folder, versions, entries):
     from account_programs import inventory
+    from account_programs.dependency import required_runtime
     from account_programs.models import Program
-    from account_programs.qualification import NODE_22_22_2
 
-    node = folder / "node"
+    runtime = required_runtime()
+    checksum = runtime.digest
+    node = folder / runtime.filename
     inventory.copied(inventory.node(), node)
-    if inventory.digest(node, snapshot=True) != NODE_22_22_2:
+    if inventory.digest(node, snapshot=True) != checksum:
         raise ValueError("unexpected runner runtime")
     return Program(
         "codex",
@@ -111,11 +117,11 @@ def assemble(folder, versions, entries):
         acp_version=versions["adapter"],
         artifact_digest=inventory.digest(entries["cli"], snapshot=True),
         adapter_digest=inventory.digest(entries["adapter"], snapshot=True),
-        runtime_digest=NODE_22_22_2,
+        runtime_digest=checksum,
     )
 
 
-async def install_package(component, platform, version, entry):
+async def install_package(component, platform, version, entry) -> "md.Package":
     """Joint reports pin the executable; resolve only its exact npm archive."""
     import re
 

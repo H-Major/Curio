@@ -1,4 +1,4 @@
-"""Transfer only selected execution files to the independent runner over its Unix socket."""
+"""Transfer only selected execution files to the independent runner over its private channel."""
 
 import asyncio
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 from db import require
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
+from isolation.platforms.catalog import runtime
 
 from . import helpers, inventory
 from .execution import Combo, combo
@@ -30,7 +31,10 @@ def paths(folder, data):
     if layout == "npm_tree":
         files["cli"] = folder / "node_modules/@deepseek-ai/dsh"
     if layout in ("npm_tree", "npm_pair"):
-        files["runtime"] = folder / "node"
+        node = runtime(data["combo"]["machine"])
+        require(node is not None, MISMATCH)
+        assert node
+        files["runtime"] = folder / node.filename
     if layout == "npm_pair":
         files["adapter"] = folder / ("index.js" if data["javascript"] else "codex-acp")
     if layout == "wheel":

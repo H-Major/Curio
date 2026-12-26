@@ -8,9 +8,12 @@ from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from db import require
+
+if TYPE_CHECKING:
+    import httpx
 
 FAILURE = "SANDBOX_CHECK_FAILED"
 type Check = Callable[[], None]
@@ -28,7 +31,10 @@ class Layout:
     packages: PurePath
     reader: tuple[str, str, str]
     operations: tuple[str, ...]
-    inputs: str
+    inputs: str  # Read-only parser result, separate from the original attachments.
+    attachments: PurePath
+    outputs: PurePath
+    install: str
     suffix: str = ""
 
     def binary(self, name: str) -> str:
@@ -128,9 +134,16 @@ class Reader(Protocol):
     def kill(self, proc: asyncio.subprocess.Process) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class LocalReview:
+    keys: Path
+    transport: Callable[[], httpx.AsyncBaseTransport]
+
+
 class Supervisor(Protocol):
     """Private, parent-bound workers for independent program acceptance."""
 
+    def local_review(self) -> LocalReview | None: ...
     async def spawn(
         self,
         entry: Path,

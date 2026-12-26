@@ -355,8 +355,10 @@ async def test_user_branch_reuses_only_proved_history(tmp_path, monkeypatch):
         assert (root / copy).exists() and path.exists()
 
 
-async def test_managed_client_forwards_bound_results_and_turns(monkeypatch):
+@pytest.mark.parametrize("resume", [False, True])
+async def test_managed_client_forwards_bound_results_and_turns(monkeypatch, resume):
     from acp_proxy import managed
+    from isolation import process
     from isolation.turn import Turn
     from personal_connections.driver import Result
     from personal_credentials import Model
@@ -400,7 +402,25 @@ async def test_managed_client_forwards_bound_results_and_turns(monkeypatch):
         lambda start, end: events.append((start, end)),
         allow,
     )
+    directory = "D:\\private\\project"
+    monkeypatch.setattr(
+        process,
+        "target",
+        lambda: SimpleNamespace(paths=SimpleNamespace(work=directory)),
+    )
+    original = managed.Proxy.exchange
+    starts = []
+
+    async def exchange(self, packet):
+        if packet["method"] in ("session/new", "session/load"):
+            starts.append((packet["method"], packet["params"]["cwd"]))
+        return await original(self, packet)
+
+    monkeypatch.setattr(managed.Proxy, "exchange", exchange)
+    if resume:
+        turn.native = SimpleNamespace(source=SimpleNamespace(session="prior"))
     await managed.generate(ctx, secret, turn)
+    assert starts == [("session/load" if resume else "session/new", directory)]
     assert events == ["a", "approved", (15, 100), "b"]
 
 

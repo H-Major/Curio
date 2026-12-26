@@ -103,6 +103,7 @@ def test_git_tree_status_handles_non_git_and_subdirectories(tmp_path, monkeypatc
     monkeypatch.chdir(sub)
     state = git_tree_status(None)
     assert state["repository"] is True and not state["truncated"]
+    assert isinstance(state["changes"], list)
     assert {c["path"]: c["xy"] for c in state["changes"]} == {
         "tracked.py": ".M",
         "new.py": "??",
@@ -802,3 +803,87 @@ async def test_native_context_and_image_transport(tmp_path):
     fallback = await client.prompt_blocks("read", [image], {})
     path = Path(fallback[1]["text"].split(" ")[-1])
     assert path.is_relative_to(tmp_path) and path.read_bytes() == b"x"
+
+
+async def test_background_tool_runs_in_bound_directory(tmp_path):
+    from development import host
+    from development.background import bridge
+    from development.sessions import Development, Trace
+
+    hub = Development()
+    directory = await host.call("resolve", path=str(tmp_path))
+    directory["project_id"] = "project"
+    request = {
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "start_background",
+            "arguments": {"command": "printf done > result"},
+        },
+    }
+    try:
+        async with bridge(
+            hub, Trace("project"), "run", directory, tmp_path, lambda: None
+        ) as tool:
+            reply = await asyncio.to_thread(
+                subprocess.run,
+                [tool["command"], *tool["args"]],
+                env={item["name"]: item["value"] for item in tool["env"]},
+                input=json.dumps(request) + "\n",
+                text=True,
+                check=True,
+                capture_output=True,
+                timeout=10,
+            )
+            job = hub.terminals[
+                json.loads(reply.stdout)["result"]["content"][0]["text"]
+            ]
+        await asyncio.wait_for(job.monitor, 5)
+        assert job.run_id == "run" and job.exit_code == 0
+        assert (tmp_path / "result").read_text() == "done"
+    finally:
+        await hub.close()
+
+
+async def test_terminal_backend_owns_device_and_releases_on_revoke(monkeypatch):
+    from development import host
+    from development.sessions import Development
+
+    stopped = asyncio.Event()
+    calls = []
+
+    class Device:
+        async def send(self, data, cols, rows):
+            calls.append((data, cols, rows))
+
+        async def wait(self):
+            await stopped.wait()
+            return 42
+
+        async def stop(self):
+            stopped.set()
+
+    async def open_device(directory, command, cols, rows, output):
+        assert directory["project_id"] == "test" and command == "hello"
+        data = "终端".encode()
+        output(data[:2])
+        output(data[2:])
+        return Device()
+
+    hub = Development()
+    directory = {"project_id": "test", "path": "example"}
+    with monkeypatch.context() as patch:
+        patch.setattr(host, "sys", SimpleNamespace(platform="missing"))
+        with pytest.raises(Fault, match="DEVELOPMENT_PLATFORM"):
+            await hub.start(directory, "hello", "one")
+        assert not hub.terminals
+
+    monkeypatch.setattr(host, "backend", lambda: SimpleNamespace(terminal=open_device))
+    job = await hub.start(directory, "hello", "one")
+    assert job is not None
+    await job.send("test", 80, 30)
+    assert calls == [(b"test", 80, 30)]
+    hub.revoke()
+    await asyncio.wait_for(job.monitor, 2)
+    assert job.exit_code == 42 and (await job.read(0, False))["data"] == "终端"
+    await hub.close()

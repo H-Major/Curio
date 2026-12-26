@@ -3,9 +3,7 @@
 import asyncio
 import hashlib
 import hmac
-import os
 import secrets
-from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -15,6 +13,8 @@ from contracts import Contract
 from db import require, uid
 from harness_versions import metadata as md
 from identity.common import audit
+from isolation import platforms
+from isolation.platforms.contract import LocalReview
 
 from . import helpers, maintenance
 from .execution import checked, verify
@@ -26,23 +26,22 @@ URL = md.CATALOG_URL.removesuffix("catalog.json") + "execution.json"
 
 
 LOCAL = "local://curio-review"
-LOCAL_KEYS = Path.home() / ".local/state/curio/harness-review/public.json"
 
 
-def local_socket():
-    return Path("/run/user") / str(os.getuid()) / "curio-review/control.sock"
-
-
-def local_review():
-    if CONFIG.exists() or not hasattr(os, "getuid") or not LOCAL_KEYS.is_file():
-        return False
-    directory = local_socket().parent
+def local_review() -> LocalReview | None:
+    if CONFIG.exists():
+        return None
+    platform = platforms.current()
     return (
-        directory.is_dir()
-        and directory.stat().st_uid == os.getuid()
-        and not directory.stat().st_mode & 0o077
-        and local_socket().is_socket()
+        platform.supervisor.local_review() if platform and platform.machine() else None
     )
+
+
+def require_local() -> LocalReview:
+    endpoint = local_review()
+    require(endpoint is not None, "SERVICE_UNAVAILABLE", 503)
+    assert endpoint
+    return endpoint
 
 
 class Receipt(Contract):
@@ -91,9 +90,8 @@ def authority():
 async def exchange(method, url, token=None, payload=None):
     transport = None
     if url.startswith(LOCAL + "/"):
-        require(local_review(), "SERVICE_UNAVAILABLE", 503)
-        transport = httpx.AsyncHTTPTransport(uds=str(local_socket()), trust_env=False)
-        url = "http://localhost" + url[len(LOCAL):]
+        transport = require_local().transport()
+        url = "http://localhost" + url[len(LOCAL) :]
     headers = {"Authorization": "Bearer " + token} if token else {}
     async with (
         httpx.AsyncClient(
@@ -132,7 +130,9 @@ class ProjectReview(Ledger):
 
     def project_available(self):
         try:
-            return local_review() or (CONFIG.is_file() and authority()["expires"] > self.now)
+            return local_review() is not None or (
+                CONFIG.is_file() and authority()["expires"] > self.now
+            )
         except (*helpers.FAILURES, httpx.HTTPError):
             return False
 
@@ -239,7 +239,7 @@ class ProjectReview(Ledger):
         recipient = self.submitted_to(row["publication_id"])
         require(self.recipient() == recipient, "STATE_CONFLICT")
         local = recipient == LOCAL
-        keys = md.strict_json(LOCAL_KEYS.read_bytes()) if local else authority()
+        keys = md.strict_json(require_local().keys.read_bytes()) if local else authority()
         result = await exchange(
             "PUT" if payload else "GET",
             recipient + "/v1/requests/" + app,

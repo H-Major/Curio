@@ -1,16 +1,47 @@
-"""Deployment-side jobs. No request can pick the system account or the launcher."""
+"""Only the deployment selects its native backend. Never borrow a managed session."""
 
 import asyncio
 import json
 import os
-import signal
 import sys
-from contextlib import suppress
-from pathlib import Path
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from typing import Protocol
 
 from db import Fault, require
 
-from . import worker
+
+class Terminal(Protocol):
+    """Deliver bytes before wait returns, including any trailing buffered output."""
+
+    async def send(self, data: bytes, cols: int | None, rows: int | None) -> None: ...
+    async def wait(self) -> int: ...
+    async def stop(self) -> None: ...
+
+
+class Backend(Protocol):
+    def identity(self) -> int | str: ...
+    def delegated_account(self) -> int | str | None: ...
+    async def grant_access(self, root, account, *, writable=True) -> None: ...
+    async def share_profile(self, root, env, account) -> str: ...
+    async def spawn(
+        self, *, directory=None, command=None, env=None, profile=None
+    ) -> asyncio.subprocess.Process: ...
+    async def terminate(self, proc: asyncio.subprocess.Process) -> None: ...
+    async def terminal(
+        self, directory, command, cols, rows, output: Callable[[bytes], None]
+    ) -> Terminal: ...
+    def background(
+        self, root, handle, delegated
+    ) -> AbstractAsyncContextManager[dict]: ...
+
+
+def backend() -> Backend:
+    if sys.platform == "linux":
+        from . import linux
+
+        return linux
+    raise Fault("DEVELOPMENT_PLATFORM", 503)
 
 
 def environment():
@@ -22,96 +53,22 @@ def environment():
     }
 
 
-def delegated_uid():
-    account = os.getenv("CURIO_DEVELOPMENT_USER")
-    if account:
-        # Optional delegation is arranged by the deployer. Never ask the web user
-        # for an OS password or execute as root.
-        import pwd
-
-        try:
-            user = pwd.getpwnam(account)
-        except KeyError:
-            raise Fault("DEVELOPMENT_ACCOUNT", 503) from None
-        require(user.pw_uid > 0, "DEVELOPMENT_ACCOUNT", 503)
-        if user.pw_uid != os.getuid():
-            return user.pw_uid
-    return None
+async def share_profile(root, env, account):
+    return await backend().share_profile(root, env, account)
 
 
-def launcher():
-    if uid := delegated_uid():
-        return [
-            "/usr/bin/sudo",
-            "-n",
-            "-H",
-            "-u",
-            f"#{uid}",
-            "--",
-            "/usr/bin/python3",
-            "-I",
-            str(Path(worker.__file__).resolve()),
-        ]
-    return [sys.executable, "-I", worker.__file__]
+async def grant_access(root, account, *, writable=True):
+    await backend().grant_access(root, account, writable=writable)
 
 
-async def share_profile(root, env, uid):
-    # sudo can strip the selected provider settings. Pass only the plugin's
-    # overrides via the private run directory, never in the command line.
-    path = Path(root) / ".launch.json"
-    path.write_text(json.dumps(env))
-    await grant_access(root, uid)
-    return str(path)
-
-
-async def grant_access(root, uid, *, writable=True):
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "/usr/bin/setfacl",
-            "-R",
-            "-P",
-            "-m",
-            f"u:{uid}:rwX" if writable else f"u:{uid}:rX",
-            str(root),
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        require(await proc.wait() == 0, "DEVELOPMENT_ACCOUNT", 503)
-    except OSError:
-        raise Fault("DEVELOPMENT_ACCOUNT", 503) from None
-
-
-async def spawn(*, directory=None, command=None, terminal=None, env=None, profile=None):
-    require(sys.platform == "linux", "DEVELOPMENT_PLATFORM", 503)
-    args = launcher()
-    if directory:
-        args.append(json.dumps((directory, command, terminal is not None, profile)))
-    pipe = asyncio.subprocess.PIPE
-    try:
-        return await asyncio.create_subprocess_exec(
-            *args,
-            start_new_session=True,
-            stdin=terminal if terminal is not None else pipe,
-            stdout=terminal if terminal is not None else pipe,
-            stderr=terminal if terminal is not None else asyncio.subprocess.DEVNULL,
-            env=env if env is not None else environment(),
-            limit=16 * 1024**2,
-        )
-    except OSError:
-        raise Fault("DEVELOPMENT_ACCOUNT", 503) from None
+async def spawn(*, directory=None, command=None, env=None, profile=None):
+    return await backend().spawn(
+        directory=directory, command=command, env=env, profile=profile
+    )
 
 
 async def terminate(proc):
-    if proc.stdin:
-        proc.stdin.close()
-    if proc.returncode is None:
-        with suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGTERM)
-        try:
-            await asyncio.wait_for(proc.wait(), 1.5)
-        except TimeoutError:
-            with suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            await proc.wait()
+    await backend().terminate(proc)
 
 
 async def call(action, *, directory=None, **params):

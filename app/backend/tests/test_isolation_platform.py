@@ -1,12 +1,13 @@
 """Exercise the account adapters with a different guest layout and no host CLI."""
 
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 
 import pytest
 
-from account_programs import Program
+from account_programs import Program, dependency, project_review
 from db import Fault
 from harness_plugins.contracts import Component
 from harness_plugins.contracts import Program as Declaration
@@ -15,6 +16,7 @@ from isolation import antigravity, compute, egress, platforms, process, resource
 from isolation.codex import authorization
 from isolation.dsh import runtime as dsh
 from isolation.opencode import runtime as opencode
+from isolation.platforms import catalog
 from isolation.platforms.contract import Layout, Target
 from isolation.turn import Turn
 from personal_credentials import Model, Profile
@@ -27,7 +29,10 @@ PATHS = Layout(
     packages=PurePosixPath("/packages"),
     reader=("reader", "bridge", "endpoint"),
     operations=("runner", "tool"),
-    inputs="/inputs",
+    inputs="/parsed.json",
+    attachments=PurePosixPath("/sources"),
+    outputs=PurePosixPath("/results"),
+    install="example-install",
     suffix=".app",
 )
 
@@ -59,6 +64,8 @@ def recorded(monkeypatch):
         installed=lambda: True,
         target=Target("Example", "example-cpu", PATHS),
         new_session=Session,
+        languages=lambda: ["python"],
+        operations=lambda receive: nullcontext("example-ipc"),
     )
     monkeypatch.setattr(platforms, "current", lambda: platform)
     return launches
@@ -172,11 +179,70 @@ async def test_authority_and_network_policy_precede_platform_launch(tmp_path, re
     assert not recorded
 
 
-async def test_unregistered_host_has_no_fallback(monkeypatch):
+async def test_unregistered_host_has_no_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(platforms, "current", lambda: None)
     assert not process.machine() and not process.installed()
     assert not resources.available() and not compute.languages()
+    assert not dependency.approved() and not dependency.ensure(tmp_path, tmp_path)
+    assert not project_review.local_review()
+    with pytest.raises(Fault, match="PROGRAM_RUNTIME_REQUIRED"):
+        dependency.location(tmp_path)
     sandbox = process.Process(lambda: None)
     with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
         await sandbox.start(process.Image(["program"]))
     assert sandbox.done and sandbox.session is None
+
+
+def test_managed_runtime_needs_a_reviewed_package(tmp_path, recorded, monkeypatch):
+    build = catalog.Build("x86_64", "sample-x64")
+    monkeypatch.setitem(catalog.BUILDS, "synthetic", build)
+    assert dependency.approved() is None
+    reviewed = catalog.Runtime("24.0.1", "a" * 64, "node.sample")
+    monkeypatch.setitem(catalog.NODE, build.package, reviewed)
+    assert dependency.pin().version == reviewed.version
+    assert dependency.location(tmp_path / "codex") == (
+        tmp_path / "runtimes/node/sample-x64" / reviewed.digest / "node.sample"
+    )
+    assert catalog.runtime("linux") != reviewed
+    # Even a registered peer must keep a matching architecture and package.
+    monkeypatch.setitem(catalog.BUILDS, "wsl2", build)
+    assert catalog.repository_hosts("linux", "x86_64") == ("linux",)
+
+
+async def test_answer_uses_guest_layout(tmp_path, recorded, monkeypatch):
+    import answer_files
+    from isolation import operations
+
+    turn = Turn(Model(id="example"), None, False, "answer", None, None, None)
+    turn.target = SimpleNamespace(purpose="answer", execution=True, delegation=False)
+    monkeypatch.setattr(resources, "group", lambda enabled: nullcontext(enabled))
+    async with answer_files.Workspace(SimpleNamespace(store=None), None) as workspace:
+        workspace.base = tmp_path
+        async with operations.attach(None, turn, None):
+            description = turn.operations.tools[operations.EXECUTE]["description"]
+            for path in (PATHS.work, PATHS.attachments, PATHS.outputs, PATHS.install):
+                assert str(path) in description and str(path) in turn.prompt
+            assert PATHS.inputs in description and "outputs/" in turn.prompt
+
+
+async def test_local_review_uses_only_private_endpoint(tmp_path, monkeypatch):
+    import asyncio
+    import sys
+
+    if sys.platform != "linux":
+        pytest.skip("Linux review service")
+    from isolation.platforms.linux import supervisor
+
+    directory = tmp_path / "review"
+    directory.mkdir(mode=0o700)
+    keys = tmp_path / "public.json"
+    keys.write_text("{}")
+    endpoint = directory / "review.sock"
+    monkeypatch.setattr(supervisor, "LOCAL_KEYS", keys)
+    monkeypatch.setattr(supervisor, "local_socket", lambda: endpoint)
+    assert supervisor.local_review() is None
+    async with await asyncio.start_unix_server(lambda *_: None, str(endpoint)):
+        review = supervisor.local_review()
+        assert review and review.keys == keys
+        directory.chmod(0o755)
+        assert supervisor.local_review() is None
