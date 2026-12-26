@@ -14,6 +14,8 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
   const active = ref<RightTab>('materials');
   const drawer = ref(false);
   const expanded = ref(false);
+  const pendingFile = ref<{ path: string; seq: number } | null>(null);
+  let fileSeq = 0;
   const project = computed(() => {
     if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
     const id = branches.activeSession?.project ?? projects.currentId;
@@ -48,6 +50,14 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     active.value = tab;
     if (!open.value) change(true);
   }
+  function openFile(path: string) {
+    if (!path || !project.value) return;
+    pendingFile.value = { path, seq: ++fileSeq };
+    show('files');
+  }
+  function clearPendingFile(seq?: number) {
+    if (seq === undefined || pendingFile.value?.seq === seq) pendingFile.value = null;
+  }
   watch(mobile, () => {
     drawer.value = false;
     expanded.value = false;
@@ -64,8 +74,11 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     open,
     expanded,
     project,
+    pendingFile,
     showToggle,
     show,
+    openFile,
+    clearPendingFile,
     change,
     setExpanded,
     toggleExpanded,

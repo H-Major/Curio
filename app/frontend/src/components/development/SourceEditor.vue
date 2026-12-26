@@ -5,6 +5,7 @@ import PulseDots from '@/components/ui/PulseDots.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSourceEditor } from '@/composables/useSourceDrafts';
 import { useLatestRead } from '@/composables/useLatestRead';
+import { useRightSidebar } from '@/composables/useRightSidebar';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { buildGitTreeIndex } from '@/engine/gitPanel';
 import { fileTreeWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
@@ -25,6 +26,7 @@ const EDITOR_MIN = 200;
 const props = defineProps<{ project: Project }>();
 const emit = defineEmits<{ dirty: [dirty: boolean] }>();
 const { isMobile } = useSidebarLayout();
+const rightSidebar = useRightSidebar();
 const device = useDevicePreferences();
 const rootEl = ref<HTMLElement>();
 const containerWidth = ref(0);
@@ -119,9 +121,21 @@ function refreshTree() {
   version.value++;
   void loadGitStatus();
 }
-onMounted(() => void loadGitStatus());
+function consumePendingFile() {
+  const req = rightSidebar?.pendingFile.value;
+  if (!req) return;
+  if (rightSidebar?.project.value?.development?.id !== props.project.development?.id) return;
+  rightSidebar.clearPendingFile(req.seq);
+  void open(req.path);
+}
+watch(() => rightSidebar?.pendingFile.value?.seq, consumePendingFile);
+onMounted(() => {
+  void loadGitStatus();
+  consumePendingFile();
+});
 onActivated(() => {
   if (gitLoaded.value) void loadGitStatus();
+  consumePendingFile();
 });
 async function open(name: string) {
   if (saving.value || (dirty.value && !window.confirm('放弃当前文件尚未保存的修改？'))) return;

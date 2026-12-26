@@ -573,7 +573,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 aria-hidden="true"
                 class="shrink-0 text-[var(--run-details-icon)]"
               />
-              <span>执行详情</span>
+              <span>已完成 4 步 · 修改 1 个文件</span>
+              <span class="font-mono text-[11px] text-[var(--status-success)]">+8</span>
+              <span class="font-mono text-[11px] text-[var(--status-danger)]">-2</span>
+              <span class="text-[11px] text-[var(--text-muted)]">· 4.2s</span>
               <ChevronDown
                 :size="14"
                 :stroke-width="1.75"
@@ -581,16 +584,35 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 class="shrink-0 text-[var(--text-secondary)]"
               />
             </div>
-            <pre class="qa-log">$ pnpm test search
-<span class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</span>
-<span class="text-[var(--text-muted)]">Test Files  1 passed (1) · 退出码 0</span></pre>
             <div
-              class="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+              class="mt-1 space-y-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
             >
-              <p class="text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
+              <div class="flex items-center justify-between text-[var(--text-muted)]">
+                <span>Codex · search-ui</span>
+                <span>执行详情</span>
+              </div>
+              <div class="rounded-md px-1.5 py-0.5 text-[var(--text-secondary)]">
+                ▸ 已探索：读取 2 项 · 搜索 1 次
+              </div>
+              <div class="flex items-center justify-between rounded-md px-1.5 py-0.5">
+                <span class="font-mono text-[var(--text-primary)]">修改 src/search.ts</span>
+                <span class="font-mono">
+                  <span class="text-[var(--status-success)]">+8</span>
+                  <span class="ml-1 text-[var(--status-danger)]">-2</span>
+                </span>
+              </div>
+              <div class="rounded-md bg-[var(--bg-surface)] px-2 py-1.5 font-mono leading-relaxed">
+                <div class="text-[var(--text-primary)]">$ pnpm test search</div>
+                <div class="text-[var(--status-success)]">✓ tests/search.test.ts (2 tests) 14ms</div>
+              </div>
+            </div>
+            <div
+              class="mt-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+            >
+              <p class="font-medium text-[var(--text-primary)]">是否同步补充按回车立即搜索的用例？</p>
               <div class="mt-2 flex flex-wrap gap-2">
                 <span
-                  class="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--text-primary)]"
+                  class="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[var(--accent-primary-foreground)]"
                 >
                   补充并复测
                 </span>

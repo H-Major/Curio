@@ -85,6 +85,7 @@ async def bridge(hub, trace, run_id, directory, root, check):
                     )
                 )
                 check()
+                trace.add_background(args["command"])
                 trace.write("\n后台运行 · " + args["command"] + "\n")
                 writer.write(job.id.encode())
                 await writer.drain()

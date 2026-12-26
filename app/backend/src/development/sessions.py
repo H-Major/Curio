@@ -14,6 +14,7 @@ from db import Fault, now, require, uid
 from harness_plugins import activity
 
 from . import host
+from .trace import TraceCollector
 
 
 class Stream:
@@ -69,16 +70,85 @@ class Trace(Stream):
         super().__init__()
         self.project_id = project_id
         self.questions = {}
+        self.collector = TraceCollector()
+
+    def configure(self, *, harness=None, cwd=None, adapter=None):
+        before = self.collector.version
+        self.collector.configure(harness=harness, cwd=cwd, adapter=adapter)
+        if self.collector.version != before:
+            self.wake()
+
+    def set_model(self, model):
+        if self.collector.set_model(model):
+            self.wake()
+            return True
+        return False
+
+    def observe_update(self, update):
+        before = self.collector.version
+        self.collector.observe_update(update)
+        if self.collector.version != before:
+            self.wake()
+
+    def add_notice(self, text, *, level="info", code=None, key=None):
+        before = self.collector.version
+        self.collector.add_notice(text, level=level, code=code, key=key)
+        if self.collector.version != before:
+            self.wake()
+
+    def add_background(self, command):
+        before = self.collector.version
+        self.collector.add_background(command)
+        if self.collector.version != before:
+            self.wake()
+
+    def persistent_summary(self):
+        return self.collector.persistent_summary()
 
     def finish(self):
+        self.collector.finish()
         self.closed = True
         for _, future in self.questions.values():
             future.cancel()
         self.wake()
 
-    async def ask(self, title, options, *, text=False):
+    async def read_events(self, cursor, wait, trace_version=None):
+        unchanged_trace = trace_version is not None and trace_version == self.collector.version
+        if wait and cursor == self.cursor and unchanged_trace and not self.closed:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.changed.wait(), 12)
+        page = await self.read(cursor, False)
+        version = self.collector.version
+        include_snapshot = trace_version is None or version != trace_version
+        return {
+            **page,
+            "version": version,
+            "snapshot": self.collector.snapshot(active=not self.closed) if include_snapshot else None,
+            "questions": [
+                item for item, future in self.questions.values() if not future.done()
+            ],
+        }
+
+    async def ask(
+        self,
+        title,
+        options,
+        *,
+        text=False,
+        detail=None,
+        command=None,
+        warning=None,
+    ):
         key = uid()
-        question = {"id": key, "title": title, "options": options, "text": text}
+        question = {
+            "id": key,
+            "title": title,
+            "options": options,
+            "text": text,
+            "detail": detail,
+            "command": command,
+            "warning": warning,
+        }
         answer = asyncio.get_running_loop().create_future()
         self.questions[key] = (question, answer)
         self.wake()

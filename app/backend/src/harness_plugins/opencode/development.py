@@ -9,6 +9,7 @@ def prepare(plan):
     from .fork import before
 
     plan.delivery = Jobs(plan)
+    plan.trace_adapter = OpenCodeTraceAdapter()
     plan.fork_before = before
     plan.command += ["acp"]
     if not plan.binding:
@@ -52,3 +53,112 @@ def prepare(plan):
         plan.env["XDG_DATA_HOME"] = str(plan.root)
         plan.write("opencode/auth.json", {provider: plan.secret})
     plan.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg)
+
+
+class OpenCodeTraceAdapter:
+    """Normalize OpenCode metadata exit codes, edit stats, write previews, and search counts."""
+
+    def __init__(self):
+        self._inputs: dict[str, dict] = {}
+        self._tools: dict[str, str] = {}
+
+    def normalize_tool(self, update, existing, cwd):
+        from development.trace import make_diff_entry, normalize_newlines, relative_path
+
+        cid = update.get("toolCallId") or ""
+        patch = {}
+        raw_input = update.get("rawInput")
+        if isinstance(raw_input, dict) and raw_input and cid:
+            self._inputs[cid] = {**self._inputs.get(cid, {}), **raw_input}
+        raw_input = self._inputs.get(cid, raw_input if isinstance(raw_input, dict) else {})
+
+        name = update.get("name") or self._tools.get(cid) or (existing.get("tool") if existing else "") or ""
+        if name and cid:
+            self._tools[cid] = name
+        raw_output = update.get("rawOutput")
+        output_dict: dict = raw_output if isinstance(raw_output, dict) else {}
+        raw_meta = output_dict.get("metadata")
+        meta: dict = raw_meta if isinstance(raw_meta, dict) else {}
+
+        if isinstance(meta.get("exit"), int):
+            patch["exit_code"] = meta["exit"]
+            if meta["exit"] != 0 and update.get("status") in (None, "completed"):
+                patch["status"] = "failed"
+
+        if name in ("glob", "grep"):
+            pattern = raw_input.get("pattern")
+            if isinstance(pattern, str) and pattern.strip():
+                patch["title"] = pattern.strip()
+            if isinstance(meta.get("count"), int):
+                patch["subtitle"] = f"{meta['count']} 个文件"
+            elif isinstance(meta.get("matches"), int):
+                patch["subtitle"] = f"{meta['matches']} 处匹配"
+        elif name in ("read", "edit", "write"):
+            path = raw_input.get("path")
+            if isinstance(path, str) and path.strip():
+                rel = relative_path(path, cwd)
+                patch["title"] = rel
+                patch["locations"] = [{"path": path}]
+        elif name == "shell":
+            cmd = raw_input.get("command")
+            if isinstance(cmd, str) and cmd.strip():
+                patch["command"] = cmd.strip()
+                patch["title"] = cmd.strip()
+            if meta.get("status") == "running" and (meta.get("shellID") or meta.get("jobID")):
+                patch["subtitle"] = "后台任务已提交"
+            if isinstance(meta.get("exit"), int) and isinstance(update.get("content"), list):
+                cleaned_blocks = [
+                    normalize_newlines(b["content"]["text"])
+                    for b in update["content"]
+                    if isinstance(b, dict)
+                    and b.get("type") == "content"
+                    and isinstance(b.get("content"), dict)
+                    and isinstance(b["content"].get("text"), str)
+                    and b["content"]["text"].strip() != f"Exit code: {meta['exit']}"
+                ]
+                if cleaned_blocks:
+                    patch["output_replace"] = "\n".join(cleaned_blocks)
+                    patch["suppress_content_output"] = True
+
+        # Prefer precomputed OpenCode diff stats when files metadata is supplied.
+        files = meta.get("files")
+        if isinstance(files, list) and files:
+            content_diffs = {
+                relative_path(b.get("path"), cwd): b
+                for b in (update.get("content") or ())
+                if isinstance(b, dict) and b.get("type") == "diff" and b.get("path")
+            }
+            diffs = []
+            for item in files:
+                if not isinstance(item, dict) or not item.get("file"):
+                    continue
+                rel = relative_path(str(item["file"]), cwd)
+                block = content_diffs.get(rel)
+                new_text = block.get("newText") if block else ""
+                old_text = block.get("oldText") if block else None
+                diffs.append(
+                    make_diff_entry(
+                        rel,
+                        old_text if isinstance(old_text, str) else None,
+                        new_text if isinstance(new_text, str) else "",
+                        cwd,
+                        additions=item.get("additions") if isinstance(item.get("additions"), int) else None,
+                        deletions=item.get("deletions") if isinstance(item.get("deletions"), int) else None,
+                        created=(item.get("status") == "added"),
+                        patch=item.get("patch") if not block and isinstance(item.get("patch"), str) else None,
+                    )
+                )
+            if diffs:
+                patch["diffs"] = diffs
+        elif (
+            name == "write"
+            and update.get("status") == "completed"
+            and not any(isinstance(b, dict) and b.get("type") == "diff" for b in (update.get("content") or ()))
+        ):
+            prior_locs = existing.get("locations") if existing else []
+            path = raw_input.get("path") or (prior_locs[0]["path"] if prior_locs else "")
+            content = raw_input.get("content")
+            if isinstance(path, str) and path and isinstance(content, str):
+                patch["diffs"] = [make_diff_entry(path, None, content, cwd, created=True)]
+
+        return patch or None

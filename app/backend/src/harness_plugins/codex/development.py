@@ -6,6 +6,7 @@ from pathlib import Path
 
 from codex_programs.paths import host_codex_home
 from db import ROOT, Fault, require
+from development.trace import relativize_title, strip_shell_wrapper
 from harness_plugins.delivery import Delivery
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import VaultError
@@ -27,6 +28,7 @@ def check_subscription(home, identity):
 
 def prepare(plan):
     plan.delivery = Terminals()
+    plan.trace_adapter = CodexTraceAdapter()
     binary = plan.command[0]
     program = plan.program
     adapter = (
@@ -136,3 +138,50 @@ class Terminals(Delivery):
                 result is not None and result.get("exit_code") != 0
             )
             self.finish(key, failed=self.after_prompt and failed)
+
+
+class CodexTraceAdapter:
+    """Normalize codex-acp _meta terminal streams, exit codes, and MCP classifications."""
+
+    def normalize_tool(self, update, existing, cwd):
+        patch = {}
+        raw_input = update.get("rawInput")
+        meta = update.get("_meta") or {}
+        if isinstance(raw_input, dict) and ("server" in raw_input or "tool" in raw_input):
+            server = str(raw_input.get("server") or "").strip()
+            tool = str(raw_input.get("tool") or "").strip()
+            if tool:
+                patch["tool"] = f"{server}:{tool}" if server else tool
+                patch["kind"] = (
+                    "read"
+                    if server == "curio-attachments" and tool == "read_attachment"
+                    else "other"
+                )
+                if not update.get("title"):
+                    patch["title"] = patch["tool"]
+        elif isinstance(update.get("title"), str) and update["title"].startswith(
+            "curio-attachments: "
+        ):
+            patch["kind"] = "read"
+            patch["tool"] = update["title"]
+
+        if isinstance(meta.get("terminal_output_delta"), dict):
+            chunk = meta["terminal_output_delta"].get("data")
+            if isinstance(chunk, str) and chunk:
+                patch["output_delta"] = chunk
+
+        if isinstance(meta.get("terminal_exit"), dict):
+            code = meta["terminal_exit"].get("exit_code")
+            if isinstance(code, int):
+                patch["exit_code"] = code
+                if code != 0 and update.get("status") in (None, "completed"):
+                    patch["status"] = "failed"
+
+        if isinstance(raw_input, dict) and isinstance(raw_input.get("command"), str):
+            patch["command"] = strip_shell_wrapper(raw_input["command"])
+
+        title = update.get("title")
+        if isinstance(title, str) and title:
+            patch["title"] = relativize_title(title, cwd)
+
+        return patch or None

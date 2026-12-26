@@ -12,6 +12,7 @@ def prepare(plan):
     from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES
 
     plan.delivery = Commands()
+    plan.trace_adapter = AntigravityTraceAdapter()
     plan.command += ["acp", *permission_flags(plan.program, plan.approval_mode)]
     if not plan.binding:
         plan.identity_files = [Path.home() / CLI_DIR / name for name in GOOGLE_FILES]
@@ -48,3 +49,70 @@ class Commands(Delivery):
                 isinstance(output, dict) and output.get("exit_code", 0) != 0
             )
             self.finish(key, failed=self.after_prompt and failed)
+
+
+class AntigravityTraceAdapter:
+    """Normalize Antigravity exit_code, update_steps checklist, daemon flag, and MCP calls."""
+
+    def normalize_tool(self, update, existing, cwd):
+        import re
+
+        from development.trace import normalize_newlines
+
+        patch = {}
+        name = update.get("name") or (existing.get("tool") if existing else "") or ""
+        raw_input = update.get("rawInput") or update.get("args") or {}
+        raw_input = raw_input if isinstance(raw_input, dict) else {}
+        raw_output = update.get("rawOutput")
+
+        if name == "update_steps":
+            steps = raw_input.get("steps")
+            if isinstance(steps, list):
+                patch["plan"] = steps
+            patch["hide_tool"] = True
+            return patch
+
+        if name == "call_mcp_tool":
+            server = str(raw_input.get("ServerName") or "").strip()
+            tool = str(raw_input.get("ToolName") or "").strip()
+            if tool:
+                patch["tool"] = f"{server}:{tool}" if server else tool
+                patch["title"] = patch["tool"]
+                patch["kind"] = (
+                    "read" if server == "curio" and tool == "read_attachment" else "other"
+                )
+
+        if name == "run_command":
+            cmd = raw_input.get("CommandLine")
+            summary = raw_input.get("toolSummary")
+            if isinstance(cmd, str) and cmd.strip():
+                patch["command"] = cmd.strip()
+            if isinstance(summary, str) and summary.strip():
+                patch["title"] = summary.strip()
+                if isinstance(cmd, str) and cmd.strip():
+                    patch["subtitle"] = cmd.strip()
+            if raw_input.get("IsDaemon") is True:
+                patch["is_daemon"] = True
+                patch["kind"] = "background"
+            if isinstance(raw_output, dict):
+                code = raw_output.get("exit_code")
+                if isinstance(code, int):
+                    patch["exit_code"] = code
+                    if code != 0 and update.get("status") in (None, "completed"):
+                        patch["status"] = "failed"
+                out_text = raw_output.get("output")
+                if isinstance(out_text, str):
+                    cleaned = re.sub(
+                        r"^Command exited with code -?\d+\.\n\nCommand output:\n",
+                        "",
+                        normalize_newlines(out_text),
+                    )
+                    patch["output_replace"] = cleaned
+                    patch["suppress_content_output"] = True
+
+        elif name in ("read_file", "edit_file", "write_file"):
+            title = update.get("title")
+            if isinstance(title, str) and title.startswith("File "):
+                patch["title"] = title[len("File ") :]
+
+        return patch or None

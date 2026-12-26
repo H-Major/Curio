@@ -6,6 +6,13 @@ import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
 import RunDetails from '@/components/development/RunDetails.vue';
 import { buildGitTreeIndex, resolveGitTreeEntry } from '@/engine/gitPanel';
+import {
+  buildDiffPreviewLines,
+  buildSummaryPresentation,
+  groupSteps,
+  selectLiveRows,
+} from '@/engine/runDetails';
+import { provideRightSidebar } from '@/composables/useRightSidebar';
 import { fileTreeWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { workspacePinia } from '../workspaceAccount';
 import { mockGitStatus } from '@/api/mock/gitPanel';
@@ -561,4 +568,311 @@ it('DEV-12 shows the file tree scrollbar while scrolling and resizes the pane pe
   await handle.trigger('keydown', { key: 'Home' });
   expect(handle.attributes('aria-valuenow')).toBe('140');
   expect(device.read(fileTreeWidthKey)).toBe('140');
+});
+
+it('DEV-12 groups read steps, builds hunk diffs, and caps live preview rows', () => {
+  const steps = [
+    { id: '1', kind: 'read', title: 'a.ts', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '' },
+    { id: '2', kind: 'search', title: 'foo', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '' },
+    { id: '3', kind: 'edit', title: 'a.ts', status: 'completed', locations: [{ path: 'a.ts' }], diffs: [{ path: 'a.ts', additions: 2, deletions: 1, old_text: '1\n2\n3\n4\n5\n6\n7\n8\n9', new_text: '1\n2\n3\n4\nX\nY\n6\n7\n8\n9' }], additions: 2, deletions: 1, output: '' },
+    { id: '4', kind: 'execute', title: 'pnpm test', status: 'in_progress', locations: [], diffs: [], additions: 0, deletions: 0, output: 'line1\nline2\n' },
+  ];
+  const entries = groupSteps(steps);
+  expect(entries).toHaveLength(3);
+  expect(entries[0]).toMatchObject({ kind: 'read_group', label: '已探索：读取 1 项 · 搜索 1 次' });
+  expect(entries[1]).toMatchObject({ kind: 'step', id: '3' });
+
+  const diffLines = buildDiffPreviewLines(steps[2].diffs[0]);
+  expect(diffLines.some((l) => l.kind === 'remove' && l.text === '-5')).toBe(true);
+  expect(diffLines.some((l) => l.kind === 'add' && l.text === '+X')).toBe(true);
+  expect(diffLines.some((l) => l.kind === 'hunk')).toBe(true);
+  expect(diffLines.length).toBeLessThan(12);
+
+  const live = selectLiveRows(
+    {
+      meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
+      summary: { total_steps: 4, completed_steps: 3, failed_steps: 0, running_steps: 1, read_count: 2, edit_count: 1, execute_count: 1, other_count: 0, additions: 2, deletions: 1, files: [{ path: 'a.ts', additions: 2, deletions: 1 }], has_thought: false, plan_total: 0, plan_completed: 0, active_label: '正在运行 pnpm test' },
+      steps,
+      plan: [],
+      thought: '',
+      notices: [],
+    },
+    4,
+  );
+  expect(live).toHaveLength(4);
+  expect(live.at(-1)).toMatchObject({ mono: true, label: 'line2' });
+
+  const doneSummary = buildSummaryPresentation(
+    { total_steps: 4, completed_steps: 3, failed_steps: 1, running_steps: 0, read_count: 2, edit_count: 1, execute_count: 1, other_count: 0, additions: 2, deletions: 1, files: [{ path: 'a.ts', additions: 2, deletions: 1 }], has_thought: false, plan_total: 0, plan_completed: 0, duration_ms: 4200 },
+    false,
+  );
+  expect(doneSummary).toMatchObject({
+    primary: '已完成 4 步 · 修改 1 个文件',
+    meta: '4.2s',
+    additions: 2,
+    deletions: 1,
+    failed: 1,
+  });
+});
+
+it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and supports structured L1/L2 + expired summary', async () => {
+  const runningSnapshot = {
+    meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
+    summary: {
+      harness: 'Codex',
+      directory: 'work',
+      model: 'gpt-5',
+      duration_ms: 1500,
+      total_steps: 3,
+      completed_steps: 2,
+      failed_steps: 0,
+      running_steps: 1,
+      read_count: 2,
+      edit_count: 0,
+      execute_count: 1,
+      other_count: 0,
+      additions: 0,
+      deletions: 0,
+      files: [],
+      has_thought: true,
+      plan_total: 2,
+      plan_completed: 1,
+      active_label: '正在运行 pnpm test',
+    },
+    steps: [
+      { id: 'r1', kind: 'read', title: 'src/a.ts', status: 'completed', locations: [{ path: 'src/a.ts' }], diffs: [], additions: 0, deletions: 0, output: 'const a = 1;' },
+      { id: 'r2', kind: 'search', title: 'searchTerm', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '1 match' },
+      { id: 'c1', kind: 'execute', title: 'pnpm test', command: 'pnpm test', status: 'in_progress', locations: [], diffs: [], additions: 0, deletions: 0, output: 'running tests\n' },
+    ],
+    plan: [
+      { content: 'Inspect files', status: 'completed' },
+      { content: 'Run tests', status: 'in_progress' },
+    ],
+    thought: 'Need to check race condition first.',
+    notices: [],
+    expired: false,
+  };
+  const finishedSnapshot = {
+    ...runningSnapshot,
+    summary: {
+      ...runningSnapshot.summary,
+      duration_ms: 4200,
+      total_steps: 4,
+      completed_steps: 3,
+      failed_steps: 1,
+      running_steps: 0,
+      edit_count: 1,
+      additions: 3,
+      deletions: 1,
+      files: [{ path: 'src/a.ts', additions: 3, deletions: 1 }],
+      active_label: null,
+    },
+    steps: [
+      runningSnapshot.steps[0],
+      runningSnapshot.steps[1],
+      {
+        id: 'e1',
+        kind: 'edit',
+        title: 'src/a.ts',
+        status: 'completed',
+        locations: [{ path: 'src/a.ts' }],
+        diffs: [{ path: 'src/a.ts', additions: 3, deletions: 1, old_text: 'old\n', new_text: 'new1\nnew2\nnew3\n' }],
+        additions: 3,
+        deletions: 1,
+        output: '',
+      },
+      {
+        id: 'c1',
+        kind: 'execute',
+        title: 'pnpm test',
+        command: 'pnpm test',
+        status: 'failed',
+        exit_code: 7,
+        locations: [],
+        diffs: [],
+        additions: 0,
+        deletions: 0,
+        output: 'boom error\n',
+        duration_ms: 1200,
+      },
+    ],
+  };
+
+  let finishSecond!: (page: unknown) => void;
+  let call = 0;
+  development.mockImplementation(() => {
+    call++;
+    if (call === 1) {
+      return Promise.resolve({
+        data: '',
+        cursor: 0,
+        done: false,
+        lost: false,
+        version: 2,
+        snapshot: runningSnapshot,
+        questions: [
+          {
+            id: 'q1',
+            title: '允许执行命令',
+            command: 'pnpm test',
+            detail: '{"cwd":"/work"}',
+            warning: '选择始终允许后，Harness 可能记住该授权。',
+            text: false,
+            options: [
+              { id: 'allow', label: '允许', kind: 'allow_once' },
+              { id: 'deny', label: '拒绝', kind: 'reject_once' },
+            ],
+          },
+        ],
+      });
+    }
+    return new Promise((resolve) => {
+      finishSecond = resolve;
+    });
+  });
+
+  const view = mount(RunDetails, { props: { run: 'structured-1', active: true } });
+  await flushPromises();
+
+  // While active, live compact preview + structured permission card show automatically
+  expect(view.find('[data-testid="run-details-live"]').exists()).toBe(true);
+  expect(view.get('button').text()).toContain('正在运行 pnpm test');
+  expect(view.get('[data-testid="run-details-question"]').text()).toContain('pnpm test');
+  expect(view.get('[data-testid="run-details-question"]').text()).toContain('选择始终允许');
+
+  // Finishing auto-collapses the live preview into single-line summary
+  finishSecond({
+    data: '',
+    cursor: 0,
+    done: true,
+    lost: false,
+    version: 5,
+    snapshot: finishedSnapshot,
+    questions: [],
+  });
+  await flushPromises();
+  await view.setProps({ active: false });
+  await flushPromises();
+  expect(view.find('[data-testid="run-details-live"]').exists()).toBe(false);
+  expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
+  expect(view.get('button').text()).toContain('已完成 4 步 · 修改 1 个文件');
+  expect(view.get('button').text()).toContain('+3');
+  expect(view.get('button').text()).toContain('-1');
+  expect(view.get('button').text()).toContain('1 项失败');
+
+  // Expanding L1 shows Plan, collapsed Thought, Read group, auto-expanded failed command, and changed files
+  await view.get('button').trigger('click');
+  await flushPromises();
+  expect(view.get('[data-testid="run-details-plan"]').text()).toContain('Inspect files');
+  const thought = view.get('[data-testid="run-details-thought"]');
+  expect(thought.text()).not.toContain('Need to check race condition first.');
+  await thought.get('button').trigger('click');
+  expect(thought.text()).toContain('Need to check race condition first.');
+  expect(view.get('[data-testid="run-details-read-group"]').text()).toContain('已探索：读取 1 项 · 搜索 1 次');
+  expect(view.text()).toContain('退出 7');
+  expect(view.text()).toContain('boom error');
+  expect(view.get('[data-testid="run-details-files"]').text()).toContain('src/a.ts');
+
+  // Expired historical snapshot renders structured summary instead of raw log
+  development.mockReset();
+  development.mockResolvedValueOnce({
+    data: '/work · gpt-5',
+    cursor: 13,
+    done: true,
+    lost: false,
+    version: 1,
+    questions: [],
+    snapshot: {
+      meta: { harness: 'OpenCode', path: '/work', directory: 'work', model: 'gpt-5', duration_ms: 3100 },
+      summary: {
+        harness: 'OpenCode',
+        directory: 'work',
+        model: 'gpt-5',
+        duration_ms: 3100,
+        total_steps: 3,
+        completed_steps: 3,
+        failed_steps: 0,
+        running_steps: 0,
+        read_count: 1,
+        edit_count: 1,
+        execute_count: 1,
+        other_count: 0,
+        additions: 5,
+        deletions: 2,
+        files: [{ path: 'src/main.ts', additions: 5, deletions: 2 }],
+        has_thought: false,
+        plan_total: 0,
+        plan_completed: 0,
+      },
+      steps: [],
+      plan: [],
+      thought: '',
+      notices: [],
+      expired: true,
+    },
+  });
+  const expiredView = mount(RunDetails, { props: { run: 'old-1', active: false } });
+  expect(development).not.toHaveBeenCalled();
+  await expiredView.get('button').trigger('click');
+  await flushPromises();
+  expect(expiredView.text()).toContain('详细命令输出已过期');
+  expect(expiredView.get('[data-testid="run-details-files"]').text()).toContain('src/main.ts');
+});
+
+it('DEV-12 opens clicked changed file in the right sidebar file editor', async () => {
+  const pinia = workspacePinia();
+  const { useProjectStore } = await import('@/stores/project');
+  const { ref } = await import('vue');
+  const projectStore = useProjectStore(pinia);
+  projectStore.projects = [project];
+  projectStore.currentId = project.id;
+
+  development.mockResolvedValueOnce({
+    data: '',
+    cursor: 0,
+    done: true,
+    lost: false,
+    version: 1,
+    questions: [],
+    snapshot: {
+      meta: { harness: 'OpenCode', path: '/work', directory: 'work', model: 'gpt-5' },
+      summary: {
+        total_steps: 1,
+        completed_steps: 1,
+        failed_steps: 0,
+        running_steps: 0,
+        read_count: 0,
+        edit_count: 1,
+        execute_count: 0,
+        other_count: 0,
+        additions: 1,
+        deletions: 0,
+        files: [{ path: 'src/main.ts', additions: 1, deletions: 0 }],
+        has_thought: false,
+        plan_total: 0,
+        plan_completed: 0,
+      },
+      steps: [],
+      plan: [],
+      thought: '',
+      notices: [],
+      expired: true,
+    },
+  });
+
+  let sidebarRef!: ReturnType<typeof provideRightSidebar>;
+  const Wrapper = {
+    components: { RunDetails },
+    setup() {
+      sidebarRef = provideRightSidebar(ref(false));
+      return {};
+    },
+    template: '<RunDetails run="jump-1" :active="false" />',
+  };
+  const view = mount(Wrapper, { global: { plugins: [pinia] } });
+  await view.get('button').trigger('click');
+  await flushPromises();
+  await view.get('[data-testid="run-details-files"] button').trigger('click');
+  expect(sidebarRef.active.value).toBe('files');
+  expect(sidebarRef.pendingFile.value?.path).toBe('src/main.ts');
 });

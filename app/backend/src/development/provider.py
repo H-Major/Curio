@@ -106,6 +106,7 @@ class Launch:
         self.check_connection = None
         self.fork_before = None
         self.delivery: Delivery | None = None
+        self.trace_adapter = None
         self.identity_files = []
         self.internal_fork = None
         self.approval_mode = None
@@ -332,8 +333,19 @@ class Developer:
                 if model.startswith(DEFAULT + "/"):
                     launch.model = model[len(DEFAULT) + 1 :]
                 check()
+                trace.configure(
+                    harness=self.plugin.display_name,
+                    cwd=directory["path"],
+                    adapter=launch.trace_adapter,
+                )
                 trace.write(f"{self.plugin.display_name} · {directory['path']}\n")
                 if OMITTED in prompt:
+                    trace.add_notice(
+                        "上下文超过容量，已省略中间历史",
+                        level="warning",
+                        code="OMITTED",
+                        key="omitted",
+                    )
                     trace.write(OMITTED)
                 mcp = [p.broker.mcp_server_config(entry.token)] if entry.token else []
                 background = await stack.enter_async_context(
@@ -363,8 +375,13 @@ class Developer:
                     ):
                         ticket.jobs.runs[ticket.run]["development_model"] = client.model
         except Fault as exc:
+            trace.add_notice(exc.code, level="error", code=exc.code)
             trace.write(f"\n{exc.code}\n")
             raise
         finally:
             p.sessions.pop(sid, None)
             trace.finish()
+            if ticket.run in ticket.jobs.runs:
+                ticket.jobs.runs[ticket.run]["development_summary"] = (
+                    trace.persistent_summary()
+                )

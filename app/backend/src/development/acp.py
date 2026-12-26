@@ -17,6 +17,7 @@ from harness_plugins.permissions import option_id
 from harness_plugins.protocol import completed, finish_reason
 
 from . import host
+from .trace import extract_command, strip_shell_wrapper
 
 
 def items(options):
@@ -48,6 +49,11 @@ class Conversation:
         self.directory = directory
         self.check = check
         self.trace = trace
+        if self.trace and hasattr(self.trace, "configure"):
+            self.trace.configure(
+                cwd=directory.get("path"),
+                adapter=getattr(launch, "trace_adapter", None),
+            )
         self.seen_tools = set()
         self.delta = delta
         self.usage = usage
@@ -95,9 +101,24 @@ class Conversation:
             )
         if method == "session/request_permission":
             call = data.get("toolCall", {})
+            raw_input = call.get("rawInput")
+            command = extract_command(raw_input)
             title = call.get("title") or call.get("name") or "Harness 请求授权"
-            if detail := call.get("rawInput"):
-                title += "\n" + json.dumps(detail, ensure_ascii=False, indent=2)
+            detail = None
+            if command:
+                command = strip_shell_wrapper(command)
+                if title == command and call.get("name"):
+                    title = str(call["name"])
+            if isinstance(raw_input, dict) and raw_input:
+                rest = {
+                    k: v
+                    for k, v in raw_input.items()
+                    if not (command and k in ("command", "CommandLine", "cmd"))
+                }
+                if rest:
+                    detail = json.dumps(rest, ensure_ascii=False, indent=2)
+            elif raw_input and not command:
+                detail = json.dumps(raw_input, ensure_ascii=False, indent=2)
             raw = data.get("options", [])
             self.check()
             selection = None
@@ -111,14 +132,24 @@ class Conversation:
                             "始终允许 · " if o.get("kind") == "allow_always" else ""
                         )
                         + (o.get("name") or o["optionId"]),
+                        "kind": o.get("kind"),
                     }
                     for o in raw
                     if o.get("optionId")
                 ]
                 require(options, "DEVELOPMENT_INTERACTION", 503)
-                if any(o.get("kind") == "allow_always" for o in raw):
-                    title += "\n选择始终允许后，Harness 可能记住该授权，今后不再询问。"
-                selection = await self.trace.ask(title, options)
+                warning = (
+                    "选择始终允许后，Harness 可能记住该授权，今后不再询问。"
+                    if any(o.get("kind") == "allow_always" for o in raw)
+                    else None
+                )
+                selection = await self.trace.ask(
+                    title,
+                    options,
+                    detail=detail,
+                    command=command,
+                    warning=warning,
+                )
             result = {"outcome": {"outcome": "selected", "optionId": selection}}
         elif method in ("session/request_input", "session/request_user_input"):
             value = await self.trace.ask(
@@ -154,18 +185,21 @@ class Conversation:
                     activity.progress()
                 self.answered |= bool(message.strip())
         elif kind in ("tool_call", "tool_call_update"):
+            if self.trace and hasattr(self.trace, "observe_update"):
+                self.trace.observe_update(change)
             cid = change.get("toolCallId")
             status = change.get("status")
             tool = change.get("kind") or self.tools.get(cid)
             self.tools[cid] = tool
             title = change.get("title", "")
             summary = " · ".join(str(v) for v in (title, status) if v)
-            if summary and (cid, summary) not in self.seen_tools:
+            if self.trace and summary and (cid, summary) not in self.seen_tools:
                 self.seen_tools.add((cid, summary))
                 self.trace.write("\n" + summary + "\n")
-            for block in change.get("content") or ():
-                if text := block_text(block):
-                    self.trace.write(text + "\n")
+            if self.trace:
+                for block in change.get("content") or ():
+                    if text := block_text(block):
+                        self.trace.write(text + "\n")
             if status in ("completed", "failed", "cancelled"):
                 self.active.discard(cid)
             elif tool == "execute" and status == "in_progress":
@@ -181,6 +215,8 @@ class Conversation:
                 self.usage(used, size)
         elif kind == "config_option_update":
             self.show_model(change)
+        elif self.trace and hasattr(self.trace, "observe_update"):
+            self.trace.observe_update(change)
 
     def resume(self):
         if self.waiting:
@@ -191,7 +227,9 @@ class Conversation:
         for o in data.get("configOptions", []):
             if o.get("id") == "model" and o.get("currentValue"):
                 self.model = str(o["currentValue"])
-                if self.trace:
+                if self.trace and (
+                    not hasattr(self.trace, "set_model") or self.trace.set_model(self.model)
+                ):
                     self.trace.write("模型 · " + self.model + "\n")
 
     async def receive(self):
@@ -273,7 +311,14 @@ class Conversation:
         if not delivery:
             return
         if delivery.pending:
-            self.trace.write("\n等待后台任务交付…\n")
+            if self.trace:
+                if hasattr(self.trace, "add_notice"):
+                    self.trace.add_notice(
+                        "等待后台任务交付…",
+                        code="DELIVERY_WAIT",
+                        key="delivery",
+                    )
+                self.trace.write("\n等待后台任务交付…\n")
             assert self.sid
             context = Context(self.sid, self.directory, self.check)
             waiter = asyncio.create_task(delivery.wait(context))
@@ -306,7 +351,10 @@ class Conversation:
             )
             if not option and name == "model" and state.get("models"):
                 await self.call("session/set_model", sessionId=self.sid, modelId=value)
-                if self.trace:
+                self.model = str(value)
+                if self.trace and (
+                    not hasattr(self.trace, "set_model") or self.trace.set_model(value)
+                ):
                     self.trace.write("模型 · " + value + "\n")
                 continue
             error = "MODEL_UNAVAILABLE" if name == "model" else "UNSUPPORTED_EFFORT"

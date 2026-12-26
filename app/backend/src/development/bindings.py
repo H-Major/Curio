@@ -106,11 +106,23 @@ def snapshot(d, node, data, operation, item):
 
 
 def remember_model(d, run):
-    """A retry and the next successful-path turn use the model acknowledged by ACP."""
+    """Persist ACP-acknowledged model and lightweight run summary for history/retries."""
     name = run.get("development_model")
-    if not name:
+    summary = run.get("development_summary")
+    if not name and not summary:
         return
     row = d.one("SELECT id,execution_json FROM requests WHERE result_id=?", run["id"])
+    if not row:
+        return
     snapshot = json.loads(row["execution_json"])
-    snapshot["development"]["native_model"] = name
-    d.update("requests", row["id"], execution_json=json.dumps(snapshot))
+    if not isinstance(snapshot.get("development"), dict):
+        return
+    if name:
+        snapshot["development"]["native_model"] = name
+    if summary:
+        snapshot["development"]["summary"] = summary
+    d.update(
+        "requests",
+        row["id"],
+        execution_json=json.dumps(snapshot, ensure_ascii=False),
+    )

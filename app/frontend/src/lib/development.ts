@@ -62,14 +62,113 @@ export interface Page {
   lost: boolean;
   exit_code?: number | null;
 }
+export interface QuestionOption {
+  id: string;
+  label: string;
+  kind?: string | null;
+}
 export interface Question {
   id: string;
   title: string;
-  options: { id: string; label: string }[];
+  options: QuestionOption[];
   text: boolean;
+  detail?: string | null;
+  command?: string | null;
+  warning?: string | null;
+}
+export interface TraceLocation {
+  path: string;
+  line?: number | null;
+}
+export interface TraceDiff {
+  path: string;
+  additions: number;
+  deletions: number;
+  created?: boolean;
+  truncated?: boolean;
+  old_text?: string | null;
+  new_text?: string | null;
+  patch?: string | null;
+}
+export interface TraceFileSummary {
+  path: string;
+  additions: number;
+  deletions: number;
+  created?: boolean;
+}
+export interface TraceMeta {
+  harness: string;
+  path: string;
+  directory: string;
+  model?: string | null;
+  duration_ms?: number | null;
+}
+export interface TraceSummary {
+  harness?: string | null;
+  directory?: string | null;
+  model?: string | null;
+  duration_ms?: number | null;
+  total_steps: number;
+  completed_steps: number;
+  failed_steps: number;
+  running_steps: number;
+  read_count: number;
+  edit_count: number;
+  execute_count: number;
+  other_count: number;
+  additions: number;
+  deletions: number;
+  files: TraceFileSummary[];
+  has_thought: boolean;
+  plan_total: number;
+  plan_completed: number;
+  active_label?: string | null;
+}
+export interface TraceStep {
+  id: string;
+  kind: string;
+  tool?: string;
+  title: string;
+  subtitle?: string | null;
+  status: string;
+  locations: TraceLocation[];
+  exit_code?: number | null;
+  is_daemon?: boolean;
+  diffs: TraceDiff[];
+  additions: number;
+  deletions: number;
+  output: string;
+  output_truncated?: boolean;
+  command?: string | null;
+  started_at_ms?: number;
+  duration_ms?: number | null;
+  seq?: number;
+}
+export interface TracePlanItem {
+  content: string;
+  status: string;
+  priority?: string | null;
+}
+export interface TraceNotice {
+  id: string;
+  level: string;
+  code?: string | null;
+  text: string;
+}
+export interface TraceSnapshot {
+  meta: TraceMeta;
+  summary: TraceSummary;
+  steps: TraceStep[];
+  plan: TracePlanItem[];
+  thought: string;
+  thought_truncated?: boolean;
+  notices: TraceNotice[];
+  expired?: boolean;
 }
 export interface Events extends Page {
   questions: Question[];
+  version?: number;
+  snapshot?: TraceSnapshot | null;
 }
 
 export function request<T>(operation: string, body: object, signal?: AbortSignal) {

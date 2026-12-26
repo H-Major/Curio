@@ -767,15 +767,6 @@ function handleSelectionCheck() {
       />
     </div>
 
-    <RunDetails
-      v-if="
-        (settingsStore.development || (activeRun?.model || version?.model) === '@native') &&
-        (activeRun?.run_id || version?.run_id)
-      "
-      :key="activeRun?.run_id || version?.run_id || ''"
-      :run="activeRun?.run_id || version?.run_id || ''"
-      :active="!!activeRun"
-    />
     <!-- 回答与正文栏齐边，保留整块定位和键盘操作区域 -->
     <div
       v-if="version || activeRun"
@@ -913,6 +904,17 @@ v-for="(warning, index) in version.file_warnings" :key="index"
         </div>
       </Alert>
     </div>
+
+    <!-- 开发项目执行详情位于回答正文下方、操作图标上方 -->
+    <RunDetails
+      v-if="
+        (settingsStore.development || (activeRun?.model || version?.model) === '@native') &&
+        (activeRun?.run_id || version?.run_id)
+      "
+      :key="activeRun?.run_id || version?.run_id || ''"
+      :run="activeRun?.run_id || version?.run_id || ''"
+      :active="!!activeRun"
+    />
 
     <!-- 图标靠左，下一问按自身宽度靠右，放不下时整块下移。末轮图标保留在滚动内容内。 -->
     <AnswerActions
