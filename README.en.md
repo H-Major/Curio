@@ -1,18 +1,13 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
-  <p><strong>Use Codex, OpenCode, Antigravity and DeepSeek Harness from your browser</strong></p>
+  <p><strong>An open-source AI workspace you can host yourself</strong></p>
   <p>Branch from a sentence, switch tools mid-conversation and run tests. Check the results and dictate a follow-up from your phone.</p>
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.3.11" src="https://img.shields.io/badge/version-0.3.11-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
-    <br />
-    <a href="#3-choose-a-harness"><img alt="Codex" src="https://img.shields.io/badge/Codex-20262E.svg" /></a>
-    <a href="#3-choose-a-harness"><img alt="OpenCode" src="https://img.shields.io/badge/OpenCode-544F68.svg" /></a>
-    <a href="#3-choose-a-harness"><img alt="Antigravity" src="https://img.shields.io/badge/Antigravity-7249C5.svg" /></a>
-    <a href="#3-choose-a-harness"><img alt="DeepSeek Harness" src="https://img.shields.io/badge/DeepSeek%20Harness-3169DD.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
     <a href="app/backend/README.md"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&amp;logoColor=white" /></a>
@@ -36,7 +31,7 @@
   </p>
 </div>
 
-**Curio is an open-source AI workspace you can host yourself.** It runs the AI tools on your computer and puts a file editor, terminals and Git alongside your conversations. You can also drop in a document and ask the agent to combine it with web research in a downloadable report.
+Curio runs the AI tools on your computer and puts a file editor, terminals and Git alongside your conversations. You can also drop in a document and ask the agent to combine it with web research in a downloadable report.
 
 ## Features
 

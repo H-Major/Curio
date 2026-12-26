@@ -1,18 +1,13 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
-  <p><strong>在浏览器里直接使用 Codex、OpenCode、Antigravity 和 DeepSeek Harness</strong></p>
+  <p><strong>一个可以自己部署的开源 AI 工作台</strong></p>
   <p>选中文字开分支，换个 Harness 接着问。在电脑上跑测试，用手机看结果、语音追问。</p>
   <p>
     <a href="#近期更新"><img alt="版本 0.3.11" src="https://img.shields.io/badge/version-0.3.11-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#快速开始"><img alt="部署平台 Linux 和 WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#多端访问"><img alt="跨平台访问 Windows、macOS、Linux 和移动端" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
-    <br />
-    <a href="#3-选一款-harness"><img alt="Codex" src="https://img.shields.io/badge/Codex-20262E.svg" /></a>
-    <a href="#3-选一款-harness"><img alt="OpenCode" src="https://img.shields.io/badge/OpenCode-544F68.svg" /></a>
-    <a href="#3-选一款-harness"><img alt="Antigravity" src="https://img.shields.io/badge/Antigravity-7249C5.svg" /></a>
-    <a href="#3-选一款-harness"><img alt="DeepSeek Harness" src="https://img.shields.io/badge/DeepSeek%20Harness-3169DD.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
     <a href="app/backend/README.md"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&amp;logoColor=white" /></a>
@@ -36,7 +31,7 @@
   </p>
 </div>
 
-**Curio 是一款可以自己部署的开源 AI 工作台。** 它直接调用你电脑上的 AI 工具（Harness）。在同一个网页里，你可以边聊边改文件、开终端、看 Git 差异，也可以拖入一份文档，让 AI 结合联网搜索写一份报告。
+Curio 直接调用你电脑上的 AI 工具（Harness）。在同一个网页里，你可以边聊边改文件、开终端、看 Git 差异，也可以拖入一份文档，让 AI 结合联网搜索写一份报告。
 
 ## 功能特性
 
