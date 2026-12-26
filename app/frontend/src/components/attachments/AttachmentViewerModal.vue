@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
               @click="handleAskOrFocus"
             >
               <Star :size="12" :stroke-width="1.8" />
-              设为重点参考
+              设为星标
             </Button>
             <button
               type="button"
@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
               当前格式暂不支持直接预览
             </p>
             <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-              为了安全，这里不会调用外部程序打开文件。你可以把它设为重点参考，发送问题后让 Harness 帮你读取并解答。
+              为了安全，这里不会调用外部程序打开文件。你可以把它设为星标，发送问题后让 Harness 帮你读取并解答。
             </p>
             <div class="pt-1">
               <Button
@@ -406,7 +406,7 @@ onBeforeUnmount(() => {
                 @click="handleAskOrFocus"
               >
                 <MessageSquarePlus :size="14" :stroke-width="1.75" />
-                设为重点去提问
+                星标并提问
               </Button>
             </div>
           </div>

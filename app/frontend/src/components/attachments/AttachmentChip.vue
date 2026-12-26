@@ -72,6 +72,7 @@ const isUploading = computed(
 const isQueued = computed(
   () => props.mode === 'draft' && (props.state === 'queued_local' || props.state === 'reserved'),
 );
+const percent = computed(() => Math.max(0, Math.min(100, props.progress)));
 const isReady = computed(() => props.mode === 'draft' && props.state === 'ready');
 
 const canPreview = computed(() => {
@@ -84,7 +85,7 @@ const statusText = computed(() => {
   if (isMissing.value) return '文件已丢失';
   if (props.mode === 'submitted') return '已附带';
   if (props.state === 'queued_local' || props.state === 'reserved') return '等待上传';
-  if (props.state === 'uploading') return `${Math.max(0, Math.min(100, props.progress))}%`;
+  if (props.state === 'uploading') return `${percent.value}%`;
   if (props.state === 'confirming') return '处理中';
   if (props.state === 'failed') return formatErrorDisplay(props.error) || '上传失败';
   return props.justCompleted ? '已上传' : '';
@@ -121,17 +122,17 @@ function handleReselectChange(event: Event) {
     data-testid="attachment-chip"
     :data-mode="mode"
     :data-state="mode === 'submitted' ? (isMissing ? 'missing' : 'attached') : state"
-    class="group relative inline-flex max-w-full min-w-0 items-center gap-2 overflow-hidden rounded-[var(--radius-md)] border px-2.5 py-1.5 text-left transition-colors duration-150"
+    class="file-card relative max-w-full overflow-hidden text-left"
     :class="[
       isFailed || isMissing
         ? 'border-[var(--status-danger)]/60 bg-[var(--status-danger-soft)]/50'
         : focused
-          ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary-soft)]/50'
-          : 'border-[var(--border-default)] bg-[var(--bg-surface)]',
+          ? 'border-[var(--accent-primary)]'
+          : '',
       canPreview
         ? 'cursor-pointer hover:border-[var(--accent-primary)]/70 focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/35'
         : '',
-      compact ? 'max-w-[220px]' : 'max-w-[268px]',
+      mode === 'submitted' && (compact ? 'max-w-[220px]' : 'max-w-[268px]'),
     ]"
     :tabindex="canPreview ? 0 : undefined"
     :role="canPreview ? 'button' : undefined"
@@ -144,7 +145,7 @@ function handleReselectChange(event: Event) {
     @keydown.enter.self.prevent="handleCardClick"
     @keydown.space.self.prevent="handleCardClick"
   >
-    <AttachmentTypeIcon :extension="resolvedExt" :size="15" />
+    <AttachmentTypeIcon :extension="resolvedExt" badge />
 
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-1.5">
@@ -178,11 +179,11 @@ function handleReselectChange(event: Event) {
         />
       </div>
 
-      <div class="mt-0.5 flex items-center gap-1.5 text-[10px] leading-tight">
+      <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight">
         <span class="shrink-0 tabular-nums text-[var(--text-muted)]">{{ sizeLabel }}</span>
         <span
           v-if="statusText && (isMissing || (!isQueued && state !== 'confirming'))"
-          class="truncate"
+          class="break-all"
           :class="
             isFailed || isMissing
               ? 'font-medium text-[var(--status-danger)]'
@@ -199,20 +200,34 @@ function handleReselectChange(event: Event) {
       </div>
     </div>
 
-    <!-- 草稿模式操作区：重点点名 / 失败重试或重选 / 移除 -->
+    <span
+      v-if="isUploading || (isReady && justCompleted && !isMissing)"
+      class="file-progress"
+      role="progressbar"
+      :aria-label="name"
+      :aria-valuenow="isReady ? 100 : percent"
+    >
+      <span
+        class="transition-transform duration-150 motion-reduce:transition-none"
+        :style="{ transform: `scaleX(${isReady ? 1 : percent / 100})` }"
+      />
+    </span>
+
+    <!-- 草稿操作：星标、重试、重选和移除 -->
     <div v-if="mode === 'draft'" class="flex shrink-0 items-center gap-0.5" @click.stop>
       <button
         v-if="isReady && !isMissing && !disabled"
         type="button"
         data-testid="attachment-toggle-focus"
+        :aria-pressed="focused"
         class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         :class="
           focused
             ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
             : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         "
-        :title="focused ? '取消重点参考' : '设为重点参考'"
-        :aria-label="focused ? `取消 ${name} 重点参考` : `将 ${name} 设为重点参考`"
+        :title="focused ? '取消星标' : '设为星标'"
+        :aria-label="focused ? `取消 ${name} 的星标` : `将 ${name} 设为星标`"
         @click="emit('toggle-focus')"
       >
         <Star :size="12" :stroke-width="1.8" :class="focused ? 'fill-current' : ''" />
@@ -260,18 +275,6 @@ function handleReselectChange(event: Event) {
       >
         <X :size="12" :stroke-width="1.9" />
       </button>
-    </div>
-
-    <!-- 底部真实上传进度条（仅 uploading / confirming 显示） -->
-    <div
-      v-if="isUploading"
-      class="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--border-default)]"
-      aria-hidden="true"
-    >
-      <div
-        class="h-full bg-[var(--accent-primary)] transition-[width] duration-120 motion-reduce:transition-none"
-        :style="{ width: `${Math.max(0, Math.min(100, progress))}%` }"
-      />
     </div>
   </div>
 </template>

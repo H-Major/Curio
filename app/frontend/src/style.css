@@ -16,6 +16,7 @@
   --bg-canvas: #ffffff;
   --bg-sidebar: #f9f9f9;
   --bg-surface: #ffffff;
+  --bg-file-card: #f9f9fa;
   --bg-user-bubble: #f4f4f4;
   --bg-subtle: #efefef;
 
@@ -97,6 +98,7 @@
   --bg-canvas: #212121;
   --bg-sidebar: #171717;
   --bg-surface: #303030;
+  --bg-file-card: #28292d;
   --bg-user-bubble: #303030;
   --bg-subtle: #2c2c2c;
 
@@ -766,6 +768,35 @@
 
 /* 临时会话核对与正式输入框共用外观，切换时保持文字和按钮位置。 */
 @layer components {
+  .file-card {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    background: var(--bg-file-card);
+    padding: 0.5rem 0.75rem;
+    transition: border-color var(--duration-fast);
+  }
+
+  .file-progress {
+    flex: none;
+    width: clamp(2rem, 23%, 7rem);
+    height: 4px;
+    border-radius: 99px;
+    overflow: hidden;
+    background-color: var(--border-default);
+  }
+
+  .file-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent-primary);
+    transform-origin: left;
+  }
+
   .composer-surface {
     min-height: 56px;
     padding: 9px;

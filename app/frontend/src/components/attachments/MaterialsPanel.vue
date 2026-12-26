@@ -170,7 +170,7 @@ function handleToggleFocus(item: MaterialRecord) {
         class="flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-2.5 py-1.5 text-[11px] text-[var(--status-warning)]"
       >
         <AlertTriangle :size="13" class="shrink-0" />
-        <span>历史版本只读，不能设为重点参考</span>
+        <span>历史版本只读，不能设为星标</span>
       </div>
 
       <div v-if="isLoading && items.length === 0" aria-busy="true" class="mx-3 py-5">
@@ -196,16 +196,16 @@ function handleToggleFocus(item: MaterialRecord) {
               :key="item.attachment_id"
               data-testid="material-list-item"
               :data-origin="item.origin"
-              class="flex items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-2 transition-colors"
+              class="file-card"
               :class="
                 item.availability === 'missing'
                   ? 'border-[var(--status-danger)]/50 bg-[var(--status-danger-soft)]/40'
                   : targetFocusIds.includes(item.attachment_id)
-                    ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary-soft)]/40'
-                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)]/60'
+                    ? 'border-[var(--accent-primary)]'
+                    : 'hover:border-[var(--accent-primary)]/60'
               "
             >
-              <AttachmentTypeIcon :extension="item.extension" :size="15" />
+              <AttachmentTypeIcon :extension="item.extension" badge />
               <button
                 type="button"
                 class="min-w-0 flex-1 text-left focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed"
@@ -217,7 +217,7 @@ function handleToggleFocus(item: MaterialRecord) {
                     {{ truncateFilenameMiddle(item.name, 22) }}
                   </span>
                 </Tooltip>
-                <span class="mt-0.5 block text-[10px] text-[var(--text-muted)]">
+                <span class="mt-0.5 block text-[11px] text-[var(--text-muted)]">
                   {{ formatFileSize(item.size_bytes) }}
                   <span
                     v-if="item.availability === 'missing'"
@@ -244,6 +244,7 @@ function handleToggleFocus(item: MaterialRecord) {
                   v-if="canFocus && item.availability === 'available'"
                   type="button"
                   data-testid="material-toggle-focus"
+                  :aria-pressed="targetFocusIds.includes(item.attachment_id)"
                   class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   :class="
                     targetFocusIds.includes(item.attachment_id)
@@ -251,12 +252,12 @@ function handleToggleFocus(item: MaterialRecord) {
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
                   :title="
-                    targetFocusIds.includes(item.attachment_id) ? '取消重点参考' : '设为重点参考'
+                    targetFocusIds.includes(item.attachment_id) ? '取消星标' : '设为星标'
                   "
                   :aria-label="
                     targetFocusIds.includes(item.attachment_id)
-                      ? `取消 ${item.name} 重点参考`
-                      : `将 ${item.name} 设为重点参考`
+                      ? `取消 ${item.name} 的星标`
+                      : `将 ${item.name} 设为星标`
                   "
                   @click="handleToggleFocus(item)"
                 >

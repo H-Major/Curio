@@ -28,16 +28,25 @@ import {
   ShieldCheck,
   SquareTerminal,
   Terminal,
+  Upload,
   UserRound,
   Users,
   X,
 } from 'lucide-vue-next';
 import DemoGitPanel from './DemoGitPanel.vue';
+import MaterialsShowcase from './MaterialsShowcase.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
 export type IntroFeature =
-  'directory' | 'files' | 'terminal' | 'git' | 'voice' | 'panorama' | 'tabs';
+  | 'directory'
+  | 'files'
+  | 'terminal'
+  | 'git'
+  | 'materials'
+  | 'voice'
+  | 'panorama'
+  | 'tabs';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const sampleDirectories = [
@@ -556,8 +565,28 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 7. 多用户模式 -->
-    <article id="feature-users" class="showcase-row" aria-labelledby="feature-users-title">
+    <!-- 7. 上传文件与会话资料 -->
+    <article
+      id="feature-materials"
+      class="showcase-row wide"
+      aria-labelledby="feature-materials-title"
+    >
+      <div class="showcase-copy">
+        <p class="eyebrow"><Upload :size="15" aria-hidden="true" />上传文件 / 资料</p>
+        <h3 id="feature-materials-title" class="feature-title">上传一次，追问时接着用</h3>
+        <p class="feature-description">
+          拖入文档或粘贴截图，随问题一起发送。在<span class="whitespace-nowrap">「资料」</span>里找到附件和回答生成的文件，加上星标，下一问就会优先参考。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'materials')">
+          在预览中查看会话资料
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+      <MaterialsShowcase class="showcase-panel" />
+    </article>
+
+    <!-- 8. 多用户模式 -->
+    <article id="feature-users" class="showcase-row wide" aria-labelledby="feature-users-title">
       <div class="showcase-copy">
         <p class="eyebrow"><Users :size="15" aria-hidden="true" />用户管理</p>
         <h3 id="feature-users-title" class="feature-title">多用户模式</h3>
@@ -602,7 +631,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 8. 分支全景图与会话排列 -->
+    <!-- 9. 分支全景图与会话排列 -->
     <article id="feature-branches" class="showcase-row branches" aria-labelledby="branches-title">
       <div class="col-span-full">
         <h3 id="branches-title" class="eyebrow">
@@ -798,14 +827,14 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 .showcase-row > .showcase-panel {
   margin-block: auto;
 }
-#feature-users,
+.wide,
 .branches {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(1.5rem, 4vw, 4rem);
 }
-#feature-users {
+.wide {
   align-items: center;
 }
 .eyebrow {
@@ -847,6 +876,9 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   background: var(--bg-sidebar);
   box-shadow: var(--brand-preview-shadow);
   color: var(--text-primary);
+}
+.showcase-panel.materials-stage {
+  border: 0;
 }
 .panel-header {
   display: flex;
@@ -1095,7 +1127,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 }
 @media (width < 960px) {
   .showcase-list,
-  #feature-users,
+  .wide,
   .branches {
     grid-template-columns: minmax(0, 1fr);
   }

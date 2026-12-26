@@ -38,7 +38,7 @@ const emit = defineEmits<{
 }>();
 
 
-// 在重点列表中筛选出「非本轮新增、来自路径继承」的点名重点文件，以紧凑标签展示
+// 上文带入的星标文件只显示标签，不重复列出本轮新增附件。
 const draftReadyIds = computed(
   () =>
     new Set(
@@ -83,7 +83,7 @@ const modelCapabilityHint = computed<string | null>(() => {
     class="space-y-1.5"
   >
     <!-- 本轮新增附件卡片列表 -->
-    <div v-if="uploads.length > 0" class="flex flex-wrap items-center gap-1.5">
+    <div v-if="uploads.length > 0" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
       <AttachmentChip
         v-for="item in uploads"
         :key="item.uploadId"
@@ -119,11 +119,11 @@ const modelCapabilityHint = computed<string | null>(() => {
       />
     </div>
 
-    <!-- 点名的路径继承重点文件芯片（不占 10 份新增配额） -->
+    <!-- 上文带入的星标文件（不占 10 份新增配额） -->
     <div v-if="inheritedFocusItems.length > 0" class="flex flex-wrap items-center gap-1">
       <span class="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-primary)]">
         <Star :size="11" :stroke-width="2" class="fill-current" />
-        重点参考：
+        星标
       </span>
       <span
         v-for="mat in inheritedFocusItems"
@@ -149,7 +149,7 @@ const modelCapabilityHint = computed<string | null>(() => {
           v-if="!disabled"
           type="button"
           class="inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--accent-primary)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
-          :aria-label="`取消重点参考 ${mat.name}`"
+          :aria-label="`取消 ${mat.name} 的星标`"
           @click="emit('toggle-focus', mat.attachment_id)"
         >
           <X :size="10" :stroke-width="2.2" />

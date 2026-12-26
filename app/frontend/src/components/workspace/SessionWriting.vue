@@ -229,7 +229,7 @@ defineExpose({ focus });
                 已有草稿
                 <span v-if="source.uploads.length"> · {{ source.uploads.length }} 个附件</span>
                 <span v-if="source.focusAttachmentIds.length">
-                  · {{ source.focusAttachmentIds.length }} 份重点参考</span
+                  · {{ source.focusAttachmentIds.length }} 份星标文件</span
                 >
               </p>
               <p

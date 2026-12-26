@@ -149,7 +149,7 @@ const sessionFiles = computed(() => {
     ...root.value.history,
     ...(current.value === root.value ? [] : current.value.history),
   ];
-  return turns.flatMap((turn) => turn.files ?? []);
+  return turns.flatMap((turn) => [...(turn.attachments ?? []), ...(turn.files ?? [])]);
 });
 
 const showRightToggle = computed(
@@ -269,9 +269,11 @@ async function openFeature(feature: IntroFeature) {
     panel.value = 'panorama';
     return;
   }
-  const devTree = trees.value.find((tree) => tree.project === 'dev');
-  if (!devTree) return;
-  select(devTree.root, devTree);
+  const example = trees.value.find((tree) =>
+    feature === 'materials' ? tree.root.node.id === checklist.id : tree.project === 'dev',
+  );
+  if (!example) return;
+  select(example.root, example);
   await nextTick();
   openRight(feature === 'directory' ? 'git' : feature);
 }

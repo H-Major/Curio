@@ -242,7 +242,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     expect(chips[0].text()).toContain('已附带');
     expect(chips[0].text()).not.toContain('读取中');
 
-    // 2. 点击非原生格式 .docx：弹出悬浮预览，显示「向 Harness 提问」，点击后仅设为重点不自动发问
+    // 2. 点击非原生格式 .docx：弹出悬浮预览，显示「向 Harness 提问」，点击后仅添加星标，不自动发问
     const docxChip = chips.find((c) => c.text().includes('.docx'))!;
     await docxChip.trigger('click');
     await flushPromises();

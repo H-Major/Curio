@@ -1399,7 +1399,7 @@ export class MockCurioServer {
     ) {
       throw new ApiError(422, {
         code: 'INVALID_ATTACHMENT_INPUT',
-        message: '附件或重点列表包含重复 ID。',
+        message: '附件或星标列表包含重复 ID。',
         retryable: false,
       });
     }
@@ -1439,7 +1439,7 @@ export class MockCurioServer {
       if (!allowedFocusSet.has(fid)) {
         throw new ApiError(422, {
           code: 'INVALID_ATTACHMENT_INPUT',
-          message: '包含无权设为重点参考的附件。',
+          message: '部分附件无法添加星标。',
           retryable: false,
         });
       }
@@ -1447,7 +1447,7 @@ export class MockCurioServer {
       if (!dto || dto.availability === 'missing') {
         throw new ApiError(410, {
           code: 'ATTACHMENT_MISSING',
-          message: '所选的重点参考附件文件已丢失，请取消后再发送。',
+          message: '星标附件已丢失，请取消星标后再发送。',
           retryable: false,
         });
       }
@@ -3468,13 +3468,13 @@ export class MockCurioServer {
               if (rawDto && rawDto.availability === 'missing') {
                 throw new ApiError(410, {
                   code: 'ATTACHMENT_MISSING',
-                  message: '文件已丢失，不能设为重点参考。',
+                  message: '文件已丢失，不能设为星标。',
                   retryable: false,
                 });
               }
               throw new ApiError(422, {
                 code: 'INVALID_ATTACHMENT_INPUT',
-                message: '包含无权点名的重点附件。',
+                message: '部分附件无法添加星标。',
                 retryable: false,
               });
             }
@@ -3962,7 +3962,7 @@ export class MockCurioServer {
         if (att.preview_kind === 'none') {
           throw new ApiError(415, {
             code: 'PREVIEW_UNAVAILABLE',
-            message: '当前格式不支持站内直接预览，可点击「设为重点去提问」将其设为重点参考。',
+            message: '当前格式不支持站内直接预览，可点击「星标并提问」让 AI 帮你读。',
             retryable: false,
           });
         }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Upload } from 'lucide-vue-next';
+import AttachmentDropHint from './AttachmentDropHint.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -93,18 +93,11 @@ function handleDrop(event: DragEvent) {
   >
     <slot :is-drag-over="isDragOver" />
 
-    <!-- 仅目标输入框高亮提示「松开添加资料」 -->
-    <div
+    <AttachmentDropHint
       v-if="isDragOver && !disabled"
       data-testid="drop-zone-overlay"
-      class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[inherit] border-2 border-dashed border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/90 backdrop-blur-[2px] transition-opacity duration-150 motion-reduce:transition-none"
-    >
-      <div
-        class="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--accent-primary)] shadow-[var(--shadow-popover)]"
-      >
-        <Upload :size="13" :stroke-width="2" />
-        {{ label }}
-      </div>
-    </div>
+      class="z-30"
+      :label="label"
+    />
   </div>
 </template>

@@ -45,7 +45,7 @@ Mock 模式内置丰富演示与验证场景：
 
 预览默认运行[自动演示](src/components/intro/previewTour.ts)。点「关闭动画」后可手动操作，系统开启减少动态效果时直接进入手动预览。扩展示例时复用 [DemoWorkspace](src/components/intro/DemoWorkspace.vue) 的操作和会话数据，从无子节点的父对话开始划词建分支，避免改动手动草稿。将模拟光标目标标在实际控件上，移动前先等目标渲染。首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)。[上传文件与资料图示](src/components/intro/MaterialsShowcase.vue)和两端预览共用 `checklistRequest` 与[示例资料列表](src/components/intro/DemoMaterials.vue)。示例提问的 `attachments` 表示上传的附件，`files` 表示回答生成的文件。预览只展示示例，不接收真实文件。工作区和图示共用[文件图标](src/components/attachments/AttachmentGlyph.vue)、[拖放提示](src/components/attachments/AttachmentDropHint.vue)与 `style.css` 的文件卡片、主题色进度条。星标沿用 `focus_attachment_ids`，作用于当前提问。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)。
 
 网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。点击右上角「登录 / 注册」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
 

@@ -531,9 +531,14 @@ it('附件排队和确认时仅显示文件信息，传输时显示真实进度'
   expect(info).not.toContain('等待上传');
   await chip.setProps({ state: 'uploading', progress: 37 });
   expect(chip.text()).toContain('37%');
+  expect(chip.get('[role=progressbar]').attributes('aria-valuenow')).toBe('37');
   await chip.setProps({ state: 'confirming', progress: 100 });
   expect(chip.text()).toBe(info);
-  await chip.setProps({ state: 'failed' });
+  expect(chip.find('[data-testid="upload-just-completed-tick"]').exists()).toBe(false);
+  await chip.setProps({ state: 'ready', justCompleted: true });
+  expect(chip.get('[data-testid="upload-just-completed-tick"]').exists()).toBe(true);
+  await chip.setProps({ state: 'failed', justCompleted: false });
+  expect(chip.find('[role=progressbar]').exists()).toBe(false);
   expect(chip.text()).toContain('上传失败');
 });
 

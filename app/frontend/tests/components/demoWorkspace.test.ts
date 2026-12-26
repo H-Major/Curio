@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
-import { debounce, delay, search } from '@/components/intro/conversation';
+import { checklistRequest, debounce, delay, search } from '@/components/intro/conversation';
 import { experienceKey } from '@/lib/experience';
 
 it('从原文打开不同分支，双栏草稿和已发送的追问在切换设备时各自保留', async () => {
@@ -317,6 +317,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'feature-directory',
       'feature-run-details',
       'feature-git',
+      'feature-materials',
       'feature-users',
       'feature-branches',
     ]);
@@ -367,6 +368,13 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     await normal.get('#feature-git a[href="#preview"]').trigger('click');
     await flushPromises();
     expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('当前工作树');
+
+    await normal.get('#feature-materials a[href="#preview"]').trigger('click');
+    await flushPromises();
+    const materials = normal.get('[aria-label="会话右侧栏"]');
+    for (const file of [...checklistRequest.attachments, ...checklistRequest.files]) {
+      expect(materials.text()).toContain(file.name);
+    }
 
     await normal.get('#feature-voice a[href="#preview"]').trigger('click');
     await flushPromises();

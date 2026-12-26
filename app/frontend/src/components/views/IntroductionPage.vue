@@ -62,7 +62,7 @@ const capabilities = [
   },
   {
     title: '隔离工作目录与版本化文件',
-    description: '拖入文件或粘贴截图就能提问。生成的文件按回答版本保存，随时可下载。',
+    description: '普通对话在独立目录里处理文件。回到旧回答，仍能下载当时的版本。',
   },
 ];
 const questions = [
@@ -398,15 +398,15 @@ nav a:hover {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     place-items: center;
-    width: min(1140px, 100% - 1rem);
+    width: min(1244px, 100%);
     margin: auto;
   }
   .headline > :not(.signature) {
     grid-column: 2;
   }
   .signature {
-    grid-area: 1 / 3;
-    place-self: start end;
+    grid-area: 1 / 3 / span 2;
+    place-self: center end;
   }
 }
 .kicker {

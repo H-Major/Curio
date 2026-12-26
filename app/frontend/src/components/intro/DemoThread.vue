@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 import { FileText, GitBranchPlus } from 'lucide-vue-next';
+import DemoFileInfo from './DemoFileInfo.vue';
 import type { TourSelection } from './previewTour';
 import SourceQuote from '@/components/workspace/SourceQuote.vue';
 import type { BranchNodeSummary } from '@/types/api';
@@ -83,6 +84,18 @@ function switchLabel(fromId: string, model: string) {
           <span aria-hidden="true" class="h-px flex-1 bg-[var(--border-default)]" />
         </div>
         <p class="question">{{ turn.prompt }}</p>
+        <div v-if="turn.attachments?.length" class="-mt-4 mb-6 flex flex-wrap justify-end gap-2">
+          <button
+            v-for="file in turn.attachments"
+            :key="file.name"
+            type="button"
+            class="file-card cursor-pointer hover:border-[var(--accent-primary)]"
+            title="在右侧资料栏查看附件"
+            @click="emit('openMaterials')"
+          >
+            <DemoFileInfo :file="file"> · 已附带</DemoFileInfo>
+          </button>
+        </div>
         <div class="curio-prose" @contextmenu="index === 0 && onContextMenu($event)">
           <p v-if="thread.node.id === search.id && index === 0 && !streaming">
             <template v-for="(part, i) in explanation" :key="i">

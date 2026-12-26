@@ -104,7 +104,7 @@ export interface QuestionDraftSlot {
   isStale: boolean;
   /** 是否存在尚未确认写入服务端的本地文本修改 */
   hasUnsyncedText: boolean;
-  /** 是否存在尚未确认写入服务端的重点附件选择修改 */
+  /** 是否存在尚未确认写入服务端的星标变更 */
   hasUnsyncedFocus: boolean;
   syncError: string | null;
   savedQuestion: string;

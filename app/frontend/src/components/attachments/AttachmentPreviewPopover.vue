@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
             class="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--status-danger)]/40 bg-[var(--status-danger-soft)] px-2.5 py-2 text-xs text-[var(--status-danger)]"
           >
             <AlertTriangle :size="14" class="mt-0.5 shrink-0" />
-            <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或设为重点参考。' }}</span>
+            <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或设为星标。' }}</span>
           </div>
 
           <div v-else-if="loading" aria-busy="true">
@@ -290,10 +290,10 @@ onBeforeUnmount(() => {
             </p>
           </template>
 
-          <!-- 非原生安全预览格式：清晰说明 + 「设为重点去提问」入口（不自动发问） -->
+          <!-- 非原生安全预览格式：清晰说明 + 「星标并提问」入口（不自动发问） -->
           <template v-else>
             <p class="rounded-[var(--radius-md)] bg-[var(--bg-subtle)]/65 px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-              当前格式（.{{ preview.attachment.extension || '未知' }}）暂不支持直接预览。你可以先将它设为重点参考，发送问题后让 Harness 读取内容。
+              当前格式（.{{ preview.attachment.extension || '未知' }}）暂不支持直接预览。你可以先将它设为星标，发送问题后让 Harness 读取内容。
             </p>
             <p
               v-if="preview.isHistorical"
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
               @click="handleAskHarness"
             >
               <MessageSquarePlus :size="12" :stroke-width="1.8" />
-              设为重点去提问
+              星标并提问
             </Button>
           </div>
         </div>

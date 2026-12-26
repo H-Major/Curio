@@ -4,14 +4,14 @@ import { demoPercent } from './harnesses';
 export interface DemoFile {
   name: string;
   size: string;
-  version: string;
-  source: string;
+  version?: string;
 }
 
 interface Turn {
   prompt: string;
   answer: string;
   code?: string;
+  attachments?: DemoFile[];
   files?: DemoFile[];
 }
 
@@ -88,7 +88,7 @@ input.oninput = () => {
   clearTimeout(timer)
   timer = setTimeout(search, 300)
 }`,
-      files: [{ name: 'debounce.ts', size: '0.8 KB', version: 'v1', source: '回答生成' }],
+      files: [{ name: 'debounce.ts', size: '0.8 KB', version: 'v1' }],
     },
     {
       prompt: '清空搜索框时怎么办？',
@@ -98,15 +98,23 @@ input.oninput = () => {
   ],
 };
 
+// 文件上传图示和「资料」预览使用同一轮提问，不读取访客的文件。
+export const checklistRequest = {
+  prompt: '根据需求和截图，列一份搜索框测试清单。',
+  attachments: [
+    { name: '搜索需求.pdf', size: '1.6 MB' },
+    { name: '搜索框截图.png', size: '328 KB' },
+  ],
+  answer:
+    '已整理成测试清单。重点检查输完马上清空、按回车立即搜索，以及慢网下快速切换关键词这三种情况。',
+  files: [{ name: '测试清单.md', size: '2.4 KB', version: 'v1' }],
+};
+
 export const checklist = {
   id: 'checklist',
   title: '搜索框测试清单',
   turns: [
-    {
-      prompt: '搜索框上线前，哪些情况容易漏测？',
-      answer:
-        '试试输完马上清空、按回车立即搜索，以及慢网下快速切换关键词。分别检查列表是否清空、请求有没有重复、旧结果会不会覆盖新结果。',
-    },
+    checklistRequest,
     {
       prompt: '怎么复现旧结果覆盖新结果？',
       answer:
@@ -145,7 +153,7 @@ export const devFix = {
       prompt: '运行搜索框单测并修复竞态失败，告诉我改了哪些文件',
       answer:
         '已为请求加上递增序号并在清空时中止旧请求。2 项搜索框单测全部通过，改动集中在 src/search.ts 和 tests/search.test.ts，可在右侧栏查看 Git 差异、源码或终端输出。',
-      files: [{ name: 'test-report.md', size: '1.2 KB', version: 'v1', source: '回答生成' }],
+      files: [{ name: 'test-report.md', size: '1.2 KB', version: 'v1' }],
     },
     {
       prompt: '把回车立即搜索也补进测试用例',

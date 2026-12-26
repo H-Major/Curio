@@ -17,6 +17,7 @@ import {
 } from 'lucide-vue-next';
 import FileDocument from '../development/FileDocument.vue';
 import type { DemoFile } from './conversation';
+import DemoMaterials from './DemoMaterials.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
 
 export type DemoRightTab = 'files' | 'terminal' | 'git' | 'materials';
@@ -494,28 +495,7 @@ function stopCurrentTerminal() {
       </template>
 
       <template v-else>
-        <p class="mb-2 font-medium text-[var(--text-secondary)]">回答生成的文件</p>
-        <ul v-if="files.length" class="space-y-2">
-          <li
-            v-for="file in files"
-            :key="file.name + file.version"
-            class="flex items-center gap-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5"
-          >
-            <FileText :size="16" class="shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-            <div class="min-w-0 flex-1">
-              <p class="truncate font-medium text-[var(--text-primary)]">{{ file.name }}</p>
-              <p class="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                {{ file.source }} · {{ file.version }} · {{ file.size }}
-              </p>
-            </div>
-          </li>
-        </ul>
-        <p
-          v-else
-          class="rounded-lg border border-dashed border-[var(--border-default)] px-3 py-8 text-center text-[var(--text-muted)]"
-        >
-          发送后，上传的附件和回答生成的文件会按版本保存在这里。
-        </p>
+        <DemoMaterials :files="files" />
         <p class="mt-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
           后续修改同名文件时，从旧回答下载的仍是当时的版本。
         </p>

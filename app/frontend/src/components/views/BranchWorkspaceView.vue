@@ -173,7 +173,7 @@ function handleAskHarnessFromPreview(payload: {
     void nextTick(() => {
       childPaneRef.value?.focusComposer();
     });
-    pushToast('已将该附件设为新分支的重点参考，输入问题后即可发送', { variant: 'info' });
+    pushToast('已为新分支的附件加上星标，输入问题后即可发送', { variant: 'info' });
     return;
   }
 
@@ -198,7 +198,7 @@ function handleAskHarnessFromPreview(payload: {
       currentPaneRef.value?.focusComposer();
     }
   });
-  pushToast('已将该附件设为本轮重点参考，输入问题后即可发送', { variant: 'info' });
+  pushToast('已为本轮附件加上星标，输入问题后即可发送', { variant: 'info' });
 }
 
 watch(rightSidebar.coversConversation, (full) => {
