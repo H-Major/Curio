@@ -15,7 +15,7 @@ const directoryName = computed(() => props.path.split(/[\\/]/).filter(Boolean).a
   >
     <FolderCode :size="15" class="shrink-0" aria-hidden="true" />
     <span class="flex min-w-0 items-center">
-      <bdi class="truncate">{{ projectTitle }}</bdi>·<bdi class="truncate">{{ directoryName }}</bdi>
+      <bdi class="truncate">{{ projectTitle }}</bdi>·<bdi class="truncate text-[var(--text-muted)]">{{ directoryName }}</bdi>
     </span>
   </button>
 </template>
