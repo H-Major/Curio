@@ -398,7 +398,7 @@ nav a:hover {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     place-items: center;
-    width: min(1060px, 92vw);
+    width: min(1140px, 100% - 1rem);
     margin: auto;
   }
   .headline > :not(.signature) {
@@ -406,8 +406,7 @@ nav a:hover {
   }
   .signature {
     grid-area: 1 / 3;
-    justify-self: end;
-    margin-top: 1.5rem;
+    place-self: start end;
   }
 }
 .kicker {
