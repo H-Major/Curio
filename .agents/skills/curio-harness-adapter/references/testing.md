@@ -5,7 +5,7 @@
 ## 选最短证据
 
 - [原生 Windows 专项](../../../../app/backend/tests/test_isolation_windows.py)分开核对真实作业回收、TLS 路由、读写权限、独立签发恢复。真实 CLI 配合模拟上游和真实账号分列，按 [WIN-01～20](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)记录版本、来源和缺口。Windows 家庭版、专业版和四款联合验收未齐时不改生产入口。
-- 在 Windows 11 独立副本中运行 [check-native.ps1](../../../../scripts/windows/check-native.ps1)。按[样本表](../../../../docs/技术验证/Windows原生适配验证方案.md#检查入口)传入 `-Samples` 可追加真实程序与合成上游，`-Desktop` 再检查本机三款桌面入口。`-IncludeSite` 增加 [开发项目](../../../../app/backend/tests/test_development_windows.py)、账号和恢复。单项失败先定位版本、握手、建会或交付阶段，不重放真实推理。
+- 首次在另一台设备复验时按[无 WSL 验收交接](../../../../docs/技术验证/Windows无WSL验收交接.md)准备独立副本和脱敏报告。在 Windows 11 中运行 [check-native.ps1](../../../../scripts/windows/check-native.ps1)。按[样本表](../../../../docs/技术验证/Windows原生适配验证方案.md#检查入口)传入 `-Samples` 可追加真实程序与合成上游，`-Desktop` 再检查本机三款桌面入口。`-IncludeSite` 增加 [开发项目](../../../../app/backend/tests/test_development_windows.py)、账号和恢复。单项失败先定位版本、握手、建会或交付阶段，不重放真实推理。
 - [订阅验证](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版订阅复验)用 `test_windows_codex_profile_does_not_relax_the_vault` 检查独占边界，传 `-Samples` 另验 `test_agy_google_login_rotation_and_tools`。真实授权和费用须单独确认。
 - [WIN-16](../../../../docs/技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)分开运行 `test_dsh_wheel_and_acp`、`test_dsh_delivery` 和 `test_dsh_key_read_search_and_interrupt`。自定义端点文件交付不能覆盖官方协议的会话日志、读搜与中断处理。
 

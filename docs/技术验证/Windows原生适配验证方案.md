@@ -78,7 +78,7 @@ Windows 11 家庭版、无 WSL 主机、真实登录与计费未执行。四款�
 | Antigravity 1.6.4 | Gemini API Key，`gemini-3.8-flash` | 固定样本。另验 Windows 新装的同摘要 CLI，独立副本通过 ACP、模拟双账号读搜及工具交付。[宿主 Google 短答](Antigravity接入验证.md#windows-独立-cli)单独记录，后续[独立授权](#专业版订阅复验)已通过 |
 | DeepSeek Harness 0.3.0-rc.2 | 本机账号授权，`deepseek-flash` | Windows wheel。桌面 0.3.0-rc.4 另用模拟上游 |
 
-**交接给无 WSL 设备。** 优先选择 Windows 11 家庭版原生 x64，用普通用户和本地磁盘上的独立克隆。先记录提交、系统版本、是否装有 WSL 及工具来源，再进行下方配置与复验。记录缺包和跳过项，不能通过改开关或借用 WSL 路径补证据。全新安装优先保留首次失败阶段，再复用已核验的下载继续。真实登录和费用须另获授权。
+**下一台设备**　按[无 WSL 验收交接](Windows无WSL验收交接.md)从干净克隆开始。优先选择 Windows 11 家庭版原生 x64。按本文场景逐项判定，使用[报告模板](Windows无WSL验收交接.md#清理与交回结果)交回脱敏结果。
 
 ### 专业版订阅复验
 
