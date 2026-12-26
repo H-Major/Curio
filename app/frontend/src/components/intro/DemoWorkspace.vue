@@ -21,6 +21,7 @@ import SidebarTitle from '@/components/layout/SidebarTitle.vue';
 import Button from '@/components/ui/Button.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
+import { useDrawerTransition } from '@/composables/useDrawerTransition';
 import { CHATS } from '@/engine/catalog';
 import type { ResponseVerbosity } from '@/types/api';
 import DemoComposer from './DemoComposer.vue';
@@ -46,6 +47,11 @@ import { usePreviewTour, useTourCursor, type TourSelection } from './previewTour
 const props = defineProps<{ mobile: boolean; autoplay?: boolean }>();
 const pinned = ref(true);
 const drawer = ref(false);
+const mountedDrawer = ref(false);
+const { drawerPanel, leavingForNavigation } = useDrawerTransition(() => drawer.value, mountedDrawer);
+const showDrawer = computed(
+  () => props.mobile && (drawer.value || (leavingForNavigation.value && mountedDrawer.value)),
+);
 const showProjects = ref(true);
 const projectOpen = ref<Record<'default' | 'dev', boolean>>({ default: true, dev: false });
 const treeMode = ref(false);
@@ -55,7 +61,7 @@ const rightOpen = ref(false);
 const rightTab = ref<DemoRightTab>('materials');
 const closePanel = ref<HTMLButtonElement>();
 watch(panel, () => closePanel.value?.focus({ preventScroll: true }), { flush: 'post' });
-const sidebar = computed(() => (props.mobile ? drawer.value : pinned.value));
+const sidebar = computed(() => (props.mobile ? showDrawer.value : pinned.value));
 watch(
   () => props.mobile,
   () => {
@@ -210,6 +216,7 @@ function select(item: ExampleThread, tree = conversation.value) {
   conversation.value = tree;
   current.value = item;
   panel.value = undefined;
+  if (drawer.value && !props.autoplay) leavingForNavigation.value = true;
   drawer.value = false;
   if (item.anchor) tree.expanded = true;
   if (tree.project === 'default' || tree.project === 'dev') {
@@ -435,15 +442,17 @@ function* tour() {
     "
   >
     <div
-      v-if="drawer"
-      class="absolute inset-0 z-10 bg-[var(--overlay-backdrop)]"
+      v-if="showDrawer"
+      :inert="!drawer || undefined"
+      class="preview-backdrop absolute inset-0 z-10 bg-[var(--overlay-backdrop)]"
       @click="drawer = false"
     ></div>
     <aside
       v-if="sidebar"
-      :data-sidebar-drawer="drawer ? '' : undefined"
+      ref="drawerPanel"
+      :data-sidebar-drawer="showDrawer ? '' : undefined"
       aria-label="示例会话"
-      :inert="panel ? true : undefined"
+      :inert="panel || (mobile && !drawer) ? true : undefined"
     >
       <div
         class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
@@ -451,12 +460,12 @@ function* tour() {
         <BrandBadge />
         <button
           class="icon"
-          :aria-label="drawer ? '关闭侧栏' : '收起侧栏'"
+          :aria-label="showDrawer ? '关闭侧栏' : '收起侧栏'"
           @click="mobile ? (drawer = false) : (pinned = false)"
         >
           <component
-            :is="drawer ? PanelLeftClose : PanelLeft"
-            :size="drawer ? 18 : 20"
+            :is="showDrawer ? PanelLeftClose : PanelLeft"
+            :size="showDrawer ? 18 : 20"
             :stroke-width="1.75"
           />
         </button>
@@ -944,6 +953,14 @@ button:not(:disabled) {
   to { opacity: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .preview-backdrop[inert] {
+    opacity: 0;
+    transition: opacity var(--drawer-navigation-motion);
+  }
+  .preview-backdrop[inert] + [data-sidebar-drawer] {
+    transform: translateX(calc(-100% - 4cqi));
+    transition: transform var(--drawer-navigation-motion);
+  }
   .autoplay .pane:not(.parent),
   .autoplay :deep([role="dialog"]) {
     animation: enter-scene .4s var(--ease-standard);

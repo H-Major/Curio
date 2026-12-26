@@ -75,6 +75,7 @@
   /* 动效 */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --duration-fast: 140ms;
+  --drawer-navigation-motion: 240ms ease-in-out;
 }
 
 /* iPad 的系统模糊会越过安全区，Safari 标签页和主屏幕网页都可能出现。

@@ -271,7 +271,7 @@ function error(e: unknown) {
 }
 function navigateToBranch(treeId: string, branchId: string) {
   if (branches.activeSession && branches.activeSession.branch !== branchId) branches.hideSession();
-  mobileDrawerOpen.value = false;
+  appShellRef.value?.closeForNavigation();
   if (activeBranchId.value === branchId) {
     projects.reveal(projects.currentId, treeId, branchId);
     if (projects.treeMode) trees.expandAncestors(branchId);
@@ -657,7 +657,7 @@ provide('workspaceActions', {
   newSessionProject: computed(() => branches.activeSession?.project ?? projects.currentId),
   openChild(treeId: string, branchId: string, draft: string) {
     branches.hideSession();
-    mobileDrawerOpen.value = false;
+    appShellRef.value?.closeForNavigation();
     void go({ name: 'branch', params: { treeId, branchId }, query: { draft } });
   },
   isMobile,

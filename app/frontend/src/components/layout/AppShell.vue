@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import { useDrawerTransition } from '@/composables/useDrawerTransition';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import SidebarResizer from './SidebarResizer.vue';
 import { useSidebarPreview } from '@/composables/useSidebarPreview';
@@ -29,6 +30,12 @@ const { sidebarWidth, isCollapsed, isMobile, drawerSize, resize } = useSidebarLa
 const drawer = ref<HTMLElement>();
 const main = ref<HTMLElement>();
 const mountedDrawer = ref(props.mobileDrawerOpen);
+function closeForNavigation() {
+  if (!props.mobileDrawerOpen) return;
+  leavingForNavigation.value = isMobile.value;
+  emit('update:mobileDrawerOpen', false);
+}
+
 const { phase, visible, exitDuration, onPreviewClick } = useSidebarPreview(
   () => !props.settingsOpen && !mountedDrawer.value && !isMobile.value && isCollapsed.value,
   expandSidebar,
@@ -63,23 +70,9 @@ const { progress, start, composition, cancel } = useSidebarSwipe(
   (open) => setMobileDrawer(open, true),
 );
 
-// 拖动和回弹期间保留同一份列表。过渡中重新打开时，旧回调不得卸载新抽屉。
-watch(
+const { drawerPanel, leavingForNavigation } = useDrawerTransition(
   () => props.mobileDrawerOpen || progress.value !== null,
-  async (show, _, cleanup) => {
-    if (show) {
-      mountedDrawer.value = true;
-      return;
-    }
-    let current = true;
-    cleanup(() => {
-      current = false;
-    });
-    await nextTick();
-    const animations = drawer.value?.querySelector('aside')?.getAnimations?.() ?? [];
-    await Promise.allSettled(animations.map((animation) => animation.finished));
-    if (current) mountedDrawer.value = false;
-  },
+  mountedDrawer,
 );
 
 // 宽度变化时丢弃旧手势的距离采样。同一布局内保留已打开的抽屉。
@@ -141,6 +134,7 @@ defineExpose({
   expandSidebar,
   toggleDesktopSidebar,
   closeMobileDrawer,
+  closeForNavigation,
 });
 </script>
 
@@ -233,7 +227,9 @@ defineExpose({
         :class="{ dragging: progress !== null }"
         :style="{
           '--reveal': progress ?? (mobileDrawerOpen ? 1 : 0),
-          '--duration': mobileDrawerOpen ? '180ms' : '150ms',
+          '--drawer-motion': leavingForNavigation
+            ? 'var(--drawer-navigation-motion)'
+            : (mobileDrawerOpen ? '180ms' : '150ms') + ' var(--ease-standard)',
         }"
         @touchstart.capture.passive="start"
       >
@@ -243,6 +239,7 @@ defineExpose({
           @click="closeMobileDrawer"
         />
         <aside
+          ref="drawerPanel"
           class="relative z-10 flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)]"
           :style="{ width: drawerSize.width + 'px', '--drawer-fade': drawerSize.fade + 'px' }"
           aria-label="对话导航抽屉"
@@ -323,11 +320,11 @@ defineExpose({
 
 @media (prefers-reduced-motion: no-preference) {
   .sidebar-drawer:not(.dragging) > aside {
-    transition: transform var(--duration) var(--ease-standard);
+    transition: transform var(--drawer-motion);
   }
 
   .sidebar-drawer:not(.dragging) > .drawer-backdrop {
-    transition: opacity var(--duration) var(--ease-standard);
+    transition: opacity var(--drawer-motion);
   }
 
   @starting-style {
