@@ -7,7 +7,11 @@ export function useModelChoices() {
   function rows(models: ModelCapability[], selected: string | null) {
     const byId = new Map(models.map((m) => [m.id, m]));
     const seen = new Set<string>();
-    const result: (ModelCapability & { toggle?: () => void; expanded?: boolean })[] = [];
+    const result: (ModelCapability & {
+      toggle?: () => void;
+      expanded?: boolean;
+      sourceGroup?: ModelCapability;
+    })[] = [];
     for (const model of models) {
       if (seen.has(model.id)) continue;
       const other = model.equivalent_model && byId.get(model.equivalent_model);
@@ -22,14 +26,15 @@ export function useModelChoices() {
       result.push({
         ...active,
         id: 'sources-' + local.id,
-        label: active.label,
+        // Keep the disclosure and both source buttons in one stable connection group.
+        sourceGroup: local,
         connection_label: active.native ? '本机' : 'Curio 登录',
         expanded: open,
         toggle: () => { expanded.value = open ? undefined : local.id; },
       });
       if (open) {
         for (const m of [local, saved]) {
-          result.push({ ...m, label: m.native ? '本机' : 'Curio 登录' });
+          result.push({ ...m, sourceGroup: local, label: m.native ? '本机' : 'Curio 登录' });
         }
       }
     }

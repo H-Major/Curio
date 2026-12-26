@@ -32,11 +32,28 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import { sourceNames } from '@/lib/opencode';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 const props = defineProps<OptionPanelProps>();
 const emit = defineEmits<OptionPanelEvents>();
 
 const current = computed(() => props.models.find((m) => m.id === props.model));
+
+// Some catalogs already include the connection in the label. Keep model qualifiers intact.
+function modelName(model: ModelCapability) {
+  const alias = model.connection_label;
+  const source = model.source && sourceNames[model.source];
+  const status = model.label.endsWith('（未确认）') ? '（未确认）' : '';
+  const name = model.label.slice(0, model.label.length - status.length);
+  const suffixes = [
+    ...(alias ? [`（${alias}）`, `(${alias})`, ` · ${alias}`] : []),
+    ...(alias && source ? [`（${alias} · ${source}）`] : []),
+    ...(source ? [`（${source}）`] : []),
+  ];
+  const suffix = suffixes.find((s) => name.endsWith(s));
+  if (!suffix) return model.label;
+  return (name.slice(0, -suffix.length).trimEnd() || name) + status;
+}
 
 const fields = computed(() => ({
   harness: {
@@ -48,7 +65,7 @@ const fields = computed(() => ({
   model: {
     label: '模型',
     icon: Cpu,
-    value: current.value?.label ?? (props.model ? '请重选模型' : '请选择模型'),
+    value: current.value ? modelName(current.value) : props.model ? '请重选模型' : '请选择模型',
     disabled: props.saving || (!props.paged && !props.models.length),
   },
 }));
@@ -153,30 +170,53 @@ const subpanelStyle = computed(() => {
   }
   return style;
 });
+
+interface Choice {
+  value: string;
+  label: string;
+  selected: boolean;
+  disabled: boolean;
+  expanded?: boolean;
+  choose: () => void;
+}
+
 const modelRows = useModelChoices();
-const choices = computed(() => {
-  switch (page.value) {
-    case 'harness':
-      return props.harnessIds.map((id) => ({
-        expanded: undefined,
-        value: id,
-        label: props.harnessLabel(id),
-        selected: id === props.harnessId,
-        disabled: false,
-        choose: () => emit('update:harnessId', id),
-      }));
-    case 'model':
-      return modelRows(props.models, props.model).map((m) => ({
-        expanded: m.expanded,
-        value: m.id,
-        label: m.connection_label ? m.label + ' · ' + m.connection_label : m.label,
-        selected: m.id === props.model,
-        disabled: !m.available,
-        choose: m.toggle ?? (() => emit('update:model', m.id)),
-      }));
-    default:
-      return [];
+const choiceGroups = computed(() => {
+  if (page.value === 'harness') {
+    const items: Choice[] = props.harnessIds.map((id) => ({
+      value: id,
+      label: props.harnessLabel(id),
+      selected: id === props.harnessId,
+      disabled: false,
+      choose: () => emit('update:harnessId', id),
+    }));
+    return [{ key: 'harness', label: '', items }];
   }
+  if (page.value !== 'model') return [];
+
+  const groups = new Map<string, { key: string; label: string; items: Choice[] }>();
+  const labels = new Set<string>();
+  for (const m of modelRows(props.models, props.model)) {
+    const connection = m.sourceGroup ?? m;
+    const key = connection.connection_id || connection.connection_label || '';
+    let group = groups.get(key);
+    if (!group) {
+      const label = connection.connection_label || props.harnessLabel(props.harnessId);
+      const title = labels.has(label) ? label + ' · ' + key.slice(-6) : label;
+      labels.add(label);
+      group = { key, label: title, items: [] };
+      groups.set(key, group);
+    }
+    group.items.push({
+      expanded: m.expanded,
+      value: m.id,
+      label: modelName(m),
+      selected: m.id === props.model,
+      disabled: !m.available,
+      choose: m.toggle ?? (() => emit('update:model', m.id)),
+    });
+  }
+  return [...groups.values()];
 });
 
 async function navigate(to: Field | null, previous: Picker | null = page.value, focus = true) {
@@ -361,35 +401,49 @@ defineExpose({ openPicker, escape });
         <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
         <ModelPages
           :key="page"
-          v-slot="{ visible }"
           :harness-id="page === 'model' && paged ? harnessId : undefined"
           :searchable="false"
         >
-          <button
-            v-for="item in choices.filter((o) => visible(o.value))"
-            :key="item.value"
-            type="button"
-            :data-testid="`${page}-option-${item.value}`"
-            :aria-expanded="item.expanded"
-            :aria-pressed="item.expanded === undefined ? item.selected : undefined"
-            :disabled="disabled || fields[page].disabled || item.disabled"
-            @keydown.left="!mobile && escape($event)"
-            @click="
-              item.choose();
-              if (item.expanded === undefined) navigate(null);
-            "
+          <div
+            v-for="group in choiceGroups"
+            :key="group.key"
+            class="choice-group"
+            :role="choiceGroups.length > 1 ? 'group' : undefined"
+            :aria-label="choiceGroups.length > 1 ? group.label : undefined"
           >
-            <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
-            <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
-            <ChevronRight
-              v-if="item.expanded !== undefined"
-              class="transition-transform duration-150 ease-[var(--ease-standard)]"
-              :class="{ 'rotate-90': item.expanded }"
-              :size="16"
-              :stroke-width="1.75"
-            />
-            <Check v-else-if="item.selected" :size="17" aria-hidden="true" />
-          </button>
+            <div
+              v-if="choiceGroups.length > 1"
+              class="sticky top-[2.625rem] truncate bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)]"
+              :title="group.label"
+            >
+              {{ group.label }}
+            </div>
+            <button
+              v-for="item in group.items"
+              :key="item.value"
+              type="button"
+              :data-testid="`${page}-option-${item.value}`"
+              :aria-expanded="item.expanded"
+              :aria-pressed="item.expanded === undefined ? item.selected : undefined"
+              :disabled="disabled || fields[page].disabled || item.disabled"
+              @keydown.left="!mobile && escape($event)"
+              @click="
+                item.choose();
+                if (item.expanded === undefined) navigate(null);
+              "
+            >
+              <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
+              <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
+              <ChevronRight
+                v-if="item.expanded !== undefined"
+                class="transition-transform duration-150 ease-[var(--ease-standard)]"
+                :class="{ 'rotate-90': item.expanded }"
+                :size="16"
+                :stroke-width="1.75"
+              />
+              <Check v-else-if="item.selected" :size="17" aria-hidden="true" />
+            </button>
+          </div>
         </ModelPages>
       </div>
     </div>
@@ -430,10 +484,19 @@ defineExpose({ openPicker, escape });
     transform: scale(0.9);
   }
 }
+.choice-group + .choice-group {
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--border-default);
+  padding-top: 0.25rem;
+}
 .back-list {
   scroll-padding-top: 3rem;
 }
-.options > button {
+.choice-group[role='group'] > button {
+  padding-left: 1rem;
+  scroll-margin-top: 1.75rem;
+}
+:is(.options, .choice-group) > button {
   display: flex;
   align-items: center;
   width: 100%;
@@ -447,9 +510,9 @@ defineExpose({ openPicker, escape });
 .options button:enabled {
   cursor: pointer;
 }
-.options > button[aria-expanded='true'],
-.options > button:enabled:hover,
-.options > button:focus-visible {
+:is(.options, .choice-group) > button[aria-expanded='true'],
+:is(.options, .choice-group) > button:enabled:hover,
+:is(.options, .choice-group) > button:focus-visible {
   background: var(--bg-subtle);
 }
 .options button:disabled {

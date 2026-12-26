@@ -31,6 +31,70 @@ describe('ComposerOptions', () => {
     vi.unstubAllGlobals();
   });
 
+  it('仅按有可见模型的连接分组，保留模型限定词、确认状态和同名模型的选择值', async () => {
+    const settings = useSettingsStore();
+    const harness = settings.registered.get('codex')!;
+    const primary = {
+      ...harness.models[0],
+      connection_id: 'a',
+      connection_label: '个人',
+      label: '星云（预览）',
+    };
+    harness.models = [
+      { ...primary, id: 'one', label: '星云（预览）（个人）' },
+      {
+        ...primary,
+        id: 'two',
+        connection_id: 'b',
+        connection_label: '工作',
+        source: 'go',
+        label: '星云（预览）（Go）',
+      },
+      { ...primary, id: 'three', label: '月亮 · 个人', catalog_status: 'unconfirmed' },
+    ];
+    const preferences = settings.accountSettings!.harness_preferences.codex;
+    preferences.hidden_models = ['two'];
+    const wrapper = mount(ComposerOptions, {
+      attachTo: document.body,
+      props: {
+        harnessId: 'codex',
+        canChangeHarness: true,
+        model: 'one',
+        effort: null,
+        verbosity: 'balanced',
+        disabled: false,
+        saving: false,
+      },
+    });
+    try {
+      wrapper.vm.openPicker('model');
+      await flushPromises();
+      const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+      const list = menu.get('[aria-label="模型"]');
+      expect(list.text()).not.toMatch(/个人|工作/);
+      expect(list.findAll('[aria-pressed]').map((item) => item.text())).toEqual([
+        '星云（预览）',
+        '月亮（未确认）',
+      ]);
+
+      preferences.hidden_models = [];
+      await flushPromises();
+      const groups = list.findAll('[role="group"]');
+      expect(groups.map((group) => group.attributes('aria-label'))).toEqual(['个人', '工作']);
+      expect(groups[0].findAll('button').map((item) => item.text())).toEqual([
+        '星云（预览）',
+        '月亮（未确认）',
+      ]);
+      expect(groups[0].get('[aria-pressed="true"]').text()).toBe('星云（预览）');
+      expect(groups[1].get('button').text()).toBe('星云（预览）');
+      await groups[1].get('button').trigger('click');
+      expect(wrapper.emitted('update:model')).toEqual([['two']]);
+      expect(menu.get('[data-field="model"]').text()).not.toContain('个人');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('桌面悬浮触发右侧独立卡片且不抢焦点、不偏移主菜单，移出延迟关闭，窄屏保持点击切页', async () => {
     vi.useFakeTimers();
     const settings = useSettingsStore();
