@@ -160,12 +160,7 @@ const questions = [
             aria-label="GitHub 项目（新窗口打开）"
             class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white max-[360px]:text-xs sm:gap-2"
           >
-            <Github
-              :size="19"
-              class="shrink-0 rounded-full bg-white fill-current p-0.5 text-[var(--brand-action-text)]"
-              aria-hidden="true"
-            />
-            GitHub
+            <Github :size="19" aria-hidden="true" />GitHub
           </a>
           <button
             v-if="demo"
@@ -206,7 +201,7 @@ const questions = [
             选中文字开分支，换个 Harness 接着问。<br />
             在浏览器里编辑文件、跑命令、用语音提问。
           </p>
-          <DeploymentLink class="action primary" />
+          <DeploymentLink solid-icon class="action primary" />
           <p class="invitation">
             {{
               demo
