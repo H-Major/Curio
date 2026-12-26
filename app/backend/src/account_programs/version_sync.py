@@ -1,4 +1,4 @@
-"""Only an enrolled maintainer instance may publish completed acceptance reports."""
+"""Record automatic acceptances locally. Only enrolled maintainers may publish."""
 
 import asyncio
 import logging
@@ -49,6 +49,32 @@ class VersionSync:
     def status(self, key):
         return "included" if key in repository.bundled() else self.states.get(key)
 
+    def verified(self, report_id: str, key: str) -> Combo | None:
+        # Recheck the signed evidence from the committed row. Only the portable
+        # execution identity may leave the database, never the receipt itself.
+        if not self.ledger.trust or self.ledger.resolver.suspended:
+            return None
+        report = self.ledger.report(report_id)
+        record = Combo.model_validate(report["combo"])
+        denied = self.ledger.programs.catalog[record.harness_id].denied
+        if (
+            report["execution_id"] != key
+            or report["reason"]
+            or any(s.disabled_since(key) for s in self.ledger.resolver.snapshots)
+            or any((c.name, c.version) in denied for c in record.components)
+        ):
+            return None
+        return record
+
+    async def record_local(self, report_id: str, key: str):
+        try:
+            if record := self.verified(report_id, key):
+                await file_io(version_git.record_local, record)
+        except FAILURES:
+            log.warning(
+                "本机程序已启用，未能完成版本清单的本地记录，请检查文件和 Git 状态。"
+            )
+
     async def start(self):
         trust = self.ledger.trust
         if not trust:
@@ -94,19 +120,8 @@ class VersionSync:
                     != self.config
                 ):
                     raise ValueError("publisher unavailable")
-                # Re-verify the signature, suite, evidence and execution digests
-                # from the committed row. Never serialize the receipt itself.
-                report = self.ledger.report(report_id)
-                record = Combo.model_validate(report["combo"])
-                denied = self.ledger.programs.catalog[record.harness_id].denied
-                if (
-                    report["execution_id"] != key
-                    or report["reason"]
-                    or any(
-                        s.disabled_since(key) for s in self.ledger.resolver.snapshots
-                    )
-                    or any((c.name, c.version) in denied for c in record.components)
-                ):
+                record = self.verified(report_id, key)
+                if not record:
                     self.states[key] = "blocked"
                     continue
                 await file_io(version_git.publish, record, self.config.destination)

@@ -75,6 +75,47 @@ def test_repository_projects_verified_points_without_crossing_layouts(monkeypatc
     assert not interval(ledger, "opencode", "linux", high)
 
 
+def test_local_manifest_without_git_is_idempotent_and_preserves_invalid_data(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(version_git, "CHECKOUT", tmp_path)
+    path = tmp_path / version_git.MANIFEST
+    path.parent.mkdir(parents=True)
+    record = Combo.model_validate(combo(sample("3.10.0"), "linux"))
+    path.write_bytes(repository.encode([]))
+    version_git.record_local(record)
+    version_git.record_local(record)
+    assert path.read_bytes() == repository.encode([record])
+    path.write_bytes(b"broken")
+    with pytest.raises(ValueError):
+        version_git.record_local(record)
+    assert path.read_bytes() == b"broken"
+
+
+def test_local_commit_never_includes_pending_manifest_edits(tmp_path, monkeypatch):
+    monkeypatch.setattr(version_git, "CHECKOUT", tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    git = version_git.git
+    git("init")
+    git("config", "user.name", "Curio test")
+    git("config", "user.email", "test@example.invalid")
+    path = tmp_path / version_git.MANIFEST
+    path.parent.mkdir(parents=True)
+    path.write_bytes(repository.encode([]))
+    git("add", version_git.MANIFEST)
+    git("commit", "-m", "base")
+    pending, accepted = [
+        Combo.model_validate(combo(sample(v), "linux")) for v in ("3.1.0", "3.2.0")
+    ]
+    path.write_bytes(repository.encode([pending]))
+    with pytest.raises(ValueError, match="already edited"):
+        version_git.record_local(accepted)
+    assert path.read_bytes() == repository.encode([pending, accepted])
+    assert git("show", f":{version_git.MANIFEST}") == repository.encode([])
+    assert git("rev-list", "--count", "HEAD").strip() == b"1"
+
+
 def test_git_publishes_only_one_record_and_preserves_other_commits(
     tmp_path, monkeypatch
 ):

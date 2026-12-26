@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_account_programs import SECRET, compatible, native, select_test_runtime
 from version_samples import Samples
 
-from account_programs import helpers, inventory, qualification
+from account_programs import helpers, inventory, qualification, repository, version_git
 from account_programs.receipts import CASES, SUITE
 from account_programs.workers.binding import Trust
 from account_programs.workers.common import atomic, envelope
@@ -21,6 +21,21 @@ from personal_credentials import Vault
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="Linux execution profiles"
 )
+
+
+@pytest.fixture(autouse=True)
+def checkout(monkeypatch, tmp_path):
+    root = tmp_path / "checkout"
+    path = root / version_git.MANIFEST
+    path.parent.mkdir(parents=True)
+    path.write_bytes(repository.PATH.read_bytes())
+    monkeypatch.setattr(version_git, "CHECKOUT", root)
+    monkeypatch.setattr(repository, "PATH", path)
+    repository.bundled.cache_clear()
+    try:
+        yield root
+    finally:
+        repository.bundled.cache_clear()
 
 
 @pytest.fixture
@@ -116,9 +131,20 @@ def test_first_setup_shared_program_one_notice_and_manual_stop(
     assert not programs.automatic.pending()
 
 
-def test_external_upgrade_runs_local_suite_once_and_never_syncs(
-    auto_site, tmp_path, monkeypatch
+def test_external_upgrade_runs_local_suite_once_and_commits_only_locally(
+    auto_site, tmp_path, monkeypatch, checkout
 ):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    git = version_git.git
+    git("init")
+    git("config", "user.name", "Curio test")
+    git("config", "user.email", "test@example.invalid")
+    git("add", version_git.MANIFEST)
+    git("commit", "-m", "base")
+    (checkout / "private").write_text("private")
+    git("add", "private")
+    baseline = repository.decode(repository.PATH.read_bytes())
     programs, client, codes, _samples, settle = auto_site
     service = programs.acceptance
     h = "opencode"
@@ -166,12 +192,12 @@ def test_external_upgrade_runs_local_suite_once_and_never_syncs(
     monkeypatch.setattr(
         service.version_sync,
         "add",
-        lambda *_: pytest.fail("Automatic report escaped the instance"),
+        lambda *_: pytest.fail("Automatic report entered the remote queue"),
     )
     view = initialize(client, codes.pop(), SECRET)
     settle()
     p = programs.get(h)
-    assert p and service.decision(p)[1] == ["instance"]
+    assert p and service.decision(p)[1] == ["repository", "instance"]
     owner = programs.automatic.admin
     vault = Vault(programs.instance, owner)
     original = vault.list(h)
@@ -192,6 +218,15 @@ def test_external_upgrade_runs_local_suite_once_and_never_syncs(
     client.portal.call(programs.automatic.schedule, h)
     settle()
     assert len(runs) == 3 and vault.list(h) == original
+    committed = git("show", f"HEAD:{version_git.MANIFEST}")
+    assert committed == repository.PATH.read_bytes()
+    assert repository.decode(committed).keys() - baseline.keys() == set(runs[:2])
+    assert git("rev-list", "--count", "HEAD").strip() == b"3"
+    assert git("diff", "--cached", "--name-only") == b"private\n"
+    assert (
+        git("diff", "--name-only", "HEAD~2", "HEAD").decode().strip()
+        == version_git.MANIFEST
+    )
     assert (
         call(client, view, "POST", "/admin/harnesses/activation-notices").json() == []
     )

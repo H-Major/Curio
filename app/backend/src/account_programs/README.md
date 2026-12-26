@@ -67,7 +67,7 @@ Linux 与 WSL2 受管入口、主机复用副本、Node、ACP 和必须的帮助
 
 ## 验收与发布
 
-[仓库清单](repository.py)为区间与精确组合提供离线依据。管理员主动验收的签名报告入库后由[同步任务](version_sync.py)检查本地绑定、有效性和停用记录。[单文件推送](version_git.py)基于远端 main 构造临时索引，回读后记入本地进度。启用及失败恢复见[维护说明](../../../../scripts/harness/验收服务.md#git-版本清单)。
+[仓库清单](repository.py)为区间与精确组合提供离线依据。自动验收并启用后由 [record_local](version_git.py) 更新本地清单，有 Git 时单独提交，不推送。管理员主动验收的签名报告入库后由[同步任务](version_sync.py)检查本地绑定、有效性和停用记录。[单文件推送](version_git.py)基于远端 main 构造临时索引，回读后记入本地进度。启用及失败恢复见[维护说明](../../../../scripts/harness/验收服务.md#git-版本清单)。
 
 [设置与部署](../../../../scripts/harness/验收服务.md) · [任务 API](acceptance_routes.py) · [实例账本](ledger.py) · [签发与撤权](publication.py) · [项目操作](project_review.py)
 

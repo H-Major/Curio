@@ -1,8 +1,10 @@
-"""Publish a single reviewed data file on top of remote main, never a developer branch."""
+"""Local automatic acceptance and opt-in remote publication of one data file."""
 
 import os
+import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from db import ROOT
@@ -15,6 +17,7 @@ CHECKOUT = ROOT.parents[1]
 MANIFEST = repository.PATH.relative_to(CHECKOUT).as_posix()
 MAIN = "refs/heads/main"
 TRACKING = "refs/remotes/origin/main"
+_local_write = threading.Lock()
 
 
 def git(*args: str, data: bytes | None = None, index: Path | None = None) -> bytes:
@@ -60,6 +63,42 @@ def git(*args: str, data: bytes | None = None, index: Path | None = None) -> byt
     ).stdout
 
 
+def message(record: Combo) -> str:
+    return f"chore(harness): 收录 {record.harness_id} {record.cli_version} 的验收组合"
+
+
+def record_local(record: Combo) -> None:
+    """Merge only verified combinations. Never use the remote publishing path."""
+    path = CHECKOUT / MANIFEST
+    with _local_write:
+        if not record.current or path.resolve() != path or not path.is_file():
+            raise ValueError("invalid local manifest or combination")
+        with path.open("rb") as stream:
+            original = stream.read(md.MAX_SIZE + 1)
+        records = repository.decode(original)
+        if md.digest(record.model_dump()) in records:
+            return
+        content = repository.encode([*records.values(), record])
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            temp = Path(folder) / path.name
+            temp.write_bytes(content)
+            shutil.copymode(path, temp)
+            if path.is_symlink() or path.read_bytes() != original:
+                raise ValueError("concurrent manifest edit")
+            os.replace(temp, path)
+        if path == repository.PATH:
+            repository.bundled.cache_clear()
+
+        if not (CHECKOUT / ".git").exists() or not shutil.which("git"):
+            return
+        # Preserve both staged and unstaged edits to this file. Git's --only
+        # stages and commits the named tracked path, ignoring other staged work.
+        git("diff", "--cached", "--quiet", "--", MANIFEST)
+        if git("show", f"HEAD:{MANIFEST}") != original or path.read_bytes() != content:
+            raise ValueError("local manifest already edited")
+        git("commit", "--only", "-m", message(record), "--", MANIFEST)
+
+
 def destination() -> str:
     """A checkout can opt in to exactly one matching fetch and push destination."""
     if not (CHECKOUT / ".git").exists():
@@ -94,10 +133,9 @@ def commit(base: str, content: bytes, record: Combo) -> str:
         blob = git("hash-object", "-w", "--stdin", data=content).decode().strip()
         git("update-index", "--cacheinfo", "100644", blob, MANIFEST, index=index)
         tree = git("write-tree", index=index).decode().strip()
-    message = (
-        f"chore(harness): 收录 {record.harness_id} {record.cli_version} 的验收组合"
+    revision = (
+        git("commit-tree", tree, "-p", base, "-m", message(record)).decode().strip()
     )
-    revision = git("commit-tree", tree, "-p", base, "-m", message).decode().strip()
     if (
         git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", base, revision)
         != MANIFEST.encode() + b"\0"

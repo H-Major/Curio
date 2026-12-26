@@ -461,9 +461,10 @@ class Automatic:
             require(actual == candidate, "PROGRAM_CHANGED")
             guard()
 
+        accepted = None
         if not automatic_evidence.covered(ledger, candidate):
             async with self.signing:
-                await automatic_evidence.qualify(
+                accepted = await automatic_evidence.qualify(
                     ledger, self.admin, candidate, guard, verify
                 )
         while programs.busy(h) or h in programs.blocked or h in programs.discovering:
@@ -523,6 +524,8 @@ class Automatic:
         await file_io(storage.cleanup, root, old.history, new.history, catalog)
         await self._offer(self.admin, h)
         self.refresh.after_switch(h, self.admin)
+        if accepted:
+            await ledger.version_sync.record_local(*accepted)
 
     def _personal(self, h, owner, row):
         if not row["personal_revision"] or not row["enabled"]:

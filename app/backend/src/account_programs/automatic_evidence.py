@@ -87,7 +87,7 @@ async def qualify(service, admin, program, guard, verify):
     report = await report_for(service, actor)
     await verify()
     if service.allows(program):
-        return
+        return report, key
     # Bind the same signed report to the instance, without the manual deployment
     # path (which may fetch missing components or change the selection).
     async with maintenance.commit(service.auth, actor):
@@ -105,3 +105,4 @@ async def qualify(service, admin, program, guard, verify):
         )
     await service.publish(actor, op, preview)
     require(service.allows(program), "ACCEPTANCE_UNAVAILABLE", 503)
+    return report, key
