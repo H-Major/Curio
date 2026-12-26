@@ -7,7 +7,7 @@ from db import Fault, require
 from harness_plugins import activity as clock
 
 
-async def prompt_reason(connection, **params) -> str | None:
+async def prompt_reason(connection, *, steer_with_prompt=False, **params) -> str | None:
     """The pinned ACP SDK drains session updates before validating the enum.
 
     Recover only an unfamiliar terminal string on this exact response, without
@@ -20,7 +20,7 @@ async def prompt_reason(connection, **params) -> str | None:
         async with sdk_window(
             connection,
             params.get("session_id"),
-            parallel=getattr(connection, "curio_parallel", False),
+            parallel=steer_with_prompt,
         ):
             reply = await connection.prompt(**params)
     except ValidationError as exc:

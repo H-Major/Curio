@@ -2,17 +2,82 @@
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 import answer_files
+from acp_proxy.steering import METHOD, Window, current
+from antigravity_cli.client import Client as AntigravityClient
 from db import Fault
 from development.acp import Conversation
 from development.sessions import Trace
-from harness_plugins.antigravity.development import Commands
+from harness_plugins.antigravity.development import Commands, prepare
 from harness_plugins.codex.development import Terminals
 from harness_plugins.dsh.development import Jobs as DshJobs
 from harness_plugins.opencode.delivery import Jobs as OpenCodeJobs
+
+
+@pytest.mark.parametrize("version", ["1.6.2", "99.0.0"])
+@pytest.mark.parametrize("managed", [True, False], ids=["managed", "development"])
+async def test_antigravity_steers_active_session_across_versions(version, managed):
+    queues = SimpleNamespace(channels={}, deliveries={})
+    jobs = SimpleNamespace(runs={}, followups=queues)
+    ticket = SimpleNamespace(jobs=jobs, run="run", check=lambda: None)
+    window = Window(ticket, None, None, None, 4096, 0, 0)
+    window.managed = managed
+    blocks = [{"type": "text", "text": "change direction"}]
+
+    async def steer():
+        active = queues.channels[ticket.run]
+        return await active.client.call(
+            METHOD, sessionId=active.client.session, operationId="one", prompt=blocks
+        )
+
+    token = current.set(window)
+    try:
+        if managed:
+
+            async def prompt(*, session_id, prompt):
+                assert session_id == "live"
+                # The adapter still needs evidence of the new model input.
+                assert await steer() == {"outcome": "uncertain"}
+                return SimpleNamespace(stop_reason="end_turn")
+
+            send = AsyncMock(return_value={"stopReason": "end_turn"})
+            client = AntigravityClient(SimpleNamespace(), version)
+            client.conn = SimpleNamespace(
+                prompt=prompt, _conn=SimpleNamespace(send_request=send)
+            )
+            client.sid = "live"
+            client.select = AsyncMock()
+            client.confirm = ticket.check
+            await client.generate(
+                "model", None, "start", None, None, None, ticket.check, None
+            )
+            send.assert_awaited_once_with(
+                "session/prompt", {"sessionId": "live", "prompt": blocks}
+            )
+        else:
+            launch = SimpleNamespace(
+                program=SimpleNamespace(version=version),
+                command=["agy"],
+                approval_mode="manual",
+                binding=None,
+            )
+            prepare(launch)
+            conversation = Conversation(launch, {}, ticket.check, None, None, None)
+            conversation.sid = "live"
+            conversation.generating = True
+            conversation.call = AsyncMock(return_value={"stopReason": "end_turn"})
+            async with conversation.live_window({"agentInfo": {"version": version}}):
+                assert await steer() == {"outcome": "accepted"}
+            conversation.call.assert_awaited_once_with(
+                "session/prompt", sessionId="live", prompt=blocks
+            )
+        assert not queues.channels
+    finally:
+        current.reset(token)
 
 
 def test_terminal_and_daemon_are_different_dependencies():

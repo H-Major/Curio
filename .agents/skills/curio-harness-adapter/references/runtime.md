@@ -13,10 +13,11 @@
 
 ## 运行中引导
 
-[AC-48 实施设计](../../../../docs/系统设计/专题设计/提问排队与引导.md#引导协议) · [四款实测与范围](../../../../docs/技术验证/提问排队与引导验证方案.md#应用接入验证)。[Followups](../../../../app/backend/src/question_queue/service.py) 负责持久队列，[投递入口](../../../../app/backend/src/question_queue/guidance.py)只向当前任务的 [Window](../../../../app/backend/src/acp_proxy/steering.py) 发送一条增量。接入新程序时保留单个正文任务，未协商能力时只开放排队。
+[AC-48 实施设计](../../../../docs/系统设计/专题设计/提问排队与引导.md#引导协议) · [四款实测与范围](../../../../docs/技术验证/提问排队与引导验证方案.md#应用接入验证)。[Followups](../../../../app/backend/src/question_queue/service.py) 负责持久队列，[投递入口](../../../../app/backend/src/question_queue/guidance.py)只向当前任务的 [Window](../../../../app/backend/src/acp_proxy/steering.py) 发送一条增量。接入新程序时保留单个正文任务。按握手能力或适配器明确支持的协议选择引导方式，没有可用通道时只开放排队。
 
 - 核对握手**顶层** `_meta.steering.supported` 和具体版本的空闲回执。Codex 与 OpenCode 可共享扩展，接收回执不能单独证明模型读到了消息。OpenCode 开发项目要核对[当前原生会话的新用户输入和后续回答](../../../../app/backend/src/harness_plugins/opencode/delivery.py)。受管出口只有精确匹配待投递的文本及图片才消费一次。
-- 同会话原请求提前 `end_turn` 时，先检查 agy 的后继请求和晚到正文。dsh 遇到并发 prompt 的 -32602 时，核实是否只有单请求 ACP，另查[根会话插件](../../../../app/backend/src/harness_plugins/dsh/steering.mjs)的同轮认领和消息 ID。
+- agy 遵循 [Google ACP 引导约定](https://antigravity.google/docs/ide/extensions/acp/#work-with-the-agent)。[受管调用](../../../../app/backend/src/antigravity_cli/client.py)和[开发启动计划](../../../../app/backend/src/harness_plugins/antigravity/development.py)均设置 `steer_with_prompt=True`，不依赖版本号或 `_meta.steering`。同会话原请求提前 `end_turn` 时，继续等待后继请求和晚到正文。变更时核对[两条路径的跨版本用例](../../../../app/backend/tests/test_async_delivery.py)。
+- dsh 遇到并发 prompt 的 -32602 时，核实是否只有单请求 ACP，另查[根会话插件](../../../../app/backend/src/harness_plugins/dsh/steering.mjs)的同轮认领和消息 ID。
 - 用受控模型端暂缓第一条响应再投递第二条，分开统计正文、标题、工具和摘要。核对真正外发的输入、最终回执与不确定时的去重。受管路径另查[增量外发和文件](../../../../docs/系统设计/专题设计/提问排队与引导.md#文件与外发)。禁止因引导而放开任意续轮，不能把临时插件或裸 CLI 验证写成应用已支持。
 
 ## 开发项目异步交付

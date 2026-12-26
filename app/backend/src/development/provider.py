@@ -109,7 +109,7 @@ class Launch:
         self.trace_adapter = None
         self.identity_files = []
         self.internal_fork = None
-        self.parallel_prompt_versions = ()
+        self.steer_with_prompt = False
         self.inbox_steering = False
         self.approval_mode = None
 
