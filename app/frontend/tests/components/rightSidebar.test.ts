@@ -227,8 +227,12 @@ it('expands the desktop right sidebar across the middle pane without changing th
   const fullExpand = '[data-testid="right-sidebar-expand-toggle"]';
   const middlePane = '[data-testid="workspace-middle-pane"]';
   const aside = () => app.get('aside[aria-label="会话右侧栏"]');
+  const navigation = app.get('[data-testid="view-mode-toggle"]').element;
+  const toggle = app.get<HTMLButtonElement>(expand);
 
-  await app.get(expand).trigger('click');
+  toggle.element.focus();
+  await toggle.trigger('click');
+  expect(document.activeElement).toBe(app.get(collapse).element);
   expect(app.get(fullExpand).attributes('aria-label')).toBe('展开右侧栏并收起对话');
   expect(app.get(fullExpand).attributes('aria-expanded')).toBe('false');
   expect(aside().attributes('style')).toContain('--sheet-width: 450px');
@@ -242,6 +246,8 @@ it('expands the desktop right sidebar across the middle pane without changing th
   expect(aside().attributes('style')).toContain('--sheet-width: 100%');
   expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(false);
   expect(app.get(middlePane).attributes('inert')).toBeDefined();
+  expect(navigation.closest('header [inert]')).not.toBeNull();
+  expect(app.get(collapse).element.closest('header [inert]')).toBeNull();
   expect(device.read(rightSidebarWidthKey)).toBe('450');
 
   await app.get(fullExpand).trigger('click');
@@ -250,6 +256,7 @@ it('expands the desktop right sidebar across the middle pane without changing th
   expect(aside().attributes('style')).toContain('--sheet-width: 450px');
   expect(app.find('[aria-label="调整右侧栏宽度"]').exists()).toBe(true);
   expect(app.get(middlePane).attributes('inert')).toBeUndefined();
+  expect(navigation.closest('header [inert]')).toBeNull();
 
   // 全宽态下直接收起右侧栏后重新展开，应回到原分栏宽度。
   await app.get(fullExpand).trigger('click');

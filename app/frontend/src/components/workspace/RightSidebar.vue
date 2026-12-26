@@ -87,11 +87,12 @@ function move(event: KeyboardEvent) {
     :title="standalone?.title ?? '会话右侧栏'"
     :width="sheetWidth"
     :swipe-to-close="mobile"
+    :header-class="inline ? 'h-[var(--workspace-header-height)] py-0 pr-0' : undefined"
     :class="
       mobile
         ? 'rounded-none border-0 bg-[var(--bg-sidebar)] shadow-none'
         : inline
-          ? 'right-sidebar-inline rounded-none border-l-0 bg-[var(--bg-sidebar)]'
+          ? 'right-sidebar-inline rounded-none border-l-0 bg-[var(--bg-sidebar)] pt-[var(--workspace-top-inset)]'
           : 'bg-[var(--bg-sidebar)]'
     "
     @close="close"
@@ -140,6 +141,7 @@ function move(event: KeyboardEvent) {
             class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
             :class="[
               mobile ? 'h-9 text-sm @min-[230px]:px-2' : 'h-8 text-xs @min-[210px]:px-2',
+              { '@max-[182px]:grow @max-[182px]:gap-0.5 @max-[182px]:px-px': inline && tabs.length === 4 },
               { '@max-[318px]:grow': mobileTabs },
             ]"
             @click="active = tab.id"
@@ -160,6 +162,12 @@ function move(event: KeyboardEvent) {
           </button>
         </div>
       </div>
+      <!-- 开合动画中也为固定开关留位，避免选项卡从图标下方穿过。 -->
+      <span
+        v-if="inline"
+        aria-hidden="true"
+        class="sticky right-0 -ml-1 h-full w-[var(--right-toggle-space)] shrink-0 bg-[var(--bg-sidebar)]"
+      />
     </template>
     <div
       :id="id + 'panel'"

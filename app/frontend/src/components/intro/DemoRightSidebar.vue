@@ -254,11 +254,14 @@ function stopCurrentTerminal() {
       mobile
         ? 'absolute inset-0 z-20'
         : development
-          ? 'w-[300px] bg-[var(--bg-sidebar)]/65'
-          : 'w-[268px] bg-[var(--bg-sidebar)]/65'
+          ? 'w-[300px]'
+          : 'w-[268px]'
     "
   >
-    <div class="flex shrink-0 items-center gap-1 border-b border-[var(--border-default)] px-2 py-2">
+    <div
+      class="flex shrink-0 items-center gap-1 border-b border-[var(--border-default)] px-2"
+      :class="mobile ? 'py-2' : 'h-[var(--workspace-header-height)] pr-[var(--right-toggle-space)]'"
+    >
       <div
         role="tablist"
         aria-label="右侧栏选项卡"
@@ -274,7 +277,7 @@ function stopCurrentTerminal() {
           class="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)]"
           @click="active = tab.id"
         >
-          <component :is="tab.icon" :size="14" aria-hidden="true" />
+          <component :is="tab.icon" v-if="mobile || !development" :size="14" aria-hidden="true" />
           {{ tab.label }}
           <span
             v-if="tab.id === 'files' && anyDirty"
@@ -284,6 +287,7 @@ function stopCurrentTerminal() {
         </button>
       </div>
       <button
+        v-if="mobile"
         type="button"
         class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         aria-label="关闭右侧栏"

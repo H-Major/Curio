@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed } from 'vue';
+import { useRightSidebar } from '@/composables/useRightSidebar';
 import { Columns2, Square } from 'lucide-vue-next';
 import SidebarTrigger from '@/components/layout/SidebarTrigger.vue';
 import Button from '@/components/ui/Button.vue';
@@ -40,6 +41,9 @@ const emit = defineEmits<{
   'update:viewMode': [mode: WorkspaceViewMode];
 }>();
 
+const sidebar = useRightSidebar();
+const fullWidth = sidebar?.coversConversation;
+
 const showPanorama = computed(() => {
   const current = props.ancestorPath.at(-1);
   if (!current || props.composingChild) return false;
@@ -62,82 +66,104 @@ function toggleViewMode() {
 
 <template>
   <header
-    class="workspace-header relative flex h-[var(--workspace-header-height)] shrink-0 items-center gap-1 bg-[var(--bg-canvas)] px-2 sm:gap-2 sm:px-4
-      after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-canvas)]/70 after:via-[var(--bg-canvas)]/25 after:to-transparent"
+    class="workspace-header flex h-[var(--workspace-header-height)] shrink-0 items-center bg-[var(--bg-canvas)]"
+    :class="{ 'gap-1 px-2 sm:gap-2 sm:px-4': isMobile }"
   >
-    <SidebarTrigger
-      v-if="isMobile || isSidebarCollapsed"
-      :mobile="isMobile"
-      @click="emit('open-sidebar')"
-    />
-
-    <span
-      v-if="title !== undefined"
-      class="sidebar-heading min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-primary)] sm:px-1.5 sm:text-base"
-      :title="title"
-      >{{ title }}</span
+    <div
+      class="workspace-navigation relative flex h-full min-w-0 flex-1 items-center gap-1 sm:gap-2"
+      :class="[
+        { invisible: fullWidth },
+        !isMobile && 'desktop after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:z-10 after:h-4 after:bg-linear-to-b after:from-[var(--bg-canvas)]/70 after:via-[var(--bg-canvas)]/25 after:to-transparent',
+      ]"
+      :inert="fullWidth || undefined"
     >
-    <BranchBreadcrumbs
-      v-else
-      class="sidebar-heading"
-      :path="ancestorPath"
-      :children-map="childrenMap"
-      :composing-child="composingChild"
-      :is-mobile="isMobile"
-      @select="emit('select-branch', $event)"
-    />
+      <SidebarTrigger
+        v-if="isMobile || isSidebarCollapsed"
+        :mobile="isMobile"
+        @click="emit('open-sidebar')"
+      />
 
-    <Button
-      v-if="parentAnchor"
-      variant="ghost"
-      size="iconSm"
-      class="size-9 rounded-full"
-      data-testid="jump-parent-button"
-      title="返回上级对话"
-      aria-label="返回上级对话"
-      @click="emit('jump-parent')"
-    >
-      <svg width="24" height="16" viewBox="0 0 24 14" fill="none" aria-hidden="true">
-        <path
-          d="M21 7H3.5M8.5 2.5L3.5 7L8.5 11.5"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+      <span
+        v-if="title !== undefined"
+        class="sidebar-heading min-w-0 flex-1 truncate text-sm font-medium text-[var(--text-primary)] sm:px-1.5 sm:text-base"
+        :title="title"
+        >{{ title }}</span
+      >
+      <BranchBreadcrumbs
+        v-else
+        class="sidebar-heading"
+        :path="ancestorPath"
+        :children-map="childrenMap"
+        :composing-child="composingChild"
+        :is-mobile="isMobile"
+        @select="emit('select-branch', $event)"
+      />
+
+      <Button
+        v-if="parentAnchor"
+        variant="ghost"
+        size="iconSm"
+        class="size-9 rounded-full"
+        data-testid="jump-parent-button"
+        title="返回上级对话"
+        aria-label="返回上级对话"
+        @click="emit('jump-parent')"
+      >
+        <svg width="24" height="16" viewBox="0 0 24 14" fill="none" aria-hidden="true">
+          <path
+            d="M21 7H3.5M8.5 2.5L3.5 7L8.5 11.5"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </Button>
+
+      <WorkspaceModeToggle
+        v-if="!isMobile"
+        :icon="viewMode === 'dual' ? Columns2 : Square"
+        data-testid="view-mode-toggle"
+        :data-view-mode="viewMode"
+        :aria-pressed="viewMode === 'dual'"
+        :title="viewModeToggleLabel"
+        :aria-label="viewModeToggleLabel"
+        @click="toggleViewMode"
+      />
+      <SidebarModeToggle />
+      <Button
+        v-if="showPanorama"
+        variant="ghost"
+        size="iconSm"
+        data-testid="open-panorama-button"
+        :disabled="!canOpenPanorama"
+        title="打开全景图，查看整棵对话树"
+        aria-label="全景图"
+        class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
+        @click="emit('open-panorama')"
+      >
+        <PanoramaIcon />
+      </Button>
+      <MobileNewChatButton />
+    </div>
+    <div :class="{ 'absolute right-4 z-10': !isMobile }" class="flex shrink-0 empty:hidden">
+      <slot name="right-toggle">
+        <RightSidebarToggle
+          v-if="sidebar?.showToggle.value"
+          :open="sidebar.open.value"
+          @toggle="sidebar.change(!sidebar.open.value)"
         />
-      </svg>
-    </Button>
-
-    <WorkspaceModeToggle
-      v-if="!isMobile"
-      :icon="viewMode === 'dual' ? Columns2 : Square"
-      data-testid="view-mode-toggle"
-      :data-view-mode="viewMode"
-      :aria-pressed="viewMode === 'dual'"
-      :title="viewModeToggleLabel"
-      :aria-label="viewModeToggleLabel"
-      @click="toggleViewMode"
-    />
-    <SidebarModeToggle />
-    <Button
-      v-if="showPanorama"
-      variant="ghost"
-      size="iconSm"
-      data-testid="open-panorama-button"
-      :disabled="!canOpenPanorama"
-      title="打开全景图，查看整棵对话树"
-      aria-label="全景图"
-      class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
-      @click="emit('open-panorama')"
-    >
-      <PanoramaIcon />
-    </Button>
-    <MobileNewChatButton />
-    <RightSidebarToggle />
+      </slot>
+    </div>
   </header>
 </template>
 
 <style scoped>
+/* 开关锚定整行右缘。侧栏滑入时，导航只需为尚未被侧栏占用的那段空间让位。 */
+.workspace-navigation.desktop {
+  padding-inline: 1rem max(1rem, 100% - 100cqw + var(--right-toggle-space));
+}
+
 header :deep(button:not(.view-mode-toggle):focus-visible) {
   outline-color: var(--text-secondary);
 }

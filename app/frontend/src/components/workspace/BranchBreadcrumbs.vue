@@ -14,9 +14,25 @@ const emit = defineEmits<{ select: [branchId: string] }>();
 
 const currentId = computed(() => (props.composingChild ? null : props.path.at(-1)?.id));
 const sidebarPreview = inject(sidebarPreviewKey, null);
-// 窄屏只显示当前会话名称（或「新建分支」），不展示祖先路径；桌面端超过 4 层折叠中间祖先。
+// 两侧栏调宽时，即使是桌面视口，路径也可能只够放下当前标题和祖先菜单。
+const nav = ref<HTMLElement>();
+const pathWidth = ref(Infinity);
+watch([nav, () => props.isMobile], ([el, mobile], _, cleanup) => {
+  pathWidth.value = Infinity;
+  if (!el || mobile || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(([entry]) => {
+    pathWidth.value = entry.contentRect.width;
+  });
+  observer.observe(el);
+  cleanup(() => observer.disconnect());
+});
+const compact = computed(() => {
+  const titles = Math.min(4, props.path.length) + (props.composingChild ? 1 : 0);
+  return !props.isMobile && titles > 1 && pathWidth.value < titles * 64;
+});
 const folded = computed(() => {
   if (props.isMobile) return [];
+  if (compact.value) return props.composingChild ? props.path : props.path.slice(0, -1);
   return props.path.length > 4 ? props.path.slice(1, -2) : [];
 });
 const visible = computed(() => {
@@ -25,6 +41,7 @@ const visible = computed(() => {
     const current = props.path.at(-1);
     return current ? [current] : [];
   }
+  if (compact.value) return props.composingChild ? [null] : [null, ...props.path.slice(-1)];
   return folded.value.length
     ? [props.path[0], null, ...props.path.slice(folded.value.length + 1)]
     : props.path;
@@ -115,7 +132,7 @@ function onEscape(event: KeyboardEvent) {
   close();
 }
 
-watch([currentId, () => props.path.at(-1)?.id, () => props.isMobile], close);
+watch([currentId, () => props.path.at(-1)?.id, () => props.isMobile, compact], close);
 if (sidebarPreview) {
   watch(sidebarPreview.visible, (visible) => {
     if (visible) close();
@@ -142,13 +159,14 @@ onBeforeUnmount(keepOpen);
 
 <template>
   <nav
+    ref="nav"
     :aria-label="isMobile ? '当前会话' : '对话路径'"
     class="relative flex min-w-0 flex-1 items-center text-sm sm:gap-1 max-sm:[&>svg]:size-3"
   >
     <span v-if="!path.length" class="truncate text-[var(--text-muted)]">未选择对话</span>
     <template v-for="(node, index) in visible" :key="node?.id ?? 'ellipsis'">
       <ChevronRight
-        v-if="index"
+        v-if="index && !compact"
         :size="16"
         :stroke-width="1.75"
         class="shrink-0 text-[var(--text-muted)]"
@@ -164,7 +182,8 @@ onBeforeUnmount(keepOpen);
         aria-keyshortcuts="ArrowDown"
         class="cursor-pointer rounded-[var(--radius-md)] py-2 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
         :class="[
-          node ? 'min-w-0 truncate sm:px-1.5' : 'shrink-0 px-1.5',
+          node ? 'min-w-0 truncate' : 'shrink-0',
+          compact ? (!node && 'px-1') : 'sm:px-1.5',
           node && node.id === currentId
             ? [
                 'font-medium text-[var(--text-primary)] sm:text-base',
@@ -182,13 +201,13 @@ onBeforeUnmount(keepOpen);
       </button>
     </template>
     <template v-if="composingChild">
-      <ChevronRight v-if="visible.length" :size="16" class="shrink-0 text-[var(--text-muted)]" />
+      <ChevronRight v-if="visible.length && !compact" :size="16" class="shrink-0 text-[var(--text-muted)]" />
       <span
         aria-current="page"
         :class="
           isMobile
             ? 'min-w-0 truncate font-medium text-[var(--text-primary)] sm:px-1.5 sm:text-base'
-            : 'shrink-0 font-semibold'
+            : 'min-w-0 truncate font-semibold'
         "
         >新建分支</span
       >

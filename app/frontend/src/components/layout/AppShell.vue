@@ -351,10 +351,6 @@ main :deep(.workspace-header) {
   background-color: var(--bg-canvas);
 }
 
-.mobile-workspace :deep(.workspace-header::after) {
-  content: none;
-}
-
 /* 吸顶后，分支菜单随顶栏一起叠放在输入框（20）和新会话等待页（30）之间。 */
 .mobile-workspace :deep(.workspace-header:has(nav)) {
   z-index: 25;

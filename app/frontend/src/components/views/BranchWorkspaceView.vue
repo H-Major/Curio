@@ -201,14 +201,11 @@ function handleAskHarnessFromPreview(payload: {
   pushToast('已将该附件设为本轮重点参考，输入问题后即可发送', { variant: 'info' });
 }
 
-const rightSidebarExpanded = computed(
-  () => !isMobile.value && rightSidebar.open.value && rightSidebar.expanded.value,
-);
-watch(rightSidebarExpanded, (full) => {
+watch(rightSidebar.coversConversation, (full) => {
   if (full) anchorPopover.value = null;
 });
 const visibleSelection = computed(() => {
-  if (rightSidebarExpanded.value) return null;
+  if (rightSidebar.coversConversation.value) return null;
   const sel = branchStore.activeSelection;
   if (!sel || blocked.value || branchStore.versionBusy(sel.branchId)) return null;
   const isVisibleBranch =
@@ -570,26 +567,25 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <!-- 顶部面包屑导航 + 返回上一层、视图切换与全景图 -->
-    <WorkspaceHeader
-      :title="newChat ? '新聊天' : undefined"
-      :ancestor-path="ancestorPath"
-      :children-map="treeStore.childrenMap"
-      :composing-child="!!child"
-      :is-mobile="isMobile"
-      :is-sidebar-collapsed="workspaceActions?.isSidebarCollapsed.value ?? false"
-      :view-mode="viewMode"
-      :can-open-panorama="currentBranch?.tree_id === treeId"
-      :parent-anchor="parentAnchor"
-      @open-sidebar="workspaceActions?.openSidebar()"
-      @select-branch="navigateBranch"
-      @jump-parent="handleJumpToParent"
-      @update:view-mode="handleUpdateViewMode"
-      @open-panorama="workspaceActions?.openPanorama()"
-    />
-
-    <!-- 工作区主体：单层/双层对话区 + 会话右侧栏 -->
     <WorkspaceSplit class="min-h-0 flex-1">
+      <template #header>
+        <WorkspaceHeader
+          :title="newChat ? '新聊天' : undefined"
+          :ancestor-path="ancestorPath"
+          :children-map="treeStore.childrenMap"
+          :composing-child="!!child"
+          :is-mobile="isMobile"
+          :is-sidebar-collapsed="workspaceActions?.isSidebarCollapsed.value ?? false"
+          :view-mode="viewMode"
+          :can-open-panorama="currentBranch?.tree_id === treeId"
+          :parent-anchor="parentAnchor"
+          @open-sidebar="workspaceActions?.openSidebar()"
+          @select-branch="navigateBranch"
+          @jump-parent="handleJumpToParent"
+          @update:view-mode="handleUpdateViewMode"
+          @open-panorama="workspaceActions?.openPanorama()"
+        />
+      </template>
       <div
         ref="workspaceStageRef"
         data-testid="workspace-stage"

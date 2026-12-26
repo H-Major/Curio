@@ -28,6 +28,8 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
   const open = computed(() =>
     mobile.value ? drawer.value : settings.localPrefs.materialsDrawerOpen,
   );
+  // 直接关闭全宽侧栏时，面板保留全宽滑出，对话和导航立即开始恢复。
+  const coversConversation = computed(() => !mobile.value && open.value && expanded.value);
   function change(visible: boolean) {
     if (mobile.value) {
       if (visible) closeLeft?.();
@@ -73,6 +75,7 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     active,
     open,
     expanded,
+    coversConversation,
     project,
     pendingFile,
     showToggle,

@@ -9,7 +9,6 @@ import {
   MousePointer2,
   PanelLeft,
   PanelLeftClose,
-  PanelRight,
   Plus,
   SquarePen,
   X,
@@ -18,7 +17,7 @@ import DeploymentLink from './DeploymentLink.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import SidebarAccountMenu from '@/components/layout/SidebarAccountMenu.vue';
 import SidebarTitle from '@/components/layout/SidebarTitle.vue';
-import Button from '@/components/ui/Button.vue';
+import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { useDrawerTransition } from '@/composables/useDrawerTransition';
@@ -631,10 +630,12 @@ function* tour() {
       </div>
     </aside>
 
-    <div class="flex min-w-0 flex-1 flex-col" :inert="drawer || panel ? true : undefined">
-      <div class="header-wrap flex shrink-0 items-center bg-[var(--bg-canvas)]">
+    <div
+      class="@container relative flex min-w-0 flex-1 overflow-hidden"
+      :inert="drawer || panel ? true : undefined"
+    >
+      <div class="flex min-w-0 flex-1 flex-col" :inert="(mobile && rightOpen) || undefined">
         <WorkspaceHeader
-          class="min-w-0 flex-1"
           :title="composing && !child ? (standalone ? '新聊天' : currentProject?.title ?? '默认项目') : undefined"
           :ancestor-path="path"
           :children-map="{ [root.node.id]: branches }"
@@ -649,24 +650,17 @@ function* tour() {
           @jump-parent="select(root)"
           @select-branch="selectBranch"
           @open-panorama="panel = 'panorama'"
-        />
-        <Button
-          v-if="showRightToggle"
-          variant="ghost"
-          size="iconSm"
-          data-testid="demo-right-sidebar-toggle"
-          class="mr-2 size-9 shrink-0 rounded-full aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)] sm:mr-3"
-          :title="rightOpen ? '收起右侧栏' : '展开右侧栏'"
-          :aria-label="rightOpen ? '收起右侧栏' : '展开右侧栏'"
-          :aria-expanded="rightOpen"
-          @click="toggleRight"
         >
-          <PanelRight :size="20" :stroke-width="1.75" aria-hidden="true" />
-        </Button>
-      </div>
-
-      <div class="relative flex min-h-0 flex-1 overflow-hidden">
-        <div class="flex min-h-0 min-w-0 flex-1">
+          <template #right-toggle>
+            <RightSidebarToggle
+              v-if="showRightToggle"
+              data-testid="demo-right-sidebar-toggle"
+              :open="rightOpen"
+              @toggle="toggleRight"
+            />
+          </template>
+        </WorkspaceHeader>
+        <div class="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <section
             v-for="item in panes"
             :key="item.node.id"
@@ -736,17 +730,16 @@ function* tour() {
             </FirstQuestionLayout>
           </section>
         </div>
-
-        <DemoRightSidebar
-          v-if="rightOpen"
-          v-model:active="rightTab"
-          :mobile="mobile"
-          :development="isDevProject"
-          :work-dir="currentProject?.workDir"
-          :files="sessionFiles"
-          @close="rightOpen = false"
-        />
       </div>
+      <DemoRightSidebar
+        v-if="rightOpen"
+        v-model:active="rightTab"
+        :mobile="mobile"
+        :development="isDevProject"
+        :work-dir="currentProject?.workDir"
+        :files="sessionFiles"
+        @close="rightOpen = false"
+      />
     </div>
 
     <DemoSettings
@@ -900,15 +893,12 @@ button:not(:disabled) {
   border: 1px dashed var(--accent-primary);
   border-radius: 50%;
 }
-.header-wrap :deep(.workspace-header) {
-  padding-right: 0.25rem;
-}
 .mobile :deep(.workspace-header) {
-  padding-inline: 8px 4px;
-  gap: 4px;
+  padding-inline: 8px;
 }
-.mobile :deep(.workspace-header::after) {
-  content: none;
+.mobile :deep(.workspace-header),
+.mobile :deep(.workspace-navigation) {
+  gap: 4px;
 }
 .mobile :deep(.sidebar-heading) {
   gap: 0;

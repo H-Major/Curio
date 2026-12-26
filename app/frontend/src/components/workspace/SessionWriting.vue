@@ -120,15 +120,17 @@ defineExpose({ focus });
     @drop.prevent
     @paste="paste"
   >
-    <WorkspaceHeader
-      :title="title"
-      :is-mobile="actions?.isMobile.value ?? false"
-      :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
-      :view-mode="settings.localPrefs.workspaceViewMode"
-      @open-sidebar="actions?.openSidebar()"
-      @update:view-mode="settings.setWorkspaceViewMode"
-    />
     <WorkspaceSplit class="min-h-0 flex-1">
+      <template #header>
+        <WorkspaceHeader
+          :title="title"
+          :is-mobile="actions?.isMobile.value ?? false"
+          :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
+          :view-mode="settings.localPrefs.workspaceViewMode"
+          @open-sidebar="actions?.openSidebar()"
+          @update:view-mode="settings.setWorkspaceViewMode"
+        />
+      </template>
       <FirstQuestionLayout class="min-w-0" @finish-editing="input?.el?.blur()">
         <div class="shrink-0 px-4 sm:px-6">
           <div

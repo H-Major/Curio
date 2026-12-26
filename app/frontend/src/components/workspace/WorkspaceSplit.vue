@@ -17,9 +17,7 @@ const { isMobile, rightWidth } = useSidebarLayout();
 const row = ref<HTMLElement>();
 const middleOuter = ref<HTMLElement>();
 
-const initiallyExpanded = Boolean(
-  sidebar && !isMobile.value && sidebar.open.value && sidebar.expanded.value,
-);
+const initiallyExpanded = sidebar?.coversConversation.value ?? false;
 const frozenWidth = ref<number | null>(null);
 const midHidden = ref(initiallyExpanded);
 const midInert = ref(initiallyExpanded);
@@ -163,22 +161,21 @@ onBeforeUnmount(cancelAnim);
 </script>
 
 <template>
-  <div ref="row" class="flex min-h-0 overflow-hidden" :class="props.class">
-    <div
-      ref="middleOuter"
-      data-testid="workspace-middle-pane"
-      :inert="midInert || undefined"
-      class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-    >
+  <div ref="row" class="@container relative flex min-h-0 overflow-hidden" :class="props.class">
+    <div ref="middleOuter" class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <slot name="header" />
       <div
-        class="flex h-full min-h-0 flex-col"
-        :class="[
-          frozenWidth !== null ? 'flex-none' : 'w-full',
-          { invisible: midHidden },
-        ]"
-        :style="middleStyle"
+        data-testid="workspace-middle-pane"
+        :inert="midInert || undefined"
+        class="relative min-h-0 flex-1 overflow-hidden"
       >
-        <slot />
+        <div
+          class="flex h-full min-h-0 flex-col"
+          :class="{ invisible: midHidden }"
+          :style="middleStyle"
+        >
+          <slot />
+        </div>
       </div>
     </div>
     <slot name="sidebar" />

@@ -68,6 +68,8 @@
   --reading-line-height: 1.7;
   --reading-max-width: 768px;
   --workspace-header-height: 52px;
+  /* 右上角开关的右边距、点击区和与相邻操作的间距。 */
+  --right-toggle-space: calc(1rem + 2.25rem + 0.5rem);
   --workspace-top-inset: env(safe-area-inset-top, 0px);
   --workspace-overlay-top: calc(var(--workspace-top-inset) + var(--workspace-header-height) + 12px);
   --composer-font-size: max(16px, var(--reading-font-size));

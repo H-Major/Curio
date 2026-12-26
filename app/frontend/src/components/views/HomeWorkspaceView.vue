@@ -22,15 +22,17 @@ const actions = inject<{
 
 <template>
   <div class="flex h-full min-h-0 flex-col" data-testid="home-workspace">
-    <WorkspaceHeader
-      :title="projects.current?.title ?? '新聊天'"
-      :is-mobile="actions?.isMobile.value ?? false"
-      :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
-      :view-mode="settings.localPrefs.workspaceViewMode"
-      @open-sidebar="actions?.openSidebar()"
-      @update:view-mode="settings.setWorkspaceViewMode"
-    />
     <WorkspaceSplit class="min-h-0 flex-1">
+      <template #header>
+        <WorkspaceHeader
+          :title="projects.current?.title ?? '新聊天'"
+          :is-mobile="actions?.isMobile.value ?? false"
+          :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
+          :view-mode="settings.localPrefs.workspaceViewMode"
+          @open-sidebar="actions?.openSidebar()"
+          @update:view-mode="settings.setWorkspaceViewMode"
+        />
+      </template>
       <FirstQuestionLayout
         class="min-w-0"
         :inert="navigation?.blocked.value"

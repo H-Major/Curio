@@ -17,6 +17,7 @@ interface Props {
   showBackdrop?: boolean;
   swipeToClose?: boolean;
   width?: string;
+  headerClass?: string;
   class?: string;
 }
 
@@ -28,6 +29,7 @@ const props = withDefaults(defineProps<Props>(), {
   description: '',
   preventClose: false,
   showBackdrop: true,
+  headerClass: '',
   class: '',
 });
 
@@ -169,7 +171,10 @@ watch(
       >
         <div
           v-if="title || $slots.header"
-          class="flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border-default)] px-2 py-2"
+          :class="cn(
+            'flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border-default)] px-2 py-2',
+            headerClass,
+          )"
         >
           <slot name="header">
             <div class="min-w-0">
