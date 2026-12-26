@@ -131,6 +131,8 @@ Harness 设置 ▾      │ OpenCode
 
 #### 桌面端内置程序
 
+> 账号版按 [AC-46](Harness自动接入与依赖托管.md#桌面端程序来源) 自动选用。下文确认按钮描述早期工作台。除旧版 resources 布局外，支持安装根的 opencode-cli，Windows 卸载登记项可补充自选目录。
+
 [程序发现](../../../app/backend/src/opencode/desktop.py)按运行后端的系统查找[官方安装包](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/desktop/electron-builder.config.ts)内的可执行文件。仅读取明确的安装位置，不遍历个人目录或扫描[桌面端缓存的历史副本](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/desktop/src/main/service/desktop-cli.ts)。
 
 | 后端系统 | 典型位置 | 校验与限制 |

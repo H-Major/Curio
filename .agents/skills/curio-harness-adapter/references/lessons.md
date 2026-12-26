@@ -4,6 +4,8 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| 手填路径能找到程序，账号版自动检测却没有桌面候选 | 隐藏终端 CLI，从服务账号执行 `inventory.locations` 并逐个解析。核对 Store 实装磁盘、OpenCode 根目录与 resources，以及 dsh 的归档和外置依赖。WSL2 不应发现 Windows 文件 | [桌面端入口](installation.md#桌面端内置-cli)与[实测证据](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md) |
+| Windows dsh 桌面端版本可读，建会或提问失败 | 分开检查 ACP 初始化、建会、扩展 ready 及模拟问答。ENOENT 核对归档外的原生组件，根目录 EPERM 核对 AC-47 受管环境与私有会话路径，不扩大系统盘访问 | [固定文件集](../../../../app/backend/src/account_programs/dsh_electron.py)与[联合验证](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md#验证) |
 | Windows 验收进程已就绪但连接超时或报 10038 | 从虚拟环境启动，核对父进程持有的 PID 与执行解释器的 PID。转发进程不能替真实子进程导入套接字 | [Supervisor](../../../../app/backend/src/isolation/platforms/windows/supervisor.py)直接启动基础解释器并保留虚拟环境，用[签发中断用例](../../../../app/backend/tests/test_isolation_windows.py)复核 |
 | Windows 受限环境中 Node 配套程序初始化卡住，或独立 CLI 报 SQLite 14 | 对照单个标准流、忽略标准流和独立服务器。核对容器里的 GetTempPathW 指向的目录是否存在 | [同容器 LOCAL 管道](../../../../app/backend/src/isolation/platforms/windows/stdio.cjs)与[临时目录创建](../../../../app/backend/src/sandbox/windows_host.py)。握手后仍须另验工具和文件 |
 | dsh 在 Windows 握手成功，建会时报 EPERM 或原生模块路径过长 | 分开检查插件真实路径、会话库的祖先遍历、包内依赖解压路径。核对 `Image.node_store` 及预加载模块只作用于本次私有目录 | [路径与缓存处理](../../../../docs/系统设计/专题设计/Windows原生适配.md#嵌入式-node-的会话目录)和[实测](../../../../docs/技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)。保留盘符根目录拒绝 |

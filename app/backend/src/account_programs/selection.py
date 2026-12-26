@@ -1,7 +1,6 @@
 """Build the minimal materialized command. No request or user state reaches the probe."""
 
 import asyncio
-import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from harness_versions import storage
 from harness_versions.plans import Observed, Plans
 from private_files import is_link
 
-from . import dependency, host_files, inventory
+from . import dependency, dsh_electron, host_files, inventory
 from .models import Program, Selection
 
 BAD = "INSTALL_INTEGRITY"
@@ -119,7 +118,7 @@ def clean(root: Path, old: Selection, new: Selection):
 
     if not is_link(root.parent) and not is_link(root) and not is_link(root / "imports"):
         for name in imports(old) - imports(new):
-            shutil.rmtree(root / "imports" / name, ignore_errors=True)
+            inventory.discard_import(root / "imports" / name)
 
 
 def capture(state: Selection, root, instance, entry, key, catalog, manual=False):
@@ -217,8 +216,12 @@ def assemble(root: Path, instance: Path, catalog, h, state: Selection):
     deps = ()
     script = None
     executable = paths[main]
+    electron = main in state.pins and state.pins[main].electron
     if BUILTINS.require(h).program.script:
-        if node:
+        if electron:
+            require(not node, BAD, 503)
+            deps = dsh_electron.dependencies(executable)
+        elif node:
             script = executable / "lib/bin.js"
             deps = (executable,)
             executable = node
@@ -252,6 +255,7 @@ def assemble(root: Path, instance: Path, catalog, h, state: Selection):
         source=plan.active[main].source,
         acp_version=plan.active["adapter"].version if "adapter" in paths else None,
         dependencies=deps,
+        electron=electron,
         script=script,
         artifact_digest=entry_digest(main),
         runtime_digest=state.node.digest if state.node else None,

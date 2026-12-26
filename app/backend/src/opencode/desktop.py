@@ -23,6 +23,10 @@ def roots():
                     yield folder / name
         if base := os.environ.get("LOCALAPPDATA"):
             yield Path(base) / "OpenCode"
+        if os.name == "nt":
+            from windows_files import installed_apps
+
+            yield from installed_apps("OpenCode")
     elif sys.platform == "darwin":
         for base in (Path("/Applications"), Path.home() / "Applications"):
             yield base / "OpenCode.app"
@@ -61,6 +65,7 @@ def resolve(entry: Path) -> Path:
         "OpenCode.exe",
         "ai.opencode",
         "opencode-desktop",
+        "opencode-desktop.exe",
     ) or (
         entry.name.lower() == "opencode.exe"
         and (
@@ -73,12 +78,18 @@ def resolve(entry: Path) -> Path:
         return entry
     if sys.platform == "darwin":
         program = folder / "Contents/Resources/opencode-cli"
+        if local_path(program) == program and not program.is_file():
+            alternative = folder / "Contents/MacOS/opencode-cli"
+            if local_path(alternative) == alternative and alternative.is_file():
+                program = alternative
     else:
-        program = (
-            folder
-            / "resources"
-            / ("opencode-cli.exe" if sys.platform == "win32" else "opencode-cli")
-        )
+        name = "opencode-cli.exe" if sys.platform == "win32" else "opencode-cli"
+        # Rune (2.6+) ships the CLI beside the launcher. Electron used resources/.
+        program = folder / name
+        if local_path(program) != program:
+            raise ValueError("unexpected desktop resource link")
+        if not program.is_file():
+            program = folder / "resources" / name
     if local_path(program) != program:
         raise ValueError("unexpected desktop resource link")
     return program

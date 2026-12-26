@@ -30,7 +30,13 @@ def combo(p: Program | None, machine: str | None):
 
     part("cli", spec.program.entry, p.version, p.artifact_digest)
     layout = spec.release.profile
-    if p.wheel_package:
+    if p.electron:
+        from . import dsh_electron
+
+        if machine != "windows" or not dsh_electron.valid(p):
+            return None
+        layout = "electron"
+    elif p.wheel_package:
         pkg = p.wheel_package
         if layout != "wheel" or not managed_wheel(p) or not pkg.wheel:
             return None
@@ -125,7 +131,9 @@ class Combo(Contract):
     harness_id: md.Harness
     machine: Machine
     arch: Architecture
-    layout: Literal["npm_pair", "google_cli", "github_cli", "wheel", "npm_tree"]
+    layout: Literal[
+        "npm_pair", "google_cli", "github_cli", "wheel", "npm_tree", "electron"
+    ]
     cli_version: observed_versions.ObservedVersion
     components: list[Component] = Field(min_length=1, max_length=32)
     driver_abi: md.Number
@@ -165,8 +173,12 @@ class Combo(Contract):
         if self.layout == "wheel":
             expected += ["archive"] + ["helper"] * max(1, roles.count("helper"))
         if (
-            spec.release.profile
-            != ("wheel" if self.layout == "npm_tree" else self.layout)
+            (
+                self.layout == "electron"
+                and (self.machine != "windows" or self.harness_id != "dsh")
+            )
+            or spec.release.profile
+            != ("wheel" if self.layout in ("npm_tree", "electron") else self.layout)
             or keys != sorted(set(keys))
             or sorted(expected) != roles
             or not cli

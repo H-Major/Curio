@@ -153,7 +153,9 @@ const summary = computed(() => {
     return program.value.some((c) => c.source !== 'missing') ? '缺少部分组件' : '未安装';
   const main = program.value[0];
   const source = programSources[main.source];
-  return [main.version, source].filter(Boolean).join(' · ');
+  return [main.version, main.source === 'host' && host.value?.desktop && '桌面端内置', source]
+    .filter(Boolean)
+    .join(' · ');
 });
 const revoked = computed(() =>
   Object.values(versions.value?.current ?? {}).some((v) => v?.revoked),

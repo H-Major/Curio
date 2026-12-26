@@ -211,7 +211,7 @@ class Ledger:
 
     def external_files(self, combination):
         """Verify the bytes of an unselected official entry, without launching it."""
-        if combination["layout"] in ("wheel", "npm_tree"):
+        if combination["layout"] in ("wheel", "npm_tree", "electron"):
             return None
         h = combination["harness_id"]
         catalog = self.programs.catalog[h]

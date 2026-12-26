@@ -31,15 +31,45 @@ async def resolve(source, version, adapter):
     return versions, None
 
 
+def desktop_locations():
+    from codex_programs import discovery
+
+    # Query the current user's registered package, never walk WindowsApps.
+    yield from asyncio.run(discovery.desktops())
+
+
+def in_desktop(path):
+    folder = path.parent
+    if folder.name == "bin":
+        folder = folder.parent
+    return folder.name.lower() == "resources" and path.name in ("codex", "codex.exe")
+
+
+def verify_desktop(path):
+    import sys
+
+    from codex_programs import discovery
+
+    if sys.platform in ("win32", "darwin") and in_desktop(path):
+        asyncio.run(discovery.verify_desktop(path))
+
+
 def cli_locations():
     from contextlib import suppress
 
     from codex_programs import discovery
     from db import Fault
 
+    errors = (OSError, ValueError, RuntimeError, Fault)
     for entry in discovery.cli_locations():
-        with suppress(OSError, ValueError, RuntimeError, Fault):
+        with suppress(*errors):
             yield discovery.resolve(entry, "cli")
+    with suppress(*errors):
+        for folder in desktop_locations():
+            with suppress(*errors):
+                path = discovery.resolve(folder, "cli")
+                verify_desktop(path)
+                yield path
 
 
 def adapter_locations():

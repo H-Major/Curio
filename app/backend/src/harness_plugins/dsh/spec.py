@@ -1,5 +1,31 @@
-from ..contracts import Component, Features, HarnessSpec, KeyProfile, Program, Release
+from ..contracts import (
+    Component,
+    Desktop,
+    Features,
+    HarnessSpec,
+    KeyProfile,
+    Program,
+    Release,
+)
 from .releases import SOURCE
+
+
+def desktop_locations():
+    from dsh_cli.programs import desktop_roots
+
+    return desktop_roots()
+
+
+def in_desktop(path):
+    from account_programs.dsh_desktop import WRAPPER, archive
+
+    return archive(path) or path.parts[-4:] == ("runtime", "cli", "bin", WRAPPER)
+
+
+def verify_desktop(path):
+    from account_programs.dsh_desktop import verify
+
+    verify(path)
 
 
 def driver():
@@ -45,7 +71,8 @@ SPEC = HarnessSpec(
         "dsh",
         (Component("node", bundled=False), Component("dsh", ("node",))),
         script=True,
-        environment=frozenset({"DSH_HOME"}),
+        desktop=Desktop(desktop_locations, in_desktop, verify_desktop),
+        environment=frozenset({"DSH_HOME", "ELECTRON_RUN_AS_NODE"}),
     ),
     Release("dsh", 3, "wheel", published=True, acceptance=SOURCE),
     driver,

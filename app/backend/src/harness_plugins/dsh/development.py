@@ -7,7 +7,12 @@ from harness_plugins.delivery import Delivery
 
 
 def prepare(plan):
-    if plan.program and plan.program.script:
+    if plan.program and plan.program.electron:
+        from account_programs import dsh_electron
+
+        plan.command.extend(dsh_electron.launch(plan.program.executable.parent))
+        plan.env["ELECTRON_RUN_AS_NODE"] = "1"
+    elif plan.program and plan.program.script:
         plan.command.append(str(plan.program.script))
     plan.command += ["--profile", "acp"]
     plan.delivery = Jobs()

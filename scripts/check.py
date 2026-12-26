@@ -68,7 +68,7 @@ GROUPS = {
         "workspace_transfers site_recovery",
     ),
     "harness": Suite(
-        "harness_contract/ setup_preflight harness_maintenance account_programs automatic",
+        "harness_contract/ setup_preflight harness_maintenance account_programs automatic desktop_programs",
         HARNESS_UI,
     ),
     "launcher": Suite(
@@ -90,7 +90,7 @@ BACK_RULES = {
     ],
     "speech/*": Suite("speech"),
     "account_programs/*": Suite(
-        "account_programs automatic harness_contract/programs workspace_gateway",
+        "account_programs automatic desktop_programs harness_contract/programs workspace_gateway",
         "components/accountPrograms",
     ),
     "personal_credentials/* personal_connections/* private_files.py": GROUPS[
@@ -100,7 +100,7 @@ BACK_RULES = {
     "site_recovery/* owned_backups.py maintenance.py backfill_titles.py": GROUPS[
         "recovery"
     ],
-    "isolation/* sandbox/* reader_*.py": GROUPS["isolation"],
+    "isolation/* sandbox/* reader_*.py windows_files.py": GROUPS["isolation"],
     "isolation/codex/*": Suite("*_connections", "components/personalConnections"),
     "isolation/opencode/*": Suite("opencode_transcript *_connections"),
     "harness_plugins/* harness_versions/* prepare_harnesses.py": GROUPS["harness"],

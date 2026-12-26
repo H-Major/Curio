@@ -49,7 +49,7 @@ const candidates = computed(() =>
       没有自动找到可用程序，你可以手动填写程序路径。
     </p>
     <p v-else class="meta">
-      点「检测服务电脑程序」自动查找，或手动填写程序文件的完整路径。自行更新后请重新检测。
+      优先查找命令行程序，也可复用受支持的桌面端。手动指定时可填写程序文件或桌面端安装目录的完整路径。
     </p>
     <p v-if="host.runtime_available != null || dual" class="meta">
       {{
@@ -59,7 +59,10 @@ const candidates = computed(() =>
       }}
     </p>
     <div v-for="{ item, label } in candidates" :key="item.candidate_id" class="record">
-      <span class="break-all">{{ label }} {{ item.version }} · {{ item.path }}</span>
+      <span class="break-all"
+        >{{ label }} {{ item.version }}<template v-if="item.desktop"> · 桌面端内置</template> ·
+        {{ item.path }}</span
+      >
       <Button size="sm" variant="outline" :disabled="disabled" @click="emit('choose', item)"
         >使用</Button
       >

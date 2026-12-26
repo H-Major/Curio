@@ -261,10 +261,12 @@ class Programs:
         def path(key):
             return state.pins[key].path if key in state.pins else ""
 
+        main = selected.primary(h)
         return HostState(
+            desktop=bool(inventory.desktop_source(main, Path(path(main)))),
             harness_id=h,
             platform=PLATFORM,
-            path=path(selected.primary(h)),
+            path=path(main),
             adapter_path=path("adapter"),
             download_source=state.source,
             candidates=self.candidates[h],
@@ -437,6 +439,7 @@ class Programs:
                     pin = new.pins[key]
                     if key == selected.primary(h):
                         new.auto_entry = str(entry)
+                        new.automatic_primary = False
                     if key == "adapter" or BUILTINS.require(h).program.script:
                         # Explicitly reselecting the script also recaptures
                         # its runtime. A stale Node pin cannot repair itself.
@@ -545,6 +548,7 @@ class Programs:
                 new.range_fingerprint = None
                 if selected.primary(h) not in new.pins:
                     new.auto_entry = None
+                    new.automatic_primary = False
                 new.native_fingerprint = None
                 new.native_abi = None
                 # Only an explicit administrator selection, after the offline

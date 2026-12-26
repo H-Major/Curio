@@ -2,7 +2,7 @@
 
 import os
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from importlib import import_module
 from pathlib import Path, PureWindowsPath
 
@@ -30,6 +30,36 @@ def checked(path: Path):
         raise ValueError("Expected a local path")
 
 
+def installed_apps(name: str):
+    """Read only the named installation from the standard uninstall registers."""
+    import winreg
+
+    def value(key, field):
+        with suppress(OSError):
+            result, kind = winreg.QueryValueEx(key, field)
+            if kind == winreg.REG_SZ and isinstance(result, str):
+                return result.strip()
+        return ""
+
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        with (
+            suppress(OSError),
+            winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\Uninstall") as root,
+        ):
+            for index in range(winreg.QueryInfoKey(root)[0]):
+                with (
+                    suppress(OSError, ValueError),
+                    winreg.OpenKey(root, winreg.EnumKey(root, index)) as key,
+                ):
+                    if value(key, "DisplayName") != name:
+                        continue
+                    folder = value(key, "InstallLocation")
+                    if folder:
+                        yield Path(folder.strip('"'))
+                    elif icon := value(key, "DisplayIcon"):
+                        yield Path(re.sub(r",\s*-?\d+$", "", icon).strip('"')).parent
+
+
 def _pin(stack, path, directory):
     api = import_module("win32file")
     # Pin every parent against rename/replacement. Deny writers on the leaf.
@@ -55,16 +85,29 @@ def _pin(stack, path, directory):
 
 
 @contextmanager
-def pinned(path: Path, *, directory=False):
+def pinned(path: Path, *, directory=False, package: Path | None = None):
     """Retain no-delete handles while the caller uses the verified path."""
     checked(path)
+    if package is not None and (
+        directory
+        or package not in path.parents
+        or package.parent.parts[1:]
+        not in (("WindowsApps",), ("Program Files", "WindowsApps"))
+    ):
+        raise ValueError("invalid Store package root")
     api = import_module("pywintypes")
     with ExitStack() as stack:
         try:
             for parent in reversed(path.parents):
-                if parent.name:
+                if parent.name and (package is None or parent.is_relative_to(package)):
                     _pin(stack, parent, True)
             handle = _pin(stack, path, directory)
+            if package is not None:
+                # WindowsApps can deny even attribute handles. The package and
+                # children are pinned. Check the actual kernel target as well.
+                actual = import_module("win32file").GetFinalPathNameByHandle(handle, 0)
+                if Path(actual.removeprefix("\\\\?\\")) != path:
+                    raise ValueError("unexpected package resolution")
         except api.error as exc:
             if exc.winerror in (2, 3):
                 raise FileNotFoundError(str(path)) from None
@@ -72,9 +115,9 @@ def pinned(path: Path, *, directory=False):
         yield handle
 
 
-def open_regular(path: Path):
+def open_regular(path: Path, *, package: Path | None = None):
     """Transfer a pinned read handle to the CRT without reopening the name."""
-    with pinned(path) as handle:
+    with pinned(path, package=package) as handle:
         fd = import_module("msvcrt").open_osfhandle(
             int(handle),
             os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0),

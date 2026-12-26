@@ -106,7 +106,18 @@ def read_file(path, identity):
     if os.name == "nt":
         from windows_files import open_regular
 
-        fd = open_regular(path)
+        package = None
+        if (
+            path.name in ("codex.exe", "codex-code-mode-host.exe")
+            and path.parts[-3:-1] == ("app", "resources")
+            and len(path.parts) in (6, 7)
+            and path.parents[3].parts[1:]
+            in (("WindowsApps",), ("Program Files", "WindowsApps"))
+            and path.parents[2].name.startswith("OpenAI.Codex_")
+            and path.parents[2].name.endswith("__2p2nqsd0c76g0")
+        ):
+            package = path.parents[2]
+        fd = open_regular(path, package=package)
     else:
         fd = os.open(path, flags)
     try:

@@ -34,6 +34,7 @@ class Program:
     adapter_digest: str | None = None
     # Derived from the verified managed receipt, never from a host selection.
     wheel_package: md.Package | None = None
+    electron: bool = False
     # Assigned by the owning service only. Never serialized or compared as file identity.
     permits: Callable | None = field(default=None, compare=False, repr=False)
 
@@ -47,6 +48,7 @@ class Pin(Contract):
     directory: str = Field(pattern="^[a-f0-9]{32}$")
     version: observed_versions.ObservedVersion | Literal[""] = ""
     npm: bool = False
+    electron: bool = Field(default=False, exclude_if=lambda value: not value)
     development_digest: md.Digest | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -65,6 +67,8 @@ class Selection(Contract):
     auto_entry: str | None = Field(
         default=None, max_length=4096, exclude_if=lambda v: v is None
     )
+    # Missing on older and manual selections. Never infer permission to switch sources.
+    automatic_primary: bool = Field(default=False, exclude_if=lambda v: not v)
     range_fingerprint: md.Digest | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -83,6 +87,7 @@ class Selection(Contract):
 
 
 class Candidate(Contract):
+    desktop: bool = Field(default=False, exclude_if=lambda value: not value)
     candidate_id: md.Digest
     component: md.Component
     path: str
@@ -90,6 +95,7 @@ class Candidate(Contract):
 
 
 class HostState(Contract):
+    desktop: bool = Field(default=False, exclude_if=lambda value: not value)
     harness_id: md.Harness
     platform: str
     path: str

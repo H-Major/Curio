@@ -101,6 +101,12 @@ async def test_background_recheck_of_updated_desktop_pauses_before_reuse(
         (
             "win32",
             "Programs/ai.opencode.desktop",
+            "opencode-cli.exe",
+            "opencode-desktop.exe",
+        ),
+        (
+            "win32",
+            "Programs/ai.opencode.desktop",
             "resources/opencode-cli.exe",
             "OpenCode.exe",
         ),
@@ -121,7 +127,8 @@ def test_packaging_and_launcher_resolution(
         assert runtime.locate(tmp_path, str(entry)) == binary
     binary.unlink()
     assert runtime.locate(tmp_path, str(launcher)) is None
-    binary.parent.rmdir()
+    if binary.parent != folder:
+        binary.parent.rmdir()
     assert runtime.locate(tmp_path, str(launcher)) is None
     assert (
         runtime.locate(tmp_path, str(executable(folder / "OpenCode.AppImage"))) is None
