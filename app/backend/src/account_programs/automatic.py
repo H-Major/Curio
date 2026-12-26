@@ -37,14 +37,29 @@ def candidates(programs, h, old):
     """Keep the stable launch path as well as the resolved, fingerprinted file."""
     key = selection.primary(h)
     pin = old.pins.get(key)
-    entries = (
-        [Path(old.auto_entry or pin.path)]
-        if pin
-        else (path for component, path in inventory.locations(h) if component == key)
-    )
+
+    def entries():
+        if pin:
+            entry = Path(old.auto_entry or pin.path)
+            yield entry
+            # A manually chosen path must not silently move to another install.
+            # Only rediscover a missing automatic source (e.g. a Store update).
+            if not old.automatic_primary:
+                return
+            try:
+                inventory.check_path(Path(pin.path), programs.instance, key).stat()
+            except FileNotFoundError:
+                pass
+            except inventory.IGNORED:
+                return
+            else:
+                return
+        for component, entry in inventory.locations(h):
+            if component == key:
+                yield entry
+
     seen = set()
-    matches = []
-    for entry in entries:
+    for entry in entries():
         with suppress(*inventory.IGNORED):
             path, sha, _, _ = inventory.resolve(
                 entry, key, programs.instance, programs.catalog[h]
@@ -52,10 +67,9 @@ def candidates(programs, h, old):
             inventory.checked_parent(path.parent, managed=False)
             if path not in seen:
                 seen.add(path)
-                matches.append((entry, path, sha))
-        if len(matches) >= 16:
+                yield entry, path, sha
+        if len(seen) >= 16:
             break
-    return matches
 
 
 class Automatic:
@@ -289,15 +303,13 @@ class Automatic:
                 new.history.current.files[primary] = file
                 await self._paired(h, new, old, row, guard)
             return
-        found = await file_io(candidates, programs, h, old)
-        if not found:
-            if old.pins:
-                raise Fault("PROGRAM_CHANGED")
-            return
-        self.checking.add(h)
+        # Resolve one at a time. A working CLI never needs a desktop scan.
+        found = candidates(programs, h, old)
         last = None
-        for entry, path, sha in found:
+        while item := await file_io(next, found, None):
+            entry, path, sha = item
             guard()
+            self.checking.add(h)
             try:
                 await self._adopt(h, entry, path, sha, old, row, guard)
                 return
@@ -307,6 +319,8 @@ class Automatic:
                 last = exc
         if last:
             raise last
+        if old.pins:
+            raise Fault("PROGRAM_CHANGED")
 
     def _unchanged(self, h, old):
         try:
@@ -328,7 +342,12 @@ class Automatic:
         programs = self.programs
         root = programs.base / h
         catalog = programs.catalog[h]
-        new = Selection(source=old.source, auto_entry=str(entry))
+        new = Selection(
+            source=old.source,
+            auto_entry=str(entry),
+            automatic_primary=spec.program.desktop is not None
+            and (spec.program.entry not in old.pins or old.automatic_primary),
+        )
         try:
             await file_io(
                 selection.capture,
@@ -342,7 +361,16 @@ class Automatic:
             )
             pin = new.pins[spec.program.entry]
             require(pin.digest == sha, "PROGRAM_CHANGED")
-            if spec.program.internal:
+            if spec.program.internal and all(
+                k in old.pins for k in spec.program.internal
+            ):
+                # An explicit adapter selection is also a pin. Recheck the pair
+                # without discarding the administrator's choice on CLI discovery.
+                new.pins.update(
+                    {k: old.pins[k].model_copy() for k in spec.program.internal}
+                )
+                await self._activate(h, new, old, row, guard)
+            elif spec.program.internal:
                 guard()
                 # Detect the CLI independently, before spending any bandwidth.
                 new.history.current = selection.plans(h, catalog, root, new).installed()

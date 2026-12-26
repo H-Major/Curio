@@ -48,6 +48,25 @@ def desktop_entries(folder: Path):
         yield folder / "resources/bin/codex"
 
 
+def registered_root(folder: Path) -> Path:
+    """A Store app installed on another drive can have one package junction."""
+    local_path(folder.parent)
+    if folder.is_junction():
+        from windows_files import checked
+
+        checked(folder)
+        target = Path(os.readlink(folder).removeprefix("\\\\?\\"))
+        if (
+            target.parts[1:] != ("WindowsApps", folder.name)
+            or folder.parent.name != "WindowsApps"
+            or not folder.name.startswith("OpenAI.Codex_")
+            or not folder.name.endswith("__2p2nqsd0c76g0")
+        ):
+            raise ValueError("unexpected package location")
+        folder = target
+    return local_path(folder)
+
+
 async def desktops():
     if sys.platform == "win32":
         ps = (
@@ -66,9 +85,11 @@ async def desktops():
             raw = await probe.run(
                 ps, "-NoProfile", "-NonInteractive", "-Command", command, cwd=Path(temp)
             )
-        return [
-            Path(s.strip()) for s in raw.decode("utf-8-sig").splitlines() if s.strip()
-        ]
+        roots = []
+        for line in raw.decode("utf-8-sig").splitlines():
+            with suppress(OSError, RuntimeError, ValueError):
+                roots.append(registered_root(Path(line.strip())))
+        return roots
     if sys.platform == "darwin":
         return [
             base / name
@@ -158,7 +179,11 @@ def resolve(entry: Path, target: Target) -> Path:
     path = local_path(entry)
     if target == "cli" and path.is_dir():
         for candidate in desktop_entries(path):
-            if allowed(candidate) and candidate.is_file():
+            if (
+                allowed(candidate)
+                and local_path(candidate) == candidate
+                and candidate.is_file()
+            ):
                 return safe_file(candidate)
         raise FileNotFoundError
     if not path.is_file():

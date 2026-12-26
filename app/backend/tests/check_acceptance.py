@@ -244,7 +244,7 @@ def exercise(release=None, local_data=None):
                     )
                 )
             elif local_data and h == "dsh":
-                if wheel:
+                if wheel or program.electron:
                     # Use the same private runtime and helpers without synthesizing
                     # an install archive or changing the production catalog.
                     async def select_program(admin):

@@ -30,8 +30,22 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | 布局 | 自动准备 | 运行与验收 |
 | --- | --- | --- |
 | Codex | 主程序沿用已选来源或发现的 CLI。优先 Curio 托管的兼容 ACP，缺失时只补适配包。保留仍有效的历史手选组合 | 核对 CLI、ACP、Node 的实际版本和摘要。开发项目另核对同目录的 [Code Mode 助手](管理员开发项目.md#codex-code-mode)，普通问答不加载该助手 |
-| DeepSeek Harness | npm 安装使用审核过的程序树和公共 Node。托管 wheel 复用发行包与内置助手 | 两种布局分别验收。不得把 npm 版的 Node 要求套到 wheel，裸文件不能取得托管包资格 |
+| DeepSeek Harness | npm 安装使用审核过的程序树和公共 Node。托管 wheel 复用发行包与内置助手。Windows 桌面端使用自带运行时 | 三种布局分别验收。不得把 npm 版的 Node 要求套到 wheel，裸文件不能取得托管包资格 |
 | OpenCode、Antigravity | 按插件识别独立入口和必要协议 | 保留各自的程序探测与服务身份检查，不引入 Codex 配套依赖 |
+
+### 桌面端程序来源
+
+[Program.desktop](../../../app/backend/src/harness_plugins/contracts.py) 声明安装位置、内置入口识别和平台签名检查。账号版的[手动检测](../../../app/backend/src/account_programs/inventory.py)和[自动接入](../../../app/backend/src/account_programs/automatic.py)共用来源，按实际入口与内容去重。终端链接若指向桌面包，排在独立 CLI 之后。自动接入逐个试用，前一项通过即停止，不预先读取大型桌面包。每个来源都要通过同系统路径检查、私有副本复核、离线探测与执行资格检查。桌面签名不能代替组合验收。
+
+| 程序 | 位置和执行方式 |
+| --- | --- |
+| Codex | [系统安装目录与当前用户的 Store 包](../../../app/backend/src/codex_programs/discovery.py)。跨盘时只将登记的 Codex 包目录联接解析到固定磁盘同名 WindowsApps 包，固定包内句柄并核对最终文件路径。复用内置 codex，保留有效的手选 ACP，否则走托管配套流程。开发助手独立检查 |
+| OpenCode | [安装目录解析](../../../app/backend/src/opencode/desktop.py)兼容安装根和 resources 下的 opencode-cli，macOS 查应用包。检查实际可执行文件、标识与适用签名。跳过安装器、未解包 AppImage 和无内置程序的 GUI |
+| DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，在 AppContainer 内调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
+
+已有选择仍有效时不因出现新来源而切换。自动选用的主程序原件确已消失才允许重新发现。临时读失败、权限变化或已停用不能触发换源。个人凭据不进入程序副本。已固定的付费来源和会话不改投。
+
+平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS 尚无账号版执行平台。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
 
 ### 共享 Node
 

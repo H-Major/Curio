@@ -188,7 +188,8 @@ it.each([
 });
 it('已有程序显示管理方式，解除关联只清空原路径', async () => {
   const calls = await fixture('local', 'opencode', 'ready', undefined, (url) => {
-    if (url.includes('/admin/')) return Response.json({ ...host, path: '/opt/example/opencode' });
+    if (url.includes('/admin/'))
+      return Response.json({ ...host, desktop: true, path: '/opt/example/opencode-cli' });
     if (url.includes('/versions'))
       return Response.json({
         ...listing,
@@ -197,6 +198,7 @@ it('已有程序显示管理方式，解除关联只清空原路径', async () =
         uninstall: null,
       });
   });
+  expect(doc().text()).toContain('桌面端内置');
   expect(doc().text()).toContain('由用户自行管理');
   expect(doc().text()).not.toContain('卸载程序');
   await click('管理');

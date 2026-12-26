@@ -64,6 +64,7 @@ def image(program: Program, *, adapter=False) -> Image:
     cli = paths.binary(name)
     command = [cli]
     mounts = {cli: program.executable}
+    env = {}
     node = paths.binary("node")
     if adapter:
         require(layout.paired and program.acp is not None, FAILURE, 503)
@@ -79,6 +80,14 @@ def image(program: Program, *, adapter=False) -> Image:
             entry = paths.binary(name + "-acp")
             mounts[entry] = program.acp
             command = [entry]
+    elif layout.script and program.electron:
+        from account_programs import dsh_electron
+
+        require(dsh_electron.valid(program), FAILURE, 503)
+        for name, path in zip(dsh_electron.PARTS, program.dependencies, strict=True):
+            mounts[str(paths.binaries / name)] = path
+        command.extend(dsh_electron.launch(paths.binaries))
+        env["ELECTRON_RUN_AS_NODE"] = "1"
     elif layout.script and program.script:
         require(
             program.node == program.executable and len(program.dependencies) == 1,
@@ -102,6 +111,7 @@ def image(program: Program, *, adapter=False) -> Image:
     return Image(
         command,
         mounts,
+        env=env,
         cli=cli,
         allowed_env=layout.environment,
         ca_variable=layout.ca_variable,

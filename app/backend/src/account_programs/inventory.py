@@ -23,7 +23,7 @@ from harness_versions import metadata as md
 from harness_versions.files import private_dir
 from private_files import is_link
 
-from . import host_files, projection, repository
+from . import dsh_desktop, dsh_electron, host_files, npm_payload, projection, repository
 from .host_files import (
     EXE,
     MAX_BYTES,
@@ -112,20 +112,8 @@ def checksum(path):
 def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None = None):
     """No personal state, PATH wrappers, dotfiles or symlinked dependency trees."""
     require(base.is_dir() and not is_link(base), INVALID, 422)
-    data = read_metadata(base / "package.json")
-    require(
-        isinstance(data, dict)
-        and data.get("name") == "@deepseek-ai/dsh"
-        and isinstance(data.get("bin"), dict)
-        and data["bin"].get("dsh") == "lib/bin.js",
-        INVALID,
-        422,
-    )
-    for relative in [
-        "lib/bin.js",
-        "node_modules/@deepseek-ai/dsh-base/cordis.patch.yml",
-        "node_modules/@deepseek-ai/dsh-acp-app/cordis.patch.yml",
-    ]:
+    npm_payload.check_package(read_metadata(base / "package.json"))
+    for relative in npm_payload.REQUIRED:
         regular(base / relative)
     count = 0
     size = 0
@@ -154,12 +142,7 @@ def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None 
                 INVALID,
                 422,
             )
-            if (
-                path.name.startswith(".")
-                and path
-                != base
-                / "node_modules/@earendil-works/pi-ai/dist/providers/data/.manifest.json"
-            ) or (
+            if (path.name.startswith(".") and path != base / npm_payload.MANIFEST) or (
                 directory == base
                 and path.name not in {"lib", "package.json", "node_modules"}
             ):
@@ -178,38 +161,11 @@ def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None 
                 stack.append(path)
                 continue
             # Exclude editable configuration, credentials, build wrappers and caches.
-            if path.suffix.lower() not in {
-                ".js",
-                ".json",
-                ".mjs",
-                ".cjs",
-                ".wasm",
-                ".node",
-                ".yml",
-                ".yaml",
-                ".md",
-                ".txt",
-                ".css",
-                ".html",
-                ".pem",
-            }:
+            if not npm_payload.included(path):
                 require(not snapshot, INVALID, 422)
                 if tree:
                     tree.exclude(entry)
                 continue
-            require(
-                path.name.lower()
-                not in {
-                    "credentials.json",
-                    "auth.json",
-                    "tokens.json",
-                    "settings.json",
-                    "config.json",
-                }
-                and path.suffix.lower() != ".pem",
-                INVALID,
-                422,
-            )
             info = regular(path)
             size += info.st_size
             require(size <= MAX_BYTES, INVALID, 422)
@@ -221,6 +177,8 @@ def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None 
 
 def digest(path: Path, npm=False, *, snapshot=False):
     if npm:
+        if not snapshot and dsh_desktop.archive(path):
+            return dsh_desktop.project(path)[0]
         tree = None
         if host_files.USE_PROJECTION:
             known = projection.cached(path, snapshot)
@@ -279,6 +237,10 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
         path = standalone(requested)
         if not path:
             raise ValueError
+    elif spec and spec.program.script and dsh_desktop.recognized(requested):
+        path = check_path(dsh_desktop.source(requested), instance, key)
+        checksum_value, version = dsh_desktop.project(path)
+        return path, checksum_value, os.name != "nt", version
     elif (
         spec
         and spec.program.script
@@ -327,8 +289,7 @@ def candidate_id(identity, key, path, checksum, development):
     return md.digest(parts)
 
 
-def locations(h):
-    spec = BUILTINS.require(h)
+def command_locations(spec):
     if spec.program.paired:
         for path in discovery.cli_locations():
             yield "cli", path
@@ -348,6 +309,47 @@ def locations(h):
             yield key, Path.home() / ("." + name) / "bin" / (name + EXE)
 
 
+def locations(h):
+    spec = BUILTINS.require(h)
+    desktop = spec.program.desktop
+    aliases = {}
+    for key, entry in command_locations(spec):
+        if desktop and key == spec.program.entry:
+            # A command installed by a GUI can point back into its bundle.
+            # Keep this launch path for upgrades, after independent binaries.
+            try:
+                if desktop.matches(paths.local_path(entry)):
+                    aliases[entry] = None
+                    continue
+            except IGNORED:
+                continue
+        yield key, entry
+    if desktop:
+        for entry in aliases:
+            yield spec.program.entry, entry
+        with suppress(*IGNORED):
+            for entry in dict.fromkeys(desktop.locations()):
+                if entry not in aliases:
+                    yield spec.program.entry, entry
+
+
+def desktop_source(key, path):
+    spec = _entry(key)
+    if spec and (desktop := spec.program.desktop) and desktop.matches(path):
+        return desktop
+    return None
+
+
+def verify_desktop(key, path):
+    if desktop := desktop_source(key, path):
+        try:
+            desktop.verify(path)
+        except IGNORED:
+            raise Fault(INVALID, 422) from None
+        return True
+    return False
+
+
 def discover(h, instance, catalog, identity):
     found = {}
     for key, entry in locations(h):
@@ -358,7 +360,10 @@ def discover(h, instance, catalog, identity):
             token = candidate_id(
                 identity, key, path, checksum_value, development_digest(key, path)
             )
+            if token in found:
+                continue
             found[token] = Candidate(
+                desktop=verify_desktop(key, path),
                 candidate_id=token,
                 component=key,
                 path=str(path),
@@ -377,6 +382,11 @@ def destination(root, key, pin):
 
 
 def copy_package(path: Path, target: Path, checksum_value: str):
+    if dsh_desktop.archive(path):
+        require(
+            dsh_desktop.project(path, target)[0] == checksum_value, "PROGRAM_CHANGED"
+        )
+        return
     plan = projection.copy_plan(path, checksum_value)
     if plan is None:
         for relative, _ in npm_files(path):
@@ -408,9 +418,22 @@ def copy_package(path: Path, target: Path, checksum_value: str):
                     task.result()
 
 
+def discard_import(folder: Path):
+    # Imported Windows binaries are read-only. Retry removal only for verified
+    # private files, never by changing attributes on an external installation.
+    if os.name == "nt":
+        from workspaces.paths import remove_tree
+
+        with suppress(*IGNORED):
+            remove_tree(folder)
+    else:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def capture(root, instance, entry, key, catalog, expected=None):
     path, checksum_value, npm, version = resolve(entry, key, instance, catalog)
     require(not expected or checksum_value == expected, "PROGRAM_CHANGED")
+    verify_desktop(key, path)
     private_dir(root / "imports")
     pin = Pin(
         path=str(path),
@@ -418,20 +441,26 @@ def capture(root, instance, entry, key, catalog, expected=None):
         directory=uuid4().hex,
         version=version,
         npm=npm,
+        electron=key == "dsh" and not npm and dsh_desktop.archive(path),
     )
     target = destination(root, key, pin)
     folder = root / "imports" / pin.directory
     folder.mkdir(mode=0o700)
     try:
-        if npm:
-            copy_package(path, target, checksum_value)
+        if pin.electron:
+            dsh_electron.capture(path, target)
+            actual = dsh_electron.digest(target, snapshot=True)
         else:
-            copied(path, target, target.suffix != ".js")
-        require(digest(target, npm, snapshot=True) == checksum_value, "PROGRAM_CHANGED")
+            if npm:
+                copy_package(path, target, checksum_value)
+            else:
+                copied(path, target, target.suffix != ".js")
+            actual = digest(target, npm, snapshot=True)
+        require(actual == checksum_value, "PROGRAM_CHANGED")
         sync_snapshot(folder)
         return pin
     except BaseException:
-        shutil.rmtree(folder, ignore_errors=True)
+        discard_import(folder)
         raise
 
 
@@ -440,6 +469,18 @@ def validate_pin(root, instance, key, pin, catalog):
     target = destination(root, key, pin)
     checked_parent(path.parent, managed=False)
     checked_tree(root, target)
+    if pin.electron:
+        require(
+            os.name == "nt"
+            and key == "dsh"
+            and not pin.npm
+            and str(path) == pin.path
+            and dsh_desktop.archive(path)
+            and dsh_desktop.project(path)[0] == pin.digest
+            and dsh_electron.digest(target, snapshot=True) == pin.digest,
+            "PROGRAM_CHANGED",
+        )
+        return target
     require(
         str(path) == pin.path
         and not is_link(target.parent)

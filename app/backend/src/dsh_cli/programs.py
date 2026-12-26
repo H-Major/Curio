@@ -7,7 +7,6 @@ import os
 import re
 import sys
 import tempfile
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -31,27 +30,14 @@ PACKAGE = "node_modules/@deepseek-ai/dsh"
 
 def desktop_roots():
     if sys.platform == "win32":
-        import winreg
+        from windows_files import installed_apps
 
         for key in ("LOCALAPPDATA", "ProgramFiles", "ProgramW6432"):
             if base := os.getenv(key):
                 yield (
                     Path(base) / ("Programs" if key == "LOCALAPPDATA" else "") / DESKTOP
                 )
-        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-            with (
-                suppress(OSError),
-                winreg.OpenKey(
-                    hive, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
-                ) as root,
-            ):
-                for i in range(winreg.QueryInfoKey(root)[0]):
-                    with (
-                        suppress(OSError),
-                        winreg.OpenKey(root, winreg.EnumKey(root, i)) as key,
-                    ):
-                        if winreg.QueryValueEx(key, "DisplayName")[0] == DESKTOP:
-                            yield Path(winreg.QueryValueEx(key, "InstallLocation")[0])
+        yield from installed_apps(DESKTOP)
     elif sys.platform == "darwin":
         for folder in (Path("/Applications"), Path.home() / "Applications"):
             yield folder / (DESKTOP + ".app")
@@ -126,6 +112,36 @@ class Candidate:
         }
 
 
+def desktop_files(path: Path):
+    resources = path / (
+        "Contents/Resources" if sys.platform == "darwin" else "resources"
+    )
+    exe = path / (
+        "Contents/MacOS/DeepSeek Harness"
+        if sys.platform == "darwin"
+        else "DeepSeek Harness.exe"
+        if os.name == "nt"
+        else "deepseek-harness"
+    )
+    binary = safe_file(exe)
+    asar = safe_file(resources / "app.asar", executable=False)
+    wrapper = safe_file(resources / "runtime/cli/bin" / BIN, executable=False)
+    if (
+        asar.parent != resources
+        or binary != exe
+        or wrapper != resources / "runtime/cli/bin" / BIN
+        or wrapper.stat().st_size > 16384
+    ):
+        raise ValueError
+    content = wrapper.read_text(encoding="utf8").replace("\\", "/")
+    if (
+        "ELECTRON_RUN_AS_NODE" not in content
+        or "dsh-desktop-host/lib/cli.js" not in content
+    ):
+        raise ValueError
+    return binary, asar, wrapper
+
+
 def layout(entry: Path, managed=None):
     path = local_path(entry)
     if not path.exists():
@@ -144,29 +160,9 @@ def layout(entry: Path, managed=None):
     if path.is_dir() and (path / "lib/bin.js").is_file():
         path = path / "lib/bin.js"
     if path.is_dir():
-        resources = path / (
-            "Contents/Resources" if sys.platform == "darwin" else "resources"
-        )
-        exe = path / (
-            "Contents/MacOS/DeepSeek Harness"
-            if sys.platform == "darwin"
-            else "DeepSeek Harness.exe"
-            if os.name == "nt"
-            else "deepseek-harness"
-        )
-        binary = safe_file(exe)
-        asar = safe_file(resources / "app.asar", executable=False)
-        wrapper = safe_file(resources / "runtime/cli/bin" / BIN, executable=False)
-        if asar.parent != resources or binary != exe or wrapper.stat().st_size > 16384:
-            raise ValueError
-        content = wrapper.read_text(encoding="utf8").replace("\\", "/")
-        if (
-            "ELECTRON_RUN_AS_NODE" not in content
-            or "dsh-desktop-host/lib/cli.js" not in content
-        ):
-            raise ValueError
+        files = desktop_files(path)
+        binary, asar, _ = files
         script = asar / "dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
-        files = (binary, asar, wrapper)
         return Candidate(binary, script, path, "desktop", (path,), files, stamp(files))
     if path.name.lower() == "dsh.cmd":
         path = path.parent / PACKAGE / "lib/bin.js"
@@ -238,9 +234,7 @@ def layout(entry: Path, managed=None):
     raise ValueError("unrecognized dsh")
 
 
-async def signature(candidate):
-    if not candidate.electron:
-        return
+async def desktop_signature(path, binary):
     if os.name == "nt":
         from sandbox.windows_host import host
 
@@ -254,7 +248,7 @@ async def signature(candidate):
                 "$s=Get-AuthenticodeSignature -LiteralPath $p;"
                 "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.') {exit 1}",
                 cwd=Path(tmp),
-                payload=base64.b64encode(str(candidate.binary).encode()) + b"\n",
+                payload=base64.b64encode(str(binary).encode()) + b"\n",
             )
     elif sys.platform == "darwin":
         await run(
@@ -262,7 +256,7 @@ async def signature(candidate):
             "--verify",
             "--strict",
             "-R=anchor apple generic",
-            candidate.path,
+            path,
             cwd=Path("/"),
         )
 
@@ -270,7 +264,8 @@ async def signature(candidate):
 async def probe(entry, owner, catalog, managed=None):
     try:
         c = await asyncio.to_thread(layout, entry, managed)
-        await signature(c)
+        if c.electron:
+            await desktop_signature(c.path, c.binary)
         target = Target(owner, HARNESS)
         await target.select(c.binary)
         async with asyncio.timeout(40):

@@ -119,6 +119,9 @@ def interval(ledger, h, host, program=None, *, confirmed=False, adapter=None):
     data = combo(program, host)
     if not plugin or not host or ledger.resolver.suspended:
         return None
+    # The desktop runtime and its native libraries must pass together.
+    if data and data["layout"] == "electron":
+        return None
     layout = data["layout"] if data else spec.release.profile
     catalog = ledger.programs.catalog[h]
     points, disabled = evidence_points(ledger, h, host)

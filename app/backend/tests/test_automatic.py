@@ -10,6 +10,7 @@ from test_account_programs import SECRET, compatible, native, select_test_runtim
 from version_samples import Samples
 
 from account_programs import helpers, inventory, qualification, repository, version_git
+from account_programs.inventory import locations as original_locations
 from account_programs.receipts import CASES, SUITE
 from account_programs.workers.binding import Trust
 from account_programs.workers.common import atomic, envelope
@@ -68,8 +69,9 @@ def auto_site(monkeypatch, tmp_path):
         yield programs, client, codes, samples, settle
 
 
+@pytest.mark.parametrize("existing_adapter", [False, True])
 def test_first_setup_shared_program_one_notice_and_manual_stop(
-    auto_site, tmp_path, monkeypatch
+    auto_site, tmp_path, monkeypatch, existing_adapter
 ):
     programs, client, codes, samples, settle = auto_site
     h = "codex"
@@ -85,7 +87,15 @@ def test_first_setup_shared_program_one_notice_and_manual_stop(
         lambda name: [("cli", path), ("cli", other)] if name == h else (),
     )
     release = samples.initial[0]
-    samples.cache(programs.base / h, release)
+    if existing_adapter:
+        adapter = tmp_path / "existing/index.js"
+        adapter.parent.mkdir()
+        adapter.write_bytes(b"adapter 2.14.1")
+        programs.selection[h].pins["adapter"] = inventory.capture(
+            programs.base / h, programs.instance, adapter, "adapter", programs.catalog[h]
+        )
+    else:
+        samples.cache(programs.base / h, release)
     monkeypatch.setitem(
         qualification.QUALIFIED,
         "linux",
@@ -106,6 +116,8 @@ def test_first_setup_shared_program_one_notice_and_manual_stop(
     p = programs.get(h)
     assert p and p.accepted() and p.acp.read_bytes() == b"adapter 2.14.1"
     assert programs.selection[h].pins["cli"].path == str(path)
+    if existing_adapter:
+        assert programs.selection[h].pins["adapter"].path == str(adapter)
     owner = programs.automatic.admin
     assert Vault(programs.instance, owner).list(h).enabled and programs.native.active(
         owner
@@ -347,3 +359,46 @@ def test_failed_first_probe_can_recover_without_selecting_bad_program(
     assert programs.automatic.state(h)["enabled"] and path.is_file()
     assert Vault(programs.instance, programs.automatic.admin).list(h).enabled
     assert not programs.automatic.pending()
+
+
+def test_automatic_desktop_after_incompatible_cli(auto_site, tmp_path, monkeypatch):
+    from db import Fault
+    from opencode import desktop
+
+    programs, client, codes, _, settle = auto_site
+    h = "opencode"
+    cli = native(tmp_path, "bin/opencode")
+    sidecar = native(tmp_path, "OpenCode/opencode-cli")
+    sidecar.chmod(0o700)
+    with sidecar.open("ab") as stream:
+        stream.write(b"OPENCODE_PASSWORD OPENCODE_DB")
+    sha = inventory.digest(sidecar)
+    monkeypatch.setitem(
+        qualification.QUALIFIED, "linux", ({h: ("9.0.1", sha, None, None, None)},)
+    )
+    monkeypatch.setattr(desktop, "roots", lambda: [sidecar.parent])
+    monkeypatch.setattr(inventory.paths, "search_dirs", lambda: [cli.parent])
+    monkeypatch.setattr(inventory.Path, "home", lambda: tmp_path)
+    visited = []
+
+    async def check(program):
+        visited.append(program.artifact_digest)
+        if program.artifact_digest != sha:
+            raise Fault("PROGRAM_INCOMPATIBLE", 422)
+        return await compatible(program)
+
+    programs.probe = check
+    monkeypatch.setattr(
+        inventory,
+        "locations",
+        lambda name: original_locations(name) if name == h else (),
+    )
+    initialize(client, codes.pop(), SECRET)
+    settle()
+    assert visited == [inventory.digest(cli), sha]
+    assert programs.selection[h].pins[h].path == str(sidecar)
+    assert programs.get(h).accepted()
+    cli.unlink()
+    client.portal.call(programs.automatic.schedule, h)
+    settle()
+    assert len(visited) == 2

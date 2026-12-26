@@ -23,7 +23,8 @@ def supports(program, profile=None) -> bool:
         program
         and program.harness_id == "dsh"
         and (
-            (
+            (program.electron and program.accepted())
+            or (
                 (program.version == "0.3.0-rc.3" or program.accepted())
                 and program.script
                 and program.node

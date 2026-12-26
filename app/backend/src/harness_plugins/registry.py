@@ -54,6 +54,14 @@ class Registry:
                 or not callable(spec.driver)
                 or not callable(spec.selection)
                 or (spec.program.probe is not None and not callable(spec.program.probe))
+                or (
+                    spec.program.desktop is not None
+                    and not (
+                        callable(spec.program.desktop.locations)
+                        and callable(spec.program.desktop.matches)
+                        and callable(spec.program.desktop.verify)
+                    )
+                )
                 or spec.routes not in _METHODS
                 or set(spec.features.methods) != _METHODS[spec.routes]
                 or len(spec.features.methods) != len(_METHODS[spec.routes])

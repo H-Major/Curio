@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from .releases import AcceptanceSource, ComponentSource
@@ -66,6 +67,15 @@ class DevelopmentHelper:
 
 
 @dataclass(frozen=True)
+class Desktop:
+    """Optional local CLI source. Both callbacks run in a filesystem worker."""
+
+    locations: Callable[[], Iterable[Path]]
+    matches: Callable[[Path], bool]
+    verify: Callable[[Path], None]
+
+
+@dataclass(frozen=True)
 class Program:
     entry: str
     components: tuple[Component, ...]
@@ -78,6 +88,7 @@ class Program:
     environment: frozenset[str] = frozenset()
     ca_variable: str | None = None
     development_helper: DevelopmentHelper | None = None
+    desktop: Desktop | None = None
 
     @property
     def internal(self) -> tuple[str, ...]:

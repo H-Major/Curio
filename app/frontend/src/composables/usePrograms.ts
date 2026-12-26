@@ -25,11 +25,18 @@ export interface ProgramStatus extends VersionSnapshot {
 }
 
 export interface HostProgram {
+  desktop?: boolean;
   platform: string;
   path: string;
   adapter_path: string;
   download_source: DownloadSource;
-  candidates: { candidate_id: string; component: Part; path: string; version: string | null }[];
+  candidates: {
+    desktop?: boolean;
+    candidate_id: string;
+    component: Part;
+    path: string;
+    version: string | null;
+  }[];
   error: string | null;
   runtime_available: boolean | null;
 }

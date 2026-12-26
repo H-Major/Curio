@@ -618,7 +618,8 @@ function readJob(id: string) {
         <p v-if="!source.entries.length" class="meta">此程序暂无条目</p>
         <div v-for="entry in source.entries" :key="entry.execution_id" class="break-all">
           {{ comboTitle(entry.combo, partLabels) }} · {{ entry.combo.machine }}
-          <span v-if="entry.combo.layout === 'npm_tree'"> · npm</span>
+          <span v-if="entry.combo.layout === 'electron'"> · 桌面端内置</span>
+          <span v-else-if="entry.combo.layout === 'npm_tree'"> · npm</span>
           <span v-else-if="entry.combo.layout === 'wheel'"> · wheel</span>
           <span class="meta">{{ entry.execution_id.slice(0, 12) }}</span>
           <Button

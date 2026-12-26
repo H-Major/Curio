@@ -1,7 +1,27 @@
 from harness_plugins.catalog import selection_id
 
-from ..contracts import Component, Features, HarnessSpec, Program, Release
+from ..contracts import Component, Desktop, Features, HarnessSpec, Program, Release
 from .releases import SOURCE
+
+
+def desktop_locations():
+    from opencode.desktop import roots
+
+    return roots()
+
+
+def in_desktop(path):
+    from opencode.desktop import is_sidecar
+
+    return is_sidecar(path)
+
+
+def verify_desktop(path):
+    import asyncio
+
+    from opencode import desktop
+
+    asyncio.run(desktop.verify(path))
 
 
 def driver():
@@ -48,6 +68,7 @@ SPEC = HarnessSpec(
     Program(
         "opencode",
         (Component("opencode"),),
+        desktop=Desktop(desktop_locations, in_desktop, verify_desktop),
         environment=frozenset(
             {
                 "OPENCODE_CONFIG",

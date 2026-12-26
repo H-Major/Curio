@@ -9,7 +9,7 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from isolation.platforms.catalog import runtime
 
-from . import helpers, inventory
+from . import dsh_electron, helpers, inventory
 from .execution import Combo, combo
 from .models import Program
 
@@ -28,6 +28,8 @@ def paths(folder, data):
     spec = BUILTINS.require(data["combo"]["harness_id"])
     layout = data["combo"]["layout"]
     files = {"cli": folder / (spec.program.binary_name or spec.id)}
+    if layout == "electron":
+        return dict(dsh_electron.members(folder / "desktop/dsh.exe"))
     if layout == "npm_tree":
         files["cli"] = folder / "node_modules/@deepseek-ai/dsh"
     if layout in ("npm_tree", "npm_pair"):
@@ -45,7 +47,11 @@ def paths(folder, data):
 
 
 def entries(program):
-    if program.script:
+    if program.electron:
+        require(dsh_electron.valid(program), MISMATCH)
+        for role, path in dsh_electron.members(program.executable):
+            yield role, "", path
+    elif program.script:
         (tree,) = program.dependencies
         for name, _ in inventory.npm_files(tree, snapshot=True):
             yield "cli", name.as_posix(), tree / name
@@ -113,7 +119,7 @@ async def receive_files(reader, files, npm_tree=False):
                 MISMATCH,
             )
             target = target / relative
-            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with target.open("xb") as dest:
             while size:
                 chunk = await reader.readexactly(min(size, 1024**2))
@@ -134,6 +140,9 @@ def restore(folder, data, machine):
     wheel = md.Package.model_validate(data["wheel"]) if data["wheel"] else None
     require(bool(wheel) == (target.layout == "wheel"), MISMATCH)
     deps = ()
+    electron = target.layout == "electron"
+    if electron:
+        deps = dsh_electron.dependencies(entry)
     if wheel:
         require(wheel.wheel is not None, MISMATCH)
         assert wheel.wheel
@@ -158,7 +167,10 @@ def restore(folder, data, machine):
             (c.version for c in target.components if c.role == "adapter"), None
         ),
         dependencies=(entry,) if tree else deps,
-        artifact_digest=inventory.digest(entry, tree, snapshot=True),
+        electron=electron,
+        artifact_digest=dsh_electron.digest(entry, snapshot=True)
+        if electron
+        else inventory.digest(entry, tree, snapshot=True),
         runtime_digest=inventory.digest(node, snapshot=True) if node else None,
         adapter_digest=inventory.digest(adapter, snapshot=True) if adapter else None,
         wheel_package=wheel,
