@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { ChevronDown, Search } from 'lucide-vue-next';
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
+import { ChevronDown, Ellipsis, Search } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import PulseDots from '@/components/ui/PulseDots.vue';
+import { pushToast } from '@/lib/toast';
 import { sourceKey, sourceNames } from '@/lib/opencode';
 import type { HarnessFeatures, ModelCapability } from '@/types/api';
 
@@ -9,10 +12,17 @@ const props = defineProps<{
   harness: string;
   models: ModelCapability[];
   hidden: Set<string>;
+  protectedUses: Map<string, string>;
   groupBy: HarnessFeatures['group_by'];
   checking: boolean;
+  disabled: boolean;
+  loadRemaining: () => Promise<boolean>;
 }>();
-
+const emit = defineEmits<{ visibility: [models: ModelCapability[], shown: boolean] }>();
+const pending = ref<string>();
+const grouped = computed(
+  () => props.groupBy !== 'flat' || new Set(props.models.map((m) => m.connection_id)).size > 1,
+);
 const query = ref('');
 const visibility = ref<'all' | 'shown' | 'hidden'>('all');
 const collapsed = ref(new Set<string>());
@@ -29,12 +39,7 @@ const groups = computed(() => {
       ![m.label, m.connection_label, m.native_id, source].join(' ').toLocaleLowerCase().includes(q)
     )
       continue;
-    const key =
-      props.groupBy === 'flat'
-        ? ''
-        : props.groupBy === 'provider'
-          ? sourceKey(m)
-          : (m.connection_id ?? '');
+    const key = props.groupBy === 'provider' ? sourceKey(m) : (m.connection_id ?? '');
     const group = matches.get(key) ?? [];
     group.push(m);
     matches.set(key, group);
@@ -47,11 +52,37 @@ const groups = computed(() => {
     return {
       key,
       name,
-      expanded: filtering.value || !collapsed.value.has(key),
+      expanded: !grouped.value || filtering.value || !collapsed.value.has(key),
+      retained: models.map((m) => props.protectedUses.get(m.id)).filter(Boolean).join('、'),
       models,
     };
   });
 });
+
+let disposed = false;
+onScopeDispose(() => {
+  disposed = true;
+});
+
+async function setGroupVisible(key: string, shown: boolean, close: () => void) {
+  close();
+  if (props.disabled || pending.value !== undefined) return;
+  pending.value = key;
+  try {
+    const complete = await props.loadRemaining();
+    await nextTick();
+    if (disposed) return;
+    if (!complete || props.disabled) {
+      pushToast('模型列表尚未就绪，勾选未更改。请稍后再试。', { variant: 'warning' });
+      return;
+    }
+    // Paging updates the parent catalog. Apply the same filters to the new rows.
+    const group = groups.value.find((item) => item.key === key);
+    if (group) emit('visibility', group.models, shown);
+  } finally {
+    pending.value = undefined;
+  }
+}
 
 function toggle(key: string) {
   if (collapsed.value.has(key)) collapsed.value.delete(key);
@@ -88,14 +119,14 @@ watch(
         placeholder="搜索模型名称或连接"
         :aria-label="'搜索 ' + harness + ' 模型'"
         class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
-        :disabled="checking"
+        :disabled="checking || pending !== undefined"
       />
     </label>
     <select
       v-model="visibility"
       aria-label="按显示状态筛选"
       class="curio-select h-9 pl-2.5 text-sm"
-      :disabled="checking"
+      :disabled="checking || pending !== undefined"
     >
       <option value="all">全部模型</option>
       <option value="shown">已显示</option>
@@ -118,29 +149,66 @@ watch(
     <section
       v-for="group in groups"
       :key="group.key"
-      :aria-label="groupBy === 'flat' ? harness : group.name"
+      :aria-label="grouped ? group.name : harness"
       data-model-group
     >
-      <h4 v-if="groupBy !== 'flat'">
-        <button
-          type="button"
-          class="mb-1 flex w-full min-w-0 items-center gap-2 py-1.5 text-left text-sm enabled:hover:text-[var(--accent-primary)]"
-          :aria-expanded="group.expanded"
-          :disabled="checking || filtering"
-          @click="toggle(group.key)"
-        >
-          <ChevronDown
-            v-if="!filtering"
-            :size="15"
-            class="shrink-0 motion-safe:transition-transform"
-            :class="{ '-rotate-90': !group.expanded }"
-          />
-          <span class="min-w-0 font-medium [overflow-wrap:anywhere]">{{ group.name }}</span>
-          <span class="ml-auto shrink-0 text-xs text-[var(--text-muted)]"
-            >{{ group.models.length }} 个模型</span
+      <div class="mb-1 flex items-center justify-end gap-2">
+        <h4 v-if="grouped" class="min-w-0 flex-1">
+          <button
+            type="button"
+            class="flex w-full min-w-0 items-center gap-2 py-1.5 text-left text-sm enabled:hover:text-[var(--accent-primary)]"
+            :aria-expanded="group.expanded"
+            :disabled="checking || filtering"
+            @click="toggle(group.key)"
           >
-        </button>
-      </h4>
+            <ChevronDown
+              v-if="!filtering"
+              :size="15"
+              class="shrink-0 motion-safe:transition-transform"
+              :class="{ '-rotate-90': !group.expanded }"
+            />
+            <span class="min-w-0 font-medium [overflow-wrap:anywhere]">{{ group.name }}</span>
+            <span class="ml-auto shrink-0 text-xs text-[var(--text-muted)]"
+              >{{ group.models.length }} 个模型</span
+            >
+          </button>
+        </h4>
+        <DropdownMenu
+          align="right"
+          :disabled="disabled || pending !== undefined"
+          wrapper-class="shrink-0"
+        >
+          <template #trigger="{ open }">
+            <Button
+              variant="ghost"
+              size="icon"
+              :aria-label="group.name + ' 模型批量操作'"
+              :aria-expanded="open"
+              aria-haspopup="menu"
+              :disabled="disabled || pending !== undefined"
+            >
+              <PulseDots v-if="pending === group.key" />
+              <Ellipsis v-else :size="17" aria-hidden="true" />
+            </Button>
+          </template>
+          <template #default="{ close }">
+            <Button
+              v-for="shown in [false, true]"
+              :key="String(shown)"
+              role="menuitem"
+              variant="ghost"
+              size="sm"
+              class="w-full justify-start"
+              @click="setGroupVisible(group.key, shown, close)"
+            >
+              {{ shown ? '一键全部勾选' : '一键取消勾选' }}
+            </Button>
+            <p v-if="group.retained" class="px-3 py-1 text-xs text-[var(--text-muted)]">
+              {{ group.retained }}会保留勾选
+            </p>
+          </template>
+        </DropdownMenu>
+      </div>
       <div
         v-if="group.expanded"
         class="divide-y divide-[var(--border-default)] rounded-xl border border-[var(--border-default)]"

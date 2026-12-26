@@ -144,6 +144,38 @@ it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢�
   expect(patch).not.toHaveBeenCalled();
 });
 
+it('每个连接独立批量勾选，只操作筛选命中项，保留默认模型和其他连接的勾选', async () => {
+  const { panel, checkboxes, click, patch, search } = catalog('antigravity', [
+    first,
+    { ...first, id: 'other' },
+    { ...first, id: 'unmatched', label: 'Model B', native_id: 'B' },
+    { ...first, id: 'offline', available: false },
+    second,
+    { ...second, id: 'another' },
+  ]);
+  await panel.get('[aria-label="默认模型"]').trigger('click');
+  await panel.get('[data-testid="model-option-one"]').trigger('click');
+  await flushPromises();
+  patch.mockClear();
+  const menus = panel.findAll('[data-model-group] [aria-haspopup="menu"]');
+  expect(menus).toHaveLength(2);
+  await search.setValue('Model A');
+  await menus[0].trigger('click');
+  await click('一键取消勾选');
+  await flushPromises();
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(patch).toHaveBeenLastCalledWith({
+    harness_preferences: { antigravity: { hidden_models: ['two', 'other'] } },
+  });
+  expect(panel.find('[role="menu"]').exists()).toBe(false);
+  await search.setValue('');
+  await menus[1].trigger('click');
+  await click('一键全部勾选');
+  await flushPromises();
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(checkboxes().map((box) => box.element.checked)).toEqual([true, false, true, true, true, true]);
+});
+
 it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改档和清空直接保存', async () => {
   const { panel, filter, checkboxes, click, patch } = catalog('opencode', [
     { ...first, source: 'zen', billing: 'unknown' },

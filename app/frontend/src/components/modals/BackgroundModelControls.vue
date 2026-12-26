@@ -41,7 +41,8 @@ function restore() {
   const config = saved.value;
   harness.value = config?.harness_id ?? settings.configuredHarnessIds[0] ?? '';
   model.value = config?.model ?? null;
-  source.value = grouped.value && active.value ? sourceKey(active.value) : '';
+  source.value =
+    props.purpose === 'configuration' && grouped.value && active.value ? sourceKey(active.value) : '';
   effort.value = config?.effort ?? null;
 }
 

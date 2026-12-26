@@ -76,8 +76,17 @@ async def test_versioned_preferences_and_old_tab(actor, monkeypatch):
     assert saved["branch_summary"] == summary
     assert saved["voice_input"] is False
     assert not (await actor.get("/projects"))["voice"]["enabled"]
+    saved = await patch(actor, {"title_config": summary}, rev + 2)
+    assert saved["title_config"] == saved["branch_summary"] == summary
+    assert saved["harness_preferences"]["fake"]["hidden_models"] == ["fixed"]
     conflict = await patch(
-        actor, {"search_enabled": False, "title_config": summary}, rev + 2, 422
+        actor,
+        {
+            "search_enabled": False,
+            "harness_preferences": {"fake": {"hidden_models": [COMBO["model"]]}},
+        },
+        rev + 3,
+        422,
     )
     assert conflict["code"] == "MODEL_VISIBILITY_CONFLICT"
     assert await actor.get("/settings", headers=V2) == saved

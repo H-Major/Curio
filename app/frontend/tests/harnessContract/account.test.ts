@@ -12,6 +12,7 @@ import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
 import { PersonalClient } from '@/api/personal';
 import Composer from '@/components/workspace/Composer.vue';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
+import AuxiliaryModelSettings from '@/components/modals/AuxiliaryModelSettings.vue';
 import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
 import { choices } from '@/components/settings/connections/choices';
 import { useSettingsStore, useBranchStore, useTreeStore, useProjectStore } from '@/stores';
@@ -146,11 +147,11 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     expect(settings.newSessionHarnessId).toBeNull();
     expect(settings.modelsFor(id, 'summary')).toHaveLength(0);
   });
-  it('勾选只影响问答与标题，数量 10 → 9 → 10，隐藏的摘要仍可选', async () => {
+  it('取消勾选只影响问答，标题和总结仍可从所有连接选择，默认模型仍受保护', async () => {
     const { settings, rows, api } = await setup([id]);
     const ref = { harness_id: id, model: 'choice-2', effort: null };
     expect(settings.modelsFor(id)).toHaveLength(10);
-    await settings.savePreferences({ branch_summary: ref });
+    await settings.savePreferences({ title_config: ref, branch_summary: ref });
     const menu = mount(ModelCatalog, {
       props: {
         harnessId: id,
@@ -164,14 +165,15 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     await menu.findAll('input[type=checkbox]')[2].setValue(false);
     await flushPromises();
     expect(settings.modelsFor(id)).toHaveLength(9);
-    expect(settings.modelsFor(id, 'title')).toHaveLength(9);
+    expect(settings.modelsFor(id, 'title')).toHaveLength(10);
     expect(settings.modelsFor(id, 'summary')).toHaveLength(10);
+    expect(api.settings.title_config).toEqual(ref);
     expect(api.settings.branch_summary).toEqual(ref);
-    const summary = mount(BranchSummarySettings);
-    if (rows[0].features.group_by === 'provider')
-      await summary.get('[aria-label="长对话自动总结服务商"]').setValue('conn-2:');
-    await summary.get('[data-testid="model-picker-trigger"]').trigger('click');
-    expect(summary.get('[data-testid="model-option-choice-2"]').text()).not.toContain('隐藏');
+    for (const picker of [mount(AuxiliaryModelSettings), mount(BranchSummarySettings)]) {
+      await picker.get('[data-testid="model-picker-trigger"]').trigger('click');
+      expect(picker.get('[data-testid="model-option-choice-2"]').text()).not.toContain('隐藏');
+      expect(picker.get('[data-testid="model-option-choice-3"]').text()).toContain('连接 3');
+    }
     rows[0].models.push({
       ...rows[0].models[0],
       id: 'choice-new',
@@ -181,7 +183,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     await settings.refreshCapabilities();
     expect(settings.modelsFor(id, 'manage')).toHaveLength(11);
     expect(settings.modelsFor(id)).toHaveLength(10);
-    expect(settings.modelsFor(id, 'title')).toHaveLength(9);
+    expect(settings.modelsFor(id, 'title')).toHaveLength(10);
     expect(settings.modelsFor(id, 'summary')).toHaveLength(10);
     expect(settings.needsFirstUseConfirmation).toBe(true);
     await settings.savePreferences({
@@ -421,6 +423,43 @@ it('HP-02 并发修改展示范围后核对再保存，其他设备隐藏的模�
   expect(api.settings.harness_preferences[fifth].hidden_models).toEqual(['choice-0', 'choice-1']);
   expect(settings.preferenceConflict).toBeUndefined();
   review.unmount();
+});
+
+it('HP-04 · 按连接批量取消勾选先补齐分页，读取失败不提交半份选择', async () => {
+  const row = plugin('antigravity');
+  const [primary, other] = row.models;
+  row.models = Array.from({ length: 52 }, (_, i) => ({
+    ...(i % 2 ? other : primary),
+    id: 'choice-' + i,
+  }));
+  const api = mockAccount([row]);
+  Object.assign(server.api, api);
+  const settings = useSettingsStore();
+  await settings.init();
+  const patch = vi.spyOn(server.api, 'patchPersonalSettings');
+  vi.spyOn(server.api, 'queryModels').mockRejectedValueOnce(new Error('offline'));
+  const view = mount({
+    render: () => h(ModelCatalog, {
+      harnessId: row.harness_id,
+      models: settings.modelsFor(row.harness_id, 'manage'),
+      reader: false,
+      busy: false,
+      paused: false,
+    }),
+  });
+  async function hideGroup() {
+    const group = view.get('[data-model-group]');
+    await group.get('[aria-haspopup="menu"]').trigger('click');
+    await group.get('[role="menuitem"]').trigger('click');
+    await flushPromises();
+  }
+  await hideGroup();
+  expect(patch).not.toHaveBeenCalled();
+  await hideGroup();
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(settings.modelsFor(row.harness_id).map((m) => m.id)).toEqual(
+    row.models.filter((m) => m.connection_id === other.connection_id).map((m) => m.id),
+  );
 });
 
 it('AC-37 · 新插件分批取回当前和辅助选择，未确认模型只能主动选择', async () => {

@@ -742,7 +742,11 @@ def test_table_anchor_after_restart_and_restore(tmp_path):
 
 
 def test_background_titles(ui):
-    ui.patch_settings({"title_config":{"harness_id":"fake","model":"fixed","effort":None}}
+    ui.patch_settings(
+        {"title_config": {"harness_id": "fake", "model": "fixed", "effort": None}}
+    ).raise_for_status()
+    ui.patch_settings(
+        {"harness_preferences": {"fake": {"hidden_models": ["fixed"]}}}
     ).raise_for_status()
     root = ui.root()
     first = ui.ask(root, "树的遍历方式")

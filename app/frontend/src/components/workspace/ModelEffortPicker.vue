@@ -6,7 +6,7 @@ import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next'
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { sortEfforts } from '@/lib/effortOrder';
-import { sourceKey } from '@/lib/opencode';
+import { sourceKey, sourceNames } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
 
@@ -117,10 +117,19 @@ const effortDisabledReason = computed(
     '这个模型不支持调节思考强度，将按默认强度回答。',
 );
 
+function connectionLabel(model: ModelCapability) {
+  const provider =
+    props.auxiliary && settingsStore.registered.get(props.harnessId ?? '')?.features.group_by === 'provider';
+  const source = provider && model.source && sourceNames[model.source];
+  return [model.connection_label, source].filter(Boolean).join(' · ');
+}
+
 const displayModelLabel = computed(() => {
   if (hidden.value) return '请重选模型';
   if (activeModelCap.value) {
-    return `${activeModelCap.value.label}${!activeModelCap.value.available ? '（不可用）' : ''}`;
+    const model = activeModelCap.value;
+    const connection = props.auxiliary && !props.source && connectionLabel(model);
+    return [model.label, connection].filter(Boolean).join(' · ') + (model.available ? '' : '（不可用）');
   }
   if (props.defaultModels) return '未设置';
   if (props.auxiliary) {
@@ -276,8 +285,8 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             >
               <span class="min-w-0 break-words [overflow-wrap:anywhere]" :title="m.label">
                 {{ m.label }}
-                <small v-if="m.connection_label" class="block truncate text-[var(--text-muted)]">
-                  {{ m.connection_label }}
+                <small v-if="connectionLabel(m)" class="block truncate text-[var(--text-muted)]">
+                  {{ connectionLabel(m) }}
                 </small>
               </span>
               <ChevronDown v-if="m.toggle" :size="13" />

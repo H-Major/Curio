@@ -174,7 +174,7 @@ def error(code):
         "HARNESS_MISMATCH": "已开始的对话不能更换 Harness，可以新建分支来切换",
         "SUMMARY_FAILED": "总结历史对话失败，输入内容已保留，请重试",
         "HARNESS_UNAVAILABLE": "所选的 Harness 暂不可用，请刷新后重新选择",
-        "MODEL_VISIBILITY_CONFLICT": "这个模型正在被默认模型或自动起标题使用，请先更换后再隐藏",
+        "MODEL_VISIBILITY_CONFLICT": "请先改选或清空默认模型或辅助配置模型，再隐藏这个模型",
         "MODEL_UNAVAILABLE": "所选模型暂不可用，请换一个模型",
         "UNSUPPORTED_EFFORT": "当前模型不支持这个思考强度，请重新选择",
         "BRANCH_BUSY": "正在生成回答，请等完成后再试",

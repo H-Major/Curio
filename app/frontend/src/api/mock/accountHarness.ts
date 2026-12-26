@@ -144,7 +144,7 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
           pref.hidden_models.some(
             (m) =>
               pref.default?.model === m ||
-              (next.title_config?.harness_id === id && next.title_config.model === m),
+              (next.configuration_model?.harness_id === id && next.configuration_model.model === m),
           )
         )
           throw new ApiError(422, {

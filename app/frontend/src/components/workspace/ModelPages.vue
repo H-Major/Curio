@@ -15,6 +15,7 @@ const matches = ref<Set<string>>();
 const after = ref<string | null>(null);
 const next = computed(() => (keyword.value ? after.value : page.value?.next_cursor));
 const busy = ref(false);
+const loadingAll = ref(false);
 const failed = ref(false);
 const end = ref<HTMLElement>();
 let sequence = 0;
@@ -25,7 +26,7 @@ function visible(id: string) {
   return !matches.value || matches.value.has(id);
 }
 
-async function load(cursor?: string) {
+async function load(cursor?: string, all = false) {
   const id = props.harnessId;
   if (!id || !settings.value || !page.value || busy.value) return;
   const request = ++sequence;
@@ -35,19 +36,36 @@ async function load(cursor?: string) {
   try {
     const store = settings.value;
     const current = () => request === sequence;
-    const result = await recoverRead(
-      () => store.queryModels(id, { q: q || undefined, cursor }, current),
-      current,
-    );
-    if (request !== sequence || !result || !q) return;
-    const ids = cursor && matches.value ? matches.value : new Set<string>();
-    for (const model of result.models) ids.add(model.id);
-    matches.value = ids;
-    after.value = result.catalog.next_cursor;
+    const query = { q: q || undefined, cursor, ...(all ? { limit: 200 } : {}) };
+    const read = () => store.queryModels(id, query, current);
+    const result = all ? await read() : await recoverRead(read, current);
+    if (!current() || !result) return;
+    if (q) {
+      const ids = cursor && matches.value ? matches.value : new Set<string>();
+      for (const model of result.models) ids.add(model.id);
+      matches.value = ids;
+      after.value = result.catalog.next_cursor;
+    }
+    return true;
   } catch {
     if (request === sequence) failed.value = true;
   } finally {
     if (request === sequence) busy.value = false;
+  }
+}
+
+// Only an explicit group action needs the full result of the current search.
+async function loadRemaining() {
+  if (busy.value || loadingAll.value || (keyword.value && !matches.value)) return false;
+  loadingAll.value = true;
+  try {
+    while (next.value) {
+      const cursor = next.value;
+      if (!(await load(cursor, true)) || next.value === cursor) return false;
+    }
+    return true;
+  } finally {
+    loadingAll.value = false;
   }
 }
 
@@ -65,7 +83,8 @@ watch(
     observer?.disconnect();
     if (!el || !cursor || typeof IntersectionObserver === 'undefined') return;
     observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !failed.value && cursor === next.value) void load(cursor);
+      if (entry.isIntersecting && !loadingAll.value && !failed.value && cursor === next.value)
+        void load(cursor);
     });
     observer.observe(el);
   },
@@ -86,6 +105,7 @@ onScopeDispose(() => {
       (!page.complete || keyword || (settings?.harness(harnessId)?.models.length ?? 0) > 20)
     "
     v-model="keyword"
+    :disabled="loadingAll"
     type="search"
     class="curio-input h-8 w-full min-w-0 px-2.5 text-sm"
     aria-label="搜索模型"
@@ -95,7 +115,12 @@ onScopeDispose(() => {
     @keydown.enter.prevent.stop
     @keydown.space.stop
   />
-  <slot :visible="visible" />
+  <slot
+    :visible="visible"
+    :loadRemaining="loadRemaining"
+    :loadingAll="loadingAll"
+    :pending="busy || loadingAll || (!!keyword && !matches)"
+  />
   <p v-if="matches?.size === 0 && !busy" class="p-2 text-xs text-[var(--text-muted)]">
     没有匹配的模型
   </p>

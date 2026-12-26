@@ -591,14 +591,12 @@ export const useSettingsStore = defineStore('settings', () => {
       return [];
     if (purpose === 'manage') return all;
     const hidden = new Set(accountSettings.value?.harness_preferences[id]?.hidden_models);
-    const models = all.filter(
-      (model) =>
-        model.available &&
-        (purpose === 'summary'
-          ? model.supports_summary === true
-          : !hidden.has(model.id) && (purpose !== 'title' || model.supports_title === true)),
-    );
-    return models;
+    return all.filter((model) => {
+      if (!model.available) return false;
+      if (purpose === 'title') return model.supports_title === true;
+      if (purpose === 'summary') return model.supports_summary === true;
+      return !hidden.has(model.id);
+    });
   }
   const filesCapability = computed(() => catalog.value.find((h) => h.files)?.files ?? null);
   const needsFirstUseConfirmation = computed<boolean>(

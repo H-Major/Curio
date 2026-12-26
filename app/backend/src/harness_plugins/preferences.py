@@ -229,7 +229,7 @@ def merge(jobs, current, patch):
         h = ref["harness_id"]
         if key in patch and ref != current[key]:
             check_choice(jobs, h, ref, purpose=purpose)
-        if purpose in ("title", "configuration") and (
+        if purpose == "configuration" and (
             key in patch or h in patch.get("harness_preferences", {})
         ):
             require(

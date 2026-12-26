@@ -90,19 +90,23 @@ function details(m: ModelCapability) {
     .filter(Boolean)
     .join('\n');
 }
-function use(m: ModelCapability, blocking = false) {
-  const list = [];
+const protectedUses = computed(() => {
+  const uses = new Map<string, string>();
+  if (prefs.value.model) uses.set(prefs.value.model, '默认模型');
+  const config = settings.globalSettings.configuration_model;
+  if (config?.harness_id === service.value) {
+    uses.set(config.model, uses.has(config.model) ? '默认模型、辅助配置模型' : '辅助配置模型');
+  }
+  return uses;
+});
+function use(m: ModelCapability) {
+  const list = [protectedUses.value.get(m.id)];
   const s = settings.globalSettings;
-  if (prefs.value.model === m.id) list.push('默认模型');
   if (s.title_config?.harness_id === service.value && s.title_config.model === m.id)
     list.push('自动起标题');
-  if (
-    !blocking &&
-    s.branch_summary?.harness_id === service.value &&
-    s.branch_summary.model === m.id
-  )
+  if (s.branch_summary?.harness_id === service.value && s.branch_summary.model === m.id)
     list.push('长对话自动总结');
-  return list.join('、');
+  return list.filter(Boolean).join('、');
 }
 async function patch(value: HarnessPreferences, visibility = false) {
   if (busy.value) return;
@@ -119,16 +123,25 @@ async function patch(value: HarnessPreferences, visibility = false) {
     pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
   }
 }
-function toggle(m: ModelCapability) {
+function setVisible(models: ModelCapability[], visible: boolean) {
   const next = new Set(hidden.value);
-  if (next.has(m.id)) next.delete(m.id);
-  else if (use(m, true)) {
-    pushToast('这个模型正用于「' + use(m, true) + '」，请先换掉或清空后再隐藏。', {
+  for (const model of models) {
+    if (!model.available) continue;
+    if (visible) next.delete(model.id);
+    else if (!protectedUses.value.has(model.id)) next.add(model.id);
+  }
+  if (next.size !== hidden.value.size) void patch({ ...prefs.value, hidden_models: [...next] }, true);
+}
+function toggle(m: ModelCapability) {
+  const visible = hidden.value.has(m.id);
+  const reason = protectedUses.value.get(m.id);
+  if (!visible && reason) {
+    pushToast('这个模型正用于「' + reason + '」，请先换掉或清空后再隐藏。', {
       variant: 'warning',
     });
     return;
-  } else next.add(m.id);
-  void patch({ ...prefs.value, hidden_models: [...next] }, true);
+  }
+  setVisible([m], visible);
 }
 function chooseDefault(id: string) {
   const model = props.models.find((m) => m.id === id);
@@ -250,7 +263,7 @@ async function check(m: ModelCapability) {
         <p>
           {{ settings.harness(service)?.catalog?.next_cursor ? '已加载模型中' : '' }}已显示
           {{ shown }} / {{ models.length }} ·
-          勾选的模型会出现在提问和「自动起标题」的选项里，隐藏不影响「长对话自动总结」。
+          勾选的模型会出现在发送框里。取消勾选不影响自动起标题和长对话自动总结。
         </p>
         <p v-if="paused">远程调用已暂停，但你仍可以调整模型的显示和默认设置。</p>
         <p v-else-if="canVerify">
@@ -259,14 +272,18 @@ async function check(m: ModelCapability) {
           <span v-if="!searchEnabled">你已关闭联网搜索。</span>
         </p>
       </div>
-      <ModelPages v-slot="{ visible }" :harness-id="service">
+      <ModelPages v-slot="{ visible, loadRemaining, pending, loadingAll }" :harness-id="service">
         <ModelGroups
           v-slot="{ model: m }"
           :harness="harnessLabel(service)"
           :models="models.filter((row) => visible(row.id))"
           :hidden="hidden"
+          :protected-uses="protectedUses"
           :group-by="groupBy"
           :checking="checking"
+          :disabled="busy || pending"
+          :load-remaining="loadRemaining"
+          @visibility="setVisible"
         >
           <div
             class="model-row grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1"
@@ -338,7 +355,7 @@ async function check(m: ModelCapability) {
                 type="checkbox"
                 class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
                 :checked="!hidden.has(m.id)"
-                :disabled="busy || !m.available"
+                :disabled="busy || loadingAll || !m.available"
                 :aria-label="'显示 ' + m.label"
                 @change="
                   ($event.target as HTMLInputElement).checked = !hidden.has(m.id);

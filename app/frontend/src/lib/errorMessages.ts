@@ -88,7 +88,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INPUT_TOO_LONG: '内容太长，超过了这个模型的字数上限，请精简问题或换个模型。',
   UNSUPPORTED_EFFORT: '当前模型不支持这个思考强度，请重新选择。',
   HARNESS_UNAVAILABLE: '所选的 Harness 暂不可用，请刷新后重新选择。',
-  MODEL_VISIBILITY_CONFLICT: '这个模型正在被默认模型或自动起标题使用，请先更换后再隐藏。',
+  MODEL_VISIBILITY_CONFLICT: '请先改选或清空默认模型或辅助配置模型，再隐藏这个模型。',
   MODEL_UNAVAILABLE: '所选模型暂不可用，请换一个模型，或改用 Harness 默认模型。',
   LOGOUT_FAILED: '退出 Codex 失败，请重新检测后再试。',
   DSH_MISSING: '未找到可用的 DeepSeek Harness 程序，请安装或手动选择路径。',
