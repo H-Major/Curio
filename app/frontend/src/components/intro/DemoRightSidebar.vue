@@ -267,6 +267,7 @@ function stopCurrentTerminal() {
         <button
           v-for="tab in tabs"
           :key="tab.id"
+          :data-tour-tab="tab.id"
           role="tab"
           type="button"
           :aria-selected="active === tab.id"

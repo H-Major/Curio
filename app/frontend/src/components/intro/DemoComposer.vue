@@ -213,6 +213,7 @@ const optionProps = computed(() => ({
         <p v-else-if="prompt" class="prompt flex-1">{{ prompt }}</p>
         <button
           v-else
+          data-tour="compose"
           class="flex-1 cursor-pointer truncate text-left text-[var(--text-muted)]"
           :class="{ 'text-sm': shortcut }"
           :aria-label="shortcut ?? '填入示例追问'"
@@ -244,6 +245,7 @@ const optionProps = computed(() => ({
           </Button>
           <Button
             v-if="prompt && !recording"
+            data-tour="send"
             size="icon"
             class="size-9 rounded-full"
             aria-label="发送示例问题"

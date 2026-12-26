@@ -62,6 +62,7 @@
     radial-gradient(ellipse 37% 36% at 77% 30%, #3658ca66, transparent);
   --brand-haze: radial-gradient(ellipse 56% 100% at 50% 105%, #25437d66, transparent);
   --brand-header: #151922bf;
+  --brand-author-surface: linear-gradient(145deg, #ffffff12, #ffffff05);
   --brand-header-shadow: 0 8px 28px #0002;
   --brand-hero-copy: #ccd6ec;
   --brand-note: #acadb6;

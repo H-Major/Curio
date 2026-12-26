@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { FileText } from 'lucide-vue-next';
+import { FileText, GitBranchPlus } from 'lucide-vue-next';
+import type { TourSelection } from './previewTour';
 import SourceQuote from '@/components/workspace/SourceQuote.vue';
 import type { BranchNodeSummary } from '@/types/api';
 import DemoAnswerActions from './DemoAnswerActions.vue';
@@ -12,6 +13,7 @@ const props = defineProps<{
   branches: BranchNodeSummary[];
   readonly?: boolean;
   streaming?: boolean;
+  selection?: TourSelection;
   compact: boolean;
   mobile: boolean;
 }>();
@@ -82,7 +84,7 @@ function switchLabel(fromId: string, model: string) {
         </div>
         <p class="question">{{ turn.prompt }}</p>
         <div class="curio-prose" @contextmenu="index === 0 && onContextMenu($event)">
-          <p v-if="thread.node.id === search.id && index === 0">
+          <p v-if="thread.node.id === search.id && index === 0 && !streaming">
             <template v-for="(part, i) in explanation" :key="i">
               <template v-if="typeof part === 'string'">{{ part }}</template>
               <button
@@ -93,18 +95,30 @@ function switchLabel(fromId: string, model: string) {
               >
                 {{ part.quote }}
               </button>
-              <template v-else>{{ part.quote }}</template>
+              <span
+                v-else
+                :data-tour-quote="part.id"
+                class="relative whitespace-nowrap"
+                :class="{ selecting: selection?.id === part.id }"
+                >{{ part.quote
+                }}<span
+                  v-if="selection?.id === part.id && selection.menu"
+                  class="tour-create"
+                  aria-hidden="true"
+                  ><GitBranchPlus :size="15" />新建分支</span
+                ></span
+              >
             </template>
           </p>
           <p v-else :class="{ generating: streaming && index === thread.history.length - 1 }">
             {{ turn.answer }}
           </p>
-          <div v-if="turn.code" class="curio-code-block">
+          <div v-if="turn.code && !streaming" class="curio-code-block">
             <div class="curio-code-header">JavaScript</div>
             <pre><code>{{ turn.code }}</code></pre>
           </div>
         </div>
-        <div v-if="turn.files?.length" class="mt-3 flex flex-wrap gap-2">
+        <div v-if="turn.files?.length && !streaming" class="mt-3 flex flex-wrap gap-2">
           <button
             v-for="file in turn.files"
             :key="file.name + file.version"
@@ -131,6 +145,46 @@ function switchLabel(fromId: string, model: string) {
 </template>
 
 <style scoped>
+.selecting {
+  background: linear-gradient(var(--accent-primary), var(--accent-primary)) left center / 100% 100%
+    no-repeat;
+  color: var(--accent-primary-foreground);
+  animation: select-text 0.48s ease-in-out;
+}
+.tour-create {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  translate: -50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: var(--radius-md);
+  border: 4px solid var(--bg-surface);
+  padding: 0.35rem 0.65rem;
+  background: var(--accent-primary);
+  color: var(--accent-primary-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  box-shadow: var(--shadow-popover);
+  animation: menu-in 0.18s var(--ease-standard);
+}
+.mobile .tour-create {
+  /* Leave space for the popover when the quote wraps to the start of a line. */
+  left: calc(50% + 1rem);
+}
+@keyframes select-text {
+  from {
+    background-size: 0 100%;
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
 .question {
   width: fit-content;
   max-width: 75%;

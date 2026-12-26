@@ -52,7 +52,8 @@ async function toggleMotion() {
   hasManualSession = true;
   if (!target) return;
   await nextTick();
-  if (target === 'delay') workspace.value?.openAccessExample(false);
+  if (target === 'parent') workspace.value?.openParent();
+  else if (target === 'delay') workspace.value?.openAccessExample(false);
   else workspace.value?.openFeature(target);
 }
 function clearTarget() {
@@ -144,7 +145,13 @@ defineExpose({ openAccessExample, openFeature });
               <path d="M76.4 5.5a2.8 2.8 0 0 1 0 5Z" opacity=".6" />
             </svg>
           </div>
-          <DemoWorkspace v-if="touring" ref="tour" :key="restart" :mobile="phone" autoplay />
+          <DemoWorkspace
+            v-if="touring"
+            ref="tour"
+            :key="`${phone}-${restart}`"
+            :mobile="phone"
+            autoplay
+          />
           <KeepAlive :key="revision">
             <DemoWorkspace v-if="!touring" ref="workspace" :mobile="phone" />
           </KeepAlive>

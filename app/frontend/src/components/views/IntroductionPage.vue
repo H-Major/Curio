@@ -5,7 +5,7 @@ import apple from '@/components/intro/apple.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
 import IntroSky from '@/components/intro/IntroSky.vue';
-import avatar from '@/components/intro/author.jpg';
+import IntroAuthor from '@/components/intro/IntroAuthor.vue';
 import AccessPreview from '@/components/intro/AccessPreview.vue';
 import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
@@ -14,7 +14,7 @@ import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { workspacePath } from '@/router';
 import { APP_VERSION } from '@/lib/appVersion';
-import { author, authorProfile, repository } from '@/lib/projectLinks';
+import { repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 
 const demo = inject(experienceKey, null);
@@ -189,23 +189,28 @@ const questions = [
     <main>
       <section class="hero px-4 text-center" aria-labelledby="intro-title">
         <IntroSky />
-        <p class="kicker"><Sparkles :size="14" aria-hidden="true" />开源 AI 工作台</p>
-        <h1 id="intro-title">
-          <span class="wordmark">Curio</span>
-          直接调用主流 Harness
-        </h1>
-        <p class="intro-copy">
-          选中文字开分支，换个 Harness 接着问。<br />
-          在浏览器里编辑文件、跑命令、用语音提问。
-        </p>
-        <DeploymentLink class="action primary" />
-        <p class="invitation">
-          {{
-            demo
-              ? '在自己的电脑上运行 Curio，无需邀请码。'
-              : '本站凭邀请码注册。自行部署无需邀请码。'
-          }}
-        </p>
+        <div class="headline">
+          <div class="title-group">
+            <p class="kicker"><Sparkles :size="14" aria-hidden="true" />开源 AI 工作台</p>
+            <h1 id="intro-title">
+              <span class="wordmark">Curio</span>
+              直接调用主流 Harness
+            </h1>
+          </div>
+          <p class="intro-copy">
+            选中文字开分支，换个 Harness 接着问。<br />
+            在浏览器里编辑文件、跑命令、用语音提问。
+          </p>
+          <DeploymentLink class="action primary" />
+          <p class="invitation">
+            {{
+              demo
+                ? '在自己的电脑上运行 Curio，无需邀请码。'
+                : '本站凭邀请码注册。自行部署无需邀请码。'
+            }}
+          </p>
+          <IntroAuthor class="signature" />
+        </div>
       </section>
 
       <WorkspacePreview ref="preview" />
@@ -301,22 +306,7 @@ const questions = [
     <footer class="text-center">
       <h2 class="section-title">部署自己的 Curio</h2>
       <DeploymentLink class="action primary mt-7">GitHub 部署指南</DeploymentLink>
-      <address class="author">
-        <a
-          :href="authorProfile"
-          target="_blank"
-          rel="noopener noreferrer"
-          :aria-label="`作者 ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
-        >
-          <img :src="avatar" width="52" height="52" loading="lazy" alt="" />
-          <span class="text-lg font-medium">{{ author.name }}</span>
-          <span class="inline-flex items-center gap-1.5 text-[var(--brand-link)]">
-            <Github :size="16" aria-hidden="true" />@{{ author.login }}
-            <ArrowUpRight :size="14" aria-hidden="true" />
-          </span>
-        </a>
-        <p>南京航空航天大学 · 计算机科学与技术学院</p>
-      </address>
+      <IntroAuthor class="mt-16 px-3" />
       <div class="footer-row">
         <span>Curio · AGPL-3.0-only</span>
         <a
@@ -403,6 +393,23 @@ nav a:hover {
   position: relative;
   padding-block: clamp(3rem, 7.6vh, 6.5rem) clamp(2.5rem, 6vh, 4.75rem);
 }
+@media (width >= 960px) {
+  .headline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    place-items: center;
+    width: min(1060px, 92vw);
+    margin: auto;
+  }
+  .headline > :not(.signature) {
+    grid-column: 2;
+  }
+  .signature {
+    grid-area: 1 / 3;
+    justify-self: end;
+    margin-top: 1.5rem;
+  }
+}
 .kicker {
   display: flex;
   align-items: center;
@@ -483,27 +490,6 @@ footer {
   background: var(--brand-haze);
   border-top: 1px solid var(--brand-panel-border);
 }
-.author {
-  margin: 4rem auto 0;
-  padding-inline: 0.75rem;
-  color: var(--brand-hero-copy);
-  font-size: clamp(0.8125rem, 3.7vw, 0.9375rem);
-  font-style: normal;
-}
-.author a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 0.875rem;
-  color: white;
-}
-.author img {
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px var(--brand-panel-border);
-}
-.author a:hover span {
-  color: white;
-}
 .footer-row {
   width: min(1140px, 90%);
   margin: 3rem auto 0;
@@ -519,13 +505,14 @@ footer {
   :global(html:has(#overview)) {
     scroll-behavior: smooth;
   }
-  .hero > :where(.kicker, h1, .intro-copy, .primary, .invitation),
+  .hero :where(.kicker, h1, .signature, .intro-copy, .primary, .invitation),
   .overview :deep(.preview) {
     animation: arrive 0.8s var(--ease-standard) backwards;
   }
   .hero h1 {
     animation-delay: 70ms;
   }
+  .hero .signature,
   .hero .intro-copy {
     animation-delay: 140ms;
   }
@@ -548,7 +535,7 @@ footer {
     padding-inline: 10px;
   }
   .hero {
-    padding-block: clamp(1.5rem, 6svh, 3.25rem) 2.5rem;
+    padding-block: clamp(1rem, 3.4svh, 2rem) 1.5rem;
   }
   .intro-copy {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);

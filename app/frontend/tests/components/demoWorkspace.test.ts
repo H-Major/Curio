@@ -246,9 +246,19 @@ it('预览自动播放时锁住工作区，关闭动画后双端共用手动进�
   const locked = () => !!current().element.closest('[inert]');
   try {
     expect(locked()).toBe(true);
-    const before = current().text();
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(current().text()).not.toBe(before);
+    expect(current().text()).toContain(search.turns[0].prompt);
+    expect(wrapper.find('[aria-label="上级对话面板"]').exists()).toBe(false);
+    expect(wrapper.get('aside').text()).not.toContain(debounce.title);
+    // Advance to the actual selection and first send without pinning the animation duration.
+    let sawSelection = false;
+    for (let i = 0; i < 60 && !current().text().includes(debounce.turns[0].prompt); i++) {
+      await vi.advanceTimersByTimeAsync(250);
+      sawSelection ||= current().text().includes('新建分支');
+    }
+    expect(sawSelection).toBe(true);
+    expect(wrapper.get('[aria-label="上级对话面板"]').text()).toContain(search.turns[0].answer);
+    expect(current().get('blockquote').text()).toBe(debounce.quote);
+    expect(current().text()).toContain(debounce.turns[0].prompt);
     await wrapper.get('button[aria-label="关闭动画"]').trigger('click');
     expect(locked()).toBe(false);
     await current().get('[aria-label="填入示例追问"]').trigger('click');
@@ -258,7 +268,7 @@ it('预览自动播放时锁住工作区，关闭动画后双端共用手动进�
     await wrapper.get('button[aria-label="开启动画"]').trigger('click');
     await wrapper.get('[aria-label="预览设备"] button:last-child').trigger('click');
     expect(locked()).toBe(true);
-    await vi.advanceTimersByTimeAsync(2000);
+    expect(current().text()).toContain(search.turns[0].prompt);
     expect(current().text()).not.toContain(debounce.turns[2].prompt);
     await wrapper.get('button[aria-label="关闭动画"]').trigger('click');
     expect(locked()).toBe(false);
@@ -278,7 +288,9 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     for (const area of ['.hero', '#deploy', 'footer']) {
       expect(normal.get(area + ' a').attributes('href')).toBe(guide);
     }
-    expect(normal.get('footer address a').attributes('href')).toBe('https://github.com/H-Major');
+    for (const area of ['.hero', 'footer']) {
+      expect(normal.get(area + ' address a').attributes('href')).toBe('https://github.com/H-Major');
+    }
     expect(normal.text()).toContain('不止聊天');
     const menu = normal.get('#harnesses figure');
     expect(menu.findAll('li').map((item) => item.text())).toEqual([

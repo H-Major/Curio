@@ -6,6 +6,7 @@ import {
   Folder,
   FolderCode,
   FolderOpen,
+  MousePointer2,
   PanelLeft,
   PanelLeftClose,
   PanelRight,
@@ -40,7 +41,7 @@ import {
 } from './conversation';
 import { demoHarnesses, harnessForModel } from './harnesses';
 import type { IntroFeature } from './FeatureShowcase.vue';
-import { usePreviewTour } from './previewTour';
+import { usePreviewTour, useTourCursor, type TourSelection } from './previewTour';
 
 const props = defineProps<{ mobile: boolean; autoplay?: boolean }>();
 const pinned = ref(true);
@@ -83,7 +84,9 @@ const trees = ref<ExampleTree[]>([
     project: 'default',
     standalone: false,
     root: thread(search, defaultModel, 1),
-    children: [debounce, delay].map((topic) => thread(topic, defaultModel, 2, topic.quote)),
+    children: props.autoplay
+      ? []
+      : [debounce, delay].map((topic) => thread(topic, defaultModel, 2, topic.quote)),
     expanded: true,
   },
   {
@@ -125,7 +128,7 @@ provide('workspaceActions', {
 
 const root = computed(() => conversation.value.root);
 const children = computed(() => conversation.value.children);
-const current = ref(children.value[0]);
+const current = ref(children.value[0] ?? root.value);
 const composing = computed(() => !current.value.history.length);
 const child = computed(() => !!current.value.anchor);
 const path = computed(() => {
@@ -266,16 +269,17 @@ async function openFeature(feature: IntroFeature) {
   await nextTick();
   openRight(feature === 'directory' ? 'git' : feature);
 }
-function tourTarget(): IntroFeature | 'delay' | undefined {
+function tourTarget(): IntroFeature | 'delay' | 'parent' | undefined {
   if (panel.value === 'panorama') return 'panorama';
   if (rightOpen.value && rightTab.value !== 'materials') return rightTab.value;
-  if (treeMode.value) return 'tabs';
+  if (treeMode.value || drawer.value) return 'tabs';
+  if (current.value === root.value) return 'parent';
   if (current.value.node.id === delay.id) return 'delay';
 }
-defineExpose({ openAccessExample, openFeature, tourTarget });
+defineExpose({ openAccessExample, openFeature, tourTarget, openParent: () => select(root.value) });
 
-function branch(quote: string) {
-  select(thread(race, root.value.draft.model, 0, quote, root.value.node.id));
+function branch(quote: string, topic = race) {
+  select(thread(topic, root.value.draft.model, 0, quote, root.value.node.id));
 }
 
 function send(item: ExampleThread) {
@@ -319,6 +323,8 @@ function showSettings() {
 // Only the inert instance runs this sequence. Use fresh threads on each lap so
 // streaming never mutates the shared examples or a visitor's manual progress.
 const stage = ref<HTMLElement>();
+const selection = ref<TourSelection>();
+const { position, pressing, move, click } = useTourCursor(stage, !!props.autoplay);
 const typing = ref('');
 const streaming = ref(false);
 if (props.autoplay) usePreviewTour(stage, tour());
@@ -337,42 +343,79 @@ function* streamAnswer(item: ExampleThread) {
   yield 1500;
 }
 
+function* ask() {
+  yield* click('.pane:not(.parent) [data-tour="compose"]', 600, .75);
+  for (const char of current.value.remaining[0].prompt) {
+    typing.value += char;
+    yield 95;
+  }
+  yield 240;
+  yield* click('.pane:not(.parent) [data-tour="send"]', 480);
+  typing.value = '';
+  send(current.value);
+  yield* streamAnswer(current.value);
+}
+
+function* createBranch(topic: typeof debounce) {
+  const quote = `[data-tour-quote="${topic.id}"]`;
+  yield* move(quote, 760, 0);
+  selection.value = { id: topic.id, menu: false };
+  yield* move(quote, 480, 1);
+  selection.value.menu = true;
+  yield 380;
+  yield* click('.tour-create', 400);
+  selection.value = undefined;
+  branch(topic.quote, topic);
+  yield 560;
+  yield* ask();
+}
+
 function* tour() {
-  const example = trees.value[0];
+  const [example, dev] = trees.value;
   while (true) {
     projectOpen.value.dev = false;
     rightOpen.value = false;
     treeMode.value = false;
-    const first = thread(debounce, defaultModel, 1, debounce.quote);
-    example.children = [first, thread(delay, defaultModel, 2, delay.quote)];
-    select(example.children[0], example);
-    yield* streamAnswer(current.value);
+    example.children = [];
+    select(example.root, example);
+    yield* streamAnswer(example.root);
 
-    const prompt = current.value.remaining[0].prompt;
-    for (const char of prompt) {
-      typing.value += char;
-      yield 110;
+    yield* createBranch(debounce);
+    yield* ask();
+    yield* click('[data-testid="jump-parent-button"]');
+    select(example.root);
+    yield 600;
+    yield* createBranch(delay);
+
+    yield* click('[data-testid="open-panorama-button"]');
+    panel.value = 'panorama';
+    yield 1300;
+    yield* click(`[data-tour-node="${debounce.id}"]`);
+    selectBranch(debounce.id);
+    yield 850;
+
+    if (props.mobile) {
+      yield* click('[data-sidebar-trigger]');
+      openSidebar();
+    } else {
+      yield* click('.workspace-header [role="switch"]');
+      treeMode.value = true;
     }
     yield 550;
-    typing.value = '';
-    send(current.value);
-    yield* streamAnswer(current.value);
-
-    panel.value = 'panorama';
-    yield 2200;
-    selectBranch(delay.id);
-    yield* streamAnswer(current.value);
-
-    treeMode.value = true;
+    yield* click('[data-tour-project="dev"]');
     projectOpen.value.dev = true;
-    drawer.value = props.mobile;
-    yield 1700;
-    void openFeature('files');
-    yield 2600;
-    openRight('terminal');
-    yield 2300;
-    openRight('git');
-    yield 2600;
+    yield 320;
+    yield* click(`[data-tour-thread="${devFix.id}"]`, 430);
+    select(dev.root, dev);
+    yield 750;
+    yield* click('[data-testid="demo-right-sidebar-toggle"]');
+    toggleRight();
+    yield 2000;
+    for (const tab of ['files', 'terminal'] as const) {
+      yield* click(`[data-tour-tab="${tab}"]`, 450);
+      openRight(tab);
+      yield 1850;
+    }
   }
 }
 </script>
@@ -453,6 +496,7 @@ function* tour() {
                 <button
                   class="row min-w-0 flex-1"
                   :class="{ 'font-semibold': !standalone && conversation.project === proj.id }"
+                  :data-tour-project="proj.id"
                   :aria-expanded="projectOpen[proj.id]"
                   @click="projectOpen[proj.id] = !projectOpen[proj.id]"
                 >
@@ -494,6 +538,7 @@ function* tour() {
                       v-else
                       class="row"
                       :class="{ active: entry.item === current }"
+                      :data-tour-thread="entry.item.node.id"
                       :aria-pressed="entry.item === current"
                       @click="select(entry.item, entry.tree)"
                     >
@@ -508,7 +553,11 @@ function* tour() {
                       class="flex items-center rounded-[var(--radius-md)]"
                       :class="{ active: tree.root === current }"
                     >
-                      <button class="row min-w-0 flex-1" @click="select(tree.root, tree)">
+                      <button
+                        class="row min-w-0 flex-1"
+                        :data-tour-thread="tree.root.node.id"
+                        @click="select(tree.root, tree)"
+                      >
                         <span class="w-[18px] shrink-0" aria-hidden="true" />
                         <SidebarTitle>{{ tree.root.node.title }}</SidebarTitle>
                       </button>
@@ -623,6 +672,7 @@ function* tour() {
               :mobile="mobile"
               :readonly="composing"
               :streaming="streaming && item === current"
+              :selection="selection"
               :branches="branches"
               @branch="branch"
               @open-branch="selectBranch"
@@ -728,6 +778,15 @@ function* tour() {
         <DeploymentLink class="row active justify-center" />
       </section>
     </div>
+    <span
+      v-if="autoplay"
+      class="tour-cursor"
+      :class="{ pressing }"
+      :style="position"
+      aria-hidden="true"
+    >
+      <MousePointer2 :size="28" :stroke-width="1.5" class="fill-white stroke-black drop-shadow-md" />
+    </span>
   </div>
 </template>
 
@@ -852,6 +911,37 @@ button:not(:disabled) {
 .mobile :deep(.first-question-heading) {
   font-size: 24px;
   line-height: 32px;
+}
+.tour-cursor {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  translate: -4px -4px;
+  transition-property: left, top;
+  transition-timing-function: ease-in-out;
+}
+.tour-cursor svg {
+  transform-origin: 4px 4px;
+  transition: scale 120ms;
+}
+.tour-cursor.pressing svg {
+  scale: .78;
+}
+.tour-cursor.pressing::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  translate: -50% -50%;
+  border: 2px solid white;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  animation: pointer-press 180ms ease-out;
+}
+@keyframes pointer-press {
+  from { scale: .35; }
+  to { opacity: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .autoplay .pane:not(.parent),

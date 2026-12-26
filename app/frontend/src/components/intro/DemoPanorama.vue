@@ -64,6 +64,7 @@ onMounted(() => dialog.value?.querySelector('button')?.focus({ preventScroll: tr
         <button
           v-for="node in branches"
           :key="node.id"
+          :data-tour-node="node.id"
           class="node"
           :aria-current="currentId === node.id"
           @click="emit('select', node.id)"
