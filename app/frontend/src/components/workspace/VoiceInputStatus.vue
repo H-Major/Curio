@@ -32,8 +32,8 @@ const pad = (n: number) => String(n).padStart(2, '0');
         <span
           v-for="i in 24"
           :key="i"
-          class="max-w-1 flex-1 rounded-full bg-current"
-          :style="{ height: 2 + (levels[i - 1] ?? 0) * 20 + 'px' }"
+          class="h-[22px] max-w-1 flex-1 origin-center rounded-full bg-current transition-transform duration-75 ease-linear motion-reduce:transition-none"
+          :style="{ transform: `scaleY(${(2 + (levels[i - 1] ?? 0) * 20) / 22})` }"
         />
       </div>
       <span class="shrink-0 tabular-nums"

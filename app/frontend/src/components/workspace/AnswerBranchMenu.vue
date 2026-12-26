@@ -38,23 +38,25 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      ref="menu"
-      role="menu"
-      aria-label="回答操作"
-      class="fixed z-[75] w-36 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
-      @keydown.esc.prevent.stop="emit('close', true)"
-      @contextmenu.prevent
-    >
-      <button
-        role="menuitem"
-        type="button"
-        class="flex w-full cursor-pointer items-center gap-2 rounded px-2.5 py-2 hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--accent-primary-soft)] focus-visible:outline-none"
-        @click="emit('create')"
+    <Transition name="curio-popover" appear>
+      <div
+        ref="menu"
+        role="menu"
+        aria-label="回答操作"
+        class="fixed z-[75] w-36 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+        @keydown.esc.prevent.stop="emit('close', true)"
+        @contextmenu.prevent
       >
-        <GitBranchPlus :size="15" :stroke-width="1.75" class="text-[var(--accent-primary)]" />
-        新建分支
-      </button>
-    </div>
+        <button
+          role="menuitem"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-2 transition-colors hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--accent-primary-soft)] focus-visible:outline-none"
+          @click="emit('create')"
+        >
+          <GitBranchPlus :size="15" :stroke-width="1.75" class="text-[var(--accent-primary)]" />
+          新建分支
+        </button>
+      </div>
+    </Transition>
   </Teleport>
 </template>

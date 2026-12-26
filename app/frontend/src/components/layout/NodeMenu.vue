@@ -68,21 +68,21 @@ onMounted(loadSource);
     </div>
     <template v-if="chat">
       <button role="menuitem" data-testid="panorama-ctx-rename" @click="emit('rename', node)">
-        <Pencil :size="15" />重命名
+        <Pencil :size="15" :stroke-width="1.75" />重命名
       </button>
       <template v-if="chat.id !== projects.chatDraftId">
         <button role="menuitem" @click="actions?.moveChat(chat, ARCHIVED_CHATS)">
-          <Archive :size="15" />归档
+          <Archive :size="15" :stroke-width="1.75" />归档
         </button>
         <ChatProjectMenu :chat="chat" />
       </template>
     </template>
     <template v-else>
       <button role="menuitem" data-testid="panorama-ctx-rename" @click="emit('rename', node)">
-        <Pencil :size="14" />{{ root ? '重命名对话' : '重命名分支' }}
+        <Pencil :size="15" :stroke-width="1.75" />{{ root ? '重命名对话' : '重命名分支' }}
       </button>
       <button v-if="root" role="menuitem" @click="actions?.move(node)">
-        <FolderInput :size="14" />移动到项目
+        <FolderInput :size="15" :stroke-width="1.75" />移动到项目
       </button>
       <button
         role="menuitem"
@@ -91,7 +91,7 @@ onMounted(loadSource);
         data-testid="panorama-ctx-delete"
         @click="emit('delete', node)"
       >
-        <Trash2 :size="14" />{{ root ? '删除对话' : '删除分支' }}
+        <Trash2 :size="15" :stroke-width="1.75" />{{ root ? '删除对话' : '删除分支' }}
       </button>
     </template>
   </SidebarMenu>

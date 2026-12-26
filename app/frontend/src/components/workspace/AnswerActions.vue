@@ -253,7 +253,7 @@ const panelProps = {
         <PopoverContent
           v-bind="panelProps"
           :aria-label="page"
-          class="z-50 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+          class="curio-reka-popover z-50 max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] shadow-[var(--shadow-popover)] transition-[width] duration-150 ease-[var(--ease-standard)]"
           :class="page === '更多操作' ? 'w-44 p-1.5' : 'w-80 p-3'"
           @escape-key-down="
             (event) => {
@@ -268,31 +268,31 @@ const panelProps = {
             <template v-if="page === '更多操作'">
               <Button
                 variant="ghost"
-                class="w-full justify-start gap-2 rounded-xl"
+                class="w-full justify-start gap-2 rounded-[var(--radius-md)]"
                 aria-label="详情"
                 @click="navigate('回答详情')"
               >
-                <Info :size="16" aria-hidden="true" />详情
+                <Info :size="16" :stroke-width="1.75" aria-hidden="true" />详情
               </Button>
               <Button
                 v-if="canRegenerate"
                 variant="ghost"
-                class="w-full justify-start gap-2 rounded-xl"
+                class="w-full justify-start gap-2 rounded-[var(--radius-md)]"
                 aria-label="重新回答"
                 :disabled="!!command"
                 @click="navigate('重新回答')"
               >
-                <RefreshCw :size="16" aria-hidden="true" />重新回答
-                <ChevronRight class="ml-auto" :size="15" aria-hidden="true" />
+                <RefreshCw :size="16" :stroke-width="1.75" aria-hidden="true" />重新回答
+                <ChevronRight class="ml-auto" :size="15" :stroke-width="1.75" aria-hidden="true" />
               </Button>
             </template>
             <template v-else>
               <button
                 type="button"
-                class="mb-2 flex items-center gap-1 rounded-md p-1 text-sm font-medium hover:bg-[var(--bg-subtle)]"
+                class="mb-2 flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] p-1 text-sm font-medium transition-colors hover:bg-[var(--bg-subtle)]"
                 @click="navigate('更多操作')"
               >
-                <ChevronLeft :size="16" aria-hidden="true" />
+                <ChevronLeft :size="16" :stroke-width="1.75" aria-hidden="true" />
                 <span class="sr-only">返回更多操作，</span>{{ page }}
               </button>
               <dl

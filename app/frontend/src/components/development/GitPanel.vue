@@ -167,11 +167,16 @@ onActivated(() => {
     <div class="flex shrink-0 flex-wrap items-center gap-1.5">
       <template v-if="repo">
         <button
-          class="mr-auto flex h-8 shrink-0 items-center gap-1 font-medium hover:text-[var(--accent-primary)]"
+          class="mr-auto flex h-8 shrink-0 cursor-pointer items-center gap-1 font-medium transition-colors hover:text-[var(--accent-primary)]"
           :aria-expanded="treesOpen"
           @click="toggleTrees"
         >
-          <ChevronRight :size="15" :class="{ 'rotate-90': treesOpen }" />
+          <ChevronRight
+            :size="15"
+            :stroke-width="1.75"
+            class="transition-transform duration-150 ease-[var(--ease-standard)]"
+            :class="{ 'rotate-90': treesOpen }"
+          />
           工作树<span class="count">{{ repo.worktrees.length }}</span>
         </button>
         <select
@@ -179,7 +184,7 @@ onActivated(() => {
           :disabled="pending"
           aria-label="本地分支"
           :title="branch || '分离的 HEAD'"
-          class="h-8 min-w-0 flex-1 truncate rounded-lg @max-[300px]:order-last @max-[300px]:basis-full max-[500px]:order-last max-[500px]:basis-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[13px] font-medium"
+          class="curio-select h-8 min-w-0 flex-1 truncate @max-[300px]:order-last @max-[300px]:basis-full max-[500px]:order-last max-[500px]:basis-full pl-2.5 text-[13px] font-medium"
         >
           <option v-if="!repo.branch" disabled value="">
             分离的 HEAD · {{ repo.head.slice(0, 7) }}
@@ -199,7 +204,12 @@ onActivated(() => {
           :disabled="pending || !repo.head"
           @click="toggleCreate"
         >
-          <Plus :size="16" :class="{ 'rotate-45': creating }" />
+          <Plus
+            :size="16"
+            :stroke-width="1.75"
+            class="transition-transform duration-150 ease-[var(--ease-standard)]"
+            :class="{ 'rotate-45': creating }"
+          />
         </Button>
       </template>
       <span v-else class="flex-1">工作树</span>
@@ -211,7 +221,7 @@ onActivated(() => {
         aria-label="刷新 Git 状态"
         @click="load()"
       >
-        <PulseDots v-if="pending" /><RefreshCw v-else :size="15" />
+        <PulseDots v-if="pending" /><RefreshCw v-else :size="15" :stroke-width="1.75" />
       </Button>
     </div>
     <ContentSkeleton v-if="pending && !repo" />
@@ -280,12 +290,14 @@ onActivated(() => {
               v-model="name"
               aria-label="新分支名"
               placeholder="新分支名"
+              class="curio-input h-9 w-full px-2.5 text-sm"
               required
             />
             <input
               v-model="path"
               aria-label="新工作树绝对路径"
               placeholder="新工作树绝对路径"
+              class="curio-input h-9 w-full px-2.5 text-sm"
               required
             />
             <p class="text-xs text-[var(--text-secondary)]">从当前提交创建，不含未提交的修改。</p>
@@ -333,7 +345,12 @@ onActivated(() => {
             :aria-expanded="!folded.has(group.scope)"
             @click="toggle(group.scope)"
           >
-            <ChevronRight :size="15" :class="{ 'rotate-90': !folded.has(group.scope) }" />
+            <ChevronRight
+              :size="15"
+              :stroke-width="1.75"
+              class="transition-transform duration-150 ease-[var(--ease-standard)]"
+              :class="{ 'rotate-90': !folded.has(group.scope) }"
+            />
             {{ group.title }}<span class="count">{{ group.rows.length }}</span>
           </button>
           <GitRows
@@ -346,7 +363,7 @@ onActivated(() => {
             :height="34"
           >
             <button
-              class="flex h-[34px] w-full items-center gap-2 rounded-md px-2 text-left hover:bg-[var(--bg-subtle)]"
+              class="flex h-[34px] w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left transition-colors hover:bg-[var(--bg-subtle)]"
               :title="row.original ? row.original + ' → ' + row.path : row.path"
               :aria-label="row.label + ' ' + row.path"
               @click="openFile(row, $event)"
@@ -374,6 +391,8 @@ onActivated(() => {
   width: 100%;
   height: 40px;
   font-weight: 500;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 .heading:hover {
   color: var(--accent-primary);
@@ -400,12 +419,5 @@ onActivated(() => {
 }
 .warning {
   color: var(--status-warning);
-}
-input {
-  width: 100%;
-  border-radius: 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
 }
 </style>

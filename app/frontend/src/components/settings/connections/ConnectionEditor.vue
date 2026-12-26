@@ -290,7 +290,11 @@ async function save() {
       <template v-if="mode === 'auth'">
         <label v-if="methods.length > 1"
           >连接方式
-          <select v-model="selected" :aria-describedby="choice?.notice ? noticeId : undefined">
+          <select
+            v-model="selected"
+            class="curio-select"
+            :aria-describedby="choice?.notice ? noticeId : undefined"
+          >
             <option v-for="m in methods" :key="m.kind" :value="m.kind">{{ m.title }}</option>
           </select>
         </label>
@@ -325,7 +329,7 @@ async function save() {
       </label>
       <label v-if="mode === 'auth' && selected === 'provider'"
         >选择官方服务商
-        <select v-model="provider" required>
+        <select v-model="provider" class="curio-select" required>
           <option disabled value="">选择服务商</option>
           <option v-for="[id, name] in providers" :key="id" :value="id">{{ name }}</option>
         </select>
@@ -333,14 +337,14 @@ async function save() {
       <template v-if="mode === 'auth' && selected === 'custom'">
         <label v-if="customModels"
           >接口格式
-          <select v-model="protocol">
+          <select v-model="protocol" class="curio-select">
             <option value="openai_chat">OpenAI 兼容格式（Chat Completions）</option>
             <option value="anthropic_messages">Anthropic 格式（Messages）</option>
           </select>
         </label>
         <label
           >可选服务地址
-          <select v-model="endpoint" required>
+          <select v-model="endpoint" class="curio-select" required>
             <option disabled value="">请选择服务地址</option>
             <option v-for="e in endpoints" :key="e.id" :value="e.id">{{ e.base_url }}</option>
           </select>
@@ -408,6 +412,7 @@ async function save() {
           <input
             ref="key"
             type="password"
+            class="curio-input"
             :required="selected !== 'custom'"
             autocomplete="off"
             autocapitalize="none"
@@ -442,9 +447,9 @@ input {
   min-width: 0;
   min-height: 44px;
   font-size: 16px;
-  padding: 8px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  padding: 8px 10px;
+}
+select {
+  padding-right: 2rem;
 }
 </style>

@@ -75,7 +75,7 @@ function position(event: Event) {
       v-else-if="last > 10 || levels.some((o) => o.label.length > 16)"
       aria-label="思考强度"
       data-field="effort"
-      class="min-w-0 flex-1 rounded-md p-1 text-sm"
+      class="curio-select h-8 min-w-0 flex-1 pl-2 text-sm"
       :disabled="saving || disabled"
       :value="selected"
       @change="choose(Number(($event.target as HTMLSelectElement).value))"

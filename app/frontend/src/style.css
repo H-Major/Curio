@@ -26,7 +26,9 @@
   --composer-picker-text: var(--text-secondary);
 
   --border-default: #e5e5e5;
+  --border-hover: #cfcfcf;
   --border-strong: #b4b4b4;
+  --switch-thumb: #ffffff;
   --composer-border: #dedede;
   --shadow-composer: 0 2px 6px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 4%);
 
@@ -102,7 +104,9 @@
   --composer-picker-text: color-mix(in srgb, var(--text-primary) 70%, var(--text-secondary));
 
   --border-default: #424242;
+  --border-hover: #575757;
   --border-strong: #676767;
+  --switch-thumb: #e5e5e5;
   --composer-border: transparent;
   --shadow-composer: 0 2px 8px rgb(0 0 0 / 12%);
 
@@ -680,6 +684,83 @@
   }
 }
 
+/* 统一原生下拉框与内联输入框外观，避免系统默认样式破坏深浅色协调感 */
+@layer components {
+  .curio-select {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background-color: var(--bg-surface);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23707070' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 14px 14px;
+    padding-right: 2rem;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  :root.dark .curio-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ababab' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  .curio-select:hover:not(:disabled) {
+    border-color: var(--border-hover);
+  }
+
+  .curio-select:focus-visible,
+  .curio-select:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  }
+
+  .curio-select:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .curio-select option {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  .curio-input {
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard);
+  }
+
+  .curio-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .curio-input:hover:not(:disabled):not([readonly]) {
+    border-color: var(--border-hover);
+  }
+
+  .curio-input:focus-visible,
+  .curio-input:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  }
+
+  .curio-input:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
 /* 临时会话核对与正式输入框共用外观，切换时保持文字和按钮位置。 */
 @layer components {
   .composer-surface {
@@ -1104,7 +1185,16 @@
   }
 
   .composer-options-popover[data-state='closed'] {
-    animation: curio-pop-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    animation: curio-pop-out 150ms var(--ease-standard) forwards;
+    pointer-events: none;
+  }
+
+  .curio-reka-popover[data-state='open'] {
+    animation: curio-popover-open 150ms var(--ease-standard) both;
+  }
+
+  .curio-reka-popover[data-state='closed'] {
+    animation: curio-popover-close 120ms var(--ease-standard) forwards;
     pointer-events: none;
   }
 }
@@ -1112,7 +1202,7 @@
 @keyframes curio-pop-in {
   from {
     opacity: 0;
-    transform: scale(0.12);
+    transform: scale(0.9);
   }
   to {
     opacity: 1;
@@ -1127,7 +1217,29 @@
   }
   to {
     opacity: 0;
-    transform: scale(0.12);
+    transform: scale(0.9);
+  }
+}
+
+@keyframes curio-popover-open {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes curio-popover-close {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
   }
 }
 
@@ -1145,8 +1257,8 @@
 .curio-panorama-enter-active,
 .curio-panorama-leave-active {
   transition:
-    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 180ms var(--ease-standard),
+    transform 180ms var(--ease-standard);
 }
 
 .curio-panorama-enter-from,
@@ -1155,18 +1267,110 @@
   transform: scale(0.98);
 }
 
-/* 划词新建子分支等悬浮控件轻盈弹出过渡 */
-.curio-popover-enter-active,
+/* 划词浮条、菜单与轻卡片统一弹出过渡 */
+.curio-popover-enter-active {
+  transition:
+    opacity 150ms var(--ease-standard),
+    transform 150ms var(--ease-standard);
+}
+
 .curio-popover-leave-active {
   transition:
-    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 120ms var(--ease-standard),
+    transform 120ms var(--ease-standard);
+  pointer-events: none;
 }
 
 .curio-popover-enter-from,
 .curio-popover-leave-to {
   opacity: 0;
-  transform: translateY(4px) scale(0.975);
+  transform: translateY(4px) scale(0.96);
+}
+
+/* 居中弹窗：遮罩淡入 + 主体轻缩放 */
+.curio-modal-enter-active {
+  transition: opacity 160ms var(--ease-standard);
+}
+.curio-modal-leave-active {
+  transition: opacity 140ms var(--ease-standard);
+  pointer-events: none;
+}
+.curio-modal-enter-active .curio-modal-panel {
+  transition:
+    opacity 160ms var(--ease-standard),
+    transform 160ms var(--ease-standard);
+}
+.curio-modal-leave-active .curio-modal-panel {
+  transition:
+    opacity 140ms var(--ease-standard),
+    transform 140ms var(--ease-standard);
+}
+.curio-modal-enter-from,
+.curio-modal-leave-to {
+  opacity: 0;
+}
+.curio-modal-enter-from .curio-modal-panel,
+.curio-modal-leave-to .curio-modal-panel {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+}
+
+/* Tooltip 轻盈淡入 */
+.curio-tooltip-enter-active {
+  transition:
+    opacity 120ms var(--ease-standard),
+    transform 120ms var(--ease-standard);
+}
+.curio-tooltip-leave-active {
+  transition:
+    opacity 90ms var(--ease-standard),
+    transform 90ms var(--ease-standard);
+}
+.curio-tooltip-enter-from,
+.curio-tooltip-leave-to {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+/* Toast 列表滑入淡出 */
+.curio-toast-enter-active {
+  transition:
+    opacity 180ms var(--ease-standard),
+    transform 180ms var(--ease-standard);
+}
+.curio-toast-leave-active {
+  transition:
+    opacity 140ms var(--ease-standard),
+    transform 140ms var(--ease-standard);
+  pointer-events: none;
+}
+.curio-toast-move {
+  transition: transform 180ms var(--ease-standard);
+}
+.curio-toast-enter-from {
+  opacity: 0;
+  transform: translateX(14px) scale(0.97);
+}
+.curio-toast-leave-to {
+  opacity: 0;
+  transform: translateX(10px) scale(0.97);
+}
+
+/* 通用淡入淡出（桌面全屏设置、回底按钮、折叠内容等） */
+.curio-fade-enter-active {
+  transition:
+    opacity 150ms var(--ease-standard),
+    transform 150ms var(--ease-standard);
+}
+.curio-fade-leave-active {
+  transition:
+    opacity 120ms var(--ease-standard),
+    transform 120ms var(--ease-standard);
+}
+.curio-fade-enter-from,
+.curio-fade-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
 }
 
 /* 回答内合法 Markdown 附件引用链接与非法引用降级样式 */

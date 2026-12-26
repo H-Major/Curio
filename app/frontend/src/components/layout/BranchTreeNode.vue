@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronDown, ChevronRight } from 'lucide-vue-next';
+import { ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { CHATS } from '@/engine/catalog';
 import ChildDraftRow from './ChildDraftRow.vue';
@@ -222,13 +222,18 @@ function selectNode() {
       <button
         v-if="hasChildren && !chat"
         type="button"
-        class="inline-flex size-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
+        class="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
         :class="{ 'order-first mr-0.5': depth }"
         :aria-label="expanded ? '折叠下级分支' : '展开下级分支'"
         :aria-expanded="expanded"
         @click.stop="toggleExpand"
       >
-        <component :is="expanded ? ChevronDown : ChevronRight" :size="16" :stroke-width="1.75" />
+        <ChevronRight
+          :size="16"
+          :stroke-width="1.75"
+          class="transition-transform duration-150 ease-[var(--ease-standard)]"
+          :class="{ 'rotate-90': expanded }"
+        />
       </button>
     </BranchRow>
     <button

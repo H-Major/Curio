@@ -381,7 +381,13 @@ defineExpose({ openPicker, escape });
           >
             <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
             <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
-            <ChevronRight v-if="item.expanded !== undefined" :class="{ 'rotate-90': item.expanded }" :size="16" />
+            <ChevronRight
+              v-if="item.expanded !== undefined"
+              class="transition-transform duration-150 ease-[var(--ease-standard)]"
+              :class="{ 'rotate-90': item.expanded }"
+              :size="16"
+              :stroke-width="1.75"
+            />
             <Check v-else-if="item.selected" :size="17" aria-hidden="true" />
           </button>
         </ModelPages>
@@ -414,14 +420,14 @@ defineExpose({ openPicker, escape });
   }
   .subpanel-pop-leave-active {
     transition:
-      transform 150ms cubic-bezier(0.4, 0, 1, 1),
-      opacity 150ms cubic-bezier(0.4, 0, 1, 1);
+      transform 150ms var(--ease-standard),
+      opacity 150ms var(--ease-standard);
     pointer-events: none;
   }
   .subpanel-pop-enter-from,
   .subpanel-pop-leave-to {
     opacity: 0;
-    transform: scale(0.12);
+    transform: scale(0.9);
   }
 }
 .back-list {
@@ -434,8 +440,9 @@ defineExpose({ openPicker, escape });
   min-height: 2.625rem;
   gap: 0.625rem;
   padding: 0.5rem 0.625rem;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-md);
   text-align: left;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 .options button:enabled {
   cursor: pointer;

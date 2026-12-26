@@ -7,7 +7,9 @@ const toasts = useToasts();
 
 <template>
   <Teleport to="body">
-    <div
+    <TransitionGroup
+      name="curio-toast"
+      tag="div"
       aria-live="polite"
       class="curio-toasts pointer-events-none fixed right-4 bottom-4 z-[90] flex max-w-sm flex-col gap-2"
     >
@@ -67,14 +69,14 @@ const toasts = useToasts();
         </div>
         <button
           type="button"
-          class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           aria-label="关闭通知"
           @click="dismissToast(item.id)"
         >
           <X :size="14" :stroke-width="1.75" />
         </button>
       </div>
-    </div>
+    </TransitionGroup>
   </Teleport>
 </template>
 

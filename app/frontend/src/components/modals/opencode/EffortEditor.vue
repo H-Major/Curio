@@ -108,7 +108,7 @@ function restore() {
         autocomplete="off"
         aria-label="新增思考强度"
         placeholder="输入自定义强度名，如 minimal"
-        class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-transparent px-2 py-1"
+        class="curio-input h-7 min-w-0 flex-1 px-2 text-xs"
         :disabled="disabled"
         @keydown.enter.prevent="add"
       />

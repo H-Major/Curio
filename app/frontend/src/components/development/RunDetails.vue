@@ -304,7 +304,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       role="button"
       tabindex="0"
       aria-label="展开完整执行详情"
-      class="mt-1.5 cursor-pointer space-y-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 transition-colors hover:border-[var(--border-hover,var(--border-default))]"
+      class="mt-1.5 cursor-pointer space-y-1 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 transition-colors hover:border-[var(--border-hover)]"
       @click="open = true"
       @keydown.enter.prevent="open = true"
       @keydown.space.prevent="open = true"
@@ -386,11 +386,12 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
     </div>
 
     <!-- L1 结构化详情面板 -->
-    <div
-      v-if="open && snapshot"
-      data-testid="run-details-panel"
-      class="mt-1.5 overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)]"
-    >
+    <Transition name="curio-fade">
+      <div
+        v-if="open && snapshot"
+        data-testid="run-details-panel"
+        class="mt-1.5 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)]"
+      >
       <!-- 顶部轻量元信息条 -->
       <div
         class="flex items-center justify-between gap-2 border-b border-[var(--border-default)]/70 px-3 py-1.5 text-[11px] text-[var(--text-muted)]"
@@ -552,15 +553,17 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
                 >{{ snapshot.thought.length }} 字</span
               >
             </button>
-            <div
-              v-if="thoughtOpen"
-              class="border-t border-[var(--border-default)]/60 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-secondary)]"
-            >
-              <p class="whitespace-pre-wrap break-words">{{ snapshot.thought }}</p>
-              <p v-if="snapshot.thought_truncated" class="mt-1 text-[10px] text-[var(--text-muted)]">
-                思考内容较长，仅保留前段内容
-              </p>
-            </div>
+            <Transition name="curio-fade">
+              <div
+                v-if="thoughtOpen"
+                class="border-t border-[var(--border-default)]/60 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-secondary)]"
+              >
+                <p class="whitespace-pre-wrap break-words">{{ snapshot.thought }}</p>
+                <p v-if="snapshot.thought_truncated" class="mt-1 text-[10px] text-[var(--text-muted)]">
+                  思考内容较长，仅保留前段内容
+                </p>
+              </div>
+            </Transition>
           </div>
 
           <!-- 分组后的结构化步骤时间线 -->
@@ -588,20 +591,22 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
                   <Search :size="13" aria-hidden="true" class="shrink-0 text-[var(--text-muted)]" />
                   <span class="min-w-0 truncate">{{ entry.label }}</span>
                 </button>
-                <div
-                  v-if="openGroups[entry.id]"
-                  class="ml-3 space-y-0.5 border-l border-[var(--border-default)] pl-2 pb-1"
-                >
-                  <RunDetailsStep
-                    v-for="child in entry.steps"
-                    :key="child.id"
-                    :step="child"
-                    :can-jump="canJump"
-                    nested
-                    @open-file="openFileInSidebar"
-                    @open-terminal="openTerminalInSidebar"
-                  />
-                </div>
+                <Transition name="curio-fade">
+                  <div
+                    v-if="openGroups[entry.id]"
+                    class="ml-3 space-y-0.5 border-l border-[var(--border-default)] pl-2 pb-1"
+                  >
+                    <RunDetailsStep
+                      v-for="child in entry.steps"
+                      :key="child.id"
+                      :step="child"
+                      :can-jump="canJump"
+                      nested
+                      @open-file="openFileInSidebar"
+                      @open-terminal="openTerminalInSidebar"
+                    />
+                  </div>
+                </Transition>
               </div>
 
               <!-- 独立高信号步骤行 -->
@@ -623,7 +628,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
               class="flex items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px]"
               :class="{
                 'bg-[var(--status-danger-soft)] text-[var(--status-danger)]': notice.level === 'error',
-                'bg-[var(--status-warning-soft,rgba(245,158,11,0.12))] text-[var(--status-warning)]':
+                'bg-[var(--status-warning-soft)] text-[var(--status-warning)]':
                   notice.level === 'warning',
                 'bg-[var(--bg-surface)] text-[var(--text-secondary)]': notice.level === 'info',
               }"
@@ -690,55 +695,62 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         </div>
       </div>
     </div>
+    </Transition>
 
     <!-- 纯文本回退视图（兼容无 snapshot 的历史/模拟接口） -->
     <pre
-      v-else-if="open && (text || loaded)"
+      v-if="open && !snapshot && (text || loaded)"
       ref="output"
-      class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed"
+      class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-md)] bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed"
       >{{ text || '没有可用的执行记录' }}</pre
     >
 
-    <!-- 就地原生权限 / 补充输入卡片（始终独立常显） -->
+    <!-- 就地原生权限 / 补充输入卡片（与 ApprovalCard 统一视觉语言，始终独立常显） -->
     <div
       v-for="q of questions"
       :key="q.id"
       data-testid="run-details-question"
-      class="my-2 space-y-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
+      class="my-2.5 space-y-2.5 rounded-[var(--radius-xl)] border border-[var(--status-warning)]/45 bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-popover)]"
     >
-      <div class="flex items-start gap-2">
-        <ShieldAlert
+      <div class="flex items-start gap-2.5">
+        <div
           v-if="!q.text"
-          :size="15"
-          aria-hidden="true"
-          class="mt-0.5 shrink-0 text-[var(--status-warning)]"
-        />
-        <p class="min-w-0 flex-1 whitespace-pre-wrap break-words font-medium text-[var(--text-primary)]">
+          class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--status-warning-soft)] text-[var(--status-warning)]"
+        >
+          <ShieldAlert :size="17" :stroke-width="1.75" aria-hidden="true" />
+        </div>
+        <p class="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm font-semibold leading-snug text-[var(--text-primary)]">
           {{ q.title }}
         </p>
       </div>
 
       <div
         v-if="q.command"
-        class="rounded-md bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-[var(--text-primary)]"
+        class="rounded-[var(--radius-sm)] border border-[var(--border-default)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-[var(--text-primary)]"
       >
         <span class="mr-1.5 select-none text-[var(--text-muted)]">$</span>
         <span class="whitespace-pre-wrap break-words">{{ q.command }}</span>
       </div>
 
-      <details v-if="q.detail" class="text-[11px] text-[var(--text-secondary)]">
-        <summary class="cursor-pointer select-none hover:text-[var(--text-primary)]">
+      <details v-if="q.detail" class="group text-[11px] text-[var(--text-secondary)]">
+        <summary class="inline-flex cursor-pointer list-none items-center gap-1 select-none rounded-[var(--radius-sm)] px-1 py-0.5 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            :size="12"
+            :stroke-width="1.75"
+            aria-hidden="true"
+            class="transition-transform duration-150 ease-[var(--ease-standard)] group-open:rotate-90"
+          />
           查看请求参数
         </summary>
         <pre
-          class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg-canvas)] p-2 font-mono text-[11px]"
+          class="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-[var(--border-default)]/70 bg-[var(--bg-canvas)] p-2 font-mono text-[11px]"
           >{{ q.detail }}</pre
         >
       </details>
 
       <p
         v-if="q.warning"
-        class="rounded-md bg-[var(--status-warning-soft,rgba(245,158,11,0.12))] px-2.5 py-1.5 text-[11px] text-[var(--status-warning)]"
+        class="rounded-[var(--radius-sm)] bg-[var(--status-warning-soft)] px-2.5 py-1.5 text-[11px] text-[var(--status-warning)]"
       >
         {{ q.warning }}
       </p>
@@ -750,11 +762,11 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           v-model="answers[q.id]"
           aria-label="回复 Harness"
           placeholder="输入回复内容…"
-          class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-base outline-none focus:border-[var(--accent-primary)] sm:text-xs"
+          class="curio-input h-8 min-w-0 flex-1 px-2.5 py-1 text-base sm:text-xs"
         />
         <Button type="submit" size="sm" :disabled="!!pending">提交</Button>
       </form>
-      <div v-else class="flex flex-wrap gap-2">
+      <div v-else class="flex flex-wrap justify-end gap-2">
         <Button
           v-for="item in q.options"
           :key="item.id"

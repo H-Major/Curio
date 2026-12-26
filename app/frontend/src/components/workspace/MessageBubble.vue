@@ -752,7 +752,7 @@ function handleSelectionCheck() {
       <div
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
-        class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] transition-shadow duration-200 motion-reduce:transition-none"
+        class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
         :class="{ 'ring-2 ring-[var(--accent-primary)]/60': questionFlashing }"
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >

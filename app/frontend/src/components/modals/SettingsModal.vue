@@ -224,7 +224,7 @@ function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
 }
 
 const tabClass = (selected: boolean) => [
-  'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-sm w-full transition-colors [overflow-wrap:anywhere]',
+  'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-sm w-full cursor-pointer transition-colors duration-150 [overflow-wrap:anywhere]',
   selected
     ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)] font-medium'
     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
@@ -460,24 +460,26 @@ async function handleConfirmRestore() {
               :class="{ 'rotate-180': harnessExpanded }"
             />
           </button>
-          <div
-            v-if="item.id === 'harness'"
-            v-show="harnessExpanded"
-            id="harness-settings-tabs"
-            class="ml-5 mt-0.5 flex flex-col gap-0.5"
-          >
-            <button
-              v-for="tab in harnessTabs"
-              :key="tab.id"
-              type="button"
-              :aria-current="currentNav === tab.id ? 'page' : undefined"
-              :class="tabClass(currentNav === tab.id)"
-              @click="chooseCategory(tab.id)"
+          <Transition name="curio-fade">
+            <div
+              v-if="item.id === 'harness'"
+              v-show="harnessExpanded"
+              id="harness-settings-tabs"
+              class="ml-5 mt-0.5 flex flex-col gap-0.5"
             >
-              <HarnessIcon :harness="tab.icon" :size="17" />
-              {{ tab.label }}
-            </button>
-          </div>
+              <button
+                v-for="tab in harnessTabs"
+                :key="tab.id"
+                type="button"
+                :aria-current="currentNav === tab.id ? 'page' : undefined"
+                :class="tabClass(currentNav === tab.id)"
+                @click="chooseCategory(tab.id)"
+              >
+                <HarnessIcon :harness="tab.icon" :size="17" />
+                {{ tab.label }}
+              </button>
+            </div>
+          </Transition>
         </div>
       </nav>
     </template>
@@ -552,10 +554,10 @@ async function handleConfirmRestore() {
                 :title="preset.label"
                 :aria-label="preset.label"
                 :aria-pressed="settingsStore.localPrefs.accentColor === preset.id"
-                class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] ring-1 ring-inset ring-black/15 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
+                class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] ring-1 ring-inset ring-[var(--border-strong)]/45 transition-transform duration-150 ease-[var(--ease-standard)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
                 :class="
                   settingsStore.localPrefs.accentColor === preset.id
-                    ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]'
+                    ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-canvas)]'
                     : 'hover:scale-105'
                 "
                 @click="settingsStore.setAccentColor(preset.id)"
@@ -571,10 +573,10 @@ async function handleConfirmRestore() {
 
               <label
                 title="自定义主题色"
-                class="relative inline-flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full ring-1 ring-inset ring-black/15 transition-transform hover:scale-105 focus-within:ring-2 focus-within:ring-[var(--accent-primary)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg-surface)]"
+                class="relative inline-flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full ring-1 ring-inset ring-[var(--border-strong)]/45 transition-transform duration-150 ease-[var(--ease-standard)] hover:scale-105 focus-within:ring-2 focus-within:ring-[var(--accent-primary)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg-canvas)]"
                 :class="
                   settingsStore.localPrefs.accentColor === 'custom'
-                    ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-surface)]'
+                    ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-canvas)]'
                     : ''
                 "
                 :style="{ backgroundColor: settingsStore.localPrefs.customAccentColor }"
@@ -582,7 +584,7 @@ async function handleConfirmRestore() {
                 <Pipette
                   :size="12"
                   :stroke-width="2"
-                  class="text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.55)]"
+                  class="text-white drop-shadow-xs"
                 />
                 <input
                   type="color"
@@ -653,35 +655,35 @@ async function handleConfirmRestore() {
                   aria-hidden="true"
                 >
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-heading-1)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-heading-1)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="一级标题"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-heading-2)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-heading-2)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="二级标题"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-heading-3)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-heading-3)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="三级标题"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-strong)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-strong)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="加粗强调"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-inline-code-text)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-inline-code-text)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="行内代码"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-blockquote-border)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-blockquote-border)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="引用块"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-marker)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-marker)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="列表标记"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-link)] ring-1 ring-inset ring-black/15"
+                    class="h-3 w-3 rounded-full bg-[var(--md-link)] ring-1 ring-inset ring-[var(--border-strong)]/40"
                     title="链接"
                   />
                   <span

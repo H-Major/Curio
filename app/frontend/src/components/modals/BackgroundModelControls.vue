@@ -140,7 +140,7 @@ async function save(clear = false) {
       <select
         v-model="harness"
         :aria-label="heading + ' Harness'"
-        class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
+        class="curio-select h-9 w-full min-w-0 pl-2.5"
         :disabled="settings.isSavingSettings"
         @change="
           source = '';
@@ -164,7 +164,7 @@ async function save(clear = false) {
         v-model="source"
         :aria-label="heading + '服务商'"
         :disabled="settings.isSavingSettings"
-        class="h-9 w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2"
+        class="curio-select h-9 w-full min-w-0 pl-2.5"
         @change="resetModel"
       >
         <option value="">全部服务商</option>

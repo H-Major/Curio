@@ -754,7 +754,7 @@ onBeforeUnmount(() => {
               ref="searchBoxRef"
               data-testid="panorama-search-box"
               :data-expanded="String(searchExpanded)"
-              class="flex h-8 items-center overflow-hidden border border-[var(--border-default)] bg-[var(--bg-surface)]/94 shadow-[var(--shadow-popover)] backdrop-blur-md transition-[width,padding,border-radius,border-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none focus-within:border-[var(--accent-primary)]"
+              class="flex h-8 items-center overflow-hidden border border-[var(--border-default)] bg-[var(--bg-surface)]/94 shadow-[var(--shadow-popover)] backdrop-blur-md transition-[width,padding,border-radius,border-color] duration-220 ease-[var(--ease-standard)] motion-reduce:transition-none focus-within:border-[var(--accent-primary)]"
               :class="
                 searchExpanded
                   ? 'w-[280px] rounded-[var(--radius-lg)] px-2.5 sm:w-[320px]'
@@ -987,25 +987,29 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 悬停节点详情浮层（完整标题 + 首问与回答预览） -->
-        <PanoramaHoverCard
-          v-if="hoveredNode && hoveredRect && !draggingNode?.moved"
-          :node="hoveredNode"
-          :preview="hoveredPreview"
-          :loading="hoveredLoading"
-          :anchor-rect="hoveredRect"
-        />
+        <Transition name="curio-popover">
+          <PanoramaHoverCard
+            v-if="hoveredNode && hoveredRect && !draggingNode?.moved"
+            :node="hoveredNode"
+            :preview="hoveredPreview"
+            :loading="hoveredLoading"
+            :anchor-rect="hoveredRect"
+          />
+        </Transition>
 
         <!-- 单击选中节点轻量预览卡片（来源引文 + 最近问答 + 进入对话） -->
-        <PanoramaPreviewCard
-          v-if="selectedNode"
-          :node="selectedNode"
-          :ancestor-path="selectedAncestorPath"
-          :preview="selectedPreview"
-          :loading="selectedLoading"
-          :is-current-branch="selectedNode.id === activeBranchId"
-          @enter="enterBranch"
-          @close="selectedBranchId = null"
-        />
+        <Transition name="curio-popover">
+          <PanoramaPreviewCard
+            v-if="selectedNode"
+            :node="selectedNode"
+            :ancestor-path="selectedAncestorPath"
+            :preview="selectedPreview"
+            :loading="selectedLoading"
+            :is-current-branch="selectedNode.id === activeBranchId"
+            @enter="enterBranch"
+            @close="selectedBranchId = null"
+          />
+        </Transition>
 
         <!-- 底部居中悬浮控制条 -->
         <div

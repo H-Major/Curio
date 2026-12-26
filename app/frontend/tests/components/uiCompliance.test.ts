@@ -544,7 +544,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     }
   });
 
-  it('Tooltip teleports to body with fixed high-z positioning so sidebar overflow cannot clip it', async () => {
+  it('Tooltip teleports to body with fixed high-z positioning and hover delay so sidebar overflow cannot clip it', async () => {
+    vi.useFakeTimers();
     const host = document.createElement('div');
     document.body.appendChild(host);
 
@@ -559,38 +560,53 @@ describe('sidebar minimum width and floating tooltip', () => {
       },
     });
 
-    const trigger = wrapper.element as HTMLElement;
-    trigger.getBoundingClientRect = () =>
-      ({
-        left: 24,
-        right: 210,
-        top: 120,
-        bottom: 140,
-        width: 186,
-        height: 20,
-        x: 24,
-        y: 120,
-        toJSON: () => ({}),
-      }) as DOMRect;
+    try {
+      const trigger = wrapper.element as HTMLElement;
+      trigger.getBoundingClientRect = () =>
+        ({
+          left: 24,
+          right: 210,
+          top: 120,
+          bottom: 140,
+          width: 186,
+          height: 20,
+          x: 24,
+          y: 120,
+          toJSON: () => ({}),
+        }) as DOMRect;
 
-    await wrapper.trigger('mouseenter');
-    await flushPromises();
+      // 鼠标刚移入时不瞬闪，满悬停延迟后才挂载至 body
+      await wrapper.trigger('mouseenter');
+      await flushPromises();
+      expect(document.body.querySelector('[data-testid="floating-tooltip"]')).toBeNull();
 
-    // 浮层挂载于 body 下而非组件内部 DOM，不受父容器 overflow 裁剪
-    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
-    const floating = document.body.querySelector('[data-testid="floating-tooltip"]') as HTMLElement | null;
-    expect(floating).not.toBeNull();
-    expect(floating?.textContent?.trim()).toBe('这是一个完整分支标题悬浮提示内容');
-    expect(floating?.className).toContain('fixed');
-    expect(floating?.className).toContain('z-[60]');
-    expect(floating?.style.left).toBe('218px');
+      vi.advanceTimersByTime(260);
+      await flushPromises();
 
-    await wrapper.trigger('mouseleave');
-    await flushPromises();
-    expect(document.body.querySelector('[data-testid="floating-tooltip"]')).toBeNull();
+      // 浮层挂载于 body 下而非组件内部 DOM，不受父容器 overflow 裁剪
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      const floating = document.body.querySelector('[data-testid="floating-tooltip"]') as HTMLElement | null;
+      expect(floating).not.toBeNull();
+      expect(floating?.textContent?.trim()).toBe('这是一个完整分支标题悬浮提示内容');
+      expect(floating?.className).toContain('fixed');
+      expect(floating?.className).toContain('z-[60]');
+      expect(floating?.style.left).toBe('218px');
 
-    wrapper.unmount();
-    host.remove();
+      await wrapper.trigger('mouseleave');
+      await flushPromises();
+      expect(document.body.querySelector('[data-testid="floating-tooltip"]')).toBeNull();
+
+      // 键盘聚焦立即显示，不等待悬停延迟
+      await wrapper.trigger('focusin');
+      await flushPromises();
+      expect(document.body.querySelector('[data-testid="floating-tooltip"]')).not.toBeNull();
+      await wrapper.trigger('focusout');
+      await flushPromises();
+    } finally {
+      wrapper.unmount();
+      host.remove();
+      vi.useRealTimers();
+    }
   });
 
   it('keeps one text area and hides missing context when tools open', async ({ onTestFinished }) => {

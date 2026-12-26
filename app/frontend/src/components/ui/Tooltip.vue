@@ -5,6 +5,7 @@ import { clamp, cn } from '@/lib/utils';
 interface Props {
   text: string;
   position?: 'top' | 'bottom' | 'right' | 'left';
+  delay?: number;
   disabled?: boolean;
   class?: string;
   contentClass?: string;
@@ -12,6 +13,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   position: 'top',
+  delay: 260,
   disabled: false,
   class: '',
   contentClass: '',
@@ -26,6 +28,7 @@ const triggerRef = ref<HTMLElement | null>(null);
 const tooltipRef = ref<HTMLElement | null>(null);
 const coords = ref<{ left: number; top: number }>({ left: 0, top: 0 });
 const positioned = ref(false);
+let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 
 function updatePosition() {
   const trigger = triggerRef.value;
@@ -105,7 +108,15 @@ function detachListeners() {
   window.removeEventListener('resize', onViewportChange);
 }
 
+function clearHoverTimer() {
+  if (hoverTimer !== null) {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+  }
+}
+
 async function show() {
+  clearHoverTimer();
   if (props.disabled || !props.text) return;
   visible.value = true;
   positioned.value = false;
@@ -115,13 +126,28 @@ async function show() {
   updatePosition();
 }
 
+function scheduleShow() {
+  if (props.disabled || !props.text) return;
+  if (props.delay <= 0) {
+    void show();
+    return;
+  }
+  clearHoverTimer();
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null;
+    void show();
+  }, props.delay);
+}
+
 function hide() {
+  clearHoverTimer();
   visible.value = false;
   positioned.value = false;
   detachListeners();
 }
 
 onBeforeUnmount(() => {
+  clearHoverTimer();
   detachListeners();
 });
 </script>
@@ -130,28 +156,30 @@ onBeforeUnmount(() => {
   <span
     ref="triggerRef"
     :class="cn('relative inline-flex max-w-full', props.class)"
-    @mouseenter="show"
+    @mouseenter="scheduleShow"
     @mouseleave="hide"
     @focusin="show"
     @focusout="hide"
   >
     <slot />
     <Teleport to="body">
-      <span
-        v-if="visible && !disabled && text"
-        ref="tooltipRef"
-        :class="cn('text-xs', props.contentClass)"
-        role="tooltip"
-        data-testid="floating-tooltip"
-        :style="{
-          left: `${coords.left}px`,
-          top: `${coords.top}px`,
-          visibility: positioned ? 'visible' : 'hidden',
-        }"
-        class="pointer-events-none fixed z-[60] max-w-[320px] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 leading-snug text-[var(--text-primary)] shadow-[var(--shadow-popover)] whitespace-normal break-words"
-      >
-        {{ text }}
-      </span>
+      <Transition name="curio-tooltip">
+        <span
+          v-if="visible && !disabled && text"
+          ref="tooltipRef"
+          :class="cn('text-xs', props.contentClass)"
+          role="tooltip"
+          data-testid="floating-tooltip"
+          :style="{
+            left: `${coords.left}px`,
+            top: `${coords.top}px`,
+            visibility: positioned ? 'visible' : 'hidden',
+          }"
+          class="pointer-events-none fixed z-[60] max-w-[320px] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 leading-snug text-[var(--text-primary)] shadow-[var(--shadow-popover)] whitespace-normal break-words"
+        >
+          {{ text }}
+        </span>
+      </Transition>
     </Teleport>
   </span>
 </template>

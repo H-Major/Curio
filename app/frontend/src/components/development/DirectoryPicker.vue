@@ -89,17 +89,17 @@ onMounted(() => load(path.value));
       <button
         type="button"
         title="上一级"
-        class="p-1.5"
+        class="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-45"
         :disabled="locked || !selected"
         @click="selected && load(selected.parent)"
       >
-        <ArrowUp :size="17" />
+        <ArrowUp :size="17" :stroke-width="1.75" />
       </button>
       <input
         v-model="path"
         aria-label="部署机绝对路径"
         placeholder="输入绝对路径"
-        class="w-0 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 font-mono text-base sm:text-sm"
+        class="curio-input h-9 w-0 flex-1 px-2.5 font-mono text-base sm:text-sm"
         :disabled="locked"
         @input="reset"
       />
@@ -108,29 +108,29 @@ onMounted(() => load(path.value));
         title="打开目录"
         aria-label="打开目录"
         :disabled="locked"
-        class="grid size-8 place-items-center"
+        class="grid size-8 cursor-pointer place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-45"
       >
         <PulseDots v-if="reading" class="text-[var(--accent-primary)]" />
-        <ArrowRight v-else :size="17" />
+        <ArrowRight v-else :size="17" :stroke-width="1.75" />
       </button>
       <button
         type="button"
         title="新建文件夹"
         :disabled="!valid || locked || reading"
-        class="p-1.5"
+        class="inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-45"
         @click="folder = folder === undefined ? '' : undefined"
       >
-        <FolderPlus :size="18" />
+        <FolderPlus :size="18" :stroke-width="1.75" />
       </button>
     </form>
-    <form v-if="folder !== undefined" class="mt-3 flex gap-2" @submit.prevent="mkdir">
+    <form v-if="folder !== undefined" class="mt-3 flex items-center gap-2" @submit.prevent="mkdir">
       <input
         v-model="folder"
         :disabled="locked"
         autofocus
         aria-label="文件夹名称"
         placeholder="文件夹名称"
-        class="min-w-0 flex-1 bg-transparent"
+        class="curio-input h-8 min-w-0 flex-1 px-2.5 text-sm"
         @input="reset"
       />
       <Button size="sm" :disabled="locked || reading || !folder || !valid" type="submit">
@@ -161,10 +161,10 @@ onMounted(() => load(path.value));
         v-for="item in selected?.entries"
         :key="item.name"
         :disabled="locked"
-        class="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]"
+        class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]"
         @click="selected && load((selected.path === '/' ? '' : selected.path) + '/' + item.name)"
       >
-        <Folder :size="17" class="shrink-0 text-[var(--text-secondary)]" /><span
+        <Folder :size="17" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" /><span
           class="break-all"
           >{{ item.name }}</span
         >

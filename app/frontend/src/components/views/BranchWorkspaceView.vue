@@ -626,11 +626,11 @@ onBeforeUnmount(() => {
               aria-orientation="vertical"
               aria-label="调整左右两栏宽度"
               data-testid="dual-split-handle"
-              class="relative w-1 shrink-0 cursor-col-resize border-r border-[var(--border-default)] transition-colors"
+              class="relative -mx-[3px] z-10 w-1.5 shrink-0 cursor-col-resize after:pointer-events-none after:absolute after:inset-y-0 after:left-1/2 after:-translate-x-1/2 after:transition-[width,background-color] after:duration-150"
               :class="
                 isResizingSplit
-                  ? 'bg-[var(--accent-primary)]/40'
-                  : 'hover:bg-[var(--accent-primary)]/25'
+                  ? 'after:w-[2px] after:bg-[var(--accent-primary)]'
+                  : 'after:w-px after:bg-[var(--border-default)] hover:after:w-[2px] hover:after:bg-[var(--accent-primary)]/70'
               "
               @mousedown="startResizeSplit"
             />

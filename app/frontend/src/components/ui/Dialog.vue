@@ -93,62 +93,64 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      ref="layer"
-      tabindex="-1"
-      class="fixed inset-0 z-[80] flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="title || '对话框'"
-    >
+    <Transition name="curio-modal">
       <div
-        class="fixed inset-0 bg-[var(--overlay-backdrop)] transition-opacity duration-150"
-        @click="requestClose"
-      />
-      <div
-        :class="
-          cn(
-            'relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]',
-            maxWidthClass,
-            props.class,
-          )
-        "
+        v-if="open"
+        ref="layer"
+        tabindex="-1"
+        class="fixed inset-0 z-[80] flex items-center justify-center p-4"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="title || '对话框'"
       >
         <div
-          v-if="title || $slots.header"
-          class="flex items-start justify-between gap-3 border-b border-[var(--border-default)] px-5 py-4"
-        >
-          <slot name="header">
-            <div class="min-w-0">
-              <h2 class="text-base font-semibold text-[var(--text-primary)]">{{ title }}</h2>
-              <p v-if="description" class="mt-0.5 text-xs text-[var(--text-secondary)]">
-                {{ description }}
-              </p>
-            </div>
-          </slot>
-          <button
-            v-if="!preventClose"
-            type="button"
-            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            aria-label="关闭弹窗"
-            @click="requestClose"
-          >
-            <X :size="16" :stroke-width="1.75" />
-          </button>
-        </div>
-
-        <div :class="cn('flex-1 overflow-y-auto px-5 py-4', bodyClass)">
-          <slot />
-        </div>
-
+          class="fixed inset-0 bg-[var(--overlay-backdrop)]"
+          @click="requestClose"
+        />
         <div
-          v-if="$slots.footer"
-          class="flex items-center justify-end gap-2 border-t border-[var(--border-default)] bg-[var(--bg-canvas)]/50 px-5 py-3"
+          :class="
+            cn(
+              'curio-modal-panel relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]',
+              maxWidthClass,
+              props.class,
+            )
+          "
         >
-          <slot name="footer" />
+          <div
+            v-if="title || $slots.header"
+            class="flex items-start justify-between gap-3 border-b border-[var(--border-default)] px-5 py-4"
+          >
+            <slot name="header">
+              <div class="min-w-0">
+                <h2 class="text-base font-semibold text-[var(--text-primary)]">{{ title }}</h2>
+                <p v-if="description" class="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  {{ description }}
+                </p>
+              </div>
+            </slot>
+            <button
+              v-if="!preventClose"
+              type="button"
+              class="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              aria-label="关闭弹窗"
+              @click="requestClose"
+            >
+              <X :size="16" :stroke-width="1.75" />
+            </button>
+          </div>
+
+          <div :class="cn('flex-1 overflow-y-auto px-5 py-4', bodyClass)">
+            <slot />
+          </div>
+
+          <div
+            v-if="$slots.footer"
+            class="flex items-center justify-end gap-2 border-t border-[var(--border-default)] bg-[var(--bg-canvas)]/50 px-5 py-3"
+          >
+            <slot name="footer" />
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>

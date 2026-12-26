@@ -16,7 +16,7 @@ withDefaults(
 );
 const emit = defineEmits<{ attach: []; 'open-materials': [] }>();
 const actionClass =
-  'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
+  'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 transition-colors enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
 function attach() {
   open.value = false;
@@ -39,7 +39,7 @@ function openMaterials() {
         :disabled="triggerDisabled"
         :aria-label="label ?? '文件与用量'"
         :title="label ?? '文件与用量'"
-        class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
+        class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] transition-colors enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
       </button>

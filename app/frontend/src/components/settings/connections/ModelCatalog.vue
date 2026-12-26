@@ -357,7 +357,7 @@ async function check(m: ModelCapability) {
               v-model="effort"
               aria-label="默认思考强度"
               :disabled="busy"
-              class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5"
+              class="curio-select h-8 max-w-full pl-2.5 text-xs"
             >
               <option :value="null">模型默认</option>
               <option v-for="o in sortEfforts(m.efforts)" :key="o.value" :value="o.value">

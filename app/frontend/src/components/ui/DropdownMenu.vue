@@ -73,19 +73,21 @@ defineExpose({ open, close, toggle });
     <div class="w-full min-w-0" @click="toggle">
       <slot name="trigger" :open="open" />
     </div>
-    <div
-      v-if="open"
-      role="menu"
-      :class="
-        cn(
-          'absolute z-50 min-w-[168px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]',
-          align === 'right' ? 'right-0' : 'left-0',
-          side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
-          props.class,
-        )
-      "
-    >
-      <slot :close="close" />
-    </div>
+    <Transition name="curio-popover">
+      <div
+        v-if="open"
+        role="menu"
+        :class="
+          cn(
+            'absolute z-50 min-w-[168px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]',
+            align === 'right' ? 'right-0' : 'left-0',
+            side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
+            props.class,
+          )
+        "
+      >
+        <slot :close="close" />
+      </div>
+    </Transition>
   </div>
 </template>

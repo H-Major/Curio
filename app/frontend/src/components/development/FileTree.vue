@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { Folder, FolderOpen, FileCode, ChevronDown, ChevronRight } from 'lucide-vue-next';
+import { Folder, FolderOpen, FileCode, ChevronRight } from 'lucide-vue-next';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { useLatestRead } from '@/composables/useLatestRead';
@@ -71,7 +71,7 @@ function select(name: string, folder: boolean) {
     <li v-for="{ name, folder } in page?.entries" :key="name">
       <button
         type="button"
-        class="flex w-full items-center gap-1.5 rounded-md px-1 py-1.5 text-left hover:bg-[var(--bg-subtle)]"
+        class="flex w-full cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] px-1 py-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]"
         :title="statusOf(name, folder) ? `${name} · ${statusOf(name, folder)!.label}` : name"
         :aria-label="
           statusOf(name, folder) ? `${name}，${statusOf(name, folder)!.label}` : undefined
@@ -86,16 +86,17 @@ function select(name: string, folder: boolean) {
         ]"
         @click="select(name, folder)"
       >
-        <component
-          :is="expanded.has(name) ? ChevronDown : ChevronRight"
-          class="shrink-0"
-          :class="{ invisible: !folder }"
+        <ChevronRight
+          class="shrink-0 transition-transform duration-150 ease-[var(--ease-standard)]"
+          :class="{ invisible: !folder, 'rotate-90': expanded.has(name) }"
           :size="12"
+          :stroke-width="1.75"
         />
         <component
           :is="folder ? (expanded.has(name) ? FolderOpen : Folder) : FileCode"
           class="shrink-0"
           :size="15"
+          :stroke-width="1.75"
         />
         <span
           class="min-w-0 flex-1 truncate"

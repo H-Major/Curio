@@ -91,8 +91,8 @@ function move(event: KeyboardEvent) {
       mobile
         ? 'rounded-none border-0 bg-[var(--bg-sidebar)] shadow-none'
         : inline
-          ? 'right-sidebar-inline rounded-none border-l-0 bg-[var(--bg-sidebar)]/65'
-          : ''
+          ? 'right-sidebar-inline rounded-none border-l-0 bg-[var(--bg-sidebar)]'
+          : 'bg-[var(--bg-sidebar)]'
     "
     @close="close"
     @after-leave="afterLeave"
@@ -137,7 +137,7 @@ function move(event: KeyboardEvent) {
             :aria-selected="tab.id === active"
             :aria-controls="id + 'panel'"
             :tabindex="tab.id === active ? 0 : -1"
-            class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
+            class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
             :class="[
               mobile ? 'h-9 text-sm @min-[230px]:px-2' : 'h-8 text-xs @min-[210px]:px-2',
               { '@max-[318px]:grow': mobileTabs },
@@ -147,6 +147,7 @@ function move(event: KeyboardEvent) {
             <component
               :is="tab.icon"
               :size="15"
+              :stroke-width="1.75"
               aria-hidden="true"
               :class="{ '@max-[318px]:hidden': tabs.length === 4 || mobileTabs }"
             />

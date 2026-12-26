@@ -21,7 +21,7 @@ const settings = useSettingsStore();
         :aria-label="`选择 Harness，当前为 ${harnessLabel(modelValue)}`"
         :aria-expanded="open"
         aria-haspopup="menu"
-        class="flex h-7 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+        class="flex h-7 cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50"
       >
         <HarnessIcon v-if="modelValue" :harness="harnessIconKey(modelValue)" :size="16" />
         {{ harnessLabel(modelValue) }}

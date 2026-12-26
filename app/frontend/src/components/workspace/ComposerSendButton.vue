@@ -9,7 +9,7 @@ defineProps<{ busy: boolean; disabled: boolean }>();
 <template>
   <Button
     size="icon"
-    class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+    class="size-9 rounded-full"
     data-testid="composer-send-button"
     :disabled="disabled"
     :aria-busy="busy"

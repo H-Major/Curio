@@ -87,7 +87,7 @@ onScopeDispose(() => {
     "
     v-model="keyword"
     type="search"
-    class="w-full min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1.5 text-sm"
+    class="curio-input h-8 w-full min-w-0 px-2.5 text-sm"
     aria-label="搜索模型"
     placeholder="搜索模型名称或 ID"
     autocomplete="off"

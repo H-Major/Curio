@@ -210,10 +210,11 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       </div>
     </div>
 
-    <div
-      v-if="expanded && hasDetail"
-      class="space-y-2 border-t border-[var(--border-default)]/60 px-2.5 py-2"
-    >
+    <Transition name="curio-fade">
+      <div
+        v-if="expanded && hasDetail"
+        class="space-y-2 border-t border-[var(--border-default)]/60 px-2.5 py-2"
+      >
       <!-- 命令原文 + 复制 -->
       <div
         v-if="step.command"
@@ -301,6 +302,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           {{ step.kind === 'execute' ? '输出较长，仅保留末尾部分' : '内容较长，仅显示开头预览' }}
         </p>
       </div>
-    </div>
+      </div>
+    </Transition>
   </div>
 </template>

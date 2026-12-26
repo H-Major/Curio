@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
-import { computed } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { MessageSquare } from 'lucide-vue-next';
 import Badge from '@/components/ui/Badge.vue';
 import { formatExcerpt } from '@/lib/branchPreview';
@@ -15,8 +15,17 @@ const props = defineProps<{
 }>();
 
 const CARD_WIDTH = 312;
-const CARD_ESTIMATED_HEIGHT = 210;
 const PADDING = 12;
+const cardRef = ref<HTMLElement | null>(null);
+const measuredHeight = ref(180);
+
+function measure() {
+  const height = cardRef.value?.getBoundingClientRect().height;
+  if (height && height > 0) measuredHeight.value = height;
+}
+
+onMounted(() => void nextTick(measure));
+watch(() => [props.node.id, props.preview, props.loading], () => void nextTick(measure));
 
 const cardStyle = computed(() => {
   if (typeof window === 'undefined') {
@@ -31,7 +40,7 @@ const cardStyle = computed(() => {
   const top = clamp(
     props.anchorRect.top - 8,
     PADDING,
-    Math.max(PADDING, vh - CARD_ESTIMATED_HEIGHT - PADDING),
+    Math.max(PADDING, vh - measuredHeight.value - PADDING),
   );
   return {
     left: `${Math.round(left)}px`,
@@ -59,6 +68,7 @@ const turnStatus = computed(() => statusMeta(firstTurn.value?.visible_status));
 
 <template>
   <div
+    ref="cardRef"
     data-testid="panorama-hover-card"
     role="tooltip"
     :style="cardStyle"

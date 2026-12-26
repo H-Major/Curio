@@ -139,7 +139,7 @@ function revoke(item: Endpoint) {
             v-model="harness"
             aria-label="所属 Harness"
             :disabled="actions.busy"
-            class="max-w-full rounded-md border bg-[var(--bg-surface)] px-2"
+            class="curio-select h-9 max-w-full pl-2.5 text-sm"
           >
             <option disabled value="">选择 Harness</option>
             <option v-for="h in targets" :key="h.harness_id" :value="h.harness_id">

@@ -3,7 +3,7 @@ import type { BranchNodeSummary } from '@/types/api';
 export type LayerTransitionDirection = 'deeper' | 'shallower' | 'none';
 
 export const LAYER_TRANSITION_DURATION_MS = 240;
-export const LAYER_TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+export const LAYER_TRANSITION_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 
 /**
  * 依据同树内新旧节点的层级深度判定推挤方向：

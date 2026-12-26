@@ -47,7 +47,7 @@ function onInput(event: Event) {
     :step="step"
     :class="
       cn(
-        'flex h-9 w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors duration-150 focus:border-[var(--accent-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+        'curio-input flex h-9 w-full px-3 py-1.5 text-sm',
         props.class,
       )
     "

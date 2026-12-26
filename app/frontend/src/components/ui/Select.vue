@@ -40,7 +40,7 @@ function onChange(event: Event) {
     :aria-label="ariaLabel"
     :class="
       cn(
-        'h-8 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-primary)] transition-colors duration-150 focus:border-[var(--accent-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+        'curio-select h-8 px-2.5 py-1 text-xs',
         props.class,
       )
     "

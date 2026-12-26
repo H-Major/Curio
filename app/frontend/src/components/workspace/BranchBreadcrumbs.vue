@@ -194,67 +194,69 @@ onBeforeUnmount(keepOpen);
       >
     </template>
 
-    <div
-      v-if="menu"
-      ref="panel"
-      role="menu"
-      :aria-label="parent ? parent.title + ' 的下级分支' : '上级对话'"
-      :data-testid="parent ? 'child-branches-popover' : 'ancestor-popover'"
-      class="absolute top-full z-30 mt-1.5 flex max-h-[min(20rem,calc(100dvh-var(--workspace-overlay-top)))] w-60 max-w-[calc(100vw-56px)] flex-col rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)] before:absolute before:inset-x-0 before:bottom-full before:h-1.5"
-      @mouseenter="keepOpen"
-      @mouseleave="scheduleClose"
-      @focusin="keepOpen"
-      @keydown.down.prevent="moveFocus($event, 1)"
-      @keydown.up.prevent="moveFocus($event, -1)"
-    >
-      <div class="flex shrink-0 items-center gap-2 px-2 py-1 text-[13px] text-[var(--text-secondary)]">
-        <span class="min-w-0 flex-1 truncate" :title="parent?.title">
-          {{ parent?.title ?? '上级对话' }}
-        </span>
-        <span v-if="parent" class="shrink-0">下级分支 · {{ items.length }}</span>
-      </div>
+    <Transition name="curio-popover">
       <div
-        v-if="!items.length"
-        data-testid="child-branches-empty"
-        class="px-2 py-2 text-[var(--text-secondary)]"
+        v-if="menu"
+        ref="panel"
+        role="menu"
+        :aria-label="parent ? parent.title + ' 的下级分支' : '上级对话'"
+        :data-testid="parent ? 'child-branches-popover' : 'ancestor-popover'"
+        class="absolute top-full z-30 mt-1.5 flex max-h-[min(20rem,calc(100dvh-var(--workspace-overlay-top)))] w-60 max-w-[calc(100vw-56px)] flex-col rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)] before:absolute before:inset-x-0 before:bottom-full before:h-1.5"
+        @mouseenter="keepOpen"
+        @mouseleave="scheduleClose"
+        @focusin="keepOpen"
+        @keydown.down.prevent="moveFocus($event, 1)"
+        @keydown.up.prevent="moveFocus($event, -1)"
       >
-        暂无下级分支
-      </div>
-      <div v-else :key="menu.parentId ?? 'ancestors'" class="min-h-0 overflow-y-auto overscroll-contain">
-        <button
-          v-for="node in items"
-          :key="node.id"
-          type="button"
-          role="menuitem"
-          :data-testid="parent ? 'child-branch-item-' + node.id : 'ancestor-item-' + node.id"
-          :title="node.title"
-          :aria-current="node.id === currentId ? 'page' : undefined"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] focus-visible:-outline-offset-2"
-          :class="node.id === currentId && 'bg-[var(--bg-subtle)] font-semibold'"
-          @click="select(node.id)"
+        <div class="flex shrink-0 items-center gap-2 px-2 py-1 text-[13px] text-[var(--text-secondary)]">
+          <span class="min-w-0 flex-1 truncate" :title="parent?.title">
+            {{ parent?.title ?? '上级对话' }}
+          </span>
+          <span v-if="parent" class="shrink-0">下级分支 · {{ items.length }}</span>
+        </div>
+        <div
+          v-if="!items.length"
+          data-testid="child-branches-empty"
+          class="px-2 py-2 text-[var(--text-secondary)]"
         >
-          <GitBranch v-if="parent" :size="15" :stroke-width="1.75" class="shrink-0 opacity-65" />
-          <span v-else class="shrink-0 text-[13px] text-[var(--text-muted)]"
-            >第 {{ node.depth + 1 }} 层</span
+          暂无下级分支
+        </div>
+        <div v-else :key="menu.parentId ?? 'ancestors'" class="min-h-0 overflow-y-auto overscroll-contain">
+          <button
+            v-for="node in items"
+            :key="node.id"
+            type="button"
+            role="menuitem"
+            :data-testid="parent ? 'child-branch-item-' + node.id : 'ancestor-item-' + node.id"
+            :title="node.title"
+            :aria-current="node.id === currentId ? 'page' : undefined"
+            class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] focus-visible:-outline-offset-2"
+            :class="node.id === currentId && 'bg-[var(--bg-subtle)] font-semibold'"
+            @click="select(node.id)"
           >
-          <span class="min-w-0 flex-1 truncate">{{ node.title }}</span>
-          <span
-            v-if="
-              node.active_run ||
-              node.last_visible_status === 'failed' ||
-              node.last_visible_status === 'interrupted'
-            "
-            class="h-1.5 w-1.5 shrink-0 rounded-full"
-            :class="
-              !node.active_run
-                ? 'bg-[var(--status-danger)]'
-                : node.active_run.has_pending_approval
-                  ? 'bg-[var(--status-warning)]'
-                  : 'curio-status-pulse bg-[var(--text-secondary)]'
-            "
-          />
-        </button>
+            <GitBranch v-if="parent" :size="15" :stroke-width="1.75" class="shrink-0 opacity-65" />
+            <span v-else class="shrink-0 text-[13px] text-[var(--text-muted)]"
+              >第 {{ node.depth + 1 }} 层</span
+            >
+            <span class="min-w-0 flex-1 truncate">{{ node.title }}</span>
+            <span
+              v-if="
+                node.active_run ||
+                node.last_visible_status === 'failed' ||
+                node.last_visible_status === 'interrupted'
+              "
+              class="h-1.5 w-1.5 shrink-0 rounded-full"
+              :class="
+                !node.active_run
+                  ? 'bg-[var(--status-danger)]'
+                  : node.active_run.has_pending_approval
+                    ? 'bg-[var(--status-warning)]'
+                    : 'curio-status-pulse bg-[var(--text-secondary)]'
+              "
+            />
+          </button>
+        </div>
       </div>
-    </div>
+    </Transition>
   </nav>
 </template>

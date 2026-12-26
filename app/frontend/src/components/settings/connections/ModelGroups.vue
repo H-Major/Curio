@@ -94,7 +94,7 @@ watch(
     <select
       v-model="visibility"
       aria-label="按显示状态筛选"
-      class="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-sm"
+      class="curio-select h-9 pl-2.5 text-sm"
       :disabled="checking"
     >
       <option value="all">全部模型</option>

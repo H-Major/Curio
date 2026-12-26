@@ -1245,7 +1245,7 @@ defineExpose({
                 v-if="stopId && !voice.active"
                 data-testid="composer-stop-button"
                 size="icon"
-                class="size-9 rounded-full focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                class="size-9 rounded-full"
                 :disabled="stopping || !canStop"
                 :aria-label="stopping ? '正在停止生成' : '停止生成'"
                 :aria-busy="stopping"

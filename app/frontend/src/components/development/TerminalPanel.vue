@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
   <section class="flex h-full flex-col gap-2" @keydown.esc.stop>
     <div class="flex flex-wrap items-center gap-2">
       <select
-        class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 text-sm"
+        class="curio-select h-8 min-w-0 flex-1 truncate pl-2.5 text-sm"
         aria-label="当前终端"
         :aria-busy="listing"
         :value="id"
@@ -231,10 +231,10 @@ onBeforeUnmount(() => {
         variant="ghost"
         :disabled="busy || listing"
         @click="list"
-        ><PulseDots v-if="listing || busy || connecting" /><RefreshCw v-else :size="15"
+        ><PulseDots v-if="listing || busy || connecting" /><RefreshCw v-else :size="15" :stroke-width="1.75"
       /></Button>
       <Button v-if="canStart" size="sm" :disabled="busy || listing" @click="launch()"
-        ><Plus :size="15" />新终端</Button
+        ><Plus :size="15" :stroke-width="1.75" />新终端</Button
       >
       <Button
         v-if="selected?.exit_code === null"
@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
         variant="destructiveOutline"
         :disabled="busy"
         @click="stop"
-        ><Square :size="12" />停止</Button
+        ><Square :size="12" :stroke-width="1.75" />停止</Button
       >
     </div>
     <p
@@ -257,13 +257,16 @@ onBeforeUnmount(() => {
       <div ref="screen" data-no-sidebar-swipe class="h-full w-full overflow-hidden" />
       <button
         v-if="canStart && !id && !busy && !listing"
-        class="absolute inset-0 w-full text-center text-sm text-slate-200"
+        class="absolute inset-0 w-full cursor-pointer text-center text-sm text-[var(--terminal-foreground)]"
         @click="launch()"
       >
         在此工作目录打开交互终端
       </button>
     </div>
-    <div v-if="selected?.exit_code === null" class="flex gap-1 overflow-auto text-xs">
+    <div
+      v-if="selected?.exit_code === null"
+      class="flex gap-1 overflow-auto text-xs min-[960px]:hidden [@media(any-pointer:coarse)]:flex"
+    >
       <Button
         v-for="[label, data] of [
           ['Ctrl+C', '\x03'],
@@ -290,7 +293,7 @@ onBeforeUnmount(() => {
         aria-label="后台命令"
         autocorrect="off"
         autocapitalize="off"
-        class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-transparent px-2 py-1.5 font-mono text-base sm:text-sm"
+        class="curio-input h-8 min-w-0 flex-1 px-2.5 font-mono text-base sm:text-sm"
       />
       <Button
         type="submit"

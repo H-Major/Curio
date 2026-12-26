@@ -285,7 +285,7 @@ function toggleModel(item: DemoOption) {
           v-if="local && domains.length > 1"
           v-model="domain"
           aria-label="体验链接域名"
-          class="max-w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] p-2"
+          class="curio-select h-9 max-w-full pl-2.5"
           @change="manual = ''"
         >
           <option v-for="host in domains" :key="host">{{ host }}</option>
@@ -344,19 +344,24 @@ function toggleModel(item: DemoOption) {
               >已选 {{ group.selected_count }} ·
               {{ group.enabled ? '可用 ' + (group.available_count ?? '…') : '未开放' }}</span
             >
-            <ChevronDown class="size-4" :class="{ 'rotate-180': expanded === group.harness_id }" />
+            <ChevronDown
+              class="size-4 transition-transform duration-150 ease-[var(--ease-standard)]"
+              :stroke-width="1.75"
+              :class="{ 'rotate-180': expanded === group.harness_id }"
+            />
           </button>
         </div>
-        <div v-if="expanded === group.harness_id" class="mb-3 rounded-lg bg-[var(--bg-subtle)] p-3">
-          <div class="flex flex-wrap items-center gap-3">
-            <input
-              v-model="search"
-              type="search"
-              aria-label="搜索体验模型"
-              placeholder="搜索模型或连接"
-              class="min-w-24 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1.5"
-              @input="filter"
-            />
+        <Transition name="curio-fade">
+          <div v-if="expanded === group.harness_id" class="mb-3 rounded-[var(--radius-md)] bg-[var(--bg-subtle)] p-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <input
+                v-model="search"
+                type="search"
+                aria-label="搜索体验模型"
+                placeholder="搜索模型或连接"
+                class="curio-input h-8 min-w-24 flex-1 px-2.5 text-sm"
+                @input="filter"
+              />
             <label class="flex items-center gap-1.5 text-xs"
               ><input v-model="selectedOnly" type="checkbox" @change="filter" />仅看已选</label
             >
@@ -410,7 +415,8 @@ function toggleModel(item: DemoOption) {
               >加载更多</Button
             >
           </div>
-        </div>
+          </div>
+        </Transition>
       </div>
     </section>
   </AccountActions>

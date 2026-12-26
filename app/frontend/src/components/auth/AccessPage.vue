@@ -29,9 +29,13 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const minimum = computed(() => (props.page === 'register' ? registrationMinimum : passwordMinimum));
 const login = computed(() => props.page === 'login');
-const branded = computed(() => login.value || props.page === 'register');
+const branded = true;
 const setup = computed(() => props.page === 'setup');
 const recover = computed(() => props.page === 'recover');
+const showDeployLink = computed(() => login.value || props.page === 'register');
+const headingTitle = computed(() =>
+  login.value ? '欢迎回来' : props.page === 'register' ? '创建 Curio 账号' : titles[props.page],
+);
 const disabled = computed(() => !login.value && !setup.value && !auth.view?.user_access_enabled);
 const titles = { setup: '创建管理员账号', login: '登录', register: '注册', recover: '重设密码' };
 const codeLabel = computed(() =>
@@ -146,55 +150,38 @@ async function submit() {
 </script>
 
 <template>
-  <main class="access-screen" :class="{ branded }">
-    <template v-if="branded">
-      <BrandWave class="access-wave" />
-      <header
-        class="mx-auto flex min-h-17 w-full max-w-400 items-center justify-between px-4 sm:px-9"
-      >
-        <a href="/" aria-label="Curio 首页" class="flex min-h-11 items-center">
-          <BrandBadge prominent />
-        </a>
-        <a
-          href="/"
-          class="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/6 px-4 text-sm font-medium hover:bg-white/12"
+  <main class="access-screen branded">
+    <BrandWave class="access-wave" />
+    <header
+      class="mx-auto flex min-h-17 w-full max-w-400 items-center justify-between px-4 sm:px-9"
+    >
+      <a v-if="!setup" href="/" aria-label="Curio 首页" class="flex min-h-11 items-center">
+        <BrandBadge prominent />
+      </a>
+      <div v-else class="flex min-h-11 items-baseline gap-2">
+        <BrandBadge prominent />
+        <span
+          v-if="APP_VERSION"
+          class="text-[13px] leading-none tabular-nums text-[var(--text-muted)]"
         >
-          <ArrowLeft :size="16" aria-hidden="true" />返回首页
-        </a>
-      </header>
-    </template>
-    <section class="access-card" aria-labelledby="access-title">
-      <div v-if="branded" class="access-heading">
-        <img src="/favicon.svg" alt="" width="48" height="48" />
-        <h1 id="access-title">{{ login ? '欢迎回来' : '创建 Curio 账号' }}</h1>
-        <p v-if="login">登录 Curio，继续你的对话</p>
-        <p v-else-if="!disabled">邮箱仅用于登录，无需验证，也不会收到邮件。</p>
+          {{ APP_VERSION }}
+        </span>
       </div>
-      <template v-else>
-        <div class="flex items-center gap-2">
-          <img
-            src="/favicon.svg"
-            alt=""
-            width="26"
-            height="26"
-            class="rounded-[var(--radius-sm)]"
-          />
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-base font-semibold tracking-tight text-[var(--text-primary)]">
-              Curio
-            </span>
-            <span
-              v-if="APP_VERSION"
-              class="text-[13px] leading-none tabular-nums text-[var(--text-muted)]"
-            >
-              {{ APP_VERSION }}
-            </span>
-          </div>
-        </div>
-        <h1 id="access-title" class="mt-6 text-2xl font-semibold tracking-tight">
-          {{ titles[page] }}
-        </h1>
-      </template>
+      <a
+        v-if="!setup"
+        href="/"
+        class="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/6 px-4 text-sm font-medium transition-colors hover:bg-white/12"
+      >
+        <ArrowLeft :size="16" :stroke-width="1.75" aria-hidden="true" />返回首页
+      </a>
+    </header>
+    <section class="access-card" aria-labelledby="access-title">
+      <div class="access-heading">
+        <img src="/favicon.svg" alt="" width="48" height="48" />
+        <h1 id="access-title">{{ headingTitle }}</h1>
+        <p v-if="login">登录 Curio，继续你的对话</p>
+        <p v-else-if="page === 'register' && !disabled">邮箱仅用于登录，无需验证，也不会收到邮件。</p>
+      </div>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="recover" class="auth-note mt-2">
         管理员如果忘记密码，请先在运行 Curio 的电脑上停止服务，再通过命令行重置管理员密码。
@@ -357,16 +344,17 @@ async function submit() {
         >
         <RouterLink v-else to="/login">返回登录</RouterLink>
         <a
-          v-if="branded"
+          v-if="showDeployLink"
           :href="deploymentGuide"
           target="_blank"
           rel="noopener noreferrer"
           class="deploy-link"
         >
           没有邀请码？<span>去 GitHub 下载并自行部署</span>
-          <ArrowUpRight :size="14" aria-hidden="true" />
+          <ArrowUpRight :size="14" :stroke-width="1.75" aria-hidden="true" />
         </a>
       </nav>
+      <div v-else class="pb-7" />
     </section>
   </main>
 </template>

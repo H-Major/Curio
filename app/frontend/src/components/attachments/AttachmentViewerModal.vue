@@ -239,22 +239,23 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="viewer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="附件预览"
-      data-testid="attachment-viewer-modal"
-      class="fixed inset-0 z-[75] flex items-center justify-center p-4"
-    >
+    <Transition name="curio-modal">
       <div
-        class="fixed inset-0 bg-[var(--overlay-backdrop)]"
-        @click="handleClose"
-      />
-
-      <div
-        class="relative z-10 flex h-[min(84vh,780px)] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
+        v-if="viewer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="附件预览"
+        data-testid="attachment-viewer-modal"
+        class="fixed inset-0 z-[75] flex items-center justify-center p-4"
       >
+        <div
+          class="fixed inset-0 bg-[var(--overlay-backdrop)]"
+          @click="handleClose"
+        />
+
+        <div
+          class="curio-modal-panel relative z-10 flex h-[min(84vh,780px)] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
+        >
         <!-- 顶部元信息与控制栏 -->
         <header class="flex items-center justify-between gap-3 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/70 px-4 py-3">
           <div class="flex min-w-0 items-center gap-2.5">
@@ -410,7 +411,8 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+        </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>

@@ -33,7 +33,7 @@ function toggle() {
     :disabled="disabled"
     :class="
       cn(
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45',
+        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150 ease-[var(--ease-standard)] disabled:cursor-not-allowed disabled:opacity-45',
         modelValue ? 'bg-[var(--accent-primary)]' : 'bg-[var(--border-default)]',
         props.class,
       )
@@ -43,8 +43,10 @@ function toggle() {
     <span
       :class="
         cn(
-          'pointer-events-none block h-4 w-4 rounded-full bg-[var(--bg-surface)] shadow-xs transition-transform duration-150',
-          modelValue ? 'translate-x-4' : 'translate-x-0.5',
+          'pointer-events-none block h-4 w-4 rounded-full shadow-xs transition-[transform,background-color] duration-150 ease-[var(--ease-standard)]',
+          modelValue
+            ? 'translate-x-4 bg-[var(--accent-primary-foreground)]'
+            : 'translate-x-0.5 bg-[var(--switch-thumb)]',
         )
       "
     />

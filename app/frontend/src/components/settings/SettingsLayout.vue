@@ -105,62 +105,64 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 
 <template>
   <Teleport to="body">
-    <div
-      ref="root"
-      role="dialog"
-      aria-modal="true"
-      aria-label="设置"
-      data-testid="settings-page"
-      class="fixed inset-0 z-[78] flex overflow-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-      :class="{ 'mobile-settings': isMobile, dragging: progress !== null, closing }"
-      :inert="closing || undefined"
-      :style="menu ? swipeStyle : undefined"
-      :data-sidebar-swipe="isMobile ? '' : undefined"
-      @touchstart.capture.passive="start($event, !!menu)"
-      @compositionstart.capture="composition"
-      @compositionend.capture="composition"
-    >
-      <aside
-        id="settings-sidebar"
-        ref="sidebar"
-        aria-label="设置导航"
-        :inert="(isMobile && !menu) || undefined"
-        :style="{ width: isMobile ? '100%' : sidebarWidth + 'px' }"
-        class="flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)] p-2"
-        :class="isMobile ? 'absolute inset-0' : 'relative z-20 border-r'"
-      >
-        <button type="button" class="back-button mb-3" @click="emit('back')">
-          <ArrowLeft :size="18" />返回对话
-        </button>
-        <slot name="navigation" />
-        <SidebarResizer v-if="!isMobile" :width="sidebarWidth" @resize="resize" />
-      </aside>
+    <Transition :name="isMobile ? '' : 'curio-fade'" :css="!isMobile" appear>
       <div
-        v-if="menu !== 'initial'"
-        class="settings-detail relative flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]"
-        :inert="!!menu || undefined"
-        :style="menu ? undefined : swipeStyle"
+        ref="root"
+        role="dialog"
+        aria-modal="true"
+        aria-label="设置"
+        data-testid="settings-page"
+        class="fixed inset-0 z-[78] flex overflow-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+        :class="{ 'mobile-settings': isMobile, dragging: progress !== null, closing }"
+        :inert="closing || undefined"
+        :style="menu ? swipeStyle : undefined"
+        :data-sidebar-swipe="isMobile ? '' : undefined"
+        @touchstart.capture.passive="start($event, !!menu)"
+        @compositionstart.capture="composition"
+        @compositionend.capture="composition"
       >
-        <header v-if="isMobile" class="flex shrink-0 items-center justify-between px-2 py-1">
-          <button ref="menuButton" type="button" class="back-button" @click="emit('menu')">
-            <ArrowLeft :size="18" />返回设置菜单
-          </button>
-          <button type="button" class="back-button" @click="emit('back')">返回对话</button>
-        </header>
-        <main
-          ref="content"
-          tabindex="-1"
-          :aria-label="title ?? 'Harness 设置'"
-          class="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none"
-          :class="isMobile ? 'px-4 pt-4' : 'px-6 pt-12'"
+        <aside
+          id="settings-sidebar"
+          ref="sidebar"
+          aria-label="设置导航"
+          :inert="(isMobile && !menu) || undefined"
+          :style="{ width: isMobile ? '100%' : sidebarWidth + 'px' }"
+          class="flex h-full shrink-0 flex-col bg-[var(--bg-sidebar)] p-2"
+          :class="isMobile ? 'absolute inset-0' : 'relative z-20'"
         >
-          <div class="settings-column mx-auto w-full max-w-[800px] pb-16">
-            <h2 v-if="title" class="mb-3 text-xl font-semibold tracking-tight">{{ title }}</h2>
-            <slot />
-          </div>
-        </main>
+          <button type="button" class="back-button mb-3" @click="emit('back')">
+            <ArrowLeft :size="18" :stroke-width="1.75" />返回对话
+          </button>
+          <slot name="navigation" />
+          <SidebarResizer v-if="!isMobile" :width="sidebarWidth" @resize="resize" />
+        </aside>
+        <div
+          v-if="menu !== 'initial'"
+          class="settings-detail relative flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]"
+          :inert="!!menu || undefined"
+          :style="menu ? undefined : swipeStyle"
+        >
+          <header v-if="isMobile" class="flex shrink-0 items-center justify-between px-2 py-1">
+            <button ref="menuButton" type="button" class="back-button" @click="emit('menu')">
+              <ArrowLeft :size="18" :stroke-width="1.75" />返回设置菜单
+            </button>
+            <button type="button" class="back-button" @click="emit('back')">返回对话</button>
+          </header>
+          <main
+            ref="content"
+            tabindex="-1"
+            :aria-label="title ?? 'Harness 设置'"
+            class="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none"
+            :class="isMobile ? 'px-4 pt-4' : 'px-6 pt-12'"
+          >
+            <div class="settings-column mx-auto w-full max-w-[800px] pb-16">
+              <h2 v-if="title" class="mb-3 text-xl font-semibold tracking-tight">{{ title }}</h2>
+              <slot />
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>
 
@@ -174,6 +176,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
   border-radius: var(--radius-md);
   font-size: 14px;
   font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 .mobile-settings :deep(nav button) {
   min-height: 44px;

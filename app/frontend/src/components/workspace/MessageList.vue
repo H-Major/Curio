@@ -580,24 +580,26 @@ onBeforeUnmount(() => {
         :style="firstQuestion ? undefined : { right: gutter }"
       >
         <!-- 按下时保持焦点，避免输入框失焦收起后按钮移出指针，松开时收不到 click。 -->
-        <Button
-          v-if="!firstQuestion && showBottomButton"
-          variant="secondary"
-          size="icon"
-          data-testid="scroll-to-bottom-button"
-          aria-label="回到底部"
-          class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
-          @mousedown.left.prevent
-          @click="handleReturnToBottom"
-        >
-          <PulseDots v-if="generating" class="group-hover:hidden group-focus-visible:hidden" />
-          <ArrowDown
-            aria-hidden="true"
-            :size="18"
-            :stroke-width="2"
-            :class="{ 'hidden group-hover:block group-focus-visible:block': generating }"
-          />
-        </Button>
+        <Transition name="curio-fade">
+          <Button
+            v-if="!firstQuestion && showBottomButton"
+            variant="secondary"
+            size="icon"
+            data-testid="scroll-to-bottom-button"
+            aria-label="回到底部"
+            class="group pointer-events-auto absolute inset-x-0 bottom-full mx-auto mb-2.5 flex h-9 w-9 rounded-full bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
+            @mousedown.left.prevent
+            @click="handleReturnToBottom"
+          >
+            <PulseDots v-if="generating" class="group-hover:hidden group-focus-visible:hidden" />
+            <ArrowDown
+              aria-hidden="true"
+              :size="18"
+              :stroke-width="2"
+              :class="{ 'hidden group-hover:block group-focus-visible:block': generating }"
+            />
+          </Button>
+        </Transition>
         <slot :on-submitting="onSubmitting" />
       </div>
     </FirstQuestionLayout>

@@ -187,7 +187,7 @@ async function check() {
         maxlength="128"
         :disabled="!!part && disabled"
         :placeholder="part ? '默认 ' + (part.current_version || '本机版本') : '输入版本号'"
-        class="h-8 w-36 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs"
+        class="curio-input h-8 w-36 px-2.5 text-xs"
       />
       <Button v-if="!part" type="submit" size="sm" :disabled="disabled || !version.trim()"
         >指定版本验收</Button

@@ -31,14 +31,16 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div
-    ref="menu"
-    :class="cn('text-xs', props.class)"
-    role="menu"
-    class="fixed z-[75] max-h-[90vh] w-48 overflow-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-popover)] [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded [&_button]:px-2.5 [&_button]:py-2 [&_button:hover]:bg-[var(--bg-subtle)] [&_button:disabled]:opacity-40"
-    @mousedown.stop
-    @click.stop="emit('close')"
-  >
-    <slot />
-  </div>
+  <Transition name="curio-popover" appear>
+    <div
+      ref="menu"
+      :class="cn('text-xs', props.class)"
+      role="menu"
+      class="fixed z-[75] max-h-[90vh] w-48 overflow-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 text-[var(--text-primary)] shadow-[var(--shadow-popover)] [&_button]:flex [&_button]:w-full [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-[var(--radius-sm)] [&_button]:px-2.5 [&_button]:py-2 [&_button]:transition-colors [&_button:hover]:bg-[var(--bg-subtle)] [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-40"
+      @mousedown.stop
+      @click.stop="emit('close')"
+    >
+      <slot />
+    </div>
+  </Transition>
 </template>

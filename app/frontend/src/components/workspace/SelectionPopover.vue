@@ -72,19 +72,21 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      ref="popoverRef"
-      role="toolbar"
-      aria-label="划词操作"
-      data-testid="selection-popover"
-      class="fixed z-50 -translate-x-1/2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)]"
-      :style="positionStyle"
-      @mousedown.prevent
-    >
-      <Button size="xs" @click="emit('create-child')">
-        <GitBranchPlus :size="14" :stroke-width="1.75" />
-        新建分支
-      </Button>
-    </div>
+    <Transition name="curio-popover" appear>
+      <div
+        ref="popoverRef"
+        role="toolbar"
+        aria-label="划词操作"
+        data-testid="selection-popover"
+        class="fixed z-50 -translate-x-1/2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)]"
+        :style="positionStyle"
+        @mousedown.prevent
+      >
+        <Button size="xs" @click="emit('create-child')">
+          <GitBranchPlus :size="14" :stroke-width="1.75" />
+          新建分支
+        </Button>
+      </div>
+    </Transition>
   </Teleport>
 </template>
