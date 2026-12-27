@@ -122,5 +122,6 @@ async def verify(binary: Path):
                 "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) "
                 "-notin @('Anomaly Innovations, Inc https://anoma.ly/', 'Anomaly Innovations, Inc.')) {exit 1}",
                 cwd=Path(temp),
+                timeout=probe.AUTHENTICODE_TIMEOUT,
                 payload=base64.b64encode(str(binary).encode()) + b"\n",
             )

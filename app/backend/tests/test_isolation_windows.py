@@ -233,6 +233,32 @@ async def test_windows_reader_and_work_files(tmp_path):
 
 
 @native
+async def test_windows_job_forwards_gui_standard_streams(tmp_path):
+    from isolation.platforms.native import processes
+
+    # pythonw.exe is a GUI-subsystem executable like the signed Electron host.
+    gui = Path(getattr(sys, "_base_executable", sys.executable)).with_name("pythonw.exe")
+    script = (
+        "import sys\n"
+        "if sys.stdin and sys.stdout and sys.stderr:\n"
+        "    sys.stdout.buffer.write(sys.stdin.buffer.readline())\n"
+        "    sys.stdout.flush()\n"
+        "    sys.stderr.buffer.write(b'err')\n"
+    )
+    child = await processes.spawn(
+        [str(gui), "-I", "-S", "-c", script],
+        env=processes.environment(tmp_path),
+        cwd=tmp_path,
+        merge=True,
+    )
+    try:
+        out, _ = await asyncio.wait_for(child.communicate(b"gui\n"), 15)
+        assert child.returncode == 0 and out == b"gui\nerr"
+    finally:
+        await processes.reap(child)
+
+
+@native
 def test_windows_private_runtime_repair(tmp_path, monkeypatch):
     from account_programs import dependency
     from windows_files import pinned

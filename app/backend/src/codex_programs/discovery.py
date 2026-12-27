@@ -143,6 +143,7 @@ async def verify_desktop(path: Path):
                 "$s=Get-AuthenticodeSignature -LiteralPath $p;"
                 "if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'OpenAI'){exit 1}",
                 cwd=Path(temp),
+                timeout=probe.AUTHENTICODE_TIMEOUT,
                 payload=base64.b64encode(str(path).encode()) + b"\n",
             )
 
