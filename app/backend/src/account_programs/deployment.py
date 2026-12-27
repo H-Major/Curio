@@ -13,7 +13,6 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import files, staging, storage
 from harness_versions import metadata as md
 from harness_versions.models import File, History, Installation
-from identity.common import policy
 from private_files import write_private
 
 from . import dependency, helpers, inventory, maintenance, selection
@@ -118,11 +117,6 @@ class Deployment:
             self.programs.selection[self.h] is self.old
             and md.digest(self.old.model_dump()) == self.change["selection"],
             "REVISION_CONFLICT",
-        )
-        require(
-            policy(self.programs.auth.db)["sandbox_mode"] == "auto",
-            "SANDBOX_REQUIRED",
-            503,
         )
 
     async def install(self, key, part):
@@ -319,8 +313,6 @@ def failure(exc):
         return "program_busy"
     if reason in ("INSTALL_MISSING", "INSTALL_NETWORK"):
         return "source_unavailable"
-    if reason == "SANDBOX_REQUIRED":
-        return "sandbox_off"
     if reason in ("SESSION_INVALID", "PERMISSION_DENIED"):
         return "session_lost"
     if reason == "INSTALL_SPACE":

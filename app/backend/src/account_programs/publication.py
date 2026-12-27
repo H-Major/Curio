@@ -549,7 +549,6 @@ class Publications(ProjectReview):
             and verified is self.programs.get(h)
             and self.decision(verified)[0] == body.execution_id
             and self.decision(verified)[2] == "resume_required"
-            and policy(self.db)["sandbox_mode"] == "auto"
             and self.one("SELECT enabled FROM harness_policy WHERE harness_id=?", h)[0],
             CONFLICT,
         )

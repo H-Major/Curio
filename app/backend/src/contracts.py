@@ -1060,7 +1060,7 @@ class PersonalModel(Contract):
     default_effort: str | None = None
     catalog_status: Literal["listed", "unconfirmed", "observed"] = "listed"
     tool_evidence: ToolEvidence = Field(default_factory=ToolEvidence)
-    sandbox_execution_available: bool = False
+    execution_available: bool = False
     delegation_available: bool = False
     native: bool = Field(default=False, exclude_if=lambda value: not value)
     id: str

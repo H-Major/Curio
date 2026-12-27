@@ -7,7 +7,6 @@ from pathlib import Path
 from db import file_io, require
 from harness_plugins.registry import BUILTINS
 from harness_versions import storage
-from identity.common import policy
 
 from . import helpers, inventory, maintenance
 from .compatibility import component_intervals, evidence_points
@@ -124,14 +123,11 @@ async def check(ledger, scope, h, key):
     maintenance.check(ledger.auth, scope)
     errors = []
     found = None
-    if policy(ledger.db)["sandbox_mode"] != "auto":
-        errors.append("sandbox_off")
-    else:
-        try:
-            local = await find(ledger.programs, spec, key, scan=True)
-            found = local.version if local else None
-        except helpers.FAILURES:
-            errors.append("file_mismatch")
+    try:
+        local = await find(ledger.programs, spec, key, scan=True)
+        found = local.version if local else None
+    except helpers.FAILURES:
+        errors.append("file_mismatch")
     maintenance.check(ledger.auth, scope)
     newest = None
     try:

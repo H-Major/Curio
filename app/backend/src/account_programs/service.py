@@ -21,7 +21,7 @@ from harness_versions import staging, storage
 from harness_versions.catalog import Catalog
 from harness_versions.files import private_dir
 from harness_versions.models import Action, History, Installation
-from identity.common import Revocation, audit, policy
+from identity.common import Revocation, audit
 
 from . import dependency, helpers, inventory, maintenance, repository
 from . import selection as selected
@@ -38,7 +38,6 @@ from .models import (
     Versions,
 )
 from .qualification import approved, confirmation_current, requirements
-from .security import Security
 
 
 class AccountCatalog(Catalog):
@@ -84,7 +83,6 @@ class Programs:
         self.catalog: dict[str, Catalog] = {}
         self.candidates = {h: [] for h in HARNESSES}
         self.errors: dict[str, str] = {}
-        self.security = Security(self)
         self.closed = False
         self.automatic: Automatic | None = None
         self.discovering: set[str] = set()
@@ -105,7 +103,6 @@ class Programs:
             private_dir(self.base / h)
             if BUILTINS.require(h).program.paired:
                 self.node_available[h] = dependency.available(self.base / h)
-        self.security.prepare(self.base / "security")
 
     async def start(self):
         self.instance = self.auth.store.root.absolute()
@@ -142,7 +139,6 @@ class Programs:
     async def close(self):
         self.closed = True
         await self.acceptance.close()
-        await self.security.close()
         for h, task in self.tasks.items():
             if self.progress[h].cancellable:
                 task.cancel()
@@ -172,7 +168,7 @@ class Programs:
                 self._reject(h, exc.code)
 
     def get(self, h: str) -> Program | None:
-        if self.closed or h in self.blocked or self.security.running:
+        if self.closed or h in self.blocked:
             return None
         return self.current.get(h)
 
@@ -237,10 +233,7 @@ class Programs:
     @contextmanager
     def reserve(self, h):
         require(
-            not self.closed
-            and h not in self.blocked
-            and h not in self.discovering
-            and not self.security.running,
+            not self.closed and h not in self.blocked and h not in self.discovering,
             "VERSION_BUSY",
         )
         self.blocked.add(h)
@@ -515,9 +508,6 @@ class Programs:
             require(not self.closed and h in self.blocked, "VERSION_BUSY")
             if require_qualified:
                 require(self.acceptance.allows(program), "PROGRAM_UNQUALIFIED", 503)
-            require(
-                policy(self.auth.db)["sandbox_mode"] == "auto", "SANDBOX_REQUIRED", 503
-            )
             require(self.probe is not None, "PROGRAM_INCOMPATIBLE", 503)
             assert self.probe is not None
             return await self.probe(program)
@@ -627,10 +617,8 @@ class Programs:
             await maintenance.record(self.auth, scope, event, "INSTALL_REFRESH", h)
 
     def readiness(self, h):
-        if h in self.blocked or h in self.discovering or self.security.running:
+        if h in self.blocked or h in self.discovering:
             return "busy"
-        if policy(self.auth.db)["sandbox_mode"] != "auto":
-            return "sandbox_off"
         p = self.get(h)
         if not p:
             return "not_selected"
@@ -734,7 +722,6 @@ class Programs:
             (h in self.blocked and not completing)
             or h in self.discovering
             or self.busy(h)
-            or self.security.running
         )
         reason = None
         if busy:

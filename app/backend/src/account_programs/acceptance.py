@@ -147,13 +147,9 @@ class Acceptance(Publications):
         state = "ready"
         if not inspect and self.preparing and not self.preparing.done():
             state = "preparing"
-        elif not machine():
+        elif not machine() or not installed():
             state = "unsupported"
         else:
-            if policy(self.db)["sandbox_mode"] != "auto":
-                missing.append("sandbox_off")
-            if not installed():
-                missing.append("sandbox")
             await self.ensure_identity()
             if self.resolver.suspended:
                 missing.append("reconciling")
@@ -439,7 +435,6 @@ class Acceptance(Publications):
             while not work.done():
                 await asyncio.wait({work}, timeout=3)
                 maintenance.check(self.auth, actor)
-                require(policy(self.db)["sandbox_mode"] == "auto", CONFLICT)
             return work.result()
         except Fault:
             await self.workers.call("runner", "cancel", task=task)
@@ -484,7 +479,6 @@ class Acceptance(Publications):
                     resolved = key
                     if receipt:
                         maintenance.check(self.auth, actor)
-                        require(policy(db)["sandbox_mode"] == "auto", CONFLICT)
                         report = uid()
                         data = receipt["signed"]
                         resolved = md.digest(data["combo"])
@@ -527,9 +521,7 @@ class Acceptance(Publications):
                 self.downloaded[digest] = n["downloaded"]
                 return
             require(
-                type(n) is int
-                and 0 <= n <= len(CASES)
-                and policy(self.db)["sandbox_mode"] == "auto",
+                type(n) is int and 0 <= n <= len(CASES),
                 CONFLICT,
             )
             await stage("testing" if n < len(CASES) else "cleaning", progress=n)
@@ -570,8 +562,6 @@ class Acceptance(Publications):
                     version, adapter = p.version, p.acp_version
                 elif spec.program.targets:
                     env = await self.environment()
-                    if "sandbox_off" in env["missing"]:
-                        return await stage("blocked", "sandbox_off")
                     if env["state"] != "ready":
                         return await stage("blocked", "environment_missing")
                     plan = await acceptance_parts.plan(
@@ -601,8 +591,6 @@ class Acceptance(Publications):
                         if not version or (spec.program.paired and not adapter):
                             return await stage("failed", "source_unavailable")
                     maintenance.check(self.auth, actor)
-                    if policy(self.db)["sandbox_mode"] != "auto":
-                        return await stage("blocked", "sandbox_off")
                     try:
                         p = await acceptance_target.find(
                             self.programs, h, version, adapter, stack, actor
@@ -712,7 +700,6 @@ class Acceptance(Publications):
                         ):
                             raise
                         maintenance.check(self.auth, actor)
-                        require(policy(self.db)["sandbox_mode"] == "auto", CONFLICT)
                         self.downloaded.pop(digest, None)
                         retried = True
                         task, nonce = uid(), secrets.token_hex(32)

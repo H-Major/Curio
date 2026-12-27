@@ -8,7 +8,6 @@ from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins.protocol import Answer
 from harness_plugins.registry import BUILTINS
-from identity.common import policy
 
 from . import operations, platforms, process, resources
 
@@ -60,7 +59,6 @@ class Driver:
             and h == program.harness_id
             and program.fingerprint
             and self.programs.acceptance.allows(program)
-            and policy(self.authority.auth.db)["sandbox_mode"] == "auto"
             and managed.adapter(h).supports(program, profile)
         )
 

@@ -286,8 +286,6 @@ class Gateway:
 
     def revoke(self, event: Revocation):
         self.connections.revoke(event)
-        if event.reason == "sandbox" and self.programs.automatic:
-            self.programs.automatic.rescan()
         if (
             event.user_id
             and self.demo.uses(event.user_id)
