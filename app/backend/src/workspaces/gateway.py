@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING
 
 from starlette.datastructures import Headers
@@ -245,7 +246,7 @@ class Gateway:
         self.programs = Programs(
             auth,
             self.program_busy,
-            probe_program,
+            partial(probe_program, compatibility=auth.cfg.require_harness_acceptance),
             claims=lambda h: self.tasks.pool(h).claims.total(),
         )
         self.driver = Driver(self.tasks, self.programs)

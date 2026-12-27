@@ -204,8 +204,8 @@ const problem = computed(() => {
   const state = versions.value;
   if (checking.value) return '';
   if (failed.value) return state?.automatic === 'incompatible'
-    ? '当前本机版本未通过兼容性检测。'
-    : '暂时无法使用本机版本。';
+    ? '无法启动本机程序或确认其版本，请检查程序路径和配套组件。'
+    : '未能接入本机程序，请检查程序文件和运行环境。';
   if (!state || state.readiness !== 'unqualified') return state && notices[state.readiness];
   switch (state.qualification?.reason) {
     case 'revoked':

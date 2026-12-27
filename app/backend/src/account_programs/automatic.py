@@ -488,7 +488,9 @@ class Automatic:
             guard()
 
         accepted = None
-        if not automatic_evidence.covered(ledger, candidate):
+        if self.auth.cfg.require_harness_acceptance and not automatic_evidence.covered(
+            ledger, candidate
+        ):
             async with self.signing:
                 accepted = await automatic_evidence.qualify(
                     ledger, self.admin, candidate, guard, verify

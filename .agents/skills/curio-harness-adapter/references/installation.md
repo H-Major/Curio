@@ -1,5 +1,7 @@
 # 程序与自动探测
 
+所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 排查时区分 `direct` 与已签发组合。默认模式只读取程序版本和检查必需组件，不因旧验收错误建议重跑 HQ。
+
 个人工作台只有一个 Harness 启用偏好。检查 [Automatic.enable_default](../../../../app/backend/src/account_programs/automatic.py) 和[统一启停](../../../../app/backend/src/identity/policy.py)。已选择且可用的程序和新通过验收的程序都要补齐初始状态，不能把既有选择误判为已经开启。Windows 多款同时报验收环境不可用时先看运行器的 cleanup_failed 和只读候选副本，检查清理时仍须核对目录归属。
 
 部署目标只包括 Linux / WSL2 x86_64、原生 Windows x64、macOS ARM64。Windows 依据实际架构和能力检查，不按产品类型或系统版本决定。对照[平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)与[Node 工具链](../../../../app/backend/src/node_runtime.py)。历史签名清单可包含其他架构，不代表其已开放。

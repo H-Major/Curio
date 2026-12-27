@@ -22,6 +22,7 @@
 - [验证记录](docs/技术验证/个人AI工作台验证方案.md)按平台和上游类型区分。[Windows x64](docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md) 已开放四款 Harness 原生问答和本地开发项目，默认打开 WebView2 窗口，启动失败回退浏览器。macOS 原生执行继续独立验收。
 - 新会话优先复用可用的本机程序与订阅，保留手动选择和停用设置。Windows 可直接使用本机 agy 登录。
 - 每款 Harness 的连接区只保留一个「启用」开关。首次就绪及自动验收通过后默认启用，保留主动停用和已有连接。
+- 所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。
 - Windows 和 macOS 移除 Curio 自定义菜单，在设置侧栏底部提供「在浏览器中打开」。macOS 更新桌面组件需重新运行配置脚本。
 
 ### 修复

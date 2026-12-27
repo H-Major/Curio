@@ -96,6 +96,14 @@ class Ledger:
             )
         ):
             return key, [], "revoked"
+        # Direct use is a runtime policy, never a signed grant or test result.
+        # A valid execution identity, withdrawals and holds still apply.
+        if (
+            key
+            and reason in ("unqualified", "retest_required")
+            and not self.auth.cfg.require_harness_acceptance
+        ):
+            sources, reason = ["direct"], "qualified"
         if key and reason == "unqualified":
             selection = self.programs.selection.get(p.harness_id)
             native = bool(

@@ -105,6 +105,8 @@ For download mirrors in mainland China, replace the third line with `./scripts/l
 
 The launcher opens `http://localhost:8000/` by default. If the port is busy, use the address printed in the terminal. The landing page includes an interactive demo you can try before signing in.
 
+All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local programs can be enabled without a passing compatibility report. Set it to `on` and restart to restore the previous acceptance checks.
+
 ### Choose HTTP or HTTPS
 
 All platforms use `CURIO_HTTPS` for production and development. The default (`off`) serves HTTP and WS on loopback only, skips certificate management, and disables LAN and tunnel access. Set `$env:CURIO_HTTPS = "on"` in PowerShell or `export CURIO_HTTPS=on` in Bash before starting Curio to use HTTPS and WSS with automatically managed local certificates.

@@ -39,6 +39,7 @@ def legacy_program_evidence(monkeypatch):
     """Exercise historical signed fixtures without granting native execution."""
     from account_programs import qualification
 
+    monkeypatch.setenv("CURIO_REQUIRE_HARNESS_ACCEPTANCE", "on")
     monkeypatch.setattr(qualification, "SANDBOX_ABI", 1)
 
 

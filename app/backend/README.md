@@ -49,6 +49,10 @@ Windows 和 macOS 的配置脚本另行准备[可选桌面环境与用户入口]
 
 **默认本机启动无需设置环境变量。** 当前用户的 `~/.curio-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIO_DATA`，启动和停止保持一致。在 HTTPS 模式配置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
+### Harness 自动验收开关
+
+所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 例如在 PowerShell 中设置 `$env:CURIO_REQUIRE_HARNESS_ACCEPTANCE = "on"`。只影响程序接入，不改变单个连接授权、文件校验和原生平台开放范围。
+
 ### 选择站点协议
 
 生产和开发均从启动进程读取 [CURIO_HTTPS](.env.example)。未设置或 `off` 只启动回环 HTTP/WS，不读取本机 TLS 配置或信任库，不签发和续签证书，也不启用隧道。改为 `on` 后使用 HTTPS/WSS。无效值拒绝启动，HTTPS 配置失败不会降级。两种协议都支持本机浏览器、可选桌面、登录、会话保持、问答和文件。协议不改变 Harness 的出站校验或运行资格。

@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     budget: PositiveInt = 200000
     port: int = 8000
     https: bool = False
+    require_harness_acceptance: bool = False
     frontend_port: int = 5173
     tools_dir: Path | None = None
     tessdata_dir: Path | None = None
