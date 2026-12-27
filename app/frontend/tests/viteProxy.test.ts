@@ -7,12 +7,17 @@ import { Agent, createServer, request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
 import { createServer as createViteServer, preview, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('isolated Vite development entry', () => {
   const host = '127.0.0.1';
   const data = mkdtempSync(join(tmpdir(), 'curio-vite-'));
-  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  let agent: Agent;
+  beforeEach(() => {
+    // Reuse connections within a case without queuing behind an earlier timeout.
+    agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    return () => agent.destroy();
+  });
   const received = vi.fn();
   const backend = createServer((req, res) => {
     received(req.url);
@@ -31,7 +36,7 @@ describe('isolated Vite development entry', () => {
     await once(backend, 'listening');
     vi.stubEnv('CURIO_PORT', String((backend.address() as AddressInfo).port));
     vite = await createViteServer({
-      server: { hmr: false, watch: null },
+      server: { hmr: false, watch: null, preTransformRequests: false },
       optimizeDeps: { noDiscovery: true },
     });
     const server = vite.httpServer!;
@@ -41,7 +46,6 @@ describe('isolated Vite development entry', () => {
   });
 
   afterAll(async () => {
-    agent.destroy();
     await vite?.close();
     backend.close();
     rmSync(data, { recursive: true, force: true });
