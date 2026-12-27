@@ -430,6 +430,100 @@ async def test_recheck_while_draining(sources, tmp_path, repeat):
     assert not main.read_state(tmp_path)["ready"]
 
 
+@pytest.mark.parametrize(
+    "edit", ["same", "replace", "revert", "migration", "stop", "failure", "fixed"]
+)
+async def test_preload_stays_offline_until_handoff(
+    sources, tmp_path, monkeypatch, edit
+):
+    path = tmp_path / "src/service.py"
+    path.write_text("value = 2")
+    current = asyncio.StreamReader()
+    current.feed_data(b"ready\n")
+    changed = asyncio.Event()
+    changed.set()
+    stop = asyncio.Event()
+    published, commands, closed, workers = [], [], [], []
+    session = Mock(opened=True, stopping=lambda: False, publish=published.append)
+
+    @contextlib.asynccontextmanager
+    async def prepare(listeners):
+        assert not listeners
+        stream = asyncio.StreamReader()
+        proc = Mock(stdin=Mock(drain=AsyncMock()), stdout=stream, returncode=None)
+        workers.append(proc)
+        assert published == [True] and commands[-1] == b"P"
+        if edit == "stop":
+            stop.set()
+        elif edit == "failure" or (edit == "fixed" and len(workers) == 1):
+            stream.feed_eof()
+        else:
+            if edit == "migration":
+                (tmp_path / "migrations/changed.py").write_text("pass")
+            elif edit == "revert":
+                path.write_text("value = 1")
+            elif edit == "replace":
+                stamp = path.stat().st_mtime_ns
+                path.write_text("value = 3")
+                os.utime(path, ns=(stamp, stamp))
+            stream.feed_data(b"imported\n")
+        try:
+            yield proc
+        finally:
+            closed.append(proc)
+            if edit == "failure":
+                # Import failed. An unchanged notification must not retry it.
+                assert published == [True]
+                changed.set()
+                current.feed_eof()
+            elif edit == "fixed" and len(workers) == 1:
+                assert published == [True]
+                path.write_text("value = 4")
+                changed.set()
+
+    def write(command):
+        commands.append(command)
+        if command == b"P":
+            current.feed_data(b"idle\n")
+        else:
+            current.feed_eof()
+
+    monkeypatch.setattr(development, "worker", prepare)
+    child = Mock(stdout=current, stdin=Mock(write=write, drain=AsyncMock()))
+    staged = development.Preload()
+    try:
+        restart = await asyncio.wait_for(
+            development.generation(
+                session, child, Mock(returncode=None), sources, changed, stop, staged
+            ),
+            timeout=5,
+        )
+        assert restart == (edit in {"same", "replace", "fixed"})
+        assert len(workers) == (2 if edit in {"replace", "fixed"} else 1)
+        for proc in workers:
+            proc.stdin.write.assert_not_called()
+        if restart:
+            assert commands[-2:] == [b"P", b"R"]
+            assert closed == workers[:-1]
+            sock = Mock()
+            sock.share.return_value = b"test"
+            sock.fileno.return_value = 7
+            async with development.backend(
+                Settings(), sock, None, {}, staged
+            ) as active:
+                assert active is workers[-1]
+                workers[-1].stdin.write.assert_called_once()
+        else:
+            assert b"R" not in commands
+    finally:
+        await staged.discard()
+    assert closed == workers
+    if edit == "stop":
+        workers[0].terminate.assert_called_once()
+    if edit == "failure":
+        assert commands == [b"P"]
+
+
 @pytest.fixture
 def app(instance):
     app = build(settings=Settings(data=instance, provider="fake"))

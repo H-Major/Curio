@@ -171,7 +171,14 @@ def run():
         with contextlib.suppress(BrokenPipeError):
             print(message, file=pipe, flush=True)
 
-    config = json.loads(sys.stdin.buffer.readline(65536))
+    if "--preload" in sys.argv:
+        # Imports only. Do not open listeners, construct the app or issue a
+        # setup code until the supervisor has reaped the previous generation.
+        notify("imported")
+    line = sys.stdin.buffer.readline(65536)
+    if not line:
+        return  # Superseded edit or supervisor shutdown before activation.
+    config = json.loads(line)
     os.set_blocking(0, False)
     cfg = Settings(**config["settings"])
     ports = [cfg.port]

@@ -184,6 +184,49 @@ def test_windows_reload_keeps_listener_and_async_subprocesses(unused_tcp_port):
                 asyncio.run(generation(sock), loop_factory=lambda: windows_loop([sock]))
 
 
+async def test_worker_can_receive_the_reserved_socket_after_import(
+    tmp_path, unused_tcp_port, monkeypatch
+):
+    import development_supervisor as development
+    from db import Settings
+
+    # On Windows, sending to the venv redirector before Python starts can
+    # succeed by chance. Transfer only after the interpreter is already up.
+    monkeypatch.setattr(development, "ROOT", tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/development_worker.py").write_text(
+        """
+import json, os, socket, sys
+if "--preload" in sys.argv:
+    print("imported", flush=True)
+config = json.loads(sys.stdin.buffer.readline())
+handle, = config["sockets"]
+with (socket.fromshare(bytes.fromhex(handle)) if sys.platform == "win32"
+      else socket.socket(fileno=handle)) as sock:
+    print(json.dumps([os.getpid(), sys.prefix, sock.getsockname()]), flush=True)
+"""
+    )
+    staged = development.Preload()
+    try:
+        with bind(unused_tcp_port) as listener:
+            if sys.platform == "win32":
+                await staged.start({})
+                assert staged.imported
+                await asyncio.wait_for(staged.imported, 10)
+                assert staged.ready()
+            async with development.backend(
+                Settings(data=tmp_path), listener, None, {}, staged
+            ) as proc:
+                assert proc.stdout
+                pid, prefix, address = json.loads(
+                    await asyncio.wait_for(proc.stdout.readline(), 10)
+                )
+                assert pid == proc.pid and Path(prefix) == Path(sys.prefix)
+                assert tuple(address) == listener.getsockname()
+    finally:
+        await staged.discard()
+
+
 def test_reserved_listener_queues_parallel_browser_connections(unused_tcp_port):
     # Reserve the listener before the worker is ready to accept a module burst.
     with ExitStack() as stack:
