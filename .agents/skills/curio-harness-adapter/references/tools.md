@@ -13,6 +13,8 @@ Antigravity 经 call_mcp_tool 转交读文件和计算时，核对外层的 Serv
 
 ## 追踪一次审批
 
+Codex 工具发现后报 `EMPTY_RESPONSE`，先核对实际权限预设和 `tool_call` 的类型。区分原生评审失败、客户端拒绝、工具没有执行和回执配对失败。ACP 2.14.1 可以把工具名放在开始事件中，后续权限帧只用 `toolCallId` 关联。核对同会话的明确 MCP 审批标记和仍生效的本轮授权，不根据标题或最后一项猜测。见[固定版本对照](../../../../docs/docs-for-agents/开发日志/2026-12-27-25-Codex工具发现与审批.md)及[处理入口](../../../../app/backend/src/isolation/README.md#codex-工具审批)。
+
 按 [AC-45](../../../../docs/产品设计/统一权限选择器PRD.md)，缺省自动审批。先看受理时的 `Ticket.approval_mode`，再区分原生程序是否发出请求、适配器如何回复、工具是否实际执行。没有卡片时，从[四款入口对照](../../../../docs/系统设计/专题设计/统一权限选择器.md#1-当前实现)核对原生配置和客户端回调。在插件确认操作已获授权后，用 [permissions.select](../../../../app/backend/src/harness_plugins/permissions.py) 区分单次与长期授权。管理员普通聊天检查 [PersonalConversation.answer](../../../../app/backend/src/development/personal.py)，受管路径检查 [Client.permission](../../../../app/backend/src/acp_proxy/client.py) 和 [Scheduler.approve](../../../../app/backend/src/scheduler.py)，开发项目检查 [Conversation.answer](../../../../app/backend/src/development/acp.py) 与 [Trace.ask](../../../../app/backend/src/development/sessions.py)，区分批准操作和补充输入。可对照[搜索审批](../../../../app/backend/tests/test_codex_tools.py)和[原生交互](../../../../app/backend/tests/test_development.py)用例，两者均不能证明原生跳过参数生效。原生参数须核对实际 ACP 子命令，参考[逐款依据](../../../../docs/系统设计/专题设计/统一权限选择器.md#自动审批的原生入口)与[实测范围](../../../../docs/docs-for-agents/开发日志/2026-12-25-22-统一权限选择器.md#实施与验证)。
 
 ## 回答输出文件

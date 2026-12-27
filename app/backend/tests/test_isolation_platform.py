@@ -71,6 +71,34 @@ def recorded(monkeypatch):
     return launches
 
 
+def test_managed_codex_verifies_the_effective_permission_preset(tmp_path, recorded):
+    from isolation.codex import Session
+
+    ctx = SimpleNamespace(
+        authorize=lambda: None,
+        profile=SimpleNamespace(purpose="api_key"),
+        program=Program(
+            "codex",
+            tmp_path / "cli",
+            node=tmp_path / "node",
+            acp=tmp_path / "adapter.mjs",
+            acp_version="2.14.1",
+        ),
+    )
+    assert "INITIAL_AGENT_MODE" not in authorization.plan_for(ctx).env
+    plan = authorization.plan_for(ctx, acp=True)
+    plan.validate()
+    assert plan.env["INITIAL_AGENT_MODE"] == "read-only"
+    client = Session(ctx, {}, None)
+    # An unavailable preset must not be replaced with the adapter default.
+    client.opts = [{"id": "mode", "currentValue": "agent"}]
+    with pytest.raises(Fault, match="AGENT_CHANGED"):
+        client.confirm()
+    client.opts = [{"id": "mode", "currentValue": "read-only"}]
+    client.confirm()
+    assert client.agent
+
+
 async def test_adapters_share_one_execution_interface(tmp_path, recorded):
     ctx = SimpleNamespace(
         authorize=lambda: None,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 
@@ -19,7 +20,7 @@ import answer_files
 import codex
 from db import Fault, require
 from harness_plugins import activity as clock
-from harness_plugins import agent, experience
+from harness_plugins import agent, experience, permissions
 from harness_plugins.catalog import effort_fields
 from harness_plugins.protocol import finish_reason, prompt_reason
 from personal_connections import Result
@@ -74,6 +75,12 @@ def supports_login(program):
     return supports(program)
 
 
+@dataclass(slots=True)
+class RuntimeCall:
+    name: str
+    requested: bool = False
+
+
 class Session(codex.Client):
     def __init__(self, ctx, secret, turn, *, reporting=False):
         super().__init__(bool(turn and turn.search), SimpleNamespace(windows={}))
@@ -86,6 +93,7 @@ class Session(codex.Client):
         self.sid = ""
         self.opts = []
         self.conn: Any = None
+        self.runtime_calls: dict[str, RuntimeCall | None] = {}
 
     async def start(self, prefs=None):
         with self.ctx.bootstrap():
@@ -217,8 +225,76 @@ class Session(codex.Client):
 
     def confirm(self):
         self.ctx.authorize()
+        if mode := auth.managed_mode(self.ctx.program):
+            # Organization policy may filter out the requested preset. Never
+            # silently use another review channel or grant broader file access.
+            require(
+                codex.option(self.opts, "mode").get("currentValue") == mode,
+                "AGENT_CHANGED",
+                409,
+            )
         self.agent = agent.confirm(
             self.agent, agent.identity(self.ctx.program, self.opts)
+        )
+
+    def observe_runtime(self, item, turn):
+        # ACP sends the exact MCP pair on tool_call. A correlated permission
+        # request may carry only its ID. Never infer a tool from display text.
+        key = item.get("toolCallId")
+        if not isinstance(key, str) or not 0 < len(key) <= 512:
+            return
+        start = item.get("sessionUpdate") == "tool_call"
+        if key in self.runtime_calls:
+            if (
+                start
+                or item.get("status") in ("completed", "failed")
+                or item.get("rawInput") is not None
+                or item.get("locations")
+            ):
+                self.runtime_calls[key] = None
+            return
+        raw = item.get("rawInput")
+        if (
+            start
+            and item.get("kind") == "execute"
+            and item.get("status") == "in_progress"
+            and not item.get("locations")
+            and isinstance(raw, dict)
+            and raw.get("server") == "runtime"
+            and isinstance(raw.get("tool"), str)
+            and raw["tool"] in turn.operation_names("")
+        ):
+            clock.reserve(192 + len(key.encode()))
+            self.runtime_calls[key] = RuntimeCall(raw["tool"])
+
+    async def request_permission(self, options, session_id, tool_call, **kwargs):
+        if (
+            session_id == self.sid
+            and self.channel.ready
+            and kwargs.get("is_mcp_tool_approval") is True
+            and tool_call.kind == "execute"
+            and tool_call.status == "pending"
+            and tool_call.raw_input is None
+            and not tool_call.locations
+        ):
+            key = tool_call.tool_call_id
+            call = self.runtime_calls.get(key)
+            if not call or call.requested:
+                return permissions.response()
+            self.ctx.authorize()
+            call.requested = True
+            tool_call = tool_call.model_copy(
+                update={"raw_input": {"server": "runtime", "tool": call.name}}
+            )
+            result = await super().request_permission(
+                options, session_id, tool_call, **kwargs
+            )
+            self.ctx.authorize()
+            if not self.channel.ready or self.runtime_calls.get(key) is not call:
+                return permissions.response()
+            return result
+        return await super().request_permission(
+            options, session_id, tool_call, **kwargs
         )
 
     async def session_update(self, session_id, update, **kwargs):
@@ -226,6 +302,13 @@ class Session(codex.Client):
         if callback:
             item = update.model_dump(mode="json", by_alias=True)
             kind = item.get("sessionUpdate")
+            if (
+                self.channel.ready
+                and auth.managed_mode(self.ctx.program)
+                and callback.invocation
+                and kind in ("tool_call", "tool_call_update")
+            ):
+                self.observe_runtime(item, callback.invocation)
             if kind in ("current_mode_update", "config_option_update"):
                 try:
                     if kind == "current_mode_update":
@@ -549,6 +632,7 @@ async def generate(ctx, secret, turn):
         finally:
             client.channel.ready = False
             client.callbacks.clear()
+            client.runtime_calls.clear()
             if turn.activity and callbacks.tools.current:
                 turn.activity(None)
 

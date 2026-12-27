@@ -102,7 +102,9 @@ SPEC = HarnessSpec(
         probe=probe,
         development_helper=CODE_MODE_HOST,
         desktop=Desktop(desktop_locations, in_desktop, verify_desktop),
-        environment=frozenset({"CODEX_HOME", "CODEX_PATH", "CODEX_CONFIG"}),
+        environment=frozenset(
+            {"CODEX_HOME", "CODEX_PATH", "CODEX_CONFIG", "INITIAL_AGENT_MODE"}
+        ),
         ca_variable="CODEX_CA_CERTIFICATE",
     ),
     Release("catalog", 1, "npm_pair", acceptance=SOURCE),

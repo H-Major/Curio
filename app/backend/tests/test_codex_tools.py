@@ -81,6 +81,78 @@ async def test_managed_attachment_request_reaches_decision_even_without_search()
     assert allowed.outcome.option_id == "always"
 
 
+@pytest.mark.parametrize("mode", ["auto", "manual"])
+async def test_codex_mcp_request_requires_active_call_in_same_prompt(mode):
+    from acp.schema import ToolCallUpdate
+
+    from isolation.codex import Session
+
+    ctx = SimpleNamespace(
+        program=SimpleNamespace(acp_version="2.14.1"),
+        profile=SimpleNamespace(purpose="api_key"),
+        authorize=Mock(),
+    )
+    client = Session(ctx, {}, None)
+    client.sid = "active"
+    client.channel.ready = True
+    allowed = {"execute_code"}
+    turn = SimpleNamespace(
+        approval_mode=mode, reader=None, operation_names=lambda prefix: allowed
+    )
+    approve = AsyncMock(return_value=mode == "auto")
+    client.callbacks["active"] = _Turn(
+        Mock(), Mock(), approve, "model", None, invocation=turn
+    )
+    options = [
+        SimpleNamespace(kind="allow_always", option_id="persistent"),
+        SimpleNamespace(kind="allow_once", option_id="once"),
+    ]
+
+    async def observe(key, *, server="runtime", name="execute_code"):
+        raw = {"server": server, "tool": name} if server else None
+        event = start(key, "execute", "runtime: execute_code", rawInput=raw)
+        await client.session_update("active", event)
+
+    async def request(key, *, sid="active", marker=True):
+        call = ToolCallUpdate.model_validate(
+            {"toolCallId": key, "kind": "execute", "status": "pending"}
+        )
+        result = await client.request_permission(
+            options, sid, call, is_mcp_tool_approval=marker
+        )
+        return result.outcome
+
+    await observe("title", server=None)
+    await observe("other", server="different")
+    await observe("blocked", name="delegate_task")
+    await observe("stale")
+    await client.session_update("active", update("stale"))
+    await observe("collision")
+    await observe("collision")
+    for key in ("title", "other", "blocked", "stale", "collision", "absent"):
+        assert (await request(key)).outcome == "cancelled"
+    await observe("live")
+    assert (await request("live", sid="other")).outcome == "cancelled"
+    assert (await request("live", marker=False)).outcome == "cancelled"
+    approve.assert_not_awaited()
+    outcome = await request("live")
+    if mode == "auto":
+        assert outcome.outcome == "selected" and outcome.option_id == "once"
+    else:
+        assert outcome.outcome == "cancelled"
+    assert (await request("live")).outcome == "cancelled"
+    approve.assert_awaited_once_with("execute_code", False)
+
+    async def finish_during_approval(*args):
+        await client.session_update("active", update("late", "failed"))
+        return True
+
+    await observe("late")
+    approve.side_effect = finish_during_approval
+    assert (await request("late")).outcome == "cancelled"
+    assert approve.await_count == 2
+
+
 async def test_only_current_web_search_can_receive_one_time_approval():
     client = Client(True, None)
     approve = AsyncMock(return_value=True)
