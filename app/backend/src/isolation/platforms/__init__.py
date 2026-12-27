@@ -38,9 +38,8 @@ def loopback(default: str) -> str:
     return f"http://127.0.0.1:{port}" if port else default
 
 
-# Release decision, not a runtime setting. Native tests use the implementation
-# directly until all four Harnesses pass the applicable WIN-01–18 checks.
-WINDOWS_RELEASED = False
+# Platform release is separate from per-program qualification.
+WINDOWS_RELEASED = True
 MACOS_RELEASED = False
 
 

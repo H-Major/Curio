@@ -109,9 +109,6 @@ def test_no_reopen_when_cancelled_or_stale(launch, monkeypatch):
     )
     monkeypatch.setattr(launcher, "interactive", lambda: True)
     monkeypatch.setattr(launcher.platform, "machine", lambda: "AMD64")
-    monkeypatch.setattr(
-        launcher, "VERIFIED", {("win32", launcher.platform.machine().lower())}
-    )
     browser = Mock(return_value=True)
     monkeypatch.setattr(launcher.webbrowser, "open", browser)
     attach = Mock(return_value=True)

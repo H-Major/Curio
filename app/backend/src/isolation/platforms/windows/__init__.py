@@ -1,4 +1,4 @@
-"""Windows is available to native verification ahead of AC-47 release."""
+"""Native Windows x64 execution for qualified programs."""
 
 from ..native import NativePlatform
 from . import channel, host, supervisor

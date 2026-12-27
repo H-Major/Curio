@@ -6,7 +6,7 @@
   <p>
     <a href="#近期更新"><img alt="版本 0.4.0" src="https://img.shields.io/badge/version-0.4.0-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <a href="#快速开始"><img alt="部署平台 Linux 和 WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
+    <a href="#快速开始"><img alt="部署平台 Windows、Linux 和 WSL2" src="https://img.shields.io/badge/Host-Windows%20%7C%20Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#多端访问"><img alt="跨平台访问 Windows、macOS、Linux 和移动端" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
@@ -79,11 +79,20 @@ Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作�
 
 ### 准备工作
 
-在 **Linux** 或 **WSL2（x86_64）** 的普通用户终端中部署（Windows 用户请在同一个 WSL2 发行版内安装 Curio 与所需 AI 工具）。其他电脑、平板和手机直接通过[浏览器访问](#多端访问)。
+支持在 **Windows x64、Linux x86_64 或 WSL2 x86_64** 上以普通用户部署。Windows 原生运行无需 WSL。其他设备通过[浏览器访问](#多端访问)。
 
-请预先具备 Git、Bash 4.3+、curl 及常规 Linux 系统工具（tar、gzip、sha256sum、setsid）。配置脚本会自动安装 Python 3.12、uv、Node.js 与 pnpm。详见[原生运行条件](app/backend/src/isolation/README.md#运行条件)。
+Linux 与 WSL2 请预先具备 Git、Bash 4.3+、curl 及常规 Linux 系统工具（tar、gzip、sha256sum、setsid）。配置脚本会自动安装 Python 3.12、uv、Node.js 与 pnpm。详见[原生运行条件](app/backend/src/isolation/README.md#运行条件)。
 
 ### 1. 安装并启动
+
+Windows x64 在仓库根目录的 PowerShell 中执行以下命令。大陆网络可将第一条改为 `.\scripts\windows\setup-cn.ps1`。
+
+```powershell
+.\scripts\windows\setup.ps1
+.\scripts\windows\dev.ps1
+```
+
+Linux 或 WSL2 使用 Bash。
 
 ```bash
 git clone https://github.com/H-Major/Curio.git
@@ -206,15 +215,15 @@ cd Curio
 | macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
 | Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows 和 macOS 的 Harness 原生问答与开发项目仍未正式开放。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
+Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows x64 已开放四款 Harness 原生问答和本地开发项目。macOS 的这两项仍未开放。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
 
-**[桌面窗口验收](app/desktop/README.md)**　重跑对应配置后，Windows 用 `.\scripts\windows\dev.ps1 -Open desktop`，Apple Silicon 上的 macOS 14 及以上用 `./scripts/macos/dev.sh --open desktop`。系统菜单或应用程序目录和桌面会出现启动入口。当前默认仍打开浏览器，逐平台通过桌面验收后切换。关窗保留服务，前台终端需继续运行。
+**[桌面窗口](app/desktop/README.md)**　Windows x64 默认打开 WebView2 窗口，启动失败自动回退浏览器。可用 `.\scripts\windows\dev.ps1 -Open browser` 直接打开浏览器。macOS 仍默认使用浏览器，Apple Silicon 上的 macOS 14 及以上可用 `./scripts/macos/dev.sh --open desktop` 显式开窗。关闭窗口不停止后台服务。
 
 ## 近期更新
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
-| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。Windows x64 统一验收。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
+| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。Windows x64 支持原生问答、开发项目，默认打开桌面窗口。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
 | **v0.3.14** | 2026-12-27 | 新增 Windows 与 macOS 可选桌面窗口。支持 Windows 系统代理与双栈 Fake-IP，修复安装、文件回收、保存权限、终端、开发重载和 OpenCode 续问与分叉。Windows 原生执行仍在[分项验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)。 |
 | **v0.3.13** | 2026-12-27 | 文件卡片悬浮预览更大，Markdown 附件可切换渲染视图和源码。执行详情中的失败步骤默认折叠。 |
 | **v0.3.12** | 2026-12-27 | 回答中可继续提问，支持排队、引导和撤回。自动接入本机 Harness，右侧栏可预览 Markdown 并勾选任务。Google 登录支持直接粘贴授权码。新增 Windows 原生验证脚本，问答和开发项目仍需 WSL2。升级前停服备份，系统库升至 s0006，个人库升至 0017。 |

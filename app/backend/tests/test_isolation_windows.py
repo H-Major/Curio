@@ -1,4 +1,4 @@
-"""AC-47. No release override, user logins, system services or external upstream."""
+"""AC-47. No user logins, system services or external upstream."""
 
 import asyncio
 import json
@@ -17,6 +17,9 @@ native = pytest.mark.skipif(sys.platform != "win32", reason="native Windows requ
 
 def test_windows_native_x64_is_independent_of_release(monkeypatch):
     monkeypatch.setattr(platforms, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(host, "machine", lambda: "windows")
+    assert platforms.current() is PLATFORM
+    monkeypatch.setattr(platforms, "WINDOWS_RELEASED", False)
     assert platforms.current() is None
     assert catalog.repository_hosts("windows", "x86_64") == ("windows",)
     assert catalog.runtime("linux") != catalog.runtime("windows")

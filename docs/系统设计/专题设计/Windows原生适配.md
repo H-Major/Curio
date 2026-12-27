@@ -2,11 +2,11 @@
 
 > **v0.4.0 · AC-50**　[平台职责](个人AI工作台.md#平台职责)统一 Windows 原生 x64 目标。系统代际、版本号、产品名或家庭版、专业版等信息只用于故障复现。旧版专用容器及配套组件已退役。
 
-AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Windows原生适配PRD.md) · [已确认范围](../../docs-for-agents/开发计划.md#windows-原生适配) · [验证与放行](../../技术验证/Windows原生适配验证方案.md) · [平台公共边界](跨平台执行解耦.md#后续接入点)
+AC-47 · 2026-12-26 · **Windows x64 已放行**　[PRD](../../产品设计/Windows原生适配PRD.md) · [已确认范围](../../docs-for-agents/开发计划.md#windows-原生适配) · [验证与放行](../../技术验证/Windows原生适配验证方案.md) · [平台公共边界](跨平台执行解耦.md#后续接入点)
 
 ## 本次实现
 
-[普通问答](../../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../../app/backend/src/development/host.py)分别保留 WINDOWS_RELEASED 开关。两者均为关闭。专项在临时测试进程选择待验实现，不覆盖生产代码或签发资格。桌面窗口另按 [DW-01～16](../../技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)核对。
+[普通问答](../../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../../app/backend/src/development/host.py)分别保留 WINDOWS_RELEASED 开关。两者均已按[发布决定](../../docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md)开启。专项在临时测试进程选择待验实现，不覆盖生产代码或签发资格。桌面窗口另按 [DW-01～16](../../技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)核对。
 
 | 已接入部分 | 关键约束 | 还需验证 |
 | --- | --- | --- |

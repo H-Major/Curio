@@ -2,7 +2,7 @@
 
 Windows 原生 x64 各版本统一使用 WebView2。macOS ARM64 在 macOS 14 及以上使用 WKWebView。独立窗口与浏览器连接同一台电脑的 Curio 服务。Linux、WSL2 和更早的 macOS 继续使用浏览器。
 
-**当前为验收入口。** 每个平台通过 [DW 的 P0 项](../../docs/技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)后才将该组合列入[默认打开范围](../backend/src/desktop_launcher.py)。未通过时双击和省略参数仍打开浏览器，可用下列命令显式开窗。窗口验收不授予任何原生问答或开发项目权限。
+**Windows x64 默认开启桌面窗口**，无法启动时自动回退浏览器。使用 `-Open browser` 可直接打开浏览器。macOS 仍默认使用浏览器。参见[放行记录](../../docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md)和[默认打开范围](../backend/src/desktop_launcher.py)。
 
 ## 从仓库根目录开始
 

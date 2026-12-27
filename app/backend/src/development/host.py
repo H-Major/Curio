@@ -40,7 +40,7 @@ class Backend(Protocol):
 
 
 # Windows development has its own release decision (WIN-19 and WIN-20).
-WINDOWS_RELEASED = False
+WINDOWS_RELEASED = True
 MACOS_RELEASED = False
 
 

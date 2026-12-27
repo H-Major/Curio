@@ -6,7 +6,7 @@
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
+    <a href="#quick-start"><img alt="Host Windows, Linux and WSL2" src="https://img.shields.io/badge/Host-Windows%20%7C%20Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
@@ -79,11 +79,20 @@ Point Curio at a local repository and put your machine’s full toolchain to wor
 
 ### Prerequisites
 
-Run as a regular user on **x86_64 Linux or WSL2** (on Windows, install Curio and your AI tools in the same WSL2 distribution). Other computers, tablets, and phones [connect through any browser](#access-from-other-devices).
+Run as a regular user on **Windows x64, x86_64 Linux or WSL2**. Native Windows runs without WSL. Other devices can [connect through a browser](#access-from-other-devices).
 
-Make sure Git, Bash 4.3+, curl, and standard system utilities (`tar`, `gzip`, `sha256sum`, `setsid`) are available. The setup script installs Python 3.12, uv, Node.js, and pnpm automatically for the [native runtime](app/backend/src/isolation/README.md#运行条件).
+On Linux or WSL2, make sure Git, Bash 4.3+, curl, and standard system utilities (`tar`, `gzip`, `sha256sum`, `setsid`) are available. The setup script installs Python 3.12, uv, Node.js, and pnpm automatically for the [native runtime](app/backend/src/isolation/README.md#运行条件).
 
 ### 1. Install and start
+
+On Windows x64, run these commands in PowerShell from the repository root. For mirrors in mainland China, use `.\scripts\windows\setup-cn.ps1` for the first step.
+
+```powershell
+.\scripts\windows\setup.ps1
+.\scripts\windows\dev.ps1
+```
+
+On Linux or WSL2, use Bash.
 
 ```bash
 git clone https://github.com/H-Major/Curio.git
@@ -199,11 +208,11 @@ The default launcher runs in production mode. When developing Curio itself, deve
 | macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
 | Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Native Windows and macOS chat and development projects are still pending release. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
+Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Native chat and local development projects are enabled on Windows x64 and pending on macOS. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
 
-The [Windows 11 Home browser checks](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md) covered specific accounts and versions before integration. Antigravity file delivery and independent Codex authorization renewal remain unresolved. The Windows execution gates remain closed.
+See the [Windows release record](docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md) for the verified combinations and remaining coverage.
 
-**[Desktop preview](app/desktop/README.md)** runs on Windows x64 with WebView2 and on Apple Silicon with macOS 14 or later. Rerun setup to prepare the desktop component and per-user shortcuts. Try `.\scripts\windows\dev.ps1 -Open desktop` or `./scripts/macos/dev.sh --open desktop`. The browser remains the default until each platform passes desktop verification. Closing the window keeps the service running. Leave the terminal open for a foreground service.
+**[Desktop window](app/desktop/README.md)** opens by default on Windows x64 and falls back to the browser if unavailable. Use `.\scripts\windows\dev.ps1 -Open browser` to open the browser directly. On macOS 14 or later with Apple Silicon, use `./scripts/macos/dev.sh --open desktop` to opt in. Closing the window keeps the service running.
 
 ## Documentation
 

@@ -13,8 +13,8 @@ from pathlib import Path
 from listeners import local_hostname, local_origin
 
 DESKTOP = Path(__file__).resolve().parents[2] / "desktop"
-# Add a platform/architecture only after DW P0. Independent of AC-47.
-VERIFIED: frozenset[tuple[str, str]] = frozenset()
+# Desktop defaults are independent of native execution and project support.
+VERIFIED: frozenset[tuple[str, str]] = frozenset({("win32", "amd64"), ("win32", "x86_64")})
 START_TIMEOUT = 25
 
 
