@@ -28,7 +28,7 @@
   </p>
 </div>
 
-> **v0.4.0 development** · The [personal workspace design](docs/产品设计/个人AI工作台PRD.md) is available in Chinese. Account access, sandbox requirements and supported hosts still follow v0.3.14. The setup instructions below still apply.
+> **v0.4.0 development** · The [personal workspace design](docs/产品设计/个人AI工作台PRD.md#升级与回退) calls for a future migration that deletes regular user accounts and their Curio-managed data while keeping the administrator and demo workspaces. The current build still uses the v0.3.14 account, sandbox and host rules. It does not perform this migration.
 
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
