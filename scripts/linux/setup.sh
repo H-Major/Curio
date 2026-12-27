@@ -45,15 +45,11 @@ echo '[0/5] 检查系统基础命令与平台架构'
 for tool in curl tar gzip sha256sum setsid; do
     command -v "$tool" >/dev/null || { echo "请先安装系统工具 $tool" >&2; exit 1; }
 done
-case "$(uname -sm)" in
-    "Linux x86_64")
-        node_arch=x64
-        uv_hash=0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab ;;
-    "Linux aarch64")
-        node_arch=arm64
-        uv_hash=9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767 ;;
-    *) echo '仅支持 Linux / WSL2 的 x86_64 和 aarch64。' >&2; exit 1 ;;
-esac
+if [[ "$(uname -sm)" != "Linux x86_64" ]]; then
+    echo 'Curio 仅支持 Linux / WSL2 x86_64。' >&2
+    exit 1
+fi
+uv_hash=0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab
 echo "  -> 平台检查通过: $(uname -sm)"
 
 mkdir -p "$tools"
@@ -163,13 +159,9 @@ if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
 echo '[5/5] 准备可选的项目收件服务'
-if [[ "$node_arch" == x64 ]]; then
-    if [[ ! -e app/backend/src/harness_versions/execution-authority.json ]]; then
-        if [[ -S "/run/user/$UID/bus" ]] && command -v systemctl >/dev/null; then
-            ./scripts/linux/setup-review.sh || echo '  -> 项目收件服务暂不可用，不影响本机问答。' >&2
-        fi
+if [[ ! -e app/backend/src/harness_versions/execution-authority.json ]]; then
+    if [[ -S "/run/user/$UID/bus" ]] && command -v systemctl >/dev/null; then
+        ./scripts/linux/setup-review.sh || echo '  -> 项目收件服务暂不可用，不影响本机问答。' >&2
     fi
-else
-    echo '  -> 当前平台暂不支持本机版本验收。'
 fi
 echo '环境配置完成。首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

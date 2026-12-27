@@ -188,15 +188,15 @@ The default launcher runs in production mode. When developing Curio itself, deve
 
 | Environment | Setup | Start development mode | Stop development mode |
 | --- | --- | --- | --- |
-| Linux / WSL2 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh --mode development` | `./scripts/linux/stop.sh --mode development` |
-| macOS | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
-| Windows PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
+| Linux / WSL2 x86_64 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh --mode development` | `./scripts/linux/stop.sh --mode development` |
+| macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
+| Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Native Windows and macOS harness execution is in progress. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
+Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Native Windows and macOS chat and development projects are still pending release. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
 
 The [Windows 11 Home browser checks](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md) covered specific accounts and versions before integration. Antigravity file delivery and independent Codex authorization renewal remain unresolved. The Windows execution gates remain closed.
 
-**[Desktop preview](app/desktop/README.md)** runs on Windows with WebView2 and on macOS 14 or later. Rerun setup to prepare the desktop component and per-user shortcuts. Try `.\scripts\windows\dev.ps1 -Open desktop` or `./scripts/macos/dev.sh --open desktop`. The browser remains the default until each platform passes desktop verification. Closing the window keeps the service running. Leave the terminal open for a foreground service.
+**[Desktop preview](app/desktop/README.md)** runs on Windows x64 with WebView2 and on Apple Silicon with macOS 14 or later. Rerun setup to prepare the desktop component and per-user shortcuts. Try `.\scripts\windows\dev.ps1 -Open desktop` or `./scripts/macos/dev.sh --open desktop`. The browser remains the default until each platform passes desktop verification. Closing the window keeps the service running. Leave the terminal open for a foreground service.
 
 ## Documentation
 

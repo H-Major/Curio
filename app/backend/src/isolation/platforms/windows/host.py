@@ -1,4 +1,4 @@
-"""Windows host identity and guest layout. Discovery confers no permission."""
+"""Native Windows architecture and per-process resources."""
 
 import ctypes
 import os
@@ -16,35 +16,24 @@ from ..contract import FAILURE
 HERE = Path(__file__).parent
 
 
-def eligible(build: int, edition: str, arch: int, emulation: int) -> bool:
-    return (
-        22000 <= build
-        and edition
-        in {"Core", "CoreSingleLanguage", "CoreCountrySpecific", "Professional"}
-        and arch == 0x8664
-        and emulation == 0
-    )
+def eligible(arch: int, emulation: int) -> bool:
+    # IMAGE_FILE_MACHINE_AMD64, with IMAGE_FILE_MACHINE_UNKNOWN for a native process.
+    return arch == 0x8664 and emulation == 0
 
 
 @cache
 def machine():
-    if sys.platform != "win32":
+    """Execution identity depends on architecture, never Windows build or edition."""
+    if sys.platform != "win32" or sys.maxsize <= 2**32:
         return None
-    import winreg
-
     try:
-        version = sys.getwindowsversion()
         api = import_module("ctypes").windll.kernel32
         process, native = ctypes.c_ushort(), ctypes.c_ushort()
-        if version.product_type != 1 or not api.IsWow64Process2(
+        if not api.IsWow64Process2(
             ctypes.c_void_p(-1), ctypes.byref(process), ctypes.byref(native)
         ):
             return None
-        with winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
-        ) as key:
-            edition, _ = winreg.QueryValueEx(key, "EditionID")
-        if eligible(version.build, edition, native.value, process.value):
+        if eligible(native.value, process.value):
             return "windows"
     except (OSError, AttributeError):
         pass

@@ -130,7 +130,7 @@ def validate(store: SystemStore):
         if os.path.lexists(root / name):
             check(not any(paths.directory(root / name).iterdir()))
     # Check every parent and SQLite side file before following any references.
-    for _ in entries(root, checkpointed=False):
+    for _ in entries(paths.tree_io(root), checkpointed=False):
         pass
     config = db.execute(
         "SELECT public_access_enabled,domains_digest FROM system_policy WHERE id=1"

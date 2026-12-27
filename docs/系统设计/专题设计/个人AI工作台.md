@@ -108,13 +108,15 @@ AC-50 · v0.4.0 · 2026-12-27 · **已接入，按平台与证据范围验收**
 
 ## 平台职责
 
+按[部署范围](../../产品设计/个人AI工作台PRD.md#用户目标)选择本机架构。Windows 统一使用 windows / x86_64 执行身份，系统代际和版本类型不进入策略、账号或报告匹配条件。保留程序版本、依赖摘要、平台和执行 ABI 的核对。通用签名清单继续兼容历史包格式。
+
 继续沿用[跨平台分工](跨平台执行解耦.md)。在 [Backend 与 Terminal](../../../app/backend/src/development/host.py) 的公共接口下处理进程、终端、目录身份和清理。平台实现不判断具体模型，插件不各自维护三份启动流程。
 
 | 部署环境 | 退役范围 | 保留或补齐 |
 | --- | --- | --- |
-| Linux、WSL2 | Curio 为隔离要求的 Bubblewrap、用户命名空间及专用挂载、网络与过滤规则 | 普通系统账号、POSIX 权限、PTY、进程树回收。WSL2 仅用当前发行版程序，浏览器入口不变 |
-| Windows | Curio 的 AppContainer 启动、专用授权、工作目录映射和组件构建 | 保留 Job 进程回收、ConPTY、文件 ACL、原子替换、长路径、系统代理与双栈 Fake-IP。不能误删原生工具自己的授权检查 |
-| macOS | Curio App Sandbox 辅助程序、安装检测与构建依赖 | 共用 POSIX 进程、临时套接字与终端，分别登记 Apple Silicon 和 Intel 的 Node 文件指纹。实机验收、桌面签名与 WKWebView 分开记录 |
+| Linux、WSL2 x86_64 | Curio 为隔离要求的 Bubblewrap、用户命名空间及专用挂载、网络与过滤规则 | 普通系统账号、POSIX 权限、PTY、进程树回收。WSL2 仅用当前发行版程序，浏览器入口不变 |
+| Windows x64 | Curio 的 AppContainer 启动、专用授权、工作目录映射和组件构建 | 保留 Job 进程回收、ConPTY、文件 ACL、原子替换、长路径、系统代理与双栈 Fake-IP。不能误删原生工具自己的授权检查 |
+| macOS ARM64 | Curio App Sandbox 辅助程序、安装检测与构建依赖 | 共用 POSIX 进程、临时套接字与终端，只登记 Apple Silicon 的 Node 文件指纹。实机验收、桌面签名与 WKWebView 分开记录 |
 
 保留连接层代理设置、TLS 校验和可验证的目标限制。原生进程自行联网时，按程序记录实际行为和限制。原有沙箱代理对命令的访问保证不能沿用。保留浏览器预览 CSP、文件访问授权、进程限时和容量管理。
 

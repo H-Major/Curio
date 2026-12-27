@@ -234,11 +234,24 @@ def test_mismatch_refuses_before_any_home_is_erased(tmp_path, damage):
     elif damage == "demo":
         (root / "users" / visitor / SOURCE).write_bytes((home / SOURCE).read_bytes())
     elif damage == "cache-parent":
-        (root / "model-cache").symlink_to(tmp_path, target_is_directory=True)
+        cache = root / "model-cache"
+        if os.name == "nt":
+            from importlib import import_module
+
+            outside = tmp_path / "outside-cache"
+            outside.mkdir()
+            import_module("_winapi").CreateJunction(str(outside), str(cache))
+        else:
+            cache.symlink_to(tmp_path, target_is_directory=True)
     elif damage == "hardlink":
         os.link(marker, home / "alias")
     elif damage == "symlink":
-        (home / "alias").symlink_to(marker)
+        try:
+            (home / "alias").symlink_to(marker)
+        except OSError as exc:
+            if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
+                raise
+            pytest.skip("Windows account cannot create a file symlink (WinError 1314)")
     elif damage == "scratch":
         (root / ".curio-preparation" / home.name).mkdir(mode=0o700)
     with pytest.raises(StorageError):

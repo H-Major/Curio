@@ -15,11 +15,7 @@ switch ($arch) {
         $uvArch = 'x86_64'
         $uvHash = 'acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c'
     }
-    'ARM64' {
-        $uvArch = 'aarch64'
-        $uvHash = '3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055'
-    }
-    default { throw "Expected Windows x64 or ARM64, found $arch." }
+    default { throw "Curio requires native Windows x64. Found $arch." }
 }
 
 function Install-CurioTool($Name, $Binary, [string[]]$Urls, $Digest) {

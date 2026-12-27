@@ -246,3 +246,24 @@ async def test_local_review_uses_only_private_endpoint(tmp_path, monkeypatch):
         assert review and review.keys == keys
         directory.chmod(0o755)
         assert supervisor.local_review() is None
+
+
+@pytest.mark.parametrize(
+    "system,cpu,release,expected",
+    [
+        ("linux", "x86_64", "generic", "linux"),
+        ("linux", "x86_64", "microsoft-standard-WSL2", "wsl2"),
+        ("linux", "aarch64", "generic", None),
+        ("darwin", "arm64", "generic", "macos-arm64"),
+        ("darwin", "x86_64", "generic", None),
+    ],
+)
+def test_posix_native_architectures(monkeypatch, system, cpu, release, expected):
+    from isolation.platforms.linux import host
+
+    monkeypatch.setattr(host, "sys", SimpleNamespace(platform=system))
+    monkeypatch.setattr(
+        host, "platform", SimpleNamespace(machine=lambda: cpu, release=lambda: release)
+    )
+    assert host.machine() == expected
+    assert bool(catalog.runtime(host.machine())) == bool(expected)

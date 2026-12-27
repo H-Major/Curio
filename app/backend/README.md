@@ -4,6 +4,8 @@
 
 ## 一键配置环境
 
+部署目标为 Linux / WSL2 x86_64、Windows 原生 x64、macOS ARM64。Windows 各系统版本共用同一套安装、诊断和[原生验收](../../docs/技术验证/Windows无WSL验收交接.md)。架构匹配不代表问答、开发项目或桌面已经放行。
+
 在仓库根目录执行，按操作系统分别位于 `scripts/linux/`、`scripts/macos/`、`scripts/windows/`，中国大陆网络可使用对应 `-cn` 镜像加速脚本（如 `./scripts/linux/setup-cn.sh`）。以 Linux / WSL2 为例，需 Bash 4.3+、curl、tar、gzip、sha256sum、setsid 及联网下载权限：
 
 ```bash

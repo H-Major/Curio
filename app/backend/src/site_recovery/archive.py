@@ -88,6 +88,7 @@ class Summary(io.BufferedIOBase):
 
 
 def pack(root: Path, pipe=None, *, seal: bytes | None = None):
+    root = paths.tree_io(root)
     summary = Summary(pipe)
     with tarfile.open(mode="w|", fileobj=summary, bufsize=_BLOCK) as archive:
         for path in entries(root):
@@ -117,6 +118,7 @@ def pack(root: Path, pipe=None, *, seal: bytes | None = None):
 def unpack(pipe, root: Path, limit: int):
     # No extractall. Never honor ownership, devices, links, extended
     # permissions, absolute paths or implicit/duplicate parent entries.
+    root = paths.tree_io(root)
     directories = []
     with tarfile.open(mode="r|", fileobj=pipe, bufsize=_BLOCK) as archive:
         for item in archive:

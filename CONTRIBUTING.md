@@ -33,9 +33,9 @@
 
 | 平台 | 配置环境 | 启动开发服务 | 离线模拟模式（无需真实 Codex） |
 | --- | --- | --- | --- |
-| Linux / WSL2 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh` | `./scripts/linux/dev.sh --provider fake` |
-| macOS | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh` | `./scripts/macos/dev.sh --provider fake` |
-| Windows (PowerShell) | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Provider fake` |
+| Linux / WSL2 x86_64 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh` | `./scripts/linux/dev.sh --provider fake` |
+| macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh` | `./scripts/macos/dev.sh --provider fake` |
+| Windows x64 (PowerShell) | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1` | `.\scripts\windows\dev.ps1 -Provider fake` |
 
 - 如需仅调试前端界面与协议边界状态，可在 `app/frontend/` 中执行 `VITE_USE_MOCK=true pnpm dev` 启动前端 Mock 模式。
 - 详细前置条件、端口顺延与各服务独立启动方式见 [README](README.md)、[后端开发文档](app/backend/README.md) 与 [前端开发文档](app/frontend/README.md)。
@@ -81,17 +81,19 @@ uv run scripts/check.py --full              # 完整离线回归
 | 身份、凭据、执行隔离、数据变更 | 跑受影响的完整专项，保留越权拒绝、撤销、旧库升级和失败回退等边界。多个模块取并集 |
 | 公共入口、大范围重构、版本发布 | 公共改动扩大到对应端。大重构和发布前使用 `--full`，另按[验证索引](docs/技术验证/验证状态索引.md)确定浏览器与实机范围 |
 
-专项可选 `auth`（认证和权限）、`policy`（管理员策略）、`credentials`（个人连接和凭据）、`isolation`（进程、网络和沙箱）、`storage`（存储与迁移）、`recovery`（备份与恢复）、`launcher`（运行入口）和 `harness`（插件契约和程序管理）。`activation` 专测全局与个人开关联动、权限、回滚和幂等。修改同一文件中的网络、授权或其他策略时使用更广的专项。
+专项可选 `auth`（认证和权限）、`policy`（管理员策略）、`credentials`（个人连接和凭据）、`isolation`（原生进程、受管网络和任务授权）、`storage`（存储与迁移）、`recovery`（备份与恢复）、`launcher`（运行入口）和 `harness`（插件契约和程序管理）。`activation` 专测全局与个人开关联动、权限、回滚和幂等。修改同一文件中的网络、授权或其他策略时使用更广的专项。
 
 路径规则是维护在脚本中的推荐范围，无法推断所有间接依赖。源文件匹配多条规则时合并去重，未知源码回退到对应端完整回归。重命名测试或新增模块时同步检查映射。测试文件可以单独指定。对新风险优先在能复现它的最低层验证，组件测试保留可观察交互，避免重复挂载完整工作区、断言内部文件清单或固定非契约用词。
 
 ### 完整回归与持续集成
 
+工作流使用 uv 托管的 Python 3.12，避免选到缺少[所需 SQLite](app/backend/src/db.py) 或 pip 资源的系统解释器。Windows 按原生 x64 架构与功能取证，不按 Windows 版本或版本类型分组。
+
 [回归工作流](.github/workflows/regression.yml) 在 PR 上按基线选测，向 `main` 推送代码、每周一和手动触发时跑完整前后端回归、前端类型检查和生产构建。[Harness 专项工作流](.github/workflows/harness-versions.yml) 继续独立核对插件覆盖和版本审核。仅改文档时跳过这两条工作流的代码检查。
 
 需要指定可信 CLI、浏览器环境、真实账号或平台资格的检查仍按各自方案执行，跳过项单独报告。根目录 `tests/` 的浏览器脚本不会由选测命令自动启动。
 
-[Windows 预检](.github/workflows/windows-preflight.yml)在相关拉取请求和手动触发时使用 Windows Server，覆盖文件、授权、回收和包校验。[Windows 11 原生复验](docs/技术验证/Windows原生适配验证方案.md#检查入口)在独立副本配置后运行 `.\scripts\windows\check-native.ps1`。传 `-IncludeSite` 可用 Git for Windows 验证临时账号、开发项目和恢复。可选 `-Samples` 使用本地固定样本，再加 `-Desktop` 验证三款实际桌面程序副本。均使用模拟上游。严禁把托管预检或模拟结果当成实机放行。
+[Windows 预检](.github/workflows/windows-preflight.yml)在相关拉取请求和手动触发时使用 Windows Server，覆盖文件、授权、回收和包校验。[Windows 原生 x64 复验](docs/技术验证/Windows原生适配验证方案.md#检查入口)在独立副本配置后运行 `.\scripts\windows\check-native.ps1`。传 `-IncludeSite` 可用 Git for Windows 验证管理员、可信体验、旧库迁移、个人问答、开发项目和恢复。可选 `-Samples` 使用本地固定样本，再加 `-Desktop` 验证三款实际桌面程序副本。均使用模拟上游。严禁把托管预检或模拟结果当成实机放行。
 
 ### 按需补充检查
 

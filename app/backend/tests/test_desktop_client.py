@@ -102,6 +102,7 @@ def test_no_reopen_when_cancelled_or_stale(launch, monkeypatch):
         launcher, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)
     )
     monkeypatch.setattr(launcher, "interactive", lambda: True)
+    monkeypatch.setattr(launcher.platform, "machine", lambda: "AMD64")
     monkeypatch.setattr(
         launcher, "VERIFIED", {("win32", launcher.platform.machine().lower())}
     )
@@ -176,10 +177,13 @@ def test_shell_is_shown_before_auth_can_resume_and_only_acked_once(launch, monke
 
 def test_old_macos_and_moved_application(launch, monkeypatch, tmp_path):
     monkeypatch.setattr(launcher, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(launcher.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(launcher.platform, "mac_ver", lambda: ("13.6", "", ""))
     assert not launcher.supported()
     monkeypatch.setattr(launcher.platform, "mac_ver", lambda: ("14.0", "", ""))
     assert launcher.supported()
+    monkeypatch.setattr(launcher.platform, "machine", lambda: "x86_64")
+    assert not launcher.supported()
     if os.name == "nt":
         return
     (tmp_path / "Applications").mkdir()

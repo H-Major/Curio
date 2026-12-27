@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# macOS (Apple Silicon arm64 / Intel x86_64). Compatible with macOS default Bash 3.2.
+# macOS (Apple Silicon arm64). Compatible with macOS default Bash 3.2.
 # No sudo, Homebrew requirement, shell profile edits or global package installs.
 set -euo pipefail
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -41,17 +41,12 @@ for tool in curl tar gzip shasum; do
     command -v "$tool" >/dev/null || { echo "请先安装系统工具 $tool" >&2; exit 1; }
 done
 
-case "$(uname -sm)" in
-    "Darwin arm64")
-        node_arch=arm64
-        uv_arch=aarch64
-        uv_hash=fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21 ;;
-    "Darwin x86_64")
-        node_arch=x64
-        uv_arch=x86_64
-        uv_hash=75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5 ;;
-    *) echo '仅支持 macOS 的 Apple Silicon (arm64) 与 Intel (x86_64)。' >&2; exit 1 ;;
-esac
+if [ "$(uname -sm)" != "Darwin arm64" ]; then
+    echo 'Curio 仅支持 macOS ARM64，请在 Apple Silicon 原生终端运行。' >&2
+    exit 1
+fi
+uv_arch=aarch64
+uv_hash=fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21
 echo "  -> 平台检查通过: $(uname -sm)"
 
 mkdir -p "$tools"

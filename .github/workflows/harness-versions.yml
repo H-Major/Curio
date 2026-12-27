@@ -7,6 +7,10 @@ on:
     - cron: '17 3 * * 2,5'
   workflow_dispatch:
 
+# Use the managed interpreter used by setup, including its SQLite and pip wheel.
+env:
+  UV_MANAGED_PYTHON: '1'
+
 permissions:
   contents: read
 
@@ -72,8 +76,6 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: false
-      - if: runner.os == 'Linux' && matrix.native
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.native
         with:

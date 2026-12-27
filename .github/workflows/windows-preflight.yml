@@ -14,12 +14,16 @@ on:
       - 'app/backend/src/harness_versions/wheel.py'
       - 'app/backend/tests/test_isolation_windows.py'
 
+# Use the managed interpreter used by setup, including its SQLite and pip wheel.
+env:
+  UV_MANAGED_PYTHON: '1'
+
 permissions:
   contents: read
 
 jobs:
   # Hosted Windows Server checks portable contracts only. It cannot qualify a
-  # Windows 11 Home or Pro installation or run the opt-in CLI samples.
+  # Windows deployment or run the opt-in CLI samples.
   preflight:
     runs-on: windows-2025
     timeout-minutes: 12
@@ -34,7 +38,7 @@ jobs:
       - name: Check Windows paths, permissions, package identities and tool routing
         run: >-
           uv run --frozen --project app/backend python -m pytest -q -rs
-          app/backend/tests/test_isolation_windows.py::test_windows_release_requires_both_editions_and_four_drivers
+          app/backend/tests/test_isolation_windows.py::test_windows_native_x64_is_independent_of_release
           app/backend/tests/test_isolation_windows.py::test_device_and_share_paths_rejected_before_io
           app/backend/tests/test_isolation_windows.py::test_private_files_and_account_recovery
           app/backend/tests/test_isolation_windows.py::test_native_routing_and_concurrent_jobs

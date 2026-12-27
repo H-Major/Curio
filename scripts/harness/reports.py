@@ -5,34 +5,22 @@ import time
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
-
 from contracts import Contract
 from db import Fault
 from harness_versions import metadata as md
+from pydantic import Field
 
 from . import ROOT, targets
 
-PLATFORMS = (
-    "linux-x64",
-    "linux-arm64",
-    "linux-x64-musl",
-    "linux-arm64-musl",
-    "darwin-x64",
-    "darwin-arm64",
-    "windows-x64",
-    "windows-arm64",
-)
+# Only schedule deployment architectures. The signed metadata decoder
+# separately retains compatibility with previously released packages.
 RUNNERS = {
     "linux-x64": "ubuntu-24.04",
-    "linux-arm64": "ubuntu-24.04-arm",
+    "linux-x64-musl": "ubuntu-24.04",  # metadata checks only
     "darwin-arm64": "macos-15",
-    "darwin-x64": "macos-15-intel",
     "windows-x64": "windows-2025",
-    "windows-arm64": "windows-11-arm",
-    "linux-x64-musl": "ubuntu-24.04",
-    "linux-arm64-musl": "ubuntu-24.04",
 }
+PLATFORMS = tuple(RUNNERS)
 
 
 def matrix(directory=targets.BUILTINS):

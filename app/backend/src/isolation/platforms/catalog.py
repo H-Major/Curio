@@ -5,7 +5,7 @@ from typing import Literal
 
 import node_runtime
 
-Machine = Literal["linux", "wsl2", "windows", "macos-x64", "macos-arm64"]
+Machine = Literal["linux", "wsl2", "windows", "macos-arm64"]
 Architecture = Literal["x86_64", "arm64"]
 
 
@@ -21,7 +21,6 @@ BUILDS: dict[str, Build] = {
     "linux": LINUX_X64,
     "wsl2": LINUX_X64,  # Same format, separate instance grants.
     "windows": WINDOWS_X64,
-    "macos-x64": Build("x86_64", "darwin-x64"),
     "macos-arm64": Build("arm64", "darwin-arm64"),
 }
 
@@ -36,7 +35,6 @@ class Runtime:
 # A bootstrap archive alone does not qualify its executable for managed use.
 NODE: dict[str, Runtime] = {
     "darwin-arm64": Runtime(node_runtime.VERSION, node_runtime.DARWIN_ARM64, "node"),
-    "darwin-x64": Runtime(node_runtime.VERSION, node_runtime.DARWIN_X64, "node"),
     LINUX_X64.package: Runtime(node_runtime.VERSION, node_runtime.LINUX_X64, "node"),
     WINDOWS_X64.package: Runtime(
         node_runtime.VERSION, node_runtime.WINDOWS_X64, "node.exe"

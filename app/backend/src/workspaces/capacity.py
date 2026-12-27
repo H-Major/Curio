@@ -63,6 +63,9 @@ def usage(home: Path, prepaid: frozenset[Path] = frozenset()) -> Usage:
     """Charge logical file sizes including partial files, quarantine and backups."""
     # A concurrently completed upload or GC may remove a directory entry
     # between enumeration and stat. Retry the whole scan instead of undercounting.
+    home = paths.tree_io(home)
+    if prepaid:
+        prepaid = frozenset(paths.tree_io(item) for item in prepaid)
     for attempt in range(3):
         try:
             result = Usage()

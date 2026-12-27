@@ -10,6 +10,10 @@ on:
     - cron: '31 2 * * 1'
   workflow_dispatch:
 
+# Use the managed interpreter used by setup, including its SQLite and pip wheel.
+env:
+  UV_MANAGED_PYTHON: '1'
+
 permissions:
   contents: read
 

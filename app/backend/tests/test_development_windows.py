@@ -13,7 +13,7 @@ from development import host
 from development.sessions import Development
 
 pytestmark = pytest.mark.skipif(
-    sys.platform != "win32", reason="Windows 11 native required"
+    sys.platform != "win32", reason="native Windows required"
 )
 
 

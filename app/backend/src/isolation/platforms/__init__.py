@@ -39,7 +39,7 @@ def loopback(default: str) -> str:
 
 
 # Release decision, not a runtime setting. Native tests use the implementation
-# directly until both Windows editions and all four Harnesses pass WIN-01–18.
+# directly until all four Harnesses pass the applicable WIN-01–18 checks.
 WINDOWS_RELEASED = False
 MACOS_RELEASED = False
 
@@ -48,7 +48,7 @@ def current() -> Platform | None:
     if sys.platform == "linux" or (sys.platform == "darwin" and MACOS_RELEASED):
         from .linux import PLATFORM
 
-        return PLATFORM
+        return PLATFORM if PLATFORM.machine() else None
     if sys.platform == "win32" and WINDOWS_RELEASED:
         from .windows import PLATFORM
 

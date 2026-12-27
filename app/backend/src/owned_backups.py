@@ -182,7 +182,7 @@ class OwnedBackups:
         with _validate():
             info = _inspect_bundle(stage, verify=True, owner_id=self.owner)
             library = verify_owner(stage / "learning.sqlite3", self.owner)
-            _sync_objects(stage / "objects")
+            _sync_objects(paths.tree_io(stage / "objects"))
             _flush(stage)
         published = False
         try:
@@ -244,7 +244,7 @@ class OwnedBackups:
         paths.copy_file(bundle / "learning.sqlite3", new_db)
         _check(paths.checksum(new_db) == manifest["db"]["sha256"])
         verify_owner(new_db, self.owner, allow_legacy=True)
-        _objects(bundle / "objects", objects, manifest["blobs"])
+        _objects(paths.tree_io(bundle / "objects"), objects, manifest["blobs"])
         prepared = prepare_library(
             new_db,
             self.owner,

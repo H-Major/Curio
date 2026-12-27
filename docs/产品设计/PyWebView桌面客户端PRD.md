@@ -10,8 +10,8 @@ AC-49 · Windows 与 macOS · 2026-12-27 · **V1.0，答卷已确认**
 
 | 环境 | 目标体验 |
 | --- | --- |
-| Windows 原生图形桌面 | 在当前用户会话中用 WebView2 显示工作区。优先验证 Windows 11 x64 家庭版与专业版 |
-| macOS 图形桌面 | 用轻量 Curio.app 和系统 WKWebView 显示工作区。先验证 Apple Silicon，Intel 单列证据 |
+| Windows x64 图形桌面 | 在当前用户会话中用 WebView2 显示工作区。按[部署架构](个人AI工作台PRD.md#用户目标)统一验收，核对实际引擎与交互能力，所有 Windows 版本共用一组结果 |
+| macOS ARM64 图形桌面 | Apple Silicon 使用 Curio.app 和系统 WKWebView，保留 macOS 14 及以上的桌面窗口要求 |
 | 开发联调 | 沿用当前实例的真实账号和数据，原生标题标明开发。支持热更新，也可指定系统浏览器 |
 | 无交互桌面的 Windows 或 macOS | 只运行服务。自动化保留 `CURIO_NO_OPEN=1` |
 | Linux、WSL2、独立前端 Mock | 沿用原有入口和依赖。WSL2 仍优先使用 Windows 浏览器 |

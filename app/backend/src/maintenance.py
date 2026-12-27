@@ -9,18 +9,17 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-
 from attachments import BlobStore, compute_file_sha256, verify_file_sha256
 from db import Fault, now, require, uid
-from private_files import is_link
-
 from harness_plugins.preferences import stored_settings as preferences
 from owned_library import LEGACY, VERSION
+from private_files import is_link
+from workspaces.paths import tree_io
 
 CURRENT_SCHEMA_VERSION = VERSION
 ACCOUNT_VERSIONS = (*LEGACY, VERSION)
 
-__all__ = ["preferences", "Backups", "copy_db", "inspect_sqlite"]
+__all__ = ["Backups", "copy_db", "inspect_sqlite", "preferences"]
 
 
 def copy_db(src: Path, dst: Path):
@@ -112,7 +111,7 @@ def _inspect_bundle(
 ) -> dict[str, Any]:
     require(
         bundle_dir.is_dir()
-        and _safe_no_symlinks(bundle_dir)
+        and _safe_no_symlinks(tree_io(bundle_dir))
         and {p.name for p in bundle_dir.iterdir()}
         == {"objects", "manifest.json", "learning.sqlite3"},
         "INVALID_BACKUP",
@@ -149,7 +148,7 @@ def _inspect_bundle(
         "INVALID_BACKUP",
         422,
     )
-    objects_dir = bundle_dir / "objects"
+    objects_dir = tree_io(bundle_dir / "objects")
     require(
         objects_dir.is_dir() and not objects_dir.is_symlink(), "INVALID_BACKUP", 422
     )
@@ -249,6 +248,7 @@ def _rmtree_writable(path: Path) -> None:
     if is_link(path) or path.is_file():
         path.unlink(missing_ok=True)
         return
+    path = tree_io(path)
     require(_safe_no_symlinks(path), "INVALID_BACKUP", 422)
     for dirpath, _, filenames in os.walk(path):
         dp = Path(dirpath)
@@ -287,7 +287,7 @@ class Backups:
         backup_id = uid()
         final_dir = self.folder / backup_id
         stage_dir = self.folder / f".stage-{backup_id}"
-        stage_objs = stage_dir / "objects"
+        stage_objs = tree_io(stage_dir / "objects")
         leased_ids: list[str] = []
 
         self.store.leases.pause_gc()

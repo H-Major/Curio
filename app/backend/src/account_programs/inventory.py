@@ -430,11 +430,10 @@ def discard_import(folder: Path):
     # Imported Windows binaries are read-only. Retry removal only for verified
     # private files, never by changing attributes on an external installation.
     if os.name == "nt":
-        from windows_files import extended
         from workspaces.paths import remove_tree
 
         with suppress(*IGNORED):
-            remove_tree(extended(folder))
+            remove_tree(folder)
     else:
         shutil.rmtree(folder, ignore_errors=True)
 

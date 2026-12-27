@@ -148,7 +148,9 @@ def _publish_windows(root: Path, source: Path, destination: Path, checksum: str)
 
     with pinned(destination.parent, directory=True):
         inventory.checked_tree(root.parent, destination)
-        folder = paths.directory(destination.parent / uuid4().hex, create=True)
+        # Keep private staging on the same volume without nesting another
+        # temporary directory underneath the 64-character digest.
+        folder = paths.directory(root.parent / "runtimes" / uuid4().hex, create=True)
         staged, old = folder / "node.exe", folder / "retired"
         preserve = False
         try:

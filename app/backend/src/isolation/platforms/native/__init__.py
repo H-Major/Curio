@@ -122,6 +122,8 @@ async def compute(language, inputs, group, check):
         if language == "python":
             cmd = [sys.executable, "-B", "-X", "utf8", "-"]
         elif os.name == "nt":
+            # Windows PowerShell reads -Command - one line at a time in the
+            # console code page. Consume the entire UTF-8 request at EOF.
             cmd = [
                 str(
                     Path(os.environ["SYSTEMROOT"])
@@ -130,7 +132,13 @@ async def compute(language, inputs, group, check):
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "-",
+                (
+                    "[Console]::InputEncoding = [Console]::OutputEncoding = "
+                    "[Text.UTF8Encoding]::new($false); "
+                    "$ErrorActionPreference = 'Stop'; "
+                    "Set-Location -LiteralPath ([Environment]::CurrentDirectory); "
+                    "& ([scriptblock]::Create([Console]::In.ReadToEnd()))"
+                ),
             ]
         else:
             cmd = ["/bin/sh", "-s"]

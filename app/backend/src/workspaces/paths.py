@@ -76,8 +76,18 @@ def contents(path: Path) -> Iterator[Path]:
             yield child
 
 
+def tree_io(path: Path) -> Path:
+    """Open an internal tree whose descendants may exceed the Win32 path limit."""
+    if os.name == "nt":
+        from windows_files import extended
+
+        # Validate the ordinary local path before producing the internal name.
+        return extended(path)
+    return path
+
+
 def check_tree(path: Path):
-    for _ in contents(path):
+    for _ in contents(tree_io(path)):
         pass
 
 
@@ -91,7 +101,7 @@ def sync(path: Path):
 
 
 def sync_tree(path: Path):
-    for item in reversed(list(walk(path))):
+    for item in reversed(list(walk(tree_io(path)))):
         sync(item)
 
 
@@ -128,7 +138,8 @@ def copy_file(source: Path, target: Path):
 
 
 def remove_tree(path: Path):
-    if os.path.lexists(path):
+    target = tree_io(path)
+    if os.path.lexists(target):
         check_tree(path)
 
         def retry(fn, name, error):
@@ -140,6 +151,6 @@ def remove_tree(path: Path):
             else:
                 raise error
 
-        shutil.rmtree(path, onexc=retry)
-        validate(not os.path.lexists(path))
+        shutil.rmtree(target, onexc=retry)
+        validate(not os.path.lexists(target))
         sync(path.parent)

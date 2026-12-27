@@ -1,5 +1,7 @@
 # 程序与自动探测
 
+部署目标只包括 Linux / WSL2 x86_64、原生 Windows x64、macOS ARM64。Windows 依据实际架构和能力检查，不按产品类型或系统版本决定。对照[平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)与[Node 工具链](../../../../app/backend/src/node_runtime.py)。历史签名清单可包含其他架构，不代表其已开放。
+
 先分清用户选用的本机程序、Curio 托管的推荐包、管理员的版本验收任务。按[程序管理约定](../../../../app/backend/src/account_programs/README.md)追踪当前来源和具体组件。
 
 ## 用户选用程序

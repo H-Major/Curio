@@ -14,7 +14,7 @@ sweep = ipc.sweep
 
 def machine():
     if sys.platform == "darwin":
-        return {"arm64": "macos-arm64", "x86_64": "macos-x64"}.get(platform.machine())
+        return "macos-arm64" if platform.machine().lower() == "arm64" else None
     if sys.platform != "linux" or platform.machine() != "x86_64":
         return None
     return "wsl2" if "microsoft" in platform.release().lower() else "linux"

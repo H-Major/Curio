@@ -46,9 +46,12 @@ MACOS_RELEASED = False
 
 def backend() -> Backend:
     if sys.platform == "linux" or (sys.platform == "darwin" and MACOS_RELEASED):
+        from isolation.platforms.linux.host import machine
+
         from . import linux
 
-        return linux
+        if machine():
+            return linux
     if sys.platform == "win32" and WINDOWS_RELEASED:
         from isolation.platforms.windows.host import machine
 

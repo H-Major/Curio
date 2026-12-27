@@ -4,7 +4,7 @@ AC-47 · 交给在另一台 Windows 电脑上执行验收的 Coding Agent。按 
 
 ## 先明确验收范围
 
-- 从 [Curio 主线](https://github.com/H-Major/Curio)的新克隆开始。交接时的代码基线为 `7e30f6b4`（v0.3.12）。记录实际测试的完整提交号，若主线已有后续改动，先核对脚本、用例和开关。按仓库[开发规范](../../AGENTS.md)、[文档导航](../AGENTS.md)和 [Harness 验收指引](../../.agents/skills/curio-harness-adapter/SKILL.md)操作。
+- 以含[本次更新](../docs-for-agents/开发日志/2026-12-27-20-Windows统一架构与验收.md)的 v0.4.0 提交为基线，记录实际 SHA。核对 [AC-50](个人AI工作台验证方案.md#验收矩阵)。Windows 10、11、家庭版、专业版等共用同一清单，按问题记录复现环境。不要沿用旧版普通账号注册或 AppContainer 验收条件。旧实例升级会清理普通账号和受管资料，先验证备份，所有破坏性演练只用临时库。
 - 上一台是 Windows 11 专业版 x64，原生进程由 WSL2 调度。已验[四款真实短答、恢复与开发项目分项](Windows原生适配验证方案.md#专业版合并后验收)以及 [Codex、Google 订阅](Windows原生适配验证方案.md#专业版订阅复验)。浏览器问答和逐款工具交付使用模拟上游。临时账号、授权、二进制样本和真实问答用的临时脚本均未随仓库分发。
 - [原生问答](../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../app/backend/src/development/host.py)各有一处 `WINDOWS_RELEASED = False`。正式界面无法启动这两类原生任务符合当前设计。保持开关和签发状态不变，用专项验证实现。不得改成宿主直跑、安装 WSL、提权或关闭防护来取得通过结果。
 - 先测原提交。纯验收在独立克隆中运行，报告留在仓库外。需要修代码时先保存原始失败，按本次用户授权和仓库工作树规则另行处理。区分原提交与修复后的结果。未经要求不推送、不发布。
@@ -14,7 +14,7 @@ AC-47 · 交给在另一台 Windows 电脑上执行验收的 Coding Agent。按 
 使用普通用户原生 64 位 PowerShell 和 Git for Windows。已有独立克隆可直接进入仓库根目录。尚未克隆时，在本地磁盘的短路径下运行以下命令。避开网络映射盘、目录联接、同步目录和已有工作区。
 
 ```powershell
-git clone --branch main https://github.com/H-Major/Curio.git 'Curio 验收'
+git clone --branch dev-v0.4.0-personal-ai-workbench https://github.com/H-Major/Curio.git 'Curio 验收'
 if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
 Set-Location -LiteralPath '.\Curio 验收'
 ```
@@ -27,14 +27,14 @@ git worktree list
 git rev-parse HEAD
 git --version
 $PSVersionTable.PSVersion
-Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
-Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name EditionID
+Get-CimInstance Win32_OperatingSystem | Select-Object OSArchitecture
+[Environment]::Is64BitOperatingSystem
 $env:PROCESSOR_ARCHITECTURE
 [Environment]::Is64BitProcess
 Get-ExecutionPolicy -List
 ```
 
-结合设备所有者确认、系统可选功能和已安装应用记录 WSL 状态。仅发现 `wsl.exe`、没有发行版或本次没用 WSL 都不足以断定未安装。无法确认时写「未知」并继续。对照[平台判定](../../app/backend/src/isolation/platforms/windows/host.py)核对原生架构和版本。Windows 10、Server、ARM64 或模拟进程的结果单列。
+记录实际 WSL 状态。仅发现 `wsl.exe`、没有发行版或本次没用 WSL 都不足以断定未安装。无法确认时写「未知」。核对[主机与进程架构](../../app/backend/src/isolation/platforms/windows/host.py)，需要 Windows 原生 x64。ARM64、32 位和模拟执行不计入原生 x64 证据。没有版本或版本类型门槛。
 
 **WIN-01**　先在干净克隆选一条。大陆网络优先镜像。保留初次下载和回退记录，不要先手工补全依赖。脚本执行被策略拦截时保留错误和策略范围，遵循设备管理要求。
 
@@ -56,6 +56,8 @@ Get-ExecutionPolicy -List
 
 ## 第二步　运行原生专项
 
+从仓库根目录运行。将 pytest 的临时目录置于仓库外，避免与真实密钥、实例或工作区交叉。若目标提交早于本次更新，`-IncludeSite` 所引用的普通账号旧用例可能已经不存在，请先核对脚本和实际提交。
+
 无需登录、模型额度、证书信任或公网入口。使用 [check-native.ps1](../../scripts/windows/check-native.ps1)，**按已有条件选一条**。完整命令包含基础项。缺少样本时先跑站点组，不必等全部工具安装。
 
 ```powershell
@@ -68,8 +70,8 @@ Get-ExecutionPolicy -List
 
 | 覆盖 | 应核对的证据 |
 | --- | --- |
-| 默认 [隔离专项](../../app/backend/tests/test_isolation_windows.py) | WIN-04～08 等分项。AppContainer、TLS、并发撤权、Job 进程回收、路径和 ACL。若 Git 不可用，脚本可去掉 `-IncludeSite`，同时核实源码校验能否完成 |
-| `-IncludeSite` 需要 Git for Windows | 临时账号、角色和站点、回答文件下载与分叉、[整机恢复](../../app/backend/tests/test_site_recovery.py)、[本地文件与 Git、ConPTY](../../app/backend/tests/test_development_windows.py)。WIN-19～20 另记实际覆盖到的操作 |
+| 默认[原生专项](../../app/backend/tests/test_isolation_windows.py) | 文件 ACL、路径、凭据、TLS、并发、进程回收、工作流、中文命令、文档读取和签发进程。无需四款真实程序或模型账号 |
+| `-IncludeSite` 需要 Git for Windows | [个人工作台迁移](../../app/backend/tests/test_personal_upgrade.py)、[可信体验](../../app/backend/tests/test_demo.py)、[个人问答](../../app/backend/tests/test_personal_chat.py)、回答文件与分叉、[整机恢复](../../app/backend/tests/test_site_recovery.py)、[Git 与终端](../../app/backend/tests/test_development_windows.py)。文件符号链接缺权限须如实记录，不提权或关闭防护 |
 | `-Samples` 及可选 `-Desktop` | WIN-09～18 分项。[真实程序](../../app/backend/tests/check_windows_native.py)和[桌面程序副本](../../app/backend/tests/check_windows_desktop.py)连接受控模拟上游。按程序、来源、授权类型分别记握手、建会、读搜、工具、取消和交付 |
 
 **准备样本。** `..\AC47-samples` 是仓库外的示例目录，配置脚本不会生成。按[样本表](Windows原生适配验证方案.md#检查入口)和当前测试夹具准备普通文件。优先复用能核验的本机副本。需要下载时走对应官方来源，按[归档校验](../../app/backend/src/harness_versions/files.py)和[解包校验](../../app/backend/src/harness_versions/staging.py)核对大小、摘要及入口。不要复制用户配置或把二进制加入 Git。
@@ -103,16 +105,16 @@ $env:CURIO_NO_OPEN = '1'
 ```
 
 1. 前台启动后用干净浏览器配置打开 `https://localhost:17447/`，核对证书和 `/api/v1/health/ready` 返回 204。按本机终端提示认领临时 Curio 管理员。不要将初始化码、密码或认证页面截图发回聊天。
-2. 在独立浏览器配置中验证第二个会话。核对登录、WSS、模拟首问、刷新续读、退出和权限隔离。以桌面和窄屏检查，切换账号与同账号多会话分列。记录重复启动能否复用原实例，端口冲突能否安全失败。
+2. 在独立浏览器配置中验证管理员第二台设备。核对登录、WSS、模拟首问、刷新续读、单设备退出和撤权。核对已移除的普通账号及沙箱入口。体验链接需在符合要求的授权站点另验。记录重复启动能否复用原实例，端口冲突能否安全失败。
 3. 前台用 Ctrl+C 停止。保留同一 `CURIO_DATA`，用 `.\scripts\windows\dev.ps1 -Provider fake -Mode development` 切换到 `https://curio-dev.localhost:17448/`，复核重新登录、旧数据、热重载和停止。开发模式与开发项目是两个不同的检查项。
 4. 认领后可在同一终端加 `-Silent` 验证后台启动。用 `.\scripts\windows\stop.ps1` 或 `.\scripts\windows\stop.ps1 -Mode development` 停止对应实例。第二个终端须显式继承本轮实例路径和端口，不能再次生成随机路径。双击入口仅在确保继承本轮环境及 `CURIO_PROVIDER=fake` 时验证。
 5. 真实公网需有获准的独立域名和受保护隧道，按 [WIN-03](Windows原生适配验证方案.md#p0-环境与工作区)另验。回环、窄屏、实体手机与实际公网分别记录。不能公开映射本机管理端口。
 
 ## 第四步　补齐真实场景和剩余缺口
 
-**WIN-09～18**　真实登录和计费授权限定在各自设备和测试范围。上一台机器的授权不沿用。先证明受管隔离和模拟出站有效。若本机未获授权，向用户一次说明程序、账号类型、模型、调用次数和费用上限，等待明确许可。不要索取密钥、授权码或回调链接。已有订阅也可能消耗额度。
+**WIN-09～18**　真实登录和计费只在本次设备、账号和预算的授权范围内执行。先证明四款程序与模拟上游的结果，核对发布开关、程序资格、身份与工具范围。验收数据使用合成资料，报告不含任何登录材料或原文。
 
-仓库内的 `check-native.ps1` 只能验证模拟上游。上一台的真实问答使用临时验证进程。若具备条件，在独立临时实例内参照[原生夹具](../../app/backend/tests/check_windows_native.py)使用 Curio 隔离驱动、真实上游与合成资料。仅测试进程可使用待验实现，保留身份、授权、网络和文件检查。若无法安全完成，写清缺少的入口和卡住的步骤。单独运行 CLI 可用于定位登录状态，不能证明 Curio 交付成功。
+验收脚本只验证临时测试环境与受控上游。正式开关关闭时，正常网页不能直接发起原生问答。真实问答需在独立的获准验收进程内按[原生夹具](../../app/backend/tests/check_windows_native.py)选择平台，保留程序、账号、连接、网络和文件检查。真实网页操作、直接 CLI 和 API 诊断分开记录，不把临时选择写回正式代码。
 
 | 程序 | 本机需要单独核对 |
 | --- | --- |
@@ -135,7 +137,7 @@ $env:CURIO_NO_OPEN = '1'
 
 ```text
 日期 / 实测提交 / 初始与最终工作区状态
-Windows 版本、内部版本、版本类型 / 架构 / 普通用户 / WSL 状态和依据
+Windows 原生主机与进程架构 / 普通系统账号 / WSL 状态和依据 / 问题复现所需的系统信息
 PowerShell、Git、项目工具版本 / 配置源、缓存与耗时
 命令和退出结果 / 收集、通过、失败、跳过和未选中数
 WIN 编号及场景 | 程序、版本与来源 | 账号类型、上游、浏览器及网络 | 预期与实际 | 判定及证据
@@ -143,4 +145,4 @@ WIN 编号及场景 | 程序、版本与来源 | 账号类型、上游、浏览�
 首次失败与最小复现 / 修复或绕行后结果 / 下一步和需要用户配合的事项
 ```
 
-最终按[放行条件](Windows原生适配验证方案.md#放行条件)分别说明问答和开发项目的缺口。首发要求两种 Windows 版本、至少一台无 WSL、四款联合满足 WIN-01～18。开发项目另验 WIN-19～20。验收报告不授予生产资格。
+最终按[放行条件](Windows原生适配验证方案.md#放行条件)列出缺口。Windows x64 共用一套结果，至少一台无 WSL，四款联合满足 WIN-01～18。开发项目另验 WIN-19～20。桌面窗口另按 [AC-49](PyWebView桌面客户端验证方案.md)评估，不用 `-Desktop` 的结果代替。验收报告不授予生产资格。

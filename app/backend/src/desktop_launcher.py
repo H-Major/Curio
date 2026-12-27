@@ -44,8 +44,8 @@ def interactive() -> bool:
 
 def supported() -> bool:
     if sys.platform == "win32":
-        return True
-    if sys.platform == "darwin":
+        return platform.machine().lower() in {"amd64", "x86_64"}
+    if sys.platform == "darwin" and platform.machine().lower() == "arm64":
         return int(platform.mac_ver()[0].split(".")[0]) >= 14
     return False
 
@@ -185,7 +185,7 @@ def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: 
                 return
             if opening == "desktop":
                 print(
-                    "桌面窗口不可用，请检查桌面组件、系统版本和证书。已改用浏览器。",
+                    "桌面窗口不可用，请检查桌面组件、系统架构和证书。已改用浏览器。",
                     file=sys.stderr,
                 )
             url += "app"

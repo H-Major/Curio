@@ -15,16 +15,15 @@ from isolation.platforms.windows import PLATFORM, host
 native = pytest.mark.skipif(sys.platform != "win32", reason="native Windows required")
 
 
-def test_windows_release_requires_both_editions_and_four_drivers(monkeypatch):
+def test_windows_native_x64_is_independent_of_release(monkeypatch):
     monkeypatch.setattr(platforms, "sys", SimpleNamespace(platform="win32"))
     assert platforms.current() is None
     assert catalog.repository_hosts("windows", "x86_64") == ("windows",)
     assert catalog.runtime("linux") != catalog.runtime("windows")
-    for edition in ("Core", "Professional"):
-        assert host.eligible(26100, edition, 0x8664, 0)
-        assert not host.eligible(19045, edition, 0x8664, 0)
-        assert not host.eligible(26100, edition, 0xAA64, 0x8664)
-    assert not host.eligible(26100, "ServerStandard", 0x8664, 0)
+    assert host.eligible(0x8664, 0)
+    assert not host.eligible(0x8664, 0x014C)
+    assert not host.eligible(0xAA64, 0x8664)
+    assert not host.eligible(0xAA64, 0)
 
 
 def test_device_and_share_paths_rejected_before_io():
@@ -143,8 +142,7 @@ async def test_windows_reader_and_work_files(tmp_path):
             PLATFORM.group() as group,
             PLATFORM.compute("shell", b"[]", group, lambda: None) as child,
         ):
-            # No trailing newline. PowerShell must use the answer workspace even
-            # when the root of its volume is inaccessible to the container.
+            # No trailing newline. Verify UTF-8 stdin/stdout and the workspace.
             script = "Set-Content -Encoding utf8 'outputs/中文.txt' '已保存'; Write-Output '完成'"
             data, _ = await asyncio.wait_for(child.communicate(script.encode()), 20)
             assert child.returncode == 0 and data.decode().strip() == "完成"

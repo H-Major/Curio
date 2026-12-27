@@ -190,19 +190,19 @@ cd Curio
 
 | 环境 | 配置依赖 | 启动开发模式 | 停止开发模式 |
 | --- | --- | --- | --- |
-| Linux / WSL2 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh --mode development` | `./scripts/linux/stop.sh --mode development` |
-| macOS | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
-| Windows PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
+| Linux / WSL2 x86_64 | `./scripts/linux/setup.sh` | `./scripts/linux/dev.sh --mode development` | `./scripts/linux/stop.sh --mode development` |
+| macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
+| Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Windows 原生与 macOS 的 Harness 运行环境正在适配中。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
+Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows 和 macOS 的 Harness 原生问答与开发项目仍未正式开放。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
 
-**[桌面窗口验收](app/desktop/README.md)**　重跑对应配置后，Windows 用 `.\scripts\windows\dev.ps1 -Open desktop`，macOS 14 及以上用 `./scripts/macos/dev.sh --open desktop`。系统菜单或应用程序目录和桌面会出现启动入口。当前默认仍打开浏览器，逐平台通过桌面验收后切换。关窗保留服务，前台终端需继续运行。
+**[桌面窗口验收](app/desktop/README.md)**　重跑对应配置后，Windows 用 `.\scripts\windows\dev.ps1 -Open desktop`，Apple Silicon 上的 macOS 14 及以上用 `./scripts/macos/dev.sh --open desktop`。系统菜单或应用程序目录和桌面会出现启动入口。当前默认仍打开浏览器，逐平台通过桌面验收后切换。关窗保留服务，前台终端需继续运行。
 
 ## 近期更新
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
-| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
+| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。Windows x64 统一验收。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
 | **v0.3.14** | 2026-12-27 | 新增 Windows 与 macOS 可选桌面窗口。支持 Windows 系统代理与双栈 Fake-IP，修复安装、文件回收、保存权限、终端、开发重载和 OpenCode 续问与分叉。Windows 原生执行仍在[分项验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)。 |
 | **v0.3.13** | 2026-12-27 | 文件卡片悬浮预览更大，Markdown 附件可切换渲染视图和源码。执行详情中的失败步骤默认折叠。 |
 | **v0.3.12** | 2026-12-27 | 回答中可继续提问，支持排队、引导和撤回。自动接入本机 Harness，右侧栏可预览 Markdown 并勾选任务。Google 登录支持直接粘贴授权码。新增 Windows 原生验证脚本，问答和开发项目仍需 WSL2。升级前停服备份，系统库升至 s0006，个人库升至 0017。 |

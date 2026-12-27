@@ -13,7 +13,7 @@ from node_runtime import LINUX_X64 as NODE_22_22_2
 
 from .models import Program, Selection
 
-# Explicit architecture: isolation.process.machine() reports only x86_64.
+# These historical execution tuples are specific to Linux/WSL2 x86_64.
 DSH_TREE = "55f136537757656f21f985d6bef4d962f48b4455c5ca91a9be0430aedea315d6"
 # (CLI version, CLI binary or tree, runtime, adapter version, adapter binary)
 LINUX_X64 = {

@@ -143,15 +143,33 @@ async def test_demo_cannot_enter_personal_program():
 
 
 @pytest.mark.skipif(
-    sys.platform != "linux", reason="POSIX fixture on released platform"
+    sys.platform not in ("linux", "win32"), reason="Linux or Windows ACP fixture"
 )
 @pytest.mark.parametrize("mode,allowed", [("auto", True), ("manual", False)])
 async def test_ordinary_chat_approval_and_files(monkeypatch, tmp_path, mode, allowed):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
-    monkeypatch.setattr(
-        host, "environment", lambda: {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
-    )
+    clean = {
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "XDG_CONFIG_HOME": str(tmp_path / ".config"),
+        "PATH": os.environ["PATH"],
+    }
+    if sys.platform == "win32":
+        from harness_plugins.opencode import development
+        from isolation import platforms
+        from isolation.platforms.windows import PLATFORM
+
+        clean["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+        monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+        configure = development.prepare
+
+        def prepare(launch):
+            configure(launch)
+            launch.command = [sys.executable, "-I", "-X", "utf8", str(reader)]
+
+        monkeypatch.setattr(development, "prepare", prepare)
+    for name, value in clean.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(host, "environment", clean.copy)
     reader = tmp_path / "agent"
     reader.write_text(
         """#!/usr/bin/env python3
@@ -182,7 +200,8 @@ for line in sys.stdin:
 """,
         encoding="utf-8",
     )
-    reader.chmod(0o700)
+    if sys.platform != "win32":
+        reader.chmod(0o700)
     ctx, secret, turn, workspace, stream = scenario(
         "opencode",
         SimpleNamespace(fingerprint="same", executable=reader),
@@ -246,14 +265,19 @@ def test_quoted_experience_text_does_not_supply_a_system_instruction():
 
 def test_macos_development_gate_and_posix_backend(monkeypatch):
     from development import linux
+    from isolation.platforms.linux import host as posix
 
     monkeypatch.setattr(host.sys, "platform", "darwin")
+    monkeypatch.setattr(posix.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(host, "MACOS_RELEASED", False)
     with pytest.raises(Fault) as error:
         host.backend()
     assert error.value.code == "DEVELOPMENT_PLATFORM"
     monkeypatch.setattr(host, "MACOS_RELEASED", True)
     assert host.backend() is linux
+    monkeypatch.setattr(posix.platform, "machine", lambda: "x86_64")
+    with pytest.raises(Fault, match="DEVELOPMENT_PLATFORM"):
+        host.backend()
 
 
 async def test_selected_agent_change_stops_before_delivery():

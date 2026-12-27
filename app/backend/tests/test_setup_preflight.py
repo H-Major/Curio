@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -256,3 +257,34 @@ def test_node_repair_removes_deep_archive_members(tmp_path, monkeypatch):
     binary.write_bytes(b"damaged")
     assert runtime.ensure().read_bytes() == payload.read_bytes()
     assert [f for f in tools.iterdir() if f.is_dir()] == [binary.parent]
+
+
+def test_setup_and_native_execution_target_the_same_architectures():
+    import node_runtime
+    from isolation.platforms.catalog import BUILDS
+
+    packages = {build.package for build in BUILDS.values()}
+    assert packages == {"linux-x64", "windows-x64", "darwin-arm64"}
+    assert {
+        key.replace("win-", "windows-") if key.startswith("win-") else key
+        for key in node_runtime.ARCHIVES
+    } == packages
+
+
+def test_windows_acceptance_nodes_are_collectable():
+    # Catch deleted or renamed tests before handing the script off to Windows.
+    script = ROOT.parents[1] / "scripts/windows/check-native.ps1"
+    targets = re.findall(
+        r"'(app/backend/tests/[^']+?\.py)(?:::(\w+))?'", script.read_text()
+    )
+    assert targets
+    for name, function in targets:
+        source = ROOT.parents[1] / name
+        assert source.is_file(), name
+        if function:
+            module = ast.parse(source.read_bytes())
+            assert function in {
+                item.name
+                for item in module.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }, (name, function)

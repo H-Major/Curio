@@ -18,6 +18,7 @@ REPORT = ".provision.json"
 
 
 def inventory(root: Path):
+    root = paths.tree_io(root)
     files = {}
     for item in paths.walk(root):
         if item == root or item == root / REPORT:
@@ -93,7 +94,7 @@ class Install:
         reserve(self.root, 1024 * 1024, self.reserve_bytes)
         report["database"] = owned_library.prepare_library(dest / SOURCE, self.owner)
         report["connections"] = credentials.initialize_connections(
-            dest, self.owner, self.root, enabled=set(report["enabled"])
+            paths.tree_io(dest), self.owner, self.root, enabled=set(report["enabled"])
         )
         for name in ("backups", "attachments", "exports"):
             (dest / name).mkdir(mode=0o700, exist_ok=True)
@@ -116,7 +117,7 @@ class Install:
             allow_legacy=report["database"]["schema_version"] in owned_library.LEGACY,
         )
         paths.validate(stamp == report["database"]["library_id"])
-        credentials.verify_connections(directory, self.owner, self.root)
+        credentials.verify_connections(paths.tree_io(directory), self.owner, self.root)
         return stamp
 
     def publish(self, reference: str):

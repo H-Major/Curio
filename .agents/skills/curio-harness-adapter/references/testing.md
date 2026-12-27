@@ -4,8 +4,10 @@
 
 ## 选最短证据
 
-- [原生 Windows 专项](../../../../app/backend/tests/test_isolation_windows.py)分开核对真实作业回收、TLS 路由、读写权限、独立签发恢复。真实 CLI 配合模拟上游和真实账号分列，按 [WIN-01～20](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)记录版本、来源和缺口。Windows 家庭版、专业版和四款联合验收未齐时不改生产入口。
-- 首次在另一台设备复验时按[无 WSL 验收交接](../../../../docs/技术验证/Windows无WSL验收交接.md)准备独立副本和脱敏报告。在 Windows 11 中运行 [check-native.ps1](../../../../scripts/windows/check-native.ps1)。按[样本表](../../../../docs/技术验证/Windows原生适配验证方案.md#检查入口)传入 `-Samples` 可追加真实程序与合成上游，`-Desktop` 再检查本机三款桌面入口。`-IncludeSite` 增加 [开发项目](../../../../app/backend/tests/test_development_windows.py)、账号和恢复。单项失败先定位版本、握手、建会或交付阶段，不重放真实推理。
+先核对[宿主架构](../../../../docs/产品设计/个人AI工作台PRD.md#用户目标)。Linux 与 WSL2 为 x86_64，Windows 为原生 x64，macOS 为 ARM64。Windows 新增或重命名专项后，检查[脚本目标](../../../../app/backend/tests/test_setup_preflight.py)。临时目录深度可能影响首次建库、运行时安装、备份及清理。保留长路径复现，检查原生文件接口、数据库 URI 和[回归记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-20-Windows统一架构与验收.md)。
+
+- [原生 Windows 专项](../../../../app/backend/tests/test_isolation_windows.py)分开核对真实作业回收、TLS 路由、读写权限、独立签发恢复。真实 CLI 配合模拟上游和真实账号分列，按 [WIN-01～20](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)记录版本、来源和缺口。所有 Windows 版本共用一套 x64 证据，不按代际或版本类型分组。原生验收和无 WSL 独立部署证据须满足四款联合放行要求。
+- 首次在另一台设备复验时按[无 WSL 验收交接](../../../../docs/技术验证/Windows无WSL验收交接.md)准备独立副本和脱敏报告。在 Windows 原生 x64 中运行 [check-native.ps1](../../../../scripts/windows/check-native.ps1)。按[样本表](../../../../docs/技术验证/Windows原生适配验证方案.md#检查入口)传入 `-Samples` 可追加真实程序与合成上游，`-Desktop` 再检查本机三款桌面入口。`-IncludeSite` 增加 [开发项目](../../../../app/backend/tests/test_development_windows.py)、管理员和体验、迁移、恢复和问答审批。仅脚本默认平台测试和 -IncludeSite 不调用真实模型。-Desktop 是 CLI 来源验证，PyWebView 按 DW 独立取证。单项失败先定位版本、握手、建会或交付阶段，不重放真实推理。
 - [家庭版无 WSL 实测](../../../../docs/技术验证/Windows家庭版验收/Windows原生适配验收报告.md)分列主清单、额外诊断和真实账号缺口。先查同一节点的首测和末次。受载超时先确认未发出真实推理，再错峰复核失败项。测试进程的平台选择、模块目录和短目录对照不能计作默认环境通过。[v0.3.14 复验](../../../../docs/技术验证/Windows家庭版验收/v0.3.14修复复验.md)记录默认代理、临时目录及长路径差异。涉及外部密钥的测试，pytest 临时目录应在仓库外。
 - [订阅验证](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版订阅复验)用 `test_windows_codex_profile_does_not_relax_the_vault` 检查独占边界，传 `-Samples` 另验 `test_agy_google_login_rotation_and_tools`。真实授权和费用须单独确认。[Windows 网页验收](../../../../docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)通过管理员手动选择实际程序、在独立实例绑定账号，并按回答版本验证重启后的下载摘要与父子分支。参阅[家庭版真实账号补验](../../../../docs/技术验证/Windows家庭版验收/真实账号补验.md)，将网页注册、受管问答、官方 CLI 或 API 诊断分别计数，区分直接读取只读原件与读取器回执。
 - [WIN-16](../../../../docs/技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)分开运行 `test_dsh_wheel_and_acp`、`test_dsh_delivery` 和 `test_dsh_key_read_search_and_interrupt`。自定义端点文件交付不能覆盖官方协议的会话日志、读搜与中断处理。
