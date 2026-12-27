@@ -19,6 +19,23 @@
       }
     },
     {
+      "harness_id": "antigravity",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
+      "arch": "x86_64",
+      "layout": "google_cli",
+      "driver_abi": 1,
+      "sandbox_abi": 2,
+      "components": {
+        "antigravity": {
+          "min_version": "1.6.3",
+          "max_version": "1.6.3"
+        }
+      }
+    },
+    {
       "harness_id": "codex",
       "machines": [
         "linux",
@@ -219,6 +236,24 @@
       ],
       "driver_abi": 1,
       "sandbox_abi": 1
+    },
+    {
+      "v": 1,
+      "harness_id": "antigravity",
+      "machine": "wsl2",
+      "arch": "x86_64",
+      "layout": "google_cli",
+      "cli_version": "1.6.3",
+      "components": [
+        {
+          "role": "cli",
+          "name": "antigravity",
+          "version": "1.6.3",
+          "sha256": "a62a01d46bbcd45ddc9a22cb67c187fcf1691158fb0a8eeb4b445146943c7feb"
+        }
+      ],
+      "driver_abi": 1,
+      "sandbox_abi": 2
     },
     {
       "v": 1,
