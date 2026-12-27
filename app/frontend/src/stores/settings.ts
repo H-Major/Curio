@@ -434,6 +434,11 @@ export const useSettingsStore = defineStore('settings', () => {
     const last = project?.question_choices?.last_harness_id ?? globalSettings.value.last_root_harness_id;
     if (last) return last;
     const choices = askableFor(!!project?.development);
+    // Older accounts could confirm a default in settings before opening a chat.
+    const remembered = choices.filter(
+      (id) => accountSettings.value?.harness_preferences[id]?.default,
+    );
+    if (remembered.length === 1) return remembered[0];
     return choices.length === 1 ? choices[0] : null;
   }
   const newSessionHarnessId = computed(() => sessionHarness());
@@ -577,8 +582,8 @@ export const useSettingsStore = defineStore('settings', () => {
     });
   }
   const filesCapability = computed(() => catalog.value.find((h) => h.files)?.files ?? null);
-  const needsFirstUseConfirmation = computed<boolean>(
-    () => !globalSettings.value.first_use_confirmed,
+  const needsFirstUseConfirmation = computed(
+    () => !globalSettings.value.first_use_confirmed && !globalSettings.value.last_root_harness_id,
   );
 
   async function init(current: () => boolean = () => true, initial?: WorkspaceReads): Promise<void> {
@@ -598,7 +603,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
     adopt(settings);
     isInitialized.value = true;
-    if (caps.native_enabled) void syncNative();
+    if (caps.native_enabled && !needsFirstUseConfirmation.value) void syncNative();
   }
 
   const scanning = new Set<string>();
@@ -698,8 +703,8 @@ export const useSettingsStore = defineStore('settings', () => {
       if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
         await refreshSettings();
         valid(epoch);
-        // A first-use confirmation without settings is retried in its composer.
-        if (Object.keys(patch).some((field) => field !== 'confirm_selection'))
+        // The first-use page keeps its own pending selection.
+        if (!patch.confirm_selection)
           preferenceConflict.value = { patch, origin };
         throw new Error('设置已在其他页面修改，已加载最新设置，请确认后再保存。');
       }
@@ -711,7 +716,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function confirmChoice(id: string, model: string, effort: string | null) {
     if (!needsFirstUseConfirmation.value) return;
-    await savePreferences({ confirm_selection: { harness_id: id, model, effort } });
+    const choice = { model, effort };
+    await savePreferences({
+      harness_preferences: { [id]: { default: choice } },
+      confirm_selection: { harness_id: id, ...choice },
+    });
   }
 
   async function patchGlobalSettings(patch: PersonalPatch): Promise<WorkspaceSettings> {
@@ -743,12 +752,12 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   let refreshRevision = 0;
-  async function refreshCapabilities() {
+  async function refreshCapabilities(firstUse = false) {
     const revision = ++refreshRevision;
     const api = getApiClient();
     const epoch = lifetime;
     valid(epoch);
-    const res = await api.getAccountCapabilities();
+    const res = await api.getAccountCapabilities(firstUse);
     valid(epoch);
     if (revision === refreshRevision) {
       setCapabilities(res);
@@ -890,6 +899,7 @@ export const useSettingsStore = defineStore('settings', () => {
     isRestoringBackup,
     configuredHarnessIds,
     availableHarnessIds,
+    askableFor,
     askableHarnessIds,
     development,
     sessionHarness,

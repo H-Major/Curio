@@ -10,7 +10,6 @@ import { useBranchStore, useSettingsStore, useProjectStore, useTreeStore } from 
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import ComposerDirectory from './ComposerDirectory.vue';
-import ComposerFirstUse from './ComposerFirstUse.vue';
 import ComposerLayout from './ComposerLayout.vue';
 import ComposerOptions from './ComposerOptions.vue';
 import ComposerSendButton from './ComposerSendButton.vue';
@@ -56,19 +55,6 @@ const choice = computed(() => {
 const pending = computed(() =>
   ['opening', 'opened', 'checking', 'appending'].includes(item.value.state),
 );
-const confirmationModel = computed(() => {
-  if (
-    !pending.value ||
-    comparing.value ||
-    project.value?.development ||
-    !settings.isInitialized ||
-    !settings.needsFirstUseConfirmation
-  )
-    return;
-  const { harnessId, model } = choice.value;
-  if (!model || !settings.askableHarnessIds.includes(harnessId)) return;
-  return settings.modelsFor(harnessId).find((m) => m.id === model);
-});
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || item.value.composing || event.keyCode === 229 || event.key !== 'Enter')
     return;
@@ -193,13 +179,6 @@ defineExpose({ focus });
                   @select="remember"
                   @keyup="remember"
                   @pointerup="remember"
-                />
-                <ComposerFirstUse
-                  v-if="confirmationModel"
-                  :harness-id="choice.harnessId"
-                  :model-label="confirmationModel.label"
-                  :connection="confirmationModel.connection_label"
-                  :effort="choice.effort"
                 />
                 <template #tools>
                   <ComposerTools trigger-disabled disabled attach-hint="等待会话就绪" />

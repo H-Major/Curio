@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useModelChoices } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
-import { computed, ref, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -83,22 +83,15 @@ const fullWidthTrigger = computed(() =>
       ? settingsTrigger
       : '',
 );
-const modelTrigger = ref<HTMLButtonElement>();
-const effortTrigger = ref<HTMLButtonElement>();
-defineExpose({
-  focus(field: 'model' | 'effort') {
-    const trigger = field === 'model' ? modelTrigger.value : effortTrigger.value;
-    if (!trigger || trigger.disabled) return false;
-    trigger.focus();
-    return true;
-  },
-});
-
 const modelRows = useModelChoices();
 const models = computed(() => {
   // The management list includes hidden models and excludes unauthorized connections.
   if (props.defaultModels) return props.defaultModels;
-  const all = settingsStore.modelsFor(props.harnessId, props.auxiliary ?? 'ask');
+  const all = settingsStore.modelsFor(
+    props.harnessId,
+    props.auxiliary ?? 'ask',
+    props.formFields ? false : undefined,
+  );
   return props.source === undefined ? all : all.filter((m) => sourceKey(m) === props.source);
 });
 const hidden = computed(() => !!props.model && !models.value.some((m) => m.id === props.model));
@@ -202,14 +195,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :disabled="modelMenuDisabled"
       :wrapper-class="stacked || settingsMode || formFields ? 'block w-full min-w-0' : 'inline-block'"
       :class="stacked ? 'w-full min-w-[200px]' : formFields ? 'w-full max-w-[75vw]' : settingsMode ? 'min-w-0 w-full' : 'w-56'"
-      @opening="settingsStore.syncNative(harnessId)"
+      @opening="!formFields && settingsStore.syncNative(harnessId)"
     >
       <template #trigger="{ open }">
         <span v-if="formFields" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
           模型
         </span>
         <button
-          ref="modelTrigger"
           type="button"
           data-testid="model-picker-trigger"
           :disabled="modelMenuDisabled"
@@ -344,7 +336,6 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             思考强度
           </span>
           <button
-            ref="effortTrigger"
             type="button"
             data-testid="effort-picker-trigger"
             :disabled="effortDisabled"

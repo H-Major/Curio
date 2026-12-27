@@ -115,9 +115,6 @@ async function patch(value: HarnessPreferences, visibility = false) {
     const change = visibility ? { hidden_models: value.hidden_models } : { default: choice };
     await settings.savePreferences({
       harness_preferences: { [props.harnessId]: change },
-      ...(!visibility && choice && settings.needsFirstUseConfirmation
-        ? { confirm_selection: { harness_id: props.harnessId, ...choice } }
-        : {}),
     });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });

@@ -16,7 +16,7 @@ from personal_connections import paging
 from personal_connections.actions import Actions
 from personal_connections.contracts import ModelQuery, Page
 from personal_credentials import Manifest, VaultError
-from personal_credentials.models import HARNESSES
+from personal_credentials.models import HARNESSES, NativeConnection
 
 from . import version_advice
 
@@ -62,7 +62,7 @@ def personal_state(runtime, h):
     return runtime.gateway.tasks.vault(runtime.jobs).list(h)
 
 
-def capabilities(runtime, *, only=None, query=None, origin=None):
+def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False):
     jobs = runtime.jobs
     auth = runtime.gateway.auth
     result = []
@@ -72,6 +72,7 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
         enabled = global_enabled(auth, h)
         personal = False
         caps = {}
+        labels = []
         directory = runtime.gateway.connections.directory(
             runtime.demo.vault.owner_id if runtime.demo else runtime.handle.owner
         )
@@ -90,6 +91,15 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
                         "failed",
                     )
             personal = bool(manifest and manifest.enabled)
+            if first_use and not runtime.demo and h in HARNESSES and personal:
+                # Include connections outside the first model page, never their credentials.
+                projected = runtime.gateway.connections.native.project(manifest)
+                labels = [
+                    item.alias
+                    + (" · 本机复用" if isinstance(item, NativeConnection) else "")
+                    for item in projected.connections
+                    if item.enabled
+                ]
             if not enabled or not personal:
                 reason = "PERSONAL_DISABLED"
             elif not runtime.gateway.tasks.enabled(jobs, h):
@@ -178,6 +188,7 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
             dict(
                 data,
                 catalog_state=state,
+                connection_labels=labels,
                 global_enabled=enabled,
                 personal_enabled=enabled and personal,
                 available=not reason,
@@ -290,17 +301,21 @@ def register(router, runtime):
         return await version_advice.compare(runtime, req.scope, body)
 
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
-    async def read_capabilities(req: Request):
+    async def read_capabilities(req: Request, first_use: bool = False):
         paged = req.scope.get("curio.paged")
-        for h in () if runtime.demo else HARNESSES:
+        who = req.scope["curio.principal"]
+        # Initial discovery is already queued by the workspace bootstrap. Status
+        # reads must not start another check of a failed or stale connection.
+        for h in () if runtime.demo or first_use else HARNESSES:
             try:
                 Actions(runtime, req, h).discover()
             except (VaultError, Fault):
                 pass
         data = capabilities(
-            runtime, query=ModelQuery(view="capabilities") if paged else None
+            runtime,
+            query=ModelQuery(view="capabilities") if paged else None,
+            first_use=first_use and who.role == "admin",
         )
-        who = req.scope["curio.principal"]
         for entry in data["harnesses"]:
             h = entry["harness_id"]
             if h == "fake":
@@ -309,6 +324,15 @@ def register(router, runtime):
                 paging.legacy(entry["models"])
         if who.role == "admin":
             automatic = runtime.gateway.programs.automatic
+            if first_use:
+                refresh = runtime.gateway.connections.refresh
+                pending = {h for owner, h, _ in refresh.pending if owner == who.user_id}
+                if automatic:
+                    pending.update(automatic.work)
+                for entry in data["harnesses"]:
+                    entry["discovery_pending"] = entry["harness_id"] in pending or (
+                        who.user_id in refresh.boot and not pending
+                    )
             data["activation_pending"] = bool(automatic and automatic.pending())
             if automatic:
                 for entry in data["harnesses"]:

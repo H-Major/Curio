@@ -6,7 +6,6 @@ import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vu
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
 import ComposerDirectory from './ComposerDirectory.vue';
-import FirstQuestionChoices from './FirstQuestionChoices.vue';
 import ComposerSendButton from './ComposerSendButton.vue';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -320,9 +319,6 @@ const currentCap = computed(() =>
   settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === selected.value.model),
 );
 const { hasQuota } = useComposerQuota(() => saved.value.harnessId, currentCap, toolsOpen);
-const needsConfirmation = computed(
-  () => !settingsStore.development && settingsStore.needsFirstUseConfirmation,
-);
 function availableChoice(id: string, model: string | null, effort: string | null) {
   return settingsStore.modelsFor(id).find(
     (m) => m.id === model && (effort === null || m.efforts.some((e) => e.value === effort)),
@@ -498,28 +494,13 @@ const optionProps = computed(() => ({
   verifying: identity.masked,
   saving: saving.value,
 }));
-const showFirstQuestionChoices = computed(
-  () =>
-    firstQuestion.value &&
-    !waitingForSettings.value &&
-    !showSetup.value &&
-    !repairTarget.value &&
-    (needsConfirmation.value || needsTarget.value) &&
-    settingsStore.askableHarnessIds.length > 0,
-);
-function selectModel(model: string) {
-  const effort =
-    showFirstQuestionChoices.value && model !== selected.value.model ? null : selected.value.effort;
-  return selectCombo(model, effort);
-}
-const firstQuestionChoices = ref<InstanceType<typeof FirstQuestionChoices>>();
 const options = ref<InstanceType<typeof ComposerOptions>>();
 async function chooseTarget(forceHarness = false) {
   toolsOpen.value = false;
   await nextTick();
   const harness = forceHarness || !saved.value.harnessId || repairTarget.value;
   const field = harness ? 'harness' : mismatch.value ? 'effort' : 'model';
-  if (!firstQuestionChoices.value?.focus(field)) options.value?.openPicker(field);
+  options.value?.openPicker(field);
 }
 const filesLocked = computed(() =>
   blocked.value || (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
@@ -644,13 +625,7 @@ const sendGate = computed(() =>
 const sendHint = computed(() => {
   if (blocked.value) return '';
   if (activeRun.value || command.value || frozen.value || props.child?.conflict) return '';
-  if (sendGate.value.reasonCode === 'MODEL_BLOCKED') {
-    if (firstQuestion.value || repairTarget.value || showModelRecovery.value || saving.value) return '';
-    if (!selected.value.model || mismatch.value) {
-      return '请在提问选项中选择模型和思考强度。';
-    }
-    return '';
-  }
+  if (sendGate.value.reasonCode === 'MODEL_BLOCKED') return '';
   return sendGate.value.message;
 });
 
@@ -1072,18 +1047,6 @@ defineExpose({
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
         >
-          <FirstQuestionChoices
-            v-if="showFirstQuestionChoices && !voice.active"
-            ref="firstQuestionChoices"
-            :harness-ids="settingsStore.askableHarnessIds"
-            :harness-id="saved.harnessId"
-            :model="selected.model"
-            :effort="selected.effort"
-            :disabled="blocked || frozen || isSubmitting || saving"
-            @harness="selectHarness"
-            @model="selectModel"
-            @effort="selectCombo(selected.model, $event)"
-          />
           <p
             v-if="sendHint"
             role="status"
@@ -1247,7 +1210,7 @@ defineExpose({
                 v-bind="optionProps"
                 @update:verbosity="verbosity = $event"
                 @update:harness-id="selectHarness"
-                @update:model="selectModel"
+                @update:model="selectCombo($event, selected.effort)"
                 @update:effort="selectCombo(selected.model, $event)"
               />
               <Button
@@ -1295,13 +1258,7 @@ defineExpose({
                 :queued="canQueue || !!branchStore.questionQueues[branchId]?.items.length"
                 :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
                 :busy="isSubmitting || preparingChild"
-                :title="
-                  needsDraftRetry
-                    ? '请先重试保存草稿'
-                    : showFirstQuestionChoices && needsTarget
-                      ? '选择提问组合'
-                      : (sendGate.message ?? (canQueue ? '排队发送' : '发送问题'))
-                "
+                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? (canQueue ? '排队发送' : '发送问题'))"
                 @click="handleSend"
               />
             </template>

@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from .registry import Registry, Workspace
 
 _QUERY = {
+    "/capabilities": {"first_use"},
     **{"/connection/" + h: {"login_id"} for h in HARNESSES},
     "/projects": {"state"},
     "/trees": {"project_id", "flat_limit", "flat_target"},

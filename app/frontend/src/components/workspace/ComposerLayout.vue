@@ -97,15 +97,6 @@ watch(lineProbe, (el, _, cleanup) => {
   grid-row: 1;
 }
 
-.composer-layout :slotted(.first-use) {
-  grid-row: 1;
-}
-
-.composer-layout:has(.first-use) :slotted(.writing),
-.composer-layout:not(.stacked):has(.first-use) :is(.composer-left, .composer-right) {
-  grid-row: 2;
-}
-
 /* 侧栏加宽且分栏拖到极限时，优先保留完整的文字编辑行。 */
 @container (width < 15rem) {
   .composer-layout {
@@ -117,10 +108,6 @@ watch(lineProbe, (el, _, cleanup) => {
     order: -1;
     flex-basis: 100%;
     margin: 0.25rem 0.5rem 0;
-  }
-
-  .composer-layout :slotted(.first-use) {
-    order: -2;
   }
 
   .composer-right {

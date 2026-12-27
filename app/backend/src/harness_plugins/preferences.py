@@ -247,5 +247,13 @@ def merge(jobs, current, patch):
             "MODEL_UNAVAILABLE",
             422,
         )
+        # A confirmation paired with the same explicit default is the initial
+        # new-chat choice. Older confirmation-only clients keep their semantics.
+        choice = {"model": ref["model"], "effort": ref["effort"]}
+        if (
+            not current["first_use_confirmed"]
+            and patch.get("harness_preferences", {}).get(h, {}).get("default") == choice
+        ):
+            values.update(last_root_harness_id=h, last_root_combo=choice)
         values["first_use_confirmed"] = True
     return values

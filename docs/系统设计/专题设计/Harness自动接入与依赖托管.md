@@ -13,7 +13,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | [安装规划](../../../app/backend/src/harness_versions/plans.py)可只补 ACP。[依赖准备](../../../app/backend/src/account_programs/dependency.py)目前以单款程序为目录，[运行时选择](../../../app/backend/src/account_programs/selection.py)还会用相邻 Node 或 PATH | 在候选状态组装完整组合，验证后一次切换。多款插件共享受审 Node |
 | [维护](../../../app/backend/src/account_programs/maintenance.py)、[验收](../../../app/backend/src/account_programs/acceptance.py)及[实例发布](../../../app/backend/src/account_programs/publication.py)依赖登录会话 | 增加只有服务内部可创建的自动任务，复用隔离运行器、验收证据、实例签发和撤权检查。保留手动操作的会话校验 |
 | [原生复用](../../../app/backend/src/personal_connections/native.py)按管理员和主机保存总开关。[启动刷新](../../../app/backend/src/personal_connections/refresh.py)跳过未启用程序 | 按程序和来源记录自动接入范围及主动关闭决定。激活后补排受影响的目录，管理员离线也能完成 |
-| [首问受理](../../../app/backend/src/commands.py)要求已有确认标志，[输入框](../../../app/frontend/src/components/workspace/Composer.vue)另行保存确认 | 在同一次发送中校验、受理并记录用户看见的选择，移除额外确认步骤 |
+| [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 本轮检测结束后展示可用组合，用户确认并保存后进入工作区 |
 
 ## 启动顺序与触发点
 
@@ -103,8 +103,8 @@ Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签
 - 复用[原生来源发现](../../../app/backend/src/personal_connections/native_sources.py)与[个人目录](../../../app/backend/src/personal_connections/catalog.py)。新实例绑定服务主机、系统账号与正式管理员。只读受支持的用户级配置和明确允许的环境变量，不执行项目配置。原生凭据按需读取，不写入个人凭据库、备份或浏览器响应。凭据助手仍需原有授权。Q1 B 同机已有工具同样接入。Q2 B 原生 HTTP 服务按已配置目标直接查询，允许明文传输密钥，继续限制重定向、目的地和账号。
 - Codex 的手填连接清单现有单连接约束。原生来源以独立引用参与运行，不能用单条导入反复覆盖原连接。检查[来源提取](../../../app/backend/src/personal_connections/local_sources.py)中 Key 与订阅互斥的分支，分别核实有效身份、服务和计费，避免混用授权或误激活残留令牌。无法独立核实的来源单独跳过。
 - 连接标识绑定本人、程序、来源、身份、协议和目标，程序版本与密钥轮换不改变它。新程序指纹使旧能力证据失效，按[启动增量更新](Harness兼容性与运行限制.md#启动增量更新)重建。目录查询和执行都复核授权。换号、换地址、撤权立即切断旧绑定。Q4 A 等价订阅合并显示，优先原选择，无记录优先本机，按完整目录判定，分页、同名和一条失败均不能改写实际选择 ID。
-- [模型偏好](../../../app/backend/src/harness_plugins/preferences.py)继续用隐藏列表表示用户决定，不能在启动时清空它。按项目、账号、明确原生默认或唯一合格项预选，保留具体来源与档位。无可靠默认时只在输入框选一次。新模型不自动取得体验授权。
-- [设置状态](../../../app/frontend/src/stores/settings.ts)、输入框与[会话加载视图](../../../app/frontend/src/components/workspace/SessionWriting.vue)共用同一规则。首问提交携带用户实际看到的 Harness、模型选择 ID 和档位。后端在 `admit` 校验来源、可见性及档位，随请求受理记录确认。子分支沿用 `commit_child` 的提交边界。禁止初始化时批量修改 `first_use_confirmed`，取消、受理失败和后台预选均不算确认。旧客户端的显式确认继续兼容。回执不明按原请求键核实。
+- [模型偏好](../../../app/backend/src/harness_plugins/preferences.py)继续用隐藏列表表示用户决定，不能在启动时清空它。按项目、账号、明确原生默认或唯一合格项预选，保留具体来源与档位。首次无可靠默认时在选择页明确指定模型和来源。新模型不自动取得体验授权。
+- [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue)通过 [设置状态](../../../app/frontend/src/stores/settings.ts) 读取检测进度。普通能力读取触发发现，首次页用 first_use=true 查询程序任务、当前管理员的连接队列与启动状态。仅在仍有任务时继续读取。失败和主动停用都能结束等待，体验用户只看授权目录。提交同一组合的个人默认和首次确认，保存成功后再显示侧栏与发送框。兼容旧客户端随问答受理记录确认。
 
 ## 数据与界面契约
 

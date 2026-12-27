@@ -115,7 +115,7 @@ Remote access still requires an explicitly configured [dedicated listener](app/b
 
 ### 2. Create your administrator account
 
-On first launch, use the desktop window or local browser to enter your email, password and password confirmation. Create the administrator account, then sign in. Bookmark /app to return to the workspace.
+On first launch, use the desktop window or local browser to enter your email, password and password confirmation. Create the administrator account, then sign in. Once discovery finishes, confirm your Harness, model and reasoning effort to open a new chat. Bookmark /app to return to the workspace.
 
 > Each site has one administrator and a shared demo identity. Review the selected models and issue a fresh demo link after an upgrade.
 
