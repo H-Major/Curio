@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from codex_programs.paths import fingerprint, local_path, safe_file, search_dirs
-from codex_programs.probe import native, node_runtime, run
+from codex_programs.probe import AUTHENTICODE_TIMEOUT, native, node_runtime, run
 from db import Fault, require
 from harness_plugins import versions as observed_versions
 from harness_versions import storage
@@ -248,6 +248,7 @@ async def desktop_signature(path, binary):
                 "$s=Get-AuthenticodeSignature -LiteralPath $p;"
                 "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.') {exit 1}",
                 cwd=Path(tmp),
+                timeout=AUTHENTICODE_TIMEOUT,
                 payload=base64.b64encode(str(binary).encode()) + b"\n",
             )
     elif sys.platform == "darwin":
