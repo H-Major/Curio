@@ -34,6 +34,7 @@ const detected = computed(() =>
   ),
 );
 const pending = ref<string[]>([]);
+const report = ref<AccountHarnessV2[]>([]);
 const loading = ref(true);
 const retry = ref(0);
 const error = ref('');
@@ -52,7 +53,8 @@ const valid = computed(
 const disabled = computed(() => saving.value || auth.masked || loading.value);
 
 function connectionNames(h: AccountHarnessV2) {
-  if (h.connection_labels?.length) return h.connection_labels.join('、');
+  const labels = report.value.find((entry) => entry.harness_id === h.harness_id)?.connection_labels;
+  if (labels?.length) return labels.join('、');
   const names = h.models.map((m) => m.connection_label).filter(Boolean);
   return [...new Set(names)].join('、') || (h.available ? '默认连接' : '暂无可用连接');
 }
@@ -88,9 +90,9 @@ function chooseModel(id: string) {
 // observes existing work without resubmitting probes or sending a question.
 watch(
   [() => props.settingsOpen, () => auth.masked, retry],
-  ([open, masked], previous, cleanup) => {
+  ([open, masked], _, cleanup) => {
     if (open || masked) return;
-    if (previous[0]) loading.value = true;
+    loading.value = true;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -119,6 +121,7 @@ watch(
           if (!live) return;
           chooseHarness(first);
         }
+        report.value = snapshot.harnesses;
         loading.value = false;
       } catch {
         if (live) error.value = '暂时无法读取检测结果。';

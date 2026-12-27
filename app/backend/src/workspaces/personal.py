@@ -304,9 +304,18 @@ def register(router, runtime):
     async def read_capabilities(req: Request, first_use: bool = False):
         paged = req.scope.get("curio.paged")
         who = req.scope["curio.principal"]
-        # Initial discovery is already queued by the workspace bootstrap. Status
-        # reads must not start another check of a failed or stale connection.
-        for h in () if runtime.demo or first_use else HARNESSES:
+        gateway = runtime.gateway
+        automatic = gateway.programs.automatic if who.role == "admin" else None
+        programs_pending = (
+            automatic.batch | automatic.work.keys() if first_use and automatic else set()
+        )
+        refresh = gateway.connections.refresh
+        booting = first_use and who.user_id in refresh.boot
+        # Wait for program discovery before offering its connections. The queue
+        # reuses finished checks for the same source and program revision.
+        for h in () if runtime.demo else HARNESSES:
+            if first_use and (booting or h in programs_pending):
+                continue
             try:
                 Actions(runtime, req, h).discover()
             except (VaultError, Fault):
@@ -323,16 +332,16 @@ def register(router, runtime):
             if not paged:
                 paging.legacy(entry["models"])
         if who.role == "admin":
-            automatic = runtime.gateway.programs.automatic
             if first_use:
-                refresh = runtime.gateway.connections.refresh
-                pending = {h for owner, h, _ in refresh.pending if owner == who.user_id}
-                if automatic:
-                    pending.update(automatic.work)
+                pending = programs_pending | {
+                    h for owner, h, _ in refresh.pending if owner == who.user_id
+                }
+                if gateway.connections.native.active(who.user_id):
+                    pending.update(gateway.connections.native.refreshing)
+                if booting and not pending:
+                    pending.update(HARNESSES)
                 for entry in data["harnesses"]:
-                    entry["discovery_pending"] = entry["harness_id"] in pending or (
-                        who.user_id in refresh.boot and not pending
-                    )
+                    entry["discovery_pending"] = entry["harness_id"] in pending
             data["activation_pending"] = bool(automatic and automatic.pending())
             if automatic:
                 for entry in data["harnesses"]:

@@ -71,6 +71,7 @@ class Native:
         self.catalogs = {}
         self.inspected = {}
         self.locks = {}
+        self.refreshing = {}
         self.stale = {}
 
     def load(self):
@@ -281,10 +282,17 @@ class Native:
 
     async def refresh(self, actions, body, scope, match):
         h = actions.h
-        if not isinstance(actions.who, CatalogOwner):
-            await self.service.refresh.join(actions.who.user_id, h, None)
-        async with self.locks.setdefault(h, asyncio.Lock()):
-            return await self._refresh(actions, body, scope, match)
+        self.refreshing[h] = self.refreshing.get(h, 0) + 1
+        try:
+            if not isinstance(actions.who, CatalogOwner):
+                await self.service.refresh.join(actions.who.user_id, h, None)
+            async with self.locks.setdefault(h, asyncio.Lock()):
+                return await self._refresh(actions, body, scope, match)
+        finally:
+            if self.refreshing[h] == 1:
+                del self.refreshing[h]
+            else:
+                self.refreshing[h] -= 1
 
     async def _refresh(self, a, body, scope, match):
         h, owner = a.h, a.who.user_id
@@ -520,7 +528,8 @@ class Native:
         # failure after that cleanup so a rejected login stays distinguishable.
         for cid, code in failures.items():
             index.state(h, cid, "failed", code)
-        index.state(h, None, "ready")
+        if available:
+            index.state(h, None, "ready")
         index.notify(h)
         if program:
             self.inspected[h] = (

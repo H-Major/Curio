@@ -99,6 +99,7 @@ class Automatic:
         self.refresh.libraries.update(registered)
         self.admin = owner
         self.programs.automatic = self
+        self.batch.update(HARNESSES)
         with suppress(Fault, VaultError, OSError, sqlite3.Error):
             async with self.auth.store.gate:
                 with self.auth.store.transaction():

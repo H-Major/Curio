@@ -68,6 +68,7 @@ class RefreshQueue:
     def start(self, registered, registry):
         self.registry = registry
         self.libraries.update(registered)
+        self.boot.update(registered)
         owners = iter(registered)
         # Each worker retains at most one offline directory. The driver also
         # charges every inspection to the existing per-Harness fair pool.
@@ -110,7 +111,6 @@ class RefreshQueue:
         for owner in owners:
             if self.service.closed:
                 return
-            self.boot.add(owner)
             try:
                 library = self.libraries[owner]
                 actor = CatalogOwner.current(self.service, owner, library)
