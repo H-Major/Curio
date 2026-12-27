@@ -10,8 +10,8 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from check_isolated_codex import Site
-from leased_client import COMBO, Actor, accounts
-from test_identity_races import MEMBER, devices, member
+from leased_client import COMBO, Actor, accounts, isolated_owners
+from test_identity_races import another_device, devices
 from test_isolated_antigravity import GEMINI_CATALOG, GoogleSite, check_part, reply
 
 from db import uid
@@ -232,7 +232,9 @@ async def test_codex_local_browser_private_callback(
                 await asyncio.sleep(0.15)
         assert result["login"]["state"] == "complete"
         assert not result["login"]["url"] and len(result["connections"]) == 1
-        assert not (await admin.get("/connection/codex"))["connections"]
+        assert (await admin.get("/connection/codex"))["connections"] == result[
+            "connections"
+        ]
         assert site.issued == 1 and not site.started
         assert checks_before_directory == 1
         assert not any("deviceauth" in call[2] for call in site.calls)
@@ -341,8 +343,8 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
-    async with accounts(tmp_path, members=2) as (admin, first, second):
-        pages = [await enable(admin, h, first), await activate(second, h)]
+    async with isolated_owners(tmp_path, monkeypatch) as (admin, first, second):
+        pages = [await enable(admin, h, first), await enable(second, h, second)]
         sites = {actor.id: Site() for actor in (first, second)}
         for owner, site in sites.items():
             site.owner = owner
@@ -393,11 +395,11 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
 
         monkeypatch.setattr(egress, "exchange", exchange)
         result = await asyncio.gather(
-            scenario(admin, first, second, sites, pages[0], h, oauth=True),
-            scenario(admin, second, first, sites, pages[1], h),
+            scenario(first, second, sites, pages[0], h, oauth=True),
+            scenario(second, first, sites, pages[1], h),
         )
         assert result[0] != result[1]
-        for path in (tmp_path / "state" / "users").rglob("*"):
+        for path in tmp_path.glob("**/state/users/**/*"):
             if path.is_file():
                 data = path.read_bytes()
                 for site in sites.values():
@@ -413,7 +415,7 @@ async def test_program_to_answer_and_disconnect(tmp_path, monkeypatch, h):
                     )
 
 
-async def scenario(admin, actor, sibling, sites, page, h, *, oauth=False):
+async def scenario(actor, sibling, sites, page, h, *, oauth=False):
     site = sites[actor.id]
     prefix = "/connection/" + h
     if h == "codex":
@@ -438,6 +440,7 @@ async def scenario(admin, actor, sibling, sites, page, h, *, oauth=False):
                     "login"
                 ]
         state = parse_qs(urlsplit(login["url"]).query)["state"][0]
+        assert google.REDIRECT
         callback = {
             "login_id": login["login_id"],
             "code": google.REDIRECT + "?state=" + state + "&code=" + uid(),
@@ -464,7 +467,9 @@ async def scenario(admin, actor, sibling, sites, page, h, *, oauth=False):
     own = next(d for d in caps["harnesses"] if d["harness_id"] == h)
     model = own["models"][0]
     assert model["connection_id"] == item["id"]
-    assert not (await admin.get(prefix))["connections"]
+    assert item["id"] not in {
+        c["id"] for c in (await sibling.get(prefix))["connections"]
+    }
     expected_revision = 0
     if h == "antigravity":
         usage = await actor.request(
@@ -533,11 +538,11 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
     async with (
-        accounts(tmp_path, members=1) as (admin, sibling),
+        isolated_owners(tmp_path, monkeypatch) as (admin, _, sibling),
         devices(admin.app, 2) as (mobile, desktop),
     ):
-        _, password = await member(admin.device, mobile)
-        assert (await desktop.login(MEMBER, password)).status_code == 200
+        await another_device(admin.device, mobile)
+        await another_device(admin.device, desktop)
         first = await Actor(admin.app, mobile).open()
         second = await Actor(admin.app, desktop).open()
         assert first.id == second.id != sibling.id
@@ -574,7 +579,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
         site.calls.clear()
         assert site.issued == 2 and not meters.cache
         await sibling.get(url, status=404)
-        await admin.get(url, status=404)
+        await admin.get(url)
         assert not site.calls
         for iteration, percent in enumerate((15, 42), start=1):
             site.percent = percent
@@ -591,7 +596,7 @@ async def test_codex_quota_across_devices(tmp_path, monkeypatch):
             assert site.calls == expected * iteration
             assert site.issued == 2 and not site.received
             assert not sibling.jobs.providers["codex"].meters.cache
-            assert not admin.jobs.providers["codex"].meters.cache
+            assert admin.jobs.providers["codex"].meters is meters
             if iteration == 1:
                 # Age only the successful sample, leaving all production timeouts intact.
                 (key,) = meters.cache
@@ -607,9 +612,9 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
-    async with accounts(tmp_path, members=2) as (admin, member, sibling):
+    async with isolated_owners(tmp_path, monkeypatch) as (admin, member, sibling):
         page = await enable(admin, "codex", member)
-        await activate(sibling, "codex")
+        await enable(sibling, "codex", sibling)
         site = Site()
         site.owner = member.id
         assert page["key_supported"] and page["login_supported"]
@@ -630,8 +635,7 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
         path = "/connection/codex/connections"
         body = {"alias": "official", "key": site.api_key, "replace_id": oauth["id"]}
         prior = match(oauth["revision"])
-        for other in (admin, sibling):
-            await other.request("POST", path, body, headers=prior, status=404)
+        await sibling.request("POST", path, body, headers=prior, status=404)
         assert not site.calls
         updated = await member.request("POST", path, body, headers=prior)
         (saved,) = updated["connections"]
@@ -653,7 +657,7 @@ async def test_codex_key_replaces_subscription(tmp_path, monkeypatch):
             assert all(
                 v not in str(value) for v in (site.api_key, site.oauth, site.rotating)
             )
-        for file in (tmp_path / "state" / "users").rglob("*"):
+        for file in tmp_path.glob("**/state/users/**/*"):
             if file.is_file():
                 raw = file.read_bytes()
                 assert all(
@@ -674,9 +678,9 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     monkeypatch.setenv("HOME", str(tmp_path))
-    async with accounts(tmp_path, members=2) as (admin, a, b):
+    async with isolated_owners(tmp_path, monkeypatch) as (admin, a, b):
         first = await enable(admin, "codex", a)
-        second = await activate(b, "codex")
+        second = await enable(b, "codex", b)
         sites = {a.id: Site(model=name), b.id: Site(model=name)}
         for owner, site in sites.items():
             site.owner = owner

@@ -128,8 +128,8 @@ class Meters:
             self.limits.clear()
             return
         for entries in (self.cache, self.limits):
-            for key, (target, _, role) in tuple(entries.items()):
-                if (not event.ordinary or role == "user") and target.matches(event):
+            for key, (target, _, _) in tuple(entries.items()):
+                if target.matches(event):
                     entries.pop(key, None)
                     if entries is self.cache:
                         self.attempts.pop(key, None)

@@ -1,51 +1,20 @@
-"""System-journal-driven enrollment, recovery and frozen-account erasure."""
+"""System-journal-driven administrator and demo enrollment."""
 
 import asyncio
 import errno
-import os
 import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from pathlib import Path
 
 import owned_library
-from db import Fault, require, uid
+from db import Fault, uid
 from harness_plugins.registry import BUILTINS
 from identity.common import audit
 from identity.core import Identity
 
 from . import paths
-from .provision import REPORT, SOURCE, Install, checked_json
+from .provision import REPORT, Install, checked_json
 from .registry import Registry, recover_registered
-
-
-def retire_files(root: Path, owner: str):
-    # Record the move before erasing any bytes. A crash after rename is
-    # distinguishable from a missing home or a foreign occupant.
-    live = paths.users(root) / paths.identity(owner)
-    retired = paths.directory(root / ".curio-purge", create=True) / owner
-    paths.validate(os.path.lexists(live) != os.path.lexists(retired))
-    existing = live if os.path.lexists(live) else retired
-    paths.directory(existing)
-    paths.check_tree(existing)
-    owned_library.verify_owner(existing / SOURCE, owner, allow_legacy=True)
-    if existing == live:
-        live.rename(retired)
-        paths.sync(live.parent)
-        paths.sync(retired.parent)
-
-
-def erase_files(root: Path, owner: str):
-    paths.validate(not os.path.lexists(paths.users(root) / paths.identity(owner)))
-    retired = paths.directory(root / ".curio-purge") / owner
-    positions = root / "acp-positions"
-    if os.path.lexists(positions):
-        links = paths.directory(positions) / owner
-        if os.path.lexists(links):
-            paths.check_tree(links)
-            paths.remove_tree(links)
-    paths.remove_tree(retired)
-    paths.validate(not os.path.lexists(retired))
 
 
 class Workspaces:
@@ -60,15 +29,13 @@ class Workspaces:
         self.admin_ready: Callable[[dict[str, str]], Awaitable[None]] | None = None
         # Bound concurrent workspace creation and disk writes.
         self.builders = asyncio.Semaphore(2)
-        self.erasers = asyncio.Semaphore(1)
         auth.provision = self.provision
-        auth.maintenance_changed = self.wake.set
 
     def record(self, owner: str):
         return self.auth.db.execute(
             """SELECT j.*,u.role,u.state FROM maintenance_jobs j
             JOIN users u ON j.user_id=u.id
-            WHERE j.user_id=? AND j.kind IN ('provision','purge')""",
+            WHERE j.user_id=? AND j.kind='provision'""",
             (owner,),
         ).fetchone()
 
@@ -90,17 +57,6 @@ class Workspaces:
                         (owner,),
                     )
                     paths.validate(result.rowcount == 1)
-                elif stage == "erased":
-                    result = db.execute(
-                        "DELETE FROM users WHERE id=? AND role='user' AND state='purging'",
-                        (owner,),
-                    )
-                    paths.validate(result.rowcount == 1)
-                    db.execute(
-                        "INSERT INTO deleted_users(user_id,deleted_at) VALUES(?,?)",
-                        (owner, instant),
-                    )
-                if stage in ("ready", "erased"):
                     db.execute(
                         "DELETE FROM maintenance_jobs WHERE user_id=? AND kind=?",
                         (owner, kind),
@@ -150,20 +106,6 @@ class Workspaces:
         else:
             raise Fault("WORKSPACE_UNAVAILABLE", 503)
 
-    async def _purge(self, row: sqlite3.Row):
-        owner = row["user_id"]
-        paths.validate(row["state"] == "purging" and row["role"] == "user")
-        require(await self.registry.retire(owner), "WORKSPACE_BUSY", 409)
-        if row["stage"] == "draining":
-            await asyncio.to_thread(retire_files, self.root, owner)
-            await self._advance(row, "detached")
-        elif row["stage"] == "detached":
-            await asyncio.to_thread(erase_files, self.root, owner)
-            await self._advance(row, "erased")
-            self.registry.blocked.discard(owner)
-        else:
-            raise Fault("WORKSPACE_UNAVAILABLE", 503)
-
     async def _failure(self, owner: str, problem: str):
         async with self.auth.store.gate:
             with self.auth.store.transaction() as db:
@@ -191,12 +133,8 @@ class Workspaces:
     async def _run(self, owner: str):
         try:
             while row := self.record(owner):
-                if row["kind"] == "purge":
-                    async with self.erasers:
-                        await self._purge(row)
-                else:
-                    async with self.builders:
-                        await self._install(row)
+                async with self.builders:
+                    await self._install(row)
             return True
         except Exception as exc:  # noqa: BLE001 - never echo private paths, raw migration or key errors.
             problem = "WORKSPACE_UNAVAILABLE"
@@ -233,36 +171,11 @@ class Workspaces:
         except TimeoutError:
             return False
 
-    async def _claim_due(self):
-        async with self.auth.store.gate:
-            with self.auth.store.transaction() as db:
-                now = self.auth.clock()
-                due = db.execute(
-                    """UPDATE users SET state='purging',revision=revision+1
-                    WHERE state='pending_delete' AND role='user' AND delete_after<=? RETURNING id""",
-                    (now,),
-                ).fetchall()
-                for item in due:
-                    owner = item[0]
-                    paths.identity(owner)
-                    db.execute(
-                        "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES(?,'purge','draining')",
-                        (owner,),
-                    )
-                    audit(
-                        db,
-                        {"curio.request_id": uid()},
-                        now,
-                        "purge.claim",
-                        target=owner,
-                    )
-
     async def scan(self, *, startup=False):
         if self.stopping:
             return
-        await self._claim_due()
         jobs = self.auth.db.execute(
-            """SELECT user_id FROM maintenance_jobs WHERE kind IN ('provision','purge')
+            """SELECT user_id FROM maintenance_jobs WHERE kind='provision'
             AND (? OR next_retry_at IS NULL OR next_retry_at<=?) ORDER BY user_id""",
             (startup, self.auth.clock()),
         ).fetchall()
@@ -283,13 +196,13 @@ class Workspaces:
         self.registry.blocked.clear()
         await self.scan(startup=True)
         current = self.auth.db.execute(
-            "SELECT id FROM users WHERE state IN ('active','disabled','pending_delete')"
+            "SELECT id FROM users WHERE state='active' AND (role='admin' OR is_demo=1)"
         ).fetchall()
         registered = {}
         for item in current:
             owner = item[0]
             if not self.auth.db.execute(
-                "SELECT 1 FROM users WHERE id=? AND state IN ('active','disabled','pending_delete')",
+                "SELECT 1 FROM users WHERE id=? AND state='active' AND (role='admin' OR is_demo=1)",
                 (owner,),
             ).fetchone():
                 continue
@@ -315,8 +228,7 @@ class Workspaces:
             wait = 30.0
             with suppress(sqlite3.Error):
                 deadline = self.auth.db.execute(
-                    """SELECT min(due) FROM (SELECT min(delete_after) AS due FROM users WHERE state='pending_delete'
-                      UNION ALL SELECT min(next_retry_at) FROM maintenance_jobs WHERE kind!='restore')"""
+                    "SELECT min(next_retry_at) FROM maintenance_jobs WHERE kind='provision'"
                 ).fetchone()[0]
                 if deadline is not None:
                     wait = max(0.1, min(wait, deadline - self.auth.clock()))

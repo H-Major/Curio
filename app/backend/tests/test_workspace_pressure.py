@@ -3,10 +3,9 @@
 import asyncio
 from contextlib import ExitStack, asynccontextmanager
 
-from account_client import API, LOCAL
+from account_client import API
 from leased_client import accounts
 from test_realtime import CHANGED, Pipe
-from test_realtime import LOCAL as SITE
 from test_task_authority import until
 
 from db import Settings
@@ -17,9 +16,13 @@ from listeners import Entry
 @asynccontextmanager
 async def socket(actor):
     session_id = actor.view["session"]["id"]
-    subject = authenticated(actor.app.state.identity.by_id(session_id), SITE)
+    subject = authenticated(
+        actor.app.state.identity.by_id(session_id), actor.device.site
+    )
     pipe = Pipe(subject)
-    request = actor.client.build_request("GET", API + "/ws", headers={"origin": LOCAL})
+    request = actor.client.build_request(
+        "GET", API + "/ws", headers={"origin": actor.device.origin}
+    )
     scope = {
         "type": "websocket",
         "asgi": {"version": "3.0", "spec_version": "2.4"},
@@ -34,7 +37,7 @@ async def socket(actor):
         "subprotocols": [],
     }
     task = asyncio.create_task(
-        Entry(actor.app, "local")(scope, pipe.inbound.get, pipe.send)
+        Entry(actor.app, actor.view["entry"])(scope, pipe.inbound.get, pipe.send)
     )
     try:
         assert (await pipe.frame())["type"] == "websocket.accept"
@@ -97,7 +100,7 @@ async def test_queue_upload_backpressure_cancel_and_disable_together(
     tmp_path, monkeypatch
 ):
     settings = Settings(data=tmp_path / "state", provider="fake", concurrency=3)
-    async with accounts(tmp_path, settings=settings) as (admin, a, b):
+    async with accounts(tmp_path, settings=settings, demo=True) as (b, a):
         gateway = a.app.state.gateway
         pool = gateway.tasks.pool("fake")
         assert pool.capacity == 3 and pool.per_user == 8
@@ -164,16 +167,7 @@ async def test_queue_upload_backpressure_cancel_and_disable_together(
                     jobs.deliver(CHANGED)
                 await slow.close(1013)
                 assert not jobs.listeners
-                row = next(
-                    r
-                    for r in (await admin.get("/admin/users"))["items"]
-                    if r["id"] == a.id
-                )
-                await admin.request(
-                    "POST",
-                    f"/admin/users/{a.id}/disable",
-                    headers={"if-match": f'"{row["revision"]}"'},
-                )
+                await b.device.demo(False)
                 for response in await asyncio.wait_for(asyncio.gather(*uploads), 5):
                     assert (
                         response.status_code == 401
@@ -191,4 +185,4 @@ async def test_queue_upload_backpressure_cancel_and_disable_together(
         completed = await b.submit(after, "still available")
         await b.wait_jobs()
         assert (await b.get("/runs/" + completed["run_id"]))["status"] == "completed"
-        assert (await admin.get("/projects"))["library_id"] == admin.library
+        assert (await b.get("/projects"))["library_id"] == b.library

@@ -110,7 +110,6 @@ class Connections:
                 (not event.user_id or key[0] == event.user_id)
                 and (not event.harness_id or key[1] == event.harness_id)
                 and (not event.connection_id or key[2] == event.connection_id)
-                and (not event.ordinary or key[5] == "user")
                 and (not event.endpoint_id or key[6] == event.endpoint_id)
             ):
                 self.summaries.pop(key)

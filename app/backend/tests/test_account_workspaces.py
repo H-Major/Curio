@@ -7,24 +7,21 @@ from typing import Any
 
 import pytest
 from account_client import application, bootstrap, browser, call, initialize, login
-from test_identity_api import ADMIN, EMAIL, Clock, cred, denied, ok
+from test_identity_api import ADMIN, Clock, cred, ok
 
 from db import Fault, Settings
 from entry import Site
-from identity.core import DAY, authenticated
+from identity.core import authenticated
 from identity.security import token
 from owned_library import verify_owner
 from personal_credentials import Vault
 from workspaces import paths
-from workspaces.provision import REPORT, SOURCE, Install, inventory
-from workspaces.service import Workspaces
+from workspaces.provision import REPORT, SOURCE, Install
 
 
 @pytest.fixture(autouse=True)
 def private_key(tmp_path, monkeypatch):
-    monkeypatch.setenv(
-        "CURIO_VAULT_KEY_FILE", str(tmp_path / "offline" / "vault.key")
-    )
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "offline" / "vault.key"))
 
 
 def start(client, code, password):
@@ -40,39 +37,42 @@ def start(client, code, password):
 def first(client, codes):
     password = token()
     admin = initialize(client, codes[0], password)
-    if not admin["user_access_enabled"]:
-        policy = ok(call(client, admin, "GET", "/admin/policy"))
+    return admin, password
+
+
+def demo(app, client, admin):
+    from test_demo import enter, prepare
+
+    def update(path, body):
+        version = ok(call(client, admin, "GET", "/admin/policy"))["revision"]
+        return ok(call(client, admin, "PATCH", path, body, version=version))
+
+    if not ok(call(client, admin, "GET", "/admin/network"))["public_access_enabled"]:
         ok(
             call(
                 client,
                 admin,
-                "PATCH",
-                "/admin/policy",
-                {"user_access_enabled": True},
-                version=policy["revision"],
+                "PUT",
+                "/settings/public-domains",
+                {"previous": [], "domains": ["chat.example.org"]},
             )
         )
-    return admin, password
-
-
-def member(app, client, admin, email=EMAIL):
-    guest = browser(app)
-    code = ok(call(client, admin, "POST", "/admin/invitations"), 201)["code"]
-    password = token()
-    response = call(
-        guest,
-        bootstrap(guest),
-        "POST",
-        "/auth/register",
-        cred(email, password, invite_code=code),
-    )
-    assert ok(response, 201)["state"] == "active"
-    return guest, login(guest, email, password), password
+        update("/admin/network", {"public_access_enabled": True})
+        update("/admin/demo", {"enabled": True})
+    key = ok(call(client, admin, "POST", "/admin/demo/link"))["url"].split("#demo=")[1]
+    guest = browser(app, "public")
+    guest.portal = client.portal
+    return guest, ok(enter(guest, prepare(guest, key)))
 
 
 def actor(app, view):
     row = app.state.identity.by_id(view["session"]["id"])
-    return authenticated(row, Site("local", "localhost:8000"))
+    return authenticated(
+        row,
+        Site("public", "chat.example.org")
+        if view["entry"] == "public"
+        else Site("local", "localhost:8000"),
+    )
 
 
 def portal(client, fn, *args) -> Any:
@@ -86,7 +86,7 @@ def test_registry_per_subject_single_open_pins_lru_and_rechecks_session(tmp_path
     app = application(tmp_path, settings=cfg, display_setup=codes.append)
     with browser(app) as c:
         admin, _ = first(c, codes)
-        guest, other, _ = member(app, c, admin)
+        guest, other = demo(app, c, admin)
         registry = app.state.workspaces.registry
         a = actor(app, admin)
         b = actor(app, other)
@@ -136,141 +136,6 @@ def test_registry_per_subject_single_open_pins_lru_and_rechecks_session(tmp_path
         portal(c, revoked)
 
 
-def remove_member(client, admin, guest):
-    target = guest["user"]["id"]
-    rows = ok(call(client, admin, "GET", "/admin/users"))["items"]
-    revision = next(user["revision"] for user in rows if user["id"] == target)
-    return ok(
-        call(client, admin, "DELETE", "/admin/users/" + target, version=revision), 202
-    )
-
-
-@pytest.mark.parametrize("stage", ["draining", "detached"])
-def test_frozen_erasure_waits_for_leases_and_resumes_after_fault(
-    tmp_path, stage, monkeypatch
-):
-    clock = Clock()
-    codes = []
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
-    root = tmp_path / "state"
-    with browser(app) as c:
-        admin, password = first(c, codes)
-        guest, view, _ = member(app, c, admin)
-        _, other, _ = member(app, c, admin, "other@example.org")
-        victim = view["user"]["id"]
-        work: Workspaces = app.state.workspaces
-        lease = work.registry.lease(actor(app, view))
-        handle = portal(c, lease.__aenter__)
-        assert handle.owner == victim
-        home = paths.home(root, victim)
-        lookup = paths.home(root, other["user"]["id"])
-        before = inventory(lookup)
-        for name in ("backups", "vault", "cache", "exports", "tmp", ".restore-stage"):
-            folder = home / name
-            folder.mkdir(mode=0o700, exist_ok=True)
-            (folder / "private.bin").write_bytes(os.urandom(32))
-        item = remove_member(c, admin, view)
-        assert item["state"] == "pending_delete"
-        denied(call(guest, view, "GET", "/auth/sessions"), 401, "SESSION_INVALID")
-        clock.value += 7 * DAY - 1
-        portal(c, work.scan)
-        assert home.exists() and not work.record(victim)
-        admin = ok(call(c, admin, "POST", "/auth/refresh"))
-        admin = ok(call(c, admin, "POST", "/auth/reauth", {"password": password}))
-        clock.value += 1
-        portal(c, work.scan)
-        job = work.record(victim)
-        assert job["stage"] == "draining" and job["state"] == "purging"
-        assert job["error_code"] == "WORKSPACE_BUSY" and home.is_dir()
-        denied(
-            call(
-                c,
-                admin,
-                "POST",
-                f"/admin/users/{victim}/undo-delete",
-                version=item["revision"],
-            ),
-            409,
-            "REVISION_CONFLICT",
-        )
-        invite = ok(call(c, admin, "POST", "/admin/invitations"), 201)["code"]
-        denied(
-            call(
-                guest,
-                bootstrap(guest),
-                "POST",
-                "/auth/register",
-                cred(EMAIL, token(), invite_code=invite),
-            ),
-            422,
-            "REGISTRATION_FAILED",
-        )
-        advance = work._advance
-
-        async def fail(row, *args):
-            if row["stage"] == stage:
-                raise OSError(errno.ENOSPC, "injected")
-            await advance(row, *args)
-
-        monkeypatch.setattr(work, "_advance", fail)
-        portal(c, lease.__aexit__, None, None, None)
-        clock.value += 2
-        portal(c, work.scan)
-        job = work.record(victim)
-        assert (
-            job["stage"] == stage
-            and job["state"] == "purging"
-            and job["error_code"] == "STORAGE_LIMIT"
-        )
-        assert not home.exists()
-        assert (root / ".curio-purge" / victim).exists() == (stage == "draining")
-        assert before == inventory(lookup)
-        assert not app.state.identity.db.execute(
-            "SELECT 1 FROM deleted_users WHERE user_id=?", (victim,)
-        ).fetchone()
-    restarted = application(tmp_path, display_setup=codes.append, clock=clock)
-    with browser(restarted) as c:
-        db = restarted.state.identity.db
-        assert not home.exists() and not (root / ".curio-purge" / victim).exists()
-        assert (
-            db.execute(
-                "SELECT count(*) FROM deleted_users WHERE user_id=?", (victim,)
-            ).fetchone()[0]
-            == 1
-        )
-        assert not db.execute("SELECT id FROM users WHERE id=?", (victim,)).fetchone()
-        assert not db.execute(
-            "SELECT 1 FROM web_sessions WHERE user_id=?", (victim,)
-        ).fetchone()
-        assert not db.execute(
-            "SELECT 1 FROM recovery_codes WHERE user_id=?", (victim,)
-        ).fetchone()
-        assert not db.execute(
-            "SELECT 1 FROM invitations WHERE used_by=?", (victim,)
-        ).fetchone()
-        assert db.execute(
-            "SELECT 1 FROM invitations WHERE used_at IS NOT NULL AND used_by IS NULL"
-        ).fetchone()
-        assert not restarted.state.workspaces.record(victim)
-        joined = token()
-        ok(
-            call(
-                c,
-                bootstrap(c),
-                "POST",
-                "/auth/register",
-                cred(EMAIL, joined, invite_code=invite),
-            ),
-            201,
-        )
-        new = login(c, EMAIL, joined)["user"]["id"]
-        assert new != victim and not list((paths.home(root, new) / "backups").iterdir())
-        assert not any(
-            p.name == "private.bin" for p in paths.contents(paths.home(root, new))
-        )
-        assert len(codes) == 1
-
-
 @pytest.mark.parametrize(
     "bad", ["symlink", "hardlink", "journal", "foreign", "file", "missing"]
 )
@@ -282,7 +147,7 @@ def test_cold_recovery_rejects_one_bad_workspace_without_affecting_the_rest(
     root = tmp_path / "state"
     with browser(app) as c:
         admin, password = first(c, codes)
-        _, user, personal = member(app, c, admin)
+        _, user = demo(app, c, admin)
     owner = user["user"]["id"]
     home = paths.home(root, owner)
     good = paths.home(root, admin["user"]["id"])
@@ -305,7 +170,7 @@ def test_cold_recovery_rejects_one_bad_workspace_without_affecting_the_rest(
     app = application(tmp_path, display_setup=codes.append)
     with browser(app) as c:
         me = login(c, ADMIN, password)
-        active = login(browser(app), EMAIL, personal)
+        _, active = demo(app, c, me)
         registry = app.state.workspaces.registry
 
         async def check():
@@ -459,7 +324,9 @@ def test_restart_completes_install_from_smaller_registry(tmp_path, monkeypatch):
         assert (home / REPORT).read_bytes() == receipt
 
 
-def test_pending_enrollment_retries_only_frozen_policy_and_id(tmp_path, monkeypatch):
+def test_pending_demo_retries_same_id_without_personal_connections(
+    tmp_path, monkeypatch
+):
     clock = Clock()
     codes = []
     app = application(tmp_path, display_setup=codes.append, clock=clock)
@@ -467,92 +334,33 @@ def test_pending_enrollment_retries_only_frozen_policy_and_id(tmp_path, monkeypa
     with browser(app) as c:
         admin, _ = first(c, codes)
         auth = app.state.identity
-        # A pre-existing, enabled program is a personal default. There is
-        # no running adapter here or authority to use a credential.
         with auth.store.transaction() as db:
             db.execute("UPDATE harness_policy SET enabled=1 WHERE harness_id='codex'")
-        code = ok(call(c, admin, "POST", "/admin/invitations"), 201)["code"]
-        password = token()
-        guest = browser(app)
-        registration = cred(EMAIL, password, invite_code=code)
         with monkeypatch.context() as blocked:
 
             def no_space(*args):
                 raise OSError(errno.ENOSPC, "injected")
 
             blocked.setattr(Install, "stage", no_space)
-            assert (
-                ok(
-                    call(
-                        guest, bootstrap(guest), "POST", "/auth/register", registration
-                    ),
-                    202,
-                )["state"]
-                == "provisioning"
+            policy = ok(call(c, admin, "GET", "/admin/demo"))
+            response = call(
+                c,
+                admin,
+                "PATCH",
+                "/admin/demo",
+                {"enabled": True},
+                version=policy["revision"],
             )
+            assert ok(response)["state"] == "failed"
         record = auth.db.execute(
-            "SELECT id,state FROM users WHERE role='user'"
+            "SELECT id,state FROM users WHERE is_demo=1"
         ).fetchone()
         assert record["state"] == "provisioning"
         who = record["id"]
-        policy = ok(call(c, admin, "GET", "/admin/policy"))
-        policy = ok(
-            call(
-                c,
-                admin,
-                "PATCH",
-                "/admin/harnesses/codex",
-                {"enabled": False},
-                version=policy["revision"],
-            )
-        )
-        closed = ok(
-            call(
-                c,
-                admin,
-                "PATCH",
-                "/admin/policy",
-                {"user_access_enabled": False},
-                version=policy["revision"],
-            )
-        )
         clock.value += 2
         portal(c, app.state.workspaces.scan)
         assert not app.state.workspaces.record(who)
-        assert Vault(root, who).list("codex").enabled
-        assert not Vault(root, who).list("opencode").enabled
+        assert ok(call(c, admin, "GET", "/admin/demo"))["state"] == "ready"
+        assert not Vault(root, who).list("codex").enabled
         assert not Vault(root, who).list("codex").connections
-        denied(
-            call(
-                guest,
-                bootstrap(guest),
-                "POST",
-                "/auth/login",
-                {"email": EMAIL, "password": password, "remember": True},
-            ),
-            401,
-            "LOGIN_FAILED",
-        )
-        ok(
-            call(
-                c,
-                admin,
-                "PATCH",
-                "/admin/policy",
-                {"user_access_enabled": True},
-                version=closed["revision"],
-            )
-        )
-        denied(
-            call(
-                guest,
-                bootstrap(guest),
-                "POST",
-                "/auth/register",
-                dict(registration, email="other@example.org"),
-            ),
-            422,
-            "REGISTRATION_FAILED",
-        )
-        assert login(guest, EMAIL, password)["user"]["id"] == who
         assert len(list((root / "users").iterdir())) == 2

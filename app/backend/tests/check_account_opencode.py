@@ -8,8 +8,8 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 from check_isolated_opencode import Fixture, completion
-from leased_client import COMBO, Actor, accounts
-from test_identity_races import MEMBER, devices, member
+from leased_client import COMBO, Actor, accounts, isolated_owners
+from test_identity_races import another_device, devices
 
 from db import uid
 from isolation import egress
@@ -119,13 +119,14 @@ async def test_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
             yield response
 
     monkeypatch.setattr(egress, "exchange", upstream)
-    async with accounts(tmp_path) as (admin, a, b):
+    async with isolated_owners(tmp_path, monkeypatch) as (admin, a, b):
         await enable(admin)
+        await enable(b)
         (item_a, combo_a), (item_b, combo_b) = await asyncio.gather(
             connect(a, service, "ALPHA"), connect(b, service, "BRAVO")
         )
         assert item_a["id"] != item_b["id"] and combo_a != combo_b
-        assert item_a["id"] not in json.dumps(await admin.get(PAGE))
+        assert item_a["id"] not in json.dumps(await b.get(PAGE))
         same = uid()
         ra, rb = await asyncio.gather(
             ask(a, combo_a, "ALPHA", key=same), ask(b, combo_b, "BRAVO", key=same)
@@ -201,8 +202,8 @@ async def test_device_exit_keeps_accepted_turn_global_stop_terminates_it(
         devices(admin.app, 2) as (d1, d2),
     ):
         await enable(admin)
-        _, password = await member(admin.device, d1)
-        assert (await d2.login(MEMBER, password)).status_code == 200
+        await another_device(admin.device, d1)
+        await another_device(admin.device, d2)
         phone, desk = (
             await Actor(admin.app, d1).open(),
             await Actor(admin.app, d2).open(),

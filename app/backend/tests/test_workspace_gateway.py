@@ -11,22 +11,22 @@ from route_access import SYSTEM, WORKSPACE, Audience
 
 
 async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
-    async with accounts(tmp_path) as (admin, a, b):
+    async with accounts(tmp_path, demo=True) as (admin, visitor):
         page = "/connection/fake"
-        for actor in (admin, a):
-            await actor.request(
-                "PATCH",
-                page + "/activation",
-                {"enabled": False},
-                headers={"if-match": '"1"'},
-            )
-        before = [await actor.get(page) for actor in (admin, a, b)]
+        await admin.request(
+            "PATCH",
+            page + "/activation",
+            {"enabled": False},
+            headers={"if-match": '"1"'},
+        )
+        before = await admin.get(page)
+        await visitor.get(page, status=403)
         path = "/admin/harnesses/fake"
         revision = (await admin.get("/admin/policy"))["revision"]
         off = await admin.request(
             "PATCH", path, {"enabled": False}, headers={"if-match": f'"{revision}"'}
         )
-        assert [await actor.get(page) for actor in (admin, a, b)] == before
+        assert await admin.get(page) == before
         await admin.request(
             "PATCH",
             path,
@@ -34,7 +34,7 @@ async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
             headers={"if-match": f'"{revision}"'},
             status=409,
         )
-        assert await admin.get(page) == before[0]
+        assert await admin.get(page) == before
         await admin.request(
             "PATCH",
             path,
@@ -42,12 +42,12 @@ async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
             headers={"if-match": f'"{off["revision"]}"'},
         )
         assert (await admin.get("/capabilities"))["harnesses"][0]["available"]
-        assert [await actor.get(page) for actor in (a, b)] == before[1:]
-        assert not before[1]["enabled"] and before[2]["enabled"]
+        await visitor.get(page, status=403)
+        assert (await visitor.get("/capabilities"))["harnesses"][0]["available"]
 
 
 async def test_owner_admin_are_peers_for_private_content(tmp_path):
-    async with accounts(tmp_path) as (admin, a, b):
+    async with accounts(tmp_path, demo=True) as (a, b):
         one, two = await asyncio.gather(
             a.tree(key="common-tree"), b.tree(key="common-tree")
         )
@@ -58,7 +58,7 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
         )
         await asyncio.gather(a.wait_jobs(), b.wait_jobs())
         assert aa["run_id"] != bb["run_id"]
-        for owner, other, (tree, branch), run, mine, foreign in (
+        for owner, reader, (tree, branch), run, mine, foreign in (
             (a, b, one, aa, "isolated-one", "isolated-two"),
             (b, a, two, bb, "isolated-two", "isolated-one"),
         ):
@@ -70,7 +70,6 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
                 f"/branches/{branch}/attachments/{attachment}/content?draft_id={draft}"
             )
             assert (await owner.send("GET", content)).content == mine.encode()
-            backup = await owner.request("POST", "/backups")
             data = await owner.send("GET", f"/projects/{owner.project}/export")
             assert (
                 data.status_code == 200
@@ -78,85 +77,97 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
                 and foreign not in data.text
             )
             assert not list((owner.workspace.cfg.data / "exports").iterdir())
-            for reader in (admin, other):
-                for url in (
-                    f"/trees?project_id={owner.project}",
-                    f"/trees?project_id={owner.project}&flat_limit=6&flat_target={branch}",
-                    f"/projects/{owner.project}/impact?action=delete_project",
-                    f"/projects/{owner.project}/export",
-                    f"/trees/{tree}",
-                    f"/trees/{tree}/legacy-titles",
-                    f"/trees/{tree}/child-drafts",
-                    f"/trees/{tree}/impact?action=delete_tree",
-                    f"/branches/{branch}",
-                    f"/branches/{branch}/sync",
-                    f"/branches/{branch}/preview",
-                    f"/branches/{branch}/usage",
-                    f"/branches/{branch}/drafts",
-                    f"/branches/{branch}/attachments",
-                    "/runs/" + run["run_id"],
-                    "/versions/" + run["answer_version_id"],
-                    f"/drafts/{draft}",
-                    content,
-                ):
-                    error = await reader.get(url, status=404)
-                    assert error["code"] == "NOT_FOUND" and mine not in str(error)
-                for method, url, body in (
-                    ("DELETE", upload, {}),
-                    ("POST", f"/branches/{branch}/receipt",
-                     {"operation": "questions", "close_if_missing": True}),
-                    (
-                        "POST",
-                        f"/branches/{branch}/questions",
-                        {"tip_version_id": None, "question": "x"},
-                    ),
-                    ("POST", f"/backups/{backup['id']}/restore", {"confirm": True}),
-                    ("POST", f"/runs/{run['run_id']}/cancel", {"displayed_seq": 0}),
-                    ("POST", f"/runs/{run['run_id']}/retry", {}),
-                    (
-                        "POST",
-                        f"/messages/{run['question_message_id']}/regenerate",
-                        {"answer_version_id": run["answer_version_id"]},
-                    ),
-                    (
-                        "POST",
-                        "/trees",
-                        {"project_id": owner.project, "title": "forbidden", "harness_id": "fake"},
-                    ),
-                    (
-                        "PUT",
-                        "/projects/order",
-                        {"project_ids": [reader.project, owner.project]},
-                    ),
-                ):
-                    error = await reader.request(
-                        method,
-                        url,
-                        body,
-                        status=404,
-                        headers={
-                            "idempotency-key": "same-submit",
-                            "x-catalog-revision": "1",
-                        },
-                    )
-                    assert error["code"] == "NOT_FOUND"
-                assert (
-                    await reader.get(
-                        "/projects", headers={"x-library-id": owner.library}, status=409
-                    )
-                )["code"] == "LIBRARY_CHANGED"
-                assert all(
-                    x["id"] != backup["id"] for x in await reader.get("/backups")
+            for url in (
+                f"/trees?project_id={owner.project}",
+                f"/trees?project_id={owner.project}&flat_limit=6&flat_target={branch}",
+                f"/projects/{owner.project}/impact?action=delete_project",
+                f"/projects/{owner.project}/export",
+                f"/trees/{tree}",
+                f"/trees/{tree}/legacy-titles",
+                f"/trees/{tree}/child-drafts",
+                f"/trees/{tree}/impact?action=delete_tree",
+                f"/branches/{branch}",
+                f"/branches/{branch}/sync",
+                f"/branches/{branch}/preview",
+                f"/branches/{branch}/usage",
+                f"/branches/{branch}/drafts",
+                f"/branches/{branch}/attachments",
+                "/runs/" + run["run_id"],
+                "/versions/" + run["answer_version_id"],
+                f"/drafts/{draft}",
+                content,
+            ):
+                error = await reader.get(url, status=404)
+                assert error["code"] == "NOT_FOUND" and mine not in str(error)
+            for method, url, body in (
+                ("DELETE", upload, {}),
+                (
+                    "POST",
+                    f"/branches/{branch}/receipt",
+                    {"operation": "questions", "close_if_missing": True},
+                ),
+                (
+                    "POST",
+                    f"/branches/{branch}/questions",
+                    {"tip_version_id": None, "question": "x"},
+                ),
+                ("POST", f"/runs/{run['run_id']}/cancel", {"displayed_seq": 0}),
+                ("POST", f"/runs/{run['run_id']}/retry", {}),
+                (
+                    "POST",
+                    f"/messages/{run['question_message_id']}/regenerate",
+                    {"answer_version_id": run["answer_version_id"]},
+                ),
+                (
+                    "POST",
+                    "/trees",
+                    {
+                        "project_id": owner.project,
+                        "title": "forbidden",
+                        "harness_id": "fake",
+                    },
+                ),
+                (
+                    "PUT",
+                    "/projects/order",
+                    {"project_ids": [reader.project, owner.project]},
+                ),
+            ):
+                error = await reader.request(
+                    method,
+                    url,
+                    body,
+                    status=404,
+                    headers={
+                        "idempotency-key": "same-submit",
+                        "x-catalog-revision": "1",
+                    },
+                )
+                assert error["code"] == "NOT_FOUND"
+            assert (
+                await reader.get(
+                    "/projects", headers={"x-library-id": owner.library}, status=409
+                )
+            )["code"] == "LIBRARY_CHANGED"
+            if reader is b:
+                backup = await owner.request("POST", "/backups")
+                await reader.get("/backups", status=403)
+                await reader.request(
+                    "POST",
+                    f"/backups/{backup['id']}/restore",
+                    {"confirm": True},
+                    status=403,
                 )
             assert (await owner.send("GET", content)).content == mine.encode()
             assert (await owner.get("/drafts/" + draft))["uploads"][0][
                 "state"
             ] == "ready"
-        assert len(await admin.get("/backups")) == 0
+        await b.request("POST", "/backups", status=403)
+        assert len(await a.get("/backups")) == 1
 
 
 async def test_roles_and_library_required_before_payload(tmp_path):
-    async with accounts(tmp_path, members=1) as (admin, member):
+    async with accounts(tmp_path, demo=True) as (admin, member):
         for (method, template), rule in (SYSTEM | WORKSPACE).items():
             if rule.audience not in (Audience.ADMIN, Audience.HOST):
                 continue
@@ -203,7 +214,7 @@ async def test_roles_and_library_required_before_payload(tmp_path):
             url = re.sub(r"\{[^{}]+\}", uid(), template.removeprefix(API))
             # A role rejection precedes library checks. Exercise those routes
             # with an authorized caller which also omits its library header.
-            caller = admin if rule.audience == Audience.ADMIN else member
+            caller = member if rule.demo else admin
             original = caller.library
             caller.library = None
             try:
@@ -217,7 +228,7 @@ async def test_roles_and_library_required_before_payload(tmp_path):
 
 
 async def test_personal_patch_and_global_controls(tmp_path):
-    async with accounts(tmp_path, members=1) as (admin, member):
+    async with accounts(tmp_path, demo=True) as (admin, member):
         for actor in (admin, member):
             for disallowed in (
                 "codex_path",
@@ -254,23 +265,23 @@ async def test_personal_patch_and_global_controls(tmp_path):
         await member.patch_settings({"response_verbosity": "concise"})
         assert (await admin.get("/settings"))["response_verbosity"] == "balanced"
         page = "/connection/fake"
-        state = await member.get(page)
+        await member.get(page, status=403)
+        state = await admin.get(page)
         assert state["enabled"] and not state["connections"]
         version = {"if-match": f'"{state["revision"]}"'}
-        changed = await member.request(
+        changed = await admin.request(
             "PATCH", page + "/activation", {"enabled": False}, headers=version
         )
         assert not changed["enabled"] and changed["revision"] == state["revision"] + 1
-        await member.request(
+        await admin.request(
             "PATCH",
             page + "/activation",
             {"enabled": True},
             headers=version,
             status=409,
         )
-        caps = (await member.get("/capabilities"))["harnesses"][0]
+        caps = (await admin.get("/capabilities"))["harnesses"][0]
         assert not caps["available"] and caps["reason"] == "PERSONAL_DISABLED"
-        assert (await admin.get("/capabilities"))["harnesses"][0]["available"]
         policy = await admin.get("/admin/policy")
         await admin.request(
             "PATCH",

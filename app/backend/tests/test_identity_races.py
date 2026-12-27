@@ -6,8 +6,9 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 import httpx
 import pytest
-from account_client import API, LOCAL, application
+from account_client import API, LOCAL, PUBLIC, application
 
+from entry import Site
 from identity.security import token
 from listeners import Entry
 from public_domains import PublicDomains
@@ -20,6 +21,13 @@ class Device:
     def __init__(self, client: httpx.AsyncClient):
         self.client = client
         self.view: dict = {}
+        self.password = None
+        self.origin = str(client.base_url).rstrip("/")
+        self.site = (
+            Site("public", "chat.example.org")
+            if self.origin == PUBLIC
+            else Site("local", "localhost:8000")
+        )
 
     async def check(self):
         response = await self.client.get(API + "/auth/session")
@@ -27,8 +35,12 @@ class Device:
         self.view = response.json()
         return self.view["state"]
 
-    async def send(self, path: str, data=None, *, method="POST", version=None):
-        headers = {"origin": LOCAL, "x-csrf-token": self.view["csrf_token"]}
+    async def send(
+        self, path: str, data=None, *, method="POST", version=None, extra=None
+    ):
+        headers = {"origin": self.origin, "x-csrf-token": self.view["csrf_token"]} | (
+            extra or {}
+        )
         if "session" in self.view:
             headers["x-session-id"] = self.view["session"]["id"]
         if version is not None:
@@ -48,25 +60,86 @@ class Device:
         )
         if response.status_code == 200:
             self.view = response.json()
+            self.password = password
         return response
 
-    async def invite(self):
-        response = await self.send("/admin/invitations")
-        assert response.status_code == 201
-        return response.json()
+    async def demo(self, enabled):
+        version = (await self.read("/admin/demo"))["revision"]
+        response = await self.send(
+            "/admin/demo", {"enabled": enabled}, method="PATCH", version=version
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["enabled"] is enabled
 
-    async def gate(self, enabled):
-        version = (await self.read("/admin/policy"))["revision"]
-        result = await self.send(
-            "/admin/policy",
-            {"user_access_enabled": enabled},
+    async def enter(self, owner):
+        key = (await owner.send("/admin/demo/link")).json()["url"].split("#demo=")[1]
+        first = await self.send("/auth/demo/prepare", {"key": key})
+        assert first.status_code == 200, first.text
+        response = await self.send(
+            "/auth/demo/enter",
+            {"intent_id": first.json()["intent_id"], "confirm_switch": False},
+        )
+        assert response.status_code == 200, response.text
+        self.view = response.json()
+        assert self.view["user"]["role"] == "demo"
+
+
+async def share(owner, *, fake=False):
+    """Publish a temporary ASGI demo site. All requests remain in process."""
+    result = await owner.send(
+        "/settings/public-domains",
+        {"domains": ["chat.example.org"], "previous": []},
+        method="PUT",
+    )
+    assert result.status_code == 200, result.text
+    version = (await owner.read("/admin/network"))["revision"]
+    result = await owner.send(
+        "/admin/network",
+        {"public_access_enabled": True},
+        method="PATCH",
+        version=version,
+    )
+    assert result.status_code == 200, result.text
+    if fake:
+        path = "/admin/demo/harnesses/fake"
+        headers = {
+            "x-harness-contract": "2",
+            "x-library-id": (await owner.read("/projects"))["library_id"],
+        }
+        result = await owner.send(
+            path,
+            {"enabled": True},
             method="PATCH",
-            version=version,
+            version=(await owner.read("/admin/demo"))["revision"],
         )
-        assert (
-            result.status_code == 200
-            and result.json()["user_access_enabled"] is enabled
-        )
+        assert result.status_code == 200, result.text
+        page = (await owner.send(path + "/models/query", {}, extra=headers)).json()
+        for option in page["items"]:
+            if option["selected"]:
+                continue
+            result = await owner.send(
+                path + "/models",
+                {
+                    "option_id": option["option_id"],
+                    "selected": True,
+                    "catalog_revision": page["catalog"]["revision"],
+                },
+                method="PATCH",
+                version=page["revision"],
+                extra=headers,
+            )
+            assert result.status_code == 200, result.text
+            page = (await owner.send(path + "/models/query", {}, extra=headers)).json()
+    await owner.demo(True)
+
+
+@asynccontextmanager
+async def visitors(app, owner, count, *, fake=False):
+    await share(owner, fake=fake)
+    async with devices(app, count, public=True) as result:
+        for device in result:
+            await device.enter(owner)
+        yield result
 
 
 def pair(password):
@@ -74,12 +147,15 @@ def pair(password):
 
 
 @asynccontextmanager
-async def devices(app, count):
+async def devices(app, count, *, public=False):
     async with AsyncExitStack() as stack:
         results = []
         for _ in range(count):
             client = httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=Entry(app, "local")), base_url=LOCAL
+                transport=httpx.ASGITransport(
+                    app=Entry(app, "public" if public else "local")
+                ),
+                base_url=PUBLIC if public else LOCAL,
             )
             device = Device(await stack.enter_async_context(client))
             assert await device.check() == "anonymous"
@@ -87,26 +163,17 @@ async def devices(app, count):
         yield results
 
 
-async def initialize(owner, code):
-    password = token()
+async def initialize(owner, code, password=None):
+    password = password or token()
     claimed = await owner.send(
         "/auth/setup", dict(email=ADMIN, setup_code=code, **pair(password))
     )
     assert claimed.status_code == 201
     assert (await owner.login(ADMIN, password)).status_code == 200
-    await owner.gate(True)
 
 
-async def member(owner, phone):
-    password = token()
-    code = (await owner.invite())["code"]
-    response = await phone.send(
-        "/auth/register", dict(email=MEMBER, invite_code=code, **pair(password))
-    )
-    assert response.status_code == 201
-    assert (await phone.login(MEMBER, password)).status_code == 200
-    users = (await owner.read("/admin/users"))["items"]
-    return next(r for r in users if r["email"] == MEMBER), password
+async def another_device(owner, device):
+    assert (await device.login(ADMIN, owner.password)).status_code == 200
 
 
 @pytest.fixture
@@ -158,8 +225,12 @@ async def test_same_setup_code_has_one_winner_even_after_restart(tmp_path, monke
     async with app.router.lifespan_context(app), devices(app, 1) as (owner,):
         assert not codes
         assert (await owner.login(emails[winner], passwords[winner])).status_code == 200
-        users = (await owner.read("/admin/users"))["items"]
-        assert [(u["email"], u["role"]) for u in users] == [(emails[winner], "admin")]
+        assert owner.view["user"]["role"] == "admin"
+        assert owner.view["user"]["email"] == emails[winner]
+        assert (
+            app.state.identity.db.execute("SELECT count(*) FROM users").fetchone()[0]
+            == 1
+        )
 
 
 def pause_password_job(app, monkeypatch, operation="verify"):
@@ -176,162 +247,40 @@ def pause_password_job(app, monkeypatch, operation="verify"):
     return checked, resume
 
 
-async def interrupt_enrollment(app, owner, issued, method):
-    if method == "revoke":
-        for invitation in issued:
-            response = await owner.send(
-                f"/admin/invitations/{invitation['id']}", method="DELETE"
-            )
-            assert response.status_code == 204
-    elif method == "rollback":
-        app.state.identity.db.execute(
-            """CREATE TEMP TRIGGER fail_enrollment BEFORE INSERT ON audit_events
-               WHEN NEW.event='register' BEGIN SELECT RAISE(ABORT, 'injected'); END"""
-        )
-    else:
-        await owner.gate(False)
-        if method == "reopen":
-            await owner.gate(True)
-
-
-@pytest.mark.parametrize("shared_code", [True, False])
-@pytest.mark.parametrize(
-    "interruption", ["none", "revoke", "close", "reopen", "rollback", "defer"]
-)
-async def test_twenty_enrollments_consume_at_most_one_invitation(
-    site, monkeypatch, shared_code, interruption
-):
-    app, owner = site
-    count = 20
-    issued = [await owner.invite() for _ in range(1 if shared_code else count)]
-    auth = app.state.identity
-    async with devices(app, count) as participants:
-        bodies = []
-        for i in range(count):
-            email = (
-                f"user{i}@example.test"
-                if shared_code
-                else (" Person@Example.test " if i % 2 else MEMBER)
-            )
-            invite = issued[0 if shared_code else i]
-            bodies.append(
-                dict(email=email, invite_code=invite["code"], **pair(token()))
-            )
-        with monkeypatch.context() as patch:
-            simultaneous_hashes(auth, patch, count)
-            checked, resume = pause_password_job(app, patch, "hash")
-            pending = asyncio.gather(
-                *(
-                    device.send("/auth/register", body)
-                    for device, body in zip(participants, bodies, strict=True)
+async def test_parallel_old_registration_never_creates_accounts(site):
+    app, _ = site
+    async with devices(app, 8) as strangers:
+        attempts = await asyncio.gather(
+            *(
+                browser.send(
+                    "/auth/register",
+                    dict(email=MEMBER, invite_code=token(), **pair(token())),
                 )
+                for browser in strangers
             )
-            try:
-                await asyncio.wait_for(checked.wait(), timeout=35)
-                if interruption == "defer":
-                    patch.setattr(auth, "provision", None)
-                elif interruption != "none":
-                    await interrupt_enrollment(app, owner, issued, interruption)
-            finally:
-                resume.set()
-                results = await pending
-        users = (await owner.read("/admin/users"))["items"]
-        invites = (await owner.read("/admin/invitations"))["items"]
-        assert len(invites) == len(issued)
-        jobs = auth.db.execute("SELECT user_id FROM maintenance_jobs").fetchall()
-        assert all("injected" not in r.text for r in results)
-        if interruption not in ("none", "defer"):
-            status, reason = {
-                "close": (403, "USER_ACCESS_CLOSED"),
-                "rollback": (503, "SERVICE_UNAVAILABLE"),
-            }.get(interruption, (422, "REGISTRATION_FAILED"))
-            assert all(
-                r.status_code == status and r.json()["code"] == reason for r in results
-            )
-            assert len(users) == 1 and not jobs
-            expected = "unused" if interruption == "rollback" else "revoked"
-            assert all(i["state"] == expected for i in invites)
-            if interruption == "rollback":
-                auth.db.execute("DROP TRIGGER fail_enrollment")
-                assert (
-                    await participants[0].send("/auth/register", bodies[0])
-                ).status_code == 201
-            return
-
-        deferred = interruption == "defer"
-        success = 202 if deferred else 201
-        assert sorted(r.status_code for r in results) == [success] + [422] * (count - 1)
-        assert all(
-            r.json()["code"] == "REGISTRATION_FAILED"
-            for r in results
-            if r.status_code != success
         )
-        assert len(users) == 2
-        (winner,) = [u for u in users if u["role"] == "user"]
-        assert winner["state"] == ("provisioning" if deferred else "active")
-        index = next(i for i, r in enumerate(results) if r.status_code == success)
-        assert [i["id"] for i in invites if i["state"] == "used"] == [
-            issued[0 if shared_code else index]["id"]
-        ]
-        assert sum(i["state"] == "unused" for i in invites) == len(issued) - 1
-        assert [row["user_id"] for row in jobs] == ([winner["id"]] if deferred else [])
-        if deferred:
-            replay = await participants[index].send("/auth/register", bodies[index])
-            assert (
-                replay.status_code == 422
-                and replay.json()["code"] == "REGISTRATION_FAILED"
-            )
-            assert await auth.provision(winner["id"])
-            users = (await owner.read("/admin/users"))["items"]
-            assert [
-                u["id"] for u in users if u["role"] == "user" and u["state"] == "active"
-            ] == [winner["id"]]
+    assert all(r.status_code == 404 for r in attempts)
+    assert (
+        app.state.identity.db.execute("SELECT count(*) FROM users").fetchone()[0] == 1
+    )
+    assert not app.state.identity.db.execute(
+        "SELECT 1 FROM maintenance_jobs"
+    ).fetchone()
 
 
-@pytest.mark.parametrize("open_first", [True, False])
-async def test_policy_revision_serializes_open_and_sandbox_off(site, open_first):
+async def test_demo_policy_revision_serializes_changes(site):
     _, owner = site
-    await owner.gate(False)
-    path = "/admin/policy"
-    revision = (await owner.read(path))["revision"]
-    choices = [{"user_access_enabled": True}, {"sandbox_mode": "off"}]
-    if not open_first:
-        choices.reverse()
-    replies = await asyncio.gather(
-        *(owner.send(path, body, method="PATCH", version=revision) for body in choices)
+    version = (await owner.read("/admin/policy"))["revision"]
+    results = await asyncio.gather(
+        *(
+            owner.send(
+                "/admin/demo", {"enabled": True}, method="PATCH", version=version
+            )
+            for _ in range(2)
+        )
     )
-    assert sorted(r.status_code for r in replies) == [200, 409]
-    winner, loser = sorted(replies, key=lambda r: r.status_code)
-    assert loser.json()["code"] == "REVISION_CONFLICT"
-    policy = await owner.read(path)
-    assert winner.json() == policy and policy["revision"] == revision + 1
-    assert (policy["user_access_enabled"], policy["sandbox_mode"]) in (
-        (True, "auto"),
-        (False, "off"),
-    )
-
-
-@pytest.mark.parametrize("initially_open", [False, True])
-async def test_login_started_before_gate_reopens_cannot_enter_new_epoch(
-    site, monkeypatch, initially_open
-):
-    app, owner = site
-    async with devices(app, 2) as (member_device, other):
-        _, password = await member(owner, member_device)
-        if not initially_open:
-            await owner.gate(False)
-        checked, resume = pause_password_job(app, monkeypatch)
-        pending = asyncio.create_task(other.login(MEMBER, password))
-        await asyncio.wait_for(checked.wait(), timeout=10)
-        if initially_open:
-            await owner.gate(False)
-        await owner.gate(True)
-        resume.set()
-        denied = await pending
-        assert denied.status_code == 401 and denied.json()["code"] == "LOGIN_FAILED"
-        assert "set-cookie" not in denied.headers
-        assert await member_device.check() == "anonymous"
-        assert (await other.login(MEMBER, password)).status_code == 200
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert (await owner.read("/admin/demo"))["state"] == "ready"
 
 
 async def test_logout_blocks_pending_admin_password_change(site, monkeypatch):
@@ -350,82 +299,20 @@ async def test_logout_blocks_pending_admin_password_change(site, monkeypatch):
     assert (await owner.login(ADMIN, replacement)).status_code == 401
 
 
-async def test_concurrent_recovery_invalidates_late_reauth(site, monkeypatch):
+async def test_admin_password_change_invalidates_inflight_login(site, monkeypatch):
     app, owner = site
-    async with devices(app, 3) as (phone, first, second):
-        row, password = await member(owner, phone)
-        issue = await owner.send(
-            f"/admin/users/{row['id']}/recovery-codes", version=row["revision"]
-        )
-        assert issue.status_code == 201
+    async with devices(app, 1) as (phone,):
         checked, resume = pause_password_job(app, monkeypatch)
-        reauth = asyncio.create_task(phone.send("/auth/reauth", {"password": password}))
+        pending = asyncio.create_task(phone.login(ADMIN, owner.password))
         await asyncio.wait_for(checked.wait(), timeout=10)
-        simultaneous_hashes(app.state.identity, monkeypatch, 2)
-        passwords = [token(), token()]
-        responses = await asyncio.gather(
-            *(
-                device.send(
-                    "/auth/recover",
-                    dict(email=MEMBER, recovery_code=issue.json()["code"], **pair(new)),
-                )
-                for device, new in zip((first, second), passwords, strict=True)
-            )
-        )
-        resume.set()
-        rejected = await reauth
-        assert (
-            rejected.status_code == 401 and rejected.json()["code"] == "SESSION_INVALID"
-        )
-        assert sorted(r.status_code for r in responses) == [204, 422]
-        assert await phone.check() == "anonymous"
-        successful = 0 if responses[0].status_code == 204 else 1
-        assert (await phone.login(MEMBER, password)).status_code == 401
-        assert (await phone.login(MEMBER, passwords[1 - successful])).status_code == 401
-        assert (await phone.login(MEMBER, passwords[successful])).status_code == 200
-        assert len((await phone.read("/auth/sessions"))["items"]) == 1
-
-
-@pytest.mark.parametrize("delay_recovery", [True, False])
-async def test_recovery_and_password_change_cannot_both_commit(
-    site, monkeypatch, delay_recovery
-):
-    app, owner = site
-    async with devices(app, 2) as (phone, other):
-        row, old = await member(owner, phone)
-        issue = await owner.send(
-            f"/admin/users/{row['id']}/recovery-codes", version=row["revision"]
-        )
-        assert issue.status_code == 201
-        recovery_password, new_password = token(), token()
-        recovery = other.send(
-            "/auth/recover",
-            dict(
-                email=MEMBER,
-                recovery_code=issue.json()["code"],
-                **pair(recovery_password),
-            ),
-        )
-        change = phone.send(
-            "/auth/password", dict(current_password=old, **pair(new_password))
-        )
-        late, early = (recovery, change) if delay_recovery else (change, recovery)
-        with monkeypatch.context() as patch:
-            checked, resume = pause_password_job(app, patch, "hash")
-            task = asyncio.create_task(late)
-            await asyncio.wait_for(checked.wait(), timeout=10)
         try:
-            assert (await early).status_code == 204
+            assert (
+                await owner.send("/auth/password", pair(token()))
+            ).status_code == 204
         finally:
             resume.set()
-            denied = await task
-        assert (denied.status_code, denied.json()["code"]) == (
-            (422, "RECOVERY_FAILED") if delay_recovery else (401, "SESSION_INVALID")
-        )
+        assert (await pending).status_code == 401
         assert await phone.check() == "anonymous"
-        assert (await phone.login(MEMBER, old)).status_code == 401
-        winner = new_password if delay_recovery else recovery_password
-        assert (await phone.login(MEMBER, winner)).status_code == 200
 
 
 @asynccontextmanager
@@ -461,30 +348,29 @@ async def delayed_request(app, device, path, method):
 async def test_read_waiting_on_socket_rechecks_revocation(site):
     app, owner = site
     async with devices(app, 1) as (phone,):
-        row, _ = await member(owner, phone)
+        await another_device(owner, phone)
         async with delayed_request(app, phone, "/auth/sessions", "GET") as waiting:
             disabled = await owner.send(
-                f"/admin/users/{row['id']}/disable", version=row["revision"]
+                "/auth/sessions/" + phone.view["session"]["id"], method="DELETE"
             )
-            assert disabled.status_code == 200
+            assert disabled.status_code == 204
         reply = waiting.result()
         assert reply.status_code in (401, 403)
         assert "items" not in reply.json()
         assert phone.view["session"]["id"] not in reply.text
 
 
-async def test_in_flight_refresh_is_invalid_after_gate_cycle(site):
+async def test_in_flight_refresh_is_invalid_after_device_revocation(site):
     app, owner = site
     async with devices(app, 1) as (phone,):
-        _, password = await member(owner, phone)
+        await another_device(owner, phone)
         async with delayed_request(app, phone, "/auth/refresh", "POST") as waiting:
-            await owner.gate(False)
-            await owner.gate(True)
+            assert (await owner.send("/auth/logout-all")).status_code == 204
         result = waiting.result()
         assert result.status_code == 401 and result.json()["code"] == "SESSION_INVALID"
         assert "set-cookie" not in result.headers
         assert await phone.check() == "anonymous"
-        assert (await phone.login(MEMBER, password)).status_code == 200
+        assert (await phone.login(ADMIN, owner.password)).status_code == 200
 
 
 async def test_logout_crossing_refresh_cannot_leave_current_generation_live(site):

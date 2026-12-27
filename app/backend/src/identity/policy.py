@@ -1,4 +1,4 @@
-"""Administrative policy commands. No runtime sandbox probe is used for admission."""
+"""Administrative program, network and endpoint policies."""
 
 import asyncio
 import ctypes
@@ -58,9 +58,6 @@ def snapshot(auth: Identity):
     )
     return {
         "revision": row["revision"],
-        "user_access_enabled": bool(row["user_access_enabled"]),
-        "sandbox_mode": row["sandbox_mode"],
-        "ever_multi_user": bool(row["ever_multi_user"]),
         "demo_enabled": bool(row["demo_enabled"]),
         "harnesses": [
             {"harness_id": h, "enabled": bool(enabled)}
@@ -414,89 +411,16 @@ async def approved_url(raw: str) -> str:
 
 
 @asynccontextmanager
-async def barrier(
-    auth: Identity, req: Request, match: str | None, enabling: bool, ordinary=False
-):
-    """Retire direct children outside the system transaction, then recheck."""
-    async with auth.change_gate:
-        row = check_version(auth, match)
-        if enabling and ordinary:
-            require(row["sandbox_mode"] == "auto", "SANDBOX_REQUIRED")
-        auth.direct_blocked = enabling
-        try:
-            if enabling and auth.retire_direct:
-                await auth.retire_direct()
-            async with auth.write(req.scope) as (db, now):
-                row = check_version(auth, match)
-                yield db, now, row
-        finally:
-            auth.direct_blocked = False
-
-
-def close_ordinary(db, now: float):
-    db.execute(
-        """UPDATE web_sessions SET revoked_at=?,revoke_reason='access'
-        WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE role='user' AND is_demo=0)""",
-        (now,),
-    )
-    db.execute(
-        "UPDATE invitations SET revoked_at=? WHERE used_at IS NULL AND revoked_at IS NULL",
-        (now,),
-    )
-    db.execute("""UPDATE users SET revision=revision+1 WHERE id IN
-               (SELECT user_id FROM recovery_codes WHERE used_at IS NULL AND revoked_at IS NULL)""")
-    db.execute(
-        "UPDATE recovery_codes SET revoked_at=? WHERE used_at IS NULL AND revoked_at IS NULL",
-        (now,),
-    )
-    db.execute("UPDATE system_policy SET access_epoch=access_epoch+1 WHERE id=1")
+async def barrier(auth: Identity, req: Request, match: str | None):
+    """Serialize site changes and recheck the requested revision at commit."""
+    async with auth.change_gate, auth.write(req.scope) as (db, now):
+        yield db, now, check_version(auth, match)
 
 
 def register(router: APIRouter, auth: Identity) -> None:
 
     @router.get("/admin/policy", response_model=dto.Policy)
     async def read_policy():
-        return snapshot(auth)
-
-    @router.patch("/admin/policy", response_model=dto.Policy)
-    async def update(req: Request, body: dto.ChangePolicy, match: Match = None):
-        enable = body.user_access_enabled
-        change = None
-        async with barrier(auth, req, match, enable is True, ordinary=True) as (
-            db,
-            now,
-            old,
-        ):
-            if enable is not None:
-                require(not enable or old["sandbox_mode"] == "auto", "SANDBOX_REQUIRED")
-                if not enable and old["user_access_enabled"]:
-                    close_ordinary(db, now)
-                    change = Revocation("access", ordinary=True, cancel_work=True)
-                db.execute(
-                    """UPDATE system_policy SET user_access_enabled=?,ever_multi_user=max(ever_multi_user,?),
-                             revision=revision+1 WHERE id=1""",
-                    (enable, enable),
-                )
-                event = "policy.open" if enable else "policy.close"
-            else:
-                require(
-                    body.sandbox_mode != "off" or not old["user_access_enabled"],
-                    "USER_ACCESS_OPEN",
-                )
-                require(
-                    body.sandbox_mode != "off" or not old["demo_enabled"],
-                    "DEMO_ACCESS_OPEN",
-                )
-                db.execute(
-                    "UPDATE system_policy SET sandbox_mode=?,revision=revision+1 WHERE id=1",
-                    (body.sandbox_mode,),
-                )
-                event = "sandbox." + str(body.sandbox_mode)
-                if body.sandbox_mode != old["sandbox_mode"]:
-                    change = Revocation("sandbox", cancel_work=True)
-            audit(db, req.scope, now, event)
-        if change:
-            auth.on_revoke(change)
         return snapshot(auth)
 
     @router.patch("/admin/harnesses/{harness_id}", response_model=dto.Policy)
@@ -573,7 +497,7 @@ def register(router: APIRouter, auth: Identity) -> None:
         req: Request, body: dto.NetworkSwitch, match: Match = None
     ):
         enabled = body.public_access_enabled
-        async with barrier(auth, req, match, enabled) as (db, now, _):
+        async with barrier(auth, req, match) as (db, now, _):
             require(not enabled or (auth.domains and auth.tunnel), "STATE_CONFLICT")
             db.execute(
                 "UPDATE system_policy SET revision=revision+1,public_access_enabled=?,domains_digest=? WHERE id=1",

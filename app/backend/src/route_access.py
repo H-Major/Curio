@@ -153,10 +153,6 @@ declare(
     Permission(Audience.OWNER, library=True),
     "POST /usage/quota",
     "POST /backups",
-)
-declare(
-    WORKSPACE,
-    Permission(Audience.OWNER, recent=True, library=True),
     "POST /backups/{id}/restore",
 )
 declare(WORKSPACE, Permission(Audience.HOST), "GET /settings/public-domains")
@@ -176,25 +172,19 @@ def plugin_permissions(registry):
             declare(routes, Permission(Audience.ADMIN), f"POST {prefix}/select")
         if spec.routes == "device":
             declare(
-                routes, Permission(Audience.OWNER), f"POST {prefix}/login/{{action}}"
-            )
-            declare(
                 routes,
-                Permission(Audience.OWNER, recent=True),
+                Permission(Audience.OWNER),
+                f"POST {prefix}/login/{{action}}",
                 f"POST {prefix}/logout",
                 f"POST {prefix}/connections",
             )
         if spec.routes == "provider":
             declare(
                 routes,
-                Permission(Audience.OWNER, recent=True),
+                Permission(Audience.OWNER),
                 f"POST {prefix}/connect",
                 f"POST {prefix}/login",
                 f"DELETE {prefix}/connections/{{id}}",
-            )
-            declare(
-                routes,
-                Permission(Audience.OWNER),
                 f"DELETE {prefix}/login",
                 f"PATCH {prefix}/connections/{{id}}/activation",
             )
@@ -239,14 +229,10 @@ def plugin_permissions(registry):
         if spec.routes in ("key", "oauth_key"):
             declare(
                 routes,
-                Permission(Audience.OWNER, recent=True),
+                Permission(Audience.OWNER),
                 f"POST {prefix}/connections",
                 f"PATCH|DELETE {prefix}/connections/{{id}}",
                 f"POST {prefix}/login/start",
-            )
-            declare(
-                routes,
-                Permission(Audience.OWNER),
                 f"POST {prefix}/login/complete",
                 f"DELETE {prefix}/login",
             )
@@ -269,10 +255,6 @@ declare(
     SYSTEM,
     Permission(Audience.ADMIN),
     *(f"POST /connection/{h}/uninstall" for h in BUILTINS.ids),
-)
-declare(
-    WORKSPACE,
-    Permission(Audience.OWNER, recent=True),
 )
 declare(
     WORKSPACE,
@@ -300,8 +282,6 @@ declare(
     SYSTEM,
     Permission(Audience.SHELL),
     "POST /auth/login",
-    "POST /auth/register",
-    "POST /auth/recover",
 )
 declare(SYSTEM, Permission(Audience.SETUP), "POST /auth/setup")
 declare(SYSTEM, Permission(Audience.REFRESH), "POST /auth/refresh", "POST /auth/logout")
@@ -314,18 +294,12 @@ declare(
     "GET /connection/endpoints",
     "GET /speech/model",
     "POST /speech/transcribe",
-)
-declare(
-    SYSTEM,
-    Permission(Audience.SESSION, recent=True),
     "DELETE /auth/sessions/{id}",
     "POST /auth/logout-all",
 )
 declare(
     SYSTEM,
     Permission(Audience.ADMIN),
-    "GET /admin/users",
-    "GET /admin/invitations",
     "GET /admin/policy",
     "GET /admin/audit",
 )
@@ -335,15 +309,6 @@ declare(
     "POST /speech/model/download",
     "POST /speech/model/cancel",
     "DELETE /speech/model",
-    "POST /admin/users/{id}/enable",
-    "POST /admin/users/{id}/disable",
-    "POST /admin/users/{id}/undo-delete",
-    "DELETE /admin/users/{id}",
-    "POST /admin/users/{id}/recovery-codes",
-    "DELETE /admin/users/{id}/recovery-codes/{code_id}",
-    "POST /admin/invitations",
-    "DELETE /admin/invitations/{id}",
-    "PATCH /admin/policy",
     "PATCH /admin/harnesses/{harness_id}",
 )
 declare(SYSTEM, Permission(Audience.HOST), "GET /admin/network", "GET /admin/endpoints")

@@ -1,13 +1,12 @@
 """Real site, signed-in devices and private requests on one event loop."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
-from account_client import API, LOCAL, application
-from test_identity_races import devices, initialize, pair
+from account_client import API, application
+from test_identity_races import another_device, devices, initialize, visitors
 
 from db import uid
-from identity.security import token
 
 COMBO = {"model": "gpt-6-luna", "effort": "low"}
 
@@ -20,6 +19,7 @@ class Actor:
         self.view = device.view
         self.id = self.view["user"]["id"]
         self.library = None
+        self.combo = COMBO
 
     @property
     def workspace(self):
@@ -32,7 +32,7 @@ class Actor:
     @property
     def headers(self):
         result = {
-            "origin": LOCAL,
+            "origin": self.device.origin,
             "x-harness-contract": "2",
             "x-session-id": self.view["session"]["id"],
             "x-csrf-token": self.view["csrf_token"],
@@ -64,6 +64,10 @@ class Actor:
         current = await self.get("/projects")
         self.library = current["library_id"]
         self.project = current["projects"][0]["id"]
+        if self.view["user"]["role"] == "demo":
+            self.combo = dict(
+                COMBO, model=self.jobs.providers["fake"].caps["default_model"]
+            )
         return self
 
     async def patch_settings(self, changes):
@@ -93,7 +97,12 @@ class Actor:
         return await self.request(
             "POST",
             f"/branches/{branch}/questions",
-            {"question": text, "tip_version_id": tip, "harness_id": "fake", **COMBO},
+            {
+                "question": text,
+                "tip_version_id": tip,
+                "harness_id": "fake",
+                **self.combo,
+            },
             status=status,
             headers={"idempotency-key": key or uid()},
         )
@@ -137,31 +146,45 @@ class Actor:
 
 
 @asynccontextmanager
-async def accounts(tmp_path, *, members=2, member_passwords=None, **kwargs):
-    assert member_passwords is None or len(member_passwords) == members
+async def accounts(tmp_path, *, members=0, demo=False, password=None, **kwargs):
+    """One owner with optional additional devices and one shared demo identity."""
     codes = []
     app = application(tmp_path, display_setup=codes.append, **kwargs)
-    async with app.router.lifespan_context(app), devices(app, members + 1) as browsers:
+    async with (
+        app.router.lifespan_context(app),
+        devices(app, members + 1) as browsers,
+        AsyncExitStack() as stack,
+    ):
         admin = browsers[0]
-        await initialize(admin, codes[0])
-        actors = []
-        for i, device in enumerate(browsers):
-            if i:
-                secret = member_passwords[i - 1] if member_passwords else token()
-                email = f"test{i}@example.test"
-                invite = (await admin.invite())["code"]
-                response = await device.send(
-                    "/auth/register",
-                    {"email": email, "invite_code": invite, **pair(secret)},
-                )
-                assert response.status_code == 201
-                assert (await device.login(email, secret)).status_code == 200
-            actor = await Actor(app, device).open()
-            await actor.request(
-                "PATCH",
-                "/settings",
-                {"confirm_selection": {"harness_id": "fake", **COMBO}},
-                headers={"if-match": '"1"'},
+        await initialize(admin, codes[0], password)
+        for device in browsers[1:]:
+            await another_device(admin, device)
+        if demo:
+            browsers.extend(
+                await stack.enter_async_context(visitors(app, admin, 1, fake=True))
             )
+        actors = []
+        for device in browsers:
+            actor = await Actor(app, device).open()
+            if not any(a.id == actor.id for a in actors):
+                await actor.patch_settings(
+                    {"confirm_selection": {"harness_id": "fake", **actor.combo}}
+                )
             actors.append(actor)
         yield actors
+
+
+@asynccontextmanager
+async def isolated_owners(tmp_path, monkeypatch, passwords=(None, None)):
+    """Exercise two real personal instances, with independent keys, libraries and sites."""
+    from personal_credentials import keys
+
+    with monkeypatch.context() as patch:
+        patch.delenv(keys.ENV, raising=False)
+        patch.setattr(keys, "user_config_path", lambda *a, **kw: tmp_path / "keys")
+        async with (
+            accounts(tmp_path, members=1, password=passwords[0]) as (admin, a),
+            accounts(tmp_path / "second", password=passwords[1]) as (b,),
+        ):
+            assert a.id == admin.id != b.id and a.library != b.library
+            yield admin, a, b

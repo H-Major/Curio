@@ -26,14 +26,15 @@ _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有�
 # Frozen on-disk seal prefixes for existing identity stores.
 _FIRST = b"CurioTree:s0001:"
 _PROGRAMS = b"CurioTree:s0002:"
-_CURRENT = b"CurioTree:s0006:"
+_CURRENT = b"CurioTree:s0007:"
 _SEALS = {
     "s0001": _FIRST,
     "s0002": _PROGRAMS,
     "s0003": b"CurioTree:s0003:",
     "s0004": b"CurioTree:s0004:",
     "s0005": b"CurioTree:s0005:",
-    "s0006": _CURRENT,
+    "s0006": b"CurioTree:s0006:",
+    "s0007": _CURRENT,
 }
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"
@@ -263,6 +264,13 @@ class SystemStore:
                 raise StorageError(_RECOVERY)
             yield store
 
+    def upgrade_restored_copy(self):
+        """Upgrade only a validated, unpublished recovery clone under its hold."""
+        if not _file(self.root / RECOVERY_HOLD) or not _file(self.path):
+            raise StorageError(_RECOVERY)
+        self._open(sealed=False, pending=True)
+        self.close()
+
     def _open(self, *, sealed: bool, pending: bool):
         if self._lock is not None:
             raise StorageError("身份目录已经打开。")
@@ -313,6 +321,12 @@ class SystemStore:
                 marker = self._publish_initial(marker)
             self._connect(marker)
             from harness_plugins.registry import BUILTINS
+            from workspaces.retirement import finish_retirements
+
+            finish_retirements(self)
+            if pending:
+                # Restore must keep the captured program list until normal startup.
+                return self
 
             with self.transaction() as db:
                 sync_harnesses(db, BUILTINS.ids)
@@ -325,8 +339,6 @@ class SystemStore:
 
     def _initialize(self):
         from alembic import command
-
-        from sandbox.models import Preferences
 
         assert self._lock is not None
         for name in (
@@ -359,7 +371,6 @@ class SystemStore:
             raise StorageError(_RECOVERY)
         if os.path.lexists(self.staging):
             return
-        preferences = Preferences()
         with tempfile.TemporaryDirectory(
             dir=self.root, prefix=".curio-identity-"
         ) as tmp:
@@ -372,7 +383,7 @@ class SystemStore:
             cfg.attributes.update(
                 secret_digest=sha256(secret).digest(),
                 legacy=False,
-                sandbox_preferences=(preferences.mode, preferences.download_source),
+                sandbox_preferences=("auto", "domestic_first"),  # s0001 only
             )
             with MIGRATION_LOCK:
                 command.upgrade(cfg, "head")
@@ -527,6 +538,13 @@ class SystemStore:
     def _advance(self, version: str, prior: bytes, pending: bytes):
         from alembic import command
 
+        if version == "s0007":
+            from workspaces.retirement import preflight
+
+            # Check even the retained homes before revoking old grants. Keep
+            # all filesystem work outside the short system DB transaction.
+            preflight(self.db, self.root, upgrading=True)
+
         def seal(db):
             schema = _check_schema(db, self.secret)
             prefix = _SEALS[version]
@@ -591,7 +609,7 @@ class SystemStore:
             self._check_claim()
 
     def prune(self, now: float):
-        """Call under gate. Preserve unexpired spent refreshes and used invitations."""
+        """Call under gate. Preserve unexpired spent refreshes."""
         with self.transaction() as db:
             db.execute(
                 """UPDATE hq_previews SET payload='{}' WHERE expires_at<=? AND payload!='{}'
@@ -601,7 +619,6 @@ class SystemStore:
             )
             db.execute("DELETE FROM spent_refresh WHERE expires_at<=?", (now,))
             db.execute("DELETE FROM web_sessions WHERE absolute_expires_at<=?", (now,))
-            db.execute("DELETE FROM recovery_codes WHERE expires_at<=?", (now,))
             db.execute(
                 "DELETE FROM audit_events WHERE created_at<=?", (now - 90 * 86400,)
             )

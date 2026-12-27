@@ -388,14 +388,20 @@ def test_unsafe_ciphertext_has_no_fallback(site, damage):
 def registered_users(site):
     store = SystemStore(site).open()
     try:
+        # Offline maintenance covers every owned ciphertext, including old
+        # files in the demo workspace. A visitor gets no connection API.
         vaults = [user(site), user(site)]
         with store.transaction() as db:
             for vault, role in zip(vaults, ("admin", "user"), strict=True):
-                email = vault.owner_id + "@example.test"
+                email = (
+                    vault.owner_id + "@example.test"
+                    if role == "admin"
+                    else "demo:" + vault.owner_id
+                )
                 db.execute(
-                    """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
-                            VALUES(?,?,?,'opaque',?,'active',1,1)""",
-                    (vault.owner_id, email, email, role),
+                    """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at,is_demo)
+                            VALUES(?,?,?,'opaque',?,'active',1,1,?)""",
+                    (vault.owner_id, email, email, role, role == "user"),
                 )
     finally:
         store.close()

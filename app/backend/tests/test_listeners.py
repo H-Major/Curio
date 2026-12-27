@@ -148,7 +148,7 @@ def test_restart_keeps_the_same_origin(unused_tcp_port):
 
 def test_windows_reload_keeps_listener_and_async_subprocesses(unused_tcp_port):
     if sys.platform != "win32":
-        pytest.skip("Windows shared development sockets")
+        return pytest.skip("Windows shared development sockets")
 
     from development_worker import windows_loop
 
@@ -379,7 +379,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                     "state"
                 ] == "anonymous"
                 assert (
-                    await upstream.get("/admin/users", headers={**headers, **attacker})
+                    await upstream.get("/admin/audit", headers={**headers, **attacker})
                 ).status_code == 401
                 catalog = await c.get("/projects", headers=headers)
                 library = catalog.raise_for_status().json()["library_id"]
@@ -419,7 +419,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                     await asyncio.wait_for(conn.wait_closed(), 5)
                     assert conn.close_code == 4401
                 assert not c.cookies
-                assert (await c.get("/admin/users", headers=headers)).status_code == 401
+                assert (await c.get("/admin/audit", headers=headers)).status_code == 401
                 for value in (
                     password,
                     codes[0],

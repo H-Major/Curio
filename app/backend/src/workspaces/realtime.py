@@ -30,7 +30,7 @@ FRAME_BYTES = 16 * 1024
 QUEUE_ITEMS = 512
 QUEUE_BYTES = 4 * 1024**2
 _POLICY = {"access", "disable", "delete", "domain", "network"}
-_CAPABILITIES = {"harness", "sandbox", "endpoint", "connection"}
+_CAPABILITIES = {"harness", "endpoint", "connection"}
 
 
 def _unique(pairs):
@@ -497,7 +497,6 @@ class Realtime:
                 who = peer.who
                 if (
                     (event.session_id and who.session_id != event.session_id)
-                    or (event.ordinary and who.role != "user")
                     or (event.sites and who.site.origin not in event.sites)
                     or (
                         event.reason in {"network", "domain"}
