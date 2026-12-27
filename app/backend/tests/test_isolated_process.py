@@ -539,3 +539,25 @@ async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
     await runner.ensure_clean(first)
     assert not first.exists() and not stale.exists()
     assert active.is_dir() and waiting.is_dir() and second.exists()
+
+
+def test_native_cleanup_only_retires_marked_dead_runtime_dirs(tmp_path, monkeypatch):
+    from isolation.platforms.native import scratch
+
+    monkeypatch.setattr(scratch, "parent", lambda: tmp_path)
+    active, orphan, unrelated = (scratch.path("run") for _ in range(3))
+    scratch.initialize(active)
+    scratch.initialize(orphan)
+    unrelated.mkdir(mode=0o700)
+    (unrelated / "file").write_bytes(b"keep")
+    (orphan / "private").write_bytes(b"temporary")
+    if os.name != "nt":
+        (orphan / "link").symlink_to(unrelated)
+    monkeypatch.setattr(scratch, "dead", lambda pid: False)
+    scratch.sweep()
+    assert active.exists() and orphan.exists()
+    (active / scratch.MARK).write_text("different")
+    monkeypatch.setattr(scratch, "dead", lambda pid: True)
+    scratch.sweep()
+    assert not orphan.exists() and active.exists()
+    assert (unrelated / "file").read_bytes() == b"keep"

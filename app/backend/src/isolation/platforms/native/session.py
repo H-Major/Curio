@@ -6,7 +6,6 @@ import asyncio
 import base64
 import os
 import secrets
-import shutil
 import stat
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -17,7 +16,7 @@ from db import file_io, finish_io, require
 from private_files import is_link
 
 from ..contract import FAILURE, Binding, Image, Target
-from . import processes
+from . import processes, scratch
 
 
 def private(home: Path, name: str) -> Path:
@@ -206,8 +205,8 @@ class Session:
 
     async def start(self, plan: Image, bindings, group):
         self.check()
-        self.root.mkdir(mode=0o700)
-        self.stack.callback(shutil.rmtree, self.root, ignore_errors=True)
+        scratch.initialize(self.root)
+        self.stack.push_async_callback(file_io, scratch.remove, self.root)
         command, env, work = await file_io(self.stage, plan)
         await self.services(bindings, env)
         for name, endpoint in (("READER", plan.reader), ("TOOL", plan.operations)):

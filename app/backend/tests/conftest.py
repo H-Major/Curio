@@ -35,4 +35,11 @@ def verified_programs(tmp_path, monkeypatch):
 def legacy_program_evidence(monkeypatch):
     """Exercise historical signed fixtures without granting native execution."""
     from account_programs import qualification
+
     monkeypatch.setattr(qualification, "SANDBOX_ABI", 1)
+
+
+@pytest.fixture
+def managed_model_calls(monkeypatch):
+    """Account-scope CLI checks have a synthetic egress provider, never a personal model."""
+    monkeypatch.setattr("workspaces.provider.use_personal_tools", lambda *_: False)

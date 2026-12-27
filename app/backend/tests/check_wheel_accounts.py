@@ -1,7 +1,7 @@
-"""Mandatory dsh candidate checks on an empty, systemd-enabled test runner.
+"""Mandatory dsh candidate checks on an empty native test environment.
 
-Use ephemeral trust only for catalog signatures. The execution pins, system
-sandbox, account gateway, program verification and authorization stay real.
+Use ephemeral trust only for catalog signatures. The execution pins, native
+processes, account gateway, program verification and authorization stay real.
 """
 
 import asyncio
@@ -109,3 +109,6 @@ async def test_account_wheel_tools_and_integrity(tmp_path, monkeypatch):
         service = admin.app.state.gateway.programs
         assert await service.verify("dsh") is None
         assert service.get("dsh") is None
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

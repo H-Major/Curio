@@ -35,6 +35,8 @@ class Runtime:
 
 # A bootstrap archive alone does not qualify its executable for managed use.
 NODE: dict[str, Runtime] = {
+    "darwin-arm64": Runtime(node_runtime.VERSION, node_runtime.DARWIN_ARM64, "node"),
+    "darwin-x64": Runtime(node_runtime.VERSION, node_runtime.DARWIN_X64, "node"),
     LINUX_X64.package: Runtime(node_runtime.VERSION, node_runtime.LINUX_X64, "node"),
     WINDOWS_X64.package: Runtime(
         node_runtime.VERSION, node_runtime.WINDOWS_X64, "node.exe"

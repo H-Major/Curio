@@ -337,3 +337,6 @@ async def test_custom_shared_destination_keyed_and_anonymous(
         for path in tmp_path.glob("**/state/users/**/*"):
             if path.is_file():
                 assert x.secret.encode() not in path.read_bytes()
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

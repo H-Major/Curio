@@ -240,7 +240,7 @@ class Native:
             require(key in self.grants.get(h, ()), "PERMISSION_DENIED", 403)
 
         guard()
-        require(installed(), "SANDBOX_REQUIRED", 503)
+        require(installed(), "HARNESS_UNAVAILABLE", 503)
         image = helper(command)
         result = await Process(guard).output(image, limit=8192)
         from .local_sources import valid_key

@@ -5,10 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import platform
-import secrets
 import socket
 import sys
-import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,16 +16,14 @@ from db import finish_io, require
 from .. import guest_target, public_web
 from ..catalog import BUILDS
 from ..contract import FAILURE, Layout, Target
-from . import processes, reader
+from . import processes, reader, scratch
 from .session import Session
 
 HERE = Path(__file__).resolve().parent.parent
 
 
 def new_target(machine):
-    root = Path(tempfile.gettempdir() if os.name == "nt" else "/tmp") / (
-        f"curio-run-{os.getpid()}-{secrets.token_hex(16)}"
-    )
+    root = scratch.path("run")
     home = root / "home"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -102,10 +98,9 @@ async def compute(language, inputs, group, check):
         workspace = None
     if workspace:
         await workspace.stage_inputs()
-    with tempfile.TemporaryDirectory(
-        prefix="curio-compute-", ignore_cleanup_errors=True
-    ) as folder:
-        root = Path(folder)
+    root = scratch.path("compute")
+    scratch.initialize(root)
+    try:
         src = root / "inputs.json"
         src.write_bytes(inputs)
         src.chmod(0o400)
@@ -158,6 +153,8 @@ async def compute(language, inputs, group, check):
             finally:
                 group.discard(child)
                 await finish_io(asyncio.create_task(processes.reap(child)))
+    finally:
+        scratch.remove(root)
 
 
 class NativePlatform:
@@ -194,6 +191,7 @@ class NativePlatform:
 
     def sweep(self):
         self.host.sweep()
+        scratch.sweep()
 
     def new_session(self, check, abort, limit):
         return Session(self.target, check, limit)

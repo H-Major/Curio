@@ -153,3 +153,6 @@ async def test_two_accounts_by_sign_in_mode(tmp_path, monkeypatch, mode):
         await a.request("DELETE", PAGE + "/connections/" + ac["id"], headers=tag(ac))
         assert not (await a.get(PAGE))["connections"]
         assert (await b.get(PAGE))["connections"] == [bc]
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

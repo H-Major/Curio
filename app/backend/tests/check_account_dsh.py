@@ -11,6 +11,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 
+import pytest
 from check_isolated_dsh import Synthetic, sse
 from leased_client import isolated_owners
 
@@ -234,3 +235,6 @@ async def test_dsh_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
             if path.is_file():
                 data = path.read_bytes()
                 assert not any(s.secret.encode() in data for s in sites.values())
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

@@ -7,6 +7,7 @@ import secrets
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
+import pytest
 from check_isolated_opencode import Fixture, completion
 from leased_client import COMBO, Actor, accounts, isolated_owners
 from test_identity_races import another_device, devices
@@ -362,3 +363,6 @@ async def test_answer_workspace_delivery(tmp_path, monkeypatch):
         )
         assert download.content == b"x,y\n2,3"
         assert len(service.requests) == 3
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

@@ -127,7 +127,7 @@ async def subscribe(actor, revision, sibling, site):
 async def test_codex_local_browser_private_callback(
     tmp_path, monkeypatch, with_issuer, slow_check
 ):
-    """Real isolated App Server and ACP with a synthetic provider. No external sign-in."""
+    """Native callback and real ACP with a synthetic provider. No external sign-in."""
     keys = tmp_path / "keys"
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
@@ -244,7 +244,9 @@ async def test_codex_local_browser_private_callback(
         checked = await actor.request("POST", "/connection/codex/check")
         before = result["connections"][0]
         after = checked["connections"][0]
-        assert after["id"] == before["id"] and after["revision"] > before["revision"]
+        # Dynamic catalog changes do not rewrite the credential manifest.
+        # Verify the new model through capabilities below.
+        assert after["id"] == before["id"] and after["revision"] == before["revision"]
         assert site.issued == 1 and not site.received
         calls = site.calls[start_at:]
         assert len(calls) == 2
@@ -749,3 +751,6 @@ async def test_codex_two_keys_never_exchange_calls_or_replies(
         await a.request("POST", "/connection/codex/logout", headers=match(left["revision"]))
         assert (await b.get("/connection/codex"))["connections"] == [right]
         assert not (await admin.get("/connection/codex"))["connections"]
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")
