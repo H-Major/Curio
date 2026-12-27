@@ -236,9 +236,9 @@ class Subscription(google.Routes):
         )
         gemini.tools(
             body,
-            bool(turn.reader or self.history.operations),
-            turn.search and bool(self.search_models),
-            checklist=self.history.checklist,
+            turn,
+            self.history,
+            search=turn.search and bool(self.search_models),
         )
         fingerprint = digest(body["contents"])
         allow(fingerprint not in self.sent)

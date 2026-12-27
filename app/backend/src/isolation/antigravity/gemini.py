@@ -11,6 +11,7 @@ from harness_plugins.catalog import valid
 from harness_plugins.protocol import strip_annotations
 from personal_connections.incremental import discovery
 from personal_credentials.safe import decode, encode
+from reader_mcp import TOOL as READER_TOOL
 
 from .. import egress
 from ..egress import Forward, Local, Network, Request, Service, allow
@@ -146,10 +147,25 @@ def safe_content(value):
             safe_content(item)
 
 
-def tools(body, read, search, *, checklist=False):
-    """Remove the CLI's built-in task and resource tools before model exposure."""
-    permitted = {STEPS} if checklist else set()
-    if read:
+def mcp_catalog(turn, history):
+    """The CLI advertises one generic dispatcher, not the individual schemas."""
+    servers = {}
+    if turn.reader and turn.token:
+        servers["curio"] = {READER_TOOL["name"]: READER_TOOL["inputSchema"]}
+    if history.operations and turn.operations:
+        servers["runtime"] = {
+            name: tool["inputSchema"]
+            for name, tool in turn.operations.tools.items()
+            if name in history.operations
+        }
+    return servers
+
+
+def tools(body, turn, history, *, search):
+    """Offer only the dispatcher's current resources, never host tool locations."""
+    catalog = mcp_catalog(turn, history)
+    permitted = {STEPS} if history.checklist else set()
+    if catalog:
         permitted.add("call_mcp_tool")
     if search:
         permitted.add("search_web")
@@ -165,6 +181,16 @@ def tools(body, read, search, *, checklist=False):
             # additional local commands even with command execution denied.
             if name not in permitted:
                 continue
+            if name == "call_mcp_tool":
+                # Keep agy's outer function signature. Tool schemas are already
+                # public MCP data; do not include launcher commands or env.
+                step["description"] = (
+                    "Call one authorized MCP tool. Set ServerName and ToolName "
+                    "to the outer and inner keys below. Arguments must be a JSON "
+                    "object matching that tool's exact input schema. Use only "
+                    "the listed fields. No tool discovery is needed. "
+                    + encode(catalog).decode("utf-8")
+                )
             wanted.append(step)
             permitted.remove(name)
     if wanted:
@@ -206,12 +232,7 @@ def gateway(ctx, secret, turn, history=None):
             path = req.path
         else:
             allow(req.path == selected and req.query == "alt=sse")
-            tools(
-                body,
-                bool(turn.reader or history.operations),
-                turn.search,
-                checklist=history.checklist,
-            )
+            tools(body, turn, history, search=turn.search)
             history.accept(body["contents"], turn)
             path = selected + "?alt=sse"
         key_id = (path, hashlib.sha256(encode(body["contents"])).digest())

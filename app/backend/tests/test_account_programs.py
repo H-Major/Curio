@@ -628,6 +628,31 @@ def test_codex_development_helper_is_bound_to_selection(tmp_path, site, monkeypa
     assert asyncio.run(service.verify("codex")) is program
 
 
+@pytest.mark.parametrize("suffix", [".mjs", ".JS"])
+def test_manual_codex_script_uses_reviewed_adapter_and_node(tmp_path, suffix, site):
+    from account_programs import selection
+    from account_programs.models import Selection
+
+    _, service, samples, _ = site
+    source = tmp_path / ("codex-acp" + suffix)
+    source.write_bytes(b"adapter 2.14.1")
+    catalog = service.catalog["codex"]
+    instance = service.instance
+    root = service.base / "codex"
+    state = Selection()
+    selection.capture(state, root, instance, source, "adapter", catalog, True)
+    pin = state.pins["adapter"]
+    assert selection.need_node(state)
+    assert pin.version == samples.initial[0].adapter.version
+    target = inventory.validate_pin(root, instance, "adapter", pin, catalog)
+    assert target.name == "index.js" and target.read_bytes() == source.read_bytes()
+    source.write_bytes(b"unrecognized")
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        inventory.validate_pin(root, instance, "adapter", pin, catalog)
+    with pytest.raises(Fault, match="PROGRAM_INCOMPATIBLE"):
+        inventory.resolve(source, "adapter", instance, catalog)
+
+
 def test_codex_older_import_requires_exact_helper_pair(tmp_path):
     from dataclasses import replace
 

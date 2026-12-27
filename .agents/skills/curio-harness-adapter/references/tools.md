@@ -9,6 +9,8 @@
 | 同轮读搜 `combined` | [Turn.delivered](../../../../app/backend/src/isolation/turn.py) 只在同一轮取得两种证据后记录组合。工具诊断与真实回答分别报告 | 两个单项测试各成功一次不能合并。附件不可用时保留普通问答，明确要求读附件的请求不可悄悄丢弃资料 |
 | 计算与分派 `sandbox / delegation` | 用 [operations.attach / Channel](../../../../app/backend/src/isolation/operations.py) 和[独立计算环境](../../../../app/backend/src/isolation/compute.py)。父子共享限制、撤权和取消，子任务只取授权子集 | 禁止开启宿主 Shell、扩大资料范围、改用其他账号或由子任务自行选择模型 |
 
+Antigravity 经 call_mcp_tool 转交读文件和计算时，核对外层的 ServerName、ToolName 和 Arguments，再看本轮 [MCP 参数结构](../../../../app/backend/src/isolation/antigravity/gemini.py)与真实工具回执。HTTP 200 和调用帧不代表工具已执行或最终正文已交付。见[家庭版失败阶段](../../../../docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md#antigravity-失败边界)。
+
 ## 追踪一次审批
 
 按 [AC-45](../../../../docs/产品设计/统一权限选择器PRD.md)，缺省自动审批。先看受理时的 `Ticket.approval_mode`，再区分原生程序是否发出请求、适配器如何回复、工具是否实际执行。没有卡片时，从[四款入口对照](../../../../docs/系统设计/专题设计/统一权限选择器.md#1-当前实现)核对原生配置和客户端回调。在插件确认操作已获授权后，用 [permissions.select](../../../../app/backend/src/harness_plugins/permissions.py) 区分单次与长期授权。受管路径检查 [Client.permission](../../../../app/backend/src/acp_proxy/client.py) 和 [Scheduler.approve](../../../../app/backend/src/scheduler.py)，开发项目检查 [Conversation.answer](../../../../app/backend/src/development/acp.py) 与 [Trace.ask](../../../../app/backend/src/development/sessions.py)，区分批准操作和补充输入。可对照[搜索审批](../../../../app/backend/tests/test_codex_tools.py)和[原生交互](../../../../app/backend/tests/test_development.py)用例，两者均不能证明原生跳过参数生效。原生参数须核对实际 ACP 子命令，参考[逐款依据](../../../../docs/系统设计/专题设计/统一权限选择器.md#自动审批的原生入口)与[实测范围](../../../../docs/docs-for-agents/开发日志/2026-12-25-22-统一权限选择器.md#实施与验证)。

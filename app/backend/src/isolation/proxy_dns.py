@@ -1,10 +1,12 @@
 """Authenticated A and AAAA lookups for subscription origins and proxy Fake-IP."""
 
+from __future__ import annotations
+
 import asyncio
 import ipaddress
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from weakref import WeakKeyDictionary
 
 from db import Fault
@@ -24,6 +26,15 @@ _mappings = WeakKeyDictionary()
 
 async def mapped(host, port, relay, check, *, fresh=False) -> str:
     """Resolve a uniform proxy placeholder through the selected relay only."""
+    pin = await mapped_pin(host, port, relay, check, fresh=fresh)
+    return pin.address
+
+
+def _key(host, port, relay):
+    return host, port, relay.host, relay.port, relay.secure
+
+
+async def mapped_pin(host, port, relay, check, *, fresh=False) -> Pin:
     from . import egress
 
     if (
@@ -38,7 +49,7 @@ async def mapped(host, port, relay, check, *, fresh=False) -> str:
     if proxy.select(RESOLVER, 443) != relay:
         raise ResolutionError
     cache = _mappings.setdefault(asyncio.get_running_loop(), OrderedDict())
-    key = (host, port, relay.host, relay.port, relay.secure)
+    key = _key(host, port, relay)
     pin = cache.pop(key, None)
     if (
         pin
@@ -48,7 +59,7 @@ async def mapped(host, port, relay, check, *, fresh=False) -> str:
         and policy.foreign_address(pin.address)
     ):
         cache[key] = pin
-        return pin.address
+        return pin
     tls = egress.client_tls()
 
     async def query(kind):
@@ -59,7 +70,31 @@ async def mapped(host, port, relay, check, *, fresh=False) -> str:
         cache[key] = pin
         if len(cache) > 256:
             cache.popitem(last=False)
-    return pin.address
+    return pin
+
+
+async def connect_mapped(host, port, relay, pin: Pin, dial, check):
+    """Retry only the origin TLS handshake, before the caller owns a stream."""
+    cache = _mappings.get(asyncio.get_running_loop(), {})
+    key = _key(host, port, relay)
+    try:
+        return await dial(pin.address)
+    except proxy.OriginHandshakeError:
+        if cache.get(key) is pin:
+            cache.pop(key)
+        check()
+        if (
+            not pin.alternate
+            or time.monotonic() >= pin.expires
+            or proxy.select(host, port) != relay
+            or proxy.select(RESOLVER, 443) != relay
+            or not policy.foreign_address(pin.alternate)
+        ):
+            raise
+        result = await dial(pin.alternate)
+        if not relay.authorization and len(cache) < 256:
+            cache.setdefault(key, replace(pin, address=pin.alternate, alternate=None))
+        return result
 
 
 class ResolutionError(proxy.ProxyError):
@@ -112,6 +147,7 @@ class Pin:
     original: str | None
     address: str
     expires: float
+    alternate: str | None = None
 
 
 class Resolver:
@@ -130,10 +166,15 @@ class Resolver:
             aaaa = group.create_task(query(28))
         v4, ttl4 = answers(a.result(), self.host, 1)
         v6, ttl6 = answers(aaaa.result(), self.host, 28)
-        for address in v4 + v6:
-            if address != original:
-                return Pin(original, address, start + min(ttl4, ttl6))
-        raise proxy.ProxyError
+        candidates = list(dict.fromkeys(ip for ip in v4 + v6 if ip != original))
+        if not candidates:
+            raise proxy.ProxyError
+        return Pin(
+            original,
+            candidates[0],
+            start + min(ttl4, ttl6),
+            candidates[1] if len(candidates) > 1 else None,
+        )
 
     async def _lookup(self, scope, relay, original, query):
         if scope is None:

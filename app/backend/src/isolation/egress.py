@@ -327,6 +327,7 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         recheck()
         allow(proxy_dns.RESOLVER not in ctx.denied_hosts())
 
+    mapping = None
     ip = None
     if native:
         allow(not resolver)
@@ -338,7 +339,8 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         addresses = [str(row[4][0]) for row in results]
         if policy.proxy_mapping(addresses) and address.scheme == "https":
             relay = proxy.select(name, port)
-            ip = await proxy_dns.mapped(name, port, relay, check_dns)
+            mapping = await proxy_dns.mapped_pin(name, port, relay, check_dns)
+            ip = mapping.address
         else:
             for value in addresses:
                 numeric = ipaddress.ip_address(value)
@@ -363,7 +365,8 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
             ips = await policy.resolve_public(name, port)
         except policy.ProxyMapping:
             # No business bytes have been sent. Resolve this virtual mapping once.
-            ips = [await proxy_dns.mapped(name, port, relay, check_dns)]
+            mapping = await proxy_dns.mapped_pin(name, port, relay, check_dns)
+            ips = [mapping.address]
             resolver = None
         except Fault:
             if resolver and resolver.prefer_encrypted:
@@ -378,7 +381,7 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         assert ip is not None
         async with asyncio.timeout(clock.CONNECT):
             reader, writer = await asyncio.open_connection(ip, port)
-    elif relay and resolver:
+    elif relay and (resolver or mapping):
 
         def dial(ip):
             recheck()
@@ -387,9 +390,15 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         async def query(kind):
             return await dns_query(name, kind, relay, tls, check_dns)
 
-        reader, writer = await resolver.connect(
-            relay, ip, dial, query, recheck, scope=ctx if timing else None
-        )
+        if mapping:
+            reader, writer = await proxy_dns.connect_mapped(
+                name, port, relay, mapping, dial, check_dns
+            )
+        else:
+            assert resolver
+            reader, writer = await resolver.connect(
+                relay, ip, dial, query, recheck, scope=ctx if timing else None
+            )
     elif relay:
         assert ip is not None
         reader, writer = await proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
