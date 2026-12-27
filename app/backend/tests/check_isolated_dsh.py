@@ -427,8 +427,7 @@ def exercise_api(client, view):
 
 
 def check(tmp, entry):
-    codes = []
-    app = application(tmp, display_setup=codes.append)
+    app = application(tmp)
     keys = tmp / "keys"
     keys.mkdir(mode=0o700)
     with (
@@ -445,7 +444,7 @@ def check(tmp, entry):
 
         service.probe = probe
         password = secrets.token_urlsafe(30)
-        view = initialize(client, codes.pop(), password)
+        view = initialize(client, password)
         started = time.monotonic()
         result = call(client, view, "PATCH", "/connection/dsh/program", {"path": entry})
         print(f"dsh selection {time.monotonic() - started:.3f}s", flush=True)

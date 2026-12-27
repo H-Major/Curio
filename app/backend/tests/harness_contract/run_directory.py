@@ -45,14 +45,12 @@ def main(mode, folder):
             with pytest.MonkeyPatch.context() as patch:
                 await exercise(folder, patch, "sample")
             return
-        codes = []
         app = application(
             folder,
             settings=Settings(data=folder / "state", provider="registered"),
-            display_setup=codes.append,
         )
         async with app.router.lifespan_context(app), devices(app, 1) as (browser,):
-            await initialize(browser, codes[0])
+            await initialize(browser)
             actor = await Actor(app, browser).open()
             caps = await actor.get("/capabilities")
             assert list(actor.jobs.providers) == list(registry.BUILTINS.ids)

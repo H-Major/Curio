@@ -1323,8 +1323,7 @@ async def ask_remote(actor, h, model):
 
 @asynccontextmanager
 async def signed_in_devices(tmp_path, *, demo=False):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     public = "https://legacy.invalid"
 
     async def remote_origin(request):
@@ -1341,7 +1340,7 @@ async def signed_in_devices(tmp_path, *, demo=False):
     ):
         password = token()
         setup = await owner.send(
-            "/auth/setup", dict(email=ADMIN, setup_code=codes.pop(), **pair(password))
+            "/auth/setup", dict(email=ADMIN, **pair(password))
         )
         assert setup.status_code == 201
         assert (await owner.login(ADMIN, password)).status_code == 200

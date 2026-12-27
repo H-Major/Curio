@@ -96,7 +96,7 @@ def login(client, email, password, remember=True):
     return result.json()
 
 
-def initialize(client, code, password, email="admin@example.org"):
+def initialize(client, password, email="admin@example.org"):
     result = call(
         client,
         bootstrap(client),
@@ -106,7 +106,6 @@ def initialize(client, code, password, email="admin@example.org"):
             "email": email,
             "password": password,
             "password_confirm": password,
-            "setup_code": code,
         },
     )
     assert result.status_code == 201, result.text

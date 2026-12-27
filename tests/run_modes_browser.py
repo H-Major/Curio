@@ -5,7 +5,6 @@ import contextlib
 import json
 import os
 import pty
-import re
 import shutil
 import signal
 import socket
@@ -163,10 +162,6 @@ class Site(Instance):
             state = read_state(self.run)
             assert state["mode"] == mode
             assert state["tunnel_port"] == int(self.env["CURIO_TUNNEL_PORT"])
-            if not self.codes:
-                init = re.search(rb"[A-Za-z0-9_-]{43}", os.read(read, 4096))
-                assert init
-                self.codes.append(init[0].decode())
             print(mode, "ready", flush=True)
             yield state
         finally:

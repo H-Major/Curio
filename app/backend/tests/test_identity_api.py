@@ -72,42 +72,36 @@ class Account:
 
 @pytest.fixture
 def admin(tmp_path):
-    codes = []
     clock = Clock()
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         password = secrets.token_urlsafe()
-        yield Account(app, clock, c, initialize(c, codes[0], password), password)
+        yield Account(app, clock, c, initialize(c, password), password)
 
 
-def test_setup_expiry_reissue_and_single_claim(tmp_path, caplog):
-    codes = []
+def test_local_setup_and_single_claim(tmp_path, caplog):
     clock = Clock()
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         view = bootstrap(c)
         assert view["setup_required"] and not view["user_access_enabled"]
         assert set(c.cookies) == {ANON}
         password = secrets.token_urlsafe()
 
-        def attempt(code, **fields):
+        def attempt(**fields):
             return call(
                 c,
                 bootstrap(c),
                 "POST",
                 "/auth/setup",
-                cred(ADMIN, password, setup_code=code, **fields),
+                cred(ADMIN, password, **fields),
             )
 
         clock.value += 600
-        denied(attempt(codes[0]), 422, "SETUP_FAILED")
-        app.state.identity.issue_setup(codes.append)
-        app.state.identity.issue_setup(codes.append)
-        denied(attempt(codes[1]), 422, "SETUP_FAILED")
-        denied(attempt(codes[2], role="admin"), 422, "VALIDATION_ERROR")
-        ok(attempt(codes[2]), 201)
+        denied(attempt(role="admin"), 422, "VALIDATION_ERROR")
+        ok(attempt(), 201)
         assert not bootstrap(c)["setup_required"]
-        denied(attempt(codes[2]), 422, "SETUP_FAILED")
+        denied(attempt(), 422, "SETUP_FAILED")
         view = login(c, ADMIN, password)
         assert view["user"]["role"] == "admin"
         for verb, path in (
@@ -130,19 +124,17 @@ def test_setup_expiry_reissue_and_single_claim(tmp_path, caplog):
             )
         before = dict(c.cookies)
     assert all(
-        value not in caplog.text for value in [password, *codes, *before.values()]
+        value not in caplog.text for value in [password, *before.values()]
     )
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         c.cookies.update(before)
         assert bootstrap(c) == view
-        assert len(codes) == 3
         assert len(ok(call(c, view, "GET", "/auth/sessions"))["items"]) == 1
 
 
 def test_pending_provisioning_does_not_release_another_claim(tmp_path):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
 
     async def defer(identifier):
         return False
@@ -151,7 +143,7 @@ def test_pending_provisioning_does_not_release_another_claim(tmp_path):
     password = secrets.token_urlsafe()
     with browser(app) as c:
         anon = bootstrap(c)
-        body = cred(ADMIN, password, setup_code=codes[0])
+        body = cred(ADMIN, password)
         accepted = call(c, anon, "POST", "/auth/setup", body)
         assert ok(accepted, 202) == {"state": "provisioning"}
         denied(call(c, anon, "POST", "/auth/setup", body), 422, "SETUP_FAILED")
@@ -382,12 +374,12 @@ def test_audit_scoped_cursor_and_payload_redaction(admin):
 
 
 def test_switch_protocol_preserves_instance_but_keeps_http_local(tmp_path):
-    codes, password = [], secrets.token_urlsafe()
+    password = secrets.token_urlsafe()
     network = "/admin/network"
     domains = "/settings/public-domains"
     enabled = {"public_access_enabled": True}
-    with browser(application(tmp_path, display_setup=codes.append)) as client:
-        owner = initialize(client, codes[0], password)
+    with browser(application(tmp_path)) as client:
+        owner = initialize(client, password)
         library = ok(call(client, owner, "GET", "/projects"))["library_id"]
         names = {"previous": [], "domains": ["chat.example.org"]}
         ok(call(client, owner, "PUT", domains, names))

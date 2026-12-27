@@ -432,8 +432,6 @@ def background(run: Path, site: LocalSite, build: bool, mode: str, opening: str 
             process.terminate()
             process.wait(timeout=30)
         raise
-    with contextlib.suppress(OSError):
-        print("若实例尚未认领，请先停止后台服务，再从交互终端启动获取初始化码。")
     open_client(
         run, instance, state["port"], mode, state["tunnel_port"], opening, https=site.https
     )

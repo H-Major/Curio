@@ -44,7 +44,7 @@ export interface LoginRequest {
   remember: boolean;
 }
 
-export type SetupRequest = NewPassword & { email: string; setup_code: string };
+export type SetupRequest = NewPassword & { email: string };
 export type PasswordRequest = NewPassword & { current_password?: string };
 export interface AccountResult {
   state: 'active' | 'provisioning';

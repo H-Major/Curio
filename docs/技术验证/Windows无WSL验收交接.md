@@ -107,7 +107,7 @@ $env:CURIO_NO_OPEN = '1'
 .\scripts\windows\dev.ps1 -Provider fake
 ```
 
-1. 前台启动后用干净浏览器配置打开 `https://localhost:17447/`，核对证书和 `/api/v1/health/ready` 返回 204。按本机终端提示认领临时 Curio 管理员。不要将初始化码、密码或认证页面截图发回聊天。
+1. 前台启动后用干净浏览器配置打开 `https://localhost:17447/`，核对证书和 `/api/v1/health/ready` 返回 204。直接在本机页面创建临时 Curio 管理员。不要将密码或认证页面截图发回聊天。
 2. 在独立浏览器配置中验证管理员第二台设备。核对登录、WSS、模拟首问、刷新续读、单设备退出和撤权。核对已移除的普通账号及沙箱入口。体验链接需在符合要求的授权站点另验。记录重复启动能否复用原实例，端口冲突能否安全失败。
 3. 前台用 Ctrl+C 停止。保留同一 `CURIO_DATA`，用 `.\scripts\windows\dev.ps1 -Provider fake -Mode development` 切换到 `https://curio-dev.localhost:17448/`，复核重新登录、旧数据、热重载和停止。开发模式与开发项目是两个不同的检查项。
 4. 认领后可在同一终端加 `-Silent` 验证后台启动。用 `.\scripts\windows\stop.ps1` 或 `.\scripts\windows\stop.ps1 -Mode development` 停止对应实例。第二个终端须显式继承本轮实例路径和端口，不能再次生成随机路径。双击入口仅在确保继承本轮环境及 `CURIO_PROVIDER=fake` 时验证。

@@ -135,7 +135,6 @@ class Instance:
     def __init__(self, tmp: Path):
         self.tmp = tmp
         self.clock = Clock()
-        self.codes = []
         self.password = token()
         self.email = "admin@example.org"
         self.base = ""
@@ -165,7 +164,6 @@ class Instance:
             self.app = build(
                 settings=cfg,
                 clock=self.clock,
-                display_setup=self.codes.append,
                 tunnel_configured=tunnel is not None,
             )
             ready, done = asyncio.Event(), asyncio.Event()
@@ -237,7 +235,6 @@ async def authenticate(page, email, password, remember=True):
 
 async def setup(ui, page):
     await page.goto(ui.base + "/app")
-    await page.locator("#setup-code").fill(ui.codes[0])
     await page.locator("#email").fill(ui.email)
     await page.locator("#password").fill(ui.password)
     await page.locator("#password-confirm").fill(ui.password)

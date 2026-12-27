@@ -163,10 +163,10 @@ async def devices(app, count, *, public=False):
         yield results
 
 
-async def initialize(owner, code, password=None):
+async def initialize(owner, password=None):
     password = password or token()
     claimed = await owner.send(
-        "/auth/setup", dict(email=ADMIN, setup_code=code, **pair(password))
+        "/auth/setup", dict(email=ADMIN, **pair(password))
     )
     assert claimed.status_code == 201
     assert (await owner.login(ADMIN, password)).status_code == 200
@@ -178,10 +178,9 @@ async def another_device(owner, device):
 
 @pytest.fixture
 async def site(tmp_path):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     async with app.router.lifespan_context(app), devices(app, 1) as (owner,):
-        await initialize(owner, codes.pop())
+        await initialize(owner)
         yield app, owner
 
 
@@ -201,20 +200,18 @@ def simultaneous_hashes(auth, monkeypatch, parties):
     monkeypatch.setattr(auth.passwords, "hash", staged)
 
 
-async def test_same_setup_code_has_one_winner_even_after_restart(tmp_path, monkeypatch):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+async def test_concurrent_setup_has_one_winner_even_after_restart(tmp_path, monkeypatch):
+    app = application(tmp_path)
     emails = [ADMIN, MEMBER]
     passwords = [token(), token()]
     async with app.router.lifespan_context(app), devices(app, 2) as contenders:
-        code = codes.pop()
         with monkeypatch.context() as patch:
             simultaneous_hashes(app.state.identity, patch, 2)
             replies = await asyncio.gather(
                 *(
                     device.send(
                         "/auth/setup",
-                        dict(email=emails[i], setup_code=code, **pair(passwords[i])),
+                        dict(email=emails[i], **pair(passwords[i])),
                     )
                     for i, device in enumerate(contenders)
                 )
@@ -223,7 +220,6 @@ async def test_same_setup_code_has_one_winner_even_after_restart(tmp_path, monke
         winner = 0 if replies[0].status_code == 201 else 1
         assert replies[1 - winner].json()["code"] == "SETUP_FAILED"
     async with app.router.lifespan_context(app), devices(app, 1) as (owner,):
-        assert not codes
         assert (await owner.login(emails[winner], passwords[winner])).status_code == 200
         assert owner.view["user"]["role"] == "admin"
         assert owner.view["user"]["email"] == emails[winner]
@@ -386,11 +382,10 @@ async def test_logout_crossing_refresh_cannot_leave_current_generation_live(site
 
 
 async def test_parallel_refresh_and_replay_history_survive_process_rebuild(tmp_path):
-    codes = []
     now = 1_800_000_000.0
 
     def rebuild():
-        return application(tmp_path, display_setup=codes.append, clock=lambda: now)
+        return application(tmp_path, clock=lambda: now)
 
     path = "/auth/refresh"
     initial = rebuild()
@@ -398,7 +393,7 @@ async def test_parallel_refresh_and_replay_history_survive_process_rebuild(tmp_p
         initial.router.lifespan_context(initial),
         devices(initial, 1) as (owner,),
     ):
-        await initialize(owner, codes.pop())
+        await initialize(owner)
         stale = httpx.Cookies(owner.client.cookies)
         sid = owner.view["session"]["id"]
     now += 900
@@ -407,7 +402,6 @@ async def test_parallel_refresh_and_replay_history_survive_process_rebuild(tmp_p
         restarted.router.lifespan_context(restarted),
         devices(restarted, 1) as (first,),
     ):
-        assert not codes
         first.client.cookies.update(stale)
         assert await first.check() == "refresh_required"
         assert first.view["session"] == {"id": sid} and "user" not in first.view
@@ -438,8 +432,7 @@ async def test_parallel_refresh_and_replay_history_survive_process_rebuild(tmp_p
 async def test_network_update_commit_failure_never_expands_after_restart(
     tmp_path, monkeypatch
 ):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     a, b = "one.example.test", "two.example.test"
     path = "/settings/public-domains"
 
@@ -451,7 +444,7 @@ async def test_network_update_commit_failure_never_expands_after_restart(
             return (await c.get(API + "/auth/session")).status_code
 
     async with app.router.lifespan_context(app), devices(app, 1) as (owner,):
-        await initialize(owner, codes.pop())
+        await initialize(owner)
         assert (
             await owner.send(path, {"domains": [a], "previous": []}, method="PUT")
         ).status_code == 200
@@ -496,5 +489,4 @@ async def test_network_update_commit_failure_never_expands_after_restart(
         assert await public_status(b) == 403
 
     async with app.router.lifespan_context(app):
-        assert not codes
         assert await public_status(b) == 403

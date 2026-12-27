@@ -352,8 +352,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
     ports = [unused_tcp_port_factory(), unused_tcp_port_factory()]
     local_origin = f"https://localhost:{ports[0]}"
     monkeypatch.setenv("CURIO_PORT", str(ports[0]))
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     password = token()
     started = asyncio.Event()
     stopping = asyncio.Event()
@@ -382,7 +381,6 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                     json={
                         **creds,
                         "password_confirm": password,
-                        "setup_code": codes[0],
                     },
                     headers=headers,
                 )
@@ -473,7 +471,6 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                 assert (await c.get("/admin/audit", headers=headers)).status_code == 401
                 for value in (
                     password,
-                    codes[0],
                     view["csrf_token"],
                     *signed.cookies.values(),
                 ):

@@ -233,7 +233,6 @@ async def test_development_is_same_origin_and_fail_closed(
     app = build(
         settings=Settings(data=tmp_path / "data", port=8100, https=True),
         frontend=provider,
-        display_setup=lambda _: None,
     )
 
     def exercise():
@@ -323,7 +322,6 @@ async def test_hmr_and_business_socket_have_separate_protocols(upstream, tmp_pat
     app = build(
         settings=Settings(data=tmp_path / "data", port=8100, https=True),
         frontend=provider,
-        display_setup=lambda _: None,
     )
 
     def exercise():
@@ -412,13 +410,11 @@ async def test_public_development_authentication_and_hmr(upstream, tmp_path, rev
 
     provider, received = upstream
     email, password = "admin@example.org", token()
-    codes = []
     clock = [1_800_000_000.0]
     app = build(
         settings=Settings(data=tmp_path / "data", provider="fake", port=8100, https=True),
         frontend=provider,
         tunnel_configured=True,
-        display_setup=codes.append,
         clock=lambda: clock[0],
     )
 
@@ -450,7 +446,7 @@ async def test_public_development_authentication_and_hmr(upstream, tmp_path, rev
                 ).raise_for_status()
 
             assert public.get("/").status_code == 403
-            admin = initialize(local, codes[0], password, email)
+            admin = initialize(local, password, email)
             domains = [PUBLIC[8:]]
             call(
                 local,
@@ -553,12 +549,11 @@ async def test_shared_instance_preserves_site_binding_and_public_policy(
     provider, _ = upstream
     email = "admin@example.org"
     password = token()
-    codes = []
 
     def exercise():
-        production = application(tmp_path, display_setup=codes.append)
+        production = application(tmp_path)
         with browser(production) as local:
-            admin = initialize(local, codes[0], password, email)
+            admin = initialize(local, password, email)
             catalog = call(local, admin, "GET", "/projects").raise_for_status().json()
             domains = ["chat.example.org"]
             call(
@@ -588,10 +583,8 @@ async def test_shared_instance_preserves_site_binding_and_public_policy(
             settings=Settings(data=tmp_path / "state", provider="fake", port=8100, https=True),
             frontend=provider,
             tunnel_configured=True,
-            display_setup=codes.append,
         )
         with browser(development, base=SITE) as dev:
-            assert len(codes) == 1
             for cookie in (local_cookies, public_cookies):
                 dev.cookies.update(cookie)
                 assert bootstrap(dev)["state"] == "anonymous"
@@ -611,9 +604,8 @@ async def test_shared_instance_preserves_site_binding_and_public_policy(
             if revoke:
                 assert call(dev, user, "POST", "/auth/logout-all").status_code == 204
 
-        production = application(tmp_path, display_setup=codes.append)
+        production = application(tmp_path)
         with browser(production) as local:
-            assert len(codes) == 1
             local.cookies.update(dev_cookies)
             assert bootstrap(local)["state"] == "anonymous"
             local.cookies.clear()

@@ -331,7 +331,6 @@ async def backend(
                 {
                     "sockets": shared,
                     "settings": settings.model_dump(mode="json"),
-                    "interactive": sys.stdin.isatty() and sys.stdout.isatty(),
                     "upstream": upstream,
                 }
             ),
@@ -349,8 +348,6 @@ async def generation(
     staged: Preload | None = None,
 ) -> bool:
     """Return true only after this generation agreed to a reload."""
-    from identity.core import console_setup
-
     ready = pending = restarting = vite_failed = False
     assert child.stdout
     message = asyncio.create_task(child.stdout.readline())
@@ -407,9 +404,7 @@ async def generation(
                 break
             message = asyncio.create_task(child.stdout.readline())
             event = data.decode("ascii").strip()
-            if event.startswith("setup "):
-                console_setup(event[6:])
-            elif event == "ready" and not vite_failed:
+            if event == "ready" and not vite_failed:
                 ready = True
                 if session.opened:
                     print("后端已重新就绪。", flush=True)

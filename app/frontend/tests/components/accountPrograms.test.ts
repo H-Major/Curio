@@ -42,7 +42,7 @@ async function fixture(
   const server = new MockIdentityServer();
   const admin = new IdentityClient(server.browser());
   await admin.check();
-  await admin.setup({ email, password, password_confirm: password, setup_code: server.setupCode });
+  await admin.setup({ email, password, password_confirm: password });
   await admin.check();
   await admin.login({ email, password, remember: true });
   if (entry === 'public') {

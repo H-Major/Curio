@@ -16,7 +16,6 @@ import {
   passwordHint,
 } from '@/lib/authForms';
 import type { AccessRoute } from '@/router/identity';
-import OneTimeCode from './OneTimeCode.vue';
 import PasswordField from './PasswordField.vue';
 
 const props = defineProps<{ page: AccessRoute; notice: string }>();
@@ -32,17 +31,16 @@ const resetHelp = ref(false);
 const email = ref('');
 const password = ref('');
 const confirmation = ref('');
-const code = ref('');
 const remember = ref(true);
 const busy = ref(false);
 const problem = ref('');
-const faults = reactive({ code: '', email: '', password: '', confirm: '' });
+const faults = reactive({ email: '', password: '', confirm: '' });
 const form = ref<HTMLFormElement>();
 const failed = ref<HTMLElement>();
 let disposed = false;
 
 function clearSecrets() {
-  password.value = confirmation.value = code.value = '';
+  password.value = confirmation.value = '';
 }
 onBeforeUnmount(() => {
   disposed = true;
@@ -54,7 +52,6 @@ function compare() {
 }
 function validate() {
   faults.email = emailError(email.value);
-  faults.code = !login.value && !code.value.trim() ? '请输入初始化码。' : '';
   faults.password = login.value
     ? password.value
       ? ''
@@ -87,7 +84,7 @@ async function submit() {
       return;
     }
     const pair = { ...details, password_confirm: confirmation.value };
-    const result = await auth.client.setup({ ...pair, setup_code: code.value.trim() });
+    const result = await auth.client.setup(pair);
     const message =
       result.state === 'provisioning'
         ? '账号已创建，正在准备你的工作区，请稍候再登录。'
@@ -159,8 +156,7 @@ async function submit() {
       </div>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="setup" class="auth-note mt-2">
-        个人使用只需创建这个管理员账号。初始化码在启动服务的终端里显示，10 分钟内有效。
-        如果是双击或后台启动，请先停止服务，再从终端前台启动获取新码。
+        首次使用，请在本机创建管理员账号。
       </p>
       <form
         ref="form"
@@ -172,14 +168,6 @@ async function submit() {
         @keydown.enter="keydown"
       >
         <fieldset class="grid min-w-0 gap-4" :disabled="busy">
-          <OneTimeCode
-            v-if="setup"
-            id="setup-code"
-            v-model="code"
-            label="初始化码"
-            :error="faults.code"
-            @update:model-value="faults.code = ''"
-          />
           <div class="auth-field">
             <label for="email">邮箱</label>
             <input

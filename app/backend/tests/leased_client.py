@@ -148,15 +148,14 @@ class Actor:
 @asynccontextmanager
 async def accounts(tmp_path, *, members=0, demo=False, password=None, **kwargs):
     """One owner with optional additional devices and one shared demo identity."""
-    codes = []
-    app = application(tmp_path, display_setup=codes.append, **kwargs)
+    app = application(tmp_path, **kwargs)
     async with (
         app.router.lifespan_context(app),
         devices(app, members + 1) as browsers,
         AsyncExitStack() as stack,
     ):
         admin = browsers[0]
-        await initialize(admin, codes[0], password)
+        await initialize(admin, password)
         for device in browsers[1:]:
             await another_device(admin, device)
         if demo:

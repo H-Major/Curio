@@ -53,8 +53,6 @@ async function fixtureTag(value: string) {
 export class MockIdentityServer {
   speechInstalled = false;
   private native = { enabled: false, revision: 1 };
-  readonly setupCode = id();
-  private readonly setupExpires: number;
   private administrator?: Authenticated['user'];
   private acceptanceJobs = new Map<string, { id: string; items: { harness_id: string }[] }>();
   private connections = new MockConnections();
@@ -78,7 +76,6 @@ export class MockIdentityServer {
     private readonly now: () => number = Date.now,
     private readonly adminId = id(),
   ) {
-    this.setupExpires = now() + 10 * minute;
   }
 
   private expire(time: number) {
@@ -207,12 +204,7 @@ export class MockIdentityServer {
           passwordError(payload.password, payload.email)
         )
           return denied('VALIDATION_ERROR', 422);
-        if (
-          entry !== 'local' ||
-          this.administrator ||
-          time >= this.setupExpires ||
-          payload.setup_code !== this.setupCode
-        )
+        if (entry !== 'local' || this.administrator)
           return denied('SETUP_FAILED', 422);
         const newUser = { id: this.adminId, email: payload.email, role: 'admin' as const };
         this.administrator = newUser;

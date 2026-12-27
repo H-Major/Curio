@@ -29,23 +29,11 @@ from .security import digest, new_password, normalize_email, token
 async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Response):
     email, key = normalize_email(body.email)
     password = new_password(key, body.password, body.password_confirm)
-    code = digest("setup", body.setup_code)
-
-    def check_setup(now):
-        require(
-            code
-            and auth.unclaimed
-            and now < auth.setup_until
-            and hmac.compare_digest(auth.setup_digest, code),
-            "SETUP_FAILED",
-            422,
-        )
-
-    check_setup(auth.clock())
+    require(auth.unclaimed, "SETUP_FAILED", 422)
     password_hash = await auth.passwords.hash(password)
     target = uid()
     async with auth.write(scope) as (db, now):
-        check_setup(now)
+        require(auth.unclaimed, "SETUP_FAILED", 422)
         db.execute(
             """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
                VALUES(?,?,?,?,'admin','provisioning',?,?)""",
@@ -65,8 +53,6 @@ async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Respon
             (target, json.dumps(enabled)),
         )
         audit(db, scope, now, "setup", target=target)
-    auth.setup_digest = b""
-    auth.setup_until = 0
     # Acceptance is durable. An interrupted build cannot issue another owner.
     if auth.provision and await auth.provision(target):
         response.status_code = 201

@@ -14,8 +14,7 @@ from isolation.process import machine
 
 
 def check(tmp, options):
-    codes = []
-    app = application(tmp, display_setup=codes.append)
+    app = application(tmp)
     paths = {}
     if options.codex:
         if not options.acp:
@@ -30,7 +29,7 @@ def check(tmp, options):
     with browser(app) as client:
         service = app.state.gateway.programs
         service.probe = probe_program
-        view = initialize(client, codes.pop(), secrets.token_urlsafe(30))
+        view = initialize(client, secrets.token_urlsafe(30))
         for h, body in paths.items():
             res = call(client, view, "PATCH", "/connection/" + h + "/program", body)
             if res.status_code != 200:

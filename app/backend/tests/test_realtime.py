@@ -143,15 +143,14 @@ class Runtime:
 
 @pytest.fixture
 async def pair(tmp_path):
-    codes = []
     clock = [1_800_000_000.0]
-    app = application(tmp_path, display_setup=codes.append, clock=lambda: clock[0])
+    app = application(tmp_path, clock=lambda: clock[0])
     async with (
         app.router.lifespan_context(app),
         devices(app, 1) as (owner,),
         AsyncExitStack() as stack,
     ):
-        await initialize(owner, codes.pop())
+        await initialize(owner)
         user, phone = await stack.enter_async_context(visitors(app, owner, 2))
         auth = app.state.identity
         hub = realtime.Realtime(auth)

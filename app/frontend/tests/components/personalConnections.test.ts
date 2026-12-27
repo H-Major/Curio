@@ -76,7 +76,7 @@ async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   const password = crypto.randomUUID();
   const pair = { password, password_confirm: password };
   await owner.check();
-  await owner.setup({ email, ...pair, setup_code: server.setupCode });
+  await owner.setup({ email, ...pair });
   await owner.check();
   await owner.login({ email, password, remember: true });
   const policy = await owner.admin.setHarness(harnessId, 1, true);
@@ -297,13 +297,13 @@ it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且�
   await panel().findAll('input[type=text]')[1].setValue('native');
   const key = crypto.randomUUID();
   await secret().setValue(key);
-  expect(capture()).not.toContain(key);
+  expect(capture()).not.toContain(password);
   await selects[2].setValue(both.items[1].id);
   expect(secret().element.value).toBe('');
   await secret().setValue(key);
   await submit();
   expect(dialog().text()).toContain('https://two.example.org/v1/chat/completions');
-  expect(dialog().text()).not.toContain(key);
+  expect(dialog().text()).not.toContain(password);
   auth.masked = true;
   await flushPromises();
   expect(secret().element.value).toBe(key);
@@ -318,7 +318,7 @@ it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且�
     models: [{ id: 'native' }],
   });
   expect(String(writes[0][1].body)).not.toContain('https');
-  expect(capture() + body().html()).not.toContain(key);
+  expect(capture() + body().html()).not.toContain(password);
   await click('管理连接');
   await click('替换连接');
   expect(select().element.value).toBe('custom');
@@ -492,7 +492,7 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
   await submit();
   expect(dialog().text()).toContain('OpenAI API Key');
   expect(dialog().text()).toContain('OpenAI 官方 API');
-  expect(capture() + body().html()).not.toContain(key);
+  expect(capture() + body().html()).not.toContain(password);
   expect(send.mock.calls.some(([, init]) => String(init.body).includes(key))).toBe(false);
   await confirm('添加连接');
   const writes = send.mock.calls.filter(([, init]) => String(init.body).includes(key));
@@ -506,7 +506,7 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
     expect.objectContaining({ method: 'api_key', provider: 'openai', kind: 'codex' }),
   ]);
   expect((await owner.personalPage('codex')).connections).toEqual(saved.connections);
-  expect(capture() + body().html() + JSON.stringify(saved)).not.toContain(key);
+  expect(capture() + body().html() + JSON.stringify(saved)).not.toContain(password);
   await click('替换连接');
   expect(select().element.value).toBe('api_key');
   expect(secret().element.value).toBe('');

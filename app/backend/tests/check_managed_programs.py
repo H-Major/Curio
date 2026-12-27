@@ -77,13 +77,12 @@ def verify(programs, h):
 
 
 def scenario(root, h, *, require_approved=False, route="official"):
-    codes = []
     secret = secrets.token_urlsafe(32)
-    app = application(root, display_setup=codes.append)
+    app = application(root)
     with browser(app) as client:
         programs = app.state.gateway.programs
         programs.probe = probe_program
-        view = initialize(client, codes.pop(), secret)
+        view = initialize(client, secret)
         status = install(client, view, h, secret, route)
         before = verify(programs, h)
         print(h, before.version, status["readiness"], flush=True)

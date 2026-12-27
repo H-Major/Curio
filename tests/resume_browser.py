@@ -138,7 +138,6 @@ async def main():
         # copying any cookie or pre-filling web storage. Advance only the server.
         ui.clock.offset += 901
         async with ui.mount(port, strict=True):
-            assert len(ui.codes) == 1
             tab = await context.new_page()
             calls = []
             tab.on(

@@ -36,7 +36,6 @@ async function instance() {
   const setup = {
     email: '  M@EXAMPLE.INVALID ',
     ...pwd,
-    setup_code: server.setupCode,
     role: 'user',
   };
   expect(await client.setup(setup)).toEqual({ state: 'active' });
@@ -167,7 +166,6 @@ describe('identity request contract', () => {
     expect(JSON.parse(String(setup[1].body))).toEqual({
       email: adminEmail,
       ...pwd,
-      setup_code: expect.any(String),
     });
     expect(new Headers(login[1].headers).has('X-Session-Id')).toBe(false);
     expect(new Headers(devices[1].headers).get('X-Session-Id')).toBe(actor.session.id);
@@ -187,7 +185,7 @@ describe('identity request contract', () => {
     const client = new IdentityClient(send);
     await client.check();
     send.mockResolvedValueOnce(Response.json({ state: 'provisioning' }, { status: 202 }));
-    const input = { ...pwd, email: adminEmail, setup_code: server.setupCode };
+    const input = { ...pwd, email: adminEmail };
     await expect(client.setup(input)).resolves.toEqual({ state: 'provisioning' });
     expect(client.view?.state).toBe('anonymous');
     send.mockRejectedValueOnce(new Error('sensitive request trace'));

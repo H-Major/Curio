@@ -39,7 +39,6 @@ async function fixture() {
   const login = { email: 'm@example.invalid', password: crypto.randomUUID(), remember: true };
   await auth.client.setup({
     ...login,
-    setup_code: server.setupCode,
     password_confirm: login.password,
   });
   await auth.check();

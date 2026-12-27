@@ -576,10 +576,9 @@ async def test_reader_charges_shared_slots_only_after_grant_check(server, monkey
 
 def test_ten_distinct_100_mib_uploads_in_one_draft(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     with browser(app) as client:
-        view = initialize(client, codes[0], token())
+        view = initialize(client, token())
         limits = app.state.gateway.capacity
         owner = view["user"]["id"]
         home = paths.home(tmp_path / "state", owner)
@@ -734,14 +733,12 @@ def test_ten_distinct_100_mib_uploads_in_one_draft(tmp_path, monkeypatch):
 def test_blank_branch_and_draft_before_any_harness_is_enabled(tmp_path, monkeypatch):
     monkeypatch.setattr("account_programs.inventory.locations", lambda h: ())
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "vault.key"))
-    codes = []
     app = application(
         tmp_path,
-        display_setup=codes.append,
         settings=Settings(data=tmp_path / "state", provider="registered"),
     )
     with browser(app) as client:
-        view = initialize(client, codes[0], token())
+        view = initialize(client, token())
         info = ok(call(client, view, "GET", "/projects"))
         headers = {"X-Library-Id": info["library_id"]}
         pid = info["projects"][0]["id"]

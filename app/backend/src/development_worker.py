@@ -172,8 +172,7 @@ def run():
             print(message, file=pipe, flush=True)
 
     if "--preload" in sys.argv:
-        # Imports only. Do not open listeners, construct the app or issue a
-        # setup code until the supervisor has reaped the previous generation.
+        # Wait for the previous generation to exit before opening the instance.
         notify("imported")
     line = sys.stdin.buffer.readline(65536)
     if not line:
@@ -210,14 +209,9 @@ def run():
             managed.attach(site)
         frontend = DevelopmentFrontend(**config["upstream"])
 
-        def setup(code: str):
-            if config["interactive"]:
-                notify("setup " + code)
-
         app = build(
             settings=cfg,
             frontend=frontend,
-            display_setup=setup,
             tunnel_configured=tunnel is not None,
         )
         control = Control(app, notify)

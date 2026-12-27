@@ -14,12 +14,11 @@ WS = "wss://localhost:8000/api/v1/ws"
 
 @pytest.mark.parametrize("https", [False, True])
 def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path, https):
-    codes = []
-    app = application(tmp_path, https=https, display_setup=codes.append)
+    app = application(tmp_path, https=https)
     origin = LOCAL if https else "http://localhost:8000"
     socket = WS if https else WS.replace("wss:", "ws:")
     with browser(app, base=origin) as client:
-        view = initialize(client, codes[0], token())
+        view = initialize(client, token())
         directory = call(client, view, "GET", "/projects").raise_for_status().json()
         lib = directory["library_id"]
         proof = {
@@ -61,10 +60,9 @@ def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path, ht
 
 
 def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     with browser(app) as client:
-        view = initialize(client, codes[0], token())
+        view = initialize(client, token())
         directory = call(client, view, "GET", "/projects").raise_for_status().json()
         lib = directory["library_id"]
         headers = {"x-library-id": lib}
@@ -191,11 +189,10 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
 def test_removing_public_site_revokes_only_that_entrance(tmp_path):
     from account_client import PUBLIC, login
 
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     password = token()
     with browser(app) as client:
-        view = initialize(client, codes.pop(), password)
+        view = initialize(client, password)
         host = PUBLIC.removeprefix("https://")
         call(
             client,

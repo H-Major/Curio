@@ -45,7 +45,7 @@ uv --version
 
 Windows 和 macOS 的配置脚本另行准备[可选桌面环境与用户入口](../desktop/README.md)。生产、开发和复用服务均接受 `-Open`（PowerShell）或 `--open`。可选 `auto`（按验收结果）、`desktop`（显式开窗）、`browser`（浏览器）和 `none`（只运行服务）。后台参数独立生效，`CURIO_NO_OPEN=1` 优先。停服命令不接受打开参数。Linux、WSL2 保持原有自动打开行为。
 
-首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
+在服务电脑运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，首次在本机页面创建管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
 **默认本机启动无需设置环境变量。** 当前用户的 `~/.curio-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIO_DATA`，启动和停止保持一致。在 HTTPS 模式配置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
@@ -93,7 +93,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 - 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验版本和构建完整性，启用 HTTPS 时另行校验证书。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后按所选协议匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表探活通过。
 - [页面与资源](src/frontend.py)使用已校验的内存快照。探活通过后、报告就绪前仅回收本次创建的临时构建目录，遇占用时保留到退出再尝试。直接加载的持久 `dist` 不参与回收。
 - 就绪后按[打开方式](../desktop/README.md)分派客户端。浏览器默认入口为 `http://localhost:8000/`，开启 HTTPS 后为 `https://localhost:8000/`，桌面窗口打开同站 `/app`。窗口启动失败时回退浏览器，服务继续运行。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
-- 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
+- 前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
 - [本机和专用入口](src/listeners.py)均只绑定 IPv4 回环。无论协议如何，都不要直接对外映射本机端口。两种运行模式默认关闭专用入口。只有 `CURIO_HTTPS=on`、显式 `CURIO_DATA` 和有效 `CURIO_TUNNEL_PORT` 一起设置才预留专用端口，冲突即停。远程访问还需登记精确域名并开启公网访问。
 
 ### 开发联调
@@ -144,7 +144,7 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 ## 认领与会话
 
-首个管理员仅在本机入口认领。全新实例的首次前台启动只在服务电脑交互终端显示一次 10 分钟初始化码。不要重定向输出、复制到链接或发往群聊。若过期、丢失或先以后台方式启动，正常停服后在受保护的前台终端重启同一实例，旧码立即失效。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
+首个管理员仅在本机入口认领。前台、后台、双击和开发模式均可直接在本机页面填写邮箱、密码和确认密码。首个成功提交者成为唯一管理员。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
 
 [登录与设备](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。仅唯一管理员可使用密码登录。公网入口默认关闭，在本机核对域名与专用入口后单独开启。改密提交两次新密码，成功后撤销管理员所有设备会话。无法登录时由本机所有者离线恢复。
 

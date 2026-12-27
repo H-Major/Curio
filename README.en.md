@@ -113,7 +113,7 @@ Remote access still requires an explicitly configured [dedicated listener](app/b
 
 ### 2. Create your administrator account
 
-Click **登录** at the top right and enter the **setup code** printed in your terminal along with your email and password. Setup codes expire after 10 minutes—restart Curio anytime for a fresh one. Bookmark `/app` to jump straight into the workspace.
+On first launch, use the desktop window or local browser to enter your email, password and password confirmation. Create the administrator account, then sign in. Bookmark /app to return to the workspace.
 
 > Each site has one administrator and a shared demo identity. Review the selected models and issue a fresh demo link after an upgrade.
 

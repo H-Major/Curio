@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import hmac
 import sqlite3
-import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -111,11 +110,6 @@ def device(headers: Headers) -> str:
     return "桌面浏览器" if "mozilla/" in agent else "其他设备"
 
 
-def console_setup(code: str):
-    if sys.stdout.isatty() and sys.stdin.isatty():
-        print(f"Curio 首次初始化码（仅本机，有效 10 分钟） {code}", flush=True)
-
-
 def authenticated(row: sqlite3.Row, site: Site) -> Principal:
     return Principal(
         row["user_id"],
@@ -141,8 +135,6 @@ class Identity:
         self.domains_path = cfg.data / "public-domains.json"
         self.domains: frozenset[str] = frozenset()
         self.pending_hosts: set[str] = set()
-        self.setup_digest = b""
-        self.setup_until = 0.0
         self.failures: dict[tuple[str, str | None, str], float] = {}
         self.consumed: dict[str, float] = {}
         self.on_revoke: Callable[[Revocation], None] = lambda event: None
@@ -217,13 +209,6 @@ class Identity:
         return (
             self.db.execute("SELECT 1 FROM users WHERE role='admin'").fetchone() is None
         )
-
-    def issue_setup(self, display: Callable[[str], None]):
-        require(self.unclaimed, "STATE_CONFLICT")
-        code = token()
-        self.setup_digest = digest("setup", code)
-        self.setup_until = self.clock() + ANON_LIFETIME
-        display(code)
 
     def public_allowed(self, host: str) -> bool:
         return bool(

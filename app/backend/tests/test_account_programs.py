@@ -44,10 +44,9 @@ def site(tmp_path, monkeypatch, legacy_program_evidence):
 @contextmanager
 def program_site(tmp_path, monkeypatch):
     samples = Samples(monkeypatch, tmp_path)
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     with browser(app) as c:
-        view = initialize(c, codes.pop(), SECRET)
+        view = initialize(c, SECRET)
         service = app.state.gateway.programs
         service.probe = compatible
 

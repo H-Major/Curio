@@ -48,7 +48,6 @@ async function setup(h: Adapter) {
     email: login.email,
     password: login.password,
     password_confirm: login.password,
-    setup_code: server.setupCode,
   });
   await client.check();
   const view = await client.login(login);
