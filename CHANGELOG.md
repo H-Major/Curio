@@ -6,6 +6,17 @@
 
 ## [未发布]
 
+## [0.3.13] - 2026-12-27
+
+### 新增
+
+- Markdown 附件在悬浮预览和站内查看器中默认显示排版效果，可切换到只读源码。打开指向原文的引用时优先显示源码。
+
+### 变更
+
+- 放大文件卡片的悬浮预览，正文自动换行。滚动时标题栏保持可见，方便打开全文或关闭预览。
+- 执行详情中的失败步骤默认折叠，保留失败标记和退出码。点击步骤可查看输出。
+
 ## [0.3.12] - 2026-12-27
 
 > **升级提示**　先停服并保留[整机备份](app/backend/README.md#账号版整机恢复)和旧程序。同步更新前后端，首次启动时系统库从 s0005 升至 s0006，个人库从 0016 升至 0017。回退需恢复配套的离线备份。
@@ -507,7 +518,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.12-question-queue-and-harness-setup...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...main
+[0.3.13]: https://github.com/H-Major/Curio/compare/dev-v0.3.12-question-queue-and-harness-setup...dev-v0.3.13-file-preview
 [0.3.12]: https://github.com/H-Major/Curio/compare/dev-v0.3.11-unread-and-execution-details...dev-v0.3.12-question-queue-and-harness-setup
 [0.3.11]: https://github.com/H-Major/Curio/compare/dev-v0.3.10-voice-and-harness-switch...dev-v0.3.11-unread-and-execution-details
 [0.3.10]: https://github.com/H-Major/Curio/compare/dev-v0.3.9-project-preferences...dev-v0.3.10-voice-and-harness-switch
