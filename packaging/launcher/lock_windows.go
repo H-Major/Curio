@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -46,6 +47,45 @@ func isLink(info fs.FileInfo) bool {
 }
 
 func privateDir(fs.FileInfo) bool { return true }
+
+func makePrivateDir(path string) error {
+	info, err := os.Lstat(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		if err == nil && (!info.IsDir() || isLink(info)) {
+			return fs.ErrInvalid
+		}
+		return err
+	}
+	if err := makePrivateDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	sid := user.User.Sid.String()
+	// Windows ignores Mkdir's 0700 mode. Keep inherited grants out of a
+	// new instance, and let its children inherit this private ACL.
+	descriptor, err := windows.SecurityDescriptorFromString(
+		"O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	if err != nil {
+		return err
+	}
+	attrs := windows.SecurityAttributes{SecurityDescriptor: descriptor}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	name, err := nativePath(path)
+	if err != nil {
+		return err
+	}
+	if err = windows.CreateDirectory(name, &attrs); errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		// Another launcher can create the same instance concurrently.
+		info, err = os.Lstat(path)
+		if err == nil && (!info.IsDir() || isLink(info)) {
+			return fs.ErrInvalid
+		}
+	}
+	return err
+}
 
 func nativePath(path string) (*uint16, error) {
 	// Internal Win32 spelling only; input device paths are rejected by validVolume.

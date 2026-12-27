@@ -5,7 +5,6 @@ import hashlib
 import json
 import mimetypes
 import re
-import stat
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,9 +18,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app_paths import app_version
 from contracts import ApiErrorPayload
 from db import Fault, require, uid
+from frontend_build import PUBLIC_ASSETS, load_build
 from http_compression import AssetEncoding
 from listeners import DEVELOPMENT_HOST, local_origin
-from private_files import is_link
 from records import error
 from route_access import SYSTEM, WORKSPACE, resolve
 
@@ -29,26 +28,8 @@ _UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _PAGE = re.compile(
     rf"/(?:app|login|register|setup|recover|projects/{_UUID}|trees/{_UUID}/branches/{_UUID})?"
 )
-_ASSET = re.compile(
-    r"assets/[a-zA-Z0-9_.$+-]+\.(?:js|mjs|css|woff2?|ttf|svg|png|webp|jpg|wasm)"
-)
-_PUBLIC_ASSETS = {
-    "favicon.svg": "image/svg+xml",
-    "apple-touch-icon.png": "image/png",
-    "icon-192.png": "image/png",
-    "icon-512.png": "image/png",
-    "manifest.webmanifest": "application/manifest+json",
-}
-_MAX_BUILD_BYTES = 128 * 1024 * 1024
 _PROBE = "/api/v1/health/ready"
 HMR_PATH = "/__dev/hmr"
-
-
-def _regular(path: Path, limit: int) -> bytes:
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
-        raise ValueError
-    return path.read_bytes()
 
 
 @dataclass(frozen=True)
@@ -60,34 +41,8 @@ class Distribution:
     @classmethod
     def load(cls, root: Path) -> "Distribution | None":
         try:
-            if is_link(root) or is_link(root / "assets"):
-                return None
-            receipt = json.loads(_regular(root / "curio-build.json", 2_000_000))
-            if (
-                not isinstance(receipt, dict)
-                or receipt.get("version") != app_version()
-                or receipt.get("mock") is not False
-                or not isinstance(receipt.get("assets"), dict)
-                or "index.html" not in receipt["assets"]
-            ):
-                return None
-            files: dict[str, bytes] = {}
-            remaining = _MAX_BUILD_BYTES
-            for name, expected in receipt["assets"].items():
-                if (
-                    name != "index.html"
-                    and name not in _PUBLIC_ASSETS
-                    and not _ASSET.fullmatch(name)
-                ):
-                    return None
-                data = _regular(root / name, remaining)
-                if hashlib.sha256(data).hexdigest() != expected:
-                    return None
-                remaining -= len(data)
-                files["/" + name] = data
-            if not files["/index.html"] or not any(p.endswith(".js") for p in files):
-                return None
-            return cls(files)
+            _, files = load_build(root, app_version())
+            return cls({"/" + name: data for name, data in files.items()})
         except (KeyError, OSError, ValueError, TypeError):
             return None
 
@@ -98,7 +53,7 @@ class Distribution:
             kind = (
                 "text/javascript"
                 if path.endswith((".js", ".mjs"))
-                else _PUBLIC_ASSETS.get(path[1:]) or mimetypes.guess_type(path)[0]
+                else PUBLIC_ASSETS.get(path[1:]) or mimetypes.guess_type(path)[0]
             )
             return Response(
                 self.assets[path], media_type=kind or "application/octet-stream"

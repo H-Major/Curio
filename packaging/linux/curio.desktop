@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Curio
+Comment=Personal AI workspace
+Comment[zh_CN]=个人 AI 工作台
+Exec=curio
+Icon=curio
+Terminal=false
+Categories=Utility;

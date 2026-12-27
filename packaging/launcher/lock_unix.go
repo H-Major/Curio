@@ -24,6 +24,8 @@ func privateDir(info fs.FileInfo) bool {
 		info.Mode()&(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky) == 0700
 }
 
+func makePrivateDir(path string) error { return os.MkdirAll(path, 0700) }
+
 func openRegular(path string, flags int) (*os.File, error) {
 	fd, err := unix.Open(path, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0600)
 	if err != nil {

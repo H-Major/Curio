@@ -1,0 +1,22 @@
+name: curio
+arch: amd64
+platform: linux
+version: ${version}
+maintainer: Curio
+description: Curio 个人 AI 工作台
+homepage: https://github.com/H-Major/Curio
+license: AGPL-3.0-only
+section: utils
+depends:
+  - libc6 (>= 2.35)
+contents:
+  - src: ${stage}
+    dst: /opt/curio/
+    type: tree
+  - src: /opt/curio/Curio
+    dst: /usr/bin/curio
+    type: symlink
+  - src: ${desktop}
+    dst: /usr/share/applications/curio.desktop
+  - src: ${icon}
+    dst: /usr/share/icons/hicolor/192x192/apps/curio.png

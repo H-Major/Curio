@@ -22,6 +22,7 @@
 | [`app/backend/`](app/backend/README.md) | 后端服务（FastAPI + SQLAlchemy + Alembic + Codex ACP） |
 | [`docs/`](docs/AGENTS.md) | 产品需求、系统设计、接口契约与协作规范 |
 | [`app/desktop/`](app/desktop/README.md) | 可选 Windows、macOS 桌面客户端及独立依赖 |
+| [`packaging/`](packaging/README.md) | 三端原生启动壳、统一组包与脱离仓库冒烟 |
 | `scripts/` | 分平台环境配置与启动脚本（`linux/`、`macos/`、`windows/`） |
 | `tests/` | 系统集成与端到端测试目录 |
 

@@ -38,6 +38,15 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [godbus/dbus](https://github.com/godbus/dbus/tree/v5.2.2) | 5.2.2 | Georg Reinke、Google | [BSD-2-Clause](license/go/godbus-dbus.txt) |
 | [golang.org/x/sys](https://github.com/golang/sys/tree/v0.35.0) | 0.35.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
 
+## 安装包内嵌运行时
+
+| 组件与来源 | 交付范围 | 许可全文与附带声明 |
+| --- | --- | --- |
+| [python-build-standalone 20261215](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) 与 CPython 3.12.16 | 三端均带便携解释器、标准库和对应平台原生库；运行时归档与摘要见 [runtimes.json](packaging/runtimes.json) | [构建项目 MPL-2.0](license/runtimes/python-build-standalone.txt) · [CPython PSF-2.0 与历史许可](license/runtimes/cpython.txt) · [对应上游源代码](https://github.com/astral-sh/python-build-standalone/tree/20261215) |
+| [Node.js 22.22.2](https://nodejs.org/dist/v22.22.2/) | 三端均只带受审 Node 可执行文件，归档及二进制摘要见 [node_runtime.py](app/backend/src/node_runtime.py) | [MIT 与编译入二进制的第三方声明](license/runtimes/node.txt) |
+| [Microsoft Edge WebView2 Evergreen Bootstrapper](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#deploying-the-evergreen-webview2-runtime) | Windows 安装器内嵌微软原始签名引导程序，缺少 WebView2 Runtime 时才运行；便携包沿用系统环境 | [Microsoft Software License Terms](license/runtimes/webview2.txt)（[可核对副本](https://scancode-licensedb.aboutcode.org/ms-edge-webview2.html)）。WebView2 包含 [Microsoft Defender SmartScreen](https://learn.microsoft.com/en-us/microsoft-edge/privacy-whitepaper#smartscreen)，按 [Microsoft 隐私声明](https://aka.ms/privacy)收集并发送相关信息。 |
+| [Inno Setup 6](https://github.com/jrsoftware/issrc/tree/is-6_7_1) 与 [简体中文翻译](https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation) | Windows 安装器及其语言资源 | [Inno Setup 许可](license/runtimes/inno-setup.txt) · [翻译 MIT 许可](license/runtimes/chinese-translation-license.txt) |
+
 ## 按需安装的语音模型
 
 [SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) 由 FunAudioLLM 团队提供，使用 [sherpa-onnx 转换的 INT8 权重和词表](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)，见模型卡的 FunASR Model License v1.1 及特别说明。[Silero VAD v5.1.2](https://github.com/snakers4/silero-vad/tree/v5.1.2) 由 Silero Team 提供，见 [MIT 许可](https://github.com/snakers4/silero-vad/blob/v5.1.2/LICENSE)。模型由管理员另行下载，仓库仅包含[来源和校验值](app/backend/src/speech/models.py)。

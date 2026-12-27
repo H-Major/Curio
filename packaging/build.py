@@ -1,0 +1,424 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = []
+# ///
+"""Build relocatable Curio release packages using only Python's standard library."""
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+from package_formats import FORMATS, REQUIRED, make_package
+from runtime_assets import (
+    BuildError,
+    cached_download,
+    digest,
+    extract_python,
+    install_node,
+    linked,
+    load_manifest,
+    node_download,
+    regular,
+)
+from smoke import run_smoke
+
+PACKAGING = Path(__file__).resolve().parent
+REPO = PACKAGING.parent
+BACKEND = REPO / "app/backend"
+FRONTEND = REPO / "app/frontend"
+DESKTOP = REPO / "app/desktop"
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+INDEXES = ("https://pypi.org/simple", "https://mirrors.aliyun.com/pypi/simple/")
+PYTHON_MINIMUM = (
+    "import platform,sqlite3,sys; "
+    "assert platform.python_version()==sys.argv[1], platform.python_version(); "
+    "assert sqlite3.sqlite_version_info >= (3,51,3), sqlite3.sqlite_version"
+)
+
+
+def host_target(system, machine):
+    arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}
+    os_name = {"win32": "windows", "linux": "linux", "darwin": "macos"}
+    return f"{os_name.get(system)}-{arch.get(machine.lower())}"
+
+
+def arguments(argv=None):
+    parser = argparse.ArgumentParser(description="构建 Curio 原生安装包", allow_abbrev=False)
+    parser.add_argument("--target", choices=("current", *FORMATS), default="current")
+    parser.add_argument("--formats", default="all")
+    parser.add_argument("--frontend-dist", type=Path)
+    parser.add_argument("--cache-dir", type=Path, default=REPO / ".local/packaging-cache")
+    parser.add_argument("--cn", action="store_true")
+    parser.add_argument("--skip-smoke", action="store_true")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    host = host_target(sys.platform, platform.machine())
+    if host not in FORMATS or args.target not in ("current", host):
+        parser.error("目标与本机系统或架构不匹配；请在目标机器上运行组包。")
+    args.target = host
+    requested = FORMATS[host] if args.formats == "all" else tuple(args.formats.split(","))
+    if set(requested) - set(FORMATS[host]) or len(set(requested)) != len(requested):
+        parser.error(f"{host} 支持的格式为：{', '.join(FORMATS[host])}。")
+    args.formats = requested
+    if args.skip_smoke and any(os.getenv(key, "").lower() not in ("", "0", "false")
+                               for key in ("CI", "GITHUB_ACTIONS")):
+        parser.error("CI 不允许跳过冒烟验证。")
+    args.cn = args.cn or os.getenv("CURIO_CN_MIRROR") == "1"
+    args.cache_dir = args.cache_dir.resolve()
+    args.out = (args.out or REPO / "dist/packaging" / host).resolve()
+    return args
+
+
+def preflight(args):
+    version = json.loads((FRONTEND / "package.json").read_bytes())["version"]
+    if not VERSION.fullmatch(version):
+        raise BuildError("前端版本须为三段数字。")
+    names = {"go", "uv"}
+    if args.frontend_dist is None:
+        names.add("pnpm")
+    for fmt in args.formats:
+        names.update(REQUIRED.get(fmt, ()))
+    tools = {}
+    for name in sorted(names):
+        path = shutil.which(name)
+        if not path and name == "iscc":
+            default = Path(os.getenv("ProgramFiles(x86)", "C:/Program Files (x86)"))
+            candidate = default / "Inno Setup 6/ISCC.exe"
+            path = str(candidate) if candidate.is_file() else None
+        if not path:
+            raise BuildError(f"缺少组包工具：{name}")
+        tools[name] = path
+    result = subprocess.check_output([tools["go"], "version"], text=True, timeout=60)
+    match = re.search(r"\bgo([0-9]+)\.([0-9]+)", result)
+    if match is None or tuple(map(int, match.groups())) < (1, 23):
+        raise BuildError("组包需要 Go 1.23 或更高版本。")
+    if args.target != "linux-x64":
+        help_text = subprocess.check_output([tools["uv"], "pip", "install", "--help"], timeout=30)
+        if b"--require-build-hashes" not in help_text:
+            raise BuildError("请升级 uv：桌面依赖的源码包构建需要 --require-build-hashes。")
+    return version, tools
+
+
+def build_environment():
+    allowed = {
+        "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT",
+        "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMDATA", "TMP", "TEMP", "TMPDIR",
+        "LANG", "LC_ALL", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+        "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CI",
+    }
+    return {key: value for key, value in os.environ.items() if key.upper() in allowed}
+
+
+def prepare_frontend(source, version, stage, work, tools, env):
+    from frontend_build import RECEIPT, load_build
+
+    if source is None:
+        source = work / "built-frontend"
+        subprocess.run([tools["pnpm"], "build", "--outDir", str(source), "--emptyOutDir"],
+                       cwd=FRONTEND, env=env | {"VITE_USE_MOCK": "false"}, check=True)
+    receipt, assets = load_build(source.absolute(), version)
+    out = stage / "app/frontend/dist"
+    out.mkdir(parents=True)
+    (out / RECEIPT).write_bytes(receipt)
+    for name, data in assets.items():
+        path = out / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+
+
+def executable(stage, target):
+    return stage / ("python/python.exe" if target == "windows-x64" else "python/bin/python3")
+
+
+def materialize_python(stage, target):
+    python = executable(stage, target)
+    if any(linked(path) for path in (python.parent, stage / "python")):
+        raise BuildError("Python 运行时入口的父目录不能是链接。")
+    if target != "windows-x64":
+        versioned = python.with_name("python3.12")
+        regular(versioned)
+        python.unlink(missing_ok=True)
+        shutil.copyfile(versioned, python)
+        python.chmod(0o755)
+    regular(python)
+    return python
+
+
+def desktop_build_only(lockfile):
+    packages = tomllib.loads(lockfile.read_text(encoding="utf-8"))["package"]
+    dependencies = {}
+    for package in packages:
+        dependencies.setdefault(package["name"], set()).update(
+            dependency["name"] for dependency in package.get("dependencies", [])
+        )
+
+    def closure(names):
+        found, todo = set(), list(names)
+        while todo:
+            name = todo.pop()
+            if name not in found:
+                found.add(name)
+                todo.extend(dependencies.get(name, ()))
+        return found
+
+    roots = dependencies["curio-desktop"]
+    return sorted(closure({"pyinstaller"}) - closure(roots - {"pyinstaller"}))
+
+
+def desktop_build_constraints(lockfile, work):
+    # proxy-tools currently only ships a sdist. Use the desktop lock's
+    # setuptools wheel in uv's isolated build, never as a runtime dependency.
+    packages = tomllib.loads(lockfile.read_text(encoding="utf-8"))["package"]
+    matches = [package for package in packages if package["name"] == "setuptools"]
+    if len(matches) != 1 or not matches[0].get("wheels"):
+        raise BuildError("桌面锁文件缺少构建 proxy-tools 所需的 setuptools wheel。")
+    setuptools = matches[0]
+    hashes = " ".join(f"--hash={wheel['hash']}" for wheel in setuptools["wheels"])
+    path = work / "desktop-build-constraints.txt"
+    path.write_text(f"setuptools=={setuptools['version']} {hashes}\n", encoding="utf-8")
+    return path
+
+
+def install_wheels(uv, python, project, work, env, mirror, target=None, *, prune_desktop=False):
+    path = work / (project.name + "-requirements.txt")
+    export = [uv, "export", "--frozen", "--no-emit-project", "--no-default-groups",
+              "--no-header", "--no-annotate"]
+    if prune_desktop:
+        for name in desktop_build_only(project / "uv.lock"):
+            export.extend(("--no-emit-package", name))
+    with path.open("wb") as output:
+        subprocess.run(export, cwd=project, env=env, stdout=output, check=True)
+    command = [uv, "pip", "install", "--no-config", "--python", str(python),
+               "--require-hashes", "--no-deps", "--link-mode", "copy", "-r", str(path)]
+    if target is None:
+        command.append("--no-build")
+    else:
+        constraints = desktop_build_constraints(project / "uv.lock", work)
+        command.extend(("--target", str(target), "--require-build-hashes",
+                        "--build-constraints", str(constraints)))
+    for index in (reversed(INDEXES) if mirror else INDEXES[:1]):
+        result = subprocess.run([*command, "--default-index", index], cwd=work, env=env, check=False)
+        if result.returncode == 0:
+            return
+        if index != INDEXES[0]:
+            print("镜像未能安装完整的锁定依赖，改用 PyPI。", flush=True)
+    raise BuildError(f"{project.name} 锁定依赖安装失败。")
+
+
+def copy_pywin32(python_root):
+    source = python_root / "Lib/site-packages/pywin32_system32"
+    for prefix in ("pywintypes3", "pythoncom3"):
+        matches = list(source.glob(prefix + "*.dll"))
+        if len(matches) != 1:
+            raise BuildError(f"预期找到一个 {prefix}*.dll。")
+        regular(matches[0])
+        shutil.copy2(matches[0], python_root / matches[0].name)
+
+
+def remove_tree(path):
+    if linked(path) or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def trim_runtime(stage, windows):
+    python = stage / "python"
+    stdlib = python / ("Lib" if windows else "lib/python3.12")
+    for name in ("test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "venv"):
+        remove_tree(stdlib / name)
+    paths = ("include", "libs", "tcl", "Scripts") if windows else (
+        "include", "lib/pkgconfig", "share/man",
+    )
+    for name in paths:
+        remove_tree(python / name)
+    if not windows:
+        for static_library in (python / "lib").glob("libpython*.a"):
+            static_library.unlink()
+        # uv generates entry-point wrappers with an absolute build interpreter.
+        for script in (python / "bin").iterdir():
+            if re.fullmatch(r"python(?:3(?:\.12)?)?", script.name) is None:
+                remove_tree(script)
+    for site in (stdlib / "site-packages", stage / "desktop-site"):
+        for name in ("aiosqlite/tests", "certifi/tests", "greenlet/tests",
+                     "pip/_vendor/certifi/tests", "numpy/tests", "numpy/_core/tests",
+                     "numpy/_pyinstaller/tests", "numpy/testing/tests", "numpy/f2py/tests",
+                     "numpy/lib/tests", "numpy/linalg/tests", "numpy/random/tests",
+                     "numpy/fft/tests", "numpy/ma/tests", "numpy/matrixlib/tests",
+                     "numpy/polynomial/tests", "numpy/typing/tests", "PIL/tests", "sqlalchemy/testing"):
+            remove_tree(site / name)
+    for folder in (python, stage / "desktop-site"):
+        for path in list(folder.rglob("__pycache__")):
+            remove_tree(path)
+        for pattern in ("*.pyc", "*.pyo"):
+            for path in folder.rglob(pattern):
+                path.unlink()
+    if (python / "pyvenv.cfg").exists():
+        raise BuildError("便携 Python 不得包含 pyvenv.cfg。")
+
+
+def copy_application(stage, python, target, env):
+    for part in ("src", "migrations", "system_migrations"):
+        shutil.copytree(BACKEND / part, stage / "app/backend" / part,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
+    if target != "linux-x64":
+        desktop = stage / "app/desktop"
+        shutil.copytree(DESKTOP / "src", desktop / "src",
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
+        shutil.copy2(DESKTOP / "start.py", desktop / "start.py")
+    assets = stage / "assets"
+    assets.mkdir()
+    shutil.copy2(FRONTEND / "public/icon-192.png", assets / "curio.png")
+    script = (
+        "import sys; from pathlib import Path; from PIL import Image; "
+        "image=Image.open(sys.argv[1]); dest=Path(sys.argv[2]); "
+        "image.save(dest/'curio.ico', sizes=[(px,px) for px in (16,32,48,64,128,256)]); "
+        "if_macos=sys.platform=='darwin'; "
+        "image.save(dest/'Curio.icns') if if_macos else None"
+    )
+    subprocess.run([python, "-I", "-B", "-c", script, FRONTEND / "public/icon-512.png", assets],
+                   env=env, check=True)
+    licenses = stage / "licenses"
+    shutil.copytree(REPO / "license", licenses / "license")
+    for name in ("LICENSE.txt", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(REPO / name, licenses / name)
+
+
+def write_metadata(root, meta, fmt):
+    path = root / "curio-package.json"
+    path.write_text(json.dumps(meta | {"format": fmt}, indent=2) + "\n", encoding="utf-8")
+    regular(path)
+
+
+def compile_launcher(stage, target, go, env):
+    windows = target == "windows-x64"
+    system, architecture = {
+        "windows-x64": ("windows", "amd64"),
+        "linux-x64": ("linux", "amd64"),
+        "macos-arm64": ("darwin", "arm64"),
+    }[target]
+    flags = "-s -w -H=windowsgui" if windows else "-s -w"
+    subprocess.run([go, "build", "-mod=readonly", "-trimpath", "-ldflags", flags,
+                    "-o", stage / ("Curio.exe" if windows else "Curio"), "."],
+                   cwd=PACKAGING / "launcher",
+                   env=env | {"CGO_ENABLED": "0", "GOOS": system, "GOARCH": architecture},
+                   check=True)
+
+
+def publish(out, product_dir, produced):
+    sums = product_dir / "SHA256SUMS.txt"
+    sums.write_text("".join(f"{digest(path)}  {path.name}\n" for path in sorted(produced)),
+                    encoding="utf-8", newline="\n")
+    backup = out / ".curio-publish"
+    try:
+        backup.mkdir()
+    except FileExistsError as exc:
+        raise BuildError(f"另一次发布正在更新此目录，或有待恢复的发布备份：{backup}") from exc
+
+    saved, new = [], []
+    try:
+        # Remove the previous checksum first and publish the new one last.
+        for source in (sums, *produced):
+            current = out / source.name
+            try:
+                regular(current)
+            except FileNotFoundError:
+                continue
+            current.replace(backup / source.name)
+            saved.append(source.name)
+        for source in (*produced, sums):
+            source.replace(out / source.name)
+            new.append(source.name)
+    except BaseException:
+        # Keep the backup directory if recovery itself fails.
+        for name in reversed(new):
+            (out / name).replace(product_dir / name)
+        for name in reversed(saved):
+            (backup / name).replace(out / name)
+        backup.rmdir()
+        raise
+    else:
+        shutil.rmtree(backup)
+
+
+def build(args, version, tools):
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(BACKEND / "src"))
+    target, env = args.target, build_environment()
+    py_version, py_source, webview_source = load_manifest(PACKAGING / "runtimes.json", target, args.cn)
+    node_source, member, node_hash = node_download(BACKEND / "src", target, args.cn)
+    windows = target == "windows-x64"
+    with tempfile.TemporaryDirectory(prefix="curio-build-") as tmp:
+        work = Path(tmp).resolve()
+        stage = work / "stage"
+        print("校验生产前端产物。", flush=True)
+        prepare_frontend(args.frontend_dist, version, stage, work, tools, env)
+        print(f"组装 Python {py_version} 与锁定依赖。", flush=True)
+        extract_python(cached_download(py_source, args.cache_dir), stage)
+        python = materialize_python(stage, target)
+        subprocess.run([python, "-I", "-B", "-c", PYTHON_MINIMUM, py_version], env=env, check=True)
+        install_wheels(tools["uv"], python, BACKEND, work, env, args.cn)
+        if windows:
+            copy_pywin32(stage / "python")
+        if target != "linux-x64":
+            install_wheels(tools["uv"], python, DESKTOP, work, env, args.cn, stage / "desktop-site",
+                           prune_desktop=target == "macos-arm64")
+        print("校验内置 Node，编译启动壳并整理应用文件。", flush=True)
+        node = stage / "runtime/node" / ("node.exe" if windows else "node")
+        install_node(cached_download(node_source, args.cache_dir), member, node_hash, node)
+        compile_launcher(stage, target, tools["go"], env)
+        copy_application(stage, python, target, env)
+        trim_runtime(stage, windows)
+        for path in (python, node, stage / "app/backend/src/main.py"):
+            regular(path)
+        meta = {
+            "schema_version": 1,
+            "version": version,
+            "target": target,
+            "built_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "python_version": py_version,
+            "node_sha256": node_hash,
+        }
+        write_metadata(stage, meta, args.formats[0])
+        if args.skip_smoke:
+            print("本地调试：跳过六项冒烟门禁。", flush=True)
+        else:
+            run_smoke(stage, meta, REPO, env)
+        webview = cached_download(webview_source, args.cache_dir) if "inno" in args.formats else None
+        args.out.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".curio-output-", dir=args.out) as output:
+            product_dir = Path(output)
+            produced = []
+            for fmt in args.formats:
+                print(f"封装 {fmt}。", flush=True)
+                write_metadata(stage, meta, fmt)
+                produced.append(make_package(fmt, stage, product_dir, work, version, tools, webview, env))
+            publish(args.out, product_dir, produced)
+    print(f"产物与 SHA256SUMS.txt：{args.out}", flush=True)
+
+
+def main(argv=None):
+    args = arguments(argv)
+    try:
+        version, tools = preflight(args)
+        build(args, version, tools)
+    except (BuildError, OSError, ValueError, KeyError, tarfile.TarError, zipfile.BadZipFile,
+            subprocess.SubprocessError) as exc:
+        print(f"组包失败：{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,208 @@
+"""Directed PK-21–25 and PK-30 checks; package smoke uses the native build command."""
+
+import contextlib
+import io
+import json
+import os
+import plistlib
+import sys
+import tarfile
+import tempfile
+import unittest
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+PACKAGING = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(PACKAGING), str(PACKAGING.parent / "app/backend/src")]
+
+from build import (
+    arguments,
+    desktop_build_constraints,
+    desktop_build_only,
+    materialize_python,
+    publish,
+    trim_runtime,
+    write_metadata,
+)
+from frontend_build import load_build
+from package_formats import mac_bundle
+from runtime_assets import (
+    BuildError,
+    Download,
+    HTTPSRedirects,
+    cached_download,
+    digest,
+    download_file,
+    extract_python,
+    load_manifest,
+    node_download,
+)
+
+
+class PackagingTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+
+    def file(self, path, data=b"content"):
+        result = self.root / path
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_bytes(data)
+        return result
+
+    def test_pinned_manifest_and_reviewed_node(self):
+        manifest = PACKAGING / "runtimes.json"
+        for target in ("linux-x64", "windows-x64", "macos-arm64"):
+            with self.subTest(target=target):
+                version, python, webview = load_manifest(manifest, target, True)
+                self.assertIn(version, python.filename)
+                self.assertNotEqual(python.urls[0], load_manifest(manifest, target, False)[1].urls[0])
+                self.assertEqual(len(python.checksum), 64)
+                self.assertIsNone(webview.checksum)
+                node, member, expected = node_download(PACKAGING.parent / "app/backend/src", target, False)
+                self.assertEqual(len(expected), 64)
+                self.assertNotEqual(node.checksum, expected)
+                self.assertTrue(member.endswith("/node.exe" if target == "windows-x64" else "/bin/node"))
+        doc = json.loads(manifest.read_bytes())
+        doc["python"]["linux-x64"]["cn_urls"] = ["http://mirror.example/python"]
+        bad = self.file("bad-manifest.json", json.dumps(doc).encode())
+        with self.assertRaises(BuildError):
+            load_manifest(bad, "linux-x64", False)
+
+    def test_verified_cache_reuse_and_mirror_fallback(self):
+        payload = self.file("trusted", b"trusted")
+        source = Download("archive.gz", ("https://mirror.example/a", "https://official.example/a"),
+                          digest(payload), 12)
+        cache = self.root / "cache"
+        self.file("cache/archive.gz", b"corrupt")
+
+        def fetch(url, dest, limit):
+            dest.write_bytes(b"bad digest" if "mirror" in url else payload.read_bytes())
+
+        with patch("runtime_assets.download_file", side_effect=fetch) as mocked:
+            self.assertEqual(cached_download(source, cache).read_bytes(), b"trusted")
+            self.assertEqual([call.args[0] for call in mocked.call_args_list], list(source.urls))
+            mocked.reset_mock()
+            self.assertEqual(cached_download(source, cache).read_bytes(), b"trusted")
+            mocked.assert_not_called()
+        with patch("runtime_assets.download_file", side_effect=OSError("no network")):
+            bare = self.root / "empty"
+            with self.assertRaises(BuildError):
+                cached_download(source, bare)
+            self.assertFalse(list(bare.iterdir()))
+
+    def test_download_rejects_downgrade_and_oversize(self):
+        handler = HTTPSRedirects()
+        req = urllib.request.Request("https://official.example/a")
+        with self.assertRaises(BuildError):
+            handler.redirect_request(req, None, 302, "", {}, "http://mirror.example/a")
+
+        class Response(io.BytesIO):
+            def geturl(self):
+                return "https://official.example/a"
+
+        with patch("urllib.request.build_opener") as client:
+            client.return_value.open.return_value = Response(b"1234")
+            with self.assertRaises(BuildError):
+                download_file(req.full_url, self.root / "staged", limit=3)
+
+    def test_archive_boundary(self):
+        for name, link in (("/python/out", ""), ("python/../out", ""), ("python/bad", "../../out")):
+            with self.subTest(name=name, link=link):
+                archive = self.root / "python.tar.gz"
+                with tarfile.open(archive, "w:gz") as file:
+                    member = tarfile.TarInfo(name)
+                    if link:
+                        member.type, member.linkname = tarfile.SYMTYPE, link
+                    file.addfile(member)
+                dest = self.root / "extracted"
+                dest.mkdir(exist_ok=True)
+                with self.assertRaises((BuildError, tarfile.TarError)):
+                    extract_python(archive, dest)
+                self.assertFalse((dest / "out").exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX Python alias and permissions")
+    def test_python_materialization_and_trim_preserve_runtime(self):
+        versioned = self.file("python/bin/python3.12")
+        versioned.with_name("python3").symlink_to(versioned.name)
+        python = materialize_python(self.root, "linux-x64")
+        self.assertFalse(python.is_symlink())
+        self.assertEqual(python.stat().st_nlink, 1)
+        self.assertEqual(python.stat().st_mode & 0o777, 0o755)
+        generated = self.file("python/bin/uvicorn", b"#!/build/host/python\n")
+        idle = self.file("python/lib/python3.12/idlelib/idle.py")
+        test = self.file("python/lib/python3.12/site-packages/numpy/_core/tests/test_case.py")
+        cert = self.file("python/lib/python3.12/site-packages/certifi/cacert.pem")
+        metadata = self.file("python/lib/python3.12/site-packages/uvicorn.dist-info/METADATA")
+        native = self.file("python/lib/libpython3.12.so.1.0")
+        trim_runtime(self.root, windows=False)
+        for path in (generated, idle, test):
+            self.assertFalse(path.exists(), path)
+        for path in (python, cert, metadata, native):
+            self.assertTrue(path.is_file(), path)
+
+    def test_frontend_receipt_and_macos_metadata(self):
+        html = self.file("dist/index.html", b"<!doctype html>")
+        js = self.file("dist/assets/main.js", b"void 0")
+        folder = html.parent
+        mapping = {"index.html": digest(html), "assets/main.js": digest(js)}
+        metadata = {"version": "1.2.3", "mock": False, "assets": mapping}
+        receipt = self.file("dist/curio-build.json", json.dumps(metadata).encode())
+        self.assertEqual(load_build(folder, "1.2.3")[1]["assets/main.js"], b"void 0")
+        for changes in ({"version": "0.0.1"}, {"mock": True}, {"assets": mapping | {"assets/main.js": "f" * 64}}):
+            receipt.write_text(json.dumps(metadata | changes))
+            with self.assertRaises(ValueError):
+                load_build(folder, "1.2.3")
+        receipt.unlink()
+        with self.assertRaises(OSError):
+            load_build(folder, "1.2.3")
+
+        self.file("stage/Curio")
+        self.file("stage/assets/Curio.icns")
+        stage = self.root / "stage"
+        write_metadata(stage, {"version": "1.2.3"}, "dmg")
+        app = self.root / "Curio.app"
+        resources, launcher = mac_bundle(stage, app, "1.2.3")
+        self.assertEqual(launcher, app / "Contents/MacOS/Curio")
+        self.assertEqual(json.loads((resources / "curio-package.json").read_bytes())["format"], "dmg")
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleIdentifier"], "org.curiotree.desktop")
+        self.assertEqual(info["LSMinimumSystemVersion"], "14.0")
+        self.assertEqual(set(info["NSAppTransportSecurity"]["NSExceptionDomains"]),
+                         {"localhost", "curio-dev.localhost"})
+
+    def test_desktop_build_only_closure(self):
+        lockfile = PACKAGING.parent / "app/desktop/uv.lock"
+        excluded = desktop_build_only(lockfile)
+        self.assertTrue({"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "macholib"} <= set(excluded))
+        self.assertNotIn("pywebview", excluded)
+        self.assertNotIn("pyobjc-framework-webkit", excluded)
+        constraints = desktop_build_constraints(lockfile, self.root).read_text()
+        self.assertRegex(constraints, r"^setuptools==[0-9.]+ --hash=sha256:[0-9a-f]{64}")
+
+    def test_parameter_and_checksum_contract(self):
+        with patch("build.host_target", return_value="linux-x64"), contextlib.redirect_stderr(io.StringIO()):
+            for args in (["--target", "windows-x64"], ["--formats", "dmg"], ["--formats", "deb,deb"]):
+                with self.assertRaises(SystemExit) as raised:
+                    arguments(args)
+                self.assertEqual(raised.exception.code, 2)
+            self.assertEqual(arguments(["--formats", "tar-gz"]).formats, ("tar-gz",))
+            with patch.dict(os.environ, {"CI": "true"}), self.assertRaises(SystemExit):
+                arguments(["--skip-smoke"])
+        product = self.file("staged/Curio.tar.gz")
+        expected = digest(product)
+        out = self.root / "out"
+        out.mkdir()
+        publish(out, product.parent, [product])
+        self.assertEqual((out / "SHA256SUMS.txt").read_bytes(), f"{expected}  Curio.tar.gz\n".encode())
+        self.assertEqual(digest(out / product.name), expected)
+
+        replacement = self.file("staged/Curio.tar.gz", b"updated")
+        conflict = self.file("staged/conflict.tar.gz")
+        (out / conflict.name).mkdir()
+        with self.assertRaises(BuildError):
+            publish(out, replacement.parent, [replacement, conflict])
+        self.assertEqual((out / "SHA256SUMS.txt").read_bytes(), f"{expected}  Curio.tar.gz\n".encode())
+        self.assertEqual(digest(out / product.name), expected)

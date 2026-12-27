@@ -26,6 +26,8 @@ Linux 和 WSL2 x86_64 的[验收与签发](../../scripts/harness/验收服务.md
 
 [M2 启动壳](../../packaging/launcher/) 以前台子进程托管 `src/main.py`，使用单独的启动壳锁，并复用 Python 服务锁及 `runtime.json` / `stop.json`。壳内停服、`Curio --stop` 和设置页停服使用同一代次协议。`--managed-generation` 与 `--attach-generation` 只供安装包内部调用；后者只打开指定代次的既有服务。源码脚本仍按原来的方式启动和停服。
 
+[M3 统一组包](../../packaging/README.md) 从 `uv.lock` 按哈希安装生产依赖，使用 [frontend_build.py](src/frontend_build.py) 共享生产前端校验，并在仓库外验证真实启动、前端交付、单实例及停服。
+
 ### 维护终端准备
 
 启动脚本只在运行期间设置工具路径。手动执行下文的 `uv`、`pnpm` 命令前，先在已完成配置的仓库根目录打开终端。若使用仓库内的工具，在当前终端执行对应命令，再进入所需子目录。

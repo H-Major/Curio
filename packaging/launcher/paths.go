@@ -152,7 +152,7 @@ func controlDir(data string, create bool) (string, error) {
 	}
 	for _, dir := range []string{data, run} {
 		if create {
-			if err := os.MkdirAll(dir, 0700); err != nil {
+			if err := makePrivateDir(dir); err != nil {
 				return "", errData
 			}
 		}
