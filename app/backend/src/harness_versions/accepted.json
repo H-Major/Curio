@@ -89,6 +89,23 @@
           "max_version": "2.6.3"
         }
       }
+    },
+    {
+      "harness_id": "opencode",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
+      "arch": "x86_64",
+      "layout": "github_cli",
+      "driver_abi": 1,
+      "sandbox_abi": 2,
+      "components": {
+        "opencode": {
+          "min_version": "2.6.7",
+          "max_version": "2.6.7"
+        }
+      }
     }
   ],
   "combinations": [
@@ -481,6 +498,24 @@
       ],
       "driver_abi": 1,
       "sandbox_abi": 1
+    },
+    {
+      "v": 1,
+      "harness_id": "opencode",
+      "machine": "wsl2",
+      "arch": "x86_64",
+      "layout": "github_cli",
+      "cli_version": "2.6.7",
+      "components": [
+        {
+          "role": "cli",
+          "name": "opencode",
+          "version": "2.6.7",
+          "sha256": "e92f7128630d206bd32ae5a8e9adfed106b1c97082ffdc591e742ae6a396d34f"
+        }
+      ],
+      "driver_abi": 1,
+      "sandbox_abi": 2
     }
   ]
 }
