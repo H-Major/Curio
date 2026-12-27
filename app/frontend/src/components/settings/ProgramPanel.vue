@@ -21,7 +21,7 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
 const { harnessId: id } = defineProps<{ harnessId: string }>();
-const emit = defineEmits<{ changed: []; ready: [value: boolean]; security: [] }>();
+const emit = defineEmits<{ changed: []; ready: [value: boolean] }>();
 const auth = useAuthStore();
 const allowed = computed(
   () =>
@@ -165,7 +165,7 @@ const checking = computed(() => versions.value?.automatic === 'checking');
 const failed = computed(() => versions.value?.automatic && !checking.value);
 const repair = computed(() => {
   const state = versions.value;
-  if (!state?.repair || state.readiness === 'sandbox_off' || state.readiness === 'unavailable')
+  if (!state?.repair || state.readiness === 'unavailable')
     return undefined;
   if (details.value || state.readiness !== 'ready' || revoked.value || host.value?.error)
     return state.repair;
@@ -179,9 +179,8 @@ watch(installed, (complete) => {
 const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
   not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
-  sandbox_off: '请先去「设置 → 安全」开启沙箱，才能启用程序。',
   unqualified: '当前版本与运行环境尚未确认兼容，请更新程序或换用推荐版本。',
-  unavailable: '当前系统缺少可用的沙箱环境，请在运行 Curio 的电脑上检查「安全」设置。',
+  unavailable: '当前系统暂时无法运行此程序，请检查本机程序和运行环境。',
   ready: '',
 };
 const problem = computed(() => {
@@ -287,16 +286,16 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   let effect: string;
   if (action === 'uninstall') {
     effect =
-      '会删除由 Curio 安装的程序和可回退的旧版本，所有用户将无法继续使用此 Harness。每个人的连接、历史对话和自行安装的程序都会保留。';
+      '会删除由 Curio 安装的程序和可回退的旧版本，工作台和体验区将暂停使用此 Harness。你的连接、历史对话和自行安装的程序都会保留。';
   } else if (action === 'install') {
     const fallback = versions.value?.fallback_count ? '如主版本不可用，会自动改用备选版本。' : '';
     effect =
-      '将在运行 Curio 的电脑上安装程序，供所有用户使用。' +
+      '将在运行 Curio 的电脑上安装程序。' +
       download +
       (state.reversible ? '安装后支持回退到上一版本。' : fallback);
   } else {
     const rollback = state.reversible ? '之后可以回退到上一版本。' : '切换后无法回退。';
-    effect = '此次操作对所有用户生效。' + download + rollback;
+    effect = '此次操作会同时影响工作台和体验区。' + download + rollback;
   }
   ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
 }
@@ -325,7 +324,7 @@ function useRecommended(state: VersionAction) {
     '换用推荐版',
     names(state.versions),
     download +
-      '检测通过后为所有用户切换到 Curio 管理的版本。保留自行安装的程序和个人连接。失败时保留原配置。',
+      '检测通过后切换到 Curio 管理的版本。保留自行安装的程序和个人连接。失败时保留原配置。',
     () => api!.apply('versions/update', { action_id: state.action_id }),
     true,
   );
@@ -349,7 +348,7 @@ function discover() {
   );
 }
 const confirmExisting =
-  '请确认程序来源可信。Curio 将在隔离环境中检测兼容性，通过后供所有用户共用。只复制程序，每个人使用自己的连接。';
+  '请确认程序来源可信。Curio 将在本机运行程序副本以检查兼容性，保留原有程序和连接。';
 function checkAgain() {
   const saved = recheck.value;
   if (saved && api)
@@ -362,7 +361,7 @@ function detachBoth() {
   ask(
     '同时解除两项关联',
     'Codex 程序和 Codex 连接组件',
-    '解除关联后，所有用户都将暂停使用 Codex，电脑上的原文件不会被删除。',
+    '解除关联后，工作台和体验区将暂停使用 Codex，电脑上的原文件不会被删除。',
     () => api!.select({ codex_path: '', acp_adapter_path: '' }),
     true,
   );
@@ -373,7 +372,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
   ask(
     clear ? '解除关联' : existingProgramLabel,
     clear ? host.value![field] : path,
-    clear ? '解除关联后，所有用户都将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting,
+    clear ? '解除关联后，工作台和体验区将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting,
     () => api!.select(body),
     true,
   );
@@ -418,17 +417,6 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       <Button v-if="recheck && !checking && !failed" size="sm" :disabled="disabled" @click="checkAgain">
         <RefreshCw :size="14" />重新检测并使用
       </Button>
-      <Button
-        v-else-if="
-          ['sandbox_off', 'unavailable'].includes(versions.readiness) &&
-          auth.view?.state === 'authenticated' &&
-          auth.view.permissions.includes('policy.manage')
-        "
-        size="sm"
-        variant="outline"
-        @click="emit('security')"
-        >前往安全设置</Button
-      >
       <template
         v-else-if="
           !checking && !failed && !repair && !details && (versions.readiness === 'unqualified' || revoked || host?.error)

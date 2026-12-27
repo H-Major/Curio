@@ -19,7 +19,7 @@ def sample(version, digest="f"):
     )
 
 
-def test_repository_projects_verified_points_without_crossing_layouts(monkeypatch):
+def test_repository_projects_verified_points_without_crossing_layouts(monkeypatch, legacy_program_evidence):
     from isolation import process
 
     records = repository.decode(repository.PATH.read_bytes())

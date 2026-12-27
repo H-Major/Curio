@@ -83,11 +83,7 @@ def test_shared_link(site):
 
     assert ok(admin())["state"] == "off"
     assert toggle(True)["state"] == "ready"
-    denied(
-        admin("/admin/policy", "PATCH", {"sandbox_mode": "off"}),
-        409,
-        "DEMO_ACCESS_OPEN",
-    )
+    assert "sandbox_mode" not in ok(admin())
     key = link(admin)
     a, b = browser(app, "public"), browser(app, "public")
     a.portal = b.portal = app.state.portal
@@ -100,7 +96,7 @@ def test_shared_link(site):
     assert one["user"] == two["user"] and one["session"]["id"] != two["session"]["id"]
     assert one["user"]["role"] == "demo" and not one["user"]["email"]
     assert not one["user_access_enabled"]
-    assert len(ok(admin("/admin/users"))["items"]) == 1
+    assert admin("/admin/users").status_code == 404
     for m, p in (
         ("GET", "/admin/demo"),
         ("PATCH", "/admin/demo"),
@@ -127,7 +123,11 @@ def test_shared_link(site):
     assert ok(call(a, one, "GET", "/settings", **headers))["approval_mode"] == "manual"
     assert ok(call(b, two, "GET", "/settings", **headers))["approval_mode"] == "auto"
     for value in (True, False):
-        ok(admin("/admin/policy", "PATCH", {"user_access_enabled": value}))
+        denied(
+            admin("/admin/policy", "PATCH", {"user_access_enabled": value}),
+            404,
+            "NOT_FOUND",
+        )
         assert bootstrap(b)["user"] == two["user"]
     previous = prepare(b, key)
     toggle(False)
@@ -220,6 +220,7 @@ def test_restart_keeps_link_workspace_and_selection(tmp_path, monkeypatch):
                 source = gateway.connections.directory(gateway.demo.vault.owner_id)
                 source.notify("fake")
 
+            assert visitor.portal is not None
             visitor.portal.call(notify)
             socket.send_json({"type": "subscribe", "branch_ids": []})
             assert socket.receive_json()["type"] == "capabilities.changed"
@@ -263,7 +264,7 @@ def test_model_grant_and_revocation(site, monkeypatch, h):
     monkeypatch.setattr(gateway.programs, "get", drive.programs.get)
     monkeypatch.setattr(gateway.driver, "supports", drive.supports)
     library = ok(admin("/projects"))["library_id"]
-    owner = ok(admin("/admin/users"))["items"][0]["id"]
+    owner = ok(admin("/auth/session"))["user"]["id"]
     store = Vault(gateway.auth.store.root, owner)
     state = store.list(h)
     if not state.enabled:
@@ -397,6 +398,7 @@ def test_model_grant_and_revocation(site, monkeypatch, h):
     async def wait():
         await asyncio.wait_for(started.wait(), 3)
 
+    assert c.portal is not None
     c.portal.call(wait)
     run = "/runs/" + result["run_id"]
     assert ok(send("GET", run))["can_cancel"]

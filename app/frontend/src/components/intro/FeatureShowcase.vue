@@ -29,7 +29,7 @@ import {
   SquareTerminal,
   Terminal,
   Upload,
-  UserRound,
+  MessageSquareText,
   Users,
   X,
 } from 'lucide-vue-next';
@@ -39,14 +39,7 @@ import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
 export type IntroFeature =
-  | 'directory'
-  | 'files'
-  | 'terminal'
-  | 'git'
-  | 'materials'
-  | 'voice'
-  | 'panorama'
-  | 'tabs';
+  'directory' | 'files' | 'terminal' | 'git' | 'materials' | 'voice' | 'panorama' | 'tabs';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const sampleDirectories = [
@@ -746,7 +739,8 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="eyebrow"><Upload :size="15" aria-hidden="true" />上传文件 / 资料</p>
         <h3 id="feature-materials-title" class="feature-title">上传一次，追问时接着用</h3>
         <p class="feature-description">
-          拖入文档或粘贴截图，随问题一起发送。在<span class="whitespace-nowrap">「资料」</span>里找到附件和回答生成的文件，加上星标，下一问就会优先参考。
+          拖入文档或粘贴截图，随问题一起发送。在<span class="whitespace-nowrap">「资料」</span
+          >里找到附件和回答生成的文件，加上星标，下一问就会优先参考。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'materials')">
           在预览中查看会话资料
@@ -756,46 +750,47 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       <MaterialsShowcase class="showcase-panel" />
     </article>
 
-    <!-- 9. 多用户模式 -->
-    <article id="feature-users" class="showcase-row wide" aria-labelledby="feature-users-title">
+    <!-- 9. 体验模式 -->
+    <article id="feature-demo" class="showcase-row wide" aria-labelledby="feature-demo-title">
       <div class="showcase-copy">
-        <p class="eyebrow"><Users :size="15" aria-hidden="true" />用户管理</p>
-        <h3 id="feature-users-title" class="feature-title">多用户模式</h3>
+        <p class="eyebrow"><Users :size="15" aria-hidden="true" />体验模式</p>
+        <h3 id="feature-demo-title" class="feature-title">给熟人分享体验链接</h3>
         <p class="feature-description">
-          管理员生成邀请码，普通用户凭码注册。每个人都有独立的工作区、对话和模型连接。
+          选好愿意分享的模型，把链接发给完全可信的熟人。大家在同一个体验区继续对话，随时可以关闭分享。
         </p>
       </div>
-      <div data-scene class="showcase-panel users-stage p-4 text-sm sm:p-6" aria-hidden="true">
+      <div data-scene class="showcase-panel demo-stage p-4 text-sm sm:p-6" aria-hidden="true">
         <div class="mb-4 flex items-center justify-between gap-2">
-          <span class="flex items-center gap-2 font-semibold"><Users :size="17" />用户管理</span>
+          <span class="flex items-center gap-2 font-semibold"><Users :size="17" />体验模式</span>
           <span
             class="flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-medium text-[var(--accent-primary-foreground)]"
           >
-            <Plus :size="14" />生成邀请码
+            <Copy :size="14" />复制体验链接
           </span>
         </div>
         <ul class="divide-y divide-[var(--border-default)] rounded-xl bg-[var(--bg-surface)] px-3">
           <li
-            v-for="(user, index) in [
-              { name: '林悦', role: '管理员', icon: ShieldCheck },
-              { name: '陈晓', role: '普通用户', icon: UserRound },
-              { name: '周宁', role: '普通用户', icon: UserRound },
+            v-for="(item, index) in [
+              {
+                title: '共享工作区',
+                detail: '体验者共享对话、草稿和附件',
+                icon: MessageSquareText,
+              },
+              { title: '可用模型', detail: '由你勾选，使用你的额度', icon: Check },
+              { title: '分享管理', detail: '可重新生成链接或关闭体验', icon: ShieldCheck },
             ]"
-            :key="user.name"
+            :key="item.title"
             :style="{ '--step': index }"
             class="flex items-center gap-3 py-3"
           >
             <span
               class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
             >
-              <component :is="user.icon" :size="17" />
+              <component :is="item.icon" :size="17" />
             </span>
             <span>
-              {{ user.name }}
-              <span class="block text-xs text-[var(--text-secondary)]">{{ user.role }}</span>
-            </span>
-            <span class="ml-auto flex items-center gap-1.5 text-xs text-[var(--status-success)]">
-              <span class="size-1.5 rounded-full bg-current" />已启用
+              {{ item.title }}
+              <span class="block text-xs text-[var(--text-secondary)]">{{ item.detail }}</span>
             </span>
           </li>
         </ul>

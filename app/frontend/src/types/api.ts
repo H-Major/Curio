@@ -29,7 +29,6 @@ export type ApiErrorCode =
   | 'SESSION_INVALID'
   | 'LOGIN_FAILED'
   | 'REAUTH_REQUIRED'
-  | 'USER_ACCESS_CLOSED'
   | 'CSRF_INVALID'
   | 'REFRESH_RACE'
   | 'STATE_CONFLICT'
@@ -57,18 +56,13 @@ export type ApiErrorCode =
   | 'PROGRAM_UNQUALIFIED'
   | 'VERSION_DATA'
   | 'VERSION_STORAGE'
-  | 'REGISTRATION_FAILED'
-  | 'RECOVERY_FAILED'
   | 'SETUP_FAILED'
   | 'RATE_LIMITED'
   | 'STORAGE_LIMIT'
   | 'PAYLOAD_TOO_LARGE'
   | 'SERVICE_UNAVAILABLE'
-  | 'SANDBOX_REQUIRED'
   | 'DEMO_UNAVAILABLE'
   | 'DEMO_SWITCH_REQUIRED'
-  | 'DEMO_ACCESS_OPEN'
-  | 'USER_ACCESS_OPEN'
   | 'LIBRARY_CHANGED'
   | 'PUBLIC_DOMAINS_CHANGED'
   | 'PUBLIC_DOMAINS_SAVE_FAILED'
@@ -138,7 +132,6 @@ export type ApiErrorCode =
   | 'OPENCODE_PLATFORM'
   | 'OPENCODE_ISOLATION'
   | 'SANDBOX_CHECK_FAILED'
-  | 'SANDBOX_SAVE_FAILED'
   | 'OPENCODE_ENDPOINT'
   | 'OPENCODE_CHANGED'
   | 'OPENCODE_CONNECT'
@@ -1044,7 +1037,7 @@ export interface ModelCapability {
   default_effort?: string | null;
   catalog_status?: 'listed' | 'unconfirmed' | 'observed';
   tool_evidence?: Record<'read' | 'search' | 'read_search', ModelEvidence>;
-  sandbox_execution_available?: boolean;
+  execution_available?: boolean;
   delegation_available?: boolean;
   native?: boolean;
   supports_summary?: boolean;

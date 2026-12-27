@@ -31,7 +31,6 @@ export function mockAdminDemo(
     link_issued: !!demo.key,
     state: demo.enabled ? 'ready' : 'off',
     enabled: demo.enabled,
-    sandbox_mode: policy.sandbox_mode,
     harnesses: [
       {
         harness_id: seed.harness_id,
@@ -71,13 +70,9 @@ export function mockAdminDemo(
   if (headers.get('If-Match') !== JSON.stringify(String(policy.revision)))
     return reject('REVISION_CONFLICT', 409);
   if (route === '/admin/demo' && method === 'PATCH') {
-    if (body.enabled && policy.sandbox_mode !== 'auto') return reject('SANDBOX_REQUIRED', 409);
     demo.enabled = !!body.enabled;
     if (!demo.enabled) demo.epoch++;
-    else {
-      demo.key ||= 'mock-' + crypto.randomUUID();
-      policy.ever_multi_user = true;
-    }
+    else demo.key ||= 'mock-' + crypto.randomUUID();
     policy.demo_enabled = demo.enabled;
   } else if (route === '/admin/demo/rotate') {
     demo.key = 'mock-' + crypto.randomUUID();
@@ -108,7 +103,7 @@ export function mockVisitor() {
   let logged = false;
   const id = crypto.randomUUID();
   const later = (ms: number) => new Date(Date.now() + ms).toISOString();
-  const base = { entry: 'public' as const, csrf_token: id, user_access_enabled: false };
+  const base = { entry: 'public', csrf_token: id, user_access_enabled: false } as const;
   const session: Authenticated = {
     ...base,
     state: 'authenticated',

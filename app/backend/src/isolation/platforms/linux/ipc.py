@@ -23,6 +23,9 @@ NAMESPACE = ""
 
 def peer(writer):
     sock = writer.get_extra_info("socket")
+    if sys.platform == "darwin":
+        # Darwin SOL_LOCAL / LOCAL_PEERPID. No abstract Unix sockets or SO_PEERCRED.
+        return (sock.getsockopt(0, 2), None, None)
     return struct.unpack(
         "3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
     )

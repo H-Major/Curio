@@ -15,6 +15,8 @@ from uuid import uuid4
 VERSION = "22.22.2"
 LINUX_X64 = "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
 WINDOWS_X64 = "ae1a50511be58e987483fdbc12125407443926d2d394669ade2352776e920dd3"
+DARWIN_ARM64 = "5c899797c4eb8f1db5563eea56538342ddb3e9276ee1b04a5a1f0f1023d2b011"
+DARWIN_X64 = "c2e43022d8903698377cc7ae8bb71db2d227990d089cad2237f60a0f60756ff8"
 ARCHIVES = {
     "linux-x64": "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
     "linux-arm64": "b2f3a96f31486bfc365192ad65ced14833ad2a3c2e1bcefec4846902f264fa28",
@@ -146,6 +148,11 @@ def ensure(*, cn=False):
                     raise OSError("Node entry missing")
                 with binary_stream as stream:
                     expected = _member_digest(stream)
+                pin = {"darwin-arm64": DARWIN_ARM64, "darwin-x64": DARWIN_X64}.get(
+                    target
+                )
+                if pin and expected != pin:
+                    raise OSError("unexpected Node executable")
                 if (
                     binary.is_file()
                     and os.access(binary, os.X_OK)

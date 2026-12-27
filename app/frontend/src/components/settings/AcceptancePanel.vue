@@ -405,7 +405,7 @@ function readJob(id: string) {
     </div>
     <template v-if="qualification && parts.length">
       <p class="meta">
-        分别检查组件更新，留空优先使用当前或本机版本。联合验收会在隔离环境中测试整套组合，只在缺少组件时询问是否下载。
+        分别检查组件更新，留空优先使用当前或本机版本。联合验收会在本机临时目录中测试整套组合，只在缺少组件时询问是否下载。
       </p>
       <VersionCheck
         v-for="part in parts"
@@ -422,7 +422,7 @@ function readJob(id: string) {
       按队列顺序逐项验收。等待确认时其他程序可以继续。每项通过后即可单独发布，也可勾选多份报告一起操作。
     </p>
     <p v-else class="meta">
-      检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在隔离环境中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动切换程序。
+      检测新版会查询官方版本号。兼容区间内默认通过，重新验收会在本机临时目录中测试本机程序副本。仅在本机缺少目标版本时询问是否下载。验收不使用个人账号，也不会自动切换程序。
     </p>
     <p v-if="queue.repositorySync" class="meta">
       此开发实例会将新通过的版本、组件及文件指纹自动推送到 Git 主分支。程序和报告留在本机。
@@ -634,27 +634,27 @@ function readJob(id: string) {
       </div>
       <p v-if="recentJobs.length" class="meta">最近验收</p>
       <Button
-        v-for="record in recentJobs"
-        :key="record.id"
+        v-for="pastJob in recentJobs"
+        :key="pastJob.id"
         size="xs"
         variant="ghost"
         :disabled="busy || running"
-        @click="readJob(record.id)"
+        @click="readJob(pastJob.id)"
       >
-        {{ date(record.created_at) }} ·
-        {{ text(record.items.find((i) => i.harness_id === harnessId)?.stage || record.state) }}
+        {{ date(pastJob.created_at) }} ·
+        {{ text(pastJob.items.find((i) => i.harness_id === harnessId)?.stage || pastJob.state) }}
       </Button>
       <p v-if="publications.length" class="meta">最近发布 · 点击查询进度</p>
       <Button
-        v-for="record in publications"
-        :key="record.id"
+        v-for="pastPublication in publications"
+        :key="pastPublication.id"
         size="xs"
         variant="ghost"
         :disabled="busy || publishing"
-        @click="readPublication(record.id)"
+        @click="readPublication(pastPublication.id)"
       >
-        {{ text(record.action) }} · {{ publicationStatus(record) }}
-        {{ record.revision ? '#' + record.revision : '' }}
+        {{ text(pastPublication.action) }} · {{ publicationStatus(pastPublication) }}
+        {{ pastPublication.revision ? '#' + pastPublication.revision : '' }}
       </Button>
     </details>
     <dialog

@@ -89,12 +89,10 @@ def _blocked(value: str) -> bool:
     return False
 
 
-def new_password(
-    email_key: str, password: str, confirm: str, *, registration: bool = False
-) -> str:
+def new_password(email_key: str, password: str, confirm: str) -> str:
     value = unicodedata.normalize("NFC", password)
     require(
-        (8 if registration else 15) <= len(value) <= 128
+        15 <= len(value) <= 128
         and value == unicodedata.normalize("NFC", confirm)
         and not re.search(r"[\ud800-\udfff]", value)
         and value.casefold() != email_key
@@ -228,9 +226,6 @@ class Limiter:
         for window in checked:
             window.times.append(now)
             window.expires = now + 60
-
-    def issue(self, admin_id: str, kind: Literal["invite", "recovery"]):
-        self._take(kind, admin_id, 30, 3600)
 
     def request(
         self, user_id: str, kind: Literal["read", "write", "control", "ws", "stream"]

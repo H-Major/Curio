@@ -1,4 +1,4 @@
-"""MU-07. Two local dsh users, one reviewed installation, synthetic upstream."""
+"""MU-07. Two personal dsh sites, one reviewed executable, synthetic upstream."""
 
 import asyncio
 import hashlib
@@ -11,7 +11,7 @@ import httpx
 import pytest
 from check_account_dsh import PAGE, ask, done, enable, revision
 from check_isolated_dsh import Synthetic, sse
-from leased_client import accounts
+from leased_client import isolated_owners
 
 from isolation import egress
 from isolation.dsh import account
@@ -161,7 +161,7 @@ async def setup(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     passwords = (secrets.token_urlsafe(30), secrets.token_urlsafe(30))
-    async with accounts(tmp_path, member_passwords=passwords) as actors:
+    async with isolated_owners(tmp_path, monkeypatch, passwords) as actors:
         yield *actors, passwords
 
 
@@ -192,6 +192,7 @@ async def test_two_independent_subscriptions_and_loopback_callbacks(
 
         monkeypatch.setattr(egress, "exchange", upstream)
         await enable(admin)
+        await enable(b)
         left, right = await asyncio.gather(
             pending(a, x, passwords[0]), pending(b, y, passwords[1])
         )
@@ -207,7 +208,7 @@ async def test_two_independent_subscriptions_and_loopback_callbacks(
             assert (
                 site.used.count(account.EXCHANGE) == site.used.count(account.INIT) == 1
             )
-        for path in (tmp_path / "state" / "users").rglob("*"):
+        for path in tmp_path.glob("**/state/users/**/*"):
             if path.is_file():
                 blob = path.read_bytes()
                 assert not any(
@@ -219,7 +220,8 @@ async def test_two_independent_subscriptions_and_loopback_callbacks(
 
 async def exercise(admin, a, b, x, y, item_a, item_b, combo_a, combo_b):
     assert item_a["id"] != item_b["id"] and combo_a != combo_b
-    assert not (await admin.get(PAGE))["connections"]
+    assert item_a["id"] not in json.dumps(await b.get(PAGE))
+    assert item_b["id"] not in json.dumps(await admin.get(PAGE))
     ra, rb = await asyncio.gather(
         ask(a, combo_a, "PROMPT-" + x.marker), ask(b, combo_b, "PROMPT-" + y.marker)
     )
@@ -273,16 +275,19 @@ async def test_custom_shared_destination_keyed_and_anonymous(
     monkeypatch.setattr("identity.policy.resolve_public", resolve)
     async with setup(tmp_path, monkeypatch) as (admin, a, b, passwords):
         route = "/admin/endpoints"
-        result = await admin.request(
-            "POST",
-            route,
-            {"harness_id": "dsh", "base_url": CUSTOM},
-            headers=revision(await admin.get(route)),
-            status=201,
-        )
-        (endpoint,) = result["items"]
-        target = endpoint["id"]
+        targets = {}
+        for owner in (admin, b):
+            result = await owner.request(
+                "POST",
+                route,
+                {"harness_id": "dsh", "base_url": CUSTOM},
+                headers=revision(await owner.get(route)),
+                status=201,
+            )
+            (endpoint,) = result["items"]
+            targets[owner.id] = endpoint["id"]
         await enable(admin)
+        await enable(b)
         x, y = Subscriber("a", "0"), Subscriber("b", "0")
         sites = {a.id: x, b.id: y}
         anthropic = protocol == "anthropic_messages"
@@ -293,7 +298,7 @@ async def test_custom_shared_destination_keyed_and_anonymous(
             ctx.authorize()
             site = sites[ctx.owner]
             assert service.upstream == CUSTOM and method == "POST"
-            assert ctx.profile.endpoint_id == target
+            assert ctx.profile.endpoint_id == targets[ctx.owner]
             assert ctx.profile.protocol == protocol
             assert msg.path in (
                 ("/v1/messages", "/v1/messages?beta=true")
@@ -325,10 +330,13 @@ async def test_custom_shared_destination_keyed_and_anonymous(
 
         monkeypatch.setattr(egress, "exchange", upstream)
         (item_a, combo_a), (item_b, combo_b) = await asyncio.gather(
-            custom(a, passwords[0], x, target, protocol, True),
-            custom(b, passwords[1], y, target, protocol, False),
+            custom(a, passwords[0], x, targets[a.id], protocol, True),
+            custom(b, passwords[1], y, targets[b.id], protocol, False),
         )
         await exercise(admin, a, b, x, y, item_a, item_b, combo_a, combo_b)
-        for path in (tmp_path / "state" / "users").rglob("*"):
+        for path in tmp_path.glob("**/state/users/**/*"):
             if path.is_file():
                 assert x.secret.encode() not in path.read_bytes()
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

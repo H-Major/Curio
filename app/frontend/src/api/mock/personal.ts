@@ -51,7 +51,6 @@ interface Request {
   time: number;
   session: string;
   enabled: boolean;
-  recent: boolean;
   local: boolean;
   host: boolean;
   endpoints: Endpoint[];
@@ -89,7 +88,6 @@ export class MockConnections {
       time,
       session,
       enabled,
-      recent,
       local,
       host,
       endpoints,
@@ -202,7 +200,6 @@ export class MockConnections {
         read_search: payload.search && payload.read,
       });
     }
-    if (!recent && !(flow === 'provider' && method === 'PATCH')) return fault('REAUTH_REQUIRED');
     if (remove || (group === 'connections' && id)) {
       if (!target) return absent();
       if (!match(target)) return conflict();

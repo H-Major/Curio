@@ -2,18 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IdentityClient, type IdentityFetch } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
-import type { PolicyChange } from '@/types/auth';
 
 const minute = 60000;
-const day = 1440 * minute;
 const adminEmail = 'm@example.invalid';
-const userEmail = 'a@example.invalid';
 function pair(value = crypto.randomUUID()) {
   return { password: value, password_confirm: value };
 }
 const pwd = pair();
 const adminLogin = { email: adminEmail, password: pwd.password, remember: true };
-const userLogin = { ...adminLogin, email: userEmail };
 
 function deferred<T>() {
   let resolve!: (result: T) => void;
@@ -47,19 +43,6 @@ async function instance() {
   expect((await client.check()).setup_required).toBe(false);
   const actor = await client.login(adminLogin);
   return { server, browser, client, send, actor, advance, anon };
-}
-
-async function invited() {
-  const scope = await instance();
-  const admin = scope.client.admin;
-  const policy = await admin.updatePolicy(1, { user_access_enabled: true });
-  const invitation = await admin.invite();
-  const user = new IdentityClient(scope.server.browser());
-  await user.check();
-  await user.register({ email: userEmail, invite_code: invitation.code, ...pwd });
-  const login = await user.login(userLogin);
-  const target = (await admin.users()).items.find((row) => row.id === login.user.id)!;
-  return { ...scope, admin, policy, invitation, user, login, target };
 }
 
 afterEach(() => {
@@ -101,9 +84,11 @@ describe('identity request contract', () => {
     }
   });
 
-  it('keeps activation per user and never overrides a system disable', async () => {
-    const { client, admin, user, policy } = await invited();
-    const initial = await user.personalPage('opencode');
+  it('keeps personal activation distinct from global enablement and honors explicit opt-outs', async () => {
+    const { client } = await instance();
+    const admin = client.admin;
+    const policy = await admin.policy();
+    const initial = await client.personalPage('opencode');
     expect(initial).toEqual({
       harness_id: 'opencode',
       enabled: false,
@@ -118,49 +103,41 @@ describe('identity request contract', () => {
       providers: {},
       login: null,
     });
-    await expect(user.setPersonalEnabled('opencode', 1, true)).rejects.toMatchObject({
+    await expect(client.setPersonalEnabled('opencode', 1, true)).rejects.toMatchObject({
       status: 403,
     });
     const enabled = await admin.setHarness('opencode', policy.revision, true);
-    expect(await user.setPersonalEnabled('opencode', 1, true)).toMatchObject({
-      enabled: true,
-      revision: 2,
-    });
-    await expect(user.setPersonalEnabled('opencode', 1, false)).rejects.toMatchObject({
-      status: 409,
-    });
     expect(await client.personalPage('opencode')).toMatchObject({
       enabled: true,
       revision: 2,
       global_enabled: true,
       reason: null,
     });
+    await expect(client.setPersonalEnabled('opencode', 1, false)).rejects.toMatchObject({
+      status: 409,
+    });
     const off = await admin.setHarness('opencode', enabled.revision, false);
-    for (const actor of [client, user]) {
-      expect(await actor.personalPage('opencode')).toMatchObject({
-        enabled: true,
-        revision: 2,
-        global_enabled: false,
-      });
-    }
-    await expect(user.setPersonalEnabled('opencode', 2, true)).rejects.toMatchObject({
+    expect(await client.personalPage('opencode')).toMatchObject({
+      enabled: true,
+      revision: 2,
+      global_enabled: false,
+    });
+    await expect(client.setPersonalEnabled('opencode', 2, true)).rejects.toMatchObject({
       status: 403,
     });
     await client.setPersonalEnabled('opencode', 2, false);
-    await user.setPersonalEnabled('opencode', 2, false);
     const on = await admin.setHarness('opencode', off.revision, true);
     expect(await client.personalPage('opencode')).toMatchObject({ enabled: true, revision: 4 });
-    expect(await user.personalPage('opencode')).toMatchObject({ enabled: false, revision: 3 });
     await client.setPersonalEnabled('opencode', 4, false);
     await admin.setHarness('opencode', on.revision, true);
     expect(await client.personalPage('opencode')).toMatchObject({ enabled: false, revision: 5 });
-    await expect(user.personalPage('../settings')).rejects.toThrow('标识无效');
+    await expect(client.personalPage('../settings')).rejects.toThrow('标识无效');
   });
 
   it('normalizes enrollment, whitelists fields and sends headers only to the same site', async () => {
     const { client, send, actor, anon } = await instance();
     await client.sessions();
-    await client.admin.updatePolicy(1, { sandbox_mode: 'off' });
+    await client.admin.setHarness('opencode', 1, true);
     const [session, setup, , login, devices, policy] = send.mock.calls;
     expect(send.mock.calls.map(([path]) => path)).toEqual([
       '/api/v1/auth/session',
@@ -168,7 +145,7 @@ describe('identity request contract', () => {
       '/api/v1/auth/session',
       '/api/v1/auth/login',
       '/api/v1/auth/sessions',
-      '/api/v1/admin/policy',
+      '/api/v1/admin/harnesses/opencode',
     ]);
     for (const [path, init] of send.mock.calls) {
       expect(init).toMatchObject({
@@ -196,30 +173,35 @@ describe('identity request contract', () => {
     expect(new Headers(devices[1].headers).get('X-Session-Id')).toBe(actor.session.id);
     expect(new Headers(policy[1].headers).get('X-CSRF-Token')).toBe(actor.csrf_token);
     expect(new Headers(policy[1].headers).get('If-Match')).toBe('"1"');
-    expect(await client.admin.policy()).toMatchObject({ revision: 2, sandbox_mode: 'off' });
-    await expect(client.login(userLogin)).rejects.toMatchObject({ code: 'STATE_CONFLICT' });
+    expect(await client.admin.policy()).toEqual({
+      revision: 2,
+      demo_enabled: false,
+      harnesses: expect.any(Array),
+    });
+    await expect(client.login(adminLogin)).rejects.toMatchObject({ code: 'STATE_CONFLICT' });
   });
 
   it('accepts a pending account only once and never follows redirects or replays ambiguous writes', async () => {
-    const { send, client } = await instance();
-    await client.logout();
+    const server = new MockIdentityServer();
+    const send = vi.fn(server.browser());
+    const client = new IdentityClient(send);
     await client.check();
     send.mockResolvedValueOnce(Response.json({ state: 'provisioning' }, { status: 202 }));
-    const input = { ...pwd, email: userEmail, invite_code: crypto.randomUUID() };
-    await expect(client.register(input)).resolves.toEqual({ state: 'provisioning' });
+    const input = { ...pwd, email: adminEmail, setup_code: server.setupCode };
+    await expect(client.setup(input)).resolves.toEqual({ state: 'provisioning' });
     expect(client.view?.state).toBe('anonymous');
     send.mockRejectedValueOnce(new Error('sensitive request trace'));
-    await expect(client.register(input)).rejects.toMatchObject({
+    await expect(client.setup(input)).rejects.toMatchObject({
       code: 'NETWORK_ERROR',
       ambiguous: true,
       retryable: false,
     });
     send.mockResolvedValueOnce(new Response('upstream', { status: 302 }));
-    await expect(client.register(input)).rejects.toMatchObject({
+    await expect(client.setup(input)).rejects.toMatchObject({
       ambiguous: true,
       retryable: false,
     });
-    expect(send.mock.calls.filter(([path]) => path.endsWith('/register'))).toHaveLength(3);
+    expect(send.mock.calls.filter(([path]) => path.endsWith('/setup'))).toHaveLength(3);
   });
 
   it('filters secret error details and preserves a bounded protocol for throttling', async () => {
@@ -235,7 +217,7 @@ describe('identity request contract', () => {
         { status: 429, headers: { 'Retry-After': '27' } },
       ),
     );
-    const result = await client.admin.invite().catch((err) => err);
+    const result = await client.admin.setHarness('opencode', 1, true).catch((err) => err);
     expect(result).toMatchObject({
       status: 429,
       code: 'RATE_LIMITED',
@@ -243,148 +225,95 @@ describe('identity request contract', () => {
       details: { retry_after: 27 },
     });
     expect(JSON.stringify(result.toPayload())).not.toContain(pwd.password);
-    expect(send.mock.calls.filter(([path]) => path.endsWith('/admin/invitations'))).toHaveLength(1);
+    expect(
+      send.mock.calls.filter(([path]) => path.endsWith('/admin/harnesses/opencode')),
+    ).toHaveLength(1);
   });
 
-  it('never sends a dangerous path, an invalid limit or a mixed policy write', async () => {
+  it('never sends a dangerous path, invalid limit or revision', async () => {
     const { send, client } = await instance();
     const count = send.mock.calls.length;
-    expect(() => client.admin.revokeInvitation('..')).toThrow();
-    expect(() => client.admin.changeUser('abc/def', 1, 'enable')).toThrow();
-    expect(() => client.admin.users({ limit: 101 })).toThrow();
-    expect(() =>
-      client.admin.updatePolicy(1, {
-        sandbox_mode: 'auto',
-        user_access_enabled: true,
-      } as unknown as PolicyChange),
-    ).toThrow();
-    await expect(client.admin.updatePolicy(-1, { sandbox_mode: 'off' })).rejects.toThrow();
+    expect(() => client.admin.revokeEndpoint(1, '..')).toThrow();
+    expect(() => client.admin.setHarness('abc/def', 1, true)).toThrow();
+    expect(() => client.admin.audit({ limit: 101 })).toThrow();
+    await expect(client.admin.setHarness('opencode', -1, true)).rejects.toThrow();
     expect(send.mock.calls).toHaveLength(count);
   });
 });
 
-describe('account, administration and device boundaries', () => {
-  it('enforces the sandbox interlock and shared revision, closes the gate and revokes unused codes', async () => {
-    const { admin, user, policy, invitation, actor, client, target } = await invited();
-    expect(policy.ever_multi_user).toBe(true);
-    const spare = await admin.invite();
-    const recovery = await admin.issueRecovery(target.id, target.revision);
-    await expect(admin.updatePolicy(1, { sandbox_mode: 'off' })).rejects.toMatchObject({
-      code: 'REVISION_CONFLICT',
-    });
-    await expect(
-      admin.updatePolicy(policy.revision, { sandbox_mode: 'off' }),
-    ).rejects.toMatchObject({ code: 'USER_ACCESS_OPEN' });
-    await expect(admin.changeUser(actor.user.id, 1, 'disable')).rejects.toMatchObject({
-      code: 'PERMISSION_DENIED',
-    });
-    await expect(user.admin.users()).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
-    const closed = await admin.updatePolicy(policy.revision, { user_access_enabled: false });
-    expect((await user.check()).state).toBe('anonymous');
-    expect((await client.check()).state).toBe('authenticated');
-    const list = await admin.invitations({ limit: 1 });
-    expect(list.items[0]).toMatchObject({ id: spare.id, state: 'revoked' });
-    expect(list.items[0]).not.toHaveProperty('code');
-    expect((await admin.invitations({ cursor: list.next_cursor })).items[0]).toMatchObject({
-      id: invitation.id,
-      state: 'used',
-    });
-    expect((await admin.users()).items.find((u) => u.id === target.id)?.recovery).toBeNull();
-    const off = await admin.updatePolicy(closed.revision, { sandbox_mode: 'off' });
-    expect(off.ever_multi_user).toBe(true);
-    await expect(
-      admin.updatePolicy(off.revision, { user_access_enabled: true }),
-    ).rejects.toMatchObject({ code: 'SANDBOX_REQUIRED' });
-    const audit = JSON.stringify(await admin.audit());
-    for (const secret of [spare.code, invitation.code, recovery.code, pwd.password, userEmail])
-      expect(audit).not.toContain(secret);
+describe('personal workspace identities', () => {
+  it('rejects a retired ordinary session even if an older server reports ordinary access as enabled', async () => {
+    const { actor } = await instance();
+    for (const enabled of [true, false]) {
+      const view = {
+        ...actor,
+        user_access_enabled: enabled,
+        user: { ...actor.user, role: 'user' },
+        permissions: ['workspace'],
+      };
+      const stale = new IdentityClient(async () => Response.json(view));
+      await expect(stale.check()).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+      expect(stale.view).toBeNull();
+    }
   });
 
-  it('requires the correct invitation, exposes the code only at issue and rejects replay', async () => {
-    const { admin, server, invitation, advance } = await invited();
-    const additional = new IdentityClient(server.browser());
-    await additional.check();
-    const form = { ...pwd, email: 'b@example.invalid', invite_code: invitation.code };
-    await expect(additional.register(form)).rejects.toMatchObject({ code: 'REGISTRATION_FAILED' });
-    const revoked = await admin.invite();
-    await admin.revokeInvitation(revoked.id);
-    await expect(additional.register({ ...form, invite_code: revoked.code })).rejects.toMatchObject(
-      { code: 'REGISTRATION_FAILED' },
-    );
-    const expiring = await admin.invite();
-    advance(day);
-    await expect(
-      additional.register({ ...form, invite_code: expiring.code }),
-    ).rejects.toMatchObject({ code: 'REGISTRATION_FAILED' });
-  });
-
-  it('issues, revokes and redeems targeted recovery with a version check, without auto-login', async () => {
-    const { admin, user, target, server } = await invited();
-    const claim = new IdentityClient(server.browser());
-    await claim.check();
-    const first = await admin.issueRecovery(target.id, target.revision);
-    const second = await admin.issueRecovery(target.id, first.revision);
-    await expect(admin.revokeRecovery(target.id, first.revision, first.id)).rejects.toMatchObject({
-      code: 'REVISION_CONFLICT',
+  it('exposes no invitation, ordinary account or sandbox operations in Mock', async () => {
+    const { client, actor, browser, server } = await instance();
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Session-Id': actor.session.id,
+      'X-CSRF-Token': actor.csrf_token,
+      'If-Match': '"1"',
+    };
+    for (const [method, path] of [
+      ['GET', 'admin/users'],
+      ['POST', 'admin/invitations'],
+      ['PATCH', 'admin/policy'],
+      ['GET', 'security/sandbox'],
+    ]) {
+      const retired = await browser('/api/v1/' + path, { method, headers });
+      expect(retired.status).toBe(404);
+    }
+    const guest = server.browser();
+    const anon = await new IdentityClient(guest).check();
+    for (const name of ['register', 'recover']) {
+      const retired = await guest('/api/v1/auth/' + name, {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': anon.csrf_token },
+      });
+      expect(retired.status).toBe(404);
+    }
+    expect(await client.admin.policy()).toEqual({
+      revision: 1,
+      demo_enabled: false,
+      harnesses: expect.any(Array),
     });
-    await admin.revokeRecovery(target.id, second.revision, second.id);
-    const latest = await admin.issueRecovery(target.id, second.revision + 1);
-    const password = pair();
-    const form = { ...password, email: userEmail, recovery_code: latest.code };
-    for (const invalid of [
-      { ...form, email: adminEmail },
-      { ...form, recovery_code: second.code },
-    ])
-      await expect(claim.recover(invalid)).rejects.toMatchObject({ code: 'RECOVERY_FAILED' });
-    await claim.recover(form);
-    expect((await user.check()).state).toBe('anonymous');
-    await expect(claim.recover(form)).rejects.toMatchObject({ code: 'RECOVERY_FAILED' });
-    await expect(claim.login(userLogin)).rejects.toMatchObject({ code: 'LOGIN_FAILED' });
-    expect((await claim.login({ ...userLogin, password: password.password })).user.id).toBe(
-      target.id,
-    );
+    expect(actor.permissions).toContain('demo.manage');
+    expect(actor.permissions).not.toContain('users.manage');
   });
 
-  it('cannot restore previous sessions by enabling or undoing deletion', async () => {
-    const { admin, target, user, send } = await invited();
-    const disabled = await admin.changeUser(target.id, target.revision, 'disable');
-    const enabled = await admin.changeUser(target.id, disabled.revision, 'enable');
-    expect((await user.check()).state).toBe('anonymous');
-    const deleted = await admin.deleteUser(target.id, enabled.revision);
-    const init = send.mock.calls.at(-1)![1];
-    expect(init.method).toBe('DELETE');
-    expect(init.body).toBeUndefined();
-    expect(new Headers(init.headers).get('If-Match')).toBe('"' + enabled.revision + '"');
-    expect(deleted).toMatchObject({ state: 'pending_delete', delete_after: expect.any(String) });
-    const restored = await admin.changeUser(target.id, deleted.revision, 'undo-delete');
-    expect(restored.state).toBe('disabled');
-    await expect(user.login(userLogin)).rejects.toMatchObject({ code: 'LOGIN_FAILED' });
-  });
-
-  it('isolates devices, rechecks the password and clears only the intended actor', async () => {
-    const { client, server, user, advance, login } = await invited();
+  it('revokes the intended device and clears all devices when changing the administrator password', async () => {
+    const { client, actor, server, advance } = await instance();
     const other = new IdentityClient(server.browser());
     await other.check();
-    const device = await other.login({ ...userLogin, remember: false });
-    expect((await user.sessions()).items).toHaveLength(2);
-    await expect(client.revoke(device.session.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const device = await other.login({ ...adminLogin, remember: false });
+    expect((await client.sessions()).items).toHaveLength(2);
+    await expect(client.revoke(crypto.randomUUID())).rejects.toMatchObject({ code: 'NOT_FOUND' });
     advance(5 * minute);
-    await expect(user.revoke(device.session.id)).rejects.toMatchObject({ code: 'REAUTH_REQUIRED' });
-    await user.reauth(userLogin.password);
-    await user.revoke(device.session.id);
+    await client.revoke(device.session.id);
     expect((await other.check()).state).toBe('anonymous');
-    expect((await user.sessions()).items[0]).toMatchObject({ id: login.session.id, current: true });
-    await other.login(userLogin);
+    expect((await client.sessions()).items[0]).toMatchObject({
+      id: actor.session.id,
+      current: true,
+    });
+    await other.login(adminLogin);
     const changed = pair();
-    await expect(user.changePassword(changed)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
-    await user.changePassword({ current_password: pwd.password, ...changed });
-    expect(user.view).toBeNull();
+    await client.changePassword(changed);
+    expect(client.view).toBeNull();
     expect((await other.check()).state).toBe('anonymous');
-    const next = await other.login({ ...userLogin, password: changed.password });
+    const next = await other.login({ ...adminLogin, password: changed.password });
     await other.revoke(next.session.id);
     expect(other.view).toBeNull();
-    await client.logoutAll();
-    expect(client.view).toBeNull();
   });
 
   it('keeps host-only controls off public clients while allowing global Harness changes', async () => {
@@ -478,20 +407,20 @@ describe('session rotation and cross-tab races', () => {
   });
 
   it('discards even successful late admin responses after a tab observes an account switch', async () => {
-    const { client, browser } = await invited();
+    const { client, browser } = await instance();
     const delayed = deferred<Response>();
     const other = new IdentityClient(async (path, init) =>
-      path.endsWith('/users') ? delayed.promise : browser(path, init),
+      path.endsWith('/audit') ? delayed.promise : browser(path, init),
     );
     await other.check();
-    const result = other.admin.users();
+    const result = other.admin.audit();
     await client.logout();
     await client.check();
-    const login = await client.login(userLogin);
+    const login = await client.login(adminLogin);
     await other.check();
     delayed.resolve(Response.json({ items: [{ email: adminEmail }], next_cursor: null }));
     await expect(result).rejects.toMatchObject({ name: 'AbortError' });
-    expect(other.view).toMatchObject({ state: 'authenticated', user: { id: login.user.id } });
+    expect(other.view).toMatchObject({ state: 'authenticated', session: { id: login.session.id } });
   });
 });
 
@@ -502,7 +431,7 @@ it('rejects a management handle captured by another login, even for the same adm
   await client.check();
   await client.login(adminLogin);
   const count = send.mock.calls.length;
-  await expect(old.invite()).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(old.setHarness('opencode', 1, true)).rejects.toMatchObject({ name: 'AbortError' });
   expect(send.mock.calls).toHaveLength(count);
 });
 
@@ -522,18 +451,4 @@ it('does not use a pre-lock check to renew the winner of a different tab a secon
   expect((await check).state).toBe('refresh_required');
   expect((await second).state).toBe('authenticated');
   expect(send.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0);
-});
-
-it('keeps stale code redemption and reauthentication deadlines separate from refresh', async () => {
-  const { admin, server, advance, target, user } = await invited();
-  const recovery = await admin.issueRecovery(target.id, target.revision);
-  const anon = new IdentityClient(server.browser());
-  await anon.check();
-  advance(15 * minute);
-  await expect(
-    anon.recover({ ...pair(), email: userEmail, recovery_code: recovery.code }),
-  ).rejects.toMatchObject({ code: 'RECOVERY_FAILED' });
-  await user.refresh(true);
-  await expect(user.logoutAll()).rejects.toMatchObject({ code: 'REAUTH_REQUIRED' });
-  expect(user.view?.state).toBe('authenticated');
 });

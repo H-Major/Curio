@@ -1,21 +1,18 @@
-import { passwordError, passwordMinimum, registrationMinimum } from '@/lib/authForms';
+import { passwordError, passwordMinimum } from '@/lib/authForms';
 import { mockAdminDemo } from './experience';
 import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
 import { mockPage, MockConnections } from './personal';
-import { sandboxMock } from './sandbox';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import type {
   AuditRecord,
   Authenticated,
   DeviceSession,
   Endpoint,
-  Invitation,
   Permission,
   Policy,
   SessionContext,
   SessionView,
-  UserRecord,
 } from '@/types/auth';
 import { isPublicDomain, maxPublicDomains } from '@/lib/publicDomains';
 
@@ -31,7 +28,7 @@ const conflict = () => denied('STATE_CONFLICT', 409);
 const absent = () => denied('NOT_FOUND', 404);
 
 interface Session {
-  owner: UserRecord;
+  owner: Authenticated['user'];
   csrf: string;
   details: Authenticated['session'];
   device: Omit<DeviceSession, 'current'>;
@@ -58,23 +55,19 @@ export class MockIdentityServer {
   private native = { enabled: false, revision: 1 };
   readonly setupCode = id();
   private readonly setupExpires: number;
-  private users: UserRecord[] = [];
+  private administrator?: Authenticated['user'];
   private acceptanceJobs = new Map<string, { id: string; items: { harness_id: string }[] }>();
   private connections = new MockConnections();
   private personal = new Map<string, PersonalPage[]>();
-  private passwords = new Map<string, string>();
+  private password?: string;
   private sessions = new Map<string, Session>();
-  private invitations: Invitation[] = [];
-  private codes = new Map<string, string>();
   private events: AuditRecord[] = [];
   private domains: string[] = [];
   private endpoints: Endpoint[] = [];
   private isPublic = false;
   private policy: Policy = {
     revision: 1,
-    user_access_enabled: false,
-    sandbox_mode: 'auto',
-    ever_multi_user: false,
+    demo_enabled: false,
     harnesses: mockHarnessIds.map((harness_id) => ({
       harness_id,
       enabled: false,
@@ -96,21 +89,6 @@ export class MockIdentityServer {
       )
         this.sessions.delete(key);
     }
-    for (const user of this.users) {
-      if (user.recovery && Date.parse(user.recovery.expires_at) <= time) this.dropRecovery(user);
-      if (
-        user.state === 'pending_delete' &&
-        user.delete_after &&
-        Date.parse(user.delete_after) <= time
-      )
-        user.state = 'purging';
-    }
-    for (const invite of this.invitations) {
-      if (invite.state === 'unused' && Date.parse(invite.expires_at) <= time) {
-        invite.state = 'expired';
-        this.codes.delete(invite.id);
-      }
-    }
   }
 
   private sessionView(
@@ -118,11 +96,11 @@ export class MockIdentityServer {
     csrf: string,
     session?: Session,
   ): SessionView {
-    const base = {
+    const base: SessionContext = {
       entry,
       csrf_token: session?.csrf ?? csrf,
-      user_access_enabled: this.policy.user_access_enabled,
-      ...(entry === 'local' ? { setup_required: !this.users.length } : {}),
+      user_access_enabled: false,
+      ...(entry === 'local' ? { setup_required: !this.administrator } : {}),
     };
     if (!session) return { ...base, state: 'anonymous' };
     if (Date.parse(session.details.access_expires_at) <= this.now())
@@ -130,7 +108,7 @@ export class MockIdentityServer {
     const { id, email, role } = session.owner;
     const permissions: Permission[] = ['workspace'];
     if (role === 'admin') {
-      permissions.push('demo.manage', 'users.manage', 'policy.manage', 'harness.manage', 'audit.read');
+      permissions.push('demo.manage', 'policy.manage', 'harness.manage', 'audit.read');
       if (entry === 'local') permissions.push('host.manage');
     }
     return {
@@ -154,23 +132,6 @@ export class MockIdentityServer {
     });
   }
 
-  private dropRecovery(user: UserRecord) {
-    if (user.recovery) this.codes.delete(user.recovery.id);
-    user.recovery = null;
-  }
-
-  private revoke(user: UserRecord) {
-    this.dropRecovery(user);
-    for (const [key, session] of this.sessions)
-      if (session.owner === user) this.sessions.delete(key);
-  }
-
-  private invalidate(invite: Invitation) {
-    invite.revoked_at = stamp(this.now());
-    invite.state = 'revoked';
-    this.codes.delete(invite.id);
-  }
-
   // Share the returned function between tabs for one cookie jar. Separate calls make devices.
   browser(entry: SessionContext['entry'] = 'local'): IdentityFetch {
     let sessionId: string = '';
@@ -181,11 +142,13 @@ export class MockIdentityServer {
       const method = init.method ?? 'GET';
       const headers = new Headers(init.headers);
       const write = method !== 'GET';
-      const audio = route === '/speech/transcribe' && method === 'POST' &&
-        headers.get('Content-Type') === 'application/octet-stream' && init.body instanceof ArrayBuffer;
+      const audio =
+        route === '/speech/transcribe' &&
+        method === 'POST' &&
+        headers.get('Content-Type') === 'application/octet-stream' &&
+        init.body instanceof ArrayBuffer;
       const payload = audio ? {} : JSON.parse(String(init.body ?? '{}'));
       const pwd = payload.password && (await fixtureTag(payload.password));
-      const prior = payload.current_password && (await fixtureTag(payload.current_password));
       const time = this.now();
       const now = stamp(time);
       this.expire(time);
@@ -206,14 +169,9 @@ export class MockIdentityServer {
       }
       if (!session) {
         if (method !== 'POST') return denied('SESSION_INVALID', 401);
-        const user = this.users.find((u) => u.email === payload.email);
         if (route === '/auth/login') {
-          if (
-            !user ||
-            user.state !== 'active' ||
-            (user.role === 'user' && !this.policy.user_access_enabled) ||
-            this.passwords.get(user.id) !== pwd
-          )
+          const user = this.administrator;
+          if (!user || user.email !== payload.email || this.password !== pwd)
             return denied('LOGIN_FAILED', 401);
           const remember = payload.remember;
           sessionId = id();
@@ -242,69 +200,28 @@ export class MockIdentityServer {
           this.record('login', user.id);
           return ok(view());
         }
-        if (!['/auth/setup', '/auth/register', '/auth/recover'].includes(route))
-          return denied('SESSION_INVALID', 401);
+        if (route !== '/auth/setup') return absent();
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||
-          passwordError(
-            payload.password,
-            payload.email,
-            route === '/auth/register' ? registrationMinimum : passwordMinimum,
-          )
+          passwordError(payload.password, payload.email)
         )
           return denied('VALIDATION_ERROR', 422);
-        if (route === '/auth/recover') {
-          if (
-            !this.policy.user_access_enabled ||
-            user?.role !== 'user' ||
-            user.state !== 'active' ||
-            !user.recovery ||
-            this.codes.get(user.recovery.id) !== payload.recovery_code
-          )
-            return denied('RECOVERY_FAILED', 422);
-          this.passwords.set(user.id, pwd);
-          this.revoke(user);
-          user.revision++;
-          this.record('recover', null, user.id);
-          return done();
-        }
-        const setup = route === '/auth/setup';
-        if (setup) {
-          if (
-            entry !== 'local' ||
-            this.users.length ||
-            time >= this.setupExpires ||
-            payload.setup_code !== this.setupCode
-          )
-            return denied('SETUP_FAILED', 422);
-        } else {
-          const invite = this.invitations.find(
-            (i) => i.state === 'unused' && this.codes.get(i.id) === payload.invite_code,
-          );
-          if (!this.policy.user_access_enabled) return denied('USER_ACCESS_CLOSED');
-          if (user || !invite) return denied('REGISTRATION_FAILED', 422);
-          invite.used_at = now;
-          invite.state = 'used';
-          this.codes.delete(invite.id);
-        }
-        const newUser: UserRecord = {
-          id: setup ? this.adminId : id(),
-          email: payload.email,
-          role: setup ? 'admin' : 'user',
-          state: 'active',
-          revision: 1,
-          created_at: now,
-          delete_after: null,
-          recovery: null,
-        };
-        this.users.unshift(newUser);
+        if (
+          entry !== 'local' ||
+          this.administrator ||
+          time >= this.setupExpires ||
+          payload.setup_code !== this.setupCode
+        )
+          return denied('SETUP_FAILED', 422);
+        const newUser = { id: this.adminId, email: payload.email, role: 'admin' as const };
+        this.administrator = newUser;
         this.personal.set(
           newUser.id,
           this.policy.harnesses.map(({ harness_id, enabled }) => mockPage(harness_id, enabled)),
         );
-        this.passwords.set(newUser.id, pwd);
-        this.record(setup ? 'setup' : 'register', null, newUser.id);
+        this.password = pwd;
+        this.record('setup', null, newUser.id);
         return ok({ state: 'active' }, 201);
       }
 
@@ -331,12 +248,18 @@ export class MockIdentityServer {
         if (write && owner.role !== 'admin') return denied();
         if (method === 'POST' && route === '/speech/model/download') this.speechInstalled = true;
         else if (method === 'DELETE' && route === '/speech/model') this.speechInstalled = false;
-        else if (!(method === 'GET' && route === '/speech/model') &&
-                 !(method === 'POST' && route === '/speech/model/cancel')) return absent();
+        else if (
+          !(method === 'GET' && route === '/speech/model') &&
+          !(method === 'POST' && route === '/speech/model/cancel')
+        )
+          return absent();
         const total = 241877259;
-        return ok({ state: this.speechInstalled ? 'ready' : 'missing', total, received: this.speechInstalled ? total : 0 });
+        return ok({
+          state: this.speechInstalled ? 'ready' : 'missing',
+          total,
+          received: this.speechInstalled ? total : 0,
+        });
       }
-      const recent = owner.role === 'admin' || Date.parse(details.reauth_until) > time;
       if (route === '/connection/endpoints' && method === 'GET')
         return ok({ items: this.endpoints });
       if (owner.role === 'admin' && /^\/connection\/[^/]+\/versions(\/check)?$/.test(route)) {
@@ -357,10 +280,25 @@ export class MockIdentityServer {
           qualification: {
             repository_sync: false,
             paired: h === 'codex',
-            components: h === 'codex' ? [
-              { id: 'cli', label: 'Codex CLI', current_version: null, min_version: '0.178.0', max_version: '0.179.0' },
-              { id: 'adapter', label: 'Codex ACP', current_version: null, min_version: '2.14.1', max_version: '2.17.0' },
-            ] : [],
+            components:
+              h === 'codex'
+                ? [
+                    {
+                      id: 'cli',
+                      label: 'Codex CLI',
+                      current_version: null,
+                      min_version: '0.178.0',
+                      max_version: '0.179.0',
+                    },
+                    {
+                      id: 'adapter',
+                      label: 'Codex ACP',
+                      current_version: null,
+                      min_version: '2.14.1',
+                      max_version: '2.17.0',
+                    },
+                  ]
+                : [],
             adapter_version: null,
             current_version: null,
             min_version: null,
@@ -379,11 +317,23 @@ export class MockIdentityServer {
         if (owner.role !== 'admin') return denied();
         if (route === '/connection/native') {
           if (method === 'GET') return ok(this.native);
-          if (method !== 'PATCH' || headers.get('If-Match') !== JSON.stringify(String(this.native.revision))) return conflict();
+          if (
+            method !== 'PATCH' ||
+            headers.get('If-Match') !== JSON.stringify(String(this.native.revision))
+          )
+            return conflict();
           this.native = { enabled: payload.enabled, revision: this.native.revision + 1 };
           return ok(this.native);
         }
-        return this.native.enabled ? ok({ items: [], program_changed: false, unsupported: 0, components: [], approval: null }) : denied();
+        return this.native.enabled
+          ? ok({
+              items: [],
+              program_changed: false,
+              unsupported: 0,
+              components: [],
+              approval: null,
+            })
+          : denied();
       }
       if (route.startsWith('/connection/')) {
         const harness = route.split('/')[2];
@@ -401,7 +351,6 @@ export class MockIdentityServer {
           time,
           local: entry === 'local',
           host: entry === 'local' && owner.role === 'admin',
-          recent,
           enabled:
             this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled === true,
         });
@@ -410,15 +359,11 @@ export class MockIdentityServer {
         return result;
       }
       if (route === '/auth/reauth' && method === 'POST') {
-        if (this.passwords.get(owner.id) !== pwd) return denied('LOGIN_FAILED', 401);
+        if (this.password !== pwd) return denied('LOGIN_FAILED', 401);
         details.reauth_until = stamp(time + 5 * minute);
         return ok(view());
       }
       if (route === '/auth/password' && method === 'POST') {
-        if (owner.role !== 'admin') {
-          if (payload.current_password == null) return denied('VALIDATION_ERROR', 422);
-          if (this.passwords.get(owner.id) !== prior) return denied('LOGIN_FAILED', 401);
-        }
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||
@@ -426,9 +371,8 @@ export class MockIdentityServer {
           Array.from(payload.password).length > 128
         )
           return denied('VALIDATION_ERROR', 422);
-        this.passwords.set(owner.id, pwd);
-        owner.revision++;
-        this.revoke(owner);
+        this.password = pwd;
+        this.sessions.clear();
         this.record('password', owner.id);
         return done();
       }
@@ -438,7 +382,6 @@ export class MockIdentityServer {
             .filter((s) => s.owner === owner)
             .map((s) => ({ ...s.device, current: s === session })),
         });
-      if (write && !recent) return denied('REAUTH_REQUIRED');
       if (method === 'DELETE' && route.startsWith('/auth/sessions/')) {
         const target = route.split('/')[3];
         if (this.sessions.get(target)?.owner !== owner) return absent();
@@ -446,8 +389,7 @@ export class MockIdentityServer {
         return done();
       }
       if (route === '/auth/logout-all' && method === 'POST') {
-        this.revoke(owner);
-        owner.revision++;
+        this.sessions.clear();
         this.record('logout-all', owner.id);
         return done();
       }
@@ -465,8 +407,14 @@ export class MockIdentityServer {
       if (route.startsWith('/admin/harness-qualifications/')) {
         const [, , , resource, target] = route.split('/');
         if (resource === 'components' && target === 'check' && method === 'POST') {
-          if (payload.harness_id !== 'codex' || !['cli','adapter'].includes(payload.component_id)) return denied('VALIDATION_ERROR', 422);
-          return ok({local_version:null,latest_version:payload.component_id==='cli'?'0.179.0':'2.14.1',update_available:null,errors:[]});
+          if (payload.harness_id !== 'codex' || !['cli', 'adapter'].includes(payload.component_id))
+            return denied('VALIDATION_ERROR', 422);
+          return ok({
+            local_version: null,
+            latest_version: payload.component_id === 'cli' ? '0.179.0' : '2.14.1',
+            update_available: null,
+            errors: [],
+          });
         }
         if (resource === 'compare') return denied('MODEL_UNAVAILABLE', 503);
         if (resource === 'environment')
@@ -513,15 +461,6 @@ export class MockIdentityServer {
         }
         return absent();
       }
-      if (!write && route === '/security/sandbox') {
-        const state = await sandboxMock()({ action: 'status' });
-        return ok({
-          ...state,
-          mode: this.policy.sandbox_mode,
-          revision: this.policy.revision,
-          status: state.component.status,
-        });
-      }
       const response = this.admin(owner, entry, url, route, method, headers, payload);
       if (response.ok && write) this.record(method + ' ' + route.split('/')[2], owner.id);
       return response;
@@ -529,7 +468,7 @@ export class MockIdentityServer {
   }
 
   private admin(
-    owner: UserRecord,
+    owner: Authenticated['user'],
     entry: SessionContext['entry'],
     url: URL,
     route: string,
@@ -539,68 +478,9 @@ export class MockIdentityServer {
   ): Response {
     const validRevision = (revision: number) => headers.get('If-Match') === '"' + revision + '"';
     const stale = () => denied('REVISION_CONFLICT', 409);
-    const [, , group, target, action, child] = route.split('/');
-    const now = this.now();
+    const [, , group, target] = route.split('/');
     const policy = this.policy;
     if (group === 'demo') return mockAdminDemo(route, method, headers, body, policy);
-    if (group === 'users') {
-      if (!target && method === 'GET') return page(url, this.users);
-      const user = this.users.find((u) => u.id === target);
-      if (!user) return absent();
-      if (user === owner || user.role !== 'user') return denied();
-      if (!validRevision(user.revision)) return stale();
-      if (action === 'recovery-codes') {
-        if (!policy.user_access_enabled || user.state !== 'active') return conflict();
-        if (method === 'DELETE') {
-          if (user.recovery?.id !== child) return absent();
-          this.dropRecovery(user);
-          user.revision++;
-          return done();
-        }
-        this.dropRecovery(user);
-        const code = id();
-        user.recovery = { id: id(), expires_at: stamp(now + 15 * minute) };
-        this.codes.set(user.recovery.id, code);
-        return ok({ ...user.recovery, code, revision: ++user.revision }, 201);
-      }
-      if (!action && method === 'DELETE' && ['active', 'disabled'].includes(user.state)) {
-        user.state = 'pending_delete';
-        user.delete_after = stamp(now + 7 * day);
-        this.revoke(user);
-      } else if (action === 'enable' && user.state === 'disabled') user.state = 'active';
-      else if (action === 'disable' && user.state === 'active') {
-        user.state = 'disabled';
-        this.revoke(user);
-      } else if (action === 'undo-delete' && user.state === 'pending_delete') {
-        user.state = 'disabled';
-        user.delete_after = null;
-      } else return conflict();
-      user.revision++;
-      return ok(user, method === 'DELETE' ? 202 : 200);
-    }
-    if (group === 'invitations') {
-      if (method === 'GET') return page(url, this.invitations);
-      if (method === 'DELETE') {
-        const invite = this.invitations.find((i) => i.id === target);
-        if (!invite) return absent();
-        if (invite.state !== 'unused') return conflict();
-        this.invalidate(invite);
-        return done();
-      }
-      if (!policy.user_access_enabled) return denied('USER_ACCESS_CLOSED');
-      const invite: Invitation = {
-        id: id(),
-        created_at: stamp(now),
-        expires_at: stamp(now + day),
-        state: 'unused',
-        used_at: null,
-        revoked_at: null,
-      };
-      const code = id();
-      this.codes.set(invite.id, code);
-      this.invitations.unshift(invite);
-      return ok({ ...invite, code }, 201);
-    }
     if (group === 'audit') return page(url, this.events);
     if (group === 'network' || group === 'endpoints' || group === 'public-domains') {
       if (entry !== 'local') return denied();
@@ -622,6 +502,8 @@ export class MockIdentityServer {
         return ok({ domains: this.domains });
       }
     }
+    if (route === '/admin/policy' && method === 'GET') return ok(policy);
+    if (!['network', 'endpoints', 'harnesses'].includes(group)) return absent();
     if (method !== 'GET' && !validRevision(policy.revision)) return stale();
     if (group === 'network') {
       if (method === 'PATCH') {
@@ -671,28 +553,7 @@ export class MockIdentityServer {
       policy.revision++;
       return ok(policy);
     }
-    if (group !== 'policy') return absent();
-    if (method === 'PATCH') {
-      if (Object.keys(body).length !== 1) return denied('VALIDATION_ERROR', 422);
-      if (typeof body.user_access_enabled === 'boolean') {
-        if (body.user_access_enabled && policy.sandbox_mode !== 'auto')
-          return denied('SANDBOX_REQUIRED', 409);
-        if (body.user_access_enabled) policy.ever_multi_user = true;
-        else {
-          for (const user of this.users) if (user.role === 'user') this.revoke(user);
-          for (const invite of this.invitations)
-            if (invite.state === 'unused') this.invalidate(invite);
-        }
-        policy.user_access_enabled = body.user_access_enabled;
-      } else if (body.sandbox_mode === 'off' || body.sandbox_mode === 'auto') {
-        if (policy.user_access_enabled && body.sandbox_mode === 'off')
-          return denied('USER_ACCESS_OPEN', 409);
-        if (policy.demo_enabled && body.sandbox_mode === 'off') return denied('DEMO_ACCESS_OPEN', 409);
-        policy.sandbox_mode = body.sandbox_mode;
-      } else return denied('VALIDATION_ERROR', 422);
-      policy.revision++;
-    }
-    return ok(policy);
+    return absent();
   }
 
   private setPublic(enabled: boolean) {

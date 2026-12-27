@@ -84,7 +84,7 @@ function details(m: ModelCapability) {
     evidence ? '联网搜索 ' + text[evidence.search] : m.search_available && '支持联网搜索',
     evidence ? '同轮读搜 ' + text[evidence.read_search] : together && '可同时读附件和联网搜索',
     evidence && !m.search_available && evidence.search !== 'unsupported' && '当前连接无搜索通道',
-    m.sandbox_execution_available && '可在沙箱执行',
+    m.execution_available && '可执行工具',
     m.delegation_available && '可分派子任务',
   ]
     .filter(Boolean)
@@ -251,7 +251,7 @@ async function check(m: ModelCapability) {
       v-if="!models.length"
       class="space-y-2 rounded-lg border border-[var(--border-default)] p-3"
     >
-      <p v-if="paused">沙箱暂不可用，远程设备暂时无法检测程序或测试模型。</p>
+      <p v-if="paused">程序暂不可用，远程设备暂时无法检测程序或测试模型。</p>
       <p v-else>还没有可用模型，请先在上方准备好程序并启用连接。</p>
       <Button size="sm" variant="subtle" @click="emit('connect')"
         >前往连接 <ArrowUp :size="13"

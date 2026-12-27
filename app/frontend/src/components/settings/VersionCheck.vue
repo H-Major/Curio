@@ -61,7 +61,6 @@ async function discover() {
       .map(
         (reason) =>
           ({
-            sandbox_off: '请开启沙箱后再检测本机版本',
             file_mismatch: '本机文件发生变化，请重新检测',
             source_unavailable: '暂时无法查询官方版本，请稍后重试',
           })[reason] ?? '本次检测未完成',
@@ -150,7 +149,7 @@ async function check() {
     </p>
     <div v-if="update" class="meta flex flex-wrap items-center gap-2" role="status">
       <span
-        v-if="!update.errors.includes('sandbox_off') && !update.errors.includes('file_mismatch')"
+        v-if="!update.errors.includes('file_mismatch')"
         >本机 {{ update.local_version || '未找到' }}</span
       >
       <Button

@@ -42,7 +42,6 @@ class DemoPolicy(Contract):
     state: Literal["off", "preparing", "ready", "failed"]
     link_issued: bool
     can_copy: bool
-    sandbox_mode: Literal["auto", "off"]
     harnesses: list[DemoGroup]
 
 
@@ -85,10 +84,7 @@ def account(db):
 def ready(db, config):
     row = account(db)
     require(
-        config["demo_enabled"]
-        and config["sandbox_mode"] == "auto"
-        and row
-        and row["state"] == "active",
+        config["demo_enabled"] and row and row["state"] == "active",
         UNAVAILABLE,
         403,
     )
@@ -130,7 +126,6 @@ def snapshot(gateway):
         state=state,
         link_issued=config["demo_link_nonce"] is not None,
         can_copy=state == "ready" and any(auth.public_allowed(h) for h in auth.domains),
-        sandbox_mode=config["sandbox_mode"],
         harnesses=list(gateway.demo.groups()),
     )
 
@@ -153,17 +148,14 @@ def register(router, gateway):
     async def toggle(
         req: Request, response: Response, body: Activation, match: Match = None
     ):
-        config = check_version(auth, match)
+        check_version(auth, match)
         enable = body.enabled
         password = None
         if enable and not account(auth.db):
-            require(config["sandbox_mode"] == "auto", "SANDBOX_REQUIRED")
             password = await auth.passwords.hash(token())
         change = None
         prepare = None
-        async with barrier(
-            auth, req, match, enable and not config["demo_enabled"], ordinary=True
-        ) as (db, now, old):
+        async with barrier(auth, req, match) as (db, now, old):
             row = account(db)
             if enable and not row:
                 require(password, "REVISION_CONFLICT")
@@ -185,7 +177,7 @@ def register(router, gateway):
             if enable != bool(old["demo_enabled"]):
                 if enable:
                     db.execute(
-                        """UPDATE system_policy SET demo_enabled=1,ever_multi_user=1,
+                        """UPDATE system_policy SET demo_enabled=1,
                         demo_link_nonce=coalesce(demo_link_nonce,?),revision=revision+1 WHERE id=1""",
                         (secrets.token_bytes(32),),
                     )
@@ -228,7 +220,7 @@ def register(router, gateway):
                 "STATE_CONFLICT",
             )
             row = ready(db, config)
-            origin = "https://" + host
+            origin = f"https://{host}"
             key = link_key(auth, origin, config)
             audit(db, req.scope, now, "demo.copy", target=row["id"])
             return Link(url=origin + "/#demo=" + key, revision=config["revision"])

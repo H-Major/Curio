@@ -33,10 +33,8 @@ import {
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import { useAuthStore } from '@/stores/auth';
-import { useReauth } from '@/composables/useReauth';
 import type { SettingsTarget } from '@/composables/useSettingsNavigation';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
-import { authFailure } from '@/lib/authForms';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
 import MyAccount from '@/components/settings/MyAccount.vue';
@@ -87,10 +85,9 @@ const demo = computed(
   () => viewer.value?.user.role === 'demo' && viewer.value.permissions.includes('demo.preview'),
 );
 const DemoPreview = defineAsyncComponent(() => import('@/components/settings/DemoPreview.vue'));
-const previewTabs = ['users', 'audit', 'security', 'acceptance', 'data', 'account', 'public'];
+const previewTabs = ['demo', 'audit', 'security', 'acceptance', 'data', 'account', 'public'];
 const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local' && viewer.value.permissions.includes('host.manage'));
-const reauth = useReauth();
-const UserManagement = defineAsyncComponent(() => import('@/components/settings/UserManagement.vue'));
+const DemoSettings = defineAsyncComponent(() => import('@/components/settings/DemoSettings.vue'));
 const PolicyPanel = defineAsyncComponent(() => import('@/components/settings/PolicyPanel.vue'));
 const AuditPanel = defineAsyncComponent(() => import('@/components/settings/AuditPanel.vue'));
 const AcceptanceSettings = defineAsyncComponent(() => import('@/components/settings/AcceptanceSettings.vue'));
@@ -98,7 +95,7 @@ const PublicAccess = defineAsyncComponent(() => import('@/components/settings/Pu
 
 const allItems = [
   { id: 'account', label: '我的账号', icon: CircleUserRound },
-  { id: 'users', label: '用户管理', icon: Users },
+  { id: 'demo', label: '体验模式', icon: Users },
   { id: 'appearance', label: '外观与阅读', icon: Palette },
   { id: 'input', label: '输入', icon: Keyboard },
   { id: 'model', label: '模型与搜索', icon: Cpu },
@@ -117,7 +114,7 @@ function visible(id: NavId) {
   const can = viewer.value?.permissions;
   switch (id) {
     case 'account': return !!viewer.value;
-    case 'users': return admin.value && can?.includes('users.manage') && can.includes('policy.manage');
+    case 'demo': return admin.value && can?.includes('demo.manage');
     case 'security': return (admin.value && can?.includes('policy.manage'));
     case 'audit': return admin.value && can?.includes('audit.read');
     case 'public': return localAdmin.value;
@@ -170,12 +167,6 @@ const selectedHarness = computed(() => {
 watch(pageTitle, (title) => {
   if (!title && props.open) activeTab.value = 'appearance';
 });
-const jump = ref<'security' | 'users'>();
-function goPolicy(id: 'security' | 'users') {
-  if (!visible(id)) return;
-  jump.value = id;
-  activeTab.value = id;
-}
 function revealNav(selector = '[aria-current="page"]') {
   const nav = navigation.value;
   const target = nav?.querySelector<HTMLElement>(selector);
@@ -193,7 +184,6 @@ watch(navigation, (nav, _, cleanup) => {
 
 function returnToMenu() {
   sectionTarget.value = undefined;
-  jump.value = undefined;
   mobileMenu.value = 'back';
 }
 
@@ -207,14 +197,12 @@ function chooseCategory(id: NavId | SettingsTab) {
   }
   sectionTarget.value = undefined;
   activeTab.value = id;
-  jump.value = undefined;
   mobileMenu.value = undefined;
 }
 
 function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
   harnessExpanded.value = true;
   activeTab.value = id;
-  jump.value = undefined;
   const descriptor = selectedHarness.value && settingsStore.registered.get(selectedHarness.value);
   sectionTarget.value =
     (descriptor && descriptor.features.connections === 'single') ||
@@ -231,7 +219,6 @@ const tabClass = (selected: boolean) => [
 ];
 
 const customAccentHexInput = ref(settingsStore.localPrefs.customAccentColor);
-const choosingRestore = ref(false);
 const restoreCandidate = ref<BackupRecord | null>(null);
 
 function backupLabel(item: BackupRecord) {
@@ -269,7 +256,6 @@ const themeOptions: Array<{ value: ThemeMode; label: string }> = [
 watch(
   [() => props.open, () => props.startArchived, () => props.connectionTarget],
   ([isOpen]) => {
-    jump.value = undefined;
     if (isOpen) {
       mobileMenu.value =
         isMobile.value && !props.startArchived && !props.connectionTarget ? 'initial' : undefined;
@@ -395,31 +381,18 @@ async function handleCreateBackup() {
   }
 }
 
-async function chooseRestore(item: BackupRecord, force = false) {
-  if (choosingRestore.value || settingsStore.isRestoringBackup) return;
-  choosingRestore.value = true;
-  const session = viewer.value?.session.id;
-  try {
-    if (!session || !(await reauth('恢复我的备份', formatDateTime(item.created_at), force))) return;
-    if (session === viewer.value?.session.id && detailVisible.value && activeTab.value === 'data') restoreCandidate.value = item;
-  } finally {
-    choosingRestore.value = false;
-  }
+function chooseRestore(item: BackupRecord) {
+  if (!admin.value || auth.masked || !detailVisible.value || activeTab.value !== 'data' || settingsStore.isRestoringBackup) return;
+  restoreCandidate.value = item;
 }
 
 async function handleConfirmRestore() {
-  if (!restoreCandidate.value || settingsStore.isRestoringBackup) return;
-  const item = restoreCandidate.value;
+  if (!admin.value || auth.masked || !restoreCandidate.value || settingsStore.isRestoringBackup) return;
   try {
     await settingsStore.restoreBackup(restoreCandidate.value.id);
     restoreCandidate.value = null;
   } catch (err) {
     restoreCandidate.value = null;
-    if (viewer.value && authFailure(err).reauth) {
-      await nextTick();
-      await chooseRestore(item, true);
-      return;
-    }
     pushToast(err instanceof Error ? err.message : '恢复备份失败', { variant: 'danger' });
   }
 }
@@ -500,13 +473,11 @@ async function handleConfirmRestore() {
           :harness="selectedHarness"
         />
         <MyAccount v-if="!demo && viewer && activeTab === 'account'" :view="viewer" />
-        <UserManagement
-          v-if="!demo && activeTab === 'users' && visible('users')"
-          :focus-policy="jump === 'users'"
-          @security="goPolicy('security')"
-          @network="activeTab = 'public'"
+        <DemoSettings
+          v-if="admin && activeTab === 'demo' && visible('demo')"
+          @network="chooseCategory('public')"
         />
-        <PolicyPanel v-if="!demo && viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" :focus-policy="jump==='security'" @users="goPolicy('users')" />
+        <PolicyPanel v-if="!demo && viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" />
         <AuditPanel v-if="!demo && activeTab === 'audit' && visible('audit')" />
         <section v-if="!demo && activeTab === 'acceptance' && visible('acceptance')" class="space-y-4">
           <p class="text-sm text-[var(--text-secondary)]">
@@ -935,7 +906,6 @@ async function handleConfirmRestore() {
           v-if="!demo && viewer && selectedHarness"
           :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
           :harness-id="selectedHarness"
-          @security="goPolicy('security')"
         />
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <p class="text-xs text-[var(--text-secondary)]">
@@ -1059,7 +1029,7 @@ async function handleConfirmRestore() {
               <Button
                 variant="outline"
                 size="xs"
-                :disabled="directory.pendingDeletes > 0 || !item.compatible || choosingRestore || settingsStore.isRestoringBackup"
+                :disabled="directory.pendingDeletes > 0 || !item.compatible || settingsStore.isRestoringBackup"
                 @click="chooseRestore(item)"
               >
                 <ArchiveRestore :size="13" :stroke-width="1.75" />

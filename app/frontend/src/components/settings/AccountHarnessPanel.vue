@@ -19,7 +19,6 @@ import NativeModePanel from './NativeModePanel.vue';
 import ProgramPanel from './ProgramPanel.vue';
 
 const props = defineProps<{ harnessId: string }>();
-const emit = defineEmits<{ security: [] }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const id = props.harnessId; // The parent keys this panel by id.
@@ -120,8 +119,8 @@ function scopeChange(value: boolean) {
     target: label,
     danger: !value,
     description: value
-      ? '对所有用户开放此 Harness，同时为你开启「为我启用」，其他人的开关保持不变。'
-      : '会停止所有人使用此 Harness 正在生成的回答，各自的开关、历史对话和连接都会保留。',
+      ? '同时开启「为我启用」。体验区仍只开放你勾选的模型。'
+      : '将停止工作台和体验区中使用此 Harness 生成的回答。历史对话和连接会保留。',
     submit: () => auth.client.admin.setHarness(id, current.revision, value),
   });
 }
@@ -132,7 +131,6 @@ function personalChange(value: boolean) {
     title: value ? '为我启用' : '为我停用',
     target: label,
     danger: !value,
-    recent: false,
     description: value
       ? '开启后，只使用你自己的账号连接和模型设置。'
       : '会停止你使用此 Harness 正在生成的回答，历史对话和连接都会保留。',
@@ -151,7 +149,6 @@ function personalChange(value: boolean) {
       :harness-id="id"
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"
       @changed="actions.reload()"
-      @security="emit('security')"
       @ready="canEnable = $event"
     >
       <template #switch>

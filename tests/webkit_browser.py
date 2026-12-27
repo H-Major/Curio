@@ -48,9 +48,9 @@ async def run(tmp, pw):
         return await pw.webkit.launch(env=env, executable_path=str(launcher))
 
     required = {
-        ("POST", "/api/v1/auth/register"),
+        ("POST", "/api/v1/auth/setup"),
         ("POST", "/api/v1/auth/login"),
-        ("POST", "/api/v1/auth/recover"),
+        ("POST", "/api/v1/auth/logout-all"),
         ("POST", "/api/v1/auth/refresh"),
         ("PATCH", "/api/v1/settings"),
     }

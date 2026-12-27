@@ -74,9 +74,14 @@ async def spawn(entry, args, cwd, home, *, extra=None, persistent=False):
     )
 
 
+def endpoint(address):
+    if sys.platform == "darwin":
+        return f"/tmp/{address}/control"
+    return "\0" + address
+
+
 async def connect(address):
-    # Abstract Unix addresses are independent of the instance path length.
-    return await asyncio.open_unix_connection("\0" + address)
+    return await asyncio.open_unix_connection(endpoint(address))
 
 
 async def serve(address, receive):
@@ -92,6 +97,22 @@ async def serve(address, receive):
     await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(lifetime), sys.stdin.buffer
     )
-    async with await asyncio.start_unix_server(connected, "\0" + address):
-        print("ready", flush=True)
-        await lifetime.read(1)
+    name = endpoint(address)
+    # On macOS the random private parent keeps the socket short and
+    # accessible only to this account. Reject an existing directory.
+
+    if sys.platform == "darwin":
+        import re
+
+        if not re.fullmatch("curio-[0-9a-f]{48}", address):
+            raise ValueError("invalid worker address")
+        directory = Path(name).parent
+        directory.mkdir(mode=0o700)
+    try:
+        async with await asyncio.start_unix_server(connected, name):
+            print("ready", flush=True)
+            await lifetime.read(1)
+    finally:
+        if sys.platform == "darwin":
+            Path(name).unlink(missing_ok=True)
+            Path(name).parent.rmdir()

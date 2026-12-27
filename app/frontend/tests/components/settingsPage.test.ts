@@ -16,7 +16,6 @@ import { setTransportForTest } from '@/api/transport';
 import { useProjectStore, useRunStore, useSettingsStore } from '@/stores';
 import { useDevicePreferences, sidebarWidthKey } from '@/lib/devicePreferences';
 import { mockHarness } from '@/api/mock/accountHarness';
-vi.mock('@/composables/useReauth', () => ({ useReauth: () => async () => true }));
 
 const page = '[data-testid="settings-page"]';
 const resizer = '[data-testid="sidebar-resizer"]';

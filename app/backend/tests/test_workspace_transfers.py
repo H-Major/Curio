@@ -39,11 +39,11 @@ async def direct_get(actor, url, send):
         await asyncio.Event().wait()
         return {"type": "http.disconnect"}
 
-    await Entry(actor.app, "local")(scope, receive, send)
+    await Entry(actor.app, actor.view["entry"])(scope, receive, send)
 
 
 async def test_close_during_upload_and_stream_interrupts_only_member(tmp_path):
-    async with accounts(tmp_path, members=1) as (admin, a):
+    async with accounts(tmp_path, demo=True) as (admin, a):
         _, branch = await a.tree()
         draft = await a.draft(branch)
         data = b"f" * (3 * STREAM_CHUNK_BYTES)
@@ -83,7 +83,7 @@ async def test_close_during_upload_and_stream_interrupts_only_member(tmp_path):
         try:
             async with asyncio.timeout(6):
                 await asyncio.gather(entered.wait(), reading.wait())
-                await admin.device.gate(False)
+                await admin.device.demo(False)
                 result = await upload
                 with pytest.raises(RuntimeError, match="Delivery interrupted"):
                     await stream
@@ -107,7 +107,7 @@ async def test_close_during_upload_and_stream_interrupts_only_member(tmp_path):
         assert not a.app.state.gateway.transfers
         assert not a.app.state.gateway.capacity.reserved
         assert (await admin.get("/projects"))["library_id"] == admin.library
-        await admin.device.gate(True)
+        await admin.device.demo(True)
         assert (await a.send("GET", path)).status_code == 401
 
 
@@ -153,7 +153,7 @@ async def test_send_headers_revocation_releases_lease_and_export(tmp_path):
 async def test_restore_replaces_only_target_and_other_user_answers(
     tmp_path, monkeypatch
 ):
-    async with accounts(tmp_path) as (admin, a, b):
+    async with accounts(tmp_path, demo=True) as (a, b):
         _, branch = await a.tree()
         _, other = await b.tree()
         backup = await a.request("POST", "/backups")
@@ -201,7 +201,7 @@ async def test_restore_replaces_only_target_and_other_user_answers(
         )["kind"] == "reset"
         assert (await b.get("/projects"))["library_id"] == b.library
         assert (await b.get("/runs/" + run["run_id"]))["status"] == "completed"
-        audit = await admin.get("/admin/audit")
+        audit = await a.get("/admin/audit")
         assert {"backup.restore", "backup.create"} <= {
             x["event"] for x in audit["items"]
         }
@@ -234,7 +234,7 @@ async def test_commit_rechecks_device_before_publishing(tmp_path, monkeypatch, r
             async with asyncio.timeout(6):
                 await done.wait()
                 assert (await a.device.send("/auth/logout")).status_code == 204
-                await admin.get("/projects")
+                await admin.get("/projects", status=409 if restore else 200)
         finally:
             release.set()
         response = await task
@@ -352,7 +352,7 @@ async def test_private_lock_wait_never_blocks_other_accounts_or_revocation(
     from db import current_principal
     from workspaces.authorization import AccessLock
 
-    async with accounts(tmp_path) as (admin, a, b):
+    async with accounts(tmp_path, demo=True) as (b, a):
         locked = a.workspace.db.lock
         starts = [asyncio.Event(), asyncio.Event()]
         waiting = list(starts)
@@ -375,7 +375,7 @@ async def test_private_lock_wait_never_blocks_other_accounts_or_revocation(
                 await asyncio.gather(*(start.wait() for start in starts))
                 await b.patch_settings({"search_enabled": False})
                 assert not (await b.get("/settings"))["search_enabled"]
-                await admin.device.gate(False)
+                await b.device.demo(False)
                 assert all(not task.done() for task in queued)
         results = await asyncio.gather(*queued)
         assert all(r.status_code == 401 for r in results)

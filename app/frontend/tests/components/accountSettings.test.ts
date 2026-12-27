@@ -1,7 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { mockHarness } from '@/api/mock/accountHarness';
@@ -9,11 +8,9 @@ import { MockIdentityServer } from '@/api/mock/identity';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { SettingsTarget } from '@/composables/useSettingsNavigation';
-import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 
 const email = 'admin@example.invalid';
-const member = 'learner@example.invalid';
 const pwd = crypto.randomUUID();
 const login = { email, password: pwd, remember: true };
 const pair = { password: pwd, password_confirm: pwd };
@@ -52,15 +49,15 @@ const toggle = async (label: string) => {
   await flushPromises();
 };
 async function show(target?: SettingsTarget) {
-  const wrapper = mount(ReauthBoundary, {
+  const wrapper = mount(SettingsModal, {
     attachTo: document.body,
     global: { plugins: [getActivePinia()!] },
-    slots: { default: () => h(SettingsModal, { open: true, connectionTarget: target }) },
+    props: { open: true, connectionTarget: target },
   });
   await flushPromises();
   return wrapper;
 }
-async function fixture(entry: 'local' | 'public' = 'local', ordinary = false) {
+async function fixture(entry: 'local' | 'public' = 'local') {
   let t = Date.now();
   const server = new MockIdentityServer(() => t);
   const admin = new IdentityClient(server.browser());
@@ -72,22 +69,12 @@ async function fixture(entry: 'local' | 'public' = 'local', ordinary = false) {
     await admin.admin.domains({ previous: [], domains: ['site.example.invalid'] });
     await admin.admin.setNetwork(1, true);
   }
-  async function addUser() {
-    const policy = await admin.admin.policy();
-    if (!policy.user_access_enabled)
-      await admin.admin.updatePolicy(policy.revision, { user_access_enabled: true });
-    const invite = await admin.admin.invite();
-    const user = new IdentityClient(server.browser());
-    await user.check();
-    await user.register({ email: member, ...pair, invite_code: invite.code });
-  }
-  if (ordinary) await addUser();
   const jar = server.browser(entry);
   const send = vi.fn(jar);
   vi.stubGlobal('fetch', send);
   const auth = useAuthStore();
   await auth.check();
-  await auth.client.login({ ...login, email: ordinary ? member : email });
+  await auth.client.login(login);
   send.mockClear();
   return {
     auth,
@@ -95,7 +82,6 @@ async function fixture(entry: 'local' | 'public' = 'local', ordinary = false) {
     send,
     jar,
     server,
-    addUser,
     advance: () => {
       t += 301000;
     },
@@ -113,16 +99,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-it('普通用户只读取个人设备，旧管理入口与越权定位均不可用', async () => {
-  const { send } = await fixture('public', true);
-  useSettingsStore().accountCapabilities = { harnesses: [mockHarness('antigravity')] };
-  await show('security');
-  expect(page().get('h2').text()).toBe('外观与阅读');
-  expect(page().text()).not.toMatch(/局域网|公网访问|用户管理|安全日志|主机程序|Harness 版本验收/);
+it('体验区只能看到脱敏预览，不能读取真实站点设置', async () => {
+  const { send, auth } = await fixture('public');
+  if (auth.view?.state !== 'authenticated') throw Error('missing session');
+  auth.view.user = { id: crypto.randomUUID(), email: '', role: 'demo' };
+  auth.view.permissions = ['workspace', 'demo.preview'];
+  await show('demo');
+  expect(page().get('h2').text()).toBe('体验模式');
+  expect(page().text()).not.toMatch(/邀请码|用户管理|普通用户|沙箱/);
+  await vi.waitFor(() =>
+    expect(
+      page().get('[role="switch"][aria-label="体验模式"]').attributes('disabled'),
+    ).toBeDefined(),
+  );
   await click('我的账号');
-  expect(page().text()).toContain(member);
-  expect(page().text()).toContain('当前设备');
-  expect(send.mock.calls.map((args) => args[0])).toEqual(['/api/v1/auth/sessions']);
+  expect(page().text()).toContain('体验用户');
+  expect(page().text()).not.toContain(email);
+  await click('安全');
+  expect(page().text()).toContain('仅供查看');
+  expect(send).not.toHaveBeenCalled();
 });
 it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响入口', async () => {
   const { send } = await fixture('public');
@@ -247,155 +242,77 @@ it('恢复批量任务时可以切换程序，迟到的队列只更新进度', a
   expect(send.mock.calls.filter(([path]) => path.endsWith('/jobs/previous'))).toHaveLength(1);
   expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
-it('本机管理员进入安全页直接看到沙箱组件和线路，只读取状态', async () => {
+it('本机管理员只读取服务地址，远端看不到主机设置', async () => {
   const { send } = await fixture();
   await show('security');
-  await vi.waitFor(() => expect(page().text()).toContain('切换下载线路'));
-  expect(page().get('button[aria-label="沙箱"]').element.closest('details')).toBeNull();
-  const check = page()
-    .findAll('button')
-    .find((el) => el.text() === '检测沙箱组件');
-  expect(check?.element.closest('details')).toBeNull();
-  expect(page().text()).toContain('检测沙箱组件');
-  expect(page().text()).toContain('国内镜像优先');
-  expect(
-    send.mock.calls
-      .filter(([path]) => path.startsWith('/api/v1/security/'))
-      .map(([path, init]) => [path, init?.method ?? 'GET']),
-  ).toEqual([['/api/v1/security/sandbox', 'GET']]);
+  await vi.waitFor(() => expect(page().text()).toContain('允许的自定义服务地址'));
+  expect(page().text()).not.toMatch(/沙箱|组件安装|用户管理|邀请码|注册/);
+  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/v1/admin/endpoints']);
 });
-it('远程管理员可只读查看服务电脑的沙箱状态，隐藏端点、域名和旧局域网入口', async () => {
+
+it('远程管理员可读取日志，不探测主机或沙箱', async () => {
   const { send } = await fixture('public');
   await show('security');
-  await vi.waitFor(() => expect(page().text()).toContain('检测沙箱组件'));
-  expect(page().text()).not.toMatch(/允许的自定义服务地址|公网访问|局域网/);
-  expect(send.mock.calls.map(([path, init]) => [path, init?.method ?? 'GET'])).toEqual([
-    ['/api/v1/admin/policy', 'GET'],
-    ['/api/v1/security/sandbox', 'GET'],
-  ]);
+  expect(page().text()).not.toMatch(/允许的自定义服务地址|公网访问|局域网|沙箱/);
+  expect(send).not.toHaveBeenCalled();
   await click('安全日志');
   await vi.waitFor(() => expect(page().text()).toContain('操作账号'));
   expect(page().text()).not.toContain(email);
 });
-it('手机互锁跳转聚焦对应开关，取消不操作，开放及关闭均按服务器回读', async () => {
+
+it('手机独立体验入口读取授权，取消不写，修订冲突后不重发', async () => {
   vi.stubGlobal('innerWidth', 390);
-  const { admin } = await fixture();
-  await admin.admin.updatePolicy(1, { sandbox_mode: 'off' });
-  await show('users');
-  await vi.waitFor(() => expect(page().text()).toContain('开启沙箱'));
-  expect(page().get('[aria-label="开放普通用户注册、登录"]').attributes('disabled')).toBeDefined();
-  await click('前往安全设置');
-  await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('沙箱'));
-  await toggle('沙箱');
-  expect(document.activeElement?.textContent?.trim()).toBe('取消');
-  await click('取消', dialog());
-  expect((await admin.admin.policy()).sandbox_mode).toBe('off');
-  await toggle('沙箱');
-  await confirm('开启沙箱');
-  await click('返回设置菜单');
-  await click('用户管理');
-  await toggle('开放普通用户注册、登录');
-  expect(dialog().text()).toContain('首次开放');
-  await confirm('开放普通用户访问');
-  await click('返回设置菜单');
-  await click('安全');
-  expect(page().get('[aria-label="沙箱"]').attributes('disabled')).toBeDefined();
-  await click('前往用户管理');
-  await vi.waitFor(() =>
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('开放普通用户注册、登录'),
-  );
-  await toggle('开放普通用户注册、登录');
-  expect(dialog().text()).toContain('也会失效');
-  await confirm('关闭普通用户访问');
-  expect(page().text()).not.toContain('生成邀请码');
-  expect((await admin.admin.policy()).user_access_enabled).toBe(false);
-});
-it('码值只在当次弹层展示，重发和撤销使用绑定用户，删除可撤回为禁用', async () => {
-  const { addUser } = await fixture();
-  await addUser();
-  const clipboard = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText: clipboard },
-  });
-  await show('users');
-  await vi.waitFor(() => expect(page().text()).toContain(member));
-  expect(
-    page()
-      .findAll('button')
-      .filter((b) => b.text() === '删除用户'),
-  ).toHaveLength(1);
-  for (const title of ['生成邀请码', '生成密码重置码', '重新生成密码重置码']) {
-    await click(title);
-    if (title !== '生成邀请码') {
-      expect(dialog().text()).toContain(member);
-      expect(dialog().text()).toContain('确认对方身份后再私下发给本人');
-    }
-    await confirm(title);
-    const code = dialog().get('code').text();
-    expect(code.length).toBeGreaterThan(20);
-    await click('复制', dialog());
-    expect(clipboard).toHaveBeenLastCalledWith(code);
-    await click('关闭', dialog());
-    expect(body().text()).not.toContain(code);
-    expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain(code);
-  }
-  for (const title of [
-    '作废邀请码',
-    '作废密码重置码',
-    '禁用用户',
-    '启用用户',
-    '删除用户',
-    '撤销删除',
-  ]) {
-    await click(title);
-    if (title === '删除用户') {
-      expect(dialog().text()).toContain('7 天');
-      expect(dialog().text()).toContain(member);
-    }
-    await confirm(title);
-    if (title === '删除用户') expect(page().text()).toContain('前可撤销，过期后永久删除');
-  }
-  expect(page().text()).toContain('已禁用');
-  expect(page().text()).not.toContain('撤销删除');
-});
-it('管理员超过五分钟只需确认，取消不提交，状态冲突后不代替用户重发', async () => {
   const { admin, auth, advance, send } = await fixture();
   if (auth.view?.state === 'authenticated')
     auth.view.session.reauth_until = new Date(0).toISOString();
-  await show('users');
-  await vi.waitFor(() => expect(page().get('[aria-label="开放普通用户注册、登录"]').attributes('aria-checked')).toBe('false'));
+  await show('demo');
+  await vi.waitFor(() =>
+    expect(page().get('[role="switch"][aria-label="体验模式"]').attributes('aria-checked')).toBe(
+      'false',
+    ),
+  );
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/admin/demo',
+    '/api/v1/settings/public-domains',
+  ]);
   advance();
-  await toggle('开放普通用户注册、登录');
-  expect(dialog().attributes('aria-label')).toBe('开放普通用户访问');
+  await toggle('体验模式');
+  expect(dialog().text()).toContain('完全可信的熟人');
+  expect(dialog().text()).toContain('转发');
+  expect(dialog().text()).toContain('共享');
+  expect(dialog().text()).toContain('额度');
+  expect(dialog().text()).toContain('系统提示词无法保证文件隔离');
   await click('取消', dialog());
-  await toggle('开放普通用户注册、登录');
+  await toggle('体验模式');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(0);
-  await admin.admin.updatePolicy(1, { sandbox_mode: 'off' });
-  await confirm('开放普通用户访问');
+  await admin.admin.setHarness('opencode', 1, true);
+  await confirm('开启体验模式');
   expect(page().text()).toContain('页面信息刚有更新');
-  expect(page().text()).toContain('开启沙箱');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
   expect(send.mock.calls.some(([path]) => path.endsWith('/auth/reauth'))).toBe(false);
 });
-it('发码后丢失响应，刷新列表供作废，不再发码', async () => {
-  const { admin, send, jar, auth } = await fixture();
-  await admin.admin.updatePolicy(1, { user_access_enabled: true });
-  await show('users');
-  await vi.waitFor(() => expect(page().text()).toContain('生成邀请码'));
-  await click('生成邀请码');
+
+it('体验开启后丢失响应，只重读开关，不会重发或显示链接', async () => {
+  const { send, jar, auth } = await fixture();
+  await show('demo');
+  await vi.waitFor(() =>
+    expect(page().find('[role="switch"][aria-label="体验模式"]').exists()).toBe(true),
+  );
+  await toggle('体验模式');
   send.mockImplementationOnce(async (path, options) => {
     await jar(path, options);
     throw Error();
   });
-  await confirm('生成邀请码');
+  await confirm('开启体验模式');
   expect(auth.masked).toBe(true);
   await auth.check();
   await flushPromises();
   expect(page().text()).toContain('暂不确定操作是否成功');
-  expect(page().text()).toContain('作废邀请码');
-  expect(send.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
-  expect(body().find('code').exists()).toBe(false);
+  expect(page().get('[role="switch"][aria-label="体验模式"]').attributes('aria-checked')).toBe(
+    'true',
+  );
+  expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
+  expect(body().html()).not.toContain('#demo=');
 });
 it('本机管理员登记精确域名、开关公网、批准端点和撤销', async () => {
   const { admin } = await fixture();
@@ -463,25 +380,6 @@ it('管理员跨端撤销和改密均无需原密码，保留注销警告', asyn
     password_confirm: changed,
   });
 });
-it('普通用户改密必须输入原密码，服务端复核过期后退出全部设备仍需先验密', async () => {
-  const { advance, auth } = await fixture('local', true);
-  await show('account');
-  await click('修改密码');
-  await page().get('form').trigger('submit');
-  expect(document.activeElement?.id).toBe('account-password-0');
-  await click('取消');
-  advance();
-  await click('退出全部设备');
-  await confirm('退出全部设备');
-  expect(page().text()).toContain('密码验证已过期');
-  await click('退出全部设备');
-  expect(dialog().attributes('aria-label')).toBe('验证当前密码');
-  await dialog().get('input').setValue(pwd);
-  await dialog().get('form').trigger('submit');
-  await vi.waitFor(() => expect(dialog().attributes('aria-label')).toBe('退出全部设备'));
-  await confirm('退出全部设备');
-  await vi.waitFor(() => expect(auth.view).toBeNull());
-});
 function backup() {
   return {
     id: crypto.randomUUID(),
@@ -515,8 +413,8 @@ it.each([
     await click('取消', dialog());
   },
 );
-it('普通用户恢复本人备份需复核，取消后不发送覆盖请求', async () => {
-  const { auth } = await fixture('local', true);
+it('管理员恢复本人备份确认后提交，取消不发送覆盖请求', async () => {
+  const { auth } = await fixture('local');
   const settings = useSettingsStore();
   settings.backups = [backup()];
   const restore = vi.spyOn(settings, 'restoreBackup').mockResolvedValue(undefined);
@@ -525,12 +423,10 @@ it('普通用户恢复本人备份需复核，取消后不发送覆盖请求', a
   await show();
   await click('数据备份与恢复');
   await click('恢复此备份');
-  expect(dialog().attributes('aria-label')).toBe('验证当前密码');
+  expect(dialog().attributes('aria-label')).toBe('恢复我的备份');
   await click('取消', dialog());
   expect(restore).not.toHaveBeenCalled();
   await click('恢复此备份');
-  await dialog().get('input').setValue(pwd);
-  await dialog().get('form').trigger('submit');
   await vi.waitFor(() => expect(dialog().attributes('aria-label')).toBe('恢复我的备份'));
   expect(dialog().text()).toContain('登录状态、账号密钥和系统设置不受影响');
   expect(dialog().text()).toContain('附件数量未知');
@@ -548,10 +444,10 @@ it('设备列表读取失败时仍可退出当前设备', async () => {
   await vi.waitFor(() => expect(auth.view).toBeNull());
 });
 
-it('体验模式独立开启，勾选模型不改变普通访问，关闭重开保留链接', async () => {
+it('体验模式独立开启，勾选已开放模型，关闭重开保留链接', async () => {
   const { admin } = await fixture();
   await show();
-  await click('用户管理');
+  await click('体验模式');
   await vi.waitFor(() => expect(page().find('[aria-label="允许体验 Codex"]').exists()).toBe(true));
   await page().get<HTMLInputElement>('[aria-label="允许体验 Codex"]').setValue(true);
   await flushPromises();
@@ -567,7 +463,7 @@ it('体验模式独立开启，勾选模型不改变普通访问，关闭重开�
   await row.get<HTMLInputElement>('input').setValue(false);
   await flushPromises();
   expect((await admin.admin.demo()).harnesses[0].available_count).toBe(0);
-  expect((await admin.admin.policy()).user_access_enabled).toBe(false);
+  expect(await admin.admin.policy()).toMatchObject({ demo_enabled: true });
   await toggle('体验模式');
   await confirm('关闭体验模式');
   expect((await admin.admin.demo()).enabled).toBe(false);

@@ -61,9 +61,8 @@ def test_nfc_password_bounds_and_offline_list(tmp_path, monkeypatch):
     email = "client+test@example.test"
     monkeypatch.delenv("CURIO_PASSWORD_BLOCKLIST", raising=False)
     short = "🧩ü" * 4
-    assert new_password(email, short, short, registration=True) == short
     with pytest.raises(Fault):
-        new_password(email, short[:-1], short[:-1], registration=True)
+        new_password(email, short, short)
     for count in [15, 128]:
         raw = "🧩" * (count - 3) + " e\u0301 "
         normalized = "🧩" * (count - 3) + " é "
@@ -186,8 +185,6 @@ def test_sliding_limits_and_control_reserve():
     limiter.auth("local")
     for count, span, check in [
         (2400, 60, lambda: limiter.probe("local")),
-        (30, 3600, lambda: limiter.issue("m", "invite")),
-        (30, 3600, lambda: limiter.issue("m", "recovery")),
         (10, 1, lambda: limiter.request("c", "ws")),
     ]:
         for _ in range(count):
@@ -266,9 +263,9 @@ def _seed(root):
         for role in ("admin", "user"):
             email = role + "@example.test"
             db.execute(
-                """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
-                    VALUES(?,?,?,'old',?,'active',1,1)""",
-                (role, email, email, role),
+                """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at,is_demo)
+                    VALUES(?,?,?,'old',?,'active',1,1,?)""",
+                (role, email, email, role, role == "user"),
             )
             db.execute(
                 """INSERT INTO web_sessions(id,user_id,access_digest,refresh_digest,auth_epoch,

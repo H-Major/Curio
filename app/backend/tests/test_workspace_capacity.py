@@ -272,7 +272,7 @@ async def test_batch_ownership_checked_before_receipts_or_writes(server):
 
 @pytest.mark.parametrize("kind", ["tree", "project"])
 async def test_overquota_delete_undo(tmp_path, monkeypatch, kind):
-    async with accounts(tmp_path, members=1) as (admin, user):
+    async with accounts(tmp_path, demo=True) as (user, visitor):
         tree, branch = await user.tree()
         project = user.project
         if kind == "project":
@@ -314,7 +314,7 @@ async def test_overquota_delete_undo(tmp_path, monkeypatch, kind):
         operation = deleted["operation"]
         undo = f"/catalog-operations/{operation['id']}/undo"
         key = {"idempotency-key": uid()}
-        await admin.request("POST", undo, headers=key, status=404)
+        await visitor.request("POST", undo, headers=key, status=404)
         await user.request(
             "POST", undo, {"data": "x" * capacity.JSON_LIMIT}, headers=key, status=413
         )

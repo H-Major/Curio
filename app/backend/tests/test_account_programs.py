@@ -36,7 +36,7 @@ def native(tmp, name):
 
 
 @pytest.fixture
-def site(tmp_path, monkeypatch):
+def site(tmp_path, monkeypatch, legacy_program_evidence):
     with program_site(tmp_path, monkeypatch) as fixture:
         yield fixture
 
@@ -314,7 +314,7 @@ def test_host_copy_private_immutable_discovery_and_maintenance(
         == 200
     )
     assert call(c, view, "GET", OC + "/versions").json()["current"]
-    assert "component" in call(c, view, "GET", SEC).json()
+    assert call(c, view, "GET", SEC).status_code == 404
     assert call(c, view, "GET", "/admin/network").status_code == 403
     assert call(c, view, "POST", OC + "/local/preview").status_code == 403
     c.close()
@@ -819,7 +819,7 @@ def test_codex_pair_selective_fallback(site, tmp_path, monkeypatch, reason, atte
         assert result["stage"] == "failed" and not service.get("codex")
 
 
-def test_exact_digest_and_platform_qualification(tmp_path):
+def test_exact_digest_and_platform_qualification(tmp_path, monkeypatch):
     from dataclasses import replace
 
     from account_programs import Program, approved
@@ -843,8 +843,11 @@ def test_exact_digest_and_platform_qualification(tmp_path):
             acp_version=adapter_version,
             adapter_digest=adapter,
         )
-        assert approved(p, "wsl2")
-        assert approved(p, "linux")
+        from account_programs import qualification
+        assert not approved(p, "wsl2") and not approved(p, "linux")
+        with monkeypatch.context() as old:
+            old.setattr(qualification, "SANDBOX_ABI", 1)
+            assert approved(p, "wsl2") and approved(p, "linux")
         assert not approved(p, None)
         assert not approved(p, "windows")
         for key, different in [

@@ -233,7 +233,7 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
             continue
         operation = paths[path][verb.lower()]
         assert operation["x-curio-audience"] == rule.audience.value
-        assert operation["x-curio-reauth"] == rule.recent
+        assert operation["x-curio-reauth"] is False and not rule.recent
         if rule.audience != Audience.READY:
             statuses = {401, 403, 404, 409, 413, 415, 422, 428, 429, 503}
             if (verb, path) in WORKSPACE:
@@ -264,9 +264,14 @@ def test_exported_schema_documents_origin_and_session_proof(tmp_path):
         }:
             assert "x-session-id" in required
             assert operation["security"] == [{"access": []}]
-        if rule.audience in {Audience.ADMIN, Audience.HOST}:
-            assert not operation["x-curio-reauth"]
-    assert paths[API + "/auth/logout-all"]["post"]["x-curio-reauth"]
-    assert paths[API + "/backups/{id}/restore"]["post"]["x-curio-reauth"]
     assert paths[API + "/auth/refresh"]["post"]["security"] == [{"refresh": []}]
-    assert paths[API + "/auth/register"]["post"]["security"] == [{"anonymous": []}]
+    assert paths[API + "/auth/login"]["post"]["security"] == [{"anonymous": []}]
+    for path in (
+        "/auth/register",
+        "/auth/recover",
+        "/admin/users",
+        "/admin/invitations",
+        "/security/sandbox",
+    ):
+        assert API + path not in paths
+    assert "patch" not in paths[API + "/admin/policy"]

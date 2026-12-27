@@ -2,7 +2,6 @@ import { onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue
 import { authFailure, authMessage } from '@/lib/authForms';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
-import { useReauth } from '@/composables/useReauth';
 import { useAuthStore } from '@/stores/auth';
 import type { Page } from '@/types/auth';
 
@@ -11,8 +10,6 @@ interface Intent {
   target: string;
   description: string;
   danger?: boolean;
-  recent?: boolean;
-  issuesCode?: boolean;
   reloadAfterSubmit?: boolean;
   successMessage?: string;
   failureMessage?: (error: unknown) => string | undefined;
@@ -22,27 +19,20 @@ interface Intent {
 
 const failure = (error: unknown) => authMessage(error, '操作未完成，请刷新后重试。');
 
-export const vFocusPolicy = {
-  mounted(el: HTMLElement, { value }: { value?: boolean }) {
-    if (!value) return;
-    const control = el.querySelector<HTMLButtonElement>('button[role="switch"]:enabled');
-    (control ?? el).focus();
-  },
-};
-
 /** One panel owns its pending confirmation. Leaving it cannot confirm a stale operation. */
 export function useAccountActions(load: () => Promise<void>) {
-  const reauth = useReauth();
   const auth = useAuthStore();
   const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
   let disposed = false;
   const live = () =>
-    !disposed && auth.view?.state === 'authenticated' && auth.view.session.id === session;
+    !disposed &&
+    auth.view?.state === 'authenticated' &&
+    auth.view.user.role === 'admin' &&
+    auth.view.session.id === session;
   const busy = ref(false);
   const ready = ref(false);
   const message = ref('');
   const pending = shallowRef<Intent>();
-  const force = ref(false);
   let resume = false;
   const recovery = readRecovery(() => {
     if (live() && !busy.value && !pending.value) void read();
@@ -99,20 +89,9 @@ export function useAccountActions(load: () => Promise<void>) {
   });
 
   async function ask(action: Intent) {
-    if (!live() || !ready.value || busy.value || pending.value) return;
-    busy.value = true;
+    if (!live() || auth.masked || !ready.value || busy.value || pending.value) return;
     message.value = '';
-    try {
-      if (action.recent !== false) {
-        if (!(await reauth(action.title, action.target, force.value))) return;
-        force.value = false;
-      }
-      if (live()) pending.value = action;
-    } catch (err) {
-      message.value = failure(err);
-    } finally {
-      busy.value = false;
-    }
+    pending.value = action;
   }
   async function confirm() {
     const action = pending.value;
@@ -128,18 +107,10 @@ export function useAccountActions(load: () => Promise<void>) {
       cancel();
       if (!live()) return;
       const issue = authFailure(err);
-      if (issue.reauth) {
-        force.value = true;
-        message.value = '密码验证已过期，请重新点击操作并验证。';
-      } else {
-        message.value =
-          action.failureMessage?.(err) ??
-          (issue.uncertain
-            ? '网络异常，暂不确定操作是否成功，请刷新页面查看。' +
-              (action.issuesCode ? '如果页面上没有显示新生成的码，请先在列表里作废刚生成的那条。' : '')
-            : failure(err));
-        if (issue.reload) await read();
-      }
+      message.value =
+        action.failureMessage?.(err) ??
+        (issue.uncertain ? '网络异常，暂不确定操作是否成功，请刷新页面查看。' : failure(err));
+      if (issue.reload) await read();
     } finally {
       busy.value = false;
     }

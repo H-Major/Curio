@@ -11,8 +11,9 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 
+import pytest
 from check_isolated_dsh import Synthetic, sse
-from leased_client import accounts
+from leased_client import isolated_owners
 
 from account_programs import approved
 from db import uid
@@ -120,7 +121,7 @@ async def test_dsh_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     passwords = (secrets.token_urlsafe(30), secrets.token_urlsafe(30))
-    async with accounts(tmp_path, member_passwords=passwords) as (admin, a, b):
+    async with isolated_owners(tmp_path, monkeypatch, passwords) as (admin, a, b):
         sites = {actor.id: Synthetic() for actor in (a, b)}
         tokens = {actor.id: secrets.token_hex(10) for actor in (a, b)}
         prompts = {actor.id: [] for actor in (a, b)}
@@ -159,6 +160,7 @@ async def test_dsh_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
 
         monkeypatch.setattr(egress, "exchange", upstream)
         await enable(admin)
+        await enable(b)
         print("program ready", flush=True)
         for actor, password in zip((a, b), passwords, strict=True):
             response = await actor.device.send("/auth/reauth", {"password": password})
@@ -169,7 +171,8 @@ async def test_dsh_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
             connect(a, sites[a.id]), connect(b, sites[b.id])
         )
         assert item_a["id"] != item_b["id"] and combo_a != combo_b
-        assert not (await admin.get(PAGE))["connections"]
+        assert item_a["id"] not in json.dumps(await b.get(PAGE))
+        assert item_b["id"] not in json.dumps(await admin.get(PAGE))
         assert (
             await b.send(
                 "DELETE",
@@ -228,7 +231,10 @@ async def test_dsh_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
         assert (await done(b, rb))["status"] == "completed"
         elapsed("independent completed")
         assert len(prompts[a.id]) == len(prompts[b.id]) == 2
-        for path in (tmp_path / "state" / "users").rglob("*"):
+        for path in tmp_path.glob("**/state/users/**/*"):
             if path.is_file():
                 data = path.read_bytes()
                 assert not any(s.secret.encode() in data for s in sites.values())
+
+
+pytestmark = pytest.mark.usefixtures("managed_model_calls")

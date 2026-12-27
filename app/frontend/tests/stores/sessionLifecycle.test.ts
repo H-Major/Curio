@@ -222,17 +222,17 @@ describe('identity lifecycle', () => {
   it('renews once for concurrent account reads, never retries a write and stops on unknown identity', async () => {
     const { auth, send, advance } = await fixture();
     advance(15 * minute);
-    const [devices, users] = await Promise.all([auth.client.sessions(), auth.client.admin.users()]);
+    const [devices, audit] = await Promise.all([auth.client.sessions(), auth.client.admin.audit()]);
     expect(devices.items).toHaveLength(1);
-    expect(users.items).toHaveLength(1);
+    expect(audit.items.length).toBeGreaterThan(0);
     expect(send.mock.calls.filter(([path]) => path.endsWith('/refresh'))).toHaveLength(1);
     advance(15 * minute);
-    await expect(auth.client.admin.invite()).rejects.toMatchObject({ code: 'ACCESS_EXPIRED' });
-    expect(send.mock.calls.filter(([path]) => path.endsWith('/invitations'))).toHaveLength(1);
+    await expect(auth.client.admin.setHarness('opencode', 1, true)).rejects.toMatchObject({ code: 'ACCESS_EXPIRED' });
+    expect(send.mock.calls.filter(([path]) => path.endsWith('/harnesses/opencode'))).toHaveLength(1);
     window.dispatchEvent(new Event('offline'));
     expect(auth.masked).toBe(true);
     const count = send.mock.calls.length;
-    await expect(auth.client.admin.invite()).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(auth.client.admin.setHarness('opencode', 1, true)).rejects.toMatchObject({ name: 'AbortError' });
     expect(send).toHaveBeenCalledTimes(count);
     window.dispatchEvent(new Event('online'));
     await auth.check();

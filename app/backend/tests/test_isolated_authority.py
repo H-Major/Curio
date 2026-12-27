@@ -13,7 +13,7 @@ import httpx
 import pytest
 from leased_client import accounts
 from personal_driver import enable_driver
-from test_realtime import LOCAL, Pipe
+from test_realtime import Pipe
 
 from account_programs import Program, approved
 from account_programs.qualification import LINUX_X64
@@ -228,9 +228,11 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
 
     assert not book.record(binding, target, read(-2), role="admin")
     assert book.record(binding, target, read(100), role="admin")
-    gate = Revocation("access", ordinary=True, cancel_work=True)
+    gate = Revocation(
+        "connection", connection_id=target.connection_id, cancel_work=True
+    )
     book.observe_window(target, 4096, "admin")
-    book.clear(gate)
+    book.clear(Revocation("connection", connection_id=uid(), cancel_work=True))
     assert book.window("native", binding) == 4096
     assert book.window("different", binding) is None
     assert book.window("native", replace(binding, program_fingerprint="new")) is None
@@ -239,9 +241,9 @@ def test_codex_meters_expire_and_never_follow_replaced_identity(monkeypatch):
     assert book.window("native", binding) == 4096
     assert book.window("native", replace(binding, endpoint_revision=9)) is None
     book.observe_window(target, 4096, "user")
-    book.clear(gate)
-    assert not book.limits
     result = book.snapshot(binding)
+    book.clear(gate)
+    assert not book.limits and not book.cache
     assert result["five_hour_percent"] == 0 and result["week_percent"] is None
     now += 301
     assert book.snapshot(binding)["five_hour_percent"] is None
@@ -344,7 +346,7 @@ def test_grouped_quota_expires_windows_independently_and_separates_accounts(
 
 
 async def test_execution_cache_rechecks_content_owner_and_location(tmp_path):
-    async with accounts(tmp_path) as (_, a, b):
+    async with accounts(tmp_path, demo=True) as (a, b):
         vault = a.app.state.gateway.tasks.execution_vault(a.jobs)
         path = vault._manifest("opencode")
         original = vault.list("opencode")
@@ -379,7 +381,7 @@ async def go_connection(monkeypatch, tmp_path):
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     h = "opencode"
-    async with accounts(tmp_path) as (admin, a, b):
+    async with accounts(tmp_path, members=1, demo=True) as (admin, a, b):
         gateway = a.app.state.gateway
         driver = enable_driver(a.app)
         monkeypatch.setattr(gateway.driver, "supports", driver.supports)
@@ -546,7 +548,7 @@ async def test_isolated_failure_before_first_delta_never_redispatches(
 async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_path):
     h = "opencode"
     async with go_connection(monkeypatch, tmp_path) as (
-        admin,
+        _admin,
         a,
         b,
         gateway,
@@ -637,8 +639,7 @@ async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_
         ]
         public = provider.public_usage(point)["quota"]
         assert public["pool_id"] == quota["pool_id"] and public["monthly_percent"] == 0
-        for other in (admin, b):
-            await other.get(url, status=404)
+        await b.get(url, status=404)
         route = f"/connection/{h}/connections/{item.connection_id}"
         for method, path, data in (
             ("PATCH", route + "/efforts", {"model": mid, "efforts": ["default"]}),
@@ -697,7 +698,10 @@ async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_
                     "visible_status": "cancelled",
                     "seq": state["seq"],
                 }
-            assert other.out.empty()
+            # The owner changed a grant source. Only the public capability
+            # invalidation may reach the visitor, never private run events.
+            while not other.out.empty():
+                assert await other.json() == {"type": "capabilities.changed"}
         resume.set()
         assert not provider.meters.cache
         assert not provider.meters.limits
@@ -710,8 +714,9 @@ async def test_go_windows_bind_to_private_session_and_revision(monkeypatch, tmp_
 @asynccontextmanager
 async def watching(actor):
     hub = actor.app.state.gateway.realtime
-    who = authenticated(hub.auth.by_id(actor.view["session"]["id"]), LOCAL)
+    who = authenticated(hub.auth.by_id(actor.view["session"]["id"]), actor.device.site)
     pipe = Pipe(who)
+    hub.auth.bind_entry(pipe.ws.scope)
     serving = asyncio.create_task(hub.handle(pipe.ws, who, actor.workspace, actor.jobs))
     try:
         assert (await pipe.frame())["type"] == "websocket.accept"
@@ -773,11 +778,12 @@ async def test_quota_query_shares_only_owned_go_without_prompts(monkeypatch, tmp
         monkeypatch.setattr(egress, "exchange", usage)
         async with watching(a) as one, watching(a) as two, watching(b) as other:
             assert await other.subscribe(branch) == []
-            await admin.get(url, status=404)
+            await b.get(url, status=404)
+            assert (await admin.get(url))["quota"]["week_percent"] is None
             assert not calls
             assert await one.subscribe(branch) == [branch]
             assert (await a.get(url))["quota"]["week_percent"] is None
-            await b.request("POST", "/usage/quota", query, status=503)
+            await b.request("POST", "/usage/quota", query, status=403)
             assert not calls
             left, right = await asyncio.gather(
                 a.request("POST", "/usage/quota", query),

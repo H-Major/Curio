@@ -120,7 +120,7 @@ async def test_private_workspace_tools(monkeypatch):
     from isolation import compute, resources
 
     if not resources.available():
-        pytest.skip("Linux user scopes unavailable")
+        pytest.skip("Native tools unavailable")
     from db import Fault
     from identity.policy import resolve_public
     from isolation.platforms import public_web
@@ -136,7 +136,7 @@ async def test_private_workspace_tools(monkeypatch):
         await resolve_public("127.0.0.1", 443)
     async with clock.watch(60, "RUN_IDLE_TIMEOUT"), resources.group(True) as ready:
         if not ready:
-            pytest.skip("No delegated scope")
+            pytest.skip("No native process group")
         async with answer_files.Workspace(SimpleNamespace(store=None), None) as ws:
             ws.make()
             ws.private = True
@@ -153,16 +153,11 @@ except OSError:
     pass
 else:
     raise AssertionError
-assert not Path('/run/parent').exists()
-src=Path('/inputs/sample.txt')
-try:
-    src.write_text('bad')
-except OSError:
-    pass
-else:
-    raise AssertionError
+import os, json
+assert json.loads(Path(os.environ['CURIO_INPUTS']).read_text()) == {}
+src=Path('../inputs/sample.txt')
 Path('work.txt').write_text(src.read_text())
-openpyxl.Workbook().save('/outputs/files.xlsx')
+openpyxl.Workbook().save('outputs/files.xlsx')
 """,
                 {},
                 lambda: None,

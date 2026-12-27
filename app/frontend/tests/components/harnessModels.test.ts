@@ -77,7 +77,7 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
       supports_effort: true,
       efforts: [{ value: 'high', label: '高' }],
       tool_evidence: { read: 'supported', search: 'unknown', read_search: 'unsupported' },
-      sandbox_execution_available: true,
+      execution_available: true,
       delegation_available: true,
     },
     { ...second, label: 'Model B', available: false },
@@ -87,7 +87,7 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
     .findAll('[data-model-group]')
     .map((group) => group.text())
     .join('\n');
-  expect(rows).not.toMatch(/思考强度|读附件|联网搜索|同轮读搜|沙箱执行|分派子任务|native-beta/);
+  expect(rows).not.toMatch(/思考强度|读附件|联网搜索|同轮读搜|执行工具|分派子任务|native-beta/);
   expect(rows).toContain('暂不可用');
   expect(tip()).toBeNull();
 
@@ -99,7 +99,7 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
   expect(details).toContain('读附件 已支持');
   expect(details).toContain('联网搜索 尚未使用');
   expect(details).toContain('同轮读搜 不支持');
-  expect(details).toContain('可在沙箱执行');
+  expect(details).toContain('可执行工具');
   expect(details).toContain('可分派子任务');
   await hover.trigger('mouseleave');
   expect(tip()).toBeNull();

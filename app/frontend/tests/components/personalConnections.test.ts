@@ -1,7 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
@@ -12,12 +11,12 @@ import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { useUsageStore } from '@/stores/usage';
-import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 
 const programStub = {
   name: 'ProgramPanel',
+  methods: { reload: vi.fn() },
   template: '<section>全局管理<slot name="switch" /></section>',
 };
 const body = () => new DOMWrapper(document.body);
@@ -70,7 +69,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public' = 'local') {
+async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   const server = new MockIdentityServer();
   const owner = new IdentityClient(server.browser());
   const email = 'owner@example.invalid';
@@ -80,8 +79,7 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
   await owner.setup({ email, ...pair, setup_code: server.setupCode });
   await owner.check();
   await owner.login({ email, password, remember: true });
-  const open = await owner.admin.updatePolicy(1, { user_access_enabled: true });
-  const policy = await owner.admin.setHarness(harnessId, open.revision, true);
+  const policy = await owner.admin.setHarness(harnessId, 1, true);
   if (entry === 'public') {
     await owner.admin.domains({ previous: [], domains: ['chat.example.org'] });
     await owner.admin.setNetwork(policy.revision, true);
@@ -90,13 +88,7 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
   vi.stubGlobal('fetch', send);
   const auth = useAuthStore();
   await auth.check();
-  const user = admin ? email : 'member@example.invalid';
-  if (!admin) {
-    const invite = await owner.admin.invite();
-    await auth.client.register({ email: user, ...pair, invite_code: invite.code });
-    await auth.check();
-  }
-  await auth.client.login({ email: user, password, remember: true });
+  await auth.client.login({ email, password, remember: true });
   const page = await auth.client.personalPage(harnessId);
   if (!page.enabled) await auth.client.setPersonalEnabled(harnessId, page.revision, true);
   const settings = useSettingsStore();
@@ -135,13 +127,16 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
     settings.accountSettings ??= { ...mockAccount([caps]).settings, first_use_confirmed: true };
   }
   setCaps();
-  vi.spyOn(settings, 'refreshCapabilities').mockImplementation(async () => settings.accountCapabilities!);
+  vi.spyOn(settings, 'refreshCapabilities').mockImplementation(
+    async () => settings.accountCapabilities!,
+  );
+  const initialRevision = (await auth.client.personalPage(harnessId)).revision;
   send.mockClear();
   async function openPanel() {
-    const wrapper = mount(ReauthBoundary, {
+    const wrapper = mount(AccountHarnessPanel, {
       attachTo: document.body,
       global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: programStub } },
-      slots: { default: () => h(AccountHarnessPanel, { harnessId }) },
+      props: { harnessId },
     });
     await flushPromises();
     expect(panel().get('#harness-connection').text()).toBe('连接');
@@ -156,18 +151,21 @@ async function setup(harnessId: Adapter, admin = false, entry: 'local' | 'public
     setCaps,
     openPanel,
     api: auth.client.connections(harnessId),
+    initialRevision,
   };
 }
 
-it('只有管理员加载全局管理，普通用户只能管理本人连接', async () => {
+it('管理员跨设备管理同一连接，自动加载设置不触发检查', async () => {
   const { owner, auth, openPanel, send } = await setup('opencode');
   await openPanel();
   expect(panel().text()).toContain('添加连接');
   expect(panel().text()).not.toContain('检查连接');
-  expect(panel().text()).not.toMatch(/全局管理|复用主机|宿主机|全局启用/);
+  expect(panel().text()).toContain('全局启用');
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
+    '/api/v1/admin/policy',
     '/api/v1/connection/endpoints',
+    '/api/v1/connection/native',
   ]);
   await click('添加连接');
   await select().setValue('free');
@@ -175,7 +173,7 @@ it('只有管理员加载全局管理，普通用户只能管理本人连接', a
   expect(dialog().text()).toContain('OpenCode Free');
   await confirm('添加连接');
   expect((await auth.client.personalPage('opencode')).connections).toHaveLength(1);
-  expect((await owner.personalPage('opencode')).connections).toEqual([]);
+  expect((await owner.personalPage('opencode')).connections).toHaveLength(1);
   await click('停用连接');
   await confirm('停用连接');
   expect(panel().text()).toContain('已停用');
@@ -187,7 +185,7 @@ it('只有管理员加载全局管理，普通用户只能管理本人连接', a
 });
 
 it('真实适配器页按权限挂载全局管理，初次读取不触发授权和验证', async () => {
-  const { openPanel, send } = await setup('antigravity', true);
+  const { openPanel, send } = await setup('antigravity');
   await openPanel();
   expect(panel().text()).toContain('全局管理');
   expect(panel().get<HTMLButtonElement>('[aria-label^="全局启用"]').element.disabled).toBe(false);
@@ -204,7 +202,7 @@ it.each([
   ['antigravity', 'Antigravity', true, 'models'],
   ['dsh', 'DeepSeek Harness', false, 'connection'],
 ] as const)('管理员进入 %s 时按快捷入口定位个人设置', async (harness, name, models, target) => {
-  const { setCaps, send, auth, api } = await setup(harness, true);
+  const { setCaps, send, auth, api } = await setup(harness);
   if (harness === 'codex') {
     const { revision } = await auth.client.personalPage(harness);
     await api.create(revision, '已有连接', { kind: 'api_key', key: crypto.randomUUID() });
@@ -212,10 +210,10 @@ it.each([
   }
   if (models) setCaps([sample('own')]);
   const connectionTarget = { harness };
-  mount(ReauthBoundary, {
+  mount(SettingsModal, {
     attachTo: document.body,
     global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: programStub } },
-    slots: { default: () => h(SettingsModal, { open: true, connectionTarget }) },
+    props: { open: true, connectionTarget },
   });
   await flushPromises();
   expect(panel().text()).toContain('全局管理');
@@ -235,7 +233,7 @@ it.each([
 });
 
 it('管理员确认一次全局启用即为本人开启，全局停用保留个人开关', async () => {
-  const { auth, owner, policy, send, openPanel, setCaps } = await setup('opencode', true);
+  const { auth, owner, policy, send, openPanel, setCaps } = await setup('opencode');
   const initial = await auth.client.personalPage('opencode');
   await auth.client.setPersonalEnabled('opencode', initial.revision, false);
   await owner.admin.setHarness('opencode', policy.revision, false);
@@ -262,8 +260,8 @@ it('管理员确认一次全局启用即为本人开启，全局停用保留个�
   expect(personal.attributes('aria-checked')).toBe('true');
 });
 
-it('程序或沙箱未就绪时，即使已获得管理权限也不能全局启用', async () => {
-  const { owner, policy, openPanel, setCaps } = await setup('antigravity', true);
+it('程序未就绪时，即使已获得管理权限也不能全局启用', async () => {
+  const { owner, policy, openPanel, setCaps } = await setup('antigravity');
   await owner.admin.setHarness('antigravity', policy.revision, false);
   setCaps([], false);
   const view = await openPanel();
@@ -332,13 +330,13 @@ it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且�
 });
 
 it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当前获批端点和首个模型', async () => {
-  const { api, auth, owner, openPanel, policy, send } = await setup('opencode');
+  const { initialRevision, api, auth, owner, openPanel, policy, send } = await setup('opencode');
   const endpoints = await owner.admin.approveEndpoint(policy.revision, {
     harness_id: 'opencode',
     base_url: 'https://approved.example.org/v1',
   });
   const endpoint_id = endpoints.items[0].id;
-  const page = await api.create(1, '个人服务', {
+  const page = await api.create(initialRevision, '个人服务', {
     kind: 'custom',
     endpoint_id,
     protocol: 'openai_chat',
@@ -379,7 +377,7 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
 });
 
 it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼，切换方式不发起登录', async () => {
-  const { openPanel, send } = await setup('codex', false, 'public');
+  const { openPanel, send } = await setup('codex', 'public');
   await openPanel();
   await click('添加连接');
   const notice = panel().get('[role="note"]');
@@ -507,7 +505,7 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
   expect(saved.connections).toEqual([
     expect.objectContaining({ method: 'api_key', provider: 'openai', kind: 'codex' }),
   ]);
-  expect((await owner.personalPage('codex')).connections).toEqual([]);
+  expect((await owner.personalPage('codex')).connections).toEqual(saved.connections);
   expect(capture() + body().html() + JSON.stringify(saved)).not.toContain(key);
   await click('替换连接');
   expect(select().element.value).toBe('api_key');
@@ -572,7 +570,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
 it.each(['local', 'public'] as const)(
   '迁入 Codex 连接无有效模型目录，%s 入口均可直接检查',
   async (entry) => {
-    const { api, auth, openPanel, send } = await setup('codex', true, entry);
+    const { api, auth, openPanel, send } = await setup('codex', entry);
     const { revision } = await auth.client.personalPage('codex');
     const page = await api.create(revision, '旧连接', {
       kind: 'api_key',
@@ -601,13 +599,13 @@ it.each([
   ['CONNECTION_REFRESH_TIMEOUT', '刷新账号授权超时'],
   ['CONNECTION_PROGRAM_TIMEOUT', '检查程序超时'],
   ['CODEX_DNS_FAILED', '无法连接到 Codex 服务地址'],
-  ['HARNESS_UNAVAILABLE', 'Harness 程序和沙箱'],
+  ['HARNESS_UNAVAILABLE', 'Harness 可以正常运行'],
   ['MODEL_UNAVAILABLE', '检查账号权限'],
   ['CODEX_UNREACHABLE', '连不上 Codex'],
   ['UNRECOGNIZED', '暂不确定检查结果'],
   ['offline', '暂不确定检查结果'],
 ])('个人连接复检 %s 只显示安全提示，重读时不重交', async (code, expected) => {
-  const { api, auth, openPanel, send } = await setup('codex', true);
+  const { api, auth, openPanel, send } = await setup('codex');
   const { revision } = await auth.client.personalPage('codex');
   await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
   await openPanel();
@@ -638,7 +636,7 @@ it.each([
 });
 
 it('检查请求完成但能力重读失败时不报告成功，刷新只读页面', async () => {
-  const { api, auth, openPanel, send } = await setup('codex', true);
+  const { api, auth, openPanel, send } = await setup('codex');
   const { revision } = await auth.client.personalPage('codex');
   await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
   await openPanel();
@@ -654,8 +652,8 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
 });
 
 it('全局停用撤下编辑与执行入口，保留本人断开功能', async () => {
-  const { api, owner, policy, openPanel, setCaps } = await setup('antigravity');
-  await api.create(1, '仅本人', { kind: 'gemini_key', key: crypto.randomUUID() });
+  const { initialRevision, api, owner, policy, openPanel, setCaps } = await setup('antigravity');
+  await api.create(initialRevision, '仅本人', { kind: 'gemini_key', key: crypto.randomUUID() });
   await openPanel();
   await click('添加连接');
   await select().setValue('gemini_key');
@@ -665,8 +663,14 @@ it('全局停用撤下编辑与执行入口，保留本人断开功能', async (
   setCaps([], false);
   await flushPromises();
   expect(input.element.value).toBe('');
-  expect(panel().text()).not.toMatch(/添加连接|检查连接|重新授权|替换连接/);
-  expect(panel().text()).toContain('管理员已全局停用');
+  expect(
+    panel()
+      .findAll('button')
+      .map((item) => item.text())
+      .join(' '),
+  ).not.toMatch(/添加连接|检查连接|重新授权|替换连接/);
+  expect(panel().text()).toContain('全局启用');
+  expect(panel().get('[aria-label^="全局启用"]').attributes('aria-checked')).toBe('false');
   await click('断开连接');
   await confirm('断开连接');
   expect(panel().find('article').exists()).toBe(false);
@@ -675,8 +679,11 @@ it('全局停用撤下编辑与执行入口，保留本人断开功能', async (
 it.each([true, false])(
   '旧 DeepSeek 订阅只能由本人在本机重新登录，登录入口可用 %s',
   async (local) => {
-    const { api, auth, openPanel } = await setup('dsh');
-    const page = await api.create(1, '旧订阅', { kind: 'api_key', key: crypto.randomUUID() });
+    const { initialRevision, api, auth, openPanel } = await setup('dsh');
+    const page = await api.create(initialRevision, '旧订阅', {
+      kind: 'api_key',
+      key: crypto.randomUUID(),
+    });
     page.login_supported = local;
     Object.assign(page.connections[0], {
       kind: 'account',
@@ -696,8 +703,8 @@ it.each([true, false])(
 );
 
 it.each(['local', 'public'] as const)('本人在 %s 入口可直接启用已停用的连接', async (entry) => {
-  const { api, auth, openPanel } = await setup('opencode', false, entry);
-  const created = await api.create(1, '个人连接', { kind: 'free' });
+  const { initialRevision, api, auth, openPanel } = await setup('opencode', entry);
+  const created = await api.create(initialRevision, '个人连接', { kind: 'free' });
   const paused = await api.update(created.connections[0], { enabled: false });
   vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(paused);
   await openPanel();
@@ -718,8 +725,8 @@ it.each([
   ['dsh', true],
   ['dsh', false],
 ] as const)('%s 未验证模型首次验证，示例附件读取器就绪 %s', async (harness, ready) => {
-  const { api, auth, openPanel, setCaps, settings, send } = await setup(harness);
-  const page = await api.create(1, '我的连接', {
+  const { initialRevision, api, auth, openPanel, setCaps, settings, send } = await setup(harness);
+  const page = await api.create(initialRevision, '我的连接', {
     kind: harness === 'dsh' ? 'api_key' : 'gemini_key',
     key: crypto.randomUUID(),
   });
@@ -756,8 +763,12 @@ it.each([
 });
 
 it('收到同一模型的新能力快照后重读本人连接，读取器离线使待确认的样例验证失效', async () => {
-  const { api, auth, openPanel, setCaps, settings, send } = await setup('antigravity');
-  const page = await api.create(1, '我的连接', { kind: 'gemini_key', key: crypto.randomUUID() });
+  const { initialRevision, api, auth, openPanel, setCaps, settings, send } =
+    await setup('antigravity');
+  const page = await api.create(initialRevision, '我的连接', {
+    kind: 'gemini_key',
+    key: crypto.randomUUID(),
+  });
   const models = [sample(page.connections[0].id)];
   const read = vi
     .spyOn(auth.client, 'personalPage')
@@ -783,8 +794,14 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
 });
 
 it('公网直接使用本人的模型，测试模型仍需确认', async () => {
-  const { api, auth, openPanel, setCaps, settings, send } = await setup('dsh', false, 'public');
-  const page = await api.create(1, '本人密钥', { kind: 'api_key', key: crypto.randomUUID() });
+  const { initialRevision, api, auth, openPanel, setCaps, settings, send } = await setup(
+    'dsh',
+    'public',
+  );
+  const page = await api.create(initialRevision, '本人密钥', {
+    kind: 'api_key',
+    key: crypto.randomUUID(),
+  });
   const item = page.connections[0];
   const read = vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
   const model: ModelCapability = {
@@ -912,8 +929,11 @@ it('清除撤权账户的额度，拒绝旧连接迟到快照，保留同名模�
 });
 
 it('未填写名称时按授权方式给出不重名的建议，确认后才保存', async () => {
-  const { api, openPanel, auth } = await setup('antigravity');
-  await api.create(1, 'Gemini API Key', { kind: 'gemini_key', key: crypto.randomUUID() });
+  const { initialRevision, api, openPanel, auth } = await setup('antigravity');
+  await api.create(initialRevision, 'Gemini API Key', {
+    kind: 'gemini_key',
+    key: crypto.randomUUID(),
+  });
   await openPanel();
   await click('添加连接');
   await select().setValue('gemini_key');
@@ -932,7 +952,7 @@ it('未填写名称时按授权方式给出不重名的建议，确认后才保�
 
 it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服务', async (scope) => {
   const intranet_token = scope === '内网' ? 'b'.repeat(64) : null;
-  const { auth, send, openPanel } = await setup('opencode', true);
+  const { auth, send, openPanel } = await setup('opencode');
   const page = await auth.client.personalPage('opencode');
   await openPanel();
   const calls = () => send.mock.calls.filter(([url]) => url.includes('/local/'));
@@ -988,17 +1008,14 @@ it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服�
   expect(capture()).not.toContain(candidate_id);
 });
 
-it.each([
-  [true, 'public'],
-  [false, 'local'],
-] as const)('本机连接入口权限限制 admin=%s entry=%s', async (admin, entry) => {
-  const { openPanel } = await setup('codex', admin, entry);
+it('公网管理员不显示本机连接入口', async () => {
+  const { openPanel } = await setup('codex', 'public');
   await openPanel();
   expect(panel().text()).not.toContain('使用本机连接');
 });
 
 it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Google 登录入口', async () => {
-  const { auth, send, openPanel } = await setup('antigravity', true);
+  const { auth, send, openPanel } = await setup('antigravity');
   const mode = await auth.client.admin.setNativeMode(true, 1);
   await openPanel();
   send.mockResolvedValueOnce(Response.json(mode)).mockResolvedValueOnce(
@@ -1019,7 +1036,7 @@ it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Goo
 });
 
 it('公网管理员可开启和停止本机原生复用，独立于个人连接导入', async () => {
-  const { openPanel, send, auth } = await setup('opencode', true, 'public');
+  const { openPanel, send, auth } = await setup('opencode', 'public');
   await openPanel();
   const toggle = panel().get('[aria-label="本机原生复用"]');
   await toggle.trigger('click');

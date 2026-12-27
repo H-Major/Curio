@@ -1,17 +1,21 @@
-"""Bridge a single local OAuth callback to the initiating CLI's private loopback."""
+"""Own the single native loopback callback and its short-lived PKCE grant."""
 
 import asyncio
+import base64
 import errno
-from urllib.parse import parse_qs, urlencode, urlsplit
+import hashlib
+import secrets
+from datetime import UTC, datetime
+from urllib.parse import urlencode, urlsplit
 
 from db import Fault, require
 from harness_plugins.codex.spec import BROWSER
 from personal_connections.profiles import validate_link
 from personal_credentials.safe import decode
 
-from ..egress import Forward, Local, Network, allow
+from .. import egress
+from ..egress import Forward, allow
 from ..loopback import Callback
-from ..process import Process
 from . import authorization as auth
 
 PARAMS = dict(BROWSER.parameters)
@@ -22,13 +26,12 @@ PORT: int = REDIRECT.port
 
 
 class BrowserGrant(auth.Grant):
-    """The CLI retains the verifier. Only the matching authorization code may leave."""
+    """Only the matching authorization code and verifier may leave Curio."""
 
     def __init__(self):
         super().__init__()
         self.code: str | None = None
         self.challenge: str | None = None
-        self.route: bytes | None = None
 
     def dispatch(self, r):
         allow(
@@ -57,87 +60,70 @@ class BrowserGrant(auth.Grant):
             self.issued_tokens,
         )
 
-    def account(self, r):
-        auth.check_account_request(r)
-        if self.route is None:
-            raise Fault(auth.ERROR, 403)
-        return Local(200, self.route)
 
-    async def verify_account(self, ctx, credentials):
-        # /success starts the CLI's short account routing deadline. Complete
-        # the one upstream check first, keeping only this grant's verified row.
-        self.route = await auth.verified_route(ctx, credentials)
-
-
-async def inside(process, path, status):
-    # Never relay HTTP headers, redirects, HTML or browser-supplied paths.
-    actual, _ = await process.manager(
-        port=PORT,
-        method="GET",
-        path=path,
-        headers={"Host": REDIRECT.netloc, "Connection": "close"},
-    )
-    require(actual == status, auth.ERROR, 403)
-
-
-async def completed(ctx, child, login_id):
-    assert child.stdout
-    for _ in range(64):
-        line = await child.stdout.readline()
-        require(line and len(line) <= 1024**2, auth.ERROR, 503)
-        answer = decode(line)
-        if answer.get("method") == "account/login/completed":
-            data = answer["params"]
-            require(
-                data["loginId"] == login_id and data["success"] is True, auth.ERROR, 403
-            )
-            ctx.authorize()
-            return
-    raise Fault(auth.ERROR, 503)
+def credentials_for(issued):
+    # The account hint from this exchange is never sufficient to log in.
+    # Verify the selected account against the provider before publishing.
+    tokens = {
+        key: auth.required(issued, key)
+        for key in ("id_token", "access_token", "refresh_token")
+    }
+    try:
+        _, payload, _ = tokens["id_token"].split(".")
+        claims = decode(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        account = claims["https://api.openai.com/auth"]
+        tokens["account_id"] = auth.required(account, "chatgpt_account_id")
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise Fault(auth.ERROR, 403) from None
+    return {
+        "auth_mode": "chatgpt",
+        "OPENAI_API_KEY": None,
+        "last_refresh": datetime.now(UTC).isoformat(),
+        "tokens": tokens,
+    }
 
 
 async def authorize(ctx, present, callback):
-    plan = auth.plan_for(ctx)
-    plan.command += ["app-server"]
+    # The CLI and Curio now share the network stack. Only Curio binds
+    # the registered redirect port. No second listener or callback relay.
     step = BrowserGrant()
-    network = Network(
-        ctx,
-        {
-            auth.AUTH: auth.upstream(auth.AUTH, step.dispatch),
-            auth.CHAT: auth.upstream(auth.CHAT, step.account),
-        },
+    verifier = secrets.token_urlsafe(32)
+    state = secrets.token_urlsafe(32)
+    step.challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .decode()
+        .rstrip("=")
     )
-    process = Process(ctx.authorize, network)
-    try:
-        child = await process.start(plan, timeout=300)
-        result = await auth.account_request(
-            ctx, child, "account/login/start", {"type": "chatgpt"}
-        )
-        require(result["type"] == "chatgpt", auth.ERROR, 403)
-        login_id = auth.required(result, "loginId")
-        url = result["authUrl"]
-        validate_link(ctx.harness_id, url, None, browser=True)
-        fields = parse_qs(urlsplit(url).query)
-        state = fields["state"][0]
-        step.challenge = fields["code_challenge"][0]
-        ctx.authorize()
-        present(url, None, 300)
-        step.code = await callback.wait(state)
-        query = urlencode({"state": state, "code": step.code})
-        await inside(process, REDIRECT.path + "?" + query, 302)
-        credentials = await auth.read_auth(process)
-        identity = step.check(credentials)
-        await step.verify_account(ctx, credentials)
-        # The CLI finalizes the transaction after its internal success page.
-        await inside(process, "/success", 200)
-        await completed(ctx, child, login_id)
-        return identity, credentials
-    except Fault:
-        if network.proxy_failed:
-            raise Fault("PROXY_UNAVAILABLE", 503) from None
-        raise
-    finally:
-        await process.close()
+    url = (
+        auth.AUTH
+        + BROWSER.path
+        + "?"
+        + urlencode(PARAMS | {"state": state, "code_challenge": step.challenge})
+    )
+    validate_link(ctx.harness_id, url, None, browser=True)
+    ctx.authorize()
+    present(url, None, 300)
+    step.code = await callback.wait(state)
+    ctx.authorize()
+    body = urlencode(
+        {
+            "grant_type": "authorization_code",
+            "code": step.code,
+            "code_verifier": verifier,
+            "client_id": PARAMS["client_id"],
+            "redirect_uri": PARAMS["redirect_uri"],
+        }
+    ).encode("ascii")
+    request = step.dispatch(egress.Request("POST", auth.TOKEN, "", {}, body))
+    service = auth.upstream(auth.AUTH, step.dispatch)
+    async with egress.exchange(ctx, service, "POST", request) as response:
+        require(response.status_code == 200, auth.ERROR, 403)
+        step.issued_tokens(response.status_code, await egress.bounded(response))
+    ctx.authorize()
+    credentials = credentials_for(step.issued)
+    identity = step.check(credentials)
+    await auth.verified_route(ctx, credentials)
+    return identity, credentials
 
 
 async def login(ctx, present):

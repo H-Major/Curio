@@ -13,11 +13,11 @@ const anon = {
   state: 'anonymous',
   entry: 'public',
   csrf_token: crypto.randomUUID(),
-  user_access_enabled: true,
+  user_access_enabled: false,
 };
 const addr = 'learner@example.invalid';
 const random = () => crypto.randomUUID();
-const title = { login: '登录', register: '注册', recover: '重设密码', setup: '创建管理员账号' };
+const title = { setup: '创建管理员账号' };
 
 enableAutoUnmount(afterEach);
 beforeEach(() => {
@@ -32,7 +32,6 @@ async function fixture(
   path: string,
   options: {
     local?: boolean;
-    closed?: boolean;
     post?: (path: string, options: RequestInit) => Promise<Response>;
   } = {},
 ) {
@@ -42,13 +41,14 @@ async function fixture(
     if (url === '/api/v1/auth/session')
       return Response.json({
         ...anon,
-        user_access_enabled: !options.closed,
         ...(options.local ? { entry: 'local', setup_required: setup } : {}),
       });
-    if (url === '/api/v1/auth/setup') setup = false;
     calls.push(init);
-    if (options.post) return options.post(url, init);
-    return Response.json({ state: 'active' }, { status: 201 });
+    const result = options.post
+      ? await options.post(url, init)
+      : Response.json({ state: 'active' }, { status: 201 });
+    if (url === '/api/v1/auth/setup' && result.ok) setup = false;
+    return result;
   });
   vi.stubGlobal('fetch', send);
   const authContext = createPinia();
@@ -147,42 +147,32 @@ it('keeps local setup off public routes and does not leak anonymous failure deta
   expect(document.activeElement).toBe(page.get('[role=alert]').element);
 });
 
-it.each([true, false])(
-  'keeps offline admin recovery visible from login when ordinary access is closed=%s',
-  async (closed) => {
-    const { page, router, calls } = await fixture('/login', { closed });
-    await page.get('a[href="/recover"]').trigger('click');
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/recover');
-    expect(page.text()).toContain('管理员如果忘记密码，请先在运行 Curio 的电脑上停止服务');
-    expect(page.text()).toContain('重置管理员密码');
-    expect(page.find('form').exists()).toBe(!closed);
-    expect(page.find('#recovery-code').exists()).toBe(!closed);
-    expect(page.text().includes('15 分钟内有效')).toBe(!closed);
-    await page.get('a[href="/login"]').trigger('click');
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/login');
+it.each(['register', 'recover'])(
+  'drops obsolete %s links and shows only offline administrator help',
+  async (path) => {
+    const { page, router, calls } = await fixture('/' + path + '?code=retired#private');
+    expect(router.currentRoute.value.fullPath).toBe('/login');
+    expect(page.find('#password').exists()).toBe(true);
+    expect(page.text()).not.toMatch(/注册|邀请码|普通用户|重置码/);
+    expect(
+      page.find('#invite-code, #recovery-code, a[href="/register"], a[href="/recover"]').exists(),
+    ).toBe(false);
+    const button = page.get('[aria-controls="admin-reset-help"]');
+    await button.trigger('click');
+    expect(page.get('#admin-reset-help').isVisible()).toBe(true);
+    expect(page.get('#admin-reset-help').text()).toContain('停止服务');
+    expect(page.get('#admin-reset-help a').attributes('href')).toContain('#离线重置唯一管理员密码');
+    await button.trigger('click');
+    expect(page.get('#admin-reset-help').isVisible()).toBe(false);
     expect(calls).toHaveLength(0);
   },
 );
 
-it.each(['register', 'recover'])(
-  'suppresses closed ordinary %s and preserves administrator access',
-  async (path) => {
-    const { page, router } = await fixture('/' + path, { closed: true });
-    expect(page.find('form').exists()).toBe(false);
-    expect(page.text()).toContain('管理员暂未开放普通用户注册和登录');
-    await router.push('/login');
-    expect(page.find('#password').exists()).toBe(true);
-    expect(page.find('a[href="/register"]').exists()).toBe(false);
-  },
-);
-
 it('validates locally, focuses the first invalid field, and exposes one secret at a time', async () => {
-  const { page, calls, fill } = await fixture('/register');
+  const { page, calls, fill } = await fixture('/setup', { local: true });
   await page.get('form').trigger('submit');
   expect(calls).toHaveLength(0);
-  expect(document.activeElement).toBe(page.get('#email').element);
+  expect(document.activeElement).toBe(page.get('#setup-code').element);
   const p = random();
   await fill('password', p);
   await fill('password-confirm', p + 'x');
@@ -201,20 +191,21 @@ it('validates locally, focuses the first invalid field, and exposes one secret a
   expect(event.defaultPrevented).toBe(true);
 });
 
-it('handles 202 once without retaining the invitation or password', async () => {
+it('handles 202 once without retaining the setup code or password', async () => {
   let release!: (result: Response) => void;
-  const { page, fill, calls, router } = await fixture('/register', {
+  const { page, fill, calls, router } = await fixture('/setup', {
+    local: true,
     post: () =>
       new Promise((r) => {
         release = r;
       }),
   });
   const code = random(),
-    password = random().slice(0, 8);
+    password = random();
   await fill('email', addr.toUpperCase());
   await fill('password', password);
   await fill('password-confirm', password);
-  await fill('invite-code', code);
+  await fill('setup-code', code);
   await page.get('form').trigger('submit');
   await page.get('form').trigger('submit');
   expect(calls).toHaveLength(1);
@@ -223,7 +214,7 @@ it('handles 202 once without retaining the invitation or password', async () => 
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/login');
   expect(page.text()).toContain('正在准备你的工作区');
-  expect(page.find('#invite-code').exists()).toBe(false);
+  expect(page.find('#setup-code').exists()).toBe(false);
   for (const secret of [code, password]) {
     expect(JSON.stringify(history.state)).not.toContain(secret);
     expect(JSON.stringify(localStorage)).not.toContain(secret);
@@ -231,8 +222,9 @@ it('handles 202 once without retaining the invitation or password', async () => 
   }
 });
 
-it('clears secrets after unknown recovery and never replays its POST', async () => {
-  const { page, fill, calls } = await fixture('/recover', {
+it('clears secrets after unknown setup and never replays its POST', async () => {
+  const { page, fill, calls } = await fixture('/setup', {
+    local: true,
     post: async () => {
       throw new TypeError();
     },
@@ -241,11 +233,11 @@ it('clears secrets after unknown recovery and never replays its POST', async () 
   await fill('email', addr);
   await fill('password', p);
   await fill('password-confirm', p);
-  await fill('recovery-code', random());
+  await fill('setup-code', random());
   await page.get('form').trigger('submit');
   await flushPromises();
-  expect(page.text()).toContain('尝试用新密码登录');
-  for (const field of ['#password', '#password-confirm', '#recovery-code']) {
+  expect(page.text()).toContain('尝试登录');
+  for (const field of ['#password', '#password-confirm', '#setup-code']) {
     expect(page.get<HTMLInputElement>(field).element.value).toBe('');
   }
   await page.get('form').trigger('submit');

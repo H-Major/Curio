@@ -4,8 +4,6 @@ import type {
   DemoOptions,
   EndpointRequest,
   Endpoints,
-  Invitation,
-  IssuedInvitation,
   ListOptions,
   LocalConnections,
   NativeListing,
@@ -14,10 +12,6 @@ import type {
   Page,
   Permission,
   Policy,
-  PolicyChange,
-  RecoveryCode,
-  UserAction,
-  UserRecord,
 } from '@/types/auth';
 import type { PublicDomainUpdate } from './http';
 
@@ -132,7 +126,13 @@ export class ManagementClient {
     });
   }
 
-  nativeRefresh(id: string, force = false, approve?: string, revision?: number, source?: {origin: string; enabled: boolean}) {
+  nativeRefresh(
+    id: string,
+    force = false,
+    approve?: string,
+    revision?: number,
+    source?: { origin: string; enabled: boolean },
+  ) {
     return this.request<NativeListing>(
       'harness.manage',
       '/connection/' + pathId(id) + '/native/refresh',
@@ -144,86 +144,8 @@ export class ManagementClient {
     );
   }
 
-  users(options?: ListOptions) {
-    return this.request<Page<UserRecord>>('users.manage', '/admin/users' + query(options));
-  }
-
-  changeUser(id: string, revision: number, action: UserAction) {
-    if (!['disable', 'enable', 'undo-delete'].includes(action)) throw new TypeError('操作无效');
-    return this.request<UserRecord>('users.manage', '/admin/users/' + pathId(id) + '/' + action, {
-      method: 'POST',
-      revision,
-      body: {},
-    });
-  }
-
-  deleteUser(id: string, revision: number) {
-    return this.request<UserRecord>('users.manage', '/admin/users/' + pathId(id), {
-      method: 'DELETE',
-      revision,
-      status: 202,
-    });
-  }
-
-  issueRecovery(id: string, revision: number) {
-    return this.request<RecoveryCode>(
-      'users.manage',
-      '/admin/users/' + pathId(id) + '/recovery-codes',
-      {
-        method: 'POST',
-        body: {},
-        revision,
-        status: 201,
-      },
-    );
-  }
-
-  revokeRecovery(id: string, revision: number, codeId: string) {
-    return this.request<void>(
-      'users.manage',
-      '/admin/users/' + pathId(id) + '/recovery-codes/' + pathId(codeId),
-      {
-        method: 'DELETE',
-        revision,
-        status: 204,
-      },
-    );
-  }
-
-  invitations(options?: ListOptions) {
-    return this.request<Page<Invitation>>('users.manage', '/admin/invitations' + query(options));
-  }
-
-  invite() {
-    return this.request<IssuedInvitation>('users.manage', '/admin/invitations', {
-      method: 'POST',
-      body: {},
-      status: 201,
-    });
-  }
-
-  revokeInvitation(id: string) {
-    return this.request<void>('users.manage', '/admin/invitations/' + pathId(id), {
-      method: 'DELETE',
-      status: 204,
-    });
-  }
-
   policy() {
     return this.request<Policy>('policy.manage', '/admin/policy');
-  }
-
-  updatePolicy(revision: number, change: PolicyChange) {
-    if (Object.keys(change).length !== 1) throw new TypeError('一次只能更改一项策略');
-    const body =
-      change.sandbox_mode !== undefined
-        ? { sandbox_mode: change.sandbox_mode }
-        : { user_access_enabled: change.user_access_enabled };
-    return this.request<Policy>('policy.manage', '/admin/policy', {
-      method: 'PATCH',
-      revision,
-      body,
-    });
   }
 
   setHarness(id: string, revision: number, enabled: boolean) {

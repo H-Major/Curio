@@ -63,6 +63,12 @@ async def spawn(command, *, env, cwd, limited=False, merge=False):
         from ..windows.host import Job
 
         job = Job()
+        command = [
+            getattr(sys, "_base_executable", sys.executable),
+            "-ISB",
+            str(Path(__file__).parents[1] / "windows/launch.py"),
+            *command,
+        ]
         extra["creationflags"] = 0x08000000
     else:
         extra.update(start_new_session=True, umask=0o077)
@@ -92,6 +98,9 @@ async def spawn(command, *, env, cwd, limited=False, merge=False):
         if job:
             job.attach(child.pid)
             _jobs[child] = job
+            assert child.stdin is not None
+            child.stdin.write(b"1")
+            await child.stdin.drain()
         return child
 
     try:

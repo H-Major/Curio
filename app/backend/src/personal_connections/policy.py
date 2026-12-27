@@ -75,15 +75,13 @@ class CatalogOwner:
     user_id: str
     role: str
     task_epoch: int
-    access_epoch: int
     library: str
 
     @classmethod
     def current(cls, service, owner, library):
         row = service.auth.db.execute(
-            """SELECT role,task_epoch,access_epoch FROM users CROSS JOIN system_policy
-               WHERE users.id=? AND state='active' AND system_policy.id=1
-               AND is_demo=0 AND (role='admin' OR user_access_enabled)""",
+            """SELECT role,task_epoch FROM users WHERE id=? AND state='active'
+               AND is_demo=0 AND role='admin'""",
             (owner,),
         ).fetchone()
         require(
@@ -91,7 +89,7 @@ class CatalogOwner:
             "PERMISSION_DENIED",
             403,
         )
-        return cls(owner, row[0], row[1], row[2] if row[0] == "user" else 0, library)
+        return cls(owner, row[0], row[1], library)
 
     def check(self, service):
         require(
@@ -158,7 +156,6 @@ class Grant:
         return (
             (event.reason not in {"domain", "network"} or self.remote)
             and (not event.user_id or event.user_id == self.owner)
-            and (not event.ordinary or self.who.role == "user")
             and (not event.harness_id or event.harness_id == self.h)
             and (not event.connection_id or event.connection_id == self.cid)
             and (

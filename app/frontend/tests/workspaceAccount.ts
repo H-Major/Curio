@@ -16,7 +16,7 @@ export function workspacePinia() {
     },
     permissions: [
       'workspace',
-      'users.manage',
+      'demo.manage',
       'policy.manage',
       'host.manage',
       'harness.manage',

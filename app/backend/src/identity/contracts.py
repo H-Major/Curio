@@ -2,14 +2,12 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from contracts import Contract
 from harness_plugins.registry import BUILTINS
 
-Role = Literal["admin", "user"]
 Entry = Literal["local", "public"]
-State = Literal["provisioning", "active", "disabled", "pending_delete", "purging"]
 Secret = Annotated[str, Field(repr=False, max_length=2048)]
 Email = Annotated[str, Field(max_length=512, repr=False)]
 
@@ -31,20 +29,12 @@ class Setup(Enroll):
     setup_code: Secret
 
 
-class Register(Enroll):
-    invite_code: Secret
-
-
-class Recovery(Enroll):
-    recovery_code: Secret
-
-
 class ChangePassword(PasswordPair):
     current_password: str | None = Field(
         default=None,
         max_length=2048,
         repr=False,
-        description="Required for ordinary users only.",
+        description="Optional for existing clients.",
     )
 
 
@@ -63,7 +53,7 @@ class Accepted(Contract):
 
 class LoginUser(Contract):
     id: str
-    role: Literal["admin", "user", "demo"]
+    role: Literal["admin", "demo"]
     email: str
 
 
@@ -82,7 +72,7 @@ class SessionDetail(SessionId):
 class SessionBase(Contract):
     entry: Entry
     csrf_token: Secret
-    user_access_enabled: bool
+    user_access_enabled: Literal[False]
     setup_required: bool | None = None
 
 
@@ -121,35 +111,6 @@ class Devices(Contract):
     items: list[Device]
 
 
-class CodeStatus(Contract):
-    id: str
-    expires_at: str
-
-
-class IssuedRecovery(CodeStatus):
-    code: Secret
-    revision: int
-
-
-class ManagedUser(LoginUser):
-    state: State
-    revision: int
-    created_at: str
-    delete_after: str | None
-    recovery: CodeStatus | None
-
-
-class Invitation(CodeStatus):
-    created_at: str
-    state: Literal["unused", "used", "expired", "revoked"]
-    used_at: str | None
-    revoked_at: str | None
-
-
-class IssuedInvitation(Invitation):
-    code: Secret
-
-
 class Event(Contract):
     id: str
     created_at: str
@@ -175,24 +136,8 @@ class Harness(Activation):
 
 class Policy(Contract):
     revision: int
-    user_access_enabled: bool
-    sandbox_mode: Literal["auto", "off"]
-    ever_multi_user: bool
     demo_enabled: bool
     harnesses: list[Harness]
-
-
-class ChangePolicy(Contract):
-    user_access_enabled: bool | None = None
-    sandbox_mode: Literal["auto", "off"] | None = None
-
-    @model_validator(mode="after")
-    def one_change(self):
-        if len(self.model_fields_set) != 1 or (
-            self.sandbox_mode is None and self.user_access_enabled is None
-        ):
-            raise ValueError("one non-null change required")
-        return self
 
 
 class NetworkSwitch(Contract):

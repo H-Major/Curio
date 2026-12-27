@@ -205,7 +205,9 @@ async def test_opencode_checkpoint_and_fork(candidate, monkeypatch):
         ["initial-turn", "结果reply", "parent-next"],
         ["initial-turn", "结果reply", "child-next"],
     ]
-    assert host.clean()
+    from isolation.platforms.native import scratch
+
+    assert scratch.clean()
 
 
 async def test_codex_cli_app_server_and_acp(candidate):
@@ -243,7 +245,9 @@ async def test_dsh_delivery(candidate, monkeypatch, tmp_path):
     # Native modules below the wheel's hashed package cache can exceed MAX_PATH.
     monkeypatch.setattr(host, "_exercise", tmp_path / "隔离测试 工作目录")
     await cases.controlled_tool(candidate("dsh"))
-    assert host.clean()
+    from isolation.platforms.native import scratch
+
+    assert scratch.clean()
 
 
 async def test_dsh_key_read_search_and_interrupt(candidate):

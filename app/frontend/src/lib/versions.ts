@@ -64,6 +64,6 @@ export const versionMessages: Record<string, string> = {
   PROGRAM_SETTINGS: '保存本机设置失败，请检查应用目录权限。',
   BRANCH_BUSY: '程序正在回答问题或登录中，请等结束后再试。',
   OPENCODE_BUSY: 'OpenCode 正在使用中，请稍后再试。',
-  OPENCODE_ISOLATION: '无法确认沙箱安全环境，请在「设置 → 安全」重新检测。',
-  SANDBOX_CHECK_FAILED: '无法确认沙箱状态，已停止切换。请在「设置 → 安全」重新检测。',
+  OPENCODE_ISOLATION: '无法确认本机运行环境，请在 Harness 设置中重新检测。',
+  SANDBOX_CHECK_FAILED: '暂时无法确认程序状态，已停止切换。请在 Harness 设置中重新检测。',
 };

@@ -4,7 +4,6 @@ import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { formFor, isAdapter } from '@/lib/personal';
 import type { Part, DownloadSource, VersionAction, VersionSnapshot } from '@/types/versions';
-import type { SandboxState } from '@/types/sandbox';
 
 export interface ProgramStatus extends VersionSnapshot {
   automatic?: 'checking' | 'incompatible' | 'unavailable';
@@ -21,7 +20,7 @@ export interface ProgramStatus extends VersionSnapshot {
   busy: boolean;
   runtime_required: boolean;
   qualification?: import('./useAcceptance').Qualification;
-  readiness: 'busy' | 'sandbox_off' | 'not_selected' | 'unqualified' | 'unavailable' | 'ready';
+  readiness: 'busy' | 'not_selected' | 'unqualified' | 'unavailable' | 'ready';
 }
 
 export interface HostProgram {
@@ -40,11 +39,6 @@ export interface HostProgram {
   error: string | null;
   runtime_available: boolean | null;
 }
-
-export type SecurityStatus = SandboxState & {
-  status: SandboxState['component']['status'];
-  revision: number;
-};
 
 export function supported(h: string) {
   const settings = useSettingsStore();
@@ -97,25 +91,6 @@ export function programClient(h: string) {
       client.managementRequest<HostProgram>('harness.manage', path + '/download-source', {
         method: 'PATCH',
         body: { download_source },
-      }),
-  };
-}
-
-export function componentClient() {
-  const { client } = useAuthStore();
-  const path = '/security/sandbox';
-  return {
-    read: () => client.managementRequest<SecurityStatus>('harness.manage', path),
-    source: (revision: number, download_source: SandboxState['download_source']) =>
-      client.managementRequest<SecurityStatus>('harness.manage', path, {
-        method: 'PATCH',
-        body: { download_source },
-        revision,
-      }),
-    apply: (action: 'check' | 'install' | 'install/cancel') =>
-      client.managementRequest<SecurityStatus>('harness.manage', path + '/' + action, {
-        method: 'POST',
-        body: {},
       }),
   };
 }

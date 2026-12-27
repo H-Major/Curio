@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref } from 'vue';
 import { ChevronDown, Copy, RefreshCw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectStore } from '@/stores/project';
@@ -12,12 +12,7 @@ import SettingRow from './SettingRow.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
-const props = defineProps<{ revision: number }>();
-const emit = defineEmits<{
-  changed: [policy: DemoPolicy, saved: boolean];
-  security: [];
-  network: [];
-}>();
+const emit = defineEmits<{ network: [] }>();
 const auth = useAuthStore();
 const admin = auth.client.admin;
 const project = useProjectStore();
@@ -73,12 +68,11 @@ onScopeDispose(() => {
   clearTimeout(debounce);
   manual.value = '';
 });
-function apply(next: DemoPolicy, saved = true) {
+function apply(next: DemoPolicy) {
   if (disposed || next.revision < (policy.value?.revision ?? 0)) return;
   clearTimeout(timer);
   policy.value = next;
   manual.value = '';
-  emit('changed', next, saved);
   if (next.state === 'preparing') {
     timer = setTimeout(() => {
       if (!disposed) void actions.reload();
@@ -91,15 +85,9 @@ async function load() {
   if (disposed) return;
   domains.value = hosts?.domains ?? [];
   if (!domains.value.includes(domain.value)) domain.value = domains.value[0] ?? '';
-  apply(next, false);
+  apply(next);
   if (expanded.value) await query();
 }
-watch(
-  () => props.revision,
-  (revision) => {
-    if (policy.value && revision > policy.value.revision) void actions.reload();
-  },
-);
 function ask(operation: 'toggle' | 'rotate') {
   const p = policy.value;
   if (!p || busy.value) return;
@@ -107,14 +95,13 @@ function ask(operation: 'toggle' | 'rotate') {
   const enable = !p.enabled;
   void actions.ask({
     title: rotate ? '重新生成体验链接' : enable ? '开启体验模式' : '关闭体验模式',
-    target: '体验管理员 · 共享工作区',
-    recent: false,
+    target: '体验用户 · 共享工作区',
     danger: rotate || !enable,
     description: rotate
       ? '旧链接将永久失效。所有体验者立即下线，正在生成的回答会停止。工作区和模型选择保留。'
       : enable
         ? (p.link_issued ? '以前收到链接的人也能重新进入。' : '') +
-          '持有链接的人可以调用你勾选的模型，消耗你的额度，并查看、修改或删除体验区内容，包括草稿和待发附件。首次开放后 AI 程序始终需要沙箱。'
+          '仅将链接发给完全可信的熟人。链接被转发后，收到的人也能进入。体验者共享内容，包括草稿和待发附件，可修改或删除这些内容。调用你勾选的模型会消耗你的额度。AI 在本机运行，系统提示词无法保证文件隔离。'
         : '所有体验者立即下线，正在生成的回答会停止。工作区和模型选择保留，重新开启后原链接仍可使用。',
     submit: async () => {
       apply(rotate ? await admin.rotateDemo(p.revision) : await admin.setDemo(p.revision, enable));
@@ -245,7 +232,10 @@ function toggleModel(item: DemoOption) {
 </script>
 
 <template>
-  <AccountActions :actions="actions" compact>
+  <AccountActions :actions="actions">
+    <template #intro
+      >只向完全可信的熟人分享链接。体验者共用一个工作区，可以查看和修改彼此的内容。</template
+    >
     <section v-if="policy" class="rounded-xl border border-[var(--border-default)] px-4 pb-3">
       <SettingRow label="体验模式" :description="status">
         <div class="flex flex-wrap items-center gap-3">
@@ -255,19 +245,12 @@ function toggleModel(item: DemoOption) {
           <Switch
             aria-label="体验模式"
             :model-value="policy.enabled"
-            :disabled="busy || policy.sandbox_mode !== 'auto'"
+            :disabled="busy"
             @update:model-value="ask('toggle')"
           />
         </div>
       </SettingRow>
       <div class="flex flex-wrap items-center gap-2 text-xs">
-        <Button
-          v-if="policy.sandbox_mode !== 'auto'"
-          size="sm"
-          variant="outline"
-          @click="emit('security')"
-          >前往安全设置</Button
-        >
         <Button
           v-if="policy.state === 'failed'"
           :disabled="busy"
@@ -352,7 +335,10 @@ function toggleModel(item: DemoOption) {
           </button>
         </div>
         <Transition name="curio-fade">
-          <div v-if="expanded === group.harness_id" class="mb-3 rounded-[var(--radius-md)] bg-[var(--bg-subtle)] p-3">
+          <div
+            v-if="expanded === group.harness_id"
+            class="mb-3 rounded-[var(--radius-md)] bg-[var(--bg-subtle)] p-3"
+          >
             <div class="flex flex-wrap items-center gap-3">
               <input
                 v-model="search"
@@ -362,59 +348,61 @@ function toggleModel(item: DemoOption) {
                 class="curio-input h-8 min-w-24 flex-1 px-2.5 text-sm"
                 @input="filter"
               />
-            <label class="flex items-center gap-1.5 text-xs"
-              ><input v-model="selectedOnly" type="checkbox" @change="filter" />仅看已选</label
-            >
-          </div>
-          <p v-if="!group.enabled" class="mt-2 text-xs">勾选上方 Harness 后可编辑开放范围。</p>
-          <p v-else-if="!group.selected_count" class="mt-2 text-xs">请选择供体验的模型。</p>
-          <div class="max-h-72 overflow-auto" :aria-busy="loading">
-            <label
-              v-for="item in options?.items"
-              :key="item.option_id"
-              class="flex min-h-12 items-center gap-2.5 py-1.5 has-[:disabled]:opacity-60"
-            >
-              <input
-                type="checkbox"
-                class="size-4 shrink-0"
-                :checked="item.selected"
-                :disabled="busy || loading || !group.enabled || (!item.available && !item.selected)"
-                @change="toggleModel(item)"
-              />
-              <span class="min-w-0 break-all"
-                >{{ item.model_label
-                }}<span class="block text-xs text-[var(--text-secondary)]"
-                  >{{ [item.provider, item.connection_label].filter(Boolean).join(' · ')
-                  }}{{
-                    duplicateNames.has(item.connection_label + '\n' + item.model_label)
-                      ? ' · ' + item.option_id.slice(-6)
-                      : ''
-                  }}
-                  <span
-                    v-for="tag in item.source_tags"
-                    :key="tag"
-                    class="ml-1 rounded border px-1"
-                    >{{ tags[tag] }}</span
-                  >
-                  {{ item.available ? '' : '· 暂不可用' }}</span
-                ></span
+              <label class="flex items-center gap-1.5 text-xs"
+                ><input v-model="selectedOnly" type="checkbox" @change="filter" />仅看已选</label
               >
-            </label>
-            <p
-              v-if="!loading && !options?.items.length"
-              class="py-3 text-xs text-[var(--text-secondary)]"
-            >
-              没有匹配的模型
-            </p>
-            <Button
-              v-if="options?.catalog.next_cursor"
-              variant="ghost"
-              size="sm"
-              :disabled="loading"
-              @click="query(true)"
-              >加载更多</Button
-            >
-          </div>
+            </div>
+            <p v-if="!group.enabled" class="mt-2 text-xs">勾选上方 Harness 后可编辑开放范围。</p>
+            <p v-else-if="!group.selected_count" class="mt-2 text-xs">请选择供体验的模型。</p>
+            <div class="max-h-72 overflow-auto" :aria-busy="loading">
+              <label
+                v-for="item in options?.items"
+                :key="item.option_id"
+                class="flex min-h-12 items-center gap-2.5 py-1.5 has-[:disabled]:opacity-60"
+              >
+                <input
+                  type="checkbox"
+                  class="size-4 shrink-0"
+                  :checked="item.selected"
+                  :disabled="
+                    busy || loading || !group.enabled || (!item.available && !item.selected)
+                  "
+                  @change="toggleModel(item)"
+                />
+                <span class="min-w-0 break-all"
+                  >{{ item.model_label
+                  }}<span class="block text-xs text-[var(--text-secondary)]"
+                    >{{ [item.provider, item.connection_label].filter(Boolean).join(' · ')
+                    }}{{
+                      duplicateNames.has(item.connection_label + '\n' + item.model_label)
+                        ? ' · ' + item.option_id.slice(-6)
+                        : ''
+                    }}
+                    <span
+                      v-for="tag in item.source_tags"
+                      :key="tag"
+                      class="ml-1 rounded border px-1"
+                      >{{ tags[tag] }}</span
+                    >
+                    {{ item.available ? '' : '· 暂不可用' }}</span
+                  ></span
+                >
+              </label>
+              <p
+                v-if="!loading && !options?.items.length"
+                class="py-3 text-xs text-[var(--text-secondary)]"
+              >
+                没有匹配的模型
+              </p>
+              <Button
+                v-if="options?.catalog.next_cursor"
+                variant="ghost"
+                size="sm"
+                :disabled="loading"
+                @click="query(true)"
+                >加载更多</Button
+              >
+            </div>
           </div>
         </Transition>
       </div>

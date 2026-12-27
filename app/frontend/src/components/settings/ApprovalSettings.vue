@@ -86,7 +86,7 @@ async function save(mode: ApprovalMode) {
   <ConfirmDialog
     v-model:open="confirming"
     title="开启自动审批？"
-    description="所有 Harness 都可以在已有权限内直接执行操作。绑定工作目录的项目可能改动真实文件。"
+    description="所有 Harness 都可以在已有权限内直接执行操作。原生工具可能运行命令或改动本机文件。"
     confirm-label="开启自动审批"
     focus-cancel
     @confirm="save('auto')"

@@ -27,6 +27,8 @@ URLS = {
 
 
 class FakeDriver:
+    requires_agent = False
+
     def __init__(self):
         self.urls = URLS.copy()
         self.browser_url = (

@@ -15,31 +15,19 @@ const rows: Record<
   string,
   { label: string; detail: string; actions?: string[]; enabled?: boolean }[]
 > = {
-  users: [
-    {
-      label: '开放普通用户注册、登录',
-      detail: '通过邀请码加入站点，使用各自的工作区。',
-      enabled: auth.view?.user_access_enabled ?? false,
-    },
+  demo: [
     {
       label: '体验模式',
       detail: '由分享者选择可以体验的 Harness 和模型。',
       enabled: true,
       actions: ['复制体验链接', '重新生成链接'],
     },
-    { label: '邀请码', detail: '生成或作废一次性邀请码。', actions: ['生成邀请码'] },
-    {
-      label: '用户列表',
-      detail: '管理账号状态和密码重置码。体验时不显示真实用户。',
-      actions: ['禁用', '重置密码', '删除'],
-    },
   ],
   security: [
     {
-      label: '沙箱',
-      detail: '自动保护 AI 程序运行环境。',
-      enabled: true,
-      actions: ['重新检测', '安装组件'],
+      label: '允许的自定义服务地址',
+      detail: '仅管理员可在运行 Curio 的电脑上管理服务地址。',
+      actions: ['允许该地址'],
     },
   ],
   public: [

@@ -1,7 +1,7 @@
 import type { RouteLocationResolved, RouteLocationAsRelativeGeneric, Router } from 'vue-router';
 import type { useAuthStore } from '@/stores/auth';
 
-export const accessRoutes = ['login', 'register', 'recover', 'setup'] as const;
+export const accessRoutes = ['login', 'setup'] as const;
 export type AccessRoute = (typeof accessRoutes)[number];
 export function accessRoute(name: unknown): name is AccessRoute {
   return accessRoutes.some((route) => name === route);
@@ -53,7 +53,7 @@ export function guardIdentity(router: Router, auth: ReturnType<typeof useAuthSto
       return true;
     }
     const needsSetup = view?.state === 'anonymous' && view.entry === 'local' && view.setup_required;
-    const page = needsSetup ? 'setup' : guest && to.name !== 'setup' ? to.name : 'login';
+    const page = needsSetup ? 'setup' : 'login';
     if (to.name !== page || to.hash || Object.keys(to.query).length)
       return { name: page, replace: true };
     return true;

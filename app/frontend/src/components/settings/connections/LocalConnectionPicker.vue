@@ -83,7 +83,7 @@ async function choose(item: LocalConnection) {
       void props.actions.ask({
         title: '允许使用内网服务地址',
         target: address,
-        description: '导入后，你可以在自己的所有设备上使用这个内网服务。其他用户无法使用这条连接。',
+        description: '导入后，你可以在自己的所有设备上使用这个内网服务。体验区只可使用你明确开放的模型。',
         reloadAfterSubmit: false,
         submit: async () => {
           approvals.value.set(item.candidate_id, proof);
@@ -96,7 +96,7 @@ async function choose(item: LocalConnection) {
     void props.actions.ask({
       title: '允许该服务地址',
       target: address,
-      description: '允许后，所有用户都能选用这个地址（API Key 各自填写）。确认后可继续导入你的连接。',
+      description: '允许后，你可以在个人连接中选用这个地址。确认后可继续导入你的连接。',
       submit: async () => {
         const { revision } = await admin.endpoints();
         await admin.approveEndpoint(revision, { harness_id: harness, base_url: address });
