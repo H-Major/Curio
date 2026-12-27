@@ -88,6 +88,89 @@ def test_private_files_and_account_recovery(tmp_path):
 
 
 @native
+async def test_native_shutdown_releases_idle_loopback_clients():
+    from isolation.platforms.native.session import Session
+
+    session = Session(PLATFORM.target, lambda: None, lambda: None)
+    accepted = asyncio.Event()
+    port = await session.listen(lambda reader, writer: accepted.set())
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        await asyncio.wait_for(accepted.wait(), 3)
+        await asyncio.wait_for(session.close(), 3)
+        assert not any(server.is_serving() for server in session.servers)
+        assert all(stream.is_closing() for stream in session.writers)
+        try:
+            assert await asyncio.wait_for(reader.read(1), 3) == b""
+        except ConnectionResetError:
+            pass
+    finally:
+        writer.close()
+        session.kill()
+
+
+@native
+def test_windows_runtime_cleanup_includes_deep_outputs(tmp_path, monkeypatch):
+    from isolation.platforms.native import scratch
+    from windows_files import extended
+
+    monkeypatch.setattr(scratch, "parent", lambda: tmp_path)
+    root = scratch.path("run")
+    scratch.initialize(root)
+    nested = root / ("目录-" * 40) / ("module-" * 23) / "part.node"
+    assert len(str(nested)) > 344
+    file = extended(nested)
+    try:
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"temporary")
+        file.chmod(0o400)
+        scratch.remove(root)
+        assert not root.exists()
+    finally:
+        if file.exists():
+            file.chmod(0o600)
+            file.unlink()
+            file.parent.rmdir()
+            file.parent.parent.rmdir()
+            scratch.remove(root)
+
+
+@native
+@pytest.mark.parametrize("replace", [False, True])
+def test_runtime_cleanup_after_windows_file_release(tmp_path, monkeypatch, replace):
+    from contextlib import ExitStack
+
+    from isolation.platforms.native import scratch
+    from windows_files import pinned
+
+    monkeypatch.setattr(scratch, "parent", lambda: tmp_path)
+    root = scratch.path("run")
+    scratch.initialize(root)
+    locked = root / "busy"
+    locked.write_bytes(b"temporary")
+    waits = []
+
+    with ExitStack() as held:
+        held.enter_context(pinned(locked))
+
+        def release(delay):
+            waits.append(delay)
+            held.close()
+            if replace:
+                root.rename(tmp_path / "old")
+                root.mkdir()
+                locked.write_bytes(b"keep")
+
+        monkeypatch.setattr(scratch, "time", SimpleNamespace(sleep=release))
+        scratch.remove(root)
+    assert len(waits) == 1
+    if replace:
+        assert locked.read_bytes() == b"keep"
+    else:
+        assert not root.exists()
+
+
+@native
 async def test_windows_reader_and_work_files(tmp_path):
     import answer_files
     from isolation.platforms.native import reader

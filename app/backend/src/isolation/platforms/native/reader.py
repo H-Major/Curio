@@ -8,7 +8,7 @@ import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from db import finish_io
+from db import file_io, finish_io
 
 from . import processes, scratch
 
@@ -76,7 +76,7 @@ async def spawn(launcher, worker, tools_dir, tessdata_dir, blob_path, ext):
         _active[proc] = root
         return proc, str(target)
     except BaseException:
-        scratch.remove(root)
+        await file_io(scratch.remove, root)
         raise
 
 
@@ -86,4 +86,4 @@ async def close(proc):
         try:
             await processes.reap(proc)
         finally:
-            await asyncio.to_thread(scratch.remove, folder)
+            await file_io(scratch.remove, folder)

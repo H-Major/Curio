@@ -9,6 +9,7 @@ import secrets
 import stat
 from contextlib import AsyncExitStack
 from pathlib import Path
+from weakref import WeakSet
 
 import httpx
 
@@ -90,14 +91,26 @@ class Session:
         self.outputs = self.volatile = ()
         self.pending = set()
         self.servers = []
+        self.writers: WeakSet[asyncio.StreamWriter] = WeakSet()
         self.closed = False
 
     async def listen(self, receive, port=0):
+        def accept(reader, writer):
+            if self.closed:
+                writer.close()
+                return
+            self.writers.add(writer)
+            return receive(reader, writer)
+
         server = await asyncio.start_server(
-            receive, "127.0.0.1", port, limit=8 * 1024**2
+            accept if os.name == "nt" else receive,
+            "127.0.0.1",
+            port,
+            limit=8 * 1024**2,
         )
         self.servers.append(server)
-        await self.stack.enter_async_context(server)
+        if os.name != "nt":
+            await self.stack.enter_async_context(server)
         return server.sockets[0].getsockname()[1]
 
     async def services(self, bindings: list[Binding], env):
@@ -283,5 +296,18 @@ class Session:
                 await processes.reap(self.child)
             if self.pending:
                 await asyncio.gather(*self.pending, return_exceptions=True)
+            # On Windows a reset can interrupt Proactor's socket shutdown after
+            # connection_lost but before the Server count drops. Wait for the
+            # actual streams, not that potentially stale count. kill() has
+            # already closed all listeners and revoked admission.
+            writers = tuple(self.writers)
+            for writer in writers:
+                if not writer.is_closing():
+                    writer.transport.abort()
+            if writers:
+                await asyncio.gather(
+                    *(writer.wait_closed() for writer in writers),
+                    return_exceptions=True,
+                )
         finally:
             await self.stack.aclose()
