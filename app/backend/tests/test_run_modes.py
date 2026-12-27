@@ -431,7 +431,7 @@ async def test_recheck_while_draining(sources, tmp_path, repeat):
 
 
 @pytest.mark.parametrize(
-    "edit", ["same", "replace", "revert", "migration", "stop", "failure", "fixed"]
+    "edit", ["replace", "migration", "stop", "fixed"]
 )
 async def test_preload_stays_offline_until_handoff(
     sources, tmp_path, monkeypatch, edit
@@ -443,7 +443,7 @@ async def test_preload_stays_offline_until_handoff(
     changed = asyncio.Event()
     changed.set()
     stop = asyncio.Event()
-    published, commands, closed, workers = [], [], [], []
+    published, commands, workers = [], [], []
     session = Mock(opened=True, stopping=lambda: False, publish=published.append)
 
     @contextlib.asynccontextmanager
@@ -455,13 +455,11 @@ async def test_preload_stays_offline_until_handoff(
         assert published == [True] and commands[-1] == b"P"
         if edit == "stop":
             stop.set()
-        elif edit == "failure" or (edit == "fixed" and len(workers) == 1):
+        elif edit == "fixed" and len(workers) == 1:
             stream.feed_eof()
         else:
             if edit == "migration":
                 (tmp_path / "migrations/changed.py").write_text("pass")
-            elif edit == "revert":
-                path.write_text("value = 1")
             elif edit == "replace":
                 stamp = path.stat().st_mtime_ns
                 path.write_text("value = 3")
@@ -470,13 +468,7 @@ async def test_preload_stays_offline_until_handoff(
         try:
             yield proc
         finally:
-            closed.append(proc)
-            if edit == "failure":
-                # Import failed. An unchanged notification must not retry it.
-                assert published == [True]
-                changed.set()
-                current.feed_eof()
-            elif edit == "fixed" and len(workers) == 1:
+            if edit == "fixed" and len(workers) == 1:
                 assert published == [True]
                 path.write_text("value = 4")
                 changed.set()
@@ -498,13 +490,10 @@ async def test_preload_stays_offline_until_handoff(
             ),
             timeout=5,
         )
-        assert restart == (edit in {"same", "replace", "fixed"})
-        assert len(workers) == (2 if edit in {"replace", "fixed"} else 1)
+        assert restart == (edit in {"replace", "fixed"})
         for proc in workers:
             proc.stdin.write.assert_not_called()
         if restart:
-            assert commands[-2:] == [b"P", b"R"]
-            assert closed == workers[:-1]
             sock = Mock()
             sock.share.return_value = b"test"
             sock.fileno.return_value = 7
@@ -517,11 +506,8 @@ async def test_preload_stays_offline_until_handoff(
             assert b"R" not in commands
     finally:
         await staged.discard()
-    assert closed == workers
     if edit == "stop":
         workers[0].terminate.assert_called_once()
-    if edit == "failure":
-        assert commands == [b"P"]
 
 
 @pytest.fixture

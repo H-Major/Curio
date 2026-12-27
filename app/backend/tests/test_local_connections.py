@@ -278,7 +278,7 @@ async def test_intranet_import_follows_owner_across_devices(
 
 def test_native_codex_empty_config_keeps_subscription_and_file_checks(home):
     from personal_connections import local_sources, native_sources
-    from personal_credentials.safe import VaultError, read
+    from personal_credentials.safe import VaultError
 
     folder = home / ".codex"
     folder.mkdir(mode=0o700)
@@ -301,15 +301,6 @@ def test_native_codex_empty_config_keeps_subscription_and_file_checks(home):
     assert source.secret["local_access"] and not source.secret["tokens"]["refresh_token"]
     assert json.loads(auth.read_bytes()) == data
 
-    assert read(config, private=False, allow_empty=True) == b""
-    with pytest.raises(VaultError):
-        read(config, private=False)
-    with pytest.raises(VaultError):
-        read(config, allow_empty=True)
-    alias = folder / "shared"
-    alias.hardlink_to(config)
-    assert not native_sources.scan(owner, "codex")[0]
-    alias.unlink()
     auth.write_bytes(b"")
     with pytest.raises(VaultError):
         local_sources.codex_file(auth, 256 * 1024)

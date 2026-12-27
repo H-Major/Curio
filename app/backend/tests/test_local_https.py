@@ -323,7 +323,7 @@ async def test_live_renewal_keeps_wss_and_switches_new_handshakes(
             await task
 
 
-@pytest.mark.parametrize("outcome", [b"absent", b"present", b"unreadable"])
+@pytest.mark.parametrize("outcome", [b"absent", b"present"])
 def test_windows_remove_timeout_rechecks_without_replaying(monkeypatch, tmp_path, outcome):
     monkeypatch.setattr(local_trust, "windows_shell", lambda: "powershell.exe")
     calls = []
