@@ -189,14 +189,14 @@ const questions = [
     </header>
 
     <main>
-      <section class="hero px-4 text-center" aria-labelledby="intro-title">
+      <section class="hero text-center" aria-labelledby="intro-title">
         <IntroSky />
         <div class="headline">
           <div class="title-group">
             <p class="kicker"><Sparkles :size="14" aria-hidden="true" />开源个人 AI 工作台</p>
             <h1 id="intro-title">
               <span class="wordmark">Curio</span>
-              直接调用主流 Harness
+              <span class="tagline">直接调用主流 Harness</span>
             </h1>
           </div>
           <p class="intro-copy">
@@ -388,21 +388,34 @@ nav a:hover {
 .hero {
   position: relative;
   padding-block: clamp(3rem, 7.6vh, 6.5rem) clamp(2.5rem, 6vh, 4.75rem);
+  padding-inline: 1rem;
+  --hero-tagline-size: clamp(1.625rem, 3vw, 2.625rem);
 }
 @media (width >= 960px) {
+  .hero {
+    padding-inline: 0;
+  }
   .headline {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     place-items: center;
-    width: min(1244px, 100%);
-    margin: auto;
+    width: 100%;
   }
-  .headline > :not(.signature) {
+  .title-group {
     grid-column: 2;
   }
-  .signature {
-    grid-area: 1 / 3 / span 2;
-    place-self: center end;
+  .headline > :not(.title-group, .signature) {
+    grid-column: 1 / -1;
+  }
+  .headline > .signature {
+    position: absolute;
+    grid-area: 1 / 3 / 2 / 4;
+    inset-inline: 0;
+    bottom: calc(var(--hero-tagline-size) * 0.65);
+    margin-inline: auto;
+    max-width: calc(100% - 1rem);
+    transform: translateY(50%);
   }
 }
 .kicker {
@@ -416,10 +429,13 @@ nav a:hover {
 }
 h1 {
   margin: 0.75rem 0 0;
-  font-size: clamp(1.625rem, 3vw, 2.625rem);
+  font-size: var(--hero-tagline-size);
   line-height: 1.3;
   font-weight: 500;
   letter-spacing: -0.025em;
+}
+.tagline {
+  display: block;
 }
 .wordmark {
   display: block;
