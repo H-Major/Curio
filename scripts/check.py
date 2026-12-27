@@ -56,7 +56,7 @@ GROUPS = {
         CONNECTION_UI,
     ),
     "isolation": Suite(
-        "isolated_* isolation_* egress_proxy *_search task_authority reader_and_isolation sandbox*",
+        "isolated_* isolation_* egress_proxy *_search task_authority reader_and_isolation local_programs",
     ),
     "recovery": Suite(
         "backup_v2 owned_library owned_backups account_workspaces workspace_transfers "
@@ -100,7 +100,7 @@ BACK_RULES = {
     "site_recovery/* owned_backups.py maintenance.py backfill_titles.py": GROUPS[
         "recovery"
     ],
-    "isolation/* sandbox/* reader_*.py windows_files.py": GROUPS["isolation"],
+    "isolation/* local_programs.py reader_*.py windows_files.py": GROUPS["isolation"],
     "isolation/codex/*": Suite("*_connections", "components/personalConnections"),
     "isolation/opencode/*": Suite("opencode_transcript *_connections"),
     "harness_plugins/* harness_versions/* prepare_harnesses.py": GROUPS["harness"],
@@ -176,7 +176,6 @@ FRONT_RULES = {
     "components/modals/opencode/* lib/opencode.ts": CONNECTION_UI,
     "components/modals/*Model* components/modals/Harness* components/modals/BranchSummarySettings.vue": "components/harnessModels harnessContract/account",
     "components/modals/Program* lib/versions.ts api/mock/versions.ts types/versions.ts": "components/accountPrograms",
-    "api/mock/sandbox.ts types/sandbox.ts": "components/accountSettings",
     "lib/publicDomains.ts": "components/accountSettings viteProxy",
     "components/workspace/FirstQuestionLayout.vue components/views/* composables/useSessionOpening.ts": "components/homeWorkspace components/dualLayerView components/sessionLatency stores/sessionLifecycle",
     "components/workspace/BranchPane.vue components/workspace/SourceQuote.vue components/workspace/AnchorBranchesPopover.vue composables/useBranchCommands.ts": "components/answerBranches components/dualLayerView components/uiCompliance",

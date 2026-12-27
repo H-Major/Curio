@@ -1,4 +1,4 @@
-"""ReaderBroker ACL, sandboxed multi-format worker parsing, session narrowing isolation, and native images."""
+"""ReaderBroker ACL, native multi-format worker parsing, session narrowing isolation, and native images."""
 
 import asyncio
 import hashlib
@@ -41,7 +41,7 @@ def _put_blob(store: BlobStore, ext: str, data: bytes) -> AuthorizedBlob:
 
 
 @pytest.mark.parametrize("binary", [None, "/bin/false", "/bin/true"])
-async def test_reader_never_starts_an_unisolated_worker(tmp_path, monkeypatch, binary):
+async def test_reader_never_starts_an_unknown_interpreter(tmp_path, monkeypatch, binary):
     cfg = Settings(data=tmp_path)
     store = BlobStore(cfg)
     broker = ReaderBroker(store, replace(ToolEnv.detect(cfg), reader_launcher=binary))
@@ -92,8 +92,8 @@ async def test_worker_only_receives_readonly_input_and_runtime(tmp_path, monkeyp
     await broker.start()
     try:
         if not broker.ready:
-            pytest.skip("reader sandbox unavailable")
-        # Use the real broker and bwrap invocation with a diagnostic in place
+            pytest.skip("reader unavailable")
+        # Use the real broker and native worker with a diagnostic in place
         # of the parser. Only synthetic data is visible to the test.
         (tmp_path / "outside.txt").write_text("not granted")
         monkeypatch.setenv("CURIO_PRIVATE_TEST", "hidden")
@@ -107,19 +107,25 @@ print(json.dumps({
     "writable": os.access(blob, os.W_OK),
     "sibling": Path(__file__).with_name("outside.txt").exists(),
     "private_env": "CURIO_PRIVATE_TEST" in os.environ,
-    "external_interfaces": [name for _, name in socket.if_nameindex() if name != "lo"],
+    "input": str(blob),
+    "limited": os.name != "posix" or __import__("resource").getrlimit(0)[0] == 90,
 }))
 """
         )
         monkeypatch.setattr("reader_broker.WORKER_PATH", worker)
         item = _put_blob(store, "txt", b"granted")
         token = broker.register_run("run", "branch", 1, [item])
-        assert await broker.invoke(token, {"attachment_id": item.attachment_id}) == {
+        result = await broker.invoke(token, {"attachment_id": item.attachment_id})
+        from pathlib import Path
+        copy = Path(result.pop("input"))
+        assert not copy.exists() and not copy.parent.exists()
+        assert store.object_path(item.blob_id).read_bytes() == b"granted"
+        assert result == {
             "text": "granted",
             "writable": False,
             "sibling": False,
             "private_env": False,
-            "external_interfaces": [],
+            "limited": True,
         }
     finally:
         await broker.close()
@@ -132,7 +138,7 @@ async def test_native_reader_route_is_bound_to_session_and_live_grant(tmp_path):
     await broker.start()
     try:
         if not broker.ready:
-            pytest.skip("reader sandbox unavailable")
+            pytest.skip("reader unavailable")
         item = _put_blob(store, "txt", b"allowed")
         token = broker.register_run("run", "branch", 1, [item])
         config = broker.mcp_server_config(token)
@@ -177,7 +183,7 @@ async def test_reader_broker_acl_and_multiformat_parsing(tmp_path):
     await broker.start()
     try:
         if not broker.ready:
-            pytest.skip("reader sandbox unavailable")
+            pytest.skip("reader unavailable")
         # 1. Text / Python with line_start..line_end
         py_blob = _put_blob(store, "py", b"line1\nMARKER_PY_42\nline3\nline4\n")
 

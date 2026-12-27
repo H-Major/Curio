@@ -11,11 +11,9 @@ from pathlib import Path
 
 from codex_programs.paths import safe_file
 from db import Fault, require
+from local_programs import Plan, Target, identity, launch, stop
 from private_files import is_link, write_private
 from reader_broker import MCP_PATH
-from sandbox import linux
-from sandbox.policy import LaunchFailure, Plan, Target, identity
-from sandbox.process import launch, stop
 
 from .profiles import AUTH, CHANGED, ISOLATION, Profile, account_id
 
@@ -219,7 +217,6 @@ class Runtime:
 
     async def _launch(self, plan: Plan, argv):
         assert self.program is not None
-        platform = self.target.owner.platform
         env = environment()
         if self.api_key:
             env["GEMINI_API_KEY"] = self.api_key
@@ -232,33 +229,11 @@ class Runtime:
         else:
             self.temp = tempfile.TemporaryDirectory(prefix="ct-agy-")
             host_home = Path(self.temp.name).resolve()
-        windows = platform == "windows" and plan.mode == "sandbox"
-        self.home = host_home / "run" if windows else host_home
+        self.home = host_home
         self._prepare(self.home)
-        if plan.mode == "sandbox" and platform in ("linux", "wsl2"):
-            bwrap = linux.executable()
-            if not bwrap:
-                raise LaunchFailure()
-            self.cwd = "/work"
-            env.update(HOME="/home/ct", PATH="/bin", TMPDIR="/tmp")
-            args = linux.base_args(bwrap, self.cwd)
-            if self.login:
-                args.extend(["--bind", str(host_home), env["HOME"]])
-            else:
-                for path in [*self.expected, *creds]:
-                    dest = (
-                        CLI_DIR / path.name
-                        if path in creds
-                        else path.relative_to(self.home)
-                    )
-                    args.extend(["--ro-bind", str(path), str(Path(env["HOME"]) / dest)])
-            if self.socket:
-                self.reader = linux.mount_reader(args, self.socket, MCP_PATH)
-            args.extend(["--ro-bind", str(self.program), "/bin/agy", "/bin/agy", *argv])
-            return await launch(args, env, host_home, bubblewrap=True)
         for path in creds:
             # Direct execution uses links in the disposable home. Never replace
-            # an existing login or give a sandbox access to the host profile.
+            # an existing login in the host profile.
             require(plan.mode == "direct", ISOLATION, 503)
             (self.home / CLI_DIR / path.name).symlink_to(path)
         env.update(
@@ -276,29 +251,9 @@ class Runtime:
         )
         if os.name == "nt":
             env["SystemRoot"] = os.environ["SystemRoot"]
-        root = self.target.owner.path.parent
-        if windows:
-            from sandbox import windows as container
-
-            self.cwd = str(host_home / "work")
-            return await container.launch(
-                self.program,
-                argv,
-                env,
-                host_home,
-                None,
-                container.components(root),
-                antigravity=True,
-            )
-        if plan.mode == "sandbox":
-            require(platform == "macos", ISOLATION, 503)
-            from sandbox import macos
-
-            return await macos.launch(root, self.program, argv, env, host_home, None)
         return await launch([str(self.program), *argv], env, Path(self.cwd))
 
     async def start(self, *argv):
-        await self.target.owner.ensure()
         require(self.program and self.program == self.target.binary, CHANGED, 409)
         self.plan = self.target.authorize()
         try:
@@ -306,10 +261,6 @@ class Runtime:
             self.target.processes[id(self)] = (self.plan, self.proc)
             self.confirm()
             return self.proc
-        except LaunchFailure:
-            await self.close()
-            await self.target.owner.check()
-            raise Fault(ISOLATION, 503) from None
         except Fault as exc:
             await self.close()
             if exc.code == "OPENCODE_ISOLATION":

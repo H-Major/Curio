@@ -162,22 +162,12 @@ echo '[4/5] 离线校验各 Harness 的内置签名资料，不检测或安装�
 if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
-echo '[5/5] 检查系统沙箱并准备项目收件'
+echo '[5/5] 准备可选的项目收件服务'
 if [[ "$node_arch" == x64 ]]; then
-    packages=()
-    [[ -x /usr/bin/bwrap ]] || packages+=(bubblewrap)
-    [[ -f /lib/x86_64-linux-gnu/libseccomp.so.2 ]] || packages+=(libseccomp2)
-    [[ -e /usr/lib/systemd/user/dbus.socket ]] || packages+=(dbus-user-session)
-    if (( ${#packages[@]} )); then
-        if [[ -x /usr/bin/apt-get ]] && command -v sudo >/dev/null; then
-            sudo -- /usr/bin/apt-get install --no-install-recommends --no-remove -y "${packages[@]}" ||
-                echo "  -> 系统沙箱组件尚未装齐，请检查 ${packages[*]}。" >&2
-        else
-            echo "  -> 本机运行程序还需安装 ${packages[*]}。" >&2
-        fi
-    fi
     if [[ ! -e app/backend/src/harness_versions/execution-authority.json ]]; then
-        ./scripts/linux/setup-review.sh
+        if [[ -S "/run/user/$UID/bus" ]] && command -v systemctl >/dev/null; then
+            ./scripts/linux/setup-review.sh || echo '  -> 项目收件服务暂不可用，不影响本机问答。' >&2
+        fi
     fi
 else
     echo '  -> 当前平台暂不支持本机版本验收。'

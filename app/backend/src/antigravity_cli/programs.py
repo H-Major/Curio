@@ -13,7 +13,7 @@ from harness_plugins import versions as observed_versions
 from harness_versions import storage
 from harness_versions.catalog import Catalog
 from harness_versions.models import File
-from sandbox.policy import Sandbox, Target
+from local_programs import Programs, Target
 
 from .client import Client
 from .profiles import HARNESS, MISSING, VERSION, Selection, Settings
@@ -72,7 +72,7 @@ def inspect_binary(entry: Path):
 
 async def probe(
     entry: Path,
-    owner: Sandbox,
+    owner: Programs,
     catalog: Catalog,
     source: Literal["app", "manual", "path"],
     managed: File | None = None,
@@ -115,7 +115,7 @@ async def probe(
 async def discover(
     root: Path,
     settings: Settings,
-    owner: Sandbox,
+    owner: Programs,
     catalog: Catalog,
     *,
     manual: str | None = None,

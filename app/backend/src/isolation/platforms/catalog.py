@@ -5,8 +5,8 @@ from typing import Literal
 
 import node_runtime
 
-Machine = Literal["linux", "wsl2", "windows"]
-Architecture = Literal["x86_64"]
+Machine = Literal["linux", "wsl2", "windows", "macos-x64", "macos-arm64"]
+Architecture = Literal["x86_64", "arm64"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +21,8 @@ BUILDS: dict[str, Build] = {
     "linux": LINUX_X64,
     "wsl2": LINUX_X64,  # Same format, separate instance grants.
     "windows": WINDOWS_X64,
+    "macos-x64": Build("x86_64", "darwin-x64"),
+    "macos-arm64": Build("arm64", "darwin-arm64"),
 }
 
 

@@ -47,23 +47,20 @@ def definitions(turn):
         inputs = paths.attachments / "<attachment_id>" / "<name>"
         schemas[EXECUTE] = {
             "name": EXECUTE,
-            # This tool cannot edit the caller, repository, or original inputs.
-            # Its isolated scratch writes are published only by the scheduler.
-            # Public web access is independently advertised and constrained.
             "annotations": {
-                "readOnlyHint": True,
-                "destructiveHint": False,
+                "readOnlyHint": False,
+                "destructiveHint": True,
                 "openWorldHint": True,
             },
             "description": (
-                f"Run Python or shell in your private environment. When {paths.outputs} exists, use {paths.command_work or paths.work} for "
+                f"Run Python or shell in the task directory. When {paths.outputs} exists, use {paths.command_work or paths.work} for "
                 f"scripts and intermediate files (saved with this answer), {inputs} "
                 f"for read-only authorized copies and {paths.outputs} for finished files only. "
                 f"When asked for files, save them directly in {paths.outputs} and link [download](outputs/name.ext). "
                 f"Use {paths.install} for missing dependencies and retry tool failures when safe. "
                 "Public HTTP(S) via proxy. Do not send private files or secrets to other services. "
                 f"Optional authorized attachment IDs give read-only parser results in {paths.inputs}. "
-                f"Exit code and bounded stdout/stderr return. Without {paths.outputs}, files are temporary and networking is off."
+                f"Exit code and bounded stdout/stderr return. Without {paths.outputs}, files are temporary."
             ),
             "inputSchema": {
                 "type": "object",

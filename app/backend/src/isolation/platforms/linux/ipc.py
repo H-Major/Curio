@@ -96,7 +96,7 @@ def abandoned(root, pid):
 
 
 def sweep(namespace=None):
-    if sys.platform != "linux":
+    if os.name != "posix":
         return
     pattern = re.compile(prefix(namespace) + r"([1-9][0-9]{0,7})-[0-9a-z_]{8}")
     with os.scandir(ROOT) as entries:
@@ -127,7 +127,10 @@ def begin_exercise(folder, parent):
     # PR_SET_PDEATHSIG. Cover a runner exit before the signal was armed.
     if (
         os.getuid() == 0
-        or ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0)
+        or (
+            sys.platform == "linux"
+            and ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0)
+        )
         or os.getppid() != parent
     ):
         raise ValueError("invalid exercise")
@@ -138,43 +141,8 @@ def exercise_clean():
     return not any(ROOT.glob(prefix() + "*"))
 
 
-async def systemctl(*args):
-    proc = await asyncio.create_subprocess_exec(
-        "/usr/bin/systemctl",
-        "--user",
-        *args,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        out, _ = await asyncio.wait_for(proc.communicate(), 5)
-        if proc.returncode:
-            raise ValueError("systemd unavailable")
-        return out
-    finally:
-        if proc.returncode is None:
-            proc.kill()
-            await proc.wait()
-
-
 async def cleanup_exercise(folder):
-    """Never stop conversations or another instance's exercise on the same user bus."""
     namespace = acceptance_namespace(folder)
-    pattern = "curio-" + namespace
-    out = await systemctl(
-        "list-units",
-        "--type=scope",
-        "--plain",
-        "--no-legend",
-        "--no-pager",
-        pattern + "*.scope",
-    )
-    for line in out.splitlines():
-        unit = line.split()[0].decode("ascii")
-        if not re.fullmatch(pattern + r"[0-9a-f]{32}\.scope", unit):
-            raise ValueError("invalid scope")
-        await systemctl("stop", unit)
     sweep(namespace)
     if any(ROOT.glob(prefix(namespace) + "*")):
         raise ValueError("exercise still active")

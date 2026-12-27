@@ -1,39 +1,17 @@
-# 账号版 Harness 进程与出站
+# 个人工作台原生进程与出站
 
-对应 [MU-07～09](../../../../docs/技术验证/多用户管理与身份认证系统验证方案.md)。用户和管理员共同遵循[权限与隔离契约](../../../../docs/系统设计/专题设计/Harness接入与会话管理.md#多用户执行隔离)。程序维护、登录和数据恢复分别查[全局程序](../account_programs/README.md)、[个人连接与主密钥](../personal_credentials/README.md)及[账号版升级](../../README.md#初始化账号实例)。
+[AC-50](../../../../docs/系统设计/专题设计/个人AI工作台.md) · [程序管理](../account_programs/README.md) · [连接和主密钥](../personal_credentials/README.md)。包名沿用原有导入路径。Curio 不再创建 Bubblewrap、AppContainer 或 App Sandbox。原生程序以部署系统账号的权限工作，临时目录、工具审批和体验提示词都不能提供操作系统隔离。
 
 ## 平台执行接口
 
-[跨平台接入点与验收](../../../../docs/系统设计/专题设计/跨平台执行解耦.md#后续接入点)列出宿主文件、隔离区、开发终端和审核服务的分工。受管 ACP 和计算工具均取 `target().paths`。开发项目原生进程使用独立的 [Backend](../development/host.py)。
-
-[AC-42](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)为授权主回答加入私有工作文件和[公网 HTTP 代理](platforms/public_web.py)。无上下文的独立计算仍断网。不要把持密进程、临时工作目录和已交付副本混用。
-
-```text
-Codex / Antigravity / OpenCode / DeepSeek
-                 ↓
-       插件声明、登录与原生协议
-                 ↓
-    账号授权、程序资格、网络与工具策略
-                 ↓
-         Platform / Session
-                 ↓
-     Linux 与 WSL2 · Bubblewrap
-     Windows 11 x64 · AppContainer（仅分项验证）
-```
-
-- **新增 Harness**　在[插件声明](../harness_plugins/contracts.py)中描述入口、依赖布局、允许写入的环境变量和可选的证书变量。驱动通过 [image、target 和 Process](process.py) 使用隔离区内的路径和命令。只声明必要输入及可取回的私有文件。登录和检查用 `read_files`、`manager`，退出后用 `collect`。驱动不探测操作系统、不拼接沙箱命令，也不处理底层 IPC 报文。
-- **公共策略**　[Driver](driver.py) 核对程序与授权。[Process](process.py) 管理本次调用的期限、复核和撤权。[Network](egress.py) 按授权构造 `Binding`，每个绑定只提供隔离区可见的名称、端口和受控处理函数。真实目标、DNS、代理、凭据与请求校验由宿主的公共策略和协议适配器掌握。撤权先关闭外发，再停止进程树并等待管道回收。
-- **新增操作系统**　在 [platforms](platforms/__init__.py) 注册一套[接口实现](platforms/contract.py)，提供隔离区布局、会话、私有通信、临时 TLS 身份、资源组、离线计算、读取器和独立验收进程。实现只接收执行计划与受限回调，不按 Harness ID 分支。把可验收的机器、架构与包格式登记到[平台清单](platforms/catalog.py)。登记不会授予程序执行资格，仍须逐组合验收。未注册的系统不能启动账号版 Harness，Windows [受管实现](platforms/windows/)正在[分项验证](../../../../docs/技术验证/Windows原生适配验证方案.md#原生账号版实测)，未开放。macOS 尚未实现。
-- **受管工具通信**　[执行目标](platforms/contract.py)可提供 `acp_exchange`，支持 MCP over ACP 的适配器可通过[会话内工具](acp_tools.py)访问已绑定的读取与执行端点。先核对对端能力，建会前只响应发现和列表，实际调用要求当前问题和会话匹配。端点、凭据与工具回执均由 Curio 持有。普通 stdio 的程序沿用原有启动声明。见[Windows 复验](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版复验)。
-- **核对边界**　[替代平台用例](../../tests/test_isolation_platform.py)让四个内置驱动和陌生程序使用完全不同的目录、后缀和命令，并验证越权请求在启动前被拒绝。[Linux 进程用例](../../tests/test_isolated_process.py)核对真实资源限制、握手、撤权和回收。
-
-若 Node 程序需要逐级创建自己的会话库，可在 [Image](platforms/contract.py) 声明客体路径 `node_store`。其父目录必须位于本次私有 HOME 内，且在启动前创建。Windows 用[预加载模块](platforms/windows/node-profile.cjs)限制祖先遍历范围，原生解析仅适用于启动计划内的顶层 mjs。读取器和操作命令仍由实际绑定决定，见[平台设计](../../../../docs/系统设计/专题设计/Windows原生适配.md#嵌入式-node-的会话目录)。
+- [平台选择](platforms/__init__.py)分别判断机器和发布资格，Windows 与 macOS 保留独立实机放行。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
+- [原生进程](platforms/native/)共用启动、输出上限、进程树回收和临时配置。管理、登录、验收与体验使用按调用创建的 HOME。工作目录由服务端准备。运行环境不默认继承个人授权变量。
+- [读取器](platforms/native/reader.py)接收经过 [ReaderBroker](../reader_broker.py) 核对的原件副本。受并发、时间和资源限制，退出后删除副本。可选格式工具缺失仅影响对应读取能力。
+- 在普通聊天和开发项目中保留交付目录和输入语义。受管协议适配器通过 [Network](egress.py) 注册服务，按调用分配端口和 TLS 身份。代理约束适用于经过这些服务的流量。直接使用本机工具时程序自身可能联网。
 
 ## 运行条件
 
-- 以非 root 服务账号运行在 [Linux 平台实现](platforms/linux/host.py)支持的机器上。使用可信的 Bubblewrap、systemd 用户总线和用户作用域、统一 cgroup v2、libseccomp 及独立用户命名空间。WSL2 仅使用当前发行版内的程序。主机用户和系统软件、主机管理员、内核、服务进程及保管主密钥者属于信任边界。
-- 管理员选择并启用程序，用户再启用个人开关、连接个人账号或 Key 并选择可用模型。管理员也须有自己的连接。沙箱配置关闭时暂停调用，普通用户访问开关仍只看配置。禁止切回宿主执行。环境不满足时保留账户、历史、连接与修复入口。
-- [资格表](../account_programs/qualification.py)保留平台、程序、运行时和适配器的内置资格。[执行解析器](../account_programs/execution.py)合并验签后的实例与项目清单，停用优先。[驱动](driver.py)与各适配器进一步限制登录方式。下载签名、程序能启动、设置已打开均不能单独授予资格。新增版本走[独立验收与发布](../../../../scripts/harness/验收服务.md)。禁止从请求指定命令、环境或可写目录。
+服务以普通系统账号运行，保留程序来源、版本证据、连接身份和文件权限检查。程序选择和自动验收独立于系统沙箱。各主机实际验收情况见 [PW-01～14](../../../../docs/技术验证/个人AI工作台验证方案.md)。
 
 ## 调用路径
 

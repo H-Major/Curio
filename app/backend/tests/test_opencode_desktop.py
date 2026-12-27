@@ -8,11 +8,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+import local_programs as policy
 from codex_programs import paths
 from db import Fault
 from opencode import desktop, provider, runtime
-from sandbox import policy
-from sandbox.models import Component
 
 
 def executable(path: Path):
@@ -45,9 +44,6 @@ def machine(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime.Runtime, "version", machine.version)
     monkeypatch.setattr(provider, "check_protocol", machine.protocol)
     monkeypatch.setattr(policy, "host_platform", lambda: "linux")
-    monkeypatch.setattr(
-        policy, "inspect_host", lambda *_: Component(name="Bubblewrap", status="ready")
-    )
     return machine
 
 

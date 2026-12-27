@@ -108,7 +108,7 @@ async def verify(binary: Path):
             cwd=Path("/"),
         )
     elif sys.platform == "win32":
-        from sandbox.windows_host import host
+        from isolation.platforms.windows.host import powershell as host
 
         with tempfile.TemporaryDirectory() as temp:
             await probe.run(

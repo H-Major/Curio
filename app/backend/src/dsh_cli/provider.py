@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 from codex_programs.paths import data_root
 from db import Fault, execution_context, remote_request, require, uid
 from harness_versions.catalog import Catalog
+from local_programs import Programs
 from providers import AgentProvider, capabilities, default_files_capability
-from sandbox.policy import Sandbox
 
 from . import imports, login, programs
 from .client import Client, classify
@@ -63,7 +63,7 @@ class DshProvider(AgentProvider):
     harness_id = HARNESS
     unavailable_code = FAILURE
 
-    def __init__(self, data, broker=None, *, sandbox=None, catalog=None):
+    def __init__(self, data, broker=None, *, registry=None, catalog=None):
         super().__init__()
         self.root = data.absolute() / "dsh-home" / data_root(data).name
         self.settings = Settings()
@@ -79,7 +79,7 @@ class DshProvider(AgentProvider):
         self.cleaners = set()
         self.operation = asyncio.Lock()
         self.probes = asyncio.Semaphore(2)
-        self.target = (sandbox or Sandbox(data)).register(HARNESS)
+        self.target = (registry or Programs(data)).register(HARNESS)
         self.target.enabled = lambda: self.program is not None
         self.target.on_change = self.retire
         self.target.recheck = self.recheck_program
@@ -103,7 +103,7 @@ class DshProvider(AgentProvider):
             and not self.error
             and not self.revoked
             and not self.target.changed
-            and self.target.plan.mode != "blocked"
+            and not self.target.changed
         )
 
     def selected(self):
@@ -115,7 +115,7 @@ class DshProvider(AgentProvider):
     def shared(self, c):
         return (
             self.lan_allowed()
-            and self.target.lan_allowed
+            and not remote_request.get()
             and self.ready
             and c.profile.enabled
             and not c.error
@@ -504,7 +504,6 @@ class DshProvider(AgentProvider):
         replace=None,
     ):
         require(not images, "FILE_READER_UNAVAILABLE", 422)
-        await self.target.owner.ensure()
         c, item = self.resolve(model)
         self.validate(model, effort)
         require(self.compatible(sid, model), "SESSION_LOST")

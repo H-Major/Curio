@@ -18,10 +18,10 @@ from harness_versions import storage
 from harness_versions.catalog import Catalog
 from harness_versions.metadata import digest
 from harness_versions.models import File, History, Source
+from local_programs import Plan, Programs, Target, identity
 from private_files import is_link, write_private
 from providers import AgentProvider, capabilities, default_files_capability
 from reader_broker import ReaderBroker
-from sandbox.policy import Plan, Sandbox, Target, identity
 
 from . import desktop
 from .client import Client, check_protocol, classify
@@ -57,7 +57,7 @@ class OpenCodeAcpProvider(AgentProvider):
         data: Path,
         broker: ReaderBroker | None = None,
         *,
-        sandbox: Sandbox | None = None,
+        registry: Programs | None = None,
         catalog: Catalog | None = None,
     ):
         super().__init__()
@@ -80,7 +80,7 @@ class OpenCodeAcpProvider(AgentProvider):
         self.connections: dict[str, Connection] = {}
         self.models: dict[str, dict] = {}
         self.bindings: dict[str, Binding] = {}
-        self.target = (sandbox or Sandbox(data)).register(self.harness_id)
+        self.target = (registry or Programs(data)).register(self.harness_id)
         self.target.on_change = self.retire
         self.target.enabled = lambda: self.enabled
         self.target.recheck = self.recheck_program
@@ -108,7 +108,7 @@ class OpenCodeAcpProvider(AgentProvider):
 
     def shared(self, c: Connection) -> bool:
         return bool(
-            self.target.lan_allowed
+            not remote_request.get()
             and self.lan_allowed()
             and self.enabled
             and self.version
@@ -230,7 +230,7 @@ class OpenCodeAcpProvider(AgentProvider):
         self.on_capabilities()
 
     async def recheck_program(self):
-        """Recheck the program after a file or sandbox change, without credentials."""
+        """Recheck the program after a file change, without credentials."""
         if not self.enabled or self.operation.locked():
             return
         async with self.operation:
@@ -629,7 +629,6 @@ class OpenCodeAcpProvider(AgentProvider):
         activity=None,
     ):
         require(not images, "FILE_READER_UNAVAILABLE", 422)
-        await self.target.owner.ensure()
         self.resolve(model)
         require(self.compatible(sid, model), "SESSION_LOST", 409)
         binding = self.bindings[sid]

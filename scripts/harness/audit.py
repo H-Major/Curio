@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,7 +23,7 @@ SIMULATED = (
     "test_api.py::test_background_titles",
     "test_api.py::test_limits_and_summary_failure",
     "test_jobs.py::test_queue_freeze_and_running_cancel",
-    "test_sandbox.py::test_no_downgrade_after_ambiguous_failure",
+    "test_local_programs.py::test_runtime_rejects_changed_configuration_before_launch",
     "test_harness_versions.py",
 )
 NATIVE_OC = ("test_opencode_native.py::test_native_offline_catalog",)
@@ -113,48 +112,16 @@ def execute(folder: Path, new: md.Release, result: Result):
         tests[0] = "harness_exercise.py::test_managed_roundtrip"
     else:
         tests.append("harness_exercise.py::test_managed_roundtrip")
+    # Publication CI runs in its own disposable machine with a synthetic home.
     options = []
     if profile == "wheel":
-        if not isolated or not shutil.which("bwrap"):
-            result.error = "缺少账号版候选隔离环境，未执行程序"
+        if not isolated:
+            result.error = "缺少支持此程序包的原生验收环境"
             return
         env["PATH"] = "/usr/bin:/bin"
-        options = wheel_runner.sandbox(folder, work)
-    elif isolated:
-        if not shutil.which("bwrap"):
-            result.error = "缺少 Bubblewrap，未执行候选程序"
-            return
-        options = [
-            "bwrap",
-            "--unshare-net",
-            "--die-with-parent",
-            "--ro-bind",
-            "/",
-            "/",
-            "--bind",
-            str(work),
-            str(work),
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-        ]
-        for sub in (
-            ".codex",
-            ".dsh",
-            ".gemini",
-            ".config",
-            ".ssh",
-            ".local/state",
-            ".aws",
-            ".gnupg",
-        ):
-            path = Path.home() / sub
-            if path.is_dir():
-                options.extend(["--tmpfs", str(path)])
     cases = run_suite(tests, work / "suite.xml", env, options)
     if cases is None:
-        result.error = "真实程序、系统沙箱或模拟测试有跳过项，保留原推荐"
+        result.error = "真实程序或模拟测试有跳过项，保留原推荐"
         return
     count = len(cases)
     if profile == "wheel":

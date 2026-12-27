@@ -1,6 +1,6 @@
-"""Isolated read-only attachment parser subprocess.
+"""Parse a temporary read-only attachment copy.
 
-Invoked once per read_attachment call in the platform's offline parser sandbox.
+Invoked once per read_attachment call in a resource-limited subprocess.
 Receives a JSON spec on stdin and emits a single JSON response on stdout.
 """
 

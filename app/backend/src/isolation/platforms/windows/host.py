@@ -2,24 +2,16 @@
 
 import ctypes
 import os
-import secrets
-import shutil
-import socket
 import sys
 import tempfile
-from contextlib import asynccontextmanager
 from functools import cache
 from importlib import import_module
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 
 from db import require
 from node_runtime import NODE, TOOLS, WINDOWS_X64, digest
-from sandbox import windows_host
 
-from .. import guest_target as _context
-from ..catalog import WINDOWS_X64 as BUILD
-from ..contract import FAILURE, Layout, Target
-from .channel import request
+from ..contract import FAILURE
 
 HERE = Path(__file__).parent
 
@@ -71,58 +63,11 @@ def node():
 
 
 def installed():
-    return bool(
-        machine()
-        and (TOOLS / "node" / NODE).is_file()
-        and windows_host.host().is_file()
-    )
+    return bool(machine() and Path(sys.executable).is_file())
 
 
-def target() -> Target:
-    active = _context.get()
-    if active:
-        return active
-    active = new_target()
-    _context.set(active)
-    return active
-
-
-def new_target() -> Target:
-    root = PureWindowsPath(guest_parent(_exercise)) / (
-        f"curio-win-{os.getpid()}-" + secrets.token_hex(16)
-    )
-    # Windows shares the TCP namespace. Reserve an ephemeral candidate rather
-    # than racing every other session for the same fixed Linux loopback port.
-    # The guest binds exclusively *before* launch, failing closed on a conflict.
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    home = root / "run"
-    python = str(root / "python" / "python.exe")
-    active = Target(
-        "Windows",
-        BUILD.package,
-        Layout(
-            home=home,
-            data=home / "data",
-            work=str(root / "work"),
-            binaries=root / "bin",
-            packages=root / "packages",
-            reader=(python, str(root / "reader.py"), "guest"),
-            operations=(python, "-IB", str(root / "tools.py")),
-            # Tool descriptions are visible to the model. Never interpolate
-            # the host username or the absolute staging directory into them.
-            inputs="the file named by CURIO_INPUTS",
-            attachments=PurePosixPath("../inputs"),
-            outputs=PurePosixPath("outputs"),
-            install="python -m pip install",
-            suffix=".exe",
-            command_work=".",
-            service_port=port,
-        ),
-        acp_exchange=request,
-    )
-    return active
+def limit_exit(status):
+    return status in (0xC0000017, 0xC0000044, 0xC000012D)
 
 
 def trusted_file(path):
@@ -188,103 +133,34 @@ class Job:
         self.handle.Close()
 
 
-@asynccontextmanager
-async def group():
-    job = Job()
-    try:
-        yield job
-    finally:
-        job.close()
+def host_env():
+    return {
+        k: os.environ[k]
+        for k in (
+            "SystemRoot",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "ProgramData",
+            "ProgramFiles",
+            "SystemDrive",
+            "COMSPEC",
+            "PATHEXT",
+        )
+        if k in os.environ
+    }
 
 
-def guest_parent(folder=None):
-    import hashlib
-
-    from db import ROOT
-
-    if folder is not None:
-        return folder
-    checkout = hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / ("curio-guests-" + checkout)
+def system():
+    return Path(os.environ["SystemRoot"]) / "System32"
 
 
-def exercise(folder):
-    global _exercise
-    _exercise = folder
+def sweep():
+    pass
 
 
-_exercise: Path | None = None
-
-
-def clean(folder=None):
-    return not any(guest_parent(folder or _exercise).glob("curio-win-*"))
-
-
-def marker(root: Path) -> bytes:
-    info = root.lstat()
-    return f"{root.name}:{info.st_dev}:{info.st_ino}".encode("ascii")
-
-
-def discard(root: Path):
-    """A guest can create descendants beyond MAX_PATH even on a default host."""
-    from sandbox.windows import remove_profile
-    from windows_files import checked
-
-    checked(root)
-    remove_profile(root)
-    # Use the extended prefix only for removal under our verified local root.
-    # Never accept device paths as input or change the system long-path policy.
-    shutil.rmtree("\\\\?\\" + str(root))
-
-
-def sweep(folder=None):
-    """Remove only a verified dead process's own staging tree. Never kill a PID."""
-    import re
-    from contextlib import suppress
-
-    from identity.storage import require_owned
-    from windows_files import open_regular
-
-    parent = guest_parent(folder or _exercise)
-    if not parent.exists():
-        return
-    require_owned(parent)
-    for path in parent.glob("curio-win-*"):
-        match = re.fullmatch(r"curio-win-([1-9][0-9]{0,9})-[a-f0-9]{32}", path.name)
-        if not match or path.is_symlink() or path.is_junction():
-            continue
-        with suppress(OSError, RuntimeError, ValueError, OverflowError):
-            # The root deliberately has a read grant for its container.
-            # Its private parent and the read-only marker bind this exact
-            # directory identity. A copy or a renamed directory must survive.
-            with os.fdopen(open_regular(path / ".curio-session"), "rb") as src:
-                if src.read(256) != marker(path):
-                    continue
-            try:
-                handle = import_module("win32api").OpenProcess(
-                    0x100000, False, int(match[1])
-                )
-            except import_module("pywintypes").error as exc:
-                if exc.winerror != 87:  # Unknown, inaccessible or protected owner.
-                    continue
-            else:
-                try:
-                    # An exited PID can remain queryable while another process
-                    # holds a handle. The process object is signaled at exit.
-                    if import_module("win32event").WaitForSingleObject(handle, 0) != 0:
-                        continue
-                finally:
-                    handle.Close()
-            discard(path)
-
-
-def create(root: Path):
-    from identity.storage import require_owned
-    from windows_files import checked
-
-    checked(root)
-    require(root.parent == guest_parent(_exercise), FAILURE, 503)
-    root.parent.mkdir(mode=0o700, exist_ok=True)
-    require_owned(root.parent)
-    root.mkdir(mode=0o700)
-    (root / ".curio-session").write_bytes(marker(root))
+def powershell():
+    return system() / "WindowsPowerShell" / "v1.0" / "powershell.exe"

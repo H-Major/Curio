@@ -16,7 +16,7 @@ from codex_programs.probe import native, node_runtime, run
 from db import Fault, require
 from harness_plugins import versions as observed_versions
 from harness_versions import storage
-from sandbox.policy import Target
+from local_programs import Target
 
 from .client import Client
 from .profiles import HARNESS, MISSING, VERSION, Route, Selection, digest
@@ -236,7 +236,7 @@ def layout(entry: Path, managed=None):
 
 async def desktop_signature(path, binary):
     if os.name == "nt":
-        from sandbox.windows_host import host
+        from isolation.platforms.windows.host import powershell as host
 
         with tempfile.TemporaryDirectory() as tmp:
             await run(

@@ -15,11 +15,9 @@ import httpx
 from codex_programs.paths import safe_file, search_dirs
 from db import Fault, require
 from harness_plugins import versions as observed_versions
+from local_programs import Plan, Programs, Target, launch, stop
 from private_files import is_link, write_private
 from reader_broker import MCP_PATH
-from sandbox import linux
-from sandbox.policy import LaunchFailure, Plan, Sandbox, Target
-from sandbox.process import launch, stop
 
 from . import desktop
 from .efforts import model_overlay
@@ -244,16 +242,14 @@ class Runtime:
         self.tools = tools
         self.reader_socket = reader_socket
         self.session = session
-        self.target = target or Sandbox(directory.parent).register("opencode")
+        self.target = target or Programs(directory.parent).register("opencode")
         self.authorize = authorize
         self.plan: Plan | None = None
         self.local_url: str | None = None
-        self.local_model = None
         self.temp: tempfile.TemporaryDirectory | None = None
         self.cwd = ""
         self.reader = ("", "", "")
         self.expected_config: bytes | None = None
-        self.windows_components: Path | None = None
 
     def fork(
         self, tools: frozenset[str] = frozenset(), reader_socket=None, *, session=False
@@ -317,34 +313,6 @@ class Runtime:
             require(sock and sock.is_socket(), "FILE_READER_UNAVAILABLE", 503)
         return data
 
-    def linux_command(self, env, data):
-        program = linux.executable()
-        if not program:
-            raise LaunchFailure()
-        role = TOOL_PROFILES[self.tools]
-        # A second ACP instance must never reap a live session of the first.
-        self.cwd = f"/{role}/{secrets.token_hex(12)}"
-        env.update(HOME="/home/ct", PATH="/bin", TMPDIR="/tmp")
-        args = linux.base_args(program, self.cwd)
-        if data is not None:
-            args.extend(
-                [
-                    "--bind",
-                    str(data),
-                    "/home/ct/.local/share/opencode",
-                    "--tmpfs",
-                    "/home/ct/.local/share/opencode/log",
-                    "--ro-bind",
-                    str(self.config_path),
-                    "/etc/opencode/opencode.json",
-                ]
-            )
-        if READER in self.tools:
-            assert self.reader_socket
-            self.reader = linux.mount_reader(args, self.reader_socket, MCP_PATH)
-        args.extend(["--ro-bind", str(self.binary), "/bin/opencode", "/bin/opencode"])
-        return args
-
     def private_environment(self, env, data):
         # Never inherit the web server's HOME, provider variables, PATH, project
         # configuration, external MCP settings, or the user's OpenCode database.
@@ -396,82 +364,34 @@ class Runtime:
         }
         if password:
             env["OPENCODE_PASSWORD"] = password
-        platform = self.target.owner.platform
-        if plan.mode == "sandbox" and platform in ("linux", "wsl2"):
-            command = self.linux_command(env, data)
-            return await launch(
-                [*command, *argv], env, self.binary.parent, bubblewrap=True
-            )
-        home = self.private_environment(env, data)
-        if plan.mode == "sandbox":
-            if platform == "windows":
-                from sandbox import windows
-
-                self.windows_components = windows.components(
-                    self.target.owner.path.parent
-                )
-                if data:
-                    self.target.windows_profiles.add(data)
-                if data and self.local_url:
-                    from sandbox.local_model import LocalModel
-
-                    self.local_model = LocalModel(
-                        self.local_url, data, self.windows_components
-                    )
-                    endpoint = await self.local_model.start()
-                    config = Path(env["OPENCODE_CONFIG"])
-                    policy = json.loads(config.read_bytes())
-                    policy["providers"]["ct-custom"]["settings"]["baseURL"] = endpoint
-                    config.write_text(json.dumps(policy), encoding="utf-8")
-                return await windows.launch(
-                    self.binary, argv, env, home, data, self.windows_components
-                )
-            if platform == "macos":
-                from sandbox import macos
-
-                return await macos.launch(
-                    self.target.owner.path.parent, self.binary, argv, env, home, data
-                )
-            raise Fault(ISOLATION, 503)
+        self.private_environment(env, data)
         return await launch([str(self.binary), *argv], env, Path(self.cwd))
 
     async def start(self, *argv, password=None):
-        await self.target.owner.ensure()
-        for attempt in range(2):
-            plan = self.target.authorize()
-            if self.authorize:
-                self.authorize()
-            require(
-                self.binary.is_absolute()
-                and self.binary.is_file()
-                and (self.target.binary is None or self.target.binary == self.binary),
-                "OPENCODE_MISSING",
-                503,
+        plan = self.target.authorize()
+        if self.authorize:
+            self.authorize()
+        require(
+            self.binary.is_absolute()
+            and self.binary.is_file()
+            and (self.target.binary is None or self.target.binary == self.binary),
+            "OPENCODE_MISSING",
+            503,
+        )
+        try:
+            proc = await self._launch(
+                plan, argv, password, probe=argv == ("--version",)
             )
-            try:
-                proc = await self._launch(
-                    plan, argv, password, probe=argv == ("--version",)
-                )
-            except LaunchFailure:
-                await self.cleanup()
-                if attempt or plan.mode != "sandbox":
-                    raise Fault(ISOLATION, 503) from None
-                await self.target.owner.check()
-                continue
-            except BaseException:
-                await self.cleanup()
-                raise
-            self.plan = plan
-            if argv != ("--version",):
-                self.target.processes[id(self)] = (plan, proc)
-            return proc
-        raise Fault(ISOLATION, 503)
+        except BaseException:
+            await self.cleanup()
+            raise
+        self.plan = plan
+        if argv != ("--version",):
+            self.target.processes[id(self)] = (plan, proc)
+        return proc
 
     async def cleanup(self):
         self.target.processes.pop(id(self), None)
-        if self.local_model:
-            await self.local_model.close()
-            self.local_model = None
         if self.temp:
             self.temp.cleanup()
             self.temp = None
@@ -516,23 +436,11 @@ class Manager:
             line = await asyncio.wait_for(self.proc.stdout.readline(), 12)
             url = json.loads(line)["url"]
             require(re.fullmatch(r"http://127\.0\.0\.1:\d+", url), ISOLATION, 503)
-            transport = None
-            if (
-                os.name == "nt"
-                and self.runtime.plan
-                and self.runtime.plan.mode == "sandbox"
-            ):
-                from sandbox.windows import ManagementTransport
-
-                transport = ManagementTransport(
-                    self.runtime.directory / "data", self.runtime.windows_components
-                )
             self.client = httpx.AsyncClient(
                 base_url=url + "/api/",
                 auth=("opencode", password),
                 trust_env=False,
                 timeout=20,
-                transport=transport,
             )
             check = await self.client.get("model", auth=None)
             require(check.status_code == 401, ISOLATION, 503)

@@ -1,6 +1,5 @@
 """Launch the approved runtime with a private ACP profile and no host plugins."""
 
-import asyncio
 import os
 import secrets
 import shutil
@@ -8,12 +7,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from db import Fault, require
+from db import require
+from local_programs import launch, stop
 from private_files import write_private
 from reader_broker import MCP_PATH
-from sandbox import linux
-from sandbox.policy import LaunchFailure
-from sandbox.process import launch, stop
 
 from .profiles import OFFICIAL, POLICY, Route
 
@@ -186,43 +183,31 @@ class Runtime:
         )
 
     async def start(self, version=False):
-        await self.target.owner.ensure()
-        for attempt in range(2):
-            self.plan = self.target.authorize()
-            require(self.program.current, "PROGRAM_CHANGED", 409)
-            try:
-                self.proc = await self._launch(version)
-                self.target.processes[id(self)] = (self.plan, self.proc)
-                require(
-                    self.program.current and self.target.authorize() == self.plan,
-                    POLICY,
-                    503,
-                )
-                return self.proc
-            except LaunchFailure:
-                await self.close()
-                if attempt:
-                    raise Fault(POLICY, 503) from None
-                await self.target.owner.check()
-            except BaseException:
-                await self.close()
-                raise
-        raise Fault(POLICY, 503)
+        self.plan = self.target.authorize()
+        require(self.program.current, "PROGRAM_CHANGED", 409)
+        try:
+            self.proc = await self._launch(version)
+            self.target.processes[id(self)] = (self.plan, self.proc)
+            require(
+                self.program.current and self.target.authorize() == self.plan,
+                POLICY,
+                503,
+            )
+            return self.proc
+        except BaseException:
+            await self.close()
+            raise
 
     async def _launch(self, version):
         self.temp = tempfile.TemporaryDirectory(prefix="ct-dsh-")
         host = Path(self.temp.name).resolve()
         assert self.plan
-        sandbox = self.plan.mode == "sandbox"
-        system = self.target.owner.platform
-        bubble = sandbox and system in ("linux", "wsl2")
-        windows = sandbox and system == "windows"
-        self.home = host / "run" if windows else host
+        self.home = host
         self.home.mkdir(mode=0o700, exist_ok=True)
         work = host / "work"
         work.mkdir()
-        home = Path("/home/ct") if bubble else self.home
-        self.cwd = "/work" if bubble else str(work)
+        home = self.home
+        self.cwd = str(work)
         env = {
             "HOME": str(home),
             "DSH_HOME": str(home / "dsh"),
@@ -243,62 +228,11 @@ class Runtime:
             env["SystemRoot"] = os.environ["SystemRoot"]
         if self.program.electron:
             env["ELECTRON_RUN_AS_NODE"] = "1"
-        args = []
-        if bubble:
-            bwrap = linux.executable()
-            if not bwrap:
-                raise LaunchFailure()
-            args = linux.base_args(bwrap, self.cwd)
-            args += ["--bind", str(host), str(home)]
-            for path in self.program.mounts:
-                args += ["--ro-bind", str(path), str(path)]
-        if windows:
-            # The AppContainer only sees its private staged files.
-            env.update(
-                HOME=str(host),
-                USERPROFILE=str(host),
-                DSH_HOME=str(host / "dsh"),
-                TMPDIR=str(host),
-                TEMP=str(host),
-                TMP=str(host),
-            )
         argv = []
         script = self.program.script
         if script:
             if self.program.electron:
                 argv.append("--expose-internals")
-                if windows:
-                    src = self.program.path
-
-                    def stage():
-                        for path in src.iterdir():
-                            if path.is_file() and path.suffix.lower() in (
-                                ".dll",
-                                ".pak",
-                                ".bin",
-                                ".dat",
-                                ".json",
-                            ):
-                                shutil.copyfile(path, host / path.name)
-                        resources = host / "resources"
-                        resources.mkdir()
-                        shutil.copyfile(
-                            src / "resources/app.asar", resources / "app.asar"
-                        )
-                        unpacked = src / "resources/app.asar.unpacked"
-                        if unpacked.is_dir():
-                            shutil.copytree(
-                                unpacked, resources / unpacked.name, symlinks=True
-                            )
-
-                    await asyncio.to_thread(stage)
-                    script = host / script.relative_to(src)
-            elif windows or (sandbox and system == "macos"):
-                staged = self.home / "package"
-                await asyncio.to_thread(
-                    shutil.copytree, script.parent.parent, staged, symlinks=True
-                )
-                script = staged / "lib" / script.name
             argv.append(str(script))
         if version:
             argv += ["--version"]
@@ -316,11 +250,7 @@ class Runtime:
                 write_private(self.home / "dsh/.credentials.yaml", payload)
             if self.reader:
                 sock, token = self.reader
-                py, reader, socket = (
-                    linux.mount_reader(args, sock, MCP_PATH)
-                    if bubble
-                    else (sys.executable, str(MCP_PATH), str(sock))
-                )
+                py, reader, socket = sys.executable, str(MCP_PATH), str(sock)
                 self.mcp = [
                     {
                         "name": "curio-attachments",
@@ -347,19 +277,7 @@ class Runtime:
             )
             argv += ["--profile", "acp", "--patch", str(home / "patch.yml")]
         binary = self.program.binary
-        root = self.target.owner.path.parent
-        if windows:
-            from sandbox import windows as win
-
-            return await win.launch(
-                binary, argv, env, host, None, win.components(root), antigravity=True
-            )
-        if sandbox and system == "macos":
-            from sandbox import macos
-
-            return await macos.launch(root, binary, argv, env, host, None)
-        require(bubble or not sandbox, POLICY, 503)
-        return await launch([*args, str(binary), *argv], env, work, bubblewrap=bubble)
+        return await launch([str(binary), *argv], env, work)
 
     async def close(self):
         await stop(self.proc)

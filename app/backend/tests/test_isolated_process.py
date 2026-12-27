@@ -1,15 +1,8 @@
-"""Run on every candidate Linux/WSL2 host as the ordinary service user.
-
-This module makes no external connection. Use the real scope, launcher and
-kernel filters. Windows and macOS have an explicit negative case.
-"""
+"""Native process, invocation-specific configuration, egress and cleanup."""
 
 import asyncio
 import contextlib
-import errno
-import json
 import os
-import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,15 +11,9 @@ import httpx
 import pytest
 
 from db import Fault
-from isolation import egress
-from isolation.platforms.linux import ipc, session
-from isolation.platforms.linux.host import HOME, PYTHON
-from isolation.process import Image, Process, installed
-
-
-def linux_session(proc) -> session.Session:
-    assert isinstance(proc.session, session.Session)
-    return proc.session
+from isolation import egress, platforms
+from isolation.platforms.linux import ipc
+from isolation.process import Process, helper, installed, target
 
 
 def operation(check=lambda: None):
@@ -38,7 +25,7 @@ def operation(check=lambda: None):
 
 
 def python(code, *args):
-    return Image([PYTHON, "-ISB", "-c", code, *args])
+    return helper([sys.executable, "-ISB", "-c", code, *args])
 
 
 async def unavailable():
@@ -50,22 +37,6 @@ async def unavailable():
     assert proc.process is None and proc.session is None and proc.done
     assert not os.environ.get("CURIO_MU_REQUIRE_NATIVE"), "native host required"
     return True
-
-
-async def empty_scope(scope):
-    while True:
-        try:
-            if not (scope / "cgroup.procs").read_text().strip():
-                return
-        except OSError as exc:
-            # Kernfs may remove a scope between opening and reading cgroup.procs.
-            if exc.errno not in (errno.ENODEV, errno.ENOENT):
-                raise
-            try:
-                scope.stat()
-            except FileNotFoundError:
-                return
-        await asyncio.sleep(0.01)
 
 
 @pytest.mark.parametrize(
@@ -99,137 +70,64 @@ async def test_platform_rejection(monkeypatch):
         await Process(lambda: None).output(python("print(123)"))
 
 
-async def test_host_file_process_environment_memory_and_namespaces(
-    monkeypatch, tmp_path
-):
+async def test_native_environment_and_profile(monkeypatch, tmp_path):
     if await unavailable():
         return
-    marker = tmp_path / "private"
-    marker.write_text("unrelated")
     monkeypatch.setenv("CURIO_DO_NOT_PASS", "host-only")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:12345")
-    monkeypatch.setenv("http_proxy", "http://127.0.0.1:12345")
-    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:12345")
-    monkeypatch.setenv("no_proxy", "private.example.org")
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
-    try:
-        port = str(listener.getsockname()[1])
+    with platforms.separate_layout():
+        home = Path(target().paths.home)
+        marker = tmp_path / "host.txt"
+        marker.write_text("native")
         plan = python(
             """
-import ctypes, json, os, pathlib, resource, socket, sys
+import os,sys
 from pathlib import Path
-assert not Path(sys.argv[1]).exists()
-assert not (Path('/proc')/sys.argv[2]/'environ').exists()
-assert 'CURIO_DO_NOT_PASS' not in os.environ and 'HTTPS_PROXY' not in os.environ
-assert not {'http_proxy', 'https_proxy', 'HTTP_PROXY', 'ALL_PROXY', 'all_proxy'} & os.environ.keys()
-assert os.environ['no_proxy'] == os.environ['NO_PROXY'] == '*'
-assert Path.cwd() == Path('/work') and not list(Path.cwd().iterdir())
-assert not Path('/mnt/c').exists() and not Path('/run/user').exists()
-assert not Path('/etc/resolv.conf').exists() and not Path('/bin/sh').exists()
-assert Path.home() == Path('/home/ct')
-assert Path.home().joinpath('grant').stat().st_mode & 0o077 == 0
-assert not os.access('/opt/inside.py', os.W_OK)
-assert not os.access(sys.executable, os.W_OK)
-assert resource.getrlimit(resource.RLIMIT_CORE) == (0,0)
-assert resource.getrlimit(resource.RLIMIT_FSIZE)[1] <= 128*1024**2
-assert resource.getrlimit(resource.RLIMIT_CPU)[1] <= 180
-assert len(os.sched_getaffinity(0)) <= 2
-assert ctypes.CDLL(None).unshare(0x10000000) == -1
-try: os.sched_setaffinity(0,{0})
-except PermissionError: pass
-else: raise AssertionError()
-for family in (3,9,16,17,38,40,44):
-    try: socket.socket(family, socket.SOCK_DGRAM)
-    except PermissionError: pass
-    else: raise AssertionError()
-s = socket.socket()
-assert s.connect_ex(('127.0.0.1',int(sys.argv[3]))) != 0
-assert s.connect_ex(('192.0.2.100',443)) != 0
-assert [x.split(':')[0].strip() for x in open('/proc/net/dev') if ':' in x] == ['lo']
-for line in open('/proc/self/status'):
-    label,_,v=line.partition(':')
-    if label in ('CapInh','CapPrm','CapEff','CapAmb'): assert int(v,16) == 0
-    if label == 'NoNewPrivs': assert int(v) == 1
-    if label == 'Seccomp': assert int(v) == 2
-print(json.dumps({k:os.readlink('/proc/self/ns/'+k) for k in ('mnt','user','ipc','uts','net','pid')}))
+assert "CURIO_DO_NOT_PASS" not in os.environ and "HTTPS_PROXY" not in os.environ
+assert Path.cwd().name == "work"
+assert (Path.home() / "input").read_text()=="approved"
+assert Path(sys.argv[1]).read_text()=="native"
+print("ok")
 """,
             str(marker),
-            str(os.getpid()),
-            port,
         )
-        plan.files[HOME + "/grant"] = b"only-this-operation"
-        values = json.loads(await Process(lambda: None).output(plan, timeout=40))
-        for key, ns in values.items():
-            assert ns != os.readlink("/proc/self/ns/" + key)
-        assert marker.read_text() == "unrelated"
-    finally:
-        listener.close()
+        plan.files[str(home / "input")] = b"approved"
+        assert (await Process(lambda: None).output(plan)).strip() == b"ok"
+        assert not home.parent.exists()
+        bad = python("print('invalid')")
+        bad.files[str(marker)] = b"wrong owner"
+        with pytest.raises(Fault):
+            await Process(lambda: None).output(bad)
+        assert marker.read_text() == "native"
 
 
 async def test_concurrent_private_state_and_termination():
     if await unavailable():
         return
-    processes = []
-    try:
-        for name in ("first", "second"):
-            proc = Process(lambda: None)
-            processes.append(proc)
-            code = """
-import os, signal, sys, time
-from pathlib import Path
-where = Path.home()/'state'
-assert not where.exists()
-where.write_bytes(sys.argv[1].encode())
-if os.fork() == 0:
-    os.setsid()
-    signal.signal(signal.SIGTERM,signal.SIG_IGN)
-    time.sleep(150)
-    sys.exit(0)
-print('ready',flush=True)
-time.sleep(150)
-"""
-            plan = python(code, name)
-            plan.outputs = (HOME + "/state",)
-            child = await proc.start(plan, timeout=90)
-            assert child.stdout
-            assert await asyncio.wait_for(child.stdout.readline(), 20) == b"ready\n"
-            assert child.pid
-            path = Path(f"/proc/{child.pid}/cgroup").read_text().strip().split("::")[-1]
-            scope = Path("/sys/fs/cgroup") / path.lstrip("/")
-            assert scope.name == linux_session(proc).unit
-            assert int((scope / "memory.max").read_text()) <= 2048 * 1024**2
-            assert int((scope / "memory.swap.max").read_text()) == 0
-            assert int((scope / "pids.max").read_text()) <= 192
-        for proc, name in zip(processes, ("first", "second"), strict=True):
-            for _ in range(2):
-                value = await proc.read_files()
-                assert value[HOME + "/state"] == name.encode()
-                assert linux_session(proc).future is None
-    finally:
-        scopes = []
-        for proc in processes:
-            if proc.process and proc.process.returncode is None:
-                path = (
-                    Path(f"/proc/{proc.process.pid}/cgroup")
-                    .read_text()
-                    .strip()
-                    .split("::")[-1]
+    barrier = asyncio.Barrier(2)
+
+    async def run(label):
+        with platforms.separate_layout():
+            path = str(target().paths.home / "data")
+            plan = python("import time; print('ready',flush=True);time.sleep(60)")
+            plan.files[path] = label
+            plan.outputs = (path,)
+            owner = Process(lambda: None)
+            try:
+                child = await owner.start(plan)
+                assert (
+                    child.stdout and (await child.stdout.readline()).strip() == b"ready"
                 )
-                scopes.append(Path("/sys/fs/cgroup") / path.lstrip("/"))
-        async with asyncio.timeout(30):
-            await asyncio.gather(*(p.close() for p in processes))
-            assert all(
-                p.process and p.process.returncode is not None for p in processes
-            )
-            assert all(
-                not linux_session(p).outputs and linux_session(p).future is None
-                for p in processes
-            )
-            for scope in scopes:
-                await empty_scope(scope)
-    assert len(scopes) == 2 and scopes[0] != scopes[1]
+                await barrier.wait()
+                assert await owner.read_files() == {path: label}
+            finally:
+                await owner.close()
+            assert child.returncode is not None and not Path(path).exists()
+            return path
+
+    async with asyncio.timeout(12):
+        a, b = await asyncio.gather(run(b"alpha"), run(b"bravo"))
+        assert a != b
 
 
 async def test_tls_proxy_and_exact_egress(monkeypatch):
@@ -256,18 +154,19 @@ async def test_tls_proxy_and_exact_egress(monkeypatch):
     plan = python("""
 import http.client, ssl, socket, os
 from pathlib import Path
-assert os.environ['SSL_CERT_FILE'] == '/home/ct/.ca.pem'
+import base64, urllib.parse
+proxy = urllib.parse.urlsplit(os.environ['https_proxy'])
+auth=base64.b64encode((proxy.username+':'+proxy.password).encode()).decode()
+assert Path(os.environ['SSL_CERT_FILE']).parent == Path.home()
 assert b'PRIVATE KEY' not in Path(os.environ['SSL_CERT_FILE']).read_bytes()
-for line in open('/proc/self/status'):
-    k,_,v=line.partition(':')
-    if k in ('CapPrm','CapEff','CapAmb'): assert int(v,16) == 0
 for uri,host,valid in [
     ('/other','api.example.org',False),
     ('/model?url=localhost','api.example.org',False),
     ('/model','localhost',False),
     ('/model','api.example.org',True),
 ]:
-    client = http.client.HTTPSConnection('api.example.org',context=ssl.create_default_context(),timeout=12)
+    client = http.client.HTTPSConnection(proxy.hostname, proxy.port,context=ssl.create_default_context(),timeout=12)
+    client.set_tunnel('api.example.org',443,headers={'Proxy-Authorization':'Basic '+auth})
     client.request('POST',uri,b'{}',headers={'Host':host,'X-Forwarded-Host':'other.example.org'})
     res=client.getresponse()
     if valid: assert res.status==200 and res.read()==b'streamed'
@@ -277,7 +176,9 @@ print('ok')
 """)
     routes = {site: egress.Service(site + "/v1", approve)}
     net = egress.Network(check, routes)
-    assert await Process(check.authorize, net).output(plan, timeout=55) == b"ok\n"
+    assert (
+        await Process(check.authorize, net).output(plan, timeout=55)
+    ).strip() == b"ok"
     assert forwarded == [("POST", "/chat/completions", b"{}")]
     assert not net.calls and net.closed
     assert not net.routes and routes[site].check is approve
@@ -289,45 +190,40 @@ async def test_late_control_message_after_cancel_or_close(monkeypatch, cancel):
         return
     proc = Process(lambda: None)
     plan = python("import time;time.sleep(60)")
-    plan.files[HOME + "/grant"] = b"private-ephemeral"
-    plan.outputs = (HOME + "/grant",)
-    original = session.packet
-    received, release = asyncio.Event(), asyncio.Event()
+    from isolation.platforms.native import session
 
-    async def delayed(reader):
-        value = await original(reader)
-        if "result" in value:
-            assert value["result"][HOME + "/grant"]
-            received.set()
-            await release.wait()
-        return value
+    path = str(target().paths.home / "grant")
+    plan.files[path] = b"controlled"
+    plan.outputs = (path,)
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = session.Session.read_files
 
-    monkeypatch.setattr(session, "packet", delayed)
-    closing = None
-    async with asyncio.timeout(35):
+    async def delayed(self):
+        values = await original(self)
+        entered.set()
+        await release.wait()
+        return values
+
+    monkeypatch.setattr(session.Session, "read_files", delayed)
+    async with asyncio.timeout(10):
         try:
             await proc.start(plan)
             pending = asyncio.create_task(proc.read_files())
-            await received.wait()
+            await entered.wait()
             if cancel:
                 pending.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await pending
             else:
-                closing = asyncio.create_task(proc.close())
-                with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
-                    await pending
-            assert linux_session(proc).future is None
-            with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
+                await proc.close()
+            release.set()
+            with pytest.raises(asyncio.CancelledError if cancel else Fault):
+                await pending
+            with pytest.raises(Fault):
                 await proc.read_files()
         finally:
             release.set()
             await proc.close()
-            if closing:
-                await closing
-    assert linux_session(proc).future is None and not linux_session(proc).outputs
-    assert linux_session(proc).control is None and linux_session(proc).writer is None
     assert proc.process and proc.process.returncode is not None
+    assert not Path(path).exists()
 
 
 async def test_start_revoke_limits_and_cleanup():
@@ -385,44 +281,40 @@ def test_sweep_preserves_active_and_unknown_entries(tmp_path, monkeypatch):
     assert not live.exists()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX supervisor")
 async def test_crashed_parent_does_not_leave_descendants():
-    if await unavailable():
-        return
-    sandbox = Path(__file__).resolve().parents[1] / "src"
     code = """
-import asyncio, sys, os
-from pathlib import Path
+import asyncio,sys,os
 sys.path.insert(0,sys.argv[1])
-from isolation.process import Image, Process
-from isolation.platforms.linux.host import PYTHON
+from isolation.process import Process, helper
 async def main():
-    runner=Process(lambda:None)
-    child=await runner.start(Image([PYTHON, '-ISB','-c',
-        'import os, time; pid=os.fork(); os.setsid() if not pid else None; print(1,flush=True); time.sleep(120)']))
-    await child.stdout.readline()
-    cgroup=Path(f"/proc/{child.pid}/cgroup").read_text().strip().split('::')[-1]
-    assert cgroup.endswith('/'+runner.session.unit)
-    print(cgroup,flush=True)
+    runner = Process(lambda: None)
+    child = await runner.start(helper([sys.executable,"-ISB","-c","import os,time; os.fork(); print(os.getpid(),flush=True);time.sleep(45)"]))
+    for _ in range(2): print(int(await child.stdout.readline()),flush=True)
     os._exit(17)
 asyncio.run(main())
 """
-    async with asyncio.timeout(35):
+    async with asyncio.timeout(15):
         parent = await asyncio.create_subprocess_exec(
             sys.executable,
             "-IB",
             "-c",
             code,
-            str(sandbox),
-            stdout=asyncio.subprocess.PIPE,
+            str(Path(__file__).resolve().parents[1] / "src"),
+            stdout=-1,
         )
         assert parent.stdout
-        scope = (await parent.stdout.readline()).decode().strip()
-        assert (
-            await parent.wait() == 17
-            and scope.startswith("/")
-            and scope.endswith(".scope")
-        )
-        await empty_scope(Path("/sys/fs/cgroup") / scope.lstrip("/"))
+        ids = [int(await parent.stdout.readline()) for _ in range(2)]
+        assert await parent.wait() == 17
+        for pid in ids:
+            path = Path("/proc") / str(pid) / "stat"
+            while True:
+                try:
+                    if path.read_text().split()[2] == "Z":
+                        break
+                except FileNotFoundError:
+                    break
+                await asyncio.sleep(0.05)
 
 
 async def test_repeated_cancellation_waits_for_reaping(monkeypatch):
@@ -486,11 +378,7 @@ async def test_external_close_waits_for_late_spawn_handle(monkeypatch):
             await starting
         await closing
     assert process.process and process.process.returncode is not None
-    assert process.watch is None and linux_session(process).control is None
-    assert (
-        linux_session(process).listener is None
-        and linux_session(process).future is None
-    )
+    assert process.watch is None and not Path(target().paths.home).exists()
 
 
 async def test_close_waits_for_stdin_even_if_child_already_exited(monkeypatch):
@@ -599,21 +487,12 @@ async def test_compute_is_credential_free_and_shares_limits(monkeypatch):
         code = """
 import json, os, pathlib, socket
 assert 'CURIO_TEST_SECRET' not in os.environ
-assert not os.path.exists('/run/parent') and not os.path.exists('/run/reader')
-assert not os.path.exists('/opt/harness')
-assert json.load(open('/inputs.json')) == ['approved']
-try:
-    open('/inputs.json', 'w')
-except OSError:
-    pass
-else:
-    raise AssertionError('write')
-try:
-    socket.socket()
-except PermissionError:
-    pass
-else:
-    raise AssertionError('socket')
+src=pathlib.Path(os.environ["CURIO_INPUTS"])
+assert json.loads(src.read_text())==['approved']
+assert not os.access(src,os.W_OK)
+if os.name == "posix":
+    import resource
+    assert resource.getrlimit(resource.RLIMIT_CPU)[0] <= 90
 print('safe')
 """
         assert await compute.execute("python", code, ["approved"], lambda: None) == {
@@ -634,7 +513,6 @@ print('safe')
 async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
     tmp_path, monkeypatch
 ):
-    from fnmatch import fnmatch
     from uuid import uuid4
 
     from account_programs.workers import runner
@@ -658,17 +536,6 @@ async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
     current, stale = resources(ipc.acceptance_namespace(first))
     other, waiting = resources(ipc.acceptance_namespace(second))
     chat, active = resources()
-    units = {current, chat, other}
-
-    async def manager(action, *args):
-        if action == "list-units":
-            return "\n".join(u for u in units if fnmatch(u, args[-1])).encode()
-        assert action == "stop"
-        units.remove(args[0])
-        return b""
-
-    monkeypatch.setattr(ipc, "systemctl", manager)
     await runner.ensure_clean(first)
-    assert units == {chat, other}
     assert not first.exists() and not stale.exists()
     assert active.is_dir() and waiting.is_dir() and second.exists()

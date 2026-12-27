@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from db import Fault, now, require
-from sandbox.policy import Plan
+from local_programs import Plan
 
 from .client import Client
 from .models import WINDOWS, GoUsage, catalog
@@ -163,7 +163,6 @@ class Connection:
         async with self.lock:
             require(not self.retired, "OPENCODE_CHANGED", 409)
             target = self.runtime.target
-            await target.owner.ensure()
             key = (target.authorize(), tools)
             client = self.clients.get(key)
             if client is None or not client.alive:
@@ -194,13 +193,6 @@ class Connection:
         async with self.lock:
             await asyncio.gather(*(client.close() for client in self.clients.values()))
             self.clients.clear()
-            data = self.runtime.directory / "data"
-            profiles = self.runtime.target.windows_profiles
-            if data in profiles:
-                from sandbox.windows import remove_profile
-
-                await asyncio.to_thread(remove_profile, data)
-                profiles.discard(data)
 
     def describe(self, local, *, allow_remote=False):
         profile = self.profile
