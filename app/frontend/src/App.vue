@@ -15,7 +15,6 @@ import { accessRoute, safeTarget } from '@/router/identity';
 import { readRecovery } from '@/lib/readRecovery';
 import { warmRoute } from '@/router';
 import { lastCanvas, rememberCanvas } from '@/lib/canvas';
-import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import type { WorkspaceReads } from '@/api/transport';
 
 const auth = useAuthStore();
@@ -140,7 +139,7 @@ watch(
   { flush: 'sync' },
 );
 
-// Preserve the original login, registration or deep link on initial navigation.
+// Preserve the original login or deep link on initial navigation.
 const initialNavigation = router.isReady().then(
   () => true,
   () => false,
@@ -201,7 +200,7 @@ onBeforeUnmount(() => {
     class="identity-content"
     :data-curio-page="access || workspace ? 'ready' : 'starting'"
   >
-    <ReauthBoundary v-if="workspace"><Workspace :take-reads="takeReads" /></ReauthBoundary>
+    <Workspace v-if="workspace" :take-reads="takeReads" />
     <RouterView
       v-else-if="access"
       :key="access"

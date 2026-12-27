@@ -1,4 +1,4 @@
-"""MU-01 through MU-05. Use the production front end, real TLS, synthetic users and Fake."""
+"""PW-01/08/14. Production front end, loopback TLS, synthetic administrator and Fake."""
 
 import asyncio
 from urllib.parse import urlsplit
@@ -7,7 +7,6 @@ from browser_instance import authenticate, button, instance, setup
 from playwright.async_api import expect
 
 from db import uid
-from identity.security import token
 
 
 async def select(page, name):
@@ -34,32 +33,6 @@ async def confirm(page, title):
     await dialog.wait_for(state="hidden")
 
 
-async def issue(page, title):
-    await button(page, "生成" + title).click()
-    await confirm(page, "生成" + title)
-    reveal = page.get_by_role("dialog", name=title, exact=True)
-    code = await reveal.locator("code").inner_text()
-    assert len(code) == 43
-    await button(reveal, "关闭").click()
-    assert code not in await page.locator("body").inner_text()
-    return code
-
-
-async def enroll(ui, member, email, password, invite):
-    await member.goto(ui.base + f"/trees/{uid()}/branches/{uid()}")
-    await member.wait_for_url(ui.base + "/login")
-    await member.get_by_role("link", name="有邀请码？注册").click()
-    await member.locator("#invite-code").wait_for()
-    await no_spill(member)
-    await member.locator("#email").fill(email)
-    await member.locator("#password").fill(password)
-    await member.locator("#password-confirm").fill(password)
-    await member.locator("#invite-code").fill(invite)
-    await button(member, "注册").click()
-    await member.get_by_text("注册成功，请登录。").wait_for()
-    await expect(member.locator("#password")).to_have_value("")
-
-
 async def home(page):
     await page.get_by_role("textbox", name="输入问题").first.wait_for()
 
@@ -81,7 +54,7 @@ async def no_spill(page):
 
 
 async def private_question(page, text):
-    await button(page, "确认当前组合").click()
+    await expect(button(page, "确认当前组合")).to_have_count(0)
     await page.get_by_label("输入问题", exact=True).first.fill(text)
     await button(page, "发送问题").click()
     await page.get_by_text("递归 🌱 是用更小的同类问题来求解。").first.wait_for()
@@ -94,32 +67,6 @@ async def signed_out(page):
     await page.locator("#password").wait_for()
     assert not await page.get_by_test_id("settings-page").count()
     assert not await page.get_by_test_id("sidebar-settings-section").count()
-
-
-async def recover(ui, admin, a, email):
-    await button(admin, "刷新").click()
-    await admin.get_by_text(email, exact=True).wait_for()
-    code = await issue(admin, "恢复码")
-    device = await ui.page(375, 620)
-    password = token()
-    await device.goto(ui.base + "/recover")
-    await device.locator("#recovery-code").wait_for()
-    await no_spill(device)
-    await device.locator("#email").fill(email)
-    await device.locator("#recovery-code").fill(code)
-    await device.locator("#password").fill(password)
-    await device.locator("#password-confirm").fill(password)
-    await button(device, "重设密码").click()
-    await device.get_by_text("密码已重设，请使用新密码登录。").wait_for()
-    await signed_out(a)
-    await authenticate(device, email, password, remember=False)
-    cookies = await device.context.cookies()
-    assert all(
-        c["httpOnly"] and c["secure"] and c["sameSite"] == "Lax" for c in cookies
-    )
-    assert all(c["expires"] == -1 for c in cookies)
-    await device.context.close()
-    return password
 
 
 async def two_tabs(ui, page):
@@ -169,32 +116,41 @@ async def exercise(ui):
     )
     print("MU-01 local claim, guest allowlist passed", flush=True)
     await authenticate(admin, ui.email, ui.password)
-    await settings(admin, "用户管理")
-    access = admin.get_by_role("switch", name="开放普通用户注册、登录")
-    await access.click()
-    await confirm(admin, "开放普通用户访问")
-    await expect(access).to_be_checked()
-    invitation = await issue(admin, "邀请码")
-    print("MU-02 access and single-use issue passed", flush=True)
+    await settings(admin, "体验模式")
+    await expect(admin.get_by_role("switch", name="体验模式")).not_to_be_checked()
+    await expect(admin.get_by_text("用户管理", exact=True)).to_have_count(0)
+    await select(admin, "安全")
+    await expect(admin.get_by_role("switch", name="沙箱")).to_have_count(0)
+    assert not set(requests).intersection(
+        {"/api/v1/security/sandbox", "/api/v1/admin/users", "/api/v1/admin/invitations"}
+    )
+    print("PW-01 personal settings and sharing entry passed", flush=True)
     a = await ui.page(360, 700)
     a.on("pageerror", lambda e: unexpected.append(e.name))
-    email = "alpha@example.org"
-    password = token()
-    await enroll(ui, a, email, password, invitation)
-    await authenticate(a, email, password)
+    for path in ("/register", "/recover"):
+        await a.goto(ui.base + path + "?code=retired#fragment")
+        await signed_out(a)
+        await expect(a.locator("#invite-code, #recovery-code")).to_have_count(0)
+        await expect(a.get_by_role("link", name="注册")).to_have_count(0)
+        await no_spill(a)
+    await button(a, "忘记密码").click()
+    await expect(a.locator("#admin-reset-help")).to_contain_text("停止服务")
+    await authenticate(a, ui.email, ui.password, remember=False)
+    cookies = await a.context.cookies()
+    assert all(
+        c["httpOnly"] and c["secure"] and c["sameSite"] == "Lax" and c["expires"] == -1
+        for c in cookies
+    )
     await settings(a, "我的账号")
-    await a.get_by_text(email, exact=True).wait_for()
-    for title in ("用户管理", "安全", "公网访问", "安全审计"):
-        assert (
-            not await a.locator("#settings-sidebar")
-            .get_by_text(title, exact=True)
-            .count()
-        )
+    await a.get_by_text(ui.email, exact=True).wait_for()
     await select(a, "Fake")
-    await expect(a.get_by_role("switch", name="为本人启用 Fake")).to_be_checked()
-    await expect(a.get_by_role("switch", name="为本人启用 Fake")).to_be_disabled()
+    personal = a.get_by_role("switch", name="为我启用 Fake")
+    await expect(personal).to_be_checked()
+    await expect(personal).to_be_disabled()
     await expect(a.get_by_role("switch", name="全局启用 Fake")).to_have_count(0)
     await select(a, "模型与搜索")
+    await expect(a.get_by_role("radio", name="自动审批")).to_be_checked()
+    await expect(button(a, "开启自动审批")).to_have_count(0)
     search = a.get_by_role("switch", name="切换按需联网搜索")
     start = await search.is_checked()
     async with a.expect_response(
@@ -208,58 +164,33 @@ async def exercise(ui):
     await back(a)
     alpha = "PRIVATE-A-" + uid()
     private_path = await private_question(a, alpha)
-    assert alpha not in await admin.locator("body").inner_text()
-    password = await recover(ui, admin, a, email)
-    print("MU-02 recovery by email and code, session revocation passed", flush=True)
-    await a.goto(private_path)
-    await authenticate(a, email, password)
-    await a.get_by_text(alpha, exact=True).first.wait_for()
-    assert a.url == private_path
-    invitation = await issue(admin, "邀请码")
     b = await ui.page()
     b.on("pageerror", lambda e: unexpected.append(e.name))
-    other = "beta@example.org"
-    b_password = token()
-    await enroll(ui, b, other, b_password, invitation)
-    await authenticate(b, other, b_password)
-    beta = "PRIVATE-B-" + uid()
-    await private_question(b, beta)
-    assert alpha not in await b.locator("body").inner_text()
-    assert beta not in await a.locator("body").inner_text()
     await b.goto(private_path)
-    await home(b)
-    assert b.url != private_path and alpha not in await b.locator("body").inner_text()
-    print("MU-04 separate answers, restored link, foreign deep link denied", flush=True)
+    await signed_out(b)
+    assert alpha not in await b.locator("body").inner_text()
+    await authenticate(b, ui.email, ui.password)
+    await b.get_by_text(alpha, exact=True).first.wait_for()
+    assert b.url == private_path
+    print("PW-14 shared history and private deep link passed", flush=True)
     tab = await two_tabs(ui, a)
     print(
         "MU-05 concurrent refresh, offline editing and paired exit passed", flush=True
     )
-    await authenticate(tab, other, b_password)
+    await authenticate(tab, ui.email, ui.password)
     await home(a)
-    await a.go_back()
-    await home(a)
-    assert alpha not in await a.locator("body").inner_text()
-    assert "不应丢失的输入" not in await a.locator("body").inner_text()
     assert not await a.evaluate(
         "(tokens)=>tokens.some(s => [localStorage,sessionStorage].some(store => JSON.stringify(store).includes(s)))",
-        [password, b_password, invitation, alpha, beta, "不应丢失的输入"],
+        [ui.password, alpha, "不应丢失的输入"],
     )
     await admin.reload()
     await home(admin)
-    await settings(admin, "用户管理")
-    await access.click()
-    # After the 901 s jump and access renewal, one confirmation is enough.
-    async with admin.expect_response(
-        lambda res: res.url.endswith("/admin/policy") and res.request.method == "PATCH"
-    ) as response:
-        await confirm(admin, "关闭普通用户访问")
-    assert (await response.value).status == 200
+    await settings(admin, "我的账号")
+    await button(admin, "退出全部设备").click()
+    await confirm(admin, "退出全部设备")
+    await asyncio.gather(*(signed_out(page) for page in (tab, a, b, admin)))
     assert "/api/v1/auth/reauth" not in requests
-    await expect(access).not_to_be_checked()
-    await asyncio.gather(signed_out(tab), signed_out(a), signed_out(b))
-    await a.get_by_text("普通用户访问已关闭").wait_for()
-    await expect(button(admin, "刷新")).to_be_enabled()
-    print("MU-03 all member devices revoked, administrator retained", flush=True)
+    print("PW-01 all devices revoked", flush=True)
     assert not unexpected, unexpected
 
 

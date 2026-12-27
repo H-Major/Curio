@@ -16,7 +16,7 @@ import browser_instance
 from account_browser import back, confirm, no_spill, select, settings
 from browser_instance import authenticate, button, instance, setup
 from check_isolated_opencode import completion
-from connections_browser import activate, no_storage, ordinary, panel, ready
+from connections_browser import activate, no_storage, panel, ready
 from cutover_browser import gated, open_site
 from cutover_edge import REMOTE, laboratory
 from playwright.async_api import expect
@@ -105,16 +105,10 @@ async def exercise(ui, program, secret, *, edge=None):
         admin = await browser(1280)
         await setup(ui, admin)
         await authenticate(admin, ui.email, ui.password)
-        # Enroll before activation so registration defaults cannot mask a cross-user write.
-        await settings(admin, "用户管理")
-        await admin.get_by_role("switch", name="开放普通用户注册、登录").click()
-        await confirm(admin, "开放普通用户访问")
-        await expect(
-            admin.get_by_role("switch", name="开放普通用户注册、登录")
-        ).to_be_checked()
-        email = "member@example.invalid"
-        mobile, password = await ordinary(ui, admin, await browser(360), email)
-        await select(admin, "OpenCode")
+        mobile = await browser(360)
+        await mobile.goto(ui.base + "/app")
+        await authenticate(mobile, ui.email, ui.password)
+        await settings(admin, "OpenCode")
         switch = admin.get_by_role("switch", name="全局启用 OpenCode", exact=True)
         await expect(switch).to_be_disabled()
         await expect(button(admin, "检查更新")).to_have_count(0)
@@ -126,11 +120,11 @@ async def exercise(ui, program, secret, *, edge=None):
         await switch.click()
         await confirm(admin, "全局启用")
         await expect(switch).to_be_checked()
-        personal = admin.get_by_role("switch", name="为本人启用 OpenCode", exact=True)
+        personal = admin.get_by_role("switch", name="为我启用 OpenCode", exact=True)
         await expect(personal).to_be_checked()
         await expect(personal).to_be_enabled()
         await personal.press("Space")
-        await confirm(admin, "为本人停用")
+        await confirm(admin, "为我停用")
         await expect(personal).not_to_be_checked()
         await expect(switch).to_be_checked()
         await switch.click()
@@ -144,8 +138,8 @@ async def exercise(ui, program, secret, *, edge=None):
         print("Program selected and enabled by admin", flush=True)
         await settings(mobile, "OpenCode")
         await expect(
-            mobile.get_by_role("switch", name="为本人启用 OpenCode", exact=True)
-        ).not_to_be_checked()
+            mobile.get_by_role("switch", name="为我启用 OpenCode", exact=True)
+        ).to_be_checked()
         await activate(mobile, "OpenCode")
         await button(mobile, "添加连接").click()
         form = panel(mobile).locator("form")
@@ -161,8 +155,8 @@ async def exercise(ui, program, secret, *, edge=None):
             "独立连接", timeout=18000
         )
         await ready(mobile)
-        await no_storage(mobile, secret, program)
-        print("Member linked on narrow screen", flush=True)
+        await no_storage(mobile, secret)
+        print("Personal connection added on narrow screen", flush=True)
         if edge is not None:
             # The new connection was created on localhost. The same account
             # must be able to use it from another device on a different site.
@@ -174,7 +168,7 @@ async def exercise(ui, program, secret, *, edge=None):
             assert status == 401 and b"www-authenticate" not in headers
         desk = await browser(1280, base=device_base)
         await desk.goto(device_base + "/app")
-        await authenticate(desk, email, password)
+        await authenticate(desk, ui.email, ui.password)
         await settings(desk, "OpenCode")
         await ready(desk)
         await expect(panel(desk)).to_contain_text("独立连接")
@@ -206,12 +200,13 @@ async def exercise(ui, program, secret, *, edge=None):
         # the program must retire the pending answer for both without reload.
         observer = await browser(390, base=device_base)
         await observer.goto(desk.url)
-        await authenticate(observer, email, password)
+        await authenticate(observer, ui.email, ui.password)
         await expect(
             observer.get_by_text("结果account-private-answer", exact=True).first
         ).to_be_visible()
         await select(admin, "OpenCode")
-        await expect(panel(admin)).not_to_contain_text("独立连接")
+        await button(admin, "刷新设置").click()
+        await expect(panel(admin)).to_contain_text("独立连接")
         await desk.get_by_label("输入问题", exact=True).first.fill(
             "native probe revoke"
         )
@@ -235,10 +230,14 @@ async def exercise(ui, program, secret, *, edge=None):
             assert len(terminals[device]) == 1
         assert terminals[desk] == terminals[observer] and not terminals[admin]
         assert len(calls) == 2 and len(set(calls)) == 1
-        await expect(panel(mobile)).to_contain_text("已全局停用")
-        await no_storage(mobile, secret, program)
+        await expect(
+            mobile.get_by_role("switch", name="全局启用 OpenCode", exact=True)
+        ).not_to_be_checked()
+        await no_storage(mobile, secret)
         assert not failures and not routes, (failures, routes)
-        print("Native answer, role separation and live disable passed", flush=True)
+        print(
+            "Native answer, shared admin settings and live disable passed", flush=True
+        )
         if edge is not None:
             assert edge.upgrades >= 2
             await asyncio.gather(desk.context.close(), observer.context.close())

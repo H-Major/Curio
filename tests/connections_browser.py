@@ -13,7 +13,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import browser_instance
-from account_browser import confirm, enroll, issue, no_spill, select, settings
+from account_browser import confirm, no_spill, select, settings
 from browser_instance import authenticate, button, instance, setup
 from personal_driver import URLS, enable_driver
 from playwright.async_api import expect
@@ -45,20 +45,12 @@ async def disconnect(page):
 
 async def activate(page, title):
     await ready(page)
-    personal = page.get_by_role("switch", name="为本人启用 " + title, exact=True)
+    personal = page.get_by_role("switch", name="为我启用 " + title, exact=True)
     if not await personal.is_checked():
         await personal.click()
-        await confirm(page, "为本人启用")
+        await confirm(page, "为我启用")
         await expect(personal).to_be_checked()
     await ready(page)
-
-
-async def ordinary(ui, admin, local, email):
-    pwd = token()
-    invite = await issue(admin, "邀请码")
-    await enroll(ui, local, email, pwd, invite)
-    await authenticate(local, email, pwd)
-    return local, pwd
 
 
 async def no_storage(page, *materials):
@@ -89,10 +81,10 @@ async def key(page, title, kind, alias):
 async def codex_notice(page):
     form = panel(page).locator("form")
     note = form.get_by_role("note")
-    await expect(note).to_contain_text("无需开启设备代码登录")
-    await button(form, "改用设备代码登录").click()
+    await expect(note).to_contain_text("无需打开设备码登录")
+    await button(form, "改用设备码登录").click()
     await expect(note).to_contain_text("设置 → 安全")
-    await expect(note).to_contain_text("切勿与他人分享设备代码")
+    await expect(note).to_contain_text("切勿把设备码发给任何人")
     assert await note.evaluate("e => e.scrollWidth <= e.clientWidth")
     await no_spill(page)
     await form.locator("select").select_option("api_key")
@@ -100,7 +92,7 @@ async def codex_notice(page):
     await form.locator("select").select_option("login")
     await expect(note).to_be_visible()
     await button(form, "改用网页登录").click()
-    await expect(note).to_contain_text("无需开启设备代码登录")
+    await expect(note).to_contain_text("无需打开设备码登录")
 
 
 async def popup_login(page, target):
@@ -187,7 +179,7 @@ async def login(page, driver, title, harness):
         link = await popup_login(page, target)
     else:
         await confirm(page, "开始授权")
-        link = panel(page).get_by_role("link", name="在官方页面授权", exact=False)
+        link = panel(page).get_by_role("link", name="前往官方页面登录", exact=False)
     await expect(link).to_have_attribute("href", target)
     await expect(link).to_have_attribute("referrerpolicy", "no-referrer")
     await expect(link).to_have_attribute("rel", "noopener noreferrer")
@@ -201,13 +193,13 @@ async def login(page, driver, title, harness):
             {"state": state, "code": code}
         )
         await panel(page).locator("input[type=password]").fill(callback)
-        await button(page, "提交回调链接").click()
+        await button(page, "提交授权").click()
     else:
         await button(page, "刷新授权状态").click()
         if harness == "dsh":
             await expect(panel(page)).to_contain_text("u***@example.invalid")
             await button(page, "确认使用此账号").click()
-    await expect(panel(page)).to_contain_text("授权已完成")
+    await expect(panel(page)).to_contain_text("登录成功")
     await ready(page)
     await expect(panel(page).get_by_role("article")).to_have_count(1)
     await no_storage(page, target, "ABCD-1234", code)
@@ -217,9 +209,9 @@ async def login(page, driver, title, harness):
 async def exercise(ui):
     driver = enable_driver(ui.app)
     errors = []
-    member_requests = []
+    paths = []
 
-    async def restricted(width, *, owner=False):
+    async def restricted(width):
         page = await ui.page(width, 740)
         page.on("pageerror", lambda error: errors.append(error.name))
 
@@ -233,45 +225,28 @@ async def exercise(ui):
                 await route.abort()
                 return
             path = urlsplit(route.request.url).path
-            if not owner:
-                member_requests.append(path)
+            paths.append(path)
             await route.continue_()
 
         await page.context.route("**/*", same_instance)
         return page
 
-    admin = await restricted(1280, owner=True)
-    await setup(ui, admin)
-    await authenticate(admin, ui.email, ui.password)
-    await settings(admin, "用户管理")
-    access = admin.get_by_role("switch", name="开放普通用户注册、登录")
-    await access.click()
-    await confirm(admin, "开放普通用户访问")
-    await expect(access).to_be_checked()
-    alice = "one@example.invalid"
-    a, password = await ordinary(ui, admin, await restricted(360), alice)
+    a = await restricted(360)
+    await setup(ui, a)
+    await authenticate(a, ui.email, ui.password)
     await settings(a, "OpenCode")
     await key(a, "OpenCode", "console", "移动设备连接")
     desktop = await restricted(1280)
     await desktop.goto(ui.base + "/app")
-    await authenticate(desktop, alice, password)
+    await authenticate(desktop, ui.email, ui.password)
     await settings(desktop, "OpenCode")
     await ready(desktop)
     await expect(panel(desktop)).to_contain_text("移动设备连接")
 
-    b, _ = await ordinary(ui, admin, await restricted(1280), "two@example.invalid")
-    await settings(b, "OpenCode")
-    await activate(b, "OpenCode")
-    await expect(panel(b)).not_to_contain_text("移动设备连接")
-    await key(b, "OpenCode", "console", "第二人连接")
     await disconnect(desktop)
     await button(a, "刷新设置").click()
     await expect(panel(a).get_by_role("article")).to_have_count(0)
-    await button(b, "刷新设置").click()
-    await expect(panel(b)).to_contain_text("第二人连接")
-    print(
-        "Personal keys, mobile layout, same-user devices and account boundaries passed"
-    )
+    print("Personal keys, mobile layout and cross-device disconnect passed")
     for title, harness in (
         ("Codex", "codex"),
         ("OpenCode", "opencode"),
@@ -285,7 +260,7 @@ async def exercise(ui):
             await activate(desktop, title)
             await button(desktop, "添加连接").click()
             await codex_notice(desktop)
-            await button(desktop, "改用设备代码登录").click()
+            await button(desktop, "改用设备码登录").click()
             driver.resume.clear()
             await button(desktop, "继续授权").click()
             await confirm(desktop, "开始授权")
@@ -299,11 +274,17 @@ async def exercise(ui):
                 "Codex mobile key changes and cancelled desktop OAuth replacement passed"
             )
     assert not any(
-        path.startswith("/api/v1/admin/") or "/program" in path or "/versions" in path
-        for path in member_requests
+        path.startswith(
+            (
+                "/api/v1/admin/users",
+                "/api/v1/admin/invitations",
+                "/api/v1/security/sandbox",
+            )
+        )
+        for path in paths
     )
     assert not errors
-    print("No program or management requests from ordinary users")
+    print("No retired account or sandbox requests")
 
 
 async def main(dist):

@@ -55,7 +55,7 @@
   [data-playing] .directory-path,
   [data-playing] .run-log > div,
   [data-playing] .run-choice,
-  .users-stage[data-playing] li,
+  .demo-stage[data-playing] li,
   .git-stage[data-playing] :deep(.diff-line),
   [data-playing] .panorama-col,
   [data-playing] .tab-row {

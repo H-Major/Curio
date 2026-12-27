@@ -1,17 +1,14 @@
 import { webcrypto } from 'node:crypto';
 import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { h } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IdentityClient } from '@/api/auth';
 import { mockAccount, mockHarness, mockHarnessIds } from '@/api/mock/accountHarness';
 import { useSettingsStore } from '@/stores/settings';
 import { MockIdentityServer } from '@/api/mock/identity';
 import { useAuthStore } from '@/stores/auth';
-import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import ProgramPanel from '@/components/settings/ProgramPanel.vue';
 import AcceptanceSettings from '@/components/settings/AcceptanceSettings.vue';
-import SandboxPanel from '@/components/settings/SandboxPanel.vue';
 
 const password = crypto.randomUUID();
 const email = 'admin@example.invalid';
@@ -33,14 +30,6 @@ const host = {
   platform: 'linux',
   download_source: 'auto',
   candidates: [],
-};
-const sandbox = {
-  revision: 3,
-  status: 'missing',
-  platform: 'linux',
-  component: { name: 'Bubblewrap', installable: true },
-  installation: { stage: 'idle' },
-  download_source: 'official',
 };
 async function fixture(
   entry: 'local' | 'public',
@@ -73,35 +62,28 @@ async function fixture(
     const overridden = intercept?.(path, opts.method!);
     if (overridden) return overridden;
     return Response.json(
-      path.includes('/security/')
-        ? sandbox
-        : path.includes('/admin/')
-          ? panel === 'codex'
-            ? { ...host, path: '/opt/example/codex', adapter_path: '/opt/example/index.js' }
-            : host
-          : panel === 'codex'
-            ? { ...listing, readiness, current: {}, runtime_required: entry === 'public' }
-            : panel === 'antigravity'
-              ? { ...listing, readiness, current: {}, install: target, uninstall: null }
-              : { ...listing, readiness },
+      path.includes('/admin/')
+        ? panel === 'codex'
+          ? { ...host, path: '/opt/example/codex', adapter_path: '/opt/example/index.js' }
+          : host
+        : panel === 'codex'
+          ? { ...listing, readiness, current: {}, runtime_required: entry === 'public' }
+          : panel === 'antigravity'
+            ? { ...listing, readiness, current: {}, install: target, uninstall: null }
+            : { ...listing, readiness },
     );
   });
   const auth = useAuthStore();
   await auth.check();
   await auth.client.login({ email, password, remember: true });
   useSettingsStore().accountCapabilities = { harnesses: [mockHarness(panel)] };
-  mount(ReauthBoundary, {
-    attachTo: document.body,
-    global: { plugins: [getActivePinia()!] },
-    slots: {
-      default: () =>
-        panel === 'sandbox'
-          ? h(SandboxPanel, { revision: 3 })
-          : acceptance
-            ? h(AcceptanceSettings, { tabs: [{ harnessId: panel, label: panel, icon: panel }] })
-            : h(ProgramPanel, { harnessId: panel, onReady }),
-    },
-  });
+  const options = { attachTo: document.body, global: { plugins: [getActivePinia()!] } };
+  if (acceptance)
+    mount(AcceptanceSettings, {
+      ...options,
+      props: { tabs: [{ harnessId: panel, label: panel, icon: panel }] },
+    });
+  else mount(ProgramPanel, { ...options, props: { harnessId: panel, onReady } });
   await flushPromises();
   return calls;
 }
@@ -137,7 +119,7 @@ it('远端管理员能管理服务电脑的版本，复核后确认卸载仅提�
   await click('管理');
   await click('卸载程序');
   expect(doc().get('[role="dialog"]').text()).toContain(
-    '每个人的连接、历史对话和自行安装的程序都会保留',
+    '你的连接、历史对话和自行安装的程序都会保留',
   );
   expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
   expect(document.activeElement?.textContent?.trim()).toBe('取消');
@@ -179,7 +161,7 @@ it.each([
   await click(label);
   const dialog = doc().get('[role="dialog"]');
   expect(dialog.text()).toContain(
-    field === 'install' ? '将在运行 Curio 的电脑上安装程序' : '此次操作对所有用户生效',
+    field === 'install' ? '将在运行 Curio 的电脑上安装程序' : '此次操作会同时影响工作台和体验区',
   );
   expect(sent()).toHaveLength(0);
   await click(label, true);
@@ -219,15 +201,6 @@ it('本机管理员确认使用已有程序，提交值在确认时冻结', asyn
   expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ path });
   expect(calls.some((c) => c.path.endsWith('/program/check'))).toBe(false);
 });
-it('系统组件线路只提交线路与系统修订，无提权口令字段', async () => {
-  const calls = await fixture('local', 'sandbox');
-  expect(doc().find('input').exists()).toBe(false);
-  await click('切换下载线路');
-  await click('切换下载线路', true);
-  const op = calls.find((c) => c.method === 'PATCH');
-  expect(op?.body).toEqual({ download_source: 'domestic_first' });
-  expect(op?.headers.get('If-Match')).toBe('"3"');
-});
 it('测试执行方没有管理入口，禁止额外请求', async () => {
   expect(await fixture('local', 'fake')).toEqual([]);
 });
@@ -249,10 +222,9 @@ it('远程缺少可信的运行时须提示本机准备且不探测主机', asyn
 it.each([
   ['ready', '由 Curio 管理'],
   ['unqualified', '兼容'],
-  ['sandbox_off', '设置 → 安全'],
   ['not_selected', '请先安装或选择程序'],
-  ['unavailable', '缺少可用的沙箱环境'],
-])('全局开关服从程序资格与沙箱状态 %s', async (status, message) => {
+  ['unavailable', '暂时无法运行此程序'],
+])('全局开关服从程序资格与运行状态 %s', async (status, message) => {
   const onReady = vi.fn();
   await fixture('local', 'opencode', status, onReady);
   expect(doc().text()).toContain(message);
@@ -512,12 +484,18 @@ it('首次安装失败时保留原因，不提示操作缺失的更新按钮', a
 it('AC-46 自动接入失败后只需点一次推荐安装，使用后端核对的操作 ID', async () => {
   const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
     if (url.includes('/versions'))
-      return Response.json({ ...listing, automatic: 'incompatible', readiness: 'not_selected', repair: target });
+      return Response.json({
+        ...listing,
+        automatic: 'incompatible',
+        readiness: 'not_selected',
+        repair: target,
+      });
   });
   await click('下载安装推荐版本');
   expect(doc().find('[role="dialog"]').exists()).toBe(false);
-  expect(calls.filter(c => c.path.endsWith('/versions/update')).map(c => c.body))
-    .toEqual([{ action_id }]);
+  expect(calls.filter((c) => c.path.endsWith('/versions/update')).map((c) => c.body)).toEqual([
+    { action_id },
+  ]);
 });
 
 it('程序失效时可直接换用推荐版，不会先卸载或发送本机路径', async () => {

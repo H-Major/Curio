@@ -8,8 +8,6 @@ import type {
   NewPassword,
   PasswordRequest,
   Permission,
-  RecoverRequest,
-  RegisterRequest,
   SetupRequest,
 } from '@/types/auth';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
@@ -28,7 +26,7 @@ function isSessionView(value: SessionView): boolean {
   if (
     !value ||
     !text(value.csrf_token) ||
-    typeof value.user_access_enabled !== 'boolean' ||
+    value.user_access_enabled !== false ||
     !(value.entry === 'local'
       ? typeof value.setup_required === 'boolean'
       : value.entry === 'public' && value.setup_required === undefined)
@@ -45,8 +43,7 @@ function isSessionView(value: SessionView): boolean {
     text(user?.id) &&
     (user.role === 'demo'
       ? user.email === '' && value.entry === 'public' && session?.remember === false
-      : text(user.email) &&
-        (user.role === 'admin' || (user.role === 'user' && value.user_access_enabled))) &&
+      : user.role === 'admin' && text(user.email)) &&
     !value.setup_required &&
     typeof session.remember === 'boolean' &&
     [
@@ -61,7 +58,7 @@ function isSessionView(value: SessionView): boolean {
     (user.role === 'demo'
       ? permissions.includes('demo.preview') &&
         permissions.every((k) => k === 'workspace' || k === 'demo.preview')
-      : user.role === 'admin' || permissions.every((key) => key === 'workspace')) &&
+      : user.role === 'admin') &&
     (value.entry === 'local' || !permissions.includes('host.manage'))
   );
 }
@@ -219,7 +216,7 @@ export class IdentityClient {
       view.user.role !== 'admin' ||
       !view.permissions.includes(permission) ||
       (permission === 'host.manage' && view.entry !== 'local') ||
-      !(path === '/settings/public-domains' || /^\/(?:admin|security|connection)\//.test(path))
+      !(path === '/settings/public-domains' || /^\/(?:admin|connection)\//.test(path))
     )
       throw error('PERMISSION_DENIED', 403);
     const { method, body, revision, status, library } = options;
@@ -286,11 +283,7 @@ export class IdentityClient {
       } catch (reason) {
         if (epoch !== this.lifetime) stale();
         if (reason instanceof ApiError) {
-          if (
-            reason.code === 'SESSION_INVALID' ||
-            (reason.code === 'USER_ACCESS_CLOSED' && view.user.role === 'user')
-          )
-            this.clear();
+          if (reason.code === 'SESSION_INVALID') this.clear();
           else if (!retry && reason.code === 'ACCESS_EXPIRED' && this.browser) {
             await this.browser.renew();
             if (method === 'GET') return run(true);
@@ -369,8 +362,7 @@ export class IdentityClient {
       if (epoch !== this.lifetime) stale();
       if (!response.ok) throw await rejection(response);
       const provisioning =
-        (path === '/auth/setup' || path === '/auth/register' || path === '/admin/demo') &&
-        response.status === 202;
+        (path === '/auth/setup' || path === '/admin/demo') && response.status === 202;
       if (response.status !== status && !provisioning)
         throw error('SERVICE_UNAVAILABLE', 503, true);
       const result = status === 204 ? undefined : await response.json();
@@ -378,7 +370,7 @@ export class IdentityClient {
       if (abort.signal.aborted) throw error('NETWORK_ERROR', 0, true);
       if (
         status === 201 &&
-        (path === '/auth/setup' || path === '/auth/register') &&
+        path === '/auth/setup' &&
         result?.state !== (provisioning ? 'provisioning' : 'active')
       )
         throw error('SERVICE_UNAVAILABLE', 503, true);
@@ -391,10 +383,7 @@ export class IdentityClient {
         !authorized &&
         snapshot &&
         snapshot.state !== 'anonymous' &&
-        ((bootstrap && reason.code === 'PERMISSION_DENIED') ||
-          reason.code === 'SESSION_INVALID' ||
-          (reason.code === 'USER_ACCESS_CLOSED' &&
-            (snapshot.state === 'refresh_required' || snapshot.user.role === 'user')))
+        ((bootstrap && reason.code === 'PERMISSION_DENIED') || reason.code === 'SESSION_INVALID')
       )
         this.clear();
       else if (
@@ -519,28 +508,6 @@ export class IdentityClient {
     });
   }
 
-  async register(input: RegisterRequest) {
-    this.anonymous();
-    return this.request<AccountResult>('/auth/register', {
-      method: 'POST',
-      status: 201,
-      body: { email: email(input.email), invite_code: input.invite_code, ...passwordBody(input) },
-    });
-  }
-
-  async recover(input: RecoverRequest) {
-    this.anonymous();
-    return this.request<void>('/auth/recover', {
-      method: 'POST',
-      status: 204,
-      body: {
-        email: email(input.email),
-        recovery_code: input.recovery_code,
-        ...passwordBody(input),
-      },
-    });
-  }
-
   async login({ email: raw, password, remember }: LoginRequest) {
     this.anonymous();
     return this.exclusive(() =>
@@ -591,7 +558,8 @@ export class IdentityClient {
 
   speechModel(action?: SpeechAction) {
     if (!action) return this.request<SpeechModel>('/speech/model');
-    if (action === 'delete') return this.request<SpeechModel>('/speech/model', { method: 'DELETE' });
+    if (action === 'delete')
+      return this.request<SpeechModel>('/speech/model', { method: 'DELETE' });
     return this.request<SpeechModel>('/speech/model/' + action, { method: 'POST', body: {} });
   }
 

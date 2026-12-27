@@ -124,7 +124,6 @@ function toggle(c: PersonalConnection) {
     title: c.enabled ? '停用连接' : '启用连接',
     target: c.alias,
     danger: c.enabled,
-    recent: !providerForm,
     description: c.enabled
       ? '会停止这条连接正在生成的回答，登录信息和历史对话都会保留。'
       : '仅限你自己使用。' + destination(c),
@@ -140,7 +139,7 @@ function checkFailure(error: unknown) {
       case 'MODEL_UNAVAILABLE':
         return '没有获取到可用模型，请检查账号权限或稍后再试。';
       case 'HARNESS_UNAVAILABLE':
-        return '检查失败，请确认运行 Curio 的电脑上 Harness 程序和沙箱都正常。';
+        return '检查失败，请确认服务电脑上的 Harness 可以正常运行。';
       case 'CONNECTION_CHECK_TIMEOUT':
       case 'CONNECTION_CATALOG_TIMEOUT':
       case 'CONNECTION_REFRESH_TIMEOUT':
@@ -161,7 +160,6 @@ function check() {
     target: '检查你的连接状态并刷新可用模型列表',
     description: '会向服务商确认连接是否正常并更新模型列表（不会发送你的对话内容）。',
     danger: false,
-    recent: false,
     successMessage: '连接检查完成。',
     failureMessage: checkFailure,
     submit: () => props.client.check(),

@@ -62,7 +62,7 @@ const capabilities = [
     description: '选中回答里的文字就能开分支。换一款 Harness 追问，还能并排对照两份回答。',
   },
   {
-    title: '隔离工作目录与版本化文件',
+    title: '独立工作目录与版本化文件',
     description: '普通对话在独立目录里处理文件。回到旧回答，仍能下载当时的版本。',
   },
 ];
@@ -105,9 +105,9 @@ const questions = [
           answer: '不用。在手机浏览器打开同一站点，登录原账号即可。',
         },
         {
-          title: '如何获得 Curio 账号？',
+          title: '怎么开始使用 Curio？',
           answer:
-            '自己部署时，用启动时显示的初始化码创建管理员账号。加入已有站点，用管理员提供的邀请码注册。',
+            '在自己的电脑上部署 Curio，首次启动时用终端里的初始化码创建管理员账号。收到体验链接后，直接打开链接进入体验区。',
         },
       ]),
 ];
@@ -174,7 +174,7 @@ const questions = [
             进入体验区
           </button>
           <a v-else :href="workspacePath" class="action account">
-            登录 / 注册
+            登录
             <ArrowUpRight :size="16" aria-hidden="true" class="hidden min-[420px]:block" />
           </a>
         </div>
@@ -193,7 +193,7 @@ const questions = [
         <IntroSky />
         <div class="headline">
           <div class="title-group">
-            <p class="kicker"><Sparkles :size="14" aria-hidden="true" />开源 AI 工作台</p>
+            <p class="kicker"><Sparkles :size="14" aria-hidden="true" />开源个人 AI 工作台</p>
             <h1 id="intro-title">
               <span class="wordmark">Curio</span>
               直接调用主流 Harness
@@ -204,13 +204,7 @@ const questions = [
             在浏览器里编辑文件、跑命令、用语音提问。
           </p>
           <DeploymentLink class="action primary" />
-          <p class="invitation">
-            {{
-              demo
-                ? '在自己的电脑上运行 Curio，无需邀请码。'
-                : '本站凭邀请码注册。自行部署无需邀请码。'
-            }}
-          </p>
+          <p class="deploy-hint">在自己的电脑上运行 Curio，手机和电脑随时接续。</p>
           <IntroAuthor signature />
         </div>
       </section>
@@ -446,7 +440,7 @@ h1 {
   color: var(--brand-hero-copy);
   text-wrap: balance;
 }
-.invitation {
+.deploy-hint {
   margin-top: 0.875rem;
   font-size: 0.8125rem;
   color: var(--brand-hero-copy);
@@ -506,7 +500,7 @@ footer {
   :global(html:has(#overview)) {
     scroll-behavior: smooth;
   }
-  .hero :where(.kicker, h1, .signature, .intro-copy, .primary, .invitation),
+  .hero :where(.kicker, h1, .signature, .intro-copy, .primary, .deploy-hint),
   .overview :deep(.preview) {
     animation: arrive 0.8s var(--ease-standard) backwards;
   }
@@ -517,7 +511,7 @@ footer {
   .hero .intro-copy {
     animation-delay: 140ms;
   }
-  .hero :is(.primary, .invitation) {
+  .hero :is(.primary, .deploy-hint) {
     animation-delay: 210ms;
   }
   .overview :deep(.preview) {
@@ -541,7 +535,7 @@ footer {
   .intro-copy {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);
   }
-  .invitation {
+  .deploy-hint {
     font-size: 0.75rem;
   }
   .section-title {

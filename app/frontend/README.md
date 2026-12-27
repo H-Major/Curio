@@ -2,11 +2,11 @@
 
 [PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
 
-> 按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)接入认证、分权设置、个人工作区及个人连接页面。外部认证必须保留。
+> [个人 AI 工作台](../../docs/产品设计/个人AI工作台PRD.md)保留唯一管理员与共享体验用户。两类工作区各自保存对话和草稿。公网访问仍使用配置好的站点认证。
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
-[体验入口](src/lib/experience.ts)只在介绍页接受专用片段，清理地址后准备，点击才兑换。管理员在[体验设置](src/components/settings/DemoSettings.vue)勾选模型。体验者查看[管理功能预览](src/components/settings/DemoPreview.vue)时无需管理接口。联调共享内容和在线撤权请使用[隔离的真实后端](../../docs/技术验证/体验模式验证方案.md#本地验证记录)，Mock 仅供单浏览器演示。
+[体验入口](src/lib/experience.ts)只在介绍页接受专用片段，清理地址后准备，点击才兑换。管理员在独立的[体验模式](src/components/settings/DemoSettings.vue)中勾选模型、开启体验、复制或重置链接。仅向完全可信的熟人分享。持有链接的人可进入同一体验区，使用管理员的额度并修改共享内容。AI 在本机运行，系统提示词无法保证文件隔离。体验者查看[管理功能预览](src/components/settings/DemoPreview.vue)时无需管理接口。联调共享内容和在线撤权请使用[隔离的真实后端](../../docs/技术验证/体验模式验证方案.md#本地验证记录)，Mock 仅供单浏览器演示。
 
 [切换 Harness 自动分支](../../docs/产品设计/切换Harness自动分支PRD.md)通过普通输入框选择下一问目标。提交与回执见 [useHarnessSwitch](src/composables/useHarnessSwitch.ts)，阅读缓存见 [useSwitchHistory](src/composables/useSwitchHistory.ts)。手动子首问仍保留独立草稿。
 
@@ -19,7 +19,7 @@ pnpm install
 
 ### 1. Mock 模式启动（无需后端，模拟 HTTP 与 WS）
 
-开发服务只监听回环，使用模拟管理员和账号版工作台。使用独立浏览器配置，避免把真实资料或密钥输入 Mock。
+开发服务只监听回环，使用模拟管理员和个人工作台。使用独立浏览器配置，避免把真实资料或密钥输入 Mock。
 
 ```bash
 pnpm dev
@@ -29,7 +29,7 @@ Mock 模式内置丰富演示与验证场景：
 - 默认项目含多棵树。支持项目和整树操作，Mock 使用浏览器数据和模拟时间。迁移、持久清理、多页面同步和恢复崩溃测试需关闭 Mock 接入隔离后端。
 - 7 层递归对话树（含侧栏无限缩进横向滚动与超 4 层折叠面包屑）、重叠锚点角标、历史只读版本及「原文定位失效」降级示例；
 - 不同分支预置多档实时余量（正常 `68%`、`< 20%`、`< 10%`、`0%` 及「暂不可用」）；
-- 在输入框中输入特定关键词可触发协议边界场景：`[审批]`（工具单次授权与超时）、`[断网]`（`SEARCH_UNAVAILABLE`）、`[断连]`（`CODEX_UNREACHABLE`）、`[模型不可用]`（三项恢复操作）、`[超限]`（`422 INPUT_TOO_LONG`）；在分支首问页输入 `[摘要失败]` 可触发 `202 preparing -> failed (SUMMARY_FAILED)` 并保留草稿。
+- 在输入框中输入特定关键词可触发协议边界场景：`[审批]`（先选手动审批，验证单次授权与超时）、`[断网]`（`SEARCH_UNAVAILABLE`）、`[断连]`（`CODEX_UNREACHABLE`）、`[模型不可用]`（三项恢复操作）、`[超限]`（`422 INPUT_TOO_LONG`）；在分支首问页输入 `[摘要失败]` 可触发 `202 preparing -> failed (SUMMARY_FAILED)` 并保留草稿。
 
 仅使用 Vite 打印的回环地址。开发服务器不读取公网名单，拒绝公网和局域网 Host、转发头、跨站来源与业务接口。常规开发保留回环 HMR，无后端代理。禁止将开发端口配置为隧道上游。
 
@@ -39,7 +39,7 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-介绍页、登录和注册页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。首屏、预览内「新建项目」和页尾使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的页眉显示「进入体验区」。
+介绍页、登录与管理员认领页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。首屏、预览内「新建项目」和页尾使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的页眉显示「进入体验区」。
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
@@ -49,7 +49,7 @@ Mock 模式内置丰富演示与验证场景：
 
 [提问选项图示](src/components/intro/HarnessShowcase.vue)展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)。[上传文件与资料图示](src/components/intro/MaterialsShowcase.vue)和两端预览共用 `checklistRequest` 与[示例资料列表](src/components/intro/DemoMaterials.vue)。示例提问的 `attachments` 表示上传的附件，`files` 表示回答生成的文件。预览只展示示例，不接收真实文件。工作区和图示共用[文件图标](src/components/attachments/AttachmentGlyph.vue)、[拖放提示](src/components/attachments/AttachmentDropHint.vue)与 `style.css` 的文件卡片、主题色进度条。星标沿用 `focus_attachment_ids`，作用于当前提问。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)。
 
-网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。点击右上角「登录 / 注册」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
+网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。点击右上角「登录」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
 
 [页面壳](src/App.vue)只经 [auth Store](src/stores/auth.ts) 请求 `GET /api/v1/auth/session`，不从旧设置、项目或其他业务接口取得身份。网络失败时手动重试。身份未确认前不挂载[工作区](src/Workspace.vue)，不读取偏好、启动 WebSocket、订阅版本通知或加载私人数据。
 
@@ -71,26 +71,26 @@ Mock 模式内置丰富演示与验证场景：
 
 [IdentityClient](src/api/auth.ts)按浏览器标签页创建，先调用 `check()` 获取同源会话。匿名表单和管理写入均使用防伪头，登录后另带当前会话 ID。[管理接口](src/api/admin.ts)以角色、权限和入口筛选操作，写入携带读取时的对象修订或域名原值。退出或换号后丢弃原有管理对象和迟到响应。写入结果不明时重新读取，禁止自动重发。
 
-运行 `pnpm test tests/stores/identity.test.ts` 验证 [§9](../../docs/系统设计/接口设计.md#9-多用户身份与授权) 的请求、授权失效和会话竞态。[合成服务](src/api/mock/identity.ts)只在内存中演示账号状态，一次 `browser()` 对应一台设备，同一返回值可模拟多个标签。它没有真实身份或部署能力，密码强度、限流、数据库事务、DNS 与 Cookie 安全均需以后端和实机验证。
+运行 `pnpm test tests/stores/identity.test.ts` 验证[个人工作台接口](../../docs/系统设计/接口设计.md#个人工作台接口变更) 的请求、授权失效和会话竞态。[合成服务](src/api/mock/identity.ts)只在内存中演示账号状态，一次 `browser()` 对应一台设备，同一返回值可模拟多个标签。它没有真实身份或部署能力，密码强度、限流、数据库事务、DNS 与 Cookie 安全均需以后端和实机验证。
 
 ### 登录、设置和跨页恢复
 
-[身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。登录、注册、恢复及本机初始化用[独立页面](src/components/auth/AccessPage.vue)。修改密码、注销设备和管理操作按[权限矩阵](../../docs/产品设计/多用户管理与身份认证系统PRD.md#3-角色权限矩阵)显示。管理员登录后直接确认操作，改密只填两次新密码。普通用户按需验证当前密码后再确认。发码等请求结果不明时先恢复连接、复核身份、核对记录，丢失的码要先作废。网络错误与退出登录分开提示。
+[身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。[账号页](src/components/auth/AccessPage.vue)只用于管理员登录和本机首次认领。旧的注册和找回链接按当前身份进入登录、认领或工作区，丢弃附带参数。登录页的「忘记密码」展开[管理员离线重置指引](../backend/README.md#离线重置唯一管理员密码)。管理员改密只填两次新密码。管理写入结果不明时先核对状态，避免重复写入。
 
-登录与注册沿用介绍页的深色样式。账号切换入口下方提供 GitHub 下载和自行部署链接。品牌与「返回首页」使用原生链接访问 `/`，由入口单独挂载介绍页。登录页的「忘记密码」始终提供[管理员离线重置指引](../backend/README.md#离线重置唯一管理员密码)。只有开放普通用户访问时，恢复页才显示普通用户的定向恢复码表单。
+[工具权限](src/components/settings/ApprovalSettings.vue)沿用已保存的手动选择，缺省、新建体验会话及恢复默认时使用自动审批。首次进入和首问无需选择。主动从手动改回自动时确认，下一次发送生效。管理员跨设备沿用，体验用户仅限当前登录。
 
-[会话状态](src/stores/auth.ts)在隐藏、离线、历史恢复和跨标签变更时先遮蔽工作区，同一会话核验成功后保留输入。切号、撤权与换库时清理旧订阅和请求，重新加载首页。浏览器 Web Locks 串行化同源续期，令牌和私人表单不写入设备存储。管理与工作区的失效恢复见[前端设计](../../docs/系统设计/前端架构设计.md#多用户身份与设置)。
+[会话状态](src/stores/auth.ts)在隐藏、离线、历史恢复和跨标签变更时先遮蔽工作区，同一会话核验成功后保留输入。切号、撤权与换库时清理旧订阅和请求，重新加载首页。浏览器 Web Locks 串行化同源续期，令牌和私人表单不写入设备存储。管理与工作区的失效恢复见[前端设计](../../docs/系统设计/前端架构设计.md)。
 
 用上文同版正式构建，在 Linux 或 WSL2 准备 Chromium、Playwright 1.48.0 与 NSS 的 `certutil` 后运行下列回归。脚本创建临时数据根、浏览器配置与独立证书库，使用回环 HTTPS、WSS、模拟隧道、合成身份与 Fake，不要求真实域名、账号或密码。浏览器视口模拟不能替代真机测试。
 
 ```bash
 # 从 app/backend 执行
-for suite in account_browser management_browser resume_browser connections_browser; do
+for suite in account_browser management_browser demo_browser resume_browser connections_browser; do
   PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python "../../tests/$suite.py" || exit 1
 done
 ```
 
-[冷启动验证](../../tests/persistent_browser.py)使用独立 Chromium 用户目录和真实进程退出，覆盖保持登录、一次静默续期、轮换后重启、注销及取消保持登录。[受控切换](../../tests/cutover_browser.py)覆盖保护切换、匿名拒绝、三账号和恢复外层保护。两组的准备、命令和范围见[浏览器记录](../../docs/docs-for-agents/开发日志/2026-12-20-37-受控入口切换演练.md)。
+[冷启动验证](../../tests/persistent_browser.py)使用独立 Chromium 用户目录和真实进程退出，覆盖保持登录、一次静默续期、轮换后重启、注销及取消保持登录。[受控切换](../../tests/cutover_browser.py)覆盖保护切换、匿名拒绝、两类工作区的三台设备和恢复外层保护。两组的准备、命令和范围见[浏览器记录](../../docs/docs-for-agents/开发日志/2026-12-20-37-受控入口切换演练.md)。
 
 在安装了 Bubblewrap 的 Linux 或 WSL2 上，准备同版 Playwright 的 WebKit 和系统依赖后，从 `app/backend` 运行 `PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python ../../tests/webkit_browser.py`。[WebKit 回归](../../tests/webkit_browser.py)在独立挂载空间校验错误 CA 被拒和临时 CA 受信，复用完整账号流程。检查站内写入的精确 Origin 和 Referer 边界。不要使用忽略证书错误的选项，也不修改主机证书库。
 
@@ -104,22 +104,24 @@ done
 
 ## Harness 设置
 
-账号版遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。无记录且仅一项可用时预选该项，多项时等用户选择。首页未选定前只保留文字，项目行「＋」可复用或打开待选空根。只有根首问受理才更新上次工具。根首问、续问受理或子节点创建成功后，按需在后台同步[各 Harness 的默认组合](../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。每位用户只需确认一次。
+工作台遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。无记录且仅一项可用时预选该项，多项时等用户选择。首页未选定前只保留文字，项目行「＋」可复用或打开待选空根。只有根首问受理才更新上次工具。根首问、续问受理或子节点创建成功后，按需在后台同步[各 Harness 的默认组合](../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。
 
-所有注册程序共用[账号版面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序。打开全局开关时，后端同时为操作者本人启用。前端只提交一次全局变更，再读取个人状态。全局停用保留个人开关。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。所有账号均可在获准范围内启停自己的服务、维护本人连接。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
+所有注册程序共用[同一面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序。打开全局开关时，后端同时为操作者本人启用。前端只提交一次全局变更，再读取个人状态。全局停用保留个人开关。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。只有管理员能启停服务、维护连接。体验者只使用获准的组合。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
 
-- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。多连接的名称可留空，确认前按连接方式或提供商显示建议名。需要修复时直接操作，其他维护入口在「管理连接」中。未通过隔离验证的组合保持不可用。管理和使用本人连接时不区分设备。所有插件的旧连接、本机导入和内网连接均无需跨设备放行。
+- [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。多连接的名称可留空，确认前按连接方式或提供商显示建议名。需要修复时直接操作，其他维护入口在「管理连接」中。模型详情仅在服务端返回 `execution_available: true` 时标注「可执行工具」。管理和使用本人连接时不区分设备。所有插件的旧连接、本机导入和内网连接均无需跨设备放行。
 - [编辑器](src/components/settings/connections/ConnectionEditor.vue)只接受获批端点 ID。请先核对地址再提交新密钥。切换目标、遮蔽、取消或离开时会清除输入。授权链接仅限[官方入口](src/lib/personal.ts)，在原窗口确认登录结果，五分钟内有效，服务方可缩短有效期。DeepSeek 订阅登录仅支持本机入口。Codex 的「添加连接」可选择订阅或单独计费的 OpenAI API Key，替换和断开不会自动改投旧会话。OpenCode 自定义替换按[个人连接契约](../../docs/系统设计/接口设计.md#93-现有路由收口)说明继承范围及匿名行为。
-- Codex 本机订阅登录在最终确认时[预留窗口](src/components/settings/connections/loginWindow.ts)，清除 opener 后由[事务面板](src/components/settings/connections/useSubscription.ts)核验并打开官方链接。面板保留相同的手动链接，轮询不重复弹窗。公网入口和手动设备代码模式不预留窗口。独立 Mock 模拟端口占用，禁止自动打开真实授权页。详见[交互规范](../../docs/系统设计/UI设计规范.md#多用户身份与设置)。
+- Codex 本机订阅登录在最终确认时[预留窗口](src/components/settings/connections/loginWindow.ts)，清除 opener 后由[事务面板](src/components/settings/connections/useSubscription.ts)核验并打开官方链接。面板保留相同的手动链接，轮询不重复弹窗。公网入口和手动设备代码模式不预留窗口。独立 Mock 模拟端口占用，禁止自动打开真实授权页。详见[交互规范](../../docs/系统设计/UI设计规范.md)。
 - [模型设置](src/components/settings/connections/PersonalModels.vue)依赖本人当前能力目录。[模型列表](src/components/settings/connections/ModelCatalog.vue)按能力[分组和筛选](src/components/settings/connections/ModelGroups.vue)，支持按名称、原生 ID 和连接搜索，调整展示范围与默认组合、配置档位和验证工具。默认及新增模型全选，隐藏只影响问答和标题。摘要独立按支持范围列出模型。目录可见不代表有余额。验证前需确认可能产生的费用，不使用项目资料。凭据、授权码不进入偏好或设备存储。
 - [偏好](src/types/api.ts)按 `harness_preferences[id]` 存储默认组合和隐藏列表。保存带当前设置修订号，冲突重读并保留本次修改，由本人核对后再提交。[程序面板](src/components/settings/ProgramPanel.vue)按组件显示版本和管理方式。按钮与确认框共用[版本文案](src/lib/versions.ts)。无审核包时隐藏「一键安装」，本机管理员仍可选「使用已有程序」。
 - 新增适配器时，在[后端注册表](../backend/src/harness_plugins/registry.py)声明受审表单和能力。在仓库根运行 `uv run --frozen --project app/backend python app/frontend/generate_harness_index.py` 同步[客户端索引](src/lib/harnessIndex.json)，加 `--check` 验证。登录地址只取受审索引。页面以服务端裁剪后的能力和操作权限为准。
 - 在 `app/frontend` 运行 `pnpm test tests/harnessContract tests/components/accountPrograms.test.ts`。契约测试遍历生成索引，并注入一个测试插件，覆盖设置、使用入口、偏好冲突、权限和安装状态。[账号模拟数据](src/api/mock/accountHarness.ts)只用于隔离测试。
-- 运行 `pnpm test tests/stores/personalConnections.test.ts tests/components/{accountPrograms,personalConnections,harnessModels}.test.ts tests/harnessContract`。上文 [connections_browser](../../tests/connections_browser.py) 通过合成授权驱动验证账号、跨设备和页面交互。真实程序、服务商与平台资格须另按 [MU-07](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#场景与断言) 验收。
+- 运行 `pnpm test tests/stores/personalConnections.test.ts tests/components/{accountPrograms,personalConnections,harnessModels}.test.ts tests/harnessContract`。上文 [connections_browser](../../tests/connections_browser.py) 通过合成授权驱动验证账号、跨设备和页面交互。真实程序、服务商与平台资格须另按[工作台验证方案](../../docs/技术验证/个人AI工作台验证方案.md#验收矩阵) 验收。
 
 ## 安全设置
 
-[用户管理](src/components/settings/UserManagement.vue)与[安全](src/components/settings/PolicyPanel.vue)提供普通访问和沙箱互锁提示与跳转，只供管理员使用。[公网访问](src/components/settings/PublicAccess.vue)仅限本机管理员。[我的账号](src/components/settings/MyAccount.vue)列出本人会话。设置入口按[服务端权限](src/components/modals/SettingsModal.vue)筛选，保存前校验对象修订，冲突后重读。所有资源的权限和归属仍由后端判定。
+[安全](src/components/settings/PolicyPanel.vue)保留自定义服务地址，[公网访问](src/components/settings/PublicAccess.vue)保留站点配置。只有本机管理员能修改。管理员在[我的账号](src/components/settings/MyAccount.vue)查看本人会话和退出设备。设置导航按[服务端权限](src/components/modals/SettingsModal.vue)筛选。体验区不提供绑定目录、主机文件管理、Git 或终端。敏感设置仅展示脱敏预览，所有操作仍由后端鉴权。
+
+保存前校验对象修订，冲突后重读。[会话](src/types/auth.ts)只兼容读取固定为 `false` 的 `user_access_enabled`。安全日志保留对旧版事件的解释。工作台不读取沙箱状态，不加载成员管理或相关组件。
 
 ## 校验与构建命令
 
@@ -146,7 +148,7 @@ pnpm build       # 生产构建（输出至 dist/）
 
 [useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，原分支地址不变。项目和根按服务端返回的顺序展示。浏览、翻批、折叠都不会切换正文或置顶。[目录回归](tests/stores/catalog.test.ts)和[跨项目交互](tests/components/projectSidebar.test.ts)覆盖摘要、导航与首问暂存。
 
-更新前后端后刷新旧标签页。账号版恢复订阅前先确认当前登录会话和个人工作区身份。恢复个人备份后工作区代次变化，页面重新初始化。
+更新前后端后刷新旧标签页。工作台恢复订阅前先确认当前登录会话和个人工作区身份。恢复个人备份后工作区代次变化，页面重新初始化。
 
 ## 目录说明
 

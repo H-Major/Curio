@@ -1,6 +1,5 @@
 import { ApiError } from '@/api/errors';
 
-export const registrationMinimum = 8;
 export const passwordMinimum = 15;
 
 export function passwordHint(minimum = passwordMinimum) {
@@ -44,10 +43,7 @@ export function authFailure(reason: unknown) {
     code: rejected?.code,
     uncertain,
     invalid: rejected?.code === 'VALIDATION_ERROR',
-    reauth: rejected?.code === 'REAUTH_REQUIRED',
-    checkSession: ['CSRF_INVALID', 'USER_ACCESS_CLOSED', 'STATE_CONFLICT'].includes(
-      rejected?.code ?? '',
-    ),
+    checkSession: ['CSRF_INVALID', 'STATE_CONFLICT'].includes(rejected?.code ?? ''),
     reload: uncertain || [403, 404, 409, 412, 428].includes(rejected?.status ?? 0),
   };
 }

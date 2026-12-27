@@ -1,4 +1,4 @@
-"""MU-02, MU-04, MU-05 in a real browser. Only loopback HTTPS and synthetic data."""
+"""PW-05, MU-04, MU-05 in a real browser. Only loopback HTTPS and synthetic data."""
 
 import asyncio
 from urllib.parse import urlsplit
@@ -17,18 +17,18 @@ from playwright.async_api import expect
 from db import uid
 
 
-async def lost_invitation(page):
-    await settings(page, "用户管理")
-    await page.get_by_role("switch", name="开放普通用户注册、登录").click()
-    await confirm(page, "开放普通用户访问")
-    posts = []
+async def lost_demo_update(page):
+    await settings(page, "体验模式")
+    toggle = page.get_by_role("switch", name="体验模式")
+    await expect(toggle).not_to_be_checked()
+    writes = []
 
     cdp = await page.context.new_cdp_session(page)
 
     async def drop_response(event):
         key = {"requestId": event["requestId"]}
-        if event["request"]["method"] == "POST":
-            posts.append(event["responseStatusCode"])
+        if event["request"]["method"] == "PATCH":
+            writes.append(event["responseStatusCode"])
             await cdp.send(
                 "Fetch.failRequest", {**key, "errorReason": "ConnectionReset"}
             )
@@ -40,33 +40,27 @@ async def lost_invitation(page):
         "Fetch.enable",
         {
             "patterns": [
-                {"urlPattern": "*/api/v1/admin/invitations", "requestStage": "Response"}
+                {"urlPattern": "*/api/v1/admin/demo", "requestStage": "Response"}
             ]
         },
     )
     try:
-        await button(page, "生成邀请码").click()
-        await confirm(page, "生成邀请码")
+        await toggle.click()
+        await confirm(page, "开启体验模式")
         await page.get_by_text("暂不确定操作是否成功", exact=False).wait_for()
-        await expect(button(page, "作废邀请码")).to_have_count(1)
-        assert not await page.get_by_role("dialog", name="邀请码", exact=True).count()
-        await button(page, "作废邀请码").click()
-        await confirm(page, "作废邀请码")
-        await expect(button(page, "作废邀请码")).to_have_count(0)
-        assert posts == [201]
+        await expect(toggle).to_be_checked()
+        assert len(writes) == 1 and writes[0] in (200, 202)
     finally:
         await cdp.detach()
-    print(
-        "MU-02 committed issue, lost response, readback, revoke, no replay", flush=True
-    )
+    print("PW-05 committed demo update, lost response, readback, no replay", flush=True)
 
 
 async def harness(page):
     # Fake is read-only. The real switches are exercised in isolated_browser.
     await select(page, "Fake")
-    all_users = page.get_by_role("switch", name="全局启用 Fake")
-    personal = page.get_by_role("switch", name="为本人启用 Fake")
-    await expect(all_users).to_have_count(0)
+    global_switch = page.get_by_role("switch", name="全局启用 Fake")
+    personal = page.get_by_role("switch", name="为我启用 Fake")
+    await expect(global_switch).to_have_count(0)
     await expect(personal).to_be_disabled()
     await expect(personal).to_be_checked()
     print("MU-04 Fake activation is read-only", flush=True)
@@ -110,8 +104,8 @@ async def delayed_composer(ui, page, private):
         ) as created:
             resume.set()
         assert (await created.value).ok
-        await button(page, "默认项目").hover()
-        await button(page, "在默认项目中新建会话").click()
+        # /app starts in standalone chat, independent of any project draft.
+        await page.locator("#new-chat").click()
         await page.wait_for_url(lambda url: url != private and "/branches/" in url)
         await expect(pending).to_have_count(0)
         await expect(page.get_by_label("输入问题", exact=True).first).to_have_value(
@@ -132,7 +126,7 @@ async def main():
             await authenticate(page, ui.email, ui.password)
             text = "RESUME-" + uid()
             private = await private_question(page, text)
-            await lost_invitation(page)
+            await lost_demo_update(page)
             await harness(page)
             context = page.context
             assert all(

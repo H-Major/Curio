@@ -1,4 +1,4 @@
-"""MU-03, MU-05–07, MU-09, MU-10 with real TLS and an isolated loopback relay."""
+"""PW-01/05/14 and MU-05–07 with real TLS and an isolated loopback relay."""
 
 import asyncio
 import socket
@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from account_browser import confirm, enroll, issue, select, settings
+from account_browser import confirm, select, settings
 from browser_instance import authenticate, button, instance, setup, tunnel_relay
 from playwright.async_api import expect
 
@@ -31,74 +31,31 @@ async def simulated_tunnel():
             yield ui
 
 
-async def interlock(page):
-    await settings(page, "安全")
-    await expect(
-        page.get_by_role("heading", name="本机沙箱组件与下载线路")
-    ).to_be_visible()
-    await expect(button(page, "检测沙箱组件")).to_be_visible()
-    sandbox = page.get_by_role("switch", name="沙箱")
-    await expect(sandbox).to_be_checked()
-    await sandbox.click()
-    await confirm(page, "关闭沙箱")
-    await expect(sandbox).not_to_be_checked()
-    await select(page, "用户管理")
-    access = page.get_by_role("switch", name="开放普通用户注册、登录")
-    await expect(access).to_be_disabled()
-    await button(page, "前往安全设置").click()
-    await expect(sandbox).to_be_focused()
-    await sandbox.click()
-    await confirm(page, "启用沙箱")
-    await expect(sandbox).to_be_checked()
-    await select(page, "用户管理")
-    await access.click()
-    dialog = page.get_by_role("dialog", name="开放普通用户访问")
-    await expect(button(dialog, "取消")).to_be_focused()
-    await expect(dialog).to_contain_text("首次开放")
-    await confirm(page, "开放普通用户访问")
-    await expect(access).to_be_checked()
+async def sharing(page):
+    await settings(page, "体验模式")
+    switch = page.get_by_role("switch", name="体验模式")
+    await expect(switch).not_to_be_checked()
+    await switch.click()
+    dialog = page.get_by_role("dialog", name="开启体验模式")
+    await expect(dialog).to_contain_text("系统提示词无法保证文件隔离")
+    await button(dialog, "取消").click()
+    await expect(switch).not_to_be_checked()
+    await expect(page.get_by_text("用户管理", exact=True)).to_have_count(0)
     await select(page, "安全")
-    await expect(sandbox).to_be_disabled()
-    await button(page, "前往用户管理").click()
-    await expect(access).to_be_focused()
-
-
-async def members(ui, page):
-    invite = await issue(page, "邀请码")
-    email, password = "learner@example.invalid", token()
-    user = await ui.page(360, 700)
-    await enroll(ui, user, email, password, invite)
-    await authenticate(user, email, password)
-    await button(page, "刷新").click()
-    row = page.get_by_role("listitem").filter(has_text=email)
-    for action, result in [
-        ("禁用用户", "已禁用"),
-        ("启用用户", "已启用"),
-        ("删除用户", "删除截止"),
-        ("撤销删除", "已禁用"),
-    ]:
-        await button(row, action).click()
-        if action == "删除用户":
-            dialog = page.get_by_role("dialog", name=action)
-            await expect(dialog).to_contain_text(email)
-            await expect(dialog).to_contain_text("7 天")
-        await confirm(page, action)
-        await expect(row).to_contain_text(result)
-        if action == "禁用用户":
-            await user.wait_for_url(ui.base + "/login")
+    await expect(page.get_by_role("switch", name="沙箱")).to_have_count(0)
 
 
 async def endpoints(page):
     await select(page, "安全")
-    await page.get_by_label("端点所属 Harness").select_option("opencode")
+    await page.get_by_label("所属 Harness").select_option("opencode")
     field = page.locator("#endpoint-url")
     await field.fill("https://127.0.0.1/v1")
-    await button(page, "批准端点").click()
-    await confirm(page, "批准端点")
+    await button(page, "允许该地址").click()
+    await confirm(page, "允许该服务地址")
     await page.get_by_text("请检查填写的信息", exact=False).wait_for()
     target = f"https://{SERVICE}/v1"
     await field.fill(target)
-    await button(page, "批准端点").click()
+    await button(page, "允许该地址").click()
     loop = asyncio.get_running_loop()
     resolve = loop.getaddrinfo
 
@@ -111,13 +68,13 @@ async def endpoints(page):
         return await resolve(host, port, **kwargs)
 
     with patch.object(loop, "getaddrinfo", fixture):
-        await confirm(page, "批准端点")
+        await confirm(page, "允许该服务地址")
     row = page.get_by_role("listitem").filter(has_text=target)
-    await button(row, "撤销批准").click()
-    await confirm(page, "撤销批准")
+    await button(row, "取消允许").click()
+    await confirm(page, "取消允许")
     await expect(row).to_have_count(0)
-    await select(page, "安全审计")
-    await page.get_by_text("撤销端点", exact=False).wait_for()
+    await select(page, "安全日志")
+    await page.get_by_text("取消允许自定义服务地址", exact=False).wait_for()
 
 
 async def public_access(ui, page):
@@ -136,13 +93,12 @@ async def public_access(ui, page):
     await authenticate(remote, ui.email, ui.password)
     ui.clock.offset += 301
     await settings(remote, "安全")
-    await expect(remote.get_by_role("switch", name="沙箱")).to_be_disabled()
+    await expect(remote.get_by_role("switch", name="沙箱")).to_have_count(0)
     await expect(remote.get_by_text("本机沙箱组件与下载线路")).to_have_count(0)
     await expect(remote.locator("#endpoint-url")).to_have_count(0)
     assert "公网访问" not in await remote.locator("#settings-sidebar").text_content()
-    await select(remote, "用户管理")
-    await remote.get_by_role("switch", name="开放普通用户注册、登录").wait_for()
-    await issue(remote, "邀请码")
+    await select(remote, "体验模式")
+    await remote.get_by_role("switch", name="体验模式").wait_for()
     assert "/api/v1/auth/reauth" not in paths
     assert await remote.locator("[data-testid=settings-page] main").evaluate(
         "el => el.scrollWidth <= el.clientWidth"
@@ -168,7 +124,7 @@ async def personal_backup(page):
     restore = button(page, "恢复此备份")
     await restore.click()
     dialog = page.get_by_role("dialog", name="恢复我的备份")
-    await expect(dialog).to_contain_text("登录、凭据和系统策略不会改变")
+    await expect(dialog).to_contain_text("登录状态、账号密钥和系统设置不受影响")
     await expect(button(dialog, "取消")).to_be_focused()
     await button(dialog, "取消").click()
     await restore.click()
@@ -180,10 +136,8 @@ async def personal_backup(page):
         await button(dialog, "确认覆盖恢复").click()
     assert (await request.value).status == 200
     await page.get_by_test_id("settings-page").wait_for(state="hidden")
-    await settings(page, "用户管理")
-    await expect(
-        page.get_by_role("switch", name="开放普通用户注册、登录")
-    ).to_be_checked()
+    await settings(page, "体验模式")
+    await expect(page.get_by_role("switch", name="体验模式")).not_to_be_checked()
 
 
 async def password_and_logout(ui, page):
@@ -213,10 +167,8 @@ async def main():
         ui.clock.offset = -301
         await setup(ui, page)
         await authenticate(page, ui.email, ui.password)
-        await interlock(page)
-        print("MU-03 sandbox interlock, focus and access passed", flush=True)
-        await members(ui, page)
-        print("MU-10 disable, enable, deletion and undo passed", flush=True)
+        await sharing(page)
+        print("PW-05 trusted experience controls passed", flush=True)
         await endpoints(page)
         print("MU-07 controlled DNS, endpoint approval and audit passed", flush=True)
         await public_access(ui, page)

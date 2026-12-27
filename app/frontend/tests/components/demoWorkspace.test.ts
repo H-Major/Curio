@@ -284,8 +284,9 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
   const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);
   try {
-    expect(normal.get('header a[href="/app"]').text()).toContain('登录 / 注册');
-    expect(normal.get('.hero').text()).toContain('邀请码');
+    expect(normal.get('header a[href="/app"]').text()).toBe('登录');
+    expect(normal.get('.hero').text()).toContain('个人 AI 工作台');
+    expect(normal.text()).not.toMatch(/注册|邀请码|普通用户|多用户模式/);
     for (const area of ['.hero', '#deploy', 'footer']) {
       expect(normal.get(area + ' a').attributes('href')).toBe(guide);
     }
@@ -302,10 +303,10 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
     expect(menu.text()).toContain('详尽');
-    const users = normal.get('#feature-users');
-    expect(users.text()).toContain('管理员');
-    expect(users.text()).toContain('普通用户');
-    expect(users.text()).not.toContain('体验');
+    const share = normal.get('#feature-demo');
+    expect(share.text()).toContain('完全可信的熟人');
+    expect(share.text()).toContain('共享工作区');
+    expect(share.text()).toContain('复制体验链接');
     expect(normal.text()).toContain('在本机目录中工作');
     expect(normal.get('#feature-directory').text()).not.toContain('执行详情');
     expect(normal.get('#feature-run-details').text()).toContain('执行详情');
@@ -319,7 +320,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'feature-run-details',
       'feature-git',
       'feature-materials',
-      'feature-users',
+      'feature-demo',
     ]);
     expect(normal.get('#feature-branches').text()).toContain('分支全景图');
     expect(normal.get('#feature-tabs').text()).toContain('平铺列表');
@@ -400,15 +401,18 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     },
   });
   try {
-    await demo.get('button[aria-label="关闭动画"]').trigger('click');
-    await demo.get('button[aria-label="新建项目"]').trigger('click');
+    // Native clicks still reach Vue listeners when the wall clock is adjusted.
+    demo.get<HTMLButtonElement>('button[aria-label="关闭动画"]').element.click();
+    await flushPromises();
+    demo.get<HTMLButtonElement>('button[aria-label="新建项目"]').element.click();
+    await flushPromises();
     for (const area of ['.hero', '[role="dialog"]', 'footer']) {
       const link = demo.get(area + ' a');
       expect(link.attributes('href')).toBe(guide);
       expect(link.attributes('rel')).toContain('noreferrer');
     }
     expect(enter).not.toHaveBeenCalled();
-    await demo.get('header button').trigger('click');
+    demo.get<HTMLButtonElement>('header button').element.click();
     expect(enter).toHaveBeenCalledOnce();
     expect(demo.text()).toContain('体验内容会和谁共享？');
     expect(demo.text()).not.toContain('登录 / 注册');

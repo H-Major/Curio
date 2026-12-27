@@ -1,13 +1,13 @@
 export interface SessionContext {
   entry: 'local' | 'public';
-  user_access_enabled: boolean;
+  user_access_enabled: false;
   csrf_token: string;
   setup_required?: boolean;
 }
 
 export interface Authenticated extends SessionContext {
   state: 'authenticated';
-  user: { id: string; email: string; role: 'admin' | 'user' | 'demo' };
+  user: { id: string; email: string; role: 'admin' | 'demo' };
   session: {
     id: string;
     remember: boolean;
@@ -28,7 +28,6 @@ export type Permission =
   | 'workspace'
   | 'demo.manage'
   | 'demo.preview'
-  | 'users.manage'
   | 'policy.manage'
   | 'harness.manage'
   | 'audit.read'
@@ -46,8 +45,6 @@ export interface LoginRequest {
 }
 
 export type SetupRequest = NewPassword & { email: string; setup_code: string };
-export type RegisterRequest = NewPassword & { email: string; invite_code: string };
-export type RecoverRequest = NewPassword & { email: string; recovery_code: string };
 export type PasswordRequest = NewPassword & { current_password?: string };
 export interface AccountResult {
   state: 'active' | 'provisioning';
@@ -73,47 +70,11 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-export interface UserRecord {
-  id: string;
-  email: string;
-  role: 'admin' | 'user';
-  state: 'provisioning' | 'active' | 'disabled' | 'pending_delete' | 'purging';
-  revision: number;
-  created_at: string;
-  delete_after: string | null;
-  recovery: { id: string; expires_at: string } | null;
-}
-
-export type UserAction = 'disable' | 'enable' | 'undo-delete';
-export interface RecoveryCode {
-  id: string;
-  expires_at: string;
-  revision: number;
-  code: string;
-}
-
-export interface Invitation {
-  id: string;
-  state: 'unused' | 'used' | 'expired' | 'revoked';
-  created_at: string;
-  expires_at: string;
-  used_at: string | null;
-  revoked_at: string | null;
-}
-
-export type IssuedInvitation = Invitation & { code: string };
 export interface Policy {
-  demo_enabled?: boolean;
+  demo_enabled: boolean;
   revision: number;
-  user_access_enabled: boolean;
-  sandbox_mode: 'auto' | 'off';
-  ever_multi_user: boolean;
   harnesses: { harness_id: string; enabled: boolean }[];
 }
-
-export type PolicyChange =
-  | { user_access_enabled: boolean; sandbox_mode?: never }
-  | { sandbox_mode: Policy['sandbox_mode']; user_access_enabled?: never };
 
 export interface AuditRecord {
   id: string;
@@ -171,7 +132,6 @@ export interface DemoPolicy {
   state: 'off' | 'preparing' | 'ready' | 'failed';
   link_issued: boolean;
   can_copy: boolean;
-  sandbox_mode: Policy['sandbox_mode'];
   harnesses: {
     harness_id: string;
     display_name: string;

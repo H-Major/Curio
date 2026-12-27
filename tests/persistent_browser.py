@@ -13,9 +13,7 @@ from urllib.parse import urlsplit
 
 from account_browser import (
     confirm,
-    enroll,
     home,
-    issue,
     private_question,
     settings,
     signed_out,
@@ -31,13 +29,11 @@ from browser_instance import (
 from playwright.async_api import async_playwright
 
 from db import uid
-from identity.security import token
 from listeners import LocalTLS
 
 LOGIN = "/api/v1/auth/login"
 SESSION = "/api/v1/auth/session"
 REFRESH = "/api/v1/auth/refresh"
-ACCOUNT = "cold-start@example.invalid"
 
 
 def application(tmp, port, offset, ready, stop):
@@ -192,16 +188,15 @@ async def reopen(tab, path, marker, state, refresh):
         return first["session"]["id"]
 
 
-async def exercise(ui, pw, invite):
-    password = token()
+async def exercise(ui, pw):
     marker = "mobile-" + uid()
     async with restart(ui), phone(pw, ui) as first:
-        await enroll(ui, first, ACCOUNT, password, invite)
-        await authenticate(first, ACCOUNT, password, remember=True)
+        await first.goto(ui.base + "/app")
+        await authenticate(first, ui.email, ui.password, remember=True)
         original = await credentials(first, True)
         private = await private_question(first, marker)
     print(
-        "Persistent member signed in, private answer saved, both processes exited",
+        "Persistent admin signed in, private answer saved, both processes exited",
         flush=True,
     )
     async with restart(ui), phone(pw, ui) as second:
@@ -229,7 +224,7 @@ async def exercise(ui, pw, invite):
     async with restart(ui), phone(pw, ui) as fifth:
         await credentials(fifth, None)
         await reopen(fifth, private, marker, "anonymous", False)
-        await authenticate(fifth, ACCOUNT, password, remember=False)
+        await authenticate(fifth, ui.email, ui.password, remember=False)
         await fifth.get_by_text(marker, exact=True).first.wait_for()
         await credentials(fifth, False)
     print(
@@ -249,14 +244,9 @@ async def main():
         async with ui.mount(50680):
             admin = await ui.page()
             await setup(ui, admin)
-            await authenticate(admin, ui.email, ui.password)
-            await settings(admin, "用户管理")
-            await admin.get_by_role("switch", name="开放普通用户注册、登录").click()
-            await confirm(admin, "开放普通用户访问")
-            invite = await issue(admin, "邀请码")
             await ui.browser.close()
         async with async_playwright() as pw:
-            await exercise(ui, pw, invite)
+            await exercise(ui, pw)
 
 
 def report_failure(kind, _error, tb):

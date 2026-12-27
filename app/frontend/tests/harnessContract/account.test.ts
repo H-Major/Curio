@@ -6,7 +6,6 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { mockAccount, mockHarness, mockHarnessIds } from '@/api/mock/accountHarness';
 import { mockPage } from '@/api/mock/personal';
 import { setTransportForTest } from '@/api/transport';
-import ReauthBoundary from '@/components/auth/ReauthBoundary.vue';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
 import { PersonalClient } from '@/api/personal';
@@ -50,7 +49,7 @@ async function setup(list: string[], last: string | null = null) {
   await settings.init();
   return { rows, api, settings, patch };
 }
-it.each(['admin', 'user'] as const)('AC-46 · %s 的跨端自动启用提示', async (role) => {
+it.each(['admin', 'demo'] as const)('AC-46 · %s 的跨端自动启用提示', async (role) => {
   const auth = useAuthStore();
   if (auth.view?.state !== 'authenticated') throw new Error();
   auth.view.user.role = role;
@@ -83,8 +82,8 @@ beforeEach(() => {
     state: 'authenticated',
     entry: 'local',
     csrf_token: crypto.randomUUID(),
-    user_access_enabled: true,
-    user: { id: crypto.randomUUID(), role: 'user', email: 'user@example.invalid' },
+    user_access_enabled: false,
+    user: { id: crypto.randomUUID(), role: 'admin', email: 'owner@example.invalid' },
     permissions: ['workspace'],
     session: {
       id: crypto.randomUUID(),
@@ -109,7 +108,7 @@ afterEach(() => {
 });
 
 describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
-  it('按声明装配统一设置页，普通用户无管理区，只有自定义服务读取批准端点', async () => {
+  it('按声明装配统一设置页，无管理权限时不进入管理区，只有自定义服务读取批准端点', async () => {
     const { rows } = await setup([id]);
     const { features } = rows[0];
     const { client } = useAuthStore();
@@ -120,9 +119,9 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     );
     vi.spyOn(client, 'personalPage').mockResolvedValue(page);
     const endpoints = vi.spyOn(client, 'endpointChoices').mockResolvedValue({ items: [] });
-    const panel = mount(ReauthBoundary, {
+    const panel = mount(AccountHarnessPanel, {
       global: { plugins: [getActivePinia()!] },
-      slots: { default: () => h(AccountHarnessPanel, { harnessId: id }) },
+      props: { harnessId: id },
     });
     await flushPromises();
     expect(panel.findAll('[data-section]').map((s) => s.attributes('data-section'))).toEqual(

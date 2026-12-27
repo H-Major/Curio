@@ -92,7 +92,7 @@ function approve() {
   void actions.ask({
     title: '允许调用凭据组件',
     target: target.components.join('、'),
-    description: '仅供当前 Harness 在隔离环境中读取授权。新增或更换组件时会重新确认。',
+    description: '仅供当前 Harness 在本机读取授权。新增或更换组件时会重新确认。',
     submit: () => api.nativeRefresh(props.harnessId, true, proof, revision),
   });
 }

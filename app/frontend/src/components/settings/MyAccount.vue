@@ -16,7 +16,6 @@ const auth = useAuthStore();
 const sessions = ref<DeviceSession[]>([]);
 const sessionError = ref('');
 const form = ref(false);
-const current = ref('');
 const password = ref('');
 const confirm = ref('');
 const errors = ref<string[]>([]);
@@ -32,33 +31,30 @@ const actions = useAccountActions(async () => {
 });
 const warning = '修改后所有设备都需要重新登录，正在生成的回答也会停止。';
 function clear() {
-  current.value = password.value = confirm.value = '';
+  password.value = confirm.value = '';
   errors.value = [];
   form.value = false;
 }
 onScopeDispose(clear);
 async function change() {
   errors.value = [
-    props.view.user.role === 'admin' || current.value ? '' : '请输入当前密码。',
     passwordError(password.value, props.view.user.email),
     confirmationError(password.value, confirm.value),
   ];
   const first = errors.value.findIndex(Boolean);
   if (first >= 0) {
     await nextTick();
-    document.getElementById('account-password-' + first)?.focus();
+    document.getElementById('account-password-' + (first + 1))?.focus();
     return;
   }
   await actions.ask({
     title: '确认修改密码',
     target: props.view.user.email,
     description: warning,
-    recent: false,
     cancel: clear,
     async submit() {
       try {
         await auth.client.changePassword({
-          ...(props.view.user.role === 'admin' ? {} : { current_password: current.value }),
           password: password.value,
           password_confirm: confirm.value,
         });
@@ -72,8 +68,9 @@ function logout(all: boolean) {
   void actions.ask({
     title: all ? '退出全部设备' : '退出 Curio',
     target: props.view.user.email,
-    description: all ? '所有设备都会退出登录，正在生成的回答也会停止。' : '只退出当前设备。正在生成的回答会继续完成。',
-    recent: all,
+    description: all
+      ? '所有设备都会退出登录，正在生成的回答也会停止。'
+      : '只退出当前设备。正在生成的回答会继续完成。',
     submit: () => (all ? auth.client.logoutAll() : auth.logout()),
   });
 }
@@ -90,13 +87,14 @@ function revoke(device: DeviceSession) {
 <template>
   <AccountActions :actions="actions">
     <template #intro
-      >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API Key。</template
+      >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API
+      Key。</template
     >
     <div class="record">
       <div>
         <h3 class="font-medium">{{ view.user.email }}</h3>
         <p class="meta">
-          {{ view.user.role === 'admin' ? '管理员' : '普通用户' }} ·
+          管理员 ·
           {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}
         </p>
       </div>
@@ -124,19 +122,11 @@ function revoke(device: DeviceSession) {
         aria-label="登录邮箱"
       />
       <PasswordField
-        v-if="view.user.role !== 'admin'"
-        id="account-password-0"
-        v-model="current"
-        label="当前密码"
-        autocomplete="current-password"
-        :error="errors[0]"
-      />
-      <PasswordField
         id="account-password-1"
         v-model="password"
         label="新密码"
         autocomplete="new-password"
-        :error="errors[1]"
+        :error="errors[0]"
         :hint="passwordHint()"
       />
       <PasswordField
@@ -144,7 +134,7 @@ function revoke(device: DeviceSession) {
         v-model="confirm"
         label="确认新密码"
         autocomplete="new-password"
-        :error="errors[2]"
+        :error="errors[1]"
       />
       <p class="meta">{{ warning }}</p>
       <div class="controls">

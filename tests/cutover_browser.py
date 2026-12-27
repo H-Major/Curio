@@ -10,9 +10,7 @@ from types import SimpleNamespace
 
 from account_browser import (
     confirm,
-    enroll,
     home,
-    issue,
     private_question,
     select,
     settings,
@@ -20,6 +18,7 @@ from account_browser import (
 )
 from browser_instance import authenticate, button, setup
 from cutover_edge import HOST, REMOTE, laboratory
+from demo_browser import enable_demo, visit
 from playwright.async_api import expect
 
 from db import uid
@@ -91,9 +90,7 @@ async def prepare(ui, edge):
     assert denied["code"] == "SESSION_INVALID"
     await setup(ui, admin)
     await authenticate(admin, ui.email, ui.password)
-    await settings(admin, "用户管理")
-    await switch(admin, "开放普通用户注册、登录", "开放普通用户访问", True)
-    await select(admin, "公网访问")
+    await settings(admin, "公网访问")
     await open_site(admin)
     await gated(edge)
     before = edge.challenges
@@ -136,7 +133,7 @@ async def anonymous(ui, edge):
     assert shell.status == 200
     policy = shell.headers
     assert (
-        policy["cache-control"] == "no-store"
+        policy["cache-control"] == "no-cache"
         and policy["strict-transport-security"] == "max-age=31536000"
         and "script-src 'self'" in policy["content-security-policy"]
         and policy["x-frame-options"] == "DENY"
@@ -148,7 +145,7 @@ async def anonymous(ui, edge):
     view = await request(guest, "/auth/session")
     assert view["state"] == "anonymous" and "setup_required" not in view
     assert view["entry"] == "public" and not links
-    for target in ("/projects", "/admin/users", "/settings", "/backups"):
+    for target in ("/projects", "/admin/policy", "/settings", "/backups"):
         denied = await request(guest, target, 401)
         assert denied["code"] == "SESSION_INVALID"
     assert await guest.evaluate(
@@ -211,14 +208,22 @@ async def proofs(browser, email):
     view = await request(browser, "/auth/session")
     assert view["entry"] == "public" and view["user"]["email"] == email
     cookies = await browser.context.cookies()
-    assert {c["name"] for c in cookies} == {"__Host-ct-access", "__Host-ct-refresh"}
+    demo = view["user"]["role"] == "demo"
+    expected = {"__Host-ct-access", "__Host-ct-refresh"}
+    if demo:
+        expected.add("__Host-ct-demo")
+    assert {c["name"] for c in cookies} == expected
     assert all(
         c["secure"]
         and c["httpOnly"]
         and c["path"] == "/"
         and c["domain"] == HOST
         and c["sameSite"] == "Lax"
-        and c["expires"] > 0
+        and (
+            c["expires"] == -1
+            if demo and c["name"] != "__Host-ct-demo"
+            else c["expires"] > 0
+        )
         for c in cookies
     )
     assert not await browser.evaluate("() => document.cookie")
@@ -266,9 +271,7 @@ async def ws_denial(browser, foreign):
     assert result == [True, True]
 
 
-async def member(ui, admin, name, width):
-    invite = await issue(admin, "邀请码")
-    email, password = name + "@example.invalid", token()
+async def workspace(ui, width, *, demo_link=None):
     tab = await page(ui, width=width)
     closed = asyncio.Event()
     observed = set()
@@ -278,11 +281,15 @@ async def member(ui, admin, name, width):
         ws.on("close", lambda _: closed.set())
 
     tab.on("websocket", observe)
-    await enroll(SimpleNamespace(base=REMOTE), tab, email, password, invite)
-    await authenticate(tab, email, password)
-    headers, replay = await proofs(tab, email)
-    denied = await request(tab, "/admin/users", 403, headers=headers)
-    assert denied["code"] == "PERMISSION_DENIED"
+    if demo_link:
+        await visit(tab, demo_link)
+        headers, replay = await proofs(tab, "")
+        denied = await request(tab, "/admin/policy", 403, headers=headers)
+        assert denied["code"] == "PERMISSION_DENIED"
+    else:
+        await tab.goto(REMOTE + "/app")
+        await authenticate(tab, ui.email, ui.password)
+        headers, replay = await proofs(tab, ui.email)
     denied = await request(tab, "/auth/reauth", 403, headers=headers, body={})
     assert denied["code"] == "CSRF_INVALID"
     marker = "private-" + uid()
@@ -291,8 +298,6 @@ async def member(ui, admin, name, width):
     assert "/branches/" in path
     return SimpleNamespace(
         tab=tab,
-        email=email,
-        password=password,
         closed=closed,
         headers=headers,
         replay=replay,
@@ -307,7 +312,7 @@ async def access(ui, admin, edge):
     await manager.goto(REMOTE + "/app")
     await authenticate(manager, ui.email, ui.password)
     management, _ = await proofs(manager, ui.email)
-    await request(manager, "/admin/users", headers=management)
+    await request(manager, "/admin/policy", headers=management)
     await request(
         manager,
         "/admin/network",
@@ -320,15 +325,21 @@ async def access(ui, admin, edge):
             "Forwarded": "host=localhost;proto=https",
         },
     )
-    await select(admin, "用户管理")
-    a = await member(ui, admin, "alpha", 360)
-    b = await member(ui, admin, "beta", 1280)
+    a = await workspace(ui, 360, demo_link=await enable_demo(admin))
+    b = await workspace(ui, 1280)
+    assert management["X-Library-Id"] == b.headers["X-Library-Id"]
     assert a.headers["X-Library-Id"] != b.headers["X-Library-Id"]
     for owner, other in ((a, b), (b, a)):
         route = "/branches/" + owner.branch
         own = await request(owner.tab, route, headers=owner.headers)
         assert owner.marker in json.dumps(own)
-        for tab, headers in ((other.tab, other.headers), (manager, management)):
+        readers = [(other.tab, other.headers)]
+        if owner is a:
+            readers.append((manager, management))
+        else:
+            shared = await request(manager, route, headers=management)
+            assert owner.marker in json.dumps(shared)
+        for tab, headers in readers:
             missing = await request(tab, route, 404, headers=headers)
             assert owner.marker not in json.dumps(missing)
             assert owner.marker not in await tab.locator("body").inner_text()
@@ -342,7 +353,7 @@ async def access(ui, admin, edge):
     )
     assert status == 403 and b"access-control-allow-origin" not in raw
     print(
-        "Three identities, two private answers, cross-account and WSS checks passed",
+        "Three devices, separate admin and demo workspaces and WSS checks passed",
         flush=True,
     )
     # Reload the narrow-screen session, retaining only normal browser cookies.
@@ -351,20 +362,17 @@ async def access(ui, admin, edge):
     connection = await opened.value
     await home(a.tab)
     await a.tab.get_by_text(a.marker, exact=True).first.wait_for()
-    assert (await proofs(a.tab, a.email))[0] == a.headers
+    assert (await proofs(a.tab, ""))[0] == a.headers
     assert not connection.is_closed()
-    await button(admin, "刷新").click()
-    row = admin.get_by_role("listitem").filter(has_text=a.email)
-    await button(row, "禁用用户").click()
-    await confirm(admin, "禁用用户")
-    await expect(row).to_contain_text("已禁用")
-    await signed_out(a.tab)
+    await switch(admin, "体验模式", "关闭体验模式", False)
+    await a.tab.wait_for_url(REMOTE + "/")
+    await expect(a.tab.get_by_role("link", name="登录")).to_be_visible()
     assert connection.is_closed()
     await expect(a.tab.locator("body")).not_to_contain_text(a.marker)
     assert (await edge.probe(API + "/projects", headers=a.replay))[0] == 401
     status, _ = await edge.probe(API + "/ws", headers=[*websocket_headers(), *a.replay])
     assert status == 403
-    assert (await proofs(b.tab, b.email))[0] == b.headers
+    assert (await proofs(b.tab, ui.email))[0] == b.headers
     assert not b.closed.is_set()
     print(
         "Session continuity, immediate revocation and stale cookie denial passed",
@@ -386,15 +394,13 @@ async def audit(ui, admin, b):
         "login",
         "network.open",
         "network.close",
-        "user.disable",
+        "demo.close",
         "domains.update",
     } <= {event["event"] for event in events["items"]}
     assert "RATE_LIMITED" in {event["result"] for event in events["items"]}
     document = json.dumps(events)
     for secret in (
         b.marker,
-        b.email,
-        b.password,
         ui.email,
         ui.password,
         local["csrf_token"],
@@ -426,9 +432,9 @@ async def rollback(ui, admin, edge, b):
     assert (await edge.probe(API + "/projects", headers=b.replay, basic=True))[0] == 401
     fresh = await page(ui, http_credentials=edge.credentials)
     await fresh.goto(b.path)
-    await authenticate(fresh, b.email, b.password)
+    await authenticate(fresh, ui.email, ui.password)
     await fresh.get_by_text(b.marker, exact=True).first.wait_for()
-    restored, replay = await proofs(fresh, b.email)
+    restored, replay = await proofs(fresh, ui.email)
     assert restored["X-Library-Id"] == b.headers["X-Library-Id"]
     assert restored["X-Session-Id"] != b.headers["X-Session-Id"]
     await switch(admin, "开放公网访问", "关闭公网访问", False)

@@ -23,17 +23,17 @@ import type { Authenticated } from '@/types/auth';
 import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 
 const id = () => crypto.randomUUID();
-function account(role: 'admin' | 'user' = 'admin'): Authenticated {
+function account(role: 'admin' | 'demo' = 'admin'): Authenticated {
   return {
     state: 'authenticated',
-    entry: 'local',
-    user_access_enabled: true,
+    entry: role === 'demo' ? 'public' : 'local',
+    user_access_enabled: false,
     csrf_token: id(),
-    user: { id: id(), role, email: 'test@example.invalid' },
-    permissions: ['workspace'],
+    user: { id: id(), role, email: role === 'demo' ? '' : 'test@example.invalid' },
+    permissions: role === 'demo' ? ['workspace','demo.preview'] : ['workspace'],
     session: {
       id: id(),
-      remember: true,
+      remember: role !== 'demo',
       access_expires_at: '',
       idle_expires_at: '',
       absolute_expires_at: '',
@@ -66,9 +66,9 @@ afterEach(() => {
 });
 
 it('keeps portable keys private and rejects writes from switched or retired pages', () => {
-  let current = account('user');
+  let current = account('demo');
   const a = bindDevice(() => current);
-  const accountB = account('user');
+  const accountB = account('demo');
   const b = bindDevice(() => accountB);
   function old() {
     return JSON.stringify({ theme: 'light', question: 'not a portable field' });
@@ -164,7 +164,7 @@ it('accepts matching library/project/tree/branch chains only, and partitions pan
 
 function ownedApi() {
   const auth = useAuthStore();
-  auth.view = account('user');
+  auth.view = account('demo');
   auth.masked = false;
   const capabilities = { harnesses: ['codex', 'opencode', 'dsh', 'antigravity'].map(id => {
     const h = mockHarness(id);
