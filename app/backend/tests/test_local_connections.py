@@ -541,6 +541,84 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert not await opencode_options(admin)
 
 
+async def test_windows_agy_host_identity_is_live_and_administrator_only(
+    tmp_path, home, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from antigravity_cli import runtime
+    from db import Fault
+    from isolation import antigravity
+    from isolation.antigravity import google
+    from personal_connections import Operation, native_sources
+
+    marker = home / runtime.UNIFIED_SESSION
+    marker.parent.mkdir(mode=0o700)
+    marker.touch(mode=0o600)
+    for platform in ("linux", "darwin", "win32"):
+        monkeypatch.setattr(native_sources, "sys", SimpleNamespace(platform=platform))
+        assert bool(list(native_sources.google_subscription())) == (platform == "win32")
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(platform="win32"))
+    h = "antigravity"
+    refresh = "/connection/antigravity/native/refresh"
+    who = "first"
+    calls = []
+
+    async def status(ctx, secret):
+        ctx.authorize()
+        assert runtime.host_login_home(ctx.profile, secret) == str(home)
+        calls.append(who)
+        identity = runtime.account_id(f"{who}@example.invalid")
+        if not who or ctx.profile.identity not in (None, identity):
+            raise Fault("LOGIN_REQUIRED", 403)
+        return identity, None, None
+
+    async def catalog(ctx, secret):
+        ctx.authorize()
+        assert secret is None
+        return [Model(id="gemini-pro", billing="account", source="google")]
+
+    monkeypatch.setattr(google, "status", status)
+    monkeypatch.setattr(antigravity, "catalog", catalog)
+    monkeypatch.setattr(antigravity, "supports", lambda *_: True)
+    async with site(tmp_path, h, members=0, demo=True) as (driver, admin, visitor):
+        gateway = admin.app.state.gateway
+        service = gateway.connections
+        driver.inspect = antigravity.inspect
+        monkeypatch.setattr(driver, "rotate", antigravity.rotate, raising=False)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        await admin.request(
+            "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
+        )
+        await visitor.request("POST", refresh, status=403)
+        assert not calls
+        listing = await admin.request("POST", refresh)
+        assert listing["items"][0]["state"] == "ready"
+        assert "example.invalid" not in str(listing)
+        assert await admin.request("POST", refresh) == listing
+        assert calls == ["first", "first"]
+        store = vault(admin)
+        assert not store.list(h).connections
+        (item,) = service.native.project(store.list(h)).connections
+        assert item.host_login and not item.credential_ref and item.identity
+        assert not list(gateway.demo.options(h))
+        ctx = Operation(admin.id, h, driver.programs[h], item, item, False, lambda: None)
+        _, secret = await service.execution(store, ctx, uid())
+        assert secret is None and calls[-1] == "first" and len(calls) == 3
+        who = "second"
+        with pytest.raises(Fault, match="LOGIN_REQUIRED"):
+            await service.execution(store, ctx, uid())
+        updated = await admin.request("POST", refresh)
+        assert updated["items"][0]["id"] != item.connection_id
+        assert updated["items"][1]["state"] == "stale"
+        who = ""
+        logged_out = await admin.request("POST", refresh)
+        assert logged_out["items"][0]["state"] == "login_required"
+        assert not service.native.project(store.list(h)).connections
+        assert marker.read_bytes() == b"" and not (home / runtime.CLI_DIR).exists()
+
+
 async def test_native_google_subscription_is_bound_to_current_host_account(
     tmp_path, home, monkeypatch
 ):
@@ -857,6 +935,8 @@ def test_codex_default_windows_profile_restricts_group_and_members(home, monkeyp
 
 
 def test_google_unified_session_requires_complete_current_grant(home, monkeypatch):
+    import sys
+
     from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES, UNIFIED_SESSION
     from personal_connections.native_sources import scan
 
@@ -867,7 +947,14 @@ def test_google_unified_session_requires_complete_current_grant(home, monkeypatc
     grant = folder / GOOGLE_FILES[0]
     marker = home / UNIFIED_SESSION
     marker.touch(mode=0o600)
-    assert not scan(owner, "antigravity")[0]
+    candidates, _ = scan(owner, "antigravity")
+    if sys.platform == "win32":
+        (candidate,) = candidates.values()
+        item = candidate.connection(owner, "antigravity")
+        assert item.host_login and candidate.secret is None
+        assert item.needs_reauth and not item.enabled
+    else:
+        assert not candidates
     grant.touch(mode=0o600)
     grant.write_text(token())
     sources, failed = scan(owner, "antigravity")

@@ -10,7 +10,13 @@ from . import permission_flags
 
 
 def prepare(plan):
-    from antigravity_cli.runtime import CLI_DIR, GOOGLE_FILES, UNIFIED_SESSION
+    from antigravity_cli.runtime import (
+        CLI_DIR,
+        GOOGLE_FILES,
+        UNIFIED_SESSION,
+        host_login_home,
+    )
+    from db import require
 
     plan.steer_with_prompt = True
     plan.delivery = Commands()
@@ -18,6 +24,15 @@ def prepare(plan):
     plan.command += ["acp", *permission_flags(plan.program, plan.approval_mode)]
     if not plan.binding:
         plan.identity_files = [Path.home() / CLI_DIR / name for name in GOOGLE_FILES]
+        return
+    if home := host_login_home(plan.binding.item, plan.secret):
+        require(
+            not plan.delegated and plan.binding.item.identity, "PERMISSION_DENIED", 403
+        )
+        plan.env.pop("GEMINI_API_KEY", None)
+        plan.env.pop("GOOGLE_GEMINI_BASE_URL", None)
+        plan.env["USERPROFILE"] = home
+        plan.auth = "oauth-personal"
         return
     personal = getattr(plan, "chat", None)
     if personal:

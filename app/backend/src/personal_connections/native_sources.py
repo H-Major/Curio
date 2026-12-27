@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 import re
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ class Candidate:
     slot: str
     default: str | None = None
     helper: tuple[str, ...] = ()
+    host_login: bool = False
 
     def connection(self, owner, h, identity=None):
         p = self.profile
@@ -62,6 +64,7 @@ class Candidate:
                 "origin": origin,
                 "source_revision": digest(p.model_dump()),
                 "default_model": self.default,
+                "host_login": self.host_login,
             }
         )
         check_metadata(item, self.secret)
@@ -219,6 +222,23 @@ def google_subscription():
     home = Path.home()
     files = auth_files(home)
     if not files:
+        # The empty marker is a discovery hint only. Never copy it or read
+        # Credential Manager. The selected, verified program proves identity.
+        marker = home / UNIFIED_SESSION
+        if sys.platform == "win32" and marker.exists():
+            directory(marker.parent, private=False)
+            require(regular(marker).st_size == 0, "LOGIN_REQUIRED", 403)
+            yield Candidate(
+                Profile(
+                    alias="Google 订阅（本机 agy）",
+                    provider="google",
+                    kind="google",
+                    purpose="oauth",
+                ),
+                None,
+                "windows-agy",
+                host_login=True,
+            )
         return
     directory(home / CLI_DIR.parent, private=False)
     directory(home / CLI_DIR, private=False)

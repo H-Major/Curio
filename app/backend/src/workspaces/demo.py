@@ -23,6 +23,7 @@ from identity.policy import check_version
 from personal_connections import paging
 from personal_connections.contracts import ModelQuery
 from personal_credentials import VaultError
+from personal_credentials.models import NativeConnection
 from providers import FakeAgentProvider
 
 from .provider import bindings
@@ -126,6 +127,10 @@ def option_id(digest):
     return hashlib.sha256(("demo-option-v1:" + digest).encode()).hexdigest()
 
 
+def shareable(item):
+    return not (isinstance(item, NativeConnection) and item.host_login)
+
+
 class DemoAccess:
     def __init__(self, gateway):
         self.gateway = gateway
@@ -151,6 +156,7 @@ class DemoAccess:
         ctx.authorize()
         require(
             ticket.grant.role == "demo"
+            and shareable(ctx.connection)
             and ctx.owner == ticket.grant.user_id
             and frozen in ticket.targets
             and frozen.harness_id == ctx.harness_id
@@ -196,7 +202,9 @@ class DemoAccess:
         return state.model_copy(
             update={
                 "connections": [
-                    c for c in state.connections if c.connection_id in allowed
+                    c
+                    for c in state.connections
+                    if c.connection_id in allowed and shareable(c)
                 ]
             }
         )
@@ -243,7 +251,7 @@ class DemoAccess:
         rows = list(bindings(self.gateway, h, owner, manifest))
         counts = Counter(k for k, _ in rows)
         for k, b in rows:
-            if counts[k] != 1:
+            if counts[k] != 1 or not shareable(b.item):
                 continue
             item = b.item
             yield (

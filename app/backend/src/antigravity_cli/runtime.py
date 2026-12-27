@@ -35,6 +35,25 @@ GOOGLE_FILES = (
 UNIFIED_SESSION = CLI_DIR.parent / "antigravity-unified-session"
 
 
+def host_login_home(profile, secret):
+    """Only the Windows native source may ask agy for its own OS login."""
+    from personal_credentials.models import NativeConnection
+
+    if not isinstance(profile, NativeConnection) or not profile.host_login:
+        return None
+    require(
+        sys.platform == "win32"
+        and profile.kind == "google"
+        and profile.provider == "google"
+        and profile.purpose == "oauth"
+        and not profile.base_url
+        and secret is None,
+        AUTH,
+        403,
+    )
+    return str(Path.home())
+
+
 def environment():
     env = {"LANG": "C.UTF-8"}
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
