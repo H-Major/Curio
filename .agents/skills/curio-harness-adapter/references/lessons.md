@@ -2,6 +2,8 @@
 
 ## AC-50 个人工作台
 
+- Windows 同一程序连续启动时，若前一阶段正常，下一阶段报 `SANDBOX_CHECK_FAILED`，单独复现并核对[临时目录回收](../../../../app/backend/src/isolation/platforms/native/scratch.py)。只记录错误码和是否仍有目录。回收时 WinError 32 或 5、再次创建时 183 的组合见[实测](../../../../docs/docs-for-agents/开发日志/2026-12-27-23-Windows原生进程回收.md)。不要复用残留目录或放宽凭据权限。检查 `scratch.clean()` 时，先排除同一进程内其他用例的残留。只在长路径失败时核对最深的后代文件。子进程已退出仍卡在 `Server.wait_closed()` 时，区分 Windows Proactor 连接重置与真实在途任务，参见[会话回收](../../../../app/backend/src/isolation/platforms/native/session.py)。
+
 - 受管验收与个人工具验收的网络路径不同。模拟账号测试必须在进入调度前固定目标，原生 CLI 同时设置父、子临时 HOME。记录见[集成](../../../../docs/docs-for-agents/开发日志/2026-12-27-19-个人工作台集成.md)。
 - 体验指令由[系统字段适配](../../../../app/backend/src/harness_plugins/experience.py)追加，核验要观察实际模型请求。管理员问题、工具输出和用户引用相同文案均不能替代系统字段。
 - 原生回调端口由单个监听者管理。工作区命令从服务提供的路径取输入和成品。下文旧沙箱、独立命名空间和组件构建仅为历史诊断。

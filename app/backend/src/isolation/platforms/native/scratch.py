@@ -6,6 +6,7 @@ import secrets
 import shutil
 import stat
 import tempfile
+import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -41,13 +42,38 @@ def remove(root):
         # Windows read-only attributes can prevent deleting a staged copy.
         file = Path(name)
         info = file.lstat()
-        if is_link(file) or info.st_nlink != 1 or not stat.S_ISREG(info.st_mode):
+        if (
+            is_link(file)
+            or info.st_nlink != 1
+            or not stat.S_ISREG(info.st_mode)
+            or not info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY
+        ):
             raise error
         file.chmod(0o600)
         function(name)
 
-    with suppress(OSError):
-        shutil.rmtree(root, onexc=readonly)
+    with suppress(OSError, ValueError):
+        if os.name != "nt":
+            shutil.rmtree(root)
+            return
+        from windows_files import extended
+
+        # Even a short TEMP can contain a wheel tree deeper than MAX_PATH.
+        root = extended(root)
+        # Closing a Job can finish before the last CLI releases its DLLs or
+        # database. Never retry against a different directory at the same path.
+        original = root.lstat()
+        for delay in (0, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8):
+            if delay:
+                time.sleep(delay)
+            if is_link(root) or not os.path.samestat(original, root.lstat()):
+                return
+            try:
+                shutil.rmtree(root, onexc=readonly)
+                return
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 145):
+                    return
 
 
 def dead(pid):

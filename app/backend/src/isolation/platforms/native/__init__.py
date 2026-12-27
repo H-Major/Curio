@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import answer_files
-from db import finish_io, require
+from db import file_io, finish_io, require
 
 from .. import guest_target, public_web
 from ..catalog import BUILDS
@@ -162,7 +162,7 @@ async def compute(language, inputs, group, check):
                 group.discard(child)
                 await finish_io(asyncio.create_task(processes.reap(child)))
     finally:
-        scratch.remove(root)
+        await file_io(scratch.remove, root)
 
 
 class NativePlatform:
