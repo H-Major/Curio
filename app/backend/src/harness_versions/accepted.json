@@ -40,6 +40,27 @@
       }
     },
     {
+      "harness_id": "codex",
+      "machines": [
+        "linux",
+        "wsl2"
+      ],
+      "arch": "x86_64",
+      "layout": "npm_pair",
+      "driver_abi": 1,
+      "sandbox_abi": 2,
+      "components": {
+        "adapter": {
+          "min_version": "2.17.0",
+          "max_version": "2.17.0"
+        },
+        "cli": {
+          "min_version": "0.179.0",
+          "max_version": "0.179.0"
+        }
+      }
+    },
+    {
       "harness_id": "dsh",
       "machines": [
         "linux",
@@ -348,6 +369,36 @@
       ],
       "driver_abi": 1,
       "sandbox_abi": 1
+    },
+    {
+      "v": 1,
+      "harness_id": "codex",
+      "machine": "wsl2",
+      "arch": "x86_64",
+      "layout": "npm_pair",
+      "cli_version": "0.179.0",
+      "components": [
+        {
+          "role": "adapter",
+          "name": "adapter",
+          "version": "2.17.0",
+          "sha256": "812b89aafbf686423fce75a108e2d62b9d074f28f91141361ddc2b188e63e008"
+        },
+        {
+          "role": "cli",
+          "name": "cli",
+          "version": "0.179.0",
+          "sha256": "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316"
+        },
+        {
+          "role": "runtime",
+          "name": "node",
+          "version": "22.22.2",
+          "sha256": "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
+        }
+      ],
+      "driver_abi": 1,
+      "sandbox_abi": 2
     },
     {
       "v": 1,
