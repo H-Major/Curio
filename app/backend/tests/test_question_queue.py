@@ -470,3 +470,98 @@ def test_guidance_reader_only_gets_selected_files_for_this_run(ui, monkeypatch):
     ui.post("runs/" + rid + "/cancel", {"displayed_seq": 0}, 200)
     ui.wait("runs/" + rid)
     assert not allowed(selected)
+
+
+def test_guidance_records_answer_offset_breaks_paragraph_and_resets_on_regenerate(
+    ui, tmp_path
+):
+    import asyncio
+    import sqlite3
+    from contextlib import closing
+
+    from alembic import command
+    from alembic.config import Config
+
+    import owned_library
+    from db import ROOT
+    from db import uid as new_uid
+
+    b = ui.root()
+    url = f"branches/{b}/question-queue"
+    proceed = asyncio.Event()
+    prefix = "👋先分析目录结构。"
+    suffix = "好的，暂不修改数据库。"
+
+    async def phased_generate(
+        sid, model, effort, prompt, delta, usage, approve, *, images=None, activity=None
+    ):
+        from acp_proxy.steering import current, foreground
+
+        ui.agent.calls.append((sid, model, effort, prompt))
+        handle = current.get()
+
+        async def accept(operation, blocks):
+            ui.agent.steers.append((sid, blocks))
+            assert handle is not None
+            handle.mark_offset(break_next=True)
+            proceed.set()
+            return "observed"
+
+        async with foreground(accept, images=True):
+            delta(prefix)
+            if "先别改数据库" not in prompt:
+                await asyncio.wait_for(proceed.wait(), timeout=5)
+                delta(suffix)
+            usage(16, 100)
+
+    ui.agent.generate = phased_generate
+    a = ui.submit(b, "分析项目")
+    rid = a["run_id"]
+    wait_for(lambda: ui.get("runs/" + rid)["text"] == prefix)
+    q = add(ui, b, "先别改数据库", rid)
+    wait_for(lambda: ui.get(url)["items"][0]["can_steer"])
+    ui.post(
+        url + "/" + q["item_id"] + "/steer",
+        {"queue_revision": q["queue_revision"], "expected_run_id": rid},
+    )
+    assert ui.wait("runs/" + rid)["status"] == "completed"
+    version = ui.branch(b)["turns"][0]["answer_versions"][0]
+    assert version["raw_text"] == prefix + "\n\n" + suffix
+    assert version["guidance"][0]["answer_offset"] == len(prefix)
+
+    again = ui.regen(a)
+    assert ui.wait("runs/" + again["run_id"])["status"] == "completed"
+    regen_version = ui.branch(b)["turns"][0]["answer_versions"][-1]
+    assert regen_version["guidance"][0]["question"] == "先别改数据库"
+    assert regen_version["guidance"][0]["answer_offset"] == 0
+
+    # Verify staged upgrade from a 0017 personal library with existing run_guidance.
+    from account_data import sample_id, seed
+
+    owner = new_uid()
+    legacy = tmp_path / "legacy0017.sqlite3"
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes.update(path=legacy, owner_id=owner, staged=True)
+    command.upgrade(cfg, "0017")
+    seed(legacy)
+    rid0 = sample_id("run")
+    qid = new_uid()
+    with closing(sqlite3.connect(legacy)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        bid = db.execute("SELECT branch_id FROM runs WHERE id=?", (rid0,)).fetchone()[0]
+        db.execute(
+            """INSERT INTO queue_items(id,branch_id,position,state,question,choice_json,target_run_id,created_at,updated_at)
+               VALUES(?,?,1,'guided','old','{"harness_id":"fake","model":"m","effort":null,"response_verbosity":"balanced","approval":"auto","search":false,"development_id":null,"title_config":null,"branch_summary":null}',?,'t','t')""",
+            (qid, bid, rid0),
+        )
+        db.execute(
+            "INSERT INTO run_guidance(run_id,ordinal,item_id,delivery,accepted_at) VALUES(?,1,?,'observed','t')",
+            (rid0, qid),
+        )
+    upgraded = owned_library.prepare_library(legacy, owner)
+    assert upgraded["source_version"] == "0017"
+    assert upgraded["schema_version"] == "0018"
+    with closing(sqlite3.connect(legacy)) as db:
+        assert db.execute(
+            "SELECT answer_offset FROM run_guidance WHERE run_id=?", (rid0,)
+        ).fetchone() == (0,)

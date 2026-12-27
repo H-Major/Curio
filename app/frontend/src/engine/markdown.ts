@@ -29,6 +29,8 @@ export interface RenderMarkdownOptions {
   streaming?: boolean;
   /** 工作目录文件只允许外部链接，任务位置留给预览组件挂载复选框。 */
   filePreview?: boolean;
+  /** 按 Unicode 码点偏移在顶层 Markdown 块边界分段，用于回答内穿插引导消息。 */
+  splitOffsets?: readonly number[];
   maxCodeBlocks?: number;
   maxMathBlocks?: number;
   maxMermaidBlocks?: number;
@@ -45,6 +47,7 @@ export interface RenderMarkdownOptions {
 
 export interface RenderedMarkdownResult {
   html: string;
+  segments?: string[];
   hasAsyncBlocks: boolean;
   fallbackCount: number;
 }
@@ -993,6 +996,186 @@ function replaceBlockToken(html: string, token: string, replacement: string, isB
   return html.replace(token, () => replacement);
 }
 
+function cpOffsetToUtf16(str: string, cpOffset: number): number {
+  if (cpOffset <= 0) return 0;
+  let cp = 0;
+  let i = 0;
+  while (i < str.length && cp < cpOffset) {
+    const code = str.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      const next = str.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 2;
+        cp += 1;
+        continue;
+      }
+    }
+    i += 1;
+    cp += 1;
+  }
+  return i;
+}
+
+function resolveSplitPositions(source: string, splitOffsets: readonly number[]): number[] {
+  if (!source.trim()) return splitOffsets.map(() => 0);
+  const starts = [0];
+  for (const nl of source.matchAll(/\r\n?|\n/g)) {
+    starts.push(nl.index + nl[0].length);
+  }
+  const blockTokens: ReturnType<MarkdownIt['parse']> = [];
+  mdParser.block.parse(source.replace(/\r\n?/g, '\n'), mdParser, {}, blockTokens);
+
+  const rawBlocks: Array<{ start: number; end: number }> = [];
+  const fenceRanges: Array<{ start: number; end: number }> = [];
+  for (const token of blockTokens) {
+    if (token.level !== 0 || !token.map) continue;
+    const [startLine, endLine] = token.map;
+    const start = starts[startLine] ?? source.length;
+    const end = starts[endLine] ?? source.length;
+    if (end <= start) continue;
+    if (token.type === 'fence') fenceRanges.push({ start, end });
+    const prev = rawBlocks.at(-1);
+    if (prev && start < prev.end) {
+      prev.end = Math.max(prev.end, end);
+    } else {
+      rawBlocks.push({ start, end });
+    }
+  }
+
+  // Mask fenced code blocks before scanning multi-line $$...$$ display math so
+  // literal $$ inside code examples cannot merge unrelated blocks.
+  let mathScan = source;
+  if (fenceRanges.length) {
+    let masked = '';
+    let cursor = 0;
+    for (const range of fenceRanges) {
+      masked += source.slice(cursor, range.start) + ' '.repeat(range.end - range.start);
+      cursor = range.end;
+    }
+    mathScan = masked + source.slice(cursor);
+  }
+  const mathRanges: Array<{ start: number; end: number }> = [];
+  for (const match of mathScan.matchAll(/\$\$([\s\S]+?)\$\$/g)) {
+    mathRanges.push({ start: match.index, end: match.index + match[0].length });
+  }
+  const blocks: Array<{ start: number; end: number }> = [];
+  for (const block of rawBlocks) {
+    const merged = { ...block };
+    for (const math of mathRanges) {
+      if (math.start < merged.end && math.end > merged.start) {
+        merged.start = Math.min(merged.start, math.start);
+        merged.end = Math.max(merged.end, math.end);
+      }
+    }
+    const prev = blocks.at(-1);
+    if (prev && merged.start < prev.end) {
+      prev.end = Math.max(prev.end, merged.end);
+    } else {
+      blocks.push(merged);
+    }
+  }
+
+  const positions: number[] = [];
+  let floor = 0;
+  for (const offset of splitOffsets) {
+    const utf16 = cpOffsetToUtf16(source, Math.max(0, offset));
+    let pos = 0;
+    for (const block of blocks) {
+      if (block.start < utf16) {
+        pos = block.end;
+      } else {
+        break;
+      }
+    }
+    pos = Math.max(floor, pos);
+    floor = pos;
+    positions.push(pos);
+  }
+  return positions;
+}
+
+function prepareSplitMarkdown(source: string, splitOffsets?: readonly number[]) {
+  if (!splitOffsets?.length) {
+    return {
+      source,
+      splitHtml: undefined as ((html: string) => { html: string; segments: string[] }) | undefined,
+    };
+  }
+  const positions = resolveSplitPositions(source, splitOffsets);
+  const uniqueCuts = Array.from(
+    new Set(positions.filter((pos) => pos > 0 && pos < source.length)),
+  ).sort((a, b) => a - b);
+
+  if (!uniqueCuts.length) {
+    return {
+      source,
+      splitHtml: (html: string) => {
+        const segments = new Array<string>(positions.length + 1).fill('');
+        const firstTrailing = positions.findIndex((pos) => pos >= source.length);
+        const bodySlot = firstTrailing === -1 ? positions.length : firstTrailing;
+        segments[bodySlot] = html;
+        return { html, segments };
+      },
+    };
+  }
+
+  let marker = 'CURIOGUIDANCESPLIT';
+  while (source.includes(marker)) marker += 'X';
+  const tokens = uniqueCuts.map((_, idx) => `${marker}${idx}END`);
+  let combined = '';
+  let cursor = 0;
+  for (let i = 0; i < uniqueCuts.length; i += 1) {
+    const cut = uniqueCuts[i];
+    combined += source.slice(cursor, cut) + `\n\n${tokens[i]}\n\n`;
+    cursor = cut;
+  }
+  combined += source.slice(cursor);
+
+  return {
+    source: combined,
+    splitHtml: (rendered: string) => {
+      const pieces: string[] = [];
+      let rest = rendered;
+      for (const token of tokens) {
+        const wrapped = `<p>${token}</p>`;
+        const wrappedIdx = rest.indexOf(wrapped);
+        if (wrappedIdx >= 0) {
+          pieces.push(rest.slice(0, wrappedIdx));
+          rest = rest.slice(wrappedIdx + wrapped.length);
+        } else {
+          const rawIdx = rest.indexOf(token);
+          if (rawIdx >= 0) {
+            pieces.push(rest.slice(0, rawIdx));
+            rest = rest.slice(rawIdx + token.length);
+          } else {
+            pieces.push(rest);
+            rest = '';
+          }
+        }
+      }
+      pieces.push(rest);
+
+      const segments = new Array<string>(positions.length + 1).fill('');
+      const cutIndexByPos = new Map(uniqueCuts.map((pos, idx) => [pos, idx]));
+      let nextPiece = 0;
+      for (let i = 0; i < positions.length; i += 1) {
+        const pos = positions[i];
+        if (pos <= 0) continue;
+        const targetPiece =
+          pos >= source.length ? pieces.length - 1 : (cutIndexByPos.get(pos) ?? -1);
+        if (targetPiece >= nextPiece) {
+          segments[i] = pieces.slice(nextPiece, targetPiece + 1).join('');
+          nextPiece = targetPiece + 1;
+        }
+      }
+      if (nextPiece < pieces.length) {
+        segments[positions.length] = pieces.slice(nextPiece).join('');
+      }
+      return { html: pieces.join(''), segments };
+    },
+  };
+}
+
 function renderBase(source: string, streaming: boolean, filePreview = false) {
   const tasks = filePreview ? indexMarkdownTasks(mdParser, source) : undefined;
   const { preprocessed, blocks } = extractSpecialBlocks(tasks?.text ?? source, streaming);
@@ -1018,7 +1201,8 @@ export function renderMarkdownSync(
   const maxMath = options.maxMathBlocks ?? DEFAULT_MAX_MATH_BLOCKS;
   const maxMermaid = options.maxMermaidBlocks ?? DEFAULT_MAX_MERMAID_BLOCKS;
 
-  const base = renderBase(rawMarkdown, streaming, options.filePreview);
+  const split = prepareSplitMarkdown(rawMarkdown, options.splitOffsets);
+  const base = renderBase(split.source, streaming, options.filePreview);
   let html = base.html;
 
   let codeCount = 0;
@@ -1082,8 +1266,11 @@ export function renderMarkdownSync(
     }
   }
 
+  const sanitized = sanitizeRenderedHtml(html);
+  const finalized = split.splitHtml?.(sanitized);
   return {
-    html: sanitizeRenderedHtml(html),
+    html: finalized ? finalized.html : sanitized,
+    ...(finalized ? { segments: finalized.segments } : {}),
     hasAsyncBlocks,
     fallbackCount,
   };
@@ -1103,7 +1290,8 @@ export async function renderMarkdownAsync(
   const maxMath = options.maxMathBlocks ?? DEFAULT_MAX_MATH_BLOCKS;
   const maxMermaid = options.maxMermaidBlocks ?? DEFAULT_MAX_MERMAID_BLOCKS;
 
-  const base = renderBase(rawMarkdown, streaming, options.filePreview);
+  const split = prepareSplitMarkdown(rawMarkdown, options.splitOffsets);
+  const base = renderBase(split.source, streaming, options.filePreview);
   let html = base.html;
 
   let codeCount = 0;
@@ -1194,8 +1382,11 @@ export async function renderMarkdownAsync(
     }
   }
 
+  const sanitized = sanitizeRenderedHtml(html);
+  const finalized = split.splitHtml?.(sanitized);
   return {
-    html: sanitizeRenderedHtml(html),
+    html: finalized ? finalized.html : sanitized,
+    ...(finalized ? { segments: finalized.segments } : {}),
     hasAsyncBlocks: false,
     fallbackCount,
   };

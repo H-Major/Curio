@@ -233,6 +233,11 @@ class Scheduler:
             or not self.live(r["id"])
         ):
             return
+        if r.pop("_guidance_break", False) and text and r["partial_text"]:
+            trailing = len(r["partial_text"]) - len(r["partial_text"].rstrip("\n"))
+            leading = len(text) - len(text.lstrip("\n"))
+            if trailing + leading < 2:
+                text = "\n" * (2 - trailing - leading) + text
         self.charge(r, text)
         if text:
             clock.progress()

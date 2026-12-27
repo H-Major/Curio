@@ -99,7 +99,7 @@ def prepare(d, window, b, item, rid):
     return text, added, materials, image_ids, size, cost
 
 
-def settle(d, b, item, request, rid, outcome):
+def settle(d, b, item, request, rid, outcome, answer_offset=0):
     if not d.value(
         "SELECT 1 FROM queue_items WHERE id=? AND state='steering' AND branch_id=? AND target_run_id=?",
         item,
@@ -110,12 +110,17 @@ def settle(d, b, item, request, rid, outcome):
     if outcome in ("accepted", "observed"):
         d.update("queue_items", item, state="guided", updated_at=now())
         ordinal = d.value("SELECT count(*)+1 FROM run_guidance WHERE run_id=?", rid)
+        prev = d.value(
+            "SELECT coalesce(max(answer_offset),0) FROM run_guidance WHERE run_id=?",
+            rid,
+        )
         d.insert(
             "run_guidance",
             run_id=rid,
             ordinal=ordinal,
             item_id=item,
             delivery=outcome,
+            answer_offset=max(prev, max(0, int(answer_offset))),
             accepted_at=now(),
         )
         storage.outcome(d, item, "guided", rid)
@@ -140,6 +145,7 @@ def settle(d, b, item, request, rid, outcome):
 async def deliver(queue, b, item, request, rid, window):
     jobs = queue.jobs
     outcome = "not_sent"
+    answer_offset = 0
     stack = ExitStack()
     window.sent = False
     try:
@@ -190,11 +196,20 @@ async def deliver(queue, b, item, request, rid, window):
             and jobs.runs[rid]["status"] == "running",
             "RUN_CHANGED",
         )
+        row = jobs.runs.get(rid)
+        fallback_offset = len(row["partial_text"]) if row else 0
         response = await window.client.call(
             METHOD, sessionId=window.client.session, operationId=request, prompt=blocks
         )
         outcome = response["outcome"]
         if outcome in ("observed", "accepted"):
+            current = jobs.runs.get(rid)
+            if window.offset is not None:
+                answer_offset = window.offset
+            elif not window.parallel and current is not None:
+                answer_offset = len(current["partial_text"])
+            else:
+                answer_offset = fallback_offset
             stack.pop_all()
             window.received = True
             window.budget -= cost
@@ -214,7 +229,9 @@ async def deliver(queue, b, item, request, rid, window):
             if outcome == "not_sent" and window.sent:
                 window.rejected[item] = "not_sent"
             stack.close()
-            notes = await jobs.db.call(settle, b, item, request, rid, outcome)
+            notes = await jobs.db.call(
+                settle, b, item, request, rid, outcome, answer_offset
+            )
             row = jobs.runs.get(rid)
             if outcome in ("accepted", "observed") and notes:
                 queue.forget(item)

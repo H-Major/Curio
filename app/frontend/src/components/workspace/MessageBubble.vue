@@ -116,11 +116,26 @@ const answerMenu = ref<{ branchId: string; versionId: string; rect: ViewportRect
 const answerFlashing = ref(false);
 const contentEl = ref<HTMLElement | null>(null);
 const renderedHtml = ref('');
+const renderedSegments = ref<string[]>([]);
 const degradedJumpAnchor = ref<SelectionAnchorRecord | null>(null);
 const activeFlashAnchorId = ref<string | null>(null);
 const questionFlashing = ref(false);
 const flashingGuidance = ref<string>();
 const guidance = computed(() => shownRun.value?.guidance ?? props.version?.guidance ?? []);
+const hasAnswerText = computed(() => effectiveRawText.value.trim().length > 0);
+const leadingGuidance = computed(() =>
+  hasAnswerText.value
+    ? guidance.value.filter((note) => (note.answer_offset ?? 0) <= 0)
+    : guidance.value,
+);
+const inlineGuidance = computed(() =>
+  hasAnswerText.value
+    ? guidance.value.filter((note) => (note.answer_offset ?? 0) > 0)
+    : [],
+);
+const inlineGuidanceKey = computed(() =>
+  inlineGuidance.value.map((note) => `${note.item_id}:${note.answer_offset ?? 0}`).join(','),
+);
 let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
 let questionFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -234,7 +249,7 @@ function openAnswerMenu(event: MouseEvent | KeyboardEvent) {
   if (
     target instanceof Element &&
     target.closest(
-      'a, button, input, textarea, select, [contenteditable], [role="button"]:not([data-anchor-ids])',
+      'a, button, input, textarea, select, [contenteditable], [data-guidance-slot], [role="button"]:not([data-anchor-ids])',
     )
   )
     return;
@@ -395,6 +410,9 @@ function triggerRender(immediate = false) {
       theme: settingsStore.resolvedTheme,
       markdownTheme: settingsStore.localPrefs.markdownTheme,
       streaming: isStreamingRun.value,
+      splitOffsets: inlineGuidance.value.length
+        ? inlineGuidance.value.map((note) => note.answer_offset ?? 0)
+        : undefined,
     },
     run
       ? {
@@ -436,6 +454,7 @@ onMounted(() => {
     onRendered: (result, position) => {
       const batch = ++commit;
       renderedHtml.value = result.html;
+      renderedSegments.value = result.segments ?? [];
       if (position)
         void nextTick(() => {
           const run = shownRun.value;
@@ -517,9 +536,10 @@ watch(
     () => shownRun.value && runStore.stopping[shownRun.value.run_id],
     () => settingsStore.resolvedTheme,
     () => settingsStore.localPrefs.markdownTheme,
+    inlineGuidanceKey,
   ],
   (values, prior) => {
-    triggerRender(values[4] !== prior[4]);
+    triggerRender(values[4] !== prior[4] || values[8] !== prior[8]);
   },
 );
 
@@ -728,10 +748,17 @@ function handleSelectionCheck() {
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
 
   const range = sel.getRangeAt(0);
-  // 忽略不在当前回答容器内的选区
+  // 忽略不在当前回答容器内的选区，或完全落在引导气泡内的普通复制选区
   if (
     !contentEl.value.contains(range.startContainer) &&
     !contentEl.value.contains(range.endContainer)
+  ) {
+    return;
+  }
+  const elementOf = (node: Node) => (node.nodeType === 1 ? (node as Element) : node.parentElement);
+  if (
+    elementOf(range.startContainer)?.closest('[data-guidance-slot]') &&
+    elementOf(range.endContainer)?.closest('[data-guidance-slot]')
   ) {
     return;
   }
@@ -787,7 +814,7 @@ function handleSelectionCheck() {
     </div>
 
     <FollowupBubble
-      v-for="note in guidance"
+      v-for="note in leadingGuidance"
       :key="note.item_id"
       :flashing="flashingGuidance === note.item_id"
       class="mt-2"
@@ -891,6 +918,7 @@ function handleSelectionCheck() {
 
       <!-- 正文渲染区域 -->
       <div
+        v-if="inlineGuidance.length === 0"
         ref="contentEl"
         class="curio-prose"
         :class="canBranchFromAnswer ? 'select-text' : ''"
@@ -899,6 +927,37 @@ function handleSelectionCheck() {
         @keyup="handleSelectionCheck"
         v-html="renderedHtml"
       />
+      <div
+        v-else
+        ref="contentEl"
+        :class="canBranchFromAnswer ? 'select-text' : ''"
+        @click="handleContentClick"
+        @mouseup.left="handleSelectionCheck"
+        @keyup="handleSelectionCheck"
+      >
+        <template v-for="(note, idx) in inlineGuidance" :key="note.item_id">
+          <div
+            v-if="(renderedSegments[idx] ?? (idx === 0 ? renderedHtml : '')).trim()"
+            class="curio-prose"
+            v-html="renderedSegments[idx] ?? (idx === 0 ? renderedHtml : '')"
+          />
+          <div data-non-selectable="true" data-guidance-slot class="my-4 first:mt-0 last:mb-0">
+            <FollowupBubble
+              :flashing="flashingGuidance === note.item_id"
+              :item="note"
+              :branch-id="branchId"
+              :run-id="shownRun?.run_id ?? version?.run_id"
+              :compact="compact"
+              :historical="isHistoricalMode"
+            />
+          </div>
+        </template>
+        <div
+          v-if="(renderedSegments[inlineGuidance.length] ?? '').trim()"
+          class="curio-prose"
+          v-html="renderedSegments[inlineGuidance.length]"
+        />
+      </div>
 
       <template v-if="version && !isStreamingRun && effectiveStatus === 'completed'">
         <div v-if="version.answer_files?.length" class="mt-3 grid max-w-md gap-2">

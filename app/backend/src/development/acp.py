@@ -555,6 +555,7 @@ class Conversation:
             if inbox:
                 return await window.dsh(notify, self.sid, op, blocks)
             if parallel:
+                window.mark_offset(break_next=True)
                 response = await self.call(
                     "session/prompt", sessionId=self.sid, prompt=blocks
                 )

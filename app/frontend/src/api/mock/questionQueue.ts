@@ -1,3 +1,4 @@
+import { codePointLength } from '@/engine/textModel';
 import { generateUuid } from '@/lib/utils';
 import type { CurioApiClient } from '@/api/http';
 import type {
@@ -19,12 +20,16 @@ export type Queues = Record<string, Queue>;
 
 export class MockQuestionQueue {
   private receipts = new Map<string, { hash: string; receipt: QueueReceipt }>();
+  private pendingBreaks = new Set<string>();
   constructor(
     private state: () => MockDbState,
     private api: () => CurioApiClient,
     private emit: (event: WsServerEvent) => void,
     private save: () => void,
   ) {}
+  consumeBreak(runId: string): boolean {
+    return this.pendingBreaks.delete(runId);
+  }
   private get(id: string): Queue {
     const all = (this.state().queues ??= {});
     return (all[id] ??= { revision: 0, after: null, paused: null, items: [] });
@@ -145,11 +150,15 @@ export class MockQuestionQueue {
           !this.snapshot(id).items.find((x) => x.item_id === cmd.item)?.can_steer
         )
           failure('GUIDANCE_UNAVAILABLE');
+        const prev = run.guidance?.at(-1)?.answer_offset ?? 0;
+        const answer_offset = Math.max(prev, codePointLength(run.text));
+        if (run.text.trim()) this.pendingBreaks.add(run.run_id);
         const guidance = {
           item_id: item.item_id,
           question: item.question,
           ordinal: (run.guidance?.length ?? 0) + 1,
           delivery: 'observed' as const,
+          answer_offset,
           created_at: new Date().toISOString(),
           question_files: item.question_files,
         };
@@ -189,6 +198,7 @@ export class MockQuestionQueue {
     return result;
   }
   finished(run: RunSnapshot) {
+    this.pendingBreaks.delete(run.run_id);
     if (!this.get(run.branch_id).items.some((x) => x.state === 'waiting')) return;
     const q = this.get(run.branch_id);
     q.after = run.run_id;

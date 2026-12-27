@@ -117,7 +117,7 @@ def validate(store: SystemStore):
         )
     versions = {"0013"} if schema == "s0002" else {"0014"}
     if schema in ("s0005", "s0006", "s0007"):
-        versions.update({"0015", "0016", owned_library.VERSION})
+        versions.update({"0015", "0016", "0017", owned_library.VERSION})
     if schema == "s0007":
         versions.add("0013")  # restored legacy library awaiting first startup
         check(

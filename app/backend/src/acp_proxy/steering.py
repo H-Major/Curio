@@ -46,6 +46,15 @@ class Window:
         self.parallel = False
         self.received = False
         self.error = None
+        self.offset: int | None = None
+
+    def mark_offset(self, *, break_next: bool = False):
+        row = self.jobs.runs.get(self.run)
+        if not row:
+            return
+        self.offset = len(row["partial_text"])
+        if break_next and row["partial_text"].strip():
+            row["_guidance_break"] = True
 
     async def exchange(self, packet):
         params = packet["params"]
@@ -69,6 +78,7 @@ class Window:
                 raise Unsupported
             self.used.add(op)
             self.pending = params["prompt"]
+            self.offset = None
             self.observed.clear()
             self.sent = True
             try:
@@ -98,6 +108,7 @@ class Window:
     def consume(self):
         require(self.pending is not None, "PERMISSION_DENIED", 403)
         self.pending = None
+        self.mark_offset(break_next=True)
         self.observed.set()
 
     def status(self):
@@ -126,6 +137,7 @@ class Window:
         if reply.get("outcome") != "injected":
             return "uncertain"
         if not self.managed:
+            self.mark_offset(break_next=False)
             return "accepted"
         return await self.wait_observed()
 
@@ -161,6 +173,8 @@ class Window:
             outcome = await result
             if outcome == "observed" and self.managed:
                 return await self.wait_observed()
+            if outcome == "observed":
+                self.mark_offset(break_next=True)
             return outcome
         finally:
             self.claim = None
@@ -220,6 +234,8 @@ def sdk_window(connection, sid, *, parallel=False):
         if parallel:
             from harness_plugins.protocol import finish_reason
 
+            if not handle.managed:
+                handle.mark_offset(break_next=True)
             response = await call(
                 "session/prompt", {"sessionId": sid, "prompt": blocks}
             )

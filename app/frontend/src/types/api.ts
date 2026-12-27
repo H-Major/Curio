@@ -452,6 +452,7 @@ export interface Guidance {
   question: string;
   question_files: Pick<QuestionFiles, 'attachments' | 'focus_attachment_ids'>;
   delivery: 'accepted' | 'observed';
+  answer_offset?: number;
   created_at: string;
 }
 

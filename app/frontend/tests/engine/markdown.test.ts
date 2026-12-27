@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ThrottledRenderController,
+  buildSelectableTextModel,
   extractPlainTextFromMarkdown,
   renderMarkdownAsync,
   renderMarkdownSync,
@@ -276,5 +277,54 @@ describe('markdown rendering engine & single-block fallback', () => {
       { USE_PROFILES: { svg: true } },
     );
     expect(bareMermaidSvg).toContain('<style>#curio-mermaid-9{fill:#ccc;}</style>');
+  });
+
+  it('按 Unicode 码点偏移在顶层 Markdown 块边界分段，不破坏代码块与公式且保持正文选区偏移一致', async () => {
+    const first = '👋先分析目录结构。\n\n```ts\nconst x = 1;\n```';
+    const second = '好的，暂不修改数据库。\n\n$$\na = 1\n\nb = 2\n$$\n\n继续整理测试。';
+    const full = `${first}\n\n${second}`;
+    const firstCpLen = Array.from(first).length;
+
+    // 1. 落在代码块内部偏移时顺延到该块结束后切分，不撕裂代码块
+    const midCodeOffset = Array.from('👋先分析目录结构。\n\n```ts\nconst').length;
+    const syncSplit = renderMarkdownSync(full, { splitOffsets: [midCodeOffset] });
+    expect(syncSplit.segments).toHaveLength(2);
+    expect(syncSplit.segments?.[0]).toContain('👋先分析目录结构。');
+    expect(syncSplit.segments?.[0]).toContain('const x = 1;');
+    expect(syncSplit.segments?.[1]).toContain('好的，暂不修改数据库。');
+    expect(syncSplit.segments?.[1]).toContain('继续整理测试。');
+
+    // 2. 落在多行 $$ 公式中间时顺延到公式结束后切分，同时验证异步高亮与选区偏移完全一致
+    const midMathOffset = Array.from(`${first}\n\n好的，暂不修改数据库。\n\n$$\na = 1`).length;
+    const asyncSplit = await renderMarkdownAsync(full, {
+      splitOffsets: [firstCpLen, midMathOffset],
+      codeHighlighter: async (code) =>
+        `<div class="curio-code-block"><pre><code>${code}</code></pre></div>`,
+    });
+    expect(asyncSplit.segments).toHaveLength(3);
+    expect(asyncSplit.segments?.[0]).toContain('const x = 1;');
+    expect(asyncSplit.segments?.[1]).toContain('curio-math-block');
+    expect(asyncSplit.segments?.[2]).toContain('继续整理测试。');
+
+    const plainRoot = document.createElement('div');
+    plainRoot.innerHTML = asyncSplit.html;
+    const segmentedRoot = document.createElement('div');
+    for (const seg of asyncSplit.segments ?? []) {
+      const wrap = document.createElement('div');
+      wrap.className = 'curio-prose';
+      wrap.innerHTML = seg;
+      segmentedRoot.appendChild(wrap);
+      const bubble = document.createElement('div');
+      bubble.setAttribute('data-non-selectable', 'true');
+      bubble.textContent = '引导：先别改数据库';
+      segmentedRoot.appendChild(bubble);
+    }
+    expect(buildSelectableTextModel(segmentedRoot).normalizedText).toBe(
+      buildSelectableTextModel(plainRoot).normalizedText,
+    );
+
+    // 3. 尚未产生后续回复时（偏移位于末尾），引导位于已有回复之后
+    const trailing = renderMarkdownSync(first, { splitOffsets: [firstCpLen] });
+    expect(trailing.segments).toEqual([trailing.html, '']);
   });
 });

@@ -10,6 +10,7 @@ import { setTransportForTest } from '@/api/transport';
 import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
 import ModelPages from '@/components/workspace/ModelPages.vue';
 import Composer from '@/components/workspace/Composer.vue';
+import MessageBubble from '@/components/workspace/MessageBubble.vue';
 import QuestionQueue from '@/components/workspace/QuestionQueue.vue';
 import {
   useBranchStore,
@@ -730,4 +731,62 @@ it('AC-48 回执丢失只核实一次，撤回和取回不会覆盖另写的草�
   await flushPromises();
   expect(input.element.value).toBe('B');
   expect(queue.find('[data-question-queue]').exists()).toBe(false);
+});
+
+it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回复继续显示在其下方', async () => {
+  vi.useFakeTimers();
+  const composer = open();
+  const input = composer.get('textarea');
+  await input.setValue('分析这个项目');
+  await composer.get(send).trigger('click');
+  await flushPromises();
+  const active = useRunStore().getActiveRunForBranch(branchId)!;
+  // 等首段回复内容出现后再发起引导
+  await vi.advanceTimersByTimeAsync(250);
+  await flushPromises();
+  expect(useRunStore().runsById[active.run_id].text.trim().length).toBeGreaterThan(0);
+
+  await input.setValue('先别改数据库');
+  await composer.get(send).trigger('click');
+  await flushPromises();
+  const list = mount(QuestionQueue, { props: { branchId } });
+  await list.get('[aria-label="引导第 1 个排队问题"]').trigger('click');
+  await flushPromises();
+
+  const guidedRun = useRunStore().runsById[active.run_id];
+  const note = guidedRun.guidance?.[0];
+  expect(note?.question).toBe('先别改数据库');
+  expect(note?.answer_offset).toBeGreaterThan(0);
+
+  const turn = useBranchStore().branchesById[branchId].turns.at(-1)!;
+  const bubble = mount(MessageBubble, {
+    props: {
+      branchId,
+      questionMessageId: turn.question_message_id,
+      questionText: turn.question_text,
+      questionCreatedAt: turn.question_created_at,
+      version: null,
+      activeRun: guidedRun,
+      isLastTurn: true,
+    },
+  });
+  await flushPromises();
+
+  // 引导刚接收时位于当前回复内容之后，而不是紧贴原问题气泡
+  const answerEl = bubble.get('[data-testid="answer-bubble"]').element;
+  const slot = answerEl.querySelector('[data-guidance-slot]');
+  expect(slot).not.toBeNull();
+  const beforeProse = answerEl.querySelector('.curio-prose');
+  expect(beforeProse).not.toBeNull();
+  expect(beforeProse!.compareDocumentPosition(slot!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  // 后续流式回复继续出现在引导气泡之后
+  await vi.advanceTimersByTimeAsync(500);
+  await flushPromises();
+  await bubble.setProps({ activeRun: { ...useRunStore().runsById[active.run_id] } });
+  await flushPromises();
+  const proses = answerEl.querySelectorAll('.curio-prose');
+  expect(proses.length).toBeGreaterThanOrEqual(2);
+  expect(slot!.compareDocumentPosition(proses[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(proses[1].textContent?.trim().length).toBeGreaterThan(0);
 });

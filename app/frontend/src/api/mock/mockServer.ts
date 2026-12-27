@@ -1031,8 +1031,15 @@ export class MockCurioServer {
 
     // 推送下一段流式 delta
     if (sim.chunkIndex < sim.chunks.length) {
-      const delta = sim.chunks[sim.chunkIndex];
+      let delta = sim.chunks[sim.chunkIndex];
       sim.chunkIndex += 1;
+      if (this.followups.consumeBreak(run.run_id) && delta && run.text) {
+        const trailing = run.text.length - run.text.replace(/\n+$/, '').length;
+        const leading = delta.length - delta.replace(/^\n+/, '').length;
+        if (trailing + leading < 2) {
+          delta = '\n'.repeat(2 - trailing - leading) + delta;
+        }
+      }
       run.seq += 1;
       run.text += delta;
       run.updated_at = nowIso();

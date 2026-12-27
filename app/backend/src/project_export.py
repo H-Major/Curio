@@ -58,7 +58,15 @@ def versions(d, bid):
             v = dict(row)
             if parts := notes.get(v.pop("run_id")):
                 v["guidance"] = [
-                    {k: x[k] for k in ("ordinal", "question", "question_files")}
+                    {
+                        k: x[k]
+                        for k in (
+                            "ordinal",
+                            "question",
+                            "question_files",
+                            "answer_offset",
+                        )
+                    }
                     for x in parts
                 ]
             if v["search_enabled"] is not None:

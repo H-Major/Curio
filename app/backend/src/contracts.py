@@ -463,6 +463,7 @@ class Guidance(Contract):
     question: str
     question_files: ItemFiles
     delivery: Literal["accepted", "observed"]
+    answer_offset: int = Field(default=0, ge=0)
     created_at: str
 
 

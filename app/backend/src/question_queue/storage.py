@@ -325,7 +325,8 @@ def guidance(d, runs):
 
 def inherit(d, source, run):
     d.execute(
-        """INSERT INTO run_guidance SELECT ?,ordinal,item_id,delivery,accepted_at
+        """INSERT INTO run_guidance(run_id,ordinal,item_id,delivery,answer_offset,accepted_at)
+                 SELECT ?,ordinal,item_id,delivery,0,accepted_at
                  FROM run_guidance WHERE run_id=?""",
         run,
         source,
