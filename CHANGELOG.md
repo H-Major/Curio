@@ -6,6 +6,14 @@
 
 ## [未发布]
 
+## [0.4.0] - 2026-12-27
+
+本次仅更新开发版本标识与文档。普通用户访问、体验授权、沙箱和平台支持范围沿用 v0.3.14，无需迁移数据。
+
+### 新增
+
+- 补充[个人 AI 工作台需求](docs/产品设计/个人AI工作台PRD.md)、[原生执行与旧实例迁移设计](docs/系统设计/专题设计/个人AI工作台.md)和[验收方案](docs/技术验证/个人AI工作台验证方案.md)，列明已确定的方向及待确认的使用细节。
+
 ## [0.3.14] - 2026-12-27
 
 Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)中，Codex、OpenCode 和 DeepSeek Harness 通过了指定文件问答、重启和分叉。Antigravity 文件交付与 Codex 独立授权续签仍未通过。这些结果来自合并前的分项验收。
@@ -540,7 +548,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...main
+[0.4.0]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...dev-v0.4.0-personal-ai-workbench
 [0.3.14]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...dev-v0.3.14-windows-native-and-proxy
 [0.3.13]: https://github.com/H-Major/Curio/compare/dev-v0.3.12-question-queue-and-harness-setup...dev-v0.3.13-file-preview
 [0.3.12]: https://github.com/H-Major/Curio/compare/dev-v0.3.11-unread-and-execution-details...dev-v0.3.12-question-queue-and-harness-setup

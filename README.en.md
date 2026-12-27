@@ -1,10 +1,10 @@
 <div align="center">
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
-  <p><strong>An open-source, self-hosted AI workspace.</strong></p>
+  <p><strong>An open-source, self-hosted personal AI workspace.</strong></p>
   <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.3.14" src="https://img.shields.io/badge/version-0.3.14-green.svg" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
@@ -27,6 +27,8 @@
     <a href="#documentation">Documentation</a>
   </p>
 </div>
+
+> **v0.4.0 development** · The [personal workspace design](docs/产品设计/个人AI工作台PRD.md) is available in Chinese. Account access, sandbox requirements and supported hosts still follow v0.3.14. The setup instructions below still apply.
 
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
