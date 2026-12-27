@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
-import { ChevronLeft, CodeXml, Eye, RefreshCw, Save } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import { ChevronLeft, RefreshCw, Save } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
+import MarkdownViewToggle from '@/components/ui/MarkdownViewToggle.vue';
+import { isMarkdownFile, MarkdownFilePreview } from '@/components/ui/markdownFile';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import type { MarkdownThemeId } from '@/lib/markdownTheme';
 
-const MarkdownFilePreview = defineAsyncComponent({
-  loader: () => import('./MarkdownFilePreview.vue'),
-  loadingComponent: ContentSkeleton,
-  delay: 180,
-});
 const props = defineProps<{
   path: string;
   dirty: boolean;
@@ -23,14 +19,13 @@ const props = defineProps<{
 }>();
 const draft = defineModel<string>({ required: true });
 const emit = defineEmits<{ back: []; reload: []; save: [] }>();
-const markdown = /\.(?:md|markdown)$/i.test(props.path);
+const markdown = isMarkdownFile(props.path);
 const preview = ref(markdown);
 const sourceOpened = ref(!markdown);
 function toggleView() {
   sourceOpened.value = true;
   preview.value = !preview.value;
 }
-const toggleLabel = computed(() => (preview.value ? '查看源码' : '查看 Markdown 预览'));
 const reloadLabel = computed(() => (props.demo ? '还原示例内容' : '重新读取'));
 const iconSize = props.demo ? 15 : 19;
 const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
@@ -60,22 +55,7 @@ const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
       <span class="min-w-0 flex-1 truncate font-mono text-xs" :title="path">
         {{ dirty ? '● ' : '' }}{{ path }}
       </span>
-      <Button
-        v-if="markdown"
-        variant="ghost"
-        size="iconSm"
-        :class="iconClass"
-        :title="toggleLabel"
-        :aria-label="toggleLabel"
-        @click="toggleView"
-      >
-        <component
-          :is="preview ? CodeXml : Eye"
-          :size="iconSize"
-          :stroke-width="1.75"
-          aria-hidden="true"
-        />
-      </Button>
+      <MarkdownViewToggle v-if="markdown" :preview="preview" :compact="demo" @click="toggleView" />
       <Button
         v-if="!demo || dirty"
         variant="ghost"

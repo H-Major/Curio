@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import {
   AlertCircle,
   Check,
@@ -35,16 +35,9 @@ const emit = defineEmits<{
   'open-terminal': [];
 }>();
 
-const expanded = ref(props.step.status === 'failed');
+const expanded = ref(false);
 const copiedCmd = ref(false);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
-
-watch(
-  () => props.step.status,
-  (status, prev) => {
-    if (status === 'failed' && prev !== 'failed') expanded.value = true;
-  },
-);
 
 const hasDetail = computed(
   () =>
