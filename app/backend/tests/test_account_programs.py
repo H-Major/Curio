@@ -822,9 +822,12 @@ def test_codex_pair_selective_fallback(site, tmp_path, monkeypatch, reason, atte
 def test_exact_digest_and_platform_qualification(tmp_path, monkeypatch):
     from dataclasses import replace
 
-    from account_programs import Program, approved
+    from account_programs import Program, approved, qualification, repository
     from account_programs.qualification import LINUX_X64, SIGNED_X64, known_version
 
+    # An independent new report may already qualify these same binaries.
+    # Exercise only the historical table and its execution ABI here.
+    monkeypatch.setattr(repository, "bundled", dict)
     assert known_version("opencode", "f" * 64) is None
     for h, (version, artifact, runtime, adapter_version, adapter) in [
         *LINUX_X64.items(),
@@ -843,7 +846,6 @@ def test_exact_digest_and_platform_qualification(tmp_path, monkeypatch):
             acp_version=adapter_version,
             adapter_digest=adapter,
         )
-        from account_programs import qualification
         assert not approved(p, "wsl2") and not approved(p, "linux")
         with monkeypatch.context() as old:
             old.setattr(qualification, "SANDBOX_ABI", 1)

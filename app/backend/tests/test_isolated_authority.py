@@ -74,7 +74,8 @@ def test_only_exact_program_combinations_on_qualified_platforms(name, tmp_path, 
         adapter_digest=adapter,
         script=tmp_path / "lib" / "bin.js" if name == "dsh" else None,
     )
-    # The published fixture was qualified under the previous execution ABI.
+    # Test only historical pins. The same CLI may gain new independent evidence.
+    monkeypatch.setattr("account_programs.repository.bundled", dict)
     assert not approved(entry, "wsl2")
     monkeypatch.setattr(qualification, "SANDBOX_ABI", 1)
     assert approved(entry, "wsl2")
