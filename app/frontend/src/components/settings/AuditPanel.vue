@@ -44,6 +44,7 @@ const labels: Record<string, string> = {
   'network.close': '关闭公网访问',
   'domains.prepare': '开始修改公网域名',
   'domains.update': '更新公网域名',
+  'tunnel.port.update': '更新隧道端口',
   'endpoint.approve': '允许自定义服务地址',
   'endpoint.revoke': '取消允许自定义服务地址',
   'sandbox.auto': '开启沙箱',

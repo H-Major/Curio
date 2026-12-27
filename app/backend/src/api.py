@@ -34,6 +34,7 @@ def build(
     dist: Path | None = None,
     frontend: FrontendProvider | None = None,
     tunnel_configured: bool = False,
+    tunnel_port: int | None = None,
     clock: Callable[[], float] = time.time,
     request_shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
@@ -49,6 +50,7 @@ def build(
         cfg,
         clock,
         tunnel_configured,
+        tunnel_port=tunnel_port,
         shutdown_enabled=request_shutdown is not None and app_paths.packaged(),
     )
     shutdown_pending = False

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -7,8 +7,13 @@ import SettingRow from './SettingRow.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import { useAuthStore } from '@/stores/auth';
-import type { Network } from '@/types/auth';
-import { isPublicDomain, localHttpOnly, maxPublicDomains } from '@/lib/publicDomains';
+import type { Network, TunnelPortStatus } from '@/types/auth';
+import {
+  defaultTunnelPort,
+  isPublicDomain,
+  localHttpOnly,
+  maxPublicDomains,
+} from '@/lib/publicDomains';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import { workspacePath } from '@/router';
@@ -17,9 +22,40 @@ const admin = useAuthStore().client.admin;
 const localOnly = localHttpOnly();
 const network = ref<Network>();
 const domains = ref<string[]>([]);
+const tunnel = ref<TunnelPortStatus>();
 const editing = ref('');
 const draft = ref('');
 const invalid = ref('');
+const portDraft = ref(String(defaultTunnelPort));
+const portInvalid = ref('');
+const accessDescription = computed(() => {
+  if (network.value?.public_access_enabled) return '已开放 · 仅允许下面列出的域名访问';
+  if (!tunnel.value?.tunnel_active && tunnel.value?.restart_required) {
+    return '已关闭 · 隧道端口已保存，请重启服务后再开启';
+  }
+  if (!tunnel.value?.tunnel_active) return '已关闭 · 请先在下方配置隧道端口并重启服务';
+  if (!domains.value.length) return '已关闭 · 请先在下方添加域名';
+  return '已关闭 · 隧道与域名已就绪，可开启公网访问';
+});
+const tunnelDescription = computed(() => {
+  const current = tunnel.value;
+  if (!current) return '';
+  if (current.env_override) {
+    const label = current.port === null ? '已关闭' : String(current.port);
+    return `当前由环境变量 CURIO_TUNNEL_PORT 控制（${label}）。如需在此修改，请取消该变量并重启服务。`;
+  }
+  if (current.restart_required) {
+    const saved = current.saved_port === null ? '关闭' : String(current.saved_port);
+    const active = current.active_port === null ? '未开启' : String(current.active_port);
+    return `待重启生效 · 已保存为 ${saved}，当前监听 ${active}。`;
+  }
+  if (current.tunnel_active) {
+    const active = current.active_port ?? current.port;
+    const target = active === null ? '专用隧道上游' : `127.0.0.1:${active}`;
+    return `已监听 ${target} · 请确认穿透工具转发到此地址。`;
+  }
+  return `尚未开启 · 默认建议 ${defaultTunnelPort}，保存后需重启服务生效。`;
+});
 const workspaceUrl = (name: string) => 'https://' + name + workspacePath;
 async function copyAddress(name: string) {
   const copied = await copyToClipboard(workspaceUrl(name)).catch(() => false);
@@ -28,10 +64,16 @@ async function copyAddress(name: string) {
 }
 const actions = useAccountActions(async () => {
   if (localOnly) return;
-  const [state, names] = await Promise.all([admin.network(), admin.domains()]);
+  const [state, names, portState] = await Promise.all([
+    admin.network(),
+    admin.domains(),
+    admin.tunnelPort(),
+  ]);
   network.value = state;
   domains.value = names.domains;
-  editing.value = draft.value = invalid.value = '';
+  tunnel.value = portState;
+  portDraft.value = String(portState.saved_port ?? portState.port ?? defaultTunnelPort);
+  editing.value = draft.value = invalid.value = portInvalid.value = '';
 });
 function access(enabled: boolean) {
   const current = network.value;
@@ -87,6 +129,36 @@ function remove(name: string) {
     submit: () => admin.domains({ previous, domains: previous.filter((item) => item !== name) }),
   });
 }
+function savePort() {
+  const current = tunnel.value;
+  if (!current || current.env_override) return;
+  const raw = portDraft.value.trim();
+  const parsed = /^\d{1,5}$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    portInvalid.value = '请填写 1 至 65535 之间的整数端口。';
+  } else if (parsed === current.local_port) {
+    portInvalid.value = `隧道端口不能与当前本机访问端口（${current.local_port}）相同。`;
+  } else {
+    void actions.ask({
+      title: '保存隧道端口',
+      target: `127.0.0.1:${parsed}`,
+      description: '保存后需重启服务生效，并确保内网穿透转发到此地址。',
+      submit: () => admin.tunnelPort({ previous: current.saved_port, port: parsed }),
+    });
+    return;
+  }
+  document.getElementById('tunnel-port-draft')?.focus();
+}
+function disablePort() {
+  const current = tunnel.value;
+  if (!current || current.env_override || current.saved_port === null) return;
+  void actions.ask({
+    title: '关闭隧道端口',
+    target: `127.0.0.1:${current.saved_port}`,
+    description: '将立即关闭公网访问并下线公网设备，重启服务后释放该监听端口。',
+    submit: () => admin.tunnelPort({ previous: current.saved_port, port: null }),
+  });
+}
 </script>
 <template>
   <SettingRow
@@ -100,19 +172,14 @@ function remove(name: string) {
     <template #intro
       >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 Curio（需提前配好支持 WebSocket 且保留原始域名的穿透隧道）。</template
     >
-    <SettingRow
-      v-if="network"
-      label="开放公网访问"
-      :description="
-        network.public_access_enabled
-          ? '已开放 · 仅允许下面列出的域名访问'
-          : '已关闭 · 请先在下方添加域名并配好隧道入口'
-      "
-    >
+    <SettingRow v-if="network" label="开放公网访问" :description="accessDescription">
       <Switch
         aria-label="开放公网访问"
         :model-value="network.public_access_enabled"
-        :disabled="actions.busy || (!domains.length && !network.public_access_enabled)"
+        :disabled="
+          actions.busy ||
+          (!network.public_access_enabled && (!domains.length || !tunnel?.tunnel_active))
+        "
         @update:model-value="access"
       />
     </SettingRow>
@@ -175,5 +242,47 @@ function remove(name: string) {
         </div>
       </li>
     </ul>
+    <template v-if="tunnel">
+      <h3 class="font-semibold">隧道上游端口</h3>
+      <p class="meta">{{ tunnelDescription }}</p>
+      <form class="space-y-2" @submit.prevent="savePort">
+        <label for="tunnel-port-draft">本地回环端口（仅绑定 127.0.0.1）</label>
+        <div class="flex flex-wrap gap-2">
+          <Input
+            id="tunnel-port-draft"
+            v-model="portDraft"
+            class="min-w-0 flex-1 basis-36"
+            inputmode="numeric"
+            autocomplete="off"
+            :spellcheck="false"
+            :placeholder="String(defaultTunnelPort)"
+            :disabled="actions.busy || tunnel.env_override"
+            :aria-invalid="!!portInvalid"
+            aria-describedby="tunnel-port-error"
+            @input="portInvalid = ''"
+          />
+          <Button
+            type="submit"
+            :disabled="
+              actions.busy ||
+              tunnel.env_override ||
+              !portDraft.trim() ||
+              (tunnel.saved_port !== null && portDraft.trim() === String(tunnel.saved_port))
+            "
+            >{{ tunnel.saved_port === null ? '保存并启用' : '保存端口' }}</Button
+          >
+          <Button
+            v-if="tunnel.saved_port !== null && !tunnel.env_override"
+            variant="destructiveOutline"
+            :disabled="actions.busy"
+            @click="disablePort"
+            >关闭隧道</Button
+          >
+        </div>
+        <p id="tunnel-port-error" role="alert" class="text-xs text-[var(--status-danger)]">
+          {{ portInvalid }}
+        </p>
+      </form>
+    </template>
   </AccountActions>
 </template>

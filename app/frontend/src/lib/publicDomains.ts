@@ -1,4 +1,5 @@
 export const maxPublicDomains = 32;
+export const defaultTunnelPort = 8001;
 
 // The standalone Mock simulates remote settings without exposing a real listener.
 export function localHttpOnly() {

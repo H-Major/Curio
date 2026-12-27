@@ -12,6 +12,8 @@ import type {
   Page,
   Permission,
   Policy,
+  TunnelPortStatus,
+  TunnelPortUpdate,
 } from '@/types/auth';
 import type { PublicDomainUpdate } from './http';
 
@@ -177,6 +179,14 @@ export class ManagementClient {
       'host.manage',
       '/settings/public-domains',
       update && { method: 'PUT', body: { previous: update.previous, domains: update.domains } },
+    );
+  }
+
+  tunnelPort(update?: TunnelPortUpdate) {
+    return this.request<TunnelPortStatus>(
+      'host.manage',
+      '/settings/tunnel-port',
+      update && { method: 'PUT', body: { previous: update.previous, port: update.port } },
     );
   }
 

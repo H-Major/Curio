@@ -102,7 +102,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 - [页面与资源](src/frontend.py)使用已校验的内存快照。探活通过后、报告就绪前仅回收本次创建的临时构建目录，遇占用时保留到退出再尝试。直接加载的持久 `dist` 不参与回收。
 - 就绪后按[打开方式](../desktop/README.md)分派客户端。浏览器默认入口为 `http://localhost:8000/`，开启 HTTPS 后为 `https://localhost:8000/`，桌面窗口打开同站 `/app`。窗口启动失败时回退浏览器，服务继续运行。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
 - 前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
-- [本机和专用入口](src/listeners.py)均只绑定 IPv4 回环。无论协议如何，都不要直接对外映射本机端口。两种运行模式默认关闭专用入口。只有 `CURIO_HTTPS=on`、显式 `CURIO_DATA` 和有效 `CURIO_TUNNEL_PORT` 一起设置才预留专用端口，冲突即停。远程访问还需登记精确域名并开启公网访问。
+- [本机和专用入口](src/listeners.py)均只绑定 IPv4 回环。无论协议如何，都不要直接对外映射本机端口。两种运行模式默认关闭专用入口。在 `CURIO_HTTPS=on` 时，可通过「设置 → 公网访问」保存本机 `tunnel-port.json`（默认建议 8001，保存后重启生效），或同时显式设置 `CURIO_DATA` 和有效 `CURIO_TUNNEL_PORT`（环境变量优先，设为 `off` 可覆盖关闭）。端口冲突即停。远程访问还需登记精确域名并开启公网访问。
 
 ### 开发联调
 
@@ -121,7 +121,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 2. 受保护的同机隧道或局域网 HTTPS 反向代理指向 `http://127.0.0.1:8001`。浏览器侧域名提供 HTTPS 和 WSS，保留原始 Host、Origin、Cookie 和 WebSocket 子协议。业务 `/api/v1/ws` 与构建通知 `/__dev/hmr` 都需要升级。保留服务端缓存头与 ETag，不要强制缓存 API 或 HTML。继续使用外部认证。不要映射 8000、8100、5173 或内部 Vite 端口。
    - 仅局域网使用时，在内网 DNS 将独立域名指向代理的局域网地址。代理仅在局域网接口接收 HTTPS，使用客户端信任的域名证书并限制来源网段。将原始 Host 和 Origin 保留到专用回环上游。该入口按远程权限处理，仍需下一步的域名登记和开关。本机自动证书不覆盖该域名。
 3. 在本机开发站用管理员账号进入「设置 → 公网访问」，核对精确域名并开启公网访问。手机打开原 HTTPS 域名。登录后直接进入工作区并接收构建通知，仍无本机管理权限。同域已有会话会重新校验。
-4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，停止开发服务，取消导出 `CURIO_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关。端口配置本身不会改动开关和名单。
+4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，可在「设置 → 公网访问」点击「关闭隧道」或停止开发服务、取消导出 `CURIO_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关或关闭隧道。环境变量 `CURIO_TUNNEL_PORT` 优先于设置页保存的 `tunnel-port.json`；设置页保存后须重启服务生效。
 
 ```bash
 export CURIO_DATA="$HOME/.curio-local/instance"

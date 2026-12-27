@@ -61,6 +61,7 @@ export class MockIdentityServer {
   private sessions = new Map<string, Session>();
   private events: AuditRecord[] = [];
   private domains: string[] = [];
+  private tunnelPort: number | null = null;
   private endpoints: Endpoint[] = [];
   private isPublic = false;
   private policy: Policy = {
@@ -477,8 +478,33 @@ export class MockIdentityServer {
     const policy = this.policy;
     if (group === 'demo') return mockAdminDemo(route, method, headers, body, policy);
     if (group === 'audit') return page(url, this.events);
-    if (group === 'network' || group === 'endpoints' || group === 'public-domains') {
+    if (
+      group === 'network' ||
+      group === 'endpoints' ||
+      group === 'public-domains' ||
+      group === 'tunnel-port'
+    ) {
       if (entry !== 'local') return denied();
+      if (group === 'tunnel-port') {
+        if (method === 'PUT') {
+          if (body.previous !== this.tunnelPort) return denied('TUNNEL_PORT_CHANGED', 409);
+          const next = body.port;
+          if (next !== null && (typeof next !== 'number' || !Number.isInteger(next) || next < 1 || next > 65535))
+            return denied('VALIDATION_ERROR', 422);
+          if (next === 8000) return denied('TUNNEL_PORT_CONFLICT', 409);
+          this.tunnelPort = next;
+          if (next === null) this.setPublic(false);
+        }
+        return ok({
+          port: this.tunnelPort,
+          saved_port: this.tunnelPort,
+          active_port: null,
+          tunnel_active: true,
+          env_override: false,
+          local_port: 8000,
+          restart_required: this.tunnelPort !== null,
+        });
+      }
       if (group === 'public-domains') {
         if (method === 'PUT') {
           if (JSON.stringify(this.domains) !== JSON.stringify(body.previous))

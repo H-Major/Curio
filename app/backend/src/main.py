@@ -354,8 +354,8 @@ def run_service(
         with contextlib.ExitStack() as stack:
             tunnel = None
             if port := tunnel_port(settings):
-                if mode == "development" and port == settings.port:
-                    raise LaunchError("开发站端口和专用隧道端口不能相同。")
+                if port == settings.port:
+                    raise LaunchError("本机端口和专用隧道端口不能相同。")
                 tunnel = stack.enter_context(bind(port))
                 session.tunnel_port = tunnel.getsockname()[1]
             strict = mode == "development" or os.getenv("CURIO_STRICT_PORT") == "1"
@@ -394,6 +394,7 @@ def run_service(
                 settings=settings,
                 dist=dist,
                 tunnel_configured=tunnel is not None,
+                tunnel_port=session.tunnel_port,
                 request_shutdown=session.request_shutdown if app_paths.packaged() else None,
             )
             if managed:

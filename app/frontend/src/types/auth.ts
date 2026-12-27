@@ -92,6 +92,21 @@ export interface Network {
   public_access_enabled: boolean;
 }
 
+export interface TunnelPortStatus {
+  port: number | null;
+  saved_port: number | null;
+  active_port: number | null;
+  tunnel_active: boolean;
+  env_override: boolean;
+  local_port: number;
+  restart_required: boolean;
+}
+
+export interface TunnelPortUpdate {
+  previous: number | null;
+  port: number | null;
+}
+
 export type NativeMode = { enabled: boolean; revision: number };
 export type NativeListing = {
   program_changed: boolean;

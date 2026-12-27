@@ -23,6 +23,12 @@ from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
 from personal_credentials import Vault, VaultError
 from public_domains import PublicDomains, UpdatePublicDomains
+from tunnel_config import (
+    TunnelPort,
+    TunnelPortStatus,
+    UpdateTunnelPort,
+    env_tunnel_port,
+)
 
 from . import contracts as dto
 from .admin import Match
@@ -123,6 +129,27 @@ def network(auth: Identity):
         "revision": row["revision"],
         "public_access_enabled": bool(auth.tunnel and row["public_access_enabled"]),
     }
+
+
+def tunnel_status(auth: Identity) -> TunnelPortStatus:
+    saved_port = TunnelPort.load(auth.tunnel_port_path).port
+    overridden, env_port = env_tunnel_port()
+    desired = env_port if overridden else saved_port
+    if not auth.cfg.https:
+        restart_required = False
+    elif auth.tunnel and auth.active_tunnel_port is None:
+        restart_required = desired is not None
+    else:
+        restart_required = desired != auth.active_tunnel_port
+    return TunnelPortStatus(
+        port=desired,
+        saved_port=saved_port,
+        active_port=auth.active_tunnel_port,
+        tunnel_active=auth.tunnel,
+        env_override=overridden,
+        local_port=auth.cfg.port,
+        restart_required=restart_required,
+    )
 
 
 def endpoints(auth: Identity):
@@ -554,6 +581,41 @@ def register(router: APIRouter, auth: Identity) -> None:
             finally:
                 auth.pending_hosts.difference_update(removed)
         return updated
+
+    @router.get("/settings/tunnel-port", response_model=TunnelPortStatus)
+    async def read_tunnel_port():
+        return tunnel_status(auth)
+
+    @router.put("/settings/tunnel-port", response_model=TunnelPortStatus)
+    async def update_tunnel_port(req: Request, body: UpdateTunnelPort):
+        updated = TunnelPort(port=body.port)
+        closing = updated.port is None
+        async with auth.change_gate:
+            require(auth.cfg.https, "STATE_CONFLICT")
+            overridden, _ = env_tunnel_port()
+            require(not overridden, "TUNNEL_PORT_ENV_OVERRIDE")
+            current = TunnelPort.load(auth.tunnel_port_path).port
+            require(body.previous == current, "TUNNEL_PORT_CHANGED")
+            require(updated.port != auth.cfg.port, "TUNNEL_PORT_CONFLICT")
+            async with auth.write(req.scope) as (db, now):
+                if closing:
+                    db.execute(
+                        "UPDATE system_policy SET public_access_enabled=0,revision=revision+1 WHERE id=1"
+                    )
+                    db.execute(
+                        "UPDATE web_sessions SET revoked_at=?,revoke_reason='network' WHERE entry='public' AND revoked_at IS NULL",
+                        (now,),
+                    )
+                audit(db, req.scope, now, "tunnel.port.update")
+                updated.save(auth.tunnel_port_path)
+            if closing:
+                auth.public_generation = {h: token() for h in auth.domains}
+                auth.on_revoke(
+                    Revocation(
+                        "network", sites=frozenset("https://" + h for h in auth.domains)
+                    )
+                )
+        return tunnel_status(auth)
 
     @router.get("/admin/endpoints", response_model=dto.ManagedEndpoints)
     async def read_endpoints():

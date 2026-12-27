@@ -636,3 +636,58 @@ def test_endpoint_canonicalization_revocation_and_preconditions(admin, monkeypat
         "fc00::1",
     ):
         assert not public_address(address)
+
+
+def test_tunnel_port_setting_validation_env_and_disable(tmp_path, monkeypatch):
+    password = secrets.token_urlsafe()
+    path = "/settings/tunnel-port"
+    domains = "/settings/public-domains"
+    network = "/admin/network"
+    monkeypatch.delenv("CURIO_TUNNEL_PORT", raising=False)
+    with browser(application(tmp_path, tunnel_port=8001)) as client:
+        owner = initialize(client, password)
+        status = ok(call(client, owner, "GET", path))
+        assert status["saved_port"] is None and status["active_port"] == 8001
+        assert status["tunnel_active"] and not status["env_override"]
+        assert status["local_port"] == 8000 and status["restart_required"] is True
+        matched = ok(call(client, owner, "PUT", path, {"previous": None, "port": 8001}))
+        assert matched["restart_required"] is False
+        denied(
+            call(client, owner, "PUT", path, {"previous": 8001, "port": 8000}),
+            409,
+            "TUNNEL_PORT_CONFLICT",
+        )
+        denied(
+            call(client, owner, "PUT", path, {"previous": 8001, "port": 0}),
+            422,
+            "VALIDATION_ERROR",
+        )
+        denied(
+            call(client, owner, "PUT", path, {"previous": 8001, "port": True}),
+            422,
+            "VALIDATION_ERROR",
+        )
+        saved = ok(call(client, owner, "PUT", path, {"previous": 8001, "port": 8002}))
+        assert saved["saved_port"] == 8002 and saved["port"] == 8002
+        assert saved["restart_required"] is True
+        denied(
+            call(client, owner, "PUT", path, {"previous": None, "port": 8003}),
+            409,
+            "TUNNEL_PORT_CHANGED",
+        )
+        ok(call(client, owner, "PUT", domains, {"previous": [], "domains": ["chat.example.org"]}))
+        rev = ok(call(client, owner, "GET", network))["revision"]
+        ok(call(client, owner, "PATCH", network, {"public_access_enabled": True}, version=rev))
+        closed = ok(call(client, owner, "PUT", path, {"previous": 8002, "port": None}))
+        assert closed["saved_port"] is None and closed["restart_required"] is True
+        assert not ok(call(client, owner, "GET", network))["public_access_enabled"]
+
+        monkeypatch.setenv("CURIO_TUNNEL_PORT", "8001")
+        env_state = ok(call(client, owner, "GET", path))
+        assert env_state["env_override"] and env_state["port"] == 8001
+        assert env_state["restart_required"] is False
+        denied(
+            call(client, owner, "PUT", path, {"previous": None, "port": 8002}),
+            409,
+            "TUNNEL_PORT_ENV_OVERRIDE",
+        )

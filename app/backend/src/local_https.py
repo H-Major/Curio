@@ -30,6 +30,7 @@ from listeners import (
 )
 from local_trust import trust
 from private_files import is_link, write_private
+from tunnel_config import TUNNEL_PORT_FILE, TunnelPort, env_tunnel_port
 
 RENEW_BEFORE = timedelta(days=30)
 _INVALID = "本机 HTTPS 文件不完整或权限异常。请检查个人 HTTPS 目录，或手动配置证书。"
@@ -72,12 +73,10 @@ def _home() -> None:
 def tunnel_port(settings: Settings) -> int | None:
     if not settings.https:
         return None
-    raw = os.getenv("CURIO_TUNNEL_PORT")
-    if not raw or raw == "off":
-        return None
-    if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
-        raise LaunchError("CURIO_TUNNEL_PORT 须为 1 至 65535 的端口号或 off。")
-    return int(raw)
+    overridden, value = env_tunnel_port()
+    if overridden:
+        return value
+    return TunnelPort.load(settings.data / TUNNEL_PORT_FILE).port
 
 
 def launch_settings(mode: str = "production") -> Settings:
@@ -94,7 +93,7 @@ def launch_settings(mode: str = "production") -> Settings:
             raise LaunchError("CURIO_HTTPS 须为 on 或 off。") from None
         raise
     if "CURIO_DATA" not in os.environ:
-        if tunnel_port(settings) is not None:
+        if settings.https and env_tunnel_port()[1] is not None:
             raise LaunchError(
                 "配置隧道时须显式指定 CURIO_DATA，不能使用默认实例。"
             )

@@ -363,6 +363,21 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   await click('取消允许');
   await confirm('取消允许');
   expect((await admin.admin.endpoints()).items).toHaveLength(0);
+  await click('公网访问');
+  await vi.waitFor(() => expect(page().find('#tunnel-port-draft').exists()).toBe(true));
+  const portInput = page().get('#tunnel-port-draft');
+  expect((portInput.element as HTMLInputElement).value).toBe('8001');
+  await portInput.setValue('8000');
+  await page().findAll('form')[1]!.trigger('submit');
+  expect(page().text()).toContain('不能与当前本机访问端口');
+  await portInput.setValue('8001');
+  await page().findAll('form')[1]!.trigger('submit');
+  await confirm('保存隧道端口');
+  await vi.waitFor(() => expect(page().text()).toContain('待重启生效'));
+  expect((await admin.admin.tunnelPort()).saved_port).toBe(8001);
+  await click('关闭隧道');
+  await confirm('关闭隧道端口');
+  await vi.waitFor(async () => expect((await admin.admin.tunnelPort()).saved_port).toBe(null));
 });
 it('管理员跨端撤销和改密均无需原密码，保留注销警告', async () => {
   const { auth, admin, send, advance } = await fixture();

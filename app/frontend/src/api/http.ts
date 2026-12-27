@@ -274,7 +274,8 @@ export class RealHttpClient implements CurioApiClient {
         const path = config.url!;
         const personal =
           (/^\/(?:connection|security)\//.test(path) && !path.endsWith('/models/query')) ||
-          path === '/settings/public-domains';
+          path === '/settings/public-domains' ||
+          path === '/settings/tunnel-port';
         const send = axios.getAdapter('fetch');
         return this.run(
           method,

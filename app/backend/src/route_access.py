@@ -155,11 +155,17 @@ declare(
     "POST /backups",
     "POST /backups/{id}/restore",
 )
-declare(WORKSPACE, Permission(Audience.HOST), "GET /settings/public-domains")
+declare(
+    WORKSPACE,
+    Permission(Audience.HOST),
+    "GET /settings/public-domains",
+    "GET /settings/tunnel-port",
+)
 declare(
     WORKSPACE,
     Permission(Audience.HOST),
     "PUT /settings/public-domains",
+    "PUT /settings/tunnel-port",
 )
 
 

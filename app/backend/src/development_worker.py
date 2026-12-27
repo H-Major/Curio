@@ -213,6 +213,7 @@ def run():
             settings=cfg,
             frontend=frontend,
             tunnel_configured=tunnel is not None,
+            tunnel_port=tunnel.getsockname()[1] if tunnel is not None else None,
         )
         control = Control(app, notify)
         app.add_middleware(TrackRequests, control=control)

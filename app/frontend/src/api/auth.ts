@@ -218,7 +218,11 @@ export class IdentityClient {
       !view.permissions.includes(permission) ||
       ((permission === 'host.manage' || permission === 'host.shutdown') &&
         view.entry !== 'local') ||
-      !(path === '/settings/public-domains' || /^\/(?:admin|connection)\//.test(path))
+      !(
+        path === '/settings/public-domains' ||
+        path === '/settings/tunnel-port' ||
+        /^\/(?:admin|connection)\//.test(path)
+      )
     )
       throw error('PERMISSION_DENIED', 403);
     const { method, body, revision, status, library } = options;

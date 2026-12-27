@@ -18,6 +18,7 @@ from db import Fault, Settings, require, uid
 from entry import Site
 from public_domains import PublicDomains
 from route_access import Audience, Permission
+from tunnel_config import TUNNEL_PORT_FILE
 
 from .common import Principal, Revocation, audit, policy, stamp
 from .security import Limiter, Passwords, digest, token
@@ -44,6 +45,7 @@ _CONTROL = {
     ("PATCH", "/api/v1/admin/network"),
     ("PATCH", "/api/v1/admin/harnesses/{harness_id}"),
     ("PUT", "/api/v1/settings/public-domains"),
+    ("PUT", "/api/v1/settings/tunnel-port"),
 }
 
 
@@ -127,15 +129,23 @@ type PrepareEnable = Callable[[str], Awaitable[Callable[[], bool]]]
 
 class Identity:
     def __init__(
-        self, cfg: Settings, clock: Callable[[], float], tunnel: bool, *, shutdown_enabled=False
+        self,
+        cfg: Settings,
+        clock: Callable[[], float],
+        tunnel: bool,
+        *,
+        tunnel_port: int | None = None,
+        shutdown_enabled=False,
     ):
         self.cfg = cfg
         self.shutdown_enabled = shutdown_enabled
         self.store = SystemStore(cfg.data)
         self.clock = clock
         self.tunnel = cfg.https and tunnel
+        self.active_tunnel_port = tunnel_port if self.tunnel else None
         self.cookies = SessionCookies(cfg.https)
         self.domains_path = cfg.data / "public-domains.json"
+        self.tunnel_port_path = cfg.data / TUNNEL_PORT_FILE
         self.domains: frozenset[str] = frozenset()
         self.pending_hosts: set[str] = set()
         self.failures: dict[tuple[str, str | None, str], float] = {}

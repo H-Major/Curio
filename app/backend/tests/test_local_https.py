@@ -71,6 +71,28 @@ def test_no_implicit_tunnel_in_either_mode(tmp_path):
     assert local_https.tunnel_port(local_https.launch_settings()) is None
 
 
+def test_saved_tunnel_port_precedence_and_corrupt_fallback(tmp_path, monkeypatch):
+    settings = local_https.launch_settings("development")
+    path = settings.data / "tunnel-port.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"port": 8001}')
+    assert local_https.tunnel_port(settings) == 8001
+    # Saved file port works on default instance without requiring CURIO_DATA env.
+    monkeypatch.delenv("CURIO_DATA", raising=False)
+    assert local_https.tunnel_port(local_https.launch_settings("development")) == 8001
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", "8002")
+    monkeypatch.setenv("CURIO_DATA", str(settings.data))
+    assert local_https.tunnel_port(settings) == 8002
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", "off")
+    assert local_https.tunnel_port(settings) is None
+    monkeypatch.delenv("CURIO_TUNNEL_PORT")
+    path.write_text('{"port": "bad"}')
+    assert local_https.tunnel_port(settings) is None
+    monkeypatch.delenv("CURIO_HTTPS")
+    path.write_text('{"port": 8001}')
+    assert local_https.tunnel_port(local_https.launch_settings("development")) is None
+
+
 @pytest.mark.parametrize("mode", ["production", "development"])
 def test_default_http_ignores_tls_and_remote_settings(tmp_path, monkeypatch, mode):
     monkeypatch.delenv("CURIO_HTTPS")
