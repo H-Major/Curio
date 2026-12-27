@@ -11,7 +11,7 @@ app/frontend/
 
 ## 开发与交接
 
-- 按[仓库选测规则](../../AGENTS.md#按改动验证)验证。单一组件可用 `pnpm test tests/components/组件.test.ts`，交互联动再补对应 Store 或契约。纯状态逻辑直接测 Store，避免为其挂载整个工作区。测试须能独立运行。
+- 按[仓库选测规则](../../AGENTS.md#按改动验证)先推断，能确定的部分免测。仍需验证单一组件时可用 `pnpm test tests/components/组件.test.ts`，交互联动再补对应 Store 或契约。纯状态逻辑直接测 Store，避免为其挂载整个工作区。测试须能独立运行。
 
 从[根规范](../../AGENTS.md)和[任务导航](../../docs/AGENTS.md)进入，按任务选读。界面交互查 [UI 设计规范](../../docs/系统设计/UI设计规范.md)，状态归属查[前端架构](../../docs/系统设计/前端架构设计.md)。HTTP/WS 变更同步核对类型、Mock 与真实请求。 接口字段以[接口设计](../../docs/系统设计/接口设计.md)为准。
 

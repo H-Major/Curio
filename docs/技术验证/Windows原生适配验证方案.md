@@ -149,7 +149,7 @@ WIN-02 除检查健康状态，还须用干净浏览器打开开发站点并观�
 
 [Windows 预检工作流](../../.github/workflows/windows-preflight.yml)只跑托管 Windows Server 可复现的路径、文件权限、回收、来源和工具授权检查，不能代替 Windows 11 原生专项。
 
-- 按[选测规则](../../CONTRIBUTING.md#验证与检查)先用 `uv run scripts/check.py --plan` 附本阶段文件。启动、程序、隔离按 `launcher`、`harness`、`isolation` 对应专项。触及权限、凭据、存储、恢复时执行受影响的完整专项。大重构及发布前执行 `uv run scripts/check.py --full`，不重复跑已覆盖且环境未变的项目。
+- 按[选测规则](../../CONTRIBUTING.md#验证与检查)先推断。能确认的部分免测，不重复已有证据。只对未确定的关键差异选择 `launcher`、`harness`、`isolation` 等相关检查。正式放行所需的实机记录按下文分项核对。
 - 优先扩展[启动器](../../app/backend/tests/test_run_modes.py)、[证书](../../app/backend/tests/test_local_https.py)、[平台契约](../../app/backend/tests/test_isolation_platform.py)、[程序管理](../../app/backend/tests/test_account_programs.py)、[自动接入](../../app/backend/tests/test_automatic.py)、[回答文件](../../app/backend/tests/test_answer_files.py)和[开发项目](../../app/backend/tests/test_development.py)。现有 Linux 专属用例须拆出公共断言并补 Windows 原生夹具。导入失败、未收集或平台跳过都不计通过。
 - 每个系统分别登记自动化、原生进程、浏览器、实际公网与真实上游覆盖。共用逻辑改动在 Linux 和 WSL2 对照旧证据及相关行为。复查 [XP-01～05](../系统设计/专题设计/跨平台执行解耦.md#验收条件)，不能为了通过 Windows 在驱动里增加平台特例。
 

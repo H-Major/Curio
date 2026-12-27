@@ -21,7 +21,7 @@
 | 同 Harness 分支、旧回答定位、换模型 | [协议与账号回归](../../../../app/backend/tests/test_acp_proxy.py)。再按[实际派生验证](runtime.md#对话分支原生-fork)核对原生调用、实际输入、交付次数和删除边界 |
 | 模型、活动时钟、降级 | 从[兼容性契约](../../../../app/backend/tests/harness_contract/test_compatibility.py)选对应场景。至少能说明一次正常行为与导致本次回归的条件 |
 | 安装、版本与组件 | 按入口选[程序管理](../../../../app/backend/tests/test_account_programs.py)、[程序契约](../../../../app/backend/tests/harness_contract/test_programs.py)、[发布契约](../../../../app/backend/tests/harness_contract/test_release.py) |
-| 身份、凭据、权限、隔离、迁移或恢复 | 对应完整专项由 [check.py](../../../../scripts/check.py) 决定。覆盖换号、撤权、跨用户、无许可出口和断开后的迟到结果等适用边界。专项不能用单个样例代替 |
+| 身份、凭据、权限、隔离、迁移或恢复 | 按[仓库选测规则](../../../../AGENTS.md#按改动验证)先核对换号、撤权、跨用户、出站和迟到结果等边界。能确定的部分免测。共用路径不重复逐款付费验证，发布所需的真实组合证据单列 |
 
 范围不清时用 `uv run scripts/check.py --plan app/backend/src/isolation/driver.py`，将路径换成本任务文件。完整专项可先用 `uv run scripts/check.py --plan --group credentials` 预览，再按需去掉 `--plan`。`--group` 单次选一个组，不与文件路径并用。大重构、发布前或明确要求全量时按根规范执行。
 

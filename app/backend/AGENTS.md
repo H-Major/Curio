@@ -20,13 +20,13 @@ app/backend/
 
 ## 环境与依赖约束
 
-- 按[仓库选测规则](../../AGENTS.md#按改动验证)核对测试范围。局部逻辑可直接用 `uv run --frozen pytest -q tests/test_模块.py::test_场景`。纯计算优先用小样本，涉及权限、事务、并发和恢复的专项保留独立数据目录、真实边界与失败路径。
+- 按[仓库选测规则](../../AGENTS.md#按改动验证)先推断，能确定的部分免测。仍需验证局部逻辑时可用 `uv run --frozen pytest -q tests/test_模块.py::test_场景`。纯计算优先用小样本，涉及权限、事务、并发和恢复的专项保留独立数据目录、真实边界与失败路径。
 - 默认使用 `uv` 托管 Python 3.12（`uv sync --python 3.12`），将虚拟环境限定在项目目录 `app/backend/.venv/`（已被 `.gitignore` 忽略），禁止向本机系统 Python 或全局 conda 环境安装依赖。
 - 依赖变更后必须同步更新 `pyproject.toml` 与 `uv.lock`，所有运行与检查命令统一使用 `uv run`。
 
 ## 联调入口
 
-- 保持从仓库根目录执行 `./scripts/linux/dev.sh`（及 macOS `./scripts/macos/dev.sh`、Windows `.\scripts\windows\dev.ps1`）即可一行启动前后端。调整启动命令、端口或代理时，同步更新启动器和后端 README，验证 HTTP、WebSocket 代理及退出清理。
+- 保持从仓库根目录执行 `./scripts/linux/dev.sh`（及 macOS `./scripts/macos/dev.sh`、Windows `.\scripts\windows\dev.ps1`）即可一行启动前后端。调整启动命令、端口或代理时，同步更新启动器和后端 README，核对请求、WebSocket 代理及退出清理，仅实测无法推断的关键差异。
 - Codex 模式在启动和重新检测时必须自动定位已安装的 codex-acp，遵循手动绝对路径、系统 PATH、后端本地安装、ACP 验证目录的优先级。禁止将自动发现的机器路径写回设置。
 
 ## 流式显示

@@ -94,7 +94,13 @@ cd Curio
 
 For download mirrors in mainland China, replace the third line with `./scripts/linux/setup-cn.sh`.
 
-The launcher configures local HTTPS and opens `https://localhost:8000/` (or the address printed in your terminal if the port is busy). The landing page includes an interactive demo you can try before signing in.
+The launcher opens `http://localhost:8000/` by default. If the port is busy, use the address printed in the terminal. The landing page includes an interactive demo you can try before signing in.
+
+### Choose HTTP or HTTPS
+
+All platforms use `CURIO_HTTPS` for production and development. The default (`off`) serves HTTP and WS on loopback only, skips certificate management, and disables LAN and tunnel access. Set `$env:CURIO_HTTPS = "on"` in PowerShell or `export CURIO_HTTPS=on` in Bash before starting Curio to use HTTPS and WSS with automatically managed local certificates.
+
+Remote access still requires an explicitly configured [dedicated listener](app/backend/README.md#开发模式公网联调), an HTTPS reverse proxy on the host or an encrypted tunnel, a registered domain, and the remote access switch. To change protocols, stop the service and restart with the same `CURIO_DATA`. Your account, conversations, files, and settings are preserved. You may need to sign in again.
 
 ### 2. Create your administrator account
 
@@ -133,6 +139,7 @@ Manage updates, version rollbacks, and local sign-in reuse on each harness’s s
 
    ```bash
    export CURIO_DATA="$HOME/.curio-local/instance"
+   export CURIO_HTTPS=on
    export CURIO_TUNNEL_PORT=8001
    ./scripts/linux/dev.sh
    ```
@@ -184,7 +191,7 @@ Open `/etc/letsencrypt/live/<domain>/` in the WSL distribution where you issued 
 
 ## Development and demos
 
-The default launcher runs in production mode. When developing Curio itself, development mode enables frontend hot reload and automatic backend restarts when idle. Both modes share accounts and data, so stop one before starting the other. The dev server runs at `https://curio-dev.localhost:8100/`.
+The default launcher runs in production mode. When developing Curio itself, development mode enables frontend hot reload and automatic backend restarts when idle. Both modes share accounts and data, so stop one before starting the other. The dev server defaults to `http://curio-dev.localhost:8100/` and uses HTTPS on the same host and port when enabled.
 
 | Environment | Setup | Start development mode | Stop development mode |
 | --- | --- | --- | --- |
