@@ -56,13 +56,15 @@ export class RealWsClient implements CurioWsClient {
 
   connect(): void {
     const proof = this.access.current();
-    if (window.location.protocol !== 'https:') return this.disconnect();
+    const { protocol, hostname, host } = window.location;
+    const localHttp = protocol === 'http:' && ['localhost', 'curio-dev.localhost'].includes(hostname);
+    if (protocol !== 'https:' && !localHttp) return this.disconnect();
     if (!proof?.csrf_token || !proof.library_id || !proof.session_id) return this.disconnect();
     if (this.proof && !this.current()) this.disconnect();
     if (this.socket || this.reconnectTimer) return;
     this.proof = { ...proof };
     this.setState(this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting');
-    const ws = new WebSocket(`wss://${window.location.host}/api/v1/ws`);
+    const ws = new WebSocket(`${localHttp ? 'ws' : 'wss'}://${host}/api/v1/ws`);
     this.socket = ws;
 
     ws.onopen = () => {

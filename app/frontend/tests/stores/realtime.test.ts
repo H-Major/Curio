@@ -113,8 +113,16 @@ describe('会话与库绑定的实时客户端', () => {
     client.disconnect();
   });
 
-  it('非 HTTPS 页面不发送任何身份信息', () => {
-    vi.stubGlobal('location', new URL('http://localhost:8000'));
+  it.each(['localhost:8000', 'curio-dev.localhost:8100'])('本机 HTTP 使用同源 WS · %s', (host) => {
+    vi.stubGlobal('location', new URL('http://' + host));
+    const { client } = setup();
+    client.connect();
+    expect(sockets[0].url).toBe('ws://' + host + '/api/v1/ws');
+    client.disconnect();
+  });
+
+  it('远程 HTTP 页面不发送任何身份信息', () => {
+    vi.stubGlobal('location', new URL('http://service.example.invalid'));
     const { client } = setup();
     client.connect();
     expect(sockets).toHaveLength(0);

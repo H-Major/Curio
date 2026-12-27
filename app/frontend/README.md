@@ -35,7 +35,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 2. 生产构建与后端联调
 
-在独立数据目录和受信任本机 HTTPS 下使用[平台启动脚本](../backend/README.md#一行命令启动前后端)。后端单进程提供页面、HTTP API 和 WebSocket。浏览器只访问同源路径。公网只允许经专用上游，不能映射本机管理入口、Vite 或预览服务。旧 Vite 生产入口与自动更新事件流停用。修改应用后重新构建并重启，失败时无开发入口回退。
+使用[平台启动脚本](../backend/README.md#一行命令启动前后端)启动。所有平台默认 `CURIO_HTTPS=off`，浏览器通过 `http://localhost:8000/` 访问，按启动器输出的实际端口连接。本机 HTTP 使用同源 WS，无需证书。设置 `CURIO_HTTPS=on` 后，页面和实时连接改用 HTTPS 与 WSS。远程访问还需单独配置专用上游，不能映射本机管理入口、Vite 或预览服务。生产模式修改应用后重新构建并重启，失败时无开发入口回退。
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
@@ -57,9 +57,9 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 3. 真实后端热更新联调
 
-从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。本机访问 `https://curio-dev.localhost:8100/`，手机通过[8001 专用隧道](../backend/README.md#开发模式公网联调)访问登记的 HTTPS 域名。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，登录会话按站点校验，原账号和工作区共用，写入和删除会保留。
+从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。默认访问 `http://curio-dev.localhost:8100/`，设置 `CURIO_HTTPS=on` 后用同一主机的 HTTPS 地址。手机访问还需[显式配置专用隧道](../backend/README.md#开发模式公网联调)并登记 HTTPS 域名。切换协议或运行模式时[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)。同一实例保留账号、对话、文件和设置，站点变化后可能需要重新登录。
 
-[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
+[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新，业务与 HMR 连接都跟随页面协议。Vite 仅监听随机回环端口，两个模式均核验本次启动密钥。HTTPS 模式额外核验临时服务证书。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
 
 `pnpm dev` 固定为 Mock，可与真实联调并行。设置 `VITE_USE_MOCK=false` 不会改变独立 Vite 的模式。
 
@@ -85,6 +85,9 @@ Mock 模式内置丰富演示与验证场景：
 
 ```bash
 # 从 app/backend 执行
+# HTTP 专项无需 certutil，无证书或隧道
+PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python ../../tests/account_browser.py --http
+# HTTPS 及受控隧道专项
 for suite in account_browser management_browser demo_browser resume_browser connections_browser; do
   PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python "../../tests/$suite.py" || exit 1
 done
@@ -96,7 +99,7 @@ done
 
 ## 一键启动与远程反馈
 
-生产模式以[受信 HTTPS](../backend/README.md#一行命令启动前后端)提供同源构建。代码变更后重启，生产不开放更新通知。
+生产模式由[启动器](../backend/README.md#一行命令启动前后端)按协议提供同源构建。代码变更后重启，生产不开放更新通知。
 
 ## 端口映射与连接复用
 

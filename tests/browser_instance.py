@@ -14,13 +14,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from playwright.async_api import async_playwright
-from test_listeners import issue
-
 from api import build
 from db import Settings
 from identity.security import token
-from listeners import LocalTLS, bind, serve
+from listeners import LocalSite, LocalTLS, bind, local_origin, serve
+from playwright.async_api import async_playwright
+from test_listeners import issue
 
 
 class Clock:
@@ -45,49 +44,41 @@ def browser_environment(home):
 async def isolated_browser(
     directory, ca, *, public_entry=None, font=None, extra_ca=None
 ):
-    if platform.system() != "Linux" or not shutil.which("certutil"):
-        raise RuntimeError("Use Linux/WSL2 with libnss3-tools (certutil) on PATH.")
+    if platform.system() != "Linux":
+        raise RuntimeError("Use Linux/WSL2 for the isolated browser profile.")
     home = directory / "browser"
-    trust = home / ".pki/nssdb"
-    trust.mkdir(mode=0o700, parents=True)
+    home.mkdir(mode=0o700)
     if font is not None:
         fonts = home / ".local/share/fonts"
         fonts.mkdir(mode=0o700, parents=True)
         (fonts / Path(font).name).symlink_to(Path(font).resolve(strict=True))
-    certutil = ["certutil", "-d", "sql:" + str(trust)]
-    await asyncio.to_thread(
-        subprocess.run, [*certutil, "-N", "--empty-password"], check=True
-    )
-    await asyncio.to_thread(
-        subprocess.run,
-        [*certutil, "-A", "-t", "C,,", "-n", "curio-test", "-i", str(ca)],
-        check=True,
-    )
+    issuers = {}
+    if ca is not None:
+        issuers["curio-test"] = ca
     if extra_ca is not None:
+        issuers["curio-dev"] = extra_ca
+    if public_entry:
+        issuers["curio-public-test"] = directory / "public" / "ca"
+    if issuers:
+        if not shutil.which("certutil"):
+            raise RuntimeError("Install libnss3-tools for the HTTPS browser fixtures.")
+        trust = home / ".pki/nssdb"
+        trust.mkdir(mode=0o700, parents=True)
+        certutil = ["certutil", "-d", "sql:" + str(trust)]
         await asyncio.to_thread(
-            subprocess.run,
-            [*certutil, "-A", "-t", "C,,", "-n", "curio-dev", "-i", str(extra_ca)],
-            check=True,
+            subprocess.run, [*certutil, "-N", "--empty-password"], check=True
         )
+        for name, path in issuers.items():
+            await asyncio.to_thread(
+                subprocess.run,
+                [*certutil, "-A", "-t", "C,,", "-n", name, "-i", str(path)],
+                check=True,
+            )
     args = []
     if public_entry:
         host, port = public_entry
         if not re.fullmatch(r"[a-z0-9.-]+\.invalid", host) or not 0 < port < 65536:
             raise ValueError("Only a synthetic loopback tunnel is supported")
-        await asyncio.to_thread(
-            subprocess.run,
-            [
-                *certutil,
-                "-A",
-                "-t",
-                "C,,",
-                "-n",
-                "curio-public-test",
-                "-i",
-                str(directory / "public" / "ca"),
-            ],
-            check=True,
-        )
         args.append(f"--host-resolver-rules=MAP {host} 127.0.0.1:{port}")
     env = browser_environment(home)
     async with async_playwright() as pw:
@@ -164,8 +155,13 @@ class Instance:
     async def mount(self, port=45783, *, tunnel=None, strict=False):
         with bind(port, strict=strict) as local:
             port = local.getsockname()[1]
-            self.base = f"https://localhost:{port}"
-            cfg = Settings(data=self.tmp / "instance", provider="fake", port=port)
+            self.base = local_origin("localhost", port, https=self.tls.https)
+            cfg = Settings(
+                data=self.tmp / "instance",
+                provider="fake",
+                port=port,
+                https=self.tls.https,
+            )
             self.app = build(
                 settings=cfg,
                 clock=self.clock,
@@ -185,15 +181,18 @@ class Instance:
 
 
 @asynccontextmanager
-async def instance(*, public_entry=None, font=None):
+async def instance(*, public_entry=None, font=None, https=True):
+    if public_entry and not https:
+        raise ValueError("HTTP browser fixtures only support local access")
     with tempfile.TemporaryDirectory(prefix="curio-ui-") as directory:
         tmp = Path(directory)
         fixture = Instance(tmp)
         values = {k: v for k, v in os.environ.items() if not k.startswith("CURIO_")}
-        values.update(issue(tmp))
+        if https:
+            values.update(issue(tmp), CURIO_HTTPS="on")
         values["CURIO_DATA"] = str(tmp / "instance")
         with patch.dict(os.environ, values, clear=True):
-            fixture.tls = LocalTLS.load()
+            fixture.tls = LocalTLS.load() if https else LocalSite("localhost")
             if public_entry:
                 public = tmp / "public"
                 public.mkdir(mode=0o700)
@@ -201,7 +200,7 @@ async def instance(*, public_entry=None, font=None):
                 fixture.public_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 fixture.public_tls.load_cert_chain(public / "cert", public / "key")
             async with isolated_browser(
-                tmp, tmp / "ca", public_entry=public_entry, font=font
+                tmp, tmp / "ca" if https else None, public_entry=public_entry, font=font
             ) as fixture.browser:
                 yield fixture
 

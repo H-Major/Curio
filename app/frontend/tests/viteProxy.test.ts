@@ -162,7 +162,7 @@ describe('isolated Vite development entry', () => {
     expect(received).not.toHaveBeenCalled();
   });
 
-  it('fails closed if the caller tries to expose Vite or preview a real bundle over HTTP', async () => {
+  it('rejects exposing Vite or serving production assets through vite preview', async () => {
     await expect(
       createViteServer({ server: { host: '0.0.0.0', watch: null, hmr: false } }),
     ).rejects.toThrow(/回环/);
@@ -172,6 +172,6 @@ describe('isolated Vite development entry', () => {
         server: { watch: null, hmr: false },
       }),
     ).rejects.toThrow(/回环/);
-    await expect(preview({ preview: { host: '127.0.0.1', port: 0 } })).rejects.toThrow(/HTTPS/);
+    await expect(preview({ preview: { host: '127.0.0.1', port: 0 } })).rejects.toThrow();
   });
 });

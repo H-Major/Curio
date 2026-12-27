@@ -1,5 +1,6 @@
-"""PW-01/08/14. Production front end, loopback TLS, synthetic administrator and Fake."""
+"""PW-01/08/14. Production front end, local HTTP(S), synthetic administrator and Fake."""
 
+import argparse
 import asyncio
 from urllib.parse import urlsplit
 
@@ -136,8 +137,11 @@ async def exercise(ui):
     await expect(a.locator("#admin-reset-help")).to_contain_text("停止服务")
     await authenticate(a, ui.email, ui.password, remember=False)
     cookies = await a.context.cookies()
-    assert all(
-        c["httpOnly"] and c["secure"] and c["sameSite"] == "Lax" and c["expires"] == -1
+    assert cookies and all(
+        c["httpOnly"]
+        and c["secure"] == ui.tls.https
+        and c["sameSite"] == "Lax"
+        and c["expires"] == -1
         for c in cookies
     )
     await settings(a, "我的账号")
@@ -194,7 +198,12 @@ async def exercise(ui):
 
 
 async def main():
-    async with instance() as ui, ui.mount():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--http", action="store_true", help="Use local HTTP without a CA"
+    )
+    args = parser.parse_args()
+    async with instance(https=not args.http) as ui, ui.mount():
         print("Chromium", ui.browser.version, flush=True)
         await exercise(ui)
 

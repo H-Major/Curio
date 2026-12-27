@@ -23,7 +23,7 @@ interface Launcher extends ConfigEnv {
   gateway?: { port: number; upgrades: Server };
 }
 
-// Vite 6 uses one clientPort for every origin. Supply the actual HTTPS port
+// Vite 6 uses one clientPort for every origin. Supply the actual page port
 // before its client injection, always truthy to prevent a direct-port retry.
 function sameOriginHmr(): Plugin {
   return {
@@ -32,7 +32,10 @@ function sameOriginHmr(): Plugin {
     transform(code, id) {
       if (!id.endsWith('/vite/dist/client/client.mjs')) return;
       if (!code.includes('__HMR_PORT__')) throw new Error('请检查 Vite 客户端端口配置。');
-      return code.replace('__HMR_PORT__', 'Number(new URL(import.meta.url).port || 443)');
+      return code.replace(
+        '__HMR_PORT__',
+        'Number(location.port || (location.protocol === "https:" ? 443 : 80))',
+      );
     },
   };
 }
@@ -41,7 +44,7 @@ function privateServer({ port, upgrades }: NonNullable<Launcher['gateway']>): Se
   return {
     middlewareMode: true,
     strictPort: true,
-    hmr: { server: upgrades, protocol: 'wss', path: 'hmr', clientPort: port },
+    hmr: { server: upgrades, path: 'hmr', clientPort: port },
     watch: {
       followSymlinks: false,
       ignored(file) {
