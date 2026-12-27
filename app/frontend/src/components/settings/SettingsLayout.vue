@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft } from 'lucide-vue-next';
+import { ArrowLeft, ExternalLink } from 'lucide-vue-next';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
@@ -8,6 +8,7 @@ import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 const props = defineProps<{ page: string; title?: string; menu?: 'initial' | 'back' }>();
 const emit = defineEmits<{ back: []; menu: []; reveal: [] }>();
 const { sidebarWidth, isMobile, viewportWidth, resize } = useSidebarLayout();
+const desktop = document.documentElement.hasAttribute('data-curio-desktop');
 const root = ref<HTMLElement>();
 const sidebar = ref<HTMLElement>();
 const menuButton = ref<HTMLButtonElement>();
@@ -80,8 +81,8 @@ function keydown(event: KeyboardEvent) {
   const layers = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
   if (layers[layers.length - 1] !== root.value) return;
   if (props.menu && event.key === 'Tab') {
-    const buttons = [...(sidebar.value?.querySelectorAll('button') ?? [])].filter(
-      (b) => b.getClientRects().length && !b.disabled,
+    const buttons = [...(sidebar.value?.querySelectorAll<HTMLElement>('button:enabled, a[href]') ?? [])].filter(
+      (b) => b.getClientRects().length,
     );
     const start = buttons[0];
     const end = buttons.at(-1);
@@ -134,6 +135,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             <ArrowLeft :size="18" :stroke-width="1.75" />返回对话
           </button>
           <slot name="navigation" />
+          <a
+            v-if="desktop"
+            href="/app#curio-open-browser"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="back-button mt-2 shrink-0"
+          >
+            <ExternalLink :size="17" :stroke-width="1.75" />在浏览器中打开
+          </a>
           <SidebarResizer v-if="!isMobile" :width="sidebarWidth" @resize="resize" />
         </aside>
         <div

@@ -1,6 +1,5 @@
 """Run from the desktop venv on Windows or from Curio.app on macOS."""
 
-import json
 import logging
 import os
 import platform
@@ -53,8 +52,7 @@ def main():
 
     logging.disable(logging.CRITICAL)
     launch = Launch.parse(sys.stdin.buffer.readline(16384))
-    version = json.loads((root / "app/frontend/package.json").read_bytes())["version"]
-    run(launch, root / ".local/windows/curio.ico", version)
+    run(launch, root / ".local/windows/curio.ico")
 
 
 if __name__ == "__main__":

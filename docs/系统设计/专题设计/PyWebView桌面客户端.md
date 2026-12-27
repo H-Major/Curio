@@ -20,7 +20,7 @@ AC-49 · 2026-12-27 · **V1.0** · [产品行为](../../产品设计/PyWebView�
 | 归属 | 设计职责 |
 | --- | --- |
 | [后端启动器](../../../app/backend/src/main.py)与[客户端分派](../../../app/backend/src/desktop_launcher.py) | 判定打开策略、取已核实的实际站点、唤起或创建窗口、处理首次失败。服务路径不导入 GUI 模块 |
-| [桌面包](../../../app/desktop/README.md) | 以独立 `pyproject.toml`、`uv.lock` 和项目内环境承载窗口。入口主线程运行 GUI，集中管理单窗口、平台数据存储、原生菜单、导航、权限和本机控制通道 |
+| [桌面包](../../../app/desktop/README.md) | 以独立 `pyproject.toml`、`uv.lock` 和项目内环境承载窗口。入口主线程运行 GUI，集中管理单窗口、平台数据存储、导航、权限和本机控制通道 |
 | [Vue 入口](../../../app/frontend/src/main.ts)与[工作区](../../../app/frontend/src/App.vue) | 复用认证、路由、操作与响应式布局。就绪状态、关闭保护和授权外链分别由入口、工作区和原有登录组件处理 |
 | Windows、macOS 的 setup 与启动脚本 | 复用现有启动命令和工具链。普通源与大陆镜像均按锁定依赖准备桌面组件，失败单独报告。Linux、WSL2 不安装、不探测桌面依赖 |
 
@@ -78,12 +78,12 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 
 ## 页面与系统交互
 
-- **页面就绪与关闭。** Vue 通过固定标记和关闭事件提供页面状态与未保存提示，不传正文或账号凭据。从 [App.vue](../../../app/frontend/src/App.vue) 的身份页与工作区挂载条件取值。[原生客户端](../../../app/desktop/src/curio_desktop/window.py)只在受控主文档读取页面状态。菜单另读取当前路由和已验证的登录链接，不能据此授予权限。[PyWebView API](https://pywebview.flowrl.com/api/) 的 `evaluate_js` 使用 `eval`。使用固定的 `run_js` 表达式读取标记，保留[现有 CSP](../../../app/backend/src/entry.py)，不开放通用 Python 调用。
+- **页面就绪与关闭。** Vue 通过固定标记和关闭事件提供页面状态与未保存提示，不传正文或账号凭据。从 [App.vue](../../../app/frontend/src/App.vue) 的身份页与工作区挂载条件取值。[原生客户端](../../../app/desktop/src/curio_desktop/window.py)只在受控主文档读取页面状态。原生窗口按需读取当前路由和已验证的登录链接，不能据此授予权限。[PyWebView API](https://pywebview.flowrl.com/api/) 的 `evaluate_js` 使用 `eval`。使用固定的 `run_js` 表达式读取标记，保留[现有 CSP](../../../app/backend/src/entry.py)，不开放通用 Python 调用。
 - **本机未保存内容。** 复用[草稿同步](../前端架构设计.md#草稿隔离与跨刷新恢复)和[编辑器脏状态](../../../app/frontend/src/composables/useSourceDrafts.ts)。[热刷新保护](../../../app/frontend/src/composables/useLauncherUpdates.ts)把后台生成也算忙碌，不能原样用于关窗。正常关窗先取消本次原生关闭事件，异步完成必要同步或确认后仅放行对应窗口的一次关闭。无需保护时直接关闭。关闭、崩溃或重连都不得补发结果未知的写操作。
 - **导航。** 使用 [WebView2 导航事件](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)或 WKWebView 导航代理逐次检查主文档与重定向的精确来源。禁用文件 URL 和远程调试。只将用户主动打开、符合现有链接策略的外链交给系统处理，阻止任意协议、脚本弹窗和跨站顶层跳转。保留受控的站内附件预览、Blob 和下载，禁止将 Blob 或本机路径交给外部浏览器。
 - **第三方授权。** 浏览器保留[预开空白页逻辑](../../../app/frontend/src/components/settings/connections/loginWindow.ts)。窗口内跳过空白弹窗，在现有连接面板取得已校验的正式授权链接后交由系统浏览器处理，必要时沿用[手动打开或设备码入口](../../../app/frontend/src/components/settings/connections/SubscriptionLogin.vue)。继续由原发起账号核验授权结果，不在窗口代理中记录链接、回调或令牌。参见 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-6)。
 - **文件与输入。** 显式启用文本选择、缩放和受控下载。保持[选区](../../../app/frontend/src/engine/selection.ts)、[附件拖放](../../../app/frontend/src/composables/useAttachmentDrop.ts)、[回答文件下载](../../../app/frontend/src/components/attachments/AnswerDownload.vue)与[语音采集](../../../app/frontend/src/lib/speech/capture.ts)的权限和上下文。麦克风仅在用户开始听写时申请，拒绝或不支持时保留文字输入。全局快捷键不得拦截输入法候选、编辑器或终端操作。
-- **浏览器并用。** 菜单尽量直达当前项目或分支，其他页面打开工作区（Q5 B）。只允许固定的 `/app` 或经[现有路由规则](../../../app/frontend/src/router/identity.ts)校验后重新构造的项目、分支路径。剔除查询、片段、草稿标识及认证材料，浏览器自行鉴权。禁止把当前窗口的完整 URL 直接交给系统。
+- **浏览器并用。** Windows 和 macOS 不创建自定义菜单。仅桌面端的[设置侧栏](../../../app/frontend/src/components/settings/SettingsLayout.vue)底部提供「在浏览器中打开」。两端通过已有新窗口事件接收固定同源链接 `/app#curio-open-browser`，只响应用户点击。窗口从当前主文档读取位置，复核实例后尽量直达当前项目或分支，其他页面打开工作区（Q5 B）。只允许固定的 `/app` 或经[现有路由规则](../../../app/frontend/src/router/identity.ts)校验后重新构造的项目、分支路径。剔除查询、片段、草稿标识及认证材料，浏览器自行鉴权。禁止把当前窗口的完整 URL 直接交给系统。
 
 ## 实施顺序
 

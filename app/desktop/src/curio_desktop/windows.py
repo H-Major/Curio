@@ -38,24 +38,6 @@ def install(client):
     edgechromium.EdgeChrome = CurioEdge
 
 
-def about(window, version):
-    from System import Action
-    from System.Windows.Forms import MessageBox
-
-    window.native.Invoke(
-        Action(
-            lambda: MessageBox.Show(window.native, f"Curio · v{version}", "关于 Curio")
-        )
-    )
-
-
-def zoom(window, scale):
-    from System import Action
-
-    form = window.native
-    form.Invoke(Action(lambda: setattr(form.webview, "ZoomFactor", scale)))
-
-
 def confirm(window, message):
     import System.Windows.Forms as forms
     from System import Action

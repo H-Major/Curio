@@ -91,36 +91,11 @@ def install(client):
             if key in ("q", "w"):
                 client.request_close()
                 return None
-            if key in ("+", "=", "-", "0"):
-                client.zoom({"-": -0.1, "0": 0}.get(key, 0.1))
-                return None
         return event
 
     client.key_monitor = AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
         AppKit.NSEventMaskKeyDown, keyboard
     )
-
-
-def about(window, version):
-    import AppKit
-    from PyObjCTools import AppHelper
-
-    def present():
-        alert = AppKit.NSAlert.alloc().init()
-        alert.setMessageText_(f"Curio · v{version}")
-        alert.runModal()
-
-    AppHelper.callAfter(present)
-
-
-def zoom(window, scale):
-    from PyObjCTools import AppHelper
-    from webview.platforms.cocoa import BrowserView
-
-    def apply():
-        BrowserView.instances[window.uid].webview.setPageZoom_(scale)
-
-    AppHelper.callAfter(apply)
 
 
 def confirm(window, message):
