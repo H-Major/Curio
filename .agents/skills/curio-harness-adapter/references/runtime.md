@@ -1,6 +1,13 @@
 # 问答与终态
 
-沿 [Provider](../../../../app/backend/src/workspaces/provider.py) → [Driver.generate](../../../../app/backend/src/isolation/driver.py) → [受管代理](../../../../app/backend/src/acp_proxy/managed.py) → 插件 `generate` → [Turn](../../../../app/backend/src/isolation/turn.py) → [调度器](../../../../app/backend/src/scheduler.py) 追踪最短的一问。从失败的阶段缩小范围。
+先查 [Provider.use_personal_tools](../../../../app/backend/src/workspaces/provider.py) 和 [Driver.generate](../../../../app/backend/src/isolation/driver.py) 的实际选择。v0.4.0 按[调用范围](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)复用原生 ACP。
+
+- 管理员未绑定的可执行正文走 [PersonalConversation](../../../../app/backend/src/development/personal.py)，共用项目插件 prepare 与异步交付，独立准备回答目录和临时登录。项目委托账号、开发轨迹和项目权限不进入普通聊天。
+- 体验、标题、摘要及模拟验收走[受管代理](../../../../app/backend/src/acp_proxy/managed.py)。新增插件只有具备系统通道后才声明 demo_system。复用[体验指令](../../../../app/backend/src/harness_plugins/experience.py)，在核对原生历史后补入模型协议并验证续轮。用户消息、回答中的复述均不能证明系统指令生效。
+- 用[真实 CLI 与本机合成端点](../../../../app/backend/tests/check_personal_chat.py)核对两类正文。设置临时 HOME、XDG、CODEX_HOME 和插件配置时要覆盖父进程及子进程。仅拦截受管出口不能拦住原生 CLI 直连。验收与真实模型、常用登录分离。
+- OpenCode 普通聊天的[检查点](../../../../app/backend/src/harness_plugins/opencode/checkpoint.py)额外绑定配置，使用本轮临时数据目录。自定义提供方通过本机临时票据转发，禁止在 CLI 配置内填入明文密钥后复制数据库或 WAL。核对旧回答分叉与续问的实际外发历史。
+
+以下协议出口检查适用于经 Curio 转发的请求。直接使用本机 CLI 的工具或网络行为需另做实测。
 
 | 阶段 | 有效证据与实现 |
 | --- | --- |

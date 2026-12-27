@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from db import Fault, require
 from harness_plugins import activity as clock
+from harness_plugins import experience
 from harness_plugins.catalog import valid
 from harness_plugins.protocol import strip_annotations
 from personal_connections.incremental import discovery
@@ -431,6 +432,7 @@ class Channel:
             return egress.Local(403, b"{}")
         self.hashes.add(key)
         epoch = self.epoch
+        experience.apply(turn, body, req.path)
         return Forward(
             "/responses" if getattr(self.ctx.profile, "base_url", None) else req.path,
             headers(self.auth)

@@ -116,6 +116,9 @@ SPEC = HarnessSpec(
     key_profile=KeyProfile("codex", "openai", lambda key: {"OPENAI_API_KEY": key}),
     browser_login=BROWSER,
     development=development,
+    demo_system=True,
     local_sources=local_sources,
-    resources=frozenset({"attachments", "search", "combined", "sandbox", "delegation"}),
+    resources=frozenset(
+        {"attachments", "search", "combined", "execution", "delegation"}
+    ),
 )

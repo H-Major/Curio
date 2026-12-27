@@ -62,8 +62,20 @@ def prepare(plan):
         "cli_auth_credentials_store": "file",
         "model_provider": "openai",
     }
+    if getattr(plan, "chat", None):
+        cfg["web_search"] = "live" if plan.chat.search else "disabled"
+        cfg["approval_policy"] = "on-request"
     base_url = item.base_url
-    if isinstance(item, NativeConnection) and not plan.delegated:
+    if getattr(plan, "chat", None):
+        # Ordinary chat borrows personal settings, never the live credential store.
+        # A native API key remains distinct from any subscription in that store.
+        temporary_profile(plan)
+        cfg["model"] = plan.model
+        if item.purpose == "api_key":
+            from isolation.codex.authorization import API
+
+            base_url = base_url or API + "/v1"
+    elif isinstance(item, NativeConnection) and not plan.delegated:
         home = host_codex_home()
         # Leave an absent default home implicit for first-time API key users.
         if plan.env.get("CODEX_HOME") or home.is_dir():
@@ -104,18 +116,23 @@ def temporary_profile(plan):
     )
     home = plan.root / "codex"
     home.mkdir()
-    for name in (
-        "skills",
-        "rules",
-        "AGENTS.md",
-        "plugins",
-        "hooks.json",
-        "models_cache.json",
-    ):
-        if prior and (prior / name).exists():
-            (home / name).symlink_to(prior / name)
-    if prior and (prior / "config.toml").is_file():
-        shutil.copyfile(prior / "config.toml", home / "config.toml")
+    if prior:
+        plan.inherit(
+            prior,
+            "codex",
+            (
+                "skills",
+                "rules",
+                "AGENTS.md",
+                "AGENTS.override.md",
+                "plugins",
+                "agents",
+                "hooks",
+                "hooks.json",
+                "models_cache.json",
+                "config.toml",
+            ),
+        )
     plan.env["CODEX_HOME"] = str(home)
     plan.write("codex/auth.json", plan.secret)
 

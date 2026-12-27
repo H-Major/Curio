@@ -26,8 +26,16 @@ def prepare(plan):
     plan.model = native_id(item, plan.binding.native)
     provider, _, name = plan.model.partition("/")
     cfg = {"model": plan.model}
+    if getattr(plan, "chat", None):
+        cfg.update(
+            websearch={"provider": "exa"} if plan.chat.search else False,
+            agents={"title": {"disabled": True}},
+            share="disabled",
+            update="disable",
+            warming=False,
+        )
     settings = {}
-    if item.purpose == "api_key":
+    if item.purpose == "api_key" and not getattr(plan, "chat", None):
         settings["apiKey"] = plan.secret["key"]
     record: dict = {"settings": settings}
     if item.base_url:
@@ -49,7 +57,16 @@ def prepare(plan):
         )
     if settings:
         cfg["providers"] = {provider: record}
-    if item.purpose != "anonymous":
+    if getattr(plan, "chat", None):
+        from .checkpoint import Checkpoint
+
+        plan.checkpoint = Checkpoint(plan)
+        plan.env["XDG_DATA_HOME"] = str(plan.root)
+    if getattr(plan, "chat", None) and item.base_url:
+        from .personal_endpoint import connect
+
+        plan.endpoint = connect
+    elif item.purpose != "anonymous":
         plan.env["XDG_DATA_HOME"] = str(plan.root)
         plan.write("opencode/auth.json", {provider: plan.secret})
     plan.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg)

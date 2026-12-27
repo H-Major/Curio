@@ -25,13 +25,15 @@ class Backend(Protocol):
     async def grant_access(self, root, account, *, writable=True) -> None: ...
     async def share_profile(self, root, env, account) -> str: ...
     async def spawn(
-        self, *, directory=None, command=None, env=None, profile=None
+        self, *, directory=None, command=None, env=None, profile=None, personal=False
     ) -> asyncio.subprocess.Process: ...
     async def terminate(self, proc: asyncio.subprocess.Process) -> None: ...
     async def terminal(
         self, directory, command, cols, rows, output: Callable[[bytes], None]
     ) -> Terminal: ...
-    def attachments(self, broker, token, check) -> AbstractAsyncContextManager[dict]: ...
+    def attachments(
+        self, broker, token, check
+    ) -> AbstractAsyncContextManager[dict]: ...
     def background(
         self, root, handle, delegated
     ) -> AbstractAsyncContextManager[dict]: ...
@@ -39,10 +41,11 @@ class Backend(Protocol):
 
 # Windows development has its own release decision (WIN-19 and WIN-20).
 WINDOWS_RELEASED = False
+MACOS_RELEASED = False
 
 
 def backend() -> Backend:
-    if sys.platform == "linux":
+    if sys.platform == "linux" or (sys.platform == "darwin" and MACOS_RELEASED):
         from . import linux
 
         return linux
@@ -54,6 +57,33 @@ def backend() -> Backend:
         if machine():
             return windows
     raise Fault("DEVELOPMENT_PLATFORM", 503)
+
+
+class Personal:
+    """Ordinary answers run as the server user, never as a project delegate."""
+
+    def __init__(self):
+        from isolation import platforms
+
+        # AC-47 authorization of ordinary questions is independent of WIN-19/20.
+        platforms.required()
+        self.platform: Backend
+        if sys.platform == "win32":
+            from . import windows
+
+            self.platform = windows
+        elif sys.platform in ("linux", "darwin"):
+            from . import linux
+
+            self.platform = linux
+        else:
+            raise Fault("HARNESS_UNAVAILABLE", 503)
+
+    async def spawn(self, **kwargs):
+        return await self.platform.spawn(personal=True, **kwargs)
+
+    async def terminate(self, proc):
+        await self.platform.terminate(proc)
 
 
 def environment():

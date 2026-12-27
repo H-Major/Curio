@@ -11,6 +11,7 @@ from antigravity_cli.runtime import policy
 from antigravity_cli.verification import question
 from db import Fault, require, uid
 from harness_plugins import activity as clock
+from harness_plugins import experience
 from harness_plugins.antigravity import permission_flags
 from harness_plugins.antigravity.quota import quota_windows
 from harness_plugins.catalog import effort_fields
@@ -119,6 +120,10 @@ class Runtime:
         if self.turn:
             plan.command.extend(
                 permission_flags(self.ctx.program, self.turn.approval_mode)
+            )
+        if experience.enabled(self.turn):
+            plan.files[target().paths.private(".gemini/GEMINI.md")] = (
+                experience.INSTRUCTIONS.encode()
             )
         settings = policy(not self.oauth, bool(self.reader or self.operations))
         settings.pop("agentMode", None)

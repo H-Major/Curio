@@ -1,0 +1,198 @@
+"""AC-50 unbound administrator and trusted-demo roles, no running site or real account."""
+
+import sys
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+import answer_files
+from acp_proxy.history import Attempt
+from db import Fault, uid
+from development import personal
+from harness_plugins import experience
+from harness_plugins.registry import BUILTINS
+from isolation.decisions import POLICY_VERSION
+from isolation.turn import Turn
+from personal_connections.driver import Operation
+from personal_credentials.models import Model, NativeConnection
+from workspaces.tasks import Target
+
+
+def scenario(h, program, *, endpoint=None, demo=False):
+    spec = BUILTINS.require(h)
+    key = uid()
+    name = {"codex": "gpt-5.5", "antigravity": "gemini-3.1-pro"}.get(h, "fixture")
+    kind, provider, secret = {
+        "opencode": ("custom", "ct-custom", {"type": "api", "key": key}),
+        "codex": ("codex", "openai", {"OPENAI_API_KEY": key}),
+        "dsh": ("custom", "curio", key),
+        "antigravity": ("gemini_key", "google", key),
+    }[h]
+    user, cid = uid(), uid()
+    extra = {}
+    model = Model(id=name, verified=True, program_fingerprint=program.fingerprint)
+    if endpoint is not None:
+        extra.update(
+            base_url=endpoint,
+            endpoint_id=uid(),
+            protocol="responses" if h == "codex" else "openai_chat",
+        )
+    item = NativeConnection(
+        connection_id=cid,
+        alias="Test",
+        provider=provider,
+        kind=kind,
+        purpose="api_key",
+        models=[model],
+        credential_ref=uid(),
+        origin="test",
+        source_revision="test",
+        **extra,
+    )
+    target = Target(
+        "answer",
+        h,
+        spec.selection(user, cid, model),
+        1,
+        1,
+        connection_id=cid,
+        identity_version=item.identity_version,
+        connection_revision=item.execution_revision,
+        endpoint_id=item.endpoint_id,
+        program_fingerprint=program.fingerprint,
+        policy_version=POLICY_VERSION,
+        execution=True,
+        demo_versions=(1, 1) if demo else None,
+    )
+    ctx = Operation(user, h, program, item, item, False, lambda: None)
+    ticket = SimpleNamespace(
+        targets=[target],
+        grant=SimpleNamespace(role="demo" if demo else "admin", user_id=user),
+        check=ctx.authorize,
+    )
+    stream = []
+
+    async def approve(*args):
+        return True
+
+    turn = Turn(
+        model,
+        None,
+        False,
+        "Synthetic question",
+        stream.append,
+        lambda *_: None,
+        approve,
+        native=Attempt(),
+        target=target,
+        approval_mode="auto",
+        personal=not demo,
+    )
+    jobs = SimpleNamespace(store=SimpleNamespace())
+    return ctx, secret, turn, answer_files.Workspace(jobs, ticket), stream
+
+
+@pytest.mark.parametrize(
+    "path,key",
+    [
+        ("/v1/chat/completions", "messages"),
+        ("/v1/messages", "system"),
+        ("/backend-api/codex/responses", "instructions"),
+        ("/v1beta/interactions", "system_instruction"),
+        ("gemini", "systemInstruction"),
+    ],
+)
+def test_experience_channel_preserves_history_and_upstream_rules(path, key):
+    turn = scenario("opencode", SimpleNamespace(fingerprint="same"), demo=True)[2]
+    user = {"role": "user", "content": turn.prompt}
+    prior = {"role": "system", "content": "existing"}
+    body = {"messages": [prior, user]}
+    if key != "messages":
+        body[key] = {
+            "system": [{"type": "text", "text": "existing"}],
+            "systemInstruction": {"parts": [{"text": "existing"}]},
+        }.get(key, "existing")
+
+    def update(value):
+        if path == "gemini":
+            experience.gemini(value, body)
+        else:
+            experience.apply(value, body, path)
+
+    update(replace(turn, target=replace(turn.target, demo_versions=None)))
+    assert experience.INSTRUCTIONS not in str(body)
+    update(turn)
+    update(replace(turn, private=True))
+    assert str(body[key]).count(experience.INSTRUCTIONS) == 1
+    assert "existing" in str(body[key])
+    assert body["messages"][-1] == {"role": "user", "content": "Synthetic question"}
+
+
+async def test_demo_cannot_enter_personal_program():
+    ctx, secret, turn, workspace, _ = scenario(
+        "codex", SimpleNamespace(fingerprint="same"), demo=True
+    )
+    async with workspace:
+        workspace.make()
+        with pytest.raises(Fault) as err:
+            await personal.generate(ctx, secret, replace(turn, personal=True))
+        assert err.value.code == "PERMISSION_DENIED"
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="POSIX fixture on released platform"
+)
+@pytest.mark.parametrize("mode,allowed", [("auto", True), ("manual", False)])
+async def test_ordinary_chat_approval_and_files(monkeypatch, tmp_path, mode, allowed):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    reader = tmp_path / "agent"
+    reader.write_text(
+        """#!/usr/bin/env python3
+import sys, json
+from pathlib import Path
+def send(**packet):
+    print(json.dumps({"jsonrpc":"2.0",**packet}),flush=True)
+for line in sys.stdin:
+    q=json.loads(line)
+    method=q.get("method")
+    if method=="initialize":
+        send(id=q["id"],result={"protocolVersion":1,"agentCapabilities":{}})
+    elif method=="session/new":
+        assert Path(q["params"]["cwd"]).resolve()==Path.cwd()
+        assert (Path.cwd()/"outputs").is_dir()
+        assert q["params"]["mcpServers"]==[]
+        send(id=q["id"],result={"sessionId":"session","configOptions":[{"id":"model","currentValue":"ct-custom/fixture"}]})
+    elif method=="session/prompt":
+        prompt_id=q["id"]
+        send(id="p",method="session/request_permission",params={"sessionId":"session","toolCall":{"name":"write"},"options":[{"optionId":"ok","kind":"allow_once","name":"Once"}]})
+    elif q.get("id")=="p":
+        if q["result"]["outcome"]["outcome"]=="selected":
+            (Path.cwd()/"outputs"/"file.txt").write_text("done")
+        send(method="session/update",params={"sessionId":"session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ready"}}})
+        send(id=prompt_id,result={"stopReason":"end_turn"})
+    elif "id" in q:
+        send(id=q["id"],result={})
+""",
+        encoding="utf-8",
+    )
+    reader.chmod(0o700)
+    ctx, secret, turn, workspace, stream = scenario(
+        "opencode",
+        SimpleNamespace(fingerprint="same", executable=reader),
+        endpoint="http://127.0.0.1:1/v1",
+    )
+    monkeypatch.setenv("CURIO_DEVELOPMENT_USER", "unavailable-delegated-user")
+
+    async def approval(kind, persistent):
+        assert kind == "execute_code" and not persistent
+        return mode == "auto"
+
+    turn.approval_mode = mode
+    turn.approve = approval
+    async with workspace:
+        workspace.make()
+        await personal.generate(ctx, secret, turn)
+        assert stream == ["ready"]
+        assert (workspace.out / "file.txt").is_file() is allowed

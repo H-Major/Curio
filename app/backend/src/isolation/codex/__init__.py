@@ -19,14 +19,14 @@ import answer_files
 import codex
 from db import Fault, require
 from harness_plugins import activity as clock
-from harness_plugins import agent
+from harness_plugins import agent, experience
 from harness_plugins.catalog import effort_fields
 from harness_plugins.protocol import finish_reason, prompt_reason
 from personal_connections import Result
 from personal_connections.incremental import discovery
 from personal_credentials import Model
 from personal_credentials.models import NativeConnection
-from personal_credentials.safe import VaultError, encode
+from personal_credentials.safe import VaultError, decode, encode
 
 from .. import egress
 from ..acp_tools import Tools
@@ -95,6 +95,12 @@ class Session(codex.Client):
     async def initialize_local(self):
         turn = self.channel.turn
         plan = auth.plan_for(self.ctx, acp=True, search=self.search)
+        if experience.enabled(turn):
+            cfg = decode(plan.env["CODEX_CONFIG"].encode())
+            cfg["developer_instructions"] = experience.append(
+                cfg.get("developer_instructions", "")
+            )
+            plan.env["CODEX_CONFIG"] = encode(cfg).decode()
         plan.files[auth.credential_path()] = encode(auth.snapshot(self.channel.auth))
         exchange = target().acp_exchange
         tools = Tools(turn, exchange, self.ctx.authorize) if turn and exchange else None

@@ -1,4 +1,4 @@
-"""Native Linux/WSL jobs. Keep worker.py at its deployed sudo allowlist path."""
+"""Native POSIX jobs (Linux, WSL and macOS). Keep worker.py at its deployed sudo allowlist path."""
 
 import asyncio
 import json
@@ -33,6 +33,8 @@ def delegated_account():
             raise Fault("DEVELOPMENT_ACCOUNT", 503) from None
         require(user.pw_uid > 0, "DEVELOPMENT_ACCOUNT", 503)
         if user.pw_uid != os.getuid():
+            # setfacl and the installed sudo rule only exist on supported Linux hosts.
+            require(sys.platform == "linux", "DEVELOPMENT_ACCOUNT", 503)
             return user.pw_uid
     return None
 
@@ -78,8 +80,16 @@ async def grant_access(root, account, *, writable=True):
         raise Fault("DEVELOPMENT_ACCOUNT", 503) from None
 
 
-async def spawn(*, directory=None, command=None, terminal=None, env=None, profile=None):
-    args = launcher()
+async def spawn(
+    *,
+    directory=None,
+    command=None,
+    terminal=None,
+    env=None,
+    profile=None,
+    personal=False,
+):
+    args = [sys.executable, "-I", worker.__file__] if personal else launcher()
     if directory:
         args.append(json.dumps((directory, command, terminal is not None, profile)))
     pipe = asyncio.subprocess.PIPE
@@ -198,7 +208,8 @@ async def terminal(directory, command, cols, rows, output):
     try:
         os.set_blocking(fd, False)
         resize(fd, cols, rows)
-        argv = ["/bin/bash", "-lc", command] if command else []
+        shell = "/bin/zsh" if sys.platform == "darwin" else "/bin/bash"
+        argv = [shell, "-lc", command] if command else []
         proc = await spawn(directory=directory, command=argv, terminal=slave)
         try:
             return Pty(fd, proc, output)
