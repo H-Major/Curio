@@ -15,7 +15,6 @@ import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import { ArrowUp, RefreshCw } from 'lucide-vue-next';
-import NativeModePanel from './NativeModePanel.vue';
 import ProgramPanel from './ProgramPanel.vue';
 
 const props = defineProps<{ harnessId: string; titleActions?: HTMLElement }>();
@@ -25,12 +24,11 @@ const id = props.harnessId; // The parent keys this panel by id.
 const label = harnessLabel(id);
 const capability = computed(() => settings.registered.get(id));
 const features = capability.value!.features;
-const providerGroup = features.group_by === 'provider';
 const client = auth.client.connections(id, features);
 const section = inject(harnessSectionKey, null);
 const canNavigate = section !== null;
 function connect() {
-  if (section) section.value = providerGroup && permitted.value ? 'providers' : 'connection';
+  if (section) section.value = 'connection';
 }
 const endpoints = shallowRef<Endpoint[]>([]);
 const canManage = computed(
@@ -127,7 +125,6 @@ function personalChange(value: boolean) {
         />
       </div>
     </Teleport>
-    <NativeModePanel v-if="canManage" :harness-id="id" :permitted="!!permitted" />
     <ProgramPanel
       v-if="canManage"
       ref="program"
@@ -152,21 +149,8 @@ function personalChange(value: boolean) {
         </template>
         <p v-if="status" role="status" class="meta">{{ status }}</p>
         <PersonalConnections
-          v-if="!providerGroup && id !== 'fake'"
-          :actions="actions"
-          :page="page"
-          :client="client"
-          :endpoints="endpoints"
-          :permitted="!!permitted"
-          :may-check="mayCheck"
-          :needs-check="needsCheck"
-        />
-      </HarnessSection>
-      <HarnessSection
-        v-if="providerGroup && (permitted || page.connections.length)"
-        name="providers"
-      >
-        <PersonalConnections
+          v-if="id !== 'fake'"
+          :can-manage-native="canManage"
           :actions="actions"
           :page="page"
           :client="client"
@@ -181,18 +165,14 @@ function personalChange(value: boolean) {
           v-if="!capability?.available || !permitted"
           class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
         >
-          <span>{{
-            page.connections.length
-              ? '当前没有可用模型，你之前的模型设置已保留。'
-              : '添加连接后，可用模型就会显示在这里。'
-          }}</span>
+          <span>当前没有可用模型，请查看连接状态或添加连接。</span>
           <Button
             v-if="canNavigate && id !== 'fake' && page.enabled"
             size="sm"
             variant="ghost"
             @click="connect"
           >
-            <ArrowUp :size="14" />{{ providerGroup && permitted ? '前往服务商' : '前往我的连接' }}
+            <ArrowUp :size="14" />前往连接
           </Button>
         </div>
         <PersonalModels

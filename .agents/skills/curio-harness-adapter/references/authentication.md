@@ -25,7 +25,7 @@
 
 - **写入**　用[类型化请求与身份复核](../../../../app/backend/src/personal_connections/profiles.py)创建 `Profile`，凭据单独传给[本人凭据库](../../../../app/backend/src/personal_credentials/README.md)。`login_id`、发起设备、账号与程序不能串用。取消、撤权、过期或身份改变后丢弃迟到结果。禁止把授权链接、令牌和未脱敏响应放入日志、测试样本或任务记录。
 - **轮转**　走[同身份轮转](../../../../app/backend/src/personal_connections/rotation.py)，仅有变更时返回新凭据。区分已撤销与临时故障，未能确认时暂停该次外发。检查并发复检与问答不能重复兑换。留意宿主目前对 `oauth_key` 的跳过逻辑，新协议需要刷新时不能照搬。
-- **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和管理员本人的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。已有可用本机登录时直接使用，不要求再次导入或弹出风险确认。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、来源停用、换号和退出。复用优先级由 [host_default](../../../../app/backend/src/workspaces/provider.py) 决定，不能覆盖明确选择或把宿主登录隐式交给其他用户。
+- **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和管理员本人的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。已有可用本机登录时直接使用，不要求再次导入或弹出风险确认。Harness 的「连接」区统一展示两类来源，原生来源标为「本机复用」，并使用独立的原生启停接口。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、来源停用、换号和退出。复用优先级由 [host_default](../../../../app/backend/src/workspaces/provider.py) 决定，不能覆盖明确选择或把宿主登录隐式交给其他用户。
 - **计费**　订阅、Key 和第三方端点独立选择。`features.subscription` 启用[额度读取](../../../../app/backend/src/workspaces/usage_watch.py)的 `report`，登录能力另由 `methods`、驱动与连接状态决定。无可靠数据时保留未知。额度查询不能自动登录、发送测试问题、启用额外点数或换 Key。若官方已有固定 HTTP 额度端点且本次授权已持有可用访问令牌（如 [Codex](../../../../app/backend/src/isolation/codex/__init__.py) 的 `/backend-api/wham/usage`），`report` 应直接走受控出口 `egress.exchange` 并在请求前后复核 `ctx.authorize()`，避免为单次只读查询启动沙箱和 CLI；遇 401/403 直接返回 `LOGIN_REQUIRED`，不盲目重放或轮换刷新令牌。
 
 ## 一次查询多个额度池

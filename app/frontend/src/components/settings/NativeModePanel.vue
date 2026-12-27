@@ -10,7 +10,7 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import { loginChoice } from './connections/choices';
 
-const props = defineProps<{ harnessId: string; permitted: boolean }>();
+const props = defineProps<{ harnessId: string; managed: boolean; permitted: boolean }>();
 const nativeHint = loginChoice(props.harnessId)?.nativeHint;
 const api = useAuthStore().client.admin;
 const settings = useSettingsStore();
@@ -19,15 +19,21 @@ const listing = shallowRef<NativeListing>();
 const actions = useAccountActions(load);
 
 async function load(force = false) {
+  if (!props.managed) return;
   mode.value = await api.nativeMode();
   listing.value = mode.value.enabled ? await api.nativeRefresh(props.harnessId, force) : undefined;
   if (mode.value.enabled || settings.accountCapabilities?.native_enabled)
     await settings.refreshCapabilities();
 }
 watch(
-  () => props.permitted,
-  (value) => {
-    if (value && mode.value?.enabled) void actions.reload();
+  () => [props.managed, props.permitted] as const,
+  ([managed, permitted], [wasManaged]) => {
+    if (!managed) {
+      mode.value = undefined;
+      listing.value = undefined;
+    } else if (!wasManaged || (permitted && mode.value?.enabled)) {
+      void actions.reload();
+    }
   },
 );
 
@@ -87,14 +93,37 @@ function approve() {
 </script>
 
 <template>
-  <AccountActions :actions="actions" compact>
+  <slot :native-count="managed && actions.ready && mode?.enabled ? (listing?.items.length ?? 0) : 0" />
+  <AccountActions v-if="managed" :actions="actions" compact>
+    <article
+      v-for="entry in mode?.enabled ? listing?.items : []"
+      :key="entry.id"
+      class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
+          <p class="flex flex-wrap items-baseline gap-x-2 font-medium">
+            {{ entry.alias }}
+            <span class="text-xs font-normal text-[var(--text-secondary)]">本机复用</span>
+          </p>
+          <p class="meta">{{ status(entry) }}</p>
+        </div>
+        <Switch
+          v-if="entry.origin"
+          :aria-label="'使用 ' + entry.alias"
+          :disabled="actions.busy"
+          :model-value="entry.state !== 'off'"
+          @update:model-value="setSource(entry.origin!, $event)"
+        />
+      </div>
+    </article>
     <section
       v-if="mode"
       class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3 text-sm"
     >
       <div class="flex items-center gap-2">
         <Monitor :size="16" />
-        <h3 class="mr-auto font-medium">本机原生复用</h3>
+        <h4 class="mr-auto font-medium">本机原生复用</h4>
         <Button
           v-if="mode.enabled"
           size="xs"
@@ -122,21 +151,6 @@ function approve() {
           原程序已更改或找不到，已暂停使用。请在「使用已有程序」重新检测并确认。
         </p>
         <p v-if="nativeHint && !listing.items.length" class="meta">{{ nativeHint }}</p>
-        <div
-          v-for="entry in listing.items"
-          :key="entry.id"
-          class="flex flex-wrap justify-between gap-1"
-        >
-          <span class="break-all">{{ entry.alias }}</span>
-          <span class="meta">{{ status(entry) }}</span>
-          <Switch
-            v-if="entry.origin"
-            :aria-label="'使用 ' + entry.alias"
-            :disabled="actions.busy"
-            :model-value="entry.state !== 'off'"
-            @update:model-value="setSource(entry.origin!, $event)"
-          />
-        </div>
         <p v-if="listing.unsupported" class="meta">
           {{ listing.unsupported }} 项本机配置无法读取。请检查原程序的登录和配置后刷新来源。
         </p>
