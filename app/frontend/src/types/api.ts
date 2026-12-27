@@ -541,7 +541,15 @@ export interface RunSnapshot {
   question_files?: QuestionFiles;
 }
 
+export interface TraceFileSummary {
+  path: string;
+  additions: number;
+  deletions: number;
+  created?: boolean;
+}
+
 export interface MessageVersionDetail {
+  changed_files?: TraceFileSummary[];
   guidance?: Guidance[];
   answer_files?: Attachment[];
   file_warnings?: string[];

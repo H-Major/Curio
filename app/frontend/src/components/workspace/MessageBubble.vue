@@ -159,6 +159,11 @@ const shownRun = computed(() => {
   }
   return null;
 });
+const savedChangedFiles = computed(() =>
+  !props.activeRun || props.version?.run_id === props.activeRun.run_id
+    ? props.version?.changed_files
+    : undefined,
+);
 const effectiveRawText = computed(() => shownRun.value?.text ?? props.version?.raw_text ?? '');
 const effectiveStatus = computed(
   () => shownRun.value?.visible_status ?? props.version?.status ?? 'completed',
@@ -931,15 +936,18 @@ v-for="(warning, index) in version.file_warnings" :key="index"
       </Alert>
     </div>
 
-    <!-- 开发项目执行详情位于回答正文下方、操作图标上方 -->
+    <!-- 执行详情和改动文件位于回答正文下方、操作图标上方 -->
     <RunDetails
       v-if="
-        (settingsStore.development || (activeRun?.model || version?.model) === '@native') &&
+        (settingsStore.development ||
+          savedChangedFiles?.length ||
+          (activeRun?.model || version?.model) === '@native') &&
         (activeRun?.run_id || version?.run_id)
       "
       :key="activeRun?.run_id || version?.run_id || ''"
       :run="activeRun?.run_id || version?.run_id || ''"
       :active="!!activeRun"
+      :saved-files="savedChangedFiles"
     />
 
     <!-- 图标靠左，下一问按自身宽度靠右，放不下时整块下移。末轮图标保留在滚动内容内。 -->

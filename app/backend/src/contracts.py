@@ -490,7 +490,17 @@ class RunSnapshot(Contract):
     updated_at: str
 
 
+class TraceFileSummary(Contract):
+    path: str
+    additions: int
+    deletions: int
+    created: bool = False
+
+
 class MessageDisplay(Contract):
+    changed_files: list[TraceFileSummary] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     guidance: list[Guidance] = Field(default_factory=list, exclude_if=lambda v: not v)
     answer_files: list[Attachment] = Field(
         default_factory=list, exclude_if=lambda v: not v

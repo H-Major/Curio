@@ -33,6 +33,7 @@ import {
   Users,
   X,
 } from 'lucide-vue-next';
+import ChangedFiles from '@/components/development/ChangedFiles.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
 import MaterialsShowcase from './MaterialsShowcase.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
@@ -604,7 +605,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </p>
         <h3 id="feature-run-details-title" class="feature-title">随时查看 Agent 的执行过程</h3>
         <p class="feature-description">
-          展开「执行详情」查看改了哪些文件、跑了哪些命令。需要你做选择时，直接在回答下方点选。
+          展开「执行详情」查看命令，在下方查看改动文件。需要你做选择时，直接在回答下方点选。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
@@ -643,9 +644,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 aria-hidden="true"
                 class="shrink-0 text-[var(--run-details-icon)]"
               />
-              <span>已完成 4 步 · 修改 1 个文件</span>
-              <span class="font-mono text-[11px] text-[var(--status-success)]">+8</span>
-              <span class="font-mono text-[11px] text-[var(--status-danger)]">-2</span>
+              <span>已完成 4 步</span>
               <span
                 class="text-[11px] whitespace-nowrap text-[var(--text-muted)] max-[370px]:hidden"
                 >· 4.2s</span
@@ -681,6 +680,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 </div>
               </div>
             </div>
+            <ChangedFiles :files="[{ path: 'src/search.ts', additions: 8, deletions: 2 }]" />
             <div
               class="run-choice mt-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-sm"
             >

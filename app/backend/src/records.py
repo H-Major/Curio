@@ -1,10 +1,12 @@
+import json
 from functools import cached_property
 
 import answer_files
 import sidebar_activity
 from chat_groups import CHATS, GROUPS
 from context import pair, selection
-from db import ACTIVE, Fault, now, require, uid
+from db import ACTIVE, Fault, current_principal, now, require, uid
+from development.trace import MAX_SUMMARY_FILES
 from question_queue import storage as followups
 from selectable import selectable
 
@@ -767,6 +769,22 @@ def anchors(d, b):
     return [anchor_record(row) for row in rows]
 
 
+def changed_files_by_run(d, run_ids):
+    actor = current_principal.get()
+    if not run_ids or not actor or actor.role != "admin":
+        return {}
+    return {
+        run_id: json.loads(raw)[:MAX_SUMMARY_FILES]
+        for run_id, raw in d.execute(
+            """SELECT result_id, json_extract(execution_json, '$.development.summary.files')
+            FROM requests
+            WHERE result_id IN (SELECT value FROM json_each(?))
+                AND json_array_length(execution_json, '$.development.summary.files') > 0""",
+            json.dumps(run_ids),
+        )
+    }
+
+
 class PathView:
     """Only predecessor links define the current path. Other attempts remain readable."""
 
@@ -958,6 +976,10 @@ class PathView:
         )
         self.outputs = answer_files.by_version(self.d, versions)
         self.file_warnings = answer_files.warnings_by_version(self.d, versions)
+        self.changed_files = changed_files_by_run(
+            self.d,
+            [self.attempts[v]["id"] for v in self.loaded_outputs if v in self.attempts],
+        )
 
     def detail(self, v):
         if not hasattr(self, "outputs") or v not in self.loaded_outputs:
@@ -977,9 +999,11 @@ class PathView:
                 "normalization_version": 1,
                 "created_at": r["created_at"],
             }
+        files = self.changed_files.get(r.get("id"))
         return {
             "id": v,
             "message_id": item["message_id"],
+            **({"changed_files": files} if files else {}),
             "branch_id": item["branch_id"],
             "role": item["role"],
             "version_index": item["ordinal"],

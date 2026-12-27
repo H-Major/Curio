@@ -1,5 +1,6 @@
 """Exercise the wire contract against the pre-existing, full-detail reference."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 
 import catalog_client
@@ -197,6 +198,31 @@ def test_regeneration_path_change_and_lazy_history(ui):
         f"branches/{b}/sync?mode=before&at=" + data[-1]["question_version_id"]
     )
     assert r.status_code == 409 and r.json()["code"] == "REVISION_CONFLICT"
+
+
+def test_changed_files_follow_the_displayed_answer(ui):
+    parent = ui.root()
+    first = ui.ask(parent, "parent question")
+    child = ui.fork(first, "child question")
+    files = [{"path": "src/main.ts", "additions": 2, "deletions": 1, "created": False}]
+
+    def save_summary(d):
+        d.execute(
+            """UPDATE requests SET execution_json=json_set(
+                execution_json, '$.development.summary', json(?)
+            ) WHERE result_id=?""",
+            json.dumps({"files": files}),
+            child["run_id"],
+        )
+
+    ui.http.portal.call(ui.app.state.jobs.db.call, save_summary)
+    parent_turn = sync(ui, parent)["changes"]["turns"][0]
+    assert "changed_files" not in parent_turn["display"]
+    child_turn = sync(ui, child["branch_id"])["changes"]["turns"][0]
+    assert child_turn["display"]["changed_files"] == files
+    assert "changed_files" not in child_turn["versions"][0]
+    version = ui.get("versions/" + child["answer_version_id"])["version"]
+    assert version["changed_files"] == files
 
 
 def test_empty_draft_hint_is_independent_of_branch_token(ui):

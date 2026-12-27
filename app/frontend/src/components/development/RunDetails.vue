@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Circle,
   Copy,
-  FileCode2,
   ListChecks,
   Loader2,
   Maximize2,
@@ -27,6 +26,7 @@ import {
   type Notice,
   type TraceSnapshot,
 } from '@/lib/development';
+import type { TraceFileSummary } from '@/types/api';
 import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
 import { copyToClipboard } from '@/lib/utils';
@@ -43,8 +43,9 @@ import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
 import Button from '@/components/ui/Button.vue';
 import RunDetailsStep from './RunDetailsStep.vue';
+import ChangedFiles from './ChangedFiles.vue';
 
-const props = defineProps<{ run: string; active: boolean }>();
+const props = defineProps<{ run: string; active: boolean; savedFiles?: TraceFileSummary[] }>();
 const rightSidebar = useRightSidebar();
 
 const open = ref(false);
@@ -261,22 +262,6 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       />
       <template v-if="summaryInfo">
         <span class="min-w-0 truncate" :title="summaryInfo.primary">{{ summaryInfo.primary }}</span>
-        <span
-          v-if="summaryInfo.additions > 0 || summaryInfo.deletions > 0"
-          class="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums"
-        >
-          <span v-if="summaryInfo.additions > 0" class="text-[var(--status-success)]"
-            >+{{ summaryInfo.additions }}</span
-          >
-          <span v-if="summaryInfo.deletions > 0" class="text-[var(--status-danger)]"
-            >-{{ summaryInfo.deletions }}</span
-          >
-        </span>
-        <span
-          v-if="summaryInfo.failed > 0"
-          class="shrink-0 text-[11px] text-[var(--status-danger)]"
-          >· {{ summaryInfo.failed }} 项失败</span
-        >
         <span
           v-if="summaryInfo.meta"
           class="hidden shrink-0 text-[11px] text-[var(--text-muted)] sm:inline"
@@ -657,42 +642,6 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
             本次回答未调用开发工具。
           </p>
         </template>
-
-        <!-- 改动文件汇总条（记忆态与历史摘要态均可用，点击直达右侧栏文件系统） -->
-        <div
-          v-if="snapshot.summary.files.length"
-          data-testid="run-details-files"
-          class="border-t border-[var(--border-default)]/70 pt-2"
-        >
-          <div class="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] text-[var(--text-muted)]">
-            <FileCode2 :size="12" aria-hidden="true" />
-            <span>改动文件（{{ snapshot.summary.files.length }}）</span>
-          </div>
-          <div class="flex flex-wrap gap-1.5 px-1">
-            <button
-              v-for="file in snapshot.summary.files"
-              :key="file.path"
-              type="button"
-              class="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] transition-colors"
-              :class="
-                canJump && canOpenFileInSidebar(file.path)
-                  ? 'cursor-pointer hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]'
-                  : 'cursor-default text-[var(--text-secondary)]'
-              "
-              :disabled="!canJump || !canOpenFileInSidebar(file.path)"
-              :title="canJump ? `在右侧栏打开 ${file.path}` : file.path"
-              @click="openFileInSidebar(file.path)"
-            >
-              <span class="truncate">{{ file.path }}</span>
-              <span v-if="file.additions > 0" class="shrink-0 text-[var(--status-success)]"
-                >+{{ file.additions }}</span
-              >
-              <span v-if="file.deletions > 0" class="shrink-0 text-[var(--status-danger)]"
-                >-{{ file.deletions }}</span
-              >
-            </button>
-          </div>
-        </div>
       </div>
     </div>
     </Transition>
@@ -787,4 +736,5 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
     <ActionNotice :notice="error" />
   </div>
+  <ChangedFiles :files="snapshot?.summary.files ?? savedFiles" />
 </template>

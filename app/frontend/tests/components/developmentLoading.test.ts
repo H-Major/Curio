@@ -705,11 +705,8 @@ it('DEV-12 groups read steps, builds hunk diffs, and caps live preview rows', ()
     false,
   );
   expect(doneSummary).toMatchObject({
-    primary: '已完成 4 步 · 修改 1 个文件',
+    primary: '已完成 4 步',
     meta: '4.2s',
-    additions: 2,
-    deletions: 1,
-    failed: 1,
   });
 });
 
@@ -867,10 +864,9 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   await flushPromises();
   expect(view.find('[data-testid="run-details-live"]').exists()).toBe(false);
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
-  expect(view.get('button').text()).toContain('已完成 4 步 · 修改 1 个文件');
-  expect(view.get('button').text()).toContain('+3');
-  expect(view.get('button').text()).toContain('-1');
-  expect(view.get('button').text()).toContain('1 项失败');
+  expect(view.get('button').text()).toContain('已完成 4 步');
+  expect(view.get('button').text()).not.toMatch(/修改|\+3|-1|项失败/);
+  expect(view.get('[data-testid="changed-files"]').text()).toContain('src/a.ts');
 
   // Failed commands show their exit code but keep output collapsed until clicked.
   await view.get('button').trigger('click');
@@ -888,7 +884,7 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   expect(view.text()).toContain('boom error');
   await command.trigger('click');
   expect(view.text()).not.toContain('boom error');
-  expect(view.get('[data-testid="run-details-files"]').text()).toContain('src/a.ts');
+  expect(view.get('[data-testid="run-details-panel"]').find('[data-testid="changed-files"]').exists()).toBe(false);
 
   // Expired historical snapshot renders structured summary instead of raw log
   development.mockReset();
@@ -933,10 +929,10 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   await expiredView.get('button').trigger('click');
   await flushPromises();
   expect(expiredView.text()).toContain('详细命令输出已过期');
-  expect(expiredView.get('[data-testid="run-details-files"]').text()).toContain('src/main.ts');
+  expect(expiredView.get('[data-testid="changed-files"]').text()).toContain('src/main.ts');
 });
 
-it('DEV-12 opens clicked changed file in the right sidebar file editor', async () => {
+it('DEV-12 expands the historical changed files independently and opens a file in the right sidebar', async () => {
   const pinia = workspacePinia();
   const { useProjectStore } = await import('@/stores/project');
   const { ref } = await import('vue');
@@ -944,52 +940,31 @@ it('DEV-12 opens clicked changed file in the right sidebar file editor', async (
   projectStore.projects = [project];
   projectStore.currentId = project.id;
 
-  development.mockResolvedValueOnce({
-    data: '',
-    cursor: 0,
-    done: true,
-    lost: false,
-    version: 1,
-    questions: [],
-    snapshot: {
-      meta: { harness: 'OpenCode', path: '/work', directory: 'work', model: 'gpt-5' },
-      summary: {
-        total_steps: 1,
-        completed_steps: 1,
-        failed_steps: 0,
-        running_steps: 0,
-        read_count: 0,
-        edit_count: 1,
-        execute_count: 0,
-        other_count: 0,
-        additions: 1,
-        deletions: 0,
-        files: [{ path: 'src/main.ts', additions: 1, deletions: 0 }],
-        has_thought: false,
-        plan_total: 0,
-        plan_completed: 0,
-      },
-      steps: [],
-      plan: [],
-      thought: '',
-      notices: [],
-      expired: true,
-    },
-  });
+  const files = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/main.ts'].map((path) => ({
+    path, additions: 1, deletions: 0,
+  }));
 
   let sidebarRef!: ReturnType<typeof provideRightSidebar>;
   const Wrapper = {
     components: { RunDetails },
     setup() {
       sidebarRef = provideRightSidebar(ref(false));
-      return {};
+      return { files };
     },
-    template: '<RunDetails run="jump-1" :active="false" />',
+    template: '<RunDetails run="jump-1" :active="false" :saved-files="files" />',
   };
   const view = mount(Wrapper, { global: { plugins: [pinia] } });
-  await view.get('button').trigger('click');
-  await flushPromises();
-  await view.get('[data-testid="run-details-files"] button').trigger('click');
+  const changed = view.get('[data-testid="changed-files"]');
+  const toggle = changed.get('[aria-expanded="false"]');
+  expect(changed.findAll('li')).toHaveLength(3);
+  await toggle.trigger('click');
+  expect(toggle.attributes('aria-expanded')).toBe('true');
+  expect(changed.findAll('li')).toHaveLength(4);
+  expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
+  expect(development).not.toHaveBeenCalled();
+  await changed.get('[title="src/main.ts"]').trigger('click');
   expect(sidebarRef.active.value).toBe('files');
   expect(sidebarRef.pendingFile.value?.path).toBe('src/main.ts');
+  await toggle.trigger('click');
+  expect(changed.findAll('li')).toHaveLength(3);
 });

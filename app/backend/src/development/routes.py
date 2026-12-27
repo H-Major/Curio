@@ -8,7 +8,7 @@ from pydantic import Field
 
 import catalog
 from chat_groups import require_project
-from contracts import Contract, WorkingDirectory
+from contracts import Contract, TraceFileSummary, WorkingDirectory
 from db import finish_io, require
 from workspaces.authorization import request_check
 
@@ -230,13 +230,6 @@ class TraceDiff(Contract):
     old_text: str | None = None
     new_text: str | None = None
     patch: str | None = None
-
-
-class TraceFileSummary(Contract):
-    path: str
-    additions: int
-    deletions: int
-    created: bool = False
 
 
 class TraceMeta(Contract):

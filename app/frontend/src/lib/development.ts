@@ -1,6 +1,6 @@
 import { interruptedRead } from '@/lib/readRecovery';
 import { getApiClient } from '@/api/transport';
-import type { Project, WorkingDirectory } from '@/types/api';
+import type { Project, TraceFileSummary, WorkingDirectory } from '@/types/api';
 import { generateUuid } from '@/lib/utils';
 import { useProjectStore } from '@/stores/project';
 
@@ -99,12 +99,6 @@ export interface TraceDiff {
   old_text?: string | null;
   new_text?: string | null;
   patch?: string | null;
-}
-export interface TraceFileSummary {
-  path: string;
-  additions: number;
-  deletions: number;
-  created?: boolean;
 }
 export interface TraceMeta {
   harness: string;

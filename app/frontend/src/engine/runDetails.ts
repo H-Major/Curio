@@ -30,9 +30,6 @@ export interface DiffPreviewLine {
 export interface SummaryPresentation {
   primary: string;
   meta: string;
-  additions: number;
-  deletions: number;
-  failed: number;
 }
 
 const READ_KINDS = new Set(['read', 'search', 'fetch']);
@@ -96,7 +93,6 @@ export function buildSummaryPresentation(
 ): SummaryPresentation | null {
   if (!summary) return null;
   const dur = formatDuration(summary.duration_ms);
-  const fileCount = summary.files.length;
   const metaParts: string[] = [];
 
   if (active) {
@@ -106,9 +102,6 @@ export function buildSummaryPresentation(
     return {
       primary,
       meta: metaParts.join(' · '),
-      additions: summary.additions,
-      deletions: summary.deletions,
-      failed: summary.failed_steps,
     };
   }
 
@@ -117,30 +110,19 @@ export function buildSummaryPresentation(
       return {
         primary: '执行详情',
         meta: ['含思考过程', dur].filter(Boolean).join(' · '),
-        additions: 0,
-        deletions: 0,
-        failed: 0,
       };
     }
     const fallback = [summary.directory, summary.model].filter(Boolean).join(' · ');
     return {
       primary: '执行详情',
       meta: fallback,
-      additions: 0,
-      deletions: 0,
-      failed: 0,
     };
   }
 
-  const headParts = [`已完成 ${summary.total_steps} 步`];
-  if (fileCount > 0) headParts.push(`修改 ${fileCount} 个文件`);
   if (dur) metaParts.push(dur);
   return {
-    primary: headParts.join(' · '),
+    primary: `已完成 ${summary.total_steps} 步`,
     meta: metaParts.join(' · '),
-    additions: summary.additions,
-    deletions: summary.deletions,
-    failed: summary.failed_steps,
   };
 }
 
