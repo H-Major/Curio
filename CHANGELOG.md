@@ -6,6 +6,20 @@
 
 ## [未发布]
 
+## [0.3.14] - 2026-12-27
+
+### 新增
+
+- 补充 Windows 11 家庭版在无 WSL 环境下的安装、浏览器、文件交付及真实账号[验收记录](docs/技术验证/Windows家庭版验收/Windows原生适配验收报告.md)。
+
+### 变更
+
+- Windows 未设置终端代理时，自动使用手动系统代理。受管模型和已获准联网的命令支持 IPv4、IPv6 代理虚拟地址。原有代理变量及排除项仍优先。
+
+### 修复
+
+- 修复 Windows 隔离计算安装 Python 本地包时临时目录创建停滞及目标目录访问错误。
+
 ## [0.3.13] - 2026-12-27
 
 ### 新增
@@ -518,7 +532,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...main
+[0.3.14]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...dev-v0.3.14-windows-native-and-proxy
 [0.3.13]: https://github.com/H-Major/Curio/compare/dev-v0.3.12-question-queue-and-harness-setup...dev-v0.3.13-file-preview
 [0.3.12]: https://github.com/H-Major/Curio/compare/dev-v0.3.11-unread-and-execution-details...dev-v0.3.12-question-queue-and-harness-setup
 [0.3.11]: https://github.com/H-Major/Curio/compare/dev-v0.3.10-voice-and-harness-switch...dev-v0.3.11-unread-and-execution-details

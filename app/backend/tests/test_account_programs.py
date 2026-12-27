@@ -101,12 +101,18 @@ def finish(send, prefix=OC):
     pytest.fail("maintenance did not complete")
 
 
-def select_test_runtime(monkeypatch, checksum):
+def remove_sample(path: Path):
+    # Only test-created, read-only host fixtures. The managed copy is untouched.
+    if sys.platform == "win32":
+        path.chmod(0o600)
+    path.unlink()
+
+
+def select_test_runtime(monkeypatch, checksum, *, package="linux-x64"):
     from dataclasses import replace
 
-    from isolation.platforms.catalog import LINUX_X64, NODE
+    from isolation.platforms.catalog import NODE
 
-    package = LINUX_X64.package
     monkeypatch.setitem(NODE, package, replace(NODE[package], digest=checksum))
 
 
@@ -544,8 +550,8 @@ def test_other_native_layouts_and_host_reselection(tmp_path, site):
         assert p and p.executable != exe and asyncio.run(service.verify(h)) == p
         if h == "codex":
             assert p.acp
-            exe.unlink()
-            Path(body["acp_adapter_path"]).unlink()
+            remove_sample(exe)
+            remove_sample(Path(body["acp_adapter_path"]))
             assert asyncio.run(service.verify(h)) is None
             send(
                 "PATCH",
@@ -639,7 +645,7 @@ def test_codex_older_import_requires_exact_helper_pair(tmp_path):
     approved = replace(CODE_MODE_HOST, legacy=((pin.digest, inventory.digest(helper)),))
     inventory.prepare_development_helper(root, "cli", pin, approved)
     assert target.read_bytes() == helper.read_bytes()
-    helper.unlink()
+    remove_sample(helper)
     code_mode_host(cli.parent, b"unapproved")
     with pytest.raises(Fault, match="PROGRAM_CHANGED"):
         inventory.prepare_development_helper(root, "cli", pin, approved)
@@ -968,14 +974,18 @@ def test_remote_codex_prepares_reviewed_runtime(site, tmp_path, monkeypatch):
     samples.cache(root, samples.initial[0])
     exe = native(tmp_path, "bin/node" + inventory.EXE)
     checksum = inventory.digest(exe)
-    select_test_runtime(monkeypatch, checksum)
+    from isolation import process
+
+    if sys.platform == "win32":
+        monkeypatch.setattr(process, "machine", lambda: "windows")
+    select_test_runtime(monkeypatch, checksum, package=samples.initial[0].platform)
     monkeypatch.setattr(inventory, "discover", lambda *_: [])
     monkeypatch.setattr(inventory, "node", lambda *_: exe)
     c, view = remote(app, send)
     try:
         result = call(c, view, "POST", "/admin/harnesses/codex/program/check")
         assert result.json()["runtime_available"]
-        exe.unlink()
+        remove_sample(exe)
         assert (
             call(c, view, "POST", path + "/install", {"target": "cli"}).status_code
             == 200
@@ -1622,7 +1632,9 @@ def test_existing_signed_grants_survive_time_but_not_dependency_changes(site):
     from harness_versions import metadata as md
 
     _, _, samples, _ = site
-    program = release_program(samples.initial[0])
+    # This historical snapshot is explicitly for Linux, even on a Windows host.
+    release = samples.initial[0].model_copy(update={"platform": "linux-x64"})
+    program = release_program(release)
     data = combo(program, "linux")
     key = md.digest(data)
     signer = Ed25519PrivateKey.generate()
@@ -1681,6 +1693,8 @@ def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypat
     from personal_connections import native as host_mode
 
     monkeypatch.setattr(process, "installed", lambda: True)
+    if sys.platform == "win32":
+        monkeypatch.setattr(process, "machine", lambda: "windows")
     send, service, _, _ = site
     exe = native(tmp_path, "bin/opencode" + inventory.EXE)
     assert not send("GET", "/connection/native")["enabled"]
@@ -1704,7 +1718,7 @@ def test_native_program_shared_only_after_confirmation(tmp_path, site, monkeypat
     assert service.acceptance.decision(service.get("opencode"))[1] == ["native"]
     send("PATCH", "/connection/native", {"enabled": True}, version=1)
     monkeypatch.setattr(host_mode, "scan", lambda *_: ({}, 0))
-    exe.unlink()
+    remove_sample(exe)
     page = send("POST", OC + "/native/refresh", {}, v2=True)
     assert page["program_changed"] and service.get("opencode") is None
 

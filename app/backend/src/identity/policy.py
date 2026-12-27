@@ -234,6 +234,27 @@ _public_dns_pending: WeakKeyDictionary[
 ] = WeakKeyDictionary()
 
 
+# Benchmark ranges used by dual-stack Fake-IP DNS. Never connect to them.
+_PROXY_RANGES = (
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("2001:2::/48"),
+)
+
+
+class ProxyMapping(Fault):
+    """A DNS placeholder, never a dialable address or a public cache entry."""
+
+    def __init__(self):
+        super().__init__("ENDPOINT_NOT_PUBLIC", 422)
+
+
+def proxy_mapping(addresses: list[str]) -> bool:
+    return bool(addresses) and all(
+        any(ip in block for block in _PROXY_RANGES)
+        for ip in map(ipaddress.ip_address, addresses)
+    )
+
+
 async def _raw_resolve(host: str, port: int) -> list[str]:
     try:
         answers = await asyncio.get_running_loop().getaddrinfo(
@@ -243,6 +264,8 @@ async def _raw_resolve(host: str, port: int) -> list[str]:
             dict.fromkeys(str(ipaddress.ip_address(item[4][0])) for item in answers)
         )
         require(addresses, "ENDPOINT_DNS_FAILED", 422)
+        if proxy_mapping(addresses):
+            raise ProxyMapping
         return addresses
     except (OSError, ValueError):
         raise Fault("ENDPOINT_DNS_FAILED", 422) from None
@@ -323,7 +346,13 @@ _INTRANET = tuple(
 async def intranet_target(host: str, port: int) -> tuple[str, str] | None:
     """Only local imports can pin RFC 1918 answers. Never dial a public alternative."""
     private = []
-    for value in await _resolve(host, port):
+    try:
+        addresses = await _resolve(host, port)
+    except ProxyMapping:
+        # A virtual answer cannot establish a private network grant.
+        await _mapped_target(host, port)
+        return None
+    for value in addresses:
         ip = ipaddress.ip_address(value)
         if any(ip in network for network in _INTRANET):
             require(_off_host(value), "ENDPOINT_NOT_PUBLIC", 422)
@@ -360,13 +389,27 @@ def endpoint_url(raw: str) -> str:
         raise Fault("VALIDATION_ERROR", 422) from None
 
 
+async def _mapped_target(host: str, port: int):
+    from isolation import proxy, proxy_dns
+
+    try:
+        await proxy_dns.mapped(
+            host, port, proxy.select(host, port), lambda: None, fresh=True
+        )
+    except (proxy.ProxyError, TimeoutError):
+        raise Fault("ENDPOINT_DNS_FAILED", 422) from None
+
+
 async def approved_url(raw: str) -> str:
     base = endpoint_url(raw)
     value = urlsplit(base)
     host, port = value.hostname or "", value.port or 443
     if cache := _public_dns_cache.get(asyncio.get_running_loop()):
         cache.pop((host.lower(), port), None)
-    await resolve_public(host, port)
+    try:
+        await resolve_public(host, port)
+    except ProxyMapping:
+        await _mapped_target(host, port)
     return base
 
 

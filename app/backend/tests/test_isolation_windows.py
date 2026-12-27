@@ -115,6 +115,10 @@ async def test_windows_reader_and_work_files(tmp_path):
     async with answer_files.Workspace(SimpleNamespace(store=None), None) as space:
         space.make()
         (space.inputs / "original").write_bytes(b"protected")
+        # A writable package directory is importable, never a startup hook.
+        (space.packages / "unexpected.pth").write_text(
+            "import os; os.environ['UNEXPECTED_PTH'] = 'loaded'\n"
+        )
         assert PLATFORM.target.paths.command_work == "."
         assert not PLATFORM.target.paths.attachments.is_absolute()
         async with (
@@ -123,7 +127,10 @@ async def test_windows_reader_and_work_files(tmp_path):
         ):
             out, _ = await asyncio.wait_for(
                 child.communicate(
-                    b"import json,os\n"
+                    b"import json,os,sys,tempfile\n"
+                    b"assert sys.flags.isolated and 'UNEXPECTED_PTH' not in os.environ\n"
+                    b"with tempfile.TemporaryDirectory() as tmp:\n"
+                    b"    assert os.path.samefile(os.path.dirname(tmp),os.environ['TMPDIR'])\n"
                     b"assert open('../inputs/original','rb').read()==b'protected'\n"
                     b"try: open('../inputs/original','wb').close()\n"
                     b"except PermissionError: pass\n"

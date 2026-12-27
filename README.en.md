@@ -4,7 +4,7 @@
   <p><strong>An open-source, self-hosted AI workspace.</strong></p>
   <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.3.13" src="https://img.shields.io/badge/version-0.3.13-green.svg" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.3.14" src="https://img.shields.io/badge/version-0.3.14-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
@@ -157,7 +157,7 @@ Once the sandbox and public domain are ready, open **设置 → 用户管理 →
 
 Open **设置 → Harness 设置 → Codex** and select **添加连接 → 登录 Codex**. On the host, sign in through your browser; on mobile over a public domain, Curio walks you through device code login. If the local browser cannot redirect back, cancel and retry with **改用设备码登录**.
 
-Enable device code login in your ChatGPT security settings before using a device code. See [proxy settings](app/backend/README.md#harness-出站代理) if you route traffic through a proxy.
+The backend honors proxy environment variables and can use the manual Windows proxy with dual-stack Fake-IP DNS. Enable device code login in your ChatGPT security settings before using a device code. See [proxy settings](app/backend/README.md#harness-出站代理) if you route traffic through a proxy.
 
 </details>
 
