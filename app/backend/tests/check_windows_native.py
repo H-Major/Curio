@@ -242,12 +242,15 @@ async def test_dsh_wheel_and_acp(candidate):
 async def test_dsh_delivery(candidate, monkeypatch, tmp_path):
     import check_isolated_dsh as cases
 
-    # Native modules below the wheel's hashed package cache can exceed MAX_PATH.
-    monkeypatch.setattr(host, "_exercise", tmp_path / "隔离测试 工作目录")
-    await cases.controlled_tool(candidate("dsh"))
     from isolation.platforms.native import scratch
 
+    # Exercise the active native scratch layout, including a non-ASCII parent.
+    parent = tmp_path / "隔离测试 工作目录"
+    parent.mkdir()
+    monkeypatch.setattr(scratch, "parent", lambda: parent)
+    await cases.controlled_tool(candidate("dsh"))
     assert scratch.clean()
+    assert not any(parent.iterdir())
 
 
 async def test_dsh_key_read_search_and_interrupt(candidate):

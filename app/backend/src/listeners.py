@@ -168,7 +168,9 @@ def bind(port: int, *, strict: bool = True) -> socket.socket:
                 # listen() immediately prevents a second SO_REUSEADDR bind during startup.
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", candidate))
-            sock.listen(1)
+            # Winsock can retain the first backlog after the worker takes over.
+            # Allow parallel browser module requests from the first listen.
+            sock.listen()
             return sock
         except OSError as exc:
             sock.close()

@@ -5,7 +5,7 @@ import json
 import os
 import socket
 import sys
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -182,6 +182,14 @@ def test_windows_reload_keeps_listener_and_async_subprocesses(unused_tcp_port):
         for _ in range(2):
             with socket.fromshare(owner.share(os.getpid())) as sock:
                 asyncio.run(generation(sock), loop_factory=lambda: windows_loop([sock]))
+
+
+def test_reserved_listener_queues_parallel_browser_connections(unused_tcp_port):
+    # Reserve the listener before the worker is ready to accept a module burst.
+    with ExitStack() as stack:
+        owner = stack.enter_context(bind(unused_tcp_port))
+        for _ in range(6):
+            stack.enter_context(socket.create_connection(owner.getsockname(), timeout=2))
 
 
 def test_reserved_ports(unused_tcp_port):
