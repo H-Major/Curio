@@ -650,7 +650,10 @@ async def test_native_google_subscription_is_bound_to_current_host_account(
 
 
 async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeypatch):
+    from test_isolation_platform import PATHS
+
     from isolation import process
+    from isolation.platforms.contract import Target
 
     folder = home / ".codex"
     folder.mkdir()
@@ -672,6 +675,7 @@ async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeyp
 
     monkeypatch.setattr(process, "trusted_file", lambda path: True)
     monkeypatch.setattr(process, "installed", lambda: True)
+    monkeypatch.setattr(process, "target", lambda: Target("Example", "example-cpu", PATHS))
     monkeypatch.setattr(process.Process, "output", output)
     configure("one")
     path = "/connection/codex/native/refresh"
@@ -689,6 +693,37 @@ async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeyp
         assert changed["approval"] and changed["approval"] != page["approval"]
         await admin.request("POST", path, body, headers=condition(3), status=409)
         assert calls == [[helper, "one"]]
+
+
+def test_local_default_prefers_subscription_without_guessing_between_accounts():
+    from personal_credentials.models import NativeConnection
+    from workspaces.provider import Binding, host_default
+
+    def local(name, *, subscription=True, default=None):
+        return NativeConnection(
+            alias=name,
+            provider="example",
+            kind="example",
+            purpose="oauth" if subscription else "api_key",
+            identity="a" * 64 if subscription else None,
+            connection_id=uid(),
+            origin=name,
+            source_revision="revision",
+            default_model=default,
+        )
+
+    def entry(source, label):
+        return label, Binding(source, Model(id=label), None, "fp")
+
+    key = local("key", subscription=False, default="paid")
+    subscription = local("subscription")
+    rows = [entry(key, "paid"), entry(subscription, "first"), entry(subscription, "next")]
+    assert host_default(rows, grouped=False) == "first"
+    assert host_default(rows[:1], grouped=False) == "paid"
+    assert host_default(rows + [entry(local("other"), "x")], grouped=False) is None
+    chosen = local("configured", default="next")
+    grouped = [entry(chosen, name) for name in ("provider/first", "provider/next")]
+    assert host_default(grouped, grouped=True) == "provider/next"
 
 
 def test_native_codex_both_sources_and_exact_subscription_pair(home):

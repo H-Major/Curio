@@ -144,6 +144,31 @@ def bindings(gateway, h, owner, state, key=None, frozen=False):
                 yield label, binding
 
 
+def host_default(items, *, grouped: bool):
+    """Prefer host subscriptions without choosing between unrelated accounts."""
+    defaults = []
+    subscriptions: dict[str, str] = {}
+    subscription_defaults = []
+    for key, binding in items:
+        source = binding.item
+        if not isinstance(source, NativeConnection):
+            continue
+        name = binding.native.id
+        if grouped:
+            name = name.split("/", 1)[-1]
+        if source.purpose == "oauth" and source.identity:
+            subscriptions.setdefault(binding.id, key)
+            if source.default_model == name:
+                subscription_defaults.append(key)
+        elif source.default_model == name:
+            defaults.append(key)
+    if subscriptions:
+        if len(subscription_defaults) == 1:
+            return subscription_defaults[0]
+        return next(iter(subscriptions.values())) if len(subscriptions) == 1 else None
+    return defaults[0] if len(defaults) == 1 else None
+
+
 def equivalent_subscriptions(items):
     """Link only an unambiguous pair within a single authorized directory."""
     groups = {}
@@ -572,22 +597,21 @@ class Provider(AgentProvider):
             for k, b in automatic
             if k not in pairs or isinstance(b.item, NativeConnection)
         ]
-        defaults = [
-            (k, b)
-            for k, b in automatic
-            if not self.demo
-            and isinstance(b.item, NativeConnection)
-            and b.item.default_model
-            == (
-                b.native.id.split("/", 1)[-1]
-                if self.spec.features.group_by == "provider"
-                else b.native.id
-            )
-        ]
-        preferred = defaults if len(defaults) == 1 else automatic
-        unique = selectors is None and len(preferred) == 1
-        if unique:
-            items = preferred + [row for row in items if row[0] != preferred[0][0]]
+        preferred = None
+        if selectors is None:
+            if not self.demo:
+                preferred = host_default(
+                    (
+                        (k, b)
+                        for k, b in automatic
+                        if self.directory.status(self.harness_id, b.id) == "ready"
+                    ),
+                    grouped=self.spec.features.group_by == "provider",
+                )
+            if preferred is None and len(automatic) == 1:
+                preferred = automatic[0][0]
+        if preferred is not None:
+            items.sort(key=lambda row: row[0] != preferred)
         execution = getattr(self.gateway.driver, "execution_ready", False)
         page = {}
         shown = items
@@ -651,8 +675,8 @@ class Provider(AgentProvider):
             files.update(reader_ready=False, ocr_ready=False)
         data = capabilities(
             {},
-            items[0][0] if unique else None,
-            default if unique else None,
+            preferred,
+            default if preferred is not None else None,
             files=files,
         )
         fields = {k: any(self.meters.fields(b)[k] for _, b in items) for k in USAGE}

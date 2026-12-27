@@ -1031,6 +1031,8 @@ it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Goo
   expect(panel().text()).toContain('Google 订阅');
   expect(panel().text()).toContain('2 个模型');
   expect(panel().text()).not.toContain('暂不支持');
+  expect(panel().text()).not.toContain('单独授权');
+  expect(body().find('[role="dialog"]').exists()).toBe(false);
   await click('添加连接');
   expect(select().element.value).toBe('login');
 });
@@ -1041,11 +1043,11 @@ it('公网管理员可开启和停止本机原生复用，独立于个人连接�
   const toggle = panel().get('[aria-label="本机原生复用"]');
   await toggle.trigger('click');
   await flushPromises();
-  await confirm('开启本机原生复用');
+  expect(body().find('[role="dialog"]').exists()).toBe(false);
   expect((await auth.client.admin.nativeMode()).enabled).toBe(true);
   expect(send.mock.calls.some(([url]) => url.endsWith('/opencode/native/refresh'))).toBe(true);
   await toggle.trigger('click');
   await flushPromises();
-  await confirm('停止本机原生复用');
+  expect(body().find('[role="dialog"]').exists()).toBe(false);
   expect((await auth.client.admin.nativeMode()).enabled).toBe(false);
 });

@@ -57,30 +57,18 @@ function status(entry: NativeListing['items'][number]) {
 function setSource(origin: string, enabled: boolean) {
   const revision = mode.value?.revision;
   if (!revision) return;
-  void actions.ask({
-    title: enabled ? '启用本机连接' : '停用本机连接',
-    target: '仅管理员本人',
-    description: enabled ? '使用本机已有的登录或密钥查询模型。' : '停止这条连接上的任务，保留原程序登录和对话。',
-    danger: !enabled,
-    submit: () => api.nativeRefresh(props.harnessId, false, undefined, revision, { origin, enabled }),
-  });
+  void actions.run(() =>
+    api.nativeRefresh(props.harnessId, false, undefined, revision, { origin, enabled }),
+  );
 }
 
 function toggle(enabled: boolean) {
   const revision = mode.value?.revision;
   if (!revision) return;
-  void actions.ask({
-    title: enabled ? '开启本机原生复用' : '停止本机原生复用',
-    target: '所有 Harness · 仅管理员本人',
-    description: enabled
-      ? '自动读取服务电脑已配置的连接并检查可用模型。所有已登录设备都能使用。HTTP 服务可能明文传输密钥和问题。全局启用只共享程序。'
-      : '停止所有设备上的原生调用。已导入的连接、共享程序和原软件的登录会保留。',
-    danger: !enabled,
-    async submit() {
-      mode.value = await api.setNativeMode(enabled, revision);
-      await settings.refreshCapabilities();
-      if (enabled) void settings.syncNative(undefined, props.harnessId);
-    },
+  void actions.run(async () => {
+    mode.value = await api.setNativeMode(enabled, revision);
+    await settings.refreshCapabilities();
+    if (enabled) void settings.syncNative(undefined, props.harnessId);
   });
 }
 
@@ -100,9 +88,6 @@ function approve() {
 
 <template>
   <AccountActions :actions="actions" compact>
-    <template #intro>
-
-    </template>
     <section
       v-if="mode"
       class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3 text-sm"
@@ -128,7 +113,7 @@ function approve() {
       <p class="meta">
         {{
           mode.enabled
-            ? '仅你本人使用本机连接。HTTP 服务可能明文传输密钥和问题。'
+            ? '自动使用服务电脑上已登录的账号和可用模型。'
             : '一次开启，自动查找服务电脑上所有 Harness 的连接和模型。'
         }}
       </p>
@@ -136,7 +121,7 @@ function approve() {
         <p v-if="listing.program_changed" class="meta" role="status">
           原程序已更改或找不到，已暂停使用。请在「使用已有程序」重新检测并确认。
         </p>
-        <p v-if="nativeHint" class="meta">{{ nativeHint }}</p>
+        <p v-if="nativeHint && !listing.items.length" class="meta">{{ nativeHint }}</p>
         <div
           v-for="entry in listing.items"
           :key="entry.id"
@@ -145,14 +130,17 @@ function approve() {
           <span class="break-all">{{ entry.alias }}</span>
           <span class="meta">{{ status(entry) }}</span>
           <Switch
-v-if="entry.origin" :aria-label="'使用 ' + entry.alias"
-            :disabled="actions.busy" :model-value="entry.state !== 'off'"
-            @update:model-value="setSource(entry.origin!, $event)" />
+            v-if="entry.origin"
+            :aria-label="'使用 ' + entry.alias"
+            :disabled="actions.busy"
+            :model-value="entry.state !== 'off'"
+            @update:model-value="setSource(entry.origin!, $event)"
+          />
         </div>
         <p v-if="listing.unsupported" class="meta">
           {{ listing.unsupported }} 项本机配置无法读取。请检查原程序的登录和配置后刷新来源。
         </p>
-        <p v-else-if="!listing.items.length" class="meta">
+        <p v-else-if="!listing.items.length && !nativeHint" class="meta">
           当前服务账号下未找到配置。若服务在 WSL 或容器中运行，请检查该环境下的登录和配置。
         </p>
         <Button
