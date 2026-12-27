@@ -12,7 +12,6 @@ import sys
 import tempfile
 from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
-from uuid import uuid4
 
 ROOT = Path("/tmp")
 MARKER = ".curio-ipc-v1"
@@ -35,10 +34,6 @@ def acceptance_namespace(folder: Path):
     if not re.fullmatch("run-[0-9a-f]{32}", folder.name):
         raise ValueError("invalid exercise")
     return "hq-" + folder.name[4:] + "-"
-
-
-def scope_name():
-    return f"curio-{NAMESPACE}{uuid4().hex}.scope"
 
 
 def prefix(namespace=None):

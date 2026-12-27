@@ -1,10 +1,10 @@
-# 进程、账号与网络隔离
+# 原生进程、工作区与受管网络
 
-为每种操作明确谁授权、可以交付哪些数据、允许到达哪里、何时撤权。沿[调用路径](../../../../app/backend/src/isolation/README.md#调用路径)找已有控制点。声明资源、CLI 声称安全、用户接受登录，三者均不能直接授予资源访问权。
+[AC-50 工作台](../../../../docs/系统设计/专题设计/个人AI工作台.md)移除系统沙箱。服务与 Harness 使用同一系统账号。按身份、用途、工作区和调用阶段核对授权。工作目录、模型指令与受管出口均无法限制 CLI 自行访问主机。
 
 | 阶段 | 可接触范围 | 容易遗漏的检查 |
 | --- | --- | --- |
-| 程序探测 | 受控程序和必要依赖 | 禁止联网、用户目录、登录和问题 |
+| 程序探测 | 临时配置、已审程序和必要依赖 | 不注入私人授权、扩展、问题或登录材料 |
 | 登录、检查、续签、额度 | 本次操作的私有材料及相应官方接口 | 拒绝推理出口和无关账号。仅将允许写回的同身份变更交给凭据服务 |
 | 本轮问答 | 已冻结连接、本人模型、提示和授权资源 | 排队期间换号、撤权、变更端点或替换程序后旧任务不得继续 |
 | 恢复和分支派生 | 当前工作区、执行身份和指定成功回答的原生状态 | 受管插件只在新隔离区恢复。检查点可选、限量、与凭据输出及读取器互斥，禁止挂载共用 HOME。[平台与回收边界](../../../../app/backend/src/isolation/README.md#调用路径) |
@@ -24,7 +24,7 @@ Windows 开发项目从 [原生执行器](../../../../app/backend/src/developmen
 ## 平台执行接口
 
 - Windows 原生适配先读[执行与放行边界](../../../../docs/系统设计/专题设计/Windows原生适配.md#本次实现)。插件需要内部 HTTP 服务时用 `platforms.loopback` 同时生成客户端和 `Binding` 地址。并行启动管理进程要用 `separate_layout()` 分隔目录与端口。工具文案使用 `command_work` 或客体工作目录，禁止发送宿主暂存路径。未验证的直连、系统服务或宿主执行不能作降级。
-- 内嵌 Node 程序需要自建持久化子目录时，参考 [dsh](../../../../app/backend/src/isolation/dsh/runtime.py) 的 `Image.node_store` 声明和[平台实现](../../../../app/backend/src/isolation/platforms/windows/session.py)。指向本次私有 HOME 下的具体存储目录，父目录须先建立。不可让插件指定预加载脚本、宿主缓存或命令。
+- 受管调用使用[公共原生会话](../../../../app/backend/src/isolation/platforms/native/session.py)解析程序映射和按次配置。需要 Node 状态目录时由插件声明 Image.node_store，目录必须位于本次临时 HOME 内。
 - 配套 CLI 的子进程管道和它启动的工具进程需要分别验证。若目标提供 `acp_exchange`，先核对对端 MCP 能力，再参考 [Tools](../../../../app/backend/src/isolation/acp_tools.py)转送给已注册的私有端点。不得把会话 ID、服务 ID 或工具令牌交给模型选择。见[拒绝和撤权样本](../../../../app/backend/tests/test_isolated_codex.py)。
 
 - 先查[跨平台接入点](../../../../docs/系统设计/专题设计/跨平台执行解耦.md#后续接入点)。受管问答使用 `Platform`，开发项目走独立的 [Backend 与 Terminal](../../../../app/backend/src/development/host.py)。新增系统分别验证两条路径。终端实现须排空尾部输出再返回退出码，复用会话层的解码、幂等与撤权。保留部署机 sudo 规则中的工作进程路径。
@@ -37,7 +37,7 @@ Windows 开发项目从 [原生执行器](../../../../app/backend/src/developmen
 ## 追踪一条外发请求
 
 1. 从[任务票据](../../../../app/backend/src/workspaces/tasks.py)到 `Driver.verify_program`，核对授权、指纹和当前配置。`generate` 已持有公平调度名额，不重复申请。用 `ctx.authorize()` 复核耗时操作前后和交付时的权限。
-2. 使用 [image / Process](../../../../app/backend/src/isolation/process.py) 组装单次启动计划。只映射必要文件、固定命令与私有 IPC。隔离 HOME、工作目录和临时文件。禁止继承宿主环境、配置脚本、项目钩子或任意代理。隔离不可用时停止该路径。
+2. [受管进程](../../../../app/backend/src/isolation/process.py)按调用准备凭据和工具。只有管理员普通正文经[选择器](../../../../app/backend/src/workspaces/provider.py)选入[原生会话](../../../../app/backend/src/development/personal.py)才可复用个人扩展。真实项目另外核对绑定。验收锁定受管路径和合成上游。
 3. 在[出站代理](../../../../app/backend/src/isolation/egress.py)用 `Network / Service` 声明目标，按操作核对方法、路径、查询、请求体和认证，再构造 `Forward` 或本地 `Local`。登录、模型目录、推理、搜索分别限制。使用宿主提供的代理、解析与地址限制，禁止通配转发、跨目标重定向和任意本机地址。自定义端点绑定批准记录及修订，内网授权不得扩大到其他连接。
 4. 新增展示字段按协议丢弃。涉及目标、费用、执行、数据读取或指令的未知参数，拒绝对应操作。校验实际内容和调用历史，禁止把 CLI 原始报文直接转发。日志与错误只含阶段、范围、原因码等必要信息。
-5. 取消时先关闭外发与交付，再通过公共清理路径回收进程、管道、IPC 和临时材料。用[隔离授权用例](../../../../app/backend/tests/test_isolated_authority.py)和[进程用例](../../../../app/backend/tests/test_isolated_process.py)核对迟到响应、撤权与重复取消。
+5. 取消或撤权后停止交付、回收进程树和文件租约。临时目录由[私有标记与进程检查](../../../../app/backend/src/isolation/platforms/native/scratch.py)处理。核对正常退出、取消、意外中断和权限失败。

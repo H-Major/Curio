@@ -530,12 +530,12 @@ async def test_acceptance_cleanup_leaves_conversations_and_other_runs_alone(
             directory = tmp_path / (ipc.prefix() + "99999999-abcdefgh")
             directory.mkdir(mode=0o700)
             (directory / ipc.MARKER).touch(mode=0o600)
-            return ipc.scope_name(), directory
+            return directory
 
     first, second = exercise(), exercise()
-    current, stale = resources(ipc.acceptance_namespace(first))
-    other, waiting = resources(ipc.acceptance_namespace(second))
-    chat, active = resources()
+    stale = resources(ipc.acceptance_namespace(first))
+    waiting = resources(ipc.acceptance_namespace(second))
+    active = resources()
     await runner.ensure_clean(first)
     assert not first.exists() and not stale.exists()
     assert active.is_dir() and waiting.is_dir() and second.exists()

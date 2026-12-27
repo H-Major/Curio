@@ -15,10 +15,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import browser_instance
 from account_browser import confirm, no_spill, select, settings
 from browser_instance import authenticate, button, instance, setup
+from identity.security import token
 from personal_driver import URLS, enable_driver
 from playwright.async_api import expect
-
-from identity.security import token
 
 
 def panel(page):

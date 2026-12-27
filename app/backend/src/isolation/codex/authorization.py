@@ -30,7 +30,7 @@ RESOLVERS = {
     site: Resolver(site.removeprefix("https://")) for site in (AUTH, CHAT, API)
 }
 # Only the fixed, server-constructed subscription metadata GETs use this
-# policy. No sandbox request, user-supplied endpoint or token exchange can opt in.
+# policy. No CLI request, user-supplied endpoint or token exchange can opt in.
 METADATA = Service(
     CHAT,
     lambda _: egress.Local(403, b"{}"),

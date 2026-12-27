@@ -10,7 +10,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import httpx
-
 from harness_versions import metadata as md
 from harness_versions import storage
 

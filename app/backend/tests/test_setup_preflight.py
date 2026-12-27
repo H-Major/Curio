@@ -57,6 +57,10 @@ def test_preflight_checks_release_trust_and_qualification(monkeypatch, tmp_path)
     )
     valid = samples.signed([pair])
     md.EMBEDDED.write_bytes(valid)
+    # An old signed recommendation is not native execution evidence.
+    with pytest.raises(ValueError, match="no qualified"):
+        prepare_codex.prepare()
+    monkeypatch.setattr("account_programs.qualification.SANDBOX_ABI", 1)
     assert prepare_codex.prepare() == (cli, acp)
     key = md.PUBLIC.read_bytes()
     md.PUBLIC.write_bytes(key + b" " * 128 + b"invalid")
@@ -190,7 +194,8 @@ def test_real_setup_command_does_not_consume_host_or_instance(tmp_path, explicit
     )
     assert marker.read_text().splitlines() == ["started"]
     assert result.returncode == 0, result.stderr
-    assert b"Metadata only" in result.stdout and b"(qualified)" in result.stdout
+    assert b"Metadata only" in result.stdout
+    assert b"(not qualified)" in result.stdout and b"(qualified)" not in result.stdout
     assert all(h.encode() + b":" in result.stdout for h in BUILTINS.ids)
     assert b"sentinel" not in result.stdout + result.stderr
 

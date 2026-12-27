@@ -473,14 +473,14 @@ async def test_busy_covers_global_operations_and_only_active_workspaces(app):
     gateway.programs.tasks["install"] = pending
     assert worker.busy(app)
     pending.set_result(None)
-    security = gateway.programs.security
-    security.task = loop.create_future()
-    assert worker.busy(app)
-    security.task.set_result(None)
-    security.checking = True
-    assert worker.busy(app)
-    security.checking = False
-    assert not worker.busy(app)
+    # Keep automatic requalification alive until the new evidence is saved.
+    gateway.programs.automatic = SimpleNamespace(work={})
+    for checks in (gateway.programs.acceptance.work, gateway.programs.automatic.work):
+        verification = loop.create_future()
+        checks["candidate"] = verification
+        assert worker.busy(app)
+        verification.set_result(None)
+        assert not worker.busy(app)
     opening = loop.create_future()
     registry.slots["owner"] = SimpleNamespace(future=opening, leases=1)
     assert worker.busy(app)

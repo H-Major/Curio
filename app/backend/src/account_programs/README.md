@@ -81,6 +81,6 @@ Linux 与 WSL2 受管入口、主机复用副本、Node、ACP 和必须的帮助
 
 设备会话仅能为管理员提交受限操作。登记在系统库 s0004，个人学习库 0015 沿用原资格边界。生产凭据和实例签发私钥均不交给候选。离线安装预检读取内置基线和[仓库版本清单](repository.py)。已有执行资格不会授予新包安装权限。日常程序设置和登录无需准备验收环境。
 
-[签名报告](receipts.py)和[已发布资格](execution.py)不按时间失效。按实际文件、依赖和[兼容性要求](qualification.py)计算组合。插件出现破坏性变化时提升 [driver_abi](../harness_plugins/releases.py)，共享隔离要求重大变化时提升 SANDBOX_ABI。普通版本更新保留原值。仅在相应证据通过后更新内置基线。
+[签名报告](receipts.py)和[已发布资格](execution.py)不按时间失效。按实际文件、依赖和[兼容性要求](qualification.py)计算组合。插件出现破坏性变化时提升 [driver_abi](../harness_plugins/releases.py)，共享执行要求重大变化时提升签名字段对应的 SANDBOX_ABI。v0.4.0 的原生执行值为 2，旧基线保留为 1。普通版本更新保留原值。仅在相应证据通过后更新内置基线。
 
 [Workers](helpers.py) 由每个实例的账本持有，按角色复用[子进程](workers/process.py)。[绑定](workers/binding.py)在恢复程序选择前提供验收公钥。[子进程入口](workers/main.py)单独加载[验收运行器](workers/runner.py)或[签发端](workers/signer.py)。仅运行器可以启动[一次性测试](../../tests/check_acceptance.py)。关闭实例时先取消后台任务，再关闭子进程。重启时通过 [load_heads 与 reconcile](publication.py) 核对签发进度。

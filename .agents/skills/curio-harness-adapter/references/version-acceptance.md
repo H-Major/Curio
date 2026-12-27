@@ -27,6 +27,8 @@
 
 ## 判读证据
 
+[原生执行资格](../../../../app/backend/src/account_programs/qualification.py)保留签名字段 sandbox_abi，当前值为 2。ABI 1 的内置表和报告按原样保留，不得提高旧表版本代替新验收。既有托管程序按原选择复核。合成上游的账号验收强制关闭个人工具，使用[独立临时实例](../../../../app/backend/tests/leased_client.py)。[原生工具验收](../../../../app/backend/tests/check_personal_chat.py)另建临时用户目录，在启动父进程前也要固定配置来源，防止写入使用者的 CLI 历史。
+
 可独立选版本的依赖通过 [Component.acceptance](../../../../app/backend/src/harness_plugins/contracts.py) 声明位置、探测、版本规则、最新版查询及单包下载，在 `AcceptanceSource.assemble` 组装实际程序。复用[公共规划](../../../../app/backend/src/account_programs/acceptance_parts.py)和[设置控件](../../../../app/frontend/src/components/settings/VersionCheck.vue)。新执行布局另需适配组合身份、隔离挂载与实包用例。验证只有缺失项被下载，区间不会拼出未测试过的组合。
 
 排查批量任务无法单独操作时，先核对 [队列](../../../../app/frontend/src/composables/useAcceptanceQueue.ts) 恢复的 `qualification.job_id` 和 `active_job_ids`。多个程序可以共用同一任务编号和修订。[任务项](../../../../app/frontend/src/components/settings/AcceptanceItem.vue)按自身阶段判断操作，单项取消必带 item_id，选择还需原候选，单项发布只传该报告。对照[设置交互用例](../../../../app/frontend/tests/components/accountSettings.test.ts)的共享批次和迟到响应，按 [HQ-09](../../../../docs/技术验证/Harness验收与发布验证方案.md#功能交付验收)核对一项已通过、另一项待确认时的独立发布及取消。取消后下一项无法启动时，查看[控制器](../../../../app/backend/src/account_programs/acceptance.py)是否等运行器清理完成才释放队列。
@@ -46,10 +48,10 @@
 
 | 现象 | 先查什么 |
 | --- | --- |
-| 多个插件同时报 `environment_missing` | 先比较当前环境状态与历史任务时间。按[部署说明](../../../../scripts/harness/验收服务.md)查服务电脑的沙箱、[进程通信](../../../../app/backend/src/account_programs/helpers.py)、[实例身份](../../../../app/backend/src/account_programs/workers/binding.py)、运行器和签发端各自的就绪状态、平台与测试集。环境恢复后重新检测，旧任务不自动变为通过。不要把这类失败归因于订阅 |
+| 多个插件同时报 environment_missing | 比较当前状态与历史任务时间。核对[进程和签发器](../../../../scripts/harness/验收服务.md)、系统架构、放行资格、私有目录权限和版本。不要恢复旧的沙箱依赖 |
 | `source_unavailable` 或 `file_mismatch` | 前者先查能否从支持的官方源复现候选，旧构建可能已下架。后者核对选用程序是否在排队时改变、同版本换包、组件不齐或摘要不符。不得按显示名强行匹配 |
 | `test_failed`、`evidence_incomplete` 或 `cleanup_failed` | 查最近成功阶段和所选用例，区分测试失败、回执不匹配与残留进程或 IPC。清理异常先核实隔离环境，不要删除信任配置或伪造回执 |
-| 报告通过但无法使用 | 查服务电脑文件是否匹配、驱动和沙箱要求是否变化、是否已批准、实际选择与开关、显式停用、暂停和本人授权。发布预览直接使用报告，确认后[补齐组件并切换](../../../../app/backend/src/account_programs/deployment.py)，保留开关。若仍要求先选用匹配文件，核对请求是否还在走 match，刷新后复用有效报告。确认不兼容后可停用，解除需该组合停用后的新证据，`resume_required` 另需明确恢复 |
+| 报告通过但无法使用 | 查服务电脑文件是否匹配、驱动和执行要求是否变化、是否已批准、实际选择与开关、显式停用、暂停和本人授权。发布预览直接使用报告，确认后[补齐组件并切换](../../../../app/backend/src/account_programs/deployment.py)，保留开关。若仍要求先选用匹配文件，核对请求是否还在走 match，刷新后复用有效报告。确认不兼容后可停用，解除需该组合停用后的新证据，`resume_required` 另需明确恢复 |
 | 审批期间断线、重启或基线变化 | 通过原任务或操作编号查询[发布与恢复](../../../../app/backend/src/account_programs/publication.py)。预签名不能直接生效。旧预览失效时重新核对差异，不重复提交、重置修订或删除签发状态 |
 
 ## 复现与恢复

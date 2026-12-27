@@ -65,7 +65,7 @@ class History:
     def __init__(self, store, owner, library):
         self.root = store.root / "acp-positions"
         self.owner = safe.owner(owner)
-        # Disposable sandbox storage is private to the plugin and workspace.
+        # Temporary session storage is private to the plugin and workspace.
         # Never persist the native database or include it in backups.
         self.volatile = OrderedDict()
         self.key = hmac.digest(

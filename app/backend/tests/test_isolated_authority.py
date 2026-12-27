@@ -15,7 +15,7 @@ from leased_client import accounts
 from personal_driver import enable_driver
 from test_realtime import Pipe
 
-from account_programs import Program, approved
+from account_programs import Program, approved, qualification
 from account_programs.qualification import LINUX_X64
 from db import Fault, uid
 from identity.common import Revocation
@@ -60,7 +60,7 @@ async def test_opencode_native_levels_matching_fallback_keep_provider_settings(
 
 
 @pytest.mark.parametrize("name", list(LINUX_X64))
-def test_only_exact_program_combinations_on_qualified_platforms(name, tmp_path):
+def test_only_exact_program_combinations_on_qualified_platforms(name, tmp_path, monkeypatch):
     version, artifact, runtime, acp_version, adapter = LINUX_X64[name]
     entry = Program(
         name,
@@ -74,6 +74,9 @@ def test_only_exact_program_combinations_on_qualified_platforms(name, tmp_path):
         adapter_digest=adapter,
         script=tmp_path / "lib" / "bin.js" if name == "dsh" else None,
     )
+    # The published fixture was qualified under the previous execution ABI.
+    assert not approved(entry, "wsl2")
+    monkeypatch.setattr(qualification, "SANDBOX_ABI", 1)
     assert approved(entry, "wsl2")
     assert (
         not approved(entry, None)

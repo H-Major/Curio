@@ -46,6 +46,7 @@ def wheel_evidence(monkeypatch, release):
     """Ephemeral test pin. Never reuse a production tuple for a synthetic wheel."""
     from account_programs import qualification
 
+    monkeypatch.setattr(qualification, "BUILTIN_ABI", qualification.requirements(release.harness))
     monkeypatch.setitem(
         qualification.QUALIFIED,
         "wsl2",

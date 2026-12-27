@@ -1,20 +1,20 @@
 # 个人 AI 工作台的原生执行与迁移
 
-AC-50 · v0.4.0 · 2026-12-27 · **答卷已确认，以下为实施设计，尚未改动程序**
+AC-50 · v0.4.0 · 2026-12-27 · **已接入，按平台与证据范围验收**
 
 [产品要求](../../产品设计/个人AI工作台PRD.md) · [答卷决策记录](../../docs-for-agents/开发日志/2026-12-27-15-个人AI工作台.md#答卷决策记录) · [验证方案](../../技术验证/个人AI工作台验证方案.md)
 
 ## 当前实现
 
-核对基线为 `6eb3d2aa`。当前账号版的 `sandbox_mode=off` 会暂停受管问答。直接关闭开关无法实现个人工作台。
+账号版基线为 6eb3d2aa。原有的系统沙箱、安装脚本和管理 API 已移除。管理员与体验任务仍通过统一的站点授权、调度和 Harness 插件获取执行资格。
 
-| 位置 | 已有行为 | 需要调整 |
+| 位置 | 当前入口 | 维护要求 |
 | --- | --- | --- |
-| [普通访问](../../../app/backend/src/identity/policy.py#L436)、[体验登录](../../../app/backend/src/identity/demo.py#L85) | 普通访问可单独撤销。体验开关、[会话](../../../app/backend/src/identity/core.py#L60)、[任务](../../../app/backend/src/workspaces/tasks.py#L653)都检查沙箱 | 把普通账号的停用与体验区的新授权条件同时落实到登录、交付和后台工作 |
-| [工作区](../../../app/backend/src/workspaces/gateway.py)、[问答](../../../app/backend/src/workspaces/provider.py#L905) | 两个身份共用受管驱动，体验任务通过模型授权取得调用资格 | 在取凭据、创建目录和进程前确定身份与操作范围。两种身份共用原生执行，分别绑定工作区、模型授权和会话指令 |
-| [驱动](../../../app/backend/src/isolation/driver.py#L55)、[自动接入](../../../app/backend/src/account_programs/automatic.py)、[验收](../../../app/backend/src/account_programs/acceptance.py) | 真实程序选择、登录、目录和验收依赖平台检查与沙箱资格 | 抽出程序来源、运行资格、授权、版本证据和协议适配。旧的隔离验收记录只作历史证据 |
-| [开发项目](../../../app/backend/src/development/provider.py#L274)、[原生会话](../../../app/backend/src/development/acp.py) | 四款已有原生适配入口，目前要求管理员、已绑定目录和正文任务 | 复用启动、会话、交互和停止。普通聊天单独准备版本化目录，不能填入虚构的项目绑定 |
-| [读取器](../../../app/backend/src/reader_broker.py#L92)、[回答文件](../../../app/backend/src/answer_files.py) | 解析依赖平台读取器，收取和保存成品有独立实现 | 保留统一解析、OCR 和交付逻辑，只替换读取进程的启动与回收 |
+| [管理员策略](../../../app/backend/src/identity/policy.py)、[体验登录](../../../app/backend/src/identity/demo.py) | [系统库 s0007](../../../app/backend/system_migrations/versions/personal.py) 仅保留管理员、共享体验及必要的迁移中间态 | [会话](../../../app/backend/src/identity/core.py)与[任务](../../../app/backend/src/workspaces/tasks.py)在签发、执行和交付时核对身份、来源和授权 |
+| [工作区](../../../app/backend/src/workspaces/gateway.py)、[问答](../../../app/backend/src/workspaces/provider.py) | 普通聊天的执行权限、身份、用途和授权决定是否加载管理员个人工具 | 体验任务单独冻结模型和授权版本，在[模型系统字段](../../../app/backend/src/harness_plugins/experience.py)附加指令 |
+| [驱动](../../../app/backend/src/isolation/driver.py)、[自动接入](../../../app/backend/src/account_programs/automatic.py) | 服务启动后复核本机程序与依赖，签发及运行检查使用执行 ABI 2 | 旧格式字段继续读写，旧资格不直接用于本机原生进程 |
+| [开发项目](../../../app/backend/src/development/provider.py)、[普通聊天](../../../app/backend/src/development/personal.py) | 共用原生 ACP、插件工厂和审批，分别核对绑定目录及回答版本目录 | 仅授权的管理员正文加载个人配置。四款入口及局限见[接入表](全会话原生执行.md#当前实现与限制) |
+| [读取器](../../../app/backend/src/reader_broker.py)、[回答文件](../../../app/backend/src/answer_files.py) | 统一租约、按需解析与 OCR，按回答版本提交文件 | 分叉预建会话与首问共用读取能力判定。取消和撤权时回收租约、子进程与临时副本 |
 
 ## 目标调用路径
 
@@ -51,7 +51,7 @@ AC-50 · v0.4.0 · 2026-12-27 · **答卷已确认，以下为实施设计，尚
 
 ### 体验系统提示词
 
-由服务端根据有效体验身份生成，作为系统级指令交给当前 Harness。以下是建议文案，具体目录由本轮执行环境提供，指令中不放真实个人路径、凭据或分享链接。
+由服务端根据已冻结的体验授权生成。具体指令统一维护在 [experience.py](../../../app/backend/src/harness_plugins/experience.py)。以下是行为要求，不放真实个人路径、凭据或分享链接。
 
 > 你正在 Curio 体验区协助用户。请只处理当前体验对话、本轮提供的资料和已授权的工作文件。在 Curio 为本轮准备的目录内完成分析、计算和文件生成，将成品写入指定的交付目录。按本轮授权使用联网搜索。
 >
@@ -94,7 +94,7 @@ AC-50 · v0.4.0 · 2026-12-27 · **答卷已确认，以下为实施设计，尚
 
 - [Automatic](../../../app/backend/src/account_programs/automatic.py) 在启动和原文件、版本或配套组件变化时复核。保留有效的手选、托管程序及原发现顺序，继续校验程序来源、入口和完整性。主程序缺失时不擅自下载安装，已审核的配套依赖按需准备。
 - 已有证据匹配实际机器、架构、程序指纹、依赖和当前执行方式时复用。其余合格候选按[固定组合验收](../../../app/backend/src/account_programs/automatic_evidence.py)合并同一任务，自动准备临时副本、合成身份、测试资料与模拟上游，不传入真实对话、凭据和个人扩展，不消耗用户模型额度。使用独立进程、时间及资源限制，不依赖 Curio 沙箱。
-- [执行资格](../../../app/backend/src/account_programs/execution.py)与[版本兼容](../../../app/backend/src/account_programs/compatibility.py)现含 `sandbox_abi`。给新执行方式分配独立的兼容标识，同步调整任务、清单、报告和校验。保留旧证据原文，禁止删除旧字段后把原签发结果当作原生执行通过。旧证据不足时按原流程自动补验。
+- [执行资格](../../../app/backend/src/account_programs/execution.py)与[版本兼容](../../../app/backend/src/account_programs/compatibility.py)保留签名格式的 sandbox_abi 字段。[当前要求](../../../app/backend/src/account_programs/qualification.py)为 2。旧实例和内置表的 ABI 1 记录仅作历史证据，不重写签名。已托管的程序沿用管理员原选择复核，显式停用和撤销继续生效。
 - 通过后等相关任务空闲，重新核对程序和停用状态，再切换本实例并刷新受影响的连接。失败时沿用仍有效的旧组合，只暂停已确认失效的组合。显式停用、撤权及灾备恢复的暂停优先，不因重启或后台检查重新启用。保留管理员主动验收、手动发布及本地清单更新流程，自动验收不替代正式放行。
 
 ### 统一文档解析与 OCR
@@ -114,13 +114,13 @@ AC-50 · v0.4.0 · 2026-12-27 · **答卷已确认，以下为实施设计，尚
 | --- | --- | --- |
 | Linux、WSL2 | Curio 为隔离要求的 Bubblewrap、用户命名空间及专用挂载、网络与过滤规则 | 普通系统账号、POSIX 权限、PTY、进程树回收。WSL2 仅用当前发行版程序，浏览器入口不变 |
 | Windows | Curio 的 AppContainer 启动、专用授权、工作目录映射和组件构建 | 保留 Job 进程回收、ConPTY、文件 ACL、原子替换、长路径、系统代理与双栈 Fake-IP。不能误删原生工具自己的授权检查 |
-| macOS | 旧版 Curio App Sandbox 辅助程序、安装检测与构建依赖 | 当前账号版未接入。补充系统与架构识别、程序依赖、文件权限、终端与清理。Apple Silicon 和 Intel 单列证据，桌面签名与 WKWebView 另验 |
+| macOS | Curio App Sandbox 辅助程序、安装检测与构建依赖 | 共用 POSIX 进程、临时套接字与终端，分别登记 Apple Silicon 和 Intel 的 Node 文件指纹。实机验收、桌面签名与 WKWebView 分开记录 |
 
 保留连接层代理设置、TLS 校验和可验证的目标限制。原生进程自行联网时，按程序记录实际行为和限制。原有沙箱代理对命令的访问保证不能沿用。保留浏览器预览 CSP、文件访问授权、进程限时和容量管理。
 
 ## 旧实例和备份
 
-**Q4 直接清除普通用户及其受管数据。** 这是版本升级与旧整机恢复规则。当前系统库为 s0006，个人库为 0017。本次未执行迁移。表约束与版本维护见[数据库设计](../数据库设计.md#个人工作台迁移)。
+**Q4 直接清除普通用户及其受管数据。** [s0007](../../../app/backend/system_migrations/versions/personal.py) 接续 s0006，个人库仍为 0017。新实例、旧实例和整机恢复均按[数据库设计](../数据库设计.md#个人工作台迁移)核对。只有首次升级或整机恢复关闭原体验入口，普通重启保留后来创建的链接。
 
 ### 识别和清理范围
 
@@ -135,8 +135,8 @@ AC-50 · v0.4.0 · 2026-12-27 · **答卷已确认，以下为实施设计，尚
 ### 执行与中断恢复
 
 1. 按现有停服升级流程核对可回退的整机备份。取得实例排他锁，验证身份标记、账号与工作区对应关系。先列出保留对象和清理对象，再执行任何不可逆操作。无普通账号时跳过个人目录清理，仍移除旧邀请和普通访问入口。未认领的新实例直接进入原有认领流程。归属不明时停止涉及的迁移，保留原件并报告原因。
-2. 在系统库短事务内使普通授权失效并登记可恢复的清理任务，关闭旧体验入口。迁移完成前不接收旧任务、不扫描普通账号的连接、不启动原生程序。数据库迁移只处理结构和任务登记，文件操作在事务外完成，避免把数据库回滚误当作文件恢复。
-3. 对已建库账号复用 [Workspaces._purge](../../../app/backend/src/workspaces/service.py#L153)。每次推进重新核实身份和任务阶段。等待占用释放后，通过[目录和文件核对](../../../app/backend/src/workspaces/paths.py)拒绝符号链接、硬链接、跨卷挂接和错误归属。按既有 `draining → detached → erased` 记录移入临时清理区、清除文件和完成数据库收尾的进度。目录已移动但任务未推进时按原有标记复核清理区，禁止删除同名新目录。已在清理中的任务从原阶段继续。
+2. 在锁内复核归属，并在系统库短事务内使普通授权失效、登记可接续任务及关闭旧体验入口。文件操作在数据库事务外完成。清理未完成时不向外提供服务，不扫描普通账号的连接，不启动问答。
+3. [finish_retirements](../../../app/backend/src/workspaces/retirement.py) 每次推进都复核身份、文件归属和任务阶段。沿用 [paths](../../../app/backend/src/workspaces/paths.py) 核对目录及文件，拒绝链接、跨卷挂接和错误归属。draining 阶段移交旧目录，detached 阶段复核标记并删除，完成后登记 purge.erased。遇同名替换时停止。已在清理中的任务从原阶段继续。
 4. 未完成注册要单独识别[建库阶段](../../../app/backend/src/workspaces/provision.py)。核对任务标识、暂存标记和已发布目录，只清理能归属该普通账号的内容。没有成品库时不为清理而补建新库。遇到冲突、磁盘不足、只读或文件仍被占用时保留进度，恢复后继续，禁止重新激活旧账号。
 5. 验证工作区、受管备份、暂存文件和 `acp-positions` 记录已清除后，再删除相应账号记录。按现行规则保留防止身份复用的删除标记和最小审计，避免写入邮件地址、秘密、文件路径或正文。复查管理员、体验区的归属与内容，并确认普通账号、普通会话及待清理项均为零，再允许新版本提供服务。
 

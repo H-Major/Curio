@@ -19,11 +19,10 @@ from check_isolated_opencode import completion
 from connections_browser import activate, no_storage, panel, ready
 from cutover_browser import gated, open_site
 from cutover_edge import REMOTE, laboratory
-from playwright.async_api import expect
-
 from db import require
 from identity.security import token
 from isolation import egress
+from playwright.async_api import expect
 
 
 async def exercise(ui, program, secret, *, edge=None):

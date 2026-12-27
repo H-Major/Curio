@@ -1,4 +1,4 @@
-"""Only this boundary may hand an authorized operation to a sandbox driver.
+"""Only this boundary may hand an authorized operation to a registered driver.
 
 Existing credentials are passed separately. Do not retain them in a driver's
 result unless a refresh produced a new grant for the same external identity.

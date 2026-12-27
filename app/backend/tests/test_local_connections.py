@@ -107,7 +107,7 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
     (directory / "auth.json").write_text(
         json.dumps({"gateway": {"type": "api", "key": token()}})
     )
-    async with site(tmp_path, h) as (driver, admin, user):
+    async with site(tmp_path, h, members=0, demo=True) as (driver, admin, user):
         await user.request("POST", "/connection/opencode/local/preview", status=403)
         listing = await preview(admin, h)
         assert key not in str(listing) and str(home) not in str(listing)
@@ -178,7 +178,7 @@ async def test_intranet_import_follows_owner_across_devices(
         json.dumps({"provider": {"gateway": config}})
     )
     addresses[:] = ["2001:4860:4860::8888", "10.8.0.5"]
-    async with signed_in_devices(tmp_path) as (admin, remote, user):
+    async with signed_in_devices(tmp_path, demo=True) as (admin, remote, user):
         driver = enable_driver(admin.app)
         gateway = admin.app.state.gateway
         monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
@@ -255,10 +255,10 @@ async def test_intranet_import_follows_owner_across_devices(
         options = await opencode_options(admin)
         assert item["id"] in options and await opencode_options(remote) == options
         assert first(await remote.get(root)) == item
-        assert address not in str(await user.get(root))
+        await user.request("GET", root, status=403)
         assert item["id"] not in await opencode_options(user)
-        for actor in (user, remote):
-            assert address not in str(await actor.get("/connection/endpoints"))
+        await user.request("GET", "/connection/endpoints", status=403)
+        assert address not in str(await remote.get("/connection/endpoints"))
         checked = first(await remote.request("POST", root + "/check"))
         assert entries == [False, True]
 
@@ -271,7 +271,7 @@ async def test_intranet_import_follows_owner_across_devices(
         await ask_remote(remote, h, options[item["id"]])
         endpoint = root + "/connections/" + item["id"]
         version = condition(checked["revision"])
-        await user.request("DELETE", endpoint, headers=version, status=404)
+        await user.request("DELETE", endpoint, headers=version, status=403)
         await remote.request("DELETE", endpoint, headers=version)
         assert item["id"] not in await opencode_options(admin)
 
@@ -431,7 +431,7 @@ async def test_native_remote_discovery_rotation_and_revocation(
     configure(key)
     path = "/connection/native"
     refresh = "/connection/opencode/native/refresh"
-    async with signed_in_devices(tmp_path) as (admin, remote, user):
+    async with signed_in_devices(tmp_path, demo=True) as (admin, remote, user):
         driver = enable_driver(admin.app)
         gateway = admin.app.state.gateway
         monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
@@ -542,7 +542,7 @@ async def test_native_google_subscription_is_bound_to_current_host_account(
             for name in ("gemini-pro", "claude-opus", "gpt-oss", "unknown")
         ]
 
-    async with site(tmp_path, h) as (driver, admin, user):
+    async with site(tmp_path, h, members=0, demo=True) as (driver, admin, user):
         service = admin.app.state.gateway.connections
         driver.inspect = antigravity.inspect
         monkeypatch.setattr(driver, "rotate", antigravity.rotate, raising=False)
@@ -667,7 +667,7 @@ async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeyp
         )
 
     async def output(self, plan, **kwargs):
-        calls.append(plan.command)
+        calls.append([plan.mounts[plan.command[0]], *plan.command[1:]])
         return secret.encode()
 
     monkeypatch.setattr(process, "trusted_file", lambda path: True)
@@ -688,7 +688,7 @@ async def test_native_helper_scope_requires_new_approval(tmp_path, home, monkeyp
         changed = await admin.request("POST", path)
         assert changed["approval"] and changed["approval"] != page["approval"]
         await admin.request("POST", path, body, headers=condition(3), status=409)
-        assert calls == [["/bin/helper", "one"]]
+        assert calls == [[helper, "one"]]
 
 
 def test_native_codex_both_sources_and_exact_subscription_pair(home):

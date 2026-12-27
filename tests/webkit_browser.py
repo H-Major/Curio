@@ -8,10 +8,9 @@ from unittest.mock import patch
 
 from account_browser import exercise
 from browser_instance import Instance, LocalTLS, browser_environment, issue
+from listeners import Entry
 from playwright.async_api import Error, async_playwright
 from starlette.datastructures import Headers
-
-from listeners import Entry
 
 # Playwright's Linux WebKit uses the system trust bundle, not Chromium's NSS.
 # Expose just the test CA to this browser. Keep the app, server key and user

@@ -1,6 +1,6 @@
 # Windows 原生适配技术设计
 
-> **AC-50 已确认，待实施**　[三端执行](个人AI工作台.md#平台职责)移除 Curio 的 AppContainer 依赖。继续核对两种 Windows 版本的原生行为和[未通过事项](../../技术验证/个人AI工作台验证方案.md#平台与遗留问题)。
+> **AC-50 已接入，分项验收中**　[三端执行](个人AI工作台.md#平台职责)移除 Curio 的 AppContainer 依赖。继续核对两种 Windows 版本的原生行为和[未通过事项](../../技术验证/个人AI工作台验证方案.md#平台与遗留问题)。
 
 AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Windows原生适配PRD.md) · [已确认范围](../../docs-for-agents/开发计划.md#windows-原生适配) · [验证与放行](../../技术验证/Windows原生适配验证方案.md) · [平台公共边界](跨平台执行解耦.md#后续接入点)
 
@@ -11,17 +11,17 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 | 已接入部分 | 关键约束 | 还需验证 |
 | --- | --- | --- |
 | [主机与资源组](../../../app/backend/src/isolation/platforms/windows/host.py) | 仅识别 Windows 11 客户端家庭版、专业版原生 x64。本轮 Job 最多 192 个进程，共享 2 GiB 内存和至多两个逻辑处理器的 CPU 配额。普通账号进程持有最后句柄 | 资源耗尽、任务管理器强制结束、临时盘空间限额和整机重启 |
-| [受限启动](../../../app/backend/src/sandbox/AppContainer.cs)与[会话](../../../app/backend/src/isolation/platforms/windows/session.py) | 启动器进入 Job 后才收到启动字节。为每次调用创建全新 AppContainer，不复用已有 SID，不授予旧版单用户使用的 `internetClient`。核验挂起子进程后恢复。只传本次文件、环境和标准流 | 受限的签名组件、其他系统账号和复杂撤权竞争 |
-| [客体转发](../../../app/backend/src/isolation/platforms/windows/guest.py)与[宿主通道](../../../app/backend/src/isolation/platforms/windows/channel.py) | 客体回环端口独占绑定。显式来源和 HTTPS CONNECT 都映射为已有 `Binding` 的序号，宿主终止 TLS 并复核协议、授权和地址。接收帧不能指定宿主拨号目标。管理进程与问答进程用不同目录和端口 | 直连拒绝矩阵、固定域名不接受代理的客户端、OAuth 回调和系统代理 |
-| [解析](../../../app/backend/src/isolation/platforms/windows/reader.py)与[命令](../../../app/backend/src/isolation/platforms/windows/offline.py) | 独立暂存解释器和必需库。读取器只收到一份原件，未随镜像提供的 PDF、OCR 和旧 Office 工具不声明可用。计算按需获得只读输入、解析结果和工作目录，用相对路径向模型说明位置。受管公网代理沿用[公共策略](../../../app/backend/src/isolation/platforms/public_web.py) | 依赖安装、所有格式、磁盘与输出上限、异常交付 |
+| [受限启动](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/sandbox/AppContainer.cs)与[会话](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/session.py) | 启动器进入 Job 后才收到启动字节。为每次调用创建全新 AppContainer，不复用已有 SID，不授予旧版单用户使用的 `internetClient`。核验挂起子进程后恢复。只传本次文件、环境和标准流 | 受限的签名组件、其他系统账号和复杂撤权竞争 |
+| [客体转发](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/guest.py)与[宿主通道](../../../app/backend/src/isolation/platforms/windows/channel.py) | 客体回环端口独占绑定。显式来源和 HTTPS CONNECT 都映射为已有 `Binding` 的序号，宿主终止 TLS 并复核协议、授权和地址。接收帧不能指定宿主拨号目标。管理进程与问答进程用不同目录和端口 | 直连拒绝矩阵、固定域名不接受代理的客户端、OAuth 回调和系统代理 |
+| [解析](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/reader.py)与[命令](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/offline.py) | 独立暂存解释器和必需库。读取器只收到一份原件，未随镜像提供的 PDF、OCR 和旧 Office 工具不声明可用。计算按需获得只读输入、解析结果和工作目录，用相对路径向模型说明位置。受管公网代理沿用[公共策略](../../../app/backend/src/isolation/platforms/public_web.py) | 依赖安装、所有格式、磁盘与输出上限、异常交付 |
 | [验收工作进程](../../../app/backend/src/isolation/platforms/windows/supervisor.py) | 经继承管道向指定进程传递套接字，导入确认后关闭源端。跳过虚拟环境的转发进程，用基础解释器继承虚拟环境，确保套接字接收者和父进程检查使用真实 PID。父管道断开即退出。独立签发日志支持中断后核实 | 四款完整 HQ 及签发流程、异常恢复和异机复核 |
 
 [分项结果与失败原因](../../技术验证/Windows原生适配验证方案.md#原生账号版实测)按系统和程序分别记录。下文列出完整设计与尚待验证的要求。
 
 ### 专业版兼容处理
 
-- AppContainer 会把临时路径重定向到合成 `LOCALAPPDATA` 下的 `Packages/<容器名>/AC/Temp`。[启动器](../../../app/backend/src/sandbox/windows_host.py)在授权前为本次容器创建该目录，SQLite 迁移可创建临时表。回收只对已核对的本地根使用扩展路径删除深层文件，继续拒绝外部传入的设备路径。
-- Node 配套适配器在创建子进程时使用[同容器标准流](../../../app/backend/src/isolation/platforms/windows/stdio.cjs)。[固定版本 libuv](https://github.com/nodejs/node/blob/v22.22.2/deps/uv/src/win/pipe.c)会把部分访问拒绝当作管道重名重试。预加载仅为本次已暂存的配套程序建立 [LOCAL 管道](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea)，将已连接的描述符交给原生 spawn。其他启动方式保持原语义，子进程仍由原 Job 约束。
+- AppContainer 会把临时路径重定向到合成 `LOCALAPPDATA` 下的 `Packages/<容器名>/AC/Temp`。[启动器](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/sandbox/windows_host.py)在授权前为本次容器创建该目录，SQLite 迁移可创建临时表。回收只对已核对的本地根使用扩展路径删除深层文件，继续拒绝外部传入的设备路径。
+- Node 配套适配器在创建子进程时使用[同容器标准流](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/stdio.cjs)。[固定版本 libuv](https://github.com/nodejs/node/blob/v22.22.2/deps/uv/src/win/pipe.c)会把部分访问拒绝当作管道重名重试。预加载仅为本次已暂存的配套程序建立 [LOCAL 管道](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea)，将已连接的描述符交给原生 spawn。其他启动方式保持原语义，子进程仍由原 Job 约束。
 - 目标提供 `Target.acp_exchange` 且对端声明支持时，Codex 使用 [MCP over ACP](../../../app/backend/src/isolation/acp_tools.py)。发现与列举可在建会期间进行，调用须绑定本次服务标识、当前会话、活跃提问和工具调用 ID。按[发现协议](https://py.sdk.modelcontextprotocol.io/api/mcp_types/DiscoverResult/)声明不共享缓存。只允许经已登记的私有端点访问原有读取器和操作授权，参数不能选择端点或传入令牌。结果交付前再复核授权。不支持该协议时拒绝依赖它的工具调用。其他平台保留标准流。
 - PowerShell 的初始位置可能落在其他盘。只在本次运行空间内创建指向已授权工作目录的 `Curio:` 文件系统驱动器，标准输入和输出统一用 UTF-8，脚本错误中止运行。此设置不创建系统盘符或网络映射。
 - dsh 的 PyPI 标签为 `win_amd64`，包内[程序与助手前缀](../../../app/backend/src/harness_versions/metadata.py)使用 `win-x64`。按平台核对助手后缀与摘要。测试副本经过现有解包校验，尚未授予 Windows 发行资格。
@@ -33,9 +33,9 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 [受管 dsh](../../../app/backend/src/isolation/dsh/runtime.py) 声明 `Image.node_store` 为本次 `DSH_HOME/sessions`。问答不加载祖先工作区指令、文件系统技能、会话日志上传和遥测采集，保留原有工具许可和出站字段校验。只影响受管问答配置，开发项目另行处理。
 
-1. [Windows 会话](../../../app/backend/src/isolation/platforms/windows/session.py)先核对存储目录在私有 HOME 内且其父目录已经建立。只在有声明的容器中预加载[本地模块](../../../app/backend/src/isolation/platforms/windows/node-profile.cjs)。模块文件放在只读暂存根，私有 HOME 内的包清单限定插件清单查找范围。
+1. [Windows 会话](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/session.py)先核对存储目录在私有 HOME 内且其父目录已经建立。只在有声明的容器中预加载[本地模块](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/node-profile.cjs)。模块文件放在只读暂存根，私有 HOME 内的包清单限定插件清单查找范围。
 2. 仅对已暂存的顶层 mjs 文件使用原生真实路径解析，返回路径必须相同。存储库逐级建目录时，对规范化的指定存储路径及其子路径从私有父目录开始遍历。其余路径仍用原始解析。stat、文件读写和目录创建由系统检查，不给宿主父目录授权，不映射盘符。
-3. 注册了读取器或操作工具时，[标准流适配](../../../app/backend/src/isolation/platforms/windows/stdio.cjs)按实际命令和完整参数匹配 Python 子进程。标准输入、输出使用容器内的 LOCAL 管道，错误流保留原有管道、忽略或继承语义。未知命令、shell 和其他布局不使用此转换。工具仍需要本次令牌和对应授权。
+3. 注册了读取器或操作工具时，[标准流适配](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/stdio.cjs)按实际命令和完整参数匹配 Python 子进程。标准输入、输出使用容器内的 LOCAL 管道，错误流保留原有管道、忽略或继承语义。未知命令、shell 和其他布局不使用此转换。工具仍需要本次令牌和对应授权。
 4. 内嵌运行时会把原生模块解包到带长摘要的子目录。`PKG_NATIVE_CACHE_PATH` 只指向本次私有 HOME 内的 `.cache`，对这个由平台生成的路径使用 Windows 扩展长度格式，避免原生模块加载受 MAX_PATH 影响。退出时随同一容器目录删除，用户提供的设备路径继续拒绝。
 
 复验时分开核对插件加载、会话写入、首次推理、工具进程及中断清理，见 [WIN-16](../../技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)。
@@ -75,7 +75,7 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 ### 启动与回收
 
 1. `current()` 选择实现。`machine()` 只识别目标，`installed()` 检查可用条件，执行前再核对程序、权限、任务代次与必要能力。无实现、无资格、停用和暂时不可用保留各自原因。平台诊断不改变普通用户访问开关。
-2. 复用[启动组件信任检查](../../../app/backend/src/sandbox/windows_host.py)。按[Windows 源码依据](../../docs-for-agents/开发日志/2026-12-22-25-Windows沙箱源码校验.md)分别处理 Git、可信源码包和签名组件，不混用信任来源。只传固定入口、显式参数、最小环境与必要句柄。为每个隔离会话分配独有身份和私有目录。启动前清除宿主代理、登录路径和无关凭据。
+2. 复用[启动组件信任检查](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/sandbox/windows_host.py)。按[Windows 源码依据](../../docs-for-agents/开发日志/2026-12-22-25-Windows沙箱源码校验.md)分别处理 Git、可信源码包和签名组件，不混用信任来源。只传固定入口、显式参数、最小环境与必要句柄。为每个隔离会话分配独有身份和私有目录。启动前清除宿主代理、登录路径和无关凭据。
 3. 参考 [AppContainer 启动模型](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)和[资源隔离](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)。先挂起，核对容器 SID、令牌、能力、继承句柄和作业归属后再继续。验证普通容器可见的公共资源，必要时评估 LPAC 的兼容性。命令、解析和持有登录材料的进程分身份，不给任意代码同一份 HOME 或凭据。
 4. [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)承载本轮共享的进程与资源预算。核对嵌套作业、子进程归属、CPU、内存和进程数。用[作业限制](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information)设置最后句柄关闭时终止，保护持有者句柄。临时存储、输出量、外发和活动时限另按公共调度与文件预算执行。验证启动器崩溃时挂起进程也可回收。无法约束时拒绝启动。
 5. 撤权先阻止交付和新出站，关闭绑定，再中止相应进程树。排空管道、等待子进程、回收句柄和临时授权，最后删除本次私有目录与容器配置。杀进程与关闭可重复调用。清理中断后仅识别带实例归属、已无活动租约的资源，无法核实则隔离保留。禁止按同名进程、目录前缀或通用配置名批量删除。
@@ -142,7 +142,7 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 宿主出口按[统一代理规则](../../../app/backend/src/isolation/README.md#代理的虚拟地址)处理系统固定代理与虚拟地址。上游、已批准的端点和获准联网的命令复用解析与传输，Guest 只能看到任务内的回环桥。
 
-[Windows 命令运行时](../../../app/backend/src/isolation/platforms/windows/runtime.py)在本轮可安装依赖时为隔离解释器准备只读的[目录兼容模块](../../../app/backend/src/isolation/platforms/windows/command_dirs.py)。将 TMPDIR 放在短的私有运行目录下。命令在受限的临时、工作和包目录内创建 0700 子目录时继承父目录授权，供 pip 的临时目录使用。已存在的包根按原语义处理，不要求上级目录可列举。仅此解释器加载，个人站点和包目录中的 .pth 不作为启动钩子。应用进程、CLI 与阅读器行为不变。
+[Windows 命令运行时](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/runtime.py)在本轮可安装依赖时为隔离解释器准备只读的[目录兼容模块](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/command_dirs.py)。将 TMPDIR 放在短的私有运行目录下。命令在受限的临时、工作和包目录内创建 0700 子目录时继承父目录授权，供 pip 的临时目录使用。已存在的包根按原语义处理，不要求上级目录可列举。仅此解释器加载，个人站点和包目录中的 .pth 不作为启动钩子。应用进程、CLI 与阅读器行为不变。
 
 ## 交付和回退
 

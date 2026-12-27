@@ -7,6 +7,7 @@ import ipaddress
 import json
 from collections import Counter
 from dataclasses import dataclass, replace
+from typing import overload
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -381,6 +382,14 @@ class DemoFake(FakeAgentProvider):
     @caps.setter
     def caps(self, value):
         self._full = value
+
+
+@overload
+def choices(runtime, h, query: None) -> tuple[list[Candidate], str]: ...
+
+
+@overload
+def choices(runtime, h, query: Query) -> Options: ...
 
 
 def choices(runtime, h, query):

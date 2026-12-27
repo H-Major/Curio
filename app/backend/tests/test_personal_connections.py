@@ -1318,7 +1318,7 @@ async def ask_remote(actor, h, model):
 
 
 @asynccontextmanager
-async def signed_in_devices(tmp_path):
+async def signed_in_devices(tmp_path, *, demo=False):
     codes = []
     app = application(tmp_path, display_setup=codes.append)
     public = "https://legacy.invalid"
@@ -1354,6 +1354,18 @@ async def signed_in_devices(tmp_path):
         assert await remote.check() == "anonymous"
         credentials = (ADMIN, password)
         assert (await remote.login(*credentials)).status_code == 200
+        if demo:
+            await owner.demo(True)
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=Entry(app, "public")),
+                base_url=public,
+                event_hooks={"request": [remote_origin]},
+            ) as visitor:
+                guest = Device(visitor)
+                assert await guest.check() == "anonymous"
+                await guest.enter(owner)
+                yield local, await Actor(app, remote).open(), await Actor(app, guest).open()
+            return
         yield (
             local,
             await Actor(app, remote).open(),

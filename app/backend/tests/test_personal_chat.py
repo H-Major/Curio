@@ -259,13 +259,11 @@ def test_macos_development_gate_and_posix_backend(monkeypatch):
 async def test_selected_agent_change_stops_before_delivery():
     program = SimpleNamespace(fingerprint="same")
     _, _, turn, _, _ = scenario("opencode", program)
-    client = SimpleNamespace(
-        agent="stale",
-        launch=SimpleNamespace(program=program),
-    )
+    client = object.__new__(personal.PersonalConversation)
+    client.agent = "stale"
+    client.launch = SimpleNamespace(program=program)
     with pytest.raises(Fault) as error:
-        await personal.PersonalConversation.select(
-            client,
+        await client.select(
             {"configOptions": [{"id": "agent", "currentValue": "new"}]},
             turn.effort,
         )

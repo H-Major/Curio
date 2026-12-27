@@ -805,7 +805,9 @@ async def test_disconnect_between_commit_and_dispatch_cannot_orphan_an_accepted_
     assert not user.jobs.broker.capacity.reserved
 
 
-async def test_configuration_model_compares_for_admin_only(pair, monkeypatch):
+async def test_configuration_model_compares_for_admin_only(
+    legacy_program_evidence, pair, monkeypatch
+):
     from isolation import process
 
     monkeypatch.setattr(process, "machine", lambda: "wsl2")

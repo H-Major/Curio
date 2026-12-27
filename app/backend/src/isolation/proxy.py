@@ -1,7 +1,7 @@
 """Host-only transport for already approved HTTPS requests.
 
 The proxy receives a numeric CONNECT target. Only the inner TLS connection
-sees the provider's HTTP request. Nothing here is supplied by a sandbox.
+sees the provider's HTTP request. The service selects the proxy for managed requests.
 """
 
 from __future__ import annotations

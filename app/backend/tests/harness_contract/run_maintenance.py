@@ -22,12 +22,16 @@ def main(folder):
     from test_release import test_hp11_discovery_and_approval
     from version_samples import Samples
 
+    from account_programs import qualification
     from harness_versions import metadata as md
 
     for operation in ("missing", "managed", "candidate", "release"):
         root = folder / operation
         root.mkdir()
         with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                qualification, "BUILTIN_ABI", qualification.requirements(SAMPLE.id)
+            )
             if operation == "candidate":
                 asyncio.run(test_hp11_candidate_archive_rehearsal(SAMPLE, root, patch))
             elif operation == "release":

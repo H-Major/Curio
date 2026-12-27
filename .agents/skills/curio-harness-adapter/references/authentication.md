@@ -2,7 +2,9 @@
 
 ## 选对登录事务
 
-沿[个人路由](../../../../app/backend/src/personal_connections/routes.py) → [登录事务](../../../../app/backend/src/personal_connections/login.py) → [隔离驱动](../../../../app/backend/src/isolation/driver.py)追踪登录。先判断用户在哪台设备发起、提供方如何确认、连接按什么身份计费。现有 `routes` 只适用于匹配的协议。
+本机 Codex 由 [browser.py](../../../../app/backend/src/isolation/codex/browser.py) 独占 1455 回环端口。服务端生成 state 和 S256 挑战，核对签发方、回调与单次交换，再由 [verified_route](../../../../app/backend/src/isolation/codex/authorization.py) 核实账号和固定路由。令牌里的账号提示不能单独作为授权依据。CLI 与服务在同一网络栈，不能再各自绑定同一端口。远程和端口冲突沿用设备码。验证见[浏览器回调](../../../../app/backend/tests/check_isolated_accounts.py)，独立续签另验。
+
+沿[个人路由](../../../../app/backend/src/personal_connections/routes.py) → [登录事务](../../../../app/backend/src/personal_connections/login.py) → [受管驱动](../../../../app/backend/src/isolation/driver.py)追踪登录。先判断用户在哪台设备发起、提供方如何确认、连接按什么身份计费。现有 `routes` 只适用于匹配的协议。
 
 | 模式 | 可复用入口 | 边界 |
 | --- | --- | --- |

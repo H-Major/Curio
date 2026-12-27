@@ -83,7 +83,7 @@ class Session:
         self.paths = target.paths
         self.home = Path(self.paths.home)
         self.root = self.home.parent
-        self.child = None
+        self.child: asyncio.subprocess.Process | None = None
         self.check = check
         self.limit = limit
         self.stack = AsyncExitStack()
@@ -243,16 +243,18 @@ class Session:
             FAILURE,
             503,
         )
-        async with httpx.AsyncClient(trust_env=False, timeout=12) as client:
-            async with client.stream(
+        async with (
+            httpx.AsyncClient(trust_env=False, timeout=12) as client,
+            client.stream(
                 method, f"http://127.0.0.1:{port}" + path, headers=headers, content=body
-            ) as response:
-                out = bytearray()
-                async for block in response.aiter_bytes():
-                    out.extend(block)
-                    require(len(out) <= 2 * 1024**2, FAILURE, 503)
-                self.check()
-                return response.status_code, bytes(out)
+            ) as response,
+        ):
+            out = bytearray()
+            async for block in response.aiter_bytes():
+                out.extend(block)
+                require(len(out) <= 2 * 1024**2, FAILURE, 503)
+            self.check()
+            return response.status_code, bytes(out)
 
     async def read_files(self):
         return await file_io(read_outputs, self.home, self.outputs, False)

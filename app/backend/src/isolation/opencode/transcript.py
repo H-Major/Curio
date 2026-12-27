@@ -167,7 +167,7 @@ class Transcript:
                 start = after_history(items, start, path, native.source)
             except Fault:
                 # This check runs before returning a Forward to the gateway.
-                # The fallback must use a fresh sandbox and the normal checks.
+                # The fallback must use a new native session and the normal checks.
                 native.prefix_rejected = not self.rounds and not native.delivered
                 raise
         text = turn.prompt

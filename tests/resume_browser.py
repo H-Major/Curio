@@ -12,9 +12,8 @@ from account_browser import (
     signed_out,
 )
 from browser_instance import authenticate, button, instance, setup
-from playwright.async_api import expect
-
 from db import uid
+from playwright.async_api import expect
 
 
 async def lost_demo_update(page):

@@ -1,6 +1,6 @@
 # Harness 沙箱与安全设置 PRD
 
-> [AC-50 个人 AI 工作台](个人AI工作台PRD.md)（已确认，待实施）　[三端执行](../系统设计/专题设计/个人AI工作台.md#平台职责)移除 Curio 的系统沙箱及设置，保留工具自身的权限设置。关闭现有沙箱开关无法切换到新方案。下文保留原有规则和验收依据。
+> [AC-50 个人 AI 工作台](个人AI工作台PRD.md)（已接入，分项验收中）　[三端执行](../系统设计/专题设计/个人AI工作台.md#平台职责)移除 Curio 的系统沙箱及设置，保留工具自身的权限设置。关闭现有沙箱开关无法切换到新方案。下文保留旧版记录，差异以 AC-50 为准。
 
 > 本文原版直连和局域网规则保留作单用户历史基线。账号版关闭或缺少沙箱时暂停真实调用，详见[多用户执行隔离](../系统设计/专题设计/Harness接入与会话管理.md#多用户执行隔离)。[AC-36](Harness验收与发布PRD.md#权限与范围) 的两端管理同权及验收环境检查已接入，覆盖本文旧入口限制。
 
@@ -25,7 +25,7 @@ V1.0 · 2026-12-17 · [九项决策已确认](../docs-for-agents/开发日志/20
 
 ## 2. 现状和改动边界
 
-[OpenCode 检测](../../app/backend/src/opencode/provider.py)、[程序安装入口](../../app/backend/src/personal_connections/routes.py)和[进程启动](../../app/backend/src/opencode/runtime.py)已解除 Linux 专属限制。版本检查、管理服务和 ACP 共用[本机策略](../../app/backend/src/sandbox/policy.py)。平台和安装线路的实测范围以[验证记录](../技术验证/Harness沙箱与安全设置验证.md)为准。
+[OpenCode 检测](../../app/backend/src/opencode/provider.py)、[程序安装入口](../../app/backend/src/personal_connections/routes.py)和[进程启动](../../app/backend/src/opencode/runtime.py)已解除 Linux 专属限制。版本检查、管理服务和 ACP 共用[本机策略](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/sandbox/policy.py)。平台和安装线路的实测范围以[验证记录](../技术验证/Harness沙箱与安全设置验证.md)为准。
 
 ### 两层保护分开判断
 

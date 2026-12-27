@@ -1,5 +1,11 @@
 # 按症状排障
 
+## AC-50 个人工作台
+
+- 受管验收与个人工具验收的网络路径不同。模拟账号测试必须在进入调度前固定目标，原生 CLI 同时设置父、子临时 HOME。记录见[集成](../../../../docs/docs-for-agents/开发日志/2026-12-27-19-个人工作台集成.md)。
+- 体验指令由[系统字段适配](../../../../app/backend/src/harness_plugins/experience.py)追加，核验要观察实际模型请求。管理员问题、工具输出和用户引用相同文案均不能替代系统字段。
+- 原生回调端口由单个监听者管理。工作区命令从服务提供的路径取输入和成品。下文旧沙箱、独立命名空间和组件构建仅为历史诊断。
+
 以下是可重现的原因或测试边界。先用对应样本区分原因，再决定改哪一层。不要把单一版本的现象固化成公共限制。
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
@@ -9,11 +15,11 @@
 | 手填路径能找到程序，账号版自动检测却没有桌面候选 | 隐藏终端 CLI，从服务账号执行 `inventory.locations` 并逐个解析。核对 Store 实装磁盘、OpenCode 根目录与 resources，以及 dsh 的归档和外置依赖。WSL2 不应发现 Windows 文件 | [桌面端入口](installation.md#桌面端内置-cli)与[实测证据](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md) |
 | Windows dsh 桌面端版本可读，建会或提问失败 | 分开检查 ACP 初始化、建会、扩展 ready 及模拟问答。ENOENT 核对归档外的原生组件，根目录 EPERM 核对 AC-47 受管环境与私有会话路径，不扩大系统盘访问 | [固定文件集](../../../../app/backend/src/account_programs/dsh_electron.py)与[联合验证](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md#验证) |
 | Windows 验收进程已就绪但连接超时或报 10038 | 从虚拟环境启动，核对父进程持有的 PID 与执行解释器的 PID。转发进程不能替真实子进程导入套接字 | [Supervisor](../../../../app/backend/src/isolation/platforms/windows/supervisor.py)直接启动基础解释器并保留虚拟环境，用[签发中断用例](../../../../app/backend/tests/test_isolation_windows.py)复核 |
-| Windows 受限环境中 Node 配套程序初始化卡住，或独立 CLI 报 SQLite 14 | 对照单个标准流、忽略标准流和独立服务器。核对容器里的 GetTempPathW 指向的目录是否存在 | [同容器 LOCAL 管道](../../../../app/backend/src/isolation/platforms/windows/stdio.cjs)与[临时目录创建](../../../../app/backend/src/sandbox/windows_host.py)。握手后仍须另验工具和文件 |
+| Windows 受限环境中 Node 配套程序初始化卡住，或独立 CLI 报 SQLite 14 | 对照单个标准流、忽略标准流和独立服务器。核对容器里的 GetTempPathW 指向的目录是否存在 | [同容器 LOCAL 管道](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/stdio.cjs)与[临时目录创建](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/sandbox/windows_host.py)。握手后仍须另验工具和文件 |
 | Windows 已列出模型但发问报 OPENCODE_AUTH，或 Codex 目录正常、启动超时 | 区分本地目录、元数据 GET 和实际推理。按[代理解析约束](../../../../app/backend/src/isolation/README.md#codex-订阅的备用解析)查看进程代理与地址分类，先确认有无推理外发，勿直接重登或重发 | [家庭版真实账号补验](../../../../docs/技术验证/Windows家庭版验收/真实账号补验.md#代理与失败定位)中实际为非公网解析拒绝。独立加密解析对照通过不能证明原版网络通过。新版先看[双栈 Fake-IP 与系统代理](../../../../app/backend/src/isolation/README.md#代理的虚拟地址)及[复验](../../../../docs/docs-for-agents/开发日志/2026-12-27-06-Windows原生兼容与代理.md) |
 | Windows 上 OpenCode 首问正常但续问或旧回答分叉失败 | 先用同一会话检查点跨临时目录恢复，再单独核对客户端是否接受新的工作目录。记录失败发生在发出下一次推理之前还是之后 | [H1 实测](../../../../docs/docs-for-agents/开发日志/2026-12-27-09-Windows历史恢复.md)用离线管理进程迁移隔离副本，核对新旧位置并移除本地通知，再复核逐条历史。用真实程序的旧回答分叉检查父分支后续内容未进入子分支 |
 | dsh 在 Windows 握手成功，建会时报 EPERM 或原生模块路径过长 | 分开检查插件真实路径、会话库的祖先遍历、包内依赖解压路径。核对 `Image.node_store` 及预加载模块只作用于本次私有目录 | [路径与缓存处理](../../../../docs/系统设计/专题设计/Windows原生适配.md#嵌入式-node-的会话目录)和[实测](../../../../docs/技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)。保留盘符根目录拒绝 |
-| Windows dsh 列出模型却卡在首次推理或工具启动 | 对照自定义端点与模拟官方 Key 请求。若仅收到模型目录，检查会话日志是否尝试用 PowerShell 采集硬件。工具启动则核对声明的程序、参数及错误流模式 | [受管配置](../../../../app/backend/src/isolation/dsh/runtime.py)关闭采集。[LOCAL 管道](../../../../app/backend/src/isolation/platforms/windows/stdio.cjs)只转换匹配的命令，不给 CLI 增加系统工具权限 |
+| Windows dsh 列出模型却卡在首次推理或工具启动 | 对照自定义端点与模拟官方 Key 请求。若仅收到模型目录，检查会话日志是否尝试用 PowerShell 采集硬件。工具启动则核对声明的程序、参数及错误流模式 | [受管配置](../../../../app/backend/src/isolation/dsh/runtime.py)关闭采集。[LOCAL 管道](https://github.com/H-Major/Curio/blob/6eb3d2aac954d2565a6ed60b8f9d983d8768994a/app/backend/src/isolation/platforms/windows/stdio.cjs)只转换匹配的命令，不给 CLI 增加系统工具权限 |
 | 开发项目执行详情出现失败命令标成成功、DSH 全为普通工具或 Codex 缺少命令输出 | 在 `bwrap --unshare-net` 中配合回环模拟上游触发 `read`/`edit`/`write`/`apply_patch`/带 `exit 7` 命令及计划工具，抓包 `session/update` 核对 `kind`、`status`、`rawOutput` 与 `_meta` | 公共归一化收口在 [development/trace.py](../../../../app/backend/src/development/trace.py)，四款私有方言通过 `Launch.trace_adapter` 留在各自 `harness_plugins/*/development.py`（Codex `_meta.terminal_output_delta`/`terminal_exit`、OpenCode `metadata.exit`/`write` 补 diff、agy `rawOutput.exit_code`/`update_steps`/`in_progress→pending`、dsh `title` 映射与 `[exit code: N]` 解析）。见[摸底验证报告](../../../../docs/技术验证/执行详情ACP事件摸底验证报告.md) |
 | Codex 订阅余量长期不显示（代理/慢网下） | 在带代理或系统 DNS 污染环境调用 `codex.report`，观察是否重复触发 `accounts/check` 被 403 拦截、6 秒 `quota/status` 超时，以及 `codex-acp 2.17.0` 的 `quota/status_update` 是否省略 `state` 字段 | [codex.report](../../../../app/backend/src/isolation/codex/__init__.py) 改为经 `egress.exchange` + `METADATA` 直接发起单次 `GET /backend-api/wham/usage`，复用 [quota.snapshot](../../../../app/backend/src/isolation/codex/quota.py) 校验裁剪；`quota.project` 兼容增量省略 `state`。见[修复日志](../../../../docs/docs-for-agents/开发日志/2026-12-26-03-修复Codex与AGY订阅余量显示.md) |
 | WSL2 下多请求隔离命令（如 `agy usage --json`）频发 30 秒超时 | 在 WSL2 分别计时 `getaddrinfo` 与逐 IP 的 `policy._off_host`（`socket.bind`），确认 16 个解析地址是否因 WSL2 250 ms 绑定限频阻塞事件循环约 4 秒/次，再核对前端 `getQuota` 是否仍用 30 秒默认时限 | [policy.py](../../../../app/backend/src/identity/policy.py) 在 Linux 改用 `getifaddrs` 枚举本机地址（回退 `socket.bind`）并为 `resolve_public` 增加 30 秒有界缓存与并发去重；[antigravity.report](../../../../app/backend/src/isolation/antigravity/__init__.py) 放宽至 60 秒，前端 [quotaTimeout](../../../../app/frontend/src/api/auth.ts) 对齐后端预算 |

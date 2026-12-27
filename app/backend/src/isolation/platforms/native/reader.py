@@ -13,7 +13,10 @@ from db import finish_io
 from . import processes, scratch
 
 _active = {}
-kill = processes.kill
+
+
+def kill(proc):
+    processes.kill(proc)
 
 
 def launcher():

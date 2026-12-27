@@ -4,9 +4,8 @@ import asyncio
 from urllib.parse import urlsplit
 
 from browser_instance import authenticate, button, instance, setup
-from playwright.async_api import expect
-
 from db import uid
+from playwright.async_api import expect
 
 
 async def select(page, name):

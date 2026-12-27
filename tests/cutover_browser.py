@@ -18,11 +18,10 @@ from account_browser import (
 )
 from browser_instance import authenticate, button, setup
 from cutover_edge import HOST, REMOTE, laboratory
-from demo_browser import enable_demo, visit
-from playwright.async_api import expect
-
 from db import uid
+from demo_browser import enable_demo, visit
 from identity.security import token
+from playwright.async_api import expect
 
 API = "/api/v1"
 

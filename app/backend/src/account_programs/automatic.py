@@ -304,7 +304,7 @@ class Automatic:
         # Resolve one at a time. A working CLI never needs a desktop scan.
         found = candidates(programs, h, old)
         last = None
-        while item := await file_io(next, found, None):
+        while item := await file_io(lambda: next(found, None)):
             entry, path, sha = item
             guard()
             self.checking.add(h)

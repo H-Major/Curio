@@ -93,7 +93,7 @@ describe('工作区导航和审批', () => {
     wrapper.unmount();
   });
 
-  it('顶栏与分支菜单只在当前单层或双层图标上使用主题色', async () => {
+  it('顶栏与分支菜单保持中性色，视图切换按钮反映当前模式', async () => {
     const root = makeNode('root', '根分支', 0, null);
     const current = makeNode('current', '当前分支', 1, root.id);
     current.active_run = {
@@ -122,7 +122,10 @@ describe('工作区导航和审批', () => {
     for (const viewMode of ['single', 'dual'] as const) {
       await wrapper.setProps({ viewMode });
       const accents = wrapper.findAll('[class*="--accent-"], [class*="--anchor-"]');
-      expect(accents.map((el) => el.attributes('data-testid'))).toEqual([`view-mode-${viewMode}`]);
+      expect(accents).toHaveLength(0);
+      const toggle = wrapper.get('[data-testid="view-mode-toggle"]');
+      expect(toggle.attributes('data-view-mode')).toBe(viewMode);
+      expect(toggle.attributes('aria-pressed')).toBe(String(viewMode === 'dual'));
     }
     wrapper.unmount();
   });

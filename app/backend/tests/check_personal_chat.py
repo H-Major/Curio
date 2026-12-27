@@ -138,7 +138,7 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
     calls = []
 
     class Model(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
         def do_POST(self):

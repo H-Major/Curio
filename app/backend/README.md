@@ -14,7 +14,7 @@
 
 普通及 `-cn` 配置脚本都运行 [prepare_harnesses.py](src/prepare_harnesses.py)，按注册目录逐个离线检查内置签名、有效期、应用兼容范围、撤销记录和组合资格。无已签清单时单独报告。此步不访问实例、不探测本机程序、不自动安装。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_harnesses.py`。此结果不能证明本机已具备运行条件。
 
-Linux 和 WSL2 x86_64 的[验收与签发](../../scripts/harness/验收服务.md#首次部署)复用当前后端环境。配置脚本检查系统沙箱依赖，新实例首次启动时初始化系统库。
+Linux 和 WSL2 x86_64 的[验收与签发](../../scripts/harness/验收服务.md#首次部署)复用当前后端环境。新实例首次启动时初始化系统库。旧实例须停服保全整机副本再迁移至 s0007。
 
 [AC-46 自动接入](../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md)在正式服务账号就绪后后台运行。Linux 与 WSL2 x86_64 的 Codex 和 npm 版 DeepSeek Harness 共用经复核的 Node 22.22.2。按需下载已审核的 codex-acp，未验证组合在本机验收。管理员自动复用有效来源，含可能明文传输密钥的 HTTP 服务。测试提供者不扫描主机。
 
@@ -140,7 +140,7 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 [工作区网关](src/workspaces/gateway.py)以认证主体选择独立工作区。业务请求带会话 ID，写请求另带同源 Origin 和 CSRF。先读项目列表取得本人的库标识。工作区写入、分支同步和 WS 首帧均核对库标识，任何操作都不能通过指定用户或库选择另一人的工作区。详见[完整契约](../../docs/系统设计/接口设计.md#93-现有路由收口)。恢复只冻结本人工作区，要求没有在途任务、上传、登录或连接检查。备份和恢复仅管理员可用。被动额度采样由服务排空，结束后按当前代次重启。换库后丢弃原页面快照，重新获取项目目录。
 
-在独立实例以 `CURIO_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[程序隔离与联调](src/isolation/README.md)核对平台资格、程序、沙箱、[主密钥](src/personal_credentials/README.md)及个人连接。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
+在独立实例以 `CURIO_PROVIDER=fake` 联调[账号页面](../frontend/README.md#登录设置和跨页恢复)和受控问答。真实调用按[原生执行与联调](src/isolation/README.md)核对平台资格、程序、[主密钥](src/personal_credentials/README.md)及个人连接。容量参数参见[初始容量与超限](../../docs/系统设计/后端架构设计.md#83-初始容量与超限)。回归命令如下。
 
 ```bash
 uv run --frozen pytest -q tests/test_workspace_gateway.py tests/test_workspace_transfers.py tests/test_workspace_capacity.py tests/test_task_authority.py tests/test_realtime.py tests/test_realtime_entry.py
@@ -183,14 +183,11 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 
 管理员在[程序管理](src/account_programs/README.md)中准备和启用程序。由管理员在「我的连接」完成个人授权。见[使用说明](../../README.md)和[个人凭据](src/personal_credentials/README.md)。
 
-## Harness 沙箱与安全设置
+## Harness 原生执行
 
-[策略与状态](src/sandbox/policy.py)按后端所在系统判断。默认自动，关闭或确认无可用组件时仅本机直接运行。配置与程序完整性异常、管理认证失败或启动结果不明会中止操作。首次启动不下载或提权。[本机管理接口](src/account_programs/routes.py)持久化 `CURIO_DATA/sandbox.json`，下载缓存和已安装组件分别放在同级 `sandbox-cache/`、`sandbox-components/`。三者独立于对话库和备份。
+[原生进程](src/isolation/README.md)以部署系统账号启动。旧的三端沙箱组件、安装、诊断和策略已移除。管理员普通聊天可读取个人配置。体验任务采用独立临时配置、体验系统指令和授权模型。工作目录、提示词和审批均无法缩减系统账号的权限。只向完全可信的熟人分享，避免加载来源不明的文件、扩展和程序。
 
-- Linux / WSL2 探测 `/usr/bin/bwrap`、`/bin/bwrap`。安装使用系统包管理器及其授权窗口，符合条件的 Debian / Ubuntu 软件源支持国内镜像、断点续传和回退官方源。
-- Windows 源码环境使用经过系统签名验证的 PowerShell。[启动器](src/sandbox/windows_host.py)在进程首次校验时通过本机 Git 从当前提交读取两份 C# 的校验依据。修改 C# 后提交并重启后端即可，无需手填摘要。没有 `.git` 的可信源码包由 [Windows 配置脚本](../../scripts/windows/setup.ps1)在安装时生成本地清单，更新源码包后重新运行配置脚本。每次编译只使用校验通过的字节。正式组件由 [Windows 构建脚本](../../scripts/windows/build-sandbox.ps1)使用发布证书签名。
-- macOS 由 [macOS 构建脚本](../../scripts/macos/build-sandbox.sh)使用 Developer ID 签名。缺少匹配组件时按不兼容处理，不修改用户 CLI。
-- 两种签名包都把 `components/<平台>/manifest.json` 和对应程序随应用分发。不要提交证书、构建产物或测试目录。发布前按[验证记录](../../docs/技术验证/Harness沙箱与安全设置验证.md)复核目标平台。日常回归运行 `uv run --frozen pytest -q tests/test_sandbox*.py`，原生命令见上。
+平台包、程序指纹、代理与连接授权仍分别核对。旧资格不直接授权原生执行。Windows 和 macOS 的正式开关独立于桌面外壳，按[平台证据](../../docs/技术验证/个人AI工作台验证方案.md#平台与遗留问题)决定。
 
 ## 入口和约定
 

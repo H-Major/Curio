@@ -8,10 +8,9 @@ from urllib.parse import urlsplit
 
 from account_browser import confirm, select, settings
 from browser_instance import authenticate, button, instance, setup, tunnel_relay
-from playwright.async_api import expect
-
 from identity.security import token
 from listeners import bind
+from playwright.async_api import expect
 
 PUBLIC = "remote.example.invalid"
 SERVICE = "models.example.invalid"

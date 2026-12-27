@@ -3,7 +3,6 @@ import { computed, nextTick, watch } from 'vue';
 import { CornerUpLeft, ListRestart, Route } from 'lucide-vue-next';
 import { useBranchStore } from '@/stores/branch';
 import { useRunStore } from '@/stores/run';
-import { getApiClient } from '@/api/transport';
 import { pushToast } from '@/lib/toast';
 import { harnessLabel } from '@/lib/harnessLabel';
 import type { QueueItem, QueueCommand } from '@/types/api';
@@ -77,12 +76,12 @@ async function act(command: QueueCommand, item?: QueueItem) {
   }
 }
 async function cancel(id: string) {
+  const branch = props.branchId;
   try {
-    await getApiClient().cancelPreparation(id);
-    await store.refreshQueue(props.branchId);
+    await store.cancelQueuePreparation(branch, id);
   } catch {
-    pushToast('未能取消分支准备，正在同步状态', { variant: 'warning' });
-    void store.refreshQueue(props.branchId);
+    if (props.branchId === branch)
+      pushToast('未能取消分支准备，正在同步状态', { variant: 'warning' });
   }
 }
 </script>

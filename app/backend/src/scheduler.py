@@ -525,8 +525,35 @@ class Scheduler:
         else:
             self.queue(work, ticket)
 
+    def _reader_for_followup(self, provider, ticket, native_source):
+        # A live follow-up can supply the first file. Preopened child
+        # sessions must announce exactly the same tools as the first turn.
+        return bool(
+            not native_source
+            and self.broker.ready
+            and (provider.caps.get("files") or {}).get("reader_ready")
+            and (ticket.targets[0].read or provider.harness_id == "fake")
+        )
+
+    async def _open_session(self, provider, model, search, needs_reader):
+        token = self.broker.allocate_session_token() if needs_reader else None
+        try:
+            servers = []
+            if token:
+                config = self.broker.mcp_server_config(token)
+                if provider.harness_id != "fake":
+                    require(config, "FILE_READER_UNAVAILABLE", 422)
+                if config:
+                    servers.append(config)
+            self.scope()
+            sid = await provider.open_for(model, search, mcp_servers=servers)
+            return sid, token
+        except BaseException:
+            self.broker.revoke_session_token(token)
+            raise
+
     async def prepare(self, req, b, data, combo, background: BranchHistory):
-        sid = None
+        sid = session_token = None
         provider = self.providers.get(data["harness_id"])
         try:
             provider = self.resolve(data["harness_id"])
@@ -608,7 +635,10 @@ class Scheduler:
                     and not inherited["items"]
                 ):
                     async with self.slot(provider.harness_id):
-                        sid = await provider.open_for(combo[0], combo[2])
+                        sid, session_token = await self._open_session(
+                            provider, combo[0], combo[2],
+                            self._reader_for_followup(provider, ticket, child),
+                        )
 
             def commit(d):
                 require(
@@ -627,7 +657,8 @@ class Scheduler:
                 r, t, revision = await self.db.transact(commit)
                 if sid:
                     self.pools[provider.harness_id].attach(
-                        r["branch_id"], sid, 1, model=r["model"], scope=self.scope()
+                        r["branch_id"], sid, 1, session_token=session_token,
+                        model=r["model"], scope=self.scope()
                     )
                     sid = None
                 if item := data.get("_queue"):
@@ -665,6 +696,7 @@ class Scheduler:
             self.preparing.pop(req, None)
             self.progress.pop(req, None)
             if sid and provider:
+                self.broker.revoke_session_token(session_token)
                 await provider.release(sid)
 
     def queue(self, r, ticket=None):
@@ -891,21 +923,13 @@ class Scheduler:
         }
         attempt.auth = tuple(sorted(auth_sig))
         # A model with native image input can still receive those images when
-        # the isolated document parser is unavailable. Never grant it an MCP
+        # the native document parser is unavailable. Never grant it an MCP
         # session in that case, including one left over from a prior turn.
         needs_reader = bool(internal_materials) and reader_ready
         # Account grants for native images can authorize vision without any
         if internal_materials.keys() <= native_image_ids:
             needs_reader = False
-        # A live follow-up may supply the first file. Announce the existing
-        # reader only when the selected model and execution grant allow it.
-        if (
-            not internal_materials
-            and reader_ready
-            and self.broker.ready
-            and (ticket.targets[0].read or provider.harness_id == "fake")
-            and not attempt.source
-        ):
+        if not internal_materials and self._reader_for_followup(provider, ticket, attempt.source):
             needs_reader = True
         cmd.check_materials(
             provider,
@@ -992,23 +1016,9 @@ class Scheduler:
                     self.tick(r)
                     self.status(r)
             await sessions.drop(b, self.broker)
-            mcp_servers = []
-            session_token = None
-            if needs_reader:
-                session_token = self.broker.allocate_session_token()
-                cfg = self.broker.mcp_server_config(session_token)
-                if provider.harness_id != "fake":
-                    require(cfg, "FILE_READER_UNAVAILABLE", 422)
-                if cfg:
-                    mcp_servers.append(cfg)
-            try:
-                self.scope()
-                sid = await provider.open_for(
-                    r["model"], effective_search, mcp_servers=mcp_servers
-                )
-            except BaseException:
-                self.broker.revoke_session_token(session_token)
-                raise
+            sid, session_token = await self._open_session(
+                provider, r["model"], effective_search, needs_reader
+            )
             try:
                 async with self.db.lock:
                     require(r["id"] in self.runs, "INTERRUPTED")

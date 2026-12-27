@@ -30,7 +30,7 @@ ACTIVATION = Suite(
     "account_programs::test_activation_rechecks_at_commit workspace_gateway "
     "workspace_transfers::test_failed_security_audit_blocks_activation_and_backup "
     "workspace_transfers::test_idempotent_global_enable_does_not_change_execution_authority "
-    "account_workspaces::test_pending_enrollment_retries_only_frozen_policy_and_id",
+    "account_workspaces::test_pending_demo_retries_same_id_without_personal_connections",
     "stores/identity stores/personalConnections components/personalConnections components/accountPrograms",
 )
 AUTH_UI = "stores/identity components/accessPage components/identityShell components/accountSettings"
@@ -56,15 +56,15 @@ GROUPS = {
         CONNECTION_UI,
     ),
     "isolation": Suite(
-        "isolated_* isolation_* egress_proxy *_search task_authority reader_and_isolation local_programs",
+        "isolated_* isolation_* personal_chat egress_proxy *_search task_authority reader_and_isolation local_programs",
     ),
     "recovery": Suite(
         "backup_v2 owned_library owned_backups account_workspaces workspace_transfers "
-        "offline_drill site_recovery",
+        "offline_drill personal_upgrade site_recovery",
     ),
     "storage": Suite(
         "db attachments_db records catalog identity_storage owned_library owned_backups "
-        "account_workspaces backup_v2 harness_contract/migration "
+        "account_workspaces personal_upgrade backup_v2 harness_contract/migration "
         "workspace_transfers site_recovery",
     ),
     "harness": Suite(
@@ -80,6 +80,7 @@ GROUPS = {
 # Patterns within the respective src/ trees. All matching rules contribute.
 BACK_RULES = {
     "identity/policy.py identity/demo.py": GROUPS["policy"],
+    "workspaces/retirement.py": GROUPS["storage"],
     "identity/demo.py workspaces/demo.py": GROUPS["auth"],
     "workspaces/demo.py": GROUPS["credentials"],
     "identity/security.py identity/accounts.py identity/admin.py identity/contracts.py identity/common.py identity/core.py manage_identity.py entry.py": GROUPS[

@@ -755,6 +755,15 @@ export const useBranchStore = defineStore('branch', () => {
     );
   }
 
+  async function cancelQueuePreparation(branch: string, request: string) {
+    if (!device.live() || historicalViewByBranch.value[branch]?.is_historical) return;
+    try {
+      await getApiClient().cancelPreparation(request);
+    } finally {
+      if (device.live()) await queue.refresh(branch);
+    }
+  }
+
   async function changeQueue(id: string, cmd: QueueCommand, item?: QueueItem) {
     if (!device.live() || historicalViewByBranch.value[id]?.is_historical || queue.busy.value[id])
       return;
@@ -1952,6 +1961,7 @@ export const useBranchStore = defineStore('branch', () => {
     hasNewInput,
     dictating,
     changeQueue,
+    cancelQueuePreparation,
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,

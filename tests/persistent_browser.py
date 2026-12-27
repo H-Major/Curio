@@ -26,10 +26,9 @@ from browser_instance import (
     instance,
     setup,
 )
-from playwright.async_api import async_playwright
-
 from db import uid
 from listeners import LocalTLS
+from playwright.async_api import async_playwright
 
 LOGIN = "/api/v1/auth/login"
 SESSION = "/api/v1/auth/session"

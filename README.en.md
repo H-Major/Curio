@@ -28,7 +28,7 @@
   </p>
 </div>
 
-> **v0.4.0 development** · The [personal workspace design](docs/产品设计/个人AI工作台PRD.md#升级与回退) calls for a future migration that deletes regular user accounts and their Curio-managed data while keeping the administrator and demo workspaces. The current build still uses the v0.3.14 account, sandbox and host rules. It does not perform this migration.
+> **Before upgrading to v0.4.0, stop the service and [back up the instance](app/backend/README.md#账号版整机恢复).** The first startup [permanently removes regular accounts and their managed data](docs/产品设计/个人AI工作台PRD.md#升级与回退). It keeps the administrator and shared demo workspaces and closes the old demo link. Harnesses and document readers run with the service account’s OS permissions. Use trusted programs, extensions and files.
 
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
@@ -81,7 +81,7 @@ Point Curio at a local repository and put your machine’s full toolchain to wor
 
 Run as a regular user on **x86_64 Linux or WSL2** (on Windows, install Curio and your AI tools in the same WSL2 distribution). Other computers, tablets, and phones [connect through any browser](#access-from-other-devices).
 
-Make sure Git, Bash 4.3+, curl, and standard system utilities (`tar`, `gzip`, `sha256sum`, `setsid`) are available. The setup script installs Python 3.12, uv, Node.js, and pnpm automatically and verifies the [sandbox requirements](app/backend/src/isolation/README.md#运行条件).
+Make sure Git, Bash 4.3+, curl, and standard system utilities (`tar`, `gzip`, `sha256sum`, `setsid`) are available. The setup script installs Python 3.12, uv, Node.js, and pnpm automatically for the [native runtime](app/backend/src/isolation/README.md#运行条件).
 
 ### 1. Install and start
 
@@ -98,9 +98,9 @@ The launcher configures local HTTPS and opens `https://localhost:8000/` (or the 
 
 ### 2. Create your administrator account
 
-Click **登录 / 注册** at the top right and enter the **setup code** printed in your terminal along with your email and password. Setup codes expire after 10 minutes—restart Curio anytime for a fresh one. Bookmark `/app` to jump straight into the workspace.
+Click **登录** at the top right and enter the **setup code** printed in your terminal along with your email and password. Setup codes expire after 10 minutes—restart Curio anytime for a fresh one. Bookmark `/app` to jump straight into the workspace.
 
-> Joining an existing site? Register with an **invitation code** from its administrator. Received a demo link? Open it and click **进入体验区**.
+> Each site has one administrator and a shared demo identity. Review the selected models and issue a fresh demo link after an upgrade.
 
 <a id="4-connect-a-service"></a>
 
@@ -140,15 +140,11 @@ Manage updates, version rollbacks, and local sign-in reuse on each harness’s s
 2. Point the tunnel to the [dedicated endpoint](docs/系统设计/专题设计/多用户管理与身份认证系统.md#独立入口) at `http://127.0.0.1:8001`, preserving the original `Host` and `Origin` headers with HTTPS and WebSocket (WSS) support. Keep Access authentication enabled when using Cloudflare Tunnel.
 3. On the host, open **设置 → 公网访问** as administrator, add your domain, and enable public access. Open the domain on your phone and sign in.
 
-### Invite people to their own workspaces
+### Share a demo link with people you fully trust
 
-Enable the sandbox under **设置 → 安全**, then open **设置 → 用户管理** to allow registration and generate one-time invitation codes. Everyone gets isolated projects, conversations, files, and model connections.
+Once the public domain is ready, open **设置 → 体验模式**, choose the connections and models to share, enable demo mode and copy the link. Reset the link or disable the demo to revoke access.
 
-### Share a demo link
-
-Once the sandbox and public domain are ready, open **设置 → 用户管理 → 体验模式**, choose which connections and models to share, enable demo mode, and copy the link.
-
-> **Note:** Visitors in demo mode share a single workspace where anyone can view, edit, or delete content, and requests draw from the host’s selected quota. Administrators can disable demo mode or rotate the link at any time.
+> Visitors share a workspace and can view, edit and delete its contents. They use your model quota. Curio blocks access to project directories, terminals, Git and sensitive settings through the demo interface. **System instructions cannot restrict the OS permissions of a native tool.** Only share privately with people you fully trust.
 
 ## FAQ
 

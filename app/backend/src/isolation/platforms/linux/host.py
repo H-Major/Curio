@@ -1,4 +1,4 @@
-"""Validated Linux host tools and private filesystem layout."""
+"""Validated POSIX host tools and private filesystem layout."""
 
 import os
 import platform
@@ -7,7 +7,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .ipc import sweep as sweep
+from . import ipc
+
+sweep = ipc.sweep
 
 
 def machine():
