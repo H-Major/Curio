@@ -151,6 +151,7 @@ def equivalent_subscriptions(items):
         c, m = binding.item, binding.native
         if (
             c.purpose != "oauth"
+            or (isinstance(c, NativeConnection) and c.host_login)
             or not c.identity
             or c.pending_approval
             or c.needs_reauth

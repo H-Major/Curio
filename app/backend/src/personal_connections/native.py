@@ -380,16 +380,18 @@ class Native:
                 old = None
                 try:
                     # Opaque grants have no stable connection ID until the CLI
-                    # identifies them. Only reuse the exact in-memory snapshot.
+                    # identifies them. A host login has no grant to compare,
+                    # so always ask the CLI even inside the normal cache window.
                     snapshot = (
                         digest([item.origin, source.secret])
-                        if item.needs_reauth
+                        if item.needs_reauth and not item.host_login
                         else None
                     )
                     cache_id = previous.get(snapshot, cid) if snapshot else cid
                     cached = self.catalogs.get(h, {}).get(cache_id)
                     if (
                         reuse
+                        and not item.host_login
                         and not source.helper
                         and cached
                         and cached.source_revision == item.source_revision
