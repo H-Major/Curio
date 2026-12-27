@@ -101,7 +101,7 @@ def reset_admin(root: Path):
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 value = new_password(
                     account["email_key"],
-                    getpass.getpass("新密码（15～128 个字符）："),
+                    getpass.getpass("新密码（8～128 个字符）："),
                     getpass.getpass("再次输入新密码："),
                 )
             with closing(Passwords()) as passwords:

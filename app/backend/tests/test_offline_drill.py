@@ -147,7 +147,7 @@ class Operator:
                 try:
                     self.observe(proc)
                     for prompt, answer in zip(
-                        ("RESET", "15～128", "再次输入"), answers
+                        ("RESET", "8～128", "再次输入"), answers
                     ):
                         deadline = time.monotonic() + 30
                         while prompt.encode() not in transcript:

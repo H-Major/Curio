@@ -75,8 +75,8 @@ it('checks ASCII mailbox syntax and uses Unicode code points after NFC without t
     'x'.repeat(65) + '@a.org',
   ])
     expect(emailError(value)).not.toBe('');
-  expect(passwordError('🌳'.repeat(14))).not.toBe('');
-  expect(passwordError('🌳'.repeat(14) + ' ')).toBe('');
+  expect(passwordError('🌳'.repeat(7))).not.toBe('');
+  expect(passwordError('🌳'.repeat(7) + ' ')).toBe('');
   expect(passwordError('🌳'.repeat(128))).toBe('');
   expect(passwordError('🌳'.repeat(129))).not.toBe('');
   expect(passwordError(addr.toUpperCase(), addr)).not.toBe('');
