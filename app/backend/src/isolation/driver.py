@@ -1,4 +1,4 @@
-"""Cross-workspace process admission, with no generic or unsandboxed fallback."""
+"""Cross-workspace admission and selection of native ACP launch profiles."""
 
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace

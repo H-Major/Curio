@@ -25,7 +25,7 @@ class Backend(Protocol):
     async def grant_access(self, root, account, *, writable=True) -> None: ...
     async def share_profile(self, root, env, account) -> str: ...
     async def spawn(
-        self, *, directory=None, command=None, env=None, profile=None, personal=False
+        self, *, directory=None, command=None, env=None, profile=None
     ) -> asyncio.subprocess.Process: ...
     async def terminate(self, proc: asyncio.subprocess.Process) -> None: ...
     async def terminal(
@@ -79,11 +79,37 @@ class Personal:
         else:
             raise Fault("HARNESS_UNAVAILABLE", 503)
 
-    async def spawn(self, **kwargs):
-        return await self.platform.spawn(personal=True, **kwargs)
+    async def spawn(self, *, directory, command, env, profile=None):
+        require(not profile, "DEVELOPMENT_ACCOUNT", 503)
+        if sys.platform == "win32":
+            from . import windows
+
+            return await windows.spawn(
+                directory=directory, command=command, env=env, personal=True
+            )
+        from isolation.platforms.native import processes
+
+        from . import worker
+
+        # Same parent-death supervisor as the other native calls. The worker
+        # rechecks the identity after chdir and before starting the CLI.
+        return await processes.spawn(
+            [
+                sys.executable,
+                "-I",
+                worker.__file__,
+                json.dumps((directory, command, False, None)),
+            ],
+            env=env,
+            cwd=directory["path"],
+        )
 
     async def terminate(self, proc):
-        await self.platform.terminate(proc)
+        if sys.platform == "win32":
+            return await self.platform.terminate(proc)
+        from isolation.platforms.native import processes
+
+        await processes.reap(proc)
 
 
 def environment():

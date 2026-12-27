@@ -20,11 +20,12 @@ from test_personal_chat import scenario
 
 import answer_files
 from acp_proxy import managed
-from acp_proxy.history import Attempt
+from acp_proxy.history import Attempt, CannotResume
 from db import uid
-from development import host, personal
+from development import host
 from harness_plugins import experience
 from isolation import egress
+from isolation.driver import Driver
 
 
 def binary(variable):
@@ -54,6 +55,43 @@ def cli(h):
     return program
 
 
+@pytest.fixture(autouse=True)
+def private_home(tmp_path, monkeypatch):
+    for directory, file in (
+        (".codex", "AGENTS.md"),
+        (".config/opencode", "AGENTS.md"),
+        (".gemini", "GEMINI.md"),
+        (".dsh", "cordis.patch.yml"),
+    ):
+        folder = tmp_path / directory
+        folder.mkdir(parents=True)
+        text = "personal-marker"
+        if directory == ".dsh":
+            text = (
+                "- id: system-prompt\n  config:\n    personaSuffix: personal-marker\n"
+            )
+        (folder / file).write_text(text, encoding="utf-8")
+    clean = {
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "LANG": "C.UTF-8",
+        "NO_PROXY": "127.0.0.1,localhost",
+        "HTTP_PROXY": "http://127.0.0.1:1",
+        "HTTPS_PROXY": "http://127.0.0.1:1",
+        "XDG_CONFIG_HOME": str(tmp_path / ".config"),
+        "XDG_DATA_HOME": str(tmp_path / ".local/share"),
+        "XDG_CACHE_HOME": str(tmp_path / ".cache"),
+        "XDG_STATE_HOME": str(tmp_path / ".local/state"),
+        "CODEX_HOME": str(tmp_path / ".codex"),
+        "DSH_HOME": str(tmp_path / ".dsh"),
+        "OPENCODE_DISABLE_AUTOUPDATE": "1",
+    }
+    for name, value in clean.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(host, "environment", lambda: dict(clean))
+
+
 @pytest.mark.parametrize("h", ["opencode", "codex", "dsh", "antigravity"])
 async def test_real_demo_system(h, tmp_path, monkeypatch):
     program = cli(h)
@@ -76,8 +114,6 @@ async def test_real_demo_system(h, tmp_path, monkeypatch):
             )
 
     monkeypatch.setattr(egress, "exchange", simulated)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
     ctx, secret, turn, workspace, stream = scenario(
         h,
         program,
@@ -94,6 +130,7 @@ async def test_real_demo_system(h, tmp_path, monkeypatch):
         for body in calls
     )
     assert all("Synthetic question" in str(body) for body in calls)
+    assert not any("personal-marker" in str(body) for body in calls)
 
 
 @pytest.mark.parametrize("h", ["opencode", "codex", "dsh", "antigravity"])
@@ -112,6 +149,9 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
             if self.path.endswith("/chat/completions"):
                 if h == "dsh":
                     raw = messages("fixture", False, "OK").content
+                elif "Write fixture" in str(body["messages"]) and len(calls) == 4:
+                    args = {"path": "outputs/example.txt", "content": "fixture result"}
+                    raw = completion("fixture", tool=("write", args)).content
                 else:
                     raw = completion("fixture", "OK").content
             elif self.path.endswith("/responses"):
@@ -132,28 +172,14 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
     service = Thread(target=server.serve_forever, daemon=True)
     service.start()
     URL = "http://127.0.0.1:" + str(server.server_port)
-    (tmp_path / ".codex").mkdir()
-    (tmp_path / ".codex" / "AGENTS.md").write_text("personal-marker")
-    (tmp_path / ".config/opencode").mkdir(parents=True)
-    (tmp_path / ".config/opencode/AGENTS.md").write_text("personal-marker")
-    clean = {
-        "HOME": str(tmp_path),
-        "PATH": os.environ["PATH"],
-        "LANG": "C.UTF-8",
-        "NO_PROXY": "127.0.0.1,localhost",
-        "HTTP_PROXY": "http://127.0.0.1:1",
-        "HTTPS_PROXY": "http://127.0.0.1:1",
-        "XDG_CONFIG_HOME": str(tmp_path / ".config"),
-        "XDG_DATA_HOME": str(tmp_path / ".local/share"),
-        "XDG_CACHE_HOME": str(tmp_path / ".cache"),
-        "CODEX_HOME": str(tmp_path / ".codex"),
-        "OPENCODE_DISABLE_AUTOUPDATE": "1",
-    }
     if h == "antigravity":
         monkeypatch.setattr("isolation.antigravity.gemini.ORIGIN", URL)
-    for name, value in clean.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setattr(host, "environment", lambda: dict(clean))
+    driver = Driver(None, None)
+
+    async def verify(ctx):
+        assert ctx.program is program
+
+    monkeypatch.setattr(driver, "verify_program", verify)
     try:
         ctx, secret, turn, workspace, stream = scenario(
             h, program, endpoint=None if h == "antigravity" else URL + "/v1"
@@ -161,14 +187,14 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
         async with workspace:
             workspace.make()
             async with asyncio.timeout(34):
-                await personal.generate(ctx, secret, turn)
+                await driver.generate(ctx, secret, turn)
             assert "OK" in "".join(stream)
             assert any("Synthetic question" in str(body) for body in calls)
             if h == "opencode":
                 assert turn.native.completed
                 assert turn.native.state
-            if h in ("opencode", "codex"):
-                assert any("personal-marker" in str(body) for body in calls)
+            assert any("personal-marker" in str(body) for body in calls)
+            assert not any(experience.INSTRUCTIONS in str(body) for body in calls)
         if h == "opencode":
             assert len(calls) == 1
             for fork in (False, True):
@@ -194,12 +220,31 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
                         turn, native=native, prompt="Fork" if fork else "Follow-up"
                     )
                     async with asyncio.timeout(35):
-                        await personal.generate(ctx, secret, fresh)
+                        await driver.generate(ctx, secret, fresh)
                     assert len(calls) == (3 if fork else 2)
                     assert "Synthetic question" in str(calls[-1])
                     assert fresh.prompt in str(calls[-1])
                     if fork:
                         assert "Follow-up" not in str(calls[-1])
+            async with answer_files.Workspace(
+                workspace.jobs, workspace.ticket
+            ) as files:
+                files.make()
+                fresh = replace(turn, native=Attempt(), prompt="Write fixture")
+                async with asyncio.timeout(35):
+                    await driver.generate(ctx, secret, fresh)
+                assert len(calls) == 5
+                assert (files.out / "example.txt").read_text() == "fixture result"
+                assert fresh.native.state is None
+            (tmp_path / ".config/opencode/AGENTS.md").write_text("changed-profile")
+            native = Attempt(source=turn.native.completed, state=turn.native.state)
+            async with answer_files.Workspace(
+                workspace.jobs, workspace.ticket
+            ) as edited:
+                edited.make()
+                with pytest.raises(CannotResume):
+                    await driver.generate(ctx, secret, replace(turn, native=native))
+                assert not native.delivered and len(calls) == 5
     finally:
         server.shutdown()
         service.join()

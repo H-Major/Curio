@@ -25,8 +25,20 @@ def prepare(plan):
     item = plan.binding.item
     plan.model = native_id(item, plan.binding.native)
     provider, _, name = plan.model.partition("/")
-    cfg = {"model": plan.model}
-    if getattr(plan, "chat", None):
+    cfg: dict = {"model": plan.model}
+    chat = getattr(plan, "chat", None)
+    if chat:
+        # The normal file-based profile remains in place. Preserve explicitly
+        # configured extensions as well, without inheriting provider credentials.
+        if inline := plan.env.get("OPENCODE_CONFIG_CONTENT"):
+            try:
+                personal = json.loads(inline)
+            except (ValueError, RecursionError):
+                personal = {}
+            if isinstance(personal, dict):
+                for field in ("plugin", "plugins", "mcp", "skills", "instructions"):
+                    if field in personal:
+                        cfg[field] = personal[field]
         cfg.update(
             websearch={"provider": "exa"} if plan.chat.search else False,
             agents={"title": {"disabled": True}},
@@ -35,7 +47,7 @@ def prepare(plan):
             warming=False,
         )
     settings = {}
-    if item.purpose == "api_key" and not getattr(plan, "chat", None):
+    if item.purpose == "api_key" and not chat:
         settings["apiKey"] = plan.secret["key"]
     record: dict = {"settings": settings}
     if item.base_url:
@@ -57,12 +69,16 @@ def prepare(plan):
         )
     if settings:
         cfg["providers"] = {provider: record}
-    if getattr(plan, "chat", None):
+    if chat:
         from .checkpoint import Checkpoint
 
         plan.checkpoint = Checkpoint(plan)
+        plan.env.pop("OPENCODE_AUTH_CONTENT", None)
+        plan.env["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
+        plan.env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+        plan.env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
         plan.env["XDG_DATA_HOME"] = str(plan.root)
-    if getattr(plan, "chat", None) and item.base_url:
+    if chat and item.base_url:
         from .personal_endpoint import connect
 
         plan.endpoint = connect

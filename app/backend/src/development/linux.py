@@ -80,16 +80,8 @@ async def grant_access(root, account, *, writable=True):
         raise Fault("DEVELOPMENT_ACCOUNT", 503) from None
 
 
-async def spawn(
-    *,
-    directory=None,
-    command=None,
-    terminal=None,
-    env=None,
-    profile=None,
-    personal=False,
-):
-    args = [sys.executable, "-I", worker.__file__] if personal else launcher()
+async def spawn(*, directory=None, command=None, terminal=None, env=None, profile=None):
+    args = launcher()
     if directory:
         args.append(json.dumps((directory, command, terminal is not None, profile)))
     pipe = asyncio.subprocess.PIPE

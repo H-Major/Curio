@@ -1,5 +1,6 @@
 """AC-50 unbound administrator and trusted-demo roles, no running site or real account."""
 
+import os
 import sys
 from dataclasses import replace
 from types import SimpleNamespace
@@ -9,13 +10,14 @@ import pytest
 import answer_files
 from acp_proxy.history import Attempt
 from db import Fault, uid
-from development import personal
+from development import host, personal
 from harness_plugins import experience
 from harness_plugins.registry import BUILTINS
 from isolation.decisions import POLICY_VERSION
 from isolation.turn import Turn
 from personal_connections.driver import Operation
 from personal_credentials.models import Model, NativeConnection
+from workspaces.provider import use_personal_tools
 from workspaces.tasks import Target
 
 
@@ -147,6 +149,9 @@ async def test_demo_cannot_enter_personal_program():
 async def test_ordinary_chat_approval_and_files(monkeypatch, tmp_path, mode, allowed):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    monkeypatch.setattr(
+        host, "environment", lambda: {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+    )
     reader = tmp_path / "agent"
     reader.write_text(
         """#!/usr/bin/env python3
@@ -196,3 +201,73 @@ for line in sys.stdin:
         await personal.generate(ctx, secret, turn)
         assert stream == ["ready"]
         assert (workspace.out / "file.txt").is_file() is allowed
+
+
+def test_personal_tools_only_for_executable_admin_answer():
+    _, _, turn, workspace, _ = scenario("codex", SimpleNamespace(fingerprint="same"))
+    ticket = workspace.ticket
+    ticket.run = uid()
+    spec = BUILTINS.require("codex")
+    entry = SimpleNamespace(target=turn.target, private=False)
+    assert use_personal_tools(ticket, entry, spec)
+    for override in (
+        {"purpose": "summary"},
+        {"purpose": "title"},
+        {"execution": False},
+        {"development": True},
+        {"demo_versions": (1, 1)},
+    ):
+        entry.target = replace(turn.target, **override)
+        assert not use_personal_tools(ticket, entry, spec)
+    entry.target = turn.target
+    entry.private = True
+    assert not use_personal_tools(ticket, entry, spec)
+    entry.private = False
+    ticket.grant.role = "demo"
+    assert not use_personal_tools(ticket, entry, spec)
+
+
+def test_quoted_experience_text_does_not_supply_a_system_instruction():
+    turn = scenario("codex", SimpleNamespace(fingerprint="same"), demo=True)[2]
+    quoted = {"role": "user", "content": experience.INSTRUCTIONS}
+    body = {"input": [quoted]}
+    experience.apply(turn, body, "/v1/responses")
+    assert body["instructions"] == experience.INSTRUCTIONS
+    body = {"messages": [quoted]}
+    experience.apply(turn, body, "/v1/chat/completions")
+    assert body["messages"] == [
+        {"role": "system", "content": experience.INSTRUCTIONS},
+        quoted,
+    ]
+    with pytest.raises(Fault) as error:
+        experience.apply(turn, {}, "/v1/unknown")
+    assert error.value.code == "HARNESS_PROTOCOL"
+
+
+def test_macos_development_gate_and_posix_backend(monkeypatch):
+    from development import linux
+
+    monkeypatch.setattr(host.sys, "platform", "darwin")
+    monkeypatch.setattr(host, "MACOS_RELEASED", False)
+    with pytest.raises(Fault) as error:
+        host.backend()
+    assert error.value.code == "DEVELOPMENT_PLATFORM"
+    monkeypatch.setattr(host, "MACOS_RELEASED", True)
+    assert host.backend() is linux
+
+
+async def test_selected_agent_change_stops_before_delivery():
+    program = SimpleNamespace(fingerprint="same")
+    _, _, turn, _, _ = scenario("opencode", program)
+    client = SimpleNamespace(
+        agent="stale",
+        launch=SimpleNamespace(program=program),
+    )
+    with pytest.raises(Fault) as error:
+        await personal.PersonalConversation.select(
+            client,
+            {"configOptions": [{"id": "agent", "currentValue": "new"}]},
+            turn.effort,
+        )
+    assert error.value.code == "AGENT_CHANGED"
+    assert not turn.native.delivered

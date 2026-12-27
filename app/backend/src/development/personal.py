@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import answer_files
 from acp_proxy.history import CannotResume
 from db import require
-from harness_plugins import experience, permissions
+from harness_plugins import agent, experience, permissions
 from harness_plugins.registry import BUILTINS
 from isolation.decisions import check_turn
 from isolation.platforms import isolated_call
@@ -21,7 +21,9 @@ from .provider import Launch
 
 
 def capability(call):
-    name = call.get("name") or ""
+    name = call.get("name")
+    if not isinstance(name, str):
+        name = ""
     if name in ("websearch", "search_web", "web_search", "web_search_call"):
         return "search"
     raw = call.get("rawInput")
@@ -39,13 +41,29 @@ def capability(call):
 
 
 class PersonalConversation(Conversation):
-    """Ordinary chat has single-use permissions, no administrative trace or terminal."""
+    """Ordinary chat uses the scheduler for approval, without a project trace."""
 
     def __init__(self, launch, directory, check):
         self.turn = turn = launch.chat
         super().__init__(launch, directory, check, None, turn.delta, turn.usage)
         self.activity = ToolActivity()
         self.used_tools = False
+        self.agent = turn.model.agent
+
+    async def select(self, state, effort):
+        if self.agent:
+            agent.confirm(
+                self.agent, agent.identity(self.launch.program, state, fixed=True)
+            )
+        await super().select(state, effort)
+
+    def show_model(self, data):
+        if self.agent and any(
+            o.get("id") in ("mode", "agent") or o.get("category") == "mode"
+            for o in data.get("configOptions", [])
+        ):
+            agent.confirm(self.agent, agent.identity(self.launch.program, data))
+        super().show_model(data)
 
     async def answer(self, key, method, data):
         if (

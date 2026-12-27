@@ -7,9 +7,7 @@ from pathlib import Path
 
 from acp_proxy.history import Attempt, CannotResume, signature
 from isolation.opencode import history
-from personal_credentials import safe
-
-_LIMIT = 1792 * 1024
+from isolation.platforms.native.session import read_outputs
 
 
 def settings_signature(env, approval):
@@ -75,23 +73,17 @@ class Checkpoint:
             raise CannotResume from None
 
     def _snapshot(self, keys, secret):
-        safe.directory(self.root, private=False)
-        files = {}
-        remaining = _LIMIT
-        for key in keys:
-            path = self.root / Path(key).name
-            if not path.exists():
-                continue
-            data = safe.read(path, private=False, limit=remaining)
-            if isinstance(secret, dict) and any(
-                isinstance(value, str) and value and value.encode() in data
-                for k, value in secret.items()
-                if k in ("access", "refresh", "key")
-            ):
-                return None
-            files[key] = data
-            remaining -= len(data)
-        return files
+        # Share the native runtime's size budget, regular-file and link checks.
+        slots = {str(self.root / Path(key).name): key for key in keys}
+        files = read_outputs(self.root.parent, slots, volatile=True)
+        if isinstance(secret, dict) and any(
+            isinstance(value, str) and value and value.encode() in data
+            for k, value in secret.items()
+            if k in ("access", "refresh", "key")
+            for data in files.values()
+        ):
+            return None
+        return {slots[path]: data for path, data in files.items()}
 
     async def save(self, client, turn):
         native = turn.native
