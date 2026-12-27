@@ -365,6 +365,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     expect(normal.find('.screen.desktop').exists()).toBe(true);
     expect(normal.find('.screen.phone').exists()).toBe(true);
+    expect(normal.get('#access').text()).toContain('自建隧道');
+    expect(normal.get('#access').text()).toContain('中转服务器');
     expect(normal.get('#access').text()).not.toContain('300 毫秒');
     expect(normal.get('#access').text()).not.toContain('demo@example.com');
 

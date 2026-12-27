@@ -258,6 +258,9 @@ const questions = [
           {{ demo ? '打开同一条体验链接即可继续。' : '登录同一账号，对话自动同步。' }}
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
+        <p class="mt-5 text-center text-sm text-zinc-400">
+          目前多端访问通过自建隧道实现，正在备案搭建中转服务器中。
+        </p>
       </section>
 
       <section id="deploy" class="reading" aria-labelledby="deploy-title">
