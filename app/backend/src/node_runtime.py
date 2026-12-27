@@ -55,6 +55,13 @@ def download(url, target, expected):
         raise OSError("invalid Node package")
 
 
+def _internal(path: Path) -> Path:
+    """Bootstrap uses only the stdlib. Appending archive members can exceed MAX_PATH."""
+    if os.name == "nt" and path.is_absolute() and len(path.drive) == 2:
+        return Path("\\\\?\\" + str(path))
+    return path
+
+
 def ensure(*, cn=False):
     arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
         platform.machine().lower()
@@ -66,7 +73,7 @@ def ensure(*, cn=False):
     folder = TOOLS / "node"
     binary = folder / NODE
     archive = ARCHIVES[target]
-    cache = TOOLS / (archive + ".archive")
+    cache = _internal(TOOLS / (archive + ".archive"))
     TOOLS.mkdir(mode=0o700, parents=True, exist_ok=True)
     if any(
         p.is_symlink() or p.is_junction()
@@ -102,7 +109,7 @@ def ensure(*, cn=False):
                 return binary
     name = f"node-v{VERSION}-{target}"
     suffix = ".zip" if system == "win" else ".tar.gz"
-    with tempfile.TemporaryDirectory(dir=TOOLS) as work:
+    with tempfile.TemporaryDirectory(dir=_internal(TOOLS)) as work:
         tmp = Path(work)
         if not cache.is_file() or digest(cache) != archive:
             sources = ["https://nodejs.org/dist"]
@@ -151,7 +158,7 @@ def ensure(*, cn=False):
             target == "linux-x64" and expected != LINUX_X64
         ):
             raise OSError("unexpected Node executable")
-        old = TOOLS / ("node-old-" + uuid4().hex)
+        old = _internal(TOOLS / ("node-old-" + uuid4().hex))
         if folder.exists():
             folder.rename(old)
         try:

@@ -1,5 +1,6 @@
 """Content-addressed runtime shared by managed adapters and npm packages."""
 
+import os
 from contextlib import suppress
 from pathlib import Path
 from threading import Lock
@@ -122,13 +123,57 @@ def _prepare(root, instance):
         for part in destination.parent.relative_to(folder).parts:
             folder /= part
             private_dir(folder)
+        if os.name == "nt":
+            return _publish_windows(root, source, destination, checksum)
         staging = destination.parent / uuid4().hex
         try:
-            inventory.copied(source, staging)
-            require(inventory.digest(staging, snapshot=True) == checksum, REQUIRED, 503)
-            probe.native(staging)
+            _stage(source, staging, checksum)
             staging.replace(destination)
         finally:
             staging.unlink(missing_ok=True)
         return available(root)
     return False
+
+
+def _stage(source: Path, staging: Path, checksum: str):
+    inventory.copied(source, staging)
+    require(inventory.digest(staging, snapshot=True) == checksum, REQUIRED, 503)
+    probe.native(staging)
+
+
+def _publish_windows(root: Path, source: Path, destination: Path, checksum: str):
+    """Retire only an invalid private runtime. Never unseal a live installation."""
+    from windows_files import pinned
+    from workspaces import paths
+
+    with pinned(destination.parent, directory=True):
+        inventory.checked_tree(root.parent, destination)
+        folder = paths.directory(destination.parent / uuid4().hex, create=True)
+        staged, old = folder / "node.exe", folder / "retired"
+        preserve = False
+        try:
+            _stage(source, staged, checksum)
+            try:
+                paths.file(destination)
+            except FileNotFoundError:
+                pass
+            else:
+                with pinned(destination):
+                    if available(root):
+                        return True
+                # rename works on a read-only file and refuses an existing
+                # target on Windows. A busy destination stays untouched.
+                destination.rename(old)
+                preserve = True
+            try:
+                staged.rename(destination)
+                require(available(root), REQUIRED, 503)
+                preserve = False
+                return True
+            finally:
+                if preserve and not os.path.lexists(destination):
+                    old.rename(destination)
+                    preserve = False
+        finally:
+            if not preserve:
+                paths.remove_tree(folder)

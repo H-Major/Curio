@@ -10,6 +10,7 @@ from typing import BinaryIO
 from codex_programs.paths import local_path
 from db import Fault, require
 from private_files import is_link
+from windows_files import io_path
 
 from . import layout
 from .metadata import Component, Package
@@ -125,6 +126,7 @@ def entry_digest(path: Path) -> str:
 def private_dir(folder: Path):
     require(not is_link(folder), "INSTALL_INTEGRITY", 503)
     local_path(folder)
+    folder = io_path(folder)
     folder.mkdir(parents=True, mode=0o700, exist_ok=True)
     require(folder.is_dir() and not is_link(folder), "INSTALL_INTEGRITY", 503)
     if os.name == "posix":
@@ -145,15 +147,15 @@ def existing(root: Path, item: Artifact) -> Path:
     if (
         item.package.origin == "github"
         and layout.profile(item.target) == "github_cli"
-        and not path.exists()
+        and not io_path(path).exists()
     ):
         previous = (
             root / "bin" / f"{item.package.version}-{archive_name(item.platform)}.part"
         )
         if (
-            not is_link(previous.parent)
-            and not is_link(previous)
-            and previous.is_file()
+            not is_link(io_path(previous.parent))
+            and not is_link(io_path(previous))
+            and io_path(previous).is_file()
         ):
             return previous
     return path
@@ -163,6 +165,7 @@ def cached_bytes(root: Path, item: Artifact) -> int:
     try:
         path = existing(root, item)
         local_path(path)
+        path = io_path(path)
         info = path.lstat()
         if (
             stat.S_ISREG(info.st_mode)
@@ -178,10 +181,10 @@ def cached_bytes(root: Path, item: Artifact) -> int:
 
 
 def open_cache(root: Path, item: Artifact):
-    path = cache_file(root, item)
-    private_dir(path.parent)
+    private_dir(root / "cache")
+    path = io_path(cache_file(root, item))
     require(not is_link(path), "INSTALL_INTEGRITY", 503)
-    old = existing(root, item)
+    old = io_path(existing(root, item))
     if old != path and cached_bytes(root, item):
         # Claim the old GitHub prefix only on an explicit install. Verify the
         # whole archive before extracting, even if it looks complete.
@@ -219,7 +222,7 @@ def open_cache(root: Path, item: Artifact):
 
 def remove_complete(root: Path, item: Artifact):
     """Only prune a complete, known digest. Never adopt an old path or truncate a partial."""
-    path = cache_file(root, item)
+    path = io_path(cache_file(root, item))
     if not path.is_file() or cached_bytes(root, item) != item.size:
         return
     with open_cache(root, item) as stream:

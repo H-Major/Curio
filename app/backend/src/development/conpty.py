@@ -82,6 +82,9 @@ def launch(kernel, console, command, stack):
     process = Process()
     args = shell(command)
     line = c.create_unicode_buffer(subprocess.list2cmdline(args))
+    # This worker hosts just one console. Let its chosen PowerShell build its
+    # own module path instead of inheriting another edition's PSReadLine.
+    os.environ.pop("PSModulePath", None)
     # Conhost must own the shell's stdio. The helper's CRT fds still carry
     # frames and output, but must never become the shell's standard handles.
     for stream in (-10, -11, -12):
