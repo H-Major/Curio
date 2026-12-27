@@ -16,8 +16,9 @@ from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app_paths import app_version
 from contracts import ApiErrorPayload
-from db import ROOT, Fault, require, uid
+from db import Fault, require, uid
 from http_compression import AssetEncoding
 from listeners import DEVELOPMENT_HOST, local_origin
 from private_files import is_link
@@ -61,11 +62,10 @@ class Distribution:
         try:
             if is_link(root) or is_link(root / "assets"):
                 return None
-            package = json.loads((ROOT.parent / "frontend/package.json").read_bytes())
             receipt = json.loads(_regular(root / "curio-build.json", 2_000_000))
             if (
                 not isinstance(receipt, dict)
-                or receipt.get("version") != package["version"]
+                or receipt.get("version") != app_version()
                 or receipt.get("mock") is not False
                 or not isinstance(receipt.get("assets"), dict)
                 or "index.html" not in receipt["assets"]

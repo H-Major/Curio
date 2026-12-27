@@ -16,10 +16,10 @@ def site(tmp_path, monkeypatch):
 
 
 @contextmanager
-def configured(tmp_path, monkeypatch):
+def configured(tmp_path, monkeypatch, **kwargs):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "vault" / "test.key"))
     clock = Clock()
-    app = application(tmp_path, clock=clock)
+    app = application(tmp_path, clock=clock, **kwargs)
     with browser(app) as c:
         password = token()
         view = initialize(c, password)

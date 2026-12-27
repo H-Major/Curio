@@ -30,7 +30,7 @@ Windows 用户级 npm 程序复用 [windows_npm_dirs](../../../../app/backend/sr
 
 宿主文件导入与权限校验查[文件操作](../../../../app/backend/src/account_programs/host_files.py)。若安装成功却缺少运行时，按[平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)依次核对实际机器、目标包、`NODE` 的执行文件摘要及文件名。新增可下载的归档不自动授予受管执行权限。仓库版本区间仅按 `repository_hosts` 显式共享。
 
-Node 在启动器构建前经[三端公共入口](../../../../app/backend/src/node_runtime.py)复核。问答和验收使用[受审副本](../../../../app/backend/src/account_programs/dependency.py)，保留旧 Codex 目录的迁移。不要用相邻 npm 或系统 Node 的版本号代替文件核对。排查缺 ACP 时分别查签名安装清单和完整执行组合，只有前者能授权自动下载。见[本机接入用例](../../../../app/backend/tests/test_automatic.py)。
+Node 在启动器构建前经[三端公共入口](../../../../app/backend/src/node_runtime.py)复核。问答和验收使用[受审副本](../../../../app/backend/src/account_programs/dependency.py)，保留旧 Codex 目录的迁移。安装包优先通过 [verified_bundled_node](../../../../app/backend/src/node_runtime.py) 核对包内文件，离线生成实例副本。缺失或损坏时使用平台可写缓存修复。应用版本由 [app_version](../../../../app/backend/src/app_paths.py) 按运行布局读取，安装包及无 Git 的目录会跳过验收清单的仓库写回。见[打包态定向验收](../../../../docs/系统设计/专题设计/三端打包发布方案.md#35-m1-验收记录)。不要用相邻 npm 或系统 Node 的版本号代替文件核对。排查缺 ACP 时分别查签名安装清单和完整执行组合，只有前者能授权自动下载。见[本机接入用例](../../../../app/backend/tests/test_automatic.py)。
 
 - 只有开发项目需要同目录可执行文件时，参考 [Codex 声明](../../../../app/backend/src/harness_plugins/codex/spec.py)的 `Program.development_helper` 和 [开发启动复核](../../../../app/backend/src/account_programs/inventory.py)的 `prepare_development_helper`。区分完整托管包、主机导入副本和旧记录。只对已核实的主程序与助手摘要组合补齐旧副本，保持受管挂载不变。见[验收边界](../../../../docs/系统设计/专题设计/管理员开发项目.md#codex-code-mode)。
 - [发现与捕获](../../../../app/backend/src/account_programs/inventory.py)的 `discover / resolve / capture` 核对入口、依赖、文件身份和受控副本。程序共享与个人账号独立。管理员选用可信程序不代表任何人授权了宿主账号。

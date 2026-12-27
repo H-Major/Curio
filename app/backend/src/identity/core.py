@@ -126,8 +126,11 @@ type PrepareEnable = Callable[[str], Awaitable[Callable[[], bool]]]
 
 
 class Identity:
-    def __init__(self, cfg: Settings, clock: Callable[[], float], tunnel: bool):
+    def __init__(
+        self, cfg: Settings, clock: Callable[[], float], tunnel: bool, *, shutdown_enabled=False
+    ):
         self.cfg = cfg
+        self.shutdown_enabled = shutdown_enabled
         self.store = SystemStore(cfg.data)
         self.clock = clock
         self.tunnel = cfg.https and tunnel
@@ -372,6 +375,9 @@ class Identity:
                 csrf_token=self.anonymous.dumps(["csrf", raw]),
             )
         who = authenticated(row, site)
+        permissions = who.permissions
+        if self.shutdown_enabled and "host.manage" in permissions:
+            permissions.append("host.shutdown")
         scope["curio.delivery"] = who
         return dict(
             result,
@@ -386,7 +392,7 @@ class Identity:
                 "absolute_expires_at": stamp(row["absolute_expires_at"]),
                 "reauth_until": stamp(row["reauth_at"] + REAUTH),
             },
-            permissions=who.permissions,
+            permissions=permissions,
         )
 
     def set_session(

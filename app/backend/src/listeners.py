@@ -19,15 +19,12 @@ from cryptography import x509
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app_paths import LaunchError
 from identity.storage import require_owned
 from private_files import is_link
 
 RENEWAL_CHECK_SECONDS = 3600
 DEVELOPMENT_HOST = "curio-dev.localhost"
-
-
-class LaunchError(Exception):
-    """Only static, non-sensitive diagnostics can be shown by the launcher."""
 
 
 def local_hostname(mode: str) -> str:

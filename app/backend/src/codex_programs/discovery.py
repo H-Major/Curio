@@ -9,6 +9,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from app_paths import packaged
 from db import ROOT, Fault, require
 from harness_versions import storage
 from harness_versions.catalog import Catalog
@@ -330,7 +331,8 @@ async def locations(root: Path, prefs: Preferences, target: Target):
             for folder in await desktops():
                 for path in desktop_entries(folder):
                     yield path, "desktop"
-        yield LEGACY / "@openai/codex/bin/codex.js", "legacy"
+        if not packaged():
+            yield LEGACY / "@openai/codex/bin/codex.js", "legacy"
     else:
         for folder in search_dirs():
             for name in (
@@ -341,8 +343,9 @@ async def locations(root: Path, prefs: Preferences, target: Target):
                 yield folder / name, "path"
         if prefs.adapter_release:
             yield release_entry(root, target, prefs.adapter_release), "app"
-        yield LEGACY / NPM_ADAPTER, "legacy"
-        yield EXPERIMENT / NPM_ADAPTER, "experiment"
+        if not packaged():
+            yield LEGACY / NPM_ADAPTER, "legacy"
+            yield EXPERIMENT / NPM_ADAPTER, "experiment"
 
 
 def failure(exc: Exception, pin: Pin | None = None) -> Component:

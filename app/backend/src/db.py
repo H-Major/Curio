@@ -130,11 +130,17 @@ def migrate(
     from alembic import command
     from alembic.config import Config
 
+    from app_paths import packaged
+
     guard()
     if not canonical_id(owner_id):
         raise RuntimeError("Invalid workspace owner")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    cfg = Config(str(ROOT / "alembic.ini"))
+    if packaged():
+        cfg = Config()
+        cfg.set_main_option("script_location", str(ROOT / "migrations").replace("%", "%%"))
+    else:
+        cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes.update(
         path=path,
         owner_id=owner_id,

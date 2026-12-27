@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from db import ROOT, Fault, canonical_id, file_io, require, uid
+from app_paths import app_root, packaged
+from db import Fault, canonical_id, file_io, require, uid
 from identity.storage import StorageError
 from private_files import is_link
 from workspaces import paths
@@ -115,12 +116,13 @@ class ToolEnv:
         from isolation import platforms
 
         platform = platforms.current()
-        repo_root = ROOT.parents[1]
+        dev_tools = None if packaged() else app_root() / ".local/attachment-verify"
         candidate_dirs: list[Path] = []
         if getattr(cfg, "tools_dir", None):
             candidate_dirs.append(Path(cfg.tools_dir))
         candidate_dirs.append(Path(cfg.data) / "tools")
-        candidate_dirs.append(repo_root / ".local" / "attachment-verify" / "tools")
+        if dev_tools is not None:
+            candidate_dirs.append(dev_tools / "tools")
 
         def find_bin(name: str) -> str | None:
             if platform and not getattr(platform.reader, "external_tools", True):
@@ -147,12 +149,9 @@ class ToolEnv:
             tess_candidates.append(Path(cfg.tessdata_dir))
         if env_td := os.environ.get("TESSDATA_PREFIX"):
             tess_candidates.append(Path(env_td))
-        tess_candidates.extend(
-            [
-                Path(cfg.data) / "tessdata",
-                repo_root / ".local" / "attachment-verify" / "tessdata",
-            ]
-        )
+        tess_candidates.append(Path(cfg.data) / "tessdata")
+        if dev_tools is not None:
+            tess_candidates.append(dev_tools / "tessdata")
         if os.name == "posix":
             tess_candidates.extend(
                 [

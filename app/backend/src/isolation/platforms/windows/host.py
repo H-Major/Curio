@@ -8,8 +8,9 @@ from functools import cache
 from importlib import import_module
 from pathlib import Path
 
-from db import require
-from node_runtime import NODE, TOOLS, WINDOWS_X64, digest
+from app_paths import LaunchError, writable_tools_dir
+from db import Fault, require
+from node_runtime import NODE, WINDOWS_X64, valid_binary, verified_bundled_node
 
 from ..contract import FAILURE
 
@@ -41,13 +42,13 @@ def machine():
 
 
 def node():
-    binary = TOOLS / "node" / NODE
-    require(
-        not any(p.is_symlink() or p.is_junction() for p in [binary, *binary.parents])
-        and digest(binary) == WINDOWS_X64,
-        FAILURE,
-        503,
-    )
+    if bundled := verified_bundled_node(WINDOWS_X64):
+        return bundled
+    try:
+        binary = writable_tools_dir() / "node" / NODE
+    except LaunchError as exc:
+        raise OSError("invalid Node cache location") from exc
+    require(valid_binary(binary, WINDOWS_X64), FAILURE, 503)
     return binary
 
 
@@ -62,7 +63,7 @@ def limit_exit(status):
 def trusted_file(path):
     try:
         return Path(path) == node()
-    except (OSError, ValueError):
+    except (Fault, OSError, ValueError):
         return False
 
 

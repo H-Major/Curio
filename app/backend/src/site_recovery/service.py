@@ -5,7 +5,7 @@ import tempfile
 from itertools import combinations
 from pathlib import Path
 
-from db import ROOT
+from app_paths import app_root
 from identity.storage import RECOVERY_HOLD, SOURCE_HOLD
 from personal_credentials import safe
 from personal_credentials.keys import ENV
@@ -26,7 +26,7 @@ def _locations(root: Path, *external: Path):
         locations.append(master.parent)
     for folder in locations:
         safe.check_path(folder)
-        check(not folder.is_relative_to(ROOT.parents[1]))
+        check(not folder.is_relative_to(app_root()))
         check(not any(os.path.lexists(p / ".identity.lock") for p in folder.parents))
         if folder != root:
             safe.directory(folder)

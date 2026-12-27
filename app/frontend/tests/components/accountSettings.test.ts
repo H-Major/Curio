@@ -489,3 +489,42 @@ it('体验模式独立开启，勾选已开放模型，关闭重开保留链接'
   await confirm('重新生成体验链接');
   expect((await admin.admin.demoLink()).url).not.toBe(first.url);
 });
+
+it('仅服务器授权的管理员可确认一次停止本机服务', async () => {
+  const { auth, send, jar } = await fixture();
+  await show('account');
+  expect(page().text()).not.toContain('停止本机服务');
+
+  const path = '/api/v1/admin/shutdown';
+  send.mockImplementation(async (url, init) => {
+    if (url === path) return Response.json({ status: 'stopping' }, { status: 202 });
+    const response = await jar(url, init);
+    if (url !== '/api/v1/auth/session') return response;
+    const view = await response.json();
+    return Response.json({ ...view, permissions: [...view.permissions, 'host.shutdown'] });
+  });
+  await auth.check();
+  await flushPromises();
+  const view = auth.view;
+  if (view?.state !== 'authenticated') throw Error('missing session');
+  const requests = () => send.mock.calls.filter(([url]) => url === path);
+
+  await click('停止本机服务');
+  await click('取消', dialog());
+  expect(requests()).toHaveLength(0);
+
+  await click('停止本机服务');
+  await confirm('确认停止本机服务');
+  expect(requests()).toHaveLength(1);
+  const init = requests()[0]![1]!;
+  expect(init.method).toBe('POST');
+  expect(init.body).toBe('{}');
+  expect(new Headers(init.headers).get('X-CSRF-Token')).toBe(view.csrf_token);
+  expect(page().get('[role="status"]').text()).toBe('本机服务正在停止，可以关闭此页面。');
+  const button = page()
+    .findAll('button')
+    .find((el) => el.text() === '停止本机服务');
+  expect(button?.element.disabled).toBe(true);
+  button?.element.click();
+  expect(requests()).toHaveLength(1);
+});

@@ -11,7 +11,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from platformdirs import user_config_path
 
-from db import ROOT
+from app_paths import app_root
 
 from .safe import (
     VaultError,
@@ -46,7 +46,7 @@ def key_path(instance: Path) -> Path:
 def external(path: Path, instance: Path):
     check_path(path)
     check(
-        not path.is_relative_to(instance) and not path.is_relative_to(ROOT.parents[1])
+        not path.is_relative_to(instance) and not path.is_relative_to(app_root())
     )
     return path
 

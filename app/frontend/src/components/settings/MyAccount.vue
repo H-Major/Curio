@@ -15,6 +15,7 @@ const props = defineProps<{ view: Authenticated }>();
 const auth = useAuthStore();
 const sessions = ref<DeviceSession[]>([]);
 const sessionError = ref('');
+const stopping = ref(false);
 const form = ref(false);
 const password = ref('');
 const confirm = ref('');
@@ -72,6 +73,22 @@ function logout(all: boolean) {
       ? '所有设备都会退出登录，正在生成的回答也会停止。'
       : '只退出当前设备。正在生成的回答会继续完成。',
     submit: () => (all ? auth.client.logoutAll() : auth.logout()),
+  });
+}
+const shutdownWarning =
+  '停止后，本机桌面窗口、浏览器和远程访问都会断开，正在生成的回答与运行中的终端也会中止。下次点击桌面图标可重新启动。';
+function shutdown() {
+  if (stopping.value) return;
+  void actions.ask({
+    title: '确认停止本机服务',
+    target: '本机服务',
+    description: shutdownWarning,
+    danger: true,
+    reloadAfterSubmit: false,
+    async submit() {
+      await auth.client.shutdownHost();
+      stopping.value = true;
+    },
   });
 }
 function revoke(device: DeviceSession) {
@@ -171,5 +188,15 @@ function revoke(device: DeviceSession) {
         >退出全部设备</Button
       >
     </div>
+    <section v-if="view.permissions.includes('host.shutdown')" class="record">
+      <div>
+        <h3 class="font-medium">本机服务</h3>
+        <p class="meta">{{ shutdownWarning }}</p>
+        <p v-if="stopping" class="meta" role="status">本机服务正在停止，可以关闭此页面。</p>
+      </div>
+      <Button variant="destructiveOutline" :disabled="actions.busy || stopping" @click="shutdown"
+        >停止本机服务</Button
+      >
+    </section>
   </AccountActions>
 </template>

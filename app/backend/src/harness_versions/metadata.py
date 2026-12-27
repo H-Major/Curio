@@ -12,9 +12,10 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import Field, model_validator
 
+from app_paths import app_version
 from codex_programs.paths import ARCH
 from contracts import Contract
-from db import ROOT, Fault, require
+from db import Fault, require
 from harness_plugins.registry import BUILTINS
 
 # Frozen wire identities: removing a plugin must not invalidate an existing
@@ -72,11 +73,7 @@ def system() -> str:
 
 
 def application() -> str:
-    # Same source as Vite's application version, not the backend package version.
-    value = json.loads((ROOT.parent / "frontend/package.json").read_bytes())["version"]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
-        raise ValueError("version")
-    return value
+    return app_version()
 
 
 def semver(value: str) -> tuple[int, ...]:

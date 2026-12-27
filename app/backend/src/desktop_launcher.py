@@ -10,9 +10,9 @@ import threading
 import webbrowser
 from pathlib import Path
 
+import app_paths
 from listeners import local_hostname, local_origin
 
-DESKTOP = Path(__file__).resolve().parents[2] / "desktop"
 # Desktop defaults are independent of native execution and project support.
 VERIFIED: frozenset[tuple[str, str]] = frozenset({("win32", "amd64"), ("win32", "x86_64")})
 START_TIMEOUT = 25
@@ -53,18 +53,7 @@ def supported() -> bool:
 
 
 def command() -> list[str]:
-    if sys.platform == "win32":
-        return [
-            str(DESKTOP / ".venv/Scripts/python.exe"),
-            "-I",
-            "-B",
-            str(DESKTOP / "start.py"),
-            "--attach",
-        ]
-    return [
-        str(DESKTOP.parents[1] / ".local/macos/Curio.app/Contents/MacOS/Curio"),
-        "--attach",
-    ]
+    return app_paths.desktop_command()
 
 
 def environment() -> dict[str, str]:
@@ -101,7 +90,7 @@ def environment() -> dict[str, str]:
     env["PATH"] = os.defpath
     if os.name == "nt":
         env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
-    return env
+    return env | app_paths.desktop_env_overlay()
 
 
 def same_launch(run: Path, launch: dict) -> bool:
@@ -124,7 +113,7 @@ def attach(launch: dict) -> bool:
     """Only the launcher that created the child can reclaim it on timeout."""
     process = subprocess.Popen(
         command(),
-        cwd=DESKTOP,
+        cwd=app_paths.app_root() / "app/desktop",
         env=environment(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

@@ -316,6 +316,7 @@ declare(
     SYSTEM,
     Permission(Audience.HOST),
     "PATCH /admin/network",
+    "POST /admin/shutdown",
     "POST /admin/endpoints",
     "DELETE /admin/endpoints/{id}",
 )

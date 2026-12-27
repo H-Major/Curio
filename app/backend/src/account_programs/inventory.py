@@ -15,6 +15,7 @@ from itertools import islice
 from pathlib import Path
 from uuid import uuid4
 
+from app_paths import LaunchError, writable_tools_dir
 from codex_programs import discovery, paths, probe
 from db import Fault, require
 from harness_plugins.contracts import DevelopmentHelper
@@ -538,12 +539,15 @@ def prepare_development_helper(
 
 def node(entry: Path | None = None):
     from isolation.process import reviewed_node
-    from node_runtime import NODE, TOOLS
+    from node_runtime import NODE, verified_bundled_node
 
-    managed = TOOLS / "node" / NODE
-    with suppress(*IGNORED):
-        if (node_pin := reviewed_node()) and digest(managed) == node_pin.digest:
-            return managed
+    if node_pin := reviewed_node():
+        if bundled := verified_bundled_node(node_pin.digest):
+            return bundled
+        with suppress(*IGNORED, LaunchError):
+            managed = writable_tools_dir() / "node" / NODE
+            if digest(managed) == node_pin.digest:
+                return managed
     if entry:
         adjacent = entry.parents[3] if len(entry.parents) > 3 else None
         if adjacent and adjacent.name == "lib":

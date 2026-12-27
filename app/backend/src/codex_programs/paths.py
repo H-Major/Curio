@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from db import ROOT
+from app_paths import app_root
 
 WSL = sys.platform == "linux" and (
     "microsoft" in platform.release().lower() or "WSL_DISTRO_NAME" in os.environ
@@ -105,9 +105,10 @@ def data_root(data: Path) -> Path:
 
 
 def search_dirs():
+    root = app_root()
     excluded = {
-        ROOT / "node_modules/.bin",
-        ROOT.parents[1] / "experiments/acp-verify/node_modules/.bin",
+        root / "app/backend/node_modules/.bin",
+        root / "experiments/acp-verify/node_modules/.bin",
     }
     for folder in dict.fromkeys(os.get_exec_path()):
         directory = Path(folder)

@@ -59,7 +59,8 @@ function isSessionView(value: SessionView): boolean {
       ? permissions.includes('demo.preview') &&
         permissions.every((k) => k === 'workspace' || k === 'demo.preview')
       : user.role === 'admin') &&
-    (value.entry === 'local' || !permissions.includes('host.manage'))
+    (value.entry === 'local' ||
+      (!permissions.includes('host.manage') && !permissions.includes('host.shutdown')))
   );
 }
 
@@ -215,12 +216,23 @@ export class IdentityClient {
     if (
       view.user.role !== 'admin' ||
       !view.permissions.includes(permission) ||
-      (permission === 'host.manage' && view.entry !== 'local') ||
+      ((permission === 'host.manage' || permission === 'host.shutdown') &&
+        view.entry !== 'local') ||
       !(path === '/settings/public-domains' || /^\/(?:admin|connection)\//.test(path))
     )
       throw error('PERMISSION_DENIED', 403);
     const { method, body, revision, status, library } = options;
     return this.request(path, { method, body, revision, status, library });
+  }
+
+  async shutdownHost(): Promise<{ status: 'stopping' }> {
+    const result = await this.managementRequest<{ status: 'stopping' }>(
+      'host.shutdown',
+      '/admin/shutdown',
+      { method: 'POST', body: {}, status: 202 },
+    );
+    if (result?.status !== 'stopping') throw error('SERVICE_UNAVAILABLE', 503, true);
+    return result;
   }
 
   private publish(next: SessionView | null, reason: Change = 'observe') {

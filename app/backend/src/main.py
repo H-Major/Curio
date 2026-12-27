@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,9 +16,11 @@ import threading
 import time
 from pathlib import Path
 
+import app_paths
 import desktop_launcher
 from db import ROOT, Settings
 from identity.storage import StorageError, require_owned
+from launch_env import load_launch_env
 from listeners import (
     LaunchError,
     LocalSite,
@@ -27,7 +30,7 @@ from listeners import (
     local_origin,
     serve,
 )
-from local_https import ManagedHTTPS, launch_settings, manual, tunnel_port
+from local_https import ManagedHTTPS, https_folder, launch_settings, manual, tunnel_port
 from private_files import is_link, write_private
 
 FRONTEND = ROOT.parent / "frontend"
@@ -47,9 +50,7 @@ def control_directory(data: Path, *, create: bool = True) -> Path:
         return data / ".launcher"
     if create:
         data.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require_owned(data)
-    if os.name != "nt" and data.stat().st_mode & 0o077:
-        raise LaunchError("实例数据目录须由服务账号独占，请检查目录权限。")
+    require_private_instance(data)
     run = data / ".launcher"
     if create:
         run.mkdir(mode=0o700, exist_ok=True)
@@ -57,6 +58,33 @@ def control_directory(data: Path, *, create: bool = True) -> Path:
     if is_link(run) or (os.name != "nt" and run.stat().st_mode & 0o077):
         raise LaunchError("启动控制目录须仅由服务账号访问。")
     return run
+
+
+def require_private_instance(data: Path, *, packaged: bool = False):
+    require_owned(data)
+    info = data.stat()
+    mode = stat.S_IMODE(info.st_mode)
+    if not stat.S_ISDIR(info.st_mode) or (
+        os.name != "nt" and (mode & 0o077 or (packaged and mode != 0o700))
+    ):
+        raise LaunchError("实例数据目录须由服务账号独占，请检查目录权限。")
+
+
+def prepare_packaged_settings(data: Path | None, *, explicit_open: bool = False):
+    if data is None:
+        data = (
+            Path(os.environ["CURIO_DATA"])
+            if "CURIO_DATA" in os.environ
+            else app_paths.default_instance_dir()
+        )
+    app_paths.check_writable_path(data)
+    https_folder(data)
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require_private_instance(data, packaged=True)
+    os.environ["CURIO_DATA"] = str(data)
+    if explicit_open:
+        os.environ.setdefault("CURIO_NO_OPEN", "0")
+    load_launch_env(data)
 
 
 @contextlib.contextmanager
@@ -295,6 +323,9 @@ class Session:
                     https=self.https,
                 )
 
+    def request_shutdown(self):
+        write_private(self.command, self.id)
+
     def stopping(self):
         try:
             return json.loads(self.command.read_bytes()) == self.id
@@ -351,7 +382,7 @@ def run_service(
 
             from api import build as build_app
 
-            dist = FRONTEND / "dist"
+            dist = app_paths.frontend_dist()
             output = BuildOutput() if build else None
             if output:
                 stack.callback(output.release)
@@ -360,7 +391,10 @@ def run_service(
             if session.stopping():
                 return
             app = build_app(
-                settings=settings, dist=dist, tunnel_configured=tunnel is not None
+                settings=settings,
+                dist=dist,
+                tunnel_configured=tunnel is not None,
+                request_shutdown=session.request_shutdown if app_paths.packaged() else None,
             )
             if managed:
                 if not isinstance(site, LocalTLS):
@@ -392,6 +426,7 @@ def background(run: Path, site: LocalSite, build: bool, mode: str, opening: str 
     instance = secrets.token_hex(16)
     args = [
         sys.executable,
+        "-B",
         str(Path(__file__).resolve()),
         "--child",
         instance,
@@ -446,6 +481,7 @@ def arguments():
         choices=("production", "development"),
         help="默认 production 使用构建产物。development 启用热更新。两者共用数据库和可选的专用隧道。",
     )
+    parser.add_argument("--data", type=Path, help="使用指定的实例数据目录。")
     parser.add_argument("--build", action="store_true", help="启动生产模式前构建页面。")
     parser.add_argument("--provider", choices=("registered", "fake"))
     parser.add_argument(
@@ -467,12 +503,16 @@ def arguments():
     args.mode = args.mode[0] if args.mode else "production"
     if args.opening and (len(args.opening) != 1 or args.stop or args.child):
         parser.error("--open 仅可在启动时指定一次。")
+    args.explicit_open = bool(args.opening)
     args.opening = args.opening[0] if args.opening else "auto"
     if args.child is not None and not re.fullmatch(r"[a-f0-9]{32}", args.child):
         parser.error("无效后台启动标识。")
+    packaged = app_paths.packaged()
+    if packaged and (args.mode == "development" or args.build):
+        raise LaunchError("Curio 安装包仅支持生产模式，不能重新构建前端。")
     if args.build and (args.mode == "development" or args.stop):
         parser.error("--build 仅可用于生产启动。")
-    if args.launcher and args.mode == "production" and not args.stop:
+    if not packaged and args.launcher and args.mode == "production" and not args.stop:
         args.build = True
     return args
 
@@ -483,6 +523,10 @@ def main():
         os.environ["CURIO_PROVIDER"] = args.provider
     if os.name != "nt":
         os.umask(0o077)
+    if app_paths.packaged():
+        prepare_packaged_settings(args.data, explicit_open=args.explicit_open)
+    elif args.data is not None:
+        os.environ["CURIO_DATA"] = str(args.data)
     settings = launch_settings(args.mode)
     if args.stop:
         stop(control_directory(settings.data, create=False), args.mode)
@@ -530,15 +574,19 @@ def main():
             site = LocalTLS.load(args.mode)
         else:
             if acquired and args.launcher and sys.platform == "linux":
-                prepare = ROOT.parents[1] / "scripts/linux/prepare-nss.sh"
-                env = {
-                    k: v
-                    for k, v in os.environ.items()
-                    if not k.startswith("CURIO_TLS_")
-                }
-                if subprocess.run([prepare], env=env, check=False).returncode:
+                prepare = app_paths.app_root() / "scripts/linux/prepare-nss.sh"
+                if prepare.is_file():
+                    env = {
+                        k: v for k, v in os.environ.items() if not k.startswith("CURIO_TLS_")
+                    }
+                    if subprocess.run([prepare], env=env, check=False).returncode:
+                        print(
+                            "请检查浏览器 NSS 工具，见 app/backend/README.md。",
+                            file=sys.stderr,
+                        )
+                elif app_paths.packaged():
                     print(
-                        "请检查浏览器 NSS 工具，见 app/backend/README.md。",
+                        "如浏览器不信任本机 HTTPS，请检查系统证书信任设置。",
                         file=sys.stderr,
                     )
             managed = ManagedHTTPS(settings.data, args.mode)

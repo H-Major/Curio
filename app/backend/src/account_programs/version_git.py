@@ -7,6 +7,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from app_paths import packaged
 from db import ROOT
 from harness_versions import metadata as md
 
@@ -69,6 +70,8 @@ def message(record: Combo) -> str:
 
 def record_local(record: Combo) -> None:
     """Merge only verified combinations. Never use the remote publishing path."""
+    if packaged() or not (CHECKOUT / ".git").exists():
+        return
     path = CHECKOUT / MANIFEST
     with _local_write:
         if not record.current or path.resolve() != path or not path.is_file():
@@ -89,7 +92,7 @@ def record_local(record: Combo) -> None:
         if path == repository.PATH:
             repository.bundled.cache_clear()
 
-        if not (CHECKOUT / ".git").exists() or not shutil.which("git"):
+        if not shutil.which("git"):
             return
         # Preserve both staged and unstaged edits to this file. Git's --only
         # stages and commits the named tracked path, ignoring other staged work.
@@ -101,7 +104,7 @@ def record_local(record: Combo) -> None:
 
 def destination() -> str:
     """A checkout can opt in to exactly one matching fetch and push destination."""
-    if not (CHECKOUT / ".git").exists():
+    if packaged() or not (CHECKOUT / ".git").exists():
         raise ValueError("missing checkout")
     remote = git("remote", "get-url", "--all", "origin").splitlines()
     if (

@@ -4,6 +4,8 @@ Windows 原生 x64 各版本统一使用 WebView2。macOS ARM64 在 macOS 14 及
 
 **Windows x64 默认开启桌面窗口**，无法启动时自动回退浏览器。使用 `-Open browser` 可直接打开浏览器。macOS 仍默认使用浏览器。参见[放行记录](../../docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md)和[默认打开范围](../backend/src/desktop_launcher.py)。
 
+安装包的 Windows 和 macOS 桌面入口复用随包 Python，GUI 依赖位于独立的 `desktop-site`。窗口继续通过私有标准流连接同机服务。与安装包有关的路径及平台实机验收见[三端打包方案](../../docs/系统设计/专题设计/三端打包发布方案.md#35-m1-验收记录)。
+
 ## 从仓库根目录开始
 
 | 操作 | Windows PowerShell | macOS |

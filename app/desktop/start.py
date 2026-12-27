@@ -3,23 +3,47 @@
 import logging
 import os
 import platform
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 
+def bundled_site(root: Path, source: Path) -> Path | None:
+    raw = os.environ.get("CURIO_APP_ROOT")
+    if raw is None:
+        return None
+    marker = root / "curio-package.json"
+    site = root / "desktop-site"
+    if (
+        Path(raw) != root
+        or Path(os.environ.get("CURIO_DESKTOP_SITE", "")) != site
+        or any(p.is_symlink() or p.is_junction() for p in (site, source, *source.parents))
+        or marker.is_junction()
+        or not stat.S_ISREG(marker.lstat().st_mode)
+        or not site.is_dir()
+    ):
+        raise ValueError("Invalid desktop installation")
+    return site
+
+
 def main():
-    packaged = getattr(sys, "frozen", False)
-    if packaged:
+    frozen = getattr(sys, "frozen", False)
+    site = None
+    if frozen:
         # The bundle always lives under <checkout>/.local/macos. System
         # shortcuts point to it, so moving the checkout needs no embedded paths.
         root = Path(sys.executable).resolve().parents[5]
     else:
         root = Path(__file__).resolve().parents[2]
-        sys.path.insert(0, str(root / "app/desktop/src"))
+        source = root / "app/desktop/src"
+        site = bundled_site(root, source)
+        sys.path.insert(0, str(source))
+        if site is not None:
+            sys.path.insert(1, str(site))
 
     if sys.argv[1:] != ["--attach"]:
-        if packaged and sys.platform == "darwin":
+        if frozen and sys.platform == "darwin":
             env = {
                 k: v
                 for k, v in os.environ.items()
@@ -36,7 +60,7 @@ def main():
             )
         return
     if sys.platform == "darwin":
-        if not packaged or int(platform.mac_ver()[0].split(".")[0]) < 14:
+        if (not frozen and site is None) or int(platform.mac_ver()[0].split(".")[0]) < 14:
             return
         os.umask(0o077)
     elif sys.platform != "win32":
@@ -52,7 +76,8 @@ def main():
 
     logging.disable(logging.CRITICAL)
     launch = Launch.parse(sys.stdin.buffer.readline(16384))
-    run(launch, root / ".local/windows/curio.ico")
+    icon = root / ("assets/curio.ico" if site is not None else ".local/windows/curio.ico")
+    run(launch, icon)
 
 
 if __name__ == "__main__":

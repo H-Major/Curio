@@ -1,6 +1,7 @@
 """Network ASGI factory. Only the dedicated listeners provide an entry identity."""
 
 import asyncio
+import logging
 import time
 from collections.abc import Callable
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -11,13 +12,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 import account_programs
+import app_paths
 import speech.routes
 from account_programs.automatic import Automatic
 from contracts import error_responses
-from db import ROOT, Fault, Settings
+from db import Fault, Settings
 from entry import Boundary, failure
 from frontend import FrontendProvider, ProductionFrontend
 from identity import accounts, admin, demo, policy
+from identity import contracts as dto
+from identity.common import audit
 from identity.core import Identity
 from route_access import SYSTEM, validate
 from workspaces.gateway import Gateway
@@ -31,6 +35,7 @@ def build(
     frontend: FrontendProvider | None = None,
     tunnel_configured: bool = False,
     clock: Callable[[], float] = time.time,
+    request_shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
     cfg = settings or Settings()
     if frontend is not None and dist is not None:
@@ -38,9 +43,15 @@ def build(
     ui = (
         frontend
         if frontend is not None
-        else ProductionFrontend(dist or ROOT.parent / "frontend/dist")
+        else ProductionFrontend(dist or app_paths.frontend_dist())
     )
-    auth = Identity(cfg, clock, tunnel_configured)
+    auth = Identity(
+        cfg,
+        clock,
+        tunnel_configured,
+        shutdown_enabled=request_shutdown is not None and app_paths.packaged(),
+    )
+    shutdown_pending = False
     workspaces = Workspaces(auth)
     voice = speech.routes.Speech(cfg.data / "speech-models")
     gateway = Gateway(auth, workspaces.registry, voice.models.status)
@@ -130,6 +141,32 @@ def build(
     accounts.register(router, auth)
     router.prefix = "/api/v1/admin"
     admin.register(router, auth)
+
+    def signal_shutdown(callback: Callable[[], None]):
+        nonlocal shutdown_pending
+        try:
+            callback()
+        except OSError:
+            shutdown_pending = False
+            logging.getLogger(__name__).error("无法写入本机停服指令。")
+
+    @router.post("/shutdown", status_code=202, response_model=dto.Stopping)
+    async def shutdown(req: Request, _body: dto.Empty):
+        nonlocal shutdown_pending
+        if (
+            not auth.shutdown_enabled or not app_paths.packaged() or request_shutdown is None
+        ):
+            raise Fault("NOT_FOUND", 404)
+        async with auth.write(req.scope) as (db, now):
+            if not shutdown_pending:
+                audit(db, req.scope, now, "host.shutdown")
+        if not shutdown_pending:
+            shutdown_pending = True
+            # Let the response leave before notifying the listener, even if the
+            # client disconnects as the request is being accepted.
+            asyncio.get_running_loop().call_later(0.15, signal_shutdown, request_shutdown)
+        return {"status": "stopping"}
+
     router.prefix = "/api/v1"
     speech.routes.register(router, voice)
     policy.register(router, auth)

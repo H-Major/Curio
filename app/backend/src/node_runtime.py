@@ -4,6 +4,7 @@ import hashlib
 import os
 import platform
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -11,6 +12,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from uuid import uuid4
+
+import app_paths
+from private_files import is_link
 
 VERSION = "22.22.2"
 LINUX_X64 = "81925c0995b5c1427b5d538e6a90ca2fdc4daffb786b09af749beaf7369d4e90"
@@ -21,8 +25,7 @@ ARCHIVES = {
     "darwin-arm64": "db4b275b83736df67533529a18cc55de2549a8329ace6c7bcc68f8d22d3c9000",
     "win-x64": "7c93e9d92bf68c07182b471aa187e35ee6cd08ef0f24ab060dfff605fcc1c57c",
 }
-ROOT = Path(__file__).resolve().parents[3]
-TOOLS = ROOT / ".local" / {"win32": "windows", "darwin": "macos"}.get(sys.platform, "")
+EXECUTABLES = {"linux-x64": LINUX_X64, "win-x64": WINDOWS_X64, "darwin-arm64": DARWIN_ARM64}
 NODE = Path("node.exe" if os.name == "nt" else "bin/node")
 NPM = Path("npm.cmd" if os.name == "nt" else "bin/npm")
 
@@ -60,6 +63,25 @@ def _internal(path: Path) -> Path:
     return path
 
 
+def verified_bundled_node(expected: str) -> Path | None:
+    binary = app_paths.bundled_node()
+    if binary is not None and valid_binary(binary, expected):
+        return binary
+    return None
+
+
+def valid_binary(path: Path, expected: str) -> bool:
+    try:
+        return (
+            not any(is_link(p) for p in (path, *path.parents))
+            and path.is_file()
+            and os.access(path, os.X_OK)
+            and digest(path) == expected
+        )
+    except OSError:
+        return False
+
+
 def ensure(*, cn=False):
     arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
         platform.machine().lower()
@@ -68,17 +90,35 @@ def ensure(*, cn=False):
     target = f"{system}-{arch}"
     if target not in ARCHIVES:
         raise OSError("unsupported Node platform")
-    folder = TOOLS / "node"
+    expected = EXECUTABLES[target]
+    if bundled := verified_bundled_node(expected):
+        return bundled
+    packaged = app_paths.packaged()
+    try:
+        tools = app_paths.writable_tools_dir()
+        tools.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if packaged:
+            from identity.storage import StorageError, require_owned
+
+            try:
+                require_owned(tools)
+            except StorageError as exc:
+                raise OSError("invalid Node cache permissions") from exc
+            if os.name != "nt" and stat.S_IMODE(tools.stat().st_mode) != 0o700:
+                raise OSError("invalid Node cache permissions")
+    except app_paths.LaunchError as exc:
+        raise OSError("invalid Node cache location") from exc
+    folder = tools / "node"
     binary = folder / NODE
     archive = ARCHIVES[target]
-    cache = _internal(TOOLS / (archive + ".archive"))
-    TOOLS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    cache = _internal(tools / (archive + ".archive"))
     if any(
-        p.is_symlink() or p.is_junction()
-        for p in (TOOLS, folder, binary.parent, binary, cache)
+        is_link(p) for p in (tools, folder, binary.parent, binary, cache)
     ):
         raise OSError("invalid Node path")
-    if target == "linux-x64":
+    if packaged and valid_binary(binary, expected):
+        return binary
+    if target == "linux-x64" and not packaged:
         if (
             binary.is_file()
             and os.access(binary, os.X_OK)
@@ -97,7 +137,7 @@ def ensure(*, cn=False):
                 continue
             if digest(source) == LINUX_X64:
                 binary.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.TemporaryDirectory(dir=TOOLS) as work:
+                with tempfile.TemporaryDirectory(dir=tools) as work:
                     stage = Path(work) / "node"
                     shutil.copyfile(source, stage)
                     if digest(stage) != LINUX_X64:
@@ -107,7 +147,7 @@ def ensure(*, cn=False):
                 return binary
     name = f"node-v{VERSION}-{target}"
     suffix = ".zip" if system == "win" else ".tar.gz"
-    with tempfile.TemporaryDirectory(dir=_internal(TOOLS)) as work:
+    with tempfile.TemporaryDirectory(dir=_internal(tools)) as work:
         tmp = Path(work)
         if not cache.is_file() or digest(cache) != archive:
             sources = ["https://nodejs.org/dist"]
@@ -127,9 +167,8 @@ def ensure(*, cn=False):
         if system == "win":
             with zipfile.ZipFile(cache) as z:
                 with z.open(member) as stream:
-                    expected = _member_digest(stream)
-                if target == "win-x64" and expected != WINDOWS_X64:
-                    raise OSError("unexpected Node executable")
+                    if _member_digest(stream) != expected:
+                        raise OSError("unexpected Node executable")
                 if (
                     binary.is_file()
                     and (folder / NPM).is_file()
@@ -143,9 +182,8 @@ def ensure(*, cn=False):
                 if binary_stream is None:
                     raise OSError("Node entry missing")
                 with binary_stream as stream:
-                    expected = _member_digest(stream)
-                if target == "darwin-arm64" and expected != DARWIN_ARM64:
-                    raise OSError("unexpected Node executable")
+                    if _member_digest(stream) != expected:
+                        raise OSError("unexpected Node executable")
                 if (
                     binary.is_file()
                     and os.access(binary, os.X_OK)
@@ -154,11 +192,20 @@ def ensure(*, cn=False):
                 ):
                     return binary
                 t.extractall(tmp, filter="data")
-        if digest(tmp / name / NODE) != expected or (
-            target == "linux-x64" and expected != LINUX_X64
-        ):
+        if digest(tmp / name / NODE) != expected:
             raise OSError("unexpected Node executable")
-        old = _internal(TOOLS / ("node-old-" + uuid4().hex))
+        if packaged:
+            # The packaged fallback uses only Node. Publish one verified file
+            # atomically so two instances can share the cache during repair.
+            binary.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not valid_binary(binary, expected):
+                try:
+                    (tmp / name / NODE).replace(binary)
+                except OSError:
+                    if not valid_binary(binary, expected):
+                        raise
+            return binary
+        old = _internal(tools / ("node-old-" + uuid4().hex))
         if folder.exists():
             folder.rename(old)
         try:

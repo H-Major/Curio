@@ -75,7 +75,7 @@ def test_repository_projects_verified_points_without_crossing_layouts(monkeypatc
     assert not interval(ledger, "opencode", "linux", high)
 
 
-def test_local_manifest_without_git_is_idempotent_and_preserves_invalid_data(
+def test_local_manifest_without_git_stays_untouched(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(version_git, "CHECKOUT", tmp_path)
@@ -84,11 +84,9 @@ def test_local_manifest_without_git_is_idempotent_and_preserves_invalid_data(
     record = Combo.model_validate(combo(sample("3.10.0"), "linux"))
     path.write_bytes(repository.encode([]))
     version_git.record_local(record)
-    version_git.record_local(record)
-    assert path.read_bytes() == repository.encode([record])
+    assert path.read_bytes() == repository.encode([])
     path.write_bytes(b"broken")
-    with pytest.raises(ValueError):
-        version_git.record_local(record)
+    version_git.record_local(record)
     assert path.read_bytes() == b"broken"
 
 

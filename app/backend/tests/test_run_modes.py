@@ -124,7 +124,7 @@ def test_production_snapshot_releases_only_its_build(instance, monkeypatch, temp
 
     frontend = instance.parent / "frontend"
     persistent = bundle(frontend)
-    monkeypatch.setattr(main, "FRONTEND", frontend)
+    monkeypatch.setattr(main.app_paths, "frontend_dist", lambda: persistent)
     monkeypatch.setattr(
         main,
         "build_frontend",

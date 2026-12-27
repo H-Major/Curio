@@ -18,7 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from pydantic import ValidationError
 
-from db import ROOT, Settings
+import app_paths
+from db import Settings
 from identity.storage import StorageError, require_owned
 from listeners import (
     DEVELOPMENT_HOST,
@@ -46,20 +47,26 @@ def _private(path: Path, *, directory: bool = False):
         path.mkdir(mode=0o700, exist_ok=True)
     require_owned(path)
     info = path.lstat()
+    mode = stat.S_IMODE(info.st_mode)
     if (
-        (os.name != "nt" and info.st_mode & 0o077)
+        (
+            os.name != "nt"
+            and (mode & 0o077 or (directory and mode != 0o700 and app_paths.packaged()))
+        )
         or (directory and not stat.S_ISDIR(info.st_mode))
         or (not directory and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1))
     ):
         raise LaunchError(_INVALID)
 
 
-def _home() -> Path:
-    base = Path.home() / ".curio-local"
-    if not base.is_absolute() or base.resolve().is_relative_to(ROOT.parents[1]):
+def _home() -> None:
+    base = app_paths.default_data_root()
+    if app_paths.packaged():
+        app_paths.check_writable_path(base)
+        base.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    elif not base.is_absolute() or base.resolve().is_relative_to(app_paths.app_root()):
         raise LaunchError("请将本机用户目录放在仓库外。")
     _private(base, directory=True)
-    return base
 
 
 def tunnel_port(settings: Settings) -> int | None:
@@ -92,14 +99,17 @@ def launch_settings(mode: str = "production") -> Settings:
                 "配置隧道时须显式指定 CURIO_DATA，不能使用默认实例。"
             )
         # Only launcher entry points opt into this new account-only location.
-        settings.data = _home() / "instance"
+        _home()
+        settings.data = app_paths.default_instance_dir()
         os.environ["CURIO_DATA"] = str(settings.data)
     return settings
 
 
-def _folder(data: Path, hostname: str = "localhost") -> Path:
+def https_folder(data: Path, hostname: str = "localhost") -> Path:
+    base = app_paths.default_https_root()
+    if app_paths.packaged():
+        app_paths.check_writable_path(base)
     data = data.resolve()
-    base = Path.home() / ".curio-local/https"
     if data.is_relative_to(base.resolve()) or base.resolve().is_relative_to(data):
         raise LaunchError("本机 HTTPS 目录与实例数据目录不能相互包含。")
     # Keep existing production certificates in place. A path cannot contain NUL.
@@ -114,9 +124,9 @@ def probe_context(mode: str = "production") -> ssl.SSLContext:
     if manual(mode):
         return ssl.create_default_context(cafile=os.getenv(tls_prefix(mode) + "CA"))
     data = Path(
-        os.environ.get("CURIO_DATA", Path.home() / ".curio-local/instance")
+        os.environ.get("CURIO_DATA", app_paths.default_instance_dir())
     )
-    if not (_folder(data, local_hostname(mode)) / "active.json").is_file():
+    if not (https_folder(data, local_hostname(mode)) / "active.json").is_file():
         return ssl.create_default_context()
     manager = ManagedHTTPS(data, mode)
     _private(manager.state)
@@ -208,7 +218,7 @@ class ManagedHTTPS:
         self.hostname = local_hostname(mode)
         self.cert = f"{self.hostname}.pem"
         self.key = f"{self.hostname}-key.pem"
-        self.root = _folder(data, self.hostname)
+        self.root = https_folder(data, self.hostname)
         _home()
         _private(self.root.parent, directory=True)
         _private(self.root, directory=True)

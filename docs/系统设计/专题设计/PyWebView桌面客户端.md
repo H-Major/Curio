@@ -39,6 +39,8 @@ Windows 与 macOS 使用以下启动参数。`--mode` 仍只控制生产和开�
 
 Windows 由 [dev.ps1](../../../scripts/windows/dev.ps1) 解析并转交，macOS 沿用 [dev.sh](../../../scripts/macos/dev.sh) 透传。非法或重复的模式与打开参数在触及实例前拒绝。双击复用 [Windows 入口](../../../scripts/windows/open-curio.ps1) 和 [macOS 入口](../../../scripts/macos/open-curio.command) 的后台服务语义。命令示例为 `.\scripts\windows\dev.ps1 -Mode development -Open browser` 和 `./scripts/macos/dev.sh --open desktop`。
 
+安装包使用[随包桌面入口](三端打包发布方案.md#32-逐文件改造矩阵)。Windows 和 macOS 通过带 `-I -B` 的内置 Python 运行桌面入口，独立加载同一安装目录中的 `desktop-site`。源码版继续由上表的配置脚本准备桌面依赖。
+
 1. **先确认服务。** 保留[启动互斥](三种运行模式.md#启动互斥)。前台由 `Session.publish` 首次就绪触发，后台由启动父进程触发，重复打开先核实活动服务。只使用模式、协议、服务启动标识、实际端口一致且对应协议探活成功的实例。已确认的同模式同协议启动中可合并打开意图，原服务锁仍拒绝二次启动。遇到停止、配置冲突或身份不明，遵守原拒绝规则。
 2. **分开处理异常。** `background()` 先完成启动事务，再调用 `open_client()`，使窗口故障离开 `process.terminate()` 的回滚范围。前台 `on_ready` 不等待 GUI、浏览器或 IPC，后台父进程可在退出前短暂等候窗口回执。打开失败不得向[服务循环](../../../app/backend/src/listeners.py)抛错、终止服务或阻止停止和续签。
 3. **只传必要信息。** 由 [local_hostname 与 local_origin](../../../app/backend/src/listeners.py) 组合站点，窗口固定打开 `/app`。生产默认 `http://localhost:8000/app`，开发默认 `http://curio-dev.localhost:8100/app`。`CURIO_HTTPS=on` 时相应使用 `https://`。浏览器常规启动保留原首页。禁止使用隧道端口、Vite 内部端口、任意传入网址或 `file://`。不向 GUI 继承服务密钥、供应商令牌、TLS 私钥配置或调试开关。

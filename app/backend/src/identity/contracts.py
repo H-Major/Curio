@@ -16,6 +16,10 @@ class Empty(Contract):
     pass
 
 
+class Stopping(Contract):
+    status: Literal["stopping"]
+
+
 class PasswordPair(Contract):
     password: Secret
     password_confirm: Secret
