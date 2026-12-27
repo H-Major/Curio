@@ -141,10 +141,7 @@ class Manager:
             data = decode(raw)
             return data.get("data", data) if isinstance(data, dict) else data
 
-    async def ready(self, *, login=False):
-        cfg = plan(self.ctx)
-        if login:
-            cfg.files.pop(credentials(), None)
+    async def start(self, cfg, *, login=False):
         cfg.command.extend(
             [
                 "serve",
@@ -169,6 +166,12 @@ class Manager:
         self.port = int(match[1])
         require(1024 <= self.port <= 65535, ISOLATION, 503)
         await self.call("model", authenticated=False)
+
+    async def ready(self, *, login=False):
+        cfg = plan(self.ctx)
+        if login:
+            cfg.files.pop(credentials(), None)
+        await self.start(cfg, login=login)
         for _ in range(60):
             providers = await self.call("integration") or []
             target = next(
@@ -318,7 +321,7 @@ class Runtime:
         if self.turn.operations:
             self.operation_servers = [self.turn.operations.server(cfg)]
         if self.turn:
-            history.prepare(cfg, self.turn, self.ctx)
+            await history.prepare(cfg, self.turn, self.ctx)
         cfg.command.extend(args)
         return await self.run.start(cfg)
 

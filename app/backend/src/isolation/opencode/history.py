@@ -7,9 +7,9 @@ No SQLite parser, file paths from the worker, or host mounts are involved.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, replace
 
-from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from acp_proxy.history import Attempt, CannotResume, Transcript, signature
@@ -37,11 +37,13 @@ def paths():
 class Storage:
     key: bytes
     pages: tuple
+    cwd: str
 
     @classmethod
     def seal(cls, files, ref):
         if not files.get(paths()[0]) or not set(files) <= set(paths()):
             return None
+        cwd = target().paths.work
         key = AESGCM.generate_key(bit_length=256)
         cipher = AESGCM(key)
         return cls(
@@ -50,23 +52,70 @@ class Storage:
                 cipher.encrypt(
                     bytes([i]) * 12,
                     files.get(path, b""),
-                    encode([ref.session, ref.digest, path]),
+                    encode([ref.session, ref.digest, ref.identity, cwd, i]),
                 )
                 for i, path in enumerate(paths())
             ),
+            cwd,
         )
 
     def mount(self, image, ref):
+        # Authenticate against the original ACP directory and the DB/WAL slot.
+        # Select both destinations solely from the fresh guest layout.
         cipher = AESGCM(self.key)
+        files = {}
         for i, (path, value) in enumerate(zip(paths(), self.pages, strict=True)):
             restored = cipher.decrypt(
-                bytes([i]) * 12, value, encode([ref.session, ref.digest, path])
+                bytes([i]) * 12,
+                value,
+                encode([ref.session, ref.digest, ref.identity, self.cwd, i]),
             )
             if restored:
-                image.files[path] = restored
+                files[path] = restored
+        image.files.update(files)
 
 
-def prepare(image, turn, ctx):
+async def relocate(ctx, ref, state):
+    """Move only a disposable copy. The actual ACP worker gets a clean container."""
+    from .runtime import Manager, plan
+
+    if not re.fullmatch(r"ses_[a-zA-Z0-9_-]+", ref.session):
+        raise CannotResume
+    cwd = target().paths.work
+    path = "session/" + ref.session
+    api = Manager(ctx)  # Offline. No inference, workspace or tool grants.
+    cfg = plan(ctx)
+    state.mount(cfg, ref)
+    cfg.volatile = paths()
+
+    async def check(directory):
+        row = await api.call(path)
+        if (
+            not isinstance(row, dict)
+            or row.get("id") != ref.session
+            or row["location"]["directory"] != directory
+        ):
+            raise CannotResume
+
+    try:
+        await api.start(cfg)
+        await check(state.cwd)
+        ctx.authorize()
+        await api.call(path + "/move", {"directory": cwd})
+        await check(cwd)
+        child = api.run.process
+        assert child and child.stdin
+        child.stdin.close()
+        async with asyncio.timeout(3):
+            files = await api.run.collect()
+        if not files.get(paths()[0]) or not set(files) <= set(paths()):
+            raise CannotResume
+        return files
+    finally:
+        await api.run.close()
+
+
+async def prepare(image, turn, ctx):
     native = turn.native
     if not native:
         return
@@ -76,8 +125,12 @@ def prepare(image, turn, ctx):
         if native.source.identity != identity(ctx, turn.model):
             raise CannotResume
         try:
-            native.state.mount(image, native.source)
-        except (InvalidTag, ValueError):
+            if native.state.cwd == target().paths.work:
+                native.state.mount(image, native.source)
+            else:
+                image.files.update(await relocate(ctx, native.source, native.state))
+        except Exception:  # noqa: BLE001 - offline preparation never sends a prompt
+            ctx.authorize()
             raise CannotResume from None
     if not (turn.reader or turn.token or turn.private or turn.images):
         image.volatile = paths()
