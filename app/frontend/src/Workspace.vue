@@ -12,6 +12,7 @@ import {
 } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useRouter } from 'vue-router';
+import FirstUsePage from '@/components/views/FirstUsePage.vue';
 import SessionWriting from '@/components/workspace/SessionWriting.vue';
 import ConnectionFeedback from '@/components/layout/ConnectionFeedback.vue';
 import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
@@ -146,6 +147,12 @@ const {
 }, props.takeReads);
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+watch(
+  () => settings.isInitialized && settings.needsFirstUseConfirmation,
+  (first, previous) => {
+    if (previous && !first && settings.isInitialized && !revoked.value) openHome(CHATS);
+  },
+);
 // Mount on first open, then preserve tab and viewport state between visits.
 function lazyPanel<T>(
   open: Readonly<Ref<boolean>>,
@@ -697,7 +704,18 @@ function selectNode(id: string) {
 </script>
 <template>
   <template v-if="!revoked">
+    <main v-if="!settings.isInitialized" class="grid h-full place-items-center">
+      <Button v-if="settingsError" variant="outline" @click="loadSettings()">
+        {{ settingsError }}，重试
+      </Button>
+    </main>
+    <FirstUsePage
+      v-else-if="settings.needsFirstUseConfirmation"
+      :settings-open="settingsOpen"
+      @configure="settingsPage.open({ harness: $event })"
+    />
     <AppShell
+      v-else
       ref="appShellRef"
       v-model:mobile-drawer-open="mobileDrawerOpen"
       :settings-open="settingsOpen"
@@ -711,13 +729,7 @@ function selectNode(id: string) {
           @delete-branch="deleteBranch"
           @open-settings="settingsPage.open()"
         >
-          <button
-            v-if="settingsError"
-            type="button"
-            class="text-xs text-[var(--text-secondary)] underline"
-            @click="loadSettings()"
-          >{{ settingsError }}，重试</button>
-          <ConnectionFeedback v-else-if="confirmed" :error="syncError" @retry="retryRecovery" />
+          <ConnectionFeedback v-if="confirmed" :error="syncError" @retry="retryRecovery" />
         </Sidebar>
       </template>
       <template #main>

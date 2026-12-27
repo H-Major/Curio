@@ -200,7 +200,16 @@ def trust(action: str, folder: Path, der: bytes, hostname: str = "localhost") ->
     if action not in {"check", "add", "remove"}:
         raise ValueError
     if shell := windows_shell():
-        present = _windows(shell, action, der)
+        try:
+            present = _windows(shell, action, der)
+        except LaunchError as exc:
+            # The OS may have committed the removal before its helper timed out.
+            # Reopen read-only once. Never repeat a certificate store mutation.
+            if action != "remove" or not isinstance(
+                exc.__cause__, subprocess.TimeoutExpired
+            ):
+                raise
+            present = _windows(shell, "check", der)
     elif sys.platform == "darwin":
         present = _mac(action, folder, hostname)
     elif sys.platform == "linux":

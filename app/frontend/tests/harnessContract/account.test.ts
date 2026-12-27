@@ -49,7 +49,7 @@ async function setup(list: string[], last: string | null = null) {
   await settings.init();
   return { rows, api, settings, patch };
 }
-it.each(['admin', 'demo'] as const)('AC-46 · %s 的跨端自动启用提示', async (role) => {
+it.each(['admin', 'demo'] as const)('AC-46 · %s 自动接入保持静默，不领取旧版提示', async (role) => {
   const auth = useAuthStore();
   if (auth.view?.state !== 'authenticated') throw new Error();
   auth.view.user.role = role;
@@ -67,10 +67,8 @@ it.each(['admin', 'demo'] as const)('AC-46 · %s 的跨端自动启用提示', a
   document.dispatchEvent(new Event('visibilitychange'));
   await flushPromises();
   document.dispatchEvent(new Event('visibilitychange'));
-  expect(claim).toHaveBeenCalledTimes(role === 'admin' ? 1 : 0);
-  expect(useToasts().items.map(item => item.title)).toEqual(
-    role === 'admin' ? ['已检测到可用的本机 Codex、OpenCode，已启用。'] : [],
-  );
+  expect(claim).not.toHaveBeenCalled();
+  expect(useToasts().items).toHaveLength(0);
 });
 
 enableAutoUnmount(afterEach);

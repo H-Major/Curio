@@ -50,7 +50,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   PROGRAM_UNQUALIFIED: '这套程序暂未通过兼容性检测，目前还不能启用。',
   VERSION_DATA: '版本信息无效，请刷新后重试。',
   VERSION_STORAGE: '无法读取版本记录，请检查本机存储权限。',
-  SETUP_FAILED: '初始化失败，请检查填写的信息和初始化码是否过期。',
+  SETUP_FAILED: '无法创建管理员账号，请刷新页面确认实例是否已初始化。',
   RATE_LIMITED: '操作太频繁了，请稍后再试。',
   STORAGE_LIMIT: '磁盘可用空间不足，请先清理空间。',
   PAYLOAD_TOO_LARGE: '提交的内容太大了，请精简后再试。',

@@ -84,7 +84,9 @@ install_archive() {
 }
 
 echo '[1/5] 检查并准备开发工具（uv / Node.js / pnpm）'
-"$script_dir/prepare-nss.sh" || echo '未能准备浏览器证书工具，请安装 libnss3-tools 或 nss-tools，或手动配置证书。' >&2
+if [[ "${CURIO_HTTPS:-off}" == on ]]; then
+    "$script_dir/prepare-nss.sh" || echo '未能准备浏览器证书工具，请安装 libnss3-tools 或 nss-tools，或手动配置证书。' >&2
+fi
 if ! command -v uv >/dev/null; then
     uv_official="https://github.com/astral-sh/uv/releases/download/0.13.15/uv-$(uname -m)-unknown-linux-gnu.tar.gz"
     if [[ "$use_cn" == 1 ]]; then

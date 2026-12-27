@@ -200,6 +200,68 @@ async def test_inspection_wins_before_admission_and_retry_uses_renewal(
         assert run["status"] == "completed" and run["text"] == "ok"
 
 
+@pytest.mark.parametrize("capacity,reject", [(1, False), (2, True)])
+async def test_boot_refresh_admits_once_before_waiting_for_oauth(
+    tmp_path, monkeypatch, capacity, reject
+):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, old, provider, item, branch, model, _ = scenario
+        h, cid = "opencode", item.connection_id
+        pool = gateway.tasks.pool(h)
+        monkeypatch.setattr(pool, "capacity", capacity)
+        entered, resume = asyncio.Event(), asyncio.Event()
+        renewed = dict(old, access=token(), refresh=token())
+        sent = []
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            assert secret == old
+            pool.reserve(ctx.owner)
+            try:
+                async with pool.slot(ctx.owner):
+                    entered.set()
+                    await resume.wait()
+                    if reject:
+                        raise Fault("LOGIN_REQUIRED", 403)
+                    return Result(item.identity, renewed, item.models)
+            finally:
+                pool.release(ctx.owner)
+
+        async def rotate(ctx, secret):
+            ctx.authorize()
+            assert secret == renewed
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            assert secret == renewed
+            sent.append(ctx.connection.revision)
+            turn.delta("ok")
+
+        monkeypatch.setattr(driver, "inspect", inspect)
+        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        directory = provider.directory
+        fp = driver.programs[h].fingerprint
+        size = directory.prepare(h, cid, item.models)
+        directory.publish(h, item, fp, None, item.models, size)
+        directory.state(h, cid, "refreshing")
+        refresh = gateway.connections.refresh
+        refresh.offer(actor.id, h)
+        try:
+            await asyncio.wait_for(entered.wait(), 4)
+            accepted = await asyncio.wait_for(submit(actor, branch, model), 4)
+            assert pool.active.total() == 1 and not sent
+        finally:
+            resume.set()
+            await refresh.join(actor.id, h, cid)
+        await actor.wait_jobs()
+        run = await actor.get("/runs/" + accepted["run_id"])
+        if reject:
+            assert not sent and run["status"] in ("cancelled", "failed")
+        else:
+            assert sent == [item.revision + 1] and run["status"] == "completed"
+
+
 async def test_background_meter_does_not_prevent_admission(monkeypatch, tmp_path):
     async with go_connection(monkeypatch, tmp_path) as scenario:
         _, actor, _, gateway, driver, grant, _, _, branch, model, _ = scenario

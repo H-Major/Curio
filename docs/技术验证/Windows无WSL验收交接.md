@@ -6,7 +6,7 @@ AC-47 · 交给在另一台 Windows 电脑上执行验收的 Coding Agent。按 
 
 - 以含[本次更新](../docs-for-agents/开发日志/2026-12-27-20-Windows统一架构与验收.md)的 v0.4.0 提交为基线，记录实际 SHA。核对 [AC-50](个人AI工作台验证方案.md#验收矩阵)。Windows 10、11、家庭版、专业版等共用同一清单，按问题记录复现环境。不要沿用旧版普通账号注册或 AppContainer 验收条件。旧实例升级会清理普通账号和受管资料，先验证备份，所有破坏性演练只用临时库。
 - 上一台是 Windows 11 专业版 x64，原生进程由 WSL2 调度。已验[四款真实短答、恢复与开发项目分项](Windows原生适配验证方案.md#专业版合并后验收)以及 [Codex、Google 订阅](Windows原生适配验证方案.md#专业版订阅复验)。浏览器问答和逐款工具交付使用模拟上游。临时账号、授权、二进制样本和真实问答用的临时脚本均未随仓库分发。
-- [原生问答](../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../app/backend/src/development/host.py)各有一处 `WINDOWS_RELEASED = False`。正式界面无法启动这两类原生任务符合当前设计。保持开关和签发状态不变，用专项验证实现。不得改成宿主直跑、安装 WSL、提权或关闭防护来取得通过结果。
+- [原生问答](../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../app/backend/src/development/host.py)均已在 Windows x64 开启。保持开关和签发状态不变，用专项验证实现。不得改成宿主直跑、安装 WSL、提权或关闭防护来取得通过结果。
 - 先测原提交。纯验收在独立克隆中运行，报告留在仓库外。需要修代码时先保存原始失败，按本次用户授权和仓库工作树规则另行处理。区分原提交与修复后的结果。未经要求不推送、不发布。
 
 ## 第一步　确认主机并首次配置
@@ -56,6 +56,8 @@ Get-ExecutionPolicy -List
 
 ## 第二步　运行原生专项
 
+后端 pytest 夹具会隔离启动终端的 `CURIO_PORT`，真实监听用例自行设置端口。仓库外独立脚本仍需自行区分真实站点端口与 ASGI 测试客户端的默认站点。若通过 `PYTEST_ADDOPTS` 指定外部临时根，请用正斜杠和本次新建的专用子目录，避免反斜杠被解析为转义。[实测记录](../docs-for-agents/开发日志/2026-12-27-21-Windows原生工作台验收.md)另列普通权限下的文件符号链接和目录联接结果。
+
 从仓库根目录运行。将 pytest 的临时目录置于仓库外，避免与真实密钥、实例或工作区交叉。若目标提交早于本次更新，`-IncludeSite` 所引用的普通账号旧用例可能已经不存在，请先核对脚本和实际提交。
 
 无需登录、模型额度、证书信任或公网入口。使用 [check-native.ps1](../../scripts/windows/check-native.ps1)，**按已有条件选一条**。完整命令包含基础项。缺少样本时先跑站点组，不必等全部工具安装。
@@ -89,13 +91,14 @@ $env:CURIO_WINDOWS_SAMPLES = (Resolve-Path -LiteralPath '..\AC47-samples').Path
 
 ## 第三步　验证站点和浏览器
 
-**WIN-02～03、11**　先读[启动与证书说明](../../app/backend/README.md#自动管理本机证书)。即使指定 `fake`，账号和业务数据也会落盘，自动 HTTPS 会写入当前用户的 `CurrentUser\Root`。若本机尚未获得许可，先确认能否临时信任并在结束后移除本次新增证书。也可以使用用户已为本次测试备好的[手动证书](../../app/backend/README.md#手动提供本机证书)。没有条件时保留缺口，继续其余专项。
+**WIN-02～03、11**　先读[启动与证书说明](../../app/backend/README.md#自动管理本机证书)。默认本机 HTTP/WS 不需要证书。先在不设置 `CURIO_HTTPS` 时验证启动、认领、登录与 WS，确保没有专用入口。停服后复用同一实例切换协议，核对原账号、文件和对话。即使指定 `fake`，账号和业务数据也会落盘。启用自动 HTTPS 时会写入当前用户的 `CurrentUser\Root`。若本机尚未获得许可，先确认能否临时信任并在结束后移除本次新增证书。也可以使用用户已为本次测试备好的[手动证书](../../app/backend/README.md#手动提供本机证书)。没有条件时保留缺口，继续其余专项。
 
 用新 PowerShell 会话。先确认无旧实例、密钥、TLS 或代理配置误指日常环境，不打印变量值。下面使用自动证书，启动前在本机记录已有证书指纹。实例路径由启动器创建。端口被占用时选择其他空闲端口，不停止已有服务。
 
 ```powershell
 $before = @(Get-ChildItem Cert:\CurrentUser\Root | Select-Object -ExpandProperty Thumbprint)
 $env:CURIO_DATA = Join-Path $env:LOCALAPPDATA ('Curio-AC47-' + [guid]::NewGuid().ToString('N'))
+$env:CURIO_HTTPS = 'on'
 $env:CURIO_TUNNEL_PORT = 'off'
 $env:CURIO_PORT = '17447'
 $env:CURIO_DEV_PORT = '17448'
@@ -104,7 +107,7 @@ $env:CURIO_NO_OPEN = '1'
 .\scripts\windows\dev.ps1 -Provider fake
 ```
 
-1. 前台启动后用干净浏览器配置打开 `https://localhost:17447/`，核对证书和 `/api/v1/health/ready` 返回 204。按本机终端提示认领临时 Curio 管理员。不要将初始化码、密码或认证页面截图发回聊天。
+1. 前台启动后用干净浏览器配置打开 `https://localhost:17447/`，核对证书和 `/api/v1/health/ready` 返回 204。直接在本机页面创建临时 Curio 管理员。不要将密码或认证页面截图发回聊天。
 2. 在独立浏览器配置中验证管理员第二台设备。核对登录、WSS、模拟首问、刷新续读、单设备退出和撤权。核对已移除的普通账号及沙箱入口。体验链接需在符合要求的授权站点另验。记录重复启动能否复用原实例，端口冲突能否安全失败。
 3. 前台用 Ctrl+C 停止。保留同一 `CURIO_DATA`，用 `.\scripts\windows\dev.ps1 -Provider fake -Mode development` 切换到 `https://curio-dev.localhost:17448/`，复核重新登录、旧数据、热重载和停止。开发模式与开发项目是两个不同的检查项。
 4. 认领后可在同一终端加 `-Silent` 验证后台启动。用 `.\scripts\windows\stop.ps1` 或 `.\scripts\windows\stop.ps1 -Mode development` 停止对应实例。第二个终端须显式继承本轮实例路径和端口，不能再次生成随机路径。双击入口仅在确保继承本轮环境及 `CURIO_PROVIDER=fake` 时验证。
@@ -118,9 +121,9 @@ $env:CURIO_NO_OPEN = '1'
 
 | 程序 | 本机需要单独核对 |
 | --- | --- |
-| Codex | 独立 CLI、ACP 与 Node 配对，桌面来源另记。ChatGPT 订阅和 API Key 分开。不得放宽本机登录文件 ACL |
+| Codex | 独立 CLI、ACP 与 Node 配对，桌面来源另记。用 `test_codex_independent_rotation_and_restart` 验合成设备授权、续签入库、新进程核对及重启首问。本机 ChatGPT 订阅、真实独立登录和 API Key 分列。不得放宽本机登录文件 ACL |
 | OpenCode | 独立与桌面程序分开。记录提供商、模型、读搜、工具交付及分叉后目录隔离 |
-| Antigravity | 从 Windows 本地目录核对独立 agy。Google 订阅和 Gemini Key 分开。仅有系统登录时用[独立授权](Antigravity接入验证.md#windows-独立-cli)，授权码或完整回调只填回原设备本次授权页 |
+| Antigravity | 从 Windows 本地目录核对独立 agy。已登录时用[本机原生复用](Antigravity接入验证.md#windows-独立-cli)，分别记录系统订阅、文件授权和 Gemini Key。系统订阅验收无需退出或再次登录。核对程序、身份复检、模型目录、实际推理数与受管工具范围 |
 | DeepSeek Harness | wheel、npm 与桌面 Electron 分开。检查建会、工具执行、长路径、取消与收尾，不能只验握手 |
 
 在预算允许时，每款至少验证一组真实账号的模型目录、普通流式问答、授权附件和回答文件。准备两份含不同随机标记的合成资料，只授权其中一份。要求根据获准资料生成中文名表格和图片。下载后核对内容、归属和标记，确认另一份资料未被读取。再验重启后读取、旧回答分叉和取消时无半成品。记录实际推理、辅助调用和重试次数。工具多轮可能产生多次推理，次数或费用无法控制时先停该项。回执不明先核实，禁止盲目重发。
@@ -132,6 +135,8 @@ $env:CURIO_NO_OPEN = '1'
 1. 停止本轮实例、任务和临时授权页。核对监听端口、子进程、文件锁和后台任务已释放。不得按进程名批量终止。
 2. 自动证书按[实例及站点](../../app/backend/src/local_https.py)分别存放在用户目录的 `.curio-local/https` 下。以本轮 `issuer.pem` 和启动前指纹清单 `$before` 双重核对，只移除本次新加的信任并复查。无法确定归属时保留并报告。不要清空证书库、整个共享目录或原有 CLI 授权。
 3. 清理本轮临时数据、私钥、授权材料与浏览器配置，核对 `git status --short --branch` 和 `git worktree list`。只交回脱敏摘要。隐藏用户路径、邮箱、令牌、Cookie、原始问答和私有文件内容。
+
+**撤销超时**　先等原进程退出。Windows 或 WSL 的启动器只读复查原始证书，不会自动替用户确认系统提示。若需人工核对，使用当前用户信任库与本轮保留的公开 `issuer.pem`，核对完整证书内容、站点及启动前清单。只处理已经停止且确认归属于此次临时实例的条目。结果不明时保留公开证据，不重复撤销。见[本机 HTTPS 处理](../../app/backend/README.md#续签与清理失败)与[专项记录](../docs-for-agents/开发日志/2026-12-27-28-本机HTTPS清理与测试端口.md)。
 
 **报告模板**　先给用户一句结论，说明这台机器补齐了什么、还缺什么。按 WIN-01～20 各给一行，混合结果拆成子项。四款程序按来源与登录方式分行。判定仅用「通过、失败、未执行、不适用」。未执行与不适用均需原因，未收集和跳过不能计入通过。
 

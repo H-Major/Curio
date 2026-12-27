@@ -71,6 +71,7 @@ class Native:
         self.catalogs = {}
         self.inspected = {}
         self.locks = {}
+        self.refreshing = {}
         self.stale = {}
 
     def load(self):
@@ -281,10 +282,17 @@ class Native:
 
     async def refresh(self, actions, body, scope, match):
         h = actions.h
-        if not isinstance(actions.who, CatalogOwner):
-            await self.service.refresh.join(actions.who.user_id, h, None)
-        async with self.locks.setdefault(h, asyncio.Lock()):
-            return await self._refresh(actions, body, scope, match)
+        self.refreshing[h] = self.refreshing.get(h, 0) + 1
+        try:
+            if not isinstance(actions.who, CatalogOwner):
+                await self.service.refresh.join(actions.who.user_id, h, None)
+            async with self.locks.setdefault(h, asyncio.Lock()):
+                return await self._refresh(actions, body, scope, match)
+        finally:
+            if self.refreshing[h] == 1:
+                del self.refreshing[h]
+            else:
+                self.refreshing[h] -= 1
 
     async def _refresh(self, a, body, scope, match):
         h, owner = a.h, a.who.user_id
@@ -380,16 +388,18 @@ class Native:
                 old = None
                 try:
                     # Opaque grants have no stable connection ID until the CLI
-                    # identifies them. Only reuse the exact in-memory snapshot.
+                    # identifies them. A host login has no grant to compare,
+                    # so always ask the CLI even inside the normal cache window.
                     snapshot = (
                         digest([item.origin, source.secret])
-                        if item.needs_reauth
+                        if item.needs_reauth and not item.host_login
                         else None
                     )
                     cache_id = previous.get(snapshot, cid) if snapshot else cid
                     cached = self.catalogs.get(h, {}).get(cache_id)
                     if (
                         reuse
+                        and not item.host_login
                         and not source.helper
                         and cached
                         and cached.source_revision == item.source_revision
@@ -518,7 +528,8 @@ class Native:
         # failure after that cleanup so a rejected login stays distinguishable.
         for cid, code in failures.items():
             index.state(h, cid, "failed", code)
-        index.state(h, None, "ready")
+        if available:
+            index.state(h, None, "ready")
         index.notify(h)
         if program:
             self.inspected[h] = (

@@ -63,8 +63,10 @@ def read_profile(path: Path, limit: int) -> bytes:
 
         verify()
         size = files.GetFileSize(handle)
-        check(0 < size <= limit)
-        status, data = files.ReadFile(handle, size)
+        minimum = 0 if path == home.with_name("config.toml") else 1
+        check(minimum <= size <= limit)
+        # Read past the expected EOF for an empty config on the same pinned handle.
+        status, data = files.ReadFile(handle, size or 1)
         check(status == 0 and len(data) == size)
         verify()
         return data

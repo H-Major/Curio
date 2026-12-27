@@ -104,7 +104,6 @@ class Actor:
 @pytest.fixture
 async def pair(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "keys" / "site.json"))
-    codes = []
     cfg = Settings(
         provider="fake",
         data=tmp_path / "site",
@@ -113,13 +112,13 @@ async def pair(tmp_path, monkeypatch):
         queue_user_waiting=2,
         queue_total_waiting=3,
     )
-    app = application(tmp_path, display_setup=codes.append, settings=cfg)
+    app = application(tmp_path, settings=cfg)
     async with (
         app.router.lifespan_context(app),
         devices(app, 1) as (owner,),
         AsyncExitStack() as stack,
     ):
-        await initialize(owner, codes.pop())
+        await initialize(owner)
         (guest,) = await stack.enter_async_context(visitors(app, owner, 1, fake=True))
         left, right = Actor(app, owner), Actor(app, guest)
         registry = app.state.workspaces.registry

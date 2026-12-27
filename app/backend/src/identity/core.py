@@ -4,9 +4,9 @@ import asyncio
 import hashlib
 import hmac
 import sqlite3
-import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 
 from itsdangerous import BadData, URLSafeSerializer
 from starlette.datastructures import Headers
@@ -64,17 +64,41 @@ def idle(remember: bool) -> int:
     return 14 * DAY if remember else 1800
 
 
-def cookie(response: Response, name: str, value: str, age: int | None):
-    response.set_cookie(
-        name, value, max_age=age, secure=True, httponly=True, samesite="lax", path="/"
-    )
+@dataclass(frozen=True, slots=True)
+class SessionCookies:
+    """Keep the HTTPS names and digest labels stable when switching protocols."""
 
+    secure: bool
 
-def clear_device(response: Response):
-    for name in (ACCESS, REFRESH, ANON):
-        response.delete_cookie(
-            name, path="/", secure=True, httponly=True, samesite="lax"
+    def name(self, key: str) -> str:
+        return key if self.secure else key.removeprefix("__Host-")
+
+    def read(self, request: HTTPConnection, key: str) -> str:
+        return request.cookies.get(self.name(key), "")
+
+    def set(self, response: Response, key: str, value: str, age: int | None):
+        response.set_cookie(
+            self.name(key),
+            value,
+            max_age=age,
+            secure=self.secure,
+            httponly=True,
+            samesite="lax",
+            path="/",
         )
+
+    def delete(self, response: Response, *keys: str):
+        for key in keys:
+            response.delete_cookie(
+                self.name(key),
+                path="/",
+                secure=self.secure,
+                httponly=True,
+                samesite="lax",
+            )
+
+    def clear_device(self, response: Response):
+        self.delete(response, ACCESS, REFRESH, ANON)
 
 
 def device(headers: Headers) -> str:
@@ -84,11 +108,6 @@ def device(headers: Headers) -> str:
     if "android" in agent:
         return "Android"
     return "桌面浏览器" if "mozilla/" in agent else "其他设备"
-
-
-def console_setup(code: str):
-    if sys.stdout.isatty() and sys.stdin.isatty():
-        print(f"Curio 首次初始化码（仅本机，有效 10 分钟） {code}", flush=True)
 
 
 def authenticated(row: sqlite3.Row, site: Site) -> Principal:
@@ -111,12 +130,11 @@ class Identity:
         self.cfg = cfg
         self.store = SystemStore(cfg.data)
         self.clock = clock
-        self.tunnel = tunnel
+        self.tunnel = cfg.https and tunnel
+        self.cookies = SessionCookies(cfg.https)
         self.domains_path = cfg.data / "public-domains.json"
         self.domains: frozenset[str] = frozenset()
         self.pending_hosts: set[str] = set()
-        self.setup_digest = b""
-        self.setup_until = 0.0
         self.failures: dict[tuple[str, str | None, str], float] = {}
         self.consumed: dict[str, float] = {}
         self.on_revoke: Callable[[Revocation], None] = lambda event: None
@@ -192,13 +210,6 @@ class Identity:
             self.db.execute("SELECT 1 FROM users WHERE role='admin'").fetchone() is None
         )
 
-    def issue_setup(self, display: Callable[[str], None]):
-        require(self.unclaimed, "STATE_CONFLICT")
-        code = token()
-        self.setup_digest = digest("setup", code)
-        self.setup_until = self.clock() + ANON_LIFETIME
-        display(code)
-
     def public_allowed(self, host: str) -> bool:
         return bool(
             self.tunnel
@@ -273,7 +284,7 @@ class Identity:
     def lookup(self, scope: Scope, *, refresh: bool = False) -> sqlite3.Row | None:
         site = scope["curio.site"]
         name = REFRESH if refresh else ACCESS
-        value = digest(name, HTTPConnection(scope).cookies.get(name, ""))
+        value = digest(name, self.cookies.read(HTTPConnection(scope), name))
         if not value:
             return None
         column = "s.refresh_digest" if refresh else "s.access_digest"
@@ -294,7 +305,7 @@ class Identity:
         )
 
     def anonymous_context(self, scope: Scope) -> str | None:
-        raw = HTTPConnection(scope).cookies.get(ANON, "")
+        raw = self.cookies.read(HTTPConnection(scope), ANON)
         if not raw or len(raw) > 512:
             return None
         try:
@@ -354,7 +365,7 @@ class Identity:
                 raw = self.anonymous.dumps(
                     [site.origin, token(), self.clock() + ANON_LIFETIME]
                 )
-                cookie(response, ANON, raw, ANON_LIFETIME)
+                self.cookies.set(response, ANON, raw, ANON_LIFETIME)
             return dict(
                 result,
                 state="anonymous",
@@ -403,7 +414,7 @@ class Identity:
                 if row["remember"]
                 else None
             )
-            cookie(response, name, value, age)
+            self.cookies.set(response, name, value, age)
         return self.view(scope, response, row)
 
     def require_device(
@@ -459,7 +470,8 @@ class Identity:
         if site.entry == "public":
             scope["curio.generation"] = self.public_generation[site.host]
         require(len(headers.getlist("cookie")) <= 1, "SESSION_INVALID", 401)
-        for name in (ACCESS, REFRESH, ANON, DEMO_COOKIE):
+        for key in (ACCESS, REFRESH, ANON, DEMO_COOKIE):
+            name = self.cookies.name(key)
             count = sum(
                 item.partition("=")[0].strip() == name
                 for value in headers.getlist("cookie")

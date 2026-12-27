@@ -2,16 +2,16 @@
 
 > **v0.4.0 · AC-50**　[平台职责](个人AI工作台.md#平台职责)统一 Windows 原生 x64 目标。系统代际、版本号、产品名或家庭版、专业版等信息只用于故障复现。旧版专用容器及配套组件已退役。
 
-AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Windows原生适配PRD.md) · [已确认范围](../../docs-for-agents/开发计划.md#windows-原生适配) · [验证与放行](../../技术验证/Windows原生适配验证方案.md) · [平台公共边界](跨平台执行解耦.md#后续接入点)
+AC-47 · 2026-12-26 · **Windows x64 已放行**　[PRD](../../产品设计/Windows原生适配PRD.md) · [已确认范围](../../docs-for-agents/开发计划.md#windows-原生适配) · [验证与放行](../../技术验证/Windows原生适配验证方案.md) · [平台公共边界](跨平台执行解耦.md#后续接入点)
 
 ## 本次实现
 
-[普通问答](../../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../../app/backend/src/development/host.py)分别保留 WINDOWS_RELEASED 开关。两者均为关闭。专项在临时测试进程选择待验实现，不覆盖生产代码或签发资格。桌面窗口另按 [DW-01～16](../../技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)核对。
+[普通问答](../../../app/backend/src/isolation/platforms/__init__.py)和[开发项目](../../../app/backend/src/development/host.py)分别保留 WINDOWS_RELEASED 开关。两者均已按[发布决定](../../docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md)开启。专项在临时测试进程选择待验实现，不覆盖生产代码或签发资格。桌面窗口另按 [DW-01～16](../../技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)核对。
 
 | 已接入部分 | 关键约束 | 还需验证 |
 | --- | --- | --- |
 | [主机与 Job](../../../app/backend/src/isolation/platforms/windows/host.py) | 只识别原生 x64 主机和进程。共用执行身份 windows / x86_64，移除系统内部版本、产品类型与 EditionID 判断。受管进程按 Job 控制资源和退出 | 不同主机策略、资源紧张及父进程异常退出 |
-| [跨平台启动](../../../app/backend/src/isolation/platforms/native/processes.py)与[Windows 入口](../../../app/backend/src/isolation/platforms/windows/launch.py) | 先将解释器放入 Job，再通知启动目标命令。受管任务按次准备配置。个人正文和开发项目复用原生 ACP | 四款程序及其实际扩展的启动、撤权和回收 |
+| [跨平台启动](../../../app/backend/src/isolation/platforms/native/processes.py)与[Windows 入口](../../../app/backend/src/isolation/platforms/windows/launch.py) | 先将解释器放入 Job，再通知启动目标命令。显式转交已有的标准输入、输出和错误流，保证 [Electron 等 GUI 子系统程序](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md#标准流复验)也能使用同一协议。受管任务按次准备配置。个人正文和开发项目复用原生 ACP | 四款程序及其实际扩展的启动、撤权和回收 |
 | [会话](../../../app/backend/src/isolation/platforms/native/session.py)与[内部通道](../../../app/backend/src/isolation/platforms/windows/channel.py) | 受管请求使用本轮回环端点、CONNECT 和协议检查。每个工具调用仍须复核权限 | 对照通过 Curio 代理的请求与 CLI 自行联网 |
 | [读取器](../../../app/backend/src/isolation/platforms/native/reader.py)与[命令](../../../app/backend/src/isolation/platforms/native/__init__.py) | 读取本轮授权的临时副本。PowerShell 以 UTF-8 读完整标准输入并在当前工作目录执行，支持末尾无换行的中文命令 | 大文件、OCR、中文提取和多轮成品交付 |
 | [验收工作进程](../../../app/backend/src/isolation/platforms/windows/supervisor.py) | 经继承管道向指定进程传递套接字，导入确认后关闭源端。跳过虚拟环境的转发进程，用基础解释器继承虚拟环境，确保套接字接收者和父进程检查使用真实 PID。父管道断开即退出。独立签发日志支持中断后核实 | 四款完整 HQ 及签发流程、异常恢复和异机复核 |

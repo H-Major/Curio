@@ -39,7 +39,6 @@ async function fixture() {
   const login = { email: 'm@example.invalid', password: crypto.randomUUID(), remember: true };
   await auth.client.setup({
     ...login,
-    setup_code: server.setupCode,
     password_confirm: login.password,
   });
   await auth.check();
@@ -70,6 +69,27 @@ afterEach(() => {
 });
 
 describe('identity lifecycle', () => {
+  it('keeps a live workspace usable while the foreground check is pending', async () => {
+    const { auth, send, browser } = await fixture();
+    const hidden = vi.spyOn(document, 'hidden', 'get');
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    send.mockImplementationOnce(async (...args) => {
+      await waiting;
+      return browser(...args);
+    });
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(send.mock.calls.at(-1)?.[0]).toBe('/api/v1/auth/session'));
+    expect(auth.masked).toBe(false);
+    await auth.client.sessions();
+    release();
+    await auth.check();
+    expect(auth.masked).toBe(false);
+  });
+
   it('LAT-15 restores a verified session even if the browser still reports offline', async () => {
     const { auth, send } = await fixture();
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

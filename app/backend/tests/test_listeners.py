@@ -5,7 +5,7 @@ import json
 import os
 import socket
 import sys
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -184,6 +184,57 @@ def test_windows_reload_keeps_listener_and_async_subprocesses(unused_tcp_port):
                 asyncio.run(generation(sock), loop_factory=lambda: windows_loop([sock]))
 
 
+async def test_worker_can_receive_the_reserved_socket_after_import(
+    tmp_path, unused_tcp_port, monkeypatch
+):
+    import development_supervisor as development
+    from db import Settings
+
+    # On Windows, sending to the venv redirector before Python starts can
+    # succeed by chance. Transfer only after the interpreter is already up.
+    monkeypatch.setattr(development, "ROOT", tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/development_worker.py").write_text(
+        """
+import json, os, socket, sys
+if "--preload" in sys.argv:
+    print("imported", flush=True)
+config = json.loads(sys.stdin.buffer.readline())
+handle, = config["sockets"]
+with (socket.fromshare(bytes.fromhex(handle)) if sys.platform == "win32"
+      else socket.socket(fileno=handle)) as sock:
+    print(json.dumps([os.getpid(), sys.prefix, sock.getsockname()]), flush=True)
+"""
+    )
+    staged = development.Preload()
+    try:
+        with bind(unused_tcp_port) as listener:
+            if sys.platform == "win32":
+                await staged.start({})
+                assert staged.imported
+                await asyncio.wait_for(staged.imported, 10)
+                assert staged.ready()
+            async with development.backend(
+                Settings(data=tmp_path), listener, None, {}, staged
+            ) as proc:
+                assert proc.stdout
+                pid, prefix, address = json.loads(
+                    await asyncio.wait_for(proc.stdout.readline(), 10)
+                )
+                assert pid == proc.pid and Path(prefix) == Path(sys.prefix)
+                assert tuple(address) == listener.getsockname()
+    finally:
+        await staged.discard()
+
+
+def test_reserved_listener_queues_parallel_browser_connections(unused_tcp_port):
+    # Reserve the listener before the worker is ready to accept a module burst.
+    with ExitStack() as stack:
+        owner = stack.enter_context(bind(unused_tcp_port))
+        for _ in range(6):
+            stack.enter_context(socket.create_connection(owner.getsockname(), timeout=2))
+
+
 def test_reserved_ports(unused_tcp_port):
     with bind(unused_tcp_port) as first:
         assert first.getsockname() == ("127.0.0.1", unused_tcp_port)
@@ -301,8 +352,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
     ports = [unused_tcp_port_factory(), unused_tcp_port_factory()]
     local_origin = f"https://localhost:{ports[0]}"
     monkeypatch.setenv("CURIO_PORT", str(ports[0]))
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     password = token()
     started = asyncio.Event()
     stopping = asyncio.Event()
@@ -331,7 +381,6 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                     json={
                         **creds,
                         "password_confirm": password,
-                        "setup_code": codes[0],
                     },
                     headers=headers,
                 )
@@ -422,7 +471,6 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                 assert (await c.get("/admin/audit", headers=headers)).status_code == 401
                 for value in (
                     password,
-                    codes[0],
                     view["csrf_token"],
                     *signed.cookies.values(),
                 ):

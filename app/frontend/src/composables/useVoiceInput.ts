@@ -39,7 +39,7 @@ function explain(error: unknown, transcribing = false) {
     if (error.name === 'NotAllowedError') return '无法录音，请在浏览器的站点权限中允许使用麦克风。';
     if (error.name === 'NotFoundError') return '未找到麦克风，请连接后再试。';
     if (error.name === 'NotSupportedError')
-      return '当前浏览器无法录音，请使用支持麦克风的浏览器并通过 HTTPS 访问。';
+      return '当前浏览器无法录音，请使用支持麦克风的浏览器，通过本机地址或 HTTPS 访问。';
     if (error.name === 'NotReadableError') return '无法使用麦克风，请检查设备是否被占用。';
   }
   return '无法启动录音，请轻点麦克风重试。';

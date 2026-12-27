@@ -464,6 +464,8 @@ class Publications(ProjectReview):
             for target in deployments:
                 if switched and target.new is not target.old:
                     self.programs._notify(target.h)
+                    if self.programs.automatic:
+                        self.programs.automatic.schedule(target.h)
                 if not committed or switched:
                     with suppress(*helpers.FAILURES):
                         await file_io(target.cleanup, committed)

@@ -4,7 +4,7 @@
 
 ## 平台执行接口
 
-- [平台选择](platforms/__init__.py)分别判断机器和发布资格。Linux / WSL2 和 Windows 为 x86_64，macOS 为 ARM64。Windows 不检查系统代际或版本类型。原生问答和开发项目仍按各自实测情况放行。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
+- [平台选择](platforms/__init__.py)分别判断机器和发布资格。Linux / WSL2 和 Windows 为 x86_64，macOS 为 ARM64。Windows 不检查系统代际或版本类型。Windows x64 原生问答和开发项目均已启用，不改变程序核准及任务授权。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
 - [原生进程](platforms/native/)共用启动、输出上限、进程树回收和临时配置。管理、登录、验收与体验使用按调用创建的 HOME。工作目录由服务端准备。运行环境不默认继承个人授权变量。
 - [读取器](platforms/native/reader.py)接收经过 [ReaderBroker](../reader_broker.py) 核对的原件副本。受并发、时间和资源限制，退出后删除副本。可选格式工具缺失仅影响对应读取能力。
 - 在普通聊天和开发项目中保留交付目录和输入语义。受管协议适配器通过 [Network](egress.py) 注册服务，按调用分配端口和 TLS 身份。代理约束适用于经过这些服务的流量。直接使用本机工具时程序自身可能联网。
@@ -26,7 +26,7 @@
    - Antigravity 的 [report](antigravity/__init__.py) 对私有连接运行 `login --status` 核对身份，原生连接沿用 [Native.execution](../personal_connections/native.py) 已复核的本次快照。独立进程运行 `agy usage --json`（子进程时限 60 秒，仍受整次 75 秒联网预算和撤权约束），只允许 [Google 状态与目录出口](antigravity/google.py)，不回收该进程写入的文件。一次调用可返回[两组额度](../harness_plugins/antigravity/quota.py)（`gemini` / `orchestrator` 归入 Gemini 组，`claude` / `gpt` 归入另一组），同连接两组并发共用一次调用。
    - 同池合并查询，完整结果复用 5 分钟，缺项或失败后 10 秒内限制重复查询。已知重置点优先，历史值只可保留到重置点。详见[低开销余量刷新](../../../../docs/系统设计/后端架构设计.md#低开销余量刷新)。仅完整有效声明可移除窗口，增量不得清空其他窗口。账号或目标授权变更后重查。
 3. [Process](process.py) 为每次受管调用申请[原生会话](platforms/native/session.py)，解析已核准的程序路径，在独立临时目录准备配置。POSIX 使用进程组和资源限额，Windows 将启动器加入 Job 后才创建 CLI。
-4. [进程回收](platforms/native/processes.py)处理取消和结束。[残留核对](platforms/native/scratch.py)只回收属于当前系统账号、标记匹配且原进程已退出的临时目录。
+4. [进程回收](platforms/native/processes.py)处理取消和结束。Windows 的[受管会话](platforms/native/session.py)停止监听后并发等候实际连接关闭。TLS 握手时发生重置可能导致关闭通知永远不来。仅对已撤权并开始关闭的回环连接限定 1 秒确认时间，超时后中止剩余传输。进程树回收仍须完成，详见[重置对照](../../../../docs/docs-for-agents/开发日志/2026-12-27-25-Codex工具发现与审批.md#握手中断后的回收)。关闭 Job 后，子进程可能仍在释放文件。清理遇到占用、访问被拒或目录非空时，在工作线程[有限重试](platforms/native/scratch.py)。经本地路径校验后使用扩展路径清理深层目录。目录被替换时停止，后续调用仍须独占新建。启动时仅回收属于当前系统账号、标记匹配且原进程已退出的临时目录。详见[复验记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-23-Windows原生进程回收.md)。
 5. [出站代理](egress.py)按协议检查经过它的请求，使用临时回环端口、按次授权的 CONNECT 和固定上游。程序自行发起的网络连接不受系统沙箱约束。管理员个人工具与扩展的网络行为须另行核对。
 6. [Codex](codex/__init__.py)、[OpenCode](opencode/__init__.py)、[Antigravity](antigravity/__init__.py)、[DeepSeek Harness](dsh/__init__.py) 分别确定身份、目录、拨号、合成验证与问答。附件只走本轮 [ReaderBroker](../reader_broker.py) 令牌。搜索依本轮许可。禁止把私人上游的原始响应体、凭据、文件路径或异常文本作为客户端错误。
 7. [本轮调度](operations.py)按授权提供计算和分派。[原生命令](platforms/native/__init__.py)以本轮工作目录为起点。通过环境变量 CURIO_INPUTS 读取输入 JSON，附件副本位于 ../inputs，成果写入 outputs。个人工具路径另见[全会话原生执行](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)。
@@ -44,6 +44,12 @@
 - [OpenCode](opencode/runtime.py) 从目录读取工具支持和思考档位来源。仅缺少来源的旧记录沿用兼容判断。原生档位即便与备用档位同名，也保留提供商参数。
 
 [Google 授权](antigravity/google.py)区分原设备的一次性授权码和带 state 的完整链接。在固定交换出口核验客户端、授权码、回调和 S256。无选单退出仍须证明授权交换成功，并在新的临时会话复核身份。新版空标记只允许位于 `.gemini/antigravity-unified-session`，不遍历其他配置或系统钥匙串。实测见 [Windows 订阅复验](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版订阅复验)。
+
+## Codex 工具审批
+
+受管 ACP 2.14.1 在[启动时](codex/authorization.py)按已有只读范围指定权限预设。[原生会话](codex/__init__.py)读取实际选择并绑定，若组织策略不提供这一预设，拒绝替代模式。旧目录绑定可能需要重新检查连接。管理员普通聊天和开发项目的程序启动策略独立。
+
+明确标记为 MCP 工具审批且只提供调用编号时，核对同一活动会话的工具开始事件。只关联当前开放的 runtime 工具，不从标题推断权限。经原有[审批规则](../harness_plugins/permissions.py)处理，重复、结束或失效的申请不能再获得同一授权。[操作回执](operations.py)与 [Responses 续轮核验](codex/transport.py)仍验证调用和参数。详见[复验记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-25-Codex工具发现与审批.md)。
 
 ## Codex 联网搜索
 

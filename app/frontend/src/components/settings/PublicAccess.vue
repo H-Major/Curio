@@ -8,12 +8,13 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import { useAuthStore } from '@/stores/auth';
 import type { Network } from '@/types/auth';
-import { isPublicDomain, maxPublicDomains } from '@/lib/publicDomains';
+import { isPublicDomain, localHttpOnly, maxPublicDomains } from '@/lib/publicDomains';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import { workspacePath } from '@/router';
 
 const admin = useAuthStore().client.admin;
+const localOnly = localHttpOnly();
 const network = ref<Network>();
 const domains = ref<string[]>([]);
 const editing = ref('');
@@ -26,6 +27,7 @@ async function copyAddress(name: string) {
   else pushToast('复制失败，请选取工作区地址手动复制。', { variant: 'warning' });
 }
 const actions = useAccountActions(async () => {
+  if (localOnly) return;
   const [state, names] = await Promise.all([admin.network(), admin.domains()]);
   network.value = state;
   domains.value = names.domains;
@@ -87,7 +89,14 @@ function remove(name: string) {
 }
 </script>
 <template>
-  <AccountActions :actions="actions">
+  <SettingRow
+    v-if="localOnly"
+    label="开放公网访问"
+    description="HTTP 模式仅限本机。需要远程访问时，请设置 CURIO_HTTPS=on 并重启，再配置专用入口和域名。"
+  >
+    <Switch aria-label="开放公网访问" :model-value="false" disabled />
+  </SettingRow>
+  <AccountActions v-else :actions="actions">
     <template #intro
       >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 Curio（需提前配好支持 WebSocket 且保留原始域名的穿透隧道）。</template
     >

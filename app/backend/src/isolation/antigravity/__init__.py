@@ -81,7 +81,7 @@ async def login(ctx, present, get_code):
 
 
 class Runtime:
-    """ACP transport with no host profile, writable host directory or fallback launcher."""
+    """ACP transport with a per-call workspace and an explicitly bound login."""
 
     def __init__(self, ctx, secret, turn):
         self.ctx = ctx
@@ -133,9 +133,7 @@ class Runtime:
         if self.reader:
             plan.reader = self.turn.reader
         if self.oauth:
-            if self.files is None:
-                raise Fault("LOGIN_REQUIRED", 403)
-            google.mount(plan, self.files)
+            google.mount(plan, self.files, self.ctx.profile)
             self.files = None
         else:
             gemini.configure(plan)
@@ -205,7 +203,7 @@ async def report(ctx, secret, publish):
         _, _, secret = await google.status(ctx, secret)
     plan = image(ctx.program)
     plan.command += ["usage", "--json"]
-    google.mount(plan, secret)
+    google.mount(plan, secret, ctx.profile)
     plan.files[google.private("settings.json")] = encode(policy(False, False))
     routes = google.Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())

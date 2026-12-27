@@ -133,7 +133,15 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
       const { confirm_selection, harness_preferences, ...common } = patch;
       const next = structuredClone(settings);
       Object.assign(next, common);
-      if (confirm_selection) next.first_use_confirmed = true;
+      if (confirm_selection) {
+        const { harness_id, model, effort } = confirm_selection;
+        const choice = harness_preferences?.[harness_id]?.default;
+        if (!next.first_use_confirmed && choice?.model === model && choice.effort === effort) {
+          next.last_root_harness_id = harness_id;
+          next.last_root_combo = { model, effort };
+        }
+        next.first_use_confirmed = true;
+      }
       for (const [id, fields] of Object.entries(harness_preferences ?? {})) {
         const pref = Object.assign(next.harness_preferences[id], fields);
         if (fields.default === null && next.last_root_harness_id === id)

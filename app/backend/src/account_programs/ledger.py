@@ -96,6 +96,14 @@ class Ledger:
             )
         ):
             return key, [], "revoked"
+        # Direct use is a runtime policy, never a signed grant or test result.
+        # A valid execution identity, withdrawals and holds still apply.
+        if (
+            key
+            and reason in ("unqualified", "retest_required")
+            and not self.auth.cfg.require_harness_acceptance
+        ):
+            sources, reason = ["direct"], "qualified"
         if key and reason == "unqualified":
             selection = self.programs.selection.get(p.harness_id)
             native = bool(
@@ -341,3 +349,10 @@ class Ledger:
                         affected.append(h)
         for h in affected:
             self.programs._notify(h)
+        # A new qualification can cover an already selected binary without
+        # switching files. Route it through the normal readiness checks.
+        automatic = self.programs.automatic
+        if automatic:
+            for h, program in self.programs.current.items():
+                if self.allows(program) and not automatic.state(h)["enabled"]:
+                    automatic.schedule(h)

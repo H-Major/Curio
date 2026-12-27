@@ -76,6 +76,54 @@ def first(page):
     return page["connections"][0]
 
 
+def check_live_files(root, secret):
+    # Windows locks the first byte of this marker. Read it after shutdown,
+    # but inspect transient data (including SQLite WALs) while still live.
+    marker = root / ".identity.lock"
+    for path in root.rglob("*"):
+        if path.is_file() and path != marker:
+            assert secret.encode() not in path.read_bytes()
+    return marker
+
+
+async def test_ready_program_adopts_legacy_off_and_preserves_opt_out(tmp_path):
+    from account_programs.automatic import Automatic
+
+    async with accounts(tmp_path) as (admin,):
+        gateway = admin.app.state.gateway
+        h = "opencode"
+        enable_driver(admin.app)
+        gateway.auth.db.execute(
+            "UPDATE harness_policy SET enabled=0 WHERE harness_id=?", (h,)
+        )
+        automatic = Automatic(gateway)
+        async with gateway.auth.store.gate:
+            assert automatic.enable_default(h, admin.id)
+        page = await admin.get(root(h))
+        assert page["enabled"] and page["key_supported"]
+        page = await admin.request(
+            "POST", add(h), key_body(h, token()), headers=condition(page["revision"])
+        )
+        assert first(page)["enabled"]
+        off = await admin.request(
+            "PATCH", root(h) + "/activation", {"enabled": False},
+            headers=condition(page["revision"]),
+        )
+        async with gateway.auth.store.gate:
+            assert not automatic.enable_default(h, admin.id)
+        assert not off["enabled"] and first(off)["enabled"]
+
+        async def prepare(name):
+            return lambda: name == h
+
+        gateway.auth.prepare_enable = prepare
+        on = await admin.request(
+            "PATCH", root(h) + "/activation", {"enabled": True},
+            headers=condition(off["revision"]),
+        )
+        assert on["enabled"] and on["key_supported"] and first(on)["enabled"]
+
+
 @pytest.mark.parametrize("h", ["opencode", "antigravity", "dsh"])
 async def test_create_and_replace_only_own_secret(tmp_path, h):
     async with site(tmp_path, h, members=1, demo=True) as (
@@ -129,11 +177,8 @@ async def test_create_and_replace_only_own_secret(tmp_path, h):
         )
         assert not removed["connections"]
         assert not (await other.get(root(h)))["connections"]
-        assert not any(
-            secret.encode() in p.read_bytes()
-            for p in (tmp_path / "state").rglob("*")
-            if p.is_file()
-        )
+        marker = check_live_files(tmp_path / "state", secret)
+    assert secret.encode() not in marker.read_bytes()
 
 
 def login(h):
@@ -1136,11 +1181,8 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
             headers=condition(revived["revision"]),
             status=409,
         )
-        assert not any(
-            key.encode() in file.read_bytes()
-            for file in (tmp_path / "state").rglob("*")
-            if file.is_file()
-        )
+        marker = check_live_files(tmp_path / "state", key)
+    assert key.encode() not in marker.read_bytes()
 
 
 async def test_codex_key_revalidates_session_before_publication(tmp_path):
@@ -1319,8 +1361,7 @@ async def ask_remote(actor, h, model):
 
 @asynccontextmanager
 async def signed_in_devices(tmp_path, *, demo=False):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     public = "https://legacy.invalid"
 
     async def remote_origin(request):
@@ -1337,7 +1378,7 @@ async def signed_in_devices(tmp_path, *, demo=False):
     ):
         password = token()
         setup = await owner.send(
-            "/auth/setup", dict(email=ADMIN, setup_code=codes.pop(), **pair(password))
+            "/auth/setup", dict(email=ADMIN, **pair(password))
         )
         assert setup.status_code == 201
         assert (await owner.login(ADMIN, password)).status_code == 200

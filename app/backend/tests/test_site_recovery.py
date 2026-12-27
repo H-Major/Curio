@@ -136,7 +136,6 @@ class Drill(Operator):
         self.decrypt.parent.mkdir(mode=0o700)
         self.target = tmp_path / "new"
         self.recovered = self.target / "instance"
-        self.codes = []
         self.password = token()
         self.record(self.password, ADMIN, EMAIL)
 
@@ -167,8 +166,8 @@ class Drill(Operator):
 @pytest.fixture
 def stopped(tmp_path, monkeypatch):
     op = Drill(tmp_path, monkeypatch)
-    with browser(application(tmp_path, display_setup=op.codes.append)) as client:
-        initialize(client, op.codes.pop(), op.password)
+    with browser(application(tmp_path)) as client:
+        initialize(client, op.password)
     maintain(op.state, "init")
     return op
 
@@ -179,9 +178,9 @@ def test_cli_recovers_vault_backup_and_workspace_writes(
     from account_programs.workers.binding import DIRECTORY
 
     op = Drill(tmp_path, monkeypatch)
-    app = application(tmp_path, display_setup=op.codes.append)
+    app = application(tmp_path)
     with browser(app) as c:
-        admin = initialize(c, op.codes.pop(), op.password)
+        admin = initialize(c, op.password)
         add_credential(op, admin)
         owner = admin["user"]["id"]
         current = create_project(c, admin, "切换后新建")
@@ -270,13 +269,13 @@ def set_network(admin, monkeypatch):
 def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
     op = Drill(tmp_path, monkeypatch)
     clock = Clock(time.time() - 7 * DAY)
-    app = application(tmp_path, display_setup=op.codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as client:
         admin = Account(
             app,
             clock,
             client,
-            initialize(client, op.codes.pop(), op.password),
+            initialize(client, op.password),
             op.password,
         )
         removed = uid()
@@ -529,9 +528,8 @@ def test_wrapper_occupied_during_publication_never_releases_archive(
 def test_reject_other_site_missing_and_stale_records(stopped, tmp_path):
     op = stopped
     assert op.backup() == 1
-    codes = []
-    with browser(application(tmp_path / "another", display_setup=codes.append)) as c:
-        initialize(c, codes.pop(), token())
+    with browser(application(tmp_path / "another")) as c:
+        initialize(c, token())
     other = tmp_path / "another/state"
     with pytest.raises(VaultError):
         witness(other, op.ledger)
@@ -933,9 +931,9 @@ def test_must_quiesce_incomplete_upload_before_witness(stopped):
 
 def test_active_credential_requires_its_reservation(tmp_path, monkeypatch):
     op = Drill(tmp_path, monkeypatch)
-    app = application(tmp_path, display_setup=op.codes.append)
+    app = application(tmp_path)
     with browser(app) as client:
-        add_credential(op, initialize(client, op.codes.pop(), op.password))
+        add_credential(op, initialize(client, op.password))
     with (
         closing(sqlite3.connect(op.state / "credential-system/nonce.sqlite3")) as db,
         db,

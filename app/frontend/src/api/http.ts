@@ -105,7 +105,7 @@ export interface CurioApiClient {
   development<T>(path: string, data: object, signal?: AbortSignal): Promise<T>;
   getPersonalSettings(): Promise<AccountSettings>;
   patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings>;
-  getAccountCapabilities(): Promise<AccountCapabilities>;
+  getAccountCapabilities(firstUse?: boolean): Promise<AccountCapabilities>;
   queryModels(h: string, query: ModelQuery): Promise<ModelSlice<AccountHarnessV2['models'][number]>>;
   setLibrary(id: string): void;
   listProjects(state?: 'active' | 'archived'): Promise<Directory>;
@@ -741,9 +741,12 @@ export class RealHttpClient implements CurioApiClient {
     }));
   }
 
-  getAccountCapabilities(): Promise<AccountCapabilities> {
+  getAccountCapabilities(firstUse = false): Promise<AccountCapabilities> {
     return this.request(() =>
-      this.http.get('/capabilities', { headers: { 'X-Model-Catalog': 'paged' } }),
+      this.http.get('/capabilities', {
+        headers: { 'X-Model-Catalog': 'paged' },
+        params: firstUse ? { first_use: true } : undefined,
+      }),
     );
   }
 

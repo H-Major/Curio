@@ -24,7 +24,6 @@ export async function startMock() {
     email,
     password,
     password_confirm: password,
-    setup_code: server.setupCode,
   });
   await auth.check();
   await auth.client.login({ email, password, remember: false });

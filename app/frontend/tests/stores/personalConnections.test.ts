@@ -48,7 +48,6 @@ async function setup(h: Adapter) {
     email: login.email,
     password: login.password,
     password_confirm: login.password,
-    setup_code: server.setupCode,
   });
   await client.check();
   const view = await client.login(login);
@@ -149,7 +148,8 @@ it('同账号另一设备可用本人连接，但不能完成登录事务。过�
   await expect(api.check()).rejects.toMatchObject({ status: 403 });
   await client.admin.setHarness('dsh', off.revision, true);
   await expect(api.poll(id)).rejects.toMatchObject({ status: 404 });
-  const third = await api.create(made.revision, '二号', { kind: 'login' });
+  const current = await client.personalPage('dsh');
+  const third = await api.create(current.revision, '二号', { kind: 'login' });
   expire();
   await expect(api.poll(third.login!.login_id)).rejects.toMatchObject({ status: 409 });
   expect((await api.disconnect(made.connections[0])).connections).toEqual([]);

@@ -571,22 +571,7 @@ class Programs:
                     != self.acceptance.decision(p)[0]
                 ):
                     db.execute("DELETE FROM hq_holds WHERE harness_id=?", (h,))
-                restore = (
-                    repair and self.automatic and self.automatic.state(h)["failure"]
-                )
                 self._write(db, scope, h, new, now, event)
-                if restore and self.automatic and self.automatic.admin:
-                    from personal_credentials import Vault
-
-                    manifest = Vault(self.instance, self.automatic.admin).list(h)
-                    db.execute(
-                        "UPDATE harness_policy SET enabled=1 WHERE harness_id=?", (h,)
-                    )
-                    if not manifest.enabled and manifest.activation_revision == 1:
-                        db.execute(
-                            "UPDATE harness_auto SET personal_revision=? WHERE harness_id=?",
-                            (manifest.revision, h),
-                        )
         except BaseException as exc:
             if (
                 BUILTINS.require(h).program.paired

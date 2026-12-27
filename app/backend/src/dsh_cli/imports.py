@@ -166,23 +166,46 @@ def custom(label, name, c, refs, records, *, native=False):
     return Item(label, name, route, key, masked=mask(key))
 
 
+def _unreadable(label):
+    return Item(
+        label,
+        "profile",
+        Route.model_construct(kind="custom"),
+        None,
+        "无法读取这项配置",
+    )
+
+
 def collect(*, native=False) -> list[Item]:
+    items = []
+    try:
+        _collect(items, native=native)
+    except (OSError, TypeError, ValueError, yaml.YAMLError):
+        if not native:
+            raise
+        # The account and Key have their own fixed official routes. A broken
+        # optional profile cannot invalidate them. Never infer custom routes
+        # from a partial store, or treat their secrets as official credentials.
+        items.append(_unreadable("dsh"))
+    return items[:256]
+
+
+def _collect(items, *, native):
     home = local_path(Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh"))
     doc = read(home / ".credentials.yaml") or {}
     if not isinstance(doc, dict) or (doc and doc.get("version") != 1):
         raise ValueError("format")
     refs = doc.get("refs") or {}
     records = doc.get("records") or {}
-    if not isinstance(refs, dict) or not isinstance(records, dict):
-        raise TypeError("format")
-    items = []
-    if token := grant(records.get(OFFICIAL)):
+    if isinstance(records, dict) and (token := grant(records.get(OFFICIAL))):
         items.append(Item("dsh", "account", Route(kind="account"), token))
-    key = refs.get("DEEPSEEK_API_KEY")
+    key = refs.get("DEEPSEEK_API_KEY") if isinstance(refs, dict) else None
     if isinstance(key, str) and key:
         items.append(
             Item("dsh", "api_key", Route(kind="api_key"), key, masked=mask(key))
         )
+    if not isinstance(refs, dict) or not isinstance(records, dict):
+        raise TypeError("format")
     profiles = home / "profiles"
     base = read(home / "cordis.patch.yml") or []
     paths = (
@@ -220,13 +243,4 @@ def collect(*, native=False) -> list[Item]:
                         )
                     )
         except (ValueError, TypeError, AttributeError, OSError, yaml.YAMLError):
-            items.append(
-                Item(
-                    label,
-                    "profile",
-                    Route.model_construct(kind="custom"),
-                    None,
-                    "无法读取这项配置",
-                )
-            )
-    return items[:256]
+            items.append(_unreadable(label))

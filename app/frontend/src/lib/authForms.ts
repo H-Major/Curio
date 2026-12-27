@@ -1,6 +1,6 @@
 import { ApiError } from '@/api/errors';
 
-export const passwordMinimum = 15;
+export const passwordMinimum = 8;
 
 export function passwordHint(minimum = passwordMinimum) {
   return minimum + '～128 个字符，可含空格，请勿使用过于简单或常见的密码。';

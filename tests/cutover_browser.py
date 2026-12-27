@@ -84,7 +84,7 @@ async def prepare(ui, edge):
     assert (await edge.probe("/", basic=True))[0] == 403
     admin = await page(ui, public=False)
     await admin.goto(ui.base + "/app")
-    await admin.locator("#setup-code").wait_for()
+    await admin.locator("#email").wait_for()
     denied = await request(admin, "/projects", 401)
     assert denied["code"] == "SESSION_INVALID"
     await setup(ui, admin)

@@ -17,10 +17,8 @@ TEST_PASSWORD = "test-only-password-1"
 
 class Browser:
     def __init__(self, path, **options):
-        self.codes = []
         self.site = application(
             path,
-            display_setup=self.codes.append,
             settings=Settings(
                 data=path / "state",
                 provider="fake",
@@ -36,8 +34,8 @@ class Browser:
         try:
             pwd = TEST_PASSWORD
             view = (
-                initialize(self.http, self.codes.pop(), pwd)
-                if self.codes
+                initialize(self.http, pwd)
+                if self.site.state.identity.unclaimed
                 else login(self.http, "admin@example.org", pwd)
             )
             self.http.base_url = LOCAL + API + "/"

@@ -36,6 +36,7 @@ def test_launcher_smoke(tmp_path, unused_tcp_port_factory, monkeypatch):
     upstream = unused_tcp_port_factory()
     settings = {
         **issue(tmp_path),
+        "CURIO_HTTPS": "on",
         "CURIO_DATA": str(data),
         "CURIO_PROVIDER": "fake",
         "CURIO_PORT": str(port),
@@ -113,14 +114,16 @@ def test_development_launcher(
     tunnel = unused_tcp_port_factory()
     data = tmp_path / "shared"
     run = data / ".launcher"
-    for name, path in issue(tmp_path, names=(DEVELOPMENT_HOST,)).items():
-        monkeypatch.setenv(name.replace("_TLS_", "_DEV_TLS_"), path)
+    if with_tunnel:
+        monkeypatch.setenv("CURIO_HTTPS", "on")
+        for name, path in issue(tmp_path, names=(DEVELOPMENT_HOST,)).items():
+            monkeypatch.setenv(name.replace("_TLS_", "_DEV_TLS_"), path)
     monkeypatch.setenv("CURIO_DATA", str(data))
     monkeypatch.setenv("CURIO_NO_OPEN", "1")
     monkeypatch.setenv("CURIO_DEV_PORT", str(port))
-    monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel) if with_tunnel else "off")
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", str(tunnel))
     monkeypatch.setenv("CURIO_PROVIDER", "fake")
-    tls = LocalTLS.load("development")
+    tls = LocalTLS.load("development") if with_tunnel else None
     silent = "-Silent" if PLATFORM == "windows" else "--silent"
     try:
         subprocess.run([*development("dev"), silent], timeout=90, check=True)
@@ -146,9 +149,10 @@ def test_development_launcher(
             timeout=20,
             check=True,
         )
-        site = f"https://{DEVELOPMENT_HOST}:{port}"
+        scheme = "https" if with_tunnel else "http"
+        site = f"{scheme}://{DEVELOPMENT_HOST}:{port}"
         with httpx.Client(
-            transport=LoopbackTransport(verify=tls.client, trust_env=False),
+            transport=LoopbackTransport(verify=tls.client if tls else None),
             trust_env=False,
             base_url=site,
         ) as client:
@@ -175,10 +179,10 @@ async def test_internal_vite_rejects_direct_http_and_ws(unused_tcp_port):
     from websockets.exceptions import WebSocketException
     from websockets.typing import Subprotocol
 
-    from development import vite
+    from development_supervisor import vite
     from main import node_environment
 
-    async with vite(unused_tcp_port, node_environment()) as (_, upstream):
+    async with vite(unused_tcp_port, node_environment(), https=True) as (_, upstream):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         tls.load_verify_locations(cadata=upstream["cert"])
         host = f"127.0.0.1:{upstream['port']}"

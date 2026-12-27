@@ -6,7 +6,6 @@ import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vu
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
 import ComposerDirectory from './ComposerDirectory.vue';
-import ComposerFirstUse from './ComposerFirstUse.vue';
 import ComposerSendButton from './ComposerSendButton.vue';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -245,7 +244,6 @@ const configurable = computed(() => {
   const viewer = identity.view;
   if (viewer?.state !== 'authenticated' || demo.value) return [];
   return (settingsStore.accountCapabilities?.harnesses ?? [])
-    .filter((h) => h.global_enabled || viewer.permissions.includes('harness.manage'))
     .map((h) => h.harness_id);
 });
 const pendingCatalog = computed(() => {
@@ -254,8 +252,7 @@ const pendingCatalog = computed(() => {
   return entries.some(
     (entry) =>
       entry?.automatic_setup ||
-      (entry?.global_enabled &&
-        entry.personal_enabled &&
+      (entry?.personal_enabled &&
         (entry.catalog_state === 'loading' || entry.catalog_state === 'refreshing')),
   );
 });
@@ -322,9 +319,6 @@ const currentCap = computed(() =>
   settingsStore.modelsFor(saved.value.harnessId).find((m) => m.id === selected.value.model),
 );
 const { hasQuota } = useComposerQuota(() => saved.value.harnessId, currentCap, toolsOpen);
-const needsConfirmation = computed(
-  () => !settingsStore.development && settingsStore.needsFirstUseConfirmation,
-);
 function availableChoice(id: string, model: string | null, effort: string | null) {
   return settingsStore.modelsFor(id).find(
     (m) => m.id === model && (effort === null || m.efforts.some((e) => e.value === effort)),
@@ -476,7 +470,6 @@ const repairReason = computed(() => {
   if (demo.value) return '请联系分享者检查开放的模型，或在其他可用的 Harness 中开始新对话。';
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
   if (!entry) return '这个 Harness 未注册。';
-  if (!entry.global_enabled) return '管理员已全局停用。';
   if (!entry.personal_enabled) return '你已停用这个 Harness。';
   if (entry.available) return '请在设置中勾选要使用的模型。';
   if (entry.reason === 'CATALOG_UNAVAILABLE') return '未能获取模型目录，请稍后检查连接。';
@@ -497,7 +490,8 @@ const optionProps = computed(() => ({
   model: selected.value.model,
   effort: selected.value.effort,
   verbosity: verbosity.value,
-  disabled: frozen.value || identity.masked || isSubmitting.value,
+  disabled: frozen.value || isSubmitting.value,
+  verifying: identity.masked,
   saving: saving.value,
 }));
 const options = ref<InstanceType<typeof ComposerOptions>>();
@@ -505,7 +499,8 @@ async function chooseTarget(forceHarness = false) {
   toolsOpen.value = false;
   await nextTick();
   const harness = forceHarness || !saved.value.harnessId || repairTarget.value;
-  options.value?.openPicker(harness ? 'harness' : mismatch.value ? 'effort' : 'model');
+  const field = harness ? 'harness' : mismatch.value ? 'effort' : 'model';
+  options.value?.openPicker(field);
 }
 const filesLocked = computed(() =>
   blocked.value || (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
@@ -630,13 +625,7 @@ const sendGate = computed(() =>
 const sendHint = computed(() => {
   if (blocked.value) return '';
   if (activeRun.value || command.value || frozen.value || props.child?.conflict) return '';
-  if (sendGate.value.reasonCode === 'MODEL_BLOCKED') {
-    if (showSetup.value || repairTarget.value || showModelRecovery.value || saving.value) return '';
-    if (!selected.value.model || mismatch.value) {
-      return '请在提问选项中选择模型和思考强度。';
-    }
-    return '';
-  }
+  if (sendGate.value.reasonCode === 'MODEL_BLOCKED') return '';
   return sendGate.value.message;
 });
 
@@ -1171,13 +1160,6 @@ defineExpose({
                 />
               </template>
             </ComposerWriting>
-            <ComposerFirstUse
-              v-if="!voice.active && !waitingForSettings && needsConfirmation && selected.model && !showSetup && !repairTarget"
-              :harness-id="saved.harnessId"
-              :model-label="currentCap?.label ?? selected.model"
-              :connection="currentCap?.connection_label"
-              :effort="selected.effort"
-            />
             <template #tools>
               <Button
                 v-if="voice.active"

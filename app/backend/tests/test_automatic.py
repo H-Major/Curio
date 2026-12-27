@@ -42,7 +42,6 @@ def checkout(monkeypatch, tmp_path):
 @pytest.fixture
 def auto_site(monkeypatch, tmp_path, legacy_program_evidence):
     samples = Samples(monkeypatch, tmp_path)
-    codes = []
     monkeypatch.setattr(process, "machine", lambda: "linux")
     monkeypatch.setattr("account_programs.workers.signer.machine", process.machine)
     monkeypatch.setattr(process, "installed", lambda: True)
@@ -51,7 +50,6 @@ def auto_site(monkeypatch, tmp_path, legacy_program_evidence):
     app = application(
         tmp_path,
         settings=Settings(data=tmp_path / "state", provider="registered"),
-        display_setup=codes.append,
     )
     programs = app.state.gateway.programs
     programs.probe = compatible
@@ -66,14 +64,14 @@ def auto_site(monkeypatch, tmp_path, legacy_program_evidence):
             assert client.portal
             client.portal.call(wait)
 
-        yield programs, client, codes, samples, settle
+        yield programs, client, samples, settle
 
 
 @pytest.mark.parametrize("existing_adapter", [False, True])
 def test_first_setup_shared_program_one_notice_and_manual_stop(
     auto_site, tmp_path, monkeypatch, existing_adapter
 ):
-    programs, client, codes, samples, settle = auto_site
+    programs, client, samples, settle = auto_site
     h = "codex"
     path = native(tmp_path, "first/codex")
     other = native(tmp_path, "second/codex")
@@ -111,7 +109,7 @@ def test_first_setup_shared_program_one_notice_and_manual_stop(
             },
         ),
     )
-    view = initialize(client, codes.pop(), SECRET)
+    view = initialize(client, SECRET)
     settle()
     p = programs.get(h)
     assert p and p.accepted() and p.acp.read_bytes() == b"adapter 2.14.1"
@@ -157,7 +155,7 @@ def test_external_upgrade_runs_local_suite_once_and_commits_only_locally(
     (checkout / "private").write_text("private")
     git("add", "private")
     baseline = repository.decode(repository.PATH.read_bytes())
-    programs, client, codes, _samples, settle = auto_site
+    programs, client, _samples, settle = auto_site
     service = programs.acceptance
     h = "opencode"
     path = native(tmp_path, "bin/opencode")
@@ -206,7 +204,7 @@ def test_external_upgrade_runs_local_suite_once_and_commits_only_locally(
         "add",
         lambda *_: pytest.fail("Automatic report entered the remote queue"),
     )
-    view = initialize(client, codes.pop(), SECRET)
+    view = initialize(client, SECRET)
     settle()
     p = programs.get(h)
     assert p and service.decision(p)[1] == ["repository", "instance"]
@@ -260,11 +258,10 @@ def test_existing_site_keeps_program_personal_switch_and_native_opt_out(
         return {}, 0
 
     monkeypatch.setattr("personal_connections.native.scan", sources)
-    codes = []
     db = tmp_path / "state"
-    old = application(tmp_path, display_setup=codes.append)
+    old = application(tmp_path)
     with browser(old) as client:
-        admin = initialize(client, codes.pop(), SECRET)
+        admin = initialize(client, SECRET)
         programs = old.state.gateway.programs
         programs.probe = compatible
         path = native(tmp_path, "bin/opencode")
@@ -325,7 +322,7 @@ def test_failed_first_probe_can_recover_without_selecting_bad_program(
 
     from db import Fault
 
-    programs, client, codes, samples, settle = auto_site
+    programs, client, samples, settle = auto_site
     h = "opencode"
     path = native(tmp_path, "bin/opencode")
     monkeypatch.setattr(
@@ -345,7 +342,7 @@ def test_failed_first_probe_can_recover_without_selecting_bad_program(
         return p.version
 
     programs.probe = check
-    admin = initialize(client, codes.pop(), SECRET)
+    admin = initialize(client, SECRET)
     settle()
 
     def send(method, route, body=None):
@@ -365,7 +362,7 @@ def test_automatic_desktop_after_incompatible_cli(auto_site, tmp_path, monkeypat
     from db import Fault
     from opencode import desktop
 
-    programs, client, codes, _, settle = auto_site
+    programs, client, _, settle = auto_site
     h = "opencode"
     cli = native(tmp_path, "bin/opencode")
     sidecar = native(tmp_path, "OpenCode/opencode-cli")
@@ -393,7 +390,7 @@ def test_automatic_desktop_after_incompatible_cli(auto_site, tmp_path, monkeypat
         "locations",
         lambda name: original_locations(name) if name == h else (),
     )
-    initialize(client, codes.pop(), SECRET)
+    initialize(client, SECRET)
     settle()
     assert visited == [inventory.digest(cli), sha]
     assert programs.selection[h].pins[h].path == str(sidecar)

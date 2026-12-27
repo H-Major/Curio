@@ -43,7 +43,6 @@ class Client:
         self.maximized = threading.Event()
         self.closing = threading.Lock()
         self.approved = False
-        self.scale = 1.0
 
     def focus(self):
         if self.visible.is_set() and not self.closed.is_set():
@@ -53,6 +52,12 @@ class Client:
 
     def external(self, url: str, clicked: bool):
         if not external(url) or not self.visible.is_set():
+            return
+
+        # The settings link is a command, never a browser-supplied destination.
+        if url == self.launch.origin + "/app#curio-open-browser":
+            if clicked:
+                background(self.open_browser)
             return
 
         def open_link():
@@ -67,35 +72,6 @@ class Client:
         current = self.window.run_js("location.href")
         if self.launch.current(ready=True):
             webbrowser.open(self.launch.browser_url(str(current)))
-
-    def zoom(self, change):
-        self.scale = (
-            min(2.5, max(0.5, round(self.scale + change, 2))) if change else 1.0
-        )
-        self.native.zoom(self.window, self.scale)
-
-    def menu(self, version):
-        from webview.menu import Menu, MenuAction, MenuSeparator
-
-        return [
-            Menu(
-                "Curio",
-                [
-                    MenuAction("在浏览器中打开", self.open_browser),
-                    MenuSeparator(),
-                    MenuAction("放大", lambda: self.zoom(0.1)),
-                    MenuAction("缩小", lambda: self.zoom(-0.1)),
-                    MenuAction("恢复 100%", lambda: self.zoom(0)),
-                    MenuAction("全屏", lambda: self.window.toggle_fullscreen()),
-                    MenuSeparator(),
-                    MenuAction(
-                        "关于 Curio",
-                        lambda: self.native.about(self.window, version),
-                    ),
-                    MenuAction("关闭窗口", self.request_close),
-                ],
-            )
-        ]
 
     def request_close(self):
         # This event runs on the GUI thread. Never wait there for script results.
@@ -191,7 +167,7 @@ class Client:
             # pywebview catches event exceptions. Return an explicit veto.
             return False
 
-    def start(self, icon: Path | None, version: str):
+    def start(self, icon: Path | None):
         import webview
 
         self.folder = profile(self.launch)
@@ -234,7 +210,6 @@ class Client:
         events.restored += self.maximized.clear
         background(self.watch)
         webview.start(
-            menu=self.menu(version),
             private_mode=False,
             storage_path=str(self.store),
             icon=str(icon) if icon and icon.exists() else None,
@@ -245,7 +220,7 @@ class Client:
         self.closed.set()
 
 
-def run(launch: Launch, icon: Path | None, version: str):
+def run(launch: Launch, icon: Path | None):
     if not launch.current(ready=True) or not running(launch):
         reply("cancelled")
         return
@@ -256,4 +231,4 @@ def run(launch: Launch, icon: Path | None, version: str):
             # second double-click could race the owner and open two browsers.
             reply("activated" if activate(launch) else "cancelled")
             return
-        client.start(icon, version)
+        client.start(icon)

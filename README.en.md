@@ -6,7 +6,7 @@
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.4.0" src="https://img.shields.io/badge/version-0.4.0-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
+    <a href="#quick-start"><img alt="Host Windows, Linux and WSL2" src="https://img.shields.io/badge/Host-Windows%20%7C%20Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
@@ -79,11 +79,20 @@ Point Curio at a local repository and put your machine’s full toolchain to wor
 
 ### Prerequisites
 
-Run as a regular user on **x86_64 Linux or WSL2** (on Windows, install Curio and your AI tools in the same WSL2 distribution). Other computers, tablets, and phones [connect through any browser](#access-from-other-devices).
+Run as a regular user on **Windows x64, x86_64 Linux or WSL2**. Native Windows runs without WSL. Other devices can [connect through a browser](#access-from-other-devices).
 
-Make sure Git, Bash 4.3+, curl, and standard system utilities (`tar`, `gzip`, `sha256sum`, `setsid`) are available. The setup script installs Python 3.12, uv, Node.js, and pnpm automatically for the [native runtime](app/backend/src/isolation/README.md#运行条件).
+On Linux or WSL2, make sure Git, Bash 4.3+, curl, and standard system utilities (`tar`, `gzip`, `sha256sum`, `setsid`) are available. The setup script installs Python 3.12, uv, Node.js, and pnpm automatically for the [native runtime](app/backend/src/isolation/README.md#运行条件).
 
 ### 1. Install and start
+
+On Windows x64, run these commands in PowerShell from the repository root. For mirrors in mainland China, use `.\scripts\windows\setup-cn.ps1` for the first step.
+
+```powershell
+.\scripts\windows\setup.ps1
+.\scripts\windows\dev.ps1
+```
+
+On Linux or WSL2, use Bash.
 
 ```bash
 git clone https://github.com/H-Major/Curio.git
@@ -94,11 +103,19 @@ cd Curio
 
 For download mirrors in mainland China, replace the third line with `./scripts/linux/setup-cn.sh`.
 
-The launcher configures local HTTPS and opens `https://localhost:8000/` (or the address printed in your terminal if the port is busy). The landing page includes an interactive demo you can try before signing in.
+The launcher opens `http://localhost:8000/` by default. If the port is busy, use the address printed in the terminal. The landing page includes an interactive demo you can try before signing in.
+
+All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local programs can be enabled without a passing compatibility report. Set it to `on` and restart to restore the previous acceptance checks.
+
+### Choose HTTP or HTTPS
+
+All platforms use `CURIO_HTTPS` for production and development. The default (`off`) serves HTTP and WS on loopback only, skips certificate management, and disables LAN and tunnel access. Set `$env:CURIO_HTTPS = "on"` in PowerShell or `export CURIO_HTTPS=on` in Bash before starting Curio to use HTTPS and WSS with automatically managed local certificates.
+
+Remote access still requires an explicitly configured [dedicated listener](app/backend/README.md#开发模式公网联调), an HTTPS reverse proxy on the host or an encrypted tunnel, a registered domain, and the remote access switch. To change protocols, stop the service and restart with the same `CURIO_DATA`. Your account, conversations, files, and settings are preserved. You may need to sign in again.
 
 ### 2. Create your administrator account
 
-Click **登录** at the top right and enter the **setup code** printed in your terminal along with your email and password. Setup codes expire after 10 minutes—restart Curio anytime for a fresh one. Bookmark `/app` to jump straight into the workspace.
+On first launch, use the desktop window or local browser to enter your email, password and password confirmation. Create the administrator account, then sign in. Once discovery finishes, confirm your Harness, model and reasoning effort to open a new chat. Bookmark /app to return to the workspace.
 
 > Each site has one administrator and a shared demo identity. Review the selected models and issue a fresh demo link after an upgrade.
 
@@ -133,6 +150,7 @@ Manage updates, version rollbacks, and local sign-in reuse on each harness’s s
 
    ```bash
    export CURIO_DATA="$HOME/.curio-local/instance"
+   export CURIO_HTTPS=on
    export CURIO_TUNNEL_PORT=8001
    ./scripts/linux/dev.sh
    ```
@@ -184,7 +202,7 @@ Open `/etc/letsencrypt/live/<domain>/` in the WSL distribution where you issued 
 
 ## Development and demos
 
-The default launcher runs in production mode. When developing Curio itself, development mode enables frontend hot reload and automatic backend restarts when idle. Both modes share accounts and data, so stop one before starting the other. The dev server runs at `https://curio-dev.localhost:8100/`.
+The default launcher runs in production mode. When developing Curio itself, development mode enables frontend hot reload and automatic backend restarts when idle. Both modes share accounts and data, so stop one before starting the other. The dev server defaults to `http://curio-dev.localhost:8100/` and uses HTTPS on the same host and port when enabled.
 
 | Environment | Setup | Start development mode | Stop development mode |
 | --- | --- | --- | --- |
@@ -192,11 +210,11 @@ The default launcher runs in production mode. When developing Curio itself, deve
 | macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
 | Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Native Windows and macOS chat and development projects are still pending release. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
+Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Native chat and local development projects are enabled on Windows x64 and pending on macOS. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
 
-The [Windows 11 Home browser checks](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md) covered specific accounts and versions before integration. Antigravity file delivery and independent Codex authorization renewal remain unresolved. The Windows execution gates remain closed.
+See the [Windows release record](docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md) for the verified combinations and remaining coverage.
 
-**[Desktop preview](app/desktop/README.md)** runs on Windows x64 with WebView2 and on Apple Silicon with macOS 14 or later. Rerun setup to prepare the desktop component and per-user shortcuts. Try `.\scripts\windows\dev.ps1 -Open desktop` or `./scripts/macos/dev.sh --open desktop`. The browser remains the default until each platform passes desktop verification. Closing the window keeps the service running. Leave the terminal open for a foreground service.
+**[Desktop window](app/desktop/README.md)** opens by default on Windows x64 and falls back to the browser if unavailable. Use `.\scripts\windows\dev.ps1 -Open browser` to open the browser directly. On macOS 14 or later with Apple Silicon, use `./scripts/macos/dev.sh --open desktop` to opt in. Closing the window keeps the service running.
 
 ## Documentation
 

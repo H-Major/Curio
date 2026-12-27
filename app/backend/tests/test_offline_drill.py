@@ -147,7 +147,7 @@ class Operator:
                 try:
                     self.observe(proc)
                     for prompt, answer in zip(
-                        ("RESET", "15～128", "再次输入"), answers
+                        ("RESET", "8～128", "再次输入"), answers
                     ):
                         deadline = time.monotonic() + 30
                         while prompt.encode() not in transcript:
@@ -241,16 +241,15 @@ async def test_offline_admin_reset_excludes_live_service_and_revokes_frozen_work
     operator,
 ):
     old, new, different = token(), token(), token()
-    codes = []
-    app = application(operator.base, display_setup=codes.append)
+    app = application(operator.base)
     async with (
         app.router.lifespan_context(app),
         devices(app, 2) as (owner, tablet),
         AsyncExitStack() as stack,
     ):
-        operator.record(old, new, different, codes[0])
+        operator.record(old, new, different)
         result = await owner.send(
-            "/auth/setup", dict(setup_code=codes[0], email=ADMIN, **pair(old))
+            "/auth/setup", dict(email=ADMIN, **pair(old))
         )
         assert result.status_code == 201
         for device in (owner, tablet):

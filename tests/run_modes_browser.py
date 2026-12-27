@@ -5,7 +5,6 @@ import contextlib
 import json
 import os
 import pty
-import re
 import shutil
 import signal
 import socket
@@ -25,12 +24,11 @@ from browser_instance import (
     setup,
     tunnel_relay,
 )
-from playwright.async_api import expect
-from test_listeners import issue
-
 from db import ROOT
 from listeners import bind
 from main import read_state
+from playwright.async_api import expect
+from test_listeners import issue
 
 PUBLIC = "remote.example.invalid"
 REMOTE = "https://" + PUBLIC
@@ -127,6 +125,7 @@ class Site(Instance):
         )
         self.env.update(
             HOME=str(tmp),
+            CURIO_HTTPS="on",
             CURIO_DATA=str(self.data),
             CURIO_PROVIDER="fake",
             CURIO_NO_OPEN="1",
@@ -163,10 +162,6 @@ class Site(Instance):
             state = read_state(self.run)
             assert state["mode"] == mode
             assert state["tunnel_port"] == int(self.env["CURIO_TUNNEL_PORT"])
-            if not self.codes:
-                init = re.search(rb"[A-Za-z0-9_-]{43}", os.read(read, 4096))
-                assert init
-                self.codes.append(init[0].decode())
             print(mode, "ready", flush=True)
             yield state
         finally:
@@ -335,7 +330,9 @@ async def exercise(ui):
         await home(remote)
         await expect(remote.locator("html")).to_have_css("outline-offset", "13px")
         await remote.locator("[data-sidebar-trigger]").first.click()
-        await expect(remote.locator('[data-checked="yes"]')).to_be_visible(timeout=15000)
+        await expect(remote.locator('[data-checked="yes"]')).to_be_visible(
+            timeout=15000
+        )
         await button(remote, "关闭侧栏").click()
         await page.bring_to_front()
         print("local HMR and public bundle update OK", flush=True)

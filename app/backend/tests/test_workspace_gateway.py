@@ -23,15 +23,12 @@ async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
         await visitor.get(page, status=403)
         path = "/admin/harnesses/fake"
         revision = (await admin.get("/admin/policy"))["revision"]
-        off = await admin.request(
-            "PATCH", path, {"enabled": False}, headers={"if-match": f'"{revision}"'}
-        )
         assert await admin.get(page) == before
         await admin.request(
             "PATCH",
             path,
             {"enabled": True},
-            headers={"if-match": f'"{revision}"'},
+            headers={"if-match": f'"{revision - 1}"'},
             status=409,
         )
         assert await admin.get(page) == before
@@ -39,7 +36,7 @@ async def test_global_reenable_changes_only_the_acting_admin(tmp_path):
             "PATCH",
             path,
             {"enabled": True},
-            headers={"if-match": f'"{off["revision"]}"'},
+            headers={"if-match": f'"{revision}"'},
         )
         assert (await admin.get("/capabilities"))["harnesses"][0]["available"]
         await visitor.get(page, status=403)

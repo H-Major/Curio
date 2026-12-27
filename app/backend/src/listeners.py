@@ -38,8 +38,10 @@ def local_hostname(mode: str) -> str:
     raise LaunchError("未知运行模式。")
 
 
-def local_origin(hostname: str, port: int) -> str:
-    return f"https://{hostname}" if port == 443 else f"https://{hostname}:{port}"
+def local_origin(hostname: str, port: int, *, https: bool = True) -> str:
+    scheme, default = ("https", 443) if https else ("http", 80)
+    authority = hostname if port == default else f"{hostname}:{port}"
+    return f"{scheme}://{authority}"
 
 
 def tls_prefix(mode: str) -> str:
@@ -53,13 +55,20 @@ def tls_prefix(mode: str) -> str:
 class LoopbackTransport(httpx.HTTPTransport):
     """Pin TCP to IPv4 loopback even where *.localhost lacks a DNS record."""
 
+    def __init__(self, *, verify: ssl.SSLContext | None, trust_env: bool = False):
+        # httpx also allocates a context for HTTP. Don't load any trust roots then.
+        super().__init__(
+            verify=verify or ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), trust_env=trust_env
+        )
+        self._scheme = "https" if verify is not None else "http"
+
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         # Keep the original URL for Host, cookie scope and certificate validation.
-        if request.url.scheme != "https" or request.url.host not in (
+        if request.url.scheme != self._scheme or request.url.host not in (
             "localhost",
             DEVELOPMENT_HOST,
         ):
-            raise LaunchError("探针仅可访问本机 HTTPS 站点。")
+            raise LaunchError("探针仅可访问本机站点。")
         target = httpx.Request(
             request.method,
             request.url.copy_with(host="127.0.0.1"),
@@ -71,10 +80,35 @@ class LoopbackTransport(httpx.HTTPTransport):
 
 
 @dataclass(frozen=True)
-class LocalTLS:
+class LocalSite:
+    hostname: str
+    server: ssl.SSLContext | None = None
+    client: ssl.SSLContext | None = None
+
+    @property
+    def https(self) -> bool:
+        return self.server is not None
+
+    def ready(self, port: int) -> bool:
+        origin = local_origin(self.hostname, port, https=self.https)
+        try:
+            with (
+                httpx.Client(
+                    transport=LoopbackTransport(verify=self.client),
+                    trust_env=False,
+                    timeout=2,
+                ) as client,
+                client.stream("GET", origin + "/api/v1/health/ready") as response,
+            ):
+                return response.status_code == 204
+        except (OSError, httpx.HTTPError):
+            return False
+
+
+@dataclass(frozen=True)
+class LocalTLS(LocalSite):
     server: ssl.SSLContext
     client: ssl.SSLContext
-    hostname: str = "localhost"
 
     @classmethod
     def load(cls, mode: str = "production") -> "LocalTLS":
@@ -130,28 +164,12 @@ class LocalTLS:
             names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName)
             if list(names.value) != [x509.DNSName(hostname)]:
                 raise ValueError
-            return cls(server, client, hostname)
+            return cls(hostname, server, client)
         except (OSError, ValueError, x509.ExtensionNotFound) as exc:
             raise LaunchError(
                 "本机 HTTPS 校验失败。请检查证书与私钥配对、有效期、信任链"
                 f"以及 SAN 是否仅含 {hostname}。见后端 README。"
             ) from exc
-
-    def ready(self, port: int) -> bool:
-        try:
-            with (
-                httpx.Client(
-                    transport=LoopbackTransport(verify=self.client, trust_env=False),
-                    trust_env=False,
-                    timeout=2,
-                ) as client,
-                client.stream(
-                    "GET", local_origin(self.hostname, port) + "/api/v1/health/ready"
-                ) as response,
-            ):
-                return response.status_code == 204
-        except (OSError, httpx.HTTPError):
-            return False
 
 
 def bind(port: int, *, strict: bool = True) -> socket.socket:
@@ -168,7 +186,9 @@ def bind(port: int, *, strict: bool = True) -> socket.socket:
                 # listen() immediately prevents a second SO_REUSEADDR bind during startup.
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", candidate))
-            sock.listen(1)
+            # Winsock can retain the first backlog after the worker takes over.
+            # Allow parallel browser module requests from the first listen.
+            sock.listen()
             return sock
         except OSError as exc:
             sock.close()
@@ -231,13 +251,19 @@ async def serve(
     app: FastAPI,
     local: socket.socket,
     tunnel: socket.socket | None,
-    tls: LocalTLS,
+    site: LocalSite,
     on_ready: Callable[[], None],
     stopping: Callable[[], bool],
     *,
     renew: Callable[[], None] | None = None,
 ):
-    servers = [(listener(app, "local", tls.server), local)]
+    if not site.https and (tunnel is not None or renew is not None):
+        raise LaunchError("HTTP 模式只允许本机访问。")
+    if local.getsockname()[0] != "127.0.0.1" or (
+        tunnel is not None and tunnel.getsockname()[0] != "127.0.0.1"
+    ):
+        raise LaunchError("Curio 仅允许回环监听。")
+    servers = [(listener(app, "local", site.server), local)]
     if tunnel is not None:
         servers.append((listener(app, "public", None), tunnel))
 
@@ -259,7 +285,7 @@ async def serve(
                         if any(t.done() for t in tasks):
                             raise LaunchError("监听器启动失败。")
                         await asyncio.sleep(0.05)
-                    if not await asyncio.to_thread(tls.ready, local.getsockname()[1]):
+                    if not await asyncio.to_thread(site.ready, local.getsockname()[1]):
                         raise LaunchError("服务尚未就绪，请核对前端构建和实例状态。")
                 on_ready()
                 while not shutdown.is_set() and not stopping():

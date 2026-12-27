@@ -504,7 +504,7 @@ export class IdentityClient {
     return this.request<AccountResult>('/auth/setup', {
       method: 'POST',
       status: 201,
-      body: { email: email(input.email), setup_code: input.setup_code, ...passwordBody(input) },
+      body: { email: email(input.email), ...passwordBody(input) },
     });
   }
 

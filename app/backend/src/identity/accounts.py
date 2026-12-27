@@ -20,7 +20,6 @@ from .core import (
     RACE_WINDOW,
     REFRESH,
     Identity,
-    clear_device,
     device,
     idle,
 )
@@ -30,23 +29,11 @@ from .security import digest, new_password, normalize_email, token
 async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Response):
     email, key = normalize_email(body.email)
     password = new_password(key, body.password, body.password_confirm)
-    code = digest("setup", body.setup_code)
-
-    def check_setup(now):
-        require(
-            code
-            and auth.unclaimed
-            and now < auth.setup_until
-            and hmac.compare_digest(auth.setup_digest, code),
-            "SETUP_FAILED",
-            422,
-        )
-
-    check_setup(auth.clock())
+    require(auth.unclaimed, "SETUP_FAILED", 422)
     password_hash = await auth.passwords.hash(password)
     target = uid()
     async with auth.write(scope) as (db, now):
-        check_setup(now)
+        require(auth.unclaimed, "SETUP_FAILED", 422)
         db.execute(
             """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
                VALUES(?,?,?,?,'admin','provisioning',?,?)""",
@@ -66,8 +53,6 @@ async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Respon
             (target, json.dumps(enabled)),
         )
         audit(db, scope, now, "setup", target=target)
-    auth.setup_digest = b""
-    auth.setup_until = 0
     # Acceptance is durable. An interrupted build cannot issue another owner.
     if auth.provision and await auth.provision(target):
         response.status_code = 201
@@ -157,13 +142,13 @@ async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Lo
             )
             audit(db, scope, now, "login", actor=row["id"])
     auth.consume_anonymous(anon)
-    response.delete_cookie(ANON, path="/", secure=True, httponly=True, samesite="lax")
+    auth.cookies.delete(response, ANON)
     return auth.set_session(scope, response, session_id, access, refresh)
 
 
 async def rotate(auth: Identity, req: Request, response: Response):
     scope = req.scope
-    current = digest(REFRESH, req.cookies.get(REFRESH, ""))
+    current = digest(REFRESH, auth.cookies.read(req, REFRESH))
     sid = req.headers.get("x-session-id", "")
     require(current and sid, "SESSION_INVALID", 401)
     auth.csrf(scope, sid)
@@ -267,7 +252,7 @@ async def apply_password(
                 audit(db, scope, now, "reauth")
     if replacement:
         auth.on_revoke(Revocation("password", user_id=who.user_id, cancel_work=True))
-        clear_device(response)
+        auth.cookies.clear_device(response)
         return None
     return auth.view(scope, response)
 
@@ -348,7 +333,7 @@ def register(router: APIRouter, auth: Identity) -> None:
             audit(db, req.scope, now, "device.revoke", target=who.user_id)
         auth.on_revoke(Revocation("device", session_id=id))
         if id == who.session_id:
-            clear_device(response)
+            auth.cookies.clear_device(response)
 
     @router.post("/logout", status_code=204)
     async def logout(req: Request, response: Response, body: dto.Empty):
@@ -363,7 +348,7 @@ def register(router: APIRouter, auth: Identity) -> None:
             if not row and sid:
                 old = db.execute(
                     "SELECT rotated_at FROM spent_refresh WHERE digest=? AND session_id=?",
-                    (digest(REFRESH, req.cookies.get(REFRESH, "")), sid),
+                    (digest(REFRESH, auth.cookies.read(req, REFRESH)), sid),
                 ).fetchone()
                 if old and now < old["rotated_at"] + RACE_WINDOW:
                     raise Fault("REFRESH_RACE", 409)
@@ -385,7 +370,7 @@ def register(router: APIRouter, auth: Identity) -> None:
                 audit(db, req.scope, now, "logout", actor=row["user_id"])
         if row:
             auth.on_revoke(Revocation("logout", session_id=sid))
-            clear_device(response)
+            auth.cookies.clear_device(response)
 
     @router.post("/logout-all", status_code=204)
     async def logout_all(req: Request, response: Response, body: dto.Empty):
@@ -397,4 +382,4 @@ def register(router: APIRouter, auth: Identity) -> None:
             )
             audit(db, req.scope, now, "logout.all")
         auth.on_revoke(Revocation("logout-all", user_id=who.user_id, cancel_work=True))
-        clear_device(response)
+        auth.cookies.clear_device(response)

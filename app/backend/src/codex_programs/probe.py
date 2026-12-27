@@ -15,6 +15,9 @@ from harness_plugins import versions as observed_versions
 
 from .paths import ARCH, safe_file, search_dirs
 
+# Authenticode checks can take longer than the local CLI handshake on Windows.
+AUTHENTICODE_TIMEOUT = 30
+
 
 def native(path: Path, *markers: bytes):
     """Check the binary format and architecture before any possible WSL interop."""
@@ -88,6 +91,7 @@ async def run(
     payload: bytes = b"",
     initialize: bool = False,
     paired_cli: Path | None = None,
+    timeout: float = 6,
 ) -> bytes:
     env = {
         key: value
@@ -127,7 +131,7 @@ async def run(
         start_new_session=os.name == "posix",
     )
     try:
-        async with asyncio.timeout(6):
+        async with asyncio.timeout(timeout):
             assert proc.stdin and proc.stdout
             if payload:
                 proc.stdin.write(payload)

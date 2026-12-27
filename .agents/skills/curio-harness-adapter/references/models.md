@@ -9,7 +9,7 @@
 
 ## 项目级记忆
 
-[AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md) 首问确认随明确选择的提交完成。重复订阅先查 [equivalent_subscriptions](../../../../app/backend/src/workspaces/provider.py) 的身份、目标和模型能力，再查 [useModelChoices](../../../../app/frontend/src/composables/useModelChoices.ts)。只合并展示，切换来源必须提交真实选择 ID。不能用标签、页面次序或同名 Key 推导等价关系。
+[AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md) [首次选择页](../../../../app/frontend/src/components/views/FirstUsePage.vue)在程序与连接检测结束后一次列出候选。按实际任务判断进度，覆盖启动扫描登记、程序探测、连接队列及直接触发的本机检查。旧失败记录也可能带有 `automatic_setup`，不用于首选页判断完成。首次选择通过同一次设置提交保存组合与确认标记。重复订阅先查 [equivalent_subscriptions](../../../../app/backend/src/workspaces/provider.py) 的身份、目标和模型能力，再查 [useModelChoices](../../../../app/frontend/src/composables/useModelChoices.ts)。只合并展示，切换来源必须提交真实选择 ID。不能用标签、页面次序或同名 Key 推导等价关系。
 
 新建会话选错模型或强度时，按目标项目 ID 对照 [settings.ts](../../../../app/frontend/src/stores/settings.ts) 的 `sessionHarness`、`newSessionCombo` 和 [create_tree](../../../../app/backend/src/catalog.py)。项目列表的 `question_choices` 来自[个人库](../../../../app/backend/src/project_choices.py)，先看项目再看账号。核对 [admit 与 commit_child](../../../../app/backend/src/commands.py) 的受理时间、是否真正创建子分支及目录变化通知。禁止从显示名、未发草稿或历史 `@native` 推断连接。验收见[项目级问答组合](../../../../docs/docs-for-agents/开发日志/2026-12-25-08-项目级问答组合.md)。
 
@@ -29,6 +29,8 @@ AC-26 先按选择 ID 补取原项。原项缺失或实际提交被拒且连接�
 目录顺序未必体现强度，例如 `none` 可能排在 `high` 后面。新增选择入口复用 [sortEfforts](../../../../app/frontend/src/lib/effortOrder.ts)，仅用小写原值匹配[展示顺序](../../../../docs/产品设计/Harness兼容性与运行限制PRD.md#思考强度展示顺序)，保留原标签和提交值。未知档位置后，同级按原序。核对[滑块与长列表](../../../../app/frontend/tests/components/composerOptions.test.ts)和[手动编辑](../../../../app/frontend/tests/components/harnessModels.test.ts)时，区分排序结果、目录原序与默认项。
 
 ## 增量与弱网
+
+重启后模型可见，首问却返回 `CONNECTION_BUSY` 时，先区分手动操作和服务启动检查。前者保留互斥，后者按[首问并发规则](../../../../docs/系统设计/专题设计/Harness兼容性与运行限制.md#启动增量更新)检查同一连接的后台续签是否已完成。不要让问答占用续签所需的执行槽，也不要通过自动重发验证。
 
 后台目录超时不触发提示或发送前复检。先查 [Provider.catalog_usable](../../../../app/backend/src/workspaces/provider.py) 的快照范围、失效标记和临时错误，再看实际提交结果。沿用目录时仍按当前授权执行，禁止重投问题。用户主动[检查连接](../../../../app/frontend/src/stores/settings.ts)时，对仍可解析的失败项调用 `prepareModel`，按[单个选择 ID](../../../../docs/系统设计/接口设计.md#按需读取模型目录)加入或重启目录检查。普通能力读取和 `recover` 只用于同步与查候选。遇到浏览器先于检查结束报错，核对 [queryModels](../../../../app/frontend/src/api/http.ts) 的 `prepare` 请求是否沿用连接检查时限。复检失败按原连接的错误码判断，不能由同一 Harness 的其他连接推断登录失效。
 

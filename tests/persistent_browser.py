@@ -41,7 +41,6 @@ def application(tmp, port, offset, ready, stop):
         backend.tls = LocalTLS.load()
         backend.clock.offset = offset
         async with backend.mount(port, strict=True):
-            assert not backend.codes
             ready.set()
             await asyncio.to_thread(stop.wait)
 

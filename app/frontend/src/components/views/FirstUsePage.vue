@@ -1,0 +1,358 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { ArrowRight, Check, Settings2 } from 'lucide-vue-next';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import Button from '@/components/ui/Button.vue';
+import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import { CHATS } from '@/engine/catalog';
+import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
+import { useAuthStore } from '@/stores/auth';
+import { useSettingsStore } from '@/stores/settings';
+import type { AccountHarnessV2 } from '@/types/api';
+
+const props = defineProps<{ settingsOpen: boolean }>();
+defineEmits<{ configure: [harness: string] }>();
+const auth = useAuthStore();
+const settings = useSettingsStore();
+const admin = computed(
+  () => auth.view?.state === 'authenticated' && auth.view.user.role === 'admin',
+);
+const priority = ['codex', 'opencode', 'antigravity', 'dsh'];
+function rank(id: string) {
+  const index = priority.indexOf(id);
+  return index < 0 ? priority.length : index;
+}
+const ordered = computed(() =>
+  [...settings.registered.values()].sort((a, b) => rank(a.harness_id) - rank(b.harness_id)),
+);
+const available = computed(() => new Set(settings.askableFor(false)));
+const choices = computed(() => ordered.value.filter((h) => available.value.has(h.harness_id)));
+const detected = computed(() =>
+  ordered.value.filter(
+    (h) => available.value.has(h.harness_id) || (admin.value && h.global_enabled),
+  ),
+);
+const pending = ref<string[] | null>(null);
+const scanRows = computed(() =>
+  ordered.value.filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1),
+);
+const report = ref<AccountHarnessV2[]>([]);
+const loading = ref(true);
+const retry = ref(0);
+const error = ref('');
+const saving = ref(false);
+const harnessId = ref('');
+const model = ref<string | null>(null);
+const effort = ref<string | null>(null);
+const models = computed(() => settings.modelsFor(harnessId.value, 'ask', false));
+const selected = computed(() => models.value.find((m) => m.id === model.value));
+const valid = computed(
+  () =>
+    selected.value &&
+    available.value.has(harnessId.value) &&
+    (effort.value === null || selected.value.efforts.some((level) => level.value === effort.value)),
+);
+const disabled = computed(() => saving.value || auth.masked || loading.value);
+
+function connectionNames(h: AccountHarnessV2) {
+  const labels = report.value.find((entry) => entry.harness_id === h.harness_id)?.connection_labels;
+  if (labels?.length) return labels.join('、');
+  const names = h.models.map((m) => m.connection_label).filter(Boolean);
+  return [...new Set(names)].join('、') || (h.available ? '默认连接' : '暂无可用连接');
+}
+
+function chooseHarness(id: string) {
+  if (!available.value.has(id) || id === harnessId.value) return;
+  harnessId.value = id;
+  error.value = '';
+  const previous = settings.newSessionCombo(id, CHATS);
+  const remembered = models.value.find((m) => m.id === previous.model);
+  const listed = models.value.filter((m) => m.catalog_status !== 'unconfirmed');
+  const defaultId = settings.harness(id)?.default_model;
+  const preferred =
+    remembered ??
+    listed.find((m) => m.id === defaultId) ??
+    (new Set(listed.map((m) => m.connection_id)).size === 1 ? listed[0] : undefined);
+  model.value = preferred?.id ?? null;
+  effort.value =
+    remembered &&
+    (previous.effort === null || remembered.efforts.some((e) => e.value === previous.effort))
+      ? previous.effort
+      : (preferred?.default_effort ?? null);
+}
+
+function chooseModel(id: string) {
+  if (model.value === id) return;
+  model.value = id;
+  effort.value = selected.value?.default_effort ?? null;
+  error.value = '';
+}
+
+// Only the initial setup screen waits for the complete batch. A status read
+// observes existing work without resubmitting probes or sending a question.
+watch(
+  [() => props.settingsOpen, () => auth.masked, retry],
+  ([open, masked], _, cleanup) => {
+    if (open || masked) return;
+    loading.value = true;
+    pending.value = null;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    cleanup(() => {
+      live = false;
+      clearTimeout(timer);
+    });
+    async function collect() {
+      try {
+        const snapshot = await settings.refreshCapabilities(true);
+        if (!live) return;
+        pending.value = snapshot.harnesses
+          .filter(
+            (h) =>
+              h.discovery_pending ||
+              (!admin.value && (h.catalog_state === 'loading' || h.catalog_state === 'refreshing')),
+          )
+          .map((h) => h.harness_id);
+        if (pending.value.length) {
+          loading.value = true;
+          timer = setTimeout(collect, 1500);
+          return;
+        }
+        const first = choices.value[0]?.harness_id;
+        if (first && !available.value.has(harnessId.value)) {
+          await settings.resolveModels(first, settings.newSessionCombo(first, CHATS).model);
+          if (!live) return;
+          chooseHarness(first);
+        }
+        report.value = snapshot.harnesses;
+        loading.value = false;
+      } catch {
+        if (live) error.value = '暂时无法读取检测结果。';
+      }
+    }
+    error.value = '';
+    void collect();
+  },
+  { immediate: true },
+);
+
+watch(choices, (entries) => {
+  if (loading.value || saving.value || available.value.has(harnessId.value)) return;
+  harnessId.value = '';
+  model.value = effort.value = null;
+  if (entries.length) chooseHarness(entries[0].harness_id);
+});
+
+async function confirm() {
+  if (disabled.value || !valid.value || !model.value) return;
+  saving.value = true;
+  error.value = '';
+  try {
+    await settings.confirmChoice(harnessId.value, model.value, effort.value);
+  } catch (cause) {
+    // A lost write response can still mean the choice was committed.
+    await settings.refreshSettings().catch(() => {});
+    if (settings.needsFirstUseConfirmation) {
+      error.value = cause instanceof Error ? cause.message : '未能保存选择，请重试。';
+    }
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <main
+    class="flex h-dvh overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 text-[var(--text-primary)]"
+  >
+    <div class="@container m-auto w-full max-w-[40rem]">
+      <header class="mb-6 text-center">
+        <img src="/favicon.svg" alt="" class="mx-auto mb-4 size-11" />
+        <h1 class="text-2xl font-medium tracking-tight">欢迎使用 Curio</h1>
+      </header>
+      <section
+        class="rounded-3xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-sm sm:p-7"
+        aria-label="首次选择"
+      >
+        <div v-if="loading && !error">
+          <h2 class="text-base font-medium">正在检测 Harness 和连接</h2>
+          <p role="status" class="mt-1 text-sm text-[var(--text-secondary)]">
+            {{
+              pending?.length
+                ? '正在检测 ' + pending.map(harnessLabel).join('、')
+                : '全部检测完成后将统一显示结果'
+            }}
+          </p>
+          <ul class="mt-5 grid gap-3 sm:grid-cols-2" aria-label="各 Harness 检测进度">
+            <li
+              v-for="(h, index) in scanRows"
+              :key="h.harness_id"
+              class="min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <HarnessIcon :harness="h.icon_key" :size="19" class="shrink-0" />
+                <span class="min-w-0 truncate text-sm font-medium" :title="h.display_name">
+                  {{ h.display_name }}
+                </span>
+              </div>
+              <div class="scan-track mt-2.5" aria-hidden="true">
+                <div class="scan-fill" :style="{ '--scan-duration': 12 + index * 3 + 's' }" />
+              </div>
+              <p class="mt-1.5 text-xs text-[var(--text-secondary)]">
+                {{ !pending ? '准备检测' : pending.includes(h.harness_id) ? '检测中' : '等待汇总' }}
+              </p>
+            </li>
+          </ul>
+        </div>
+        <template v-else-if="!loading">
+          <h2 class="text-sm font-medium">
+            {{ detected.length ? '检测到的 Harness 和连接' : '还没有检测到可用的 Harness' }}
+          </h2>
+          <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+            <li v-for="h in detected" :key="h.harness_id" class="flex min-w-0 flex-col gap-1">
+              <button
+                type="button"
+                :disabled="disabled || !available.has(h.harness_id)"
+                :aria-pressed="h.harness_id === harnessId"
+                :aria-label="'选择 ' + h.display_name"
+                class="flex min-h-16 w-full min-w-0 flex-1 items-start gap-2.5 rounded-xl border border-[var(--border-default)] px-3 py-2.5 text-left transition-colors enabled:cursor-pointer enabled:hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
+                :class="
+                  h.harness_id === harnessId &&
+                  'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
+                "
+                @click="chooseHarness(h.harness_id)"
+              >
+                <HarnessIcon
+                  :harness="harnessIconKey(h.harness_id)"
+                  :size="21"
+                  class="mt-0.5 shrink-0"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium">{{ h.display_name }}</span>
+                  <span
+                    class="mt-0.5 block text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+                  >
+                    {{ connectionNames(h) }}
+                  </span>
+                </span>
+                <Check
+                  v-if="h.harness_id === harnessId"
+                  :size="17"
+                  class="shrink-0 text-[var(--accent-primary)]"
+                  aria-hidden="true"
+                />
+              </button>
+              <Button
+                v-if="admin && !available.has(h.harness_id)"
+                size="sm"
+                variant="ghost"
+                class="self-start"
+                @click="$emit('configure', h.harness_id)"
+                >配置连接</Button
+              >
+            </li>
+          </ul>
+          <template v-if="choices.length">
+            <div
+              class="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border-default)] pt-5 @min-[32rem]:grid-cols-[1fr_1.35fr_1fr]"
+            >
+              <label class="col-span-full min-w-0 @min-[32rem]:col-span-1">
+                <span class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+                  >Harness</span
+                >
+                <select
+                  class="curio-select h-11 w-full min-w-0 pl-3 text-sm"
+                  :value="harnessId"
+                  :disabled="disabled"
+                  @change="chooseHarness(($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="h in choices" :key="h.harness_id" :value="h.harness_id">
+                    {{ h.display_name }}
+                  </option>
+                </select>
+              </label>
+              <ModelEffortPicker
+                :key="harnessId"
+                :harness-id="harnessId"
+                :model="model"
+                :effort="effort"
+                :disabled="disabled"
+                embedded
+                form-fields
+                menu-side="top"
+                @update:model="chooseModel"
+                @update:effort="effort = $event"
+              />
+            </div>
+            <p
+              v-if="selected?.connection_label"
+              class="mt-3 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+            >
+              使用连接 · {{ selected.connection_label }}
+            </p>
+            <Button
+              class="mt-6 h-11 w-full rounded-xl"
+              :disabled="disabled || !valid"
+              @click="confirm"
+            >
+              {{ saving ? '正在保存…' : '确认选择，开始聊天' }} <ArrowRight :size="16" />
+            </Button>
+          </template>
+          <div v-else-if="admin" class="mt-4 flex flex-wrap gap-2">
+            <Button
+              v-for="h in ordered.filter((entry) => !entry.global_enabled)"
+              :key="h.harness_id"
+              variant="outline"
+              @click="$emit('configure', h.harness_id)"
+            >
+              <Settings2 :size="15" /> 配置 {{ h.display_name }}
+            </Button>
+          </div>
+          <div v-else class="mt-3 flex items-center justify-between gap-2 text-sm">
+            请联系分享者开放可用模型。
+            <Button variant="outline" @click="auth.logout()">退出登录</Button>
+          </div>
+        </template>
+        <div v-if="error" role="alert" class="mt-3 flex items-center gap-2 text-sm">
+          <span class="flex-1">{{ error }}</span>
+          <Button size="sm" variant="outline" @click="retry++">重新读取</Button>
+        </div>
+      </section>
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.scan-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border-default);
+}
+
+.scan-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-primary);
+  transform: scaleX(0.35);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scan-fill {
+    animation: scan-progress var(--scan-duration) ease-out both;
+  }
+}
+
+@keyframes scan-progress {
+  0% {
+    transform: scaleX(0.08);
+  }
+  38% {
+    transform: scaleX(0.63);
+  }
+  100% {
+    transform: scaleX(0.9);
+  }
+}
+</style>

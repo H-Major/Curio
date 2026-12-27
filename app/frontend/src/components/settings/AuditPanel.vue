@@ -48,8 +48,8 @@ const labels: Record<string, string> = {
   'endpoint.revoke': '取消允许自定义服务地址',
   'sandbox.auto': '开启沙箱',
   'sandbox.off': '关闭沙箱',
-  'harness.enable': '全局启用 Harness',
-  'harness.disable': '全局停用 Harness',
+  'harness.enable': '启用 Harness',
+  'harness.disable': '停用 Harness',
 };
 </script>
 <template>

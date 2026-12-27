@@ -24,19 +24,19 @@ def private_key(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "offline" / "vault.key"))
 
 
-def start(client, code, password):
+def start(client, password):
     return call(
         client,
         bootstrap(client),
         "POST",
         "/auth/setup",
-        cred(ADMIN, password, setup_code=code),
+        cred(ADMIN, password),
     )
 
 
-def first(client, codes):
+def first(client):
     password = token()
-    admin = initialize(client, codes[0], password)
+    admin = initialize(client, password)
     return admin, password
 
 
@@ -81,11 +81,10 @@ def portal(client, fn, *args) -> Any:
 
 
 def test_registry_per_subject_single_open_pins_lru_and_rechecks_session(tmp_path):
-    codes = []
     cfg = Settings(data=tmp_path / "state", provider="fake", workspace_capacity=1)
-    app = application(tmp_path, settings=cfg, display_setup=codes.append)
+    app = application(tmp_path, settings=cfg)
     with browser(app) as c:
-        admin, _ = first(c, codes)
+        admin, _ = first(c)
         guest, other = demo(app, c, admin)
         registry = app.state.workspaces.registry
         a = actor(app, admin)
@@ -142,11 +141,10 @@ def test_registry_per_subject_single_open_pins_lru_and_rechecks_session(tmp_path
 def test_cold_recovery_rejects_one_bad_workspace_without_affecting_the_rest(
     tmp_path, bad
 ):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     root = tmp_path / "state"
     with browser(app) as c:
-        admin, password = first(c, codes)
+        admin, password = first(c)
         _, user = demo(app, c, admin)
     owner = user["user"]["id"]
     home = paths.home(root, owner)
@@ -167,7 +165,7 @@ def test_cold_recovery_rejects_one_bad_workspace_without_affecting_the_rest(
         (home / "connections").write_bytes(marker)
     if bad == "missing":
         (home / SOURCE).unlink()
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     with browser(app) as c:
         me = login(c, ADMIN, password)
         _, active = demo(app, c, me)
@@ -181,25 +179,23 @@ def test_cold_recovery_rejects_one_bad_workspace_without_affecting_the_rest(
                 assert handle.owner == admin["user"]["id"]
 
         portal(c, check)
-        assert keep.read_bytes() == marker and len(codes) == 1
+        assert keep.read_bytes() == marker
         if bad == "missing":
             assert not (home / SOURCE).exists()
 
 
 def test_setup_on_insufficient_free_space_is_accepted_once_and_resumes(tmp_path):
-    codes = []
     cfg = Settings(data=tmp_path / "state", disk_reserve_bytes=10**18)
-    app = application(tmp_path, settings=cfg, display_setup=codes.append)
+    app = application(tmp_path, settings=cfg)
     password = token()
     with browser(app) as client:
-        assert ok(start(client, codes[0], password), 202)["state"] == "provisioning"
+        assert ok(start(client, password), 202)["state"] == "provisioning"
         job = app.state.identity.db.execute("select * from maintenance_jobs").fetchone()
         assert job["error_code"] == "STORAGE_LIMIT"
         assert not (cfg.data / "users").exists()
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     with browser(app) as client:
         assert login(client, ADMIN, password)["user"]["id"] == job["user_id"]
-        assert len(codes) == 1
 
 
 @pytest.mark.parametrize("stage", ["snapshot", "stage", "verified", "installed"])
@@ -220,8 +216,7 @@ from identity.security import token
 from test_account_workspaces import start
 from account_client import application
 directory=Path(sys.argv[1])
-codes=[]
-app=application(directory,display_setup=codes.append)
+app=application(directory)
 work=app.state.workspaces
 advance=work._advance
 async def interrupt(row,*args):
@@ -230,7 +225,7 @@ async def interrupt(row,*args):
     await advance(row,*args)
 work._advance=interrupt
 with browser(app) as c:
-    start(c,codes[0],token())
+    start(c,token())
     if work.tasks:
         async def finish():
             import asyncio
@@ -273,29 +268,26 @@ def test_status_never_initializes_or_prints_account_material(tmp_path, capsys):
     with pytest.raises(Fault):
         status(root)
     assert not root.exists()
-    codes = []
     app = application(
         tmp_path,
         settings=Settings(data=root, disk_reserve_bytes=10**18),
-        display_setup=codes.append,
     )
     with browser(app) as c:
-        ok(start(c, codes[0], token()), 202)
+        ok(start(c, token()), 202)
         with pytest.raises(StorageError):
             status(root)
     status(root)
     message = capsys.readouterr().out
     assert "snapshot" in message and "STORAGE_LIMIT" in message
-    assert not any(value in message for value in (str(root), codes[0], ADMIN))
+    assert not any(value in message for value in (str(root), ADMIN))
 
 
 def test_restart_completes_install_from_smaller_registry(tmp_path, monkeypatch):
     from personal_credentials import setup
 
     root = tmp_path / "state"
-    codes = []
     password = token()
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
     work = app.state.workspaces
     advance = work._advance
 
@@ -308,7 +300,7 @@ def test_restart_completes_install_from_smaller_registry(tmp_path, monkeypatch):
         patch.setattr(work, "_advance", interrupt)
         patch.setattr(setup, "HARNESSES", ("codex",))
         with browser(app) as client:
-            assert ok(start(client, codes[0], password), 202) == {
+            assert ok(start(client, password), 202) == {
                 "state": "provisioning"
             }
             owner = app.state.identity.db.execute("SELECT id FROM users").fetchone()[0]
@@ -328,11 +320,10 @@ def test_pending_demo_retries_same_id_without_personal_connections(
     tmp_path, monkeypatch
 ):
     clock = Clock()
-    codes = []
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     root = tmp_path / "state"
     with browser(app) as c:
-        admin, _ = first(c, codes)
+        admin, _ = first(c)
         auth = app.state.identity
         with auth.store.transaction() as db:
             db.execute("UPDATE harness_policy SET enabled=1 WHERE harness_id='codex'")

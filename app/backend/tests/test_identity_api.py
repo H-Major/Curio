@@ -72,42 +72,36 @@ class Account:
 
 @pytest.fixture
 def admin(tmp_path):
-    codes = []
     clock = Clock()
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         password = secrets.token_urlsafe()
-        yield Account(app, clock, c, initialize(c, codes[0], password), password)
+        yield Account(app, clock, c, initialize(c, password), password)
 
 
-def test_setup_expiry_reissue_and_single_claim(tmp_path, caplog):
-    codes = []
+def test_local_setup_and_single_claim(tmp_path, caplog):
     clock = Clock()
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         view = bootstrap(c)
         assert view["setup_required"] and not view["user_access_enabled"]
         assert set(c.cookies) == {ANON}
         password = secrets.token_urlsafe()
 
-        def attempt(code, **fields):
+        def attempt(**fields):
             return call(
                 c,
                 bootstrap(c),
                 "POST",
                 "/auth/setup",
-                cred(ADMIN, password, setup_code=code, **fields),
+                cred(ADMIN, password, **fields),
             )
 
         clock.value += 600
-        denied(attempt(codes[0]), 422, "SETUP_FAILED")
-        app.state.identity.issue_setup(codes.append)
-        app.state.identity.issue_setup(codes.append)
-        denied(attempt(codes[1]), 422, "SETUP_FAILED")
-        denied(attempt(codes[2], role="admin"), 422, "VALIDATION_ERROR")
-        ok(attempt(codes[2]), 201)
+        denied(attempt(role="admin"), 422, "VALIDATION_ERROR")
+        ok(attempt(), 201)
         assert not bootstrap(c)["setup_required"]
-        denied(attempt(codes[2]), 422, "SETUP_FAILED")
+        denied(attempt(), 422, "SETUP_FAILED")
         view = login(c, ADMIN, password)
         assert view["user"]["role"] == "admin"
         for verb, path in (
@@ -130,19 +124,17 @@ def test_setup_expiry_reissue_and_single_claim(tmp_path, caplog):
             )
         before = dict(c.cookies)
     assert all(
-        value not in caplog.text for value in [password, *codes, *before.values()]
+        value not in caplog.text for value in [password, *before.values()]
     )
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         c.cookies.update(before)
         assert bootstrap(c) == view
-        assert len(codes) == 3
         assert len(ok(call(c, view, "GET", "/auth/sessions"))["items"]) == 1
 
 
 def test_pending_provisioning_does_not_release_another_claim(tmp_path):
-    codes = []
-    app = application(tmp_path, display_setup=codes.append)
+    app = application(tmp_path)
 
     async def defer(identifier):
         return False
@@ -151,7 +143,7 @@ def test_pending_provisioning_does_not_release_another_claim(tmp_path):
     password = secrets.token_urlsafe()
     with browser(app) as c:
         anon = bootstrap(c)
-        body = cred(ADMIN, password, setup_code=codes[0])
+        body = cred(ADMIN, password)
         accepted = call(c, anon, "POST", "/auth/setup", body)
         assert ok(accepted, 202) == {"state": "provisioning"}
         denied(call(c, anon, "POST", "/auth/setup", body), 422, "SETUP_FAILED")
@@ -379,6 +371,57 @@ def test_audit_scoped_cursor_and_payload_redaction(admin):
         *admin.client.cookies.values(),
     ):
         assert secret not in json.dumps(admin.get(path))
+
+
+def test_switch_protocol_preserves_instance_but_keeps_http_local(tmp_path):
+    password = secrets.token_urlsafe()
+    network = "/admin/network"
+    domains = "/settings/public-domains"
+    enabled = {"public_access_enabled": True}
+    with browser(application(tmp_path)) as client:
+        owner = initialize(client, password)
+        library = ok(call(client, owner, "GET", "/projects"))["library_id"]
+        names = {"previous": [], "domains": ["chat.example.org"]}
+        ok(call(client, owner, "PUT", domains, names))
+        revision = ok(call(client, owner, "GET", network))["revision"]
+        ok(call(client, owner, "PATCH", network, enabled, version=revision))
+        secure = client.cookies
+
+    # The fixture supplies a tunnel even here, and the instance has it enabled.
+    app = application(tmp_path, https=False)
+    with browser(app, base="http://localhost:8000") as client:
+        denied(browser(app, "public").get("/"), 403, "PERMISSION_DENIED")
+        assert client.get(LOCAL + "/").status_code == 403
+        assert client.get("/", headers={"origin": LOCAL}).status_code == 403
+        assert client.get("/", headers={"host": "192.168.1.5:8000"}).status_code == 403
+        csp = client.get("/").headers["content-security-policy"]
+        assert "ws://localhost:8000" in csp and "wss://" not in csp
+        view = login(client, ADMIN, password)
+        assert view["user"] == owner["user"]
+        assert ok(call(client, view, "GET", "/projects"))["library_id"] == library
+        current = ok(call(client, view, "GET", network))
+        assert not current["public_access_enabled"]
+        denied(
+            call(client, view, "PATCH", network, enabled, version=current["revision"]),
+            409,
+            "STATE_CONFLICT",
+        )
+        refreshed = call(client, view, "POST", "/auth/refresh")
+        assert ok(refreshed)["session"]["id"] == view["session"]["id"]
+        assert len(client.cookies) == 2 and not set(client.cookies) & set(secure)
+        for cookie in refreshed.headers.get_list("set-cookie"):
+            assert "Secure" not in cookie and "Domain" not in cookie
+            assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+        plain = client.cookies
+
+    app = application(tmp_path)
+    with browser(app) as client:
+        client.cookies.update(plain)
+        assert bootstrap(client)["state"] == "anonymous"
+        client.cookies.update(secure)
+        assert bootstrap(client)["session"]["id"] == owner["session"]["id"]
+        assert ok(call(client, owner, "GET", network))["public_access_enabled"]
+        assert bootstrap(browser(app, "public"))["state"] == "anonymous"
 
 
 def test_network_exact_site_membership_and_local_admin(admin):

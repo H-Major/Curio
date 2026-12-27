@@ -18,7 +18,7 @@ from db import ROOT, Fault, Settings
 from entry import Boundary, failure
 from frontend import FrontendProvider, ProductionFrontend
 from identity import accounts, admin, demo, policy
-from identity.core import Identity, console_setup
+from identity.core import Identity
 from route_access import SYSTEM, validate
 from workspaces.gateway import Gateway
 from workspaces.service import Workspaces
@@ -31,7 +31,6 @@ def build(
     frontend: FrontendProvider | None = None,
     tunnel_configured: bool = False,
     clock: Callable[[], float] = time.time,
-    display_setup: Callable[[str], None] = console_setup,
 ) -> FastAPI:
     cfg = settings or Settings()
     if frontend is not None and dist is not None:
@@ -67,8 +66,6 @@ def build(
             await gateway.programs.start()
             gateway.driver.start()
             registered = await workspaces.start()
-            if auth.unclaimed:
-                auth.issue_setup(display_setup)
             maintenance = asyncio.create_task(auth.maintain())
             app.state.ready = True
             gateway.connections.refresh.start(registered, workspaces.registry)
@@ -104,7 +101,9 @@ def build(
     app.state.workspaces = workspaces
     app.state.gateway = gateway
     app.state.public_allowed = auth.public_allowed
-    app.add_middleware(Boundary, port=cfg.port, tunnel_configured=tunnel_configured)
+    app.add_middleware(
+        Boundary, port=cfg.port, https=cfg.https, tunnel_configured=auth.tunnel
+    )
 
     @app.exception_handler(Fault)
     async def rejected(req: Request, exc: Fault) -> JSONResponse:

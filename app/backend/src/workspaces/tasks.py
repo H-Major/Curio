@@ -385,16 +385,6 @@ class TaskAuthority:
             )
             if permit and purpose != "answer":
                 require(frozen in permit.auxiliary, "MODEL_UNAVAILABLE", 503)
-            if frozen.connection_id:
-                # A manual check may already be redeeming a one-use refresh
-                # token. Reject before the request and its draft are committed.
-                service = jobs.providers[h].gateway.connections
-                key = (
-                    jobs.demo.vault.owner_id if grant.role == "demo" else grant.user_id,
-                    h,
-                    frozen.connection_id,
-                )
-                require(not service.occupied(key, admission=True), "CONNECTION_BUSY")
             return frozen
 
         targets = [
@@ -582,7 +572,20 @@ class Ticket:
         self.revoked = False
         self.closed = False
         self.reserved = set()
+        self.renewals: dict[tuple[str, str], asyncio.Future[None]] = {}
         try:
+            for target in targets:
+                if not target.connection_id:
+                    continue
+                h = target.harness_id
+                owner = (
+                    jobs.demo.vault.owner_id if grant.role == "demo" else grant.user_id
+                )
+                pending = jobs.providers[h].gateway.connections.admission(
+                    (owner, h, target.connection_id)
+                )
+                if pending is not None:
+                    self.renewals[h, target.model] = pending
             for h in dict.fromkeys(t.harness_id for t in targets):
                 authority.pool(h).reserve(grant.user_id)
                 self.reserved.add(h)
@@ -714,6 +717,20 @@ class Ticket:
     @asynccontextmanager
     async def slot(self, h):
         require(h in self.reserved, "PERMISSION_DENIED", 403)
+        # A startup check may be exchanging a single-use OAuth grant. Never
+        # hold its execution slot while waiting or cancel the shared refresh.
+        for target in self.targets:
+            model = target.model
+            if target.harness_id == h and (pending := self.renewals.get((h, model))):
+                await asyncio.shield(pending)
+                self.check()
+                provider = self.jobs.providers[h]
+                require(
+                    provider.catalog_usable(provider.bind(model)),
+                    "CATALOG_UNAVAILABLE",
+                    409,
+                )
+                del self.renewals[h, model]
         async with self.authority.pool(h).slot(self.grant.user_id):
             self.check()
             yield

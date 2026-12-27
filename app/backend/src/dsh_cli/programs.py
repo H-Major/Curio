@@ -11,8 +11,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from codex_programs.paths import fingerprint, local_path, safe_file, search_dirs
-from codex_programs.probe import native, node_runtime, run
+from codex_programs.paths import (
+    fingerprint,
+    local_path,
+    safe_file,
+    search_dirs,
+    windows_npm_dirs,
+)
+from codex_programs.probe import AUTHENTICODE_TIMEOUT, native, node_runtime, run
 from db import Fault, require
 from harness_plugins import versions as observed_versions
 from harness_versions import storage
@@ -55,8 +61,7 @@ def entries():
         Path("/opt/homebrew/bin"),
     ]
     dirs += sorted((home / ".nvm/versions/node").glob("*/bin"), reverse=True)
-    if os.name == "nt" and os.getenv("APPDATA"):
-        dirs.append(Path(os.environ["APPDATA"]) / "npm")
+    dirs.extend(windows_npm_dirs())
     for d in dict.fromkeys(dirs):
         yield d / BIN
         yield d.parent / "lib" / PACKAGE / "lib/bin.js"
@@ -248,6 +253,7 @@ async def desktop_signature(path, binary):
                 "$s=Get-AuthenticodeSignature -LiteralPath $p;"
                 "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.') {exit 1}",
                 cwd=Path(tmp),
+                timeout=AUTHENTICODE_TIMEOUT,
                 payload=base64.b64encode(str(binary).encode()) + b"\n",
             )
     elif sys.platform == "darwin":

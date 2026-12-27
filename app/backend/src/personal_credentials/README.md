@@ -53,7 +53,7 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 - 旧 OpenCode 的 `key`、`api` 对象均原样加密。自定义连接保留原模型列表并等待管理员批准目标及本人重新绑定。Console 仅接受同时可确定账号和组织的官方设备授权。读取顶层 `accountId/orgID` 或 `metadata.accountID/metadata.orgID`，两处同时存在时必须相同。身份摘要为 `sha256(encode([账号,组织]))`，编码见 [safe.py](safe.py)。身份不确定时密文仍保留，禁止调用和重新启用，提示本人重新登录。不从可用组织列表挑选替代项。
 - [运行期续签](../personal_connections/rotation.py)占用当前任务名额，最长等待外部操作 25 秒。主动复检和续签不能同时兑换同一授权。拒绝迟到的凭据及身份变化，密文或审计写入失败时保留本地原件。提供方可能已撤销旧令牌，此时需要本人重新登录。
 
-Windows 的[管理员原生引用](../personal_connections/windows_codex.py)仅对默认 Codex 配置和登录文件检查标准沙箱组的继承只读权限。[实例文件校验](../identity/storage.py)仍拒绝一切额外授权。仅有系统钥匙串登录的 agy 通过个人 Google 登录事务独立授权。
+Windows 的[管理员原生引用](../personal_connections/windows_codex.py)仅对默认 Codex 配置和登录文件检查标准沙箱组的继承只读权限。[实例文件校验](../identity/storage.py)仍拒绝一切额外授权。Codex 原生发现允许经过相同文件检查的空 `config.toml` 表示默认配置，登录文件和凭据库仍须非空。本机续订由原 CLI 完成，Curio 下次使用时重新核对同一账号的授权。仅有系统钥匙串登录的 agy 通过个人 Google 登录事务独立授权。
 
 ## 管理员使用本机连接
 

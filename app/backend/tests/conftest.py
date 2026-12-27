@@ -10,6 +10,9 @@ from codex_programs.paths import fingerprint
 @pytest.fixture(autouse=True)
 def explicit_fake_mode(monkeypatch):
     monkeypatch.setenv("CURIO_PROVIDER", "fake")
+    # In-memory clients address localhost:8000. Real listener tests set their
+    # own port explicitly, independently of any launcher in the parent shell.
+    monkeypatch.delenv("CURIO_PORT", raising=False)
     # Offline tests must not depend on the current Windows user's proxy.
     monkeypatch.setattr("isolation.proxy._system_proxy", lambda *_: None)
 
@@ -36,6 +39,7 @@ def legacy_program_evidence(monkeypatch):
     """Exercise historical signed fixtures without granting native execution."""
     from account_programs import qualification
 
+    monkeypatch.setenv("CURIO_REQUIRE_HARNESS_ACCEPTANCE", "on")
     monkeypatch.setattr(qualification, "SANDBOX_ABI", 1)
 
 

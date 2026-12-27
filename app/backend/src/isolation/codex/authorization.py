@@ -46,6 +46,12 @@ def credential_path():
     return target().paths.private(".codex/auth.json")
 
 
+def managed_mode(program):
+    # ACP 2.14.1 modes are permission presets. Its default "agent" overrides
+    # both the configured read-only sandbox and the client approval route.
+    return "read-only" if program.acp_version == "2.14.1" else None
+
+
 def plan_for(ctx, *, acp=False, search=False):
     ctx.authorize()
     plan = image(ctx.program, adapter=acp)
@@ -70,8 +76,8 @@ def plan_for(ctx, *, acp=False, search=False):
     ).encode()
     if acp:
         cfg["features"] = dict.fromkeys(disabled, False)
-        # The filesystem and executable capabilities are constrained separately.
-        # Let ACP select its native agent and bind that selection at session/new.
+        if mode := managed_mode(ctx.program):
+            plan.env["INITIAL_AGENT_MODE"] = mode
         plan.env["CODEX_CONFIG"] = encode(cfg).decode()
     else:
         plan.outputs = (credential_path(),)

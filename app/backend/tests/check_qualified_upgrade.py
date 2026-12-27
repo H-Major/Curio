@@ -260,10 +260,9 @@ def switch(client, view, h, status, action, password):
 
 
 def exercise(root, h, pair):
-    codes = []
     password = secrets.token_urlsafe(32)
-    with browser(application(root, display_setup=codes.append)) as client:
-        owner = initialize(client, codes.pop(), password)["user"]["id"]
+    with browser(application(root)) as client:
+        owner = initialize(client, password)["user"]["id"]
     intact = seed(root, owner, h)
     original = previous = updated = None
     for step in ("install", "update", "rollback", "uninstall", "restart"):

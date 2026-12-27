@@ -13,6 +13,7 @@ import httpx
 import pytest
 from leased_client import accounts
 from personal_driver import enable_driver
+from test_isolation_platform import recorded as recorded  # noqa: PLC0414 - shared fixture
 from test_realtime import Pipe
 
 from account_programs import Program, approved, qualification
@@ -30,6 +31,7 @@ from workspaces.provider import Binding, selection
 from workspaces.tasks import Target
 
 
+@pytest.mark.usefixtures("recorded")
 async def test_opencode_native_levels_matching_fallback_keep_provider_settings(
     tmp_path,
 ):

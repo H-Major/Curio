@@ -21,12 +21,8 @@ class PasswordPair(Contract):
     password_confirm: Secret
 
 
-class Enroll(PasswordPair):
+class Setup(PasswordPair):
     email: Email
-
-
-class Setup(Enroll):
-    setup_code: Secret
 
 
 class ChangePassword(PasswordPair):

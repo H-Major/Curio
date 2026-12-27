@@ -6,7 +6,7 @@
   <p>
     <a href="#近期更新"><img alt="版本 0.4.0" src="https://img.shields.io/badge/version-0.4.0-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <a href="#快速开始"><img alt="部署平台 Linux 和 WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
+    <a href="#快速开始"><img alt="部署平台 Windows、Linux 和 WSL2" src="https://img.shields.io/badge/Host-Windows%20%7C%20Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#多端访问"><img alt="跨平台访问 Windows、macOS、Linux 和移动端" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
@@ -79,11 +79,20 @@ Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作�
 
 ### 准备工作
 
-在 **Linux** 或 **WSL2（x86_64）** 的普通用户终端中部署（Windows 用户请在同一个 WSL2 发行版内安装 Curio 与所需 AI 工具）。其他电脑、平板和手机直接通过[浏览器访问](#多端访问)。
+支持在 **Windows x64、Linux x86_64 或 WSL2 x86_64** 上以普通用户部署。Windows 原生运行无需 WSL。其他设备通过[浏览器访问](#多端访问)。
 
-请预先具备 Git、Bash 4.3+、curl 及常规 Linux 系统工具（tar、gzip、sha256sum、setsid）。配置脚本会自动安装 Python 3.12、uv、Node.js 与 pnpm。详见[原生运行条件](app/backend/src/isolation/README.md#运行条件)。
+Linux 与 WSL2 请预先具备 Git、Bash 4.3+、curl 及常规 Linux 系统工具（tar、gzip、sha256sum、setsid）。配置脚本会自动安装 Python 3.12、uv、Node.js 与 pnpm。详见[原生运行条件](app/backend/src/isolation/README.md#运行条件)。
 
 ### 1. 安装并启动
+
+Windows x64 在仓库根目录的 PowerShell 中执行以下命令。大陆网络可将第一条改为 `.\scripts\windows\setup-cn.ps1`。
+
+```powershell
+.\scripts\windows\setup.ps1
+.\scripts\windows\dev.ps1
+```
+
+Linux 或 WSL2 使用 Bash。
 
 ```bash
 git clone https://github.com/H-Major/Curio.git
@@ -94,11 +103,26 @@ cd Curio
 
 中国大陆环境可将第三行替换为 `./scripts/linux/setup-cn.sh`。
 
-启动器会自动配置本机 HTTPS 并打开 `https://localhost:8000/`（端口占用时以终端打印地址为准）。首页内置交互演示，无需登录即可先行体验。
+启动器默认打开 `http://localhost:8000/`，仅限本机访问，无需安装证书。若端口被占用，请以终端显示的地址为准。首页内置交互演示，无需登录即可先行体验。
+
+### 本机 Harness 接入
+
+所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 仍保留手动停用、文件完整性检查与明确撤销的限制。
+
+### 选择 HTTP 或 HTTPS
+
+所有平台、生产与开发模式都读取同一个启动变量 `CURIO_HTTPS`。浏览器与桌面窗口沿用服务协议，登录、问答和文件操作共用同一实例。切换前先停服，保留原 `CURIO_DATA`，重新启动后可能需要登录。
+
+| 启动设置 | 本机 | 远程 |
+| --- | --- | --- |
+| 不设置或 `off` | HTTP 与 WS，跳过证书管理 | 禁用局域网和公网入口，忽略隧道端口 |
+| `on` | HTTPS 与 WSS，自动管理本机证书，也可[手动配置](app/backend/README.md#手动提供本机证书) | 默认仍关闭，需另行配置专用入口、域名和访问开关 |
+
+在启动命令前，Windows PowerShell 使用 `$env:CURIO_HTTPS = "on"`，Linux、WSL2 和 macOS 使用 `export CURIO_HTTPS=on`。改回 `off` 可恢复仅本机访问。此设置只控制 Curio 站点，模型服务的连接协议不变。
 
 ### 2. 创建管理员账号
 
-点击首页右上角「登录」，输入终端显示的**初始化码**、邮箱与密码，即可完成初始化（初始化码 10 分钟有效，过期重启服务即可刷新）。日后直接访问 `/app` 即可直达工作区。
+首次使用时，在本机桌面窗口或浏览器的初始化页填写邮箱、密码和确认密码，创建唯一管理员。创建成功后登录，等待程序与连接检测完成，确认 Harness、模型和思考强度后进入新聊天。日后访问 `/app` 即可进入工作区。
 
 > 站点只保留一位管理员和共享体验账号。首次升级后如要继续分享，请核对模型选择，重新开启体验并发送新链接。
 
@@ -135,6 +159,7 @@ cd Curio
 
    ```bash
    export CURIO_DATA="$HOME/.curio-local/instance"
+   export CURIO_HTTPS=on
    export CURIO_TUNNEL_PORT=8001
    ./scripts/linux/dev.sh
    ```
@@ -186,7 +211,7 @@ cd Curio
 
 ## 开发联调与演示
 
-默认启动为生产模式。参与 Curio 开发时，可切至开发模式以获得前端热更新与后端空闲自动重启。两种模式共用数据，切换前请先停止当前服务；开发站地址为 `https://curio-dev.localhost:8100/`。
+默认启动为生产模式。参与 Curio 开发时，可切至开发模式以获得前端热更新与后端空闲自动重启。两种模式共用数据，切换前请先停止当前服务；开发站默认地址为 `http://curio-dev.localhost:8100/`，设置 `CURIO_HTTPS=on` 后使用同主机和端口的 HTTPS 地址。
 
 | 环境 | 配置依赖 | 启动开发模式 | 停止开发模式 |
 | --- | --- | --- | --- |
@@ -194,15 +219,15 @@ cd Curio
 | macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
 | Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows 和 macOS 的 Harness 原生问答与开发项目仍未正式开放。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
+Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows x64 已开放四款 Harness 原生问答和本地开发项目。macOS 的这两项仍未开放。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
 
-**[桌面窗口验收](app/desktop/README.md)**　重跑对应配置后，Windows 用 `.\scripts\windows\dev.ps1 -Open desktop`，Apple Silicon 上的 macOS 14 及以上用 `./scripts/macos/dev.sh --open desktop`。系统菜单或应用程序目录和桌面会出现启动入口。当前默认仍打开浏览器，逐平台通过桌面验收后切换。关窗保留服务，前台终端需继续运行。
+**[桌面窗口](app/desktop/README.md)**　Windows x64 默认打开 WebView2 窗口，启动失败自动回退浏览器。可用 `.\scripts\windows\dev.ps1 -Open browser` 直接打开浏览器。macOS 仍默认使用浏览器，Apple Silicon 上的 macOS 14 及以上可用 `./scripts/macos/dev.sh --open desktop` 显式开窗。关闭窗口不停止后台服务。
 
 ## 近期更新
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
-| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。Windows x64 统一验收。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
+| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。本机可直接创建管理员，首次检测后可保存默认 Harness 与模型。Windows x64 支持原生问答、开发项目和默认桌面窗口。默认仅本机 HTTP，远程访问需启用 HTTPS 并[配置专用入口](app/backend/README.md#开发模式公网联调)。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
 | **v0.3.14** | 2026-12-27 | 新增 Windows 与 macOS 可选桌面窗口。支持 Windows 系统代理与双栈 Fake-IP，修复安装、文件回收、保存权限、终端、开发重载和 OpenCode 续问与分叉。Windows 原生执行仍在[分项验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)。 |
 | **v0.3.13** | 2026-12-27 | 文件卡片悬浮预览更大，Markdown 附件可切换渲染视图和源码。执行详情中的失败步骤默认折叠。 |
 | **v0.3.12** | 2026-12-27 | 回答中可继续提问，支持排队、引导和撤回。自动接入本机 Harness，右侧栏可预览 Markdown 并勾选任务。Google 登录支持直接粘贴授权码。新增 Windows 原生验证脚本，问答和开发项目仍需 WSL2。升级前停服备份，系统库升至 s0006，个人库升至 0017。 |

@@ -58,7 +58,7 @@ async def harness(page):
     # Fake is read-only. The real switches are exercised in isolated_browser.
     await select(page, "Fake")
     global_switch = page.get_by_role("switch", name="全局启用 Fake")
-    personal = page.get_by_role("switch", name="为我启用 Fake")
+    personal = page.get_by_role("switch", name="启用 Fake")
     await expect(global_switch).to_have_count(0)
     await expect(personal).to_be_disabled()
     await expect(personal).to_be_checked()
@@ -138,7 +138,6 @@ async def main():
         # copying any cookie or pre-filling web storage. Advance only the server.
         ui.clock.offset += 901
         async with ui.mount(port, strict=True):
-            assert len(ui.codes) == 1
             tab = await context.new_page()
             calls = []
             tab.on(

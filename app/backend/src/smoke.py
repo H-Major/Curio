@@ -1,4 +1,4 @@
-"""Check a local HTTPS instance. Never read a host profile or persist credentials."""
+"""Check a local instance using the launch protocol, without persisting credentials."""
 
 import argparse
 import json
@@ -12,33 +12,39 @@ from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 from websockets.typing import Origin
 
-from db import uid
+from db import Settings, uid
 from listeners import LoopbackTransport, local_hostname, local_origin
 from local_https import probe_context
 
 
-def probe(client: httpx.Client, site: str, context: ssl.SSLContext):
+def realtime(client: httpx.Client, site: str, context: ssl.SSLContext | None, **options):
+    return connect(
+        "ws" + site.removeprefix("http") + "/api/v1/ws",
+        origin=Origin(site),
+        ssl=context,
+        proxy=None,
+        address=("127.0.0.1", client.base_url.port or (443 if context else 80)),
+        **options,
+    )
+
+
+def probe(client: httpx.Client, site: str, context: ssl.SSLContext | None):
     ready = client.get("health/ready")
     if ready.status_code != 204 or ready.content or ready.cookies:
         raise RuntimeError("服务未就绪")
     if client.get("settings").status_code != 401:
         raise RuntimeError("匿名访问检查失败")
     try:
-        with connect(
-            site.replace("https:", "wss:") + "/api/v1/ws",
-            origin=Origin(site),
-            ssl=context,
-            proxy=None,
-            address=("127.0.0.1", client.base_url.port or 443),
-        ):
+        with realtime(client, site, context):
             raise RuntimeError("匿名实时连接被接受")
     except InvalidStatus as exc:
         if exc.response.status_code != 403:
             raise RuntimeError("握手检查失败") from None
-    print("HTTPS、匿名业务拒绝和 WSS 握手检查通过。")
+    protocol = "HTTPS/WSS" if context else "HTTP/WS"
+    print(f"{protocol} 探活、匿名业务拒绝和实时握手检查通过。")
 
 
-def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
+def prompt(client: httpx.Client, site: str, context: ssl.SSLContext | None):
     if (
         not sys.stdin.isatty()
         or input("会在测试账号创建对话并可能产生费用，输入 RUN 继续 ") != "RUN"
@@ -88,13 +94,8 @@ def prompt(client: httpx.Client, site: str, context: ssl.SSLContext):
             .json()["tree"]["root_branch_id"]
         )
         cookies = client.build_request("GET", "ws").headers["cookie"]
-        with connect(
-            site.replace("https:", "wss:") + "/api/v1/ws",
-            origin=Origin(site),
-            ssl=context,
-            proxy=None,
-            address=("127.0.0.1", client.base_url.port or 443),
-            additional_headers={"Cookie": cookies},
+        with realtime(
+            client, site, context, additional_headers={"Cookie": cookies}
         ) as socket:
             socket.send(
                 json.dumps(
@@ -164,7 +165,8 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     try:
-        context = probe_context(args.mode)
+        https = Settings().https
+        context = probe_context(args.mode) if https else None
         port = args.port
         if port is None:
             port = int(
@@ -174,7 +176,7 @@ if __name__ == "__main__":
             )
         if not 1 <= port <= 65535:
             raise ValueError
-        site = local_origin(local_hostname(args.mode), port)
+        site = local_origin(local_hostname(args.mode), port, https=https)
         with httpx.Client(
             base_url=site + "/api/v1/",
             headers={"Origin": site},
@@ -185,4 +187,4 @@ if __name__ == "__main__":
             if args.prompt:
                 prompt(http, site, context)
     except Exception:  # noqa: BLE001 - keep the request and account private.
-        sys.exit("检查未通过，请核对隔离实例、端口、证书和当前授权。")
+        sys.exit("检查未通过，请核对实例、CURIO_HTTPS、端口和当前授权。")

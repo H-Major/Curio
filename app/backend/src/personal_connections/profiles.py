@@ -10,6 +10,7 @@ from db import Fault, require
 from harness_plugins.registry import BUILTINS
 from opencode.models import PROVIDERS, valid_id
 from personal_credentials import Model, Profile
+from personal_credentials.models import NativeConnection
 from personal_credentials.safe import encode
 
 from . import contracts as dto
@@ -277,10 +278,12 @@ def validate_link(h, url, device_code, *, browser=False):
 def checked_result(result: Result, profile: Profile, login: bool = False):
     require(isinstance(result, Result), "HARNESS_UNAVAILABLE", 503)
     if login or profile.purpose == "oauth" and result.secret is not None:
+        # An OS-managed native login returns only the verified identity.
+        host_login = isinstance(profile, NativeConnection) and profile.host_login
         require(
             result.identity
             and re.fullmatch(r"[a-f0-9]{64}", result.identity)
-            and result.secret,
+            and (result.secret is None if host_login else result.secret),
             "LOGIN_REQUIRED",
             503,
         )

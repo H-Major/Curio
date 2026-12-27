@@ -1,6 +1,6 @@
 # Curio 前端
 
-[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
+[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。Windows 和 macOS 桌面窗口在设置侧栏底部提供「在浏览器中打开」，网页版隐藏。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
 
 > [个人 AI 工作台](../../docs/产品设计/个人AI工作台PRD.md)保留唯一管理员与共享体验用户。两类工作区各自保存对话和草稿。公网访问仍使用配置好的站点认证。
 
@@ -35,7 +35,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 2. 生产构建与后端联调
 
-在独立数据目录和受信任本机 HTTPS 下使用[平台启动脚本](../backend/README.md#一行命令启动前后端)。后端单进程提供页面、HTTP API 和 WebSocket。浏览器只访问同源路径。公网只允许经专用上游，不能映射本机管理入口、Vite 或预览服务。旧 Vite 生产入口与自动更新事件流停用。修改应用后重新构建并重启，失败时无开发入口回退。
+使用[平台启动脚本](../backend/README.md#一行命令启动前后端)启动。所有平台默认 `CURIO_HTTPS=off`，浏览器通过 `http://localhost:8000/` 访问，按启动器输出的实际端口连接。本机 HTTP 使用同源 WS，无需证书。设置 `CURIO_HTTPS=on` 后，页面和实时连接改用 HTTPS 与 WSS。远程访问还需单独配置专用上游，不能映射本机管理入口、Vite 或预览服务。生产模式修改应用后重新构建并重启，失败时无开发入口回退。
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
@@ -57,9 +57,9 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 3. 真实后端热更新联调
 
-从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。本机访问 `https://curio-dev.localhost:8100/`，手机通过[8001 专用隧道](../backend/README.md#开发模式公网联调)访问登记的 HTTPS 域名。开发与生产[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，登录会话按站点校验，原账号和工作区共用，写入和删除会保留。
+从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。默认访问 `http://curio-dev.localhost:8100/`，设置 `CURIO_HTTPS=on` 后用同一主机的 HTTPS 地址。手机访问还需[显式配置专用隧道](../backend/README.md#开发模式公网联调)并登记 HTTPS 域名。切换协议或运行模式时[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)。同一实例保留账号、对话、文件和设置，站点变化后可能需要重新登录。
 
-[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
+[模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新，业务与 HMR 连接都跟随页面协议。Vite 仅监听随机回环端口，两个模式均核验本次启动密钥。HTTPS 模式额外核验临时服务证书。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
 
 `pnpm dev` 固定为 Mock，可与真实联调并行。设置 `VITE_USE_MOCK=false` 不会改变独立 Vite 的模式。
 
@@ -85,6 +85,9 @@ Mock 模式内置丰富演示与验证场景：
 
 ```bash
 # 从 app/backend 执行
+# HTTP 专项无需 certutil，无证书或隧道
+PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python ../../tests/account_browser.py --http
+# HTTPS 及受控隧道专项
 for suite in account_browser management_browser demo_browser resume_browser connections_browser; do
   PYTHONPATH=src:tests uv run --frozen --with playwright==1.48.0 python "../../tests/$suite.py" || exit 1
 done
@@ -96,7 +99,7 @@ done
 
 ## 一键启动与远程反馈
 
-生产模式以[受信 HTTPS](../backend/README.md#一行命令启动前后端)提供同源构建。代码变更后重启，生产不开放更新通知。
+生产模式由[启动器](../backend/README.md#一行命令启动前后端)按协议提供同源构建。代码变更后重启，生产不开放更新通知。
 
 ## 端口映射与连接复用
 
@@ -104,9 +107,9 @@ done
 
 ## Harness 设置
 
-工作台遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。无记录且仅一项可用时预选该项，多项时等用户选择。首页未选定前只保留文字，项目行「＋」可复用或打开待选空根。只有根首问受理才更新上次工具。根首问、续问受理或子节点创建成功后，按需在后台同步[各 Harness 的默认组合](../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。
+工作台遵循[平级 Harness 契约](../../docs/系统设计/接口设计.md#平级-harness-契约)，请求带 `X-Harness-Contract: 2`。[设置 Store](src/stores/settings.ts) 按服务端注册表顺序展示全部工具。新会话优先沿用上次根首问工具，失效时保留原选择。从未选择过 Harness 时先进入[首次选择页](src/components/views/FirstUsePage.vue)，等待整轮检测完成并保存初始组合。随后根首问受理时更新上次工具。根首问、续问受理或子节点创建成功后，按需在后台同步[各 Harness 的默认组合](../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。
 
-所有注册程序共用[同一面板](src/components/settings/AccountHarnessPanel.vue)。管理员调整全局开关并管理程序。打开全局开关时，后端同时为操作者本人启用。前端只提交一次全局变更，再读取个人状态。全局停用保留个人开关。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。只有管理员能启停服务、维护连接。体验者只使用获准的组合。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
+所有注册程序共用[同一面板](src/components/settings/AccountHarnessPanel.vue)。程序管理只管程序。Harness 名称旁的「启用」是唯一开关，直接使用个人连接接口，不再额外读取或写入全局策略。尚未选定程序时点击「启用」会展开程序选择区，自动检查失败后也可从这里选择已有程序。未安装或缺组件时隐藏「检查更新」，具备条件时「一键安装」和「使用已有程序」并列，后者仅供本机管理员。配置完成后点「管理」查看维护详情。只有管理员能启停服务、维护连接。体验者只使用获准的组合。停用保留配置和历史，断开清除本人对应的连接与凭据，外部账号不变。
 
 - [个人连接](src/components/settings/connections/PersonalConnections.vue)按后端支持情况显示登录或密钥入口。多连接的名称可留空，确认前按连接方式或提供商显示建议名。需要修复时直接操作，其他维护入口在「管理连接」中。模型详情仅在服务端返回 `execution_available: true` 时标注「可执行工具」。管理和使用本人连接时不区分设备。所有插件的旧连接、本机导入和内网连接均无需跨设备放行。
 - [编辑器](src/components/settings/connections/ConnectionEditor.vue)只接受获批端点 ID。请先核对地址再提交新密钥。切换目标、遮蔽、取消或离开时会清除输入。授权链接仅限[官方入口](src/lib/personal.ts)，在原窗口确认登录结果，五分钟内有效，服务方可缩短有效期。DeepSeek 订阅登录仅支持本机入口。Codex 的「添加连接」可选择订阅或单独计费的 OpenAI API Key，替换和断开不会自动改投旧会话。OpenCode 自定义替换按[个人连接契约](../../docs/系统设计/接口设计.md#93-现有路由收口)说明继承范围及匿名行为。

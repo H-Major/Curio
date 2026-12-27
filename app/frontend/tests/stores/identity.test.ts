@@ -36,7 +36,6 @@ async function instance() {
   const setup = {
     email: '  M@EXAMPLE.INVALID ',
     ...pwd,
-    setup_code: server.setupCode,
     role: 'user',
   };
   expect(await client.setup(setup)).toEqual({ state: 'active' });
@@ -84,53 +83,16 @@ describe('identity request contract', () => {
     }
   });
 
-  it('keeps personal activation distinct from global enablement and honors explicit opt-outs', async () => {
+  it('uses one activation revision for current and legacy controls', async () => {
     const { client } = await instance();
-    const admin = client.admin;
-    const policy = await admin.policy();
     const initial = await client.personalPage('opencode');
-    expect(initial).toEqual({
-      harness_id: 'opencode',
-      enabled: false,
-      revision: 1,
-      connections: [],
-      global_enabled: false,
-      reason: 'GLOBAL_DISABLED',
-      key_supported: false,
-      login_supported: false,
-      local_supported: false,
-      reader_ready: false,
-      providers: {},
-      login: null,
-    });
-    await expect(client.setPersonalEnabled('opencode', 1, true)).rejects.toMatchObject({
-      status: 403,
-    });
-    const enabled = await admin.setHarness('opencode', policy.revision, true);
-    expect(await client.personalPage('opencode')).toMatchObject({
-      enabled: true,
-      revision: 2,
-      global_enabled: true,
-      reason: null,
-    });
-    await expect(client.setPersonalEnabled('opencode', 1, false)).rejects.toMatchObject({
-      status: 409,
-    });
-    const off = await admin.setHarness('opencode', enabled.revision, false);
-    expect(await client.personalPage('opencode')).toMatchObject({
-      enabled: true,
-      revision: 2,
-      global_enabled: false,
-    });
-    await expect(client.setPersonalEnabled('opencode', 2, true)).rejects.toMatchObject({
-      status: 403,
-    });
-    await client.setPersonalEnabled('opencode', 2, false);
-    const on = await admin.setHarness('opencode', off.revision, true);
-    expect(await client.personalPage('opencode')).toMatchObject({ enabled: true, revision: 4 });
-    await client.setPersonalEnabled('opencode', 4, false);
-    await admin.setHarness('opencode', on.revision, true);
-    expect(await client.personalPage('opencode')).toMatchObject({ enabled: false, revision: 5 });
+    expect(initial).toMatchObject({ enabled: true, revision: 1, reason: null });
+    await client.setPersonalEnabled('opencode', initial.revision, false);
+    await expect(client.setPersonalEnabled('opencode', initial.revision, true))
+      .rejects.toMatchObject({ status: 409 });
+    const policy = await client.admin.policy();
+    await client.admin.setHarness('opencode', policy.revision, true);
+    expect(await client.personalPage('opencode')).toMatchObject({ enabled: true, revision: 3 });
     await expect(client.personalPage('../settings')).rejects.toThrow('标识无效');
   });
 
@@ -167,7 +129,6 @@ describe('identity request contract', () => {
     expect(JSON.parse(String(setup[1].body))).toEqual({
       email: adminEmail,
       ...pwd,
-      setup_code: expect.any(String),
     });
     expect(new Headers(login[1].headers).has('X-Session-Id')).toBe(false);
     expect(new Headers(devices[1].headers).get('X-Session-Id')).toBe(actor.session.id);
@@ -187,7 +148,7 @@ describe('identity request contract', () => {
     const client = new IdentityClient(send);
     await client.check();
     send.mockResolvedValueOnce(Response.json({ state: 'provisioning' }, { status: 202 }));
-    const input = { ...pwd, email: adminEmail, setup_code: server.setupCode };
+    const input = { ...pwd, email: adminEmail };
     await expect(client.setup(input)).resolves.toEqual({ state: 'provisioning' });
     expect(client.view?.state).toBe('anonymous');
     send.mockRejectedValueOnce(new Error('sensitive request trace'));

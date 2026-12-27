@@ -1,4 +1,4 @@
-"""WIN-19/20. Exercise test-only native selection in a disposable account site."""
+"""WIN-19/20. Exercise native Windows projects in a disposable account site."""
 
 import asyncio
 import json
@@ -20,7 +20,6 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 def windows_host(monkeypatch):
     monkeypatch.delenv("CURIO_DEVELOPMENT_USER", raising=False)
-    monkeypatch.setattr(host, "WINDOWS_RELEASED", True)
 
 
 def _descriptor(path):

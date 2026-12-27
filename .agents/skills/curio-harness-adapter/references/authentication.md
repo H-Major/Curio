@@ -15,7 +15,9 @@
 
 [Google](../../../../app/backend/src/isolation/antigravity/google.py) 允许原设备回填官方页面显示的授权码或完整回调。完整链接按原规则校验 state，直接授权码只在发起登录的事务中接收一次。两种输入都必须经原 S256 交换和新进程身份复核。收到空会话标记要核对新旧位置，不能放宽到任意文件。
 
-[Windows Codex 本机复用](../../../../app/backend/src/personal_connections/windows_codex.py)按真实句柄复核标准沙箱组、两名本机成员和继承只读权限。不能把该规则用于个人导入或通用存储。验证只记录来源类型、结果与请求次数。
+[Windows 本机 agy](../../../../docs/docs-for-agents/开发日志/2026-12-27-30-Windows本机agy登录.md)由经核验的程序自行使用系统登录。仅在原生复用开启时执行状态复核。空标记只用于发现，每次刷新及实际调用均重查身份，不复制授权文件、不读取系统凭据、不回退到 Key 或其他订阅。此来源仅管理员本人可用。
+
+[Windows Codex 本机复用](../../../../app/backend/src/personal_connections/windows_codex.py)按真实句柄复核标准沙箱组、两名本机成员和继承只读权限。不能把该规则用于个人导入或通用存储。配置不存在和有效空 TOML 都使用默认配置。若宿主 CLI 刚续订，核实下一次取用读取同账号新访问令牌，原登录文件没有被 Curio 改写。见[本机复用对照](../../../../docs/docs-for-agents/开发日志/2026-12-27-25-Codex工具发现与审批.md#本机订阅复用)。验证只记录来源类型、结果与请求次数。
 
 ## 接入后逐项核查
 
@@ -23,7 +25,7 @@
 
 - **写入**　用[类型化请求与身份复核](../../../../app/backend/src/personal_connections/profiles.py)创建 `Profile`，凭据单独传给[本人凭据库](../../../../app/backend/src/personal_credentials/README.md)。`login_id`、发起设备、账号与程序不能串用。取消、撤权、过期或身份改变后丢弃迟到结果。禁止把授权链接、令牌和未脱敏响应放入日志、测试样本或任务记录。
 - **轮转**　走[同身份轮转](../../../../app/backend/src/personal_connections/rotation.py)，仅有变更时返回新凭据。区分已撤销与临时故障，未能确认时暂停该次外发。检查并发复检与问答不能重复兑换。留意宿主目前对 `oauth_key` 的跳过逻辑，新协议需要刷新时不能照搬。
-- **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和管理员本人的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。`local_sources` 不自动接通原生扫描。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、文件归属、只读快照、换号和退出。禁止把宿主登录隐式交给其他用户或把私有续签写回宿主。
+- **本机来源**　区分一次[导入副本](../../../../app/backend/src/personal_connections/local_sources.py)和管理员本人的[原生来源](../../../../app/backend/src/personal_connections/native_sources.py)。已有可用本机登录时直接使用，不要求再次导入或弹出风险确认。Harness 的「连接」区统一展示两类来源，原生来源标为「本机复用」，并使用独立的原生启停接口。核对[授权范围](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)、来源停用、换号和退出。复用优先级由 [host_default](../../../../app/backend/src/workspaces/provider.py) 决定，不能覆盖明确选择或把宿主登录隐式交给其他用户。
 - **计费**　订阅、Key 和第三方端点独立选择。`features.subscription` 启用[额度读取](../../../../app/backend/src/workspaces/usage_watch.py)的 `report`，登录能力另由 `methods`、驱动与连接状态决定。无可靠数据时保留未知。额度查询不能自动登录、发送测试问题、启用额外点数或换 Key。若官方已有固定 HTTP 额度端点且本次授权已持有可用访问令牌（如 [Codex](../../../../app/backend/src/isolation/codex/__init__.py) 的 `/backend-api/wham/usage`），`report` 应直接走受控出口 `egress.exchange` 并在请求前后复核 `ctx.authorize()`，避免为单次只读查询启动沙箱和 CLI；遇 401/403 直接返回 `LOGIN_REQUIRED`，不盲目重放或轮换刷新令牌。
 
 ## 一次查询多个额度池

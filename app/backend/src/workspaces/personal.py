@@ -8,14 +8,15 @@ from harness_plugins import preferences as settings_v2
 from harness_plugins.contracts import Features
 from harness_plugins.registry import BUILTINS
 from identity.admin import Match
-from identity.common import Revocation, audit, revision
+from identity.common import revision
 from identity.contracts import Activation
+from identity.policy import activate_harness
 from maintenance import preferences
 from personal_connections import paging
 from personal_connections.actions import Actions
 from personal_connections.contracts import ModelQuery, Page
 from personal_credentials import Manifest, VaultError
-from personal_credentials.models import HARNESSES
+from personal_credentials.models import HARNESSES, NativeConnection
 
 from . import version_advice
 
@@ -61,7 +62,7 @@ def personal_state(runtime, h):
     return runtime.gateway.tasks.vault(runtime.jobs).list(h)
 
 
-def capabilities(runtime, *, only=None, query=None, origin=None):
+def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False):
     jobs = runtime.jobs
     auth = runtime.gateway.auth
     result = []
@@ -71,6 +72,7 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
         enabled = global_enabled(auth, h)
         personal = False
         caps = {}
+        labels = []
         directory = runtime.gateway.connections.directory(
             runtime.demo.vault.owner_id if runtime.demo else runtime.handle.owner
         )
@@ -89,9 +91,16 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
                         "failed",
                     )
             personal = bool(manifest and manifest.enabled)
-            if not enabled:
-                reason = "GLOBAL_DISABLED"
-            elif not personal:
+            if first_use and not runtime.demo and h in HARNESSES and personal:
+                # Include connections outside the first model page, never their credentials.
+                projected = runtime.gateway.connections.native.project(manifest)
+                labels = [
+                    item.alias
+                    + (" · 本机复用" if isinstance(item, NativeConnection) else "")
+                    for item in projected.connections
+                    if item.enabled
+                ]
+            if not enabled or not personal:
                 reason = "PERSONAL_DISABLED"
             elif not runtime.gateway.tasks.enabled(jobs, h):
                 reason = "HARNESS_UNAVAILABLE"
@@ -179,8 +188,9 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
             dict(
                 data,
                 catalog_state=state,
+                connection_labels=labels,
                 global_enabled=enabled,
-                personal_enabled=personal,
+                personal_enabled=enabled and personal,
                 available=not reason,
                 reason=reason,
             )
@@ -291,17 +301,30 @@ def register(router, runtime):
         return await version_advice.compare(runtime, req.scope, body)
 
     @router.get("/capabilities", response_model=c.CapabilitiesV2)
-    async def read_capabilities(req: Request):
+    async def read_capabilities(req: Request, first_use: bool = False):
         paged = req.scope.get("curio.paged")
+        who = req.scope["curio.principal"]
+        gateway = runtime.gateway
+        automatic = gateway.programs.automatic if who.role == "admin" else None
+        programs_pending = (
+            automatic.batch | automatic.work.keys() if first_use and automatic else set()
+        )
+        refresh = gateway.connections.refresh
+        booting = first_use and who.user_id in refresh.boot
+        # Wait for program discovery before offering its connections. The queue
+        # reuses finished checks for the same source and program revision.
         for h in () if runtime.demo else HARNESSES:
+            if first_use and (booting or h in programs_pending):
+                continue
             try:
                 Actions(runtime, req, h).discover()
             except (VaultError, Fault):
                 pass
         data = capabilities(
-            runtime, query=ModelQuery(view="capabilities") if paged else None
+            runtime,
+            query=ModelQuery(view="capabilities") if paged else None,
+            first_use=first_use and who.role == "admin",
         )
-        who = req.scope["curio.principal"]
         for entry in data["harnesses"]:
             h = entry["harness_id"]
             if h == "fake":
@@ -309,7 +332,16 @@ def register(router, runtime):
             if not paged:
                 paging.legacy(entry["models"])
         if who.role == "admin":
-            automatic = runtime.gateway.programs.automatic
+            if first_use:
+                pending = programs_pending | {
+                    h for owner, h, _ in refresh.pending if owner == who.user_id
+                }
+                if gateway.connections.native.active(who.user_id):
+                    pending.update(gateway.connections.native.refreshing)
+                if booting and not pending:
+                    pending.update(HARNESSES)
+                for entry in data["harnesses"]:
+                    entry["discovery_pending"] = entry["harness_id"] in pending
             data["activation_pending"] = bool(automatic and automatic.pending())
             if automatic:
                 for entry in data["harnesses"]:
@@ -333,47 +365,12 @@ def register(router, runtime):
     async def activate(
         harness_id: str, body: Activation, req: Request, match: Match = None
     ):
-        auth = runtime.gateway.auth
-        expected = revision(match)
-        vault = runtime.gateway.tasks.vault(runtime.jobs)
-
-        def response(manifest):
-            if harness_id == "fake":
-                return page(manifest)
-            return Actions(runtime, req, harness_id).page()
-
-        previous = changed = None
-        try:
-            async with auth.write(req.scope) as (db, when):
-                previous = personal_state(runtime, harness_id)
-                require(expected == previous.revision, "REVISION_CONFLICT")
-                require(
-                    not body.enabled or global_enabled(auth, harness_id),
-                    "PERMISSION_DENIED",
-                    403,
-                )
-                audit(
-                    db,
-                    req.scope,
-                    when,
-                    "personal.enable" if body.enabled else "personal.disable",
-                    target=harness_id,
-                )
-                if previous.enabled == body.enabled:
-                    return response(previous)
-                changed = vault.set_enabled(
-                    previous.harness_id, body.enabled, expected_revision=expected
-                )
-        except BaseException:
-            if changed is not None and previous is not None:
-                vault.rollback_activation(changed, previous)
-            raise
-        auth.on_revoke(
-            Revocation(
-                "connection",
-                user_id=runtime.handle.owner,
-                harness_id=harness_id,
-                cancel_work=not body.enabled,
-            )
+        gateway = runtime.gateway
+        manifest = await activate_harness(
+            gateway.auth, req.scope, harness_id, body.enabled, personal=revision(match)
         )
-        return response(changed)
+        if harness_id == "fake":
+            return page(manifest)
+        if body.enabled:
+            gateway.connections.refresh.offer(runtime.handle.owner, harness_id, native=True)
+        return Actions(runtime, req, harness_id).page()

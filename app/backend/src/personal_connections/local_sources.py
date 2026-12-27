@@ -41,7 +41,10 @@ def codex_file(path, limit):
         from .windows_codex import read_profile
 
         return read_profile(path, limit)
-    return read(path, private=False, limit=limit)
+    # An empty TOML document means default settings. A login must never be empty.
+    return read(
+        path, private=False, limit=limit, allow_empty=path.name == "config.toml"
+    )
 
 
 def codex(*, native=False):

@@ -143,17 +143,39 @@ class Connections:
             return await self.native.execution(vault, ctx)
         return await rotation.execution(self, vault, ctx, request_id)
 
-    def occupied(self, key, *, observing=False, admission=False):
+    def _active_for(self, key):
+        for grant in tuple(self.active):
+            if (grant.owner, grant.h, grant.cid) == key:
+                yield grant
+
+    def admission(self, key) -> asyncio.Future[None] | None:
+        """Return the completion of an existing refresh without starting a check."""
+        pending = None
+        for grant in self._active_for(key):
+            if grant.observing:
+                continue
+            # Interactive checks can change the binding. Keep rejecting them
+            # before the caller commits the question or consumes its draft.
+            require(
+                isinstance(grant.who, CatalogOwner)
+                and not grant.revoked
+                and grant.item is not None
+                and key in self.refresh.pending,
+                "CONNECTION_BUSY",
+            )
+            if grant.existing.purpose == "oauth":
+                pending = self.refresh.pending[key]
+        return pending
+
+    def occupied(self, key, *, observing=False):
         # Passive telemetry cannot force an interactive connection check or a
         # foreground token rotation to fail. Never wait for it while holding a slot.
         blocked = False
-        for grant in tuple(self.active):
-            if (grant.owner, grant.h, grant.cid) == key:
-                if grant.observing and not observing:
-                    if not admission:
-                        grant.stop()
-                else:
-                    blocked = True
+        for grant in self._active_for(key):
+            if grant.observing and not observing:
+                grant.stop()
+            else:
+                blocked = True
         return blocked
 
     async def run(self, grant, work, *, timeout=None, timing=None, require_idle=False):
@@ -245,9 +267,7 @@ class Connections:
         flow = login.find(self, who, h, login_id).status() if login_id else None
         program = self.programs.get(h)
         reason = None
-        if not global_enabled:
-            reason = "GLOBAL_DISABLED"
-        elif not manifest.enabled:
+        if not global_enabled or not manifest.enabled:
             reason = "PERSONAL_DISABLED"
         elif not program or not self.driver.supports(h, program):
             reason = "HARNESS_UNAVAILABLE"
@@ -348,7 +368,7 @@ class Connections:
             )
         return dto.Page(
             harness_id=h,
-            enabled=manifest.enabled,
+            enabled=global_enabled and manifest.enabled,
             revision=manifest.revision,
             connections=summaries,
             global_enabled=global_enabled,

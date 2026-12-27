@@ -75,8 +75,8 @@ it('checks ASCII mailbox syntax and uses Unicode code points after NFC without t
     'x'.repeat(65) + '@a.org',
   ])
     expect(emailError(value)).not.toBe('');
-  expect(passwordError('🌳'.repeat(14))).not.toBe('');
-  expect(passwordError('🌳'.repeat(14) + ' ')).toBe('');
+  expect(passwordError('🌳'.repeat(7))).not.toBe('');
+  expect(passwordError('🌳'.repeat(7) + ' ')).toBe('');
   expect(passwordError('🌳'.repeat(128))).toBe('');
   expect(passwordError('🌳'.repeat(129))).not.toBe('');
   expect(passwordError(addr.toUpperCase(), addr)).not.toBe('');
@@ -110,9 +110,7 @@ it('offers setup only at the unclaimed local entry and finishes without login', 
   const { page, fill, router, calls } = await fixture('/register?redirect=bad', { local: true });
   expect(router.currentRoute.value.fullPath).toBe('/setup');
   expect(page.get('h1').text()).toBe(title.setup);
-  const key = random(),
-    password = random();
-  await fill('setup-code', key);
+  const password = random();
   await fill('email', addr);
   await fill('password', password);
   await fill('password-confirm', password);
@@ -122,7 +120,7 @@ it('offers setup only at the unclaimed local entry and finishes without login', 
   expect(router.currentRoute.value.fullPath).toBe('/login');
   expect(page.text()).toContain('已创建');
   expect((page.get('#password').element as HTMLInputElement).value).toBe('');
-  expect(page.html()).not.toContain(key);
+  expect(page.html()).not.toContain(password);
 });
 
 it('keeps local setup off public routes and does not leak anonymous failure details', async () => {
@@ -172,7 +170,7 @@ it('validates locally, focuses the first invalid field, and exposes one secret a
   const { page, calls, fill } = await fixture('/setup', { local: true });
   await page.get('form').trigger('submit');
   expect(calls).toHaveLength(0);
-  expect(document.activeElement).toBe(page.get('#setup-code').element);
+  expect(document.activeElement).toBe(page.get('#email').element);
   const p = random();
   await fill('password', p);
   await fill('password-confirm', p + 'x');
@@ -191,7 +189,7 @@ it('validates locally, focuses the first invalid field, and exposes one secret a
   expect(event.defaultPrevented).toBe(true);
 });
 
-it('handles 202 once without retaining the setup code or password', async () => {
+it('handles 202 once without retaining the password', async () => {
   let release!: (result: Response) => void;
   const { page, fill, calls, router } = await fixture('/setup', {
     local: true,
@@ -200,12 +198,10 @@ it('handles 202 once without retaining the setup code or password', async () => 
         release = r;
       }),
   });
-  const code = random(),
-    password = random();
+  const password = random();
   await fill('email', addr.toUpperCase());
   await fill('password', password);
   await fill('password-confirm', password);
-  await fill('setup-code', code);
   await page.get('form').trigger('submit');
   await page.get('form').trigger('submit');
   expect(calls).toHaveLength(1);
@@ -214,12 +210,9 @@ it('handles 202 once without retaining the setup code or password', async () => 
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/login');
   expect(page.text()).toContain('正在准备你的工作区');
-  expect(page.find('#setup-code').exists()).toBe(false);
-  for (const secret of [code, password]) {
-    expect(JSON.stringify(history.state)).not.toContain(secret);
-    expect(JSON.stringify(localStorage)).not.toContain(secret);
-    expect(JSON.stringify(sessionStorage)).not.toContain(secret);
-  }
+  expect(JSON.stringify(history.state)).not.toContain(password);
+  expect(JSON.stringify(localStorage)).not.toContain(password);
+  expect(JSON.stringify(sessionStorage)).not.toContain(password);
 });
 
 it('clears secrets after unknown setup and never replays its POST', async () => {
@@ -233,11 +226,10 @@ it('clears secrets after unknown setup and never replays its POST', async () => 
   await fill('email', addr);
   await fill('password', p);
   await fill('password-confirm', p);
-  await fill('setup-code', random());
   await page.get('form').trigger('submit');
   await flushPromises();
   expect(page.text()).toContain('尝试登录');
-  for (const field of ['#password', '#password-confirm', '#setup-code']) {
+  for (const field of ['#password', '#password-confirm']) {
     expect(page.get<HTMLInputElement>(field).element.value).toBe('');
   }
   await page.get('form').trigger('submit');

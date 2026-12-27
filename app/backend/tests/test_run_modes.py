@@ -164,13 +164,14 @@ def test_production_snapshot_releases_only_its_build(instance, monkeypatch, temp
 
 
 @pytest.mark.parametrize(
-    "configured,tunnel_port", [(None, 8001), ("8201", 8201), ("off", None)]
+    "configured,tunnel_port", [(None, None), ("8201", 8201), ("off", None)]
 )
 def test_development_keeps_both_configured_loopback_ports(
     monkeypatch, instance, capsys, configured, tunnel_port
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", "development"])
     monkeypatch.setenv("CURIO_PORT", "8190")
+    monkeypatch.setenv("CURIO_HTTPS", "on")
     monkeypatch.setenv("CURIO_DEV_PORT", "8191")
     if configured is not None:
         monkeypatch.setenv("CURIO_TUNNEL_PORT", configured)
@@ -220,6 +221,7 @@ def test_development_rejects_invalid_or_overlapping_tunnel(
     instance, monkeypatch, value
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--mode", "development"])
+    monkeypatch.setenv("CURIO_HTTPS", "on")
     monkeypatch.setenv("CURIO_TUNNEL_PORT", value)
     monkeypatch.setattr(main, "bind", Mock(side_effect=AssertionError))
     with pytest.raises(LaunchError):
@@ -234,7 +236,7 @@ def test_background_start_forwards_mode_and_waits_for_its_own_launch(
     run = main.control_directory(instance)
     process = Mock()
     process.poll.return_value = None
-    tls, announce = Mock(), Mock()
+    tls, announce = Mock(https=False), Mock()
     launches = []
 
     def spawn(command, **kw):
@@ -258,7 +260,7 @@ def test_background_start_forwards_mode_and_waits_for_its_own_launch(
     main.background(run, tls, mode == "production", mode)
     opening.assert_called_once()
     tls.ready.assert_called_once_with(8100)
-    announce.assert_called_once_with(8100, mode, None)
+    announce.assert_called_once_with(8100, mode, None, https=False)
     process.terminate.assert_not_called()
 
 
@@ -288,8 +290,13 @@ def test_conflicting_start_and_stop_never_target_the_running_site(
             main.main()
         session.publish(True)
         announce.reset_mock()
+        monkeypatch.setenv("CURIO_HTTPS", "on")
+        with pytest.raises(LaunchError, match="CURIO_HTTPS"):
+            main.main()
+        monkeypatch.setenv("CURIO_HTTPS", "off")
+        monkeypatch.setattr(main.LocalSite, "ready", lambda *_: True)
         main.main()
-        announce.assert_called_once_with(8191, active, None)
+        announce.assert_called_once_with(8191, active, None, https=False)
 
 
 def test_stop_checks_legacy_record_and_launch_id(instance, monkeypatch):
@@ -428,6 +435,86 @@ async def test_recheck_while_draining(sources, tmp_path, repeat):
     else:
         assert not restart and b"R" not in commands and commands[-1] == b"C"
     assert not main.read_state(tmp_path)["ready"]
+
+
+@pytest.mark.parametrize(
+    "edit", ["replace", "migration", "stop", "fixed"]
+)
+async def test_preload_stays_offline_until_handoff(
+    sources, tmp_path, monkeypatch, edit
+):
+    path = tmp_path / "src/service.py"
+    path.write_text("value = 2")
+    current = asyncio.StreamReader()
+    current.feed_data(b"ready\n")
+    changed = asyncio.Event()
+    changed.set()
+    stop = asyncio.Event()
+    published, commands, workers = [], [], []
+    session = Mock(opened=True, stopping=lambda: False, publish=published.append)
+
+    @contextlib.asynccontextmanager
+    async def prepare(listeners):
+        assert not listeners
+        stream = asyncio.StreamReader()
+        proc = Mock(stdin=Mock(drain=AsyncMock()), stdout=stream, returncode=None)
+        workers.append(proc)
+        assert published == [True] and commands[-1] == b"P"
+        if edit == "stop":
+            stop.set()
+        elif edit == "fixed" and len(workers) == 1:
+            stream.feed_eof()
+        else:
+            if edit == "migration":
+                (tmp_path / "migrations/changed.py").write_text("pass")
+            elif edit == "replace":
+                stamp = path.stat().st_mtime_ns
+                path.write_text("value = 3")
+                os.utime(path, ns=(stamp, stamp))
+            stream.feed_data(b"imported\n")
+        try:
+            yield proc
+        finally:
+            if edit == "fixed" and len(workers) == 1:
+                assert published == [True]
+                path.write_text("value = 4")
+                changed.set()
+
+    def write(command):
+        commands.append(command)
+        if command == b"P":
+            current.feed_data(b"idle\n")
+        else:
+            current.feed_eof()
+
+    monkeypatch.setattr(development, "worker", prepare)
+    child = Mock(stdout=current, stdin=Mock(write=write, drain=AsyncMock()))
+    staged = development.Preload()
+    try:
+        restart = await asyncio.wait_for(
+            development.generation(
+                session, child, Mock(returncode=None), sources, changed, stop, staged
+            ),
+            timeout=5,
+        )
+        assert restart == (edit in {"replace", "fixed"})
+        for proc in workers:
+            proc.stdin.write.assert_not_called()
+        if restart:
+            sock = Mock()
+            sock.share.return_value = b"test"
+            sock.fileno.return_value = 7
+            async with development.backend(
+                Settings(), sock, None, {}, staged
+            ) as active:
+                assert active is workers[-1]
+                workers[-1].stdin.write.assert_called_once()
+        else:
+            assert b"R" not in commands
+    finally:
+        await staged.discard()
+    if edit == "stop":
+        workers[0].terminate.assert_called_once()
 
 
 @pytest.fixture

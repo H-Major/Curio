@@ -1,5 +1,9 @@
 # 程序与自动探测
 
+所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 排查时区分 `direct` 与已签发组合。默认模式只读取程序版本和检查必需组件，不因旧验收错误建议重跑 HQ。
+
+个人工作台只有一个 Harness 启用偏好。检查 [Automatic.enable_default](../../../../app/backend/src/account_programs/automatic.py) 和[统一启停](../../../../app/backend/src/identity/policy.py)。已选择且可用的程序和新通过验收的程序都要补齐初始状态，不能把既有选择误判为已经开启。Windows 多款同时报验收环境不可用时先看运行器的 cleanup_failed 和只读候选副本，检查清理时仍须核对目录归属。
+
 部署目标只包括 Linux / WSL2 x86_64、原生 Windows x64、macOS ARM64。Windows 依据实际架构和能力检查，不按产品类型或系统版本决定。对照[平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)与[Node 工具链](../../../../app/backend/src/node_runtime.py)。历史签名清单可包含其他架构，不代表其已开放。
 
 先分清用户选用的本机程序、Curio 托管的推荐包、管理员的版本验收任务。按[程序管理约定](../../../../app/backend/src/account_programs/README.md)追踪当前来源和具体组件。
@@ -7,6 +11,8 @@
 ## 用户选用程序
 
 若终端 PATH 尚未更新，使用 [Program.installations](../../../../app/backend/src/harness_plugins/contracts.py) 返回安装器的固定本地入口。参考 [Windows agy](../../../../app/backend/src/antigravity_cli/programs.py) 和[候选排序检查](../../../../app/backend/tests/test_isolation_windows.py)。候选依次按文件、摘要和执行组合验证，不因位置固定而预先授权。
+
+Windows 用户级 npm 程序复用 [windows_npm_dirs](../../../../app/backend/src/codex_programs/paths.py)。已有命令查找逻辑覆盖当前 PATH 时只补用户安装目录。需要将 npm 启动文件解析为原生入口时参考 [OpenCode](../../../../app/backend/src/harness_plugins/opencode/spec.py) 和[合成目录样本](../../../../app/backend/tests/test_native_program_sources.py)。缺失或无效的 npm 入口应继续回退到桌面来源。
 
 ### 桌面端内置 CLI
 

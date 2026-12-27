@@ -24,6 +24,7 @@ async function waitUntil(cond: () => boolean, timeoutMs = 2500): Promise<void> {
 
 describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () => {
   let mock: MockCurioServer;
+  let unmountWorkspace: (() => void) | undefined;
 
   beforeEach(async () => {
     localStorage.clear();
@@ -40,6 +41,9 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
   });
 
   afterEach(() => {
+    // A failed assertion must not leave a teleported viewer in the next test.
+    unmountWorkspace?.();
+    unmountWorkspace = undefined;
     useRunStore().disposeWs();
     mock.clearAllTimers();
     setTransportForTest(null);
@@ -79,8 +83,12 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
         },
       },
     });
+    unmountWorkspace = () => {
+      wrapper.unmount();
+      host.remove();
+    };
     await flushPromises();
-    return { wrapper, host, router };
+    return wrapper;
   }
 
   it('downloads only the generated attachment bound to the displayed answer (NH-03)', async () => {
@@ -98,7 +106,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     version.answer_files = [file];
     version.raw_text = '[获取报告](outputs/报告.csv)';
     await tree.loadTree(entry.id);
-    const { wrapper, host } = await mountWorkspace(entry.id, id, true);
+    const wrapper = await mountWorkspace(entry.id, id, true);
     const read = vi.spyOn(mock.api, 'getAttachmentContent');
     const original = URL.createObjectURL;
     URL.createObjectURL = () => "blob:output";
@@ -120,8 +128,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
       URL.createObjectURL = original;
       save.mockRestore();
       read.mockRestore();
-      wrapper.unmount();
-      host.remove();
     }
   });
 
@@ -136,7 +142,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const rootBranch = treeDetail.branches.find((b) => b.parent_branch_id === null)!;
     const childBranch = treeDetail.branches.find((b) => b.parent_branch_id === rootBranch.id)!;
 
-    const { wrapper, host } = await mountWorkspace(treeDetail.id, childBranch.id);
+    const wrapper = await mountWorkspace(treeDetail.id, childBranch.id);
     await waitUntil(
       () =>
         Boolean(branchStore.branchesById[childBranch.id]) &&
@@ -259,9 +265,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await drawer.findAll('[data-testid="material-locate-source"]')[0].trigger('click');
     await flushPromises();
     expect(branchStore.questionHighlightTarget?.branchId ?? rootBranch.id).toBe(rootBranch.id);
-
-    wrapper.unmount();
-    host.remove();
   });
 
   it('supports preview popover, non-native "向 Harness 提问" without auto-sending, in-app text viewer, and Esc hierarchy (FE-FP-08/09)', async () => {
@@ -272,7 +275,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const rootId = trees[0].root_branch_id;
     await treeStore.loadTree(trees[0].id);
 
-    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    const wrapper = await mountWorkspace(trees[0].id, rootId);
     await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
     await flushPromises();
 
@@ -313,11 +316,18 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
       popover.get('header').findAll('button').map((button) => button.attributes('data-testid')),
     ).toEqual(['preview-open-viewer', 'preview-popover-close']);
     const read = vi.spyOn(mock.api, 'getAttachmentContent').mockRejectedValueOnce(responseError(0));
-    await openBtn.trigger('click');
-    await flushPromises();
-    expect(
-      document.body.querySelector('[data-testid="attachment-viewer-modal"] [aria-busy="true"]'),
-    ).not.toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await openBtn.trigger('click');
+      await flushPromises();
+      expect(read).toHaveBeenCalledOnce();
+      expect(
+        document.body.querySelector('[data-testid="attachment-viewer-modal"] [aria-busy="true"]'),
+      ).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(400);
+    } finally {
+      vi.useRealTimers();
+    }
     await waitUntil(() => Boolean(document.body.querySelector('[data-testid="viewer-text-content"]')));
     expect(read).toHaveBeenCalledTimes(2);
 
@@ -327,9 +337,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await flushPromises();
     expect(document.body.querySelector('[data-testid="attachment-viewer-modal"]')).toBeNull();
-
-    wrapper.unmount();
-    host.remove();
   });
 
   it('switches Markdown attachments between rendered and source views without editing (FE-FP-08)', async () => {
@@ -342,31 +349,26 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const treeStore = useTreeStore();
     const [tree] = await treeStore.fetchTrees();
     await treeStore.loadTree(tree.id);
-    const { wrapper, host } = await mountWorkspace(tree.id, tree.root_branch_id);
-    try {
-      const body = new DOMWrapper(document.body);
-      const chip = '[data-testid="attachment-chip"][aria-label*="plan.MD"]';
-      await waitUntil(() => wrapper.find(chip).exists());
-      await wrapper.get(chip).trigger('click');
-      const popover = body.get('[data-testid="attachment-preview-popover"]');
-      await waitUntil(() => popover.find('h1').exists());
-      expect(popover.get('h1').text()).toBe('计划');
-      const task = popover.get<HTMLInputElement>('input[type=checkbox]').element;
-      expect(task.checked && task.disabled).toBe(true);
-      expect(popover.find('input:enabled, a[href], textarea').exists()).toBe(false);
-      await popover.get('[aria-label="查看源码"]').trigger('click');
-      expect(popover.get('pre').element.textContent).toBe(raw);
-      await popover.get('[data-testid="preview-open-viewer"]').trigger('click');
-      const viewer = body.get('[data-testid="attachment-viewer-modal"]');
-      await waitUntil(() => viewer.find('[data-line-number="1"]').exists());
-      expect(viewer.get('[data-line-number="1"]').text()).toContain('# 计划');
-      await viewer.get('[aria-label="查看 Markdown 预览"]').trigger('click');
-      expect(viewer.get('h1').text()).toBe('计划');
-      expect(viewer.find('input:enabled, textarea, [contenteditable=true]').exists()).toBe(false);
-    } finally {
-      wrapper.unmount();
-      host.remove();
-    }
+    const wrapper = await mountWorkspace(tree.id, tree.root_branch_id);
+    const body = new DOMWrapper(document.body);
+    const chip = '[data-testid="attachment-chip"][aria-label*="plan.MD"]';
+    await waitUntil(() => wrapper.find(chip).exists());
+    await wrapper.get(chip).trigger('click');
+    const popover = body.get('[data-testid="attachment-preview-popover"]');
+    await waitUntil(() => popover.find('h1').exists());
+    expect(popover.get('h1').text()).toBe('计划');
+    const task = popover.get<HTMLInputElement>('input[type=checkbox]').element;
+    expect(task.checked && task.disabled).toBe(true);
+    expect(popover.find('input:enabled, a[href], textarea').exists()).toBe(false);
+    await popover.get('[aria-label="查看源码"]').trigger('click');
+    expect(popover.get('pre').element.textContent).toBe(raw);
+    await popover.get('[data-testid="preview-open-viewer"]').trigger('click');
+    const viewer = body.get('[data-testid="attachment-viewer-modal"]');
+    await waitUntil(() => viewer.find('[data-line-number="1"]').exists());
+    expect(viewer.get('[data-line-number="1"]').text()).toContain('# 计划');
+    await viewer.get('[aria-label="查看 Markdown 预览"]').trigger('click');
+    expect(viewer.get('h1').text()).toBe('计划');
+    expect(viewer.find('input:enabled, textarea, [contenteditable=true]').exists()).toBe(false);
   });
 
   it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and updates model capability hints on model switch (FE-FP-12)', async () => {
@@ -377,7 +379,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const rootId = trees[0].root_branch_id;
     await treeStore.loadTree(trees[0].id);
 
-    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    const wrapper = await mountWorkspace(trees[0].id, rootId);
     await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
     await flushPromises();
 
@@ -410,9 +412,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const askBtn = document.body.querySelector('[data-testid="preview-ask-harness"]') as HTMLButtonElement;
     expect(askBtn).not.toBeNull();
     expect(askBtn.disabled).toBe(true);
-
-    wrapper.unmount();
-    host.remove();
   });
 
   it('handles #ct-file citation click with line highlight, non-locatable fallback notice, and rejects unauthorized citation (FE-FP-09)', async () => {
@@ -423,7 +422,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const rootId = trees[0].root_branch_id;
     await treeStore.loadTree(trees[0].id);
 
-    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    const wrapper = await mountWorkspace(trees[0].id, rootId);
     await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
     await flushPromises();
 
@@ -465,9 +464,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
       document.body.querySelector('[data-testid="viewer-locate-notice"]')?.textContent,
     ).toContain('未能精确定位');
     branchStore.closeAttachmentViewer();
-
-    wrapper.unmount();
-    host.remove();
   });
 
   it('opens uploaded PDF in viewer iframe without blocking sandbox attribute and degrades invalid PDF bytes', async () => {
@@ -484,7 +480,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const rootId = trees[0].root_branch_id;
     await treeStore.loadTree(trees[0].id);
 
-    const { wrapper, host } = await mountWorkspace(trees[0].id, rootId);
+    await mountWorkspace(trees[0].id, rootId);
     try {
       await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
       await flushPromises();
@@ -540,8 +536,6 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
 
       branchStore.closeAttachmentViewer();
     } finally {
-      wrapper.unmount();
-      host.remove();
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }

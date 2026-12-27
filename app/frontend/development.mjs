@@ -1,11 +1,11 @@
-// Private Vite worker. The supervisor pins this process's ephemeral TLS leaf,
-// and only FastAPI knows the separate request credential sent over stdin.
+// Private loopback worker. Both modes require the request credential sent
+// over stdin. In HTTPS mode the supervisor also pins the ephemeral TLS leaf.
 import { Buffer } from 'node:buffer';
 import { timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { lstatSync, realpathSync } from 'node:fs';
 import { Server } from 'node:http';
-import { createServer } from 'node:https';
+import { createServer as createTlsServer } from 'node:https';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { Worker } from 'node:worker_threads';
@@ -132,7 +132,8 @@ function authenticate(req, secret, upgrade = false) {
     return false;
 
   if (upgrade) {
-    if (headers.origin?.length !== 1 || headers.origin[0] !== 'https://' + authority) return false;
+    const origin = (req.socket.encrypted ? 'https://' : 'http://') + authority;
+    if (headers.origin?.length !== 1 || headers.origin[0] !== origin) return false;
     const protocol = headers['sec-websocket-protocol'];
     return (
       protocol?.length === 1 &&
@@ -159,7 +160,7 @@ function handshake() {
       clearTimeout(timeout);
       received = true;
       try {
-        const { port, secret, cert, key, public: tunnel } = JSON.parse(line);
+        const { port, secret, https, cert, key, public: tunnel } = JSON.parse(line);
         line = '';
         if (
           !Number.isInteger(port) ||
@@ -168,11 +169,13 @@ function handshake() {
           typeof tunnel !== 'boolean' ||
           typeof secret !== 'string' ||
           !/^[a-f0-9]{64}$/.test(secret) ||
-          typeof cert !== 'string' ||
-          typeof key !== 'string'
+          typeof https !== 'boolean' ||
+          (https
+            ? typeof cert !== 'string' || !cert || typeof key !== 'string' || !key
+            : cert !== null || key !== null || tunnel)
         )
           return reject();
-        accept({ port, secret: Buffer.from(secret), cert, key, tunnel });
+        accept({ port, secret: Buffer.from(secret), https, cert, key, tunnel });
       } catch {
         reject();
       }
@@ -199,7 +202,7 @@ process.on('SIGTERM', () => stop(0));
 process.on('SIGINT', () => stop(0));
 
 try {
-  const { port, secret, cert, key, tunnel } = await handshake();
+  const { port, secret, https, cert, key, tunnel } = await handshake();
   // No listener on this server. Even upgrades rejected before parsing must
   // never reach Vite's own WebSocket handler.
   const upgrades = new Server();
@@ -212,7 +215,8 @@ try {
   if (!config.server.middlewareMode || config.base !== base) throw new Error();
   vite = await createVite({ ...config, configFile: false, envFile: false, logLevel: 'silent' });
   if (tunnel) access = await publicBuilds(vite, config);
-  site = createServer({ cert, key }, (req, res) => {
+  site = https ? createTlsServer({ cert, key }) : new Server();
+  site.on('request', (req, res) => {
     if (!authenticate(req, secret)) return res.writeHead(403).end();
     delete req.headers['x-curio-upstream'];
     if (req.url.startsWith(accessBase)) {

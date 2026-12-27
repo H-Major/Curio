@@ -78,5 +78,5 @@
 - **真实 Harness 选模**　确有必要用真实 Harness 调用模型时，可选 `gpt6luna-low`（模型 ID `gpt-6-luna`，思考强度 `low`）。如果真实程序配合模拟上游已能验证问题，无须额外发起真实模型请求。
 - 先扩展 [公共收集器](../../app/backend/tests/harness_contract/)、[个人连接](../../app/backend/tests/test_personal_connections.py)、[程序选择](../../app/backend/tests/test_account_programs.py)及表内驱动样本。时钟、取消和隔离覆盖[任务权限](../../app/backend/tests/test_task_authority.py)、[进程](../../app/backend/tests/test_isolated_process.py)、[实际出口](../../app/backend/tests/test_egress_proxy.py)和[撤权](../../app/backend/tests/test_isolated_authority.py)。
 - 前端覆盖[契约](../../app/frontend/tests/harnessContract/account.test.ts)、[模型](../../app/frontend/tests/components/harnessModels.test.ts)、[连接编辑](../../app/frontend/tests/components/personalConnections.test.ts)与[状态](../../app/frontend/tests/stores/personalConnections.test.ts)。核实弱网翻页和重连不清空输入、不全量重载、不跨账号复用。
-- 代码实施按[仓库选测规则](../../CONTRIBUTING.md#验证与检查)执行。涉及权限、凭据、隔离、迁移和恢复时跑相关完整专项，大重构或发布前跑全量。实机验收区分 Linux、WSL2 和其他具备资格的平台、管理员与普通账号、本机与公网、真实程序与真实服务。使用公开样例和获准连接验证长任务、同轮读搜、执行与分派。
+- 代码实施按[仓库选测规则](../../CONTRIBUTING.md#验证与检查)执行。先核对共用逻辑和组合差异，能确定的部分免测。只对无法推断的关键行为追加验证。实机验收区分 Linux、WSL2 和其他具备资格的平台、管理员与普通账号、本机与公网、真实程序与真实服务。使用公开样例和获准连接验证长任务、同轮读搜、执行与分派。
 - 每项记录提交、日期、平台架构、程序和依赖指纹、连接方式、场景、证据类型、结果和缺口。合成上游、真实程序、真实账号分栏。未开放的组合说明原因并保持关闭，不能用模拟成功或其他程序的结果替代。不得写入私人数据、提示词、思考内容、密钥或主机路径。

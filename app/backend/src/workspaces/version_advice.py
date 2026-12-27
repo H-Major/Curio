@@ -69,13 +69,6 @@ async def compare(runtime, scope, body):
     search = provider.supports_search(model)
     authority = gateway.tasks
     target = authority.target(jobs, h, model, "answer", search=search)
-    if target.connection_id:
-        require(
-            not gateway.connections.occupied(
-                (who.user_id, h, target.connection_id), admission=True
-            ),
-            "CONNECTION_BUSY",
-        )
     service = gateway.programs.acceptance
 
     def subject():

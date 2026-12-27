@@ -10,6 +10,14 @@ from ..contracts import (
 from .releases import SOURCE
 
 
+def installations():
+    from codex_programs.paths import windows_npm_dirs
+    from dsh_cli.programs import PACKAGE
+
+    for prefix in windows_npm_dirs():
+        yield prefix / PACKAGE / "lib/bin.js"
+
+
 def desktop_locations():
     from dsh_cli.programs import desktop_roots
 
@@ -71,6 +79,7 @@ SPEC = HarnessSpec(
         "dsh",
         (Component("node", bundled=False), Component("dsh", ("node",))),
         script=True,
+        installations=installations,
         desktop=Desktop(desktop_locations, in_desktop, verify_desktop),
         environment=frozenset({"DSH_HOME", "ELECTRON_RUN_AS_NODE"}),
     ),

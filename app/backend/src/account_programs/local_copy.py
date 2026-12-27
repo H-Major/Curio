@@ -27,7 +27,10 @@ def description(program, machine):
 def paths(folder, data):
     spec = BUILTINS.require(data["combo"]["harness_id"])
     layout = data["combo"]["layout"]
-    files = {"cli": folder / (spec.program.binary_name or spec.id)}
+    name = spec.program.binary_name or spec.id
+    if os.name == "nt" and not name.lower().endswith(".exe"):
+        name += ".exe"
+    files = {"cli": folder / name}
     if layout == "electron":
         return dict(dsh_electron.members(folder / "desktop/dsh.exe"))
     if layout == "npm_tree":

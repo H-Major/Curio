@@ -1101,6 +1101,8 @@ export interface AccountHarness extends Omit<
   development_available?: boolean;
   development_files?: FilesCapability;
   automatic_setup?: boolean;
+  discovery_pending?: boolean;
+  connection_labels?: string[];
   global_enabled: boolean;
   personal_enabled: boolean;
   available: boolean;

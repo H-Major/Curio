@@ -167,11 +167,13 @@ def line(data: dict) -> bytes:
 
 
 @contextlib.asynccontextmanager
-async def vite(port: int, env: dict[str, str], *, public: bool = False):
+async def vite(
+    port: int, env: dict[str, str], *, https: bool, public: bool = False
+):
     node = shutil.which("node")
     if node is None:
         raise LaunchError("请先运行当前系统的 setup 脚本安装 Node.js。")
-    cert, key = upstream_identity()
+    cert, key = upstream_identity() if https else (None, None)
     secret = secrets.token_hex(32)
     child = await asyncio.create_subprocess_exec(
         node,
@@ -192,6 +194,7 @@ async def vite(port: int, env: dict[str, str], *, public: bool = False):
                     line(
                         {
                             "port": port,
+                            "https": https,
                             "secret": secret,
                             "cert": cert,
                             "key": key,
@@ -218,21 +221,26 @@ async def vite(port: int, env: dict[str, str], *, public: bool = False):
 
 
 @contextlib.asynccontextmanager
-async def backend(
-    settings: Settings,
-    local: socket.socket,
-    tunnel: socket.socket | None,
-    upstream: dict,
+async def worker(
+    listeners: list[socket.socket],
 ) -> AsyncIterator[asyncio.subprocess.Process]:
-    listeners = [local] if tunnel is None else [local, tunnel]
+    # As in multiprocessing, keep the venv but start the actual interpreter.
+    # A Windows venv redirector has a different PID. Sharing a socket with it
+    # races inheritance and fails outright after the child has imported.
+    interpreter, env = sys.executable, None
+    if sys.platform == "win32":
+        interpreter = getattr(sys, "_base_executable", sys.executable)
+        env = os.environ | {"__PYVENV_LAUNCHER__": sys.executable}
     # Use a fresh cache namespace to avoid stale same-size, same-second .pyc hits.
     with tempfile.TemporaryDirectory(prefix="ct-worker-") as cache:
         child = await asyncio.create_subprocess_exec(
-            sys.executable,
+            interpreter,
             "-B",
             "-X",
             "pycache_prefix=" + cache,
             str(ROOT / "src/development_worker.py"),
+            *([] if listeners else ["--preload"]),
+            env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -241,27 +249,93 @@ async def backend(
         )
         assert child.stdin
         try:
-            # Keep both originals open in the supervisor, including during
-            # import failures. The worker only gets this generation's handles.
-            shared = [
-                s.share(child.pid).hex() if sys.platform == "win32" else s.fileno()
-                for s in listeners
-            ]
-            await send(
-                child,
-                line(
-                    {
-                        "sockets": shared,
-                        "settings": settings.model_dump(mode="json"),
-                        "interactive": sys.stdin.isatty() and sys.stdout.isatty(),
-                        "upstream": upstream,
-                    }
-                ),
-            )
             yield child
         finally:
             child.stdin.close()
             await child.wait()
+
+
+class Preload:
+    """One Windows import in flight, without any socket or activation message."""
+
+    def __init__(self):
+        self.stack = contextlib.AsyncExitStack()
+        self.imported: asyncio.Task[bytes] | None = None
+        self.snapshot: dict[Path, bytes] | None = None
+        self.child: asyncio.subprocess.Process | None = None
+
+    async def discard(self):
+        if self.imported:
+            if (
+                not self.imported.done()
+                and self.child
+                and self.child.returncode is None
+            ):
+                # No sockets, settings or active work. Do not wait indefinitely
+                # for a broken module import on explicit stop or supersession.
+                with contextlib.suppress(ProcessLookupError):
+                    self.child.terminate()
+            self.imported.cancel()
+            await asyncio.gather(self.imported, return_exceptions=True)
+        self.imported = self.snapshot = self.child = None
+        await self.stack.aclose()
+
+    async def start(self, snapshot):
+        await self.discard()
+        self.snapshot = snapshot
+        self.child = await self.stack.enter_async_context(worker([]))
+        assert self.child.stdout
+        self.imported = asyncio.create_task(self.child.stdout.readline())
+
+    def ready(self) -> bool:
+        return bool(
+            self.child
+            and self.child.returncode is None
+            and self.imported
+            and self.imported.done()
+            and self.imported.result().strip() == b"imported"
+        )
+
+    @contextlib.asynccontextmanager
+    async def take(self):
+        if not self.child or not self.ready():
+            raise LaunchError("开发后端预加载进程已退出，请检查源码后重新启动。")
+        child = self.child
+        self.child = self.snapshot = self.imported = None
+        async with self.stack.pop_all():
+            yield child
+
+
+@contextlib.asynccontextmanager
+async def backend(
+    settings: Settings,
+    local: socket.socket,
+    tunnel: socket.socket | None,
+    upstream: dict,
+    staged: Preload | None = None,
+) -> AsyncIterator[asyncio.subprocess.Process]:
+    listeners = [local] if tunnel is None else [local, tunnel]
+    async with contextlib.AsyncExitStack() as stack:
+        if staged and staged.child:
+            child = await stack.enter_async_context(staged.take())
+        else:
+            child = await stack.enter_async_context(worker(listeners))
+        # Only here, after the old backend exited, share the listening handles.
+        shared = [
+            s.share(child.pid).hex() if sys.platform == "win32" else s.fileno()
+            for s in listeners
+        ]
+        await send(
+            child,
+            line(
+                {
+                    "sockets": shared,
+                    "settings": settings.model_dump(mode="json"),
+                    "upstream": upstream,
+                }
+            ),
+        )
+        yield child
 
 
 async def generation(
@@ -271,10 +345,9 @@ async def generation(
     sources: Sources,
     changed: asyncio.Event,
     stop: asyncio.Event,
+    staged: Preload | None = None,
 ) -> bool:
     """Return true only after this generation agreed to a reload."""
-    from identity.core import console_setup
-
     ready = pending = restarting = vite_failed = False
     assert child.stdout
     message = asyncio.create_task(child.stdout.readline())
@@ -292,15 +365,36 @@ async def generation(
                 vite_failed = True
                 if child.returncode is None:
                     await send(child, b"V")
+            if (
+                staged
+                and staged.imported
+                and staged.imported.done()
+                and not (pending or restarting or vite_failed)
+            ):
+                # Work or an edit may have arrived during the cold import.
+                # Ask for a fresh idle acknowledgment, then preflight again.
+                if not staged.ready():
+                    await staged.discard()
+                    print(
+                        "开发后端导入失败，保留当前服务，修正并保存源码后重试。",
+                        flush=True,
+                    )
+                    continue
+                pending = True
+                await send(child, b"P")
             if ready and changed.is_set() and not (vite_failed or restarting):
                 changed.clear()
                 if (
-                    await asyncio.to_thread(sources.inspect, force=pending)
+                    await asyncio.to_thread(
+                        sources.inspect, force=pending or bool(staged and staged.child)
+                    )
                     and sources.seen != sources.running
                 ):
                     pending = True
                     await send(child, b"P")
-                elif pending:
+                elif pending or (staged and staged.child):
+                    if staged:
+                        await staged.discard()
                     pending = False
                     await send(child, b"C")
             if not (await asyncio.wait([message], timeout=0.15))[0]:
@@ -310,9 +404,7 @@ async def generation(
                 break
             message = asyncio.create_task(child.stdout.readline())
             event = data.decode("ascii").strip()
-            if event.startswith("setup "):
-                console_setup(event[6:])
-            elif event == "ready" and not vite_failed:
+            if event == "ready" and not vite_failed:
                 ready = True
                 if session.opened:
                     print("后端已重新就绪。", flush=True)
@@ -331,11 +423,25 @@ async def generation(
                     await asyncio.to_thread(sources.inspect, force=True)
                     and sources.seen != sources.running
                 ):
+                    if staged:
+                        if staged.snapshot != sources.seen:
+                            await staged.start(sources.seen)
+                            continue
+                        if not staged.ready():
+                            continue
+                    if (
+                        stop.is_set()
+                        or session.stopping()
+                        or node.returncode is not None
+                    ):
+                        continue
                     restarting = True
                     session.publish(False)
                     print("后端源码已保存，准备重启后端…", flush=True)
                     await send(child, b"R")
                 else:
+                    if staged:
+                        await staged.discard()
                     await send(child, b"C")
             elif event == "storage":
                 raise LaunchError(
@@ -365,8 +471,13 @@ async def monitor(
     sources = Sources()
     changed = asyncio.Event()
     watcher = asyncio.create_task(sources.watch(changed))
+    # Windows can transfer listening handles *after* import. POSIX must
+    # inherit pass_fds at spawn and retains its original single-worker path.
+    staged = Preload() if sys.platform == "win32" else None
     try:
-        async with vite(settings.port, env, public=tunnel is not None) as (
+        async with vite(
+            settings.port, env, https=settings.https, public=tunnel is not None
+        ) as (
             node,
             upstream,
         ):
@@ -385,17 +496,27 @@ async def monitor(
                         await asyncio.to_thread(sources.inspect, force=True)
                         and (retry or sources.seen != before)
                     ):
+                        if staged and staged.snapshot != sources.seen:
+                            await staged.discard()
+                        if stop.is_set() or session.stopping():
+                            break
                         sources.running = sources.seen
-                        async with backend(settings, local, tunnel, upstream) as child:
+                        async with backend(
+                            settings, local, tunnel, upstream, staged
+                        ) as child:
                             retry = await generation(
-                                session, child, node, sources, changed, stop
+                                session, child, node, sources, changed, stop, staged
                             )
                         continue
+                    if staged:
+                        await staged.discard()
                     retry = False
                 await asyncio.sleep(0.2)
     finally:
         watcher.cancel()
         await asyncio.gather(watcher, return_exceptions=True)
+        if staged:
+            await staged.discard()
 
 
 def supervise(

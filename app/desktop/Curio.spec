@@ -18,6 +18,12 @@ app = BUNDLE(
     collection, name="Curio.app", version=version, bundle_identifier="org.curiotree.desktop",
     icon=str(base.parents[1] / ".local/macos/Curio.icns"),
     info_plist={
+        "NSAppTransportSecurity": {
+            "NSExceptionDomains": {
+                "localhost": {"NSExceptionAllowsInsecureHTTPLoads": True},
+                "curio-dev.localhost": {"NSExceptionAllowsInsecureHTTPLoads": True},
+            },
+        },
         "NSMicrophoneUsageDescription": "在你开始语音输入后，Curio 使用麦克风将说话内容转成文字。",
         "LSMinimumSystemVersion": "14.0",
         "NSHighResolutionCapable": True,

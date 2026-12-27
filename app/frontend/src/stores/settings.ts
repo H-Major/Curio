@@ -70,7 +70,7 @@ type WorkspaceSettings = Omit<
 >;
 
 function visibleCapabilities(h: AccountHarness): CapabilitiesResponse {
-  const allowed = h.global_enabled && h.personal_enabled && h.available;
+  const allowed = h.personal_enabled && h.available;
   return {
     ...h,
     files: allowed ? (h.files ?? undefined) : undefined,
@@ -208,24 +208,6 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const catalog = computed(() => [...registered.value.values()].map(visibleCapabilities));
   const byId = computed(() => new Map(catalog.value.map((item) => [item.harness_id, item])));
-  let claiming = false;
-  async function showActivations() {
-    if (claiming || !isInitialized.value || !accountCapabilities.value?.activation_pending || document.hidden ||
-        auth.masked || auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
-    const epoch = lifetime;
-    const snapshot = accountCapabilities.value;
-    claiming = true;
-    try {
-      const names = await auth.client.admin.activationNotices();
-      if (snapshot === accountCapabilities.value) snapshot.activation_pending = false;
-      if (lifetime === epoch && device.live() && names.length)
-        pushToast('已检测到可用的本机 ' + names.join('、') + '，已启用。', { variant: 'success' });
-    } catch {
-      // The next capabilities event will reconcile an unclaimed batch.
-    } finally {
-      claiming = false;
-    }
-  }
   function setCapabilities(data: AccountCapabilities) {
     if (
       !Array.isArray(data.harnesses) ||
@@ -250,8 +232,7 @@ export const useSettingsStore = defineStore('settings', () => {
         catalog: previous.catalog,
       };
     });
-    accountCapabilities.value = { activation_pending: data.activation_pending, native_enabled: data.native_enabled, harnesses };
-    if (data.activation_pending) void showActivations();
+    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses };
     for (const h of harnesses) void resolveModels(h.harness_id, ...h.models.map(m => m.equivalent_model).filter(Boolean).slice(0, 200));
     restoreChoices();
   }
@@ -306,9 +287,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const backups = ref<BackupRecord[]>([]);
 
   const isInitialized = ref(false);
-  watch([isInitialized, () => auth.masked], () => {
-    if (isInitialized.value && !auth.masked) void showActivations();
-  });
   const savingSince = ref<number>();
   let saves = 0;
   const isSavingSettings = computed(() => savingSince.value !== undefined);
@@ -456,6 +434,11 @@ export const useSettingsStore = defineStore('settings', () => {
     const last = project?.question_choices?.last_harness_id ?? globalSettings.value.last_root_harness_id;
     if (last) return last;
     const choices = askableFor(!!project?.development);
+    // Older accounts could confirm a default in settings before opening a chat.
+    const remembered = choices.filter(
+      (id) => accountSettings.value?.harness_preferences[id]?.default,
+    );
+    if (remembered.length === 1) return remembered[0];
     return choices.length === 1 ? choices[0] : null;
   }
   const newSessionHarnessId = computed(() => sessionHarness());
@@ -599,15 +582,14 @@ export const useSettingsStore = defineStore('settings', () => {
     });
   }
   const filesCapability = computed(() => catalog.value.find((h) => h.files)?.files ?? null);
-  const needsFirstUseConfirmation = computed<boolean>(
-    () => !globalSettings.value.first_use_confirmed,
+  const needsFirstUseConfirmation = computed(
+    () => !globalSettings.value.first_use_confirmed && !globalSettings.value.last_root_harness_id,
   );
 
   async function init(current: () => boolean = () => true, initial?: WorkspaceReads): Promise<void> {
     valid(lifetime);
     reloadPreferences();
     bindSystemThemeListener();
-    document.addEventListener('visibilitychange', showActivations);
     const api = getApiClient();
     const version = ++initVersion;
     const epoch = lifetime;
@@ -621,7 +603,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
     adopt(settings);
     isInitialized.value = true;
-    if (caps.native_enabled) void syncNative();
+    if (caps.native_enabled && !needsFirstUseConfirmation.value) void syncNative();
   }
 
   const scanning = new Set<string>();
@@ -631,7 +613,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const epoch = lifetime;
     const client = auth.client.admin;
     const ids = [...registered.value.values()].filter((h) =>
-      h.global_enabled && h.personal_enabled && h.harness_id !== 'fake' && h.harness_id !== exclude &&
+      h.personal_enabled && h.harness_id !== 'fake' && h.harness_id !== exclude &&
       (!id || h.harness_id === id) && !scanning.has(h.harness_id),
     ).map((h) => h.harness_id);
     if (!ids.length) return;
@@ -721,8 +703,8 @@ export const useSettingsStore = defineStore('settings', () => {
       if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
         await refreshSettings();
         valid(epoch);
-        // A first-use confirmation without settings is retried in its composer.
-        if (Object.keys(patch).some((field) => field !== 'confirm_selection'))
+        // The first-use page keeps its own pending selection.
+        if (!patch.confirm_selection)
           preferenceConflict.value = { patch, origin };
         throw new Error('设置已在其他页面修改，已加载最新设置，请确认后再保存。');
       }
@@ -734,7 +716,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function confirmChoice(id: string, model: string, effort: string | null) {
     if (!needsFirstUseConfirmation.value) return;
-    await savePreferences({ confirm_selection: { harness_id: id, model, effort } });
+    const choice = { model, effort };
+    await savePreferences({
+      harness_preferences: { [id]: { default: choice } },
+      confirm_selection: { harness_id: id, ...choice },
+    });
   }
 
   async function patchGlobalSettings(patch: PersonalPatch): Promise<WorkspaceSettings> {
@@ -766,12 +752,12 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   let refreshRevision = 0;
-  async function refreshCapabilities() {
+  async function refreshCapabilities(firstUse = false) {
     const revision = ++refreshRevision;
     const api = getApiClient();
     const epoch = lifetime;
     valid(epoch);
-    const res = await api.getAccountCapabilities();
+    const res = await api.getAccountCapabilities(firstUse);
     valid(epoch);
     if (revision === refreshRevision) {
       setCapabilities(res);
@@ -857,7 +843,6 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function resetBackendCache(): void {
-    document.removeEventListener('visibilitychange', showActivations);
     lifetime++;
     refreshingChoices = 0;
     initVersion++;
@@ -914,6 +899,7 @@ export const useSettingsStore = defineStore('settings', () => {
     isRestoringBackup,
     configuredHarnessIds,
     availableHarnessIds,
+    askableFor,
     askableHarnessIds,
     development,
     sessionHarness,

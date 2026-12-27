@@ -50,16 +50,16 @@ async def initialize_acp(plan):
     return reply
 
 
-async def probe_program(program) -> str:
+async def probe_program(program, *, compatibility: bool = True) -> str:
     from acp_proxy.managed import manage
 
-    value = await manage(program.harness_id, "probe", lambda: None, program)
+    value = await manage(program.harness_id, "probe", lambda: None, program, compatibility)
     if not isinstance(value, str):
         raise Fault(BAD, 503)
     return value
 
 
-async def inspect_program(program) -> str:
+async def inspect_program(program, compatibility: bool = True) -> str:
     try:
         plan = image(program)
         plan.command.append("--version")
@@ -69,7 +69,7 @@ async def inspect_program(program) -> str:
         spec = BUILTINS.require(program.harness_id)
         name = spec.program.binary_name or spec.id
         version = observed_versions.observed(raw, name, spec.id, spec.id + "-cli")
-        if spec.program.probe:
+        if compatibility and spec.program.probe:
             await spec.program.probe(program, version)
         return version
     except Fault:

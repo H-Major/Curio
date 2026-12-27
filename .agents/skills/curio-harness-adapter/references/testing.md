@@ -11,6 +11,8 @@
 - [家庭版无 WSL 实测](../../../../docs/技术验证/Windows家庭版验收/Windows原生适配验收报告.md)分列主清单、额外诊断和真实账号缺口。先查同一节点的首测和末次。受载超时先确认未发出真实推理，再错峰复核失败项。测试进程的平台选择、模块目录和短目录对照不能计作默认环境通过。[v0.3.14 复验](../../../../docs/技术验证/Windows家庭版验收/v0.3.14修复复验.md)记录默认代理、临时目录及长路径差异。涉及外部密钥的测试，pytest 临时目录应在仓库外。
 - [订阅验证](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版订阅复验)用 `test_windows_codex_profile_does_not_relax_the_vault` 检查独占边界，传 `-Samples` 另验 `test_agy_google_login_rotation_and_tools`。真实授权和费用须单独确认。[Windows 网页验收](../../../../docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)通过管理员手动选择实际程序、在独立实例绑定账号，并按回答版本验证重启后的下载摘要与父子分支。参阅[家庭版真实账号补验](../../../../docs/技术验证/Windows家庭版验收/真实账号补验.md)，将网页注册、受管问答、官方 CLI 或 API 诊断分别计数，区分直接读取只读原件与读取器回执。
 - [WIN-16](../../../../docs/技术验证/Windows原生适配验证方案.md#win-16-建会与工具复验)分开运行 `test_dsh_wheel_and_acp`、`test_dsh_delivery` 和 `test_dsh_key_read_search_and_interrupt`。自定义端点文件交付不能覆盖官方协议的会话日志、读搜与中断处理。
+- 复核[个人工作台 Windows 实测](../../../../docs/docs-for-agents/开发日志/2026-12-27-21-Windows原生工作台验收.md#发布关键复验)时，按程序来源、连接方式和访问入口分列。Codex 的 Key 问答和 `test_codex_independent_rotation_and_restart` 分开运行，后者核对合成设备登录、一次续签、新进程读取和重启首问。另验真实授权。Antigravity 系统登录、独立订阅、Gemini Key 分列。DeepSeek 交付用例使用专属 `scratch.parent`，除回执外核对目录确实为空。
+- 同一真实账号的网页问答和接口交付各自留证。网页核对 WSS 鉴权、实际提交次数、正文增量、最终状态与刷新结果。只启用受管调用时标明未验个人扩展。生成请求和用户问题分别计数，单轮工具调用可能有多次上游请求。恢复与分叉可用独立短文本验证，不重发已收费的文件任务。
 
 | 改动 | 从哪里开始 |
 | --- | --- |
@@ -19,7 +21,7 @@
 | 同 Harness 分支、旧回答定位、换模型 | [协议与账号回归](../../../../app/backend/tests/test_acp_proxy.py)。再按[实际派生验证](runtime.md#对话分支原生-fork)核对原生调用、实际输入、交付次数和删除边界 |
 | 模型、活动时钟、降级 | 从[兼容性契约](../../../../app/backend/tests/harness_contract/test_compatibility.py)选对应场景。至少能说明一次正常行为与导致本次回归的条件 |
 | 安装、版本与组件 | 按入口选[程序管理](../../../../app/backend/tests/test_account_programs.py)、[程序契约](../../../../app/backend/tests/harness_contract/test_programs.py)、[发布契约](../../../../app/backend/tests/harness_contract/test_release.py) |
-| 身份、凭据、权限、隔离、迁移或恢复 | 对应完整专项由 [check.py](../../../../scripts/check.py) 决定。覆盖换号、撤权、跨用户、无许可出口和断开后的迟到结果等适用边界。专项不能用单个样例代替 |
+| 身份、凭据、权限、隔离、迁移或恢复 | 按[仓库选测规则](../../../../AGENTS.md#按改动验证)先核对换号、撤权、跨用户、出站和迟到结果等边界。能确定的部分免测。共用路径不重复逐款付费验证，发布所需的真实组合证据单列 |
 
 范围不清时用 `uv run scripts/check.py --plan app/backend/src/isolation/driver.py`，将路径换成本任务文件。完整专项可先用 `uv run scripts/check.py --plan --group credentials` 预览，再按需去掉 `--plan`。`--group` 单次选一个组，不与文件路径并用。大重构、发布前或明确要求全量时按根规范执行。
 

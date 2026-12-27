@@ -188,6 +188,9 @@ class NativeConnection(Connection):
     origin: str
     source_revision: str
     default_model: str | None = None
+    # A program-owned login is available to the administrator only. It has
+    # no exportable credential and must be identified by the CLI on every use.
+    host_login: bool = False
 
     @property
     def needs_reauth(self):

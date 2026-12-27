@@ -54,7 +54,7 @@ watch(
   <SettingRow
     label="语音输入"
     wide
-    description="使用这台设备的麦克风。录音经 HTTPS 发送到运行 Curio 的电脑，在内存中识别，不保存录音。"
+    description="使用这台设备的麦克风。录音由运行 Curio 的电脑在内存中识别，不保存录音。"
   >
     <div
       class="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 text-xs"

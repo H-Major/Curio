@@ -1,6 +1,6 @@
 # Harness 自动接入与依赖托管实施设计
 
-> **AC-50 已接入，分项验收中**　[Q7](个人AI工作台.md#自动检查与验收)保留后台自动接入、固定组合验收和停用优先规则。旧沙箱资格改按新执行方式自动复核，日常使用不增加手工步骤。
+> 所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 下文涉及 HQ 自动验收、报告签发和回写的步骤仅在 `on` 时适用，显式版本撤销和手动停用始终有效。
 
 AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness自动接入与依赖托管PRD.md) · [答卷](../../docs-for-agents/开发日志/2026-12-26-11-Harness自动接入与依赖托管.md#答卷决策记录) · [决策记录](../../docs-for-agents/开发计划.md#harness-自动接入与依赖托管)
 
@@ -13,7 +13,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | [安装规划](../../../app/backend/src/harness_versions/plans.py)可只补 ACP。[依赖准备](../../../app/backend/src/account_programs/dependency.py)目前以单款程序为目录，[运行时选择](../../../app/backend/src/account_programs/selection.py)还会用相邻 Node 或 PATH | 在候选状态组装完整组合，验证后一次切换。多款插件共享受审 Node |
 | [维护](../../../app/backend/src/account_programs/maintenance.py)、[验收](../../../app/backend/src/account_programs/acceptance.py)及[实例发布](../../../app/backend/src/account_programs/publication.py)依赖登录会话 | 增加只有服务内部可创建的自动任务，复用隔离运行器、验收证据、实例签发和撤权检查。保留手动操作的会话校验 |
 | [原生复用](../../../app/backend/src/personal_connections/native.py)按管理员和主机保存总开关。[启动刷新](../../../app/backend/src/personal_connections/refresh.py)跳过未启用程序 | 按程序和来源记录自动接入范围及主动关闭决定。激活后补排受影响的目录，管理员离线也能完成 |
-| [首问受理](../../../app/backend/src/commands.py)要求已有确认标志，[输入框](../../../app/frontend/src/components/workspace/Composer.vue)另行保存确认 | 在同一次发送中校验、受理并记录用户看见的选择，移除额外确认步骤 |
+| [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 本轮检测结束后展示可用组合，用户确认并保存后进入工作区 |
 
 ## 启动顺序与触发点
 
@@ -37,6 +37,8 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 
 [Program.installations](../../../app/backend/src/harness_plugins/contracts.py) 可声明同系统安装器的标准位置。终端候选优先，随后检查安装器，再按原规则检查桌面来源。Windows 独立 [agy](../../../app/backend/src/antigravity_cli/programs.py) 使用 `%LOCALAPPDATA%\agy\bin\agy.exe`，安装后即使服务的 PATH 尚未刷新也可发现。候选仍须通过文件与运行资格检查。
 
+Windows 的 [npm 用户目录](../../../app/backend/src/codex_programs/paths.py)供 Codex、OpenCode 和 DeepSeek Harness 共用。PATH 未刷新时仍检查 `%APPDATA%\npm`。OpenCode 从已知的 `opencode-ai` 启动文件定位原生程序，DeepSeek Harness 从 `@deepseek-ai/dsh` 的入口定位完整程序树。两者均沿用原有布局、内容和依赖复核，不运行 shell 包装器。找不到合格副本时继续检查桌面来源。见[本机来源验证](../../docs-for-agents/开发日志/2026-12-27-31-本机程序与订阅复用.md)。
+
 ### 桌面端程序来源
 
 [Program.desktop](../../../app/backend/src/harness_plugins/contracts.py) 声明安装位置、内置入口识别和平台签名检查。账号版的[手动检测](../../../app/backend/src/account_programs/inventory.py)和[自动接入](../../../app/backend/src/account_programs/automatic.py)共用来源，按实际入口与内容去重。终端链接若指向桌面包，排在独立 CLI 之后。自动接入逐个试用，前一项通过即停止，不预先读取大型桌面包。每个来源都要通过同系统路径检查、私有副本复核、离线探测与执行资格检查。桌面签名不能代替组合验收。
@@ -45,9 +47,11 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | --- | --- |
 | Codex | [系统安装目录与当前用户的 Store 包](../../../app/backend/src/codex_programs/discovery.py)。跨盘时只将登记的 Codex 包目录联接解析到固定磁盘同名 WindowsApps 包，固定包内句柄并核对最终文件路径。复用内置 codex，保留有效的手选 ACP，否则走托管配套流程。开发助手独立检查 |
 | OpenCode | [安装目录解析](../../../app/backend/src/opencode/desktop.py)兼容安装根和 resources 下的 opencode-cli，macOS 查应用包。检查实际可执行文件、标识与适用签名。跳过安装器、未解包 AppImage 和无内置程序的 GUI |
-| DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，在 AppContainer 内调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
+| DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，由 [Windows Job 启动器](../../../app/backend/src/isolation/platforms/windows/launch.py)显式转交标准流并调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
 
 已有选择仍有效时不因出现新来源而切换。自动选用的主程序原件确已消失才允许重新发现。临时读失败、权限变化或已停用不能触发换源。个人凭据不进入程序副本。已固定的付费来源和会话不改投。
+
+Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签名检查](../../../app/backend/src/codex_programs/probe.py)单次最多等待 30 秒，其他程序探测默认仍为 6 秒。验签超时、签名无效或发布者不符均不能导入。耗时和复验范围见[Windows 桌面程序验签](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md)。
 
 平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS 尚无账号版执行平台。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
 
@@ -81,7 +85,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 
 ### 后台权限与任务合并
 
-[LocalAcceptance](../../../app/backend/src/account_programs/maintenance.py) 仅由[本机验收](../../../app/backend/src/account_programs/automatic_evidence.py)构造。任务绑定管理员库代次、程序策略修订、文件和 `execution_id`。程序准备、验收、签发、切换分别复核。先签发本实例精确资格，随后在目标空闲时提交选用。签发后意外退出可在重启时按同一组合重新匹配，不能把已签资格当作全局开关或登录授权。
+[LocalAcceptance](../../../app/backend/src/account_programs/maintenance.py) 仅由[本机验收](../../../app/backend/src/account_programs/automatic_evidence.py)构造。任务绑定管理员库代次、程序策略修订、文件和 `execution_id`。程序准备、验收、签发、切换分别复核。先签发本实例精确资格，随后在目标空闲时提交选用。签发后意外退出可在重启时按同一组合重新匹配，签发不覆盖手动停用，也不授予登录权限。
 
 - 由服务按注册插件和当前策略创建受限任务，限定实例、程序、操作、来源、策略版本和候选摘要。只允许发现、准备受审依赖、隔离验收、本实例启用和记录本地版本清单。没有浏览器可传入的自动授权标志，不伪造管理员会话，不扩大普通账号、脚本助手、系统提权和开发项目权限。
 - 手动路由继续核验操作者及会话。将发现、暂存、验收和切换的公共操作从 HTTP 请求中拆出，分别使用手动授权和后台任务检查。旧 `hq_jobs` 记录依赖设备会话，持久化时明确区分任务来源。自动启用成功后，[record_local](../../../app/backend/src/account_programs/version_sync.py)复核签名、组合、停用与撤销状态，将精确组合写入[本地版本清单](Harness验收与发布.md#仓库版本清单)。自动验收报告不进入远端同步或重启补发队列，也不自动送审。
@@ -91,16 +95,16 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 
 1. 在写锁外对临时候选完成所有耗时操作。准备期间允许仍有效的旧组合服务。原文件已变化时停止使用无法复核的旧组合，保留连接与历史，不能仅凭旧副本存在继续授权。
 2. 等当前程序的登录、排队、运行及维护占用释放，再短时独占切换。重查原选择、全部文件、主机、管理员归属、开关修订、验收资格和撤销记录。检测中用户关掉或改选时废弃旧结果。不得用手选入口的 `native_fingerprint` 冒充自动验收依据。
-3. 沿用[实例签发与恢复](Harness验收与发布.md#实例提交与崩溃恢复)和[全局与个人启用](../../../app/backend/src/identity/policy.py)的回退机制，提交程序选择、依赖引用、资格及开关。个人文件和系统库之间记录可恢复进度，按修订补齐或回退本次写入。重启先核对未完成操作，确认程序、依赖和授权属于同一组合后才允许交付。
-4. 提交后使受影响的进程授权和目录证据失效，释放维护占用，再按现有个人开关补排各账号目录。禁止在切换时删除连接清单或重放已送出的请求。推荐版安装也复用这一流程，成功前不覆盖当前组合。
+3. 沿用[实例签发与恢复](Harness验收与发布.md#实例提交与崩溃恢复)和[单一启用状态](../../../app/backend/src/identity/policy.py)的回退机制，提交程序选择、依赖引用、资格及开关。个人文件和系统库之间记录可恢复进度，按修订补齐或回退本次写入。重启先核对未完成操作，确认程序、依赖和授权属于同一组合后才允许交付。
+4. 提交后使受影响的进程授权和目录证据失效，释放维护占用，再为已启用的程序补排管理员连接目录。禁止在切换时删除连接清单或重放已送出的请求。推荐版安装也复用这一流程，成功前不覆盖当前组合。
 
 ## 连接、模型与首问
 
 - 复用[原生来源发现](../../../app/backend/src/personal_connections/native_sources.py)与[个人目录](../../../app/backend/src/personal_connections/catalog.py)。新实例绑定服务主机、系统账号与正式管理员。只读受支持的用户级配置和明确允许的环境变量，不执行项目配置。原生凭据按需读取，不写入个人凭据库、备份或浏览器响应。凭据助手仍需原有授权。Q1 B 同机已有工具同样接入。Q2 B 原生 HTTP 服务按已配置目标直接查询，允许明文传输密钥，继续限制重定向、目的地和账号。
 - Codex 的手填连接清单现有单连接约束。原生来源以独立引用参与运行，不能用单条导入反复覆盖原连接。检查[来源提取](../../../app/backend/src/personal_connections/local_sources.py)中 Key 与订阅互斥的分支，分别核实有效身份、服务和计费，避免混用授权或误激活残留令牌。无法独立核实的来源单独跳过。
 - 连接标识绑定本人、程序、来源、身份、协议和目标，程序版本与密钥轮换不改变它。新程序指纹使旧能力证据失效，按[启动增量更新](Harness兼容性与运行限制.md#启动增量更新)重建。目录查询和执行都复核授权。换号、换地址、撤权立即切断旧绑定。Q4 A 等价订阅合并显示，优先原选择，无记录优先本机，按完整目录判定，分页、同名和一条失败均不能改写实际选择 ID。
-- [模型偏好](../../../app/backend/src/harness_plugins/preferences.py)继续用隐藏列表表示用户决定，不能在启动时清空它。按项目、账号、明确原生默认或唯一合格项预选，保留具体来源与档位。无可靠默认时只在输入框选一次。新模型不自动取得体验授权。
-- [设置状态](../../../app/frontend/src/stores/settings.ts)、输入框与[会话加载视图](../../../app/frontend/src/components/workspace/SessionWriting.vue)共用同一规则。首问提交携带用户实际看到的 Harness、模型选择 ID 和档位。后端在 `admit` 校验来源、可见性及档位，随请求受理记录确认。子分支沿用 `commit_child` 的提交边界。禁止初始化时批量修改 `first_use_confirmed`，取消、受理失败和后台预选均不算确认。旧客户端的显式确认继续兼容。回执不明按原请求键核实。
+- [模型偏好](../../../app/backend/src/harness_plugins/preferences.py)继续用隐藏列表表示用户决定，不能在启动时清空它。按项目、账号、明确原生默认或唯一合格项预选，保留具体来源与档位。首次无可靠默认时在选择页明确指定模型和来源。新模型不自动取得体验授权。
+- [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue)通过 [设置状态](../../../app/frontend/src/stores/settings.ts) 读取检测进度。普通能力读取触发发现，首次页用 first_use=true 查询程序任务、启动扫描和当前管理员的连接检查。启动时先登记待扫描账号，程序仍在探测时不提前提交该工具的连接检查。准备完成后把符合条件的连接补入现有队列，复用同版本的终态。设置页直接发起的本机连接检查在排队和执行期间均计入进度。首次页保留最后一轮返回的连接名称。失败和主动停用都能结束等待，体验用户只看授权目录。提交同一组合的个人默认和首次确认，保存成功后再显示侧栏与发送框。兼容旧客户端随问答受理记录确认。
 
 ## 数据与界面契约
 
@@ -109,7 +113,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | 系统库与实例私有目录 | 每款程序区分未配置、自动接入、手选、主动停用和解除关联。另存安装来源、修订、组合、任务来源、失败原因码和提示批次。运行状态与用户决定分开，不能仅由 `enabled=false` 推断意图 |
 | 管理员本机授权 | 保留全局停止原生复用，补充每款工具范围和单条来源的停用记录。禁止用自动发现绕过已断开的同一来源。旧版明确决定优先，损坏或归属不明时不推断授权。异机恢复先重新核实主机和所有者，不继承旧机取密权 |
 | 程序设置 | 在现有 `/connection/{id}/versions` 和原生来源视图分别提供脱敏的自动处理结果及可执行恢复操作。首次选用失败也能获取合格的安装操作，已有失效选择复用 `repair`。[程序面板](../../../app/frontend/src/components/settings/ProgramPanel.vue)与[原生面板](../../../app/frontend/src/components/settings/NativeModePanel.vue)合并同因提示，组件信息移入高级管理 |
-| 工作区 | 复用 `capabilities.changed` 和 `/capabilities` 更新本人可选项。管理员收到待提示批次标识，当前可见的工作区按账号原子领取，领取时重查有效性。按同一轮发现合并名称，刷新或其他设备不再显示。离线批次留到下次可见，提醒不阻塞目录和首问 |
+| 工作区 | 复用 `capabilities.changed` 和 `/capabilities` 静默更新本人可选项。旧版提示领取接口保留兼容，当前客户端无须请求。无固定选择时按[本机订阅优先规则](管理员本机原生复用.md#用户操作和授权)提供默认模型 |
 | 备份、审计和迁移 | 个人备份不含主机授权、程序文件或原生凭据。整机恢复核对系统库、程序、运行时和签发进度。审计保留来源类别、阶段、结果和必要标识，避免记录路径、密钥、登录文件和上游原文 |
 
 同步[接口](../接口设计.md#平级-harness-契约)、[系统库](../数据库设计.md#harness-验收与发布)、[个人偏好](../数据库设计.md#平级-harness-偏好)和[界面](../UI设计规范.md#平级-harness-设置)，实施时对齐 Schema、前端类型和 Mock。
@@ -121,6 +125,6 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | 1. 公共依赖 | 三端配置与启动自修复，组件安装清单、共享执行副本和历史迁移。核对 HA-03～04，含离线、有损坏文件、镜像与并发使用 |
 | 2. 自动发现与验收 | 后台任务、完整候选、签发切换、推荐版恢复和人工覆盖。核对 HA-01～02、05～07、13，含再次升级和关机中断 |
 | 3. 连接与首问 | 管理员绑定、目录补排、来源开关、首问受理和跨账号隔离。核对 HA-09～12、14，按仓库规则覆盖相关权限、凭据、隔离、迁移与恢复专项 |
-| 4. 多端呈现 | 默认只显示主程序，必要操作与一次性提示按 HA-07～10、14 在宽窄屏、多个设备和弱网场景核对 |
+| 4. 多端呈现 | 默认只显示主程序，必要操作与静默接入按 HA-07～10、14 在宽窄屏、多个设备和弱网场景核对 |
 
 优先扩展[程序与验收](../../../app/backend/tests/test_account_programs.py)、[本机连接](../../../app/backend/tests/test_local_connections.py)、[目录启动](../../../app/backend/tests/test_personal_connections.py)及[设置交互](../../../app/frontend/tests/components/accountSettings.test.ts)已有用例。按环境分别记录真实程序、模拟上游和真实账号结果。当前[执行平台](../../../app/backend/src/isolation/platforms/catalog.py)覆盖 Linux 和 WSL2 x86_64。其他平台的环境脚本可用性与真实 Harness 执行资格分别验收。

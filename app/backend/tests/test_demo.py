@@ -18,12 +18,11 @@ def site(tmp_path, monkeypatch):
 @contextmanager
 def configured(tmp_path, monkeypatch):
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(tmp_path / "vault" / "test.key"))
-    codes = []
     clock = Clock()
-    app = application(tmp_path, display_setup=codes.append, clock=clock)
+    app = application(tmp_path, clock=clock)
     with browser(app) as c:
         password = token()
-        view = initialize(c, codes[0], password)
+        view = initialize(c, password)
 
         def admin(path="/admin/demo", method="GET", data=None, **headers):
             version = ok(call(c, view, "GET", "/admin/policy"))["revision"]

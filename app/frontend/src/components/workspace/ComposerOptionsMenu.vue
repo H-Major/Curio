@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import ComposerOptionsPanel from './ComposerOptionsPanel.vue';
 import type { OptionPanelProps, OptionPanelEvents } from './ComposerOptionsPanel.vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Box } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 
-const props = withDefaults(defineProps<OptionPanelProps>(), { mobile: true });
+const props = withDefaults(defineProps<OptionPanelProps & { verifying?: boolean }>(), {
+  mobile: true,
+});
 const emit = defineEmits<OptionPanelEvents>();
 
 const harness = computed(() =>
@@ -15,12 +17,23 @@ const harness = computed(() =>
 );
 
 const open = ref(false);
+// Keep the trigger interactive while the foreground session check blocks edits.
+const panelProps = computed(() => {
+  const { verifying, ...fields } = props;
+  return { ...fields, disabled: fields.disabled || !!verifying };
+});
+watch(() => props.verifying, (checking) => {
+  if (checking && document.hidden) {
+    open.value = false;
+    initialFocus = null;
+  }
+});
 const panel = ref<InstanceType<typeof ComposerOptionsPanel>>();
 type Picker = Parameters<InstanceType<typeof ComposerOptionsPanel>['openPicker']>[0];
 let initialFocus: Picker | null = null;
 
 function openPicker(field: Picker) {
-  if (props.disabled) return;
+  if (panelProps.value.disabled) return;
   if (open.value) return panel.value?.openPicker(field);
   initialFocus = field;
   open.value = true;
@@ -70,7 +83,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
       >
         <ComposerOptionsPanel
           ref="panel"
-          v-bind="$props"
+          v-bind="panelProps"
           @update:harness-id="emit('update:harnessId', $event)"
           @update:model="emit('update:model', $event)"
           @update:effort="emit('update:effort', $event)"

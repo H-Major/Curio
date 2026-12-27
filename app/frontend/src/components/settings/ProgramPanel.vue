@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import HostProgramPicker from './HostProgramPicker.vue';
@@ -21,7 +21,7 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
 const { harnessId: id } = defineProps<{ harnessId: string }>();
-const emit = defineEmits<{ changed: []; ready: [value: boolean] }>();
+const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 const allowed = computed(
   () =>
@@ -106,7 +106,24 @@ const actions = useAccountActions(async () => {
   }
   poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
 });
-defineExpose({ reload: () => actions.reload(), get checking() { return checking.value; } });
+// A failed automatic check can leave no selected program. Reuse the normal
+// chooser and its verification rather than sending an activation that cannot work.
+function showProgramChoice() {
+  if (!api || versions.value?.readiness !== 'not_selected') return false;
+  managing.value = true;
+  existing.value = true;
+  void nextTick(() => {
+    const target = document.getElementById('existing-' + id) ?? document.getElementById('program-' + id);
+    target?.scrollIntoView?.({ block: 'nearest' });
+  });
+  return true;
+}
+defineExpose({
+  reload: () => actions.reload(),
+  get checking() { return checking.value; },
+  get needsProgram() { return versions.value?.readiness === 'not_selected'; },
+  showProgramChoice,
+});
 const disabled = computed(() => actions.busy || maintaining.value || !!versions.value?.busy);
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const managing = ref(false);
@@ -117,7 +134,7 @@ watch(
     actions.ready &&
     !actions.busy &&
     !maintaining.value &&
-    !versions.value?.automatic &&
+    versions.value?.automatic !== 'checking' &&
     versions.value?.readiness === 'not_selected',
   (ready) => {
     if (!ready || searched.value || !api) return;
@@ -178,7 +195,7 @@ watch(installed, (complete) => {
 });
 const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
-  not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
+  not_selected: '请选择或安装程序，可用后会自动启用。',
   unqualified: '当前版本与运行环境尚未确认兼容，请更新程序或换用推荐版本。',
   unavailable: '当前系统暂时无法运行此程序，请检查本机程序和运行环境。',
   ready: '',
@@ -187,8 +204,8 @@ const problem = computed(() => {
   const state = versions.value;
   if (checking.value) return '';
   if (failed.value) return state?.automatic === 'incompatible'
-    ? '当前本机版本未通过兼容性检测。'
-    : '暂时无法使用本机版本。';
+    ? '无法启动本机程序或确认其版本，请检查程序路径和配套组件。'
+    : '未能接入本机程序，请检查程序文件和运行环境。';
   if (!state || state.readiness !== 'unqualified') return state && notices[state.readiness];
   switch (state.qualification?.reason) {
     case 'revoked':
@@ -223,17 +240,6 @@ const recheck = computed(() => {
     body: Object.assign({}, ...paths.map(({ field }) => api.pinBody(field, machine[field]))),
   };
 });
-watch(
-  () =>
-    allowed.value &&
-    actions.ready &&
-    !actions.busy &&
-    !actions.pending &&
-    versions.value?.readiness === 'ready',
-  (value) => emit('ready', value),
-  { immediate: true },
-);
-onScopeDispose(() => emit('ready', false));
 const issues = computed(() => {
   const state = versions.value;
   if (!state) return [];
@@ -406,7 +412,6 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             {{ managing ? '收起' : api.dual || failed ? '高级管理' : '管理' }}
             <ChevronDown :size="14" :class="managing && 'rotate-180'" />
           </Button>
-          <slot name="switch" />
         </div>
       </header>
     </template>

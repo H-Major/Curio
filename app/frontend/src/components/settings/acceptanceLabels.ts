@@ -53,6 +53,7 @@ const messages: Record<string, string> = {
   joint_tested: '此组合已通过联合验收',
   version_unavailable: '官方未提供该版本或平台的安装包，请核对版本号',
   native: '管理员确认的本机程序',
+  direct: '直接使用（无需验收）',
   instance: '本实例',
   project: '项目',
   qualified: '已具备执行资格',

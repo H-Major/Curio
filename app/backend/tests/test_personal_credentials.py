@@ -8,6 +8,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -198,6 +199,19 @@ def test_first_key_creation_resumes_same_key_after_marker_failure(site, monkeypa
     assert original == keys.key_path(site).read_bytes()
 
 
+def replace_with_link(path: Path, *, directory: bool = False):
+    original = path.rename(path.with_name("original"))
+    try:
+        path.symlink_to(original, target_is_directory=directory)
+    except OSError as exc:
+        if os.name != "nt" or exc.winerror != 1314:
+            raise
+        if not directory:
+            pytest.skip("Windows account cannot create a file symlink (WinError 1314)")
+        # Preserve the valid ciphertext and exercise parent reparse-point checks.
+        import_module("_winapi").CreateJunction(str(original), str(path))
+
+
 @pytest.mark.parametrize(
     "damage",
     ["missing", "wrong", "insecure", "instance", "link", "hardlink", "marker", "both"],
@@ -224,8 +238,7 @@ def test_missing_or_unsafe_key_never_replaced_for_other_users(
     if damage == "instance":
         monkeypatch.setenv(keys.ENV, str(site / "master.json"))
     if damage == "link":
-        moved = key.rename(key.with_name("original"))
-        key.symlink_to(moved)
+        replace_with_link(key)
     if damage == "hardlink":
         os.link(key, key.with_name("other"))
     before = tree(site.parent)
@@ -371,13 +384,11 @@ def test_unsafe_ciphertext_has_no_fallback(site, damage):
         data["ciphertext"] = keys.b64(before[:-1] + bytes([before[-1] ^ 1]))
         write_private(file, data)
     if damage == "link":
-        actual = file.rename(file.with_name("original"))
-        file.symlink_to(actual)
+        replace_with_link(file)
     if damage == "hardlink":
         os.link(file, file.with_name("shared"))
     if damage == "parent":
-        actual = file.parent.rename(file.parent.with_name("other"))
-        file.parent.symlink_to(actual, target_is_directory=True)
+        replace_with_link(file.parent, directory=True)
     with pytest.raises(VaultError) as error:
         reveal(vault, item)
     assert raw not in str(error.value)

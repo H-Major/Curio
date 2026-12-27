@@ -1,4 +1,4 @@
-"""AC-47. No release override, user logins, system services or external upstream."""
+"""AC-47. No user logins, system services or external upstream."""
 
 import asyncio
 import json
@@ -17,6 +17,9 @@ native = pytest.mark.skipif(sys.platform != "win32", reason="native Windows requ
 
 def test_windows_native_x64_is_independent_of_release(monkeypatch):
     monkeypatch.setattr(platforms, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(host, "machine", lambda: "windows")
+    assert platforms.current() is PLATFORM
+    monkeypatch.setattr(platforms, "WINDOWS_RELEASED", False)
     assert platforms.current() is None
     assert catalog.repository_hosts("windows", "x86_64") == ("windows",)
     assert catalog.runtime("linux") != catalog.runtime("windows")
@@ -88,6 +91,130 @@ def test_private_files_and_account_recovery(tmp_path):
 
 
 @native
+async def test_native_shutdown_after_disconnect_during_start_tls():
+    import socket
+    import ssl
+    import struct
+
+    from isolation.platforms.native.session import Session
+
+    session = Session(PLATFORM.target, lambda: None, lambda: None)
+    upgrading = asyncio.Event()
+    disconnected = asyncio.Event()
+    writers = []
+
+    async def upgrade(reader, writer):
+        # A CLI can drop its CONNECT stream before sending a TLS ClientHello.
+        writers.append(writer)
+        upgrading.set()
+        try:
+            await writer.start_tls(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+        except OSError:
+            disconnected.set()
+        finally:
+            writer.close()
+
+    port = await session.listen(upgrade)
+    peer = socket.socket()
+    peer.setblocking(False)
+    peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH", 1, 0))
+    try:
+        await asyncio.get_running_loop().sock_connect(peer, ("127.0.0.1", port))
+        await asyncio.wait_for(upgrading.wait(), 3)
+        peer.close()
+        await asyncio.wait_for(disconnected.wait(), 3)
+        await asyncio.wait_for(session.close(), 3)
+        assert writers[0].is_closing()
+        assert not any(server.is_serving() for server in session.servers)
+    finally:
+        peer.close()
+        session.kill()
+
+
+@native
+async def test_native_shutdown_releases_idle_loopback_clients():
+    from isolation.platforms.native.session import Session
+
+    session = Session(PLATFORM.target, lambda: None, lambda: None)
+    accepted = asyncio.Event()
+    port = await session.listen(lambda reader, writer: accepted.set())
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        await asyncio.wait_for(accepted.wait(), 3)
+        await asyncio.wait_for(session.close(), 3)
+        assert not any(server.is_serving() for server in session.servers)
+        assert all(stream.is_closing() for stream in session.writers)
+        try:
+            assert await asyncio.wait_for(reader.read(1), 3) == b""
+        except ConnectionResetError:
+            pass
+    finally:
+        writer.close()
+        session.kill()
+
+
+@native
+def test_windows_runtime_cleanup_includes_deep_outputs(tmp_path, monkeypatch):
+    from isolation.platforms.native import scratch
+    from windows_files import extended
+
+    monkeypatch.setattr(scratch, "parent", lambda: tmp_path)
+    root = scratch.path("run")
+    scratch.initialize(root)
+    nested = root / ("目录-" * 40) / ("module-" * 23) / "part.node"
+    assert len(str(nested)) > 344
+    file = extended(nested)
+    try:
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"temporary")
+        file.chmod(0o400)
+        scratch.remove(root)
+        assert not root.exists()
+    finally:
+        if file.exists():
+            file.chmod(0o600)
+            file.unlink()
+            file.parent.rmdir()
+            file.parent.parent.rmdir()
+            scratch.remove(root)
+
+
+@native
+@pytest.mark.parametrize("replace", [False, True])
+def test_runtime_cleanup_after_windows_file_release(tmp_path, monkeypatch, replace):
+    from contextlib import ExitStack
+
+    from isolation.platforms.native import scratch
+    from windows_files import pinned
+
+    monkeypatch.setattr(scratch, "parent", lambda: tmp_path)
+    root = scratch.path("run")
+    scratch.initialize(root)
+    locked = root / "busy"
+    locked.write_bytes(b"temporary")
+    waits = []
+
+    with ExitStack() as held:
+        held.enter_context(pinned(locked))
+
+        def release(delay):
+            waits.append(delay)
+            held.close()
+            if replace:
+                root.rename(tmp_path / "old")
+                root.mkdir()
+                locked.write_bytes(b"keep")
+
+        monkeypatch.setattr(scratch, "time", SimpleNamespace(sleep=release))
+        scratch.remove(root)
+    assert len(waits) == 1
+    if replace:
+        assert locked.read_bytes() == b"keep"
+    else:
+        assert not root.exists()
+
+
+@native
 async def test_windows_reader_and_work_files(tmp_path):
     import answer_files
     from isolation.platforms.native import reader
@@ -147,6 +274,32 @@ async def test_windows_reader_and_work_files(tmp_path):
             data, _ = await asyncio.wait_for(child.communicate(script.encode()), 20)
             assert child.returncode == 0 and data.decode().strip() == "完成"
         assert (space.out / "中文.txt").read_text("utf-8-sig").strip() == "已保存"
+
+
+@native
+async def test_windows_job_forwards_gui_standard_streams(tmp_path):
+    from isolation.platforms.native import processes
+
+    # pythonw.exe is a GUI-subsystem executable like the signed Electron host.
+    gui = Path(getattr(sys, "_base_executable", sys.executable)).with_name("pythonw.exe")
+    script = (
+        "import sys\n"
+        "if sys.stdin and sys.stdout and sys.stderr:\n"
+        "    sys.stdout.buffer.write(sys.stdin.buffer.readline())\n"
+        "    sys.stdout.flush()\n"
+        "    sys.stderr.buffer.write(b'err')\n"
+    )
+    child = await processes.spawn(
+        [str(gui), "-I", "-S", "-c", script],
+        env=processes.environment(tmp_path),
+        cwd=tmp_path,
+        merge=True,
+    )
+    try:
+        out, _ = await asyncio.wait_for(child.communicate(b"gui\n"), 15)
+        assert child.returncode == 0 and out == b"gui\nerr"
+    finally:
+        await processes.reap(child)
 
 
 @native

@@ -4,6 +4,16 @@ from ..contracts import Component, Desktop, Features, HarnessSpec, Program, Rele
 from .releases import SOURCE
 
 
+def installations():
+    from codex_programs.paths import windows_npm_dirs
+
+    # The resolver locates the native binary, never executes a shell shim.
+    for prefix in windows_npm_dirs(include_path=True):
+        folder = prefix / "node_modules/opencode-ai/bin"
+        yield folder / "opencode.cjs"
+        yield folder / "opencode"
+
+
 def desktop_locations():
     from opencode.desktop import roots
 
@@ -68,6 +78,7 @@ SPEC = HarnessSpec(
     Program(
         "opencode",
         (Component("opencode"),),
+        installations=installations,
         desktop=Desktop(desktop_locations, in_desktop, verify_desktop),
         environment=frozenset(
             {

@@ -1,8 +1,8 @@
 """Google CLI OAuth and same-account renewal, isolated from model generation.
 
-The login and status commands see only an empty private HOME or the files from
-this operation. The directory worker has no model or prompt egress. In
-particular, a successful sign-in is never treated as execution qualification.
+File grants are staged in an operation-specific home. The Windows host login
+uses the selected CLI to verify its own identity without exporting a grant.
+Successful sign-in never replaces program qualification.
 """
 
 import asyncio
@@ -11,7 +11,13 @@ import hashlib
 import re
 
 from antigravity_cli.profiles import account_id, masked
-from antigravity_cli.runtime import GOOGLE_FILES, UNIFIED_SESSION, google_email, policy
+from antigravity_cli.runtime import (
+    GOOGLE_FILES,
+    UNIFIED_SESSION,
+    google_email,
+    host_login_home,
+    policy,
+)
 from db import Fault, require
 from harness_plugins.antigravity.spec import SPEC
 from personal_credentials.safe import decode, encode
@@ -217,7 +223,11 @@ def outputs():
     return (*map(private, GOOGLE_FILES), unified_marker())
 
 
-def mount(plan, secret: dict[str, str]):
+def mount(plan, secret, profile=None):
+    if home := host_login_home(profile, secret):
+        plan.env["USERPROFILE"] = home
+        return
+    require(secret is not None, FAILURE, 403)
     allow(type(secret) is dict and secret.keys() == set(GOOGLE_FILES))
     for name, value in secret.items():
         plan.files[private(name)] = base64.b64decode(value, validate=True)
@@ -228,8 +238,9 @@ def mount(plan, secret: dict[str, str]):
 async def status(ctx, secret):
     plan = image(ctx.program)
     plan.command += ["login", "--status"]
-    mount(plan, secret)
-    plan.outputs = outputs()
+    mount(plan, secret, ctx.profile)
+    if secret is not None:
+        plan.outputs = outputs()
     routes = Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())
     try:
@@ -245,6 +256,9 @@ async def status(ctx, secret):
                 FAILURE,
                 403,
             )
+            ctx.authorize()
+            if secret is None:
+                return identity, None, None
             return identity, masked(email), await credentials(ctx, sandbox)
     except TimeoutError:
         raise Fault("NETWORK_TIMEOUT", 503) from None

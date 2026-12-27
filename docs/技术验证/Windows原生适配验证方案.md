@@ -1,12 +1,14 @@
 # Windows 原生适配验证方案
 
-AC-47 · 2026-12-26 · **执行中，首发未放行**　[PRD](../产品设计/Windows原生适配PRD.md) · [技术设计](../系统设计/专题设计/Windows原生适配.md) · [任务日志](../docs-for-agents/开发日志/2026-12-26-15-Windows原生适配.md)
+AC-47 · 2026-12-26 · **Windows x64 已放行**　[PRD](../产品设计/Windows原生适配PRD.md) · [技术设计](../系统设计/专题设计/Windows原生适配.md) · [任务日志](../docs-for-agents/开发日志/2026-12-26-15-Windows原生适配.md)
 
 ## 已有证据
 
 [Windows 原生专项](../docs-for-agents/开发日志/2026-12-27-20-Windows统一架构与验收.md#windows-原生专项)在 WSL2 调度的 Windows 本地测试副本上分项取得 93 项通过证据，1 项因文件符号链接权限未验。未覆盖无 WSL 首装、四款真实账号和公网。
 
 **v0.4.0 现行口径**　见[统一架构与实测记录](../docs-for-agents/开发日志/2026-12-27-20-Windows统一架构与验收.md)和[个人工作台矩阵](个人AI工作台验证方案.md#验收矩阵)。按 Windows x64 统一验收，具体系统信息只用于复现。以下旧版记录中的家庭版、专业版、普通账号及 AppContainer 均指当次环境。原生执行改为 ABI 2 后需取得新的适用证据，旧结果不作本版放行。
+
+[本版无 WSL 关键复验](../docs-for-agents/开发日志/2026-12-27-21-Windows原生工作台验收.md#发布关键复验)分列管理员网页问答、体验用户真实工具交付和 WebView2 模拟问答。四款均已核对真实表格与图片内容及应用重建后下载，程序来源和提交见日志。按[本版发布决定](../docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md)放行原生问答和开发项目。下文沿用原始矩阵记录验证范围，未验项仍单列。
 
 2026-12-27 · [家庭版无 WSL 实测](Windows家庭版验收/Windows原生适配验收报告.md)补齐原生 x64 普通用户双源配置、回环浏览器及四款真实程序配合模拟上游的分项记录。[v0.3.14 复验](Windows家庭版验收/v0.3.14修复复验.md)已核对代理、文件回收、OpenCode 续问、终端及开发重载。后续[网页验收](Windows家庭版验收/四款真实账号网页验收.md)已验证三款真实文件交付和旧回答分叉，保存权限标志问题已修复，独立续签与 Antigravity 仍有缺口。下文专业版各节中的未验范围以当次主机为准。同日[家庭版真实账号补验](Windows家庭版验收/真实账号补验.md)以独立代理解析对照验证 Codex 和 OpenCode 的受管问答、附件和成品。DeepSeek API、agy CLI 的独立短答不计入受管链路。
 
@@ -107,6 +109,10 @@ Windows 11 家庭版、无 WSL 主机、真实登录与计费未执行。四款�
 
 ### 检查入口
 
+WIN-02 除检查健康状态，还须用干净浏览器打开开发站点并观察并行模块请求。首页与健康检查正常时，脚本仍可能因初始监听队列过小被拒绝。参见[回环排队与重载实测](../docs-for-agents/开发日志/2026-12-27-21-Windows原生工作台验收.md#回环监听与重载)。后端换代应等待新的业务 WSS 认证，再核对草稿和历史。
+
+换代期间另记旧进程停止到新进程就绪的耗时。按[开发重载复验](../docs-for-agents/开发日志/2026-12-27-27-Windows开发重载.md)分别核对预加载期间旧服务响应及交接期间的并行请求。回环测试不覆盖真实 Edge 页面重连。
+
 配置完成后可在独立副本运行 [Windows 专项](../../app/backend/tests/test_isolation_windows.py)。其中原生用例直接调用待验实现，不写入正式资格。命令从仓库根目录的 PowerShell 执行，配置时默认入口与 `setup-cn.ps1` 二选一。前台启动和停止分别在两个终端中核对。
 
 ```powershell
@@ -143,7 +149,7 @@ Windows 11 家庭版、无 WSL 主机、真实登录与计费未执行。四款�
 
 [Windows 预检工作流](../../.github/workflows/windows-preflight.yml)只跑托管 Windows Server 可复现的路径、文件权限、回收、来源和工具授权检查，不能代替 Windows 11 原生专项。
 
-- 按[选测规则](../../CONTRIBUTING.md#验证与检查)先用 `uv run scripts/check.py --plan` 附本阶段文件。启动、程序、隔离按 `launcher`、`harness`、`isolation` 对应专项。触及权限、凭据、存储、恢复时执行受影响的完整专项。大重构及发布前执行 `uv run scripts/check.py --full`，不重复跑已覆盖且环境未变的项目。
+- 按[选测规则](../../CONTRIBUTING.md#验证与检查)先推断。能确认的部分免测，不重复已有证据。只对未确定的关键差异选择 `launcher`、`harness`、`isolation` 等相关检查。正式放行所需的实机记录按下文分项核对。
 - 优先扩展[启动器](../../app/backend/tests/test_run_modes.py)、[证书](../../app/backend/tests/test_local_https.py)、[平台契约](../../app/backend/tests/test_isolation_platform.py)、[程序管理](../../app/backend/tests/test_account_programs.py)、[自动接入](../../app/backend/tests/test_automatic.py)、[回答文件](../../app/backend/tests/test_answer_files.py)和[开发项目](../../app/backend/tests/test_development.py)。现有 Linux 专属用例须拆出公共断言并补 Windows 原生夹具。导入失败、未收集或平台跳过都不计通过。
 - 每个系统分别登记自动化、原生进程、浏览器、实际公网与真实上游覆盖。共用逻辑改动在 Linux 和 WSL2 对照旧证据及相关行为。复查 [XP-01～05](../系统设计/专题设计/跨平台执行解耦.md#验收条件)，不能为了通过 Windows 在驱动里增加平台特例。
 
