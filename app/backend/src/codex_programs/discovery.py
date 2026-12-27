@@ -26,6 +26,7 @@ from .paths import (
     safe_file,
     search_dirs,
     unchanged,
+    windows_npm_dirs,
 )
 
 NPM_ADAPTER = Path("@agentclientprotocol/codex-acp/dist/index.js")
@@ -308,7 +309,7 @@ def cli_locations():
         dirs.extend(
             [
                 Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/OpenAI/Codex/bin",
-                Path(os.environ.get("APPDATA", "")) / "npm",
+                *windows_npm_dirs(),
             ]
         )
     for folder in dict.fromkeys(dirs):

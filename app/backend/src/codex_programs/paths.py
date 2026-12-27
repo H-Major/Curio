@@ -119,6 +119,18 @@ def environment_path():
     return os.pathsep.join(map(str, search_dirs()))
 
 
+def windows_npm_dirs(*, include_path=False):
+    """Windows global npm prefixes. A user installation can predate a PATH refresh."""
+    if sys.platform != "win32":
+        return
+    dirs = list(search_dirs()) if include_path else []
+    if appdata := os.getenv("APPDATA"):
+        dirs.append(Path(appdata) / "npm")
+    for folder in dict.fromkeys(dirs):
+        if allowed(folder):
+            yield folder
+
+
 def fingerprint(path: Path):
     actual = local_path(path)
     st = actual.stat()
