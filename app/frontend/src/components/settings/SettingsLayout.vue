@@ -13,6 +13,7 @@ const root = ref<HTMLElement>();
 const sidebar = ref<HTMLElement>();
 const menuButton = ref<HTMLButtonElement>();
 const content = ref<HTMLElement>();
+const titleActions = ref<HTMLElement>();
 
 const closing = ref(false);
 const { progress, start, composition, cancel } = useSidebarSwipe(
@@ -166,8 +167,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             :class="isMobile ? 'px-4 pt-4' : 'px-6 pt-12'"
           >
             <div class="settings-column mx-auto w-full max-w-[800px] pb-16">
-              <h2 v-if="title" class="mb-3 text-xl font-semibold tracking-tight">{{ title }}</h2>
-              <slot />
+              <div v-if="title" class="mb-3 flex flex-wrap items-center gap-y-1">
+                <h2 class="text-xl font-semibold tracking-tight">{{ title }}</h2>
+                <div ref="titleActions" class="ml-3 empty:hidden" />
+              </div>
+              <slot :title-actions="titleActions" />
             </div>
           </main>
         </div>

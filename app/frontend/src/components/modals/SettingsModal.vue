@@ -456,7 +456,7 @@ async function handleConfirmRestore() {
         </div>
       </nav>
     </template>
-    <template #default>
+    <template #default="{ titleActions }">
         <div
           v-if="savePhase === 'slow' || savePhase === 'long'"
           class="pointer-events-none sticky top-0 z-10 h-0"
@@ -906,6 +906,7 @@ async function handleConfirmRestore() {
           v-if="!demo && viewer && selectedHarness"
           :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
           :harness-id="selectedHarness"
+          :title-actions="titleActions"
         />
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <p class="text-xs text-[var(--text-secondary)]">

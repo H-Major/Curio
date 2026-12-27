@@ -18,7 +18,7 @@ import { ArrowUp, RefreshCw } from 'lucide-vue-next';
 import NativeModePanel from './NativeModePanel.vue';
 import ProgramPanel from './ProgramPanel.vue';
 
-const props = defineProps<{ harnessId: string }>();
+const props = defineProps<{ harnessId: string; titleActions?: HTMLElement }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const id = props.harnessId; // The parent keys this panel by id.
@@ -115,6 +115,18 @@ function personalChange(value: boolean) {
 
 <template>
   <AccountActions :actions="actions" compact>
+    <Teleport v-if="page" :to="titleActions ?? 'body'" :disabled="!titleActions">
+      <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+        启用
+        <Switch
+          :aria-label="'启用 ' + label"
+          :model-value="page.enabled"
+          :disabled="id === 'fake' || actions.busy"
+          class="before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']"
+          @update:model-value="personalChange"
+        />
+      </div>
+    </Teleport>
     <NativeModePanel v-if="canManage" :harness-id="id" :permitted="!!permitted" />
     <ProgramPanel
       v-if="canManage"
@@ -127,25 +139,16 @@ function personalChange(value: boolean) {
     <template v-if="page">
       <HarnessSection name="connection">
         <template #actions>
-          <div class="flex items-center gap-2 pr-1 text-xs text-[var(--text-secondary)]">
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="刷新设置"
-              title="刷新设置"
-              :disabled="actions.busy"
-              @click="refresh"
-            >
-              <RefreshCw :size="15" />
-            </Button>
-            启用
-            <Switch
-              :aria-label="'启用 ' + label"
-              :model-value="page.enabled"
-              :disabled="id === 'fake' || actions.busy"
-              @update:model-value="personalChange"
-            />
-          </div>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="刷新设置"
+            title="刷新设置"
+            :disabled="actions.busy"
+            @click="refresh"
+          >
+            <RefreshCw :size="15" />
+          </Button>
         </template>
         <p v-if="status" role="status" class="meta">{{ status }}</p>
         <PersonalConnections
