@@ -71,7 +71,7 @@ def network(auth: Identity):
     row = policy(auth.db)
     return {
         "revision": row["revision"],
-        "public_access_enabled": bool(row["public_access_enabled"]),
+        "public_access_enabled": bool(auth.tunnel and row["public_access_enabled"]),
     }
 
 

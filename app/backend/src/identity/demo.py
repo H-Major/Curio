@@ -19,7 +19,7 @@ from .accounts import new_session
 from .admin import Match
 from .common import Revocation, audit, policy, revoke_user, stamp
 from .contracts import Activation, Empty, SessionView
-from .core import ANON, DEMO_COOKIE, cookie
+from .core import ANON, DEMO_COOKIE
 from .policy import barrier, check_version
 from .security import RateLimit, digest, token
 
@@ -292,10 +292,10 @@ def register(router, gateway):
                 del intents[key]
             if len(intents) >= 512:
                 raise RateLimit()
-            raw = req.cookies.get(DEMO_COOKIE, "")
+            raw = auth.cookies.read(req, DEMO_COOKIE)
             if not digest(DEMO_COOKIE, raw):
                 raw = token()
-            cookie(response, DEMO_COOKIE, raw, INTENT_TTL)
+            auth.cookies.set(response, DEMO_COOKIE, raw, INTENT_TTL)
             key = token()
             intents[key] = Intent(
                 origin,
@@ -324,7 +324,8 @@ def register(router, gateway):
                 and value.origin == scope["curio.site"].origin
                 and value.generation == scope["curio.generation"]
                 and hmac.compare_digest(
-                    value.binding, digest(DEMO_COOKIE, req.cookies.get(DEMO_COOKIE, ""))
+                    value.binding,
+                    digest(DEMO_COOKIE, auth.cookies.read(req, DEMO_COOKIE)),
                 ),
                 UNAVAILABLE,
                 403,
@@ -356,9 +357,7 @@ def register(router, gateway):
             return auth.view(scope, response)
         if anon:
             auth.consume_anonymous(anon)
-            response.delete_cookie(
-                ANON, path="/", secure=True, httponly=True, samesite="lax"
-            )
+            auth.cookies.delete(response, ANON)
         if who:
             auth.on_revoke(Revocation("switch", session_id=who.session_id))
         return auth.set_session(scope, response, *session)

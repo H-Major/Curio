@@ -12,10 +12,13 @@ from identity.security import token
 WS = "wss://localhost:8000/api/v1/ws"
 
 
-def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path):
+@pytest.mark.parametrize("https", [False, True])
+def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path, https):
     codes = []
-    app = application(tmp_path, display_setup=codes.append)
-    with browser(app) as client:
+    app = application(tmp_path, https=https, display_setup=codes.append)
+    origin = LOCAL if https else "http://localhost:8000"
+    socket = WS if https else WS.replace("wss:", "ws:")
+    with browser(app, base=origin) as client:
         view = initialize(client, codes[0], token())
         directory = call(client, view, "GET", "/projects").raise_for_status().json()
         lib = directory["library_id"]
@@ -26,20 +29,20 @@ def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path):
             "csrf_token": view["csrf_token"],
         }
         for target, headers in [
-            (WS, {}),
-            (WS, {"origin": "https://untrusted.example"}),
-            (WS + "?ticket=rejected", {"origin": LOCAL}),
-            (WS, {"origin": LOCAL, "sec-websocket-protocol": "forbidden"}),
+            (socket, {}),
+            (socket, {"origin": "https://untrusted.example"}),
+            (socket + "?ticket=rejected", {"origin": origin}),
+            (socket, {"origin": origin, "sec-websocket-protocol": "forbidden"}),
         ]:
             with (
                 pytest.raises(WebSocketDisconnect),
                 client.websocket_connect(target, headers=headers),
             ):
                 pytest.fail("handshake accepted")
-        with client.websocket_connect(WS, headers={"origin": LOCAL}) as ws:
+        with client.websocket_connect(socket, headers={"origin": origin}) as ws:
             ws.send_json({**proof, "csrf_token": "invalid"})
             assert ws.receive()["code"] == 4403
-        with client.websocket_connect(WS, headers={"origin": LOCAL}) as ws:
+        with client.websocket_connect(socket, headers={"origin": origin}) as ws:
             ws.send_json(proof)
             assert ws.receive_json() == {
                 "type": "auth.ok",
@@ -52,7 +55,7 @@ def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path):
             assert ws.receive()["code"] == 4401
         with (
             pytest.raises(WebSocketDisconnect),
-            client.websocket_connect(WS, headers={"origin": LOCAL}),
+            client.websocket_connect(socket, headers={"origin": origin}),
         ):
             pytest.fail("logged-out socket accepted")
 
