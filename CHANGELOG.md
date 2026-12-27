@@ -6,6 +6,19 @@
 
 ## [未发布]
 
+## [0.4.1] - 2026-12-27
+
+升级前请停服并保留[整机备份](app/backend/README.md#账号版整机恢复)。首次启动时个人库自动从 `0017` 升至 `0018`（新增 `run_guidance.answer_offset` 字段），回退需恢复配套的离线备份。
+
+### 变更
+
+- 调整介绍页桌面端开发者卡片至标题右侧与页缘中点。
+
+### 修复
+
+- 提问引导改为按接收时的回复正文位置展示在当前内容之后。
+- 修复开发模式代理无法转发介绍页 JPEG 图片及 Vue 外部样式的问题，并允许内部 Vite 读取介绍页 JPEG 资源。
+
 ## [0.4.0] - 2026-12-27
 
 **升级前须停服并保全匹配旧版的[整机备份](app/backend/README.md#账号版整机恢复)。** 首次升级和恢复旧备份时，系统会[永久清理普通账号、个人库、受管文件与凭据](docs/系统设计/专题设计/个人AI工作台.md#旧实例和备份)。保留管理员和体验库。原体验链接与会话失效，重新核对模型勾选后再分享。
@@ -571,7 +584,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...main
+[0.4.1]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...dev-v0.4.1-guidance-position-and-intro-page
 [0.4.0]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...dev-v0.4.0-personal-ai-workbench
 [0.3.14]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...dev-v0.3.14-windows-native-and-proxy
 [0.3.13]: https://github.com/H-Major/Curio/compare/dev-v0.3.12-question-queue-and-harness-setup...dev-v0.3.13-file-preview
