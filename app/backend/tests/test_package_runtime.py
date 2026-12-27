@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import shutil
+import site
 import subprocess
 import sys
 import tarfile
@@ -157,6 +158,122 @@ def test_relocated_read_only_installation_starts_and_shuts_down(
     finally:
         for path in paths | {package}:
             path.chmod(0o700 if path.is_dir() else 0o600)
+
+
+def test_go_launcher_manages_real_service(package, tmp_path, unused_tcp_port):
+    source = os.getenv("CURIO_TEST_GO_LAUNCHER")
+    if not source:
+        pytest.skip("set CURIO_TEST_GO_LAUNCHER to a native launcher build")
+    package_dist(package)
+    for part in ("src", "migrations", "system_migrations"):
+        shutil.copytree(ROOT / part, package / "app/backend" / part,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    windows = os.name == "nt"
+    launcher = package / ("Curio.exe" if windows else "Curio")
+    shutil.copy2(source, launcher)
+    python = package / ("python/python.exe" if windows else "python/bin/python3")
+    python.parent.mkdir(parents=True)
+    shutil.copy2(Path(sys._base_executable), python)
+    if windows:
+        for dll in Path(sys.base_prefix).glob("*.dll"):
+            shutil.copy2(dll, python.parent / dll.name)
+
+    # Use the existing test environment for stdlib and wheels; a standalone
+    # runtime with its own dependencies is part of M3 package acceptance.
+    sites = site.getsitepackages()
+    env = {key: val for key, val in os.environ.items()
+           if not key.startswith(("CURIO_", "PYTHON"))}
+    env.update(
+        CURIO_PROVIDER="fake",
+        CURIO_PORT=str(unused_tcp_port),
+        CURIO_STRICT_PORT="1",
+        CURIO_SILENT="1",  # A managed child must remain in the foreground.
+        CURIO_NO_DIALOG="1",
+        CURIO_VAULT_KEY_FILE=str(tmp_path / "vault" / "key"),
+        PYTHONHOME=sys.base_prefix,
+        PYTHONPATH=os.pathsep.join(sites),
+    )
+    if windows:
+        # PYTHONPATH alone doesn't process venv .pth files for pywin32.
+        site_dirs = [Path(folder) for folder in sites]
+        win32 = next(folder for folder in site_dirs if (folder / "win32").is_dir())
+        support = (win32 / "win32", win32 / "win32/lib", win32 / "pywin32_system32")
+        env["PYTHONPATH"] += os.pathsep + os.pathsep.join(map(str, support))
+        for dll in support[-1].glob("*.dll"):
+            shutil.copy2(dll, python.parent / dll.name)
+    else:
+        for key in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"):
+            env.pop(key, None)
+        tools = tmp_path / "desktop-tools"
+        tools.mkdir()
+        opener = tools / "wslview"
+        opener.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$CURIO_TEST_OPENED"\n')
+        opener.chmod(0o700)
+        env["PATH"] = str(tools) + os.pathsep + os.defpath
+        env["CURIO_TEST_OPENED"] = str(tmp_path / "opened")
+
+    data = tmp_path.resolve() / "实例数据"
+    data.mkdir(mode=0o700)
+    (data / "launch.env").write_text("CURIO_NO_OPEN=1\n", encoding="utf-8")
+    command = [str(launcher), "--data", str(data)]
+    run = data / ".launcher"
+    base = f"http://localhost:{unused_tcp_port}"
+
+    def cli(*args, expected=0):
+        result = subprocess.run([*command, *args], check=False, env=env, capture_output=True, timeout=35)
+        assert result.returncode == expected, result.stderr
+        return result
+
+    assert subprocess.check_output([launcher, "--version"], env=env).strip() == b"1.2.3"
+    with httpx.Client(base_url=base, trust_env=False, timeout=2) as client:
+        for via_settings in (False, True):
+            launch = [*command, "--open", "none" if windows else "browser"] if via_settings else command
+            with subprocess.Popen(launch, env=env, stderr=subprocess.PIPE) as owner:
+                try:
+                    # On Linux the second launch actually waits and invokes the
+                    # captured browser command. Windows uses its same-instance
+                    # quiet path; its native wake channel has a separate check.
+                    deadline = time.monotonic() + 15
+                    while not (run / "launcher.lock").exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    cli("--open", "none" if windows else "browser")
+                    while not main.read_state(run).get("ready") and owner.poll() is None:
+                        assert time.monotonic() < deadline
+                        time.sleep(0.05)
+                    assert owner.poll() is None, owner.stderr.read().decode(errors="replace")
+                    assert client.get(API + "/health/ready").status_code == 204
+                    assert client.get("/assets/ui.js").text == "void 0"
+                    generation = main.read_state(run)["id"]
+                    if not windows:
+                        opened = tmp_path / "opened"
+                        count = 3 if via_settings else 1
+                        while len(opened.read_text().splitlines()) < count and time.monotonic() < deadline:
+                            time.sleep(0.05)
+                        assert opened.read_text().splitlines() == [base + "/"] * count
+                    assert (run / "launcher.log").read_text(encoding="utf-8", errors="replace").count(
+                        "[launcher] 正在启动本机服务。"
+                    ) == (2 if via_settings else 1)
+                    if via_settings:
+                        view = initialize(client, secrets.token_urlsafe())
+                        assert ok(call(client, view, "POST", "/admin/shutdown"), 202) == {"status": "stopping"}
+                    else:
+                        cli("--stop")
+                    assert owner.wait(timeout=20) == 0
+                    assert not main.read_state(run)
+                    with main.control_lock(run) as acquired:
+                        assert acquired, "the Python service left its lock held"
+                    attach = subprocess.run(
+                        [str(python), "-B", str(package / "app/backend/src/main.py"),
+                         "--data", str(data), "--open", "none", "--attach-generation", generation],
+                        check=False, env=env, capture_output=True, timeout=10,
+                    )
+                    assert attach.returncode == 1
+                    assert not main.read_state(run), "an expired attach started a new backend"
+                finally:
+                    if owner.poll() is None:
+                        subprocess.run([*command, "--stop"], check=False, env=env, capture_output=True, timeout=25)
+                        if owner.poll() is None:
+                            owner.terminate()
 
 
 def symlink(path: Path, target: Path):

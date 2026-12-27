@@ -115,6 +115,13 @@ def read_state(run: Path) -> dict:
         return {}
 
 
+def stop_requested(command: Path, generation: str) -> bool:
+    try:
+        return json.loads(command.read_bytes()) == generation
+    except (OSError, ValueError):
+        return False
+
+
 def check_state(run: Path, mode: str) -> dict:
     state = read_state(run)
     actual = state.get("mode", "production")  # Pre-mode launchers host production.
@@ -284,7 +291,7 @@ class Session:
 
     def __init__(
         self, run: Path, mode: str, port: int, child: str | None, opening: str = "auto",
-        *, https: bool = False,
+        *, https: bool = False, generation: str | None = None,
     ):
         self.status = run / "runtime.json"
         self.command = run / "stop.json"
@@ -293,7 +300,7 @@ class Session:
         self.port = port
         self.child = child
         self.opening = opening
-        self.id = child or secrets.token_hex(16)
+        self.id = generation or child or secrets.token_hex(16)
         self.opened = False
         self.tunnel_port: int | None = None
 
@@ -327,10 +334,7 @@ class Session:
         write_private(self.command, self.id)
 
     def stopping(self):
-        try:
-            return json.loads(self.command.read_bytes()) == self.id
-        except (OSError, ValueError):
-            return False
+        return stop_requested(self.command, self.id)
 
     def clear(self):
         self.status.unlink(missing_ok=True)
@@ -347,8 +351,11 @@ def run_service(
     managed: ManagedHTTPS | None = None,
     mode: str = "production",
     opening: str = "auto",
+    generation: str | None = None,
 ):
-    session = Session(run, mode, settings.port, child, opening, https=settings.https)
+    session = Session(
+        run, mode, settings.port, child, opening, https=settings.https, generation=generation
+    )
     session.clear()
     try:
         with contextlib.ExitStack() as stack:
@@ -494,6 +501,8 @@ def arguments():
     )
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--child", help=argparse.SUPPRESS)
+    operation.add_argument("--managed-generation", help=argparse.SUPPRESS)
+    operation.add_argument("--attach-generation", help=argparse.SUPPRESS)
     operation.add_argument(
         "--stop", action="store_true", help="停止当前实例的指定模式。"
     )
@@ -509,6 +518,11 @@ def arguments():
     if args.child is not None and not re.fullmatch(r"[a-f0-9]{32}", args.child):
         parser.error("无效后台启动标识。")
     packaged = app_paths.packaged()
+    generation = (
+        args.managed_generation if args.managed_generation is not None else args.attach_generation
+    )
+    if generation is not None and (not packaged or not re.fullmatch(r"[a-f0-9]{32}", generation)):
+        parser.error("无效安装包启动标识。")
     if packaged and (args.mode == "development" or args.build):
         raise LaunchError("Curio 安装包仅支持生产模式，不能重新构建前端。")
     if args.build and (args.mode == "development" or args.stop):
@@ -539,12 +553,17 @@ def main():
         "yes",
     }
     with control_lock(run) as acquired:
+        # The Go launcher owns a single child. An attach must never take over
+        # service startup when the requested generation has just stopped.
+        if (args.managed_generation and not acquired) or (args.attach_generation and acquired):
+            raise LaunchError("当前实例状态已变化，请重新打开 Curio。")
         state = None
         if not acquired:
             # A second double-click can arrive before the first build publishes
             # its port. Wait for that launch, never acquire another service here.
             if (
                 not args.child
+                and not args.attach_generation
                 and sys.platform in ("darwin", "win32")
                 and args.opening != "none"
                 and os.getenv("CURIO_NO_OPEN") != "1"
@@ -562,6 +581,11 @@ def main():
                             raise LaunchError("启动已结束，请重新打开 Curio。")
                     time.sleep(0.2)
             state = check_state(run, args.mode)
+            if args.attach_generation and (
+                state["id"] != args.attach_generation
+                or stop_requested(run / "stop.json", args.attach_generation)
+            ):
+                raise LaunchError("当前实例状态已变化，请重新打开 Curio。")
             if state.get("https", True) != settings.https:
                 raise LaunchError("当前实例的协议不同，请先停止服务，再切换 CURIO_HTTPS。")
             if args.child or not state.get("ready", True):
@@ -605,7 +629,7 @@ def main():
                 )
                 return
             raise LaunchError("当前实例尚未就绪，请检查运行终端。")
-        if args.child or not silent:
+        if args.child or args.managed_generation or not silent:
             run_service(
                 settings,
                 run,
@@ -615,6 +639,7 @@ def main():
                 managed=managed,
                 mode=args.mode,
                 opening=args.opening,
+                generation=args.managed_generation,
             )
             return
     background(run, site, args.build, args.mode, args.opening)

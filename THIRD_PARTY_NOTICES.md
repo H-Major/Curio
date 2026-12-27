@@ -7,6 +7,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [前端 pnpm](app/frontend/pnpm-lock.yaml) | 572 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
 | [后端 uv](app/backend/uv.lock) | 67 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [桌面 uv](app/desktop/uv.lock) | 21（含共用项） | [桌面客户端及打包工具](#桌面客户端及打包工具) |
+| [启动壳 Go](packaging/launcher/go.mod) | 2 | [安装包启动壳](#安装包启动壳) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
 统计日期为 2026-12-20，语音依赖更新于 2026-12-25。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
@@ -28,6 +29,14 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [altgraph](https://pypi.org/project/altgraph/0.17.5/) | 0.17.5 | Istvan Albert、Bob Ippolito、Ronald Oussoren 等 | [MIT](license/pypi/altgraph.txt) |
 | [macholib](https://pypi.org/project/macholib/1.16.4/) | 1.16.4 | Bob Ippolito、Ronald Oussoren | [MIT](license/pypi/macholib.txt) |
 | [setuptools](https://pypi.org/project/setuptools/84.2.1/) | 84.2.1 | setuptools contributors | [MIT](license/pypi/setuptools.txt) |
+
+## 安装包启动壳
+
+| 组件与来源 | 版本 | 版权摘要或署名 | 许可全文与附带声明 |
+| --- | --- | --- | --- |
+| [Go 运行时及标准库](https://github.com/golang/go) | 1.23+（M2 验证用 1.25.7） | The Go Authors | [BSD-3-Clause](license/go/go.txt) · [PATENTS](license/go/go-patents.txt) |
+| [godbus/dbus](https://github.com/godbus/dbus/tree/v5.2.2) | 5.2.2 | Georg Reinke、Google | [BSD-2-Clause](license/go/godbus-dbus.txt) |
+| [golang.org/x/sys](https://github.com/golang/sys/tree/v0.35.0) | 0.35.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
 
 ## 按需安装的语音模型
 
