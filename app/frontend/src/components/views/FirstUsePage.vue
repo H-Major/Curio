@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check, Settings2 } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Button from '@/components/ui/Button.vue';
-import PulseDots from '@/components/ui/PulseDots.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { CHATS } from '@/engine/catalog';
 import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
@@ -33,7 +32,10 @@ const detected = computed(() =>
     (h) => available.value.has(h.harness_id) || (admin.value && h.global_enabled),
   ),
 );
-const pending = ref<string[]>([]);
+const pending = ref<string[] | null>(null);
+const scanRows = computed(() =>
+  ordered.value.filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1),
+);
 const report = ref<AccountHarnessV2[]>([]);
 const loading = ref(true);
 const retry = ref(0);
@@ -93,6 +95,7 @@ watch(
   ([open, masked], _, cleanup) => {
     if (open || masked) return;
     loading.value = true;
+    pending.value = null;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -171,17 +174,35 @@ async function confirm() {
         class="rounded-3xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-sm sm:p-7"
         aria-label="首次选择"
       >
-        <div
-          v-if="loading && !error"
-          role="status"
-          class="flex items-center justify-center gap-3 py-6 text-sm"
-        >
-          <PulseDots class="shrink-0 text-[var(--accent-primary)]" />
-          <span>{{
-            pending.length
-              ? '正在检测 ' + pending.map(harnessLabel).join('、') + ' 及其连接'
-              : '正在检测 Harness 和连接'
-          }}</span>
+        <div v-if="loading && !error">
+          <h2 class="text-base font-medium">正在检测 Harness 和连接</h2>
+          <p role="status" class="mt-1 text-sm text-[var(--text-secondary)]">
+            {{
+              pending?.length
+                ? '正在检测 ' + pending.map(harnessLabel).join('、')
+                : '全部检测完成后将统一显示结果'
+            }}
+          </p>
+          <ul class="mt-5 grid gap-3 sm:grid-cols-2" aria-label="各 Harness 检测进度">
+            <li
+              v-for="(h, index) in scanRows"
+              :key="h.harness_id"
+              class="min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <HarnessIcon :harness="h.icon_key" :size="19" class="shrink-0" />
+                <span class="min-w-0 truncate text-sm font-medium" :title="h.display_name">
+                  {{ h.display_name }}
+                </span>
+              </div>
+              <div class="scan-track mt-2.5" aria-hidden="true">
+                <div class="scan-fill" :style="{ '--scan-duration': 12 + index * 3 + 's' }" />
+              </div>
+              <p class="mt-1.5 text-xs text-[var(--text-secondary)]">
+                {{ !pending ? '准备检测' : pending.includes(h.harness_id) ? '检测中' : '等待汇总' }}
+              </p>
+            </li>
+          </ul>
         </div>
         <template v-else-if="!loading">
           <h2 class="text-sm font-medium">
@@ -282,3 +303,32 @@ async function confirm() {
     </div>
   </main>
 </template>
+
+<style scoped>
+.scan-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border-default);
+}
+
+.scan-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-primary);
+  transform: scaleX(0.35);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scan-fill {
+    animation: scan-progress var(--scan-duration) ease-out both;
+  }
+}
+
+@keyframes scan-progress {
+  0% { transform: scaleX(0.08); }
+  38% { transform: scaleX(0.63); }
+  100% { transform: scaleX(0.9); }
+}
+</style>
