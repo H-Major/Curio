@@ -195,6 +195,27 @@ def build_frontend(dist: Path):
         raise LaunchError("前端构建失败，请在 app/frontend 检查 pnpm build。")
 
 
+class BuildOutput:
+    """One disposable bundle, owned only by the current launcher."""
+
+    def __init__(self):
+        self.path = Path(tempfile.mkdtemp(prefix="ct-ui-"))
+        self.identity = self.path.lstat()
+        self.pending = True
+
+    def release(self):
+        if not self.pending:
+            return
+        # A temporary lock must not prevent startup. Retry on normal exit,
+        # but never remove another directory that has reused the name.
+        with contextlib.suppress(OSError):
+            if not is_link(self.path) and os.path.samestat(
+                self.identity, self.path.lstat()
+            ):
+                shutil.rmtree(self.path)
+            self.pending = False
+
+
 class Session:
     """One start id for the whole launch, including periods without a worker."""
 
@@ -280,10 +301,10 @@ def run_service(
             from api import build as build_app
 
             dist = FRONTEND / "dist"
-            if build:
-                dist = Path(
-                    stack.enter_context(tempfile.TemporaryDirectory(prefix="ct-ui-"))
-                )
+            output = BuildOutput() if build else None
+            if output:
+                stack.callback(output.release)
+                dist = output.path
                 build_frontend(dist)
             if session.stopping():
                 return
@@ -292,13 +313,20 @@ def run_service(
             )
             if managed:
                 managed.attach(tls)
+
+            def ready():
+                # Distribution.load already owns the verified bytes in memory.
+                if output:
+                    output.release()
+                session.publish(True)
+
             asyncio.run(
                 serve(
                     app,
                     local,
                     tunnel,
                     tls,
-                    lambda: session.publish(True),
+                    ready,
                     session.stopping,
                     renew=managed.renew if managed else None,
                 )

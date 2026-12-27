@@ -92,6 +92,72 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
     assert "-Silent" in (windows / "open-curio.ps1").read_text()
 
 
+def test_busy_build_retries_only_for_the_original_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.tempfile, "tempdir", str(tmp_path))
+    output = main.BuildOutput()
+    with monkeypatch.context() as blocked:
+        blocked.setattr(main.shutil, "rmtree", Mock(side_effect=PermissionError))
+        output.release()
+    assert output.path.is_dir()
+    output.release()
+    assert not output.path.exists()
+
+    replaced = main.BuildOutput()
+    replaced.path.rename(tmp_path / "retired")
+    replaced.path.mkdir()
+    marker = replaced.path / "other"
+    marker.write_bytes(b"preserve")
+    replaced.release()
+    assert marker.read_bytes() == b"preserve"
+
+
+@pytest.mark.parametrize("temporary", [True, False])
+def test_production_snapshot_releases_only_its_build(instance, monkeypatch, temporary):
+    from shutil import copytree
+
+    from account_client import bundle
+
+    frontend = instance.parent / "frontend"
+    persistent = bundle(frontend)
+    monkeypatch.setattr(main, "FRONTEND", frontend)
+    monkeypatch.setattr(
+        main,
+        "build_frontend",
+        lambda out: copytree(persistent, out, dirs_exist_ok=True),
+    )
+    local = Mock()
+    local.getsockname.return_value = ("127.0.0.1", 8000)
+    monkeypatch.setattr(main, "bind", lambda *_a, **_k: contextlib.nullcontext(local))
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", "off")
+    run = main.control_directory(instance)
+
+    async def serve(app, local, tunnel, tls, ready, stopping, **kwargs):
+        ui = app.state.frontend
+        await ui.start()
+        try:
+            assert ui.ready and ui.root.is_dir()
+            ready()
+            assert main.read_state(run)["ready"]
+            assert ui.root.exists() is not temporary
+            for path in ("/app", "/assets/ui.js"):
+                response = await ui.get(path, b"")
+                assert response and response.status_code == 200 and response.body
+            assert (persistent / "index.html").is_file()
+            raise LaunchError("post-ready failure")
+        finally:
+            await ui.close()
+
+    monkeypatch.setattr(main, "serve", serve)
+    with pytest.raises(LaunchError, match="post-ready failure"):
+        main.run_service(
+            Settings(data=instance, provider="fake"),
+            run,
+            Mock(),
+            build=temporary,
+            child=None,
+        )
+
+
 @pytest.mark.parametrize(
     "configured,tunnel_port", [(None, 8001), ("8201", 8201), ("off", None)]
 )
