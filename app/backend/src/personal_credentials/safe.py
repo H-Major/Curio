@@ -74,9 +74,10 @@ def regular(path: Path, *, private=True):
     return info
 
 
-def read(path: Path, *, private=True, limit=16 * 1024**2) -> bytes:
+def read(path: Path, *, private=True, limit=16 * 1024**2, allow_empty=False) -> bytes:
     info = regular(path, private=private)
-    check(0 < info.st_size <= limit)
+    minimum = 0 if allow_empty and not private else 1
+    check(minimum <= info.st_size <= limit)
     fd = os.open(
         path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     )
