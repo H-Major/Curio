@@ -663,6 +663,7 @@
 @layer components {
   .sidebar-row {
     position: relative;
+    -webkit-touch-callout: none;
   }
   .sidebar-action {
     display: inline-flex;

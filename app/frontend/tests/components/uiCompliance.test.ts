@@ -515,6 +515,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     const wrapper = mount(Sidebar, { props: { activeBranchId: null } });
     try {
       const toggle = wrapper.get('#project-' + other);
+      expect(toggle.element.parentElement?.classList.contains('select-none')).toBe(true);
       expect(toggle.attributes('title')).toBe(title);
       expect(toggle.text()).toBe(title);
       expect(toggle.attributes('aria-expanded')).toBe('false');

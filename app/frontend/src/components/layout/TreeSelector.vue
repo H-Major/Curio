@@ -217,7 +217,7 @@ watch(
       <section v-for="p in visible" :key="p.id" :data-project-id="p.id">
         <div
           v-node-menu
-          class="sidebar-row flex h-9 min-w-0 items-center rounded-[var(--radius-md)] text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
+          class="sidebar-row flex h-9 min-w-0 select-none items-center rounded-[var(--radius-md)] text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
           @contextmenu.stop.prevent="openMenu(p, $event)"
         >
           <button
