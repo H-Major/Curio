@@ -6,7 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from listeners import LaunchError
 from private_files import is_link
@@ -94,7 +94,7 @@ def _mac(action: str, folder: Path, hostname: str = "localhost") -> bool:
             .strip()
             .strip('"')
         )
-        if not Path(keychain).is_absolute():
+        if not PurePosixPath(keychain).is_absolute():
             raise LaunchError(_HINT)
         _checked(
             [

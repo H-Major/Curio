@@ -93,6 +93,10 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 [私有目录](../../../app/backend/src/identity/storage.py)先核对所有者为当前账号，再接受该所有者、系统、管理员和 [OWNER RIGHTS](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers) 的允许项，兼容 [Python 按 0700 创建的目录](https://docs.python.org/3.12/library/os.html#os.mkdir)。拒绝空 DACL 指针及其他账号的允许项。
 
+查询所有权时，Windows 的文件或路径不存在（2、3）与其他平台一样按 FileNotFoundError 处理。分支删除提交后，[历史清理](../../../app/backend/src/acp_proxy/history.py)允许尚未建立的原生历史目录缺席，继续回收附件并通知变更。其他访问错误仍拒绝。
+
+[附件原件和成品](../../../app/backend/src/attachments.py)在替换前先把暂存设为只读。删除或替换已有只读对象时固定父目录，核对私有文件、链接数和所有者，在持有文件句柄时处理只读属性。替换失败时只对仍是同一文件的旧对象恢复只读。清理锁定文件失败时按[引用与回收](../数据库设计.md#53-引用与回收)留待重试。见[家庭版复验](../../docs-for-agents/开发日志/2026-12-27-07-Windows文件回收.md)。
+
 [Windows 文件操作](../../../app/backend/src/windows_files.py)先拒绝设备、网络路径、保留名和备用流。按 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) 逐层持有禁止删除的目录句柄，检查重解析点，源文件拒绝写共享与额外硬链接。工作目录授权前也要固定目录。读取直接转交同一文件句柄。Windows 的路径和句柄查询对执行位与旧 `ctime` 报告不同，使用卷、文件 ID、类型和写权限、链接数、创建与修改时间、长度核对身份。重新读取内容，禁用 Windows 程序按时间戳缓存摘要。签发日志刷新同目录暂存后用 [MoveFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) 请求写穿替换。断电恢复仍需单独验证。
 
 在创建、打开、复制、发布、恢复和清理时按用途重查文件身份。Windows 上对受管根和每级成员用句柄核对卷、文件 ID、类型、所有者、DACL 与链接数。按[重解析点与文件操作](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-points-and-file-operations)核对父目录联接和叶子替换。拒绝越界路径、设备路径、备用数据流、大小写或尾部字符归一后冲突、受管目录中的非预期链接和可变换目录。不能仅靠字符串前缀或一次路径解析。

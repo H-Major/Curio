@@ -8,16 +8,18 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import struct
 import weakref
 import zipfile
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from db import ROOT, Fault, canonical_id, file_io, require, uid
+from identity.storage import StorageError
 from private_files import is_link
 from workspaces import paths
 from workspaces.capacity import current_upload
@@ -464,6 +466,50 @@ class ReadLeaseManager:
         self._gc_paused = max(0, self._gc_paused - 1)
 
 
+@contextmanager
+def _replaceable(path: Path):
+    """Allow one unlink or atomic replacement of a private, immutable file."""
+    if os.name != "nt":
+        yield
+        return
+    from windows_files import pinned
+
+    # Windows requires the read-only attribute cleared even for os.replace.
+    # Keep ancestors fixed. Only change attributes while holding the leaf too.
+    with pinned(path.parent, directory=True):
+        original = None
+        try:
+            with pinned(path):
+                info = paths.file(path)
+                if info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                    path.chmod(0o600)
+                    original = info
+        except FileNotFoundError:
+            pass
+        try:
+            yield
+        except BaseException:
+            if original is not None:
+                with suppress(FileNotFoundError), pinned(path):
+                    if os.path.samestat(original, paths.file(path)):
+                        path.chmod(0o400)
+            raise
+
+
+def unlink_private(path: Path):
+    with suppress(FileNotFoundError), _replaceable(path):
+        path.unlink()
+
+
+def discard_file(path: Path) -> bool:
+    """Best-effort cleanup. A locked object remains eligible for a later sweep."""
+    try:
+        unlink_private(path)
+    except (OSError, ValueError, Fault, StorageError):
+        return False
+    return True
+
+
 class BlobStore:
     """Manages immutable content blobs under CURIO_DATA/attachments/."""
 
@@ -598,21 +644,36 @@ class BlobStore:
                 raise Fault("SIZE_MISMATCH", 422)
             return tmp_path, hasher.hexdigest(), total
         except OSError as exc:
-            tmp_path.unlink(missing_ok=True)
-            self._active_tmp_files.discard(tmp_path)
+            self.release_temp(tmp_path)
             if exc.errno == errno.ENOSPC:
                 if self.owner_id is not None:
                     raise Fault("STORAGE_LIMIT", 507) from None
                 raise Fault("STORAGE_FULL", 507) from None
             raise Fault("UPLOAD_INTERRUPTED", 409) from None
         except BaseException:
-            tmp_path.unlink(missing_ok=True)
-            self._active_tmp_files.discard(tmp_path)
+            self.release_temp(tmp_path)
             raise
 
     def release_temp(self, tmp_path: Path) -> None:
-        tmp_path.unlink(missing_ok=True)
         self._active_tmp_files.discard(tmp_path)
+        discard_file(tmp_path)
+
+    def publish(self, tmp_path: Path, blob_id: str) -> Path:
+        """Caller holds the digest lock. Never unlink the old object first."""
+        target = self.object_path(blob_id)
+        require(tmp_path.parent == self.tmp_dir, "INVALID_FILE", 422)
+        require(not self.leases.has_lease(blob_id), "UPLOAD_CONFLICT")
+        if os.name == "nt":
+            from windows_files import pinned
+
+            with pinned(tmp_path):
+                paths.file(tmp_path)
+                tmp_path.chmod(0o400)
+        else:
+            tmp_path.chmod(0o400)
+        with _replaceable(target):
+            os.replace(tmp_path, target)
+        return target
 
     async def commit_content(
         self,
@@ -625,8 +686,7 @@ class BlobStore:
         lock = self._sha_lock(sha256_hex)
         async with lock:
             new_blob_id = uid()
-            target_path = self.object_path(new_blob_id)
-            moved_new = False
+            moved_new = None
             try:
                 existing_id, existing_state = await db_commit_lookup(db_commit, sha256_hex)
                 if existing_id:
@@ -640,25 +700,18 @@ class BlobStore:
                         )
                     )
                     if needs_restore:
-                        if existing_path.exists() or existing_path.is_symlink():
-                            existing_path.unlink(missing_ok=True)
-                        os.replace(tmp_path, existing_path)
-                        os.chmod(existing_path, 0o400)
+                        self.publish(tmp_path, existing_id)
                     else:
-                        tmp_path.unlink(missing_ok=True)
+                        discard_file(tmp_path)
                     self._active_tmp_files.discard(tmp_path)
                     return await db_commit(existing_id)
 
-                os.replace(tmp_path, target_path)
-                os.chmod(target_path, 0o400)
-                moved_new = True
+                moved_new = self.publish(tmp_path, new_blob_id)
                 self._active_tmp_files.discard(tmp_path)
                 return await db_commit(new_blob_id)
             except BaseException:
-                if moved_new and not self.leases.has_lease(new_blob_id):
-                    with suppress(OSError):
-                        target_path.chmod(0o600)
-                        target_path.unlink(missing_ok=True)
+                if moved_new is not None and not self.leases.has_lease(new_blob_id):
+                    discard_file(moved_new)
                 self.release_temp(tmp_path)
                 raise
 
@@ -721,11 +774,8 @@ class BlobStore:
                 if not still_unreferenced:
                     continue
                 path = self.object_path(blob_id)
-                with suppress(OSError):
-                    if path.exists() or path.is_symlink():
-                        if not path.is_symlink():
-                            path.chmod(0o600)
-                        path.unlink(missing_ok=True)
+                if not discard_file(path):
+                    continue
                 await db.call(
                     lambda d, bid=blob_id: d.execute(
                         """DELETE FROM attachment_blobs
@@ -744,10 +794,10 @@ class BlobStore:
         for p in list(self.tmp_dir.iterdir()):
             if p not in self._active_tmp_files:
                 with suppress(OSError):
-                    if p.is_dir() and not p.is_symlink():
+                    if p.is_dir() and not is_link(p):
                         shutil.rmtree(p, ignore_errors=True)
                     else:
-                        p.unlink(missing_ok=True)
+                        discard_file(p)
         # 2. Mark any unreferenced blobs as pending_delete and GC
         await db.call(
             lambda d: d.execute(
@@ -765,10 +815,7 @@ class BlobStore:
         )
         for p in list(self.objects_dir.iterdir()):
             if p.name not in tracked and not self.leases.has_lease(p.name):
-                with suppress(OSError):
-                    if not p.is_symlink():
-                        p.chmod(0o600)
-                    p.unlink(missing_ok=True)
+                discard_file(p)
 
 
 async def db_commit_lookup(db_commit: Callable[[str], Any], sha256_hex: str):
