@@ -88,6 +88,47 @@ def test_private_files_and_account_recovery(tmp_path):
 
 
 @native
+async def test_native_shutdown_after_disconnect_during_start_tls():
+    import socket
+    import ssl
+    import struct
+
+    from isolation.platforms.native.session import Session
+
+    session = Session(PLATFORM.target, lambda: None, lambda: None)
+    upgrading = asyncio.Event()
+    disconnected = asyncio.Event()
+    writers = []
+
+    async def upgrade(reader, writer):
+        # A CLI can drop its CONNECT stream before sending a TLS ClientHello.
+        writers.append(writer)
+        upgrading.set()
+        try:
+            await writer.start_tls(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER))
+        except OSError:
+            disconnected.set()
+        finally:
+            writer.close()
+
+    port = await session.listen(upgrade)
+    peer = socket.socket()
+    peer.setblocking(False)
+    peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH", 1, 0))
+    try:
+        await asyncio.get_running_loop().sock_connect(peer, ("127.0.0.1", port))
+        await asyncio.wait_for(upgrading.wait(), 3)
+        peer.close()
+        await asyncio.wait_for(disconnected.wait(), 3)
+        await asyncio.wait_for(session.close(), 3)
+        assert writers[0].is_closing()
+        assert not any(server.is_serving() for server in session.servers)
+    finally:
+        peer.close()
+        session.kill()
+
+
+@native
 async def test_native_shutdown_releases_idle_loopback_clients():
     from isolation.platforms.native.session import Session
 
