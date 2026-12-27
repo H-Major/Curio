@@ -133,7 +133,9 @@ def test_inference_pinned_to_one_service_model_and_approved_tools(tmp_path):
     turn = Turn(Model(id="gemini-3.1-pro"), None, False, "hello", None, None, None)
     secret = token()
     gateway = gemini.gateway(ctx, secret, turn)
-    route = gateway.routes[gemini.BRIDGE]
+    from isolation.platforms import loopback
+
+    route = gateway.routes[loopback(gemini.BRIDGE)]
     assert route.upstream == "https://generativelanguage.googleapis.com"
     path = "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent"
     body = {

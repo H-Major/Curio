@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
@@ -91,57 +91,70 @@ def test_browser_grant_is_local_only_fixed_and_single_use():
         grant.dispatch(post("/api/accounts/deviceauth/usercode", {}))
 
 
-@pytest.mark.parametrize("case", ["accepted", "other_account", "revoked"])
-async def test_browser_account_check_is_private_to_verified_grant(monkeypatch, case):
+@pytest.mark.parametrize(
+    "case", ["accepted", "other_account", "revoked", "invalid_claims"]
+)
+async def test_native_browser_uses_one_callback_and_checks_account(monkeypatch, case):
+    from check_isolated_codex import sample_identity
+
     original = credentials()
-    record = {
-        "id": original["tokens"]["account_id"],
-        "account_routing_override": "NO_CONSTRAINT",
-        "workspace_backend_origin": auth.CHAT,
-    }
-    grant = browser.BrowserGrant()
-    req = Request("GET", auth.CHECK, "", {}, b"")
+    account = original["tokens"].pop("account_id")
+    if case != "invalid_claims":
+        original["tokens"]["id_token"] = sample_identity(account)
     calls = []
+    fields = {}
+    code = token()
 
     def authorize():
         if case == "revoked" and calls:
             raise Fault("PERMISSION_DENIED", 403)
 
+    def present(url, manual, timeout):
+        assert manual is None and timeout == 300
+        validate_link("codex", url, None, browser=True)
+        fields.update(parse_qs(urlsplit(url).query))
+
+    async def wait(state):
+        assert fields["state"] == [state]
+        return code
+
     @asynccontextmanager
     async def exchange(ctx, service, method, msg):
         ctx.authorize()
-        assert (service.upstream, method, msg.path) == (auth.CHAT, "GET", auth.CHECK)
-        assert msg.headers == auth.headers(original)
-        calls.append(True)
-        data = [record | {"id": uid()}]
-        if case != "other_account":
-            data.append(record | {"private": "omit"})
-        yield httpx.Response(200, json={"accounts": data})
+        calls.append((service.upstream, method, msg.path))
+        if method == "POST":
+            assert calls == [(auth.AUTH, "POST", auth.TOKEN)]
+            auth.check_exchange(
+                msg.body,
+                browser.PARAMS["client_id"],
+                browser.PARAMS["redirect_uri"],
+                code,
+                fields["code_challenge"][0],
+            )
+            yield httpx.Response(200, json=original["tokens"])
+            return
+        assert calls[1:] == [(auth.CHAT, "GET", auth.CHECK)]
+        assert msg.headers == auth.headers(
+            {"tokens": original["tokens"] | {"account_id": account}}
+        )
+        record = {
+            "id": uid() if case == "other_account" else account,
+            "account_routing_override": "NO_CONSTRAINT",
+            "workspace_backend_origin": auth.CHAT,
+        }
+        yield httpx.Response(200, json={"accounts": [record]})
 
     monkeypatch.setattr(egress, "exchange", exchange)
-    ctx = SimpleNamespace(authorize=authorize)
-    with pytest.raises(Fault):
-        grant.account(req)
-    if case != "accepted":
+    ctx = SimpleNamespace(authorize=authorize, harness_id="codex")
+    result = browser.authorize(ctx, present, SimpleNamespace(wait=wait))
+    if case == "accepted":
+        identity, data = await result
+        assert data["tokens"] == original["tokens"] | {"account_id": account}
+        assert auth.identity(data) == identity
+    else:
         with pytest.raises(Fault):
-            await grant.verify_account(ctx, original)
-        with pytest.raises(Fault):
-            grant.account(req)
-        return
-    await grant.verify_account(ctx, original)
-    for invalid in (
-        replace(req, query="x=y"),
-        replace(req, path=USAGE),
-        replace(req, method="POST"),
-    ):
-        with pytest.raises(Fault):
-            grant.account(invalid)
-    for _ in range(2):
-        reply = grant.account(req)
-        assert reply.status == 200 and decode(reply.body) == {"accounts": [record]}
-    assert calls == [True]
-    with pytest.raises(Fault):
-        browser.BrowserGrant().account(req)
+            await result
+    assert len(calls) == (2 if case in {"accepted", "other_account"} else 1)
 
 
 def test_small_clock_step_only_changes_scheduling_before_live_catalog_check(
@@ -667,7 +680,9 @@ def test_quota_complete_matches_fresh_reading_and_incremental_never_exposes_meta
     assert quota.project(incremental, None, expected={}) is None
     stateless = {"pools": [{"poolId": "codex", "meters": [meter | {"usedPercent": 4}]}]}
     assert quota.project(stateless, None) == incremental
-    exhausted = {"pools": [{"poolId": "codex", "meters": [meter | {"usedPercent": 100}]}]}
+    exhausted = {
+        "pools": [{"poolId": "codex", "meters": [meter | {"usedPercent": 100}]}]
+    }
     assert quota.project(exhausted, None) == {
         "pools": [
             pool

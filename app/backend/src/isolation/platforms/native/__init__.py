@@ -113,6 +113,15 @@ async def compute(language, inputs, group, check):
         env["CURIO_INPUTS"] = str(src)
         if workspace:
             env["PIP_TARGET"] = env["PYTHONPATH"] = str(workspace.packages)
+            # uv environments need not include pip. Use the wheel bundled
+            # with the same interpreter, without seeding the service venv.
+            import ensurepip
+
+            wheel = next(
+                Path(ensurepip.__file__).with_name("_bundled").glob("pip-*.whl"), None
+            )
+            if wheel:
+                env["PYTHONPATH"] += os.pathsep + str(wheel)
             env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
             env["PATH"] = str(workspace.packages / "bin") + os.pathsep + env["PATH"]
         if language == "python":

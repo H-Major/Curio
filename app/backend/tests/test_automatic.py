@@ -40,7 +40,7 @@ def checkout(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def auto_site(monkeypatch, tmp_path):
+def auto_site(monkeypatch, tmp_path, legacy_program_evidence):
     samples = Samples(monkeypatch, tmp_path)
     codes = []
     monkeypatch.setattr(process, "machine", lambda: "linux")

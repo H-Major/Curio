@@ -166,12 +166,12 @@ FRONT_RULES = {
     "brand.css components/intro/DeploymentLink.vue lib/projectLinks.ts components/intro/DemoWorkspace.vue components/views/IntroductionPage.vue lib/experience.ts": "components/demoWorkspace components/identityShell",
     "components/settings/Demo*.vue api/mock/experience.ts api/mock/bootstrap.ts": "components/accountSettings stores/identity",
     "components/settings/Acceptance*.vue components/settings/VersionCheck.vue composables/useAcceptance*.ts": "components/accountPrograms components/accountSettings",
-    "components/auth/* stores/auth.ts api/auth.ts api/admin.ts api/mock/identity.ts types/auth.ts router/* lib/authForms.ts composables/useReauth.ts": AUTH_UI,
+    "components/auth/* stores/auth.ts api/auth.ts api/admin.ts api/mock/identity.ts types/auth.ts router/* lib/authForms.ts": AUTH_UI,
     "components/settings/AccountHarnessPanel.vue api/mock/identity.ts": ACTIVATION.frontend,
     "components/settings/ProgramPanel.vue components/settings/HostProgramPicker.vue composables/usePrograms.ts": "components/accountPrograms components/personalConnections",
     "components/settings/connections/* api/personal.ts api/admin.ts api/mock/personal.ts lib/personal.ts composables/useConnectionSettings.ts types/auth.ts lib/authForms.ts components/settings/accountActions.ts": CONNECTION_UI,
     "components/settings/HarnessSection.vue components/settings/PreferenceConflict.vue lib/harness* api/mock/accountHarness.ts components/workspace/HarnessPicker.vue components/workspace/ModelEffortPicker.vue": HARNESS_UI,
-    "components/settings/*Account* components/settings/*Actions* components/settings/*Panel.vue components/settings/UserManagement.vue components/settings/PublicAccess.vue components/settings/CodeReveal.vue components/settings/SettingRow.vue": "components/accountSettings",
+    "components/settings/*Account* components/settings/*Actions* components/settings/*Panel.vue components/settings/DemoSettings.vue components/settings/PublicAccess.vue components/settings/DemoPreview.vue components/settings/SettingRow.vue": "components/accountSettings",
     "components/modals/SettingsModal.vue components/settings/SettingsLayout.vue composables/useSettingsNavigation.ts": "components/settingsPage components/accountSettings components/personalConnections components/appearance",
     "components/modals/opencode/* lib/opencode.ts": CONNECTION_UI,
     "components/modals/*Model* components/modals/Harness* components/modals/BranchSummarySettings.vue": "components/harnessModels harnessContract/account",
@@ -268,8 +268,6 @@ class Plan:
             return
         if path.startswith(("scripts/linux/", "scripts/macos/", "scripts/windows/")):
             self.add(GROUPS["launcher"])
-            if "sandbox" in path:
-                self.add(GROUPS["isolation"])
             return
         if path == "scripts/check.py":
             self.add(Suite("check"))

@@ -285,7 +285,12 @@ class Automatic:
         spec = BUILTINS.require(h)
         if spec.program.entry in old.history.current.files:
             # Managed primaries are never replaced by an unrelated PATH installation.
-            if spec.program.internal and not current:
+            if current and not programs.acceptance.allows(current):
+                # An execution ABI change invalidates old evidence, not the
+                # installed choice. Re-exercise the exact managed selection.
+                self.checking.add(h)
+                await self._activate(h, old.model_copy(deep=True), old, row, guard)
+            elif spec.program.internal and not current:
                 self.checking.add(h)
                 new = Selection(source=old.source)
                 primary = spec.program.entry
