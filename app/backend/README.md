@@ -91,7 +91,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 
 - 本机浏览器打开 `https://curio-dev.localhost:8100/`，开发窗口打开同站 `/app`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
 - [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
-- Windows 开发模式重载时复用原监听端口。共享监听的接收处理见[进程管理](../../docs/系统设计/专题设计/三种运行模式.md#进程管理)，无需切换全局事件循环或重新配置终端。
+- Windows 开发模式重载时复用原监听端口。旧服务空闲后，新进程先加载模块，期间旧服务仍能响应。预加载失败会提示并保留旧服务，修正并再次保存后重试。只有旧服务退出后，新进程才接管监听和实例。详见[进程管理](../../docs/系统设计/专题设计/三种运行模式.md#进程管理)。
 - [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 
 #### 开发模式公网联调
