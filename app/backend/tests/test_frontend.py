@@ -253,6 +253,16 @@ async def test_development_is_same_origin_and_fail_closed(
             assert "access-control-allow-origin" not in response.headers
             assert "script-src 'self'" in response.headers["content-security-policy"]
             assert response.headers["cache-control"] == "no-store"
+            for path in (
+                "/__dev/src/components/intro/author.jpg?import",
+                (
+                    "/__dev/src/components/intro/featureMotion.css"
+                    "?vue&type=style&index=0&src=0de24fb2&scoped=0de24fb2&lang.css"
+                ),
+                "/__dev/src/unscoped.css?vue&type=style&index=0&src=true&lang.css",
+            ):
+                assert client.get(path).status_code == 200, path
+                assert received[-1] == path
             compressed = client.get(
                 "/__dev/src/bundle.ts", headers={"Accept-Encoding": "gzip"}
             )
@@ -273,6 +283,10 @@ async def test_development_is_same_origin_and_fail_closed(
                 "/__dev/.env",
                 "/__dev/src/.env.js",
                 "/__dev/src/test.ts?raw",
+                "/__dev/src/test.ts?vue&type=style&src=true",
+                "/__dev/src/test.css?src=true",
+                "/__dev/src/test.css?vue&type=style&src=style.css",
+                "/__dev/src/test.css?vue&type=style&src=true&src=0de24fb2",
                 "/__dev/src/test.ts?t=12&t=99",
                 "/__dev/src/test.ts?token=private",
                 "/__curio/updates",

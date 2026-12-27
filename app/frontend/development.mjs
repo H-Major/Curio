@@ -80,7 +80,7 @@ async function publicBuilds(server, config) {
 }
 
 const assets = [
-  /^src\/[\w./-]+\.(?:vue|[cm]?[jt]s|css|svg|png|webp|woff2?|ttf|wasm)$/,
+  /^src\/[\w./-]+\.(?:vue|[cm]?[jt]s|css|svg|png|jpg|webp|woff2?|ttf|wasm)$/,
   /^node_modules\/\.vite-dev\/deps\/[\w.@$+-]+\.js$/,
   /^node_modules\/\.pnpm\/vite@[^/]+\/node_modules\/vite\/dist\/client\/env\.mjs$/,
   /^node_modules\/(?:\.pnpm\/katex@[^/]+\/node_modules\/)?katex\/dist\/fonts\/KaTeX_[\w-]+\.(?:woff2?|ttf)$/,
