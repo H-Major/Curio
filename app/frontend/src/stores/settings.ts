@@ -70,7 +70,7 @@ type WorkspaceSettings = Omit<
 >;
 
 function visibleCapabilities(h: AccountHarness): CapabilitiesResponse {
-  const allowed = h.global_enabled && h.personal_enabled && h.available;
+  const allowed = h.personal_enabled && h.available;
   return {
     ...h,
     files: allowed ? (h.files ?? undefined) : undefined,
@@ -608,7 +608,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const epoch = lifetime;
     const client = auth.client.admin;
     const ids = [...registered.value.values()].filter((h) =>
-      h.global_enabled && h.personal_enabled && h.harness_id !== 'fake' && h.harness_id !== exclude &&
+      h.personal_enabled && h.harness_id !== 'fake' && h.harness_id !== exclude &&
       (!id || h.harness_id === id) && !scanning.has(h.harness_id),
     ).map((h) => h.harness_id);
     if (!ids.length) return;

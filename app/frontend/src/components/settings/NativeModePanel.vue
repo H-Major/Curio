@@ -40,7 +40,7 @@ function status(entry: NativeListing['items'][number]) {
     case 'stale':
       return '原连接失效，请重新选择';
     case 'disabled':
-      return '等待全局启用和为我启用';
+      return '等待程序就绪并启用 Harness';
     case 'approval_required':
       return '等待授权凭据组件';
     case 'login_required':

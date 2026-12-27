@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import HostProgramPicker from './HostProgramPicker.vue';
@@ -21,7 +21,7 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
 const { harnessId: id } = defineProps<{ harnessId: string }>();
-const emit = defineEmits<{ changed: []; ready: [value: boolean] }>();
+const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 const allowed = computed(
   () =>
@@ -178,7 +178,7 @@ watch(installed, (complete) => {
 });
 const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
-  not_selected: '请先安装或选择程序，然后再打开「全局启用」。',
+  not_selected: '请选择或安装程序，可用后会自动启用。',
   unqualified: '当前版本与运行环境尚未确认兼容，请更新程序或换用推荐版本。',
   unavailable: '当前系统暂时无法运行此程序，请检查本机程序和运行环境。',
   ready: '',
@@ -223,17 +223,6 @@ const recheck = computed(() => {
     body: Object.assign({}, ...paths.map(({ field }) => api.pinBody(field, machine[field]))),
   };
 });
-watch(
-  () =>
-    allowed.value &&
-    actions.ready &&
-    !actions.busy &&
-    !actions.pending &&
-    versions.value?.readiness === 'ready',
-  (value) => emit('ready', value),
-  { immediate: true },
-);
-onScopeDispose(() => emit('ready', false));
 const issues = computed(() => {
   const state = versions.value;
   if (!state) return [];
@@ -406,7 +395,6 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             {{ managing ? '收起' : api.dual || failed ? '高级管理' : '管理' }}
             <ChevronDown :size="14" :class="managing && 'rotate-180'" />
           </Button>
-          <slot name="switch" />
         </div>
       </header>
     </template>

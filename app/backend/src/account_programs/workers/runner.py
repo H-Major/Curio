@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-import shutil
+import re
 import time
 from uuid import uuid4
 
@@ -11,11 +11,13 @@ import httpx
 from account_programs import helpers, inventory, local_copy
 from account_programs.execution import Combo
 from account_programs.receipts import CASES, SUITE, evidence, expected
-from db import ROOT, finish_io
+from db import ROOT, file_io, finish_io
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from isolation import platforms
+from isolation.platforms.native import scratch
 from isolation.process import installed, machine
+from private_files import is_link
 
 from .common import atomic, ensure, envelope
 
@@ -122,8 +124,13 @@ async def assemble_parts(msg, folder, entries):
 
 
 async def ensure_clean(folder):
+    if is_link(folder) or not folder.is_dir():
+        raise OSError("Invalid exercise folder")
     await platforms.required().supervisor.cleanup_exercise(folder)
-    shutil.rmtree(folder)
+    # Copies can be read-only or still held by a just-exited Windows Job.
+    await file_io(scratch.remove, folder)
+    if os.path.lexists(folder):
+        raise OSError("Incomplete exercise cleanup")
 
 
 class Runner:
@@ -135,6 +142,13 @@ class Runner:
         self.task = None
         self.used = {}
         self.dirty = any(folder.glob("run-*"))
+
+    async def cleanup(self):
+        ensure(not self.running)
+        for folder in self.folder.glob("run-*"):
+            ensure(re.fullmatch(r"run-[0-9a-f]{32}", folder.name))
+            await ensure_clean(folder)
+        self.dirty = False
 
     async def dispatch(self, msg, writer, transfer=None):
         action = msg["action"]
@@ -176,10 +190,7 @@ class Runner:
             ensure(not self.dirty)
             return {}
         if action == "cleanup":
-            ensure(not self.running)
-            for folder in self.folder.glob("run-*"):
-                await ensure_clean(folder)
-            self.dirty = False
+            await self.cleanup()
             return {}
         ensure(
             action == "run"

@@ -50,7 +50,6 @@ interface Request {
   payload: Record<string, unknown>;
   time: number;
   session: string;
-  enabled: boolean;
   local: boolean;
   host: boolean;
   endpoints: Endpoint[];
@@ -87,7 +86,6 @@ export class MockConnections {
       payload,
       time,
       session,
-      enabled,
       local,
       host,
       endpoints,
@@ -97,7 +95,7 @@ export class MockConnections {
       base = '/' + h;
     const route = path.startsWith(base) ? path.slice(base.length) : path;
     const { flow } = formFor(h);
-    const available = () => enabled && page.enabled;
+    const available = () => page.enabled;
     const result = (login: LoginTransaction | null = null) =>
       Response.json({
         ...page,
@@ -107,8 +105,8 @@ export class MockConnections {
             : c,
         ),
         login,
-        global_enabled: enabled,
-        reason: !enabled ? 'GLOBAL_DISABLED' : !page.enabled ? 'PERSONAL_DISABLED' : null,
+        global_enabled: page.enabled,
+        reason: page.enabled ? null : 'PERSONAL_DISABLED',
         providers: available() && flow === 'provider' ? { openai: 'OpenAI' } : {},
         login_supported: available() && (flow !== 'confirm' || local),
         key_supported: available(),
@@ -169,7 +167,6 @@ export class MockConnections {
       if (Object.keys(payload).length !== 1 || typeof payload.enabled !== 'boolean')
         return invalid();
       if (!match(page)) return conflict();
-      if (payload.enabled && !enabled) return blocked();
       if (page.enabled !== payload.enabled) {
         page.enabled = payload.enabled;
         page.revision++;

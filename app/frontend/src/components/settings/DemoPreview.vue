@@ -80,8 +80,8 @@ const rows: Record<
       </SettingRow>
     </template>
     <template v-else-if="program">
-      <SettingRow label="全局启用" description="管理服务电脑上的程序及可用范围。"
-        ><Switch disabled :model-value="program.global_enabled" aria-label="全局启用"
+      <SettingRow label="启用" description="由分享者管理此 Harness。"
+        ><Switch disabled :model-value="program.personal_enabled" aria-label="启用"
       /></SettingRow>
       <div class="flex flex-wrap gap-2">
         <Button

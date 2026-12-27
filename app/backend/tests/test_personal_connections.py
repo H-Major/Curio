@@ -86,6 +86,44 @@ def check_live_files(root, secret):
     return marker
 
 
+async def test_ready_program_adopts_legacy_off_and_preserves_opt_out(tmp_path):
+    from account_programs.automatic import Automatic
+
+    async with accounts(tmp_path) as (admin,):
+        gateway = admin.app.state.gateway
+        h = "opencode"
+        enable_driver(admin.app)
+        gateway.auth.db.execute(
+            "UPDATE harness_policy SET enabled=0 WHERE harness_id=?", (h,)
+        )
+        automatic = Automatic(gateway)
+        async with gateway.auth.store.gate:
+            assert automatic.enable_default(h, admin.id)
+        page = await admin.get(root(h))
+        assert page["enabled"] and page["key_supported"]
+        page = await admin.request(
+            "POST", add(h), key_body(h, token()), headers=condition(page["revision"])
+        )
+        assert first(page)["enabled"]
+        off = await admin.request(
+            "PATCH", root(h) + "/activation", {"enabled": False},
+            headers=condition(page["revision"]),
+        )
+        async with gateway.auth.store.gate:
+            assert not automatic.enable_default(h, admin.id)
+        assert not off["enabled"] and first(off)["enabled"]
+
+        async def prepare(name):
+            return lambda: name == h
+
+        gateway.auth.prepare_enable = prepare
+        on = await admin.request(
+            "PATCH", root(h) + "/activation", {"enabled": True},
+            headers=condition(off["revision"]),
+        )
+        assert on["enabled"] and on["key_supported"] and first(on)["enabled"]
+
+
 @pytest.mark.parametrize("h", ["opencode", "antigravity", "dsh"])
 async def test_create_and_replace_only_own_secret(tmp_path, h):
     async with site(tmp_path, h, members=1, demo=True) as (

@@ -158,31 +158,23 @@ def activatable(site, monkeypatch):
     return send, service, activate
 
 
-def test_activation_enables_admin_once_and_preserves_personal_choice(activatable):
-    send, _, activate = activatable
+def test_activation_works_without_global_switch(activatable):
+    send, _, legacy = activatable
+    library = send("GET", "/projects")["library_id"]
     before = send("GET", OC)
     assert not before["enabled"]
-    activate(True)
-    enabled = send("GET", OC)
-    assert enabled["enabled"] and enabled["revision"] == before["revision"] + 1
-    activate(False)
-    assert send("GET", OC)["enabled"]
-    policy = activate(True)
-    assert send("GET", OC)["revision"] == enabled["revision"]
-    library = send("GET", "/projects")["library_id"]
-    personal = send(
-        "PATCH",
-        OC + "/activation",
-        {"enabled": False},
-        version=enabled["revision"],
-        library=library,
+    enabled = send(
+        "PATCH", OC + "/activation", {"enabled": True},
+        version=before["revision"], library=library,
     )
-    assert activate(True) == policy
-    assert send("GET", OC) == personal and not personal["enabled"]
-    activate(False)
-    assert not send("GET", OC)["enabled"]
-    activate(True)
-    assert send("GET", OC)["enabled"]
+    assert enabled["enabled"] and enabled["key_supported"]
+    legacy(False)
+    disabled = send("GET", OC)
+    assert not disabled["enabled"]
+    assert send(
+        "PATCH", OC + "/activation", {"enabled": True},
+        version=disabled["revision"], library=library,
+    )["enabled"]
 
 
 def test_activation_rolls_back_on_failed_audit_or_personal_write(

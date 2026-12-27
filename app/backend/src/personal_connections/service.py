@@ -267,9 +267,7 @@ class Connections:
         flow = login.find(self, who, h, login_id).status() if login_id else None
         program = self.programs.get(h)
         reason = None
-        if not global_enabled:
-            reason = "GLOBAL_DISABLED"
-        elif not manifest.enabled:
+        if not global_enabled or not manifest.enabled:
             reason = "PERSONAL_DISABLED"
         elif not program or not self.driver.supports(h, program):
             reason = "HARNESS_UNAVAILABLE"
@@ -370,7 +368,7 @@ class Connections:
             )
         return dto.Page(
             harness_id=h,
-            enabled=manifest.enabled,
+            enabled=global_enabled and manifest.enabled,
             revision=manifest.revision,
             connections=summaries,
             global_enabled=global_enabled,

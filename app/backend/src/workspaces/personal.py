@@ -8,8 +8,9 @@ from harness_plugins import preferences as settings_v2
 from harness_plugins.contracts import Features
 from harness_plugins.registry import BUILTINS
 from identity.admin import Match
-from identity.common import Revocation, audit, revision
+from identity.common import revision
 from identity.contracts import Activation
+from identity.policy import activate_harness
 from maintenance import preferences
 from personal_connections import paging
 from personal_connections.actions import Actions
@@ -89,9 +90,7 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
                         "failed",
                     )
             personal = bool(manifest and manifest.enabled)
-            if not enabled:
-                reason = "GLOBAL_DISABLED"
-            elif not personal:
+            if not enabled or not personal:
                 reason = "PERSONAL_DISABLED"
             elif not runtime.gateway.tasks.enabled(jobs, h):
                 reason = "HARNESS_UNAVAILABLE"
@@ -180,7 +179,7 @@ def capabilities(runtime, *, only=None, query=None, origin=None):
                 data,
                 catalog_state=state,
                 global_enabled=enabled,
-                personal_enabled=personal,
+                personal_enabled=enabled and personal,
                 available=not reason,
                 reason=reason,
             )
@@ -333,47 +332,12 @@ def register(router, runtime):
     async def activate(
         harness_id: str, body: Activation, req: Request, match: Match = None
     ):
-        auth = runtime.gateway.auth
-        expected = revision(match)
-        vault = runtime.gateway.tasks.vault(runtime.jobs)
-
-        def response(manifest):
-            if harness_id == "fake":
-                return page(manifest)
-            return Actions(runtime, req, harness_id).page()
-
-        previous = changed = None
-        try:
-            async with auth.write(req.scope) as (db, when):
-                previous = personal_state(runtime, harness_id)
-                require(expected == previous.revision, "REVISION_CONFLICT")
-                require(
-                    not body.enabled or global_enabled(auth, harness_id),
-                    "PERMISSION_DENIED",
-                    403,
-                )
-                audit(
-                    db,
-                    req.scope,
-                    when,
-                    "personal.enable" if body.enabled else "personal.disable",
-                    target=harness_id,
-                )
-                if previous.enabled == body.enabled:
-                    return response(previous)
-                changed = vault.set_enabled(
-                    previous.harness_id, body.enabled, expected_revision=expected
-                )
-        except BaseException:
-            if changed is not None and previous is not None:
-                vault.rollback_activation(changed, previous)
-            raise
-        auth.on_revoke(
-            Revocation(
-                "connection",
-                user_id=runtime.handle.owner,
-                harness_id=harness_id,
-                cancel_work=not body.enabled,
-            )
+        gateway = runtime.gateway
+        manifest = await activate_harness(
+            gateway.auth, req.scope, harness_id, body.enabled, personal=revision(match)
         )
-        return response(changed)
+        if harness_id == "fake":
+            return page(manifest)
+        if body.enabled:
+            gateway.connections.refresh.offer(runtime.handle.owner, harness_id, native=True)
+        return Actions(runtime, req, harness_id).page()

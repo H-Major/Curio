@@ -245,7 +245,6 @@ const configurable = computed(() => {
   const viewer = identity.view;
   if (viewer?.state !== 'authenticated' || demo.value) return [];
   return (settingsStore.accountCapabilities?.harnesses ?? [])
-    .filter((h) => h.global_enabled || viewer.permissions.includes('harness.manage'))
     .map((h) => h.harness_id);
 });
 const pendingCatalog = computed(() => {
@@ -254,8 +253,7 @@ const pendingCatalog = computed(() => {
   return entries.some(
     (entry) =>
       entry?.automatic_setup ||
-      (entry?.global_enabled &&
-        entry.personal_enabled &&
+      (entry?.personal_enabled &&
         (entry.catalog_state === 'loading' || entry.catalog_state === 'refreshing')),
   );
 });
@@ -476,7 +474,6 @@ const repairReason = computed(() => {
   if (demo.value) return '请联系分享者检查开放的模型，或在其他可用的 Harness 中开始新对话。';
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
   if (!entry) return '这个 Harness 未注册。';
-  if (!entry.global_enabled) return '管理员已全局停用。';
   if (!entry.personal_enabled) return '你已停用这个 Harness。';
   if (entry.available) return '请在设置中勾选要使用的模型。';
   if (entry.reason === 'CATALOG_UNAVAILABLE') return '未能获取模型目录，请稍后检查连接。';

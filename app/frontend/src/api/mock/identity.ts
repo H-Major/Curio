@@ -68,7 +68,7 @@ export class MockIdentityServer {
     demo_enabled: false,
     harnesses: mockHarnessIds.map((harness_id) => ({
       harness_id,
-      enabled: false,
+      enabled: true,
     })),
   };
 
@@ -343,11 +343,14 @@ export class MockIdentityServer {
           time,
           local: entry === 'local',
           host: entry === 'local' && owner.role === 'admin',
-          enabled:
-            this.policy.harnesses.find((item) => item.harness_id === harness)?.enabled === true,
         });
-        if (page.enabled !== before)
+        if (page.enabled !== before) {
+          const row = this.policy.harnesses.find((item) => item.harness_id === harness);
+          if (row) row.enabled = page.enabled;
+          this.policy.revision++;
+          if (!page.enabled) this.connections.invalidate(harness);
           this.record(page.enabled ? 'personal.enable' : 'personal.disable', owner.id);
+        }
         return result;
       }
       if (route === '/auth/reauth' && method === 'POST') {
@@ -531,16 +534,11 @@ export class MockIdentityServer {
       const row = policy.harnesses.find((h) => h.harness_id === target);
       if (!row) return absent();
       if (row.enabled === body.enabled) return ok(policy);
-      if (body.enabled === true) {
-        const personal = this.personal.get(owner.id)?.find((h) => h.harness_id === target);
-        if (!personal) return denied('SERVICE_UNAVAILABLE', 503);
-        if (!personal.enabled) {
-          personal.enabled = true;
-          personal.revision++;
-          this.record('personal.enable', owner.id);
-        }
-      }
-      row.enabled = body.enabled === true;
+      const personal = this.personal.get(owner.id)?.find((h) => h.harness_id === target);
+      if (!personal) return denied('SERVICE_UNAVAILABLE', 503);
+      row.enabled = personal.enabled = body.enabled === true;
+      personal.revision++;
+      this.record(row.enabled ? 'personal.enable' : 'personal.disable', owner.id);
       if (!row.enabled) this.connections.invalidate(row.harness_id);
       policy.revision++;
       return ok(policy);

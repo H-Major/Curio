@@ -147,7 +147,7 @@ async def exercise(ui):
     await settings(a, "我的账号")
     await a.get_by_text(ui.email, exact=True).wait_for()
     await select(a, "Fake")
-    personal = a.get_by_role("switch", name="为我启用 Fake")
+    personal = a.get_by_role("switch", name="启用 Fake")
     await expect(personal).to_be_checked()
     await expect(personal).to_be_disabled()
     await expect(a.get_by_role("switch", name="全局启用 Fake")).to_have_count(0)

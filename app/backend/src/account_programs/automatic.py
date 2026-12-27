@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from contextvars import Context
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +14,7 @@ from harness_plugins.registry import BUILTINS
 from harness_versions import staging, storage
 from harness_versions.models import Installation
 from identity.common import audit
+from identity.policy import store_activation
 from isolation import process
 from personal_connections.policy import CatalogOwner
 from personal_credentials import Vault, VaultError
@@ -271,15 +272,14 @@ class Automatic:
             and (not old.pins or await file_io(self._unchanged, h, old))
         ):
             guard()
-            if row["failure"]:
-                with self.auth.store.transaction() as db:
-                    db.execute(
-                        "UPDATE harness_auto SET failure=NULL WHERE harness_id=?", (h,)
-                    )
-            self._personal(h, owner, row)
-            if row["enabled"] and (
-                row["personal_revision"] or owner not in self.refresh.boot
-            ):
+            if programs.readiness(h) != "ready":
+                return
+            async with self.auth.store.gate:
+                guard()
+                changed = self.enable_default(h, owner)
+            if changed:
+                self.gateway.catalog_changed(owner)
+            if changed or owner not in self.refresh.boot:
                 await self._offer(owner, h)
             return
         spec = BUILTINS.require(h)
@@ -520,31 +520,17 @@ class Automatic:
                 )
                 if revision is not None:
                     catalog.ensure(revision)
-                manifest = Vault(self.auth.store.root, self.admin).list(h)
-                pending = (
-                    manifest.revision
-                    if not manifest.enabled and manifest.activation_revision == 1
-                    else None
-                )
                 scope = {"curio.request_id": uid()}
                 with self.auth.store.transaction() as db:
                     programs._write(
                         db, scope, h, new, self.auth.clock(), "program.automatic"
-                    )
-                    db.execute(
-                        "UPDATE harness_policy SET enabled=1 WHERE harness_id=?", (h,)
-                    )
-                    db.execute(
-                        """UPDATE harness_auto SET failure=NULL, notice=max(notice,?),personal_revision=?
-                                    WHERE harness_id=?""",
-                        (not row["enabled"] and not old.fingerprint, pending, h),
                     )
                 programs.selection[h] = new
                 programs.current[h] = replace(candidate, permits=ledger.allows)
                 programs.errors.pop(h, None)
                 programs.candidates[h] = []
                 with suppress(VaultError, sqlite3.Error):
-                    self._personal(h, self.admin, self.state(h))
+                    self.enable_default(h, self.admin, notify=not old.fingerprint)
         programs._notify(h)
         await file_io(selection.clean, root, old, new)
         await file_io(storage.cleanup, root, old.history, new.history, catalog)
@@ -553,27 +539,32 @@ class Automatic:
         if accepted:
             await ledger.version_sync.record_local(*accepted)
 
-    def _personal(self, h, owner, row):
-        if not row["personal_revision"] or not row["enabled"]:
-            return
+    def enable_default(self, h, owner, *, notify=False):
+        """Only called with a verified program and the system write gate held."""
+        row = self.state(h)
+        if row["stopped"]:
+            return False
         vault = Vault(self.auth.store.root, owner)
-        manifest = vault.list(h)
-        # Crash recovery never rolls back a more recent manual choice.
-        if manifest.revision == row["personal_revision"] and not manifest.enabled:
-            vault.set_enabled(h, True, expected_revision=manifest.revision)
-        with self.auth.store.transaction() as db:
-            db.execute(
-                "UPDATE harness_auto SET personal_revision=NULL WHERE harness_id=?",
-                (h,),
-            )
-            audit(
-                db,
-                {"curio.request_id": uid()},
-                self.auth.clock(),
-                "personal.automatic",
-                target=h,
-                actor=owner,
-            )
+        previous = vault.list(h)
+        # A first-use default is not a decision to disable. Never resurrect a
+        # user's explicit opt-out following an upgrade or automatic acceptance.
+        enable = previous.enabled or previous.activation_revision == 1
+        changed = enable and (not previous.enabled or not row["enabled"])
+        if not changed and not row["failure"] and not row["personal_revision"]:
+            return False
+        with ExitStack() as rollback:
+            with self.auth.store.transaction() as db:
+                if changed:
+                    store_activation(db, vault, previous, True, rollback)
+                    audit(db, {"curio.request_id": uid()}, self.auth.clock(),
+                          "personal.automatic", target=h, actor=owner)
+                db.execute(
+                    """UPDATE harness_auto SET failure=NULL, personal_revision=NULL,
+                       notice=max(notice,?) WHERE harness_id=?""",
+                    (changed and notify, h),
+                )
+            rollback.pop_all()
+        return changed
 
     async def _offer(self, owner, h):
         with suppress(Fault, VaultError):

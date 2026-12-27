@@ -17,7 +17,7 @@ import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 const programStub = {
   name: 'ProgramPanel',
   methods: { reload: vi.fn() },
-  template: '<section>全局管理<slot name="switch" /></section>',
+  template: '<section>程序管理</section>',
 };
 const body = () => new DOMWrapper(document.body);
 const panel = () => body().get('.account-panel');
@@ -79,7 +79,7 @@ async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   await owner.setup({ email, ...pair });
   await owner.check();
   await owner.login({ email, password, remember: true });
-  const policy = await owner.admin.setHarness(harnessId, 1, true);
+  const policy = await owner.admin.policy();
   if (entry === 'public') {
     await owner.admin.domains({ previous: [], domains: ['chat.example.org'] });
     await owner.admin.setNetwork(policy.revision, true);
@@ -90,7 +90,7 @@ async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   await auth.check();
   await auth.client.login({ email, password, remember: true });
   const page = await auth.client.personalPage(harnessId);
-  if (!page.enabled) await auth.client.setPersonalEnabled(harnessId, page.revision, true);
+  expect(page.enabled).toBe(true);
   const settings = useSettingsStore();
   const fixture = mockHarness(harnessId);
   const info = {
@@ -160,10 +160,9 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
   await openPanel();
   expect(panel().text()).toContain('添加连接');
   expect(panel().text()).not.toContain('检查连接');
-  expect(panel().text()).toContain('全局启用');
+  expect(panel().text()).not.toMatch(/全局启用|为我启用/);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
-    '/api/v1/admin/policy',
     '/api/v1/connection/endpoints',
     '/api/v1/connection/native',
   ]);
@@ -184,14 +183,13 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
   expect(panel().find('article').exists()).toBe(false);
 });
 
-it('真实适配器页按权限挂载全局管理，初次读取不触发授权和验证', async () => {
+it('真实适配器页按权限挂载程序管理，初次读取不触发授权和验证', async () => {
   const { openPanel, send } = await setup('antigravity');
   await openPanel();
-  expect(panel().text()).toContain('全局管理');
-  expect(panel().get<HTMLButtonElement>('[aria-label^="全局启用"]').element.disabled).toBe(false);
+  expect(panel().text()).toContain('程序管理');
+  expect(panel().get<HTMLButtonElement>('[aria-label^="启用 "]').element.disabled).toBe(false);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/antigravity',
-    '/api/v1/admin/policy',
     '/api/v1/connection/native',
   ]);
   expect(panel().text()).not.toContain('主机登录');
@@ -216,7 +214,7 @@ it.each([
     props: { open: true, connectionTarget },
   });
   await flushPromises();
-  expect(panel().text()).toContain('全局管理');
+  expect(panel().text()).toContain('程序管理');
   expect(document.activeElement).toBe(panel().get('#harness-connection').element);
   await click('Harness 设置', body());
   await click('模型与搜索', body());
@@ -232,48 +230,20 @@ it.each([
   expect(send.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
 });
 
-it('管理员确认一次全局启用即为本人开启，全局停用保留个人开关', async () => {
-  const { auth, owner, policy, send, openPanel, setCaps } = await setup('opencode');
-  const initial = await auth.client.personalPage('opencode');
-  await auth.client.setPersonalEnabled('opencode', initial.revision, false);
-  await owner.admin.setHarness('opencode', policy.revision, false);
-  setCaps([], false);
-  const view = await openPanel();
-  view.findComponent({ name: 'ProgramPanel' }).vm.$emit('ready', true);
+it('只用连接区的启用开关即可停用并重新启用，不需要全局管理请求', async () => {
+  const { send, openPanel } = await setup('opencode');
+  await openPanel();
+  const toggle = panel().get('[aria-label="启用 OpenCode"]');
+  expect(toggle.attributes('aria-checked')).toBe('true');
+  await toggle.trigger('click');
   await flushPromises();
-  send.mockClear();
-  const global = panel().get('[aria-label^="全局启用"]');
-  const personal = panel().get('[aria-label^="为我启用"]');
-  expect(personal.attributes('aria-checked')).toBe('false');
-  await global.trigger('click');
+  await confirm('停用 Harness');
+  expect(toggle.attributes('aria-checked')).toBe('false');
+  await toggle.trigger('click');
   await flushPromises();
-  expect(dialog().text()).toContain('为我启用');
-  await confirm('全局启用');
-  expect(personal.attributes('aria-checked')).toBe('true');
-  expect(send.mock.calls.filter(([, init]) => init.method === 'PATCH').map(([url]) => url)).toEqual(
-    ['/api/v1/admin/harnesses/opencode'],
-  );
-  await global.trigger('click');
-  await flushPromises();
-  await confirm('全局停用');
-  expect(global.attributes('aria-checked')).toBe('false');
-  expect(personal.attributes('aria-checked')).toBe('true');
-});
-
-it('程序未就绪时，即使已获得管理权限也不能全局启用', async () => {
-  const { owner, policy, openPanel, setCaps } = await setup('antigravity');
-  await owner.admin.setHarness('antigravity', policy.revision, false);
-  setCaps([], false);
-  const view = await openPanel();
-  const control = panel().get<HTMLButtonElement>('[aria-label^="全局启用"]');
-  expect(control.element.disabled).toBe(true);
-  const child = view.findComponent({ name: 'ProgramPanel' });
-  child.vm.$emit('ready', true);
-  await flushPromises();
-  expect(control.element.disabled).toBe(false);
-  child.vm.$emit('ready', false);
-  await flushPromises();
-  expect(control.element.disabled).toBe(true);
+  expect(toggle.attributes('aria-checked')).toBe('true');
+  expect(send.mock.calls.filter(([, init]) => init.method === 'PATCH').map(([url]) => url))
+    .toEqual(Array(2).fill('/api/v1/connection/opencode/activation'));
 });
 
 it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且提交后不会回显', async () => {
@@ -651,7 +621,7 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
   expect(send.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
 });
 
-it('全局停用撤下编辑与执行入口，保留本人断开功能', async () => {
+it('停用 Harness 撤下编辑与执行入口，保留本人断开功能', async () => {
   const { initialRevision, api, owner, policy, openPanel, setCaps } = await setup('antigravity');
   await api.create(initialRevision, '仅本人', { kind: 'gemini_key', key: crypto.randomUUID() });
   await openPanel();
@@ -669,8 +639,8 @@ it('全局停用撤下编辑与执行入口，保留本人断开功能', async (
       .map((item) => item.text())
       .join(' '),
   ).not.toMatch(/添加连接|检查连接|重新授权|替换连接/);
-  expect(panel().text()).toContain('全局启用');
-  expect(panel().get('[aria-label^="全局启用"]').attributes('aria-checked')).toBe('false');
+  expect(panel().text()).not.toMatch(/全局启用|为我启用/);
+  expect(panel().get('[aria-label^="启用 "]').attributes('aria-checked')).toBe('false');
   await click('断开连接');
   await confirm('断开连接');
   expect(panel().find('article').exists()).toBe(false);

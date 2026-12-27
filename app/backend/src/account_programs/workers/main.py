@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[3]
@@ -58,6 +59,9 @@ async def serve(role, instance, address):
         from account_programs.workers.runner import Runner
 
         handler = Runner(trust, key, folder)
+        if handler.dirty and os.name == "nt":
+            with suppress(*helpers.FAILURES):
+                await handler.cleanup()
     else:
         from account_programs.workers.signer import Signer
 
