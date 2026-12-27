@@ -20,10 +20,12 @@ def prepare(plan):
             config / "opencode/opencode.json",
         ]
         return
-    from isolation.opencode.runtime import native_id
+    from isolation.opencode.runtime import effort_entry
+    from opencode.efforts import model_overlay
 
-    item = plan.binding.item
-    plan.model = native_id(item, plan.binding.native)
+    item, model = plan.binding.item, plan.binding.native
+    entry = effort_entry(item, model)
+    plan.model = entry["native_id"]
     provider, _, name = plan.model.partition("/")
     cfg: dict = {"model": plan.model}
     chat = getattr(plan, "chat", None)
@@ -49,7 +51,7 @@ def prepare(plan):
     settings = {}
     if item.purpose == "api_key" and not chat:
         settings["apiKey"] = plan.secret["key"]
-    record: dict = {"settings": settings}
+    record: dict = {}
     if item.base_url:
         settings["baseURL"] = item.base_url
         record.update(
@@ -67,7 +69,20 @@ def prepare(plan):
                 }
             },
         )
+    override = item.effort_overrides.get(model.id, item.effort_overrides.get(plan.model))
+    profile = {
+        "base_url": item.base_url,
+        "imported_efforts": item.imported_efforts,
+        "effort_overrides": {plan.model: override},
+    }
+    if not item.base_url and not override and entry["effort_source"] == "fallback":
+        # Keep the running provider's native options for a provisional directory.
+        entry = None
+    if overlay := model_overlay(profile, plan.model, entry):
+        record.setdefault("models", {}).setdefault(name, {}).update(overlay)
     if settings:
+        record["settings"] = settings
+    if record:
         cfg["providers"] = {provider: record}
     if chat:
         from .checkpoint import Checkpoint

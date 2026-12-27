@@ -43,6 +43,23 @@ def native_id(profile, model):
     )
 
 
+def effort_entry(profile, model):
+    native = native_id(profile, model)
+    return {
+        "native_id": native,
+        "efforts": [{"value": v, "label": v} for v in model.efforts],
+        "effort_source": model.effort_source
+        or (
+            # Only pre-upgrade directories lack source metadata.
+            "imported"
+            if native in profile.imported_efforts
+            else "fallback"
+            if tuple(model.efforts) == DEFAULT_LEVELS
+            else "native"
+        ),
+    }
+
+
 def descriptor(p):
     profile = {
         "kind": p.kind,
@@ -85,22 +102,8 @@ def plan(ctx, *, tools=frozenset(), model=None):
     )
     models = None
     if model:
-        native = native_id(ctx.profile, model)
-        models = {
-            native: {
-                "native_id": native,
-                "efforts": [{"value": v, "label": v} for v in model.efforts],
-                "effort_source": model.effort_source
-                or (
-                    # Only pre-upgrade directories lack source metadata.
-                    "imported"
-                    if native in ctx.profile.imported_efforts
-                    else "fallback"
-                    if tuple(model.efforts) == DEFAULT_LEVELS
-                    else "native"
-                ),
-            }
-        }
+        entry = effort_entry(ctx.profile, model)
+        models = {entry["native_id"]: entry}
     payload.files[target().paths.private("opencode.json")] = encode(
         configuration(profile, tools, models=models, native=True)
     )

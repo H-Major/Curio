@@ -21,7 +21,7 @@ from .trace import extract_command, strip_shell_wrapper
 
 
 def items(options):
-    for option in options or ():
+    for option in options if isinstance(options, list) else ():
         if isinstance(option, dict):
             if "options" in option:
                 yield from items(option["options"])
@@ -345,6 +345,7 @@ class Conversation:
         delivery.verify(answer_files.current.get())
 
     async def select(self, state, effort):
+        current_options = True
         for name, value in (("model", self.launch.model), ("effort", effort)):
             if value is None:
                 continue
@@ -357,7 +358,13 @@ class Conversation:
                 (o for o in state.get("configOptions", []) if o["id"] in names), None
             )
             if not option and name == "model" and state.get("models"):
-                await self.call("session/set_model", sessionId=self.sid, modelId=value)
+                result = await self.call(
+                    "session/set_model", sessionId=self.sid, modelId=value
+                )
+                # Legacy replies can omit options for the newly selected model.
+                current_options = isinstance(result.get("configOptions"), list)
+                if current_options:
+                    state = result
                 self.model = str(value)
                 if self.trace and (
                     not hasattr(self.trace, "set_model") or self.trace.set_model(value)
@@ -369,10 +376,17 @@ class Conversation:
                 continue
             if not option:
                 raise Fault(error, 422)
-            allowed = [o.get("value") for o in items(option.get("options"))]
+            advertised = option.get("options")
+            allowed = [o.get("value") for o in items(advertised)]
             if value == "default" and "" in allowed and "default" not in allowed:
                 value = ""
             if option.get("currentValue") != value:
+                if (
+                    name == "effort"
+                    and current_options
+                    and isinstance(advertised, list)
+                ):
+                    require(value in allowed, error, 422)
                 state = await self.call(
                     "session/set_config_option",
                     sessionId=self.sid,

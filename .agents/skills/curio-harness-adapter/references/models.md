@@ -22,7 +22,7 @@ AC-26 先按选择 ID 补取原项。原项缺失或实际提交被拒且连接�
 ## 两种容易混淆的映射
 
 - [Antigravity 订阅](../../../../app/backend/src/isolation/antigravity/subscription.py)的 ACP 给出模型组和 `thought_level`，上游按具体档位 ID 路由。沿 `grouped_models → options → target` 查分组、后缀、有效档位与实际请求。保留非分组模型路径。这个差异由适配器消化，公共模型仍分开保存 ID 与强度。
-- [OpenCode](../../../../app/backend/src/isolation/opencode/runtime.py)的提供商原生档位可能和备用档位同名。保留参数来源，不能仅凭名称覆盖。自定义服务按其批准的协议和显式目录判断。
+- OpenCode 的提供商原生档位可能和备用档位同名。[`effort_entry`](../../../../app/backend/src/isolation/opencode/runtime.py)保留目录来源，[`model_overlay`](../../../../app/backend/src/opencode/efforts.py)生成所选模型的档位配置。开发项目与个人原生问答复用这两个入口，内置提供商缺少明确配置时以会话公布的选项为准。自定义服务按已批准的协议和显式目录判断。见[一次发送](../../../../docs/系统设计/专题设计/OpenCode接入与设置.md#43-一次发送)。
 
 ## 思考强度展示顺序
 
