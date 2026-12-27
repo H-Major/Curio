@@ -381,6 +381,57 @@ def test_audit_scoped_cursor_and_payload_redaction(admin):
         assert secret not in json.dumps(admin.get(path))
 
 
+def test_switch_protocol_preserves_instance_but_keeps_http_local(tmp_path):
+    codes, password = [], secrets.token_urlsafe()
+    network = "/admin/network"
+    domains = "/settings/public-domains"
+    enabled = {"public_access_enabled": True}
+    with browser(application(tmp_path, display_setup=codes.append)) as client:
+        owner = initialize(client, codes[0], password)
+        library = ok(call(client, owner, "GET", "/projects"))["library_id"]
+        names = {"previous": [], "domains": ["chat.example.org"]}
+        ok(call(client, owner, "PUT", domains, names))
+        revision = ok(call(client, owner, "GET", network))["revision"]
+        ok(call(client, owner, "PATCH", network, enabled, version=revision))
+        secure = client.cookies
+
+    # The fixture supplies a tunnel even here, and the instance has it enabled.
+    app = application(tmp_path, https=False)
+    with browser(app, base="http://localhost:8000") as client:
+        denied(browser(app, "public").get("/"), 403, "PERMISSION_DENIED")
+        assert client.get(LOCAL + "/").status_code == 403
+        assert client.get("/", headers={"origin": LOCAL}).status_code == 403
+        assert client.get("/", headers={"host": "192.168.1.5:8000"}).status_code == 403
+        csp = client.get("/").headers["content-security-policy"]
+        assert "ws://localhost:8000" in csp and "wss://" not in csp
+        view = login(client, ADMIN, password)
+        assert view["user"] == owner["user"]
+        assert ok(call(client, view, "GET", "/projects"))["library_id"] == library
+        current = ok(call(client, view, "GET", network))
+        assert not current["public_access_enabled"]
+        denied(
+            call(client, view, "PATCH", network, enabled, version=current["revision"]),
+            409,
+            "STATE_CONFLICT",
+        )
+        refreshed = call(client, view, "POST", "/auth/refresh")
+        assert ok(refreshed)["session"]["id"] == view["session"]["id"]
+        assert len(client.cookies) == 2 and not set(client.cookies) & set(secure)
+        for cookie in refreshed.headers.get_list("set-cookie"):
+            assert "Secure" not in cookie and "Domain" not in cookie
+            assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+        plain = client.cookies
+
+    app = application(tmp_path)
+    with browser(app) as client:
+        client.cookies.update(plain)
+        assert bootstrap(client)["state"] == "anonymous"
+        client.cookies.update(secure)
+        assert bootstrap(client)["session"]["id"] == owner["session"]["id"]
+        assert ok(call(client, owner, "GET", network))["public_access_enabled"]
+        assert bootstrap(browser(app, "public"))["state"] == "anonymous"
+
+
 def test_network_exact_site_membership_and_local_admin(admin):
     remote = browser(admin.app, "public")
     denied(remote.get(API + "/auth/session"), 403, "PERMISSION_DENIED")

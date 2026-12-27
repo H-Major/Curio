@@ -104,7 +104,9 @@ def build(
     app.state.workspaces = workspaces
     app.state.gateway = gateway
     app.state.public_allowed = auth.public_allowed
-    app.add_middleware(Boundary, port=cfg.port, tunnel_configured=tunnel_configured)
+    app.add_middleware(
+        Boundary, port=cfg.port, https=cfg.https, tunnel_configured=auth.tunnel
+    )
 
     @app.exception_handler(Fault)
     async def rejected(req: Request, exc: Fault) -> JSONResponse:

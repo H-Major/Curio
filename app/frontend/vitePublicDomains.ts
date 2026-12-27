@@ -26,7 +26,7 @@ export function mockOnly(): Plugin {
     name: 'curio-mock-only',
     apply: 'serve',
     configurePreviewServer() {
-      throw new Error('请通过 HTTPS 启动器预览构建。');
+      throw new Error('请通过 Curio 启动脚本预览构建。');
     },
     configureServer({ config, middlewares, httpServer }) {
       const { server } = config;

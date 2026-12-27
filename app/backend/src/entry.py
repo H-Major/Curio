@@ -1,4 +1,4 @@
-"""One fail-closed boundary for the local HTTPS site and the tunnel listener."""
+"""One fail-closed boundary for the local site and the optional tunnel listener."""
 
 import asyncio
 import hashlib
@@ -19,7 +19,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from contracts import ApiErrorPayload
 from db import ROOT, Fault, require, uid
 from http_compression import AssetEncoding
-from listeners import DEVELOPMENT_HOST
+from listeners import DEVELOPMENT_HOST, local_origin
 from private_files import is_link
 from records import error
 from route_access import SYSTEM, WORKSPACE, resolve
@@ -110,10 +110,11 @@ class Distribution:
 class Site:
     entry: str
     host: str
+    https: bool = True
 
     @property
     def origin(self) -> str:
-        return "https://" + self.host
+        return ("https://" if self.https else "http://") + self.host
 
 
 def identify(
@@ -121,6 +122,7 @@ def identify(
     port: int,
     public_allowed: Callable[[str], bool],
     *,
+    https: bool,
     development: bool = False,
 ) -> Site:
     """Only the bound socket sets entry. Proxy metadata never confers authority."""
@@ -148,6 +150,7 @@ def identify(
         require(len(headers.getlist(key)) <= 1, *denied)
     host = headers.get("host", "").lower()
     require(host and host.isascii(), *denied)
+    site = Site(entry, host, https)
     if development:
         # Don't let the ASGI server's URL decoding turn an ambiguous request
         # into a development module path or a different API operation.
@@ -158,11 +161,12 @@ def identify(
         )
     if entry == "local":
         name = DEVELOPMENT_HOST if development else "localhost"
-        expected = name if port == 443 else f"{name}:{port}"
-        require(host == expected and scope["scheme"] in {"https", "wss"}, *denied)
+        scheme = "ws" if scope["type"] == "websocket" else "http"
+        require(scope["scheme"] == (scheme + "s" if https else scheme), *denied)
+        require(site.origin == local_origin(name, port, https=https), *denied)
     else:
-        require(entry == "public" and public_allowed(host), *denied)
-    site = Site(entry, host)
+        # The reverse proxy terminates TLS. Its client-facing origin is always HTTPS.
+        require(https and entry == "public" and public_allowed(host), *denied)
     require(headers.get("sec-fetch-site") in (None, "same-origin", "none"), *denied)
     origin = headers.get("origin")
     if scope.get("method") != "GET" or origin is not None:
@@ -237,7 +241,7 @@ def harden(message: Message, site: Site | None, *, built: bool = False):
         headers["Strict-Transport-Security"] = "max-age=31536000"
     if "content-security-policy" not in headers:
         headers["X-Frame-Options"] = "DENY"
-        socket = " wss://" + site.host if site else ""
+        socket = (" wss://" if site.https else " ws://") + site.host if site else ""
         headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; "
             "frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; "
@@ -358,9 +362,12 @@ async def json_body(
 
 
 class Boundary:
-    def __init__(self, app: ASGIApp, *, port: int, tunnel_configured: bool):
+    def __init__(
+        self, app: ASGIApp, *, port: int, https: bool, tunnel_configured: bool
+    ):
         self.app = app
         self.port = port
+        self.https = https
         self.tunnel_configured = tunnel_configured
         self.asset_encoding = AssetEncoding(True)
 
@@ -423,6 +430,7 @@ class Boundary:
                 scope,
                 self.port,
                 lambda host: self.tunnel_configured and state.public_allowed(host),
+                https=self.https,
                 development=frontend.development,
             )
             scope["curio.site"] = site

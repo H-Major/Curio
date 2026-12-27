@@ -131,7 +131,7 @@ export function protectReload(hot: Hot, auth: Auth) {
 // a source edit or a temporary disconnect, is a reason to replace the page.
 export function watchPublicBuilds(auth: Auth) {
   const version = document.querySelector<HTMLMetaElement>('meta[name="curio-bundle"]')?.content;
-  if (!version) return;
+  if (!version || location.protocol !== 'https:') return;
   watch(
     () => auth.view?.state === 'authenticated' && auth.view.entry === 'public',
     (active, _, cleanup) => {

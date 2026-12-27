@@ -132,9 +132,12 @@ def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
         return None
     if path == "/favicon.svg":
         path = "/__dev/favicon.svg"
-    if path.startswith("/__dev/") and not query:
-        if path.removeprefix("/__dev/") in _PUBLIC_ASSETS:
-            return path
+    if (
+        path.startswith("/__dev/")
+        and not query
+        and path.removeprefix("/__dev/") in _PUBLIC_ASSETS
+    ):
+        return path
     if not _RESOURCE.fullmatch(path):
         return None
     if query:
@@ -202,14 +205,18 @@ def _message(text: str, modules: set[str]) -> str | None:
 class DevelopmentFrontend:
     development = True
 
-    def __init__(self, *, port: int, secret: str, cert: str):
+    def __init__(self, *, port: int, secret: str, cert: str | None):
         if not 1 <= port <= 65535 or not re.fullmatch("[a-f0-9]{64}", secret):
             raise ValueError("Invalid Vite startup channel")
-        self._authority = f"127.0.0.1:{port}"
+        authority = f"127.0.0.1:{port}"
+        self._origin = ("https://" if cert is not None else "http://") + authority
+        self._hmr = ("wss://" if cert is not None else "ws://") + authority + HMR_PATH
         self._headers = {"X-Curio-Upstream": secret}
-        self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        self._tls.hostname_checks_common_name = False
-        self._tls.load_verify_locations(cadata=cert)
+        self._tls = None
+        if cert is not None:
+            self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            self._tls.hostname_checks_common_name = False
+            self._tls.load_verify_locations(cadata=cert)
         self._modules: set[str] = set()
         self._transport: httpx.AsyncHTTPTransport | None = None
         self._invalid = asyncio.Event()
@@ -220,7 +227,7 @@ class DevelopmentFrontend:
         # Use the transport directly: connection pooling, no ambient settings,
         # cookie jar, redirection, default auth, URL logging or decompression.
         self._transport = httpx.AsyncHTTPTransport(
-            verify=self._tls,
+            verify=self._tls or ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
             trust_env=False,
             limits=httpx.Limits(max_connections=24, max_keepalive_connections=8),
         )
@@ -254,7 +261,7 @@ class DevelopmentFrontend:
             raise Fault("SERVICE_UNAVAILABLE", 503)
         request = httpx.Request(
             "GET",
-            f"https://{self._authority}{target}",
+            self._origin + target,
             headers={**self._headers, "Accept-Encoding": "identity"},
         )
         try:
@@ -318,7 +325,7 @@ class DevelopmentFrontend:
         *,
         alive: Callable[[], bool] | None = None,
     ):
-        target = f"wss://{self._authority}{HMR_PATH}"
+        target = self._hmr
         if query:
             target += "?" + query.decode("ascii")
         if (await receive())["type"] != "websocket.connect":
@@ -332,7 +339,7 @@ class DevelopmentFrontend:
                 proxy=None,
                 compression=None,
                 subprotocols=[Subprotocol(protocol)],
-                origin=Origin(f"https://{self._authority}"),
+                origin=Origin(self._origin),
                 additional_headers=self._headers,
                 user_agent_header=None,
                 open_timeout=5,

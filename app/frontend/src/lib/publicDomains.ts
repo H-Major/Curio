@@ -1,5 +1,10 @@
 export const maxPublicDomains = 32;
 
+// The standalone Mock simulates remote settings without exposing a real listener.
+export function localHttpOnly() {
+  return __RUN_MODE__ !== 'mock' && location.protocol === 'http:';
+}
+
 // Keep in sync with PublicDomains.validate_domains on the backend.
 export function isPublicDomain(name: unknown): name is string {
   if (typeof name !== 'string' || name.length > 253) return false;

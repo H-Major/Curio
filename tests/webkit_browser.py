@@ -102,7 +102,7 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="curio-webkit-") as root:
         tmp = Path(root)
         env = {k: v for k, v in os.environ.items() if not k.startswith("CURIO_")}
-        env.update(issue(tmp), CURIO_DATA=str(tmp / "instance"))
+        env.update(issue(tmp), CURIO_DATA=str(tmp / "instance"), CURIO_HTTPS="on")
         with patch.dict(os.environ, env, clear=True):
             async with async_playwright() as pw:
                 await run(tmp, pw)

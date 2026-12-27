@@ -7,15 +7,15 @@ from tempfile import TemporaryDirectory
 from api import build
 from contracts import client_events, server_events
 from db import Settings
-from identity.core import ACCESS, ANON, REFRESH
+from identity.core import ACCESS, ANON, REFRESH, SessionCookies
 from route_access import SYSTEM, WORKSPACE, Audience
 from workspace import build as workspace_app
 
 
-def describe(schema: dict):
+def describe(schema: dict, cookies: SessionCookies):
     schemes = schema["components"].setdefault("securitySchemes", {})
     for name, cookie in (("access", ACCESS), ("refresh", REFRESH), ("anonymous", ANON)):
-        schemes[name] = {"type": "apiKey", "in": "cookie", "name": cookie}
+        schemes[name] = {"type": "apiKey", "in": "cookie", "name": cookies.name(cookie)}
     for (verb, path), rule in (SYSTEM | WORKSPACE).items():
         if verb == "WS":
             continue
@@ -96,7 +96,7 @@ def http_schema(cfg: Settings):
     app = build(settings=cfg)
     # Offline schema assembly never mounts a real workspace on a listener.
     app.include_router(workspace_app().router)
-    return describe(app.openapi())
+    return describe(app.openapi(), app.state.identity.cookies)
 
 
 if __name__ == "__main__":

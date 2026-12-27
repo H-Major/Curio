@@ -1,3 +1,5 @@
+/// <reference types="vitest/jsdom" />
+// @vitest-environment-options {"url":"https://localhost:8000/"}
 import { webcrypto } from 'node:crypto';
 import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
@@ -313,6 +315,19 @@ it('体验开启后丢失响应，只重读开关，不会重发或显示链接'
   );
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
   expect(body().html()).not.toContain('#demo=');
+});
+it('本机 HTTP 不允许开启远程访问或编辑域名', async ({ onTestFinished }) => {
+  const url = location.href;
+  jsdom.reconfigure({ url: 'http://localhost:8000/' });
+  onTestFinished(() => jsdom.reconfigure({ url }));
+  const { send } = await fixture();
+  await show();
+  await click('公网访问');
+  await vi.waitFor(() =>
+    expect(page().get('[role="switch"][aria-label="开放公网访问"]').attributes('disabled')).toBeDefined(),
+  );
+  expect(page().find('#domain-draft').exists()).toBe(false);
+  expect(send.mock.calls.some(([path]) => path.endsWith('/network'))).toBe(false);
 });
 it('本机管理员登记精确域名、开关公网、批准端点和撤销', async () => {
   const { admin } = await fixture();

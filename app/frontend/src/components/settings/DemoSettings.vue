@@ -4,6 +4,7 @@ import { ChevronDown, Copy, RefreshCw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectStore } from '@/stores/project';
 import { authMessage } from '@/lib/authForms';
+import { localHttpOnly } from '@/lib/publicDomains';
 import { pushToast } from '@/lib/toast';
 import type { DemoOption, DemoOptions, DemoPolicy } from '@/types/auth';
 import Switch from '@/components/ui/Switch.vue';
@@ -17,6 +18,7 @@ const auth = useAuthStore();
 const admin = auth.client.admin;
 const project = useProjectStore();
 const local = auth.view?.entry === 'local';
+const localOnly = localHttpOnly();
 const policy = ref<DemoPolicy>();
 const expanded = ref('');
 const search = ref('');
@@ -81,7 +83,10 @@ function apply(next: DemoPolicy) {
   } else delay = 1000;
 }
 async function load() {
-  const [next, hosts] = await Promise.all([admin.demo(), local ? admin.domains() : undefined]);
+  const [next, hosts] = await Promise.all([
+    admin.demo(),
+    local && !localOnly ? admin.domains() : undefined,
+  ]);
   if (disposed) return;
   domains.value = hosts?.domains ?? [];
   if (!domains.value.includes(domain.value)) domain.value = domains.value[0] ?? '';
@@ -259,7 +264,7 @@ function toggleModel(item: DemoOption) {
           >继续准备</Button
         >
         <template v-if="policy.state === 'ready' && !policy.can_copy">
-          <span>请先启用公网域名。</span>
+          <span>{{ localOnly ? '分享链接需要先启用 HTTPS 和远程访问。' : '请先启用公网域名。' }}</span>
           <Button v-if="local" size="sm" variant="outline" @click="emit('network')"
             >前往公网访问</Button
           >

@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 
 from api import build
 from db import ROOT, Settings, uid
-from owned_library import prepare_library
 from listeners import Entry
+from owned_library import prepare_library
 
 LOCAL = "https://localhost:8000"
 PUBLIC = "https://chat.example.org"
@@ -42,10 +42,12 @@ def bundle(tmp: Path):
     return root
 
 
-def application(tmp: Path, **kwargs):
+def application(tmp: Path, *, https: bool = True, **kwargs):
+    settings = kwargs.pop("settings", None) or Settings(
+        data=tmp / "state", provider="fake"
+    )
     app = build(
-        settings=kwargs.pop("settings", None)
-        or Settings(data=tmp / "state", provider="fake"),
+        settings=settings.model_copy(update={"https": https}),
         dist=bundle(tmp),
         tunnel_configured=True,
         **kwargs,

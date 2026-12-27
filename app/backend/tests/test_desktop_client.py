@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import threading
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,8 +23,8 @@ from private_files import write_private
 def launch(tmp_path, monkeypatch):
     run = tmp_path / ".launcher"
     run.mkdir(mode=0o700)
-    info = {"id": "a" * 32, "mode": "production", "port": 8017, "ready": True}
-    write_private(run / "runtime.json", info)
+    main.Session(run, "production", 8017, "a" * 32).publish(True)
+    info = json.loads((run / "runtime.json").read_bytes())
     if os.name != "nt":
         monkeypatch.setattr(control, "endpoint", lambda _: str(tmp_path / "w"))
     return Launch.parse(json.dumps(dict(info, run=str(run))).encode())
@@ -45,29 +46,34 @@ def test_generation_reload_and_private_activation(launch):
             assert launch.current(ready=True)
             main.Session(launch.run, "production", 8017, "b" * 32).publish(True)
             assert not control.running(launch) and not control.activate(launch)
-    assert not control.running(Launch(launch.run, "b" * 32, "production", 8017))
+    assert not control.running(replace(launch, id="b" * 32))
 
 
 def test_profile_and_browser_route(launch):
     other = launch.run.parent / "second" / ".launcher"
-    assert launch.key == Launch(launch.run, "b" * 32, launch.mode, 8017).key
-    assert not launch.owns("https://localhost:8017.evil.test/app")
-    assert not launch.owns("https://localhost:8017@evil.test/app")
+    assert launch.key == replace(launch, id="b" * 32).key
+    assert not launch.owns(launch.origin + ".evil.test/app")
+    assert not launch.owns(launch.origin + "@evil.test/app")
+    switched = replace(launch, https=not launch.https)
+    assert not launch.owns(switched.origin + "/app")
+    assert not switched.current()
     assert (
         len(
             {
                 launch.key,
-                Launch(other, launch.id, launch.mode, 8017).key,
-                Launch(launch.run, launch.id, "development", 8017).key,
-                Launch(launch.run, launch.id, launch.mode, 8018).key,
+                replace(launch, run=other).key,
+                replace(launch, mode="development").key,
+                replace(launch, port=8018).key,
+                switched.key,
             }
         )
-        == 4
+        == 5
     )
     assert (
-        Launch(launch.run, launch.id, "development", 443).origin
+        replace(launch, mode="development", port=443, https=True).origin
         == "https://curio-dev.localhost"
     )
+    assert replace(launch, port=80, https=False).origin == "http://localhost"
     first = "01234567-89ab-cdef-0123-456789abcdef"
     origin = launch.origin
     for route in (f"/projects/{first}", f"/trees/{first}/branches/{first}"):
@@ -76,7 +82,7 @@ def test_profile_and_browser_route(launch):
         )
         for url in (
             "file:///etc",
-            "https://localhost:8018" + route,
+            replace(launch, port=8018).origin + route,
             origin + "@other/" + route,
             origin + route + "/x",
             origin + "/projects/../" + first,
@@ -113,18 +119,31 @@ def test_no_reopen_when_cancelled_or_stale(launch, monkeypatch):
     args = (launch.run, launch.id, launch.port, launch.mode, launch.origin + "/")
     launcher.dispatch(*args, "auto")
     attach.assert_called_once()
+    assert Launch.parse(json.dumps(attach.call_args.args[0]).encode()) == launch
     browser.assert_not_called()
     attach.side_effect = OSError
     launcher.dispatch(*args, "desktop")
     browser.assert_called_once_with(launch.origin + "/app")
     launcher.dispatch(*args, "browser")
     assert browser.call_args.args == (launch.origin + "/",)
+    info = json.loads((launch.run / "runtime.json").read_bytes())
+    info["https"] = not launch.https
+    write_private(launch.run / "runtime.json", info)
+    launcher.dispatch(*args, "desktop")
     (launch.run / "runtime.json").unlink()
     launcher.dispatch(*args, "desktop")
     assert attach.call_count == 2 and browser.call_count == 2
     monkeypatch.setattr(launcher, "interactive", lambda: False)
     launcher.dispatch(*args, "browser")
     assert browser.call_count == 2
+
+
+def test_legacy_desktop_launch_is_https_only(launch):
+    record = {"id": launch.id, "mode": launch.mode, "port": launch.port}
+    write_private(launch.run / "runtime.json", record)
+    legacy = Launch.parse(json.dumps(dict(record, run=str(launch.run))).encode())
+    assert legacy.origin == "https://localhost:8017" and legacy.current()
+    assert not replace(legacy, https=False).current()
 
 
 def test_no_open_and_no_inherited_credentials(launch, monkeypatch):
