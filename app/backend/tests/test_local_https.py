@@ -202,12 +202,15 @@ def test_issuer_replaced_on_disk_is_not_trusted(managed, tmp_path):
 
 def test_rejected_trust_and_failed_publish_are_retryable(managed, monkeypatch):
     manager, store, _ = managed
+    normal = local_https.trust
+
+    def reject_add(action, *args):
+        if action == "add":
+            raise LaunchError("denied")
+        return normal(action, *args)
+
     with monkeypatch.context() as patch:
-        patch.setattr(
-            local_https,
-            "trust",
-            lambda *_: (_ for _ in ()).throw(LaunchError("denied")),
-        )
+        patch.setattr(local_https, "trust", reject_add)
         with pytest.raises(LaunchError, match="denied"):
             manager.load()
     assert not list(manager.root.iterdir())
@@ -223,6 +226,40 @@ def test_rejected_trust_and_failed_publish_are_retryable(managed, monkeypatch):
         assert current(manager) == folder and store == original
         assert list(manager.root.glob("site-*")) == [folder]
     manager.load()
+
+
+@pytest.mark.parametrize("publish", [False, True])
+def test_failed_retirement_keeps_public_evidence_only(managed, monkeypatch, publish):
+    manager, store, _ = managed
+    manager.load()
+    original = current(manager)
+    original_issuer = next(iter(store))
+    normal = local_https.trust
+
+    def blocked(action, folder, der, hostname):
+        if action == "remove":
+            raise LaunchError("cancelled")
+        return normal(action, folder, der, hostname)
+
+    monkeypatch.setattr(local_https, "trust", blocked)
+    monkeypatch.setattr(local_https, "RENEW_BEFORE", timedelta(days=370))
+    if not publish:
+
+        def interrupted(*_):
+            raise OSError("publication interrupted")
+
+        monkeypatch.setattr(local_https, "write_private", interrupted)
+    manager.renew()
+    assert len(store) == 2
+    active = current(manager)
+    assert (active != original) is publish
+    assert (active / manager.key).is_file()
+    (retired,) = (p for p in manager.root.glob("site-*") if p != active)
+    assert not (retired / manager.key).exists()
+    issuer = x509.load_pem_x509_certificate((retired / "issuer.pem").read_bytes())
+    der = issuer.public_bytes(serialization.Encoding.DER)
+    assert der in store and (der == original_issuer) is publish
+    assert manager.load(active_only=True).hostname == "localhost"
 
 
 def test_expired_automatic_identity_renews_before_handshake(managed, monkeypatch):
@@ -284,6 +321,30 @@ async def test_live_renewal_keeps_wss_and_switches_new_handshakes(
         finally:
             stop.set()
             await task
+
+
+@pytest.mark.parametrize("outcome", [b"absent", b"present", b"unreadable"])
+def test_windows_remove_timeout_rechecks_without_replaying(monkeypatch, tmp_path, outcome):
+    monkeypatch.setattr(local_trust, "windows_shell", lambda: "powershell.exe")
+    calls = []
+
+    def run(args, *, content):
+        assert base64.b64decode(content) == b"public"
+        calls.append(args[-1])
+        if len(calls) == 1:
+            raise local_trust.LaunchError("timeout") from subprocess.TimeoutExpired(
+                "powershell", 90
+            )
+        return subprocess.CompletedProcess(args, 0, outcome)
+
+    monkeypatch.setattr(local_trust, "_run", run)
+    if outcome == b"absent":
+        assert not local_trust.trust("remove", tmp_path, b"public")
+    else:
+        with pytest.raises(LaunchError):
+            local_trust.trust("remove", tmp_path, b"public")
+    assert len(calls) == 2
+    assert "$action = 'remove'" in calls[0] and "$action = 'check'" in calls[1]
 
 
 def test_windows_wsl_only_public_der_in_current_user_store(monkeypatch, tmp_path):

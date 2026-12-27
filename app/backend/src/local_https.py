@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from db import ROOT, Settings
-from identity.storage import require_owned
+from identity.storage import StorageError, require_owned
 from listeners import (
     DEVELOPMENT_HOST,
     LaunchError,
@@ -246,11 +246,16 @@ class ManagedHTTPS:
             raise LaunchError(_INVALID)
         return folder, der
 
-    def _retire(self, previous: str):
-        folder, der = self._read(previous)
-        trust("remove", folder, der, self.hostname)
-        for name in (self.key, self.cert, "issuer.pem"):
-            (folder / name).unlink()
+    def _retire(self, slot: str):
+        # Only unpublished or superseded slots reach here. Keep the issuer
+        # available for exact comparison if OS trust removal cannot be verified.
+        folder, der = self._read(slot)
+        try:
+            (folder / self.key).unlink()
+        finally:
+            trust("remove", folder, der, self.hostname)
+        (folder / self.cert).unlink()
+        (folder / "issuer.pem").unlink()
         folder.rmdir()
 
     def load(self, *, active_only: bool = False) -> LocalTLS:
@@ -299,19 +304,20 @@ class ManagedHTTPS:
             )
             # Only trust a freshly generated issuer. Never import a CA from disk,
             # from a backup or from a manually configured certificate chain.
-            fresh = issued
+            fresh = slot
             trust("add", folder, issued, self.hostname)
             write_private(self.state, {"slot": slot})
         except (LaunchError, OSError, ValueError):
-            if fresh:
+            if fresh is None:
+                shutil.rmtree(folder, ignore_errors=True)
+            else:
                 try:
-                    trust("remove", folder, fresh, self.hostname)
-                except LaunchError:
+                    self._retire(fresh)
+                except (LaunchError, OSError, StorageError, ValueError):
                     print(
-                        "清理未启用的本机证书信任失败，请检查用户信任库。",
+                        "未能确认已清理未启用的证书。请用 issuer.pem 核对当前用户的信任库。",
                         file=sys.stderr,
                     )
-            shutil.rmtree(folder, ignore_errors=True)
             if active:
                 print(
                     "本机 HTTPS 续签失败，暂用仍受信且有效的证书，稍后重试。",
@@ -324,9 +330,9 @@ class ManagedHTTPS:
             self._replacement = tls.server
             try:
                 self._retire(previous)
-            except (OSError, LaunchError):
+            except (OSError, LaunchError, StorageError, ValueError):
                 print(
-                    "本机 HTTPS 已续签，清理上一次的证书信任失败，请检查用户信任库。",
+                    "本机 HTTPS 已续签。未能确认旧证书已清理，请用 issuer.pem 核对当前用户的信任库。",
                     file=sys.stderr,
                 )
         return tls

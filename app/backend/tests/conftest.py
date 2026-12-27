@@ -10,6 +10,9 @@ from codex_programs.paths import fingerprint
 @pytest.fixture(autouse=True)
 def explicit_fake_mode(monkeypatch):
     monkeypatch.setenv("CURIO_PROVIDER", "fake")
+    # In-memory clients address localhost:8000. Real listener tests set their
+    # own port explicitly, independently of any launcher in the parent shell.
+    monkeypatch.delenv("CURIO_PORT", raising=False)
     # Offline tests must not depend on the current Windows user's proxy.
     monkeypatch.setattr("isolation.proxy._system_proxy", lambda *_: None)
 
