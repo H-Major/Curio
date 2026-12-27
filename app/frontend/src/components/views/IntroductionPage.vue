@@ -73,16 +73,21 @@ const questions = [
   },
   {
     title: 'Curio 怎样调用与管理 Harness？',
-    answer:
-      '管理员在「设置 → Harness 设置」里安装或连接本机程序。提问时，在输入框里选择要用的 Harness。',
+    answer: '在「设置 → Harness 设置」里安装或连接本机程序。提问时，在输入框里选择要用的 Harness。',
   },
   {
     title: '开发项目的文件编辑器和终端怎么用？',
-    answer: '管理员为项目选好工作目录后，打开右侧栏，点「文件系统」改代码，点「终端」运行命令。',
+    answer:
+      '为项目选好工作目录后，打开右侧栏，点「文件系统」改代码或勾选 Markdown 任务，点「终端」运行命令。',
   },
   {
     title: '本地语音输入需要显卡吗？',
-    answer: '不需要。管理员在「设置 → 输入」下载语音模型后，服务电脑就能用 CPU 转写。',
+    answer: '不需要。在「设置 → 输入」下载语音模型后，服务电脑就能用 CPU 转写。',
+  },
+  {
+    title: '除了浏览器，有桌面客户端吗？',
+    answer:
+      '有。Windows x86_64 默认打开 WebView2 桌面窗口，macOS 14 及以上（ARM64）可选 WKWebView 窗口。窗口和浏览器连接同一台电脑的服务，关窗不中断后台任务。',
   },
   ...(demo
     ? [
@@ -201,10 +206,10 @@ const questions = [
           </div>
           <p class="intro-copy">
             选中文字开分支，换个 Harness 接着问。<br />
-            在浏览器里编辑文件、跑命令、用语音提问。
+            支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。
           </p>
           <DeploymentLink class="action primary" />
-          <p class="deploy-hint">在自己的电脑上运行 Curio，手机和电脑随时接续。</p>
+          <p class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
           <IntroAuthor signature />
         </div>
       </section>
@@ -258,7 +263,9 @@ const questions = [
 
       <section id="deploy" class="reading" aria-labelledby="deploy-title">
         <h2 id="deploy-title" class="section-title">多平台部署</h2>
-        <p class="subtitle">在一台电脑上部署 Curio，其他设备用浏览器访问。</p>
+        <p class="subtitle">
+          在自己的电脑上部署 Curio，本机可用桌面窗口或浏览器打开，其他设备通过浏览器访问。
+        </p>
         <ul class="mt-9 flex justify-evenly border-y border-white/12 py-7">
           <li
             v-for="platform in platforms"
@@ -270,7 +277,7 @@ const questions = [
           </li>
         </ul>
         <p class="mt-4 text-sm text-zinc-400">
-          Linux / WSL2（x86_64）已验证，Windows 原生版和 macOS 适配中。
+          Linux / WSL2 与 Windows（x86_64）已支持，Windows 原生无需 WSL 并默认打开桌面窗口；macOS（ARM64）适配中，可选 WKWebView 桌面窗口。
         </p>
         <DeploymentLink
           class="mt-6 inline-flex items-center gap-2 text-[var(--brand-link)] hover:underline"

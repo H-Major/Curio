@@ -7,12 +7,26 @@ export interface DemoFile {
   version?: string;
 }
 
+export interface DemoChangedFile {
+  path: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface DemoGuidance {
+  id: string;
+  question: string;
+  continuation: string;
+}
+
 interface Turn {
   prompt: string;
   answer: string;
   code?: string;
   attachments?: DemoFile[];
   files?: DemoFile[];
+  changedFiles?: DemoChangedFile[];
+  guidance?: DemoGuidance;
 }
 
 interface Topic {
@@ -154,6 +168,15 @@ export const devFix = {
       answer:
         '已为请求加上递增序号并在清空时中止旧请求。2 项搜索框单测全部通过，改动集中在 src/search.ts 和 tests/search.test.ts，可在右侧栏查看 Git 差异、源码或终端输出。',
       files: [{ name: 'test-report.md', size: '1.2 KB', version: 'v1' }],
+      changedFiles: [
+        { path: 'src/search.ts', additions: 3, deletions: 1 },
+        { path: 'tests/search.test.ts', additions: 6, deletions: 0 },
+      ],
+      guidance: {
+        id: 'dev-fix-guidance',
+        question: '先别改组件，只补竞态和回车测试',
+        continuation: '收到，已跳过组件改动，仅在 src/search.ts 和 tests/search.test.ts 中完成了修复与测试。',
+      },
     },
     {
       prompt: '把回车立即搜索也补进测试用例',

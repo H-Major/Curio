@@ -286,7 +286,11 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
   try {
     expect(normal.get('header a[href="/app"]').text()).toBe('登录');
     expect(normal.get('.hero').text()).toContain('个人 AI 工作台');
-    expect(normal.text()).not.toMatch(/注册|邀请码|普通用户|多用户模式/);
+    expect(normal.get('.hero').text()).toContain('桌面端');
+    expect(normal.text()).not.toMatch(/注册|邀请码|普通用户|多用户模式|多用户系统/);
+    expect(normal.get('#deploy').text()).toContain('Windows（x86_64）');
+    expect(normal.get('#deploy').text()).not.toContain('Windows 原生版和 macOS 适配中');
+    expect(normal.get('#deploy').text()).toContain('桌面窗口');
     for (const area of ['.hero', '#deploy', 'footer']) {
       expect(normal.get(area + ' a').attributes('href')).toBe(guide);
     }
@@ -308,12 +312,17 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(share.text()).toContain('共享工作区');
     expect(share.text()).toContain('复制体验链接');
     expect(normal.text()).toContain('在本机目录中工作');
+    expect(normal.get('#feature-directory').text()).toContain('search-ui·search-ui');
+    expect(normal.get('#feature-directory').text()).toContain('改动文件');
+    expect(normal.get('#feature-directory').text()).toContain('Windows');
     expect(normal.get('#feature-directory').text()).not.toContain('执行详情');
     expect(normal.get('#feature-run-details').text()).toContain('执行详情');
+    expect(normal.get('#feature-guidance').text()).toContain('排队与引导');
     expect(normal.text()).not.toContain('独显');
     expect(normal.findAll('.showcase-row').map((row) => row.attributes('id'))).toEqual([
       'feature-editor',
       'feature-terminal',
+      'feature-guidance',
       'feature-branches',
       'feature-voice',
       'feature-directory',
@@ -322,6 +331,16 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'feature-materials',
       'feature-demo',
     ]);
+    // 文件系统卡片直接展示可交互 Markdown，可勾选任务并保存到预览状态
+    await vi.dynamicImportSettled();
+    const editorCard = normal.get('#feature-editor');
+    expect(editorCard.text()).toContain('可交互 Markdown');
+    expect(editorCard.text()).not.toContain('在浏览器里编辑代码');
+    const mdCheckbox = editorCard.get('[aria-label="可交互 Markdown 演示"] input[type="checkbox"]');
+    await mdCheckbox.setValue(false);
+    expect(editorCard.text()).toContain('有未保存的勾选或编辑');
+    await editorCard.get('[aria-label="可交互 Markdown 演示"] button[aria-label="保存"]').trigger('click');
+    expect(editorCard.text()).toContain('已保存（预览）');
     expect(normal.get('#feature-branches').text()).toContain('分支全景图');
     expect(normal.get('#feature-tabs').text()).toContain('平铺列表');
     expect(normal.get('#feature-tabs').text()).toContain('树形排列');
@@ -329,6 +348,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.text()).toContain('交互终端');
     expect(normal.text()).toContain('本地语音输入');
     expect(normal.text()).toContain('怎么开分支或中途切换 Harness？');
+    expect(normal.text()).toContain('除了浏览器，有桌面客户端吗？');
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
       'preview',
@@ -365,6 +385,20 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     await normal.get('#feature-terminal a[href="#preview"]').trigger('click');
     await flushPromises();
     expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('pnpm test search');
+
+    await normal.get('#feature-guidance a[href="#preview"]').trigger('click');
+    await flushPromises();
+    const queueBlock = normal.get('[data-demo-queue]');
+    expect(queueBlock.text()).toContain('排队中');
+    await queueBlock.findAll('button').find((b) => b.text().includes('引导'))!.trigger('click');
+    await flushPromises();
+    expect(normal.find('[data-guidance-slot]').exists()).toBe(true);
+    expect(normal.get('[aria-label="当前对话面板"]').text()).toContain('收到，已跳过组件改动');
+
+    // 点击回答下方的改动文件标签可在右侧文件系统打开对应文件
+    await normal.get('[aria-label="当前对话面板"] button[title="在右侧栏打开 tests/search.test.ts"]').trigger('click');
+    await flushPromises();
+    expect(normal.get('[aria-label="会话右侧栏"]').text()).toContain('tests/search.test.ts');
 
     await normal.get('#feature-git a[href="#preview"]').trigger('click');
     await flushPromises();

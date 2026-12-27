@@ -7,7 +7,7 @@ export const harnesses = [
   codex,
   opencode,
   { ...index.antigravity, connection: 'Google 订阅或 Gemini API Key' },
-  { ...index.dsh, connection: 'DeepSeek 订阅、官方 API Key 或管理员允许的自定义服务' },
+  { ...index.dsh, connection: 'DeepSeek 订阅、官方 API Key 或自定义服务' },
 ];
 
 const labels = {

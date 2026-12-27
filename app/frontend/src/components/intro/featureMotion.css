@@ -52,7 +52,10 @@
     animation-duration: 0.26s;
   }
 
-  [data-playing] .directory-path,
+  [data-playing] .guidance-step {
+    animation: show-step 0.36s var(--ease-standard) calc(0.16s + var(--step, 0) * 0.16s) backwards;
+  }
+  [data-playing] .directory-workspace,
   [data-playing] .run-log > div,
   [data-playing] .run-choice,
   .demo-stage[data-playing] li,
@@ -70,8 +73,8 @@
   [data-playing] .run-log > div:nth-child(4) {
     --step: 4;
   }
-  [data-playing] .directory-path {
-    --step: 5;
+  [data-playing] .directory-workspace {
+    --step: 3;
   }
   [data-playing] .run-choice {
     --step: 7;

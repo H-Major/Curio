@@ -21,12 +21,14 @@ import DemoMaterials from './DemoMaterials.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
 
 export type DemoRightTab = 'files' | 'terminal' | 'git' | 'materials';
+export type DemoFileKey = 'search' | 'test' | 'readme';
 
 const props = defineProps<{
   mobile: boolean;
   development: boolean;
   workDir?: string;
   files: DemoFile[];
+  requestedFile?: { key: DemoFileKey; seq: number };
 }>();
 const emit = defineEmits<{ close: [] }>();
 const active = defineModel<DemoRightTab>('active', { required: true });
@@ -48,9 +50,19 @@ watch(
   { immediate: true },
 );
 
-type FileKey = 'search' | 'test' | 'readme';
+type FileKey = DemoFileKey;
 const selectedFile = ref<FileKey>('search');
 const openFolders = ref({ src: true, tests: true });
+watch(
+  () => props.requestedFile,
+  (target) => {
+    if (!target) return;
+    if (target.key === 'search') openFolders.value.src = true;
+    if (target.key === 'test') openFolders.value.tests = true;
+    selectedFile.value = target.key;
+  },
+  { immediate: true },
+);
 const initialFiles: Record<FileKey, { path: string; code: string }> = {
   search: {
     path: 'src/search.ts',
@@ -363,6 +375,7 @@ function stopCurrentTerminal() {
           <li>
             <button
               type="button"
+              data-tour-file="readme"
               class="flex w-full cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 pl-5 text-left hover:bg-[var(--bg-subtle)]"
               :class="
                 selectedFile === 'readme'

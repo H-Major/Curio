@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { FileText, GitBranchPlus } from 'lucide-vue-next';
+import {
+  ChevronRight,
+  CornerUpLeft,
+  FileCode2,
+  FileText,
+  GitBranchPlus,
+  Route,
+  SquareTerminal,
+} from 'lucide-vue-next';
 import DemoFileInfo from './DemoFileInfo.vue';
 import type { TourSelection } from './previewTour';
 import SourceQuote from '@/components/workspace/SourceQuote.vue';
@@ -17,12 +25,15 @@ const props = defineProps<{
   selection?: TourSelection;
   compact: boolean;
   mobile: boolean;
+  guidanceState?: 'queued' | 'guided' | 'withdrawn';
 }>();
 const emit = defineEmits<{
   branch: [quote: string];
   parent: [];
   openBranch: [id: string];
   openMaterials: [];
+  openFile: [path: string];
+  guidanceAction: [action: 'steer' | 'withdraw' | 'restore'];
 }>();
 const messages = ref<HTMLElement>();
 
@@ -126,9 +137,98 @@ function switchLabel(fromId: string, model: string) {
           <p v-else :class="{ generating: streaming && index === thread.history.length - 1 }">
             {{ turn.answer }}
           </p>
+          <template v-if="turn.guidance && guidanceState === 'guided' && !streaming">
+            <div data-non-selectable="true" data-guidance-slot class="my-4 ml-auto w-fit max-w-[85%] sm:max-w-3/4">
+              <div class="rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)]">
+                <div class="mb-1 text-xs font-medium text-[var(--accent-primary)]">引导</div>
+                <div>{{ turn.guidance.question }}</div>
+              </div>
+            </div>
+            <p>{{ turn.guidance.continuation }}</p>
+          </template>
           <div v-if="turn.code && !streaming" class="curio-code-block">
             <div class="curio-code-header">JavaScript</div>
             <pre><code>{{ turn.code }}</code></pre>
+          </div>
+        </div>
+        <div v-if="turn.changedFiles?.length && !streaming" class="mt-2.5 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5 py-1 text-[var(--text-primary)]">
+            <SquareTerminal
+              :size="15"
+              :stroke-width="1.75"
+              aria-hidden="true"
+              class="shrink-0 text-[var(--run-details-icon)]"
+            />
+            <span>已完成 4 步</span>
+            <span class="text-[11px] whitespace-nowrap text-[var(--text-muted)]">· 4.2s</span>
+            <ChevronRight :size="14" aria-hidden="true" class="shrink-0 text-[var(--text-secondary)]" />
+          </div>
+          <div class="mt-1">
+            <div class="inline-flex items-center gap-1.5 py-1 text-[var(--text-secondary)]">
+              <FileCode2 :size="15" :stroke-width="1.75" aria-hidden="true" class="shrink-0" />
+              <span>改动文件（{{ turn.changedFiles.length }}）</span>
+              <span class="font-mono text-[11px] text-[var(--status-success)]">
+                +{{ turn.changedFiles.reduce((sum, file) => sum + file.additions, 0) }}
+              </span>
+              <span class="font-mono text-[11px] text-[var(--status-danger)]">
+                -{{ turn.changedFiles.reduce((sum, file) => sum + file.deletions, 0) }}
+              </span>
+            </div>
+            <ul class="mt-1 flex flex-wrap gap-1.5">
+              <li v-for="file in turn.changedFiles" :key="file.path">
+                <button
+                  type="button"
+                  class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-left font-mono text-[11px] transition-colors hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
+                  :title="`在右侧栏打开 ${file.path}`"
+                  @click="emit('openFile', file.path)"
+                >
+                  <span class="min-w-0 truncate">{{ file.path }}</span>
+                  <span v-if="file.additions > 0" class="shrink-0 text-[var(--status-success)]">+{{ file.additions }}</span>
+                  <span v-if="file.deletions > 0" class="shrink-0 text-[var(--status-danger)]">-{{ file.deletions }}</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div
+          v-if="turn.guidance && guidanceState && guidanceState !== 'guided' && !streaming"
+          class="mt-4 ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1 sm:max-w-3/4"
+          data-demo-queue
+        >
+          <div
+            class="rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-sm text-[var(--text-primary)]"
+            :class="{ 'opacity-70': guidanceState === 'withdrawn' }"
+          >
+            {{ turn.guidance.question }}
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 text-xs text-[var(--text-muted)]">
+            <template v-if="guidanceState === 'queued'">
+              <span>排队中</span>
+              <button
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-user-bubble)] hover:text-[var(--accent-primary)]"
+                @click="emit('guidanceAction', 'steer')"
+              >
+                <Route :size="13" aria-hidden="true" />引导
+              </button>
+              <button
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-user-bubble)] hover:text-[var(--accent-primary)]"
+                @click="emit('guidanceAction', 'withdraw')"
+              >
+                <CornerUpLeft :size="13" aria-hidden="true" />撤回
+              </button>
+            </template>
+            <template v-else>
+              <span>已撤回</span>
+              <button
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-user-bubble)] hover:text-[var(--accent-primary)]"
+                @click="emit('guidanceAction', 'restore')"
+              >
+                放回排队
+              </button>
+            </template>
           </div>
         </div>
         <div v-if="turn.files?.length && !streaming" class="mt-3 flex flex-wrap gap-2">

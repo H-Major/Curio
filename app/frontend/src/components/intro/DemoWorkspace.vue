@@ -25,7 +25,7 @@ import { CHATS } from '@/engine/catalog';
 import type { ResponseVerbosity } from '@/types/api';
 import DemoComposer from './DemoComposer.vue';
 import DemoPanorama from './DemoPanorama.vue';
-import DemoRightSidebar, { type DemoRightTab } from './DemoRightSidebar.vue';
+import DemoRightSidebar, { type DemoFileKey, type DemoRightTab } from './DemoRightSidebar.vue';
 import DemoSettings from './DemoSettings.vue';
 import DemoThread from './DemoThread.vue';
 import {
@@ -58,6 +58,9 @@ const dual = ref(true);
 const panel = ref<'settings' | 'panorama' | 'project'>();
 const rightOpen = ref(false);
 const rightTab = ref<DemoRightTab>('materials');
+const requestedFile = ref<{ key: DemoFileKey; seq: number }>();
+let fileRequestSeq = 0;
+const guidanceState = ref<'queued' | 'guided' | 'withdrawn'>();
 const closePanel = ref<HTMLButtonElement>();
 watch(panel, () => closePanel.value?.focus({ preventScroll: true }), { flush: 'post' });
 const sidebar = computed(() => (props.mobile ? showDrawer.value : pinned.value));
@@ -182,6 +185,22 @@ function openRight(tab: DemoRightTab) {
   drawer.value = false;
 }
 
+function openChangedFile(path: string) {
+  const key: DemoFileKey = path.includes('search.test')
+    ? 'test'
+    : path.toLowerCase().endsWith('.md')
+      ? 'readme'
+      : 'search';
+  requestedFile.value = { key, seq: ++fileRequestSeq };
+  openRight('files');
+}
+
+function handleGuidanceAction(action: 'steer' | 'withdraw' | 'restore') {
+  if (action === 'steer') guidanceState.value = 'guided';
+  else if (action === 'withdraw') guidanceState.value = 'withdrawn';
+  else guidanceState.value = 'queued';
+}
+
 function toggleRight() {
   if (!rightOpen.value) {
     rightTab.value = isDevProject.value ? 'git' : 'materials';
@@ -275,11 +294,18 @@ async function openFeature(feature: IntroFeature) {
   if (!example) return;
   select(example.root, example);
   await nextTick();
+  if (feature === 'guidance') {
+    guidanceState.value = 'queued';
+    rightOpen.value = false;
+    return;
+  }
+  guidanceState.value = undefined;
   openRight(feature === 'directory' ? 'git' : feature);
 }
 function tourTarget(): IntroFeature | 'delay' | 'parent' | undefined {
   if (panel.value === 'panorama') return 'panorama';
   if (rightOpen.value && rightTab.value !== 'materials') return rightTab.value;
+  if (guidanceState.value) return 'guidance';
   if (treeMode.value || drawer.value) return 'tabs';
   if (current.value === root.value) return 'parent';
   if (current.value.node.id === delay.id) return 'delay';
@@ -422,6 +448,11 @@ function* tour() {
     for (const tab of ['files', 'terminal'] as const) {
       yield* click(`[data-tour-tab="${tab}"]`, 450);
       openRight(tab);
+      if (tab === 'files') {
+        yield 1200;
+        yield* click('[data-tour-file="readme"]', 400);
+        requestedFile.value = { key: 'readme', seq: ++fileRequestSeq };
+      }
       yield 1850;
     }
   }
@@ -679,10 +710,13 @@ function* tour() {
               :streaming="streaming && item === current"
               :selection="selection"
               :branches="branches"
+              :guidance-state="item.node.id === devFix.id ? guidanceState : undefined"
               @branch="branch"
               @open-branch="selectBranch"
               @parent="select(root)"
               @open-materials="openRight('materials')"
+              @open-file="openChangedFile"
+              @guidance-action="handleGuidanceAction"
             />
             <FirstQuestionLayout
               :centered="!item.history.length"
@@ -740,6 +774,7 @@ function* tour() {
         :development="isDevProject"
         :work-dir="currentProject?.workDir"
         :files="sessionFiles"
+        :requested-file="requestedFile"
         @close="rightOpen = false"
       />
     </div>

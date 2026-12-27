@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue';
 import {
   ArrowRight,
   ArrowUp,
@@ -8,6 +9,7 @@ import {
   ChevronRight,
   ChevronsLeft,
   Copy,
+  CornerUpLeft,
   Ellipsis,
   FileCode2,
   Files,
@@ -23,6 +25,7 @@ import {
   Mic,
   Plus,
   RefreshCw,
+  Route,
   Save,
   Square,
   ShieldCheck,
@@ -34,14 +37,51 @@ import {
   X,
 } from 'lucide-vue-next';
 import ChangedFiles from '@/components/development/ChangedFiles.vue';
+import FileDocument from '@/components/development/FileDocument.vue';
+import ComposerDirectoryButton from '@/components/workspace/ComposerDirectoryButton.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
 import MaterialsShowcase from './MaterialsShowcase.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
 export type IntroFeature =
-  'directory' | 'files' | 'terminal' | 'git' | 'materials' | 'voice' | 'panorama' | 'tabs';
+  | 'directory'
+  | 'files'
+  | 'terminal'
+  | 'guidance'
+  | 'git'
+  | 'materials'
+  | 'voice'
+  | 'panorama'
+  | 'tabs';
 defineEmits<{ tryFeature: [feature: IntroFeature] }>();
+
+const initialMarkdown = `# search-ui
+
+搜索框防抖与请求竞态清单：
+
+- [x] 忽略过期的搜索结果
+- [ ] 补充输入防抖测试
+- [ ] 核对按回车立即搜索
+
+改动入口：\`src/search.ts\``;
+const markdownSaved = ref(initialMarkdown);
+const markdownDraft = ref(initialMarkdown);
+const markdownStatus = ref('');
+const markdownDirty = computed(() => markdownDraft.value !== markdownSaved.value);
+function updateMarkdown(value: string) {
+  markdownDraft.value = value;
+  markdownStatus.value = '';
+}
+function saveMarkdown() {
+  if (!markdownDirty.value) return;
+  markdownSaved.value = markdownDraft.value;
+  markdownStatus.value = '已保存（预览）';
+}
+function resetMarkdown() {
+  markdownDraft.value = markdownSaved.value;
+  markdownStatus.value = '';
+}
 
 const sampleDirectories = [
   { name: 'api-gateway', active: false },
@@ -86,17 +126,20 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 
 <template>
   <div class="showcase-list">
-    <!-- 1. 文件系统 / 文本编辑器 -->
-    <article id="feature-editor" class="showcase-row" aria-labelledby="feature-editor-title">
-      <div class="showcase-copy">
+    <!-- 1. 文件系统 / 文本编辑器与可交互 Markdown -->
+    <article
+      id="feature-editor"
+      class="showcase-row branches"
+      aria-labelledby="feature-editor-title"
+    >
+      <div class="col-span-full">
         <p class="eyebrow">
           <FolderTree :size="15" aria-hidden="true" />
           文件系统 / 文本编辑器
         </p>
-        <h3 id="feature-editor-title" class="feature-title">在浏览器里编辑代码</h3>
+        <h3 id="feature-editor-title" class="feature-title">编辑代码与可交互 Markdown</h3>
         <p class="feature-description">
-          在文件树里按颜色找到改动，编辑源码或在 Markdown 预览里勾选任务。按 Ctrl/⌘ + S
-          保存到项目目录。
+          在文件树里按颜色找到改动，直接编辑源码，或在 Markdown 预览里勾选任务、切换源码。按 Ctrl/⌘ + S 保存到项目目录。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'files')">
           在预览中体验文件编辑器
@@ -104,81 +147,115 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </a>
       </div>
 
-      <div data-scene class="showcase-panel" aria-hidden="true">
-        <div class="panel-header">
-          <ChevronsLeft :size="15" class="shrink-0 text-[var(--text-muted)]" />
-          <div class="panel-tabs">
-            <span class="panel-tab active"><FolderTree :size="13" />文件系统</span>
-            <span class="panel-tab"><Terminal :size="13" />终端</span>
-            <span class="panel-tab"><GitBranch :size="13" />Git</span>
-            <span class="panel-tab"><Files :size="13" />资料</span>
-          </div>
-          <X :size="14" class="ml-auto shrink-0 text-[var(--text-muted)]" />
-        </div>
-
-        <div class="editor-grid">
-          <div class="tree-pane">
-            <div
-              class="mb-2 flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)]"
-            >
-              <span>项目文件</span>
-              <RefreshCw :size="11" />
+      <div class="editor-subpanel">
+        <h4 class="text-base font-semibold tracking-tight text-white">Git 着色文件树与代码编辑</h4>
+        <div data-scene class="showcase-panel flex-1" aria-hidden="true">
+          <div class="panel-header">
+            <ChevronsLeft :size="15" class="shrink-0 text-[var(--text-muted)]" />
+            <div class="panel-tabs">
+              <span class="panel-tab active"><FolderTree :size="13" />文件系统</span>
+              <span class="panel-tab"><Terminal :size="13" />终端</span>
+              <span class="panel-tab"><GitBranch :size="13" />Git</span>
+              <span class="panel-tab"><Files :size="13" />资料</span>
             </div>
-            <div class="tree-item text-[var(--status-warning)]">
-              <ChevronDown :size="11" class="shrink-0" />
-              <FolderOpen :size="13" class="shrink-0" />
-              <span class="truncate">src</span>
-            </div>
-            <div class="tree-item active pl-5 text-[var(--status-warning)]">
-              <FileCode2 :size="13" class="shrink-0" />
-              <span class="min-w-0 flex-1 truncate">search.ts</span>
-              <span class="font-mono text-[10px] font-semibold">M</span>
-            </div>
-            <div class="tree-item pl-5 text-[var(--text-secondary)]">
-              <FileCode2 :size="13" class="shrink-0" />
-              <span class="truncate">format.ts</span>
-            </div>
-            <div class="tree-item mt-0.5 text-[var(--status-success)]">
-              <ChevronDown :size="11" class="shrink-0" />
-              <FolderOpen :size="13" class="shrink-0" />
-              <span class="truncate">tests</span>
-            </div>
-            <div class="tree-item pl-5 text-[var(--status-success)]">
-              <FileCode2 :size="13" class="shrink-0" />
-              <span class="min-w-0 flex-1 truncate">search.test.ts</span>
-              <span class="font-mono text-[10px] font-semibold">A</span>
-            </div>
-            <div class="tree-item mt-0.5 text-[var(--text-muted)]">
-              <ChevronRight :size="11" class="shrink-0" />
-              <Folder :size="13" class="shrink-0" />
-              <span class="truncate">dist</span>
-            </div>
-            <div class="tree-item pl-4 text-[var(--text-secondary)]">
-              <FileCode2 :size="13" class="shrink-0" />
-              <span class="truncate">README.md</span>
-            </div>
+            <X :size="14" class="ml-auto shrink-0 text-[var(--text-muted)]" />
           </div>
 
-          <div class="editor-pane">
-            <div
-              class="flex items-center gap-2 border-b border-[var(--border-default)] px-3 py-2 text-xs"
-            >
-              <span class="truncate font-mono text-[var(--text-primary)]">● src/search.ts</span>
-              <RefreshCw :size="12" class="ml-auto shrink-0 text-[var(--text-muted)]" />
-              <Save :size="13" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" />
-            </div>
-            <div class="code-body">
+          <div class="editor-grid">
+            <div class="tree-pane">
               <div
-                v-for="line in editorLines"
-                :key="line.n"
-                class="code-line"
-                :style="{ '--step': line.n }"
+                class="mb-2 flex items-center justify-between px-1 text-[11px] text-[var(--text-muted)]"
               >
-                <span class="line-no">{{ line.n }}</span>
-                <span class="line-text">{{ line.text || ' ' }}</span>
+                <span>项目文件</span>
+                <RefreshCw :size="11" />
+              </div>
+              <div class="tree-item text-[var(--status-warning)]">
+                <ChevronDown :size="11" class="shrink-0" />
+                <FolderOpen :size="13" class="shrink-0" />
+                <span class="truncate">src</span>
+              </div>
+              <div class="tree-item active pl-5 text-[var(--status-warning)]">
+                <FileCode2 :size="13" class="shrink-0" />
+                <span class="min-w-0 flex-1 truncate">search.ts</span>
+                <span class="font-mono text-[10px] font-semibold">M</span>
+              </div>
+              <div class="tree-item pl-5 text-[var(--text-secondary)]">
+                <FileCode2 :size="13" class="shrink-0" />
+                <span class="truncate">format.ts</span>
+              </div>
+              <div class="tree-item mt-0.5 text-[var(--status-success)]">
+                <ChevronDown :size="11" class="shrink-0" />
+                <FolderOpen :size="13" class="shrink-0" />
+                <span class="truncate">tests</span>
+              </div>
+              <div class="tree-item pl-5 text-[var(--status-success)]">
+                <FileCode2 :size="13" class="shrink-0" />
+                <span class="min-w-0 flex-1 truncate">search.test.ts</span>
+                <span class="font-mono text-[10px] font-semibold">A</span>
+              </div>
+              <div class="tree-item mt-0.5 text-[var(--text-muted)]">
+                <ChevronRight :size="11" class="shrink-0" />
+                <Folder :size="13" class="shrink-0" />
+                <span class="truncate">dist</span>
+              </div>
+              <div class="tree-item pl-4 text-[var(--text-secondary)]">
+                <FileCode2 :size="13" class="shrink-0" />
+                <span class="truncate">README.md</span>
+              </div>
+            </div>
+
+            <div class="editor-pane">
+              <div
+                class="flex items-center gap-2 border-b border-[var(--border-default)] px-3 py-2 text-xs"
+              >
+                <span class="truncate font-mono text-[var(--text-primary)]">● src/search.ts</span>
+                <RefreshCw :size="12" class="ml-auto shrink-0 text-[var(--text-muted)]" />
+                <Save :size="13" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" />
+              </div>
+              <div class="code-body">
+                <div
+                  v-for="line in editorLines"
+                  :key="line.n"
+                  class="code-line"
+                  :style="{ '--step': line.n }"
+                >
+                  <span class="line-no">{{ line.n }}</span>
+                  <span class="line-text">{{ line.text || ' ' }}</span>
+                </div>
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div class="editor-subpanel">
+        <h4 class="text-base font-semibold tracking-tight text-white">可交互 Markdown 预览</h4>
+        <div
+          class="showcase-panel markdown-stage flex flex-1 flex-col bg-[var(--bg-canvas)]"
+          role="region"
+          aria-label="可交互 Markdown 演示"
+        >
+          <FileDocument
+            :model-value="markdownDraft"
+            demo
+            theme="dark"
+            path="README.md"
+            :dirty="markdownDirty"
+            @update:model-value="updateMarkdown"
+            @reload="resetMarkdown"
+            @save="saveMarkdown"
+          />
+          <p
+            class="mt-auto border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] px-3 py-2 text-[11px] text-[var(--text-muted)]"
+            role="status"
+          >
+            {{
+              markdownStatus ||
+              (markdownDirty
+                ? '有未保存的勾选或编辑，点保存按钮仅在当前预览内生效'
+                : '试着勾选任务、点右上角切换源码并保存（仅在预览内生效）')
+            }}
+          </p>
         </div>
       </div>
     </article>
@@ -270,7 +347,89 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 3. 分支全景图与会话排列 -->
+    <!-- 3. 会话排队与引导 -->
+    <article id="feature-guidance" class="showcase-row" aria-labelledby="feature-guidance-title">
+      <div class="showcase-copy">
+        <p class="eyebrow">
+          <Route :size="15" aria-hidden="true" />
+          排队与引导
+        </p>
+        <h3 id="feature-guidance-title" class="feature-title">生成中也能插话引导</h3>
+        <p class="feature-description">
+          回答还没结束就能继续发送。点「引导」立刻调整方向，已接收的引导留在当时的回复段落之后，其余问题继续排队。
+        </p>
+        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'guidance')">
+          在预览中体验排队与引导
+          <ArrowUpRight :size="15" aria-hidden="true" />
+        </a>
+      </div>
+
+      <div data-scene class="showcase-panel guidance-stage" aria-hidden="true">
+        <div
+          class="flex items-center gap-2 border-b border-[var(--border-default)] px-4 py-2.5 text-xs"
+        >
+          <span class="font-medium text-[var(--text-primary)]">修复搜索框单测</span>
+          <span class="ml-auto truncate font-mono text-[11px] text-[var(--text-muted)]">
+            Codex · search-ui
+          </span>
+        </div>
+
+        <div class="space-y-3 p-4 text-[13px] leading-relaxed">
+          <p class="qa-question !mb-0">帮我优化搜索框并加上单测</p>
+
+          <p class="guidance-step text-[var(--text-primary)]" style="--step: 1">
+            已给 <code class="qa-code">src/search.ts</code> 加上 300 ms 防抖，正准备修改相关组件。
+          </p>
+
+          <div class="guidance-step ml-auto w-fit max-w-[88%]" style="--step: 2">
+            <div class="rounded-[18px] bg-[var(--bg-user-bubble)] px-3.5 py-2">
+              <div class="mb-0.5 text-[11px] font-medium text-[var(--accent-primary)]">引导</div>
+              <div class="text-[var(--text-primary)]">先别改组件，只补竞态和回车测试</div>
+            </div>
+          </div>
+
+          <p class="guidance-step text-[var(--text-primary)]" style="--step: 3">
+            收到，已跳过组件改动，改为在 <code class="qa-code">tests/search.test.ts</code> 补齐两项用例。
+            <span
+              class="ml-1 inline-block size-1.5 rounded-full bg-[var(--accent-primary)] align-middle"
+            />
+          </p>
+
+          <div class="guidance-step ml-auto flex w-fit max-w-[88%] flex-col items-end gap-1" style="--step: 4">
+            <div class="rounded-[18px] bg-[var(--bg-user-bubble)] px-3.5 py-2 text-[var(--text-primary)]">
+              顺便检查一下拼音组词场景
+            </div>
+            <div class="flex items-center gap-2.5 text-[11px] text-[var(--text-muted)]">
+              <span>排队中</span>
+              <span class="inline-flex items-center gap-0.5 text-[var(--text-secondary)]">
+                <Route :size="12" />引导
+              </span>
+              <span class="inline-flex items-center gap-0.5 text-[var(--text-secondary)]">
+                <CornerUpLeft :size="12" />撤回
+              </span>
+            </div>
+          </div>
+
+          <div
+            class="flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+          >
+            <span class="min-w-0 flex-1 truncate text-[var(--text-muted)]">继续输入下一问…</span>
+            <span
+              class="grid size-6 shrink-0 place-items-center rounded-full border border-[var(--border-default)] text-[var(--text-primary)]"
+            >
+              <Square :size="9" fill="currentColor" />
+            </span>
+            <span
+              class="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
+            >
+              <ArrowUp :size="12" :stroke-width="2.5" />
+            </span>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4. 分支全景图与会话排列 -->
     <article id="feature-branches" class="showcase-row branches" aria-labelledby="branches-title">
       <div class="col-span-full">
         <h3 id="branches-title" class="eyebrow">
@@ -503,7 +662,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </p>
         <h3 id="feature-directory-title" class="feature-title">直接打开本机项目</h3>
         <p class="feature-description">
-          管理员选好工作目录，Agent 就能使用本机的开发环境。无需上传或复制仓库。
+          选好工作目录，Agent 就能使用本机的开发环境，无需上传或复制仓库。绑定后，输入框上方显示项目与目录名，点一下直达开发工具，改动文件独立展示。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
           在预览中查看开发项目
@@ -514,38 +673,38 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       <div data-scene class="showcase-panel directory-stage" aria-hidden="true">
         <div class="directory-card">
           <div
-            class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5"
+            class="flex items-start justify-between gap-2 border-b border-[var(--border-default)] px-3 py-2"
           >
             <div>
-              <p class="text-[13px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
-              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Linux / WSL2</p>
+              <p class="text-[12px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
+              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Windows / Linux / WSL2</p>
             </div>
-            <X :size="14" class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+            <Check :size="13" class="mt-0.5 shrink-0 text-[var(--status-success)]" />
           </div>
 
-          <div class="space-y-2 p-3">
+          <div class="space-y-1.5 p-2.5">
             <div class="flex items-center gap-1 text-[var(--text-secondary)]">
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <ArrowUp :size="13" />
+              <span class="grid size-5 shrink-0 place-items-center rounded-md">
+                <ArrowUp :size="12" />
               </span>
               <span
-                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
+                class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]"
               >
-                /home/dev/projects
+                ~/projects
               </span>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <ArrowRight :size="13" />
+              <span class="grid size-5 shrink-0 place-items-center rounded-md">
+                <ArrowRight :size="12" />
               </span>
-              <span class="grid size-6 shrink-0 place-items-center rounded-md">
-                <FolderPlus :size="13" />
+              <span class="grid size-5 shrink-0 place-items-center rounded-md">
+                <FolderPlus :size="12" />
               </span>
             </div>
 
-            <ul class="space-y-0.5 text-xs">
+            <ul class="space-y-0.5 text-[11px]">
               <li
                 v-for="dir in sampleDirectories"
                 :key="dir.name"
-                class="flex items-center gap-2 rounded-md px-2 py-1.5"
+                class="flex items-center gap-2 rounded-md px-2 py-1"
                 :class="
                   dir.active
                     ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
@@ -553,41 +712,56 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 "
               >
                 <Folder
-                  :size="14"
+                  :size="13"
                   class="shrink-0"
                   :class="
                     dir.active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
                   "
                 />
                 <span class="min-w-0 flex-1 truncate font-mono">{{ dir.name }}</span>
-                <Check v-if="dir.active" :size="13" class="shrink-0 text-[var(--accent-primary)]" />
+                <Check v-if="dir.active" :size="12" class="shrink-0 text-[var(--accent-primary)]" />
               </li>
             </ul>
           </div>
-
-          <div
-            class="flex items-center justify-end gap-1.5 border-t border-[var(--border-default)] px-3 py-2 text-[11px]"
-          >
-            <span
-              class="rounded-md border border-[var(--border-default)] px-2 py-1 text-[var(--text-secondary)]"
-            >
-              取消
-            </span>
-            <span
-              class="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2 py-1 font-medium text-[var(--accent-primary-foreground)]"
-            >
-              <Check :size="11" />选择此目录
-            </span>
-          </div>
         </div>
 
-        <div class="directory-path mt-2.5 flex items-center justify-center">
-          <span
-            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300"
-          >
-            <FolderCode :size="12" class="shrink-0 text-[var(--accent-primary)]" />
-            <span class="truncate">~/projects/search-ui</span>
-          </span>
+        <div
+          class="directory-workspace mt-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-2.5 text-xs"
+        >
+          <div class="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-default)] pb-2">
+            <span class="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]">
+              <FolderCode :size="13" class="text-[var(--accent-primary)]" />
+              search-ui
+            </span>
+            <span class="ml-auto flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+              <span class="rounded bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-[var(--accent-primary)]">Git</span>
+              <span class="rounded bg-[var(--bg-surface)] px-1.5 py-0.5">文件系统</span>
+              <span class="rounded bg-[var(--bg-surface)] px-1.5 py-0.5">终端</span>
+            </span>
+          </div>
+
+          <div class="mt-2">
+            <ChangedFiles
+              :files="[
+                { path: 'src/search.ts', additions: 8, deletions: 2 },
+                { path: 'tests/search.test.ts', additions: 6, deletions: 0 },
+              ]"
+            />
+          </div>
+
+          <div class="mt-2.5 space-y-1">
+            <ComposerDirectoryButton project-title="search-ui" path="~/projects/search-ui" />
+            <div
+              class="flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]"
+            >
+              <span class="min-w-0 flex-1 truncate">在 search-ui 中继续提问…</span>
+              <span
+                class="grid size-5 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
+              >
+                <ArrowUp :size="11" :stroke-width="2.5" />
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </article>
@@ -962,7 +1136,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   color: var(--text-secondary);
 }
 .directory-stage {
-  padding: 1.5rem 1.25rem 1.25rem;
+  padding: 1.25rem;
   background: var(--bg-canvas);
 }
 .directory-card {
@@ -973,6 +1147,22 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   box-shadow: var(--shadow-composer);
+}
+.directory-workspace {
+  max-width: 340px;
+  margin-inline: auto;
+}
+.editor-subpanel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+.guidance-stage {
+  background: var(--bg-canvas);
+}
+.markdown-stage :deep(.file-preview) {
+  max-height: 15.5rem;
 }
 .qa-stage {
   background: var(--bg-canvas);
