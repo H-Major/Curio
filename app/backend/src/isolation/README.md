@@ -45,6 +45,12 @@
 
 [Google 授权](antigravity/google.py)区分原设备的一次性授权码和带 state 的完整链接。在固定交换出口核验客户端、授权码、回调和 S256。无选单退出仍须证明授权交换成功，并在新的临时会话复核身份。新版空标记只允许位于 `.gemini/antigravity-unified-session`，不遍历其他配置或系统钥匙串。实测见 [Windows 订阅复验](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版订阅复验)。
 
+## Codex 工具审批
+
+受管 ACP 2.14.1 在[启动时](codex/authorization.py)按已有只读范围指定权限预设。[原生会话](codex/__init__.py)读取实际选择并绑定，若组织策略不提供这一预设，拒绝替代模式。旧目录绑定可能需要重新检查连接。管理员普通聊天和开发项目的程序启动策略独立。
+
+明确标记为 MCP 工具审批且只提供调用编号时，核对同一活动会话的工具开始事件。只关联当前开放的 runtime 工具，不从标题推断权限。经原有[审批规则](../harness_plugins/permissions.py)处理，重复、结束或失效的申请不能再获得同一授权。[操作回执](operations.py)与 [Responses 续轮核验](codex/transport.py)仍验证调用和参数。详见[复验记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-25-Codex工具发现与审批.md)。
+
 ## Codex 联网搜索
 
 登录、添加 API Key 和「检查个人连接」按完整 ID 取本人目录和 ACP 选项交集。[能力识别](codex/capabilities.py)使用无登录材料的临时配置读取已核准 CLI 的 `debug models --bundled`，每次刷新一次，沿用程序探测的 12 秒上限，最多 4 MiB。必需授权与 ACP 精确选中均通过后，内置资料单项缺失可标为未确认，图片仍要求目录及 ACP 正面支持。已声明的禁用、冲突和未知工具格式不得突破。整个资料探测失败保留原快照。
