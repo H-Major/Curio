@@ -3,10 +3,12 @@
 import asyncio
 import errno
 import json
+import os
 import shutil
 import threading
 from contextlib import contextmanager, nullcontext
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -35,7 +37,7 @@ def ident(backups):
 
 def snapshot(root):
     return {
-        str(path.relative_to(root)): sha256(path.read_bytes()).hexdigest()
+        path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
         for path in root.rglob("*")
         if path.is_file()
     }
@@ -127,14 +129,24 @@ async def test_invalid_owned_bundle_is_never_installed(tmp_path, bad):
     obj = backup / "objects" / sample_id("available")
     dest = tmp_path / "protected"
     dest.write_bytes(BLOB)
+    if bad in ("link", "hardlink", "missing"):
+        # The fixture owns a separate immutable backup copy.
+        assert obj.stat().st_nlink == 1
+        obj.chmod(0o600)
+        obj.unlink()
     if bad == "link":
-        obj.unlink()
-        obj.symlink_to(dest)
+        try:
+            obj.symlink_to(dest)
+        except OSError as exc:
+            if os.name != "nt" or exc.winerror != 1314:
+                raise
+            # Without symlink privilege, exercise an NTFS directory junction
+            # to a complete external object store. Keep its payload valid.
+            outside = obj.parent.rename(tmp_path / "other-objects")
+            dest = dest.rename(outside / obj.name)
+            import_module("_winapi").CreateJunction(str(outside), str(obj.parent))
     if bad == "hardlink":
-        obj.unlink()
         obj.hardlink_to(dest)
-    if bad == "missing":
-        obj.unlink()
     if bad == "extra":
         (backup / "learning.sqlite3-wal").write_bytes(b"extra")
     if bad == "hash":
@@ -154,6 +166,8 @@ async def test_invalid_owned_bundle_is_never_installed(tmp_path, bad):
         assert not b.journal_path.exists()
     finally:
         await db.engine.dispose()
+        if obj.parent.is_junction():
+            obj.parent.rmdir()
 
 
 async def test_unsettled_deletion_blocked_before_backup_and_swap(tmp_path):
@@ -320,11 +334,19 @@ def test_unowned_or_symlinked_live_root_cannot_publish(tmp_path):
     target = tmp_path / "elsewhere"
     target.mkdir()
     b.folder.rmdir()
-    b.folder.symlink_to(target, target_is_directory=True)
-    with pytest.raises(Fault, match="INVALID_BACKUP"):
-        b.create()
-    assert not list(target.iterdir())
-    b.folder.unlink()
+    if os.name == "nt":
+        import_module("_winapi").CreateJunction(str(target), str(b.folder))
+    else:
+        b.folder.symlink_to(target, target_is_directory=True)
+    try:
+        with pytest.raises(Fault, match="INVALID_BACKUP"):
+            b.create()
+        assert not list(target.iterdir())
+    finally:
+        if b.folder.is_junction():
+            b.folder.rmdir()
+        else:
+            b.folder.unlink()
     b.folder.mkdir()
     with connection(b.path, write=True) as d:
         d.execute("update alembic_version set version_num='0012'")

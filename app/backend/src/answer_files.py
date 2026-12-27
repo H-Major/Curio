@@ -18,7 +18,9 @@ from attachments import (
     MAX_FILE_BYTES,
     MAX_NEW_FILES,
     compute_file_sha256,
+    discard_file,
     sniff_and_validate,
+    unlink_private,
     validate_filename,
 )
 from db import Fault, canonical_id, file_io, now, require, uid
@@ -320,7 +322,7 @@ class Workspace:
             # On uncertain DB failure leave recovery to startup_sweep.
             if not self.pending_commit:
                 for obj in self.created:
-                    obj.unlink(missing_ok=True)
+                    discard_file(obj)
             for tmp in self.temp:
                 self.store.release_temp(tmp)
         finally:
@@ -398,8 +400,8 @@ class Workspace:
                 folder = self.inputs / aid
                 dest = folder / entry["name"]
                 self.sources.pop(dest, None)
-                if not folder.is_symlink():
-                    dest.unlink(missing_ok=True)
+                if not is_link(folder):
+                    unlink_private(dest)
                     if folder.exists():
                         folder.rmdir()
 
@@ -532,12 +534,10 @@ class Workspace:
                 )
             )
             blob = existing or uid()
-            target = self.store.object_path(blob)
             if not existing or not await file_io(
                 self.store.verify_or_quarantine, blob, sha
             ):
-                tmp.chmod(0o400)
-                os.replace(tmp, target)
+                target = self.store.publish(tmp, blob)
                 if not existing:
                     self.created.append(target)
             self.objects[sha] = (blob, size)

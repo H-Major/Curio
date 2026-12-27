@@ -11,7 +11,7 @@ from attachments import BlobStore
 from db import Database, now, uid
 
 
-async def test_triggers_recovery_expiry_and_lease_gc(tmp_path):
+async def test_triggers_recovery_expiry_and_lease_gc(tmp_path, monkeypatch):
     from account_client import account_library
     cfg = account_library(tmp_path)
     db = Database(cfg)
@@ -112,8 +112,19 @@ async def test_triggers_recovery_expiry_and_lease_gc(tmp_path):
         assert await store.gc_pending_blobs(db) == 0
         assert obj_path.exists()
 
-        # Releasing lease allows physical deletion and DB row removal
+        # A transient sharing error must leave enough state for GC to retry.
         store.leases.release(blob_id)
+        with monkeypatch.context() as patch:
+            unlink = type(obj_path).unlink
+
+            def busy(path, *args, **kwargs):
+                if path == obj_path:
+                    raise PermissionError
+                return unlink(path, *args, **kwargs)
+
+            patch.setattr(type(obj_path), "unlink", busy)
+            assert await store.gc_pending_blobs(db) == 0
+        assert obj_path.read_bytes() == blob_bytes
         assert await store.gc_pending_blobs(db) == 1
         assert not obj_path.exists()
         assert await db.read(
@@ -148,3 +159,47 @@ async def test_triggers_recovery_expiry_and_lease_gc(tmp_path):
         assert u2["error"]["code"] == "UPLOAD_INTERRUPTED"
     finally:
         await db.engine.dispose()
+
+
+async def test_reupload_preserves_old_readonly_blob_until_replacement(
+    tmp_path, monkeypatch
+):
+    import hashlib
+    import os
+    import stat
+
+    from db import Settings
+
+    store = BlobStore(Settings(data=tmp_path))
+    blob = uid()
+    old = store.object_path(blob)
+    old.write_bytes(b"damaged")
+    old.chmod(0o400)
+    data = b"restored"
+    digest = hashlib.sha256(data).hexdigest()
+
+    async def commit(blob_id):
+        return blob_id
+
+    async def missing(sha):
+        assert sha == digest
+        return blob, "missing"
+
+    commit.lookup = missing
+    temp = store.tmp_dir / uid()
+    temp.write_bytes(data)
+    with monkeypatch.context() as patch:
+
+        def fail(source, target):
+            raise PermissionError
+
+        patch.setattr(os, "replace", fail)
+        with pytest.raises(PermissionError):
+            await store.commit_content(temp, digest, len(data), commit)
+    assert old.read_bytes() == b"damaged"
+    assert not old.stat().st_mode & stat.S_IWUSR
+    assert not temp.exists()
+    temp.write_bytes(data)
+    assert await store.commit_content(temp, digest, len(data), commit) == blob
+    assert old.read_bytes() == data
+    assert not old.stat().st_mode & stat.S_IWUSR
