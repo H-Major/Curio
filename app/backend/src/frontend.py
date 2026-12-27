@@ -99,7 +99,7 @@ _RESOURCE = re.compile(
     r"/__dev/(?:"
     r"@vite/(?:client|env)|@id/__x00__plugin-vue:export-helper|favicon\.svg|"
     r"src/lib/harnessIndex\.json|"
-    r"src/(?:[\w-]+/)*[\w-][\w.-]*\.(?:vue|[cm]?[jt]s|css|svg|png|webp|wasm|woff2?|ttf)|"
+    r"src/(?:[\w-]+/)*[\w-][\w.-]*\.(?:vue|[cm]?[jt]s|css|svg|png|jpg|webp|wasm|woff2?|ttf)|"
     r"node_modules/\.vite-dev/deps/[\w$@.+-]+\.js|"
     r"node_modules/\.pnpm/(?:"
     r"katex@[\w.-]+/node_modules/katex/dist/fonts/KaTeX_[\w-]+\.(?:woff2?|ttf)|"
@@ -111,6 +111,7 @@ _PARAMETER = re.compile(
     rb"vue|type=(?:style|script|template)|index=[0-9]{1,3}|scoped=[a-f0-9]{1,16}|"
     rb"lang\.(?:js|ts|css))"
 )
+_STYLE_SOURCE = re.compile(rb"src=(?:true|[a-f0-9]{8})")
 
 
 def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
@@ -142,8 +143,12 @@ def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
         return None
     if query:
         fields = query.split(b"&")
+        vue_style = (
+            path.endswith(".css") and b"vue" in fields and b"type=style" in fields
+        )
         if len({p.partition(b"=")[0] for p in fields}) != len(fields) or not all(
-            _PARAMETER.fullmatch(p) for p in fields
+            _PARAMETER.fullmatch(p) or (vue_style and _STYLE_SOURCE.fullmatch(p))
+            for p in fields
         ):
             return None
         return path + "?" + query.decode("ascii")
