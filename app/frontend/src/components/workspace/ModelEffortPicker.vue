@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useModelChoices } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -23,6 +23,7 @@ const props = withDefaults(
     auxiliary?: 'title' | 'summary' | 'configuration';
     stacked?: boolean;
     embedded?: boolean;
+    formFields?: boolean;
     menuSide?: 'top' | 'bottom';
     modelAlign?: 'left' | 'right';
   }>(),
@@ -35,6 +36,7 @@ const props = withDefaults(
     auxiliary: undefined,
     stacked: false,
     embedded: false,
+    formFields: false,
     menuSide: 'bottom',
     modelAlign: 'left',
   },
@@ -74,6 +76,23 @@ const pickerLabels = computed(() => {
 });
 const settingsTrigger =
   'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
+const fullWidthTrigger = computed(() =>
+  props.formFields
+    ? 'h-11 w-full min-w-0 rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-3 text-sm hover:bg-[var(--bg-subtle)]'
+    : settingsMode.value && props.embedded
+      ? settingsTrigger
+      : '',
+);
+const modelTrigger = ref<HTMLButtonElement>();
+const effortTrigger = ref<HTMLButtonElement>();
+defineExpose({
+  focus(field: 'model' | 'effort') {
+    const trigger = field === 'model' ? modelTrigger.value : effortTrigger.value;
+    if (!trigger || trigger.disabled) return false;
+    trigger.focus();
+    return true;
+  },
+});
 
 const modelRows = useModelChoices();
 const models = computed(() => {
@@ -97,7 +116,7 @@ const modelMenuDisabled = computed(
 
 const effortDisabled = computed(() => {
   if (props.disabled || hidden.value) return true;
-  if (!activeModelCap.value) return !!props.auxiliary;
+  if (!activeModelCap.value) return !!props.auxiliary || props.formFields;
   return (
     (!activeModelCap.value.supports_effort && !props.effort) ||
     (settingsMode.value && !activeModelCap.value.available)
@@ -119,7 +138,8 @@ const effortDisabledReason = computed(
 
 function connectionLabel(model: ModelCapability) {
   const provider =
-    props.auxiliary && settingsStore.registered.get(props.harnessId ?? '')?.features.group_by === 'provider';
+    (props.auxiliary || props.formFields) &&
+    settingsStore.registered.get(props.harnessId ?? '')?.features.group_by === 'provider';
   const source = provider && model.source && sourceNames[model.source];
   return [model.connection_label, source].filter(Boolean).join(' · ');
 }
@@ -180,12 +200,16 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :side="menuSide"
       :align="modelAlign"
       :disabled="modelMenuDisabled"
-      :wrapper-class="stacked || settingsMode ? 'block w-full min-w-0' : 'inline-block'"
-      :class="stacked ? 'w-full min-w-[200px]' : settingsMode ? 'min-w-0 w-full' : 'w-56'"
+      :wrapper-class="stacked || settingsMode || formFields ? 'block w-full min-w-0' : 'inline-block'"
+      :class="stacked ? 'w-full min-w-[200px]' : formFields ? 'w-full max-w-[75vw]' : settingsMode ? 'min-w-0 w-full' : 'w-56'"
       @opening="settingsStore.syncNative(harnessId)"
     >
       <template #trigger="{ open }">
+        <span v-if="formFields" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+          模型
+        </span>
         <button
+          ref="modelTrigger"
           type="button"
           data-testid="model-picker-trigger"
           :disabled="modelMenuDisabled"
@@ -194,13 +218,12 @@ function selectEffort(nextEffort: string | null, close: () => void) {
           aria-haspopup="menu"
           class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           :class="[
-            settingsMode && embedded
-              ? settingsTrigger
-              : stacked
+            fullWidthTrigger ||
+              (stacked
                 ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
                 : compact
                   ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
-                  : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]',
+                  : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]'),
             !stacked &&
               (activeModelCap && !activeModelCap.available
                 ? 'border-[var(--status-danger)] text-[var(--status-danger)]'
@@ -307,17 +330,21 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :text="activeModelCap && !activeModelCap.supports_effort ? effortDisabledReason : ''"
       :disabled="!(activeModelCap && !activeModelCap.supports_effort)"
       position="top"
-      :class="stacked || settingsMode ? 'block w-full min-w-0' : 'inline-block'"
+      :class="stacked || settingsMode || formFields ? 'block w-full min-w-0' : 'inline-block'"
     >
       <DropdownMenu
         :side="menuSide"
-        :align="settingsMode ? 'right' : 'left'"
+        :align="settingsMode || formFields ? 'right' : 'left'"
         :disabled="effortDisabled"
-        :wrapper-class="stacked || (settingsMode && embedded) ? 'block w-full' : 'inline-block'"
+        :wrapper-class="stacked || formFields || (settingsMode && embedded) ? 'block w-full' : 'inline-block'"
         :class="stacked ? 'w-full min-w-[180px]' : settingsMode ? 'min-w-0 w-full' : 'w-44'"
       >
         <template #trigger="{ open }">
+          <span v-if="formFields" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+            思考强度
+          </span>
           <button
+            ref="effortTrigger"
             type="button"
             data-testid="effort-picker-trigger"
             :disabled="effortDisabled"
@@ -326,15 +353,14 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             aria-haspopup="menu"
             class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"
             :class="[
-              settingsMode && embedded
-                ? settingsTrigger
-                : stacked
+              fullWidthTrigger ||
+                (stacked
                   ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
                   : compact
                     ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'
-                    : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]',
+                    : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]'),
               !stacked &&
-                (effortMismatch
+                (effortMismatch && !formFields
                   ? 'border-[var(--status-warning)] font-medium text-[var(--status-warning)]'
                   : triggerStyle),
               stacked &&
@@ -409,7 +435,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
     </Tooltip>
 
     <span
-      v-if="effortMismatch"
+      v-if="effortMismatch && !formFields"
       :class="
         stacked
           ? 'inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-[var(--status-warning)]'
