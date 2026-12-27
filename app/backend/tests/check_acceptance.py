@@ -167,7 +167,7 @@ def exercise(release=None, local_data=None):
         # Only the fixture's synthetic model destination may receive the test
         # turn. Personal CLI defaults and extensions belong to ordinary usage.
         patch.setattr(
-            "workspaces.provider.use_personal_tools", lambda *_: False, raising=False
+            "workspaces.provider.use_personal_tools", lambda *_: False
         )
         patch.setattr(Acceptance, "start", temporary)
         patch.setattr(check_managed_programs, "approved", allowed)

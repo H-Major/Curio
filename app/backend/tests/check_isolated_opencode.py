@@ -193,6 +193,14 @@ class Fixture:
             assert actor.calls == 3 and "search-success" in json.dumps(
                 data["messages"][-1]
             )
+        elif self.mode == "workbench":
+            # The full answer path includes workspace tools. Check the
+            # upstream request after filtering unauthorized native tools.
+            from opencode.runtime import WORK_TOOLS
+
+            names = {tool["function"]["name"] for tool in data["tools"]}
+            required = {"curio_read_attachment", "runtime_execute_code", "runtime_delegate_task"}
+            assert required <= names <= required | WORK_TOOLS
         else:
             assert not data.get("tools")
         return completion(data["model"], actor.text)

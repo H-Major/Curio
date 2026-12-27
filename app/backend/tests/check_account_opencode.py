@@ -107,6 +107,7 @@ async def test_two_accounts_and_immediate_withdrawal(tmp_path, monkeypatch):
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     service = Fixture()
+    service.mode = "workbench"
     entered, release = asyncio.Event(), asyncio.Event()
     wait = False
 
@@ -182,6 +183,7 @@ async def test_device_exit_keeps_accepted_turn_global_stop_terminates_it(
     keys.mkdir(mode=0o700)
     monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
     service = Fixture()
+    service.mode = "workbench"
     entered, release, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
     @asynccontextmanager
