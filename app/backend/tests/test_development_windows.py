@@ -23,15 +23,80 @@ def windows_host(monkeypatch):
     monkeypatch.setattr(host, "WINDOWS_RELEASED", True)
 
 
+def _descriptor(path):
+    from importlib import import_module
+
+    api = import_module("win32security")
+    mask = (
+        api.OWNER_SECURITY_INFORMATION
+        | api.GROUP_SECURITY_INFORMATION
+        | api.DACL_SECURITY_INFORMATION
+    )
+    return api.ConvertSecurityDescriptorToStringSecurityDescriptor(
+        api.GetFileSecurity(str(path), mask), 1, mask
+    )
+
+
+def test_save_preserves_legacy_and_protected_dacl(tmp_path):
+    from importlib import import_module
+
+    from development import worker
+
+    api = import_module("win32security")
+    root = tmp_path / "权限"
+    root.mkdir(mode=0o700)
+    path = root / "文档.txt"
+    path.write_bytes(b"first")
+    stream = path.with_name(path.name + ":test")
+    stream.write_bytes(b"metadata")
+    for protected in (False, True):
+        if protected:
+            mask = api.DACL_SECURITY_INFORMATION
+            descriptor = api.GetFileSecurity(str(path), mask)
+            api.SetNamedSecurityInfo(
+                str(path),
+                api.SE_FILE_OBJECT,
+                mask | api.PROTECTED_DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                descriptor.GetSecurityDescriptorDacl(),
+                None,
+            )
+        before = _descriptor(path)
+        revision = worker.contents(path)[1]
+        text = "third" if protected else "second"
+        worker.edit(path, text, revision)
+        assert path.read_bytes() == text.encode()
+        assert _descriptor(path) == before
+        assert stream.read_bytes() == b"metadata"
+
+
+def test_save_refuses_changed_staged_file(tmp_path):
+    from development import windows_worker, worker
+
+    source = tmp_path / "existing"
+    source.write_bytes(b"current")
+    pending = tmp_path / "pending"
+    pending.write_bytes(b"staged")
+    expected = pending.stat()
+    pending.rename(tmp_path / "moved")
+    pending.write_bytes(b"changed")
+    before = _descriptor(source)
+    with pytest.raises(worker.Problem, match="SOURCE_CHANGED"):
+        windows_worker.replace(pending, source, expected)
+    assert source.read_bytes() == b"current" and _descriptor(source) == before
+
+
 async def test_bound_editor_long_directory_and_original_case(tmp_path, monkeypatch):
     from windows_files import io_path
 
     monkeypatch.setenv("WSL_DISTRO_NAME", "unrelated")
     root = tmp_path / ("甲" * 125) / ("乙" * 116)
     folder = io_path(root)
-    folder.mkdir(parents=True)
+    folder.mkdir(mode=0o700, parents=True)
     source = folder / "内容.md"
     source.write_text("第一版", encoding="utf-8")
+    before = _descriptor(source)
     try:
         binding = await host.call("resolve", path=str(root))
         assert binding["path"] == str(root) and binding["environment"] == "Windows"
@@ -46,6 +111,7 @@ async def test_bound_editor_long_directory_and_original_case(tmp_path, monkeypat
         listing = await host.call("list", directory=binding, path="", offset=0)
         assert [row["name"] for row in listing["entries"]] == [source.name]
         assert source.read_text(encoding="utf-8") == "第二版"
+        assert _descriptor(source) == before
     finally:
         source.unlink(missing_ok=True)
         folder.rmdir()

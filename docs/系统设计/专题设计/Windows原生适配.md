@@ -133,7 +133,7 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 
 - [家庭版复验](../../docs-for-agents/开发日志/2026-12-27-08-Windows安装恢复.md)后，浏览、绑定和编辑改用持有目录句柄期间核对的绝对路径，不再要求进程能把该目录设为工作目录。向前端返回普通盘符路径，文件操作使用内部长路径，保存时沿用实际文件名拼写。目录身份包括本机 Windows 用户，环境名不取 WSL 变量。Git、终端和实际程序仍依赖其工作目录支持。ConPTY 辅助进程在启动所选 PowerShell 前移除继承的模块目录变量，让该版本自行构造默认模块列表，不影响 Web 进程和其他终端。
 - [进程入口](../../../app/backend/src/development/windows.py)只选择符合首批条件的主机。服务持有 Job 的唯一句柄，先绑定基础解释器的实际 PID，再通过标准输入交付任务。ACP 和终端使用同一个目录身份校验。启动用户的 SID 参与绑定，指定其他账号无法取得身份时返回 `DEVELOPMENT_ACCOUNT`。目前尚不支持切换至另一 Windows 账号运行。
-- [文件工作进程](../../../app/backend/src/development/windows_worker.py)在访问前核对本地固定盘，逐层固定目录并校验文件身份。目录选择器只列固定盘，隐藏重解析点。保存按卷和目录文件 ID 串行化，复核旧内容和换行后用 `ReplaceFileW` 保留目标 ACL。Git 入口在进入项目之前确定。
+- [文件工作进程](../../../app/backend/src/development/windows_worker.py)在访问前核对本地固定盘，逐层固定目录并校验文件身份。目录选择器只列固定盘，隐藏重解析点。保存按卷和目录文件 ID 串行化。复核旧内容和换行后，用 [ReplaceFileW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew) 保留目标文件属性和命名流。原文件采用旧式访问列表时，系统可能补上[自动继承标记](https://learn.microsoft.com/en-us/windows/win32/secauthz/automatic-propagation-of-inheritable-aces)。工作进程固定目标后核对卷、暂存文件 ID、授权主体、掩码、条目顺序及其他标记，仅在差异确认为这一转换时恢复并复查原 DACL。不会将旧列表应用到其他文件或覆盖已变化的授权。详见 [N06 复验](../../docs-for-agents/开发日志/2026-12-27-11-Windows保存权限.md)。Git 入口在进入项目之前确定。
 - [ConPTY](../../../app/backend/src/development/conpty.py)在独立辅助进程中创建。输入和调整尺寸通过同一有序通道，输出另行读取，排空后才报告退出码。优先 PowerShell 7 的标准安装位置，其次系统 Windows PowerShell。显式后台命令由工作区持有独立 Job。附件工具和后台命令分别使用本轮认证的临时回环端口，读取请求转给原有代理，启动或交付时复查权限。
 
 ### 代理及命令依赖
