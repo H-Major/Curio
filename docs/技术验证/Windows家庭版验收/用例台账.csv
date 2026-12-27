@@ -1,0 +1,560 @@
+﻿组,节点,首次,末次,批次与判定（补充组只列状态变化）
+boundary,cache_boundary::test_part_path[259],通过,通过,boundary 通过
+boundary,cache_boundary::test_part_path[260],失败,失败,boundary 失败
+deploy,test_setup_preflight.py::test_preflight_checks_release_trust_and_qualification,通过,通过,preflight-serial 通过
+deploy,test_setup_preflight.py::test_real_setup_command_does_not_consume_host_or_instance[False],通过,通过,preflight-serial 通过
+deploy,test_setup_preflight.py::test_real_setup_command_does_not_consume_host_or_instance[True],通过,通过,preflight-serial 通过
+deploy,test_setup_preflight.py::test_three_platforms_and_mirrors_keep_the_real_preflight,通过,通过,preflight-serial 通过
+extra,test_console_trace.py::test_raw_console,失败,通过,first 失败 / adjusted 通过
+extra,test_core.py::test_cancel_timeout_held_child,通过,通过,first 通过
+extra,test_core.py::test_compute_limit_and_denied_private,通过,通过,first 通过
+extra,test_core.py::test_crashed_owner_reaps_appcontainer,通过,通过,first 通过
+extra,test_core.py::test_job_memory_and_cpu,通过,通过,first 通过
+extra,test_core.py::test_launch_revoked_before_handoff,通过,通过,first 通过
+extra,test_core.py::test_live_stream_revoke_redirect,通过,通过,first 通过
+extra,test_core.py::test_stream_path_lock_replace,通过,通过,first 通过
+extra,test_core.py::test_verify_git_archive_and_unsigned,通过,通过,first 通过
+extra,test_delivery.py::test_cancel_interrupted_delivery_and_reopen,通过,通过,first 通过
+extra,test_delivery.py::test_enospc_during_publication,失败,失败,first 失败
+extra,test_delivery.py::test_granted_original_to_workbook_and_png,失败,通过,first 失败 / baseline 通过
+extra,test_delivery.py::test_reader_revocation_during_start,通过,通过,first 通过
+extra,test_dev.py::test_concurrent_editor_lock_acl_collision,失败,失败,first 失败
+extra,test_dev.py::test_conpty_2_admin_devices_and_member,失败,通过,first 失败 / adjusted 通过
+extra,test_dev.py::test_conpty_ring_and_revoke,通过,通过,first 通过
+extra,test_dev.py::test_deep_read_and_save,失败,失败,first 失败
+extra,test_dev.py::test_terminal_lifecycle_authorization,通过,通过,first 通过
+extra,test_dev.py::test_worktrees_merge_and_switch,失败,通过,first 失败 / baseline 通过
+extra,test_dns.py::test_public_observation,失败,失败,first 失败
+extra,test_environment.py::test_case_equivalent_path_preserves_name,失败,失败,first 失败
+extra,test_environment.py::test_deep_binding,失败,失败,first 失败
+extra,test_environment.py::test_deep_list,失败,失败,first 失败
+extra,test_environment.py::test_save_exact_case_acl,失败,失败,first 失败
+extra,test_environment.py::test_synthetic_wsl_variable_do_not_relabel_windows,失败,失败,first 失败
+extra,test_environment.py::test_tessdata_probe_on_windows,失败,失败,first 失败
+extra,test_environment.py::test_worker_console_bare_input,失败,通过,first 失败 / adjusted 通过
+extra,test_peer.py::test_cross_guest_deny_and_own_management,通过,通过,first 通过
+extra,test_pip.py::test_local_pip_module,失败,失败,first 失败
+extra,test_rollback.py::test_guidance_input_rollback,失败,失败,first 失败
+extra,test_rollback.py::test_reupload_missing_blob_readonly,失败,失败,first 失败
+extra,test_tempdir.py::test_mkdtemp_private_0700,失败,失败,first 失败
+extra,test_trace.py::test_save_error_location,失败,失败,first 失败
+extra,test_web.py::test_pip_local_wheel_is_scoped,失败,失败,first 失败
+extra,test_web.py::test_pypi_official_lock_record,失败,失败,first 失败
+files,test_attachment_search::test_file_retry_cannot_gain_search_but_regeneration_uses_current_setting[False],通过,通过,files 通过
+files,test_attachment_search::test_file_retry_cannot_gain_search_but_regeneration_uses_current_setting[True],通过,通过,files 通过
+files,test_attachment_search::test_lost_search_capability_does_not_silently_downgrade_queued_turn,通过,通过,files 通过
+files,test_attachment_search::test_model_without_search_can_still_receive_files,通过,通过,files 通过
+files,test_attachment_search::test_search_switch_preserves_inherited_files_and_invalidates_session,通过,通过,files 通过
+files,test_attachment_search::test_tool_activity_follows_most_recent_unfinished_call,通过,通过,files 通过
+files,test_attachments_api::test_attachment_routes_and_valid_upload,通过,通过,files 通过
+files,test_attachments_api::test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency[answer],失败,失败,files 失败
+files,test_attachments_api::test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency[selection],失败,失败,files 失败
+files,test_owned_backups::test_crash_restarts_with_a_verified_pair[database],通过,通过,files 通过
+files,test_owned_backups::test_crash_restarts_with_a_verified_pair[installed],通过,通过,files 通过
+files,test_owned_backups::test_crash_restarts_with_a_verified_pair[journal],通过,通过,files 通过
+files,test_owned_backups::test_crash_restarts_with_a_verified_pair[objects_moved],通过,通过,files 通过
+files,test_owned_backups::test_foreign_same_named_unregistered_and_mixed_manifests,通过,通过,files 通过
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[bad_db],通过,通过,files 通过
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[bad_json],通过,通过,files 通过
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[extra],通过,通过,files 通过
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[hardlink],失败,失败,files 失败
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[hash],通过,通过,files 通过
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[link],失败,失败,files 失败
+files,test_owned_backups::test_invalid_owned_bundle_is_never_installed[missing],失败,失败,files 失败
+files,test_owned_backups::test_other_workspace_writes_while_restore_runs_and_revocation_wins,通过,通过,files 通过
+files,test_owned_backups::test_owned_backup_cleans_private_data_without_changing_live_preferences,失败,失败,files 失败
+files,test_owned_backups::test_revoked_or_audit_failure_not_published[after],通过,通过,files 通过
+files,test_owned_backups::test_revoked_or_audit_failure_not_published[before],通过,通过,files 通过
+files,test_owned_backups::test_revoked_or_audit_failure_not_published[missing],通过,通过,files 通过
+files,test_owned_backups::test_storage_failure_during_publication_or_swap_preserves_previous_state,通过,通过,files 通过
+files,test_owned_backups::test_unowned_or_symlinked_live_root_cannot_publish,失败,失败,files 失败
+files,test_owned_backups::test_unsettled_deletion_blocked_before_backup_and_swap,通过,通过,files 通过
+harness,test_agy_gemini_and_delivery,通过,通过,raw 通过
+harness,test_agy_google_login_rotation_and_tools,通过,通过,raw 通过
+harness,test_agy_interrupted_driver,通过,通过,delivery 通过
+harness,test_agy_manual,通过,通过,profiles 通过
+harness,test_agy_two_accounts_and_search,通过,通过,raw 通过
+harness,test_approved_agy_files[grant_once],通过,通过,approved 通过
+harness,test_approved_agy_files[reject],通过,通过,approved 通过
+harness,test_cancel_and_restart[antigravity],失败,失败,extended 失败
+harness,test_cancel_and_restart[codex],通过,通过,extended 通过
+harness,test_cancel_and_restart[dsh],通过,通过,extended 通过
+harness,test_cancel_and_restart[opencode],通过,通过,extended 通过
+harness,test_codex_answer_and_delivery,失败,通过,raw 失败 / retry 通过
+harness,test_codex_attachment_and_search,通过,通过,raw 通过
+harness,test_codex_cli_app_server_and_acp,失败,通过,raw 失败 / retry 通过
+harness,test_codex_oauth_directory,失败,失败,profiles 失败 / rotate 失败
+harness,test_codex_rotating_access,失败,失败,extra 失败
+harness,test_desktop_session[codex],失败,通过,raw 失败 / retry 通过
+harness,test_desktop_session[dsh],通过,通过,raw 通过
+harness,test_desktop_session[opencode],失败,通过,raw 失败 / retry 通过
+harness,test_dsh_delivery,通过,通过,raw 通过
+harness,test_dsh_key_read_search_and_interrupt,通过,通过,raw 通过
+harness,test_dsh_other[anthropic_messages],通过,通过,profiles 通过
+harness,test_dsh_other[oauth],通过,通过,profiles 通过
+harness,test_dsh_other[openai_chat],通过,通过,profiles 通过
+harness,test_dsh_wheel_and_acp,失败,通过,raw 失败 / retry 通过
+harness,test_history_roundtrip,失败,失败,checkpoint 失败
+harness,test_npm_sample,失败,失败,npmprobe 失败
+harness,test_opencode_dual,通过,通过,profiles 通过
+harness,test_opencode_old_fork,失败,失败,extended 失败
+harness,test_opencode_read_search_and_delivery,失败,通过,raw 失败 / retry 通过
+harness,test_two_files[antigravity],失败,失败,extended 失败 / delivery 失败
+harness,test_two_files[codex],失败,通过,extended 失败 / delivery 通过
+harness,test_two_files[dsh],通过,通过,extended 通过
+harness,test_two_files[opencode],通过,通过,extended 通过
+launch,test_listeners::test_control_files_are_private_and_not_pid_based,通过,通过,launch 通过
+launch,test_listeners::test_dual_entry_transport,通过,通过,launch 通过
+launch,test_listeners::test_identity_over_actual_tls_and_loopback_upstream,通过,通过,launch 通过
+launch,test_listeners::test_invalid_tls_never_starts[expired],通过,通过,launch 通过
+launch,test_listeners::test_invalid_tls_never_starts[extra-name],通过,通过,launch 通过
+launch,test_listeners::test_invalid_tls_never_starts[missing],通过,通过,launch 通过
+launch,test_listeners::test_invalid_tls_never_starts[untrusted],通过,通过,launch 通过
+launch,test_listeners::test_invalid_tls_never_starts[wrong-key],通过,通过,launch 通过
+launch,test_listeners::test_invalid_tls_never_starts[wrong-name],通过,通过,launch 通过
+launch,test_listeners::test_reserved_ports,通过,通过,launch 通过
+launch,test_listeners::test_restart_keeps_the_same_origin,通过,通过,launch 通过
+launch,test_listeners::test_tls_rejects_shared_private_key,通过,通过,launch 通过
+launch,test_local_https::test_broken_private_key_or_state_never_imported,通过,通过,launch 通过
+launch,test_local_https::test_development_default_tunnel_without_environment,通过,通过,launch 通过
+launch,test_local_https::test_development_ready_and_smoke_use_real_https_and_wss,通过,通过,launch 通过
+launch,test_local_https::test_empty_shell_and_stop,通过,通过,launch 通过
+launch,test_local_https::test_expired_automatic_identity_renews_before_handshake,通过,通过,launch 通过
+launch,test_local_https::test_isolated_directories_and_no_trust_for_overlapping_roots,通过,通过,launch 通过
+launch,test_local_https::test_issuer_replaced_on_disk_is_not_trusted,通过,通过,launch 通过
+launch,test_local_https::test_live_renewal_keeps_wss_and_switches_new_handshakes,通过,通过,launch 通过
+launch,test_local_https::test_macos_limited_to_login_keychain_and_localhost[curio-dev.localhost],失败,失败,launch 失败
+launch,test_local_https::test_macos_limited_to_login_keychain_and_localhost[localhost],失败,失败,launch 失败
+launch,test_local_https::test_managed_development_cert_and_rotation_leave_production_intact,通过,通过,launch 通过
+launch,test_local_https::test_manual_takes_priority_even_when_managed_exists,通过,通过,launch 通过
+launch,test_local_https::test_mode_specific_manual_tls_is_required_when_configured,通过,通过,launch 通过
+launch,test_local_https::test_modes_share_instance_and_select_only_their_own_port,通过,通过,launch 通过
+launch,test_local_https::test_no_implicit_tunnel_or_relative_directory[CURIO_DATA-relative],通过,通过,launch 通过
+launch,test_local_https::test_no_implicit_tunnel_or_relative_directory[CURIO_TUNNEL_PORT-9000],通过,通过,launch 通过
+launch,test_local_https::test_nss_exact_identity_and_ssl_only,通过,通过,launch 通过
+launch,test_local_https::test_partial_manual_never_triggers_auto[-CA],通过,通过,launch 通过
+launch,test_local_https::test_partial_manual_never_triggers_auto[-CERT],通过,通过,launch 通过
+launch,test_local_https::test_partial_manual_never_triggers_auto[-KEY],通过,通过,launch 通过
+launch,test_local_https::test_partial_manual_never_triggers_auto[参数01],通过,通过,launch 通过
+launch,test_local_https::test_partial_manual_never_triggers_auto[参数02],通过,通过,launch 通过
+launch,test_local_https::test_partial_manual_never_triggers_auto[参数03],通过,通过,launch 通过
+launch,test_local_https::test_probe_only_reads_current_public_issuer,通过,通过,launch 通过
+launch,test_local_https::test_rejected_trust_and_failed_publish_are_retryable,通过,通过,launch 通过
+launch,test_local_https::test_scoped_lifetime_and_private_material,通过,通过,launch 通过
+launch,test_local_https::test_windows_wsl_only_public_der_in_current_user_store,通过,通过,launch 通过
+launch,test_run_modes::test_background_start_forwards_mode_and_waits_for_its_own_launch[development],通过,通过,launch 通过
+launch,test_run_modes::test_background_start_forwards_mode_and_waits_for_its_own_launch[production],通过,通过,launch 通过
+launch,test_run_modes::test_busy_covers_global_operations_and_only_active_workspaces,通过,通过,launch 通过
+launch,test_run_modes::test_changed_migration_blocks_even_forced_reloads[migrations],通过,通过,launch 通过
+launch,test_run_modes::test_changed_migration_blocks_even_forced_reloads[system_migrations],通过,通过,launch 通过
+launch,test_run_modes::test_conflicting_start_and_stop_never_target_the_running_site[development-production],通过,通过,launch 通过
+launch,test_run_modes::test_conflicting_start_and_stop_never_target_the_running_site[production-development],通过,通过,launch 通过
+launch,test_run_modes::test_control_pipe_loss_or_explicit_stop_preempts_reload[PSR],通过,通过,launch 通过
+launch,test_run_modes::test_control_pipe_loss_or_explicit_stop_preempts_reload[参数01],通过,通过,launch 通过
+launch,test_run_modes::test_development_keeps_both_configured_loopback_ports[8201-8201],通过,通过,launch 通过
+launch,test_run_modes::test_development_keeps_both_configured_loopback_ports[None-8001],通过,通过,launch 通过
+launch,test_run_modes::test_development_keeps_both_configured_loopback_ports[off-None],通过,通过,launch 通过
+launch,test_run_modes::test_development_rejects_invalid_or_overlapping_tunnel[-5],通过,通过,launch 通过
+launch,test_run_modes::test_development_rejects_invalid_or_overlapping_tunnel[0],通过,通过,launch 通过
+launch,test_run_modes::test_development_rejects_invalid_or_overlapping_tunnel[65536],通过,通过,launch 通过
+launch,test_run_modes::test_development_rejects_invalid_or_overlapping_tunnel[8100],通过,通过,launch 通过
+launch,test_run_modes::test_development_rejects_invalid_or_overlapping_tunnel[abc],通过,通过,launch 通过
+launch,test_run_modes::test_drain_allows_cancellation_then_rechecks_before_closing,通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数01],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数02],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数03],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数04],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数05],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数06],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数07],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数08],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_arguments_fail_before_instance_access[参数09],通过,通过,launch 通过
+launch,test_run_modes::test_invalid_state_does_not_write_a_stop_command,通过,通过,launch 通过
+launch,test_run_modes::test_launcher_defaults_and_platform_forwarding,通过,通过,launch 通过
+launch,test_run_modes::test_missing_source_event_is_reconciled_by_content,通过,通过,launch 通过
+launch,test_run_modes::test_only_business_http_counts_and_exception_releases_lease,通过,通过,launch 通过
+launch,test_run_modes::test_recheck_while_draining[migration],通过,通过,launch 通过
+launch,test_run_modes::test_recheck_while_draining[revert],通过,通过,launch 通过
+launch,test_run_modes::test_recheck_while_draining[same],通过,通过,launch 通过
+launch,test_run_modes::test_recheck_while_draining[syntax],通过,通过,launch 通过
+launch,test_run_modes::test_sources_use_content_and_preflight_without_executing,通过,通过,launch 通过
+launch,test_run_modes::test_stop_checks_legacy_record_and_launch_id,通过,通过,launch 通过
+launch,test_run_modes::test_vite_loss_invalidates_resources_before_work_drains,通过,通过,launch 通过
+native,test_answer_files::test_delivery_and_private_fork,通过,通过,native 通过
+native,test_development_windows::test_acp_pipes_and_shell,失败,通过,native 失败 / conpty-env 通过
+native,test_development_windows::test_development_answer_and_approval,通过,通过,native 通过
+native,test_development_windows::test_development_attachment_grant,通过,通过,native 通过
+native,test_development_windows::test_local_paths_and_identity,通过,通过,native 通过
+native,test_development_windows::test_windows_background_bridge,通过,通过,native 通过
+native,test_development_windows::test_windows_files_git_and_binding,通过,通过,native 通过
+native,test_identity_api::test_gate_user_state_and_role_matrix,通过,通过,native 通过
+native,test_identity_api::test_network_exact_site_membership_and_local_admin,通过,通过,native 通过
+native,test_identity_api::test_setup_expiry_reissue_and_single_claim,通过,通过,native 通过
+native,test_isolation_windows::test_deep_program_snapshot_rechecked_and_removed,通过,通过,native 通过
+native,test_isolation_windows::test_device_and_share_paths_rejected_before_io,通过,通过,native 通过
+native,test_isolation_windows::test_installed_agy_is_visible_before_terminal_path_refresh,通过,通过,native 通过
+native,test_isolation_windows::test_private_files_and_account_recovery,通过,通过,native 通过
+native,test_isolation_windows::test_sweep_respects_live_and_replaced_directories,通过,通过,native 通过
+native,test_isolation_windows::test_windows_codex_profile_does_not_relax_the_vault,通过,通过,native 通过
+native,test_isolation_windows::test_windows_job_enforces_process_budget_and_terminates_on_close,通过,通过,native 通过
+native,test_isolation_windows::test_windows_node_store_is_scoped_to_its_profile,失败,通过,native 失败 / native-repeat 通过
+native,test_isolation_windows::test_windows_paired_node_streams,失败,通过,native 失败 / native-repeat 通过
+native,test_isolation_windows::test_windows_reader_and_work_files,失败,通过,native 失败 / native-repeat 通过
+native,test_isolation_windows::test_windows_release_requires_both_editions_and_four_drivers,通过,通过,native 通过
+native,test_isolation_windows::test_windows_revoke_concurrent_jobs,失败,通过,native 失败 / native-repeat 通过
+native,test_isolation_windows::test_windows_tls_and_sandbox,失败,通过,native 失败 / native-repeat 通过
+native,test_isolation_windows::test_worker_channel_is_parent_bound,失败,通过,native 失败 / native-repeat 通过
+native,test_site_recovery::test_active_credential_requires_its_reservation,通过,通过,native 通过
+native,test_site_recovery::test_capture_folds_committed_wal_before_reading_data,通过,通过,native 通过
+native,test_site_recovery::test_ciphertext_private_identity_and_vault_are_required,通过,通过,native 通过
+native,test_site_recovery::test_cli_recovers_vault_backup_and_workspace_writes,通过,通过,native 通过
+native,test_site_recovery::test_corrupt_personal_backup_or_blob_never_accepted,通过,通过,native 通过
+native,test_site_recovery::test_exclusion_links_namespaces_and_existing_files,通过,通过,native 通过
+native,test_site_recovery::test_full_disk_and_register_changes_do_not_publish,通过,通过,native 通过
+native,test_site_recovery::test_hp03_restore_stopped_s0002_before_first_upgrade,通过,通过,native 通过
+native,test_site_recovery::test_incomplete_instance_does_not_bootstrap_or_get_repaired,通过,通过,native 通过
+native,test_site_recovery::test_interrupted_register_and_resume_are_retried_on_same_source,通过,通过,native 通过
+native,test_site_recovery::test_interruption_before_publication_leaves_hold_in_place,通过,通过,native 通过
+native,test_site_recovery::test_latest_revocations_required_before_republishing,通过,通过,native 通过
+native,test_site_recovery::test_must_quiesce_incomplete_upload_before_witness,通过,通过,native 通过
+native,test_site_recovery::test_offline_snapshot_never_upgrades_an_older_system[False],通过,通过,native 通过
+native,test_site_recovery::test_offline_snapshot_never_upgrades_an_older_system[True],通过,通过,native 通过
+native,test_site_recovery::test_recovery_and_resume_cannot_both_succeed_in_separate_processes,通过,通过,native 通过
+native,test_site_recovery::test_reject_other_site_missing_and_stale_records,通过,通过,native 通过
+native,test_site_recovery::test_starting_while_recovery_publishes_keeps_the_new_copy_locked,通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数01],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[..],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数02],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[unrelated],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数03],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数04],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数05],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数06],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数07],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数08],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数09],通过,通过,native 通过
+native,test_site_recovery::test_strict_portable_names[参数10],通过,通过,native 通过
+native,test_site_recovery::test_untrusted_tar_cannot_create_links_devices_or_sparse_files[1],通过,通过,native 通过
+native,test_site_recovery::test_untrusted_tar_cannot_create_links_devices_or_sparse_files[2],通过,通过,native 通过
+native,test_site_recovery::test_untrusted_tar_cannot_create_links_devices_or_sparse_files[3],通过,通过,native 通过
+native,test_site_recovery::test_untrusted_tar_cannot_create_links_devices_or_sparse_files[4],通过,通过,native 通过
+native,test_site_recovery::test_untrusted_tar_cannot_create_links_devices_or_sparse_files[6],通过,通过,native 通过
+native,test_site_recovery::test_untrusted_tar_cannot_create_links_devices_or_sparse_files[S],通过,通过,native 通过
+native,test_site_recovery::test_wrapper_occupied_during_publication_never_releases_archive,通过,通过,native 通过
+network,test_isolation_egress::test_auxiliary_rejection_is_not_a_model_failure,通过,通过,network 通过
+network,test_isolation_egress::test_bounded_rejects_redirect_compression_and_oversize,通过,通过,network 通过
+network,test_isolation_egress::test_codex_tool_continuation_ends_at_complete_sse_frame,通过,通过,network 通过
+network,test_isolation_egress::test_compression_limits_and_trailing_frame[gzip-compress],通过,通过,network 通过
+network,test_isolation_egress::test_compression_limits_and_trailing_frame[zstd-compress0],通过,通过,network 通过
+network,test_isolation_egress::test_compression_limits_and_trailing_frame[zstd-compress1],通过,通过,network 通过
+network,test_isolation_egress::test_egress_stops_before_child_is_reaped[close],通过,通过,network 通过
+network,test_isolation_egress::test_egress_stops_before_child_is_reaped[timeout],通过,通过,network 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[200-PROVIDER_UNAVAILABLE],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[400-PROVIDER_REQUEST_REJECTED],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[401-LOGIN_REQUIRED],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[402-PROVIDER_BALANCE],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[403-PROVIDER_ACCESS_DENIED],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[404-MODEL_UNAVAILABLE],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[429-PROVIDER_LIMIT],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[502-PROVIDER_UNAVAILABLE],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[504-NETWORK_TIMEOUT],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_failure_beats_cli_diagnostics[None-PROXY_UNAVAILABLE],失败,通过,network 失败 / egress-native 通过
+network,test_isolation_egress::test_generation_observes_split_sse_before_first_acp_text[None],通过,通过,network 通过
+network,test_isolation_egress::test_generation_observes_split_sse_before_first_acp_text[参数01],通过,通过,network 通过
+network,test_isolation_egress::test_generation_observes_split_sse_before_first_acp_text[参数02],通过,通过,network 通过
+network,test_isolation_egress::test_intranet_only_dials_approved_private_addresses,通过,通过,network 通过
+network,test_isolation_egress::test_native_http_only_for_exact_host_profile,通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Connection],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Content-Encoding],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Content-Length],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Cookie],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Forwarded],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Host],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Proxy-Connection],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Referer],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[TE],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[Transfer-Encoding],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[X-Original-URI],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[X-Rewrite-URL],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[proxy-authorization],通过,通过,network 通过
+network,test_isolation_egress::test_no_forwarded_transport_headers[x-forwarded-host],通过,通过,network 通过
+network,test_isolation_egress::test_no_ungranted_tools_and_server_selects_key,通过,通过,network 通过
+network,test_isolation_egress::test_off_host_uses_interface_snapshot_and_falls_back,通过,通过,network 通过
+network,test_isolation_egress::test_pinned_sni_rebinding_revoke_and_no_redirect,通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[100.64.0.1],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[127.0.0.1],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[169.254.169.254],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[192.168.1.1],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数01],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[224.1.1.1],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[240.1.1.1],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数02],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数03],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数04],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数05],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数06],通过,通过,network 通过
+network,test_isolation_egress::test_refuse_entire_mixed_rrset[参数07],通过,通过,network 通过
+network,test_isolation_egress::test_resolve_public_deduplicates_caches_short_ttl_and_skips_failures,通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数01],通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数02],通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数03],通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数04],通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数05],通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数06],通过,通过,network 通过
+network,test_isolation_egress::test_service_restrictions[参数07],通过,通过,network 通过
+network,test_isolation_egress::test_tool_round_can_continue_during_previous_close[cancel],通过,通过,network 通过
+network,test_isolation_egress::test_tool_round_can_continue_during_previous_close[error],通过,通过,network 通过
+network,test_isolation_egress::test_tool_round_can_continue_during_previous_close[normal],通过,通过,network 通过
+network,test_isolation_egress::test_upgrade_terminates_locally[参数01],通过,通过,network 通过
+network,test_isolation_egress::test_upgrade_terminates_locally[参数02],通过,通过,network 通过
+network,test_isolation_egress::test_upgrade_terminates_locally[参数03],通过,通过,network 通过
+network,test_isolation_egress::test_upgrade_terminates_locally[参数04],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数01],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数02],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数03],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数04],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数05],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数06],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数07],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数08],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数09],通过,通过,network 通过
+network,test_isolation_egress::test_url_smuggling[参数10],通过,通过,network 通过
+network,test_isolation_loopback::test_callback_issuer_is_pinned_per_provider[code],通过,通过,network 通过
+network,test_isolation_loopback::test_callback_issuer_is_pinned_per_provider[error],通过,通过,network 通过
+network,test_isolation_loopback::test_callback_issuer_is_pinned_per_provider[legacy],通过,通过,network 通过
+network,test_isolation_loopback::test_callback_issuer_is_pinned_per_provider[other_provider],通过,通过,network 通过
+network,test_isolation_platform::test_adapters_share_one_execution_interface,通过,通过,network 通过
+network,test_isolation_platform::test_answer_uses_guest_layout,通过,通过,network 通过
+network,test_isolation_platform::test_authority_and_network_policy_precede_platform_launch,通过,通过,network 通过
+network,test_isolation_platform::test_local_review_uses_only_private_endpoint,跳过,跳过,network 跳过
+network,test_isolation_platform::test_managed_runtime_needs_a_reviewed_package,通过,通过,network 通过
+network,test_isolation_platform::test_new_program_uses_existing_platform,通过,通过,network 通过
+network,test_isolation_platform::test_unregistered_host_has_no_fallback,通过,通过,network 通过
+network,test_task_authority::test_approval_choice_is_frozen_before_queue_and_scoped_to_request,通过,通过,network 通过
+network,test_task_authority::test_approval_scoped_to_current_user_and_stale_approval_rejected,通过,通过,network 通过
+network,test_task_authority::test_budget_tracks_utf8_peak_until_failure_without_publishing_excess,通过,通过,network 通过
+network,test_task_authority::test_child_preparation_rechecks_scope_before_commit_and_releases_draft[cancelled_open],通过,通过,network 通过
+network,test_task_authority::test_child_preparation_rechecks_scope_before_commit_and_releases_draft[continue],通过,通过,network 通过
+network,test_task_authority::test_child_preparation_rechecks_scope_before_commit_and_releases_draft[revocation],通过,通过,network 通过
+network,test_task_authority::test_configuration_model_compares_for_admin_only,通过,通过,network 通过
+network,test_task_authority::test_device_logout_keeps_accepted_jobs_forced_revocation_does_not[gate],通过,通过,network 通过
+network,test_task_authority::test_device_logout_keeps_accepted_jobs_forced_revocation_does_not[logout-all],通过,通过,network 通过
+network,test_task_authority::test_device_logout_keeps_accepted_jobs_forced_revocation_does_not[logout],通过,通过,network 通过
+network,test_task_authority::test_device_logout_keeps_accepted_jobs_forced_revocation_does_not[personal],通过,通过,network 通过
+network,test_task_authority::test_device_logout_keeps_accepted_jobs_forced_revocation_does_not[policy],通过,通过,network 通过
+network,test_task_authority::test_disconnect_between_commit_and_dispatch_cannot_orphan_an_accepted_run,通过,通过,network 通过
+network,test_task_authority::test_documented_wait_limits_are_independent_per_harness,通过,通过,network 通过
+network,test_task_authority::test_fifo_round_robin_and_waiter_cancellation,通过,通过,network 通过
+network,test_task_authority::test_flush_retains_checks_and_deltas_without_idle_writes,通过,通过,network 通过
+network,test_task_authority::test_job_snapshots_fairness_limits_and_receipt_replay,通过,通过,network 通过
+network,test_task_authority::test_late_quota_callback_cannot_repopulate_usage,通过,通过,network 通过
+network,test_task_authority::test_pending_approval_cannot_restart_after_access_reopens,通过,通过,network 通过
+network,test_task_authority::test_persistent_permission_needs_explicit_consent_even_in_auto,通过,通过,network 通过
+network,test_task_authority::test_resource_failure_logs_only_reasons_for_this_run,通过,通过,network 通过
+network,test_task_authority::test_revocation_preserves_every_delivered_fragment_but_no_late_write[gate],通过,通过,network 通过
+network,test_task_authority::test_revocation_preserves_every_delivered_fragment_but_no_late_write[logout-all],通过,通过,network 通过
+network,test_task_authority::test_title_rechecks_revocation_even_if_provider_ignores_cancellation,通过,通过,network 通过
+network,test_task_authority::test_transient_cleanup_failure_retries_only_retirement,通过,通过,network 通过
+preflight,test_adapter::test_environment_preserves_windows_temp_vars,通过,通过,preflight 通过
+preflight,test_development_trace::test_windows_tool_locations_use_project_relative_paths,通过,通过,preflight 通过
+preflight,test_dsh_versions::test_windows_wheel_uses_pypi_names_and_binds_helper,通过,通过,preflight 通过
+preflight,test_isolated_codex::test_acp_tools_bind_one_prompt_and_recheck_delivery,通过,通过,preflight 通过
+preflight,test_local_connections::test_codex_default_windows_profile_restricts_group_and_members,通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_signed_bundle_staged_before_publication[contents],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_signed_bundle_staged_before_publication[missing],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_signed_bundle_staged_before_publication[none],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_signed_bundle_staged_before_publication[probe],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_signed_bundle_staged_before_publication[publisher],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_signed_bundle_staged_before_publication[size],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_adapter_sources_match_application,通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_framed_client_ignores_proxy_headers_and_redirects,通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_local_endpoint_is_not_a_general_proxy[参数01],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_local_endpoint_is_not_a_general_proxy[参数02],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_local_endpoint_is_not_a_general_proxy[参数03],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_local_endpoint_is_not_a_general_proxy[参数04],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_local_endpoint_is_not_a_general_proxy[参数05],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_local_endpoint_is_not_a_general_proxy[参数06],通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_release_one_click_and_bad_signature_do_not_replace,通过,通过,preflight 通过
+preflight,test_sandbox_platforms::test_windows_source_archive_requires_install_manifest,通过,通过,preflight 通过
+program,test_account_programs::test_acceptance_workers_start_on_demand_restart_and_stop,跳过,跳过,program 跳过
+program,test_account_programs::test_activation_enables_admin_once_and_preserves_personal_choice,错误,通过,program 错误 / short 通过
+program,test_account_programs::test_activation_rechecks_at_commit[actor-401],错误,通过,program 错误 / short 通过
+program,test_account_programs::test_activation_rechecks_at_commit[busy-503],错误,通过,program 错误 / short 通过
+program,test_account_programs::test_activation_rechecks_at_commit[platform-503],错误,通过,program 错误 / short 通过
+program,test_account_programs::test_activation_rechecks_at_commit[selection-503],错误,通过,program 错误 / short 通过
+program,test_account_programs::test_activation_rolls_back_on_failed_audit_or_personal_write,错误,通过,program 错误 / short 通过
+program,test_account_programs::test_activation_verifies_content_outside_policy_lock,错误,通过,program 错误 / short 通过
+program,test_account_programs::test_cancel_capture_waits_for_files_and_removes_unpublished_imports,通过,通过,program 通过
+program,test_account_programs::test_codex_development_helper_is_bound_to_selection,跳过,跳过,program 跳过
+program,test_account_programs::test_codex_older_import_requires_exact_helper_pair,失败,通过,program 失败 / fixture 通过
+program,test_account_programs::test_codex_pair_selective_fallback[INSTALL_VERSION_MISMATCH-1],通过,通过,program 通过
+program,test_account_programs::test_codex_pair_selective_fallback[PROGRAM_INCOMPATIBLE-2],通过,通过,program 通过
+program,test_account_programs::test_codex_pair_selective_fallback[PROGRAM_TIMEOUT-1],通过,通过,program 通过
+program,test_account_programs::test_codex_pair_selective_fallback[SANDBOX_CHECK_FAILED-1],错误,通过,program 错误 / short 通过
+program,test_account_programs::test_component_acceptance_reuses_sibling_and_binds_consent,跳过,跳过,program 跳过
+program,test_account_programs::test_dsh_npm_only_approved_payload_is_copied,通过,通过,program 通过
+program,test_account_programs::test_dsh_revalidation_rejects_links_extra_entries_and_unsafe_modes,跳过,跳过,program 跳过
+program,test_account_programs::test_dsh_revalidation_rereads_file_even_with_equal_metadata,跳过,跳过,program 跳过
+program,test_account_programs::test_exact_digest_and_platform_qualification,通过,通过,program 通过
+program,test_account_programs::test_existing_signed_grants_survive_time_but_not_dependency_changes,失败,失败,program 失败
+program,test_account_programs::test_expired_selection_does_not_start_a_probe_or_keep_files,通过,通过,program 通过
+program,test_account_programs::test_failed_probe_cannot_publish,失败,通过,program 失败 / short 通过
+program,test_account_programs::test_grouped_import_syncs_each_descriptor_and_discards_failures[None],跳过,跳过,program 跳过
+program,test_account_programs::test_grouped_import_syncs_each_descriptor_and_discards_failures[directory],跳过,跳过,program 跳过
+program,test_account_programs::test_grouped_import_syncs_each_descriptor_and_discards_failures[file],跳过,跳过,program 跳过
+program,test_account_programs::test_host_changed_between_discovery_and_selection,通过,通过,program 通过
+program,test_account_programs::test_host_copy_private_immutable_discovery_and_maintenance,通过,通过,program 通过
+program,test_account_programs::test_install_update_rollback_uninstall_and_no_private_deletion,失败,通过,program 失败 / short 通过
+program,test_account_programs::test_instance_qualification_requires_confirmation_and_honors_disable,跳过,跳过,program 跳过
+program,test_account_programs::test_joint_acceptance_rechecks_runtime_before_reusing_report,通过,通过,program 通过
+program,test_account_programs::test_native_program_shared_only_after_confirmation,失败,失败,program 失败
+program,test_account_programs::test_official_version_targets_are_owned_by_each_plugin,通过,通过,program 通过
+program,test_account_programs::test_other_native_layouts_and_host_reselection,失败,通过,program 失败 / fixture 通过
+program,test_account_programs::test_outstanding_install_reserves_all_users_until_session_expiry,失败,通过,program 失败 / short 通过
+program,test_account_programs::test_program_replacement_at_open_never_becomes_an_import,通过,通过,program 通过
+program,test_account_programs::test_release_invalid_mixed_pair_in_either_order[False],通过,通过,program 通过
+program,test_account_programs::test_release_invalid_mixed_pair_in_either_order[True],通过,通过,program 通过
+program,test_account_programs::test_remote_codex_prepares_reviewed_runtime,失败,通过,program 失败 / fixture 失败 / runtime-native 通过
+program,test_account_programs::test_remote_managed_install_rejects_extra_path,失败,通过,program 失败 / short 通过
+program,test_account_programs::test_repair_host_program_keeps_previous_selection_until_verified,失败,通过,program 失败 / short 通过
+program,test_account_programs::test_rollback_rechecks_qualification_and_receipt[after_update],失败,通过,program 失败 / short 通过
+program,test_account_programs::test_rollback_rechecks_qualification_and_receipt[before_update],失败,通过,program 失败 / short 通过
+program,test_account_programs::test_rollback_rechecks_qualification_and_receipt[initial],失败,通过,program 失败 / short 通过
+program,test_account_programs::test_rollback_rechecks_qualification_and_receipt[receipt],失败,通过,program 失败 / short 通过
+program,test_account_programs::test_runner_only_retrieves_missing_component[adapter],跳过,跳过,program 跳过
+program,test_account_programs::test_runner_only_retrieves_missing_component[cli],跳过,跳过,program 跳过
+program,test_account_programs::test_runtime_and_application_revalidate_both_pins[None],通过,通过,program 通过
+program,test_account_programs::test_runtime_and_application_revalidate_both_pins[dsh],通过,通过,program 通过
+program,test_account_programs::test_runtime_and_application_revalidate_both_pins[node],通过,通过,program 通过
+program,test_account_programs::test_security_line_revision_control_and_component_execution,通过,通过,program 通过
+program,test_account_programs::test_shared_runtime_reuses_verified_legacy_copy,跳过,跳过,program 跳过
+program,test_account_programs::test_snapshot_revalidation_cannot_trust_stale_digest[False],跳过,跳过,program 跳过
+program,test_account_programs::test_snapshot_revalidation_cannot_trust_stale_digest[True],跳过,跳过,program 跳过
+program,test_account_programs::test_unqualified_managed_upgrade_preserves_approved_program,失败,通过,program 失败 / short 通过
+program,test_account_programs::test_verify_timeout_cannot_release_before_worker_finishes,通过,通过,program 通过
+program,test_account_programs::test_version_interval_tracks_verified_bytes_and_current_requirements,通过,通过,program 通过
+program,test_automatic::test_automatic_desktop_after_incompatible_cli,跳过,跳过,program 跳过
+program,test_automatic::test_existing_site_keeps_program_personal_switch_and_native_opt_out,跳过,跳过,program 跳过
+program,test_automatic::test_external_upgrade_runs_local_suite_once_and_commits_only_locally,跳过,跳过,program 跳过
+program,test_automatic::test_failed_first_probe_can_recover_without_selecting_bad_program,跳过,跳过,program 跳过
+program,test_automatic::test_first_setup_shared_program_one_notice_and_manual_stop[False],跳过,跳过,program 跳过
+program,test_automatic::test_first_setup_shared_program_one_notice_and_manual_stop[True],跳过,跳过,program 跳过
+program,test_desktop_programs::test_desktop_capture_uses_private_npm_tree,跳过,跳过,program 跳过
+program,test_desktop_programs::test_desktop_rejects_untrusted_manifest[参数01],跳过,跳过,program 跳过
+program,test_desktop_programs::test_desktop_rejects_untrusted_manifest[参数02],跳过,跳过,program 跳过
+program,test_desktop_programs::test_desktop_rejects_untrusted_manifest[参数03],跳过,跳过,program 跳过
+program,test_desktop_programs::test_desktop_rejects_untrusted_manifest[参数04],跳过,跳过,program 跳过
+program,test_desktop_programs::test_discovery_is_lazy_and_manual_selections_stay_pinned,跳过,跳过,program 跳过
+program,test_desktop_programs::test_electron_payload_is_an_independent_windows_combination,跳过,跳过,program 跳过
+program,test_desktop_programs::test_unusable_desktop_does_not_hide_next_one,跳过,跳过,program 跳过
+runtime,runtime_qa::test_instance_roots,通过,通过,runtime 通过
+runtime,runtime_qa::test_private_runtime_corruption,失败,失败,runtime 失败
+runtime,runtime_qa::test_unavailable_node,通过,通过,runtime 通过
+runtime,runtime_qa::test_wrong_platform,通过,通过,runtime 通过
+site,test_demo::test_model_grant_and_revocation[antigravity],通过,通过,site 通过
+site,test_demo::test_model_grant_and_revocation[codex],通过,通过,site 通过
+site,test_demo::test_model_grant_and_revocation[dsh],通过,通过,site 通过
+site,test_demo::test_model_grant_and_revocation[opencode],通过,通过,site 通过
+site,test_demo::test_public_account_switch_and_expired_intent,通过,通过,site 通过
+site,test_demo::test_restart_keeps_link_workspace_and_selection,通过,通过,site 通过
+site,test_demo::test_shared_link,通过,通过,site 通过
+site,test_demo::test_source_labels,通过,通过,site 通过
+site,test_identity_api::test_activity_never_moves_absolute_deadline[False],通过,通过,site 通过
+site,test_identity_api::test_activity_never_moves_absolute_deadline[True],通过,通过,site 通过
+site,test_identity_api::test_disable_freeze_undo_and_cannot_skip_deadline,通过,通过,site 通过
+site,test_identity_api::test_endpoint_canonicalization_revocation_and_preconditions,通过,通过,site 通过
+site,test_identity_api::test_identity_limiter_strict_fields_and_header_integrity,通过,通过,site 通过
+site,test_identity_api::test_invitation_expiry_redaction_and_scoped_cursors,通过,通过,site 通过
+site,test_identity_api::test_logout_session_binding_and_password_change,通过,通过,site 通过
+site,test_identity_api::test_member_password_change_always_requires_current_password,通过,通过,site 通过
+site,test_identity_api::test_pending_provisioning_does_not_release_another_claim,通过,通过,site 通过
+site,test_identity_api::test_recovery_codes_only_authorize_one_active_account,通过,通过,site 通过
+site,test_identity_api::test_refresh_race_then_replay_revokes_one_device_even_at_write_limit,通过,通过,site 通过
+site,test_identity_api::test_session_deadlines_activity_cookies_and_reauth[False],通过,通过,site 通过
+site,test_identity_api::test_session_deadlines_activity_cookies_and_reauth[True],通过,通过,site 通过
+site,test_identity_races::test_concurrent_recovery_invalidates_late_reauth,通过,通过,site 通过
+site,test_identity_races::test_in_flight_refresh_is_invalid_after_gate_cycle,通过,通过,site 通过
+site,test_identity_races::test_login_started_before_gate_reopens_cannot_enter_new_epoch[False],通过,通过,site 通过
+site,test_identity_races::test_login_started_before_gate_reopens_cannot_enter_new_epoch[True],通过,通过,site 通过
+site,test_identity_races::test_logout_blocks_pending_admin_password_change,通过,通过,site 通过
+site,test_identity_races::test_logout_crossing_refresh_cannot_leave_current_generation_live,通过,通过,site 通过
+site,test_identity_races::test_network_update_commit_failure_never_expands_after_restart,通过,通过,site 通过
+site,test_identity_races::test_parallel_refresh_and_replay_history_survive_process_rebuild,通过,通过,site 通过
+site,test_identity_races::test_policy_revision_serializes_open_and_sandbox_off[False],通过,通过,site 通过
+site,test_identity_races::test_policy_revision_serializes_open_and_sandbox_off[True],通过,通过,site 通过
+site,test_identity_races::test_read_waiting_on_socket_rechecks_revocation,通过,通过,site 通过
+site,test_identity_races::test_recovery_and_password_change_cannot_both_commit[False],通过,通过,site 通过
+site,test_identity_races::test_recovery_and_password_change_cannot_both_commit[True],通过,通过,site 通过
+site,test_identity_races::test_same_setup_code_has_one_winner_even_after_restart,通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[close-False],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[close-True],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[defer-False],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[defer-True],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[none-False],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[none-True],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[reopen-False],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[reopen-True],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[revoke-False],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[revoke-True],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[rollback-False],通过,通过,site 通过
+site,test_identity_races::test_twenty_enrollments_consume_at_most_one_invitation[rollback-True],通过,通过,site 通过
+site,test_identity_storage::test_cannot_reclaim_after_loss_of_one_component[.identity.lock],通过,通过,site 通过
+site,test_identity_storage::test_cannot_reclaim_after_loss_of_one_component[.identity.secret],通过,通过,site 通过
+site,test_identity_storage::test_cannot_reclaim_after_loss_of_one_component[system.sqlite3],通过,通过,site 通过
+site,test_identity_storage::test_consumed_invitation_and_audit_survive_account_deletion,通过,通过,site 通过
+site,test_identity_storage::test_corrupt_site_never_advances_to_program_management[claim],通过,通过,site 通过
+site,test_identity_storage::test_corrupt_site_never_advances_to_program_management[schema],通过,通过,site 通过
+site,test_identity_storage::test_corrupt_site_never_advances_to_program_management[seal],通过,通过,site 通过
+site,test_identity_storage::test_damage_never_reinitializes[db],通过,通过,site 通过
+site,test_identity_storage::test_damage_never_reinitializes[partial],通过,通过,site 通过
+site,test_identity_storage::test_damage_never_reinitializes[trigger],通过,通过,site 通过
+site,test_identity_storage::test_damage_never_reinitializes[version],通过,通过,site 通过
+site,test_identity_storage::test_damage_never_reinitializes[wrong_secret],通过,通过,site 通过
+site,test_identity_storage::test_empty_system_db_copy_cannot_replace_a_claimed_instance,通过,通过,site 通过
+site,test_identity_storage::test_expiration_and_audit_rotation,通过,通过,site 通过
+site,test_identity_storage::test_global_interlocks_and_unique_admin,通过,通过,site 通过
+site,test_identity_storage::test_hp03_offline_program_site_verification_does_not_upgrade[False],通过,通过,site 通过
+site,test_identity_storage::test_hp03_offline_program_site_verification_does_not_upgrade[True],通过,通过,site 通过
+site,test_identity_storage::test_hp03_unclaimed_maintenance_neither_claims_nor_makes_a_snapshot,通过,通过,site 通过
+site,test_identity_storage::test_initial_policy_and_lock_across_restart,通过,通过,site 通过
+site,test_identity_storage::test_interrupted_admin_commit_resumes_same_administrator,通过,通过,site 通过
+site,test_identity_storage::test_interrupted_initial_publication_reuses_pair[.identity.secret],通过,通过,site 通过
+site,test_identity_storage::test_interrupted_initial_publication_reuses_pair[system.sqlite3],通过,通过,site 通过
+site,test_identity_storage::test_malformed_or_shared_directory_is_never_opened,通过,通过,site 通过
+site,test_identity_storage::test_reject_links_to_private_storage[.identity.lock],通过,通过,site 通过
+site,test_identity_storage::test_reject_links_to_private_storage[.identity.secret],通过,通过,site 通过
+site,test_identity_storage::test_reject_links_to_private_storage[system.sqlite3-wal],通过,通过,site 通过
+site,test_identity_storage::test_reject_links_to_private_storage[system.sqlite3],通过,通过,site 通过
+site,test_identity_storage::test_rollback_never_commits_changed_policy_or_users,通过,通过,site 通过
+site,test_identity_storage::test_single_user_directory_is_never_claimed,通过,通过,site 通过
+site,test_identity_storage::test_startup_failure_before_publish_releases_directory,通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[before_seal-False-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[before_seal-False-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[before_seal-True-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[before_seal-True-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[committed-False-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[committed-False-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[committed-True-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[committed-True-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[normal-False-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[normal-False-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[normal-True-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[normal-True-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[normal-True-s0004],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[normal-True-s0005],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[sealed-False-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[sealed-False-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[sealed-True-s0001],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[sealed-True-s0002],通过,通过,site 通过
+site,test_identity_storage::test_upgrade_site_programs_keeps_identity_across_interruptions[sealed-True-s0003],通过,通过,site 通过
+version,test_harness_versions::test_failed_update_never_substitutes_or_splits_programs[INSTALL_INCOMPATIBLE],失败,通过,version 失败 / short 通过
+version,test_harness_versions::test_failed_update_never_substitutes_or_splits_programs[INSTALL_MISSING],失败,通过,version 失败 / short 通过
+version,test_harness_versions::test_failed_update_never_substitutes_or_splits_programs[change],失败,通过,version 失败 / short 通过
+version,test_harness_versions::test_failed_update_never_substitutes_or_splits_programs[pair],失败,通过,version 失败 / short 通过
+version,test_harness_versions::test_failed_update_never_substitutes_or_splits_programs[write],失败,通过,version 失败 / short 通过
+version,test_harness_versions::test_signed_revocation_blocks_until_explicit_restore,失败,通过,version 失败 / short 通过
+version,test_harness_versions::test_update_wait_cancel_atomic_switch_restart_and_restore,失败,通过,version 失败 / short 通过
+wbackup2,wbackup::test_backup_root_junction,通过,通过,wbackup2 通过
+wbackup2,wbackup::test_private_restore,通过,通过,wbackup2 通过
+wbackup2,wbackup::test_reject_object[hardlink],通过,通过,wbackup2 通过
+wbackup2,wbackup::test_reject_object[missing],通过,通过,wbackup2 通过

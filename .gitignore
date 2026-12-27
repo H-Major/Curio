@@ -82,3 +82,6 @@ dsh-home/
 .launcher/
 credential-system/
 .provision.json
+
+# 仅在本机保留验收原始日志、复验夹具和实验补丁
+/docs/技术验证/Windows家庭版验收/本地过程/
