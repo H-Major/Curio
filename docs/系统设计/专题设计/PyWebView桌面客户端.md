@@ -11,7 +11,7 @@ AC-49 · 2026-12-27 · **V1.0** · [产品行为](../../产品设计/PyWebView�
    └──── 请求打开 ──── 独立桌面进程（PyWebView 主线程）
 
 桌面窗口 ─────┐
-本机浏览器 ───┴── HTTPS / WSS ──────── 本机监听 ───┐
+本机浏览器 ───┴── HTTP / WS 或 HTTPS / WSS ─ 本机监听 ─┐
 远程浏览器 ────── HTTPS / WSS → 受控隧道 → 专用监听 ─┴─ 同一 FastAPI 与 Vue
 ```
 
@@ -33,15 +33,15 @@ Windows 与 macOS 使用以下启动参数。`--mode` 仍只控制生产和开�
 | `--open` 或 Windows `-Open` | 行为 |
 | --- | --- |
 | `auto`（省略） | 按平台验证范围和 Q1 决定默认入口。可用时优先桌面，启动失败静默回退一次。Linux 与 WSL2 的现有自动打开分支不变 |
-| `desktop` | 在目标平台显式尝试桌面，供默认开放前验证。仍须满足引擎、证书与隔离要求。失败给出简短的本机原因并回退一次 |
+| `desktop` | 在目标平台显式尝试桌面，供默认开放前验证。仍须满足引擎与隔离要求，启用 HTTPS 时需验证证书。失败给出简短的本机原因并回退一次 |
 | `browser` | 直接调用现有系统浏览器路径，不创建或关闭桌面窗口 |
 | `none` | 不创建客户端，不唤起已有窗口 |
 
 Windows 由 [dev.ps1](../../../scripts/windows/dev.ps1) 解析并转交，macOS 沿用 [dev.sh](../../../scripts/macos/dev.sh) 透传。非法或重复的模式与打开参数在触及实例前拒绝。双击复用 [Windows 入口](../../../scripts/windows/open-curio.ps1) 和 [macOS 入口](../../../scripts/macos/open-curio.command) 的后台服务语义。命令示例为 `.\scripts\windows\dev.ps1 -Mode development -Open browser` 和 `./scripts/macos/dev.sh --open desktop`。
 
-1. **先确认服务。** 保留[启动互斥](三种运行模式.md#启动互斥)。前台由 `Session.publish` 首次就绪触发，后台由启动父进程触发，重复打开先核实活动服务。只使用模式、服务启动标识、实际端口一致且 HTTPS 探活成功的实例。已确认的同模式启动中可合并打开意图，原服务锁仍拒绝二次启动。遇到停止、模式冲突或身份不明，遵守原拒绝规则。
+1. **先确认服务。** 保留[启动互斥](三种运行模式.md#启动互斥)。前台由 `Session.publish` 首次就绪触发，后台由启动父进程触发，重复打开先核实活动服务。只使用模式、协议、服务启动标识、实际端口一致且对应协议探活成功的实例。已确认的同模式同协议启动中可合并打开意图，原服务锁仍拒绝二次启动。遇到停止、配置冲突或身份不明，遵守原拒绝规则。
 2. **分开处理异常。** `background()` 先完成启动事务，再调用 `open_client()`，使窗口故障离开 `process.terminate()` 的回滚范围。前台 `on_ready` 不等待 GUI、浏览器或 IPC，后台父进程可在退出前短暂等候窗口回执。打开失败不得向[服务循环](../../../app/backend/src/listeners.py)抛错、终止服务或阻止停止和续签。
-3. **只传必要信息。** 由 [local_hostname 与 local_origin](../../../app/backend/src/listeners.py) 组合站点，窗口固定打开 `/app`。生产示例 `https://localhost:8000/app`，开发示例 `https://curio-dev.localhost:8100/app`。浏览器常规启动保留原首页。禁止使用隧道端口、Vite 内部端口、任意传入网址或 `file://`。不向 GUI 继承服务密钥、供应商令牌、TLS 私钥配置或调试开关。
+3. **只传必要信息。** 由 [local_hostname 与 local_origin](../../../app/backend/src/listeners.py) 组合站点，窗口固定打开 `/app`。生产默认 `http://localhost:8000/app`，开发默认 `http://curio-dev.localhost:8100/app`。`CURIO_HTTPS=on` 时相应使用 `https://`。浏览器常规启动保留原首页。禁止使用隧道端口、Vite 内部端口、任意传入网址或 `file://`。不向 GUI 继承服务密钥、供应商令牌、TLS 私钥配置或调试开关。
 4. **交付窗口。** 已有窗口确认服务启动标识一致后，从最小化状态恢复并请求系统激活，保留原页面。系统限制抢焦点时保留原窗口，不重复创建。新进程独立于终端和服务进程组，GUI 退出只清理自己的控制信息。
 
 ## 单窗口和故障恢复
@@ -59,13 +59,13 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 | 服务暂时 `ready=false` | 同一启动标识的开发重载保留窗口，复用页面重连机制。已打开的窗口不会触发第二次自启 |
 | 明确停服或服务换代 | 所属窗口停止向旧站点发请求，按关闭保护处理本机未保存内容，再退出。服务异常退出时用控制锁与运行记录交叉核实，不自动附着同端口新服务 |
 
-启动器用匿名管道一次性传入控制目录、模式、实际端口和服务启动标识，按本次进程接收 `ready`、`activated` 或 `cancelled`。异常退出、无效回执或超时仅回收本次创建的客户端。启动者退出后窗口仍可接受唤起，停服不等待桌面进程。
+启动器用匿名管道一次性传入控制目录、模式、协议布尔值 `https`、实际端口和服务启动标识，按本次进程接收 `ready`、`activated` 或 `cancelled`。旧启动记录缺少 `https` 时仅按 HTTPS 处理。异常退出、无效回执或超时仅回收本次创建的客户端。启动者退出后窗口仍可接受唤起，停服不等待桌面进程。
 
 ## 站点与登录隔离
 
-遵守[本机 HTTPS 生命周期](多用户管理与身份认证系统.md#本机-https-生命周期)与[精确来源校验](../接口设计.md#运行模式与请求边界)。WebView 必须独立验证站点名、证书和 WSS，开发站另验域名解析。探针成功不能证明 WebView 信任证书。不得开启忽略证书错误、明文降级、修改 Host 或使用 PyWebView 自带的 SSL 服务器代替现有入口。
+遵守[精确来源校验](../接口设计.md#运行模式与请求边界)。默认 HTTP 只连接本机站点并使用 WS，不申请或检查证书。macOS [应用配置](../../../app/desktop/Curio.spec)按 [Apple 的域名例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains)仅对 `localhost` 与 `curio-dev.localhost` 允许 HTTP。启用 HTTPS 时沿用[本机 HTTPS 生命周期](多用户管理与身份认证系统.md#本机-https-生命周期)，WebView 必须独立验证站点名、证书和 WSS，开发站另验域名解析。探针成功不能证明 WebView 信任证书。不得忽略证书错误、自动降级、修改 Host 或使用 PyWebView 自带的 SSL 服务器代替现有入口。
 
-区分两个标识。服务启动标识只用于绑定这次进程。浏览数据使用当前系统用户、稳定实例位置和站点来源确定独立配置，站点含模式、主机和实际端口。沿用[本机证书目录的路径规范化思路](../../../app/backend/src/local_https.py)，不复用密钥或证书文件。启动标识、窗口 PID 不能作为长期目录名。换端口或实例时可要求重新登录，不能把旧 Cookie 复制到新站点。[Cookie 本身不按端口隔离](https://www.rfc-editor.org/rfc/rfc6265#section-8.5)。
+区分两个标识。服务启动标识只用于绑定这次进程。浏览数据使用当前系统用户、稳定实例位置和站点来源确定独立配置，站点含模式、协议、主机和实际端口。沿用[本机证书目录的路径规范化思路](../../../app/backend/src/local_https.py)，不复用密钥或证书文件。启动标识、窗口 PID 不能作为长期目录名。切换协议、端口或实例时可要求重新登录，不能把旧 Cookie 复制到新站点。[Cookie 本身不按端口隔离](https://www.rfc-editor.org/rfc/rfc6265#section-8.5)。
 
 | 平台 | 实施与待验证点 |
 | --- | --- |

@@ -21,11 +21,14 @@ class Launch:
     id: str
     mode: str
     port: int
+    https: bool
 
     @classmethod
     def parse(cls, line: bytes):
         data = json.loads(line)
         run = Path(data["run"])
+        # Launchers predating the protocol flag always served HTTPS.
+        https = data.get("https", True)
         if (
             not run.is_absolute()
             or run.name != ".launcher"
@@ -34,14 +37,16 @@ class Launch:
             or data["mode"] not in HOSTS
             or type(data["port"]) is not int
             or not 1 <= data["port"] <= 65535
+            or type(https) is not bool
         ):
             raise ValueError("Invalid launch")
-        return cls(run, data["id"], data["mode"], data["port"])
+        return cls(run, data["id"], data["mode"], data["port"], https)
 
     @property
     def origin(self):
-        suffix = "" if self.port == 443 else f":{self.port}"
-        return f"https://{HOSTS[self.mode]}{suffix}"
+        scheme, default = ("https", 443) if self.https else ("http", 80)
+        suffix = "" if self.port == default else f":{self.port}"
+        return f"{scheme}://{HOSTS[self.mode]}{suffix}"
 
     @property
     def key(self) -> str:
@@ -78,6 +83,7 @@ class Launch:
                 and state.get("id") == self.id
                 and state.get("mode", "production") == self.mode
                 and state.get("port") == self.port
+                and state.get("https", True) is self.https
                 and (not ready or state.get("ready", True) is True)
             )
         except (OSError, ValueError):

@@ -10,6 +10,8 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from listeners import local_hostname, local_origin
+
 DESKTOP = Path(__file__).resolve().parents[2] / "desktop"
 # Add a platform/architecture only after DW P0. Independent of AC-47.
 VERIFIED: frozenset[tuple[str, str]] = frozenset()
@@ -111,6 +113,7 @@ def same_launch(run: Path, launch: dict) -> bool:
             and current.get("mode", "production") == launch["mode"]
             and current.get("id") == launch["id"]
             and current.get("port") == launch["port"]
+            and current.get("https", True) is launch["https"]
             and not (run / "stop.json").exists()
         )
     except (OSError, ValueError):
@@ -162,6 +165,9 @@ def attach(launch: dict) -> bool:
 def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: str):
     """Invoked once per user request. Never reopen a published window on exit."""
     try:
+        https = url.startswith("https://")
+        if url != local_origin(local_hostname(mode), port, https=https) + "/":
+            return
         local_gui = sys.platform in {"win32", "darwin"}
         if local_gui and not interactive():
             return
@@ -169,7 +175,13 @@ def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: 
             opening == "auto" and (sys.platform, platform.machine().lower()) in VERIFIED
         )
         if local_gui and use_window:
-            launch = {"run": str(run), "id": instance, "port": port, "mode": mode}
+            launch = {
+                "run": str(run),
+                "id": instance,
+                "port": port,
+                "mode": mode,
+                "https": https,
+            }
             if not same_launch(run, launch):
                 return
             try:
@@ -184,8 +196,9 @@ def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: 
             if not same_launch(run, launch):
                 return
             if opening == "desktop":
+                checks = "桌面组件、系统架构和证书" if https else "桌面组件和系统架构"
                 print(
-                    "桌面窗口不可用，请检查桌面组件、系统架构和证书。已改用浏览器。",
+                    f"桌面窗口不可用，请检查{checks}。已改用浏览器。",
                     file=sys.stderr,
                 )
             url += "app"
