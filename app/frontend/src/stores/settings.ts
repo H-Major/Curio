@@ -208,24 +208,6 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   const catalog = computed(() => [...registered.value.values()].map(visibleCapabilities));
   const byId = computed(() => new Map(catalog.value.map((item) => [item.harness_id, item])));
-  let claiming = false;
-  async function showActivations() {
-    if (claiming || !isInitialized.value || !accountCapabilities.value?.activation_pending || document.hidden ||
-        auth.masked || auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
-    const epoch = lifetime;
-    const snapshot = accountCapabilities.value;
-    claiming = true;
-    try {
-      const names = await auth.client.admin.activationNotices();
-      if (snapshot === accountCapabilities.value) snapshot.activation_pending = false;
-      if (lifetime === epoch && device.live() && names.length)
-        pushToast('已检测到可用的本机 ' + names.join('、') + '，已启用。', { variant: 'success' });
-    } catch {
-      // The next capabilities event will reconcile an unclaimed batch.
-    } finally {
-      claiming = false;
-    }
-  }
   function setCapabilities(data: AccountCapabilities) {
     if (
       !Array.isArray(data.harnesses) ||
@@ -250,8 +232,7 @@ export const useSettingsStore = defineStore('settings', () => {
         catalog: previous.catalog,
       };
     });
-    accountCapabilities.value = { activation_pending: data.activation_pending, native_enabled: data.native_enabled, harnesses };
-    if (data.activation_pending) void showActivations();
+    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses };
     for (const h of harnesses) void resolveModels(h.harness_id, ...h.models.map(m => m.equivalent_model).filter(Boolean).slice(0, 200));
     restoreChoices();
   }
@@ -306,9 +287,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const backups = ref<BackupRecord[]>([]);
 
   const isInitialized = ref(false);
-  watch([isInitialized, () => auth.masked], () => {
-    if (isInitialized.value && !auth.masked) void showActivations();
-  });
   const savingSince = ref<number>();
   let saves = 0;
   const isSavingSettings = computed(() => savingSince.value !== undefined);
@@ -607,7 +585,6 @@ export const useSettingsStore = defineStore('settings', () => {
     valid(lifetime);
     reloadPreferences();
     bindSystemThemeListener();
-    document.addEventListener('visibilitychange', showActivations);
     const api = getApiClient();
     const version = ++initVersion;
     const epoch = lifetime;
@@ -857,7 +834,6 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function resetBackendCache(): void {
-    document.removeEventListener('visibilitychange', showActivations);
     lifetime++;
     refreshingChoices = 0;
     initVersion++;

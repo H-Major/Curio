@@ -5,15 +5,18 @@ import { pushToast } from '@/lib/toast';
 import { useAuthStore } from '@/stores/auth';
 import type { Page } from '@/types/auth';
 
-interface Intent {
-  title: string;
-  target: string;
-  description: string;
-  danger?: boolean;
+interface Operation {
   reloadAfterSubmit?: boolean;
   successMessage?: string;
   failureMessage?: (error: unknown) => string | undefined;
   submit: () => Promise<unknown>;
+}
+
+interface Intent extends Operation {
+  title: string;
+  target: string;
+  description: string;
+  danger?: boolean;
   cancel?: () => void;
 }
 
@@ -88,14 +91,25 @@ export function useAccountActions(load: () => Promise<void>) {
     }
   });
 
+  function canStart() {
+    return live() && !auth.masked && ready.value && !busy.value && !pending.value;
+  }
   async function ask(action: Intent) {
-    if (!live() || auth.masked || !ready.value || busy.value || pending.value) return;
+    if (!canStart()) return;
     message.value = '';
     pending.value = action;
+  }
+  async function run(submit: Intent['submit']) {
+    if (!canStart()) return;
+    message.value = '';
+    await execute({ submit });
   }
   async function confirm() {
     const action = pending.value;
     if (!action || busy.value || !live() || auth.masked) return;
+    await execute(action);
+  }
+  async function execute(action: Operation) {
     busy.value = true;
     try {
       await action.submit();
@@ -115,7 +129,7 @@ export function useAccountActions(load: () => Promise<void>) {
       busy.value = false;
     }
   }
-  return reactive({ pending, busy, ready, message, reload, ask, cancel, confirm });
+  return reactive({ pending, busy, ready, message, reload, run, ask, cancel, confirm });
 }
 
 export type AccountActions = ReturnType<typeof useAccountActions>;
