@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import HostProgramPicker from './HostProgramPicker.vue';
@@ -106,7 +106,24 @@ const actions = useAccountActions(async () => {
   }
   poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
 });
-defineExpose({ reload: () => actions.reload(), get checking() { return checking.value; } });
+// A failed automatic check can leave no selected program. Reuse the normal
+// chooser and its verification rather than sending an activation that cannot work.
+function showProgramChoice() {
+  if (!api || versions.value?.readiness !== 'not_selected') return false;
+  managing.value = true;
+  existing.value = true;
+  void nextTick(() => {
+    const target = document.getElementById('existing-' + id) ?? document.getElementById('program-' + id);
+    target?.scrollIntoView?.({ block: 'nearest' });
+  });
+  return true;
+}
+defineExpose({
+  reload: () => actions.reload(),
+  get checking() { return checking.value; },
+  get needsProgram() { return versions.value?.readiness === 'not_selected'; },
+  showProgramChoice,
+});
 const disabled = computed(() => actions.busy || maintaining.value || !!versions.value?.busy);
 const install = computed(() => (versions.value?.install_reason ? null : versions.value?.install));
 const managing = ref(false);
@@ -117,7 +134,7 @@ watch(
     actions.ready &&
     !actions.busy &&
     !maintaining.value &&
-    !versions.value?.automatic &&
+    versions.value?.automatic !== 'checking' &&
     versions.value?.readiness === 'not_selected',
   (ready) => {
     if (!ready || searched.value || !api) return;

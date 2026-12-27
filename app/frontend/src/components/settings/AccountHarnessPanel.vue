@@ -75,6 +75,10 @@ watch(capability, (next, before) => {
   if (actions.ready) void actions.reload(() => loadPage(false));
 });
 const status = computed(() => {
+  if (program.value?.needsProgram)
+    return program.value.checking
+      ? '正在检查本机程序。检查通过后会自动启用。'
+      : '尚未选定程序。点击「启用」选择本机程序，或在程序管理中安装。';
   if (!page.value?.enabled) return '可用程序会自动启用。已停用的程序可在此重新启用。';
   if (capability.value?.available && permitted.value) return '';
   if (needsCheck.value) return '请点一下「检查连接」来刷新可用模型。';
@@ -96,6 +100,7 @@ const status = computed(() => {
 function personalChange(value: boolean) {
   const current = page.value;
   if (!current || current.enabled === value) return;
+  if (value && program.value?.showProgramChoice?.()) return;
   const submit = () => auth.client.setPersonalEnabled(id, current.revision, value);
   if (value) return void actions.run(submit);
   void actions.ask({
