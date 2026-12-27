@@ -1,7 +1,7 @@
 """OpenCode's private volatile store. Each answer gets an immutable checkpoint.
 
-Only the plugin can hydrate this native format, always inside a fresh sandbox.
-No SQLite parser, file paths from the worker, or host mounts are involved.
+Only the plugin can hydrate this native format, always inside a fresh profile.
+Only the immutable database and WAL slots cross worker boundaries.
 """
 
 from __future__ import annotations
@@ -38,12 +38,13 @@ class Storage:
     key: bytes
     pages: tuple
     cwd: str
+    profile: str | None = None
 
     @classmethod
-    def seal(cls, files, ref):
+    def seal(cls, files, ref, *, cwd=None, profile=None):
         if not files.get(paths()[0]) or not set(files) <= set(paths()):
             return None
-        cwd = target().paths.work
+        cwd = cwd or target().paths.work
         key = AESGCM.generate_key(bit_length=256)
         cipher = AESGCM(key)
         return cls(
@@ -52,14 +53,18 @@ class Storage:
                 cipher.encrypt(
                     bytes([i]) * 12,
                     files.get(path, b""),
-                    encode([ref.session, ref.digest, ref.identity, cwd, i]),
+                    encode([ref.session, ref.digest, ref.identity, cwd, profile, i]),
                 )
                 for i, path in enumerate(paths())
             ),
             cwd,
+            profile,
         )
 
     def mount(self, image, ref):
+        image.files.update(self.unseal(ref))
+
+    def unseal(self, ref):
         # Authenticate against the original ACP directory and the DB/WAL slot.
         # Select both destinations solely from the fresh guest layout.
         cipher = AESGCM(self.key)
@@ -68,20 +73,20 @@ class Storage:
             restored = cipher.decrypt(
                 bytes([i]) * 12,
                 value,
-                encode([ref.session, ref.digest, ref.identity, self.cwd, i]),
+                encode([ref.session, ref.digest, ref.identity, self.cwd, self.profile, i]),
             )
             if restored:
                 files[path] = restored
-        image.files.update(files)
+        return files
 
 
-async def relocate(ctx, ref, state):
-    """Move only a disposable copy. The actual ACP worker gets a clean container."""
+async def relocate(ctx, ref, state, *, cwd=None):
+    """Move only a disposable copy. The actual ACP worker gets a clean profile."""
     from .runtime import Manager, plan
 
     if not re.fullmatch(r"ses_[a-zA-Z0-9_-]+", ref.session):
         raise CannotResume
-    cwd = target().paths.work
+    cwd = cwd or target().paths.work
     path = "session/" + ref.session
     api = Manager(ctx)  # Offline. No inference, workspace or tool grants.
     cfg = plan(ctx)
@@ -136,7 +141,7 @@ async def prepare(image, turn, ctx):
         image.volatile = paths()
 
 
-async def checkpoint(client, ref):
+async def checkpoint(client, ref, *, profile=None):
     # Stop the CLI before collecting its database and WAL together. Missing,
     # oversized and unclean checkpoints are optional misses, never turn failures.
     try:
@@ -148,7 +153,7 @@ async def checkpoint(client, ref):
                 operations.token.encode() in raw for raw in files.values()
             ):
                 return None
-            return Storage.seal(files, ref)
+            return Storage.seal(files, ref, profile=profile)
     except Exception:  # noqa: BLE001 - a missing checkpoint cannot invalidate a completed answer
         return None
 
@@ -211,12 +216,12 @@ async def fork_at(ctx, model, effort, ref, state, attempt):
         async with asyncio.timeout(35), client(ctx, None, turn, fork=True) as (c, sid):
             await c.select(sid, native_id(ctx.profile, model), effort)
             child = replace(ref, session=sid)
-            saved = await checkpoint(c, child)
+            saved = await checkpoint(c, child, profile=state.profile)
             ctx.authorize()
             if saved:
                 attempt.state = saved
                 return child
-    except Exception:  # noqa: BLE001 - fresh offline sandbox discarded without submission
+    except Exception:  # noqa: BLE001 - fresh offline profile discarded without submission
         ctx.authorize()
     return None
 

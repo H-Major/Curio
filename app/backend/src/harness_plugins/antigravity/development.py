@@ -1,6 +1,7 @@
 """Use agy's normal ACP agent, including customizations."""
 
 import base64
+import json
 from pathlib import Path
 
 from harness_plugins.delivery import Delivery
@@ -18,6 +19,45 @@ def prepare(plan):
     if not plan.binding:
         plan.identity_files = [Path.home() / CLI_DIR / name for name in GOOGLE_FILES]
         return
+    personal = getattr(plan, "chat", None)
+    if personal:
+        from contextlib import suppress
+
+        from isolation.antigravity import gemini
+
+        source = Path(
+            plan.env.get("HOME") or plan.env.get("USERPROFILE") or Path.home()
+        )
+        plan.inherit(
+            source / ".gemini",
+            ".gemini",
+            (
+                "GEMINI.md",
+                "AGENTS.md",
+                "config",
+                "skills",
+                "extensions",
+                "antigravity-cli/skills",
+                "antigravity-cli/mcp_config.json",
+            ),
+        )
+        settings = {}
+        with suppress(OSError, ValueError):
+            current = json.loads((source / CLI_DIR / "settings.json").read_bytes())
+            if isinstance(current, dict):
+                settings = current
+        settings["modelProvider"] = (
+            "gemini" if plan.binding.item.purpose == "api_key" else ""
+        )
+        if not personal.search:
+            permissions = settings.setdefault("permissions", {})
+            if isinstance(permissions, dict):
+                deny = permissions.setdefault("deny", [])
+                if isinstance(deny, list) and "search_web(*)" not in deny:
+                    deny.append("search_web(*)")
+        plan.env["HOME"] = plan.env["USERPROFILE"] = str(plan.root)
+        plan.write(CLI_DIR / "settings.json", settings)
+        plan.env["GOOGLE_GEMINI_BASE_URL"] = gemini.ORIGIN
     if plan.binding.item.purpose == "api_key":
         plan.env["GEMINI_API_KEY"] = plan.secret
         plan.auth = "gemini-api-key"

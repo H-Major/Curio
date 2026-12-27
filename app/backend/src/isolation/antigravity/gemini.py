@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from antigravity_cli.runtime import STEPS
 from db import require
 from harness_plugins import activity as clock
+from harness_plugins import experience
 from harness_plugins.catalog import valid
 from harness_plugins.protocol import strip_annotations
 from personal_connections.incremental import discovery
@@ -239,6 +240,7 @@ def gateway(ctx, secret, turn, history=None):
         allow(key_id not in sent)
         clock.reserve(len(key_id[1]) + len(path) + 160)
         sent.add(key_id)
+        experience.gemini(turn, body)
         message = Forward(
             path,
             {"x-goog-api-key": key(secret), "content-type": "application/json"},
@@ -252,4 +254,6 @@ def gateway(ctx, secret, turn, history=None):
 
 
 def configure(plan):
-    plan.env.update(GEMINI_API_KEY="noncredential", GOOGLE_GEMINI_BASE_URL=loopback(BRIDGE))
+    plan.env.update(
+        GEMINI_API_KEY="noncredential", GOOGLE_GEMINI_BASE_URL=loopback(BRIDGE)
+    )

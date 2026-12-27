@@ -70,8 +70,11 @@ def attach(pid):
         raise
 
 
-async def spawn(*, directory=None, command=None, env=None, profile=None, size=None):
-    delegated_account()
+async def spawn(
+    *, directory=None, command=None, env=None, profile=None, size=None, personal=False
+):
+    if not personal:
+        delegated_account()
     require(not profile, "DEVELOPMENT_ACCOUNT", 503)
     child = None
     try:

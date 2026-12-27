@@ -7,6 +7,7 @@ from pathlib import Path
 from db import Fault, require
 from dsh_cli.profiles import OFFICIAL, POLICY, Model, Route
 from dsh_cli.runtime import BRIDGE, CHECKLIST, READ, SEARCH, patch
+from harness_plugins import experience
 from harness_plugins.catalog import effort_fields, valid
 from harness_plugins.protocol import strip_annotations
 from personal_connections.incremental import discovery
@@ -197,6 +198,7 @@ class Runtime:
         if not custom or anthropic:
             headers["anthropic-version"] = "2023-06-01"
         headers["accept"] = "text/event-stream"
+        experience.apply(self.turn, data, expected)
         return Forward(
             expected + ("?beta=true" if req.query else ""),
             headers,
@@ -296,6 +298,14 @@ class Runtime:
                 },
             },
         ]
+        if experience.enabled(self.turn):
+            patches.insert(
+                0,
+                {
+                    "id": "system-prompt",
+                    "config": {"personaSuffix": experience.INSTRUCTIONS},
+                },
+            )
         if self.turn and getattr(self.turn, "steering", None):
             plugin = (
                 Path(__file__).parents[2] / "harness_plugins" / "dsh" / "steering.mjs"

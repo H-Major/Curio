@@ -91,9 +91,17 @@ SPEC = HarnessSpec(
     "console",
     "opencode",
     development=development,
+    demo_system=True,
     local_sources=local_sources,
     local_intranet=True,
     resources=frozenset(
-        {"attachments", "search", "combined", "custom_search", "sandbox", "delegation"}
+        {
+            "attachments",
+            "search",
+            "combined",
+            "custom_search",
+            "execution",
+            "delegation",
+        }
     ),
 )

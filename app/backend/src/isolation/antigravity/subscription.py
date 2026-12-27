@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from harness_plugins import activity as clock
+from harness_plugins import experience
 from harness_plugins.catalog import valid
 from harness_plugins.protocol import strip_annotations
 from personal_connections.incremental import discovery
@@ -61,7 +62,8 @@ class Subscription(google.Routes):
     def target(self):
         name = self.turn.model.id
         if name in self.groups:
-            return self.groups[name].get(self.effort)
+            effort = self.effort
+            return self.groups[name].get(effort) if effort is not None else None
         return name if name in self.models else None
 
     def grouped_models(self, groups, blocked):
@@ -135,6 +137,7 @@ class Subscription(google.Routes):
             allow(self.turn is not None and r.method == "POST")
             return self.generate(r)
         message = super().directory(r)
+        assert isinstance(message, Forward)
         if r.path == LOAD:
             self.loaded = False
             return replace(message, transform=self.load)
@@ -196,6 +199,7 @@ class Subscription(google.Routes):
             }
         )
         gemini.safe_content(body)
+        experience.gemini(turn, body)
         headers = self.headers(r)
         if r.path == SEARCH:
             allow(

@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
-from contextlib import AsyncExitStack
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Protocol
 
 import answer_files
 from acp_proxy.history import signature
@@ -92,26 +94,47 @@ def native_target(provider, model, directory):
     )
 
 
+class Checkpoint(Protocol):
+    identity: str | None
+
+    async def prepare(self, ctx, turn, cwd) -> None: ...
+    async def save(self, client, turn) -> None: ...
+
+
 class Launch:
-    def __init__(self, root, executable, program, binding, secret):
+    def __init__(self, root, executable, program, binding, secret, *, chat=None):
         self.root = Path(root)
         self.command = [executable]
         self.program = program
-        self.delegated = host.backend().delegated_account()
+        self.chat = chat
+        self.host = host.Personal() if chat is not None else host
+        self.delegated = (
+            None if chat is not None else host.backend().delegated_account()
+        )
         self.env = {} if self.delegated else host.environment()
+        if chat is not None:
+            # Do not let another provider login in the service environment
+            # override the selected connection or leak into ordinary tools.
+            for name in tuple(self.env):
+                if name.upper().endswith(("_API_KEY", "_AUTH_TOKEN", "_ACCESS_TOKEN")):
+                    self.env.pop(name)
+            existing = self.env.get("NO_PROXY", self.env.get("no_proxy", ""))
+            self.env["no_proxy"] = self.env["NO_PROXY"] = "localhost,127.0.0.1,::1," + existing
         self.binding = binding
         self.secret = secret
         self.model = binding.native.id if binding else None
         self.auth = None
         self.check_connection = None
         self.fork_before = None
+        self.checkpoint: Checkpoint | None = None
+        self.endpoint: Callable[..., AbstractAsyncContextManager] | None = None
         self.delivery: Delivery | None = None
         self.trace_adapter = None
         self.identity_files = []
         self.internal_fork = None
         self.steer_with_prompt = False
         self.inbox_steering = False
-        self.approval_mode = None
+        self.approval_mode: str | None = None
 
     @property
     def persistent(self):
@@ -148,6 +171,26 @@ class Launch:
                 },
             ]
         )
+
+    def inherit(self, source: Path, folder: str, names: tuple[str, ...]):
+        """Import only plugin-specified preferences into this temporary profile."""
+        from contextlib import suppress
+
+        for name in names:
+            original = source / name
+            dest = self.root / folder / name
+            with suppress(OSError):
+                if not original.exists():
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if original.is_file():
+                    shutil.copyfile(original, dest)
+                elif original.is_dir():
+                    try:
+                        dest.symlink_to(original.resolve(), target_is_directory=True)
+                    except OSError:
+                        # Standard Windows accounts may lack symlink privileges.
+                        shutil.copytree(original, dest, symlinks=True)
 
     def write(self, name, value):
         path = self.root / name

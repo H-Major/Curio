@@ -17,7 +17,7 @@ from harness_plugins.antigravity.spec import SPEC
 from personal_credentials.safe import decode, encode
 
 from ..authorization_code import AuthorizationCode, unique
-from ..egress import Forward, Network, Service, allow
+from ..egress import Forward, Local, Network, Service, allow
 from ..process import Process, image, target
 
 TOKEN = "https://oauth2.googleapis.com"
@@ -161,7 +161,7 @@ class Routes:
         )
         return Forward(r.path, {"authorization": r.headers["authorization"]})
 
-    def directory(self, r):
+    def directory(self, r) -> Forward | Local:
         allow(r.method == "POST" and not r.query and len(r.body) <= 16384)
         data = decode(r.body)
         if r.path == "/v1internal:loadCodeAssist":

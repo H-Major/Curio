@@ -178,8 +178,13 @@ class Driver:
                     check()
                     await self.generate(replace(ctx, authorize=check), secret, child)
 
-                async with operations.attach(ctx, observed, dispatch):
-                    await managed.generate(ctx, secret, observed)
+                if observed.personal:
+                    from development import personal
+
+                    await personal.generate(ctx, secret, observed)
+                else:
+                    async with operations.attach(ctx, observed, dispatch):
+                        await managed.generate(ctx, secret, observed)
                 ctx.authorize()
                 if observed.feedback.error:
                     raise Fault(observed.feedback.error, 503)
