@@ -13,8 +13,7 @@ from speech.service import Speech
 
 
 def test_audio_boundary_and_revocation(admin, monkeypatch):  # noqa: F811
-    admin.policy(user_access_enabled=True)
-    reader = admin.enroll()
+    reader = admin
     assert reader.get("/speech/model")["state"] == "missing"
     headers = {
         "Origin": LOCAL,

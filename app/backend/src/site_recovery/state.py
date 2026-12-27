@@ -102,8 +102,8 @@ def verify_reservations(root: Path):
 def validate(store: SystemStore):
     root, db = store.root, store.db
     schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    check(schema in ("s0002", "s0003", "s0004", "s0005", "s0006"))
-    if schema in ("s0005", "s0006"):
+    check(schema in ("s0002", "s0003", "s0004", "s0005", "s0006", "s0007"))
+    if schema in ("s0005", "s0006", "s0007"):
         check(
             not db.execute(
                 "SELECT 1 FROM demo_models m JOIN users u ON u.id=m.owner_id WHERE u.role!='admin'"
@@ -116,8 +116,15 @@ def validate(store: SystemStore):
             ).fetchone()
         )
     versions = {"0013"} if schema == "s0002" else {"0014"}
-    if schema in ("s0005", "s0006"):
+    if schema in ("s0005", "s0006", "s0007"):
         versions.update({"0015", "0016", owned_library.VERSION})
+    if schema == "s0007":
+        versions.add("0013")  # restored legacy library awaiting first startup
+        check(
+            not db.execute(
+                "SELECT 1 FROM users WHERE role='user' AND is_demo=0"
+            ).fetchone()
+        )
     check(db.execute("SELECT 1 FROM maintenance_jobs LIMIT 1").fetchone() is None)
     for name in (".curio-purge", ".curio-preparation"):
         if os.path.lexists(root / name):
@@ -170,39 +177,27 @@ def frozen(root: Path, *, pending=False):
 
 def quarantine(root: Path):
     """Only operate on a private, unpublished, independently matched clone."""
+    SystemStore(root).upgrade_restored_copy()
     now = time.time()
     with database(root / "system.sqlite3") as db:
         db.execute("PRAGMA secure_delete=ON")
         with db:
             db.execute("BEGIN IMMEDIATE")
             db.execute(
-                """UPDATE system_policy SET user_access_enabled=0,public_access_enabled=0,
+                """UPDATE system_policy SET public_access_enabled=0,
                    access_epoch=access_epoch+1,revision=revision+1 WHERE id=1"""
             )
             db.execute(
                 "UPDATE users SET auth_epoch=auth_epoch+1,task_epoch=task_epoch+1,revision=revision+1"
             )
-            if db.execute("SELECT version_num FROM alembic_version").fetchone()[0] in (
-                "s0005",
-                "s0006",
-            ):
-                db.execute("""UPDATE system_policy SET demo_enabled=0,
-                              demo_epoch=demo_epoch+1,demo_link_nonce=NULL""")
-                db.execute("UPDATE demo_harnesses SET enabled=0,revision=revision+1")
-                db.execute("UPDATE demo_models SET enabled=0,revision=revision+1")
-            if (
-                db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-                == "s0006"
-            ):
-                db.execute(
-                    "UPDATE harness_auto SET stopped=1,notice=0,personal_revision=NULL,failure=NULL"
-                )
+            db.execute("""UPDATE system_policy SET demo_enabled=0,
+                           demo_epoch=demo_epoch+1,demo_link_nonce=NULL""")
+            db.execute("UPDATE demo_harnesses SET enabled=0,revision=revision+1")
+            db.execute("UPDATE demo_models SET enabled=0,revision=revision+1")
+            db.execute(
+                "UPDATE harness_auto SET stopped=1,notice=0,personal_revision=NULL,failure=NULL"
+            )
             db.execute("DELETE FROM web_sessions")
-            for table in ("invitations", "recovery_codes"):
-                db.execute(
-                    f"UPDATE {table} SET revoked_at=? WHERE used_at IS NULL AND revoked_at IS NULL",
-                    (now,),
-                )
             for table in ("harness_policy", "allowed_endpoints"):
                 db.execute(f"UPDATE {table} SET enabled=0, revision=revision+1")
             audit(db, {"curio.request_id": uid()}, now, "site.offline_restore")

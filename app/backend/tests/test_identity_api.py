@@ -1,7 +1,6 @@
 """MU-01/02/03/05/09. Real ASGI, cookies, password verification and system DB."""
 
 import json
-import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,11 +19,9 @@ from account_client import (
 )
 from fastapi.testclient import TestClient
 
-from db import uid
 from identity.core import ACCESS, ANON, DAY, REFRESH
 from identity.policy import public_address
 from identity.security import token
-from route_access import SYSTEM, Audience
 
 ADMIN = "admin@example.org"
 EMAIL = "Reader+One@example.org"
@@ -71,39 +68,6 @@ class Account:
 
     def get(self, path):
         return ok(self.api("GET", path))
-
-    def policy(self, **fields):
-        p = "/admin/policy"
-        version = self.get(p)["revision"]
-        return ok(self.api("PATCH", p, fields, version=version))
-
-    def invite(self):
-        return ok(self.api("POST", "/admin/invitations"), 201)
-
-    def user(self, email=EMAIL):
-        return next(x for x in self.get("/admin/users")["items"] if x["email"] == email)
-
-    def enroll(self, email=EMAIL):
-        password = secrets.token_urlsafe()
-        code = self.invite()["code"]
-        c = browser(self.app)
-        payload = cred(email, password, invite_code=code)
-        accepted = call(c, bootstrap(c), "POST", "/auth/register", payload)
-        assert ok(accepted, 201) == {"state": "active"}
-        assert "set-cookie" not in accepted.headers
-        assert bootstrap(c)["state"] == "anonymous"
-        return Account(
-            self.app, self.clock, c, login(c, email.upper(), password), password
-        )
-
-    def issue(self):
-        u = self.user()
-        return ok(
-            self.api(
-                "POST", f"/admin/users/{u['id']}/recovery-codes", version=u["revision"]
-            ),
-            201,
-        )
 
 
 @pytest.fixture
@@ -161,8 +125,8 @@ def test_setup_expiry_reissue_and_single_claim(tmp_path, caplog):
                     "/admin/users/" + view["user"]["id"] + path,
                     version=1,
                 ),
-                403,
-                "PERMISSION_DENIED",
+                404,
+                "NOT_FOUND",
             )
         before = dict(c.cookies)
     assert all(
@@ -173,7 +137,7 @@ def test_setup_expiry_reissue_and_single_claim(tmp_path, caplog):
         c.cookies.update(before)
         assert bootstrap(c) == view
         assert len(codes) == 3
-        assert len(ok(call(c, view, "GET", "/admin/users"))["items"]) == 1
+        assert len(ok(call(c, view, "GET", "/auth/sessions"))["items"]) == 1
 
 
 def test_pending_provisioning_does_not_release_another_claim(tmp_path):
@@ -212,8 +176,6 @@ def test_pending_provisioning_does_not_release_another_claim(tmp_path):
 
 @pytest.mark.parametrize("remember", [False, True])
 def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
-    admin.policy(user_access_enabled=True)
-    reader = admin.enroll()
     c = browser(admin.app)
     anon = bootstrap(c)
     raw = c.cookies[ANON]
@@ -222,7 +184,7 @@ def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
         anon,
         "POST",
         "/auth/login",
-        {"email": EMAIL, "password": reader.password, "remember": remember},
+        {"email": ADMIN, "password": admin.password, "remember": remember},
     )
     view = ok(response)
     assert set(c.cookies) == {ACCESS, REFRESH}
@@ -259,10 +221,9 @@ def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
     assert stamp(data["idle_expires_at"]) == now + ttl
     assert stamp(data["absolute_expires_at"]) == now + limit
     admin.clock.value += 300
-    denied(call(c, view, "POST", "/auth/logout-all"), 403, "REAUTH_REQUIRED")
     ok(call(c, view, "GET", "/auth/sessions"))
     assert bootstrap(c) == view
-    view = ok(call(c, view, "POST", "/auth/reauth", {"password": reader.password}))
+    view = ok(call(c, view, "POST", "/auth/reauth", {"password": admin.password}))
     assert stamp(view["session"]["reauth_until"]) == now + 600
     admin.clock.value = now + 900
     partial = bootstrap(c)
@@ -369,277 +330,55 @@ def test_logout_session_binding_and_password_change(admin):
     denied(call(admin.client, b, "GET", "/auth/sessions"), 401, "SESSION_INVALID")
 
 
-def test_member_password_change_always_requires_current_password(admin):
-    admin.policy(user_access_enabled=True)
-    reader = admin.enroll()
-    new = token()
-    body = {"password": new, "password_confirm": new}
-    for extra in ({}, {"current_password": None}, {"role": "admin"}):
-        denied(
-            reader.api("POST", "/auth/password", body | extra), 422, "VALIDATION_ERROR"
-        )
-    denied(
-        reader.api("POST", "/auth/password", body | {"current_password": token()}),
-        401,
-        "LOGIN_FAILED",
-    )
-    ok(
-        reader.api(
-            "POST", "/auth/password", body | {"current_password": reader.password}
-        ),
-        204,
-    )
-    assert login(reader.client, EMAIL, new)["user"] == reader.view["user"]
-
-
-def test_gate_user_state_and_role_matrix(admin):
-    policy = "/admin/policy"
-    p = admin.get(policy)
-    assert not p["user_access_enabled"] and not p["ever_multi_user"]
-    denied(admin.api("POST", "/admin/invitations"), 403, "USER_ACCESS_CLOSED")
-    change = {"user_access_enabled": True}
-    denied(admin.api("PATCH", policy, change), 428, "PRECONDITION_REQUIRED")
-    denied(
-        admin.api("PATCH", policy, change, **{"If-Match": "1"}), 422, "VALIDATION_ERROR"
-    )
-    denied(
-        admin.api(
-            "PATCH", policy, {**change, "sandbox_mode": "auto"}, version=p["revision"]
-        ),
-        422,
-        "VALIDATION_ERROR",
-    )
-    off = admin.policy(sandbox_mode="off")
-    denied(
-        admin.api("PATCH", policy, change, version=p["revision"]),
-        409,
-        "REVISION_CONFLICT",
-    )
-    fail = admin.api("PATCH", policy, change, version=off["revision"])
-    denied(fail, 409, "SANDBOX_REQUIRED")
-    assert fail.json()["details"]["revision"] == off["revision"]
-    assert admin.get(policy) == off
-    admin.policy(sandbox_mode="auto")
-    opened = admin.policy(**change)
-    assert opened["ever_multi_user"]
-    denied(
-        admin.api("PATCH", policy, {"sandbox_mode": "off"}, version=opened["revision"]),
-        409,
-        "USER_ACCESS_OPEN",
-    )
-    assert admin.get(policy) == opened
-    reader = admin.enroll()
-    assert reader.view["permissions"] == ["workspace"]
-    assert reader.view["user"]["role"] == "user"
-    for (method, path), permission in SYSTEM.items():
-        if permission.audience in (Audience.ADMIN, Audience.HOST):
-            target = re.sub(r"\{[^{}]+\}", uid(), path.removeprefix(API))
-            denied(reader.api(method, target), 403, "PERMISSION_DENIED")
-    denied(
-        reader.api("DELETE", "/auth/sessions/" + admin.view["session"]["id"]),
-        404,
-        "NOT_FOUND",
-    )
-    invites = [admin.invite(), admin.invite()]
-    recovery = admin.issue()
-    closed = admin.policy(user_access_enabled=False)
-    assert closed["ever_multi_user"]
-    assert not closed["user_access_enabled"]
-    assert admin.user()["recovery"] is None
-    assert bootstrap(admin.client)["state"] == "authenticated"
-    anonym = browser(admin.app)
-    anon = bootstrap(anonym)
-    payload = cred(EMAIL, reader.password, invite_code=invites[0]["code"])
-    denied(
-        call(anonym, anon, "POST", "/auth/register", payload), 403, "USER_ACCESS_CLOSED"
-    )
-    attempt = {"email": EMAIL, "password": reader.password, "remember": True}
-    denied(call(anonym, anon, "POST", "/auth/login", attempt), 401, "LOGIN_FAILED")
-    assert {r["state"] for r in admin.get("/admin/invitations")["items"]} == {
-        "used",
-        "revoked",
-    }
-    admin.policy(**change)
-    denied(reader.api("GET", "/auth/sessions"), 401, "SESSION_INVALID")
-    denied(reader.api("POST", "/auth/refresh"), 401, "SESSION_INVALID")
-    denied(
-        call(
-            anonym,
-            anon,
-            "POST",
-            "/auth/register",
-            dict(payload, email="new@example.org"),
-        ),
-        422,
-        "REGISTRATION_FAILED",
-    )
-    denied(
-        call(
-            anonym,
-            anon,
-            "POST",
-            "/auth/recover",
-            cred(EMAIL, token(), recovery_code=recovery["code"]),
-        ),
-        422,
-        "RECOVERY_FAILED",
-    )
-    assert login(anonym, EMAIL, reader.password)["user"] == reader.view["user"]
-
-
-def test_disable_freeze_undo_and_cannot_skip_deadline(admin):
-    admin.policy(user_access_enabled=True)
-    reader = admin.enroll()
-    record = admin.user()
-    base = "/admin/users/" + record["id"]
-    disabled = ok(admin.api("POST", base + "/disable", version=record["revision"]))
-    assert disabled["state"] == "disabled"
-    denied(reader.api("GET", "/auth/sessions"), 401, "SESSION_INVALID")
-    denied(
-        admin.api("POST", base + "/enable", version=record["revision"]),
-        409,
-        "REVISION_CONFLICT",
-    )
-    enabled = ok(admin.api("POST", base + "/enable", version=disabled["revision"]))
-    assert enabled["state"] == "active"
-    assert bootstrap(reader.client)["state"] == "anonymous"
-    login(reader.client, EMAIL, reader.password)
-    pending = ok(admin.api("DELETE", base, version=enabled["revision"]), 202)
-    assert pending["state"] == "pending_delete"
-    assert stamp(pending["delete_after"]) == admin.clock.value + 7 * DAY
-    assert bootstrap(reader.client)["state"] == "anonymous"
-    denied(
-        admin.api("POST", base + "/enable", version=pending["revision"]),
-        409,
-        "STATE_CONFLICT",
-    )
-    restored = ok(admin.api("POST", base + "/undo-delete", version=pending["revision"]))
-    assert restored["state"] == "disabled" and restored["delete_after"] is None
-    again = ok(admin.api("DELETE", base, version=restored["revision"]), 202)
-    admin.clock.value += 7 * DAY
-    admin.view = ok(admin.api("POST", "/auth/refresh"))
-    denied(
-        admin.api("POST", base + "/undo-delete", version=again["revision"]),
-        409,
-        "STATE_CONFLICT",
-    )
-
-
-def test_recovery_codes_only_authorize_one_active_account(admin, caplog):
-    admin.policy(user_access_enabled=True)
-    reader = admin.enroll()
-    old = admin.issue()
-    new = admin.issue()
-    target = "/admin/users/" + admin.user()["id"] + "/recovery-codes/"
-    denied(
-        admin.api("DELETE", target + old["id"], version=old["revision"]),
-        409,
-        "REVISION_CONFLICT",
-    )
-    c = browser(admin.app)
-    replacement = secrets.token_urlsafe()
-
-    def redeem(code, email=EMAIL):
-        return call(
-            c,
-            bootstrap(c),
-            "POST",
-            "/auth/recover",
-            cred(email, replacement, recovery_code=code["code"]),
-        )
-
-    for address in (ADMIN, "missing@example.org"):
-        denied(redeem(new, address), 422, "RECOVERY_FAILED")
-    denied(redeem(old), 422, "RECOVERY_FAILED")
-    ok(admin.api("DELETE", target + new["id"], version=new["revision"]), 204)
-    denied(redeem(new), 422, "RECOVERY_FAILED")
-    expired = admin.issue()
-    admin.clock.value += 900
-    denied(redeem(expired), 422, "RECOVERY_FAILED")
-    admin.view = ok(admin.api("POST", "/auth/refresh"))
-    code = admin.issue()
-    admin.clock.value += 899
-    ok(redeem(code), 204)
-    denied(redeem(code), 422, "RECOVERY_FAILED")
-    denied(reader.api("GET", "/auth/sessions"), 401, "SESSION_INVALID")
-    denied(
-        call(
-            c,
-            bootstrap(c),
-            "POST",
-            "/auth/login",
-            {"email": EMAIL, "password": reader.password, "remember": False},
-        ),
-        401,
-        "LOGIN_FAILED",
-    )
-    assert login(c, EMAIL, replacement)["user"] == reader.view["user"]
-    admin.view = ok(admin.api("POST", "/auth/refresh"))
-    audit = admin.get("/admin/audit?limit=100")
-    events = {x["event"] for x in audit["items"]}
-    assert {
-        "recovery.issued",
-        "recovery.replaced",
-        "recovery.revoked",
-        "recovery.used",
-    } <= events
-    for value in (
-        EMAIL,
-        ADMIN,
-        reader.password,
-        replacement,
-        old["code"],
-        new["code"],
-        expired["code"],
-        code["code"],
-        admin.view["csrf_token"],
-        *c.cookies.values(),
+def test_ordinary_access_and_sandbox_routes_are_retired(admin):
+    policy = admin.get("/admin/policy")
+    assert set(policy) == {"revision", "harnesses", "demo_enabled"}
+    assert not admin.view["user_access_enabled"]
+    assert "users.manage" not in admin.view["permissions"]
+    for method, path in (
+        ("POST", "/auth/register"),
+        ("POST", "/auth/recover"),
+        ("GET", "/admin/users"),
+        ("POST", "/admin/invitations"),
+        ("GET", "/admin/invitations"),
+        ("GET", "/security/sandbox"),
+        ("POST", "/security/sandbox/install"),
     ):
-        assert value not in (json.dumps(audit) + caplog.text)
-    assert admin.user()["recovery"] is None
+        denied(admin.api(method, path), 404, "NOT_FOUND")
+    for payload in ({"user_access_enabled": True}, {"sandbox_mode": "auto"}):
+        denied(
+            admin.api("PATCH", "/admin/policy", payload, version=policy["revision"]),
+            404,
+            "NOT_FOUND",
+        )
+    assert admin.get("/admin/policy") == policy
+    assert (
+        admin.app.state.identity.db.execute("SELECT count(*) FROM users").fetchone()[0]
+        == 1
+    )
 
 
-def test_invitation_expiry_redaction_and_scoped_cursors(admin):
-    admin.policy(user_access_enabled=True)
-    first = admin.invite()
-    second = admin.invite()
-    assert stamp(first["expires_at"]) == admin.clock.value + DAY
-    path = "/admin/invitations"
-    ok(admin.api("DELETE", path + "/" + second["id"]), 204)
-    denied(admin.api("DELETE", path + "/" + second["id"]), 409, "STATE_CONFLICT")
+def test_audit_scoped_cursor_and_payload_redaction(admin):
+    path = "/admin/audit"
     page = admin.get(path + "?limit=1")
+    assert page["next_cursor"]
     rest = admin.get(path + "?cursor=" + page["next_cursor"])
-    assert rest["next_cursor"] is None
-    assert {item["id"] for item in page["items"] + rest["items"]} == {
-        first["id"],
-        second["id"],
-    }
-    for value in (first, second):
-        assert value["code"] not in json.dumps([page, rest, admin.get("/admin/audit")])
-        assert re.fullmatch(r"[A-Za-z0-9_-]{43}", value["code"])
-    denied(
-        admin.api("GET", "/admin/users?cursor=" + page["next_cursor"]),
-        422,
-        "VALIDATION_ERROR",
-    )
-    for query in ("?limit=101", "?cursor=invalid", "?limit=30&limit=30", "?role=admin"):
+    assert rest["items"] and rest["items"][0]["id"] != page["items"][0]["id"]
+    cursor = admin.app.state.identity.sign.dumps(["invitations", 1, "old"])
+    for query in (
+        "?limit=101",
+        "?cursor=invalid",
+        "?limit=30&limit=30",
+        "?role=admin",
+        "?cursor=" + cursor,
+    ):
         denied(admin.api("GET", path + query), 422, "VALIDATION_ERROR")
-    c = browser(admin.app)
-    password = token()
-    data = cred(EMAIL, password, invite_code=first["code"])
-    denied(
-        call(c, bootstrap(c), "POST", "/auth/register", dict(data, role="admin")),
-        422,
-        "VALIDATION_ERROR",
-    )
-    admin.clock.value += DAY
-    denied(
-        call(c, bootstrap(c), "POST", "/auth/register", data),
-        422,
-        "REGISTRATION_FAILED",
-    )
-    admin.view = ok(admin.api("POST", "/auth/refresh"))
-    assert {x["state"] for x in admin.get(path)["items"]} == {"revoked", "expired"}
+    for secret in (
+        admin.password,
+        admin.view["csrf_token"],
+        *admin.client.cookies.values(),
+    ):
+        assert secret not in json.dumps(admin.get(path))
 
 
 def test_network_exact_site_membership_and_local_admin(admin):
@@ -686,16 +425,7 @@ def test_network_exact_site_membership_and_local_admin(admin):
     account = login(remote, ADMIN, admin.password)
     admin.clock.value += 301
     revision = admin.get("/admin/policy")["revision"]
-    ok(
-        call(
-            remote,
-            account,
-            "PATCH",
-            "/admin/policy",
-            {"sandbox_mode": "off"},
-            version=revision,
-        )
-    )
+    assert ok(call(remote, account, "GET", "/admin/policy"))["revision"] == revision
     denied(
         call(
             remote,
@@ -712,7 +442,7 @@ def test_network_exact_site_membership_and_local_admin(admin):
     assert account["entry"] == "public"
     assert "setup_required" not in account
     headers = {"x-session-id": account["session"]["id"]}
-    response = remote.get(API + "/admin/users", headers=headers)
+    response = remote.get(API + "/admin/audit", headers=headers)
     assert (
         response.status_code == 200 and "strict-transport-security" in response.headers
     )
@@ -724,7 +454,7 @@ def test_network_exact_site_membership_and_local_admin(admin):
     second.cookies.clear()
     other = login(second, ADMIN, admin.password)
     ok(admin.api("PUT", domains, {"previous": names, "domains": names[1:]}))
-    denied(call(remote, account, "GET", "/admin/users"), 403, "PERMISSION_DENIED")
+    denied(call(remote, account, "GET", "/admin/audit"), 403, "PERMISSION_DENIED")
     ok(admin.api("PUT", domains, {"previous": names[1:], "domains": names}))
     assert bootstrap(remote)["state"] == "anonymous"
     assert bootstrap(second) == other
@@ -794,7 +524,7 @@ def test_identity_limiter_strict_fields_and_header_integrity(admin):
         401,
         "SESSION_INVALID",
     )
-    assert admin.client.get(API + "/admin/users").status_code == 401
+    assert admin.client.get(API + "/admin/audit").status_code == 401
     for _ in range(5):
         denied(call(c, view, "POST", path, fields), 401, "LOGIN_FAILED")
     blocked = call(c, view, "POST", path, fields)
@@ -806,7 +536,7 @@ def test_identity_limiter_strict_fields_and_header_integrity(admin):
     assert fields["email"] not in json.dumps(admin.get("/admin/audit"))
     for _ in range(120):
         admin.app.state.identity.limits.request(admin.view["user"]["id"], "write")
-    denied(admin.api("POST", "/admin/invitations"), 429, "RATE_LIMITED")
+    denied(admin.api("POST", "/auth/reauth"), 429, "RATE_LIMITED")
     ok(admin.api("POST", "/auth/logout"), 204)
 
 

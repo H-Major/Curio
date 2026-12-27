@@ -251,12 +251,6 @@ def failure(scope: Scope, exc: Fault) -> JSONResponse:
     payload = error(exc.code) or {}
     if state.ready:
         state.identity.failure(scope, exc.code)
-        if exc.code in {"SANDBOX_REQUIRED", "USER_ACCESS_OPEN", "DEMO_ACCESS_OPEN"}:
-            payload["details"] = {
-                "revision": state.identity.db.execute(
-                    "SELECT revision FROM system_policy"
-                ).fetchone()[0]
-            }
     headers = (
         {"Retry-After": str(getattr(exc, "retry_after", 1))}
         if exc.status == 429
@@ -272,11 +266,7 @@ async def identity_body(scope: Scope, receive: Receive) -> Receive:
     """Enforce the limit on the wire, including requests without Content-Length."""
     template = scope["curio.route"][0]
     params = HTTPConnection(scope).query_params
-    paged = template in {
-        "/api/v1/admin/users",
-        "/api/v1/admin/audit",
-        "/api/v1/admin/invitations",
-    }
+    paged = template == "/api/v1/admin/audit"
     require(
         not params
         or (

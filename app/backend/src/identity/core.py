@@ -40,12 +40,7 @@ _CONTROL = {
     ("PATCH", "/api/v1/admin/demo/harnesses/{h}/models"),
     ("DELETE", "/api/v1/auth/sessions/{id}"),
     ("POST", "/api/v1/auth/logout-all"),
-    ("POST", "/api/v1/admin/users/{id}/disable"),
-    ("DELETE", "/api/v1/admin/users/{id}"),
-    ("DELETE", "/api/v1/admin/invitations/{id}"),
-    ("DELETE", "/api/v1/admin/users/{id}/recovery-codes/{code_id}"),
     ("DELETE", "/api/v1/admin/endpoints/{id}"),
-    ("PATCH", "/api/v1/admin/policy"),
     ("PATCH", "/api/v1/admin/network"),
     ("PATCH", "/api/v1/admin/harnesses/{harness_id}"),
     ("PUT", "/api/v1/settings/public-domains"),
@@ -60,9 +55,7 @@ def domain_digest(domains) -> bytes:
 _SESSION = """
 SELECT s.*,CASE WHEN u.is_demo THEN '' ELSE u.email END AS email,u.email_key,
        CASE WHEN u.is_demo THEN 'demo' ELSE u.role END AS role,u.task_epoch,u.state,u.auth_epoch AS current_auth,
-       CASE WHEN u.is_demo THEN (p.demo_enabled AND p.sandbox_mode='auto')
-            ELSE p.user_access_enabled END AS user_access_enabled,
-       CASE WHEN u.is_demo THEN p.demo_epoch ELSE p.access_epoch END AS current_access
+       p.demo_enabled,p.demo_epoch
 FROM web_sessions s JOIN users u ON u.id=s.user_id CROSS JOIN system_policy p
 WHERE p.id=1 AND """
 
@@ -127,9 +120,6 @@ class Identity:
         self.failures: dict[tuple[str, str | None, str], float] = {}
         self.consumed: dict[str, float] = {}
         self.on_revoke: Callable[[Revocation], None] = lambda event: None
-        self.retire_direct: Callable[[], Awaitable[None]] | None = None
-        self.maintenance_changed: Callable[[], None] = lambda: None
-        self.direct_blocked = False
         self.change_gate = asyncio.Lock()
         self.can_enable: Callable[[str], bool] = lambda _: False
         # Verify real program bytes outside the transaction. The returned
@@ -243,8 +233,9 @@ class Identity:
             and (
                 row["role"] == "admin"
                 or (
-                    row["user_access_enabled"]
-                    and row["access_epoch"] == row["current_access"]
+                    row["role"] == "demo"
+                    and row["demo_enabled"]
+                    and row["access_epoch"] == row["demo_epoch"]
                 )
             )
             and now < min(row["absolute_expires_at"], row["idle_expires_at"])
@@ -263,9 +254,8 @@ class Identity:
         )
 
     def _check_recent(self, row: sqlite3.Row):
-        """Only ordinary accounts need a recent password on a valid session."""
-        if row["role"] != "admin":
-            require(self.clock() < row["reauth_at"] + REAUTH, "REAUTH_REQUIRED", 403)
+        """Only the administrator can perform account management operations."""
+        require(row["role"] == "admin", "PERMISSION_DENIED", 403)
 
     def check_live(self, who: Principal, *, recent: bool = False):
         """Distinguish expiry mid-operation from a revoked or replaced device."""
@@ -345,7 +335,7 @@ class Identity:
         site: Site = scope["curio.site"]
         result: dict = {
             "entry": site.entry,
-            "user_access_enabled": bool(policy(self.db)["user_access_enabled"]),
+            "user_access_enabled": False,
         }
         if site.entry == "local":
             result["setup_required"] = self.unclaimed
@@ -542,8 +532,6 @@ class Identity:
             "/api/v1/auth/demo/prepare": "demo.prepare",
             "/api/v1/auth/login": "login",
             "/api/v1/auth/setup": "setup",
-            "/api/v1/auth/register": "register",
-            "/api/v1/auth/recover": "recover",
             "/api/v1/auth/reauth": "reauth",
             "/api/v1/auth/refresh": "refresh",
             "/api/v1/auth/password": "password",

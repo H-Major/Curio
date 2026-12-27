@@ -134,7 +134,7 @@ async def test_files_git_and_binding(tmp_path):
         await asyncio.to_thread(
             subprocess.run, ["git", *args], cwd=root, check=True, capture_output=True
         )
-    async with accounts(tmp_path, members=1) as (admin, user):
+    async with accounts(tmp_path, demo=True) as (admin, user):
         browse = "/development/directories/list"
         await user.request("POST", browse, {"path": str(root)}, status=403)
         await create(user, root, status=403)

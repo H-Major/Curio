@@ -115,9 +115,7 @@ class Followups:
                 )
             ):
                 continue
-            if (not event.ordinary or p.grant.role == "user") and p.target.matches(
-                event
-            ):
+            if p.target.matches(event):
                 b = self.locations[item]
                 self.forget(item)
                 affected.add(b)

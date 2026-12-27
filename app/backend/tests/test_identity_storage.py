@@ -33,22 +33,18 @@ def test_initial_policy_and_lock_across_restart(store):
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert (
-        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0006"
+        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0007"
     )
     assert "projects" not in {
         row[0] for row in db.execute("SELECT name FROM sqlite_schema")
     }
     assert dict(db.execute("SELECT * FROM system_policy").fetchone()) == {
         "id": 1,
-        "user_access_enabled": 0,
         "demo_enabled": 0,
         "demo_epoch": 1,
         "demo_link_nonce": None,
         "public_access_enabled": 0,
         "domains_digest": None,
-        "ever_multi_user": 0,
-        "sandbox_mode": "auto",
-        "download_source": "domestic_first",
         "access_epoch": 1,
         "revision": 1,
     }
@@ -99,28 +95,30 @@ sys.exit(1)
     assert store.db.execute("SELECT id FROM users").fetchone()[0] == "admin"
 
 
+def add_demo(db):
+    db.execute("""INSERT INTO users(id,email,email_key,password_hash,role,state,
+        created_at,password_changed_at,is_demo)
+        VALUES('guest','guest@example.test','guest@example.test','test','user','active',1,1,1)""")
+
+
 def test_global_interlocks_and_unique_admin(store):
     with store.transaction() as db:
         add_user(db)
-        add_user(db, "regular", role="user")
-        db.execute("UPDATE system_policy SET sandbox_mode='off'")
+        with pytest.raises(sqlite3.IntegrityError):
+            add_user(db, "regular", role="user")
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(
-                "UPDATE system_policy SET user_access_enabled=1,ever_multi_user=1"
+                "UPDATE system_policy SET demo_enabled=1,demo_link_nonce=zeroblob(32)"
             )
-        db.execute("UPDATE system_policy SET sandbox_mode='auto'")
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("UPDATE system_policy SET user_access_enabled=1")
-        db.execute("UPDATE system_policy SET ever_multi_user=1,user_access_enabled=1")
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("UPDATE system_policy SET sandbox_mode='off'")
-        db.execute("UPDATE system_policy SET user_access_enabled=0,sandbox_mode='off'")
+        add_demo(db)
         with pytest.raises(sqlite3.IntegrityError):
             add_user(db, "second")
         with pytest.raises(sqlite3.IntegrityError):
             add_user(db, "Regular", role="user")
         for statement in (
-            "UPDATE system_policy SET ever_multi_user=0",
+            "UPDATE system_policy SET demo_enabled=1",
+            "UPDATE users SET is_demo=0 WHERE id='guest'",
+            "DELETE FROM users WHERE id='guest'",
             "DELETE FROM system_policy",
             "INSERT OR REPLACE INTO system_policy(id) VALUES(1)",
             "UPDATE users SET state='disabled' WHERE role='admin'",
@@ -139,11 +137,11 @@ def test_global_interlocks_and_unique_admin(store):
             with pytest.raises(sqlite3.IntegrityError):
                 db.execute(statement)
         db.execute(
-            "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('regular','provision','new')"
+            "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('guest','provision','new')"
         )
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(
-                "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('regular','provision','new')"
+                "INSERT INTO maintenance_jobs(user_id,kind,stage) VALUES('guest','provision','new')"
             )
 
 
@@ -166,47 +164,11 @@ def test_rollback_never_commits_changed_policy_or_users(store):
         add_user(db)
 
 
-def test_consumed_invitation_and_audit_survive_account_deletion(store):
-    with store.transaction() as db:
-        add_user(db)
-        add_user(db, "guest", role="user")
-        db.execute(
-            "INSERT INTO invitations VALUES('invite',zeroblob(32),'admin',0,20,1,10,'guest',NULL)"
-        )
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute("UPDATE invitations SET revoked_at=10")
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute(
-                "INSERT INTO invitations VALUES('bad',randomblob(32),'guest',0,20,1,NULL,NULL,NULL)"
-            )
-        db.execute(
-            "INSERT INTO audit_events VALUES('event',1,'delete','ok','admin','guest','request')"
-        )
-        db.execute(
-            "INSERT INTO recovery_codes VALUES('code',zeroblob(32),'guest','admin',0,10,1,1,NULL,NULL)"
-        )
-        with pytest.raises(sqlite3.IntegrityError):
-            db.execute(
-                "INSERT INTO recovery_codes VALUES('code2',randomblob(32),'guest','admin',0,10,1,1,NULL,NULL)"
-            )
-        db.execute("UPDATE users SET state='purging',delete_after=2 WHERE id='guest'")
-        db.execute("DELETE FROM users WHERE id='guest'")
-        db.execute("INSERT INTO deleted_users VALUES('guest',10)")
-        with pytest.raises(sqlite3.IntegrityError):
-            add_user(db, "guest", role="user")
-        add_user(db, "Guest", role="user")
-        assert tuple(
-            db.execute("SELECT used_at,used_by FROM invitations").fetchone()
-        ) == (10, None)
-        assert db.execute("SELECT target_id FROM audit_events").fetchone()[0] == "guest"
-        assert not db.execute("SELECT 1 FROM recovery_codes").fetchone()
-
-
 def test_expiration_and_audit_rotation(store):
     instant = 100 * 86400
     with store.transaction() as db:
         add_user(db)
-        add_user(db, "guest", role="user")
+        add_demo(db)
         db.execute(
             """INSERT INTO web_sessions VALUES(
             's','guest',randomblob(32),randomblob(32),2,1,1,1,'local','https://localhost',
@@ -215,10 +177,6 @@ def test_expiration_and_audit_rotation(store):
         )
         db.execute(
             "INSERT INTO spent_refresh VALUES(zeroblob(32),'s',1,1,?)", (instant,)
-        )
-        db.execute(
-            "INSERT INTO recovery_codes VALUES('code',zeroblob(32),'guest','admin',0,?,1,1,NULL,NULL)",
-            (instant,),
         )
         db.execute(
             "INSERT INTO audit_events VALUES('event',?,'login','ok',NULL,NULL,'request')",
@@ -236,7 +194,6 @@ def test_expiration_and_audit_rotation(store):
             "web_sessions",
             "spent_refresh",
             "audit_events",
-            "recovery_codes",
         ):
             assert (
                 store.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
@@ -437,8 +394,6 @@ def install_prior_site(root, *, claimed=True, version="s0001"):
     with closing(sqlite3.connect(path)) as db:
         if claimed:
             add_user(db)
-            add_user(db, "one", role="user")
-            db.execute("UPDATE users SET state='disabled' WHERE id='one'")
             db.execute("UPDATE system_policy SET ever_multi_user=1,revision=3")
         db.commit()
         seal = storage._check_schema(db, key.read_bytes())
@@ -457,7 +412,12 @@ def install_prior_site(root, *, claimed=True, version="s0001"):
         for claimed in (True, False)
         for version in ("s0001", "s0002")
     ]
-    + [("sealed", True, "s0003"), ("normal", True, "s0004"), ("normal", True, "s0005")],
+    + [
+        ("sealed", True, "s0003"),
+        ("normal", True, "s0004"),
+        ("normal", True, "s0005"),
+        ("sealed", True, "s0006"),
+    ],
 )
 def test_upgrade_site_programs_keeps_identity_across_interruptions(
     tmp_path, claimed, boundary, monkeypatch, version
@@ -484,21 +444,16 @@ def test_upgrade_site_programs_keeps_identity_across_interruptions(
         db = store.db
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0006"
+            == "s0007"
         )
         assert not db.execute(
             "SELECT 1 FROM harness_policy WHERE program_state IS NOT NULL"
         ).fetchone()
-        assert (
-            db.execute("SELECT download_source FROM system_policy").fetchone()[0]
-            == "official"
+        assert "download_source" not in dict(
+            db.execute("SELECT * FROM system_policy").fetchone()
         )
         if claimed:
-            assert (
-                db.execute("SELECT state FROM users WHERE id='one'").fetchone()[0]
-                == "disabled"
-            )
-            assert db.execute("SELECT revision FROM system_policy").fetchone()[0] == 3
+            assert db.execute("SELECT revision FROM system_policy").fetchone()[0] == 4
         else:
             assert not db.execute("SELECT 1 FROM users").fetchone()
             with store.transaction() as connection:

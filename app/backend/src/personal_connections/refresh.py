@@ -90,7 +90,7 @@ class RefreshQueue:
                         actor = CatalogOwner.current(self.service, owner, library)
                         if not any(self.connections(owner, h)):
                             continue
-                        loaded=True
+                        loaded = True
                         await self.load(owner, library)
                         actor.check(self.service)
                         self.offer(owner, h, native=True)
@@ -361,14 +361,6 @@ class RefreshQueue:
             return
         owners = (event.user_id,) if event.user_id else tuple(self.libraries)
         for owner in owners:
-            if (
-                event.ordinary
-                and not self.auth.db.execute(
-                    "SELECT 1 FROM users WHERE id=? AND role='user' AND is_demo=0",
-                    (owner,),
-                ).fetchone()
-            ):
-                continue
             if event.endpoint_id:
                 vault = Vault(self.auth.store.root, owner)
                 for h in HARNESSES:

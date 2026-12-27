@@ -260,7 +260,6 @@ class TaskAuthority:
             if (
                 event.user_id == workspace.owner
                 and not event.harness_id
-                and not event.ordinary
                 and not event.endpoint_id
                 and not event.connection_id
                 and getattr(jobs, "development", None)
@@ -275,12 +274,8 @@ class TaskAuthority:
                 for branch, sid in list(pool.live.items()):
                     scope = pool.scopes.get(branch)
                     if scope:
-                        grant, target = scope
-                        if (
-                            event.ordinary
-                            and grant.role != "user"
-                            or not target.matches(event)
-                        ):
+                        _, target = scope
+                        if not target.matches(event):
                             continue
                     self.drop_session(jobs, pool, branch, sid)
 
@@ -598,18 +593,14 @@ class Ticket:
 
     def matches(self, event):
         return (
-            (
-                not event.user_id
-                or self.grant.user_id == event.user_id
-                or (
-                    self.grant.role == "demo"
-                    and event.connection_id
-                    and self.jobs.demo.uses(event.user_id)
-                )
+            not event.user_id
+            or self.grant.user_id == event.user_id
+            or (
+                self.grant.role == "demo"
+                and event.connection_id
+                and self.jobs.demo.uses(event.user_id)
             )
-            and (not event.ordinary or self.grant.role == "user")
-            and any(t.matches(event) for t in self.targets)
-        )
+        ) and any(t.matches(event) for t in self.targets)
 
     def close(self):
         if self.closed:
@@ -651,8 +642,7 @@ class Ticket:
         who = self.grant
         row = self.authority.auth.db.execute(
             """SELECT state, CASE WHEN is_demo THEN 'demo' ELSE role END AS role, task_epoch,
-                      CASE WHEN is_demo THEN demo_enabled AND sandbox_mode='auto' ELSE user_access_enabled END AS user_access_enabled,
-                      CASE WHEN is_demo THEN demo_epoch ELSE access_epoch END AS access_epoch
+                      demo_enabled, demo_epoch
                FROM users CROSS JOIN system_policy WHERE users.id=? AND system_policy.id=1""",
             (who.user_id,),
         ).fetchone()
@@ -663,8 +653,9 @@ class Ticket:
             and row["task_epoch"] == who.task_epoch
             and (
                 who.role == "admin"
-                or row["user_access_enabled"]
-                and row["access_epoch"] == who.access_epoch
+                or who.role == "demo"
+                and row["demo_enabled"]
+                and row["demo_epoch"] == who.access_epoch
             ),
             "PERMISSION_DENIED",
             403,

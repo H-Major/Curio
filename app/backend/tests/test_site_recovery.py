@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 from account_client import API, application, bootstrap, browser, call, initialize, login
-from test_account_workspaces import portal, remove_member
 from test_identity_api import ADMIN, EMAIL, Account, Clock, ok
 from test_identity_storage import install_prior_site
 from test_offline_drill import Operator, confidential
@@ -280,10 +279,9 @@ def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
             initialize(client, op.codes.pop(), op.password),
             op.password,
         )
-        admin.policy(user_access_enabled=True)
-        victim = admin.enroll()
-        removed = victim.view["user"]["id"]
-        victim.client.close()
+        removed = uid()
+        with app.state.identity.store.transaction() as db:
+            db.execute("INSERT INTO deleted_users VALUES(?,?)", (removed, clock.value))
     assert op.backup() == 1
     assert witness(op.state, op.ledger) == 1
     with pytest.raises(StorageError):
@@ -297,28 +295,6 @@ def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
         admin = Account(
             app, clock, client, login(client, ADMIN, op.password), op.password
         )
-        remove_member(client, admin.view, victim.view)
-        clock.value += 7 * DAY
-        portal(client, app.state.workspaces.scan)
-        assert not (op.state / "users" / removed).exists()
-        admin.view = ok(admin.api("POST", "/auth/refresh"))
-        admin.view = ok(admin.api("POST", "/auth/reauth", {"password": op.password}))
-        new = admin.enroll()
-        new_id = new.view["user"]["id"]
-        assert removed != new_id
-        op.record(admin.issue()["code"], admin.invite()["code"])
-        frozen_user = admin.enroll("pending@example.org")
-        pending = frozen_user.view["user"]["id"]
-        remove_member(client, admin.view, frozen_user.view)
-        stopped_user = admin.enroll("disabled@example.org")
-        off = admin.user("disabled@example.org")
-        ok(
-            admin.api(
-                "POST", f"/admin/users/{off['id']}/disable", version=off["revision"]
-            )
-        )
-        for device in (stopped_user, frozen_user, new):
-            device.client.close()
         set_network(admin, monkeypatch)
 
         # A restored site keeps the shared library, never its entry or delegations.
@@ -371,11 +347,10 @@ def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
         resume(op.state, op.ledger, 3)
     with closing(SystemStore(op.recovered).open()) as store:
         db = store.db
-        assert tuple(
-            db.execute(
-                "SELECT public_access_enabled,user_access_enabled,ever_multi_user FROM system_policy"
-            ).fetchone()
-        ) == (0, 0, 1)
+        assert (
+            db.execute("SELECT public_access_enabled FROM system_policy").fetchone()[0]
+            == 0
+        )
         assert tuple(
             db.execute(
                 "SELECT demo_enabled,demo_link_nonce FROM system_policy"
@@ -392,19 +367,14 @@ def test_latest_revocations_required_before_republishing(tmp_path, monkeypatch):
         assert db.execute("SELECT user_id FROM deleted_users").fetchone()[0] == removed
         assert not (op.recovered / "users" / removed).exists()
         states = {r[0]: r[1] for r in db.execute("SELECT id,state FROM users")}
-        assert states[new_id] == "active" and states[off["id"]] == "disabled"
-        assert states[pending] == "pending_delete" and removed not in states
+        assert states == {shared: "active", admin.view["user"]["id"]: "active"}
         for row in db.execute("SELECT id,auth_epoch,task_epoch FROM users"):
             assert tuple(row[1:]) == tuple(x + 1 for x in epochs[row[0]])
         for table in ("web_sessions", "spent_refresh"):
             assert not db.execute(f"SELECT 1 FROM {table}").fetchone()
-        for table in ("invitations", "recovery_codes"):
-            assert db.execute(
-                f"SELECT 1 FROM {table} WHERE revoked_at IS NOT NULL"
-            ).fetchone()
-            assert not db.execute(
-                f"SELECT 1 FROM {table} WHERE used_at IS NULL AND revoked_at IS NULL"
-            ).fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name IN ('invitations','recovery_codes')"
+        ).fetchone()
         for table in ("allowed_endpoints", "harness_policy"):
             assert db.execute(f"SELECT 1 FROM {table}").fetchone()
             assert not db.execute(f"SELECT 1 FROM {table} WHERE enabled").fetchone()
@@ -977,8 +947,37 @@ def test_active_credential_requires_its_reservation(tmp_path, monkeypatch):
     assert not (op.state / SOURCE_HOLD).exists()
 
 
+def test_restore_removes_ordinary_data_only_from_pending_copy(tmp_path, monkeypatch):
+    from test_personal_upgrade import old_site
+
+    op = Drill(tmp_path, monkeypatch)
+    owner, demo, ordinary = old_site(op.state, ("active", "pending_delete", "disabled"))
+    assert op.backup() == 1
+    before = op.bundle.read_bytes()
+    op.recover(verify=True)
+    assert not op.target.exists()
+    op.recover()
+    assert op.bundle.read_bytes() == before
+    with SystemStore(op.recovered).snapshot() as store:
+        assert (
+            store.db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+            == "s0007"
+        )
+        assert {r[0] for r in store.db.execute("SELECT id FROM users")} == {owner, demo}
+        assert {
+            r[0] for r in store.db.execute("SELECT user_id FROM deleted_users")
+        } == set(ordinary)
+        assert not store.db.execute("SELECT 1 FROM web_sessions").fetchone()
+        assert not store.db.execute(
+            "SELECT 1 FROM system_policy WHERE demo_enabled OR demo_link_nonce IS NOT NULL"
+        ).fetchone()
+    assert {p.name for p in (op.recovered / "users").iterdir()} == {owner, demo}
+    for user in ordinary:
+        assert verify_owner(op.state / "users" / user / "learning.sqlite3", user)
+
+
 def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
-    """Keep an older archive byte-stable through capture, verification and restore."""
+    """Upgrade only the staged copy and keep its older library until startup."""
     from hashlib import sha256
 
     from alembic import command
@@ -1026,7 +1025,7 @@ def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
     with SystemStore(op.recovered).snapshot() as store:
         assert (
             store.db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0002"
+            == "s0007"
         )
         assert (
             store.db.execute("SELECT COUNT(*) FROM harness_policy").fetchone()[0] == 3
@@ -1045,7 +1044,7 @@ def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
             app.state.identity.db.execute(
                 "SELECT version_num FROM alembic_version"
             ).fetchone()[0]
-            == "s0006"
+            == "s0007"
         )
         with closing(sqlite3.connect(restored)) as db:
             assert (

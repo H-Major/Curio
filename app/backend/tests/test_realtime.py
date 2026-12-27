@@ -9,7 +9,7 @@ import pytest
 from account_client import application
 from anyio import CancelScope
 from starlette.websockets import WebSocket
-from test_identity_races import MEMBER, devices, initialize, member
+from test_identity_races import devices, initialize, visitors
 
 from attachments import BlobStore
 from db import Database, uid
@@ -79,7 +79,9 @@ class Runtime:
     def __init__(self, hub, device):
         self.hub = hub
         self.device = device
-        self.who = authenticated(hub.auth.by_id(device.view["session"]["id"]), LOCAL)
+        self.who = authenticated(
+            hub.auth.by_id(device.view["session"]["id"]), device.site
+        )
         cfg = settings(hub.auth, self.who.user_id)
         self.db = Database(cfg)
         self.workspace = Workspace(
@@ -115,6 +117,7 @@ class Runtime:
     async def socket(self, *, who=None, authenticate=True, query=b""):
         subject = who or self.who
         pipe = Pipe(subject, query=query)
+        self.hub.auth.bind_entry(pipe.ws.scope)
         task = asyncio.create_task(
             self.hub.handle(pipe.ws, subject, self.workspace, self.jobs)
         )
@@ -145,11 +148,11 @@ async def pair(tmp_path):
     app = application(tmp_path, display_setup=codes.append, clock=lambda: clock[0])
     async with (
         app.router.lifespan_context(app),
-        devices(app, 3) as (owner, user, phone),
+        devices(app, 1) as (owner,),
+        AsyncExitStack() as stack,
     ):
         await initialize(owner, codes.pop())
-        _, password = await member(owner, user)
-        assert (await phone.login(MEMBER, password)).status_code == 200
+        user, phone = await stack.enter_async_context(visitors(app, owner, 2))
         auth = app.state.identity
         hub = realtime.Realtime(auth)
         previous = auth.on_revoke
@@ -303,9 +306,9 @@ async def test_account_filter_for_mixed_subscription_and_personal_events(pair):
         assert not second.out.qsize()
 
 
-async def test_revoke_one_device_then_all_ordinary_and_change_library(pair):
+async def test_revoke_one_device_then_demo_and_change_library(pair):
     a, b, phone, _ = pair
-    who = authenticated(b.hub.auth.by_id(phone.view["session"]["id"]), LOCAL)
+    who = authenticated(b.hub.auth.by_id(phone.view["session"]["id"]), phone.site)
     async with (
         a.socket() as admin,
         b.socket() as member_ws,
@@ -316,9 +319,9 @@ async def test_revoke_one_device_then_all_ordinary_and_change_library(pair):
         assert len(b.jobs.listeners) == 1
         b.hub.revoke(Revocation("harness", user_id=b.who.user_id, harness_id="codex"))
         assert await member_ws.json() == CHANGED
-        await a.device.gate(False)
+        await a.device.demo(False)
         assert not b.jobs.listeners
-        await member_ws.close(4403)
+        await member_ws.close(4401)
         a.hub.close_library(a.who.user_id)
         await admin.close(4409)
     assert not a.hub.devices

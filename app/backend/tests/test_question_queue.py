@@ -343,7 +343,7 @@ def test_backup_keeps_notes_and_pauses_waiting_items(ui):
 async def test_queue_stays_with_owner_and_does_not_restart_on_reenable(tmp_path):
     from leased_client import accounts
 
-    async with accounts(tmp_path) as (admin, user, neighbor):
+    async with accounts(tmp_path, demo=True) as (admin, user):
         _, b = await user.tree()
         url = f"/branches/{b}/question-queue"
         user.jobs.providers["fake"].delay = 0.8
@@ -363,7 +363,7 @@ async def test_queue_stays_with_owner_and_does_not_restart_on_reenable(tmp_path)
             dict(
                 question="private",
                 harness_id="fake",
-                **COMBO,
+                **user.combo,
                 expected_run_id=first["run_id"],
                 tip_version_id=None,
                 queue_revision=0,
@@ -375,10 +375,10 @@ async def test_queue_stays_with_owner_and_does_not_restart_on_reenable(tmp_path)
             headers={"idempotency-key": key},
             status=202,
         )
-        assert (await neighbor.send("GET", url)).status_code == 404
-        await admin.device.gate(False)
+        assert (await admin.send("GET", url)).status_code == 404
+        await admin.device.demo(False)
         await user.wait_jobs()
-        await admin.device.gate(True)
+        await admin.device.demo(True)
         assert not user.jobs.followups.permits
         snapshot = await user.workspace.db.read(lambda d: d.get("branches", b))
         assert snapshot["queue_paused_reason"] == "revoked"

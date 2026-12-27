@@ -27,58 +27,31 @@ from .core import (
 from .security import digest, new_password, normalize_email, token
 
 
-async def enroll(
-    auth: Identity, scope: Scope, body: dto.Setup | dto.Register, response: Response
-):
-    setup = isinstance(body, dto.Setup)
+async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Response):
     email, key = normalize_email(body.email)
-    password = new_password(
-        key, body.password, body.password_confirm, registration=not setup
-    )
-    failed = ("SETUP_FAILED" if setup else "REGISTRATION_FAILED", 422)
-    if isinstance(body, dto.Setup):
-        code = digest("setup", body.setup_code)
+    password = new_password(key, body.password, body.password_confirm)
+    code = digest("setup", body.setup_code)
+
+    def check_setup(now):
         require(
             code
             and auth.unclaimed
-            and auth.clock() < auth.setup_until
+            and now < auth.setup_until
             and hmac.compare_digest(auth.setup_digest, code),
-            *failed,
+            "SETUP_FAILED",
+            422,
         )
-    else:
-        code = digest("invite", body.invite_code)
-        require(policy(auth.db)["user_access_enabled"], "USER_ACCESS_CLOSED", 403)
-        require(code, *failed)
+
+    check_setup(auth.clock())
     password_hash = await auth.passwords.hash(password)
     target = uid()
     async with auth.write(scope) as (db, now):
-        site = policy(db)
-        if setup:
-            require(
-                auth.unclaimed
-                and now < auth.setup_until
-                and hmac.compare_digest(auth.setup_digest, code),
-                *failed,
-            )
-        else:
-            require(site["user_access_enabled"], "USER_ACCESS_CLOSED", 403)
-        require(
-            not db.execute("SELECT 1 FROM users WHERE email_key=?", (key,)).fetchone(),
-            *failed,
-        )
+        check_setup(now)
         db.execute(
             """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
-               VALUES(?,?,?,?,?,'provisioning',?,?)""",
-            (target, email, key, password_hash, "admin" if setup else "user", now, now),
+               VALUES(?,?,?,?,'admin','provisioning',?,?)""",
+            (target, email, key, password_hash, now, now),
         )
-        if not setup:
-            used = db.execute(
-                """UPDATE invitations SET used_by=?,used_at=?
-                   WHERE digest=? AND access_epoch=? AND used_at IS NULL
-                   AND revoked_at IS NULL AND expires_at>?""",
-                (target, now, code, site["access_epoch"], now),
-            )
-            require(used.rowcount == 1, *failed)
         # Freeze the personal defaults at enrollment, not when a delayed
         # provisioning job retries after a policy change.
         enabled = [
@@ -92,12 +65,10 @@ async def enroll(
             "INSERT INTO maintenance_jobs(user_id,kind,stage,manifest_ref) VALUES(?,'provision','snapshot',?)",
             (target, json.dumps(enabled)),
         )
-        audit(db, scope, now, "setup" if setup else "register", target=target)
-    if setup:
-        auth.setup_digest = b""
-        auth.setup_until = 0
-    # Acceptance is durable. A failed or interrupted build must never issue a
-    # second identity, release a consumed invitation or repeat registration.
+        audit(db, scope, now, "setup", target=target)
+    auth.setup_digest = b""
+    auth.setup_until = 0
+    # Acceptance is durable. An interrupted build cannot issue another owner.
     if auth.provision and await auth.provision(target):
         response.status_code = 201
         return {"state": "active"}
@@ -112,12 +83,12 @@ def login_key(email: str) -> str:
         return "invalid"
 
 
-def login_permitted(row: sqlite3.Row | None, enabled: bool) -> bool:
+def login_permitted(row: sqlite3.Row | None) -> bool:
     return bool(
         row
         and not row["is_demo"]
         and row["state"] == "active"
-        and (row["role"] == "admin" or enabled)
+        and row["role"] == "admin"
     )
 
 
@@ -155,7 +126,6 @@ async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Lo
     scope = req.scope
     key = login_key(body.email)
     with auth.limits.attempt(key):
-        initial = policy(auth.db)
         before = auth.db.execute(
             "SELECT * FROM users WHERE email_key=?", (key,)
         ).fetchone()
@@ -173,12 +143,8 @@ async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Lo
                 and row["id"] == before["id"]
                 and row["password_hash"] == before["password_hash"]
                 and row["auth_epoch"] == before["auth_epoch"]
-                and login_permitted(before, initial["user_access_enabled"])
-                and (
-                    before["role"] == "admin"
-                    or initial["access_epoch"] == config["access_epoch"]
-                )
-                and login_permitted(row, config["user_access_enabled"])
+                and login_permitted(before)
+                and login_permitted(row)
             ):
                 raise Fault("LOGIN_FAILED", 401)
             if upgraded:
@@ -261,11 +227,11 @@ async def apply_password(
     replacement = isinstance(body, dto.ChangePassword)
     with auth.limits.attempt(before["email_key"]):
         upgrade = None
-        if not replacement or who.role != "admin":
-            raw = body.current_password if replacement else body.password
-            if raw is None:
-                raise Fault("VALIDATION_ERROR", 422)
-            valid, upgrade = await auth.passwords.verify(before["password_hash"], raw)
+        require(who.role == "admin", "PERMISSION_DENIED", 403)
+        if not replacement:
+            valid, upgrade = await auth.passwords.verify(
+                before["password_hash"], body.password
+            )
             require(valid, "LOGIN_FAILED", 401)
         if replacement:
             upgrade = await auth.passwords.hash(
@@ -306,37 +272,6 @@ async def apply_password(
     return auth.view(scope, response)
 
 
-async def reset(auth: Identity, scope: Scope, body: dto.Recovery):
-    key = login_key(body.email)
-    password = new_password(key, body.password, body.password_confirm)
-    with auth.limits.attempt(key):
-        code = digest("recovery", body.recovery_code)
-        fail = "RECOVERY_FAILED", 422
-        require(code, *fail)
-        phc = await auth.passwords.hash(password)
-        async with auth.write(scope) as (db, now):
-            config = policy(db)
-            row = db.execute(
-                "SELECT * FROM users WHERE email_key=? AND role='user' AND is_demo=0 AND state='active'",
-                (key,),
-            ).fetchone()
-            if not row or not config["user_access_enabled"]:
-                raise Fault(*fail)
-            changed = db.execute(
-                """UPDATE recovery_codes SET used_at=? WHERE user_id=? AND digest=? AND used_at IS NULL
-                   AND revoked_at IS NULL AND expires_at>? AND auth_epoch=? AND access_epoch=?""",
-                (now, row["id"], code, now, row["auth_epoch"], config["access_epoch"]),
-            )
-            require(changed.rowcount == 1, *fail)
-            db.execute(
-                "UPDATE users SET password_hash=?,password_changed_at=?,revision=revision+1 WHERE id=?",
-                (phc, now, row["id"]),
-            )
-            revoke_user(db, row["id"], now, "recovery")
-            audit(db, scope, now, "recovery.used", target=row["id"])
-    auth.on_revoke(Revocation("recovery", user_id=row["id"], cancel_work=True))
-
-
 def register(router: APIRouter, auth: Identity) -> None:
 
     @router.get(
@@ -353,12 +288,6 @@ def register(router: APIRouter, auth: Identity) -> None:
     async def setup(req: Request, response: Response, body: dto.Setup):
         with auth.limits.attempt(None):
             return await enroll(auth, req.scope, body, response)
-
-    @router.post(
-        "/register", status_code=201, response_model=dto.Accepted, responses=creation
-    )
-    async def register(req: Request, response: Response, body: dto.Register):
-        return await enroll(auth, req.scope, body, response)
 
     @router.post(
         "/login", response_model=dto.Authenticated, response_model_exclude_none=True
@@ -381,10 +310,6 @@ def register(router: APIRouter, auth: Identity) -> None:
     @router.post("/password", status_code=204)
     async def password(req: Request, response: Response, body: dto.ChangePassword):
         await apply_password(auth, req.scope, response, body)
-
-    @router.post("/recover", status_code=204)
-    async def recover(req: Request, body: dto.Recovery):
-        await reset(auth, req.scope, body)
 
     @router.get("/sessions", response_model=dto.Devices)
     async def sessions(req: Request):

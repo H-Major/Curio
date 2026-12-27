@@ -6,10 +6,9 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 from account_client import application
-from leased_client import Actor, accounts
+from leased_client import Actor, accounts, isolated_owners
 from personal_driver import enable_driver, fingerprint
-from test_identity_races import ADMIN, MEMBER, Device, devices, pair
-from test_identity_races import member as register_member
+from test_identity_races import ADMIN, Device, another_device, devices, pair
 
 from db import current_principal, uid
 from identity.security import token
@@ -38,11 +37,11 @@ def vault(actor):
 
 
 @asynccontextmanager
-async def site(path, *harnesses, members=1):
-    async with accounts(path, members=members) as actors:
+async def site(path, *harnesses, members=1, demo=False):
+    async with accounts(path, members=members, demo=demo) as actors:
         app = actors[0].app
         driver = enable_driver(app)
-        for actor in actors:
+        for actor in actors[:1]:
             store = vault(actor)
             for h in harnesses:
                 state = store.list(h)
@@ -79,7 +78,12 @@ def first(page):
 
 @pytest.mark.parametrize("h", ["opencode", "antigravity", "dsh"])
 async def test_create_and_replace_only_own_secret(tmp_path, h):
-    async with site(tmp_path, h, members=2) as (driver, admin, member, other):
+    async with site(tmp_path, h, members=1, demo=True) as (
+        driver,
+        member,
+        other,
+        visitor,
+    ):
         secret = token()
         pref = await member.get(root(h))
         assert pref["enabled"] and pref["key_supported"] and pref["login"] is None
@@ -95,23 +99,19 @@ async def test_create_and_replace_only_own_secret(tmp_path, h):
         await member.request("POST", add(h), body, headers=version, status=409)
         cid = item["id"]
         route = root(h) + "/connections/" + cid
-        for outsider in (admin, other):
-            assert not (await outsider.get(root(h)))["connections"]
-            await outsider.request(
-                "DELETE", route, headers=condition(item["revision"]), status=404
-            )
-            await outsider.request(
-                "POST",
-                add(h),
-                dict(body, replace_id=cid),
-                headers=condition(item["revision"]),
-                status=404,
-            )
-        assert len(driver.observed) == 1
-        again = await other.request(
-            "POST", add(h), key_body(h, token()), headers=version
+        await visitor.get(root(h), status=403)
+        await visitor.request(
+            "DELETE", route, headers=condition(item["revision"]), status=403
         )
-        assert first(again)["id"] != cid
+        await visitor.request(
+            "POST",
+            add(h),
+            dict(body, replace_id=cid),
+            headers=condition(item["revision"]),
+            status=403,
+        )
+        assert len(driver.observed) == 1
+        assert first(await other.get(root(h)))["id"] == cid
         restored = await member.request(
             "POST",
             add(h),
@@ -128,7 +128,7 @@ async def test_create_and_replace_only_own_secret(tmp_path, h):
             headers=condition(1),
         )
         assert not removed["connections"]
-        assert await other.get(root(h)) == again
+        assert not (await other.get(root(h)))["connections"]
         assert not any(
             secret.encode() in p.read_bytes()
             for p in (tmp_path / "state").rglob("*")
@@ -244,7 +244,7 @@ async def test_cancel_rejects_late_callbacks_concurrent_login_and_bad_queries(
 
 async def test_timeout_fingerprint_and_disable_invalidate_pending_login(tmp_path):
     h = "codex"
-    async with site(tmp_path, h) as (driver, admin, user):
+    async with site(tmp_path, h) as (driver, _, user):
         driver.ttl = 1
         key = await start(user, h)
         await asyncio.wait_for(driver.stopped.wait(), 2)
@@ -262,7 +262,7 @@ async def test_timeout_fingerprint_and_disable_invalidate_pending_login(tmp_path
         await asyncio.wait_for(driver.stopped.wait(), 1)
         driver.stopped.clear()
         key = await start(user, h)
-        await admin.device.gate(False)
+        assert (await user.device.send("/auth/logout")).status_code == 204
         driver.resume.set()
         assert not vault(user).list(h).connections
         assert key not in user.app.state.gateway.connections.flows
@@ -292,10 +292,10 @@ async def test_password_age_revocation_and_entry_login_visibility(tmp_path):
                 "UPDATE web_sessions SET reauth_at=0 WHERE id=?",
                 (user.view["session"]["id"],),
             )
-        denied = await user.request(
-            "POST", "/connection/codex/login/start", headers=condition(2), status=403
-        )
-        assert denied["code"] == "REAUTH_REQUIRED"
+        # A valid administrator session needs no additional password.
+        await idle(service, h)
+        key = await start(user, h)
+        await user.request("POST", "/connection/codex/login/cancel", {"login_id": key})
         await idle(service, h)
         assert not service.busy(h)
 
@@ -576,14 +576,14 @@ async def test_audit_failure_rolls_back_credential_publication_and_removal(tmp_p
 
 async def test_login_transaction_visible_only_to_originating_session(tmp_path):
     from leased_client import Actor
-    from test_identity_races import MEMBER, devices, member
+    from test_identity_races import devices
 
     async with (
         site(tmp_path, members=0) as (driver, admin),
         devices(admin.app, 2) as (phone, tablet),
     ):
-        _, secret = await member(admin.device, phone)
-        assert (await tablet.login(MEMBER, secret)).status_code == 200
+        await another_device(admin.device, phone)
+        await another_device(admin.device, tablet)
         a, b = (
             await Actor(admin.app, phone).open(),
             await Actor(admin.app, tablet).open(),
@@ -658,7 +658,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
         )
         item = first(page)
         assert page["reader_ready"] and not item["verified"]
-        assert not (await admin.get(root(h)))["reader_ready"]
+        assert (await admin.get(root(h)))["reader_ready"]
         caps = await capabilities()
         (model,) = caps["models"]
         assert caps["files"]["enabled"] and "txt" in caps["files"]["extensions"]
@@ -698,7 +698,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
 async def test_verify_only_confirmed_own_active_model_and_forget_program(
     tmp_path, h, monkeypatch
 ):
-    async with site(tmp_path, h) as (driver, admin, user):
+    async with site(tmp_path, h, members=0, demo=True) as (driver, user, visitor):
         created = await user.request(
             "POST", add(h), key_body(h, token()), headers=condition(2)
         )
@@ -706,7 +706,7 @@ async def test_verify_only_confirmed_own_active_model_and_forget_program(
         model = capability(user, h, cid, monkeypatch)
         operation = root(h) + "/models/verify"
         body = {"model": model, "confirmed": True, "search": True, "read": False}
-        await admin.request("POST", operation, body, headers=condition(1), status=404)
+        await visitor.request("POST", operation, body, headers=condition(1), status=403)
         await user.request(
             "POST",
             operation,
@@ -995,27 +995,28 @@ async def test_rotation_refuses_identity_change_stale_authority_and_failed_audit
         assert len(list((store.home / "vault").glob("*/*"))) == 1
 
 
-async def test_instance_login_budget_rejects_the_33rd_then_releases_on_cancel(tmp_path):
-    async with site(tmp_path, *HARNESSES, members=8) as (driver, admin, *members):
+async def test_owner_logins_are_serialized_per_program_across_devices(tmp_path):
+    async with site(tmp_path, *HARNESSES) as (driver, admin, phone):
         service = admin.app.state.gateway.connections
-        pending = await asyncio.gather(
-            *(start(actor, h) for actor in members for h in HARNESSES)
-        )
+        pending = await asyncio.gather(*(start(phone, h) for h in HARNESSES))
         assert (
-            len(set(pending)) == 32
-            and sum(flow.pending for flow in service.flows.values()) == 32
+            len(set(pending))
+            == sum(flow.pending for flow in service.flows.values())
+            == len(HARNESSES)
         )
         path, body = login("codex")
-        blocked = await admin.send("POST", path, body, headers=condition(2))
-        assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) >= 1
-        await members[0].request(
+        blocked = await admin.request(
+            "POST", path, body, headers=condition(2), status=409
+        )
+        assert blocked["code"] == "LOGIN_BUSY"
+        await phone.request(
             "POST",
             "/connection/codex/login/cancel",
             {"login_id": pending[HARNESSES.index("codex")]},
         )
         replacement = await start(admin, "codex")
-        assert replacement not in pending and len(service.flows) == 32
-        await admin.device.gate(False)
+        assert replacement not in pending
+        assert (await phone.device.send("/auth/logout")).status_code == 204
         assert set(service.flows) == {replacement}
         driver.resume.set()
         await settled(admin, "codex", replacement, "complete")
@@ -1062,7 +1063,7 @@ async def test_unqualified_login_does_not_block_an_independent_gemini_recheck(
 async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
     h = "codex"
     path = add(h)
-    async with site(tmp_path, h, members=2) as (driver, admin, user, other):
+    async with site(tmp_path, h, members=0, demo=True) as (driver, user, visitor):
         initial = await user.get(root(h))
         assert initial["key_supported"] and initial["login_supported"]
         key = token()
@@ -1092,10 +1093,7 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
         assert not profile.identity and not profile.endpoint_id and not profile.base_url
         replacement = {"alias": "next", "key": token(), "replace_id": old["id"]}
         headers = condition(old["revision"])
-        for outsider in (admin, other):
-            await outsider.request(
-                "POST", path, replacement, headers=headers, status=404
-            )
+        await visitor.request("POST", path, replacement, headers=headers, status=403)
         for url, body in ((path, data), login(h)):
             await user.request(
                 "POST", url, body, headers=condition(created["revision"]), status=409
@@ -1152,20 +1150,17 @@ async def test_codex_key_revalidates_session_before_publication(tmp_path):
         version = condition((await user.get(root(h)))["revision"])
         body = {"alias": "personal", "key": token()}
         pending = asyncio.create_task(
-            user.request("POST", add(h), body, headers=version, status=403)
+            user.request("POST", add(h), body, headers=version, status=401)
         )
         await asyncio.wait_for(driver.inspecting.wait(), 2)
         await user.request("POST", add(h), body, headers=version, status=429)
-        auth = admin.app.state.gateway.auth
-        with auth.store.transaction() as db:
-            db.execute(
-                "UPDATE web_sessions SET reauth_at=0 WHERE id=?",
-                (user.view["session"]["id"],),
-            )
+        await admin.request(
+            "DELETE", "/auth/sessions/" + user.view["session"]["id"], status=204
+        )
         driver.proceed.set()
-        assert (await pending)["code"] == "REAUTH_REQUIRED"
-        denied = await user.request("POST", add(h), body, headers=version, status=403)
-        assert denied["code"] == "REAUTH_REQUIRED"
+        assert (await pending)["code"] == "SESSION_INVALID"
+        denied = await user.request("POST", add(h), body, headers=version, status=401)
+        assert denied["code"] == "SESSION_INVALID"
         assert len(driver.observed) == 1 and not vault(user).list(h).connections
 
 
@@ -1323,7 +1318,7 @@ async def ask_remote(actor, h, model):
 
 
 @asynccontextmanager
-async def signed_in_devices(tmp_path, *, member=False):
+async def signed_in_devices(tmp_path):
     codes = []
     app = application(tmp_path, display_setup=codes.append)
     public = "https://legacy.invalid"
@@ -1346,8 +1341,7 @@ async def signed_in_devices(tmp_path, *, member=False):
         )
         assert setup.status_code == 201
         assert (await owner.login(ADMIN, password)).status_code == 200
-        await owner.gate(True)
-        _, member_password = await register_member(owner, other)
+        await another_device(owner, other)
         local = await Actor(app, owner).open()
         path = "/admin/network"
         await local.request(
@@ -1358,7 +1352,7 @@ async def signed_in_devices(tmp_path, *, member=False):
         )
         remote = Device(client)
         assert await remote.check() == "anonymous"
-        credentials = (MEMBER, member_password) if member else (ADMIN, password)
+        credentials = (ADMIN, password)
         assert (await remote.login(*credentials)).status_code == 200
         yield (
             local,
@@ -1367,13 +1361,13 @@ async def signed_in_devices(tmp_path, *, member=False):
         )
 
 
-async def test_member_can_use_legacy_connections_on_another_device(
+async def test_owner_can_use_legacy_connections_on_another_device(
     tmp_path, monkeypatch
 ):
     write_private(
         tmp_path / "state" / "public-domains.json", {"domains": ["legacy.invalid"]}
     )
-    async with signed_in_devices(tmp_path, member=True) as (admin, remote, local):
+    async with signed_in_devices(tmp_path) as (admin, remote, local):
         gateway = admin.app.state.gateway
         driver = enable_driver(admin.app)
         monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
@@ -1417,7 +1411,7 @@ async def test_member_can_use_legacy_connections_on_another_device(
             original = write_private(path, legacy)
             entry = first(await remote.get(root(h)))
             assert entry["remote_allowed"] and entry["id"] == item.connection_id
-            assert not (await admin.get(root(h)))["connections"]
+            assert first(await admin.get(root(h)))["id"] == item.connection_id
             caps = await remote.get("/capabilities")
             view = next(c for c in caps["harnesses"] if c["harness_id"] == h)
             (choice,) = view["models"]
@@ -1491,7 +1485,7 @@ async def test_restore_requires_completion_or_cancellation_of_device_login(tmp_p
 
 async def test_catalog_paging_large_reference_and_owner_scope(tmp_path, monkeypatch):
     h = "dsh"
-    async with site(tmp_path, h) as (driver, admin, user):
+    async with site(tmp_path, h, demo=True) as (driver, admin, user, visitor):
         gateway = user.app.state.gateway
         monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
         monkeypatch.setattr(gateway.driver, "supports", driver.supports)
@@ -1525,7 +1519,8 @@ async def test_catalog_paging_large_reference_and_owner_scope(tmp_path, monkeypa
         query = {"view": "capabilities", "cursor": entry["catalog"]["next_cursor"]}
         result = await user.request("POST", url, query)
         assert result["models"][0]["native_id"] == rows[50].id
-        for actor, body in ((admin, query), (user, dict(query, q="other"))):
+        assert await admin.request("POST", url, query) == result
+        for actor, body in ((visitor, query), (user, dict(query, q="other"))):
             assert (await actor.request("POST", url, body, status=409))[
                 "code"
             ] == "CATALOG_CHANGED"
@@ -1685,7 +1680,7 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
     password = token()
     h = "dsh"
     owners = {}
-    async with accounts(tmp_path, members=1, member_passwords=[password]) as actors:
+    async with accounts(tmp_path, password=password) as actors:
         driver = enable_driver(actors[0].app)
         driver.requires_agent = True
 
@@ -1713,9 +1708,9 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
             )
             owners[actor.id] = first(page)["id"]
             assert (await actor.device.send("/auth/logout")).status_code == 204
-        admin, member = actors[0].id, actors[1].id
+        member = actors[0].id
     base = tmp_path / "state" / "model-cache"
-    unchanged = base / admin / h / owners[admin]
+    unchanged = base / member / h / owners[member]
     original = unchanged.read_bytes()
     assert b"private-model" not in original
 
@@ -1736,8 +1731,6 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
         ctx.authorize()
         seen.append(ctx.owner)
         cached[ctx.owner] = ctx.discovery.reuse("private-model", "agent", 1)
-        if ctx.owner == admin:
-            return Result(models=[cached[admin]])
         driver.inspecting.set()
         await driver.proceed.wait()
         return Result(models=[cached[ctx.owner], Model(id="added", agent="agent")])
@@ -1749,9 +1742,7 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
         assert cached[member] and cached[member].function_tools is False
         assert cached[member].unavailable_tools == ("search",)
         async with devices(app, 1) as (device,):
-            assert (
-                await device.login("test1@example.test", password)
-            ).status_code == 200
+            assert (await device.login(ADMIN, password)).status_code == 200
             actor = await Actor(app, device).open()
 
             async def capabilities():
@@ -1779,8 +1770,8 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
                 "added",
             }
             assert sorted(seen) == sorted(owners)
-            assert unchanged.read_bytes() == original
-            assert (admin, h, owners[admin]) not in service.refresh.failed
+            assert unchanged.read_bytes() != original
+            assert (member, h, owners[member]) not in service.refresh.failed
             for owner in owners:
                 assert cached[owner]
                 assert (
@@ -1796,25 +1787,22 @@ async def test_boot_scopes_native_rotation_and_failed_list(tmp_path, monkeypatch
     from personal_credentials import Vault
     from personal_credentials.models import NativeConnection
 
-    async with site(tmp_path, "dsh", "codex", members=2) as (
+    async with site(tmp_path, "dsh", "codex", members=0, demo=True) as (
         driver,
-        admin,
         member,
-        disabled,
+        _visitor,
     ):
         driver.resume.set()
         await settled(member, "codex", await start(member, "codex"), "complete")
         old = vault(member).list("codex").connections[0]
-        for actor in (disabled, member):
-            await actor.request(
-                "POST", add("dsh"), key_body("dsh", token()), headers=condition(2)
-            )
+        await member.request(
+            "POST", add("dsh"), key_body("dsh", token()), headers=condition(2)
+        )
         cid = vault(member).list("dsh").connections[0].connection_id
-        await admin.request(
+        await member.request(
             "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
         )
-        with admin.app.state.identity.store.transaction() as db:
-            db.execute("UPDATE users SET state='disabled' WHERE id=?", (disabled.id,))
+        admin = member
 
     source = Candidate(
         Profile(
@@ -1850,12 +1838,11 @@ async def test_boot_scopes_native_rotation_and_failed_list(tmp_path, monkeypatch
 
     async def inspect(ctx, secret):
         ctx.authorize()
-        seen.add((ctx.owner, ctx.harness_id))
-        if ctx.owner == member.id and ctx.harness_id == "dsh":
+        seen.add((ctx.owner, ctx.harness_id, isinstance(ctx.profile, NativeConnection)))
+        if ctx.harness_id == "dsh" and not isinstance(ctx.profile, NativeConnection):
             assert ctx.discovery.prior
             raise TimeoutError()
-        if ctx.owner == admin.id:
-            assert isinstance(ctx.profile, NativeConnection)
+        if isinstance(ctx.profile, NativeConnection):
             await ctx.discovery.identify(fingerprint(admin.id))
         else:
             assert not ctx.discovery.prior
@@ -1865,15 +1852,52 @@ async def test_boot_scopes_native_rotation_and_failed_list(tmp_path, monkeypatch
 
     async with app.router.lifespan_context(app):
         await asyncio.gather(*service.refresh.workers)
-        assert seen == {(member.id, "dsh"), (member.id, "codex"), (admin.id, "dsh")}
+        assert seen == {
+            (member.id, "dsh", False),
+            (member.id, "codex", False),
+            (admin.id, "dsh", True),
+        }
         assert original == kept.read_bytes() and corrupted.read_bytes() != b"damaged"
         native_id = source.connection(
             admin.id, "dsh", fingerprint(admin.id)
         ).connection_id
         assert set(service.native.catalogs["dsh"]) == {native_id}
-        assert service.directory(admin.id).summary("dsh") == "ready"
+        index = service.directory(admin.id)
+        assert index.status("dsh", native_id) == "ready"
+        assert index.status("dsh", cid) == "stale"
+        assert index.summary("dsh") == "stale"
         current = Vault(root_dir, member.id).list("codex").connections[0]
         assert current.revision > old.revision
         assert current.execution_revision == old.execution_revision
         assert current.identity == old.identity
         assert not app.state.workspaces.registry.slots
+
+
+async def test_independent_sites_keep_separate_connection_keys(tmp_path, monkeypatch):
+    """The real CLI acceptance harness uses the same independent owner fixture."""
+    h = "opencode"
+    async with isolated_owners(tmp_path, monkeypatch) as (admin, a, b):
+        secrets = (token(), token())
+        ids = []
+        for actor, secret in zip((a, b), secrets, strict=True):
+            enable_driver(actor.app)
+            store = vault(actor)
+            store.set_enabled(h, True, expected_revision=store.list(h).revision)
+            result = await actor.request(
+                "POST",
+                add(h),
+                key_body(h, secret),
+                headers=condition(store.list(h).revision),
+            )
+            ids.append(first(result)["id"])
+        assert first(await admin.get(root(h)))["id"] == ids[0] != ids[1]
+        for actor, secret in zip((a, b), secrets, strict=True):
+            store = vault(actor)
+            (item,) = store.list(h).connections
+            assert store.reveal(
+                h,
+                item.connection_id,
+                expected_revision=item.revision,
+                identity_version=item.identity_version,
+                authorize=lambda current, expected=item: current == expected,
+            ) == {"type": "api", "key": secret}

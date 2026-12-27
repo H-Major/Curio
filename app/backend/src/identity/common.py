@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 class Principal:
     user_id: str
     session_id: str
-    role: Literal["admin", "user", "demo"]
+    role: Literal["admin", "demo"]
     auth_epoch: int
     task_epoch: int
     access_epoch: int
@@ -30,7 +30,6 @@ class Principal:
         if self.role == "admin":
             result.extend(
                 (
-                    "users.manage",
                     "policy.manage",
                     "harness.manage",
                     "audit.read",
@@ -51,7 +50,6 @@ class Revocation:
     reason: str
     user_id: str | None = None
     session_id: str | None = None
-    ordinary: bool = False
     sites: frozenset[str] = frozenset()
     harness_id: str | None = None
     endpoint_id: str | None = None
@@ -62,10 +60,6 @@ class Revocation:
 
 def stamp(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, UTC).isoformat()
-
-
-def optional_time(timestamp: float | None) -> str | None:
-    return None if timestamp is None else stamp(timestamp)
 
 
 def revision(value: str | None) -> int:
@@ -122,8 +116,4 @@ def revoke_user(db: sqlite3.Connection, target: str, now: float, reason: str):
     db.execute(
         "UPDATE web_sessions SET revoked_at=?,revoke_reason=? WHERE user_id=? AND revoked_at IS NULL",
         (now, reason, target),
-    )
-    db.execute(
-        "UPDATE recovery_codes SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND used_at IS NULL",
-        (now, target),
     )

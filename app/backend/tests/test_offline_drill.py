@@ -13,15 +13,15 @@ import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import AsyncExitStack, closing
 from dataclasses import fields
 from pathlib import Path
 
 import httpx
 import pytest
 from account_client import application
-from leased_client import COMBO, Actor
-from test_identity_races import ADMIN, MEMBER, devices, member, pair
+from leased_client import Actor
+from test_identity_races import ADMIN, MEMBER, devices, pair, visitors
 from test_personal_connections import add, condition, key_body, site
 
 from db import ROOT, uid
@@ -190,7 +190,9 @@ def operator(tmp_path, monkeypatch):
 
 
 async def frozen_task(actor):
-    await actor.patch_settings({"confirm_selection":{"harness_id":"fake", **COMBO}})
+    await actor.patch_settings(
+        {"confirm_selection": {"harness_id": "fake", **actor.combo}}
+    )
     _, branch = await actor.tree()
     key = uid()
     run = await actor.submit(branch, "test", key=key)
@@ -200,10 +202,21 @@ async def frozen_task(actor):
         lambda d: d.one("SELECT id,execution_json FROM requests WHERE key=?", key)
     )
     saved = json.loads(row["execution_json"])
+
+    def target(data):
+        if saved["role"] == "admin":
+            return Target(**data)
+        # The demo snapshot omits private binding details.
+        picked = actor.app.state.gateway.tasks.target(
+            actor.jobs, data["harness_id"], data["model"], data["purpose"]
+        )
+        assert list(picked.demo_versions) == data["demo_versions"]
+        return picked
+
     return (
         Grant(**{field.name: saved[field.name] for field in fields(Grant)}),
         row["id"],
-        tuple(Target(**target) for target in saved["targets"]),
+        tuple(target(item) for item in saved["targets"]),
     )
 
 
@@ -230,8 +243,11 @@ async def test_offline_admin_reset_excludes_live_service_and_revokes_frozen_work
     old, new, different = token(), token(), token()
     codes = []
     app = application(operator.base, display_setup=codes.append)
-    async with app.router.lifespan_context(app), devices(app, 3) as browsers:
-        owner, tablet, guest = browsers
+    async with (
+        app.router.lifespan_context(app),
+        devices(app, 2) as (owner, tablet),
+        AsyncExitStack() as stack,
+    ):
         operator.record(old, new, different, codes[0])
         result = await owner.send(
             "/auth/setup", dict(setup_code=codes[0], email=ADMIN, **pair(old))
@@ -239,9 +255,8 @@ async def test_offline_admin_reset_excludes_live_service_and_revokes_frozen_work
         assert result.status_code == 201
         for device in (owner, tablet):
             assert (await device.login(ADMIN, old)).status_code == 200
-        await owner.gate(True)
-        _, password = await member(owner, guest)
-        operator.record(password)
+        (guest,) = await stack.enter_async_context(visitors(app, owner, 1, fake=True))
+        browsers = (owner, tablet, guest)
         admin = await Actor(app, owner).open()
         user = await Actor(app, guest).open()
         old_task, unaffected = await frozen_task(admin), await frozen_task(user)
@@ -263,8 +278,12 @@ async def test_offline_admin_reset_excludes_live_service_and_revokes_frozen_work
     operator.reset(["RESET", new, new], ok=True, message="旧会话已撤销")
     operator.audit()
     app = application(operator.base)
-    async with app.router.lifespan_context(app), devices(app, 3) as browsers:
-        owner, tablet, guest = browsers
+    async with (
+        app.router.lifespan_context(app),
+        devices(app, 2) as (owner, tablet),
+        devices(app, 1, public=True) as (guest,),
+    ):
+        browsers = (owner, tablet, guest)
         for device, (view, cookies) in zip(browsers, saved, strict=True):
             device.view = view
             device.client.cookies.clear()
@@ -309,9 +328,9 @@ def ring_ids(operator, path):
     return set(ring)
 
 
-def reveal(vault, item):
+def reveal(vault, h, item):
     return vault.reveal(
-        "opencode",
+        h,
         item.connection_id,
         expected_revision=item.revision,
         identity_version=item.identity_version,
@@ -321,17 +340,19 @@ def reveal(vault, item):
 
 def credentials(operator, accounts, *, error=None):
     refs = {}
-    for owner, cid, secret in accounts:
+    for owner, h, cid, secret in accounts:
         vault = Vault(operator.state, owner)
-        (item,) = vault.list("opencode").connections
+        item = next(c for c in vault.list(h).connections if c.connection_id == cid)
         assert item.connection_id == cid
         refs[cid] = item.credential_ref
 
         if error:
             with pytest.raises(VaultError) as failure:
-                reveal(vault, item)
+                reveal(vault, h, item)
             assert failure.value.code == error
-        elif reveal(vault, item) != {"type": "api", "key": secret}:
+        elif reveal(vault, h, item) != (
+            {"type": "api", "key": secret} if h == "opencode" else secret
+        ):
             pytest.fail("Personal credential changed during maintenance")
     return refs
 
@@ -341,9 +362,9 @@ async def test_offline_cli_rotation_retirement_loss_and_verified_recovery(operat
         operator.media / name for name in ("initial", "both", "current")
     )
     accounts = []
-    h = "opencode"
-    async with site(operator.base, h) as (_, admin, user):
-        for actor in (admin, user):
+    harnesses = ("opencode", "dsh")
+    async with site(operator.base, *harnesses, members=0) as (_, actor):
+        for h in harnesses:
             secret = token()
             operator.record(
                 secret, actor.view["user"]["email"], *actor.client.cookies.values()
@@ -351,7 +372,8 @@ async def test_offline_cli_rotation_retirement_loss_and_verified_recovery(operat
             result = await actor.request(
                 "POST", add(h), key_body(h, secret), headers=condition(2)
             )
-            accounts.append((actor.id, result["connections"][0]["id"], secret))
+            (item,) = result["connections"]
+            accounts.append((actor.id, h, item["id"], secret))
         await asyncio.to_thread(operator.vault, "backup", initial, ok=False)
         assert not initial.exists()
     before = credentials(operator, accounts)
@@ -403,5 +425,5 @@ async def test_offline_cli_rotation_retirement_loss_and_verified_recovery(operat
     for file in operator.state.rglob("*"):
         if file.is_file():
             confidential(
-                file.read_bytes(), [secret.encode() for _, _, secret in accounts]
+                file.read_bytes(), [secret.encode() for _, _, _, secret in accounts]
             )

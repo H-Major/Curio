@@ -2,14 +2,13 @@
 
 import asyncio
 import json
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, contextmanager
 
 import pytest
 from account_client import application
-from test_identity_races import devices, initialize, member
+from test_identity_races import devices, initialize, visitors
 
 from db import Fault, Settings, current_principal, require, task_check, uid
-from entry import Site
 from identity.common import Revocation
 from identity.core import authenticated
 from identity.security import RateLimit
@@ -35,7 +34,7 @@ class Actor:
         self.auth = site.state.identity
         self.who = authenticated(
             self.auth.by_id(client.view["session"]["id"]),
-            Site("local", "localhost:8000"),
+            client.site,
         )
 
     async def open(self, handle):
@@ -85,8 +84,18 @@ class Actor:
             "path": f"/api/v1/branches/{branch}/{op}",
             "headers": [],
         }
+        if body.get("model") == MODEL:
+            body = dict(body, model=self.provider.caps["default_model"])
         async with self.jobs.broker.capacity.request(scope, self.workspace):
             return await self.jobs.submit(op, branch, body, key)
+
+    async def approval(self, mode):
+        from harness_plugins.preferences import set_demo_mode
+
+        row = self.auth.by_id(self.who.session_id)
+        await self.db.call(
+            set_demo_mode, self.who, mode, self.auth.clock(), row["absolute_expires_at"]
+        )
 
     async def row(self, result):
         return await self.db.read(lambda d: d.get("runs", result["run_id"]))
@@ -105,10 +114,14 @@ async def pair(tmp_path, monkeypatch):
         queue_total_waiting=3,
     )
     app = application(tmp_path, display_setup=codes.append, settings=cfg)
-    async with app.router.lifespan_context(app), devices(app, 2) as (owner, guest):
+    async with (
+        app.router.lifespan_context(app),
+        devices(app, 1) as (owner,),
+        AsyncExitStack() as stack,
+    ):
         await initialize(owner, codes.pop())
-        _, password = await member(owner, guest)
-        left, right = Actor(app, owner), Actor(app, guest, password)
+        (guest,) = await stack.enter_async_context(visitors(app, owner, 1, fake=True))
+        left, right = Actor(app, owner), Actor(app, guest)
         registry = app.state.workspaces.registry
         async with registry.lease(left.who) as one, registry.lease(right.who) as two:
             await left.open(one)
@@ -185,12 +198,19 @@ async def test_job_snapshots_fairness_limits_and_receipt_replay(pair, monkeypatc
     assert data["user_id"] == user.who.user_id
     assert data["task_epoch"] == user.who.task_epoch
     assert data["access_epoch"] == user.who.access_epoch
-    assert data["entry"] == "local"
+    assert data["entry"] == "public"
     assert data["library_id"] == await user.db.read(
         lambda d: d.value("select library_id from catalog_state")
     )
-    assert data["targets"][0]["program_revision"] > 0
-    assert data["targets"][0]["personal_revision"] > 0
+    assert data["targets"][0]["demo_versions"]
+    assert "connection_id" not in data["targets"][0]
+    own = json.loads(
+        await admin.db.read(
+            lambda d: d.value("SELECT execution_json FROM requests LIMIT 1")
+        )
+    )
+    assert own["targets"][0]["program_revision"] > 0
+    assert own["targets"][0]["personal_revision"] > 0
     assert user.who.session_id not in str(data)
     with user.request():
         assert (await user.jobs.cancel(third["run_id"], 0))["status"] == "cancelled"
@@ -264,6 +284,8 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
     pair, monkeypatch, reason
 ):
     admin, user = pair
+    if reason in ("personal", "logout-all"):
+        admin, user = user, admin
     entered, release = pause(user, monkeypatch)
     first = await user.ask()
     await until(entered.is_set)
@@ -275,8 +297,8 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
     user.jobs.delta(live, "discard")
     count = len(user.events)
     if reason == "gate":
-        await admin.client.gate(False)
-        await admin.client.gate(True)
+        await admin.client.demo(False)
+        await admin.client.demo(True)
     elif reason == "policy":
         config = await admin.client.read("/admin/policy")
         response = await admin.client.send(
@@ -316,8 +338,10 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
         user.jobs.delta(live, "late")
         assert len(user.events) == count
         assert not user.provider.calls
+    # A delegated demo depends on the owner's source. Revoking that source
+    # cancels its dependents, while closing demo leaves the owner unaffected.
     assert (await admin.row(control))["status"] == (
-        "cancelled" if reason == "policy" else "completed"
+        "cancelled" if reason in ("policy", "personal", "logout-all") else "completed"
     )
 
 
@@ -325,12 +349,13 @@ async def test_device_logout_keeps_accepted_jobs_forced_revocation_does_not(
 async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
     pair, monkeypatch, reason
 ):
-    from test_identity_races import MEMBER
     from test_realtime import Pipe
 
     from workspaces.tasks import current_ticket
 
     admin, user = pair
+    if reason == "logout-all":
+        admin, user = user, admin
     entered, release = pause(user, monkeypatch)
     result = await user.ask()
     await until(entered.is_set)
@@ -340,6 +365,7 @@ async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
     path = "/runs/" + ticket.run
     pipe = Pipe(user.who)
     hub = user.workspace.app.state.runtime.gateway.realtime
+    user.auth.bind_entry(pipe.ws.scope)
     task = asyncio.create_task(hub.handle(pipe.ws, user.who, user.workspace, jobs))
 
     def emit(fn, text):
@@ -380,9 +406,9 @@ async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
         assert (await user.client.read(path))["text"] == "corrected"
         assert pipe.out.empty()
         if reason == "gate":
-            await admin.client.gate(False)
-            await pipe.close(4403)
-            await admin.client.gate(True)
+            await admin.client.demo(False)
+            await pipe.close(4401)
+            await admin.client.demo(True)
         else:
             assert (await user.client.send("/auth/logout-all")).status_code == 204
             await pipe.close(4401)
@@ -390,7 +416,14 @@ async def test_revocation_preserves_every_delivered_fragment_but_no_late_write(
         await jobs.flush_ticket(ticket)
         await user.authority.drain()
         assert await user.client.check() == "anonymous"
-        assert (await user.client.login(MEMBER, user.password)).status_code == 200
+        if reason == "gate":
+            await user.client.enter(admin.client)
+        else:
+            from test_identity_races import ADMIN
+
+            assert (
+                await user.client.login(ADMIN, user.client.password)
+            ).status_code == 200
         final = await user.client.read(path)
         assert final["text"] == "corrected" and final["status"] == "cancelled"
         assert not (await user.row(result))["answer_version_id"]
@@ -408,7 +441,7 @@ async def test_approval_choice_is_frozen_before_queue_and_scoped_to_request(pair
     await user.ask("first")
     await until(entered.is_set)
     queued = await user.ask("queued")
-    await user.db.call(preferences, {"approval_mode": "manual"})
+    await user.approval("manual")
     release.set()
     await until(lambda: not user.jobs.jobs)
     assert (await user.row(queued))["status"] == "completed"
@@ -439,14 +472,14 @@ async def test_persistent_permission_needs_explicit_consent_even_in_auto(pair, m
 
 async def test_approval_scoped_to_current_user_and_stale_approval_rejected(pair):
     admin, user = pair
-    await user.db.call(preferences, {"approval_mode": "manual"})
+    await user.approval("manual")
     user.provider.approval = True
     user.jobs.listeners[asyncio.Queue()] = set()
     result = await user.ask()
     next(iter(user.jobs.listeners.values())).add(result["branch_id"])
     await until(lambda: bool(user.jobs.pending))
     approval = user.jobs.pending[result["run_id"]][0]["approval_id"]
-    await user.db.call(preferences, {"approval_mode": "auto"})
+    await user.approval("auto")
     assert user.jobs.pending[result["run_id"]][0]["approval_id"] == approval
     with admin.request():
         with pytest.raises(Fault, match="NOT_FOUND"):
@@ -517,8 +550,8 @@ async def test_child_preparation_rechecks_scope_before_commit_and_releases_draft
         == rid
     )
     if action == "revocation":
-        await admin.client.gate(False)
-        await admin.client.gate(True)
+        await admin.client.demo(False)
+        await admin.client.demo(True)
     release.set()
     await user.authority.drain()
     await until(lambda: not user.authority.busy(user.jobs))
@@ -555,7 +588,11 @@ async def test_title_rechecks_revocation_even_if_provider_ignores_cancellation(
     pair, monkeypatch
 ):
     admin, user = pair
-    config = {"harness_id": "fake", "model": MODEL, "effort": "low"}
+    config = {
+        "harness_id": "fake",
+        "model": user.provider.caps["default_model"],
+        "effort": "low",
+    }
     await user.db.call(preferences, {"title_config": config})
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -579,7 +616,7 @@ async def test_title_rechecks_revocation_even_if_provider_ignores_cancellation(
         )
     )
     assert [r["purpose"] for r in snapshot["targets"]] == ["answer", "title"]
-    await admin.client.gate(False)
+    await admin.client.demo(False)
     release.set()
     await user.authority.drain()
     await until(lambda: not user.authority.busy(user.jobs))
@@ -592,16 +629,16 @@ async def test_title_rechecks_revocation_even_if_provider_ignores_cancellation(
 
 async def test_pending_approval_cannot_restart_after_access_reopens(pair):
     admin, user = pair
-    await user.db.call(preferences, {"approval_mode": "manual"})
+    await user.approval("manual")
     user.provider.approval = True
     user.jobs.listeners[asyncio.Queue()] = set()
     result = await user.ask()
     next(iter(user.jobs.listeners.values())).add(result["branch_id"])
     await until(lambda: bool(user.jobs.pending))
     approval = user.jobs.pending[result["run_id"]][0]["approval_id"]
-    await admin.client.gate(False)
+    await admin.client.demo(False)
     await user.authority.drain(user.jobs)
-    await admin.client.gate(True)
+    await admin.client.demo(True)
     assert not user.jobs.pending
     assert (await user.row(result))["status"] == "cancelled"
     with user.request(), pytest.raises(Fault, match="SESSION_INVALID"):
@@ -658,7 +695,7 @@ async def test_transient_cleanup_failure_retries_only_retirement(pair, monkeypat
         return await work(fn, *args)
 
     monkeypatch.setattr(user.db, "call", injected)
-    await admin.client.gate(False)
+    await admin.client.demo(False)
     release.set()
     await user.authority.drain()
     assert len(retries) == 2 and retries[0] == retries[1]
@@ -674,7 +711,7 @@ async def test_late_quota_callback_cannot_repopulate_usage(pair, monkeypatch):
     await until(entered.is_set)
     ticket = user.jobs.tickets[first["run_id"]]
     old = user.jobs.pools["fake"].quota.copy()
-    await admin.client.gate(False)
+    await admin.client.demo(False)
     release.set()
     await user.authority.drain()
     from workspaces.tasks import current_ticket

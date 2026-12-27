@@ -1,4 +1,4 @@
-"""MU-07. Two signed-in users for every OpenCode sign-in method, no upstream."""
+"""MU-07. Two independent personal sites for every OpenCode sign-in method, no upstream."""
 
 import asyncio
 import json
@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import pytest
 from check_account_opencode import PAGE, ask, choose, done, enable, tag
 from check_isolated_opencode import Fixture
-from leased_client import accounts
+from leased_client import isolated_owners
 
 from db import uid
 from isolation import egress
@@ -110,19 +110,18 @@ async def test_two_accounts_by_sign_in_mode(tmp_path, monkeypatch, mode):
             yield response
 
     monkeypatch.setattr(egress, "exchange", upstream)
-    async with accounts(tmp_path) as (admin, a, b):
+    async with isolated_owners(tmp_path, monkeypatch) as (admin, a, b):
         await enable(admin)
-        target = (
-            await endpoint(admin, monkeypatch)
-            if mode in ("custom", "anonymous")
-            else None
-        )
+        await enable(b)
+        custom = mode in ("custom", "anonymous")
+        left = await endpoint(admin, monkeypatch) if custom else None
+        right = await endpoint(b, monkeypatch) if custom else None
         (ac, ax), (bc, bx) = await asyncio.gather(
-            connect(a, b, fixture, mode, target, "FIRST"),
-            connect(b, a, fixture, mode, target, "SECOND"),
+            connect(a, b, fixture, mode, left, "FIRST"),
+            connect(b, a, fixture, mode, right, "SECOND"),
         )
         assert ac["id"] != bc["id"] and ax != bx
-        assert not (await admin.get(PAGE))["connections"]
+        assert (await admin.get(PAGE))["connections"][0]["id"] == ac["id"]
         same = uid()
         ra, rb = await asyncio.gather(
             ask(a, ax, "FIRST", key=same), ask(b, bx, "SECOND", key=same)
