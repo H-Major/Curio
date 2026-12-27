@@ -18,7 +18,7 @@ class Problem(Exception):
     pass
 
 
-def identity(path="."):
+def identity(path: str | Path = "."):
     info = os.stat(path)
     if os.name == "nt":
         from windows_files import current_sid
@@ -159,13 +159,14 @@ def save(p, text, revision):
             if os.name != "nt":
                 os.fchmod(f.fileno(), p.stat().st_mode & 0o777)
             os.fsync(f.fileno())
+            staged = os.fstat(f.fileno()) if os.name == "nt" else None
             f.close()
             if contents(p)[1] != revision:
                 raise Problem("SOURCE_CHANGED")
             if os.name == "nt":
                 from development.windows_worker import replace
 
-                replace(temp, p)
+                replace(temp, p, staged)
             else:
                 temp.replace(p)
         finally:
@@ -533,6 +534,9 @@ def launch():
         config.unlink()
         os.environ.update(overrides)
     if terminal:
+        if sys.platform == "win32":
+            # Windows uses the ConPTY entry point in windows_worker.start.
+            raise Problem("DEVELOPMENT_PLATFORM")
         import fcntl
         import termios
 

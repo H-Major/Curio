@@ -54,9 +54,58 @@ def lock(parent):
         mutex.Close()
 
 
-def replace(temp, path):
-    # ReplaceFile retains the destination ACL. Do not ignore merge failures.
+def _dacl(descriptor, ignore_inherited=0):
+    # Keep ACE order, trustee, mask, object GUIDs and all non-inheritance flags.
+    acl = descriptor.GetSecurityDescriptorDacl()
+    if acl is None:
+        return None
+    entries = []
+    for index in range(acl.GetAceCount()):
+        (kind, flags), *fields = acl.GetAce(index)
+        entries.append((kind, flags & ~ignore_inherited, *fields))
+    return entries
+
+
+def _retain_inheritance(path, staged, original):
+    security = import_module("win32security")
+    flags = original.GetSecurityDescriptorControl()[0]
+    auto = security.SE_DACL_AUTO_INHERITED
+    if flags & (auto | security.SE_DACL_PROTECTED):
+        return
+    entries = _dacl(original)
+    if not entries:
+        return
+    with windows_files.pinned(path):
+        target = windows_files.io_path(path)
+        if not os.path.samestat(staged, target.stat()):
+            raise worker.Problem("SOURCE_CHANGED")
+        mask = security.DACL_SECURITY_INFORMATION
+        current = security.GetFileSecurity(str(target), mask)
+        if current.GetSecurityDescriptorControl()[0] != flags | auto:
+            return
+        # ReplaceFileW may convert legacy DACLs to auto-inheritance. Do not
+        # overwrite any other change made by Windows or a concurrent editor.
+        if _dacl(current, security.INHERITED_ACE) != entries:
+            return
+        # SetSecurityInfo itself performs that conversion. Only restore the
+        # exact legacy DACL, not the owner, group or auditing policy.
+        security.SetFileSecurity(str(target), mask, original)
+        saved = security.GetFileSecurity(str(target), mask)
+        if saved.GetSecurityDescriptorControl()[0] != flags or _dacl(saved) != entries:
+            raise OSError("Cannot preserve DACL inheritance")
+
+
+def replace(temp, path, staged):
+    try:
+        _replace(temp, path, staged)
+    except import_module("pywintypes").error as error:
+        raise OSError("Cannot replace Windows file") from error
+
+
+def _replace(temp, path, staged):
+    # ReplaceFile retains named streams and file attributes. Require ACL merge.
     ctypes = import_module("ctypes")
+    security = import_module("win32security")
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     # A case-insensitive request may spell a name differently. ReplaceFileW
@@ -66,9 +115,16 @@ def replace(temp, path):
         name = Path(actual).name
         if not windows_files.component(name) or name.casefold() != path.name.casefold():
             raise worker.Problem("SOURCE_CHANGED")
-    target = windows_files.io_path(path.with_name(name))
+        actual_path = path.with_name(name)
+        target = windows_files.io_path(actual_path)
+        original = security.GetFileSecurity(
+            str(target), security.DACL_SECURITY_INFORMATION
+        )
+    if not os.path.samestat(staged, temp.stat(follow_symlinks=False)):
+        raise worker.Problem("SOURCE_CHANGED")
     if not kernel.ReplaceFileW(str(target), str(temp), None, 0, None, None):
         raise OSError(ctypes.get_last_error(), "ReplaceFileW failed")
+    _retain_inheritance(actual_path, staged, original)
 
 
 def operate(body, stack):
