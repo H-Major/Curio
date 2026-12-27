@@ -28,12 +28,9 @@ import {
   Route,
   Save,
   Square,
-  ShieldCheck,
   SquareTerminal,
   Terminal,
   Upload,
-  MessageSquareText,
-  Users,
   X,
 } from 'lucide-vue-next';
 import ChangedFiles from '@/components/development/ChangedFiles.vue';
@@ -922,53 +919,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </a>
       </div>
       <MaterialsShowcase class="showcase-panel" />
-    </article>
-
-    <!-- 9. 体验模式 -->
-    <article id="feature-demo" class="showcase-row wide" aria-labelledby="feature-demo-title">
-      <div class="showcase-copy">
-        <p class="eyebrow"><Users :size="15" aria-hidden="true" />体验模式</p>
-        <h3 id="feature-demo-title" class="feature-title">给熟人分享体验链接</h3>
-        <p class="feature-description">
-          选好愿意分享的模型，把链接发给完全可信的熟人。大家在同一个体验区继续对话，随时可以关闭分享。
-        </p>
-      </div>
-      <div data-scene class="showcase-panel demo-stage p-4 text-sm sm:p-6" aria-hidden="true">
-        <div class="mb-4 flex items-center justify-between gap-2">
-          <span class="flex items-center gap-2 font-semibold"><Users :size="17" />体验模式</span>
-          <span
-            class="flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-medium text-[var(--accent-primary-foreground)]"
-          >
-            <Copy :size="14" />复制体验链接
-          </span>
-        </div>
-        <ul class="divide-y divide-[var(--border-default)] rounded-xl bg-[var(--bg-surface)] px-3">
-          <li
-            v-for="(item, index) in [
-              {
-                title: '共享工作区',
-                detail: '体验者共享对话、草稿和附件',
-                icon: MessageSquareText,
-              },
-              { title: '可用模型', detail: '由你勾选，使用你的额度', icon: Check },
-              { title: '分享管理', detail: '可重新生成链接或关闭体验', icon: ShieldCheck },
-            ]"
-            :key="item.title"
-            :style="{ '--step': index }"
-            class="flex items-center gap-3 py-3"
-          >
-            <span
-              class="grid size-9 place-items-center rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
-            >
-              <component :is="item.icon" :size="17" />
-            </span>
-            <span>
-              {{ item.title }}
-              <span class="block text-xs text-[var(--text-secondary)]">{{ item.detail }}</span>
-            </span>
-          </li>
-        </ul>
-      </div>
     </article>
   </div>
 </template>

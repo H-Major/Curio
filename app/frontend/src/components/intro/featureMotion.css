@@ -58,7 +58,6 @@
   [data-playing] .directory-workspace,
   [data-playing] .run-log > div,
   [data-playing] .run-choice,
-  .demo-stage[data-playing] li,
   .git-stage[data-playing] :deep(.diff-line),
   [data-playing] .panorama-col,
   [data-playing] .tab-row {
