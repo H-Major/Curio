@@ -2,44 +2,18 @@
 
 import os
 import platform
-import signal
 import stat
 import sys
-from contextlib import suppress
-from pathlib import Path, PurePosixPath
+import tempfile
+from pathlib import Path
 
-from sandbox.linux import executable
-
-from ..catalog import LINUX_X64
-from ..contract import Layout, Target
-
-HERE = Path(__file__).resolve().parent
-PYTHON = "/opt/runtime/bin/python3"
-HOME = "/home/ct"
-WORK = "/work"
-MCP = (PYTHON, "/opt/reader.py", "/run/reader")
-SYSTEMD = "/usr/bin/systemd-run"
-target = Target(
-    system="Linux",
-    device_model=LINUX_X64.package,
-    paths=Layout(
-        home=PurePosixPath(HOME),
-        data=PurePosixPath(HOME, ".local/share"),
-        work=WORK,
-        binaries=PurePosixPath("/bin"),
-        packages=PurePosixPath("/opt"),
-        reader=MCP,
-        operations=(PYTHON, "-ISB", "/opt/operations.py"),
-        inputs="/inputs.json",
-        attachments=PurePosixPath("/inputs"),
-        outputs=PurePosixPath("/outputs"),
-        install="python3 -m pip install",
-    ),
-)
+from .ipc import sweep as sweep
 
 
 def machine():
-    if sys.platform != "linux" or platform.machine() != LINUX_X64.arch:
+    if sys.platform == "darwin":
+        return {"arm64": "macos-arm64", "x86_64": "macos-x64"}.get(platform.machine())
+    if sys.platform != "linux" or platform.machine() != "x86_64":
         return None
     return "wsl2" if "microsoft" in platform.release().lower() else "linux"
 
@@ -61,40 +35,15 @@ def trusted_file(path):
 
 
 def installed():
-    bwrap = executable()
-    return bool(
-        machine()
-        and os.getuid() != 0
-        and bwrap
-        and trusted_file(bwrap)
-        and trusted_file(SYSTEMD)
-        and Path(f"/run/user/{os.getuid()}/bus").is_socket()
-        and Path("/sys/fs/cgroup/cgroup.controllers").is_file()
-        and Path("/lib/x86_64-linux-gnu/libseccomp.so.2").is_file()
-    )
+    return bool(machine() and os.getuid() != 0 and Path(sys.executable).is_file())
 
 
 def load_identity(context, pem):
-    """The private TLS key never touches a persistent file."""
-    with os.fdopen(os.memfd_create("ephemeral", os.MFD_CLOEXEC), "wb") as fp:
-        fp.write(pem)
-        fp.flush()
-        context.load_cert_chain(f"/proc/self/fd/{fp.fileno()}")
-
-
-def kill(proc):
-    if proc.returncode is None:
-        with suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
+    with tempfile.NamedTemporaryFile() as stream:
+        stream.write(pem)
+        stream.flush()
+        context.load_cert_chain(stream.name)
 
 
 def limit_exit(status):
     return status in (-9, -24, -25, 137, 152, 153)
-
-
-def environment():
-    return {
-        "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
-        "PATH": "/usr/bin:/bin",
-        "LANG": "C",
-    }

@@ -108,7 +108,9 @@ QUALIFIED = {
 
 
 # These versions track breaking requirements, independently of Curio releases.
-SANDBOX_ABI = 1
+# Keep the signed field name for compatibility with existing receipts.
+# 1 describes the retired OS sandbox. 2 requires native process evidence.
+SANDBOX_ABI = 2
 BUILTIN_ABI = (1, 1)
 
 

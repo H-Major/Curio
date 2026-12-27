@@ -308,6 +308,7 @@ class Workspace:
         self.created = []
         self.pending_commit = False
         self.private = True
+        self.native_inputs = False
         self.sources = {}
         self.temp = []
         self.base = None
@@ -426,7 +427,7 @@ class Workspace:
             if created is not None:
                 created[aid] = entry
             dest = folder / entry["name"]
-            if private:
+            if private and not self.native_inputs:
                 self.sources[dest] = entry
             else:
                 await self.copy(entry, dest)
@@ -434,8 +435,7 @@ class Workspace:
         self.ticket.check()
 
     async def stage_inputs(self):
-        # Only the execution tool needs physical copies. Avoid reading every
-        # historical upload on a purely conversational turn.
+        # The native answer and the runtime tool consume only these copies.
         for dest, entry in list(self.sources.items()):
             self.ticket.check()
             await self.copy(entry, dest)

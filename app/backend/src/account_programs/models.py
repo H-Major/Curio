@@ -12,7 +12,6 @@ from harness_plugins import versions as observed_versions
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions.models import Action, History, Snapshot, Source
-from sandbox import models as security
 
 HARNESSES = BUILTINS.ids
 
@@ -152,9 +151,7 @@ class Versions(Snapshot):
     uninstall: Action | None
     busy: bool
     runtime_required: bool
-    readiness: Literal[
-        "busy", "sandbox_off", "not_selected", "unqualified", "unavailable", "ready"
-    ]
+    readiness: Literal["busy", "not_selected", "unqualified", "unavailable", "ready"]
 
 
 class PathSelection(Contract):
@@ -168,17 +165,3 @@ class PathSelection(Contract):
         ):
             raise ValueError
         return self
-
-
-class SandboxSource(Contract):
-    download_source: security.Source
-
-
-class SandboxSummary(Contract):
-    mode: security.Mode
-    status: str
-
-
-class SandboxState(security.State):
-    revision: int
-    status: str

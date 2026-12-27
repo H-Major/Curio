@@ -159,20 +159,11 @@ declare(
     Permission(Audience.OWNER, recent=True, library=True),
     "POST /backups/{id}/restore",
 )
-declare(WORKSPACE, Permission(Audience.ADMIN), "GET /security/sandbox")
 declare(WORKSPACE, Permission(Audience.HOST), "GET /settings/public-domains")
 declare(
     WORKSPACE,
     Permission(Audience.HOST),
     "PUT /settings/public-domains",
-)
-declare(
-    WORKSPACE,
-    Permission(Audience.ADMIN),
-    "PATCH /security/sandbox",
-    "POST /security/sandbox/check",
-    "POST /security/sandbox/install",
-    "POST /security/sandbox/install/cancel",
 )
 
 

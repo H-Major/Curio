@@ -10,8 +10,6 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-from sandbox import windows_host
-
 from . import host
 
 _children: dict[str, asyncio.subprocess.Process] = {}
@@ -24,10 +22,10 @@ def local_review():
 
 
 async def spawn(entry, args, cwd, home, *, extra=None, persistent=False):
-    env = windows_host.host_env()
+    env = host.host_env()
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"):
         env[key] = str(home)
-    env["PATH"] = os.pathsep.join([str(host.node().parent), str(windows_host.system())])
+    env["PATH"] = os.pathsep.join([str(host.node().parent), str(host.system())])
     # On Windows the venv redirector starts another process. Socket.share()
     # and the parent check both need the PID of the actual interpreter.
     env["__PYVENV_LAUNCHER__"] = sys.executable
@@ -128,14 +126,13 @@ def begin_exercise(folder: Path, parent: int):
         or not folder.name.startswith("run-")
     ):
         raise ValueError("invalid worker")
-    host.exercise(folder)
 
 
 def exercise_clean():
-    return host.clean()
+    return not _children
 
 
 async def cleanup_exercise(folder):
-    await asyncio.to_thread(host.sweep, folder)
-    if not host.clean(folder):
-        raise OSError("worker resources still live")
+    # The runner closes the worker job on exit, including its descendants.
+    if not folder.is_dir():
+        raise OSError("Missing acceptance directory")

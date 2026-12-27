@@ -15,8 +15,6 @@ from version_samples import Samples
 from account_programs import inventory
 from db import Fault
 from harness_versions import catalog
-from sandbox import packages, policy
-from sandbox.models import Component
 
 OC = "/connection/opencode"
 HOST = "/admin/harnesses/opencode/program"
@@ -38,7 +36,7 @@ def native(tmp, name):
 
 
 @pytest.fixture
-def site(tmp_path, monkeypatch):
+def site(tmp_path, monkeypatch, legacy_program_evidence):
     with program_site(tmp_path, monkeypatch) as fixture:
         yield fixture
 
@@ -316,7 +314,7 @@ def test_host_copy_private_immutable_discovery_and_maintenance(
         == 200
     )
     assert call(c, view, "GET", OC + "/versions").json()["current"]
-    assert "component" in call(c, view, "GET", SEC).json()
+    assert call(c, view, "GET", SEC).status_code == 404
     assert call(c, view, "GET", "/admin/network").status_code == 403
     assert call(c, view, "POST", OC + "/local/preview").status_code == 403
     c.close()
@@ -485,54 +483,10 @@ def test_release_invalid_mixed_pair_in_either_order(
     assert moved.read_bytes() == original and node.read_bytes() == original
 
 
-def test_security_line_revision_control_and_component_execution(site, monkeypatch):
-    send, service, _, _ = site
-    first = send("GET", SEC)
-    send("PATCH", SEC, {"mode": "off"}, status=422)
-    send("PATCH", SEC, {"download_source": "official"}, status=428)
-    source = send(
-        "PATCH", SEC, {"download_source": "official"}, version=first["revision"]
-    )
-    assert source["revision"] == first["revision"] + 1
-    send(
-        "PATCH",
-        SEC,
-        {"download_source": "official"},
-        version=first["revision"],
-        status=409,
-    )
-    called = []
-
-    def inspect(*args):
-        return Component(
-            name="Bubblewrap",
-            status="ready" if called else "missing",
-            installable=not called,
-        )
-
-    async def install(target, line, progress, *, guard):
-        guard()
-        called.append(line)
-
-    monkeypatch.setattr(policy, "inspect_host", inspect)
-    monkeypatch.setattr(packages, "install", install)
-    send("POST", SEC + "/install", {"password": "forbidden"}, status=422)
-    send("POST", SEC + "/install", status=503)
-    assert send("POST", SEC + "/check")["status"] == "missing"
-    send("POST", SEC + "/install")
-    for _ in range(50):
-        if not service.security.running:
-            break
-        time.sleep(0.01)
-    assert called == ["official"]
-    assert send("GET", SEC)["installation"]["stage"] == "completed"
-    send(
-        "PATCH",
-        "/admin/policy",
-        {"sandbox_mode": "off"},
-        version=send("GET", "/admin/policy")["revision"],
-    )
-    assert send("GET", OC + "/versions")["readiness"] == "sandbox_off"
+def test_sandbox_component_routes_retired(site):
+    send, *_ = site
+    send("GET", SEC, status=404)
+    send("POST", SEC + "/install", status=404)
 
 
 def test_other_native_layouts_and_host_reselection(tmp_path, site):
@@ -865,7 +819,7 @@ def test_codex_pair_selective_fallback(site, tmp_path, monkeypatch, reason, atte
         assert result["stage"] == "failed" and not service.get("codex")
 
 
-def test_exact_digest_and_platform_qualification(tmp_path):
+def test_exact_digest_and_platform_qualification(tmp_path, monkeypatch):
     from dataclasses import replace
 
     from account_programs import Program, approved
@@ -889,8 +843,11 @@ def test_exact_digest_and_platform_qualification(tmp_path):
             acp_version=adapter_version,
             adapter_digest=adapter,
         )
-        assert approved(p, "wsl2")
-        assert approved(p, "linux")
+        from account_programs import qualification
+        assert not approved(p, "wsl2") and not approved(p, "linux")
+        with monkeypatch.context() as old:
+            old.setattr(qualification, "SANDBOX_ABI", 1)
+            assert approved(p, "wsl2") and approved(p, "linux")
         assert not approved(p, None)
         assert not approved(p, "windows")
         for key, different in [

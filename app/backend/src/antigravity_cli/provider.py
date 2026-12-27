@@ -10,9 +10,9 @@ from codex_programs.paths import data_root
 from db import Fault, execution_context, remote_request, require, uid
 from harness_versions.catalog import Catalog
 from harness_versions.models import History
+from local_programs import Programs
 from providers import AgentProvider, capabilities, default_files_capability
 from reader_broker import ReaderBroker
-from sandbox.policy import Sandbox
 
 from . import programs
 from .client import Client, classify
@@ -47,7 +47,7 @@ class AntigravityProvider(AgentProvider):
         data: Path,
         broker: ReaderBroker | None = None,
         *,
-        sandbox: Sandbox | None = None,
+        registry: Programs | None = None,
         catalog: Catalog | None = None,
     ):
         super().__init__()
@@ -67,7 +67,7 @@ class AntigravityProvider(AgentProvider):
         self.cleaners: set[asyncio.Task] = set()
         self.operation = asyncio.Lock()
         self.probes = asyncio.Semaphore(2)
-        self.target = (sandbox or Sandbox(data)).register(HARNESS)
+        self.target = (registry or Programs(data)).register(HARNESS)
         self.target.enabled = lambda: self.program is not None
         self.target.recheck = self.recheck_program
         self.target.on_change = self.retire
@@ -85,7 +85,7 @@ class AntigravityProvider(AgentProvider):
             and not self.error
             and not self.revoked
             and not self.target.changed
-            and self.target.plan.mode != "blocked"
+            and not self.target.changed
         )
 
     @property
@@ -103,7 +103,7 @@ class AntigravityProvider(AgentProvider):
     def shared(self, c: Connection):
         return bool(
             self.lan_allowed()
-            and self.target.lan_allowed
+            and not remote_request.get()
             and self.ready
             and c.profile.enabled
             and not c.error
@@ -515,7 +515,6 @@ class AntigravityProvider(AgentProvider):
         activity=None,
     ):
         require(not images, "FILE_READER_UNAVAILABLE", 422)
-        await self.target.owner.ensure()
         self.validate(model, effort)
         require(self.compatible(sid, model), "SESSION_LOST", 409)
         entry = self.bindings[sid]

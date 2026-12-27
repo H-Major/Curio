@@ -8,7 +8,6 @@ from db import Fault, require
 from harness_plugins import activity as clock
 from harness_plugins.protocol import Answer
 from harness_plugins.registry import BUILTINS
-from identity.common import policy
 
 from . import operations, platforms, process, resources
 
@@ -60,7 +59,6 @@ class Driver:
             and h == program.harness_id
             and program.fingerprint
             and self.programs.acceptance.allows(program)
-            and policy(self.authority.auth.db)["sandbox_mode"] == "auto"
             and managed.adapter(h).supports(program, profile)
         )
 
@@ -180,8 +178,13 @@ class Driver:
                     check()
                     await self.generate(replace(ctx, authorize=check), secret, child)
 
-                async with operations.attach(ctx, observed, dispatch):
-                    await managed.generate(ctx, secret, observed)
+                if observed.personal:
+                    from development import personal
+
+                    await personal.generate(ctx, secret, observed)
+                else:
+                    async with operations.attach(ctx, observed, dispatch):
+                        await managed.generate(ctx, secret, observed)
                 ctx.authorize()
                 if observed.feedback.error:
                     raise Fault(observed.feedback.error, 503)

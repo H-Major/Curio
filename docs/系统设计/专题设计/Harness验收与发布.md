@@ -47,7 +47,7 @@ flowchart TD
 | 层 | 必改项 | 不能顺带开放 |
 | --- | --- | --- |
 | [路由登记](../../../app/backend/src/route_access.py)及[程序路由](../../../app/backend/src/account_programs/routes.py) | 已有程序快照、检测、路径与候选选择、下载线路、沙箱组件管理及新接口均为 SYSTEM 的 Audience.ADMIN。包含配对插件的 select 分支。同步离线 Schema | 保持 HOST 本机语义。个人连接 local 系列仍在 WORKSPACE。网络、域名、端点管理不变 |
-| [维护权限](../../../app/backend/src/account_programs/maintenance.py)、[程序服务](../../../app/backend/src/account_programs/service.py)、[组件管理](../../../app/backend/src/account_programs/security.py) | 按角色和 harness.manage 判定，修改返回字段裁剪、发现、依赖准备、选择、安装与后台提交中的本机判断。管理员会话、原站点和入口代次每次重查 | 保留原入口上下文，不伪造 local。不得在被动查询中发现路径、探测授权或安装组件 |
+| [维护权限](../../../app/backend/src/account_programs/maintenance.py)、[程序服务](../../../app/backend/src/account_programs/service.py) | 按角色和 harness.manage 判定，修改返回字段裁剪、发现、依赖准备、选择、安装与后台提交中的本机判断。管理员会话、原站点和入口代次每次重查 | 保留原入口上下文，不伪造 local。不得在被动查询中发现路径、探测授权或安装组件 |
 | [程序客户端](../../../app/frontend/src/composables/usePrograms.ts)、[程序面板](../../../app/frontend/src/components/settings/ProgramPanel.vue)、[设置](../../../app/frontend/src/components/modals/SettingsModal.vue) | 拆开程序和其他本机入口的显示条件。控制按钮、请求、确认、重连及 Mock 使用相同能力条件 | 不向公网添加 host.manage。不得让本机凭据发现随面板加载 |
 
 **手填路径边界**　只在既有程序选择接口接收明确的服务端绝对路径。沿用 [inventory](../../../app/backend/src/account_programs/inventory.py) 的受支持布局、文件类型、权限、目录和内容检查。验证确属插件程序后才允许读入，禁止目录浏览、读取任意文件、运行任意命令或把错误用作文件存在性查询。只向管理员的专用程序视图返回已验证候选和选用路径。报告、审计、通知、项目申请均无路径。未知文件不得在宿主上执行以识别版本。

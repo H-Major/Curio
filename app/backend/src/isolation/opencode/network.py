@@ -6,6 +6,7 @@ import time
 
 from db import require
 from harness_plugins import activity as clock
+from harness_plugins import experience
 from harness_plugins.protocol import strip_annotations
 from opencode.runtime import READER, SEARCH
 from personal_credentials.safe import decode, encode
@@ -334,6 +335,7 @@ class Inference:
         strip_annotations(data)
         validate_tools(data, self.turn)
         self.transcript.accept(data, req.path, self.turn)
+        experience.apply(self.turn, data, req.path)
         headers = {
             "accept": "text/event-stream",
             "content-type": "application/json",

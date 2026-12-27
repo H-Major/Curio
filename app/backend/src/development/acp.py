@@ -46,6 +46,7 @@ def block_text(block):
 class Conversation:
     def __init__(self, launch, directory, check, trace, delta, usage):
         self.launch = launch
+        self.host = getattr(launch, "host", host)
         self.directory = directory
         self.check = check
         self.trace = trace
@@ -233,7 +234,8 @@ class Conversation:
             if o.get("id") == "model" and o.get("currentValue"):
                 self.model = str(o["currentValue"])
                 if self.trace and (
-                    not hasattr(self.trace, "set_model") or self.trace.set_model(self.model)
+                    not hasattr(self.trace, "set_model")
+                    or self.trace.set_model(self.model)
                 ):
                     self.trace.write("模型 · " + self.model + "\n")
 
@@ -427,7 +429,7 @@ class Conversation:
                 self.launch.root, self.launch.env, self.launch.delegated
             )
             self.check()
-        self.proc = await host.spawn(
+        self.proc = await self.host.spawn(
             directory=self.directory,
             command=self.launch.command,
             env=None if profile else self.launch.env,
@@ -439,7 +441,8 @@ class Conversation:
                 result = await self.peer.initialize()
                 if self.launch.auth:
                     await self.call("authenticate", methodId=self.launch.auth)
-                self.identity = signature(
+                checkpoint = getattr(self.launch, "checkpoint", None)
+                self.identity = checkpoint.identity if checkpoint else signature(
                     [self.launch.identity(), result.get("agentInfo")]
                 )
             try:
@@ -483,7 +486,7 @@ class Conversation:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await host.terminate(self.proc)
+            await self.host.terminate(self.proc)
 
     async def fork(self, ref, operation, effort):
         try:
@@ -596,6 +599,7 @@ class Conversation:
             self.record.chunk("user", prompt)
             if attempt:
                 attempt.delivered = True
+            activity.generating()
             self.generating = True
             try:
                 async with self.live_window(result):

@@ -1,4 +1,4 @@
-"""Trusted attachment reader broker: per-run authorization, IPC server, and sandboxed worker execution."""
+"""Trusted attachment reader broker: per-run authorization, IPC server, and native worker execution."""
 
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def _validate_tool_args(args: Any) -> dict[str, Any] | None:
 
 
 class ReaderBroker:
-    """Authenticates MCP read_attachment calls against live run grants and spawns sandboxed workers."""
+    """Authenticates MCP read_attachment calls against live run grants and spawns native workers."""
 
     def __init__(
         self, store: BlobStore, tool_env: ToolEnv, timeout: float = 30.0,
@@ -107,7 +107,7 @@ class ReaderBroker:
         return sum(len(s) for s in self._active_procs.values())
 
     async def recheck(self, launcher: str | None) -> None:
-        # Harness protection is independent. Never run the parser in direct mode.
+        # The reader has its own process lifetime and authorization.
         self.tool_env = replace(self.tool_env, reader_launcher=launcher)
         if self._sock_path is None:
             await self.start()
@@ -386,7 +386,7 @@ class ReaderBroker:
                 return {
                     "ok": False,
                     "error_code": "FILE_READER_UNAVAILABLE",
-                    "message": "附件隔离环境不可用",
+                    "message": "附件读取器不可用",
                 }
             try:
                 proc, target_path = await self._reader.spawn(
@@ -397,7 +397,7 @@ class ReaderBroker:
                 return {
                     "ok": False,
                     "error_code": "FILE_READER_UNAVAILABLE",
-                    "message": "无法启动隔离读取器",
+                    "message": "无法启动文档读取器",
                 }
             payload = {
                 "path": target_path,

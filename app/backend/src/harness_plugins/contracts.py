@@ -81,7 +81,7 @@ class Program:
     components: tuple[Component, ...]
     script: bool = False
     binary_name: str | None = None
-    # Optional extra handshake inside the credential-free offline sandbox.
+    # Optional extra handshake with a temporary, credential-free profile.
     probe: Callable[[object, str], Awaitable[None]] | None = None
 
     # Execution policy applies this per-program allowlist before adding TLS trust.
@@ -141,6 +141,8 @@ class HarnessSpec:
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
     development: Callable | None = None
+    # The plugin inserts Curio’s demo instructions in a system channel.
+    demo_system: bool = False
     local_intranet: bool = False
     # A single window report may cover several pools. Unknown models opt out.
     quota_group: Callable[[str], str | None] | None = None
@@ -152,7 +154,7 @@ class HarnessSpec:
             "search",
             "combined",
             "custom_search",
-            "sandbox",
+            "execution",
             "delegation",
         ]
     ] = frozenset()

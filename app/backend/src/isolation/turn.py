@@ -40,6 +40,8 @@ class Turn:
     native: Any = None
     steering: Any = None
     feedback: Feedback = field(default_factory=Feedback)
+    # Only set by Provider for a real, unbound administrator answer.
+    personal: bool = False
 
     @property
     def local_state(self):

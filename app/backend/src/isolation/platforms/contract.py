@@ -22,7 +22,7 @@ type Receive = Callable[[asyncio.StreamReader, asyncio.StreamWriter], None]
 
 @dataclass(frozen=True, slots=True)
 class Layout:
-    """Paths as seen by the isolated program, never paths on the host."""
+    """Invocation layout. Tool descriptions use relative paths."""
 
     home: PurePath
     data: PurePath
@@ -58,7 +58,7 @@ class Target:
 
 @dataclass(slots=True, repr=False)
 class Image:
-    """A trusted launch declaration. Only mounts refer to host files."""
+    """A reviewed launch declaration with bindings to native program files."""
 
     command: list[str]
     mounts: dict[str, Path] = field(default_factory=dict)
@@ -90,7 +90,7 @@ class Image:
 
 @dataclass(frozen=True, slots=True, repr=False)
 class Binding:
-    """Expose a policy-owned stream in the guest. None means private loopback."""
+    """Expose a policy-owned stream to this invocation. None means private loopback."""
 
     hostname: str | None
     port: int
@@ -120,7 +120,7 @@ class Session(Protocol):
 
 
 class Reader(Protocol):
-    """Independent offline parser with access to one verified input."""
+    """Parse one verified copy in a short-lived process."""
 
     def launcher(self) -> str | None: ...
     def probe(self, launcher: str | None) -> bool: ...
@@ -180,7 +180,8 @@ class Supervisor(Protocol):
 class Platform(Protocol):
     """Implement once per OS. No plugin ID, account, HTTP route or upstream."""
 
-    target: Target
+    @property
+    def target(self) -> Target: ...
 
     @property
     def reader(self) -> Reader: ...

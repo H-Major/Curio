@@ -1,4 +1,4 @@
-"""OpenCode version transitions reuse the profile lock and the active sandbox policy."""
+"""OpenCode version transitions reuse the profile lock and the active program selection."""
 
 import asyncio
 import tempfile
@@ -11,21 +11,20 @@ from harness_versions import metadata as md
 from harness_versions import storage, tasks
 from harness_versions.models import File, History, Installation
 from harness_versions.plans import Observed, Plans
-from sandbox.policy import Sandbox, Target, identity
+from local_programs import Programs, Target, identity
 
 from .client import check_protocol
 from .provider import OpenCodeAcpProvider
 from .runtime import Runtime
 
 
-async def verify_program(sandbox: Sandbox, binary: Path, package: md.Package):
+async def verify_program(programs: Programs, binary: Path, package: md.Package):
     """Real local auth and ACP handshakes in a disposable home. No user profile."""
-    target = Target(sandbox, "opencode")
+    target = Target(programs, "opencode")
     try:
         await asyncio.to_thread(native, binary)
         await target.select(binary)
         expected = target.plan.mode
-        require(not target.incompatible, "INSTALL_INCOMPATIBLE", 503)
         with tempfile.TemporaryDirectory(prefix="curio-check-") as folder:
             runtime = Runtime(binary, Path(folder) / "probe", target=target)
             version = await runtime.version()
@@ -126,8 +125,6 @@ class Versions(tasks.Tasks):
             storage.entry(s.root, "opencode", file.directory),
             file.package,
         )
-        if s.target.plan.mode == "sandbox":
-            require(self.checked.plan.mode == "sandbox", "SANDBOX_CHECK_FAILED", 503)
 
     async def commit(self, history: History):
         s = self.service
@@ -175,7 +172,6 @@ class Versions(tasks.Tasks):
             raise
         s.target.binary = candidate.binary
         s.target.program_id = candidate.program_id
-        s.target.incompatible = candidate.incompatible
         s.target.invalidate()
         self.checked = None
 

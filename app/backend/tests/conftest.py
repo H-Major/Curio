@@ -29,3 +29,10 @@ def verified_programs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Programs, "check", check)
     return pair
+
+
+@pytest.fixture
+def legacy_program_evidence(monkeypatch):
+    """Exercise historical signed fixtures without granting native execution."""
+    from account_programs import qualification
+    monkeypatch.setattr(qualification, "SANDBOX_ABI", 1)

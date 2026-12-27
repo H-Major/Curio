@@ -5,16 +5,12 @@ from fastapi import APIRouter, Request
 from codex_programs.models import Cancel, Install, Line, Paths, Select
 from harness_plugins.registry import BUILTINS
 from harness_versions.models import Check, Switch
-from identity.admin import Match
 from identity.contracts import Empty
 
 from .models import (
     HARNESSES,
     HostState,
     PathSelection,
-    SandboxSource,
-    SandboxState,
-    SandboxSummary,
     Versions,
 )
 
@@ -100,27 +96,3 @@ def register(api: APIRouter, programs) -> None:
     @api.post("/admin/harnesses/{harness_id}/program/check", response_model=HostState)
     async def check(request: Request, harness_id: str, body: Empty):
         return await programs.inspect(request.scope, harness_id)
-
-    @api.get("/security/sandbox", response_model=SandboxState | SandboxSummary)
-    async def sandbox_state(request: Request):
-        return programs.security.view(request.scope)
-
-    @api.patch("/security/sandbox", response_model=SandboxState)
-    async def sandbox_source(
-        request: Request, body: SandboxSource, match: Match = None
-    ):
-        return await programs.security.source(
-            request.scope, match, body.download_source
-        )
-
-    @api.post("/security/sandbox/check", response_model=SandboxState)
-    async def sandbox_check(request: Request, body: Empty):
-        return await programs.security.check(request.scope)
-
-    @api.post("/security/sandbox/install", response_model=SandboxState)
-    async def sandbox_install(request: Request, body: Empty):
-        return await programs.security.install(request.scope)
-
-    @api.post("/security/sandbox/install/cancel", response_model=SandboxState)
-    async def sandbox_cancel(request: Request, body: Empty):
-        return await programs.security.cancel(request.scope)

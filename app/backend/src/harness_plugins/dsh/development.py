@@ -24,6 +24,26 @@ def prepare(plan):
     path = Path(plan.write(plugin.name, plugin.read_bytes())).as_uri()
     patch[0]["insert"].append({"id": "curio-steering", "name": path})
     plan.inbox_steering = True
+    if getattr(plan, "chat", None):
+        home = Path(plan.env.get("DSH_HOME") or Path.home() / ".dsh")
+        plan.inherit(
+            home,
+            "dsh",
+            (
+                "AGENTS.md",
+                "cordis.patch.yml",
+                "profiles/acp/cordis.patch.yml",
+                "skills",
+                "plugins",
+            ),
+        )
+        patch.append(
+            {
+                "id": "tool-web",
+                "config": {"search": bool(plan.chat.search), "fetch": False},
+                "disabled": not plan.chat.search,
+            }
+        )
     if not plan.binding:
         home = Path(plan.env.get("DSH_HOME") or Path.home() / ".dsh")
         plan.identity_files = [home / ".credentials.yaml"]

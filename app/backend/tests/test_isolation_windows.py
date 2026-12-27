@@ -91,7 +91,7 @@ def test_private_files_and_account_recovery(tmp_path):
 @native
 async def test_windows_reader_and_work_files(tmp_path):
     import answer_files
-    from isolation.platforms.windows import reader
+    from isolation.platforms.native import reader
 
     work = Path(answer_files.__file__).with_name("reader_worker.py")
     from openpyxl import Workbook
@@ -128,13 +128,10 @@ async def test_windows_reader_and_work_files(tmp_path):
             out, _ = await asyncio.wait_for(
                 child.communicate(
                     b"import json,os,sys,tempfile\n"
-                    b"assert sys.flags.isolated and 'UNEXPECTED_PTH' not in os.environ\n"
+                    b"assert 'UNEXPECTED_PTH' not in os.environ\n"
                     b"with tempfile.TemporaryDirectory() as tmp:\n"
                     b"    assert os.path.samefile(os.path.dirname(tmp),os.environ['TMPDIR'])\n"
                     b"assert open('../inputs/original','rb').read()==b'protected'\n"
-                    b"try: open('../inputs/original','wb').close()\n"
-                    b"except PermissionError: pass\n"
-                    b"else: raise AssertionError\n"
                     b"print(json.load(open(os.environ['CURIO_INPUTS'])))\n"
                     b"open('outputs/report.txt','w').write('saved')"
                 ),
@@ -179,196 +176,17 @@ def test_windows_private_runtime_repair(tmp_path, monkeypatch):
 
 
 @native
-async def test_windows_paired_node_streams(monkeypatch):
-    """The adapter must receive all three streams inside the same container."""
-    from isolation.process import Image, Process
-
-    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
-    node = PLATFORM.target.paths.binary("node")
-    code = r"""
-const {spawn} = require('node:child_process');
-const child = spawn(process.execPath, ['-e', `
-    process.stdin.pipe(process.stdout);
-    process.stderr.write("diagnostic");
-`]);
-let stdout = "", stderr = "";
-child.stdout.on("data", data => stdout += data);
-child.stderr.on("data", data => stderr += data);
-child.stdin.end("message".repeat(16384));
-Promise.all([child.stdout, child.stderr].map(s =>
-    require("node:stream/promises").finished(s)
-)).then(() => {
-    if (stdout === "message".repeat(16384) && stderr === "diagnostic")
-        process.stdout.write("ok");
-});
-"""
-    plan = Image([node, "-e", code], {node: host.node()}, cli=node)
-    assert await Process(lambda: None).output(plan, timeout=30) == b"ok"
-
-
-@native
-async def test_windows_node_store_is_scoped_to_its_profile(tmp_path, monkeypatch):
-    from db import Fault
-    from isolation.process import Image, Process
-
-    parent = tmp_path / "独立 会话"
-    monkeypatch.setattr(host, "_exercise", parent)
-    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
-    canary = tmp_path / "outside"
-    canary.write_text("protected")
-    with platforms.separate_layout():
-        paths = PLATFORM.target.paths
-        node = paths.binary("node")
-        module = paths.private("bridge.mjs")
-        store = paths.private("profile/sessions")
-        code = r"""
-const fs = require('node:fs'), path = require('node:path');
-const [store, plugin, outside] = process.argv.slice(1);
-const prefix = path.dirname(store) + path.sep;
-const nested = path.join(store, '中文');
-if (path.parse(nested).root !== prefix) process.exit(2);
-for (const other of [store + '-other', store + '\\..\\sibling', outside]) {
-    if (path.parse(other).root !== path.parse(process.cwd()).root) process.exit(3);
-}
-if (fs.realpathSync(plugin) !== plugin || fs.existsSync(outside)) process.exit(4);
-fs.mkdirSync(nested, {recursive: true});
-fs.writeFileSync(path.join(nested, 'answer'), 'ok');
-process.stdout.write(fs.readFileSync(path.join(nested, 'answer')));
-"""
-        plan = Image(
-            [node, "-e", code, store, module, str(canary)],
-            {node: host.node()},
-            files={module: b"export {}", paths.private("profile/config"): b"{}"},
-            node_store=store,
-        )
-        assert await Process(lambda: None).output(plan, timeout=30) == b"ok"
-        plan.node_store = str(canary.parent / "sessions")
-        with pytest.raises(Fault, match="SANDBOX_CHECK_FAILED"):
-            await Process(lambda: None).output(plan, timeout=30)
-    assert canary.read_text() == "protected"
-    assert not (tmp_path / "sessions").exists()
-    assert host.clean()
-
-
-@native
-async def test_windows_tls_and_sandbox(monkeypatch, tmp_path):
-    from isolation import egress
-    from isolation.process import Image, Process
-
-    # A private upstream is supplied in memory; no real DNS or model request.
-    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
-    canary = tmp_path / "private"
-    canary.write_text("private")
-    accepted = []
-
-    def approve(request):
-        egress.allow(request.method == "GET" and request.path == "/model")
-        accepted.append(request.path)
-        return egress.Local(200, b"accepted")
-
-    ctx = SimpleNamespace(
-        authorize=lambda: None,
-        denied_hosts=frozenset,
-        profile=SimpleNamespace(endpoint_id=None),
+async def test_native_routing_and_concurrent_jobs(monkeypatch, tmp_path):
+    from test_isolated_process import (
+        test_concurrent_private_state_and_termination,
+        test_native_environment_and_profile,
+        test_tls_proxy_and_exact_egress,
     )
-    origin = "https://api.example.org"
-    network = egress.Network(ctx, {origin: egress.Service(origin, approve)})
-    node = PLATFORM.target.paths.binary("node")
-    code = """
-const net=require('node:net'),tls=require('node:tls'),fs=require('node:fs');
-if (fs.existsSync(process.argv[1])) process.exit(21)
-const proxy=new URL(process.env.HTTPS_PROXY)
-async function run(path){
-  return new Promise((resolve,reject)=>{
-    const s=net.connect(+proxy.port,'127.0.0.1',()=>s.write('CONNECT api.example.org:443 HTTP/1.1\\r\\nHost: api.example.org\\r\\n\\r\\n'))
-    s.on('error',reject)
-    s.once('data',()=>{
-      const c=tls.connect({socket:s,servername:'api.example.org',ca:fs.readFileSync(process.env.SSL_CERT_FILE)},()=>{
-        c.write('GET /'+path+' HTTP/1.1\\r\\nHost: api.example.org\\r\\nConnection: close\\r\\n\\r\\n')
-      })
-      c.on('error',reject)
-      let reply=''
-      c.on('data',chunk=>reply+=chunk)
-      c.on('end',()=>resolve(reply.split(' ')[1]))
-    })
-  })
-}
-(async()=>{console.log(await run('denied'),await run('model'))})().catch(e=>console.log(e.code))
-"""
-    plan = Image([node, "-e", code, str(canary)], {node: host.node()})
-    output = await Process(ctx.authorize, network).output(plan, timeout=45)
-    assert output.strip() == b"403 200" and accepted == ["/model"]
-
-
-@native
-async def test_windows_revoke_concurrent_jobs(monkeypatch):
-    """Check two live containers, an inaccessible host listener and tree exit."""
-    from importlib import import_module
-
-    from db import Fault
-    from isolation.process import Image, Process
 
     monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
-    jobs = import_module("win32job")
-    leaked = asyncio.Event()
-
-    def host_only(_, writer):
-        leaked.set()
-        writer.close()
-
-    @platforms.isolated_call
-    async def session(port, marker, live):
-        revoked = False
-
-        def check():
-            if revoked:
-                raise Fault("PERMISSION_DENIED", 403)
-
-        runtime = Process(check)
-        node = PLATFORM.target.paths.binary("node")
-        script = """
-const fs=require('node:fs'), net=require('node:net')
-const file=process.env.HOME+'/marker'
-fs.writeFileSync(file, process.argv[2])
-const conn=net.connect(+process.argv[1],'127.0.0.1')
-conn.on('connect',()=>process.exit(9))
-conn.on('error',()=>console.log(fs.readFileSync(file,'utf8')))
-setInterval(()=>{},1000)
-"""
-        async with PLATFORM.group() as group:
-            from isolation.platforms.windows.session import Session
-
-            runner = Session(check, runtime.kill, lambda: None)
-            runtime.session = runner
-            try:
-                proc = await runner.start(
-                    Image([node, "-e", script, str(port), marker], {node: host.node()}),
-                    [],
-                    group,
-                )
-                assert proc.stdout
-                assert (
-                    await asyncio.wait_for(proc.stdout.readline(), 10)
-                ).strip() == marker.encode()
-                await live.wait()
-                revoked = True
-                with pytest.raises(Fault, match="PERMISSION_DENIED"):
-                    await runtime.read_files()
-            finally:
-                await runtime.close()
-            assert not runner.root.exists()
-            status = jobs.QueryInformationJobObject(
-                group.handle, jobs.JobObjectBasicAccountingInformation
-            )
-            assert status["ActiveProcesses"] == 0
-
-    async with await asyncio.start_server(host_only, "127.0.0.1", 0) as server:
-        port = server.sockets[0].getsockname()[1]
-        barrier = asyncio.Barrier(2)
-        async with asyncio.timeout(65), asyncio.TaskGroup() as tasks:
-            for name in ("alpha", "bravo"):
-                tasks.create_task(session(port, name, barrier))
-        assert not leaked.is_set()
+    await test_native_environment_and_profile(monkeypatch, tmp_path)
+    await test_tls_proxy_and_exact_egress(monkeypatch)
+    await test_concurrent_private_state_and_termination()
 
 
 @native
@@ -430,33 +248,6 @@ async def test_worker_channel_is_parent_bound(tmp_path, monkeypatch):
         assert (await workers.call("signer", "status"))["pending"] is None
     finally:
         await workers.aclose()
-
-
-@native
-def test_sweep_respects_live_and_replaced_directories(tmp_path, monkeypatch):
-    import os
-    import secrets
-    import subprocess
-
-    parent = tmp_path / "staging"
-    parent.mkdir(mode=0o700)
-    monkeypatch.setattr(host, "_exercise", parent)
-    with subprocess.Popen([sys.executable, "-IB", "-c", "pass"]) as process:
-        process.wait(timeout=10)
-    dead = parent / f"curio-win-{process.pid}-{secrets.token_hex(16)}"
-    live = parent / f"curio-win-{os.getpid()}-{secrets.token_hex(16)}"
-    other = parent / f"curio-win-{process.pid}-{secrets.token_hex(16)}"
-    host.create(dead)
-    # Some CLIs embed the full working directory in their session store.
-    deep = Path("\\\\?\\" + str(dead)) / ("a" * 128) / ("b" * 128)
-    deep.mkdir(parents=True)
-    (deep / "result").write_bytes(b"test")
-    host.create(live)
-    other.mkdir()
-    (other / ".curio-session").write_bytes(host.marker(dead))
-    host.sweep()
-    assert not dead.exists()
-    assert live.is_dir() and other.is_dir()
 
 
 @native

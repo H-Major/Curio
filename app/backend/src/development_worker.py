@@ -71,8 +71,6 @@ def busy(app: FastAPI) -> bool:
         or programs.blocked
         or programs.discovering
         or any(not task.done() for task in programs.tasks.values())
-        or programs.security.running
-        or programs.security.checking
         or app.state.identity.change_gate.locked()
         or app.state.identity.store.gate.locked()
     ):

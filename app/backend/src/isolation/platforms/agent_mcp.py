@@ -31,7 +31,7 @@ def forward(method, identifier, params):
         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     with connection as sock:
         if os.name != "nt":
-            sock.connect("/run/operations")
+            sock.connect(sys.argv[1])
         sock.sendall(raw + b"\n")
         # The parent has an activity deadline and closes the socket on stop.
         with sock.makefile("rb") as stream:

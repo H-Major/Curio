@@ -150,26 +150,25 @@ def exercise(release=None, local_data=None):
     assert asyncio.run(probe_program(program)) == program.version
     step(1)
     with MonkeyPatch.context() as patch:
+        import test_isolated_process as boundary
+
+        asyncio.run(
+            boundary.test_native_environment_and_profile(patch, directory("sentinel"))
+        )
+        asyncio.run(boundary.test_tls_proxy_and_exact_egress(patch))
+        asyncio.run(boundary.test_concurrent_private_state_and_termination())
         if sys.platform == "win32":
             import test_isolation_windows as native
 
             native.test_private_files_and_account_recovery(directory("files"))
-            asyncio.run(
-                native.test_windows_tls_and_sandbox(patch, directory("sentinel"))
-            )
             asyncio.run(native.test_windows_reader_and_work_files(directory("reader")))
-        else:
-            import test_isolated_process as boundary
-
-            asyncio.run(
-                boundary.test_host_file_process_environment_memory_and_namespaces(
-                    patch, directory("sentinel")
-                )
-            )
-            asyncio.run(boundary.test_tls_proxy_and_exact_egress(patch))
-            asyncio.run(boundary.test_concurrent_private_state_and_termination())
     step(2)
     with MonkeyPatch.context() as patch:
+        # Only the fixture's synthetic model destination may receive the test
+        # turn. Personal CLI defaults and extensions belong to ordinary usage.
+        patch.setattr(
+            "workspaces.provider.use_personal_tools", lambda *_: False, raising=False
+        )
         patch.setattr(Acceptance, "start", temporary)
         patch.setattr(check_managed_programs, "approved", allowed)
         patch.setattr(check_wheel_accounts, "approved", allowed)
@@ -312,11 +311,7 @@ def exercise(release=None, local_data=None):
                     route="official" if route == "official" else "domestic_first",
                 )
         step(5)
-    if sys.platform == "win32":
-        with MonkeyPatch.context() as patch:
-            asyncio.run(native.test_windows_revoke_concurrent_jobs(patch))
-    else:
-        asyncio.run(boundary.test_start_revoke_limits_and_cleanup())
+    asyncio.run(boundary.test_start_revoke_limits_and_cleanup())
     assert platforms.required().supervisor.exercise_clean()
     assert allowed(program)
     if local_data:

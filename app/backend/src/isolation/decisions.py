@@ -40,7 +40,7 @@ def decide(resources, item, evidence, *, reader, execution=False, function_tools
         read,
         search,
         both,
-        execution and "sandbox" in resources,
+        execution and "execution" in resources,
         execution and "delegation" in resources,
     )
 

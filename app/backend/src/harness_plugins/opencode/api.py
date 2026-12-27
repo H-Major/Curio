@@ -32,7 +32,8 @@ async def session_api(launch, directory, session, check):
     if launch.delegated:
         profile = await host.share_profile(launch.root, env, launch.delegated)
         check()
-    proc = await host.spawn(
+    runner = getattr(launch, "host", host)
+    proc = await runner.spawn(
         directory=directory,
         command=[
             launch.command[0],
@@ -71,4 +72,4 @@ async def session_api(launch, directory, session, check):
                 raise Unsupported
             yield api, path
     finally:
-        await host.terminate(proc)
+        await runner.terminate(proc)

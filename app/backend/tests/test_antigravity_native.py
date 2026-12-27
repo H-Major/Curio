@@ -15,8 +15,8 @@ from antigravity_cli import runtime
 from antigravity_cli.client import Client
 from attachments import BlobStore, ToolEnv
 from db import Fault, Settings, uid
+from local_programs import Programs
 from reader_broker import AuthorizedBlob, ReaderBroker
-from sandbox.policy import Sandbox
 
 AGY = os.getenv("CURIO_TEST_AGY")
 pytestmark = pytest.mark.skipif(
@@ -144,7 +144,7 @@ def upstream(monkeypatch, channels):
 
 async def target_for(tmp_path):
     assert AGY
-    target = Sandbox(tmp_path).register("antigravity")
+    target = Programs(tmp_path).register("antigravity")
     await target.select(Path(AGY))
     ver = (await runtime.Runtime(target).output("--version")).decode().strip()
     return target, ver
@@ -237,12 +237,8 @@ async def test_no_prompt_after_configuration_loss(tmp_path, upstream, monkeypatc
         await client.close()
 
 
-@pytest.mark.parametrize("direct", [True, False])
-async def test_internal_task_is_denied(tmp_path, upstream, direct):
+async def test_internal_task_is_denied(tmp_path, upstream):
     target, ver = await target_for(tmp_path)
-    if direct:
-        target.owner.preferences.mode = "off"
-        target.invalidate()
     client = Client(runtime.Runtime(target, api_key=TEST_KEY), ver)
     try:
         async with asyncio.timeout(35):

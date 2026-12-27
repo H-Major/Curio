@@ -13,6 +13,7 @@ from typing import Any, cast
 from acp_proxy.history import CannotResume, Transcript
 from db import Fault, require
 from harness_plugins import activity as clock
+from harness_plugins import experience
 from harness_plugins.catalog import effort_fields
 from opencode.client import Client, classify
 from opencode.efforts import DEFAULT_LEVELS
@@ -60,7 +61,9 @@ def descriptor(p):
     if p.kind == "custom":
         names = [native_id(p, m).split("/", 1)[1] for m in p.models]
         require(names, "MODEL_UNAVAILABLE", 503)
-        profile.update(base_url=loopback(INTERNAL) + "/v1", model_id=names[0], model_ids=names)
+        profile.update(
+            base_url=loopback(INTERNAL) + "/v1", model_id=names[0], model_ids=names
+        )
     return profile
 
 
@@ -315,6 +318,10 @@ class Runtime:
 
     async def start(self, *args):
         cfg = plan(self.ctx, tools=self.tools, model=self.turn.model)
+        if experience.enabled(self.turn):
+            cfg.files[target().paths.private(".config/opencode/AGENTS.md")] = (
+                experience.INSTRUCTIONS.encode()
+            )
         cfg.reader = self.turn.reader
         if workspace_tools(self.turn):
             cfg.work = self.turn.operations.workspace.work

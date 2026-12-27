@@ -75,6 +75,21 @@ class Session:
     consumed: bool = False
 
 
+def use_personal_tools(ticket, entry, spec):
+    """Only the current administrator's real answer may load user extensions."""
+    target = entry.target
+    return bool(
+        ticket.grant.role == "admin"
+        and ticket.run
+        and not entry.private
+        and target.purpose == "answer"
+        and spec.development
+        and target.execution
+        and not target.demo_versions
+        and not target.development
+    )
+
+
 def bindings(gateway, h, owner, state, key=None, frozen=False):
     """Resolve native selectors for one credential owner, without granting access."""
     spec = BUILTINS.require(h)
@@ -259,6 +274,8 @@ class Provider(AgentProvider):
         if state is None:
             state = self.state()
         if self.demo:
+            if not self.spec.demo_system:
+                return
             yield from self.demo.catalog(h, state, key, frozen)
         else:
             yield from bindings(self.gateway, h, self.owner, state, key, frozen)
@@ -353,7 +370,7 @@ class Provider(AgentProvider):
             if m.catalog_status == "unconfirmed" and facts.observed
             else m.catalog_status,
             "tool_evidence": facts.evidence(m),
-            "sandbox_execution_available": grants.execution,
+            "execution_available": grants.execution,
             "delegation_available": grants.delegation,
             "native_id": m.id,
             "label": m.label or m.id,
@@ -797,6 +814,12 @@ class Provider(AgentProvider):
             DENIED,
             403,
         )
+        require(
+            ticket.grant.role == ("demo" if self.demo else "admin")
+            and bool(frozen.demo_versions) == bool(self.demo),
+            DENIED,
+            403,
+        )
         self.validate(model, effort)
         remote = ticket.grant.entry == "public"
         binding = self.bind(model)
@@ -894,6 +917,7 @@ class Provider(AgentProvider):
             if self.demo
             else frozen,
             private=entry.private,
+            personal=use_personal_tools(ticket, entry, self.spec),
             approval_mode=ticket.approval_mode
             if not entry.private and ticket.run
             else None,

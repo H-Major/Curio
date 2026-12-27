@@ -219,8 +219,6 @@ def register(api, programs):
                 id = uid()
                 if service.trust and body.action == "cleanup":
                     await service.workers.call("runner", "cleanup")
-                if body.action == "prepare" and "sandbox" in before["missing"]:
-                    await programs.security.check(scope)
             async with auth.write(scope) as (db, now):
                 if isinstance(body, Create):
                     id = service.create(scope, body)

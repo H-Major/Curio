@@ -13,7 +13,7 @@ from db import Fault, file_io, require, uid
 from harness_plugins.registry import BUILTINS
 from harness_versions import staging, storage
 from harness_versions.models import Installation
-from identity.common import audit, policy
+from identity.common import audit
 from isolation import process
 from personal_connections.policy import CatalogOwner
 from personal_credentials import Vault, VaultError
@@ -168,11 +168,7 @@ class Automatic:
                 if delay:
                     await asyncio.sleep(delay)
                 row = self.state(h)
-                if (
-                    row["stopped"]
-                    or policy(self.auth.db)["sandbox_mode"] != "auto"
-                    or not process.installed()
-                ):
+                if row["stopped"] or not process.installed():
                     return
                 try:
                     async with self.slots:
@@ -242,7 +238,6 @@ class Automatic:
             and not current["stopped"]
             and self.programs.selection[h] is old
             and current["revision"] == row["revision"]
-            and policy(self.auth.db)["sandbox_mode"] == "auto"
             and not self.programs.acceptance.resolver.suspended
             and not self.auth.db.execute(
                 "SELECT 1 FROM hq_holds WHERE harness_id=?", (h,)
@@ -262,9 +257,7 @@ class Automatic:
             self._guard(h, old, row, actor)
 
         guard()
-        require(
-            h not in programs.blocked and not programs.security.running, "VERSION_BUSY"
-        )
+        require(h not in programs.blocked, "VERSION_BUSY")
         current = programs.current.get(h)
         if current and programs.acceptance.decision(current)[2] in (
             "revoked",
@@ -292,7 +285,12 @@ class Automatic:
         spec = BUILTINS.require(h)
         if spec.program.entry in old.history.current.files:
             # Managed primaries are never replaced by an unrelated PATH installation.
-            if spec.program.internal and not current:
+            if current and not programs.acceptance.allows(current):
+                # An execution ABI change invalidates old evidence, not the
+                # installed choice. Re-exercise the exact managed selection.
+                self.checking.add(h)
+                await self._activate(h, old.model_copy(deep=True), old, row, guard)
+            elif spec.program.internal and not current:
                 self.checking.add(h)
                 new = Selection(source=old.source)
                 primary = spec.program.entry

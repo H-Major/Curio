@@ -32,7 +32,7 @@ def isolated_call(function):
 
 
 def loopback(default: str) -> str:
-    """A single private origin per image. Linux owns a private TCP namespace."""
+    """A separate loopback origin for each invocation."""
     platform = current()
     port = platform.target.paths.service_port if platform else None
     return f"http://127.0.0.1:{port}" if port else default
@@ -41,13 +41,14 @@ def loopback(default: str) -> str:
 # Release decision, not a runtime setting. Native tests use the implementation
 # directly until both Windows editions and all four Harnesses pass WIN-01–18.
 WINDOWS_RELEASED = False
+MACOS_RELEASED = False
 
 
 def current() -> Platform | None:
-    if sys.platform == "linux":
-        from . import linux
+    if sys.platform == "linux" or (sys.platform == "darwin" and MACOS_RELEASED):
+        from .linux import PLATFORM
 
-        return linux
+        return PLATFORM
     if sys.platform == "win32" and WINDOWS_RELEASED:
         from .windows import PLATFORM
 
