@@ -115,6 +115,10 @@ async def test_windows_reader_and_work_files(tmp_path):
     async with answer_files.Workspace(SimpleNamespace(store=None), None) as space:
         space.make()
         (space.inputs / "original").write_bytes(b"protected")
+        # A writable package directory is importable, never a startup hook.
+        (space.packages / "unexpected.pth").write_text(
+            "import os; os.environ['UNEXPECTED_PTH'] = 'loaded'\n"
+        )
         assert PLATFORM.target.paths.command_work == "."
         assert not PLATFORM.target.paths.attachments.is_absolute()
         async with (
@@ -123,7 +127,10 @@ async def test_windows_reader_and_work_files(tmp_path):
         ):
             out, _ = await asyncio.wait_for(
                 child.communicate(
-                    b"import json,os\n"
+                    b"import json,os,sys,tempfile\n"
+                    b"assert sys.flags.isolated and 'UNEXPECTED_PTH' not in os.environ\n"
+                    b"with tempfile.TemporaryDirectory() as tmp:\n"
+                    b"    assert os.path.samefile(os.path.dirname(tmp),os.environ['TMPDIR'])\n"
                     b"assert open('../inputs/original','rb').read()==b'protected'\n"
                     b"try: open('../inputs/original','wb').close()\n"
                     b"except PermissionError: pass\n"
@@ -145,6 +152,30 @@ async def test_windows_reader_and_work_files(tmp_path):
             data, _ = await asyncio.wait_for(child.communicate(script.encode()), 20)
             assert child.returncode == 0 and data.decode().strip() == "完成"
         assert (space.out / "中文.txt").read_text("utf-8-sig").strip() == "已保存"
+
+
+@native
+def test_windows_private_runtime_repair(tmp_path, monkeypatch):
+    from account_programs import dependency
+    from windows_files import pinned
+
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    instance = tmp_path / "实例"
+    root = instance / "programs" / "codex"
+    for path in (instance, root.parent, root):
+        path.mkdir(mode=0o700)
+    assert dependency.prepare(root, instance)
+    runtime = dependency.verify(root)
+    runtime.chmod(0o600)
+    runtime.write_bytes(b"broken")
+    runtime.chmod(0o400)
+    with pinned(runtime):
+        assert not dependency.prepare(root, instance)
+        assert runtime.read_bytes() == b"broken"
+        assert list(runtime.parent.iterdir()) == [runtime]
+    assert dependency.prepare(root, instance)
+    assert dependency.verify(root) == runtime
+    assert list(runtime.parent.iterdir()) == [runtime]
 
 
 @native

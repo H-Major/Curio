@@ -39,7 +39,7 @@ flowchart TB
 
 | 插件与场景 | 当前路径 | 证据与限制 |
 | --- | --- | --- |
-| 受管 OpenCode | [原生数据库检查点](../../../app/backend/src/isolation/opencode/history.py)冻结在每个可核实的成功回答。新沙箱离线执行 `session/fork`，再在本轮沙箱 `session/load`，逐条核对[实际外发历史](../../../app/backend/src/isolation/opencode/transcript.py) | Linux 隔离环境下用 2.6.7 和受控上游验证纯文本 Chat Completions。涉及读取器、图片、多段工具往返、其他传输或检查点缺失时重建。重启后无检查点 |
+| 受管 OpenCode | [原生数据库检查点](../../../app/backend/src/isolation/opencode/history.py)冻结在每个可核实的成功回答。新沙箱离线执行 `session/fork`，再在本轮沙箱 `session/load`，逐条核对[实际外发历史](../../../app/backend/src/isolation/opencode/transcript.py) | Linux 2.6.7 与 [Windows 家庭版 2.5.1](../../docs-for-agents/开发日志/2026-12-27-09-Windows历史恢复.md) 均以受控上游验证纯文本 Chat Completions。涉及读取器、图片、多段工具往返、其他传输或检查点缺失时重建。重启后无检查点 |
 | 开发项目 OpenCode | 末尾可直接转发。旧回答由[正式接口](../../../app/backend/src/harness_plugins/opencode/fork.py)补齐后交回 ACP | 2.6.7 临时原生配置与受控上游实测，见[下例](#opencode-示例)。仅正式管理员、同一绑定、可核实的本机原生登录。临时凭据或委托系统账号使用本地重建 |
 | 开发项目 Codex | 声明客户端支持游标。允许锚定在所选回答之后，或锚定在紧随其后的第一条用户消息之前。仅接受带有 Fork 能力的游标，复制后重新校验 | CLI 0.180.0 与 codex-acp 2.14.1，在仅回环网络验证旧回答游标及子会话交付。刚释放的会话可能仍被原程序占用，不能即时加载则重建，不抢占其他客户端 |
 | 开发项目 Antigravity、DeepSeek Harness | 按同一规则协商原生 ACP 和回放，不能证明截止位置则重建 | 临时环境中 Antigravity 1.6.3 声明加载和 Fork，dsh 仅声明关闭、列表和恢复，缺少可核对的回放和派生。两者均未实测原生分支 |
@@ -127,6 +127,8 @@ flowchart TB
 2. 在同一执行身份、同一获准的原生会话存储及正确目录中调用原生接口。验证返回的是本次新建的会话，并复核实际范围。若只能整段复制，仅在能证明原生末尾恰好是目标、且复制期间不会混入下一轮时才可用。无法确认时不省略位置碰运气。
 3. 核对[载入并回放](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L174-L190)或[恢复会话](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L241-L253)能否接手新会话，重新设置子分支获准的目录、工具、模型和强度。原生 API 返回成功尚不能证明这一步成功。重放的内容只用于核对，严禁重放操作。代理交回子会话后，客户端按 ACP 发送子首问。
 4. 开发项目启动一次性回环服务，验证未登录返回 401，用本次随机口令认证并核对父会话 ID，调用后关闭服务。受管 OpenCode 使用所选回答的独立检查点，避免在管理与问答进程之间挂载宿主目录。两者均复核子会话实际历史。
+
+**会话位置与沙箱。** [OpenCode 2.5.1 的 ACP](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/cli/src/acp/service.ts#L93-L107) 会核对会话目录。Windows 每轮使用新的随机目录。仅恢复数据库和 WAL 时，原生程序仍会拒绝新的目录。受管模式仅在目录变化时，先用本轮独立布局和授权检查点的副本启动一次无模型出口的管理进程，复核会话编号和原位置，通过[官方迁移接口](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/protocol/src/groups/session.ts#L359-L371)将该会话移动到新目录，再回读确认。管理进程结束并清理后，问答进程在相同目标路径的新容器内装入本次迁移的状态。源检查点不变，不挂载旧目录。位置不符、接口缺失或迁移失败时，按原有的投递前重建规则处理。各轮再验证完整历史，移除插入问答之间的本地分叉及目录提示，禁止随提问发送这些目录信息。
 
 ## 关联与清理
 

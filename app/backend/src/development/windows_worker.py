@@ -17,24 +17,28 @@ from development import worker
 
 
 def inspect_local(path, stack):
-    # No resolve(), stat(), chdir() or expansion of another user's home before
-    # the drive has been checked and all reparse points have been excluded.
+    # Browsing and editing need no working directory. Windows can open a
+    # verified path longer than the limit it imposes on SetCurrentDirectory.
     windows_files.checked(path)
     stack.enter_context(windows_files.pinned(path, directory=True))
-    os.chdir(path)
-    return worker.inspect(".")
+    return {
+        "path": str(path),
+        "identity": worker.identity(windows_files.io_path(path)),
+        "environment": "Windows",
+    }
 
 
-def enter(directory, stack):
+def bound_root(directory, stack):
     state = inspect_local(Path(directory["path"]), stack)
     if directory["identity"] != state["identity"]:
         raise worker.Problem("DIRECTORY_CHANGED")
+    return Path(state["path"])
 
 
 @contextmanager
 def lock(parent):
     # Serialize Curio editors even if case or spelling differs.
-    info = parent.stat()
+    info = windows_files.io_path(parent).stat()
     event = import_module("win32event")
     mutex = event.CreateMutex(
         None, False, f"Local\\CurioEditor-{info.st_dev}-{info.st_ino}"
@@ -50,13 +54,77 @@ def lock(parent):
         mutex.Close()
 
 
-def replace(temp, path):
-    # ReplaceFile retains the destination ACL. Do not ignore merge failures.
+def _dacl(descriptor, ignore_inherited=0):
+    # Keep ACE order, trustee, mask, object GUIDs and all non-inheritance flags.
+    acl = descriptor.GetSecurityDescriptorDacl()
+    if acl is None:
+        return None
+    entries = []
+    for index in range(acl.GetAceCount()):
+        (kind, flags), *fields = acl.GetAce(index)
+        entries.append((kind, flags & ~ignore_inherited, *fields))
+    return entries
+
+
+def _retain_inheritance(path, staged, original):
+    security = import_module("win32security")
+    flags = original.GetSecurityDescriptorControl()[0]
+    auto = security.SE_DACL_AUTO_INHERITED
+    if flags & (auto | security.SE_DACL_PROTECTED):
+        return
+    entries = _dacl(original)
+    if not entries:
+        return
+    with windows_files.pinned(path):
+        target = windows_files.io_path(path)
+        if not os.path.samestat(staged, target.stat()):
+            raise worker.Problem("SOURCE_CHANGED")
+        mask = security.DACL_SECURITY_INFORMATION
+        current = security.GetFileSecurity(str(target), mask)
+        if current.GetSecurityDescriptorControl()[0] != flags | auto:
+            return
+        # ReplaceFileW may convert legacy DACLs to auto-inheritance. Do not
+        # overwrite any other change made by Windows or a concurrent editor.
+        if _dacl(current, security.INHERITED_ACE) != entries:
+            return
+        # SetSecurityInfo itself performs that conversion. Only restore the
+        # exact legacy DACL, not the owner, group or auditing policy.
+        security.SetFileSecurity(str(target), mask, original)
+        saved = security.GetFileSecurity(str(target), mask)
+        if saved.GetSecurityDescriptorControl()[0] != flags or _dacl(saved) != entries:
+            raise OSError("Cannot preserve DACL inheritance")
+
+
+def replace(temp, path, staged):
+    try:
+        _replace(temp, path, staged)
+    except import_module("pywintypes").error as error:
+        raise OSError("Cannot replace Windows file") from error
+
+
+def _replace(temp, path, staged):
+    # ReplaceFile retains named streams and file attributes. Require ACL merge.
     ctypes = import_module("ctypes")
+    security = import_module("win32security")
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    if not kernel.ReplaceFileW(str(path), str(temp), None, 0, None, None):
+    # A case-insensitive request may spell a name differently. ReplaceFileW
+    # uses the caller's spelling, so use the actual one from the pinned file.
+    with windows_files.pinned(path) as handle:
+        actual = import_module("win32file").GetFinalPathNameByHandle(handle, 0)
+        name = Path(actual).name
+        if not windows_files.component(name) or name.casefold() != path.name.casefold():
+            raise worker.Problem("SOURCE_CHANGED")
+        actual_path = path.with_name(name)
+        target = windows_files.io_path(actual_path)
+        original = security.GetFileSecurity(
+            str(target), security.DACL_SECURITY_INFORMATION
+        )
+    if not os.path.samestat(staged, temp.stat(follow_symlinks=False)):
+        raise worker.Problem("SOURCE_CHANGED")
+    if not kernel.ReplaceFileW(str(target), str(temp), None, 0, None, None):
         raise OSError(ctypes.get_last_error(), "ReplaceFileW failed")
+    _retain_inheritance(actual_path, staged, original)
 
 
 def operate(body, stack):
@@ -72,7 +140,7 @@ def operate(body, stack):
             if not windows_files.component(name):
                 raise worker.Problem("INVALID_PATH")
             root = root / name
-            root.mkdir(exist_ok=True)
+            windows_files.io_path(root).mkdir(exist_ok=True)
             info = inspect_local(root, stack)
         return dict(
             info,
@@ -82,7 +150,9 @@ def operate(body, stack):
                 for p in import_module("win32api").GetLogicalDriveStrings().split("\0")
                 if p and windows_files.local(PureWindowsPath(p))
             ],
-            **worker.listing(".", body["offset"], for_picker=True),
+            **worker.listing(
+                windows_files.io_path(root), body["offset"], for_picker=True
+            ),
         )
     if action in ("status", "tree_status", "history", "diff", "switch", "worktree"):
         # Resolve before entering the project. A local git.exe in an untrusted
@@ -92,13 +162,18 @@ def operate(body, stack):
             raise worker.Problem("GIT_FAILED", "未找到 Git for Windows。")
         worker.GIT = git
     directory = body.pop("directory")
-    enter(directory, stack)
+    root = bound_root(directory, stack)
+    if action == "check":
+        return {}
     if action in ("list", "read", "save"):
-        path = worker.relative(entry)
+        path = worker.relative(entry, root=root)
         if action == "list":
             stack.enter_context(windows_files.pinned(path, directory=True))
+            path = windows_files.io_path(path)
         else:
             stack.enter_context(windows_files.pinned(path.parent, directory=True))
+        return worker.file_action(body, path)
+    os.chdir(root)
     if action == "worktree":
         dest = Path(entry)
         windows_files.checked(dest)
@@ -136,7 +211,7 @@ def start():
     with ExitStack() as stack:
         if directory:
             try:
-                enter(directory, stack)
+                os.chdir(bound_root(directory, stack))
             except (OSError, ValueError, worker.Problem):
                 os.write(1, b"D")
                 return 126

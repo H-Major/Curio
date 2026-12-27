@@ -38,6 +38,28 @@ def clean(monkeypatch):
     monkeypatch.setattr(asyncio, "open_connection", only_local)
 
 
+def test_windows_manual_proxy_and_overrides(monkeypatch):
+    settings = "http=other:80;https=127.0.0.1:8877"
+
+    def manual(host, port):
+        return proxy._windows_target(
+            host, port, settings, "<local>;*.lan;direct.test:443"
+        )
+
+    monkeypatch.setattr(proxy, "_system_proxy", manual)
+    chosen = proxy.select(HOST, 443)
+    assert chosen and chosen.port == 8877
+    assert proxy.select("direct.test", 443) is None
+    assert proxy.select("name.lan", 443) is None
+    assert proxy.select("localhost", 443) is None
+    assert proxy._windows_target(HOST, 443, "localhost:7890", "") == "localhost:7890"
+    monkeypatch.setenv("NO_PROXY", HOST)
+    assert proxy.select(HOST, 443) is None
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:9999")
+    chosen = proxy.select("another.example", 443)
+    assert chosen and chosen.port == 9999
+
+
 def test_host_environment_precedence(monkeypatch):
     assert proxy.select(HOST, 443) is None
     for name, value, port, secure in [
@@ -574,3 +596,122 @@ async def test_subscription_dns_pin_needs_current_address_and_ttl(monkeypatch, e
 
     result = await resolver.connect(selected, original, dial, pytest.fail, lambda: None)
     assert result == original
+
+
+@pytest.mark.parametrize(
+    "case", ["mapped", "direct", "mixed", "excluded", "literal", "invalid"]
+)
+async def test_fake_ip_requires_independent_public_resolution(monkeypatch, case):
+    requests, attempts = [], []
+
+    async def dns(name, port, **_):
+        ips = ["198.18.0.17", "2001:2::45"]
+        if case == "mixed":
+            ips.append("127.0.0.1")
+        return [(None, None, None, None, (ip, port)) for ip in ips]
+
+    async def resolve(name, kind, relay, tls, check):
+        check()
+        assert name == HOST and relay.port == 8080
+        requests.append(kind)
+        v6 = "::1" if case == "invalid" else "2001:4860:4860::8888"
+        return json.dumps(
+            dns_response(name, kind, "8.8.8.8" if kind == 1 else v6)
+        ).encode()
+
+    async def connect(relay, ip, port, hostname, tls, check, limit):
+        check()
+        attempts.append((ip, port, hostname))
+        raise proxy.ProxyError
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+    monkeypatch.setattr(egress, "dns_query", resolve)
+    monkeypatch.setattr(proxy, "tunnel", connect)
+    if case != "direct":
+        monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    if case == "excluded":
+        monkeypatch.setenv("NO_PROXY", proxy_dns.RESOLVER)
+    if case == "literal":
+        with pytest.raises(Fault):
+            await proxy_dns.mapped(
+                "198.18.0.17", 443, proxy.select(HOST, 443), lambda: None
+            )
+    else:
+        with pytest.raises((Fault, proxy.ProxyError)):
+            async with egress.exchange(
+                context(), service(), "POST", egress.Forward("/ask", body=b"{}")
+            ):
+                pytest.fail("unexpected response")
+    assert sorted(requests) == ([1, 28] if case in ("mapped", "invalid") else [])
+    assert attempts == ([("8.8.8.8", 8443, HOST)] if case == "mapped" else [])
+
+
+async def test_mapped_endpoint_reuses_only_live_same_route(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
+    relay_config = proxy.select(HOST, 443)
+    queries = []
+
+    async def query(name, kind, selected, tls, check):
+        check()
+        queries.append(kind)
+        data = dns_response(
+            name, kind, "8.8.8.8" if kind == 1 else "2001:4860:4860::8888"
+        )
+        return json.dumps(data).encode()
+
+    monkeypatch.setattr(egress, "dns_query", query)
+    for fresh, count in [(False, 2), (False, 2), (True, 4)]:
+        result = await proxy_dns.mapped(
+            HOST, 443, relay_config, lambda: None, fresh=fresh
+        )
+        assert result == "8.8.8.8" and len(queries) == count
+    monkeypatch.setenv("NO_PROXY", proxy_dns.RESOLVER)
+    with pytest.raises(proxy_dns.ResolutionError):
+        await proxy_dns.mapped(HOST, 443, relay_config, lambda: None)
+
+
+@pytest.mark.parametrize(
+    "failure", ["origin", "proxy", "expired", "revoked", "changed"]
+)
+async def test_mapped_tls_uses_one_checked_alternate_only_before_request(
+    monkeypatch, failure
+):
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    selected = proxy.select(HOST, 443)
+    assert selected
+    candidates = []
+
+    async def query(name, kind, *args):
+        data = dns_response(
+            name, kind, "8.8.8.8" if kind == 1 else "2001:4860:4860::8888"
+        )
+        return json.dumps(data).encode()
+
+    monkeypatch.setattr(egress, "dns_query", query)
+    pin = await proxy_dns.mapped_pin(HOST, 443, selected, lambda: None)
+    if failure == "expired":
+        pin = proxy_dns.Pin(None, pin.address, 0, pin.alternate)
+
+    async def dial(ip):
+        candidates.append(ip)
+        if len(candidates) == 1:
+            if failure == "proxy":
+                raise proxy.ProxyError
+            if failure == "changed":
+                monkeypatch.setenv("NO_PROXY", HOST)
+            raise proxy.OriginHandshakeError
+        return "connected"
+
+    def check():
+        if failure == "revoked":
+            raise Fault("PERMISSION_DENIED", 403)
+
+    call = proxy_dns.connect_mapped(HOST, 443, selected, pin, dial, check)
+    if failure == "origin":
+        assert await call == "connected"
+        assert candidates == ["8.8.8.8", "2001:4860:4860::8888"]
+        assert await proxy_dns.mapped(HOST, 443, selected, check) == candidates[1]
+    else:
+        with pytest.raises((Fault, proxy.ProxyError)):
+            await call
+        assert candidates == ["8.8.8.8"]

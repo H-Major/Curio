@@ -35,6 +35,24 @@ def user_text(item):
     return parts[0].get("text")
 
 
+def local_notice(row):
+    """OpenCode expands only its latest move with a system-update block."""
+    text = row.get("content")
+    if (
+        row.keys() != {"role", "content"}
+        or row["role"] != "user"
+        or not isinstance(text, str)
+    ):
+        return False
+    if text.startswith("<fork-notice>\n"):
+        return True
+    return text.startswith("The working directory has been changed to ") and (
+        "\n" not in text
+        or "\n<system-update>\n" in text
+        and text.endswith("</system-update>")
+    )
+
+
 def after_history(items, start, path, source):
     """Accept only the proved text prefix, never tool calls or implicit permissions."""
     allow(path.endswith("/chat/completions"))
@@ -62,14 +80,13 @@ def after_history(items, start, path, source):
         history.chunk(role, value)
         history.finish()
         start += 1
-        if role == "assistant" and start + 1 < len(items):
-            # OpenCode re-inserts the fork notice before the first new
-            # question on each subsequent request. Never forward this marker.
-            notice = items[start].get("content")
-            if (
-                items[start].get("role") == "user"
-                and isinstance(notice, str)
-                and notice.startswith("<fork-notice>\n")
+        # Remove only inserted rows between a proved answer and another user
+        # row. The remaining question still has to match its authorized text.
+        if role == "assistant":
+            while (
+                start + 1 < len(items)
+                and items[start + 1].get("role") == "user"
+                and local_notice(items[start])
             ):
                 items.pop(start)
         if history.matched:

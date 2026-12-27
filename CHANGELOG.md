@@ -6,6 +6,28 @@
 
 ## [未发布]
 
+## [0.3.14] - 2026-12-27
+
+Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)中，Codex、OpenCode 和 DeepSeek Harness 通过了指定文件问答、重启和分叉。Antigravity 文件交付与 Codex 独立授权续签仍未通过。这些结果来自合并前的分项验收。
+
+### 新增
+
+- Windows 和 macOS 14 及以上可[显式打开独立桌面窗口](app/desktop/README.md)。重跑配置可创建用户启动入口。关闭窗口保留后台服务，默认仍使用浏览器。桌面窗口按平台单独验收。
+- 补充 Windows 11 家庭版在无 WSL 环境下的安装、浏览器、文件交付及真实账号[验收记录](docs/技术验证/Windows家庭版验收/Windows原生适配验收报告.md)。
+
+### 变更
+
+- Windows 未设置终端代理时，自动使用手动系统代理。受管模型和已获准联网的命令支持 IPv4、IPv6 代理虚拟地址。原有代理变量及排除项仍优先。
+
+### 修复
+
+- 修复 Windows 隔离计算安装 Python 本地包时临时目录创建停滞及目标目录访问错误。
+- 修复分支删除回执中断、只读附件清理和补传失败，改善 uv、Node 及程序归档长路径恢复。
+- 修复 Windows 终端首条命令被模块询问拦截、深目录绑定与文件保存、开发模式后端热重载失败。
+- 修复受管 OpenCode 在临时目录发生变化后无法续问和从旧回答分叉的问题。Windows 问答和开发项目仍在[联合验收](docs/技术验证/Windows家庭版验收/v0.3.14修复复验.md)，尚未开放。
+- 修复 Windows 开发项目保存文件后旧式权限继承标志发生变化的问题。生产站点就绪前释放临时构建目录，减少异常退出残留。
+- 支持手选已核验的 Codex .mjs 适配器。代理连接在目标 TLS 握手失败且未发送业务数据时可选用同组备用地址。补充 Antigravity 本轮工具参数说明，完整交付仍待验证。见[四款网页验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)。
+
 ## [0.3.13] - 2026-12-27
 
 ### 新增
@@ -518,7 +540,8 @@
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...main
+[0.3.14]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...dev-v0.3.14-windows-native-and-proxy
 [0.3.13]: https://github.com/H-Major/Curio/compare/dev-v0.3.12-question-queue-and-harness-setup...dev-v0.3.13-file-preview
 [0.3.12]: https://github.com/H-Major/Curio/compare/dev-v0.3.11-unread-and-execution-details...dev-v0.3.12-question-queue-and-harness-setup
 [0.3.11]: https://github.com/H-Major/Curio/compare/dev-v0.3.10-voice-and-harness-switch...dev-v0.3.11-unread-and-execution-details

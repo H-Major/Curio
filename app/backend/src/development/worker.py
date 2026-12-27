@@ -18,8 +18,8 @@ class Problem(Exception):
     pass
 
 
-def identity():
-    info = os.stat(".")
+def identity(path: str | Path = "."):
+    info = os.stat(path)
     if os.name == "nt":
         from windows_files import current_sid
 
@@ -48,14 +48,14 @@ def inspect(path):
     }
 
 
-def relative(name):
+def relative(name, *, root=None):
     p = Path(name)
     if os.name == "nt":
         from windows_files import component
 
         if p.anchor or any(not component(piece) for piece in p.parts):
             raise Problem("INVALID_PATH")
-        return Path.cwd() / p
+        return (root if root is not None else Path.cwd()) / p
     if p.is_absolute() or ".." in p.parts:
         raise Problem("INVALID_PATH")
     result = p.resolve()
@@ -146,7 +146,12 @@ def save(p, text, revision):
     data = text.encode("utf-8")
     if len(data) > MAX_TEXT or b"\0" in data:
         raise Problem("SOURCE_FORMAT")
-    with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as f:
+    folder = p.parent
+    if os.name == "nt":
+        from windows_files import io_path
+
+        folder = io_path(folder)
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
         temp = Path(f.name)
         try:
             f.write(data)
@@ -154,13 +159,14 @@ def save(p, text, revision):
             if os.name != "nt":
                 os.fchmod(f.fileno(), p.stat().st_mode & 0o777)
             os.fsync(f.fileno())
+            staged = os.fstat(f.fileno()) if os.name == "nt" else None
             f.close()
             if contents(p)[1] != revision:
                 raise Problem("SOURCE_CHANGED")
             if os.name == "nt":
                 from development.windows_worker import replace
 
-                replace(temp, p)
+                replace(temp, p, staged)
             else:
                 temp.replace(p)
         finally:
@@ -504,7 +510,11 @@ def operate(body):
         )
     if op in ("status", "tree_status", "diff", "history", "switch", "worktree"):
         return repository(body)
-    p = relative(name)
+    return file_action(body, relative(name))
+
+
+def file_action(body, p):
+    op = body["action"]
     if op == "list":
         return listing(p, body["offset"], for_picker=False)
     if op == "read":
@@ -524,6 +534,9 @@ def launch():
         config.unlink()
         os.environ.update(overrides)
     if terminal:
+        if sys.platform == "win32":
+            # Windows uses the ConPTY entry point in windows_worker.start.
+            raise Problem("DEVELOPMENT_PLATFORM")
         import fcntl
         import termios
 

@@ -59,7 +59,7 @@ def need_node(state: Selection) -> bool:
     return bool(
         any(pin.npm for pin in pins.values())
         or "adapter" in state.history.current.files
-        or ("adapter" in pins and pins["adapter"].path.endswith(".js"))
+        or ("adapter" in pins and inventory.adapter_script(Path(pins["adapter"].path)))
     )
 
 

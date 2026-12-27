@@ -1,9 +1,13 @@
-"""Authenticated A and AAAA lookups for fixed subscription origins."""
+"""Authenticated A and AAAA lookups for subscription origins and proxy Fake-IP."""
+
+from __future__ import annotations
 
 import asyncio
 import ipaddress
 import time
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, replace
+from weakref import WeakKeyDictionary
 
 from db import Fault
 from harness_plugins import activity as clock
@@ -14,6 +18,83 @@ from . import proxy
 
 RESOLVER = "cloudflare-dns.com"
 ADDRESS = "1.1.1.1"
+
+
+# Cache only DNS answers, never credentials, HTTP results or untrusted mappings.
+_mappings = WeakKeyDictionary()
+
+
+async def mapped(host, port, relay, check, *, fresh=False) -> str:
+    """Resolve a uniform proxy placeholder through the selected relay only."""
+    pin = await mapped_pin(host, port, relay, check, fresh=fresh)
+    return pin.address
+
+
+def _key(host, port, relay):
+    return host, port, relay.host, relay.port, relay.secure
+
+
+async def mapped_pin(host, port, relay, check, *, fresh=False) -> Pin:
+    from . import egress
+
+    if (
+        not relay
+        or not egress.valid_host(host)
+        or host.endswith((".localhost", ".local", ".lan", ".internal", ".home.arpa"))
+        or host == RESOLVER
+        or proxy.select(host, port) != relay
+    ):
+        raise Fault("ENDPOINT_NOT_PUBLIC", 422)
+    check()
+    if proxy.select(RESOLVER, 443) != relay:
+        raise ResolutionError
+    cache = _mappings.setdefault(asyncio.get_running_loop(), OrderedDict())
+    key = _key(host, port, relay)
+    pin = cache.pop(key, None)
+    if (
+        pin
+        and not fresh
+        and not relay.authorization
+        and time.monotonic() < pin.expires
+        and policy.foreign_address(pin.address)
+    ):
+        cache[key] = pin
+        return pin
+    tls = egress.client_tls()
+
+    async def query(kind):
+        return await egress.dns_query(host, kind, relay, tls, check)
+
+    pin = await Resolver(host, prefer_encrypted=True).primary(relay, query, check)
+    if not relay.authorization:
+        cache[key] = pin
+        if len(cache) > 256:
+            cache.popitem(last=False)
+    return pin
+
+
+async def connect_mapped(host, port, relay, pin: Pin, dial, check):
+    """Retry only the origin TLS handshake, before the caller owns a stream."""
+    cache = _mappings.get(asyncio.get_running_loop(), {})
+    key = _key(host, port, relay)
+    try:
+        return await dial(pin.address)
+    except proxy.OriginHandshakeError:
+        if cache.get(key) is pin:
+            cache.pop(key)
+        check()
+        if (
+            not pin.alternate
+            or time.monotonic() >= pin.expires
+            or proxy.select(host, port) != relay
+            or proxy.select(RESOLVER, 443) != relay
+            or not policy.foreign_address(pin.alternate)
+        ):
+            raise
+        result = await dial(pin.alternate)
+        if not relay.authorization and len(cache) < 256:
+            cache.setdefault(key, replace(pin, address=pin.alternate, alternate=None))
+        return result
 
 
 class ResolutionError(proxy.ProxyError):
@@ -66,6 +147,7 @@ class Pin:
     original: str | None
     address: str
     expires: float
+    alternate: str | None = None
 
 
 class Resolver:
@@ -84,10 +166,15 @@ class Resolver:
             aaaa = group.create_task(query(28))
         v4, ttl4 = answers(a.result(), self.host, 1)
         v6, ttl6 = answers(aaaa.result(), self.host, 28)
-        for address in v4 + v6:
-            if address != original:
-                return Pin(original, address, start + min(ttl4, ttl6))
-        raise proxy.ProxyError
+        candidates = list(dict.fromkeys(ip for ip in v4 + v6 if ip != original))
+        if not candidates:
+            raise proxy.ProxyError
+        return Pin(
+            original,
+            candidates[0],
+            start + min(ttl4, ttl6),
+            candidates[1] if len(candidates) > 1 else None,
+        )
 
     async def _lookup(self, scope, relay, original, query):
         if scope is None:
@@ -104,6 +191,28 @@ class Resolver:
         finally:
             del self._pending[key]
 
+    async def primary(self, relay, query, check, *, scope=None) -> Pin:
+        """One validated DNS authority. Never substitute a direct route."""
+        if (
+            not self.prefer_encrypted
+            or proxy.select(RESOLVER, 443) != relay
+            or not policy.foreign_address(ADDRESS)
+        ):
+            raise ResolutionError
+        check()
+        try:
+            async with asyncio.timeout(clock.CONNECT):
+                resolved = await self._lookup(scope, relay, None, query)
+        except (Fault, TimeoutError):
+            raise
+        except Exception:  # noqa: BLE001 - never expose the upstream result
+            check()
+            raise ResolutionError from None
+        check()
+        if not policy.foreign_address(resolved.address):
+            raise ResolutionError
+        return resolved
+
     async def connect(
         self,
         relay: proxy.Proxy,
@@ -115,29 +224,10 @@ class Resolver:
         scope=None,
     ):
         try:
-            same_proxy = proxy.select(RESOLVER, 443) == relay
             if original is None:
-                # Explicit primary source. Never rescue a rejected system
-                # answer, nor fall back to another source after a refusal.
-                if (
-                    not self.prefer_encrypted
-                    or not same_proxy
-                    or not policy.foreign_address(ADDRESS)
-                ):
-                    raise ResolutionError
-                check()
-                try:
-                    async with asyncio.timeout(clock.CONNECT):
-                        resolved = await self._lookup(scope, relay, None, query)
-                except (Fault, TimeoutError):
-                    raise
-                except Exception:  # noqa: BLE001 - includes malformed upstream DNS and TaskGroup failures
-                    check()
-                    raise ResolutionError from None
-                check()
-                if not policy.foreign_address(resolved.address):
-                    raise ResolutionError
-                return await dial(resolved.address)
+                pin = await self.primary(relay, query, check, scope=scope)
+                return await dial(pin.address)
+            same_proxy = proxy.select(RESOLVER, 443) == relay
             pin = self.pin
             if (
                 pin

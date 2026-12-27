@@ -7,7 +7,9 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from db import Fault
-from identity.policy import resolve_public
+from identity.policy import ProxyMapping, resolve_public
+
+from .. import egress, proxy, proxy_dns
 
 
 async def pipe(reader, writer, check):
@@ -48,9 +50,19 @@ async def serve(reader, client, check):
                 return
             if not host or not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host):
                 return
-            addresses = await resolve_public(host, port)
+            host = host.lower()
+            relay = proxy.select(host, port)
+            try:
+                addresses = await resolve_public(host, port)
+            except ProxyMapping:
+                addresses = [await proxy_dns.mapped(host, port, relay, check)]
             check()
             for address in sorted(addresses, key=lambda ip: ":" in ip):
+                if relay:
+                    stream, peer = await proxy.tunnel(
+                        relay, address, port, None, egress.client_tls(), check, 16384
+                    )
+                    break
                 try:
                     async with asyncio.timeout(4):
                         stream, peer = await asyncio.open_connection(
@@ -83,6 +95,7 @@ async def serve(reader, client, check):
         OSError,
         ValueError,
         Fault,
+        proxy.ProxyError,
         asyncio.IncompleteReadError,
         asyncio.LimitOverrunError,
     ):

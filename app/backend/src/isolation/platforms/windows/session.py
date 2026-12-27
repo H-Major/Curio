@@ -227,6 +227,11 @@ class Session:
         if self.computation:
             env["CURIO_INPUTS"] = str(self.root / "parsed.json")
         if self.computation and self.workspace:
+            # AppContainer redirects TEMP below a long package profile. Python
+            # checks TMPDIR first, so keep wheel staging inside this short run.
+            temp = self.home / "tmp"
+            temp.mkdir()
+            env["TMPDIR"] = str(temp)
             env["PIP_TARGET"] = str(self.workspace.packages)
         env.update(plan.env)
         if profile:

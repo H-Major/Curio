@@ -220,3 +220,31 @@ def test_reviewed_node_repair_without_global_install(tmp_path, monkeypatch):
     assert runtime.ensure().read_bytes() == node.read_bytes() == b"approved"
     node.unlink()
     assert runtime.ensure() == installed
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ZIP and path limits")
+def test_node_repair_removes_deep_archive_members(tmp_path, monkeypatch):
+    import zipfile
+
+    import node_runtime as runtime
+
+    tools = tmp_path / "中文 安装目录"
+    tools.mkdir()
+    monkeypatch.setattr(runtime, "TOOLS", tools)
+    monkeypatch.setattr(runtime.platform, "machine", lambda: "AMD64")
+    payload = tmp_path / "node.exe"
+    payload.write_bytes(b"test node")
+    monkeypatch.setattr(runtime, "WINDOWS_X64", runtime.digest(payload))
+    archive = tmp_path / "node.zip"
+    prefix = f"node-v{runtime.VERSION}-win-x64/"
+    with zipfile.ZipFile(archive, "w") as stream:
+        stream.write(payload, prefix + "node.exe")
+        stream.writestr(prefix + "npm.cmd", b"test npm")
+        stream.writestr(prefix + "node_modules/" * 21 + "deep.js", b"nested")
+    checksum = runtime.digest(archive)
+    monkeypatch.setitem(runtime.ARCHIVES, "win-x64", checksum)
+    archive.rename(tools / (checksum + ".archive"))
+    binary = runtime.ensure()
+    binary.write_bytes(b"damaged")
+    assert runtime.ensure().read_bytes() == payload.read_bytes()
+    assert [f for f in tools.iterdir() if f.is_dir()] == [binary.parent]

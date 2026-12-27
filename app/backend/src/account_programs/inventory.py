@@ -207,6 +207,11 @@ def _entry(key):
     return entries[0] if entries else None
 
 
+def adapter_script(path: Path) -> bool:
+    """Accept the same script names as Codex discovery, then pin as index.js."""
+    return path.suffix.lower() in {".js", ".mjs"}
+
+
 def adapter_version(catalog, digest):
     from isolation.process import machine
 
@@ -258,7 +263,7 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
     if npm:
         return path, digest(path, True), True, version
     checksum_value = digest(path)
-    if key == "adapter" and path.suffix == ".js":
+    if key == "adapter" and adapter_script(path):
         version = adapter_version(catalog, checksum_value) or ""
         require(bool(version), INVALID, 422)
         require(("adapter", version) not in catalog.denied, "VERSION_REVOKED", 503)
@@ -379,7 +384,7 @@ def destination(root, key, pin):
     folder = root / "imports" / pin.directory
     if pin.npm:
         return folder / key
-    if key == "adapter" and Path(pin.path).suffix == ".js":
+    if key == "adapter" and adapter_script(Path(pin.path)):
         return folder / "index.js"
     return folder / (key + EXE)
 

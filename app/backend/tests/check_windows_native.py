@@ -151,6 +151,63 @@ async def test_opencode_read_search_and_delivery(candidate, monkeypatch, tmp_pat
     )
 
 
+async def test_opencode_checkpoint_and_fork(candidate, monkeypatch):
+    """WIN-14 / NF-02. Use three fresh answer guests and an offline fork."""
+    from types import SimpleNamespace
+
+    import check_isolated_opencode as cases
+
+    from acp_proxy import managed
+    from acp_proxy.history import Attempt
+    from db import uid
+    from harness_plugins import activity as clock
+    from isolation import egress
+    from isolation.turn import Turn
+
+    service = cases.Fixture()
+    monkeypatch.setattr(egress, "exchange", service.exchange)
+    actor = service.session(candidate("opencode"), "custom", "reply")
+    model = await cases.connect(actor)
+
+    async def ask(text, attempt):
+        parts = []
+        turn = Turn(
+            model,
+            "default",
+            False,
+            text,
+            parts.append,
+            lambda *_: None,
+            None,
+            native=attempt,
+        )
+        # Use the same per-answer activity budget as the live Driver.
+        async with clock.watch(clock.INITIALIZE, "HARNESS_INIT_TIMEOUT"):
+            await managed.generate(actor.ctx, actor.secret, turn)
+        assert "".join(parts) == "结果" + actor.text
+
+    root = Attempt()
+    await ask("initial-turn", root)
+    assert root.completed and root.state
+    await ask("parent-next", Attempt(source=root.completed, state=root.state))
+    ticket = SimpleNamespace(native=Attempt(), request_id=uid())
+    child = await managed.fork(
+        actor.ctx, model, "default", root.completed, root.state, ticket
+    )
+    assert child and ticket.native.state and actor.calls == 2
+    await ask("child-next", Attempt(source=child, state=ticket.native.state))
+    histories = [
+        [m["content"] for m in data["messages"] if m["role"] in ("user", "assistant")]
+        for _, data in service.requests
+    ]
+    assert histories == [
+        ["initial-turn"],
+        ["initial-turn", "结果reply", "parent-next"],
+        ["initial-turn", "结果reply", "child-next"],
+    ]
+    assert host.clean()
+
+
 async def test_codex_cli_app_server_and_acp(candidate):
     from isolation.probe import probe_program
 

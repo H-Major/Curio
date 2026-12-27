@@ -44,8 +44,11 @@ def python(root, *, office=False, packages=None):
     if office:
         # Add only the per-answer package directory for credential-free commands.
         if packages:
+            # Only the private command interpreter has a site bootstrap. Its
+            # prefix is read-only; writable packages are never a site directory.
+            shutil.copyfile(HERE / "command_dirs.py", folder / "sitecustomize.py")
             with (folder / "python312._pth").open("a", encoding="utf-8") as out:
-                out.write(str(packages) + "\n")
+                out.write(str(packages) + "\nimport site\n")
             wheels = list((LIB / "ensurepip/_bundled").glob("pip-*.whl"))
             if len(wheels) == 1:
                 shutil.copyfile(wheels[0], folder / "pip.zip")

@@ -4,7 +4,7 @@
   <p><strong>An open-source, self-hosted AI workspace.</strong></p>
   <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.3.13" src="https://img.shields.io/badge/version-0.3.13-green.svg" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.3.14" src="https://img.shields.io/badge/version-0.3.14-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#quick-start"><img alt="Host Linux and WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#access-from-other-devices"><img alt="Web access on Windows, macOS, Linux and mobile" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
@@ -157,7 +157,7 @@ Once the sandbox and public domain are ready, open **设置 → 用户管理 →
 
 Open **设置 → Harness 设置 → Codex** and select **添加连接 → 登录 Codex**. On the host, sign in through your browser; on mobile over a public domain, Curio walks you through device code login. If the local browser cannot redirect back, cancel and retry with **改用设备码登录**.
 
-Enable device code login in your ChatGPT security settings before using a device code. See [proxy settings](app/backend/README.md#harness-出站代理) if you route traffic through a proxy.
+The backend honors proxy environment variables and can use the manual Windows proxy with dual-stack Fake-IP DNS. Enable device code login in your ChatGPT security settings before using a device code. See [proxy settings](app/backend/README.md#harness-出站代理) if you route traffic through a proxy.
 
 </details>
 
@@ -195,6 +195,8 @@ The default launcher runs in production mode. When developing Curio itself, deve
 | Windows PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
 Native Windows and macOS harness execution is in progress. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
+
+The [Windows 11 Home browser checks](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md) covered specific accounts and versions before integration. Antigravity file delivery and independent Codex authorization renewal remain unresolved. The Windows execution gates remain closed.
 
 **[Desktop preview](app/desktop/README.md)** runs on Windows with WebView2 and on macOS 14 or later. Rerun setup to prepare the desktop component and per-user shortcuts. Try `.\scripts\windows\dev.ps1 -Open desktop` or `./scripts/macos/dev.sh --open desktop`. The browser remains the default until each platform passes desktop verification. Closing the window keeps the service running. Leave the terminal open for a foreground service.
 

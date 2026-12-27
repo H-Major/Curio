@@ -45,16 +45,59 @@ def test_positions_restart_owner_version_and_deletion(tmp_path):
     assert not reopened.get("scope", branch, version)
 
 
+def test_opencode_checkpoint_rebinds_only_the_new_private_layout(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    from cryptography.exceptions import InvalidTag
+
+    from isolation.opencode import history
+    from isolation.platforms.contract import Image
+
+    def select(name):
+        paths = SimpleNamespace(
+            data=tmp_path / name, work=str(tmp_path / name / "work")
+        )
+        monkeypatch.setattr(history, "target", lambda: SimpleNamespace(paths=paths))
+        return history.paths()
+
+    ref = reference()
+    database, wal = select("original")
+    state = history.Storage.seal({database: b"db", wal: b"wal"}, ref)
+    assert state
+    database, wal = select("fresh")
+    for other in (replace(ref, session="other"), replace(ref, digest="different")):
+        with pytest.raises(InvalidTag):
+            state.mount(Image([]), other)
+    with pytest.raises(InvalidTag):
+        replace(state, cwd="wrong").mount(Image([]), ref)
+    image = Image([])
+    with pytest.raises(InvalidTag):
+        replace(state, pages=(state.pages[0], b"damaged")).mount(image, ref)
+    assert not image.files
+    state.mount(image, ref)
+    assert image.files == {database: b"db", wal: b"wal"}
+
+
 def test_egress_proves_fork_history_before_prompt():
     rows = [
         {"role": "user", "content": "first"},
         {"role": "assistant", "content": "one", "reasoning_content": ""},
+        {"role": "user", "content": "The working directory has been changed to /old."},
+        {
+            "role": "user",
+            "content": "The working directory has been changed to /test.\n"
+            "<system-update>\nprivate location\n</system-update>",
+        },
         {"role": "user", "content": "<fork-notice>\nlocal-only"},
         {"role": "user", "content": "new"},
     ]
     assert after_history(rows, 0, "/chat/completions", reference()) == 2
     assert len(rows) == 3 and rows[2]["content"] == "new"
     assert "reasoning_content" not in rows[1]
+    literal = "The working directory has been changed to /mine."
+    rows[2]["content"] = literal
+    assert after_history(rows, 0, "/chat/completions", reference()) == 2
+    assert rows[2]["content"] == literal
     rows[1]["reasoning_content"] = "not a public answer"
     with pytest.raises(Fault):
         after_history(rows, 0, "/chat/completions", reference())

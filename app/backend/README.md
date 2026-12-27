@@ -75,8 +75,9 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 
 ### 启动、停止及入口
 
-- 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
-- 浏览器常规启动打开 `https://localhost:8000/`，桌面窗口直接打开同站 `/app`。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
+- 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表探活通过。
+- [页面与资源](src/frontend.py)使用已校验的内存快照。探活通过后、报告就绪前仅回收本次创建的临时构建目录，遇占用时保留到退出再尝试。直接加载的持久 `dist` 不参与回收。
+- 就绪后按[打开方式](../desktop/README.md)分派客户端。浏览器常规入口为 `https://localhost:8000/`，桌面窗口打开同站 `/app`。窗口启动失败时回退浏览器，服务继续运行。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
 - 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
 - [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。开发默认监听 `127.0.0.1:8001`，生产默认关闭隧道端口。`CURIO_TUNNEL_PORT=off` 可关闭，显式指定端口时须同时设置 `CURIO_DATA`，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
 
@@ -88,6 +89,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 
 - 本机浏览器打开 `https://curio-dev.localhost:8100/`，开发窗口打开同站 `/app`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
 - [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
+- Windows 开发模式重载时复用原监听端口。共享监听的接收处理见[进程管理](../../docs/系统设计/专题设计/三种运行模式.md#进程管理)，无需切换全局事件循环或重新配置终端。
 - [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 
 #### 开发模式公网联调
@@ -159,11 +161,13 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 ## Harness 出站代理
 
-服务进程自动读取启动终端导出的 HTTP 或 HTTPS 代理和 `NO_PROXY`。已配置时照常启动，无需为每个账号或程序重复填写。前台和后台启动相同。已有实例会沿用启动时的环境，修改变量后请先正常停止该实例，再从目标终端启动。代理只影响[受控出站](src/isolation/README.md#继承主机代理)，程序下载线路和公网入口另行管理。
+服务进程自动读取启动终端导出的 HTTP 或 HTTPS 代理和 `NO_PROXY`。Windows 未指定代理变量时自动读取当前用户启用的手动系统代理和排除项。无需为每个账号或程序重复填写。前台和后台启动相同。已有实例会沿用启动时的环境，修改变量后请先正常停止该实例，再从目标终端启动。代理只影响[受控出站](src/isolation/README.md#继承主机代理)，程序下载线路和公网入口另行管理。
+
+使用 Fake-IP 时无需切换系统 DNS。Curio 识别常见的 IPv4、IPv6 代理占位地址，通过同一 HTTP(S) 代理解析真实目标。代理需要允许访问加密解析服务并支持 CONNECT。若系统只配置了自动脚本或 SOCKS，请使用可用的 HTTP(S) 代理环境变量。详见[代理的虚拟地址](src/isolation/README.md#代理的虚拟地址)。
 
 Codex 提示无法通过代理连接时，检查后端所在环境能否访问该代理、代理能否为公网 IP 建立 CONNECT 隧道，以及证书是否有效。[本机网页登录](src/isolation/README.md#codex-本机网页登录)使用当前浏览器打开官方页面，浏览器需能直接回到服务电脑的 `127.0.0.1:1455`。请勿把该端口加入公网转发或反向代理。无法回调时取消并[改用设备代码登录](../../README.md#使用-codex)。排查时不要分享代理 URL、授权链接、凭据或设备码。
 
-若浏览器能登录但回到 Curio 后报代理错误，服务电脑的 DNS 可能返回了无法通过证书验证的公网地址。Codex 订阅会在发送业务请求前经同一代理尝试[备用解析](src/isolation/README.md#codex-订阅的备用解析)。若代理限制了 DNS 服务，请检查服务电脑的 DNS 和代理规则，修复后从「我的连接」重新授权。
+若浏览器能登录但回到 Curio 后报代理错误，服务电脑的 DNS 可能返回了无法通过证书验证的公网地址。Codex 订阅会在发送业务请求前经同一代理尝试[备用解析](src/isolation/README.md#codex-订阅的备用解析)。若代理限制了 DNS 服务，请检查服务电脑的 DNS 和代理规则，网络恢复后重新检查连接。只有服务商明确要求登录时才重新授权。
 
 若官方页面已经关闭，Curio 仍在核验账号或读取模型，请等待原事务结束。0.2.10 版由宿主 CLI 接收回调并按退出状态报告登录结果。账号版还会在隔离环境核对本人身份和模型目录。为避免首次代理建连超过 CLI 的等待时间，后端会在通知 CLI 完成前先核验账号，详见[本机网页登录](src/isolation/README.md#codex-本机网页登录)。若最后显示「授权未完成」，排查时请注明提示出现在哪一步和大致等待时长。
 

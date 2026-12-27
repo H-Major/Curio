@@ -55,11 +55,17 @@ def require_owned(path: Path) -> None:
     # pywin32 is a Windows-only dependency. Reject null DACLs, callback or
     # object-specific grants, and access by other local or network accounts.
     security = import_module("win32security")
-    info = security.GetNamedSecurityInfo(
-        str(path),
-        security.SE_FILE_OBJECT,
-        security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
-    )
+    try:
+        info = security.GetNamedSecurityInfo(
+            str(path),
+            security.SE_FILE_OBJECT,
+            security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
+        )
+    except security.error as exc:
+        # Like lstat(), surface a missing file or parent as an absent path.
+        if exc.winerror in (2, 3):
+            raise FileNotFoundError(path) from None
+        raise StorageError(_PERMISSIONS) from exc
     if windows_readers(info):
         raise StorageError(_PERMISSIONS)
 

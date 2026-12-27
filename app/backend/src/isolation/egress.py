@@ -256,6 +256,28 @@ class Content(httpx.AsyncByteStream):
             yield bytes(event.data)
 
 
+def client_tls():
+    # Both TLS layers use bundled roots, never an environment CA override.
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_verify_locations(cafile=certifi.where())
+    tls.set_alpn_protocols(["http/1.1"])
+    return tls
+
+
+async def dns_query(name, kind, relay, tls, check):
+    """Only a hostname and record type leave the host, never provider headers."""
+    check()
+    streams = await proxy.tunnel(
+        relay, proxy_dns.ADDRESS, 443, proxy_dns.RESOLVER, tls, check, HEAD
+    )
+    path = f"/dns-query?name={name}&type={kind}"
+    headers = upstream_headers({"accept": "application/dns-json"}, proxy_dns.RESOLVER)
+    async with _request(*streams, check, "GET", path, headers, b"") as response:
+        if response.status_code != 200:
+            raise proxy.ProxyError
+        return await bounded(response, 16384)
+
+
 @asynccontextmanager
 async def exchange(ctx, service: Service, method: str, msg: Forward):
     """One connection to a validated IP. TLS unless explicitly native HTTP. No redirects."""
@@ -296,6 +318,16 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         and proxy.select(proxy_dns.RESOLVER, 443) == relay
         and proxy_dns.RESOLVER not in ctx.denied_hosts()
     )
+
+    def recheck():
+        ctx.authorize()
+        destination(ctx, service)
+
+    def check_dns():
+        recheck()
+        allow(proxy_dns.RESOLVER not in ctx.denied_hosts())
+
+    mapping = None
     ip = None
     if native:
         allow(not resolver)
@@ -304,15 +336,21 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
                 name, port, type=socket.SOCK_STREAM
             )
         allow(results)
-        for row in results:
-            numeric = ipaddress.ip_address(row[4][0])
-            numeric = getattr(numeric, "ipv4_mapped", None) or numeric
-            allow(
-                numeric.is_loopback
-                or policy.public_address(str(numeric))
-                or any(numeric in net for net in NATIVE_LAN)
-            )
-        ip = str(results[0][4][0])
+        addresses = [str(row[4][0]) for row in results]
+        if policy.proxy_mapping(addresses) and address.scheme == "https":
+            relay = proxy.select(name, port)
+            mapping = await proxy_dns.mapped_pin(name, port, relay, check_dns)
+            ip = mapping.address
+        else:
+            for value in addresses:
+                numeric = ipaddress.ip_address(value)
+                numeric = getattr(numeric, "ipv4_mapped", None) or numeric
+                allow(
+                    numeric.is_loopback
+                    or policy.public_address(str(numeric))
+                    or any(numeric in net for net in NATIVE_LAN)
+                )
+            ip = addresses[0]
     elif ctx.profile.intranet_pin and not service.search:
         allow(ctx.profile.endpoint_id)
         require(relay is None, "INTRANET_PROXY", 422)
@@ -325,6 +363,11 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
     else:
         try:
             ips = await policy.resolve_public(name, port)
+        except policy.ProxyMapping:
+            # No business bytes have been sent. Resolve this virtual mapping once.
+            mapping = await proxy_dns.mapped_pin(name, port, relay, check_dns)
+            ips = [mapping.address]
+            resolver = None
         except Fault:
             if resolver and resolver.prefer_encrypted:
                 raise proxy_dns.ResolutionError from None
@@ -332,48 +375,30 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         allow(ips and all(policy.public_address(value) for value in ips))
         ip = ips[0]
 
-    def recheck():
-        ctx.authorize()
-        destination(ctx, service)
-
     recheck()
-    # Both TLS layers use the bundled roots, never an environment CA override.
-    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    tls.load_verify_locations(cafile=certifi.where())
-    tls.set_alpn_protocols(["http/1.1"])
+    tls = client_tls()
     if native and address.scheme == "http":
         assert ip is not None
         async with asyncio.timeout(clock.CONNECT):
             reader, writer = await asyncio.open_connection(ip, port)
-    elif relay and resolver:
+    elif relay and (resolver or mapping):
 
         def dial(ip):
             recheck()
             return proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
 
         async def query(kind):
-            def check_dns():
-                recheck()
-                allow(proxy_dns.RESOLVER not in ctx.denied_hosts())
+            return await dns_query(name, kind, relay, tls, check_dns)
 
-            check_dns()
-            streams = await proxy.tunnel(
-                relay, proxy_dns.ADDRESS, 443, proxy_dns.RESOLVER, tls, check_dns, HEAD
+        if mapping:
+            reader, writer = await proxy_dns.connect_mapped(
+                name, port, relay, mapping, dial, check_dns
             )
-            path = f"/dns-query?name={name}&type={kind}"
-            dns_headers = upstream_headers(
-                {"accept": "application/dns-json"}, proxy_dns.RESOLVER
+        else:
+            assert resolver
+            reader, writer = await resolver.connect(
+                relay, ip, dial, query, recheck, scope=ctx if timing else None
             )
-            async with _request(
-                *streams, check_dns, "GET", path, dns_headers, b""
-            ) as response:
-                if response.status_code != 200:
-                    raise proxy.ProxyError
-                return await bounded(response, 16384)
-
-        reader, writer = await resolver.connect(
-            relay, ip, dial, query, recheck, scope=ctx if timing else None
-        )
     elif relay:
         assert ip is not None
         reader, writer = await proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)

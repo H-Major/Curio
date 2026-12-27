@@ -6,6 +6,55 @@ from test_attachments_api import ClientHelper
 import answer_files
 
 
+async def test_rollback_private_inputs_and_uncommitted_files(tmp_path, monkeypatch):
+    import hashlib
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from attachments import BlobStore
+    from db import Settings, uid
+
+    store = BlobStore(Settings(data=tmp_path))
+    aid, blob = uid(), uid()
+    src = store.object_path(blob)
+    src.write_bytes(b"input")
+    digest = hashlib.sha256(b"input").hexdigest()
+    entry = {
+        "name": "补充.txt", "blob_state": "available", "blob_id": blob, "sha256": digest
+    }
+    jobs = SimpleNamespace(
+        store=store, db=SimpleNamespace(read=AsyncMock(return_value=None))
+    )
+    ticket = SimpleNamespace(check=lambda: None, output=None)
+    publish = os.replace
+    count = 0
+
+    def fail_second(source, target):
+        nonlocal count
+        if target.parent == store.objects_dir:
+            count += 1
+            if count == 2:
+                raise OSError("disk full")
+        publish(source, target)
+
+    async with answer_files.Workspace(jobs, ticket) as workspace:
+        workspace.make()
+        staged = {}
+        await workspace.add_inputs({aid: entry}, created=staged)
+        await workspace.stage_inputs()
+        assert (workspace.inputs / aid / entry["name"]).read_bytes() == b"input"
+        workspace.discard_inputs(staged)
+        assert not (workspace.inputs / aid).exists()
+        for i in range(2):
+            (workspace.out / f"{i}.txt").write_bytes(str(i).encode())
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "replace", fail_second)
+            with pytest.raises(OSError, match="disk full"):
+                await workspace.collect({"partial_text": ""})
+    assert not store.active_temporaries() and not list(store.tmp_dir.iterdir())
+    assert list(store.objects_dir.iterdir()) == [src] and src.read_bytes() == b"input"
+
+
 def test_delivery_and_private_fork(tmp_path, monkeypatch):
     with ClientHelper(tmp_path) as ui:
         original = ui.agent.generate

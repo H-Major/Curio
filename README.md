@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的 AI 工作台。</strong></p>
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.3.13" src="https://img.shields.io/badge/version-0.3.13-green.svg" /></a>
+    <a href="#近期更新"><img alt="版本 0.3.14" src="https://img.shields.io/badge/version-0.3.14-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#快速开始"><img alt="部署平台 Linux 和 WSL2" src="https://img.shields.io/badge/Host-Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#多端访问"><img alt="跨平台访问 Windows、macOS、Linux 和移动端" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
@@ -159,7 +159,7 @@ cd Curio
 
 前往「设置 → Harness 设置 → Codex」，点击「添加连接 → 登录 Codex」。本机浏览器会自动打开官方授权页；在手机上通过公网访问时，按提示使用设备码登录。如果本机授权后无法跳回 Curio，取消后重新添加并改选「改用设备码登录」。
 
-使用设备码前，需先在 ChatGPT 安全设置中开启设备代码登录。代理配置见[出站代理](app/backend/README.md#harness-出站代理)。
+服务端优先沿用终端代理，Windows 还可自动读取手动系统代理，支持常见的双栈 Fake-IP。使用设备码前，需先在 ChatGPT 安全设置中开启设备代码登录。代理配置见[出站代理](app/backend/README.md#harness-出站代理)。
 
 </details>
 
@@ -204,11 +204,11 @@ Windows 原生与 macOS 的 Harness 运行环境正在适配中。仅需体验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.3.14** | 2026-12-27 | 新增 Windows 与 macOS 可选桌面窗口。支持 Windows 系统代理与双栈 Fake-IP，修复安装、文件回收、保存权限、终端、开发重载和 OpenCode 续问与分叉。Windows 原生执行仍在[分项验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)。 |
 | **v0.3.13** | 2026-12-27 | 文件卡片悬浮预览更大，Markdown 附件可切换渲染视图和源码。执行详情中的失败步骤默认折叠。 |
 | **v0.3.12** | 2026-12-27 | 回答中可继续提问，支持排队、引导和撤回。自动接入本机 Harness，右侧栏可预览 Markdown 并勾选任务。Google 登录支持直接粘贴授权码。新增 Windows 原生验证脚本，问答和开发项目仍需 WSL2。升级前停服备份，系统库升至 s0006，个人库升至 0017。 |
 | **v0.3.11** | 2026-12-26 | 未读提醒跨设备同步。执行详情实时展示命令和文件差异，点文件名直达源码。修复 Codex 与 Antigravity 的余量显示。升级前停服备份，个人库升至 0016。 |
 | **v0.3.10** | 2026-12-25 | 新增本地语音输入和统一工具审批。切换 Harness 后发送自动开分支，文件树按 Git 状态着色。升级前停服备份，个人库升至 0015。 |
-| **v0.3.9** | 2026-12-25 | 项目分别记住工具、模型和思考强度。旧版「原生默认」会话续问时选择具体模型。修复异步续答和文件遗漏。 |
 
 [完整更新记录与升级说明](CHANGELOG.md)
 

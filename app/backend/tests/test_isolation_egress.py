@@ -420,6 +420,11 @@ async def test_generation_observes_split_sse_before_first_acp_text(monkeypatch, 
 async def test_generation_failure_beats_cli_diagnostics(monkeypatch, status, expected):
     ctx = context()
     ctx.harness_id = "sample"
+    # The synthetic adapter sends no subprocess, but the ACP session needs a cwd.
+    monkeypatch.setattr(
+        "isolation.process.target",
+        lambda: SimpleNamespace(paths=SimpleNamespace(work="/work")),
+    )
     output, sent = [], []
     turn = Turn(
         ctx.profile.models[0],

@@ -11,8 +11,10 @@ import base64
 import ipaddress
 import re
 import ssl
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import cast
 from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment
@@ -58,12 +60,55 @@ def _bypass(host: str, port: int, exclusions: str) -> bool:
     return False
 
 
+def _system_proxy(host: str, port: int) -> str | None:
+    """Windows manual proxy only. No PAC execution, DNS probes or global changes."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            if not winreg.QueryValueEx(key, "ProxyEnable")[0]:
+                return None
+            setting = winreg.QueryValueEx(key, "ProxyServer")[0]
+            try:
+                bypass = winreg.QueryValueEx(key, "ProxyOverride")[0]
+            except FileNotFoundError:
+                bypass = ""
+    except OSError:
+        return None
+    return _windows_target(host, port, setting, bypass)
+
+
+def _windows_target(host: str, port: int, setting: str, bypass: str) -> str | None:
+    if not isinstance(setting, str) or not isinstance(bypass, str):
+        return None
+    for rule in bypass.lower().split(";"):
+        rule = rule.strip()
+        if rule == "<local>" and "." not in host:
+            return None
+        if rule and fnmatchcase(host.lower(), rule):
+            return None
+        if ":" in rule and fnmatchcase(f"{host.lower()}:{port}", rule):
+            return None
+    if "=" not in setting:
+        return setting.strip()
+    for entry in setting.split(";"):
+        scheme, _, address = entry.partition("=")
+        if scheme.strip().lower() == "https":
+            return address.strip()
+    return None
+
+
 def select(host: str, port: int) -> Proxy | None:
-    # Environment only. Never consult browser settings, OS auto-discovery,
-    # incoming request headers, a provider profile or a project config.
     env = getproxies_environment()
+    if _bypass(host, port, env.get("no", "")):
+        return None
     raw = env.get("https") or env.get("all") or env.get("http")
-    if not raw or _bypass(host, port, env.get("no", "")):
+    if not raw:
+        raw = _system_proxy(host, port)
+    if not raw:
         return None
     if not re.fullmatch(r"[!-~]{1,4096}", raw) or any(c in raw for c in "?#\\"):
         raise ProxyError
@@ -144,7 +189,7 @@ async def tunnel(
     proxy: Proxy,
     ip: str,
     port: int,
-    hostname: str,
+    hostname: str | None,
     tls: ssl.SSLContext,
     check: Callable[[], None],
     limit: int,
@@ -157,6 +202,9 @@ async def tunnel(
             reader, writer = await asyncio.open_connection(
                 proxy.host,
                 proxy.port,
+                # Dual-stack proxy names (notably localhost) can have only
+                # one listening family. Race TCP only, never a provider request.
+                happy_eyeballs_delay=0.25,
                 ssl=tls if proxy.secure else None,
                 server_hostname=proxy.host if proxy.secure else None,
                 ssl_handshake_timeout=clock.CONNECT if proxy.secure else None,
@@ -165,6 +213,10 @@ async def tunnel(
         async with asyncio.timeout(clock.CONNECT):
             await _connect(reader, writer, proxy, target, limit)
         check()
+        if hostname is None:
+            # The isolated HTTPS client negotiates its own end-to-end TLS.
+            cast(asyncio.Transport, writer.transport).resume_reading()
+            return reader, writer
         async with asyncio.timeout(clock.CONNECT):
             try:
                 await writer.start_tls(

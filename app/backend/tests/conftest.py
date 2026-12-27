@@ -10,6 +10,8 @@ from codex_programs.paths import fingerprint
 @pytest.fixture(autouse=True)
 def explicit_fake_mode(monkeypatch):
     monkeypatch.setenv("CURIO_PROVIDER", "fake")
+    # Offline tests must not depend on the current Windows user's proxy.
+    monkeypatch.setattr("isolation.proxy._system_proxy", lambda *_: None)
 
 
 @pytest.fixture

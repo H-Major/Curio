@@ -146,6 +146,44 @@ def test_restart_keeps_the_same_origin(unused_tcp_port):
         assert new.getsockname() == ("127.0.0.1", unused_tcp_port)
 
 
+def test_windows_reload_keeps_listener_and_async_subprocesses(unused_tcp_port):
+    if sys.platform != "win32":
+        pytest.skip("Windows shared development sockets")
+
+    from development_worker import windows_loop
+
+    async def generation(sock):
+        async def respond(reader, writer):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "print(42)",
+                    stdout=asyncio.subprocess.PIPE,
+                )
+                stdout, _ = await proc.communicate()
+                writer.write(stdout.strip())
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        async with asyncio.timeout(10):
+            async with await asyncio.start_server(respond, sock=sock):
+                reader, writer = await asyncio.open_connection(*sock.getsockname())
+                try:
+                    assert await reader.read() == b"42"
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+
+    with bind(unused_tcp_port) as owner:
+        for _ in range(2):
+            with socket.fromshare(owner.share(os.getpid())) as sock:
+                asyncio.run(generation(sock), loop_factory=lambda: windows_loop([sock]))
+
+
 def test_reserved_ports(unused_tcp_port):
     with bind(unused_tcp_port) as first:
         assert first.getsockname() == ("127.0.0.1", unused_tcp_port)
