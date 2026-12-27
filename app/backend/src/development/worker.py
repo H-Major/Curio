@@ -18,8 +18,8 @@ class Problem(Exception):
     pass
 
 
-def identity():
-    info = os.stat(".")
+def identity(path="."):
+    info = os.stat(path)
     if os.name == "nt":
         from windows_files import current_sid
 
@@ -48,14 +48,14 @@ def inspect(path):
     }
 
 
-def relative(name):
+def relative(name, *, root=None):
     p = Path(name)
     if os.name == "nt":
         from windows_files import component
 
         if p.anchor or any(not component(piece) for piece in p.parts):
             raise Problem("INVALID_PATH")
-        return Path.cwd() / p
+        return (root if root is not None else Path.cwd()) / p
     if p.is_absolute() or ".." in p.parts:
         raise Problem("INVALID_PATH")
     result = p.resolve()
@@ -146,7 +146,12 @@ def save(p, text, revision):
     data = text.encode("utf-8")
     if len(data) > MAX_TEXT or b"\0" in data:
         raise Problem("SOURCE_FORMAT")
-    with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as f:
+    folder = p.parent
+    if os.name == "nt":
+        from windows_files import io_path
+
+        folder = io_path(folder)
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
         temp = Path(f.name)
         try:
             f.write(data)
@@ -504,7 +509,11 @@ def operate(body):
         )
     if op in ("status", "tree_status", "diff", "history", "switch", "worktree"):
         return repository(body)
-    p = relative(name)
+    return file_action(body, relative(name))
+
+
+def file_action(body, p):
+    op = body["action"]
     if op == "list":
         return listing(p, body["offset"], for_picker=False)
     if op == "read":

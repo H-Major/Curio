@@ -54,7 +54,18 @@ function Install-CurioTool($Name, $Binary, [string[]]$Urls, $Digest) {
         Expand-Archive -LiteralPath $zip -DestinationPath $out
         $exe = Get-ChildItem -LiteralPath $out -Filter $Binary -File -Recurse | Select-Object -First 1
         if (!$exe) { throw "Missing $Binary in download." }
-        [IO.Directory]::Move($exe.DirectoryName, $target)
+        if (Test-Path -LiteralPath $target) {
+            # An interrupted install may leave uvw.exe or uvx.exe behind.
+            # Publish only the missing verified executable, never overwrite
+            # a concurrent install or move/delete unrelated files.
+            $entry = Get-Item -LiteralPath $target -Force
+            if (!$entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Expected a local directory for $Name."
+            }
+            [IO.File]::Move($exe.FullName, (Join-Path $target $Binary))
+        } else {
+            [IO.Directory]::Move($exe.DirectoryName, $target)
+        }
     } finally {
         if (Test-Path -LiteralPath $stage) { [IO.Directory]::Delete($stage, $true) }
     }

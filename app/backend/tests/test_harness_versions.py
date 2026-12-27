@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import sys
 import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -27,6 +28,29 @@ from harness_versions.models import Installation
 LOCAL = "http://127.0.0.1:8000"
 OC = "connection/opencode"
 CX = "connection/codex"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows cache path limits")
+def test_resumable_archive_on_long_paths(tmp_path, monkeypatch):
+    signed = Samples(monkeypatch, tmp_path)
+    release = signed.initial[1]
+    component, package = next(iter(release.components().items()))
+    item = files.Artifact(component, package, release.platform)
+    # A 128-character digest can push the leaf past MAX_PATH even when the
+    # application, instance and program directories all fit comfortably.
+    root = tmp_path / ("文" * 96)
+    payload = signed.data[package.key]
+    with files.open_cache(root, item) as stream:
+        stream.write(payload[:10])
+    files.remove_complete(root, item)
+    assert files.cached_bytes(root, item) == 10
+    with files.open_cache(root, item) as stream:
+        assert stream.read() == payload[:10]
+        stream.write(payload[10:])
+        assert item.valid(stream)
+    assert files.cached_bytes(root, item) == len(payload)
+    files.remove_complete(root, item)
+    assert not files.cached_bytes(root, item)
 
 
 @pytest.fixture

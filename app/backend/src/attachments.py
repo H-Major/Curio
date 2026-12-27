@@ -149,11 +149,16 @@ class ToolEnv:
             [
                 Path(cfg.data) / "tessdata",
                 repo_root / ".local" / "attachment-verify" / "tessdata",
-                Path("/usr/share/tesseract-ocr/4.00/tessdata"),
-                Path("/usr/share/tesseract-ocr/5/tessdata"),
-                Path("/usr/share/tessdata"),
             ]
         )
+        if os.name == "posix":
+            tess_candidates.extend(
+                [
+                    Path("/usr/share/tesseract-ocr/4.00/tessdata"),
+                    Path("/usr/share/tesseract-ocr/5/tessdata"),
+                    Path("/usr/share/tessdata"),
+                ]
+            )
         for td in tess_candidates:
             if (td / "eng.traineddata").is_file():
                 tessdata = td

@@ -148,6 +148,30 @@ async def test_windows_reader_and_work_files(tmp_path):
 
 
 @native
+def test_windows_private_runtime_repair(tmp_path, monkeypatch):
+    from account_programs import dependency
+    from windows_files import pinned
+
+    monkeypatch.setattr(platforms, "current", lambda: PLATFORM)
+    instance = tmp_path / "实例"
+    root = instance / "programs" / "codex"
+    for path in (instance, root.parent, root):
+        path.mkdir(mode=0o700)
+    assert dependency.prepare(root, instance)
+    runtime = dependency.verify(root)
+    runtime.chmod(0o600)
+    runtime.write_bytes(b"broken")
+    runtime.chmod(0o400)
+    with pinned(runtime):
+        assert not dependency.prepare(root, instance)
+        assert runtime.read_bytes() == b"broken"
+        assert list(runtime.parent.iterdir()) == [runtime]
+    assert dependency.prepare(root, instance)
+    assert dependency.verify(root) == runtime
+    assert list(runtime.parent.iterdir()) == [runtime]
+
+
+@native
 async def test_windows_paired_node_streams(monkeypatch):
     """The adapter must receive all three streams inside the same container."""
     from isolation.process import Image, Process

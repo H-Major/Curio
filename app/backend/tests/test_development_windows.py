@@ -23,6 +23,34 @@ def windows_host(monkeypatch):
     monkeypatch.setattr(host, "WINDOWS_RELEASED", True)
 
 
+async def test_bound_editor_long_directory_and_original_case(tmp_path, monkeypatch):
+    from windows_files import io_path
+
+    monkeypatch.setenv("WSL_DISTRO_NAME", "unrelated")
+    root = tmp_path / ("甲" * 125) / ("乙" * 116)
+    folder = io_path(root)
+    folder.mkdir(parents=True)
+    source = folder / "内容.md"
+    source.write_text("第一版", encoding="utf-8")
+    try:
+        binding = await host.call("resolve", path=str(root))
+        assert binding["path"] == str(root) and binding["environment"] == "Windows"
+        original = await host.call("read", directory=binding, path="内容.MD")
+        await host.call(
+            "save",
+            directory=binding,
+            path="内容.MD",
+            text="第二版",
+            revision=original["revision"],
+        )
+        listing = await host.call("list", directory=binding, path="", offset=0)
+        assert [row["name"] for row in listing["entries"]] == [source.name]
+        assert source.read_text(encoding="utf-8") == "第二版"
+    finally:
+        source.unlink(missing_ok=True)
+        folder.rmdir()
+
+
 async def test_local_paths_and_identity(tmp_path, monkeypatch):
     root = tmp_path / "工作 目录"
     root.mkdir()

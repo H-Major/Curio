@@ -17,24 +17,28 @@ from development import worker
 
 
 def inspect_local(path, stack):
-    # No resolve(), stat(), chdir() or expansion of another user's home before
-    # the drive has been checked and all reparse points have been excluded.
+    # Browsing and editing need no working directory. Windows can open a
+    # verified path longer than the limit it imposes on SetCurrentDirectory.
     windows_files.checked(path)
     stack.enter_context(windows_files.pinned(path, directory=True))
-    os.chdir(path)
-    return worker.inspect(".")
+    return {
+        "path": str(path),
+        "identity": worker.identity(windows_files.io_path(path)),
+        "environment": "Windows",
+    }
 
 
-def enter(directory, stack):
+def bound_root(directory, stack):
     state = inspect_local(Path(directory["path"]), stack)
     if directory["identity"] != state["identity"]:
         raise worker.Problem("DIRECTORY_CHANGED")
+    return Path(state["path"])
 
 
 @contextmanager
 def lock(parent):
     # Serialize Curio editors even if case or spelling differs.
-    info = parent.stat()
+    info = windows_files.io_path(parent).stat()
     event = import_module("win32event")
     mutex = event.CreateMutex(
         None, False, f"Local\\CurioEditor-{info.st_dev}-{info.st_ino}"
@@ -55,7 +59,15 @@ def replace(temp, path):
     ctypes = import_module("ctypes")
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    if not kernel.ReplaceFileW(str(path), str(temp), None, 0, None, None):
+    # A case-insensitive request may spell a name differently. ReplaceFileW
+    # uses the caller's spelling, so use the actual one from the pinned file.
+    with windows_files.pinned(path) as handle:
+        actual = import_module("win32file").GetFinalPathNameByHandle(handle, 0)
+        name = Path(actual).name
+        if not windows_files.component(name) or name.casefold() != path.name.casefold():
+            raise worker.Problem("SOURCE_CHANGED")
+    target = windows_files.io_path(path.with_name(name))
+    if not kernel.ReplaceFileW(str(target), str(temp), None, 0, None, None):
         raise OSError(ctypes.get_last_error(), "ReplaceFileW failed")
 
 
@@ -72,7 +84,7 @@ def operate(body, stack):
             if not windows_files.component(name):
                 raise worker.Problem("INVALID_PATH")
             root = root / name
-            root.mkdir(exist_ok=True)
+            windows_files.io_path(root).mkdir(exist_ok=True)
             info = inspect_local(root, stack)
         return dict(
             info,
@@ -82,7 +94,9 @@ def operate(body, stack):
                 for p in import_module("win32api").GetLogicalDriveStrings().split("\0")
                 if p and windows_files.local(PureWindowsPath(p))
             ],
-            **worker.listing(".", body["offset"], for_picker=True),
+            **worker.listing(
+                windows_files.io_path(root), body["offset"], for_picker=True
+            ),
         )
     if action in ("status", "tree_status", "history", "diff", "switch", "worktree"):
         # Resolve before entering the project. A local git.exe in an untrusted
@@ -92,13 +106,18 @@ def operate(body, stack):
             raise worker.Problem("GIT_FAILED", "未找到 Git for Windows。")
         worker.GIT = git
     directory = body.pop("directory")
-    enter(directory, stack)
+    root = bound_root(directory, stack)
+    if action == "check":
+        return {}
     if action in ("list", "read", "save"):
-        path = worker.relative(entry)
+        path = worker.relative(entry, root=root)
         if action == "list":
             stack.enter_context(windows_files.pinned(path, directory=True))
+            path = windows_files.io_path(path)
         else:
             stack.enter_context(windows_files.pinned(path.parent, directory=True))
+        return worker.file_action(body, path)
+    os.chdir(root)
     if action == "worktree":
         dest = Path(entry)
         windows_files.checked(dest)
@@ -136,7 +155,7 @@ def start():
     with ExitStack() as stack:
         if directory:
             try:
-                enter(directory, stack)
+                os.chdir(bound_root(directory, stack))
             except (OSError, ValueError, worker.Problem):
                 os.write(1, b"D")
                 return 126
