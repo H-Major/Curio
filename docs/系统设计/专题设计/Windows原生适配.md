@@ -11,7 +11,7 @@ AC-47 · 2026-12-26 · **实施中，未放行**　[PRD](../../产品设计/Wind
 | 已接入部分 | 关键约束 | 还需验证 |
 | --- | --- | --- |
 | [主机与 Job](../../../app/backend/src/isolation/platforms/windows/host.py) | 只识别原生 x64 主机和进程。共用执行身份 windows / x86_64，移除系统内部版本、产品类型与 EditionID 判断。受管进程按 Job 控制资源和退出 | 不同主机策略、资源紧张及父进程异常退出 |
-| [跨平台启动](../../../app/backend/src/isolation/platforms/native/processes.py)与[Windows 入口](../../../app/backend/src/isolation/platforms/windows/launch.py) | 先将解释器放入 Job，再通知启动目标命令。受管任务按次准备配置。个人正文和开发项目复用原生 ACP | 四款程序及其实际扩展的启动、撤权和回收 |
+| [跨平台启动](../../../app/backend/src/isolation/platforms/native/processes.py)与[Windows 入口](../../../app/backend/src/isolation/platforms/windows/launch.py) | 先将解释器放入 Job，再通知启动目标命令。显式转交已有的标准输入、输出和错误流，保证 [Electron 等 GUI 子系统程序](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md#标准流复验)也能使用同一协议。受管任务按次准备配置。个人正文和开发项目复用原生 ACP | 四款程序及其实际扩展的启动、撤权和回收 |
 | [会话](../../../app/backend/src/isolation/platforms/native/session.py)与[内部通道](../../../app/backend/src/isolation/platforms/windows/channel.py) | 受管请求使用本轮回环端点、CONNECT 和协议检查。每个工具调用仍须复核权限 | 对照通过 Curio 代理的请求与 CLI 自行联网 |
 | [读取器](../../../app/backend/src/isolation/platforms/native/reader.py)与[命令](../../../app/backend/src/isolation/platforms/native/__init__.py) | 读取本轮授权的临时副本。PowerShell 以 UTF-8 读完整标准输入并在当前工作目录执行，支持末尾无换行的中文命令 | 大文件、OCR、中文提取和多轮成品交付 |
 | [验收工作进程](../../../app/backend/src/isolation/platforms/windows/supervisor.py) | 经继承管道向指定进程传递套接字，导入确认后关闭源端。跳过虚拟环境的转发进程，用基础解释器继承虚拟环境，确保套接字接收者和父进程检查使用真实 PID。父管道断开即退出。独立签发日志支持中断后核实 | 四款完整 HQ 及签发流程、异常恢复和异机复核 |

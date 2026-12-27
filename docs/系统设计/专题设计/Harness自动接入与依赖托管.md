@@ -45,7 +45,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | --- | --- |
 | Codex | [系统安装目录与当前用户的 Store 包](../../../app/backend/src/codex_programs/discovery.py)。跨盘时只将登记的 Codex 包目录联接解析到固定磁盘同名 WindowsApps 包，固定包内句柄并核对最终文件路径。复用内置 codex，保留有效的手选 ACP，否则走托管配套流程。开发助手独立检查 |
 | OpenCode | [安装目录解析](../../../app/backend/src/opencode/desktop.py)兼容安装根和 resources 下的 opencode-cli，macOS 查应用包。检查实际可执行文件、标识与适用签名。跳过安装器、未解包 AppImage 和无内置程序的 GUI |
-| DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，在 AppContainer 内调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
+| DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，由 [Windows Job 启动器](../../../app/backend/src/isolation/platforms/windows/launch.py)显式转交标准流并调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
 
 已有选择仍有效时不因出现新来源而切换。自动选用的主程序原件确已消失才允许重新发现。临时读失败、权限变化或已停用不能触发换源。个人凭据不进入程序副本。已固定的付费来源和会话不改投。
 
