@@ -164,13 +164,14 @@ def test_production_snapshot_releases_only_its_build(instance, monkeypatch, temp
 
 
 @pytest.mark.parametrize(
-    "configured,tunnel_port", [(None, 8001), ("8201", 8201), ("off", None)]
+    "configured,tunnel_port", [(None, None), ("8201", 8201), ("off", None)]
 )
 def test_development_keeps_both_configured_loopback_ports(
     monkeypatch, instance, capsys, configured, tunnel_port
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", "development"])
     monkeypatch.setenv("CURIO_PORT", "8190")
+    monkeypatch.setenv("CURIO_HTTPS", "on")
     monkeypatch.setenv("CURIO_DEV_PORT", "8191")
     if configured is not None:
         monkeypatch.setenv("CURIO_TUNNEL_PORT", configured)
@@ -220,6 +221,7 @@ def test_development_rejects_invalid_or_overlapping_tunnel(
     instance, monkeypatch, value
 ):
     monkeypatch.setattr(sys, "argv", ["main.py", "--mode", "development"])
+    monkeypatch.setenv("CURIO_HTTPS", "on")
     monkeypatch.setenv("CURIO_TUNNEL_PORT", value)
     monkeypatch.setattr(main, "bind", Mock(side_effect=AssertionError))
     with pytest.raises(LaunchError):
@@ -234,7 +236,7 @@ def test_background_start_forwards_mode_and_waits_for_its_own_launch(
     run = main.control_directory(instance)
     process = Mock()
     process.poll.return_value = None
-    tls, announce = Mock(), Mock()
+    tls, announce = Mock(https=False), Mock()
     launches = []
 
     def spawn(command, **kw):
@@ -258,7 +260,7 @@ def test_background_start_forwards_mode_and_waits_for_its_own_launch(
     main.background(run, tls, mode == "production", mode)
     opening.assert_called_once()
     tls.ready.assert_called_once_with(8100)
-    announce.assert_called_once_with(8100, mode, None)
+    announce.assert_called_once_with(8100, mode, None, https=False)
     process.terminate.assert_not_called()
 
 
@@ -288,8 +290,13 @@ def test_conflicting_start_and_stop_never_target_the_running_site(
             main.main()
         session.publish(True)
         announce.reset_mock()
+        monkeypatch.setenv("CURIO_HTTPS", "on")
+        with pytest.raises(LaunchError, match="CURIO_HTTPS"):
+            main.main()
+        monkeypatch.setenv("CURIO_HTTPS", "off")
+        monkeypatch.setattr(main.LocalSite, "ready", lambda *_: True)
         main.main()
-        announce.assert_called_once_with(8191, active, None)
+        announce.assert_called_once_with(8191, active, None, https=False)
 
 
 def test_stop_checks_legacy_record_and_launch_id(instance, monkeypatch):

@@ -33,6 +33,7 @@ def isolated(tmp_path, monkeypatch):
             monkeypatch.delenv(key)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("CURIO_HTTPS", "on")
     monkeypatch.setattr(
         local_trust, "_run", lambda *_a, **_k: pytest.fail("real trust command")
     )
@@ -63,11 +64,33 @@ def current(manager):
     return manager.root / json.loads(manager.state.read_bytes())["slot"].split(":")[0]
 
 
-def test_development_default_tunnel_without_environment(tmp_path):
+def test_no_implicit_tunnel_in_either_mode(tmp_path):
     settings = local_https.launch_settings("development")
     assert settings.data == tmp_path / ".curio-local/instance"
-    assert local_https.tunnel_port("development") == 8001
-    assert local_https.tunnel_port("production") is None
+    assert local_https.tunnel_port(settings) is None
+    assert local_https.tunnel_port(local_https.launch_settings()) is None
+
+
+@pytest.mark.parametrize("mode", ["production", "development"])
+def test_default_http_ignores_tls_and_remote_settings(tmp_path, monkeypatch, mode):
+    monkeypatch.delenv("CURIO_HTTPS")
+    monkeypatch.setenv("CURIO_TUNNEL_PORT", "8001")
+    monkeypatch.setenv("CURIO_TLS_CERT", "/unused")
+    monkeypatch.setenv("CURIO_DEV_TLS_KEY", "/unused")
+    monkeypatch.setattr(sys, "argv", ["main.py", "--launcher", "--mode", mode])
+    captured = []
+    monkeypatch.setattr(main, "run_service", lambda *a, **k: captured.append((a, k)))
+    main.main()
+    (settings, _, site), options = captured[0]
+    assert not settings.https and not site.https and options["managed"] is None
+    assert local_https.tunnel_port(settings) is None
+    assert not (tmp_path / ".curio-local/https").exists()
+
+
+def test_invalid_protocol_does_not_fall_back(monkeypatch):
+    monkeypatch.setenv("CURIO_HTTPS", "typo")
+    with pytest.raises(LaunchError, match="CURIO_HTTPS"):
+        main.main()
 
 
 def test_empty_shell_and_stop(tmp_path, monkeypatch, managed):

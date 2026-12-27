@@ -206,7 +206,7 @@ def test_production_rejects_dev_requests_and_mixed_sources(tmp_path):
             pytest.fail("Production accepted a Vite connection")
     with pytest.raises(ValueError):
         build(
-            settings=Settings(data=tmp_path),
+            settings=Settings(data=tmp_path, https=True),
             dist=tmp_path,
             frontend=ProductionFrontend(tmp_path),
         )
@@ -218,7 +218,7 @@ async def test_impersonated_upstream_cannot_receive_secret(
     _, received = upstream
     cert, _ = upstream_identity()
     provider = DevelopmentFrontend(port=unused_tcp_port, secret="d" * 64, cert=cert)
-    app = build(settings=Settings(data=tmp_path / "data"), frontend=provider)
+    app = build(settings=Settings(data=tmp_path / "data", https=True), frontend=provider)
     with pytest.raises(Fault):
         async with app.router.lifespan_context(app):
             pytest.fail("An unrelated server passed the Vite handshake")
@@ -231,7 +231,7 @@ async def test_development_is_same_origin_and_fail_closed(
 ):
     provider, received = upstream
     app = build(
-        settings=Settings(data=tmp_path / "data", port=8100),
+        settings=Settings(data=tmp_path / "data", port=8100, https=True),
         frontend=provider,
         display_setup=lambda _: None,
     )
@@ -321,7 +321,7 @@ async def test_development_is_same_origin_and_fail_closed(
 async def test_hmr_and_business_socket_have_separate_protocols(upstream, tmp_path):
     provider, received = upstream
     app = build(
-        settings=Settings(data=tmp_path / "data", port=8100),
+        settings=Settings(data=tmp_path / "data", port=8100, https=True),
         frontend=provider,
         display_setup=lambda _: None,
     )
@@ -415,7 +415,7 @@ async def test_public_development_authentication_and_hmr(upstream, tmp_path, rev
     codes = []
     clock = [1_800_000_000.0]
     app = build(
-        settings=Settings(data=tmp_path / "data", provider="fake", port=8100),
+        settings=Settings(data=tmp_path / "data", provider="fake", port=8100, https=True),
         frontend=provider,
         tunnel_configured=True,
         display_setup=codes.append,
@@ -585,7 +585,7 @@ async def test_shared_instance_preserves_site_binding_and_public_policy(
             public.close()
 
         development = build(
-            settings=Settings(data=tmp_path / "state", provider="fake", port=8100),
+            settings=Settings(data=tmp_path / "state", provider="fake", port=8100, https=True),
             frontend=provider,
             tunnel_configured=True,
             display_setup=codes.append,

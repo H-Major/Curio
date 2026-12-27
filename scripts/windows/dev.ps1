@@ -29,7 +29,7 @@ try {
     if ($Stop) { $options += '--stop' }
     & uv.exe run --frozen python src/main.py @options
     if ($LASTEXITCODE -ne 0) {
-        throw 'Curio failed. Check the data directory and trusted localhost TLS settings in app/backend/README.md.'
+        throw 'Curio failed. Check the data directory and launch settings in app/backend/README.md.'
     }
 } finally {
     Pop-Location

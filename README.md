@@ -94,7 +94,18 @@ cd Curio
 
 中国大陆环境可将第三行替换为 `./scripts/linux/setup-cn.sh`。
 
-启动器会自动配置本机 HTTPS 并打开 `https://localhost:8000/`（端口占用时以终端打印地址为准）。首页内置交互演示，无需登录即可先行体验。
+启动器默认打开 `http://localhost:8000/`，仅限本机访问，无需安装证书。若端口被占用，请以终端显示的地址为准。首页内置交互演示，无需登录即可先行体验。
+
+### 选择 HTTP 或 HTTPS
+
+所有平台、生产与开发模式都读取同一个启动变量 `CURIO_HTTPS`。浏览器与桌面窗口沿用服务协议，登录、问答和文件操作共用同一实例。切换前先停服，保留原 `CURIO_DATA`，重新启动后可能需要登录。
+
+| 启动设置 | 本机 | 远程 |
+| --- | --- | --- |
+| 不设置或 `off` | HTTP 与 WS，跳过证书管理 | 禁用局域网和公网入口，忽略隧道端口 |
+| `on` | HTTPS 与 WSS，自动管理本机证书，也可[手动配置](app/backend/README.md#手动提供本机证书) | 默认仍关闭，需另行配置专用入口、域名和访问开关 |
+
+在启动命令前，Windows PowerShell 使用 `$env:CURIO_HTTPS = "on"`，Linux、WSL2 和 macOS 使用 `export CURIO_HTTPS=on`。改回 `off` 可恢复仅本机访问。此设置只控制 Curio 站点，模型服务的连接协议不变。
 
 ### 2. 创建管理员账号
 
@@ -135,6 +146,7 @@ cd Curio
 
    ```bash
    export CURIO_DATA="$HOME/.curio-local/instance"
+   export CURIO_HTTPS=on
    export CURIO_TUNNEL_PORT=8001
    ./scripts/linux/dev.sh
    ```
@@ -186,7 +198,7 @@ cd Curio
 
 ## 开发联调与演示
 
-默认启动为生产模式。参与 Curio 开发时，可切至开发模式以获得前端热更新与后端空闲自动重启。两种模式共用数据，切换前请先停止当前服务；开发站地址为 `https://curio-dev.localhost:8100/`。
+默认启动为生产模式。参与 Curio 开发时，可切至开发模式以获得前端热更新与后端空闲自动重启。两种模式共用数据，切换前请先停止当前服务；开发站默认地址为 `http://curio-dev.localhost:8100/`，设置 `CURIO_HTTPS=on` 后使用同主机和端口的 HTTPS 地址。
 
 | 环境 | 配置依赖 | 启动开发模式 | 停止开发模式 |
 | --- | --- | --- | --- |

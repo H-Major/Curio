@@ -16,7 +16,7 @@ from api import build
 from db import Settings
 from frontend import DevelopmentFrontend
 from identity.storage import StorageError
-from listeners import LaunchError, LocalTLS, serve
+from listeners import DEVELOPMENT_HOST, LaunchError, LocalSite, LocalTLS, serve
 from local_https import ManagedHTTPS, manual, tunnel_port
 
 
@@ -182,7 +182,7 @@ def run():
     os.set_blocking(0, False)
     cfg = Settings(**config["settings"])
     ports = [cfg.port]
-    if port := tunnel_port("development"):
+    if port := tunnel_port(cfg):
         ports.append(port)
     with contextlib.ExitStack() as stack:
         listeners = []
@@ -200,12 +200,14 @@ def run():
         local = listeners[0]
         tunnel = listeners[1] if len(listeners) == 2 else None
         managed = None
-        if manual("development"):
-            tls = LocalTLS.load("development")
+        if not cfg.https:
+            site = LocalSite(DEVELOPMENT_HOST)
+        elif manual("development"):
+            site = LocalTLS.load("development")
         else:
             managed = ManagedHTTPS(cfg.data, "development")
-            tls = managed.load(active_only=True)
-            managed.attach(tls)
+            site = managed.load(active_only=True)
+            managed.attach(site)
         frontend = DevelopmentFrontend(**config["upstream"])
 
         def setup(code: str):
@@ -226,7 +228,7 @@ def run():
                     app,
                     local,
                     tunnel,
-                    tls,
+                    site,
                     lambda: notify("ready"),
                     control.stopping,
                     renew=managed.renew if managed else None,

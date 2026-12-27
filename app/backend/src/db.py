@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 from platformdirs import user_data_path
-from pydantic import Field, PositiveFloat, PositiveInt
+from pydantic import Field, PositiveFloat, PositiveInt, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
@@ -42,11 +42,21 @@ class Settings(BaseSettings):
     approval_timeout: PositiveFloat = 30
     budget: PositiveInt = 200000
     port: int = 8000
+    https: bool = False
     frontend_port: int = 5173
     tools_dir: Path | None = None
     tessdata_dir: Path | None = None
     upload_timeout: PositiveFloat = 300.0
     reader_timeout: PositiveFloat = 30.0
+
+    @field_validator("https", mode="before")
+    @classmethod
+    def site_protocol(cls, value: object) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.lower() in ("on", "off"):
+            return value.lower() == "on"
+        raise ValueError("CURIO_HTTPS 须为 on 或 off。")
 
     def __init__(self, *, owner_id: str | None = None, **kwargs: Any):
         # Explicit None also takes precedence over CURIO_OWNER_ID.

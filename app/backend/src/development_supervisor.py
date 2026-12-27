@@ -167,11 +167,13 @@ def line(data: dict) -> bytes:
 
 
 @contextlib.asynccontextmanager
-async def vite(port: int, env: dict[str, str], *, public: bool = False):
+async def vite(
+    port: int, env: dict[str, str], *, https: bool, public: bool = False
+):
     node = shutil.which("node")
     if node is None:
         raise LaunchError("请先运行当前系统的 setup 脚本安装 Node.js。")
-    cert, key = upstream_identity()
+    cert, key = upstream_identity() if https else (None, None)
     secret = secrets.token_hex(32)
     child = await asyncio.create_subprocess_exec(
         node,
@@ -192,6 +194,7 @@ async def vite(port: int, env: dict[str, str], *, public: bool = False):
                     line(
                         {
                             "port": port,
+                            "https": https,
                             "secret": secret,
                             "cert": cert,
                             "key": key,
@@ -477,7 +480,9 @@ async def monitor(
     # inherit pass_fds at spawn and retains its original single-worker path.
     staged = Preload() if sys.platform == "win32" else None
     try:
-        async with vite(settings.port, env, public=tunnel is not None) as (
+        async with vite(
+            settings.port, env, https=settings.https, public=tunnel is not None
+        ) as (
             node,
             upstream,
         ):

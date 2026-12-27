@@ -18,7 +18,15 @@ from pathlib import Path
 import desktop_launcher
 from db import ROOT, Settings
 from identity.storage import StorageError, require_owned
-from listeners import LaunchError, LocalTLS, bind, local_hostname, local_origin, serve
+from listeners import (
+    LaunchError,
+    LocalSite,
+    LocalTLS,
+    bind,
+    local_hostname,
+    local_origin,
+    serve,
+)
 from local_https import ManagedHTTPS, launch_settings, manual, tunnel_port
 from private_files import is_link, write_private
 
@@ -92,6 +100,8 @@ def check_state(run: Path, mode: str) -> dict:
         or type(port) is not int
         or not 1 <= port <= 65535
         or "tunnel_port" not in state
+        or type(state.get("https", True)) is not bool
+        or (state.get("https") is False and tunnel is not None)
         or (
             tunnel is not None
             and (type(tunnel) is not int or not 1 <= tunnel <= 65535 or port == tunnel)
@@ -130,8 +140,10 @@ def stop(run: Path, mode: str = "production"):
     raise LaunchError("服务仍在退出，请检查后台任务。")
 
 
-def announce(port: int, mode: str = "production", tunnel: int | None = None):
-    url = local_origin(local_hostname(mode), port) + "/"
+def announce(
+    port: int, mode: str = "production", tunnel: int | None = None, *, https: bool = False
+):
+    url = local_origin(local_hostname(mode), port, https=https) + "/"
     detail = (
         "开发联调，前端热更新，后端空闲时重载，正在使用当前实例的真实数据"
         if mode == "development"
@@ -154,13 +166,14 @@ def open_client(
     opening: str,
     *,
     foreground: bool = False,
+    https: bool = False,
 ):
     """Once ready, neither launcher I/O nor a GUI error may roll back the service."""
     with contextlib.suppress(Exception):
-        announce(port, mode, tunnel)
+        announce(port, mode, tunnel, https=https)
     if opening == "none" or os.getenv("CURIO_NO_OPEN") == "1":
         return
-    url = local_origin(local_hostname(mode), port) + "/"
+    url = local_origin(local_hostname(mode), port, https=https) + "/"
     args = (run, instance, port, mode, url, opening)
     try:
         if foreground:
@@ -242,11 +255,13 @@ class Session:
     """One start id for the whole launch, including periods without a worker."""
 
     def __init__(
-        self, run: Path, mode: str, port: int, child: str | None, opening: str = "auto"
+        self, run: Path, mode: str, port: int, child: str | None, opening: str = "auto",
+        *, https: bool = False,
     ):
         self.status = run / "runtime.json"
         self.command = run / "stop.json"
         self.mode = mode
+        self.https = https
         self.port = port
         self.child = child
         self.opening = opening
@@ -260,6 +275,7 @@ class Session:
             {
                 "id": self.id,
                 "mode": self.mode,
+                "https": self.https,
                 "port": self.port,
                 "tunnel_port": self.tunnel_port,
                 "ready": ready,
@@ -276,6 +292,7 @@ class Session:
                     self.tunnel_port,
                     self.opening,
                     foreground=True,
+                    https=self.https,
                 )
 
     def stopping(self):
@@ -292,7 +309,7 @@ class Session:
 def run_service(
     settings: Settings,
     run: Path,
-    tls: LocalTLS,
+    site: LocalSite,
     *,
     build: bool,
     child: str | None,
@@ -300,12 +317,12 @@ def run_service(
     mode: str = "production",
     opening: str = "auto",
 ):
-    session = Session(run, mode, settings.port, child, opening)
+    session = Session(run, mode, settings.port, child, opening, https=settings.https)
     session.clear()
     try:
         with contextlib.ExitStack() as stack:
             tunnel = None
-            if port := tunnel_port(mode):
+            if port := tunnel_port(settings):
                 if mode == "development" and port == settings.port:
                     raise LaunchError("开发站端口和专用隧道端口不能相同。")
                 tunnel = stack.enter_context(bind(port))
@@ -346,7 +363,9 @@ def run_service(
                 settings=settings, dist=dist, tunnel_configured=tunnel is not None
             )
             if managed:
-                managed.attach(tls)
+                if not isinstance(site, LocalTLS):
+                    raise LaunchError("本机 HTTPS 配置不一致。")
+                managed.attach(site)
 
             def ready():
                 # Distribution.load already owns the verified bytes in memory.
@@ -359,7 +378,7 @@ def run_service(
                     app,
                     local,
                     tunnel,
-                    tls,
+                    site,
                     ready,
                     session.stopping,
                     renew=managed.renew if managed else None,
@@ -369,7 +388,7 @@ def run_service(
         session.clear()
 
 
-def background(run: Path, tls: LocalTLS, build: bool, mode: str, opening: str = "auto"):
+def background(run: Path, site: LocalSite, build: bool, mode: str, opening: str = "auto"):
     instance = secrets.token_hex(16)
     args = [
         sys.executable,
@@ -393,14 +412,15 @@ def background(run: Path, tls: LocalTLS, build: bool, mode: str, opening: str = 
         for _ in range(1200):
             if process.poll() is not None:
                 raise LaunchError(
-                    "后台启动失败，请以前台模式检查证书、构建和服务状态。"
+                    "后台启动失败，请以前台模式检查配置、构建和服务状态。"
                 )
             state = read_state(run)
             if (
                 state.get("id") == instance
                 and state.get("mode") == mode
                 and state.get("ready")
-                and tls.ready(state["port"])
+                and state.get("https", True) == site.https
+                and site.ready(state["port"])
                 and read_state(run) == state
             ):
                 break
@@ -414,11 +434,13 @@ def background(run: Path, tls: LocalTLS, build: bool, mode: str, opening: str = 
         raise
     with contextlib.suppress(OSError):
         print("若实例尚未认领，请先停止后台服务，再从交互终端启动获取初始化码。")
-    open_client(run, instance, state["port"], mode, state["tunnel_port"], opening)
+    open_client(
+        run, instance, state["port"], mode, state["tunnel_port"], opening, https=site.https
+    )
 
 
 def arguments():
-    parser = argparse.ArgumentParser(description="Curio HTTPS", allow_abbrev=False)
+    parser = argparse.ArgumentParser(description="Curio", allow_abbrev=False)
     parser.add_argument("--launcher", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--mode",
@@ -497,13 +519,17 @@ def main():
                             raise LaunchError("启动已结束，请重新打开 Curio。")
                     time.sleep(0.2)
             state = check_state(run, args.mode)
+            if state.get("https", True) != settings.https:
+                raise LaunchError("当前实例的协议不同，请先停止服务，再切换 CURIO_HTTPS。")
             if args.child or not state.get("ready", True):
                 raise LaunchError("当前实例正在启动、重载或退出，请稍后重试。")
         else:
             (run / "runtime.json").unlink(missing_ok=True)
         managed = None
-        if manual(args.mode):
-            tls = LocalTLS.load(args.mode)
+        if not settings.https:
+            site = LocalSite(local_hostname(args.mode))
+        elif manual(args.mode):
+            site = LocalTLS.load(args.mode)
         else:
             if acquired and args.launcher and sys.platform == "linux":
                 prepare = ROOT.parents[1] / "scripts/linux/prepare-nss.sh"
@@ -518,9 +544,9 @@ def main():
                         file=sys.stderr,
                     )
             managed = ManagedHTTPS(settings.data, args.mode)
-            tls = managed.load(active_only=not acquired)
+            site = managed.load(active_only=not acquired)
         if state is not None:
-            if tls.ready(state["port"]) and read_state(run) == state:
+            if site.ready(state["port"]) and read_state(run) == state:
                 open_client(
                     run,
                     state["id"],
@@ -528,6 +554,7 @@ def main():
                     args.mode,
                     state["tunnel_port"],
                     args.opening,
+                    https=settings.https,
                 )
                 return
             raise LaunchError("当前实例尚未就绪，请检查运行终端。")
@@ -535,7 +562,7 @@ def main():
             run_service(
                 settings,
                 run,
-                tls,
+                site,
                 build=args.build,
                 child=args.child,
                 managed=managed,
@@ -543,7 +570,7 @@ def main():
                 opening=args.opening,
             )
             return
-    background(run, tls, args.build, args.mode, args.opening)
+    background(run, site, args.build, args.mode, args.opening)
 
 
 if __name__ == "__main__":

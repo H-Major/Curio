@@ -16,6 +16,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from pydantic import ValidationError
 
 from db import ROOT, Settings
 from identity.storage import StorageError, require_owned
@@ -61,8 +62,10 @@ def _home() -> Path:
     return base
 
 
-def tunnel_port(mode: str) -> int | None:
-    raw = os.getenv("CURIO_TUNNEL_PORT", "8001" if mode == "development" else "")
+def tunnel_port(settings: Settings) -> int | None:
+    if not settings.https:
+        return None
+    raw = os.getenv("CURIO_TUNNEL_PORT")
     if not raw or raw == "off":
         return None
     if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
@@ -71,15 +74,20 @@ def tunnel_port(mode: str) -> int | None:
 
 
 def launch_settings(mode: str = "production") -> Settings:
+    overrides = {}
     if local_hostname(mode) == DEVELOPMENT_HOST:
         raw = os.getenv("CURIO_DEV_PORT", "8100")
         if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= 65535:
             raise LaunchError("CURIO_DEV_PORT 须在 1 至 65535 范围内。")
-        settings = Settings(port=int(raw))
-    else:
-        settings = Settings()
+        overrides["port"] = int(raw)
+    try:
+        settings = Settings(**overrides)
+    except ValidationError as exc:
+        if any(error["loc"] == ("https",) for error in exc.errors()):
+            raise LaunchError("CURIO_HTTPS 须为 on 或 off。") from None
+        raise
     if "CURIO_DATA" not in os.environ:
-        if "CURIO_TUNNEL_PORT" in os.environ and tunnel_port(mode) is not None:
+        if tunnel_port(settings) is not None:
             raise LaunchError(
                 "配置隧道时须显式指定 CURIO_DATA，不能使用默认实例。"
             )
