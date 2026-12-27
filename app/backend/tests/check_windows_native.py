@@ -1,5 +1,6 @@
 """Opt-in AC-47 integration. Use pinned samples with no user profiles or paid models."""
 
+import hashlib
 import os
 import sys
 import time
@@ -224,6 +225,93 @@ async def test_codex_answer_and_delivery(candidate, monkeypatch, tmp_path):
     monkeypatch.setattr(cases, "program", lambda: program)
     await cases.test_native_device_directory_rotation_ask(tmp_path, monkeypatch, False)
     await cases.test_native_runtime_tool_discovery(tmp_path, monkeypatch)
+
+
+def _check_rotated_vault(instance, owner, connection, revision, expected):
+    """Run in a fresh interpreter. Never print or pass the grant to the child."""
+    from personal_credentials import Vault
+
+    vault = Vault(instance, owner)
+    (item,) = vault.list("codex").connections
+    secret = vault.reveal(
+        "codex",
+        connection,
+        expected_revision=revision,
+        identity_version=item.identity_version,
+        authorize=lambda actual: actual == item and actual.connection_id == connection,
+    )
+    if hashlib.sha256(secret["tokens"]["refresh_token"].encode()).digest() != expected:
+        raise AssertionError("The persisted Codex grant did not rotate")
+
+
+@pytest.mark.usefixtures("managed_model_calls")
+async def test_codex_independent_rotation_and_restart(candidate, monkeypatch, tmp_path):
+    import multiprocessing
+
+    from account_client import application
+    from check_isolated_accounts import ask, enable, subscribe
+    from check_isolated_codex import Site
+    from leased_client import Actor, accounts
+    from test_identity_races import another_device, devices
+
+    from account_programs import inventory
+    from isolation import egress
+
+    pair = candidate("codex")
+    monkeypatch.setenv("CURIO_TEST_CODEX", str(pair.executable))
+    monkeypatch.setenv("CURIO_TEST_CODEX_ACP", str(pair.acp))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    monkeypatch.setenv("CURIO_VAULT_KEY_FILE", str(keys / "master.json"))
+    monkeypatch.setattr(inventory, "locations", lambda _h: ())
+    monkeypatch.setattr("personal_connections.native.scan", lambda *_: ({}, 0))
+    site = Site()
+    monkeypatch.setattr(egress, "exchange", site.exchange)
+    async with accounts(tmp_path, members=1) as (admin, actor):
+        site.owner = actor.id
+        page = await enable(admin, "codex", actor)
+        saved = await subscribe(actor, page["revision"], admin, site)
+        assert sum(path.endswith("/usercode") for _, _, path in site.calls) == 1
+        assert saved["method"] == "oauth" and not site.received
+
+    # The simulated directory rejected the original token once. Only the
+    # normal login/check endpoints above may publish its replacement.
+    reader = multiprocessing.get_context("spawn").Process(
+        target=_check_rotated_vault,
+        args=(
+            tmp_path / "state",
+            site.owner,
+            saved["id"],
+            saved["revision"],
+            hashlib.sha256(site.rotating.encode()).digest(),
+        ),
+    )
+    reader.start()
+    try:
+        reader.join(30)
+        assert reader.exitcode == 0
+    finally:
+        if reader.is_alive():
+            reader.kill()
+            reader.join()
+        reader.close()
+
+    reopened = application(tmp_path)
+    async with (
+        reopened.router.lifespan_context(reopened),
+        devices(reopened, 1) as (device,),
+    ):
+        await another_device(actor.device, device)
+        again = await Actor(reopened, device).open()
+        caps = await again.get("/capabilities")
+        (model,) = next(
+            h["models"] for h in caps["harnesses"] if h["harness_id"] == "codex"
+        )
+        assert model["connection_id"] == saved["id"]
+        await ask(again, "codex", model, site.reply, "absent-" + site.reply)
+    assert site.issued == 2 and len(site.received) == 1
 
 
 async def test_dsh_wheel_and_acp(candidate):

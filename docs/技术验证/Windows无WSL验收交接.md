@@ -120,7 +120,7 @@ $env:CURIO_NO_OPEN = '1'
 
 | 程序 | 本机需要单独核对 |
 | --- | --- |
-| Codex | 独立 CLI、ACP 与 Node 配对，桌面来源另记。ChatGPT 订阅和 API Key 分开。不得放宽本机登录文件 ACL |
+| Codex | 独立 CLI、ACP 与 Node 配对，桌面来源另记。用 `test_codex_independent_rotation_and_restart` 验合成设备授权、续签入库、新进程核对及重启首问。本机 ChatGPT 订阅、真实独立登录和 API Key 分列。不得放宽本机登录文件 ACL |
 | OpenCode | 独立与桌面程序分开。记录提供商、模型、读搜、工具交付及分叉后目录隔离 |
 | Antigravity | 从 Windows 本地目录核对独立 agy。Google 订阅和 Gemini Key 分开。仅有系统登录时用[独立授权](Antigravity接入验证.md#windows-独立-cli)，授权码或完整回调只填回原设备本次授权页 |
 | DeepSeek Harness | wheel、npm 与桌面 Electron 分开。检查建会、工具执行、长路径、取消与收尾，不能只验握手 |
