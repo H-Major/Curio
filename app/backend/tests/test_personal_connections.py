@@ -76,6 +76,16 @@ def first(page):
     return page["connections"][0]
 
 
+def check_live_files(root, secret):
+    # Windows locks the first byte of this marker. Read it after shutdown,
+    # but inspect transient data (including SQLite WALs) while still live.
+    marker = root / ".identity.lock"
+    for path in root.rglob("*"):
+        if path.is_file() and path != marker:
+            assert secret.encode() not in path.read_bytes()
+    return marker
+
+
 @pytest.mark.parametrize("h", ["opencode", "antigravity", "dsh"])
 async def test_create_and_replace_only_own_secret(tmp_path, h):
     async with site(tmp_path, h, members=1, demo=True) as (
@@ -129,11 +139,8 @@ async def test_create_and_replace_only_own_secret(tmp_path, h):
         )
         assert not removed["connections"]
         assert not (await other.get(root(h)))["connections"]
-        assert not any(
-            secret.encode() in p.read_bytes()
-            for p in (tmp_path / "state").rglob("*")
-            if p.is_file()
-        )
+        marker = check_live_files(tmp_path / "state", secret)
+    assert secret.encode() not in marker.read_bytes()
 
 
 def login(h):
@@ -1136,11 +1143,8 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
             headers=condition(revived["revision"]),
             status=409,
         )
-        assert not any(
-            key.encode() in file.read_bytes()
-            for file in (tmp_path / "state").rglob("*")
-            if file.is_file()
-        )
+        marker = check_live_files(tmp_path / "state", key)
+    assert key.encode() not in marker.read_bytes()
 
 
 async def test_codex_key_revalidates_session_before_publication(tmp_path):

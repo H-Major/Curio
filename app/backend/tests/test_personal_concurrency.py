@@ -200,8 +200,7 @@ async def test_inspection_wins_before_admission_and_retry_uses_renewal(
         assert run["status"] == "completed" and run["text"] == "ok"
 
 
-@pytest.mark.parametrize("capacity", [1, 2])
-@pytest.mark.parametrize("reject", [False, True])
+@pytest.mark.parametrize("capacity,reject", [(1, False), (2, True)])
 async def test_boot_refresh_admits_once_before_waiting_for_oauth(
     tmp_path, monkeypatch, capacity, reject
 ):

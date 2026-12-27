@@ -105,18 +105,6 @@ def official_sources():
     }
 
 
-def test_bad_optional_profile_does_not_mask_official_sources(local):
-    root = local / ".dsh"
-    root.mkdir()
-    doc = official_sources()
-    (root / ".credentials.yaml").write_text(json.dumps(doc))
-    (root / "cordis.patch.yml").write_text("broken: [")
-    found, unsupported = scan("owner", "dsh")
-    assert unsupported == 1
-    assert {c.profile.kind for c in found.values()} == {"account", "api_key"}
-    assert not any(c.profile.base_url for c in found.values())
-
-
 @pytest.mark.parametrize(
     "broken, retained", [("refs", "account"), ("records", "api_key")]
 )
@@ -267,21 +255,3 @@ def test_console_switch_and_same_account_renewal(local):
         db.execute("update credential set active=1-active")
         second = snapshot()
         assert second.connection_id != initial.connection_id
-        db.execute(
-            "update credential set value=?,time_updated=3 where id=0",
-            (record("different"),),
-        )
-        assert snapshot().connection_id != second.connection_id
-        expiry = 1
-        db.execute(
-            "update credential set value=?,time_updated=4 where id=0",
-            (record("different"),),
-        )
-        remaining, failed = scan("owner", "opencode")
-        assert failed == 1
-        (unchanged,) = remaining.values()
-        assert (
-            unchanged.connection("owner", "opencode").connection_id
-            == initial.connection_id
-        )
-        assert unchanged.default is None

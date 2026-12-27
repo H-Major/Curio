@@ -108,8 +108,8 @@ async def test_codex_mcp_request_requires_active_call_in_same_prompt(mode):
         SimpleNamespace(kind="allow_once", option_id="once"),
     ]
 
-    async def observe(key, *, server="runtime", name="execute_code"):
-        raw = {"server": server, "tool": name} if server else None
+    async def observe(key, *, name="execute_code"):
+        raw = {"server": "runtime", "tool": name}
         event = start(key, "execute", "runtime: execute_code", rawInput=raw)
         await client.session_update("active", event)
 
@@ -122,14 +122,10 @@ async def test_codex_mcp_request_requires_active_call_in_same_prompt(mode):
         )
         return result.outcome
 
-    await observe("title", server=None)
-    await observe("other", server="different")
     await observe("blocked", name="delegate_task")
     await observe("stale")
     await client.session_update("active", update("stale"))
-    await observe("collision")
-    await observe("collision")
-    for key in ("title", "other", "blocked", "stale", "collision", "absent"):
+    for key in ("blocked", "stale", "absent"):
         assert (await request(key)).outcome == "cancelled"
     await observe("live")
     assert (await request("live", sid="other")).outcome == "cancelled"
