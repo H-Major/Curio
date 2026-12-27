@@ -305,9 +305,17 @@ class Session:
                 if not writer.is_closing():
                     writer.transport.abort()
             if writers:
-                await asyncio.gather(
-                    *(writer.wait_closed() for writer in writers),
-                    return_exceptions=True,
-                )
+                # A reset during start_tls can strand the original protocol's
+                # close waiter. All Windows transports are already closing or
+                # aborted. Bound only this acknowledgement, never the Job reap.
+                try:
+                    async with asyncio.timeout(1):
+                        await asyncio.gather(
+                            *(writer.wait_closed() for writer in writers),
+                            return_exceptions=True,
+                        )
+                except TimeoutError:
+                    for writer in writers:
+                        writer.transport.abort()
         finally:
             await self.stack.aclose()

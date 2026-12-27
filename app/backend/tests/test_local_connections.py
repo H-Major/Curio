@@ -276,6 +276,45 @@ async def test_intranet_import_follows_owner_across_devices(
         assert item["id"] not in await opencode_options(admin)
 
 
+def test_native_codex_empty_config_keeps_subscription_and_file_checks(home):
+    from personal_connections import local_sources, native_sources
+    from personal_credentials.safe import VaultError, read
+
+    folder = home / ".codex"
+    folder.mkdir(mode=0o700)
+    config, auth = folder / "config.toml", folder / "auth.json"
+    config.touch(mode=0o600)
+    data = {
+        "tokens": {
+            "account_id": uid(),
+            "access_token": token(),
+            "refresh_token": token(),
+            "id_token": token(),
+        }
+    }
+    write_private(auth, data)
+    owner = uid()
+    found, failed = native_sources.scan(owner, "codex")
+    assert len(found) == 1 and not failed
+    (source,) = found.values()
+    assert source.profile.purpose == "oauth" and source.default is None
+    assert source.secret["local_access"] and not source.secret["tokens"]["refresh_token"]
+    assert json.loads(auth.read_bytes()) == data
+
+    assert read(config, private=False, allow_empty=True) == b""
+    with pytest.raises(VaultError):
+        read(config, private=False)
+    with pytest.raises(VaultError):
+        read(config, allow_empty=True)
+    alias = folder / "shared"
+    alias.hardlink_to(config)
+    assert not native_sources.scan(owner, "codex")[0]
+    alias.unlink()
+    auth.write_bytes(b"")
+    with pytest.raises(VaultError):
+        local_sources.codex_file(auth, 256 * 1024)
+
+
 @pytest.mark.parametrize("h", ["codex", "opencode"])
 async def test_subscription_access_never_rotates_host_login(
     tmp_path, home, h, monkeypatch
