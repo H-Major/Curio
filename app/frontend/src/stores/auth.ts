@@ -93,14 +93,13 @@ export const useAuthStore = defineStore('auth', () => {
     ),
   );
 
-  // All callers share the same verification. A foreground transition or
-  // external login during an outstanding check requires a new observation
-  // before sending any more workspace requests.
-  function verify(renew = false): Promise<void> {
+  // Only an ordinary visibility change can resume a still-valid session.
+  // Device changes, renewal and history restoration keep the blocking check.
+  function verify(renew = false, background = false): Promise<void> {
     if (verification) return verification;
     if (hidden || closed || exiting || logoutPending.value) return Promise.resolve();
     failed.value = false;
-    masked.value = true;
+    if (!background) masked.value = true;
     const current = generation;
     const pending = (async () => {
       try {
@@ -134,15 +133,16 @@ export const useAuthStore = defineStore('auth', () => {
     return verify();
   }
 
-  function recheck() {
-    if (closed || hidden || exiting) return;
-    logoutPending.value = false;
+  function recheck(background = false) {
+    if (closed || exiting) return;
     const current = ++generation;
-    masked.value = true;
+    if (hidden) return;
+    logoutPending.value = false;
+    masked.value = !background;
     const queued = verification;
-    if (!queued) return void check();
+    if (!queued) return void verify(false, background);
     void queued.then(() => {
-      if (current === generation) void check();
+      if (current === generation) void verify(false, background);
     });
   }
 
@@ -174,21 +174,36 @@ export const useAuthStore = defineStore('auth', () => {
     let channel: BroadcastChannel | undefined;
     let reset: ReturnType<typeof setTimeout> | undefined;
     hidden = document.hidden;
-    const pageHidden = () => {
+    let resumable: number | undefined;
+    const pageHidden = (event: Event) => {
       recovery.reset();
       generation++;
+      resumable = event.type === 'visibilitychange' && ready() ? generation : undefined;
       hidden = true;
       foreground = undefined;
       masked.value = true;
     };
-    const pageVisible = () => {
+    const pageVisible = (restored = false) => {
       if (document.hidden) return;
+      const current = view.value;
+      const background =
+        !restored &&
+        resumable === generation &&
+        current?.state === 'authenticated' &&
+        Date.parse(current.session.access_expires_at) > Date.now() &&
+        !client.changingDevice;
+      resumable = undefined;
       hidden = false;
-      recheck();
+      recheck(background);
     };
-    const visibility = () => (document.hidden ? pageHidden() : pageVisible());
+    const visibility = (event: Event) => {
+      if (document.hidden !== hidden) {
+        if (document.hidden) pageHidden(event);
+        else pageVisible();
+      }
+    };
     const shown = (event: PageTransitionEvent) => {
-      if (event.persisted || hidden) pageVisible();
+      if (event.persisted || hidden) pageVisible(event.persisted);
     };
     const offline = () => {
       if (view.value?.state === 'authenticated') unknown();
