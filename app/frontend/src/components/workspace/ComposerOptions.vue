@@ -14,6 +14,7 @@ const props = defineProps<{
   effort: string | null;
   verbosity: ResponseVerbosity;
   disabled: boolean;
+  verifying?: boolean;
   saving: boolean;
 }>();
 const emit = defineEmits<{

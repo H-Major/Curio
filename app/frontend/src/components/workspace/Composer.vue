@@ -497,7 +497,8 @@ const optionProps = computed(() => ({
   model: selected.value.model,
   effort: selected.value.effort,
   verbosity: verbosity.value,
-  disabled: frozen.value || identity.masked || isSubmitting.value,
+  disabled: frozen.value || isSubmitting.value,
+  verifying: identity.masked,
   saving: saving.value,
 }));
 const options = ref<InstanceType<typeof ComposerOptions>>();

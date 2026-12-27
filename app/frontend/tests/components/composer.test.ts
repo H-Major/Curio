@@ -2,6 +2,7 @@ import { workspacePinia } from '../workspaceAccount';
 import { deferred } from '../workspaceFixture';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
+import { useAuthStore } from '@/stores/auth';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { DEFAULT_ERROR_MESSAGES, responseError } from '@/api/errors';
@@ -357,6 +358,21 @@ it('输入法选词、按键连发和提交中的连击均不误发，失败后�
   expect(submit).toHaveBeenCalledTimes(1);
   expect(input.element.value).toBe('[超限] 原稿');
   expect(view.get(send).attributes('disabled')).toBeUndefined();
+});
+
+it('恢复前台时首击即可打开 Harness，身份复核后原菜单可操作', async () => {
+  const view = open();
+  const auth = useAuthStore();
+  auth.masked = true;
+  await flushPromises();
+  await view.get('[data-testid="composer-harness"]').trigger('click');
+  await flushPromises();
+  const picker = new DOMWrapper(document.body).get('[data-testid="harness-picker-trigger"]');
+  expect(picker.attributes('disabled')).toBeDefined();
+  auth.masked = false;
+  await flushPromises();
+  expect(picker.element.isConnected).toBe(true);
+  expect(picker.attributes('disabled')).toBeUndefined();
 });
 
 it('生成时可为下一问改选模型，保留草稿与本轮模型', async () => {
