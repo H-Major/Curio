@@ -198,6 +198,8 @@ cd Curio
 
 Windows 原生与 macOS 的 Harness 运行环境正在适配中。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
 
+**[桌面窗口验收](app/desktop/README.md)**　重跑对应配置后，Windows 用 `.\scripts\windows\dev.ps1 -Open desktop`，macOS 14 及以上用 `./scripts/macos/dev.sh --open desktop`。系统菜单或应用程序目录和桌面会出现启动入口。当前默认仍打开浏览器，逐平台通过桌面验收后切换。关窗保留服务，前台终端需继续运行。
+
 ## 近期更新
 
 | 版本 | 日期 | 主要变化 |

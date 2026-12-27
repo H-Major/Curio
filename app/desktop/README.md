@@ -1,0 +1,25 @@
+# Curio 桌面客户端
+
+Windows 使用 WebView2，macOS 14 及以上使用 WKWebView。独立窗口与浏览器连接同一台电脑的 Curio 服务。Linux、WSL2 和更早的 macOS 继续使用浏览器。
+
+**当前为验收入口。** 每个平台通过 [DW 的 P0 项](../../docs/技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)后才将该组合列入[默认打开范围](../backend/src/desktop_launcher.py)。未通过时双击和省略参数仍打开浏览器，可用下列命令显式开窗。窗口验收不授予任何原生问答或开发项目权限。
+
+## 从仓库根目录开始
+
+| 操作 | Windows PowerShell | macOS |
+| --- | --- | --- |
+| 准备环境 | `.\scripts\windows\setup.ps1` | `./scripts/macos/setup.sh` |
+| 首次前台开窗 | `.\scripts\windows\dev.ps1 -Open desktop` | `./scripts/macos/dev.sh --open desktop` |
+| 后台运行服务并开窗 | `.\scripts\windows\dev.ps1 -Silent -Open desktop` | `./scripts/macos/dev.sh --silent --open desktop` |
+| 开发联调 | `.\scripts\windows\dev.ps1 -Mode development -Open desktop` | `./scripts/macos/dev.sh --mode development --open desktop` |
+| 停止生产服务 | `.\scripts\windows\stop.ps1` | `./scripts/macos/stop.sh` |
+| 停止开发服务 | `.\scripts\windows\stop.ps1 -Mode development` | `./scripts/macos/stop.sh --mode development` |
+
+- 已安装旧版本时重跑对应配置脚本。大陆镜像可用 `setup-cn`。桌面依赖由单独的 `uv.lock` 和 `.venv` 管理。Windows 在开始菜单与桌面创建当前用户的快捷方式。Mac 在个人应用程序目录与桌面创建指向本地应用的符号链接，旧系统指向浏览器启动脚本。移动完整安装目录后重跑配置更新入口。
+- 首次从交互终端取得 10 分钟有效的管理员初始化码。若先双击启动，请正常停止服务后再前台启动。生产和开发使用相同账号和业务数据，切换前先停当前模式。各站点和普通浏览器分别登录，窗口按「保持登录」选择恢复。
+- 打开参数支持 `auto`、`desktop`、`browser` 和 `none`。`CURIO_NO_OPEN=1` 禁止自动打开。重复指定 `desktop` 会唤起同一窗口。菜单中的「在浏览器中打开」优先定位到当前项目或分支，浏览器历史可能记录其标识。
+- 关窗后已受理的问答和已授权的远程访问继续。前台终端必须保持运行，Ctrl+C 会停服。需要退出终端时从一开始就用后台方式。仅本机未保存的输入、上传或录音仍有丢失风险。
+- Windows 缺少 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 时请自行从微软安装。桌面启动失败会尝试系统浏览器。若浏览器也报告证书错误，按[本机证书说明](../backend/README.md#自动管理本机证书)检查，不能跳过证书校验。
+- 窗口配置保存在 Windows 的 `%LOCALAPPDATA%\Curio\Desktop` 或 Mac 的 `~/Library/Application Support/Curio/Desktop` 下。Mac 网页数据由系统按实例及站点的独立标识管理。不要将这些数据随项目或备份迁移。
+
+[实现与平台限制](../../docs/系统设计/专题设计/PyWebView桌面客户端.md) · [双端验证记录](../../docs/技术验证/PyWebView桌面客户端验证方案.md#记录和放行)

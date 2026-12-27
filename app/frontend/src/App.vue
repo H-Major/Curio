@@ -196,7 +196,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="!leaving" class="identity-content">
+  <div
+    v-if="!leaving"
+    class="identity-content"
+    :data-curio-page="access || workspace ? 'ready' : 'starting'"
+  >
     <ReauthBoundary v-if="workspace"><Workspace :take-reads="takeReads" /></ReauthBoundary>
     <RouterView
       v-else-if="access"

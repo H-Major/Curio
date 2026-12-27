@@ -163,4 +163,10 @@ echo '[4/4] 离线校验各 Harness 的内置签名资料，不检测或安装�
 if ! (cd app/backend && uv run --no-sync python src/prepare_harnesses.py); then
     echo '  -> 资料校验失败，仍可启动。请检查时间和应用版本，交由管理员在设置中复核。' >&2
 fi
+echo '正在准备可选桌面组件和当前用户的启动入口…'
+desktop_args=(../desktop/install.py)
+if [ "$use_cn" = 1 ]; then desktop_args+=(--mirror); fi
+if ! (cd app/backend && uv run --no-sync python -I "${desktop_args[@]}"); then
+    echo '桌面组件未配置完成，仍可使用系统浏览器。'
+fi
 echo '环境配置完成。首次在交互终端运行 ./scripts/macos/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

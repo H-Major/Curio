@@ -64,6 +64,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
 });
 afterEach(() => {
+  delete document.documentElement.dataset.curioDesktop;
   clearToasts();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -404,7 +405,9 @@ it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼
   expect(JSON.parse(String(request[1].body))).not.toHaveProperty('prefer_browser');
 });
 
-it('本机网页登录被拦截时保留本次官方链接，不重新申请授权或设备码', async () => {
+it.each([false, true])('保留网页登录链接，桌面端跳过空白弹窗（桌面 %s）', async (desktop) => {
+  const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  if (desktop) document.documentElement.dataset.curioDesktop = '';
   const { openPanel, send, auth } = await setup('codex');
   await openPanel();
   const page = await auth.client.personalPage('codex');
@@ -430,14 +433,16 @@ it('本机网页登录被拦截时保留本次官方链接，不重新申请授�
   expect(window.open).not.toHaveBeenCalled();
   send.mockResolvedValueOnce(Response.json({ ...page, login }));
   await confirm('开始授权');
-  expect(window.open).toHaveBeenCalledTimes(1);
+  expect(window.open).toHaveBeenCalledTimes(desktop ? 0 : 1);
   expect(panel().get('a').attributes('href')).toBe(url);
   expect(panel().text()).toContain('手动打开登录页');
   expect(panel().find('code').exists()).toBe(false);
   expect(capture()).not.toContain(url);
   send.mockResolvedValueOnce(Response.json({ ...page, login }));
   await click('刷新授权状态');
-  expect(window.open).toHaveBeenCalledTimes(1);
+  expect(window.open).toHaveBeenCalledTimes(desktop ? 0 : 1);
+  expect(clicks).toHaveBeenCalledTimes(desktop ? 1 : 0);
+  if (desktop) expect(clicks.mock.instances[0]).toMatchObject({ href: url, target: '_blank' });
   const starts = send.mock.calls.filter(([path]) => path.endsWith('/login/start'));
   expect(starts).toHaveLength(1);
   expect(JSON.parse(String(starts[0][1].body))).toEqual({ prefer_browser: true });

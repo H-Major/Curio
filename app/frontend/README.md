@@ -1,5 +1,7 @@
 # Curio 前端
 
+[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
+
 > 按[账号版设计](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)接入认证、分权设置、个人工作区及个人连接页面。外部认证必须保留。
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。

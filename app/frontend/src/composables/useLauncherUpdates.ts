@@ -1,18 +1,14 @@
 import { onBeforeUnmount, onMounted } from 'vue';
 import { useBranchStore, useRunStore } from '@/stores';
 
-// Evaluate only when a new version is pending. This includes drafts hidden by
-// navigation and work in the other pane, without watching each streamed token.
-export function hasPendingWork() {
+// Closing a client cannot cancel a run already accepted by the service.
+export function hasLocalWork() {
   const branches = useBranchStore();
-  const runs = useRunStore();
   return Boolean(
     document.querySelector('[data-voice-active]') ||
-    branches.activeSession ||
     Object.values(branches.homeDrafts).some((draft) => draft.text) ||
-    Object.values(branches.sessions).some((s) => s.text || s.composing || s.append) ||
+    Object.values(branches.sessions).some((s) => s.text || s.composing || s.append || s.action) ||
     Object.keys(branches.commands).length ||
-    Object.keys(runs.stopping).length ||
     branches.hasPendingChildWork() ||
     Object.values(branches.questionDraftsByBranch).some(
       (draft) =>
@@ -21,7 +17,17 @@ export function hasPendingWork() {
         draft.syncError ||
         draft.conflict !== undefined ||
         draft.uploads.some((u) => u.hasLocalFile && u.state !== 'ready'),
-    ) ||
+    ),
+  );
+}
+
+export function hasPendingWork() {
+  const branches = useBranchStore();
+  const runs = useRunStore();
+  return Boolean(
+    hasLocalWork() ||
+    branches.activeSession ||
+    Object.keys(runs.stopping).length ||
     [branches.currentBranchId, branches.secondaryBranchId].some(
       (id) => id && runs.activeRunIdByBranch[id],
     ),

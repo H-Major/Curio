@@ -4,6 +4,8 @@ param(
     [string]$Provider,
     [switch]$Silent,
     [switch]$Stop,
+    [ValidateSet('auto','desktop','browser','none')]
+    [string]$Open,
     [ValidateSet('production','development')]
     [string]$Mode = 'production'
 )
@@ -23,6 +25,7 @@ try {
     elseif (!$env:CURIO_PROVIDER) { $env:CURIO_PROVIDER = 'registered' }
     $options = @('--launcher', '--mode', $Mode.ToLowerInvariant())
     if ($Silent) { $options += '--silent' }
+    if ($Open) { $options += @('--open', $Open.ToLowerInvariant()) }
     if ($Stop) { $options += '--stop' }
     & uv.exe run --frozen python src/main.py @options
     if ($LASTEXITCODE -ne 0) {

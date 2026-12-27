@@ -196,6 +196,8 @@ The default launcher runs in production mode. When developing Curio itself, deve
 
 Native Windows and macOS harness execution is in progress. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
 
+**[Desktop preview](app/desktop/README.md)** runs on Windows with WebView2 and on macOS 14 or later. Rerun setup to prepare the desktop component and per-user shortcuts. Try `.\scripts\windows\dev.ps1 -Open desktop` or `./scripts/macos/dev.sh --open desktop`. The browser remains the default until each platform passes desktop verification. Closing the window keeps the service running. Leave the terminal open for a foreground service.
+
 ## Documentation
 
 Most project documents are in Chinese.

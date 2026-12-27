@@ -28,6 +28,7 @@ defineExpose({ accept, current });
     <p v-if="current.url && !auth.masked">
       <template v-if="web">如果没自动弹出，请</template>
       <a
+        :data-curio-login="web ? '' : null"
         :href="current.url"
         target="_blank"
         rel="noopener noreferrer"

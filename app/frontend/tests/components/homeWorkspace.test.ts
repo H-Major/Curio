@@ -340,6 +340,14 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await choose('verbosity-option-concise');
   await choose('composer-harness');
   expect(hasPendingWork()).toBe(true);
+  const close = () => document.dispatchEvent(new Event('curio-check-close', { cancelable: true }));
+  expect(close()).toBe(true);
+  document.documentElement.dataset.curioDesktop = '';
+  try {
+    expect(close()).toBe(false);
+  } finally {
+    delete document.documentElement.dataset.curioDesktop;
+  }
   expect(create).not.toHaveBeenCalled();
   expect(draft).not.toHaveBeenCalled();
   expect(pref).not.toHaveBeenCalled();

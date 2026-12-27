@@ -51,6 +51,9 @@ def instance(tmp_path, monkeypatch):
         "--mode unknown",
         "--mod development",
         "--child invalid",
+        "--open unknown",
+        "--open none --open desktop",
+        "--stop --open browser",
     ],
 )
 def test_invalid_arguments_fail_before_instance_access(monkeypatch, instance, args):
@@ -68,6 +71,8 @@ def test_launcher_defaults_and_platform_forwarding(monkeypatch):
     monkeypatch.setenv("CURIO_MODE", "development")
     assert parse().mode == "production" and not parse().build
     assert parse("--launcher").build and parse("--launcher", "--silent").build
+    assert parse("--launcher", "--open", "none").opening == "none"
+    assert parse("--mode", "development", "--open", "desktop").opening == "desktop"
     assert parse("--launcher", "--mode", "production").build
     assert not parse("--launcher", "--stop").build
     dev = parse("--launcher", "--mode", "development", "-s", "--provider", "fake")
@@ -181,7 +186,11 @@ def test_background_start_forwards_mode_and_waits_for_its_own_launch(
     monkeypatch.setattr(main.subprocess, "Popen", spawn)
     monkeypatch.setattr(main, "time", SimpleNamespace(sleep=wait))
     monkeypatch.setattr(main, "announce", announce)
+    monkeypatch.delenv("CURIO_NO_OPEN", raising=False)
+    opening = Mock(side_effect=OSError("failed to open window"))
+    monkeypatch.setattr(main.desktop_launcher, "dispatch", opening)
     main.background(run, tls, mode == "production", mode)
+    opening.assert_called_once()
     tls.ready.assert_called_once_with(8100)
     announce.assert_called_once_with(8100, mode, None)
     process.terminate.assert_not_called()

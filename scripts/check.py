@@ -72,7 +72,7 @@ GROUPS = {
         HARNESS_UI,
     ),
     "launcher": Suite(
-        "frontend run_modes listeners local_https setup_preflight entry",
+        "frontend run_modes desktop_client listeners local_https setup_preflight entry",
         "launcherBundle.test.mjs launcherUpdates developmentReload viteProxy components/identityShell",
     ),
 }
@@ -116,7 +116,7 @@ BACK_RULES = {
         "realtime realtime_entry task_authority"
     ),
     "node_runtime.py": GROUPS["launcher"],
-    "main.py development*.py frontend.py lifecycle.py listeners.py local_*.py": GROUPS[
+    "main.py desktop_launcher.py development*.py frontend.py lifecycle.py listeners.py local_*.py": GROUPS[
         "launcher"
     ],
     "branch_sync.py": Suite(
@@ -262,6 +262,10 @@ class Plan:
             FRONT + "/generate_harness_index.py",
         ):
             self.add(GROUPS["harness"])
+            return
+        if path.startswith("app/desktop/"):
+            self.add(GROUPS["launcher"])
+            self.notes.add("桌面客户端需另按 DW-01～16 核对对应平台的原生窗口。")
             return
         if path.startswith(("scripts/linux/", "scripts/macos/", "scripts/windows/")):
             self.add(GROUPS["launcher"])

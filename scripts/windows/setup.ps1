@@ -161,6 +161,15 @@ try {
     } finally {
         Pop-Location
     }
+    Write-Host 'Preparing optional Curio desktop and per-user shortcuts...'
+    $desktopArgs = @('run', '--no-sync', 'python', '-I', "$root\app\desktop\install.py")
+    if ($useCn) { $desktopArgs += '--mirror' }
+    Push-Location -LiteralPath $backend
+    try {
+        Invoke-CurioTool "$tools\uv\uv.exe" $desktopArgs
+    } catch {
+        Write-Warning 'Desktop setup was skipped. Browser access remains available.'
+    } finally { Pop-Location }
     Write-Host 'Environment ready. Run .\scripts\windows\dev.ps1 in a terminal to claim the administrator account. The launcher manages localhost HTTPS automatically unless configured manually. See app/backend/README.md.'
 } finally {
     Pop-Location

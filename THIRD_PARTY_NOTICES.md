@@ -6,9 +6,28 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | --- | ---: | --- |
 | [前端 pnpm](app/frontend/pnpm-lock.yaml) | 572 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
 | [后端 uv](app/backend/uv.lock) | 67 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
+| [桌面 uv](app/desktop/uv.lock) | 21（含共用项） | [桌面客户端及打包工具](#桌面客户端及打包工具) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
 统计日期为 2026-12-20，语音依赖更新于 2026-12-25。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
+
+## 桌面客户端及打包工具
+
+2026-12-27 · Windows 与 macOS 按系统安装。与后端同版的 [pywin32](license/pypi/pywin32.txt)、[packaging](license/pypi/packaging.txt)、[cffi](license/pypi/cffi.txt)、[pycparser](license/pypi/pycparser.txt) 和 [typing-extensions](license/pypi/typing-extensions.txt) 复用下方记录。系统 WebView2 Runtime 和 WKWebView 由平台提供。
+
+| 组件与来源 | 版本 | 版权摘要或署名 | 许可全文与附带声明 |
+| --- | --- | --- | --- |
+| [pywebview](https://pypi.org/project/pywebview/6.2.1/) | 6.2.1 | Roman Sirokov | [BSD-3-Clause](license/pypi/pywebview.txt) |
+| [bottle](https://pypi.org/project/bottle/0.13.5/) | 0.13.5 | Marcel Hellkamp | [MIT](license/pypi/bottle.txt) |
+| [proxy-tools](https://pypi.org/project/proxy-tools/0.1.0/) | 0.1.0 | Armin Ronacher、Jonathan Tushman | 发布包标注 MIT，未附全文。另保留[上游仓库](https://github.com/jtushman/proxy_tools/blob/master/LICENSE.txt)的 [BSD 声明](license/pypi/proxy-tools.txt) |
+| [pythonnet](https://pypi.org/project/pythonnet/3.2.1/) | 3.2.1 | Python.NET contributors | [MIT 与作者名单](license/pypi/pythonnet.txt) |
+| [clr-loader](https://pypi.org/project/clr-loader/0.3.1/) | 0.3.1 | Benedikt Reinartz | [MIT](license/pypi/clr-loader.txt) |
+| [PyObjC](https://github.com/ronaldoussoren/pyobjc) 的 core、Cocoa、Quartz、Security、UniformTypeIdentifiers、WebKit | 13.1 | Bill Bumgarner、Ronald Oussoren 等 | [MIT 共用声明](license/pypi/pyobjc.txt) |
+| [PyInstaller](https://pypi.org/project/pyinstaller/6.22.3/) | 6.22.3 | PyInstaller Development Team 等 | [GPL-2.0-or-later、引导程序例外和组件声明](license/pypi/pyinstaller.txt) |
+| [pyinstaller-hooks-contrib](https://pypi.org/project/pyinstaller-hooks-contrib/2026.11/) | 2026.11 | PyInstaller Community Hooks | [GPL-2.0-or-later 与运行时 Apache-2.0](license/pypi/pyinstaller-hooks-contrib.txt) |
+| [altgraph](https://pypi.org/project/altgraph/0.17.5/) | 0.17.5 | Istvan Albert、Bob Ippolito、Ronald Oussoren 等 | [MIT](license/pypi/altgraph.txt) |
+| [macholib](https://pypi.org/project/macholib/1.16.4/) | 1.16.4 | Bob Ippolito、Ronald Oussoren | [MIT](license/pypi/macholib.txt) |
+| [setuptools](https://pypi.org/project/setuptools/84.2.1/) | 84.2.1 | setuptools contributors | [MIT](license/pypi/setuptools.txt) |
 
 ## 按需安装的语音模型
 

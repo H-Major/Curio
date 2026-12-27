@@ -41,6 +41,8 @@ uv --version
 
 ## 一行命令启动前后端
 
+Windows 和 macOS 的配置脚本另行准备[可选桌面环境与用户入口](../desktop/README.md)。生产、开发和复用服务均接受 `-Open`（PowerShell）或 `--open`。可选 `auto`（按验收结果）、`desktop`（显式开窗）、`browser`（浏览器）和 `none`（只运行服务）。后台参数独立生效，`CURIO_NO_OPEN=1` 优先。停服命令不接受打开参数。Linux、WSL2 保持原有自动打开行为。
+
 首次在服务电脑的交互终端运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，按终端显示的一次性初始化码认领管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
 **默认本机启动无需设置环境变量。** 当前用户的 `~/.curio-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIO_DATA`，启动和停止保持一致。设置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
@@ -74,7 +76,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 ### 启动、停止及入口
 
 - 默认生产模式由[启动器](src/main.py)通过 `VITE_USE_MOCK=false pnpm build` 构建到专用临时目录，校验证书、版本和构建完整性。缺失或不匹配时终止。生产同源提供页面、API 和实时连接，无 Vite 代理、热重载或更新 SSE。启动后用 HTTPS 匿名请求 `GET /api/v1/health/ready`，仅本机 204 空响应代表就绪。
-- 就绪后自动打开 `https://localhost:8000/`。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
+- 浏览器常规启动打开 `https://localhost:8000/`，桌面窗口直接打开同站 `/app`。用 `CURIO_NO_OPEN=1` 关闭自动打开。指定 `CURIO_PORT` 可换起始端口，冲突时本机端口最多顺延 99 次，`CURIO_STRICT_PORT=1` 禁止顺延。建议保持固定端口，换站点需要重新登录。实际端口保存在实例的 `.launcher/runtime.json`。重复启动只打开已就绪的同一实例。
 - 首次请使用交互终端。前台 Ctrl+C 正常关闭两个入口。后台传 `--silent`、`CURIO_SILENT=1` 或 Windows `-Silent`，停止用同一数据目录下的 `./scripts/linux/stop.sh`、`./scripts/macos/stop.sh` 或 `.\scripts\windows\stop.ps1`。双击入口 `open-curio.sh`、`open-curio.command`、`open-curio.vbs` 需能继承上述变量。后台不打印秘密，出错时切回前台排查。
 - [双监听](src/listeners.py)都只绑定 IPv4 回环。本机入口强制 HTTPS，禁止对外映射。开发默认监听 `127.0.0.1:8001`，生产默认关闭隧道端口。`CURIO_TUNNEL_PORT=off` 可关闭，显式指定端口时须同时设置 `CURIO_DATA`，冲突即停。只有同机受限回环段允许明文。端口配置不开放公网权限，必须另行核对精确域名及公网开关。隧道必须全程受保护，对浏览器提供 HTTPS/WSS，保留原始 Host 和 Origin 并清除伪造转发头。禁止转发其他端口或依赖源 IP 放行。
 
@@ -84,7 +86,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 
 按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIO_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
 
-- 本机浏览器打开 `https://curio-dev.localhost:8100/`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
+- 本机浏览器打开 `https://curio-dev.localhost:8100/`，开发窗口打开同站 `/app`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
 - [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
 - [资源提供器](src/frontend.py)不接收账号材料，Vite 退出时撤销资源通道，等待在途操作完成后停服。请重新运行开发启动命令。业务登录和 WS 仍由后端验证。`--provider fake` 仅模拟模型，所有业务写入仍然持久化。
 

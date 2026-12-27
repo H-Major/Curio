@@ -191,8 +191,8 @@ async function submit() {
       </p>
       <template v-else>
         <p v-if="setup" class="auth-note mt-2">
-          个人使用只需创建这个管理员账号。请在运行 Curio 的电脑启动界面查看初始化码（10
-          分钟内有效，过期可重启服务重新获取）。
+          个人使用只需创建这个管理员账号。初始化码在启动服务的终端里显示，10 分钟内有效。
+          如果是双击或后台启动，请先停止服务，再从终端前台启动获取新码。
         </p>
         <p v-else-if="recover" class="auth-note mt-2">
           普通用户请联系管理员获取你专用的密码重置码（15 分钟内有效）。

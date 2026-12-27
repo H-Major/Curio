@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-exec "$(dirname -- "$0")/dev.sh" --silent
+entry=$0
+if [ -L "$entry" ]; then entry=$(readlink "$entry"); fi
+exec "$(dirname -- "$entry")/dev.sh" --silent

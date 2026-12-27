@@ -11,10 +11,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-import webbrowser
 from pathlib import Path
 
+import desktop_launcher
 from db import ROOT, Settings
 from identity.storage import StorageError, require_owned
 from listeners import LaunchError, LocalTLS, bind, local_hostname, local_origin, serve
@@ -142,14 +143,35 @@ def announce(port: int, mode: str = "production", tunnel: int | None = None):
             f"专用隧道上游 127.0.0.1:{tunnel}，公网访问仍需登记域名并打开公网开关。",
             flush=True,
         )
-    if os.getenv("CURIO_NO_OPEN") == "1":
+
+
+def open_client(
+    run: Path,
+    instance: str,
+    port: int,
+    mode: str,
+    tunnel: int | None,
+    opening: str,
+    *,
+    foreground: bool = False,
+):
+    """Once ready, neither launcher I/O nor a GUI error may roll back the service."""
+    with contextlib.suppress(Exception):
+        announce(port, mode, tunnel)
+    if opening == "none" or os.getenv("CURIO_NO_OPEN") == "1":
         return
-    if sys.platform == "linux" and shutil.which("wslview"):
-        subprocess.Popen(
-            ["wslview", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
-    else:
-        webbrowser.open(url)
+    url = local_origin(local_hostname(mode), port) + "/"
+    args = (run, instance, port, mode, url, opening)
+    try:
+        if foreground:
+            threading.Thread(
+                target=desktop_launcher.dispatch, args=args, daemon=True
+            ).start()
+        else:
+            desktop_launcher.dispatch(*args)
+    except Exception:  # noqa: BLE001 - isolate optional native UI failures
+        with contextlib.suppress(OSError):
+            print(f"请手动访问 {url}", file=sys.stderr)
 
 
 def node_environment() -> dict[str, str]:
@@ -198,12 +220,15 @@ def build_frontend(dist: Path):
 class Session:
     """One start id for the whole launch, including periods without a worker."""
 
-    def __init__(self, run: Path, mode: str, port: int, child: str | None):
+    def __init__(
+        self, run: Path, mode: str, port: int, child: str | None, opening: str = "auto"
+    ):
         self.status = run / "runtime.json"
         self.command = run / "stop.json"
         self.mode = mode
         self.port = port
         self.child = child
+        self.opening = opening
         self.id = child or secrets.token_hex(16)
         self.opened = False
         self.tunnel_port: int | None = None
@@ -222,7 +247,15 @@ class Session:
         if ready and not self.opened:
             self.opened = True
             if not self.child:
-                announce(self.port, self.mode, self.tunnel_port)
+                open_client(
+                    self.status.parent,
+                    self.id,
+                    self.port,
+                    self.mode,
+                    self.tunnel_port,
+                    self.opening,
+                    foreground=True,
+                )
 
     def stopping(self):
         try:
@@ -244,8 +277,9 @@ def run_service(
     child: str | None,
     managed: ManagedHTTPS | None = None,
     mode: str = "production",
+    opening: str = "auto",
 ):
-    session = Session(run, mode, settings.port, child)
+    session = Session(run, mode, settings.port, child, opening)
     session.clear()
     try:
         with contextlib.ExitStack() as stack:
@@ -307,7 +341,7 @@ def run_service(
         session.clear()
 
 
-def background(run: Path, tls: LocalTLS, build: bool, mode: str):
+def background(run: Path, tls: LocalTLS, build: bool, mode: str, opening: str = "auto"):
     instance = secrets.token_hex(16)
     args = [
         sys.executable,
@@ -341,18 +375,18 @@ def background(run: Path, tls: LocalTLS, build: bool, mode: str):
                 and tls.ready(state["port"])
                 and read_state(run) == state
             ):
-                print(
-                    "若实例尚未认领，请先停止后台服务，再从交互终端启动获取初始化码。"
-                )
-                announce(state["port"], mode, state["tunnel_port"])
-                return
+                break
             time.sleep(0.2)
-        raise LaunchError("后台启动超时。")
+        else:
+            raise LaunchError("后台启动超时。")
     except BaseException:
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=30)
         raise
+    with contextlib.suppress(OSError):
+        print("若实例尚未认领，请先停止后台服务，再从交互终端启动获取初始化码。")
+    open_client(run, instance, state["port"], mode, state["tunnel_port"], opening)
 
 
 def arguments():
@@ -366,6 +400,13 @@ def arguments():
     )
     parser.add_argument("--build", action="store_true", help="启动生产模式前构建页面。")
     parser.add_argument("--provider", choices=("registered", "fake"))
+    parser.add_argument(
+        "--open",
+        dest="opening",
+        action="append",
+        choices=("auto", "desktop", "browser", "none"),
+        help="选择本机入口。桌面窗口仅支持 Windows 和 macOS。",
+    )
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--child", help=argparse.SUPPRESS)
     operation.add_argument(
@@ -376,6 +417,9 @@ def arguments():
     if args.mode and len(args.mode) != 1:
         parser.error("--mode 只能指定一次。")
     args.mode = args.mode[0] if args.mode else "production"
+    if args.opening and (len(args.opening) != 1 or args.stop or args.child):
+        parser.error("--open 仅可在启动时指定一次。")
+    args.opening = args.opening[0] if args.opening else "auto"
     if args.child is not None and not re.fullmatch(r"[a-f0-9]{32}", args.child):
         parser.error("无效后台启动标识。")
     if args.build and (args.mode == "development" or args.stop):
@@ -404,6 +448,26 @@ def main():
     with control_lock(run) as acquired:
         state = None
         if not acquired:
+            # A second double-click can arrive before the first build publishes
+            # its port. Wait for that launch, never acquire another service here.
+            if (
+                not args.child
+                and sys.platform in ("darwin", "win32")
+                and args.opening != "none"
+                and os.getenv("CURIO_NO_OPEN") != "1"
+            ):
+                for _ in range(1200):
+                    active = read_state(run)
+                    if active and (
+                        active.get("ready", True) or active.get("mode") != args.mode
+                    ):
+                        break
+                    if (run / "stop.json").exists():
+                        break
+                    with control_lock(run) as released:
+                        if released:
+                            raise LaunchError("启动已结束，请重新打开 Curio。")
+                    time.sleep(0.2)
             state = check_state(run, args.mode)
             if args.child or not state.get("ready", True):
                 raise LaunchError("当前实例正在启动、重载或退出，请稍后重试。")
@@ -429,7 +493,14 @@ def main():
             tls = managed.load(active_only=not acquired)
         if state is not None:
             if tls.ready(state["port"]) and read_state(run) == state:
-                announce(state["port"], args.mode, state["tunnel_port"])
+                open_client(
+                    run,
+                    state["id"],
+                    state["port"],
+                    args.mode,
+                    state["tunnel_port"],
+                    args.opening,
+                )
                 return
             raise LaunchError("当前实例尚未就绪，请检查运行终端。")
         if args.child or not silent:
@@ -441,9 +512,10 @@ def main():
                 child=args.child,
                 managed=managed,
                 mode=args.mode,
+                opening=args.opening,
             )
             return
-    background(run, tls, args.build, args.mode)
+    background(run, tls, args.build, args.mode, args.opening)
 
 
 if __name__ == "__main__":

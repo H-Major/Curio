@@ -1,7 +1,7 @@
 import { workspacePinia } from './workspaceAccount';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { hasPendingWork, subscribeToBuilds } from '@/composables/useLauncherUpdates';
+import { hasLocalWork, hasPendingWork, subscribeToBuilds } from '@/composables/useLauncherUpdates';
 import { useBranchStore, useRunStore } from '@/stores';
 
 const current = 'a'.repeat(64);
@@ -129,6 +129,7 @@ it('protects hidden drafts, local uploads, pending requests and both visible run
   const slot = branches.getQuestionDraft('hidden');
   slot.hasUnsyncedText = true;
   expect(hasPendingWork()).toBe(true);
+  expect(hasLocalWork()).toBe(true);
   slot.hasUnsyncedText = false;
   slot.uploads.push({
     state: 'uploading',
@@ -162,6 +163,7 @@ it('protects hidden drafts, local uploads, pending requests and both visible run
   for (const id of ['a', 'b']) {
     runs.activeRunIdByBranch[id] = 'run';
     expect(hasPendingWork()).toBe(true);
+    expect(hasLocalWork()).toBe(false);
     delete runs.activeRunIdByBranch[id];
     expect(hasPendingWork()).toBe(false);
   }

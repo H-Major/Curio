@@ -3,6 +3,7 @@ import {
   computed,
   defineAsyncComponent,
   nextTick,
+  onScopeDispose,
   provide,
   ref,
   shallowRef,
@@ -36,6 +37,7 @@ import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalog
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
 import { bindingKey, provideSourceDrafts } from '@/composables/useSourceDrafts';
+import { hasLocalWork } from '@/composables/useLauncherUpdates';
 import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
@@ -102,6 +104,23 @@ const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
 const { isMobile } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const drafts = provideSourceDrafts(() => projects.projects);
+// The native window asks only at close time. Never expose store contents to the host.
+function checkDesktopClose(event: Event) {
+  if (!document.documentElement.hasAttribute('data-curio-desktop')) return;
+  if (event instanceof CustomEvent && event.detail === 'flush') {
+    for (const [id, draft] of Object.entries(branches.questionDraftsByBranch)) {
+      if (
+        draft.conflict === undefined &&
+        !draft.syncError &&
+        (draft.hasUnsyncedText || draft.hasUnsyncedFocus)
+      )
+        void branches.flushQuestionDraftSync(id);
+    }
+  }
+  if (drafts.size || hasLocalWork()) event.preventDefault();
+}
+document.addEventListener('curio-check-close', checkDesktopClose);
+onScopeDispose(() => document.removeEventListener('curio-check-close', checkDesktopClose));
 const rightSidebar = provideRightSidebar(isMobile, () => {
   mobileDrawerOpen.value = false;
 });
