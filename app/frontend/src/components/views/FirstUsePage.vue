@@ -208,27 +208,45 @@ async function confirm() {
           <h2 class="text-sm font-medium">
             {{ detected.length ? '检测到的 Harness 和连接' : '还没有检测到可用的 Harness' }}
           </h2>
-          <ul class="mt-2 divide-y divide-[var(--border-default)]">
-            <li v-for="h in detected" :key="h.harness_id" class="flex items-center gap-3 py-3">
-              <HarnessIcon :harness="harnessIconKey(h.harness_id)" :size="21" />
-              <div class="min-w-0 flex-1">
-                <p class="text-sm font-medium">{{ h.display_name }}</p>
-                <p
-                  class="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-                >
-                  {{ connectionNames(h) }}
-                </p>
-              </div>
-              <Check
-                v-if="h.harness_id === harnessId"
-                :size="17"
-                class="text-[var(--accent-primary)]"
-                aria-label="已选"
-              />
+          <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+            <li v-for="h in detected" :key="h.harness_id" class="flex min-w-0 flex-col gap-1">
+              <button
+                type="button"
+                :disabled="disabled || !available.has(h.harness_id)"
+                :aria-pressed="h.harness_id === harnessId"
+                :aria-label="'选择 ' + h.display_name"
+                class="flex min-h-16 w-full min-w-0 flex-1 items-start gap-2.5 rounded-xl border border-[var(--border-default)] px-3 py-2.5 text-left transition-colors enabled:cursor-pointer enabled:hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
+                :class="
+                  h.harness_id === harnessId &&
+                  'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
+                "
+                @click="chooseHarness(h.harness_id)"
+              >
+                <HarnessIcon
+                  :harness="harnessIconKey(h.harness_id)"
+                  :size="21"
+                  class="mt-0.5 shrink-0"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium">{{ h.display_name }}</span>
+                  <span
+                    class="mt-0.5 block text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+                  >
+                    {{ connectionNames(h) }}
+                  </span>
+                </span>
+                <Check
+                  v-if="h.harness_id === harnessId"
+                  :size="17"
+                  class="shrink-0 text-[var(--accent-primary)]"
+                  aria-hidden="true"
+                />
+              </button>
               <Button
-                v-else-if="admin && !available.has(h.harness_id)"
+                v-if="admin && !available.has(h.harness_id)"
                 size="sm"
                 variant="ghost"
+                class="self-start"
                 @click="$emit('configure', h.harness_id)"
                 >配置连接</Button
               >
@@ -327,8 +345,14 @@ async function confirm() {
 }
 
 @keyframes scan-progress {
-  0% { transform: scaleX(0.08); }
-  38% { transform: scaleX(0.63); }
-  100% { transform: scaleX(0.9); }
+  0% {
+    transform: scaleX(0.08);
+  }
+  38% {
+    transform: scaleX(0.63);
+  }
+  100% {
+    transform: scaleX(0.9);
+  }
 }
 </style>
