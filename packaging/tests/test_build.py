@@ -15,8 +15,8 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-PACKAGING = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PACKAGING), str(PACKAGING.parent / "app/backend/src")]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app/backend/src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from build import (
     arguments,
@@ -28,6 +28,7 @@ from build import (
     write_metadata,
 )
 from frontend_build import load_build
+from macos.dmg import layout
 from package_formats import mac_bundle
 from runtime_assets import (
     BuildError,
@@ -40,6 +41,8 @@ from runtime_assets import (
     load_manifest,
     node_download,
 )
+
+PACKAGING = Path(__file__).resolve().parents[1]
 
 
 class PackagingTests(unittest.TestCase):
@@ -174,6 +177,18 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(info["LSMinimumSystemVersion"], "14.0")
         self.assertEqual(set(info["NSAppTransportSecurity"]["NSExceptionDomains"]),
                          {"localhost", "curio-dev.localhost"})
+
+        finder = layout(app)
+        self.assertEqual(finder["symlinks"], {"Applications": "/Applications"})
+        self.assertTrue(Path(finder["icon"]).is_file())
+        width, height = finder["window_rect"][1]
+        left, right = (finder["icon_locations"][name] for name in (app.name, "Applications"))
+        self.assertLess(left[0] + finder["icon_size"], right[0])
+        self.assertEqual(left[1], right[1])
+        background = Path(finder["background"])
+        for image, scale in ((background, 1), (background.with_stem(background.stem + "@2x"), 2)):
+            with image.open("rb") as stream:
+                self.assertEqual(struct.unpack(">II", stream.read(24)[16:]), (width * scale, height * scale))
 
     def test_desktop_build_only_closure(self):
         lockfile = PACKAGING.parent / "app/desktop/uv.lock"

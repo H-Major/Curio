@@ -3,6 +3,22 @@
 #endif
 
 [Setup]
+ShowLanguageDialog=no
+DisableWelcomePage=no
+; Keep the native reader visible on upgrades that skip directory selection.
+AlwaysShowDirOnReadyPage=yes
+WizardSizePercent=130
+#if Ver >= EncodeVer(6, 7, 1)
+WizardStyle=modern dark windows11 hidebevels
+WizardBackColor=$100D09
+WizardBackImageFile=intro-sky.png
+WizardImageFile=
+WizardSmallImageFile=
+#elif Ver >= EncodeVer(6, 6, 0)
+WizardStyle=modern dark
+#else
+WizardStyle=modern
+#endif
 AppId={{B8FB9DCF-DA36-4424-9ABE-B11F8CE20614}
 AppName=Curio
 AppVersion={#CurioVersion}
@@ -17,7 +33,6 @@ Compression=lzma2/max
 SolidCompression=yes
 SetupIconFile={#StageDir}\assets\curio.ico
 UninstallDisplayIcon={app}\assets\curio.ico
-LicenseFile={#StageDir}\licenses\license\runtimes\webview2.txt
 CloseApplications=no
 RestartApplications=no
 
@@ -25,13 +40,63 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "zhcn"; MessagesFile: "ChineseSimplified.isl"
 
+[LangOptions]
+zhcn.DialogFontName=Microsoft YaHei UI
+zhcn.WelcomeFontName=Microsoft YaHei UI
+
 [Messages]
+english.ButtonBack=&Back
+zhcn.ButtonBack=上一步
+english.ButtonNext=&Next
+zhcn.ButtonNext=下一步
+english.ButtonInstall=&Agree and install
+zhcn.ButtonInstall=同意并安装
+english.ButtonWizardBrowse=&Choose folder
+zhcn.ButtonWizardBrowse=手动选择
+english.WelcomeLabel1=Curio
+zhcn.WelcomeLabel1=Curio
+english.WelcomeLabel2=Your open-source AI workspace   ·   v{#CurioVersion}
+zhcn.WelcomeLabel2=开源个人 AI 工作台   ·   v{#CurioVersion}
+english.ClickNext=
+zhcn.ClickNext=
+english.WizardSelectDir=Installation folder
+zhcn.WizardSelectDir=安装位置
+english.SelectDirDesc=Curio will be installed for your Windows account.
+zhcn.SelectDirDesc=Curio 将安装到当前 Windows 账户。
+english.SelectDirLabel3=Folder
+zhcn.SelectDirLabel3=安装文件夹
+english.SelectDirBrowseLabel=Use the suggested folder or choose another location.
+zhcn.SelectDirBrowseLabel=可直接点击“下一步”，也可以手动选择其他文件夹。
+english.WizardReady=Software licenses
+zhcn.WizardReady=软件许可
+english.ReadyLabel1=Curio is licensed under the GNU Affero General Public License, version 3.
+zhcn.ReadyLabel1=Curio 采用 GNU Affero General Public License 第 3 版。
+english.WizardInstalling=Installing Curio
+zhcn.WizardInstalling=正在安装 Curio
+english.InstallingLabel=Setting up your workspace…
+zhcn.InstallingLabel=正在准备你的工作台…
+english.FinishedHeadingLabel=Curio is ready
+zhcn.FinishedHeadingLabel=Curio 已安装
+english.FinishedLabel=Your workspace is ready.
+zhcn.FinishedLabel=你的个人 AI 工作台已准备就绪。
+english.FinishedLabelNoIcons=Your workspace is ready.
+zhcn.FinishedLabelNoIcons=你的个人 AI 工作台已准备就绪。
 english.ButtonFinish=&Finish and open
-zhcn.ButtonFinish=完成并打开(&F)
-english.ClickFinish=Click Finish and open to exit Setup and launch Curio.
-zhcn.ClickFinish=点击“完成并打开”退出安装程序并启动 Curio。
+zhcn.ButtonFinish=完成并打开
+english.ClickFinish=You can also launch Curio from the Start menu.
+zhcn.ClickFinish=以后也可以从开始菜单打开 Curio。
 
 [CustomMessages]
+english.CurioTerms=Curio · AGPL-3.0
+zhcn.CurioTerms=Curio · AGPL-3.0
+english.WebViewTerms=WebView2 license
+zhcn.WebViewTerms=查看 WebView2 协议
+english.CurioOnly=Curio only
+zhcn.CurioOnly=仅安装 Curio
+english.WebViewOffer=Agree and install accepts both licenses and adds WebView2 for desktop use.
+zhcn.WebViewOffer=“同意并安装”将接受两份许可并安装桌面组件 WebView2。仅装 Curio 则使用浏览器。
+english.WebViewNotice=WebView2 includes Microsoft Defender <a id="smartscreen">SmartScreen</a>, which collects and sends information to Microsoft. See the <a id="privacy">Microsoft Privacy Statement</a>.
+zhcn.WebViewNotice=WebView2 包含 Microsoft Defender <a id="smartscreen">SmartScreen</a>，会收集信息并发送给 Microsoft。查看<a id="privacy">隐私声明</a>。
 english.OpenFailed=Curio is installed. Please open it from the Start menu.
 zhcn.OpenFailed=Curio 已安装，但未能启动。请从开始菜单打开 Curio。
 english.StopFailed=Curio is still running. Close any running Curio service and try again.
@@ -40,6 +105,10 @@ english.WebViewFailed=Microsoft Edge WebView2 could not be installed. You can st
 zhcn.WebViewFailed=未能安装 Microsoft Edge WebView2。你仍可在浏览器中使用 Curio。
 
 [Files]
+; Keep wizard resources before the application in the solid archive.
+Source: "{#StageDir}\assets\curio.png"; Flags: dontcopy
+Source: "{#StageDir}\licenses\LICENSE.txt"; Flags: dontcopy
+Source: "{#StageDir}\licenses\license\runtimes\webview2.txt"; Flags: dontcopy
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#WebViewPath}"; Flags: dontcopy
 
@@ -130,11 +199,28 @@ begin
     Result := CustomMessage('StopFailed');
 end;
 
+function HasEvergreen(Root: Integer): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(Root, WebViewKey, 'pv', Version) and
+    (Trim(Version) <> '') and (Version <> '0.0.0.0');
+end;
+
+function WebViewInstalled: Boolean;
+begin
+  Result := HasEvergreen(HKLM32) or HasEvergreen(HKCU);
+end;
+
+#include "wizard.iss"
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Code: Integer;
 begin
   Result := True;
+  if (CurPageID = wpReady) and not WizardSilent then
+    InstallWebView := (WebViewTab <> nil) and not CurioOnlyRequested;
   if (CurPageID = wpFinished) and not WizardSilent and not WizardForm.YesRadio.Visible then
     if not Exec(ExpandConstant('{app}\Curio.exe'), '', ExpandConstant('{app}'),
         SW_SHOWNORMAL, ewNoWait, Code) then
@@ -148,19 +234,11 @@ begin
     SuppressibleMsgBox(CustomMessage('StopFailed'), mbError, MB_OK, IDOK);
 end;
 
-function HasEvergreen(Root: Integer): Boolean;
-var
-  Version: String;
-begin
-  Result := RegQueryStringValue(Root, WebViewKey, 'pv', Version) and
-    (Trim(Version) <> '') and (Version <> '0.0.0.0');
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
-  if (CurStep <> ssPostInstall) or HasEvergreen(HKLM32) or HasEvergreen(HKCU) then
+  if (CurStep <> ssPostInstall) or not InstallWebView or WebViewInstalled then
     Exit;
   try
     ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
