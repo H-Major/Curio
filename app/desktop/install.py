@@ -3,7 +3,6 @@
 import os
 import platform
 import plistlib
-import struct
 import subprocess
 import sys
 import tempfile
@@ -13,6 +12,45 @@ from uuid import UUID, uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / "app/frontend/public"
+ICON_RADIUS_RATIO = 8 / 32  # Aligns with favicon.svg (rx=8 on 32x32).
+
+
+def rounded_icon(source: Path, size: int):
+    from PIL import Image, ImageDraw
+
+    image = Image.open(source).convert("RGBA")
+    if image.size != (size, size):
+        image = image.resize((size, size), Image.Resampling.LANCZOS)
+    scale = 8 if size <= 64 else 4
+    mask_size = size * scale
+    mask = Image.new("L", (mask_size, mask_size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, mask_size - 1, mask_size - 1),
+        radius=round(mask_size * ICON_RADIUS_RATIO),
+        fill=255,
+    )
+    image.putalpha(mask.resize((size, size), Image.Resampling.BOX))
+    return image
+
+
+def write_windows_icon(source: Path, dest: Path):
+    rounded_icon(source, 512).save(
+        dest,
+        format="ICO",
+        sizes=[(px, px) for px in (16, 32, 48, 64, 128, 256)],
+    )
+
+
+def write_macos_icon(source: Path, dest: Path):
+    rounded_icon(source, 512).save(dest, format="ICNS")
+
+
+def write_desktop_icons(source: Path, dest: Path, *, macos: bool = False):
+    dest.mkdir(parents=True, exist_ok=True)
+    rounded_icon(source, 192).save(dest / "curio.png", format="PNG")
+    write_windows_icon(source, dest / "curio.ico")
+    if macos:
+        write_macos_icon(source, dest / "Curio.icns")
 
 
 def sync(uv: str, mirror: bool, stage: Path):
@@ -50,12 +88,8 @@ def windows_shortcuts(tools: Path, folders=None):
         with owner.open("x") as f:
             f.write(str(uuid4()))
     description = "Curio " + str(UUID(owner.read_text()))
-    image = (ASSETS / "icon-192.png").read_bytes()
     icon = tools / "curio.ico"
-    icon.write_bytes(
-        struct.pack("<HHHBBBBHHII", 0, 1, 1, 192, 192, 0, 0, 1, 32, len(image), 22)
-        + image
-    )
+    write_windows_icon(ASSETS / "icon-512.png", icon)
     if folders is None:
         folders = [Path(shell.SpecialFolders(name)) for name in ("Programs", "Desktop")]
     for folder in folders:
@@ -105,11 +139,8 @@ def mac_shortcuts(target: Path, tools: Path, home: Path):
 
 
 def bundle(tools: Path, stage: Path) -> Path:
-    png = (ASSETS / "icon-512.png").read_bytes()
     icon = tools / "Curio.icns"
-    icon.write_bytes(
-        struct.pack(">4sI4sI", b"icns", len(png) + 16, b"ic09", len(png) + 8) + png
-    )
+    write_macos_icon(ASSETS / "icon-512.png", icon)
     subprocess.run(
         [
             HERE / ".venv/bin/python",

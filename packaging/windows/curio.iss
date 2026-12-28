@@ -16,7 +16,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Compression=lzma2/max
 SolidCompression=yes
 SetupIconFile={#StageDir}\assets\curio.ico
-UninstallDisplayIcon={app}\Curio.exe
+UninstallDisplayIcon={app}\assets\curio.ico
 LicenseFile={#StageDir}\licenses\license\runtimes\webview2.txt
 CloseApplications=no
 RestartApplications=no
@@ -44,7 +44,7 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Source: "{#WebViewPath}"; Flags: dontcopy
 
 [Icons]
-Name: "{autoprograms}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\curio.ico"
 
 [Code]
 const
