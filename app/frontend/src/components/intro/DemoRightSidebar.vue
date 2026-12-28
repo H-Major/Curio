@@ -391,13 +391,15 @@ function stopCurrentTerminal() {
         </ul>
 
         <div
-          class="overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]"
+          class="flex max-h-72 flex-col overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]"
+          data-markdown-theme-swatch="kanagawa"
         >
           <FileDocument
             :key="selectedFile"
             v-model="fileDrafts[selectedFile]"
             demo
             theme="dark"
+            markdown-theme="kanagawa"
             :path="initialFiles[selectedFile].path"
             :dirty="currentDirty"
             @update:model-value="savedNotice = ''"
