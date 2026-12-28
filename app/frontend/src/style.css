@@ -1134,6 +1134,51 @@
   font-size: 0.82em;
 }
 
+.curio-selection-action {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--shadow-popover);
+}
+
+.curio-selection-action > svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+button.curio-selection-action {
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+@media (hover: hover) {
+  button.curio-selection-action:hover {
+    border-color: var(--border-hover);
+    background-color: color-mix(in srgb, var(--bg-surface), var(--text-primary) 7%);
+  }
+}
+
+button.curio-selection-action:active {
+  background-color: color-mix(in srgb, var(--bg-surface), var(--text-primary) 12%);
+}
+
+@media (pointer: coarse) {
+  .curio-selection-action {
+    height: 44px;
+  }
+}
+
 /* ==========================================================================
    锚点原文高亮、重叠角标与定位闪烁
    ========================================================================== */

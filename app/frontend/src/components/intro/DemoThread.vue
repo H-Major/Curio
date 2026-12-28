@@ -127,9 +127,9 @@ function switchLabel(fromId: string, model: string) {
                 >{{ part.quote
                 }}<span
                   v-if="selection?.id === part.id && selection.menu"
-                  class="tour-create"
+                  class="curio-selection-action tour-create"
                   aria-hidden="true"
-                  ><GitBranchPlus :size="15" />新建分支</span
+                  ><GitBranchPlus :size="15" :stroke-width="1.75" />新建分支</span
                 ></span
               >
             </template>
@@ -269,18 +269,6 @@ function switchLabel(fromId: string, model: string) {
   bottom: calc(100% + 9px);
   left: 50%;
   translate: -50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  border-radius: var(--radius-md);
-  border: 4px solid var(--bg-surface);
-  padding: 0.35rem 0.65rem;
-  background: var(--accent-primary);
-  color: var(--accent-primary-foreground);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.3;
-  box-shadow: var(--shadow-popover);
   animation: menu-in 0.18s var(--ease-standard);
 }
 .mobile .tour-create {

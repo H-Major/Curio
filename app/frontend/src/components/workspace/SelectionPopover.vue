@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { GitBranchPlus } from 'lucide-vue-next';
 import { isPointInSelection } from '@/engine/selection';
-import Button from '@/components/ui/Button.vue';
 import type { SelectionDraft } from '@/stores/branch';
 
 const props = defineProps<{
@@ -22,10 +21,10 @@ const positionStyle = computed(() => {
   const centerX = left + width / 2;
   const clampedX = Math.max(96, Math.min(window.innerWidth - 96, centerX));
   const flipBelow = top < 96;
-  const targetTop = flipBelow ? top + height + 8 : top - 42;
   return {
     left: `${clampedX}px`,
-    top: `${Math.max(8, targetTop)}px`,
+    top: `${Math.max(8, flipBelow ? top + height + 8 : top - 8)}px`,
+    translate: flipBelow ? '-50%' : '-50% -100%',
   };
 });
 
@@ -78,14 +77,14 @@ onBeforeUnmount(() => {
         role="toolbar"
         aria-label="划词操作"
         data-testid="selection-popover"
-        class="fixed z-50 -translate-x-1/2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-popover)]"
+        class="fixed z-50"
         :style="positionStyle"
         @mousedown.prevent
       >
-        <Button size="xs" @click="emit('create-child')">
-          <GitBranchPlus :size="14" :stroke-width="1.75" />
+        <button type="button" class="curio-selection-action" @click="emit('create-child')">
+          <GitBranchPlus :size="15" :stroke-width="1.75" aria-hidden="true" />
           新建分支
-        </Button>
+        </button>
       </div>
     </Transition>
   </Teleport>
