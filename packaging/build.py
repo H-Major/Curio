@@ -278,17 +278,17 @@ def copy_application(stage, python, target, env):
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
         shutil.copy2(DESKTOP / "start.py", desktop / "start.py")
     assets = stage / "assets"
-    assets.mkdir()
-    shutil.copy2(FRONTEND / "public/icon-192.png", assets / "curio.png")
     script = (
-        "import sys; from pathlib import Path; from PIL import Image; "
-        "image=Image.open(sys.argv[1]); dest=Path(sys.argv[2]); "
-        "image.save(dest/'curio.ico', sizes=[(px,px) for px in (16,32,48,64,128,256)]); "
-        "if_macos=sys.platform=='darwin'; "
-        "image.save(dest/'Curio.icns') if if_macos else None"
+        "import importlib.util, sys; from pathlib import Path; "
+        "spec = importlib.util.spec_from_file_location('curio_install', sys.argv[1]); "
+        "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+        "mod.write_desktop_icons(Path(sys.argv[2]), Path(sys.argv[3]), macos=sys.platform == 'darwin')"
     )
-    subprocess.run([python, "-I", "-B", "-c", script, FRONTEND / "public/icon-512.png", assets],
-                   env=env, check=True)
+    subprocess.run(
+        [python, "-I", "-B", "-c", script, DESKTOP / "install.py", FRONTEND / "public/icon-512.png", assets],
+        env=env,
+        check=True,
+    )
     licenses = stage / "licenses"
     shutil.copytree(REPO / "license", licenses / "license")
     for name in ("LICENSE.txt", "NOTICE", "THIRD_PARTY_NOTICES.md"):

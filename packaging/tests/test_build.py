@@ -1,10 +1,12 @@
 """Directed PK-21–25 and PK-30 checks; package smoke uses the native build command."""
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
 import plistlib
+import struct
 import sys
 import tarfile
 import tempfile
@@ -206,3 +208,39 @@ class PackagingTests(unittest.TestCase):
             publish(out, replacement.parent, [replacement, conflict])
         self.assertEqual((out / "SHA256SUMS.txt").read_bytes(), f"{expected}  Curio.tar.gz\n".encode())
         self.assertEqual(digest(out / product.name), expected)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
+    def test_rounded_desktop_icons(self):
+        from PIL import Image
+
+        spec = importlib.util.spec_from_file_location(
+            "curio_install", PACKAGING.parent / "app/desktop/install.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        source = PACKAGING.parent / "app/frontend/public/icon-512.png"
+        dest = self.root / "assets"
+        mod.write_desktop_icons(source, dest, macos=True)
+
+        with Image.open(dest / "curio.png") as png:
+            self.assertEqual((png.size, png.mode), ((192, 192), "RGBA"))
+            self.assertEqual(png.getpixel((0, 0))[3], 0)
+            self.assertEqual(png.getpixel((96, 96))[3], 255)
+
+        ico_bytes = (dest / "curio.ico").read_bytes()
+        _, kind, count = struct.unpack_from("<HHH", ico_bytes, 0)
+        self.assertEqual((kind, count), (1, 6))
+        with Image.open(dest / "curio.ico") as ico:
+            for px in (16, 32, 256):
+                ico.size = (px, px)
+                ico.load()
+                rgba = ico.convert("RGBA")
+                self.assertEqual(rgba.getpixel((0, 0))[3], 0)
+                self.assertEqual(rgba.getpixel((px // 2, px // 2))[3], 255)
+
+        self.assertTrue((dest / "Curio.icns").read_bytes().startswith(b"icns"))
+
+        with Image.open(PACKAGING / "launcher/curio.png") as embedded:
+            self.assertEqual((embedded.size, embedded.mode), ((32, 32), "RGBA"))
+            self.assertEqual(embedded.getpixel((0, 0))[3], 0)
+            self.assertEqual(embedded.getpixel((16, 16))[3], 255)
