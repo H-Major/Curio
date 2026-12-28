@@ -563,7 +563,7 @@ def validate_pin(root, instance, key, pin, catalog):
 def prepare_development_helper(
     root: Path, key: str, pin: Pin, helper: DevelopmentHelper
 ):
-    """Only after CLI verification, and only for a native development launch."""
+    """Only after CLI verification, and only for a native project or personal chat."""
     name = helper.name + EXE
     entry = Path(pin.location)
     target = destination(root, key, pin).with_name(name)

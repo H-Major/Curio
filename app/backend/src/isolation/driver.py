@@ -65,10 +65,11 @@ class Driver:
     def supports_login(self, h, program):
         return self.supports(h, program) and managed.adapter(h).supports_login(program)
 
-    async def verify_program(self, ctx):
+    async def verify_program(self, ctx, *, personal=False):
         ctx.authorize()
         with ctx.timing.local("verify") if ctx.timing else nullcontext():
-            program = await self.programs.verify(ctx.harness_id)
+            # Personal answers launch the imported CLI just like project turns.
+            program = await self.programs.verify(ctx.harness_id, development=personal)
         ctx.authorize()
         require(
             program
@@ -162,7 +163,7 @@ class Driver:
 
     async def generate(self, ctx, secret, turn):
         # The scheduler already owns one fair slot. Never take a second one.
-        await self.verify_program(ctx)
+        await self.verify_program(ctx, personal=turn.personal)
         async with clock.watch(
             clock.INITIALIZE, "HARNESS_INIT_TIMEOUT", dependent=True
         ) as run:

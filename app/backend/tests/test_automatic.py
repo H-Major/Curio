@@ -6,7 +6,13 @@ import sys
 import pytest
 from account_client import application, browser, call, initialize
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_account_programs import SECRET, compatible, native, select_test_runtime
+from test_account_programs import (
+    SECRET,
+    code_mode_host,
+    compatible,
+    native,
+    select_test_runtime,
+)
 from version_samples import Samples
 
 from account_programs import helpers, inventory, qualification, repository, version_git
@@ -113,6 +119,40 @@ def setup_codex(auto_site, tmp_path, monkeypatch, path, existing_adapter):
     if existing_adapter:
         assert programs.selection[h].pins["adapter"].path == str(adapter)
     return view
+
+
+def test_codex_personal_chat_prepares_imported_host(auto_site, tmp_path, monkeypatch):
+    from test_personal_chat import scenario
+
+    from db import Fault
+    from development import personal
+    from isolation.driver import Driver
+
+    programs, client, _, _ = auto_site
+    cli = native(tmp_path, "first/codex")
+    source = code_mode_host(cli.parent)
+    setup_codex(auto_site, tmp_path, monkeypatch, cli, False)
+    program = programs.get("codex")
+    target = program.executable.with_name(source.name)
+    ctx, secret, turn, _, stream = scenario("codex", program)
+    driver = Driver(None, programs)
+    driver.qualified = True
+
+    async def answer(ctx, secret, current):
+        assert target.read_bytes() == source.read_bytes()
+        current.delta("ready")
+
+    monkeypatch.setattr(personal, "generate", answer)
+    client.portal.call(driver.verify_program, ctx)
+    assert not target.exists()
+    client.portal.call(driver.generate, ctx, secret, turn)
+    assert stream == ["ready"]
+
+    source.unlink()
+    code_mode_host(cli.parent, b"changed")
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        client.portal.call(driver.generate, ctx, secret, turn)
+    client.portal.call(driver.verify_program, ctx)
 
 
 def test_codex_desktop_move_keeps_active_program(auto_site, tmp_path, monkeypatch):

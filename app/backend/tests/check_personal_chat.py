@@ -176,8 +176,8 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
         monkeypatch.setattr("isolation.antigravity.gemini.ORIGIN", URL)
     driver = Driver(None, None)
 
-    async def verify(ctx):
-        assert ctx.program is program
+    async def verify(ctx, *, personal=False):
+        assert personal and ctx.program is program
 
     monkeypatch.setattr(driver, "verify_program", verify)
     try:

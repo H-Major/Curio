@@ -459,7 +459,8 @@ async def test_generation_failure_beats_cli_diagnostics(monkeypatch, status, exp
             raise Fault("EMPTY_RESPONSE", 503)
 
     class Checked(driver.Driver):
-        async def verify_program(self, ctx):
+        async def verify_program(self, ctx, *, personal=False):
+            assert not personal
             ctx.authorize()
 
     monkeypatch.setattr(net, "exchange", exchange)

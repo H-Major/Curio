@@ -158,8 +158,8 @@ async def test_each_opaque_grant_turn_requires_intact_program_and_secret(monkeyp
     selected = ctx.program
     original = account.key
 
-    async def verify(h):
-        assert h == "dsh"
+    async def verify(h, *, development=False):
+        assert h == "dsh" and not development
         order.append("verify")
         return selected
 
