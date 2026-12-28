@@ -6,6 +6,28 @@
 
 ## [未发布]
 
+## [0.4.2] - 2026-12-28
+
+**共享电脑请启用 HTTPS。** 升级后，默认本机 HTTP 直接打开管理员工作台。能访问回环端口的本机用户或程序可取得管理员权限，请勿转发该端口。启用 HTTPS 后继续使用原账号登录，尚未注册可先在本机设置账号。切换协议时沿用原实例目录。
+
+### 新增
+
+- 接入[统一组包与包内冒烟验证](packaging/README.md)，支持 Windows x64 安装包和便携 ZIP、Linux x64 AppImage、DEB 和 tar.gz，以及 macOS ARM64 DMG 预览。Windows 与 Linux 已产包并通过包内冒烟，macOS 签名与 DMG 仍待原生验收。
+- Windows 与 Linux 的包内启动器支持系统托盘和单实例启动。Windows 安装向导可点「完成并打开」直接启动，缺少 WebView2 时可选择安装组件或用浏览器打开。macOS 预览采用拖放安装布局。
+- 本机 HTTP 无需注册或登录即可进入工作台，可在「设置 → 我的账号」按需注册。HTTP 下隐藏体验入口，已注册的管理员可用同一工作区切换到 HTTPS 登录。
+- 「设置 → 公网访问」可保存隧道端口，重启后生效。启动环境指定的端口优先。
+
+### 变更
+
+- 统一桌面与手机的设置导航和文案。连接设置自动发现本机账号，也可从本机复制一份独立连接。OpenCode 和 DeepSeek Harness 可在添加连接时直接填写 HTTPS 服务地址。移除独立的「安全」设置页，保留安全日志。
+- 首次检测逐项显示进度和结果，完成后可按提供商选择模型。提问、模型设置和体验授权统一按提供商分组，语音输入开关在模型就绪后显示。
+- 更新介绍页的分支与多平台部署说明，改进对话和 Markdown 交互演示。桌面应用使用圆角图标。
+
+### 修复
+
+- 修复移动端长按侧栏项目时误选页面文字的问题。
+- 修复 Windows 安装界面的许可页滚动条显示，WebView2 相关提示仅在缺少组件时展示。
+
 ## [0.4.1] - 2026-12-27
 
 升级前请停服并保留[整机备份](app/backend/README.md#账号版整机恢复)。首次启动时个人库自动从 `0017` 升至 `0018`（新增 `run_guidance.answer_offset` 字段），回退需恢复配套的离线备份。
@@ -584,7 +606,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...main
+[0.4.2]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...dev-v0.4.2-desktop-packaging-and-local-access
 [0.4.1]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...dev-v0.4.1-guidance-position-and-intro-page
 [0.4.0]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...dev-v0.4.0-personal-ai-workbench
 [0.3.14]: https://github.com/H-Major/Curio/compare/dev-v0.3.13-file-preview...dev-v0.3.14-windows-native-and-proxy

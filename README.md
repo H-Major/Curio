@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.4.1" src="https://img.shields.io/badge/version-0.4.1-green.svg" /></a>
+    <a href="#近期更新"><img alt="版本 0.4.2" src="https://img.shields.io/badge/version-0.4.2-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#快速开始"><img alt="部署平台 Windows、Linux 和 WSL2" src="https://img.shields.io/badge/Host-Windows%20%7C%20Linux%20%7C%20WSL2-5365B9.svg" /></a>
     <a href="#多端访问"><img alt="跨平台访问 Windows、macOS、Linux 和移动端" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
@@ -231,11 +231,11 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.4.2** | 2026-12-28 | 接入 [Windows、Linux 桌面组包与 macOS 预览](packaging/README.md)。本机 HTTP 免登录并可按需注册，共享电脑请启用 HTTPS。统一设置导航、首次检测和模型分组，可在连接中直接填写自定义服务地址。 |
 | **v0.4.1** | 2026-12-27 | 提问引导按接收时的回复正文位置展示；调整介绍页桌面端开发者卡片位置，并修复开发模式下介绍页 JPEG 与 Vue 外部样式转发。升级前停服备份，个人库升至 0018。 |
 | **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。本机可直接创建管理员，首次检测后可保存默认 Harness 与模型。工作目录回答单独展示改动文件，OpenCode 修复原生思考档位。Windows x64 支持原生问答、开发项目和默认桌面窗口。默认仅本机 HTTP，远程访问需启用 HTTPS 并[配置专用入口](app/backend/README.md#开发模式公网联调)。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
 | **v0.3.14** | 2026-12-27 | 新增 Windows 与 macOS 可选桌面窗口。支持 Windows 系统代理与双栈 Fake-IP，修复安装、文件回收、保存权限、终端、开发重载和 OpenCode 续问与分叉。Windows 原生执行仍在[分项验收](docs/技术验证/Windows家庭版验收/四款真实账号网页验收.md)。 |
 | **v0.3.13** | 2026-12-27 | 文件卡片悬浮预览更大，Markdown 附件可切换渲染视图和源码。执行详情中的失败步骤默认折叠。 |
-| **v0.3.12** | 2026-12-27 | 回答中可继续提问，支持排队、引导和撤回。自动接入本机 Harness，右侧栏可预览 Markdown 并勾选任务。Google 登录支持直接粘贴授权码。新增 Windows 原生验证脚本，问答和开发项目仍需 WSL2。升级前停服备份，系统库升至 s0006，个人库升至 0017。 |
 
 [完整更新记录与升级说明](CHANGELOG.md)
 
