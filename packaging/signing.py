@@ -143,6 +143,11 @@ class AppleSession:
         entitlements = ["--entitlements", ENTITLEMENTS]
         contents = app / "Contents"
         for path in sorted((contents / "Resources").rglob("*")):
+            # Re-signing the upstream Developer ID executable would invalidate
+            # the reviewed Node digest used by the offline launcher.
+            if path == contents / "Resources/runtime/node/node":
+                run_signing("复验 Node 原厂签名", [codesign, "--verify", "--strict", path], self.env)
+                continue
             if path.is_symlink() or not path.is_file():
                 continue
             with path.open("rb") as stream:

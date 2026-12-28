@@ -12,7 +12,7 @@ uv run --python 3.12 packaging/build.py
 | --- | --- | --- |
 | Windows x64 | `inno,portable-zip` | `inno` 需要 Inno Setup 6（完整品牌样式使用 6.7.1 或更新的 6.x 版，6.3 起可用基础样式，`iscc`）及 Windows PowerShell |
 | Linux x86_64 | `appimage,deb,tar-gz` | `appimage` 需要 `appimagetool`，`deb` 需要 `nfpm`；发行基线 Ubuntu 22.04 |
-| macOS ARM64（预览） | `dmg` | Xcode 命令行工具（含 `SetFile`）、`codesign`、`hdiutil`、`tiffutil`。未配置 Apple 证书时使用 ad-hoc 签名 |
+| macOS ARM64 | `dmg` | Xcode 命令行工具（含 `SetFile`）、`codesign`、`hdiutil`、`tiffutil`。未配置 Apple 证书时使用 ad-hoc 签名 |
 
 `--formats` 可选逗号分隔的子集，例如 `--formats tar-gz` 或 `--formats portable-zip`。`--target` 默认按本机检测，原生模块不支持跨平台组包。`--cn` 优先镜像，失败回退官方源。`--cache-dir` 默认 `.local/packaging-cache`，归档每次按锁定 SHA-256 复验；Windows Bootstrapper 由系统校验 Microsoft Authenticode 签名。产物和本次构建的 `SHA256SUMS.txt` 默认写入 `dist/packaging/<target>`，可用 `--out` 覆盖。
 
@@ -20,22 +20,30 @@ uv run --python 3.12 packaging/build.py
 
 ## GitHub 一键发布
 
-版本号与 CHANGELOG 随目标提交进入默认分支后，在 GitHub Actions 选择 [Release packages](../.github/workflows/release.yml) → **Run workflow**，默认保留草稿。推送指向同一版本的 `v<版本>` 标签也会自动构建并生成草稿。
+版本号与 CHANGELOG 随目标提交进入默认分支后，在 [GitHub Actions → Release packages](https://github.com/H-Major/Curio/actions/workflows/release.yml) 选择 **Run workflow** 和目标分支。可查看[工作流源码](../.github/workflows/release.yml)。
 
-工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG 和总 `SHA256SUMS.txt`。在 Actions 摘要可看到校验和、签名状态和 Release 链接。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核七项附件与真机结果。
+| 目的 | 手动选项 | 结果 |
+| --- | --- | --- |
+| 只验证打包 | 勾选 `dry_run`，其余选项忽略 | 三端构建、冒烟和汇总。跳过正式签名、公证和 Release 写入，已发布版本也能预演 |
+| 生成草稿 | 保持默认 | 先检查版本冲突，再构建和上传七项附件。推送匹配版本的 `v<版本>` 标签也走此路径 |
+| 直接公开 | 保持 `dry_run` 关闭，取消 `draft` | 远端附件复验通过后公开，再检查标签指向和发布状态 |
+
+`prerelease` 可将草稿或公开版本标为预发行。已验收草稿请直接在 GitHub 点击 **Publish release**，保留验收过的附件。重新运行工作流会重新构建。
+
+工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG 和总 `SHA256SUMS.txt`。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含七项附件和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核七项附件与真机结果。
 
 | 平台 | 可选 Actions Secrets |
 | --- | --- |
 | Windows | `WINDOWS_SIGN_CERT_BASE64`（PFX 的 Base64）、`WINDOWS_SIGN_CERT_PASSWORD`。可另设 `WINDOWS_SIGN_TIMESTAMP_URL`，缺省使用 DigiCert RFC 3161 时间戳服务。 |
 | macOS | `APPLE_CERT_BASE64`（Developer ID Application P12 的 Base64）、`APPLE_CERT_PASSWORD`、`APPLE_SIGN_IDENTITY`、`APPLE_NOTARY_KEY_BASE64`（App Store Connect API P8 的 Base64）、`APPLE_NOTARY_KEY_ID`、`APPLE_NOTARY_ISSUER_ID`。 |
 
-每端必需项全空时分别生成未签名 Windows 包或 ad-hoc macOS 包。部分填写会中止该端，完整填写会自动签名复验，macOS 另进行公证与票据装订。macOS 只有在原生功能放行且 DMG 已公证时才移除预览标注。
+每端必需项全空时分别生成未签名 Windows 包或 ad-hoc macOS 包。部分填写会中止该端，完整填写会自动签名复验，macOS 另进行公证与票据装订。macOS ARM64 的原生问答和本地开发项目均已开放。公证状态单独标注，未公证的应用首次打开时可能被系统阻止。正式签名保留内置 Node 的上游签名，避免改变受审摘要。
 
 仅预演校验可从仓库根目录运行：
 
 ```sh
 uv run --python 3.12 python -B packaging/release_tools.py check-meta
-uv run --python 3.12 python -B packaging/release_tools.py assemble --version 0.4.2 \
+uv run --python 3.12 python -B packaging/release_tools.py assemble --version 0.4.3 --macos-released \
   --inputs dist/windows-x64 dist/linux-x64 dist/macos-arm64 --out dist/release-review
 uv run scripts/check.py --group packaging
 ```
@@ -48,7 +56,7 @@ uv run scripts/check.py --group packaging
 - Windows 安装器自动为当前用户创建桌面和开始菜单快捷方式，不额外询问。桌面已有同名 `Curio.lnk` 时保留原文件。两个新入口都从 `Curio.exe` 读取图标。组包时[嵌入脚本](windows/embed_icon.py)使用包内 Python 和已有的 pywin32，将六种尺寸的图标写入启动程序。便携版也带图标，解压不会创建快捷方式。
 - Windows 首次安装可连续点「下一步」，仅更改路径时点「手动选择」。覆盖安装沿用已装位置。默认自动选择语言，`/LANG=zhcn` 和 `/LANG=english` 可覆盖。
 - 许可页读取 `licenses/LICENSE.txt`。已有 WebView2 时标题为「AGPL-3.0」。缺少时可点「查看 WebView2 协议」离线阅读，点「同意并安装」授权安装桌面组件，或选「仅安装 Curio」使用浏览器。静默部署默认不安装缺失的 WebView2，已获授权时可显式传 `/INSTALLWEBVIEW2=1`。只有缺少 WebView2 时才在许可页底部显示 SmartScreen 和隐私声明链接。安装目录中的 `licenses/THIRD_PARTY_NOTICES.md` 和第三方许可文件始终保留。
-- macOS 直接拖动 Curio 到 Applications。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。
+- macOS 直接拖动 Curio 到 Applications。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。封装及可选公证完成后，[只读挂载复验](macos/verify.py)会检查安装替身、签名、版本与 Node 摘要，并从镜像运行启动壳、内置 Python 和 WebKit 导入检查，验证已开放的开发项目可以解析临时目录。
 - 两端沿用介绍页的 [星空与波纹](../app/frontend/src/components/intro/IntroSky.vue) 和 [品牌配色](../app/frontend/src/brand.css)。Windows 使用[静态蓝色背景](windows/blue-sky.png)。[DMG 背景源](macos/install.html) 使用[原版背景](windows/intro-sky.png)。调整后按 680 × 440 CSS 像素分别以 1×、2× 渲染为 `install.png` 和 `install@2x.png`。保持两处图标位为空，Finder 按 `layout()` 放置可拖动的真实应用和替身。
 
 ### 更新 Windows 向导素材

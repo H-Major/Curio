@@ -10,7 +10,8 @@
 
 ### 新增
 
-- 接入 [GitHub Actions 三端组包](packaging/README.md#github-一键发布)，汇总六项安装包和校验清单，默认生成 Release 草稿。三端 CI 实跑与真机验收待完成。
+- 接入 [GitHub Actions 三端组包](packaging/README.md#github-一键发布)，汇总六项安装包和校验清单，默认生成 Release 草稿。可只构建预演，也可在验收后直接发布。
+- macOS 14 及以上的 Apple Silicon 设备可通过 DMG 安装。双击打开原生窗口，支持四款 Harness 的本机连接、原生问答及管理员本地开发项目。
 
 ### 变更
 

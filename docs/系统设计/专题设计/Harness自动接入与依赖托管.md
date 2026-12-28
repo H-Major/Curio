@@ -55,7 +55,7 @@ macOS 的 Codex 和 ChatGPT 桌面包按顺序查找 `Contents/Resources/codex-c
 
 Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签名检查](../../../app/backend/src/codex_programs/probe.py)单次最多等待 30 秒，其他程序探测默认仍为 6 秒。验签超时、签名无效或发布者不符均不能导入。耗时和复验范围见[Windows 桌面程序验签](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md)。
 
-平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS ARM64 本地预览版启用原生进程层，开发项目另行放行。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
+平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS ARM64 已启用原生进程层和本地开发项目。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
 
 ### 共享 Node
 

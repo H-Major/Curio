@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import platform
 import subprocess
 import sys
 from contextlib import asynccontextmanager
@@ -14,7 +15,11 @@ from leased_client import accounts
 
 from db import Fault, uid
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux process backend")
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux"
+    and not (sys.platform == "darwin" and platform.machine().lower() == "arm64"),
+    reason="Native POSIX development backend",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -827,9 +832,13 @@ async def test_background_tool_runs_in_bound_directory(tmp_path):
             },
         },
     }
+    run_root = tmp_path
+    if sys.platform == "darwin":
+        run_root = tmp_path / ("x" * 110)
+        run_root.mkdir()
     try:
         async with bridge(
-            hub, Trace("project"), "run", directory, tmp_path, lambda: None
+            hub, Trace("project"), "run", directory, run_root, lambda: None
         ) as tool:
             reply = await asyncio.to_thread(
                 subprocess.run,

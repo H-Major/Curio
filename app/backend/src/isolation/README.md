@@ -4,7 +4,7 @@
 
 ## 平台执行接口
 
-- [平台选择](platforms/__init__.py)分别判断机器和发布资格。Linux / WSL2 和 Windows 为 x86_64，macOS 为 ARM64。Windows 不检查系统代际或版本类型。Windows x64 原生问答和开发项目均已启用，不改变程序核准及任务授权。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
+- [平台选择](platforms/__init__.py)分别判断机器和发布资格。Linux / WSL2 和 Windows 为 x86_64，macOS 为 ARM64。Windows 不检查系统代际或版本类型。Windows x64 与 macOS ARM64 的原生问答和开发项目均已启用，不改变程序核准及任务授权。新平台只需补充主机身份、进程组、IPC 与程序包信息，业务规则继续使用公共插件与 ACP。
 - [原生进程](platforms/native/)共用启动、输出上限、进程树回收和临时配置。管理、登录、验收与体验使用按调用创建的 HOME。工作目录由服务端准备。运行环境不默认继承个人授权变量。
 - macOS 的[进程回收](platforms/native/processes.py)按子进程对象记录成功发出组终止信号或组已消失的结果。取消、关闭和最终回收共用此记录，仍须排空管道并等待退出。首次发送失败时保留异常及重试机会。
 - [读取器](platforms/native/reader.py)接收经过 [ReaderBroker](../reader_broker.py) 核对的原件副本。受并发、时间和资源限制，退出后删除副本。可选格式工具缺失仅影响对应读取能力。

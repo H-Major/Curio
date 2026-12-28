@@ -3,12 +3,16 @@ name: Release packages
 on:
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: 只构建和校验，跳过正式签名、公证和 Release 写入
+        type: boolean
+        default: false
       draft:
-        description: Keep the verified release as a draft
+        description: 保留草稿（取消勾选将直接公开）
         type: boolean
         default: true
       prerelease:
-        description: Mark the release as a pre-release
+        description: 标为预发行版
         type: boolean
         default: false
   push:
@@ -49,6 +53,14 @@ jobs:
           args=()
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
           uv run --python 3.12 python -B packaging/release_tools.py check-meta "${args[@]}" --github-output "$GITHUB_OUTPUT"
+      - name: Check for a published release or conflicting tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: >-
+          uv run --python 3.12 python -B packaging/github_release.py
+          --check-only --version "$VERSION" --commit "$(git rev-parse HEAD)"
       - name: Run offline packaging tests
         run: uv run --python 3.12 python -B -m unittest discover -s packaging/tests -v
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -110,9 +122,9 @@ jobs:
       - name: Package and smoke test Windows
         id: package
         env:
-          WINDOWS_SIGN_CERT_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
-          WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
-          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+          WINDOWS_SIGN_CERT_BASE64: ${{ !inputs.dry_run && secrets.WINDOWS_SIGN_CERT_BASE64 || '' }}
+          WINDOWS_SIGN_CERT_PASSWORD: ${{ !inputs.dry_run && secrets.WINDOWS_SIGN_CERT_PASSWORD || '' }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ !inputs.dry_run && secrets.WINDOWS_SIGN_TIMESTAMP_URL || '' }}
         run: >-
           uv run --python 3.12 packaging/build.py
           --target windows-x64 --formats inno,portable-zip
@@ -193,6 +205,7 @@ jobs:
           cache: false
       - name: Check native packaging tools
         run: |
+          test "$(uname -m)" = arm64
           for tool in codesign hdiutil SetFile tiffutil; do command -v "$tool"; done
       - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
@@ -201,12 +214,12 @@ jobs:
       - name: Package and smoke test macOS
         id: package
         env:
-          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
-          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_CERT_BASE64: ${{ !inputs.dry_run && secrets.APPLE_CERT_BASE64 || '' }}
+          APPLE_CERT_PASSWORD: ${{ !inputs.dry_run && secrets.APPLE_CERT_PASSWORD || '' }}
+          APPLE_SIGN_IDENTITY: ${{ !inputs.dry_run && secrets.APPLE_SIGN_IDENTITY || '' }}
+          APPLE_NOTARY_KEY_BASE64: ${{ !inputs.dry_run && secrets.APPLE_NOTARY_KEY_BASE64 || '' }}
+          APPLE_NOTARY_KEY_ID: ${{ !inputs.dry_run && secrets.APPLE_NOTARY_KEY_ID || '' }}
+          APPLE_NOTARY_ISSUER_ID: ${{ !inputs.dry_run && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
         run: >-
           uv run --python 3.12 packaging/build.py
           --target macos-arm64 --formats dmg
@@ -220,15 +233,10 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  publish-release:
+  verify-release:
     needs: [build-frontend, build-windows, build-linux, build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
-    concurrency:
-      group: publish-curio-${{ needs.build-frontend.outputs.tag }}
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -249,6 +257,16 @@ jobs:
           MACOS_NOTARIZED: ${{ needs.build-macos.outputs.macos_notarized }}
           MACOS_RELEASED: ${{ needs.build-frontend.outputs.macos_released }}
         run: |
+          for flag in "$WINDOWS_SIGNED" "$MACOS_SIGNED" "$MACOS_NOTARIZED" "$MACOS_RELEASED"; do
+            if [[ "$flag" != true && "$flag" != false ]]; then
+              echo "::error::Missing or invalid build status"
+              exit 1
+            fi
+          done
+          if [[ "$MACOS_SIGNED" != "$MACOS_NOTARIZED" ]]; then
+            echo "::error::Developer ID signing and notarization must complete together"
+            exit 1
+          fi
           args=()
           [[ "$WINDOWS_SIGNED" != true ]] || args+=(--windows-signed)
           [[ "$MACOS_NOTARIZED" != true ]] || args+=(--macos-notarized)
@@ -264,6 +282,50 @@ jobs:
             cat dist/release/SHA256SUMS.txt
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save verified packages, checksums and release notes
+        id: bundle
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Curio-${{ needs.build-frontend.outputs.tag }}
+          path: dist/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Link verified bundle
+        env:
+          BUNDLE_URL: ${{ steps.bundle.outputs.artifact-url }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          {
+            printf '\n[下载三端安装包、校验清单和发布说明](%s) · 提交 `%s`\n' "$BUNDLE_URL" "$(git rev-parse HEAD)"
+            if [[ "$DRY_RUN" == true ]]; then
+              echo '预演完成，未申请正式签名或公证，未写入 GitHub Release。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release:
+    if: ${{ !inputs.dry_run }}
+    needs: [build-frontend, verify-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-curio-${{ needs.build-frontend.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: Curio-${{ needs.build-frontend.outputs.tag }}
+          path: dist/release
       - name: Upload verified attachments to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
