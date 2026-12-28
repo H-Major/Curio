@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
-import { ArrowUp, ArrowUpRight, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowUp, ArrowUpRight, Download, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
@@ -51,10 +51,30 @@ onBeforeUnmount(() => {
 });
 
 const preview = ref<InstanceType<typeof WorkspacePreview>>();
-const platforms = [
-  { name: 'Linux / WSL2', icon: linux },
-  { name: 'Windows', icon: windows },
-  { name: 'macOS', icon: apple },
+const downloads: {
+  name: string;
+  icon: string;
+  architecture: string;
+  packages: { label: string; recommended?: boolean }[];
+}[] = [
+  {
+    name: 'Windows',
+    icon: windows,
+    architecture: 'x64',
+    packages: [{ label: 'EXE 安装版', recommended: true }, { label: 'ZIP 便携版' }],
+  },
+  {
+    name: 'macOS',
+    icon: apple,
+    architecture: 'Apple 芯片 · macOS 14+',
+    packages: [{ label: 'DMG' }],
+  },
+  {
+    name: 'Linux',
+    icon: linux,
+    architecture: 'x86_64',
+    packages: [{ label: 'AppImage' }, { label: 'DEB' }, { label: 'tar.gz' }],
+  },
 ];
 const capabilities = [
   {
@@ -154,7 +174,7 @@ const questions = [
           <a href="#harnesses">Harness</a>
           <a href="#capabilities">核心能力</a>
           <a href="#access">多端访问</a>
-          <a href="#deploy">多平台部署</a>
+          <a href="#download">下载</a>
           <a href="#faq">常见问题</a>
         </nav>
         <div class="ml-auto flex items-center gap-2 max-[360px]:gap-1 sm:gap-5">
@@ -263,29 +283,42 @@ const questions = [
         </p>
       </section>
 
-      <section id="deploy" class="reading" aria-labelledby="deploy-title">
-        <h2 id="deploy-title" class="section-title">多平台部署</h2>
-        <p class="subtitle">
-          在自己的电脑上部署 Curio，本机可用桌面窗口或浏览器打开，其他设备通过浏览器访问。
-        </p>
-        <ul class="mt-9 flex justify-evenly border-y border-white/12 py-7">
+      <section id="download" class="reading" aria-labelledby="download-title">
+        <h2 id="download-title" class="section-title">下载 Curio</h2>
+        <p class="subtitle">安装包暂未开放下载。</p>
+        <ul class="mt-9 divide-y divide-white/12 border-y border-white/12">
           <li
-            v-for="platform in platforms"
+            v-for="platform in downloads"
             :key="platform.name"
-            class="flex flex-col items-center gap-3 text-sm sm:flex-row sm:text-lg"
+            class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between"
           >
-            <img :src="platform.icon" alt="" width="28" height="28" class="invert" />
-            {{ platform.name }}
+            <div class="flex items-center gap-4">
+              <img :src="platform.icon" alt="" width="32" height="32" class="invert" />
+              <div>
+                <h3 class="text-lg font-medium">{{ platform.name }}</h3>
+                <p class="text-sm text-zinc-400">{{ platform.architecture }}</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="pkg in platform.packages"
+                :key="pkg.label"
+                type="button"
+                disabled
+                class="download-option"
+              >
+                <Download :size="16" aria-hidden="true" />
+                {{ pkg.label }}
+                <span
+                  v-if="pkg.recommended"
+                  class="rounded-full bg-blue-400/15 px-2 text-xs leading-5 text-[var(--brand-link)]"
+                >
+                  推荐
+                </span>
+              </button>
+            </div>
           </li>
         </ul>
-        <p class="mt-4 text-sm text-zinc-400">
-          目前支持 Linux / WSL2 和 Windows（x86_64），Windows 默认打开桌面窗口；macOS 适配中，未经验证。
-        </p>
-        <DeploymentLink
-          class="mt-6 inline-flex items-center gap-2 text-[var(--brand-link)] hover:underline"
-        >
-          前往 GitHub 查看部署指南
-        </DeploymentLink>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
@@ -495,8 +528,19 @@ h1 {
   margin: 3.5rem auto 0;
   line-height: 1.8;
 }
-#deploy {
-  text-align: center;
+.download-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.5rem clamp(0.5rem, 2.5vw, 0.875rem);
+  border: 1px solid var(--brand-panel-border);
+  border-radius: 999px;
+  background: var(--brand-panel);
+  color: var(--brand-device-label);
+  font-size: 0.875rem;
+  cursor: not-allowed;
 }
 summary::-webkit-details-marker {
   display: none;
