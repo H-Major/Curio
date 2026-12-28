@@ -334,6 +334,8 @@ def register(router, runtime):
                 paging.legacy(entry["models"])
         if who.role == "admin":
             if first_use:
+                if sys.platform == "darwin":
+                    data["progressive_discovery"] = True
                 pending = programs_pending | {
                     h for owner, h, _ in refresh.pending if owner == who.user_id
                 }

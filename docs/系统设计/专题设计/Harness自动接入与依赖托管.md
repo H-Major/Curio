@@ -13,7 +13,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | [安装规划](../../../app/backend/src/harness_versions/plans.py)可只补 ACP。[依赖准备](../../../app/backend/src/account_programs/dependency.py)目前以单款程序为目录，[运行时选择](../../../app/backend/src/account_programs/selection.py)还会用相邻 Node 或 PATH | 在候选状态组装完整组合，验证后一次切换。多款插件共享受审 Node |
 | [维护](../../../app/backend/src/account_programs/maintenance.py)、[验收](../../../app/backend/src/account_programs/acceptance.py)及[实例发布](../../../app/backend/src/account_programs/publication.py)依赖登录会话 | 增加只有服务内部可创建的自动任务，复用隔离运行器、验收证据、实例签发和撤权检查。保留手动操作的会话校验 |
 | [原生复用](../../../app/backend/src/personal_connections/native.py)按管理员和主机保存授权状态。[启动刷新](../../../app/backend/src/personal_connections/refresh.py)跳过未启用程序 | 按程序和来源记录自动接入范围及主动关闭决定。激活后补排受影响的目录，管理员离线也能完成 |
-| [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 逐项汇报程序和连接检测，整轮结束后展示连接、不可用原因及可用组合 |
+| [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 逐项汇报程序和连接检测。macOS 管理员可提前选择就绪项，其他场景在整轮结束后展示可用组合 |
 
 ## 启动顺序与触发点
 

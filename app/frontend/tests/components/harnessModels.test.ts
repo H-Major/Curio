@@ -173,6 +173,45 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   expect(confirm).toHaveBeenCalledWith('opencode', 'two', null);
 });
 
+it('首次检测允许先用就绪的连接，后台复查结束后保留选择', async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const settings = useSettingsStore();
+  const agy = mockHarness('antigravity');
+  const codex = mockHarness('codex');
+  const open = mockHarness('opencode');
+  const model = { ...first, files: null, supports_title: true, supports_summary: true };
+  codex.models = [model];
+  open.models = [{ ...model, source: 'provider', id: 'other' }];
+  agy.models = [model];
+  const harnesses = [codex, open, agy];
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  const refresh = vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({
+    progressive_discovery: true,
+    harnesses: [
+      codex,
+      open,
+      { ...agy, available: false, discovery_pending: true, discovery_attempt: 2, discovery_limit: 5 },
+    ],
+  });
+  const page = mount(FirstUsePage);
+  await flushPromises();
+  expect(page.text()).toContain('正在复查连接（2/5）');
+  expect(page.find('[aria-label="选择 Antigravity"]').exists()).toBe(false);
+  await page.get('[aria-label="选择 OpenCode"]').trigger('click');
+  const start = page.findAll('button').find((b) => b.text().includes('开始聊天'))!;
+  expect(start.element.disabled).toBe(false);
+  refresh.mockResolvedValue({ harnesses, progressive_discovery: true });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(page.find('[aria-label="选择 Antigravity"]').exists()).toBe(true);
+  expect(page.get('[aria-label="选择 OpenCode"]').attributes('aria-pressed')).toBe('true');
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
 it('首次检测区分扫描为空、无法确认、认证失败和配置读取失败', async () => {
   const settings = useSettingsStore();
   const harnesses = [

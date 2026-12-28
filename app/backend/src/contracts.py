@@ -1157,6 +1157,7 @@ class AccountHarnessV2(HarnessFields):
 
 
 class CapabilitiesV2(Contract):
+    progressive_discovery: bool = Field(default=False, exclude_if=lambda value: not value)
     activation_pending: bool = Field(default=False, exclude_if=lambda value: not value)
     native_enabled: bool = Field(default=False, exclude_if=lambda value: not value)
     harnesses: list[AccountHarnessV2]

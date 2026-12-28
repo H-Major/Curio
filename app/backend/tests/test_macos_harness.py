@@ -12,12 +12,15 @@ from account_programs import codex_bundle, inventory, local_copy
 from account_programs.models import Program
 from codex_programs import discovery
 from db import Fault
-from isolation import proxy
+from identity import policy
+from isolation import antigravity, proxy, proxy_dns
+from isolation.antigravity import google
 from isolation.platforms.native import processes
 from isolation.proxy import _system_proxy
-from personal_connections import native
+from personal_connections import native, native_sources
 from personal_connections.policy import CatalogOwner
 from personal_connections.refresh import RefreshQueue
+from personal_credentials import Profile
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="native macOS")
 
@@ -100,6 +103,38 @@ async def test_another_harness_can_finish_while_one_is_retrying():
         await worker
     assert service.native.refresh.await_count == 2
     assert not refresh.pending and not refresh.wake
+
+
+async def test_mapped_login_dns_precedes_agy_status_without_credentials(monkeypatch):
+    profile = Profile(alias="test", provider="google", kind="google", purpose="oauth")
+    item = native_sources.Candidate(profile, None, "host-agy", host_login=True)
+    ctx = Mock(profile=item.connection("owner", "antigravity"), discovery=None)
+    ctx.discovery = Mock(identify=None)
+    events = []
+
+    async def mapped(host, port, relay, check, *, retry_probe):
+        check()
+        assert host == "oauth2.googleapis.com" and port == 443 and retry_probe
+        events.append("dns")
+
+    async def status(ctx, secret):
+        assert secret is None
+        events.append("status")
+        return "verified", None, None
+
+    monkeypatch.setattr(antigravity, "supports", lambda *_: True)
+    monkeypatch.setattr(google, "status", status)
+    monkeypatch.setattr(antigravity, "catalog", AsyncMock(return_value=[]))
+    monkeypatch.setattr(proxy, "select", lambda *_: proxy.Proxy("localhost", 8080, False, None))
+    monkeypatch.setattr(policy, "resolve_public", AsyncMock(side_effect=policy.ProxyMapping))
+    monkeypatch.setattr(proxy_dns, "mapped_pin", mapped)
+    ctx.denied_hosts.return_value = frozenset()
+    await antigravity.inspect(ctx, None)
+    assert events == ["dns", "status"]
+    ctx.denied_hosts.return_value = {proxy_dns.RESOLVER}
+    with pytest.raises(Fault):
+        await antigravity.inspect(ctx, None)
+    assert events == ["dns", "status"]
 
 
 def test_group_shutdown_signals_once_after_success(monkeypatch):

@@ -26,14 +26,16 @@ function rank(id: string) {
 const ordered = computed(() =>
   [...settings.registered.values()].sort((a, b) => rank(a.harness_id) - rank(b.harness_id)),
 );
-const available = computed(() => new Set(settings.askableFor(false)));
+const pending = ref<string[]>([]);
+const available = computed(
+  () => new Set(settings.askableFor(false).filter((id) => !pending.value.includes(id))),
+);
 const choices = computed(() => ordered.value.filter((h) => available.value.has(h.harness_id)));
 const resultRows = computed(() =>
   ordered.value.filter(
     (h) => available.value.has(h.harness_id) || (admin.value && h.harness_id !== 'fake'),
   ),
 );
-const pending = ref<string[]>([]);
 const scanRows = computed(() =>
   ordered.value.filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1),
 );
@@ -97,6 +99,7 @@ function scanStatus(id: string) {
 }
 
 function connectionNames(h: AccountHarnessV2) {
+  if (pending.value.includes(h.harness_id)) return scanProgress(h.harness_id);
   const message = detectionMessages[report.value.get(h.harness_id)?.reason ?? ''];
   if (!h.available && message) return message;
   if (!h.available && unconfirmed(h)) return '暂时无法确认连接';
@@ -134,14 +137,13 @@ function chooseModel(id: string) {
   error.value = '';
 }
 
-// Only the initial setup screen waits for the complete batch. A status read
-// observes existing work without resubmitting probes or sending a question.
+// A status read observes existing work without resubmitting probes.
 watch(
   [() => auth.masked, retry],
   ([masked, attempt], previous, cleanup) => {
     // Restoring this session must not restart a completed first-use scan.
-    if (masked || (!loading.value && attempt === previous[1])) return;
-    loading.value = true;
+    if (masked || (!loading.value && !pending.value.length && attempt === previous[1])) return;
+    if (!pending.value.length || !choices.value.length) loading.value = true;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -160,7 +162,7 @@ watch(
               (!admin.value && (h.catalog_state === 'loading' || h.catalog_state === 'refreshing')),
           )
           .map((h) => h.harness_id);
-        if (pending.value.length) {
+        if (pending.value.length && (!snapshot.progressive_discovery || !choices.value.length)) {
           loading.value = true;
           timer = setTimeout(collect, 1500);
           return;
@@ -172,8 +174,14 @@ watch(
           chooseHarness(first);
         }
         loading.value = false;
+        if (pending.value.length) timer = setTimeout(collect, 1500);
       } catch {
-        if (live) error.value = '暂时无法读取检测结果。';
+        if (!live) return;
+        if (!loading.value && pending.value.length) {
+          timer = setTimeout(collect, 3000);
+          return;
+        }
+        error.value = '暂时无法读取检测结果。';
       }
     }
     error.value = '';

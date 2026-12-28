@@ -1128,6 +1128,7 @@ export interface AccountHarnessV2 extends AccountHarness {
 }
 
 export interface AccountCapabilities {
+  progressive_discovery?: boolean;
   activation_pending?: boolean;
   native_enabled?: boolean;
   harnesses: AccountHarnessV2[];

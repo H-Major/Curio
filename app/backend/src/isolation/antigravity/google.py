@@ -211,11 +211,14 @@ class Routes:
             headers["user-agent"] = agent
         return headers
 
+    def token_service(self):
+        return Service(TOKEN, self.token)
+
     def network(self):
         return Network(
             self.ctx,
             {
-                TOKEN: Service(TOKEN, self.token),
+                TOKEN: self.token_service(),
                 INFO: Service(INFO, self.userinfo),
                 CATALOG: Service(CATALOG, self.directory),
             },

@@ -311,6 +311,31 @@ async def _probe_transport(call, check, name, port, relay, *, dns=False):
         raise proxy.CatalogInterrupted from None
 
 
+async def prepare_mapped_dns(ctx, service: Service):
+    """Resolve a fixed service before starting a CLI with a short HTTP deadline."""
+    ctx.authorize()
+    address = destination(ctx, service)
+    host = address.hostname
+    assert host
+    port = address.port or 443
+    relay = proxy.select(host, port)
+    # Only anonymous proxy routes can reuse the verified address cache.
+    if not relay or relay.authorization:
+        return
+
+    def check():
+        ctx.authorize()
+        destination(ctx, service)
+        allow(proxy_dns.RESOLVER not in ctx.denied_hosts())
+
+    ctx.timing.contact()
+    try:
+        await policy.resolve_public(host, port)
+    except policy.ProxyMapping:
+        await proxy_dns.mapped_pin(host, port, relay, check, retry_probe=True)
+    ctx.authorize()
+
+
 @asynccontextmanager
 async def exchange(ctx, service: Service, method: str, msg: Forward):
     """One connection to a validated IP. TLS unless explicitly native HTTP. No redirects."""

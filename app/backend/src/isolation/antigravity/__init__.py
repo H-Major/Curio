@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from contextlib import asynccontextmanager
 from typing import cast
 
@@ -21,6 +22,7 @@ from personal_credentials import Model
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import decode, encode
 
+from .. import egress
 from ..decisions import check_turn
 from ..probe import initialize_acp
 from ..process import Process, image, target
@@ -178,6 +180,15 @@ async def worker(ctx, secret, turn=None):
 async def inspect(ctx, secret):
     require(supports(ctx.program, ctx.profile), "HARNESS_UNAVAILABLE", 503)
     if ctx.profile.purpose == "oauth":
+        if (
+            sys.platform == "darwin"
+            and isinstance(ctx.profile, NativeConnection)
+            and ctx.profile.host_login
+            and ctx.timing
+        ):
+            # agy can stop waiting for Google after about 15 s. Resolve before
+            # starting its timer, still inside Curio's online inspection budget.
+            await egress.prepare_mapped_dns(ctx, google.Routes(ctx).token_service())
         identity, label, updated = await google.status(ctx, secret)
         identify = discovery(ctx).identify
         if identify:
