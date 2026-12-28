@@ -95,6 +95,7 @@ it('体验区只能看到脱敏预览，不能读取真实站点设置', async (
   auth.view.permissions = ['workspace', 'demo.preview'];
   await show('demo');
   expect(page().get('h2').text()).toBe('体验模式');
+  expect(page().text()).not.toContain('Harness 版本验收');
   expect(page().text()).not.toMatch(/邀请码|用户管理|普通用户|沙箱/);
   await vi.waitFor(() =>
     expect(
@@ -107,7 +108,17 @@ it('体验区只能看到脱敏预览，不能读取真实站点设置', async (
   expect(page().findAll('button').some((b) => b.text() === '安全')).toBe(false);
   expect(send).not.toHaveBeenCalled();
 });
+it.each(['production', 'mock'])('%s 模式下管理员可管理程序，隐藏版本验收', async (mode) => {
+  vi.stubGlobal('__RUN_MODE__', mode);
+  await fixture();
+  useSettingsStore().accountCapabilities = { harnesses: [mockHarness('opencode')] };
+  await show();
+  const nav = page().get('nav');
+  expect(nav.text()).toContain('OpenCode');
+  expect(nav.text()).not.toContain('Harness 版本验收');
+});
 it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响入口', async () => {
+  vi.stubGlobal('__RUN_MODE__', 'development');
   const { send } = await fixture('public');
   useSettingsStore().accountCapabilities = {
     harnesses: [mockHarness('antigravity'), mockHarness('opencode')],
@@ -187,6 +198,7 @@ it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响�
   );
 });
 it('恢复批量任务时可以切换程序，迟到的队列只更新进度', async () => {
+  vi.stubGlobal('__RUN_MODE__', 'development');
   const { send, jar } = await fixture('public');
   useSettingsStore().accountCapabilities = {
     harnesses: [mockHarness('opencode'), mockHarness('codex')],

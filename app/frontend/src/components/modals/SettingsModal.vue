@@ -109,6 +109,7 @@ const allItems = [
 type NavId = (typeof allItems)[number]['id'];
 function visible(id: NavId) {
   if (id === 'demo' && localHttpOnly()) return false;
+  if (id === 'acceptance' && __RUN_MODE__ !== 'development') return false;
   if (demo.value && previewTabs.includes(id)) return true;
   const can = viewer.value?.permissions;
   switch (id) {
