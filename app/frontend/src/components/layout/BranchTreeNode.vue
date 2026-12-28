@@ -207,7 +207,7 @@ function selectNode() {
         <!-- 迷你状态点 (6~8px) -->
         <span
           v-if="statusIndicator"
-          class="inline-block h-[7px] w-[7px] shrink-0 rounded-full"
+          class="mr-2 inline-block h-[7px] w-[7px] shrink-0 rounded-full"
           :class="{
             'bg-[var(--accent-primary)] curio-status-pulse': statusIndicator === 'running',
             'bg-[var(--status-warning)]': statusIndicator === 'approval',
