@@ -25,7 +25,15 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "zhcn"; MessagesFile: "ChineseSimplified.isl"
 
+[Messages]
+english.ButtonFinish=&Finish and open
+zhcn.ButtonFinish=完成并打开(&F)
+english.ClickFinish=Click Finish and open to exit Setup and launch Curio.
+zhcn.ClickFinish=点击“完成并打开”退出安装程序并启动 Curio。
+
 [CustomMessages]
+english.OpenFailed=Curio is installed. Please open it from the Start menu.
+zhcn.OpenFailed=Curio 已安装，但未能启动。请从开始菜单打开 Curio。
 english.StopFailed=Curio is still running. Close any running Curio service and try again.
 zhcn.StopFailed=Curio 仍在运行。请停止正在运行的 Curio 本机服务后重试。
 english.WebViewFailed=Microsoft Edge WebView2 could not be installed. You can still use Curio in your browser.
@@ -120,6 +128,17 @@ begin
   Result := '';
   if not StopInstalledCurio then
     Result := CustomMessage('StopFailed');
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  if (CurPageID = wpFinished) and not WizardSilent and not WizardForm.YesRadio.Visible then
+    if not Exec(ExpandConstant('{app}\Curio.exe'), '', ExpandConstant('{app}'),
+        SW_SHOWNORMAL, ewNoWait, Code) then
+      MsgBox(CustomMessage('OpenFailed'), mbError, MB_OK);
 end;
 
 function InitializeUninstall: Boolean;
