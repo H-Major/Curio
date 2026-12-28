@@ -196,6 +196,37 @@ begin
   end;
 end;
 
+type
+  TMonitorWorkArea = record
+    Size, Left, Top, Right, Bottom: Integer;
+    WorkLeft, WorkTop, WorkRight, WorkBottom, Flags: Integer;
+  end;
+
+function MonitorFromWindow(Wnd, Flags: LongWord): LongWord;
+  external 'MonitorFromWindow@user32.dll stdcall';
+function GetMonitorInfo(Monitor: LongWord; var Info: TMonitorWorkArea): Boolean;
+  external 'GetMonitorInfoW@user32.dll stdcall';
+
+procedure EnlargeWizard;
+var
+  Info: TMonitorWorkArea;
+  Scale, MaxX, MaxY: Integer;
+begin
+  { WizardSizePercent already uses the maximum height. Scale both axes
+    by sqrt(1.25), limiting the increase to the available monitor area. }
+  Info.Size := SizeOf(Info);
+  with WizardForm do begin
+    if not GetMonitorInfo(MonitorFromWindow(Handle, 2), Info) then Exit;
+    Scale := 1118;
+    MaxX := (Info.WorkRight - Info.WorkLeft) * 1000 div Width;
+    MaxY := (Info.WorkBottom - Info.WorkTop) * 1000 div Height;
+    if Scale > MaxX then Scale := MaxX;
+    if Scale > MaxY then Scale := MaxY;
+    if Scale > 1000 then
+      SetBounds(Left, Top, (Width * Scale + 500) div 1000, (Height * Scale + 500) div 1000);
+  end;
+end;
+
 procedure InitializeWizard;
 var
   RightEdge, Row, H: Integer;
@@ -204,6 +235,7 @@ begin
     InstallWebView := ExpandConstant('{param:INSTALLWEBVIEW2|0}') = '1';
     Exit;
   end;
+  EnlargeWizard;
   with WizardForm do begin
 #if Ver >= EncodeVer(6, 7, 1)
     ExtractTemporaryFile('curio.png');
