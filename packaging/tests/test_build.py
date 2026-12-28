@@ -253,7 +253,11 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(rgba.getpixel((0, 0))[3], 0)
                 self.assertEqual(rgba.getpixel((px // 2, px // 2))[3], 255)
 
-        self.assertTrue((dest / "Curio.icns").read_bytes().startswith(b"icns"))
+        with Image.open(dest / "Curio.icns") as icns:
+            self.assertEqual(icns.size, (1024, 1024))
+            self.assertEqual(icns.getbbox(), (100, 100, 924, 924))
+            self.assertEqual(icns.getpixel((100, 100))[3], 0)
+            self.assertEqual(icns.getpixel((512, 512))[3], 255)
 
         with Image.open(PACKAGING / "launcher/curio.png") as embedded:
             self.assertEqual((embedded.size, embedded.mode), ((32, 32), "RGBA"))
