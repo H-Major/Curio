@@ -1,6 +1,6 @@
 """Google CLI OAuth and same-account renewal, isolated from model generation.
 
-File grants are staged in an operation-specific home. The Windows host login
+File grants are staged in an operation-specific home. The native host login
 uses the selected CLI to verify its own identity without exporting a grant.
 Successful sign-in never replaces program qualification.
 """
@@ -15,11 +15,13 @@ from antigravity_cli.runtime import (
     GOOGLE_FILES,
     UNIFIED_SESSION,
     google_email,
+    host_login_env,
     host_login_home,
     policy,
 )
 from db import Fault, require
 from harness_plugins.antigravity.spec import SPEC
+from personal_credentials.models import NativeConnection
 from personal_credentials.safe import decode, encode
 
 from ..authorization_code import AuthorizationCode, unique
@@ -138,11 +140,20 @@ class Routes:
             if self.consent:
                 self.consent.consume(data)
         else:
-            allow(
-                data["grant_type"] == "refresh_token"
-                and set(data) == base | {"refresh_token", "scope"}
-                and data["scope"] in {CLOUD, AICODE, PROFILE}
-            )
+            # Native agy may renew the original grant without requesting a scope.
+            # Never synthesize a scope or accept arbitrary additional fields.
+            fields = base | {"refresh_token"}
+            allow(data["grant_type"] == "refresh_token")
+            if "scope" in data:
+                allow(set(data) == fields | {"scope"} and data["scope"] in {CLOUD, AICODE, PROFILE})
+            else:
+                profile = getattr(self.ctx, "profile", None)
+                allow(
+                    set(data) == fields
+                    and isinstance(profile, NativeConnection)
+                    and profile.kind == "google"
+                    and profile.purpose == "oauth"
+                )
         # agy can retry the same refresh after a failed TLS handshake. A
         # successful retry settles only this grant and scope. A late response
         # cannot settle a newer attempt, and explicit rejection stays fatal.
@@ -225,7 +236,7 @@ def outputs():
 
 def mount(plan, secret, profile=None):
     if home := host_login_home(profile, secret):
-        plan.env["USERPROFILE"] = home
+        plan.env.update(host_login_env(home))
         return
     require(secret is not None, FAILURE, 403)
     allow(type(secret) is dict and secret.keys() == set(GOOGLE_FILES))
@@ -235,8 +246,29 @@ def mount(plan, secret, profile=None):
         plan.files[unified_marker()] = b""
 
 
+class _Starting(Exception):
+    """A single CLI status read may race with keyring initialization."""
+
+
 async def status(ctx, secret):
+    try:
+        async with asyncio.timeout(30):
+            for delay in (0, 0.25, 0.75):
+                if delay:
+                    await asyncio.sleep(delay)
+                ctx.authorize()
+                try:
+                    return await _status_once(ctx, secret)
+                except _Starting:
+                    continue
+            raise Fault(FAILURE, 403)
+    except TimeoutError:
+        raise Fault("NETWORK_TIMEOUT", 503) from None
+
+
+async def _status_once(ctx, secret):
     plan = image(ctx.program)
+    plan.merge_stderr = True
     plan.command += ["login", "--status"]
     mount(plan, secret, ctx.profile)
     if secret is not None:
@@ -244,24 +276,21 @@ async def status(ctx, secret):
     routes = Routes(ctx)
     sandbox = Process(ctx.authorize, routes.network())
     try:
-        async with asyncio.timeout(30):
-            child = await sandbox.start(plan)
-            assert child.stdin and child.stdout
-            child.stdin.close()
-            output = await finish(child, routes)
-            email = google_email(output)
-            identity = account_id(email)
-            require(
-                not ctx.profile.identity or identity == ctx.profile.identity,
-                FAILURE,
-                403,
-            )
-            ctx.authorize()
-            if secret is None:
-                return identity, None, None
-            return identity, masked(email), await credentials(ctx, sandbox)
-    except TimeoutError:
-        raise Fault("NETWORK_TIMEOUT", 503) from None
+        child = await sandbox.start(plan)
+        assert child.stdin and child.stdout
+        child.stdin.close()
+        output = await finish(child, routes)
+        email = google_email(output)
+        identity = account_id(email)
+        require(
+            not ctx.profile.identity or identity == ctx.profile.identity,
+            FAILURE,
+            403,
+        )
+        ctx.authorize()
+        if secret is None:
+            return identity, None, None
+        return identity, masked(email), await credentials(ctx, sandbox)
     finally:
         await sandbox.close()
 
@@ -274,7 +303,16 @@ async def finish(child, routes):
         require(len(output) <= 8192, FAILURE, 503)
     status = await child.wait()
     routes.check_tokens()
-    require(status == 0, FAILURE, 403)
+    if status:
+        # Never expose CLI diagnostics, which can contain account details.
+        reason = output.lower()
+        if b"invalid_grant" in reason or b"revoked" in reason:
+            raise Fault(FAILURE, 403)
+        if any(word in reason for word in (b"timeout", b"timed out", b"deadline exceeded")):
+            raise Fault("NETWORK_TIMEOUT", 503)
+        if b"not signed in" in reason:
+            raise _Starting
+        raise Fault("ANTIGRAVITY_UNAVAILABLE", 503)
     return bytes(output)
 
 

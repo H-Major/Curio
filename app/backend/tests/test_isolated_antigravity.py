@@ -1015,6 +1015,44 @@ def test_subscription_requires_current_directory_prompt_and_explicit_routes(tmp_
     assert not routes.models and not routes.search_models
 
 
+def test_native_agy_refresh_allows_omitted_scope_only_for_original_grant(tmp_path):
+    from urllib.parse import urlencode
+
+    from isolation.antigravity import google
+    from personal_connections.native_sources import Candidate
+
+    ctx = operation(Program("antigravity", tmp_path / "agy", version="1.6.4"))
+    profile = Profile(alias="test", kind="google", provider="google", purpose="oauth")
+    native = Candidate(profile, None, "windows-agy", host_login=True).connection(
+        ctx.owner, ctx.harness_id
+    )
+    routes = google.Routes(replace(ctx, profile=native))
+    form = urlencode(dict(grant_type="refresh_token", client_id="test",
+                          client_secret=token(), refresh_token=token())).encode()
+    request = egress.Request("POST", "/token", "", {}, form)
+    assert routes.token(request).body == form
+    for suffix in (b"&scope=other", b"&scope=", b"&extra=value"):
+        with pytest.raises(Fault):
+            routes.token(replace(request, body=form + suffix))
+    with pytest.raises(Fault):
+        google.Routes(replace(ctx, profile=profile)).token(request)
+
+
+async def test_agy_startup_retries_the_read_only_probe_on_one_connection():
+    import acp
+
+    runtime = SimpleNamespace(cwd="project", confirm=lambda: None)
+    client = Client(runtime, "1.6.4")
+    lookup = AsyncMock(side_effect=[acp.RequestError(-32000, "Authentication required"), None])
+    client.conn = SimpleNamespace(list_sessions=lookup)
+    await client.wait_for_login()
+    assert lookup.await_count == 2
+    lookup.side_effect = acp.RequestError(-32000, "invalid_grant")
+    with pytest.raises(acp.RequestError):
+        await client.wait_for_login()
+    assert lookup.await_count == 3
+
+
 def test_google_transient_refresh_failure_does_not_revoke_the_grant(tmp_path):
     from urllib.parse import urlencode
 

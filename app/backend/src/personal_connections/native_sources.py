@@ -18,6 +18,7 @@ from personal_credentials import Model, Profile
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import directory, encode, read, regular
 from personal_credentials.vault import check_metadata
+from private_files import is_link
 
 from . import local_sources as local
 
@@ -222,12 +223,22 @@ def google_subscription():
     home = Path.home()
     files = auth_files(home)
     if not files:
-        # The empty marker is a discovery hint only. Never copy it or read
-        # Credential Manager. The selected, verified program proves identity.
+        # Older keyring sessions have no unified marker. Neither hint is
+        # proof: only the selected program may verify the current identity.
         marker = home / UNIFIED_SESSION
-        if sys.platform == "win32" and marker.exists():
-            directory(marker.parent, private=False)
-            require(regular(marker).st_size == 0, "LOGIN_REQUIRED", 403)
+        folder = home / CLI_DIR
+        if sys.platform in ("win32", "linux", "darwin") and (
+            marker.exists() or folder.is_dir()
+        ):
+            require(not is_link(marker.parent) and not is_link(folder), "LOGIN_REQUIRED", 403)
+            # Markerless Windows keyring probes run in a disposable profile.
+            # No host directory or credential file is mounted in that case.
+            if marker.exists() or sys.platform != "win32":
+                directory(marker.parent, private=False)
+                if marker.exists():
+                    require(regular(marker).st_size == 0, "LOGIN_REQUIRED", 403)
+                if folder.exists():
+                    directory(folder, private=False)
             yield Candidate(
                 Profile(
                     alias="Google 订阅（本机 agy）",
@@ -236,7 +247,7 @@ def google_subscription():
                     purpose="oauth",
                 ),
                 None,
-                "windows-agy",
+                "windows-agy" if sys.platform == "win32" else "host-agy",
                 host_login=True,
             )
         return

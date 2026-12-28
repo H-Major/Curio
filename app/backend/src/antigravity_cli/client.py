@@ -164,6 +164,25 @@ class Client:
             503,
         )
 
+        if self.program and getattr(self.runtime, "oauth", False):
+            sessions = getattr(info.agent_capabilities, "session_capabilities", None)
+            if getattr(sessions, "list", None) is not None:
+                await self.wait_for_login()
+
+    async def wait_for_login(self):
+        """Wait on the initialized ACP connection without replaying session/new or prompts."""
+        for delay in (0, 0.15, 0.25, 0.4):
+            if delay:
+                await asyncio.sleep(delay)
+            self.runtime.confirm()
+            try:
+                await self.conn.list_sessions(cwd=self.runtime.cwd)
+                return
+            except acp.RequestError as exc:
+                if exc.code != -32000 or "authentication required" not in str(exc).lower():
+                    raise
+        raise Fault(AUTH, 403)
+
     def confirm(self):
         self.runtime.confirm()
         if self.program:

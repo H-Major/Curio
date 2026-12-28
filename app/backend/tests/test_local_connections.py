@@ -525,7 +525,7 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert not await opencode_options(admin)
 
 
-async def test_windows_agy_host_identity_is_live_and_administrator_only(
+async def test_agy_host_identity_is_live_and_administrator_only(
     tmp_path, home, monkeypatch
 ):
     from types import SimpleNamespace
@@ -537,12 +537,20 @@ async def test_windows_agy_host_identity_is_live_and_administrator_only(
     from personal_connections import Operation, native_sources
 
     marker = home / runtime.UNIFIED_SESSION
-    marker.parent.mkdir(mode=0o700)
-    marker.touch(mode=0o600)
+    (home / runtime.CLI_DIR).mkdir(mode=0o700, parents=True)
     for platform in ("linux", "darwin", "win32"):
-        monkeypatch.setattr(native_sources, "sys", SimpleNamespace(platform=platform))
-        assert bool(list(native_sources.google_subscription())) == (platform == "win32")
-    monkeypatch.setattr(runtime, "sys", SimpleNamespace(platform="win32"))
+        system = SimpleNamespace(platform=platform)
+        monkeypatch.setattr(native_sources, "sys", system)
+        monkeypatch.setattr(runtime, "sys", system)
+        candidate, = native_sources.google_subscription()
+        assert candidate.host_login and candidate.secret is None
+        env = runtime.host_login_env(str(home))
+        if platform == "win32":
+            assert "USERPROFILE" not in env
+        else:
+            assert env["HOME"] == str(home)
+    marker.touch(mode=0o600)
+    assert runtime.host_login_env(str(home)) == {"USERPROFILE": str(home)}
     h = "antigravity"
     refresh = "/connection/antigravity/native/refresh"
     who = "first"
@@ -552,6 +560,8 @@ async def test_windows_agy_host_identity_is_live_and_administrator_only(
         ctx.authorize()
         assert runtime.host_login_home(ctx.profile, secret) == str(home)
         calls.append(who)
+        if who == "timeout":
+            raise Fault("NETWORK_TIMEOUT", 503)
         identity = runtime.account_id(f"{who}@example.invalid")
         if not who or ctx.profile.identity not in (None, identity):
             raise Fault("LOGIN_REQUIRED", 403)
@@ -590,6 +600,13 @@ async def test_windows_agy_host_identity_is_live_and_administrator_only(
         ctx = Operation(admin.id, h, driver.programs[h], item, item, False, lambda: None)
         _, secret = await service.execution(store, ctx, uid())
         assert secret is None and calls[-1] == "first" and len(calls) == 3
+        who = "timeout"
+        transient = await admin.request("POST", refresh)
+        assert transient["items"][0]["state"] == "network_error"
+        assert transient["items"][0]["id"] == item.connection_id
+        assert service.native.project(store.list(h)).connections == [item]
+        with pytest.raises(Fault, match="NETWORK_TIMEOUT"):
+            await service.execution(store, ctx, uid())
         who = "second"
         with pytest.raises(Fault, match="LOGIN_REQUIRED"):
             await service.execution(store, ctx, uid())
@@ -600,7 +617,7 @@ async def test_windows_agy_host_identity_is_live_and_administrator_only(
         logged_out = await admin.request("POST", refresh)
         assert logged_out["items"][0]["state"] == "login_required"
         assert not service.native.project(store.list(h)).connections
-        assert marker.read_bytes() == b"" and not (home / runtime.CLI_DIR).exists()
+        assert marker.read_bytes() == b"" and not list((home / runtime.CLI_DIR).iterdir())
 
 
 async def test_native_google_subscription_is_bound_to_current_host_account(
@@ -932,7 +949,7 @@ def test_google_unified_session_requires_complete_current_grant(home, monkeypatc
     marker = home / UNIFIED_SESSION
     marker.touch(mode=0o600)
     candidates, _ = scan(owner, "antigravity")
-    if sys.platform == "win32":
+    if sys.platform in ("win32", "linux", "darwin"):
         (candidate,) = candidates.values()
         item = candidate.connection(owner, "antigravity")
         assert item.host_login and candidate.secret is None

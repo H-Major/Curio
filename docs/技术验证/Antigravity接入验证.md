@@ -2,6 +2,12 @@
 
 2026-12-18 · AC-21d · [验收条件](../产品设计/Antigravity接入与设置PRD.md#7-验收场景) · [本次实施日志](../docs-for-agents/开发日志/2026-12-18-26-Antigravity接入实施.md) · [早期调研](Antigravity接入可行性分析.md)
 
+## 本机登录识别
+
+2026-12-28，管理员原生复用开启后，通过 Curio 首次使用能力接口核对已有 Google 登录。Windows 的 agy 1.6.4 没有统一标记，续订请求省略了 `scope`。修正发现条件和刷新校验后，续订返回 HTTP 200，身份确认并取得 8 个模型。WSL2 Linux 的 agy 1.6.3 使用文件登录，也确认身份并取得 8 个模型。未重新登录、未发送问题。Linux 系统钥匙串和 macOS 未实机验证，macOS 原生执行仍待放行。
+
+参考 [Orca 的 ACP 启动处理](https://github.com/stablyai/orca/blob/main/src/main/antigravity/acp/antigravity-host-acp-auth-retry.ts)。区分两类探测。一次性状态命令若仅报告尚未登录，最多再查两次，共用 30 秒期限。支持会话列表的 ACP 在原连接遇到 `-32000 Authentication required` 时，等待 150、250、400 毫秒重查只读列表。不会重放建会话或提问。撤权、身份变化与传输超时分别处理。
+
 ## Windows 独立 CLI
 
 **v0.4.0 本机系统登录**　管理员选择已核验的本机 agy 1.6.4 后，原生来源识别 Google 登录，无需再次授权。真实目录取得 8 个模型。管理员 registered 接口以 `gemini-4-neon` 低档完成 1 次真实流式短答。测试关闭个人扩展，仅在测试出口将 CLI 附加的个人目录前缀替换为合成目录。未验证完整个人配置或真实网页。见[适配及复验记录](../docs-for-agents/开发日志/2026-12-27-30-Windows本机agy登录.md)。

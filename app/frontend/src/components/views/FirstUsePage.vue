@@ -62,14 +62,20 @@ function programDetected(h: AccountHarnessV2) {
   return report.value.get(h.harness_id)?.program_detected ?? h.global_enabled;
 }
 
+function unconfirmed(h: AccountHarnessV2) {
+  return h.reason === 'CATALOG_UNAVAILABLE' || h.reason === 'CATALOG_LOADING';
+}
+
 function scanStatus(id: string) {
   const result = report.value.get(id);
   if (!result || pending.value.includes(id)) return null;
   if (result.available) return '已完成';
+  if (unconfirmed(result)) return '暂时无法确认';
   return admin.value && !programDetected(result) ? '未安装' : '无连接';
 }
 
 function connectionNames(h: AccountHarnessV2) {
+  if (!h.available && unconfirmed(h)) return '暂时无法确认连接';
   if (!h.available) return programDetected(h) ? '无有效连接' : '未安装';
   const labels = report.value.get(h.harness_id)?.connection_labels;
   if (labels?.length) return labels.join('、');

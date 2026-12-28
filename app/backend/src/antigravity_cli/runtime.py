@@ -36,13 +36,13 @@ UNIFIED_SESSION = CLI_DIR.parent / "antigravity-unified-session"
 
 
 def host_login_home(profile, secret):
-    """Only the Windows native source may ask agy for its own OS login."""
+    """Only the native source may ask agy for its own OS login."""
     from personal_credentials.models import NativeConnection
 
     if not isinstance(profile, NativeConnection) or not profile.host_login:
         return None
     require(
-        sys.platform == "win32"
+        sys.platform in ("win32", "darwin", "linux")
         and profile.kind == "google"
         and profile.provider == "google"
         and profile.purpose == "oauth"
@@ -52,6 +52,18 @@ def host_login_home(profile, secret):
         403,
     )
     return str(Path.home())
+
+
+def host_login_env(home: str) -> dict[str, str]:
+    if sys.platform == "win32":
+        return {"USERPROFILE": home} if (Path(home) / UNIFIED_SESSION).exists() else {}
+    env = {"HOME": home}
+    if sys.platform == "linux" and hasattr(os, "getuid"):
+        # A desktop Secret Service is scoped to the user's local session bus.
+        bus = os.getenv("DBUS_SESSION_BUS_ADDRESS")
+        if bus == f"unix:path=/run/user/{os.getuid()}/bus":
+            env["DBUS_SESSION_BUS_ADDRESS"] = bus
+    return env
 
 
 def environment():

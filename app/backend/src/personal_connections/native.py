@@ -20,6 +20,14 @@ from .policy import CatalogOwner, settings
 from .profiles import checked_result
 
 
+TRANSIENT_DISCOVERY = {
+    "NETWORK_TIMEOUT",
+    "PROXY_UNAVAILABLE",
+    "PROVIDER_UNAVAILABLE",
+    "ANTIGRAVITY_UNAVAILABLE",
+}
+
+
 class Mode(Contract):
     enabled: bool = False
     revision: int = 1
@@ -385,16 +393,11 @@ class Native:
                 state = "approval_required"
             elif available:
                 cid = item.connection_id
-                old = None
+                old = cached = snapshot = None
                 try:
-                    # Opaque grants have no stable connection ID until the CLI
-                    # identifies them. A host login has no grant to compare,
-                    # so always ask the CLI even inside the normal cache window.
-                    snapshot = (
-                        digest([item.origin, source.secret])
-                        if item.needs_reauth and not item.host_login
-                        else None
-                    )
+                    # Preserve the last display identity on transport failure only.
+                    # A host login still requires a live CLI check on every use.
+                    snapshot = digest([item.origin, source.secret]) if item.needs_reauth else None
                     cache_id = previous.get(snapshot, cid) if snapshot else cid
                     cached = self.catalogs.get(h, {}).get(cache_id)
                     if (
@@ -482,16 +485,37 @@ class Native:
                     guard()
                     code = exc.code if isinstance(exc, Fault) else "CATALOG_UNAVAILABLE"
                     if (
+                        code in TRANSIENT_DISCOVERY
+                        and item.needs_reauth
+                        and snapshot
+                        and cached
+                        and cached.identity
+                        and (not item.identity or item.identity == cached.identity)
+                        and cached.origin == item.origin
+                        and cached.source_revision == item.source_revision
+                        and self.service.programs.get(h) is program
+                    ):
+                        prior = index.prior(h, cached, program.fingerprint, None)
+                        if prior:
+                            index.clear(h, cid)
+                            item, cid, old = cached, cached.connection_id, prior
+                    if (
                         old
                         and code
                         not in (
                             "LOGIN_REQUIRED",
+                            "ANTIGRAVITY_AUTH",
+                            "ANTIGRAVITY_CHANGED",
+                            "LOCAL_CONNECTION_CHANGED",
                             "PERMISSION_DENIED",
                             "REVISION_CONFLICT",
                         )
                         and self.service.programs.get(h) is program
                     ):
-                        items[cid] = item.model_copy(update={"models": old.rows})
+                        item = item.model_copy(update={"models": old.rows})
+                        items[cid] = item
+                        if snapshot and item.identity and code in TRANSIENT_DISCOVERY:
+                            bindings[snapshot] = cid
                         index.state(h, cid, "stale", code)
                     else:
                         failures[cid] = code
@@ -499,12 +523,7 @@ class Native:
                         state = "login_required"
                     elif code in {"MODEL_UNAVAILABLE", "ANTIGRAVITY_NO_MODELS"}:
                         state = "no_models"
-                    elif code in {
-                        "NETWORK_TIMEOUT",
-                        "PROXY_UNAVAILABLE",
-                        "PROVIDER_UNAVAILABLE",
-                        "ANTIGRAVITY_UNAVAILABLE",
-                    }:
+                    elif code in TRANSIENT_DISCOVERY:
                         state = "network_error"
                     else:
                         state = "check_failed"

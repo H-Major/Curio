@@ -75,6 +75,8 @@ class Image:
     # Some embedded Node runtimes create their store by walking every
     # ancestor. Platforms may bind that walk to the private profile instead.
     node_store: str | None = None
+    # Only bounded status commands may opt in to classified diagnostics.
+    merge_stderr: bool = False
 
     def validate(self):
         require(

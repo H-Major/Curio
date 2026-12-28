@@ -14,6 +14,7 @@ def prepare(plan):
         CLI_DIR,
         GOOGLE_FILES,
         UNIFIED_SESSION,
+        host_login_env,
         host_login_home,
     )
     from db import require
@@ -31,7 +32,7 @@ def prepare(plan):
         )
         plan.env.pop("GEMINI_API_KEY", None)
         plan.env.pop("GOOGLE_GEMINI_BASE_URL", None)
-        plan.env["USERPROFILE"] = home
+        plan.env.update(host_login_env(home))
         plan.auth = "oauth-personal"
         return
     personal = getattr(plan, "chat", None)

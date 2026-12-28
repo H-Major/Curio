@@ -58,7 +58,7 @@ SPEC = HarnessSpec(
         installations=installations,
         probe=probe,
         environment=frozenset(
-            {"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "USERPROFILE"}
+            {"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "USERPROFILE", "HOME", "DBUS_SESSION_BUS_ADDRESS"}
         ),
     ),
     Release("antigravity", 2, "google_cli", acceptance=SOURCE),

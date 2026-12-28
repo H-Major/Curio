@@ -237,7 +237,7 @@ class Session:
         self.check()
 
         async def register():
-            child = await processes.spawn(command, env=env, cwd=work)
+            child = await processes.spawn(command, env=env, cwd=work, merge=plan.merge_stderr)
             self.child = child
             return child
 
