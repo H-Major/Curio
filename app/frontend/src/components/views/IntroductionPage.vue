@@ -279,7 +279,7 @@ const questions = [
           </li>
         </ul>
         <p class="mt-4 text-sm text-zinc-400">
-          Linux / WSL2 与 Windows（x86_64）已支持，Windows 原生无需 WSL 并默认打开桌面窗口；macOS（ARM64）适配中，可选 WKWebView 桌面窗口。
+          目前支持 Linux / WSL2 和 Windows（x86_64），Windows 默认打开桌面窗口；macOS 适配中，未经验证。
         </p>
         <DeploymentLink
           class="mt-6 inline-flex items-center gap-2 text-[var(--brand-link)] hover:underline"
