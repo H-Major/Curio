@@ -63,7 +63,7 @@ class Candidate:
                 "enabled": p.purpose != "oauth" or bool(identity),
                 "endpoint_id": origin[:32] if p.base_url else None,
                 "origin": origin,
-                "source_revision": digest(p.model_dump()),
+                "source_revision": digest(p.model_dump(exclude={"alias"})),
                 "default_model": self.default,
                 "host_login": self.host_login,
             }
@@ -89,16 +89,14 @@ def codex():
         for source in local.codex(native=True):
             p, key = source.selected()
             if p.purpose == "api_key":
-                if p.alias == "Codex":
+                if source.slot == local.CODEX_FILE_KEY:
                     file_key = key["OPENAI_API_KEY"]
                     if active != "openai":
                         continue
                 if base:
                     continue
-            # Keep the original OAuth slot stable across display name changes.
-            slot = "Codex · ChatGPT" if p.purpose == "oauth" else p.alias
             yield Candidate(
-                p, key, slot, cfg.get("model") if active == "openai" else None
+                p, key, source.slot, cfg.get("model") if active == "openai" else None
             )
     except Exception:  # noqa: BLE001 - independent providers can still be used
         yield None
@@ -302,10 +300,10 @@ def sources(h):
                 yield None
                 continue
             p, key = source.selected()
-            yield Candidate(p, key, p.alias)
+            yield Candidate(p, key, source.slot)
     elif h == "antigravity":
         for source in local.antigravity():
-            yield Candidate(source.profile, source.binding, "gemini")
+            yield Candidate(source.profile, source.binding, source.slot)
         yield from google_subscription()
 
 

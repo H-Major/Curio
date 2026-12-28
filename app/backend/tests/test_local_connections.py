@@ -844,7 +844,29 @@ def test_local_default_prefers_subscription_without_guessing_between_accounts():
     assert host_default(grouped, grouped=True) == "provider/next"
 
 
-def test_native_codex_both_sources_and_exact_subscription_pair(home):
+def test_native_slots_keep_disabled_sources_across_restarts(home):
+    from types import SimpleNamespace
+
+    from personal_connections.native import Mode, Native
+
+    service = SimpleNamespace(auth=SimpleNamespace(store=SimpleNamespace(root=home)))
+    owner = uid()
+    origin = "a" * 64
+    native = Native(service)
+    native.load()
+    native._save(owner, Mode(enabled=True), {}, {origin})
+    restored = Native(service)
+    assert restored.active(owner) and restored.disabled == {origin}
+    data = json.loads(native.path.read_text())
+    del data["slot_version"]
+    write_private(native.path, data)
+    assert not Native(service).active(owner)
+
+
+def test_native_codex_both_sources_and_exact_subscription_pair(home, monkeypatch):
+    from dataclasses import replace
+
+    from personal_connections import local_sources
     from personal_connections.native_sources import scan
     from personal_credentials import Connection
     from workspaces.provider import Binding, equivalent_subscriptions
@@ -869,6 +891,23 @@ def test_native_codex_both_sources_and_exact_subscription_pair(home):
     assert "tokens" not in key.secret and not oauth.secret["OPENAI_API_KEY"]
     assert not oauth.secret["tokens"]["refresh_token"]
     original = oauth.connection(owner, "codex")
+    # Rename both displayed sources without changing the underlying login.
+    with monkeypatch.context() as patch:
+        read_sources = local_sources.codex
+
+        def renamed(**kwargs):
+            for src in read_sources(**kwargs):
+                yield replace(src, profile=src.profile.model_copy(update={"alias": "新名称"}))
+
+        patch.setattr(local_sources, "codex", renamed)
+        updated, failed = scan(owner, "codex")
+        assert not failed and updated.keys() == sources.keys()
+        for origin, src in updated.items():
+            after = src.connection(owner, "codex")
+            before = sources[origin].connection(owner, "codex")
+            assert after.alias == "新名称"
+            assert after.connection_id == before.connection_id
+            assert after.source_revision == before.source_revision
     saved = Connection(
         **oauth.profile.model_dump(),
         connection_id=uid(),

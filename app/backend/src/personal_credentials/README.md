@@ -56,6 +56,8 @@ uv run --frozen --project .. python -m personal_credentials verify --instance "$
 
 Windows 的[管理员原生引用](../personal_connections/windows_codex.py)仅对默认 Codex 配置和登录文件检查标准沙箱组的继承只读权限。[实例文件校验](../identity/storage.py)仍拒绝一切额外授权。Codex 原生发现允许经过相同文件检查的空 `config.toml` 表示默认配置，登录文件和凭据库仍须非空。本机续订由原 CLI 完成，Curio 下次使用时重新核对同一账号的授权。管理员开启原生复用后，由 agy 自行核验系统登录，Curio 不复制系统凭据。
 
+[本机连接](../personal_connections/native_sources.py)以固定来源键区分授权位置，账号身份另行绑定。展示别名不参与 ID 和目录修订。变更来源键前检查[已停用来源与升级规则](../../../../docs/系统设计/专题设计/管理员本机原生复用.md)。
+
 ## 管理员使用本机连接
 
 本机管理员从设置中打开已启用的 Harness，点击「使用本机连接」。仅在点击时读取运行 Curio 的系统账号的[受支持来源](../personal_connections/local_sources.py)。应用不回写原文件。导入后以个人加密副本调用，本人登录任一设备均可直接使用。更换密钥或访问授权失效时重新选择。普通用户和公网会话没有此入口。

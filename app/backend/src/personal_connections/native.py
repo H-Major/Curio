@@ -19,7 +19,7 @@ from .native_sources import digest, helper_id, scan
 from .policy import CatalogOwner, settings
 from .profiles import checked_result
 
-
+SLOT_VERSION = 1
 TRANSIENT_DISCOVERY = {
     "NETWORK_TIMEOUT",
     "PROXY_UNAVAILABLE",
@@ -98,7 +98,13 @@ class Native:
                 ):
                     self.disabled = set(data.get("disabled", []))
                     self.owner, self.grants = data["owner"], data["grants"]
-                    self.mode = mode
+                    # Legacy disabled hashes cannot identify renamed sources. Require
+                    # explicit reactivation instead of silently enabling those accounts.
+                    if self.disabled and data.get("slot_version") != SLOT_VERSION:
+                        self.mode = Mode(revision=mode.revision + 1)
+                        self.grants = {}
+                    else:
+                        self.mode = mode
                 else:
                     self.mode = Mode(revision=mode.revision + 1)
             except (OSError, VaultError, ValueError, KeyError, TypeError):
@@ -109,6 +115,7 @@ class Native:
         write(
             self.path,
             {
+                "slot_version": SLOT_VERSION,
                 "mode": mode.model_dump(),
                 "host": host_id(),
                 "uid": os.getuid() if os.name == "posix" else None,
@@ -413,7 +420,7 @@ class Native:
                         )
                         and index.states.get((h, cache_id), "ready") == "ready"
                     ):
-                        item = cached
+                        item = cached.model_copy(update={"alias": item.alias})
                     else:
                         grant = a.grant(
                             f'"{manifest.revision}"', profile=item, execute=True
@@ -498,7 +505,8 @@ class Native:
                         prior = index.prior(h, cached, program.fingerprint, None)
                         if prior:
                             index.clear(h, cid)
-                            item, cid, old = cached, cached.connection_id, prior
+                            item = cached.model_copy(update={"alias": item.alias})
+                            cid, old = cached.connection_id, prior
                     if (
                         old
                         and code

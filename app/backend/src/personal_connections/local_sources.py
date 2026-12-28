@@ -11,6 +11,8 @@ from opencode.models import PROVIDERS, endpoint
 from personal_credentials import Model, Profile
 from personal_credentials.safe import decode, read
 
+CODEX_FILE_KEY = "auth_file_key"
+
 
 @dataclass(frozen=True, repr=False)
 class Source:
@@ -18,6 +20,7 @@ class Source:
     # Signed on preview, never exposed. For OpenCode this is an opaque
     # native selection so listing SQLite accounts never reads their secrets.
     binding: Any
+    slot: str  # Stable source key, independent of the translated profile alias.
     resolve: Callable | None = None
 
     def selected(self):
@@ -85,11 +88,12 @@ def codex(*, native=False):
                 identity=identity,
             ),
             auth,
+            "codex_subscription",
         )
     env = None if os.getenv("OPENAI_BASE_URL") else os.getenv("OPENAI_API_KEY")
-    for label, value in (
-        ("Codex", key),
-        ("OpenAI · 环境变量", env if key != env else None),
+    for slot, label, value in (
+        (CODEX_FILE_KEY, "Codex", key),
+        ("OPENAI_API_KEY", "OpenAI · 环境变量", env if key != env else None),
     ):
         if valid_key(value):
             yield Source(
@@ -97,6 +101,7 @@ def codex(*, native=False):
                     alias=label, kind="codex", provider="openai", purpose="api_key"
                 ),
                 {"OPENAI_API_KEY": value},
+                slot,
             )
 
 
@@ -111,6 +116,7 @@ def antigravity():
                 purpose="api_key",
             ),
             key,
+            "gemini",
         )
 
 
@@ -149,6 +155,7 @@ def dsh(*, native=False):
                 models=[Model.model_validate(m.model_dump()) for m in route.models],
             ),
             secret,
+            item.source,
         )
 
     key = os.getenv("DEEPSEEK_API_KEY")
@@ -165,6 +172,7 @@ def dsh(*, native=False):
                 purpose="api_key",
             ),
             key,
+            "DEEPSEEK_API_KEY",
         )
 
 
@@ -212,5 +220,6 @@ def opencode():
                 imported_efforts=source.efforts,
             ),
             info.id,
+            source.slot,
             _opencode_secret,
         )
