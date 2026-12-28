@@ -82,6 +82,42 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = scroll;
 });
 
+it('SET-03 设置模块尚未加载时先显示可返回的设置页', async () => {
+  let finishLoad!: (module: { default: typeof SettingsModal }) => void;
+  const loading = new Promise<{ default: typeof SettingsModal }>((resolve) => {
+    finishLoad = resolve;
+  });
+  vi.doMock('@/components/modals/SettingsModal.vue', () => loading);
+  try {
+    const { app, router } = await mountWorkspace();
+    const trigger = app.get<HTMLButtonElement>(entry);
+    trigger.element.focus();
+    await trigger.trigger('click');
+    await flushPromises();
+    expect(body().get(`${page} [role="status"]`).text()).toBe('正在加载设置…');
+    expect(app.get('.workspace-shell').attributes()).toHaveProperty('inert');
+
+    await button('返回对话').trigger('click');
+    await flushPromises();
+    expect(body().find(page).exists()).toBe(false);
+    expect(document.activeElement).toBe(trigger.element);
+
+    finishLoad({ default: SettingsModal });
+    await flushPromises();
+    expect(body().find(page).exists()).toBe(false);
+
+    await trigger.trigger('click');
+    await flushPromises();
+    expect(body().get(`${page} h2`).text()).toBe('外观与阅读');
+    expect(body().find(`${page} [role="status"]`).exists()).toBe(false);
+    router.back();
+    await flushPromises();
+    expect(body().find(page).exists()).toBe(false);
+  } finally {
+    vi.doUnmock('@/components/modals/SettingsModal.vue');
+  }
+});
+
 it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并保留原对话', async () => {
   useDevicePreferences().write(sidebarWidthKey,'310');
   const { app, router, article } = await openFromApp();

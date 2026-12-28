@@ -70,6 +70,7 @@ import type { BackupRecord } from '@/types/api';
 
 const props = defineProps<{
   open: boolean;
+  alreadyVisible?: boolean;
   startArchived?: boolean;
   connectionTarget?: SettingsTarget;
 }>();
@@ -403,6 +404,7 @@ async function handleConfirmRestore() {
     :page="activeTab"
     :title="pageTitle"
     :menu="mobileMenu"
+    :already-visible="alreadyVisible"
     @menu="returnToMenu"
     @back="emit('update:open', false)"
     @reveal="revealNav()"

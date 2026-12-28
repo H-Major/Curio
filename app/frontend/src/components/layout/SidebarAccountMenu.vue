@@ -8,7 +8,7 @@ const emit = defineEmits<{ 'open-settings': [] }>();
 <template>
   <button
     type="button"
-    class="sidebar-settings flex flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-md)] font-medium text-[var(--sidebar-node-text)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+    class="sidebar-settings flex flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-md)] font-medium text-[var(--sidebar-node-text)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] active:bg-[var(--accent-primary-soft)]"
     :class="mobile ? 'h-11 pr-1.5 pl-3.5 text-base' : 'h-9 px-1.5 text-sm'"
     @click="emit('open-settings')"
   >

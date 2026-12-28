@@ -21,6 +21,7 @@ import Sidebar from '@/components/layout/Sidebar.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
+import SettingsLayout from '@/components/settings/SettingsLayout.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { pushToast } from '@/lib/toast';
@@ -235,9 +236,11 @@ const exporting = ref<Project | null>(null);
 const impact = ref<Impact | null>(null);
 let settingsTrigger: HTMLElement | null = null;
 let settingsSession = 0;
+const settingsOpenedWhileLoading = ref(false);
 watch(settingsOpen, (open) => {
   settingsSession++;
   if (open) {
+    settingsOpenedWhileLoading.value = !SettingsModal.value;
     if (branches.activeSession?.action) branches.hideSession();
     settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     mobileDrawerOpen.value = false;
@@ -771,9 +774,18 @@ function selectNode(id: string) {
     <SettingsModal
       v-if="SettingsModal && !showFirstUse"
       :open="settingsOpen"
+      :already-visible="settingsOpenedWhileLoading"
       :start-archived="settingsTarget === 'archive'"
       :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"
       @update:open="settingsPage.close()"
+    />
+    <SettingsLayout
+      v-else-if="settingsOpen && !showFirstUse"
+      page="loading"
+      title="设置"
+      :menu="isMobile ? 'initial' : undefined"
+      loading
+      @back="settingsPage.close()"
     />
     <RightSidebar
       v-if="admin && editingProject"

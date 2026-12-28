@@ -5,7 +5,13 @@ import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 
-const props = defineProps<{ page: string; title?: string; menu?: 'initial' | 'back' }>();
+const props = defineProps<{
+  page: string;
+  title?: string;
+  menu?: 'initial' | 'back';
+  loading?: boolean;
+  alreadyVisible?: boolean;
+}>();
 const emit = defineEmits<{ back: []; menu: []; reveal: [] }>();
 const { sidebarWidth, isMobile, viewportWidth, resize } = useSidebarLayout();
 const desktop = document.documentElement.hasAttribute('data-curio-desktop');
@@ -37,6 +43,7 @@ watch(
 
 async function swipeBack() {
   if (!props.menu) return emit('menu');
+  if (props.loading) return emit('back');
   // 等设置整页滑出再返回，过渡中仍由设置隔离工作区。
   closing.value = true;
   await nextTick();
@@ -107,7 +114,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 
 <template>
   <Teleport to="body">
-    <Transition :name="isMobile ? '' : 'curio-fade'" :css="!isMobile" appear>
+    <Transition name="curio-fade" :css="!isMobile" :appear="!loading && !alreadyVisible">
       <div
         ref="root"
         role="dialog"
@@ -175,6 +182,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             </div>
           </main>
         </div>
+        <p
+          v-if="loading"
+          role="status"
+          class="pointer-events-none absolute inset-0 z-20 grid place-items-center text-sm text-[var(--text-secondary)]"
+        >
+          正在加载设置…
+        </p>
       </div>
     </Transition>
   </Teleport>
