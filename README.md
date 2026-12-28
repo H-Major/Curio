@@ -225,7 +225,7 @@ cd Curio
 
 Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows x64 已开放四款 Harness 原生问答和本地开发项目。macOS 的这两项仍未开放。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
 
-**[桌面窗口](app/desktop/README.md)**　Windows x64 默认打开 WebView2 窗口，启动失败自动回退浏览器。可用 `.\scripts\windows\dev.ps1 -Open browser` 直接打开浏览器。macOS 仍默认使用浏览器，Apple Silicon 上的 macOS 14 及以上可用 `./scripts/macos/dev.sh --open desktop` 显式开窗。关闭窗口不停止后台服务。
+**[桌面窗口](app/desktop/README.md)**　Windows x64 默认打开 WebView2 窗口，启动失败自动回退浏览器。可用 `.\scripts\windows\dev.ps1 -Open browser` 直接打开浏览器。macOS 仍默认使用浏览器，Apple Silicon 上的 macOS 14 及以上可用 `./scripts/macos/dev.sh --open desktop` 显式开窗。关闭窗口不停止后台服务。Windows 安装版点 × 隐藏到托盘，单击托盘图标恢复原窗口，右键菜单可退出 Curio。
 
 ## 近期更新
 

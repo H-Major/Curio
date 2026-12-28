@@ -40,6 +40,16 @@ def running(launch: Launch) -> bool:
         return False
 
 
+def tray_running(launch: Launch) -> bool:
+    if sys.platform != "win32" or not os.environ.get("CURIO_DESKTOP_SITE"):
+        return False
+    try:
+        with lock(launch.run / "launcher.lock") as released:
+            return not released and running(launch)
+    except OSError:
+        return False
+
+
 def endpoint(launch: Launch) -> str:
     # Include the launch generation: stale operations cannot reach a new instance.
     name = f"curio-{launch.id}"
