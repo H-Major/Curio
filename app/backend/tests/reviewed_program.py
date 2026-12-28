@@ -95,7 +95,8 @@ async def controlled(ctx, secret, model, *, approval_mode=None, approve=None):
     original = ctx.program
 
     class Reviewed(Driver):
-        async def verify_program(self, ctx):
+        async def verify_program(self, ctx, *, personal=False):
+            assert not personal
             ctx.authorize()
             assert ctx.program == original and ctx.connection is item
 
