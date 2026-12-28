@@ -13,12 +13,12 @@ begin
   end;
 end;
 
-procedure OpenProject(Sender: TObject);
+procedure OpenAuthor(Sender: TObject);
 var
   Code: Integer;
 begin
-  if not ShellExecAsOriginalUser('open', '{#ProjectURL}', '', '', SW_SHOWNORMAL, ewNoWait, Code) then
-    MsgBox('{#ProjectURL}', mbInformation, MB_OK);
+  if not ShellExecAsOriginalUser('open', '{#AuthorURL}', '', '', SW_SHOWNORMAL, ewNoWait, Code) then
+    MsgBox('{#AuthorURL}', mbInformation, MB_OK);
 end;
 
 procedure Picture(Page: TNewNotebookPage; Name: String; X, Y, W, H: Integer);
@@ -36,45 +36,42 @@ end;
 procedure Welcome;
 var
   Page: TNewNotebookPage;
-  Version, Author: TNewStaticText;
-  Project: TNewButton;
-  Edge, Row, Size, Avatar, W, H: Integer;
+  Version: TNewStaticText;
+  Card: TNewButton;
+  Edge, Row, Size, W, H, CenterY, Inset: Integer;
 begin
   Page := WizardForm.WelcomePage;
   Edge := WizardForm.InnerNotebook.Left;
-  Row := ScaleY(18);
+  { Align the two side groups with the title and the outer action buttons. }
+  CenterY := ScaleY(56);
+  Inset := 0;
   Size := ScaleX(30);
-  Avatar := ScaleX(19);
-  ExtractTemporaryFile('avatar.png');
   ExtractTemporaryFile('workspace.png');
+  Card := TNewButton.Create(Page);
+  Card.Parent := Page;
+  Card.Caption := CustomMessage('Developer');
+  Card.OnClick := @OpenAuthor;
+  H := ScaleX(64);
+  W := ScaleX(206);
+  if IsDarkInstallMode then begin
+    DeveloperImage := LoadArtwork('developer-' + ActiveLanguage + '.png');
+    W := H * DeveloperImage.Width div DeveloperImage.Height;
+    { The exported signature retains its 17px transparent padding at 88px high. }
+    Inset := H * 17 div 88;
+    StyleAction(Card, DeveloperCard);
+  end;
+  Card.SetBounds(Page.Width - Edge - W + Inset, CenterY - H div 2, W, H);
+  Row := CenterY - Size div 2;
   Picture(Page, 'curio.png', Edge, Row, Size, Size);
   Version := TNewStaticText.Create(Page);
   Version.Parent := Page;
   Version.Caption := 'v{#CurioVersion}';
   Version.Left := Edge + Size + ScaleX(8);
-  Version.Top := Row + (Size - Version.Height) div 2;
-  Project := TNewButton.Create(Page);
-  Project.Parent := Page;
-  Project.Caption := 'GitHub ↗';
-  Project.SetBounds(Page.Width - Edge - ScaleX(104), Row, ScaleX(104), Size);
-  Project.OnClick := @OpenProject;
-  if IsDarkInstallMode then begin
-    GitHubMark := LoadArtwork('github.png');
-    StyleAction(Project, Repository);
-  end;
-  Author := TNewStaticText.Create(Page);
-  Author.Parent := Page;
-  Author.Caption := 'Glenn';
+  Version.Top := CenterY - Version.Height div 2;
   if IsDarkInstallMode then begin
     Version.StyleElements := Version.StyleElements - [seFont];
     Version.Font.Color := BodyColor;
-    Author.StyleElements := Author.StyleElements - [seFont];
-    Author.Font.Color := BodyColor;
   end;
-  Author.Left := Project.Left - ScaleX(14) - Author.Width;
-  Author.Top := Row + (Size - Author.Height) div 2;
-  Picture(Page, 'avatar.png', Author.Left - Avatar - ScaleX(5),
-    Row + (Size - Avatar) div 2, Avatar, Avatar);
 
   with WizardForm.WelcomeLabel1 do begin
     AutoSize := False;
@@ -85,7 +82,8 @@ begin
       StyleElements := StyleElements - [seFont];
       Font.Color := $FFEAE1;
     end;
-    SetBounds(Page.Width div 4, ScaleY(26), Page.Width div 2, ScaleY(60));
+    SetBounds(Page.Width - Card.Left, CenterY - ScaleY(30),
+      2 * Card.Left - Page.Width, ScaleY(60));
   end;
   with WizardForm.WelcomeLabel2 do begin
     AutoSize := False;

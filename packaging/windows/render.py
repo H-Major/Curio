@@ -26,13 +26,11 @@ def render(browser):
     # Keep CSS variables and scoped styles while isolating each layer from the page.
     page.evaluate("""() => {
       const root = document.querySelector('.overview');
-      const avatar = document.querySelector('.author img');
-      const mark = document.querySelector('.masthead a img[width="19"]');
-      root.replaceChildren(document.querySelector('#preview'), document.querySelector('.sky'),
-                           avatar, mark);
+      const card = document.querySelector('.author.signature');
+      card.querySelector('p').remove();
+      card.querySelector('img').remove();
+      root.replaceChildren(document.querySelector('#preview'), document.querySelector('.sky'), card);
       document.body.replaceChildren(root);
-      avatar.id = 'avatar';
-      mark.id = 'mark';
     }""")
     page.add_style_tag(
         content="""
@@ -40,8 +38,15 @@ def render(browser):
         #overview::before, #overview::after {display:none}
         * {transition:none!important; animation:none!important}
         #overview > * {position:fixed; inset:0 auto auto 0; margin:0; visibility:hidden}
-        #avatar {height:96px; width:96px; border:3px solid #ffffff45; border-radius:50%}
-        #mark {height:48px; width:48px}
+        #overview .signature {
+            zoom:3; font-family:'Segoe UI','Microsoft YaHei',sans-serif;
+            background:none; border-color:transparent; backdrop-filter:none;
+        }
+        #overview .signature a {
+            margin-bottom:0; grid-template-columns:1fr auto;
+            grid-template-areas:'name role' 'profile profile';
+        }
+        #overview .signature .role {align-self:center}
         #preview .frame {width:1080px; height:540px; border-radius:26px;
             border:3px solid #b4d7ffac; box-shadow:0 12px 25px #03143970}
         #preview .toolbar {display:none}
@@ -77,8 +82,12 @@ def render(browser):
         layer.screenshot(path=HERE / f"{name}.png", omit_background=True)
         layer.evaluate("el => el.style.visibility='hidden'")
 
-    capture("#avatar", "avatar")
-    capture("#mark", "github")
+    # Reuse the public developer link as one transparent native button face.
+    card = page.locator(".author.signature")
+    page.evaluate("document.fonts.ready")
+    capture(".signature", "developer-zhcn")
+    card.locator(".role").evaluate("el => el.textContent = 'Developer'")
+    capture(".signature", "developer-english")
     capture("#preview", "workspace")
     page.set_viewport_size({"width": 1491, "height": 1080})
     capture(".sky", "blue-sky")

@@ -2,7 +2,8 @@
   #error "Curio requires the Inno Setup 6 compiler (6.3 or newer)."
 #endif
 
-#define ProjectURL "https://github.com/H-Major/Curio"
+#define AuthorLogin "H-Major"
+#define AuthorURL "https://github.com/" + AuthorLogin
 
 [Setup]
 ShowLanguageDialog=no
@@ -25,7 +26,7 @@ AppId={{B8FB9DCF-DA36-4424-9ABE-B11F8CE20614}
 AppName=Curio
 AppVersion={#CurioVersion}
 AppPublisher=Curio
-AppPublisherURL={#ProjectURL}
+AppPublisherURL={#AuthorURL}/Curio
 DefaultDirName={localappdata}\Programs\Curio
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -89,6 +90,8 @@ english.ClickFinish=You can also launch Curio from the Start menu.
 zhcn.ClickFinish=以后也可以从开始菜单打开 Curio。
 
 [CustomMessages]
+english.Developer=Developer Glenn · GitHub @{#AuthorLogin}
+zhcn.Developer=开发者 Glenn · GitHub @{#AuthorLogin}
 english.BranchTitle=Explore another answer
 zhcn.BranchTitle=换个角度追问
 english.BranchBody=Select text to start a branch and compare two answers side by side.
@@ -119,8 +122,8 @@ zhcn.WebViewFailed=未能安装 Microsoft Edge WebView2。你仍可在浏览器�
 [Files]
 ; Keep wizard resources before the application in the solid archive.
 #if Ver >= EncodeVer(6, 7, 1)
-Source: "avatar.png"; Flags: dontcopy
-Source: "github.png"; Flags: dontcopy
+Source: "developer-zhcn.png"; Flags: dontcopy
+Source: "developer-english.png"; Flags: dontcopy
 Source: "workspace.png"; Flags: dontcopy
 #endif
 Source: "{#StageDir}\assets\curio.png"; Flags: dontcopy

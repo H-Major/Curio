@@ -31,10 +31,10 @@ const
   BodyColor = $ECD6CC;
   Supersample = 4;
 type
-  TSurface = (Primary, Secondary, LicenseTab, Repository, Field, Progress, Reader);
+  TSurface = (Primary, Secondary, LicenseTab, DeveloperCard, Field, Progress, Reader);
 var
   PaintProc: LongWord;
-  GitHubMark: TBitmap;
+  DeveloperImage: TBitmap;
   Surfaces: array of TWinControl;
   Kinds: array of TSurface;
   InstallPercent: TNewStaticText;
@@ -81,12 +81,29 @@ begin
   Pill(Mask.Canvas, W, H, D, Fill);
 end;
 
+procedure PaintDeveloperCard(Button: TNewButton; Mask: TBitmap);
+var
+  State, Y: Integer;
+begin
+  AlphaBlend(Mask.Canvas.Handle, 0, 0, Mask.Width, Mask.Height,
+    DeveloperImage.Canvas.Handle, 0, 0, DeveloperImage.Width, DeveloperImage.Height, $01FF0000);
+  State := SendMessage(Button.Handle, $F2, 0, 0);
+  if not Button.Focused and ((State and $204) = 0) then Exit;
+  { Underline the account on hover or focus without framing the author group. }
+  Y := Mask.Height * 84 div 100;
+  Mask.Canvas.Pen.Style := psSolid;
+  Mask.Canvas.Pen.Width := Supersample;
+  Mask.Canvas.Pen.Color := $FFCBAB;
+  Mask.Canvas.MoveTo(Mask.Height div 5, Y);
+  Mask.Canvas.LineTo(Mask.Width - Mask.Height div 5, Y);
+end;
+
 procedure PaintSurface(Index, DC: Integer);
 var
   Control: TWinControl;
   Button: TNewButton;
   Face, Mask: TBitmap;
-  W, H, Radius, Done, TextX, IconSize: Integer;
+  W, H, Radius, Done: Integer;
   Ink: TColor;
   S: String;
 begin
@@ -106,6 +123,7 @@ begin
     Mask.Canvas.Pen.Style := psClear;
     case Kinds[Index] of
       Reader: PaintThumb(Mask);
+      DeveloperCard: PaintDeveloperCard(TNewButton(Control), Mask);
       Field: begin
         Radius := ScaleX(24) * Supersample;
         Mask.Canvas.Brush.Color := $594433;
@@ -122,11 +140,6 @@ begin
       else begin
         Button := TNewButton(Control);
         Ink := ButtonFace(Button, Kinds[Index], Mask);
-        if Kinds[Index] = Repository then begin
-          IconSize := ScaleX(16) * Supersample;
-          AlphaBlend(Mask.Canvas.Handle, ScaleX(12) * Supersample, (Mask.Height - IconSize) div 2,
-            IconSize, IconSize, GitHubMark.Canvas.Handle, 0, 0, GitHubMark.Width, GitHubMark.Height, $01FF0000);
-        end;
       end;
     end;
     SetStretchBltMode(Face.Canvas.Handle, 4); { HALFTONE }
@@ -137,9 +150,8 @@ begin
       Face.Canvas.Font.Assign(Button.Font);
       Face.Canvas.Font.Color := Ink;
       Face.Canvas.Brush.Style := bsClear;
-      TextX := (W - Face.Canvas.TextWidth(S)) div 2;
-      if Kinds[Index] = Repository then TextX := TextX + ScaleX(9);
-      Face.Canvas.TextOut(TextX, (H - Face.Canvas.TextHeight(S)) div 2, S);
+      Face.Canvas.TextOut((W - Face.Canvas.TextWidth(S)) div 2,
+        (H - Face.Canvas.TextHeight(S)) div 2, S);
     end;
     StretchBlt(DC, 0, 0, W, H, Face.Canvas.Handle, 0, 0, W, H, $CC0020);
   finally
@@ -290,5 +302,5 @@ begin
   if ReaderProc <> 0 then RemoveWindowSubclass(WizardForm.ReadyMemo.Handle, ReaderProc, 0);
   for I := 0 to GetArrayLength(Surfaces) - 1 do
     RemoveWindowSubclass(Surfaces[I].Handle, PaintProc, I);
-  if GitHubMark <> nil then GitHubMark.Free;
+  if DeveloperImage <> nil then DeveloperImage.Free;
 end;
