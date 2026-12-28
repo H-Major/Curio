@@ -650,8 +650,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.4-harness-settings-and-chat-ui...main
-[0.4.4]: https://github.com/H-Major/Curio/compare/v0.4.3...dev-v0.4.4-harness-settings-and-chat-ui
+[未发布]: https://github.com/H-Major/Curio/compare/v0.4.4...main
+[0.4.4]: https://github.com/H-Major/Curio/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...v0.4.3
 [0.4.2]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...dev-v0.4.2-desktop-packaging-and-local-access
 [0.4.1]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...dev-v0.4.1-guidance-position-and-intro-page
