@@ -9,6 +9,7 @@ import { pushToast } from '@/lib/toast';
 import type { DemoOption, DemoOptions, DemoPolicy } from '@/types/auth';
 import Switch from '@/components/ui/Switch.vue';
 import Button from '@/components/ui/Button.vue';
+import { demoModelGroups } from './demoModelGroups';
 import SettingRow from './SettingRow.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
@@ -30,16 +31,7 @@ const manual = ref('');
 const saving = ref(false);
 const loading = ref(false);
 const message = ref('');
-const duplicateNames = computed(() => {
-  const known = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const item of options.value?.items ?? []) {
-    const key = item.connection_label + '\n' + item.model_label;
-    if (known.has(key)) duplicates.add(key);
-    known.add(key);
-  }
-  return duplicates;
-});
+const modelGroups = computed(() => demoModelGroups(options.value?.items ?? []));
 const tags = { local: '本机', intranet: '内网', http: '明文 HTTP' };
 let disposed = false;
 let generation = 0;
@@ -360,39 +352,37 @@ function toggleModel(item: DemoOption) {
             <p v-if="!group.enabled" class="mt-2 text-xs">勾选上方 Harness 后可编辑开放范围。</p>
             <p v-else-if="!group.selected_count" class="mt-2 text-xs">请选择供体验的模型。</p>
             <div class="max-h-72 overflow-auto" :aria-busy="loading">
-              <label
-                v-for="item in options?.items"
-                :key="item.option_id"
-                class="flex min-h-12 items-center gap-2.5 py-1.5 has-[:disabled]:opacity-60"
+              <div
+                v-for="[key, provider] in modelGroups"
+                :key="key"
+                role="group"
+                :aria-label="provider.name"
+                class="border-b border-[var(--border-default)] last:border-0"
               >
-                <input
-                  type="checkbox"
-                  class="size-4 shrink-0"
-                  :checked="item.selected"
-                  :disabled="
-                    busy || loading || !group.enabled || (!item.available && !item.selected)
-                  "
-                  @change="toggleModel(item)"
-                />
-                <span class="min-w-0 break-all"
-                  >{{ item.model_label
-                  }}<span class="block text-xs text-[var(--text-secondary)]"
-                    >{{ [item.provider, item.connection_label].filter(Boolean).join(' · ')
-                    }}{{
-                      duplicateNames.has(item.connection_label + '\n' + item.model_label)
-                        ? ' · ' + item.option_id.slice(-6)
-                        : ''
-                    }}
-                    <span
-                      v-for="tag in item.source_tags"
-                      :key="tag"
-                      class="ml-1 rounded border px-1"
-                      >{{ tags[tag] }}</span
-                    >
-                    {{ item.available ? '' : '· 暂不可用' }}</span
-                  ></span
+                <h4 class="sticky top-0 bg-[var(--bg-subtle)] py-2 text-xs font-medium text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                  {{ provider.name }}
+                  <span v-for="tag in provider.tags" :key="tag" class="ml-1 rounded border px-1">
+                    {{ tags[tag] }}
+                  </span>
+                </h4>
+                <label
+                  v-for="{ option: item, name } in provider.items"
+                  :key="item.option_id"
+                  class="flex min-h-10 items-center gap-2.5 py-1.5 pl-2 has-[:disabled]:opacity-60"
                 >
-              </label>
+                  <input
+                    type="checkbox"
+                    class="size-4 shrink-0"
+                    :checked="item.selected"
+                    :disabled="
+                      busy || loading || !group.enabled || (!item.available && !item.selected)
+                    "
+                    @change="toggleModel(item)"
+                  />
+                  <span class="min-w-0 break-all">{{ name }}</span>
+                  <span v-if="!item.available" class="shrink-0 text-xs text-[var(--text-secondary)]">暂不可用</span>
+                </label>
+              </div>
               <p
                 v-if="!loading && !options?.items.length"
                 class="py-3 text-xs text-[var(--text-secondary)]"

@@ -5,6 +5,7 @@ import Button from '@/components/ui/Button.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import { modelName } from '@/composables/useModelChoices';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores/settings';
@@ -59,15 +60,12 @@ watch([() => props.reader, searchEnabled, checking], ([reader, enabled, sending]
     verify.value = '';
 });
 
-function label(m: ModelCapability) {
-  return m.label;
-}
 function details(m: ModelCapability) {
   const together = m.read_search_available;
   const text = { unknown: '尚未使用', supported: '已支持', unsupported: '不支持' };
   const evidence = m.tool_evidence;
   return [
-    m.native_id && m.native_id !== label(m) && m.native_id,
+    m.native_id && m.native_id !== modelName(m) && m.native_id,
     m.supports_effort ? '支持调节思考强度（' + m.efforts.length + ' 档）' : '固定思考强度',
     evidence
       ? '读附件 ' + text[evidence.read]
@@ -285,7 +283,7 @@ async function check(m: ModelCapability) {
                 <span
                   class="text-sm font-medium"
                   :class="{ 'text-[var(--text-secondary)]': hidden.has(m.id) }"
-                  >{{ label(m) }}</span
+                  >{{ modelName(m) }}</span
                 >
                 <span
                   v-if="use(m)"
@@ -307,7 +305,7 @@ async function check(m: ModelCapability) {
                   variant="ghost"
                   size="iconSm"
                   class="rounded-full"
-                  :aria-label="m.label + ' 详细信息'"
+                  :aria-label="modelName(m) + ' 详细信息'"
                   :aria-description="description"
                 >
                   <Info :size="15" aria-hidden="true" />
@@ -320,7 +318,7 @@ async function check(m: ModelCapability) {
                 size="xs"
                 :variant="editing === m.id ? 'subtle' : 'ghost'"
                 :disabled="busy || !m.available"
-                :aria-label="'配置思考强度 ' + m.label"
+                :aria-label="'配置思考强度 ' + modelName(m)"
                 :aria-expanded="editing === m.id"
                 @click="toggleEditor(m)"
                 ><SlidersHorizontal :size="13" />思考强度</Button
@@ -344,7 +342,7 @@ async function check(m: ModelCapability) {
                 class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
                 :checked="!hidden.has(m.id)"
                 :disabled="busy || loadingAll || !m.available"
-                :aria-label="'显示 ' + m.label"
+                :aria-label="'显示 ' + modelName(m)"
                 @change="
                   ($event.target as HTMLInputElement).checked = !hidden.has(m.id);
                   toggle(m);

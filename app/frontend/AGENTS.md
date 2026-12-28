@@ -11,7 +11,7 @@ app/frontend/
 
 ## 开发与交接
 
-- 新增或修改模型选择列表时遵循[模型选择列表规范](../../docs/系统设计/UI设计规范.md#模型选择列表)。按提供商名称分组，模型选项不重复显示提供商。复用 [ModelChoiceList](src/components/workspace/ModelChoiceList.vue) 或其[分组逻辑](src/composables/useModelChoices.ts)。
+- 新增或修改模型选择列表时遵循[模型选择列表规范](../../docs/系统设计/UI设计规范.md#模型选择列表)。按提供商名称分组，模型行和选中值不重复显示提供商。标题生成、分支总结、默认模型及 Harness 设置的勾选列表都适用。复用 [ModelChoiceList](src/components/workspace/ModelChoiceList.vue) 或其[分组逻辑](src/composables/useModelChoices.ts)。
 
 - 按[仓库选测规则](../../AGENTS.md#按改动验证)先推断，能确定的部分免测。仍需验证单一组件时可用 `pnpm test tests/components/组件.test.ts`，交互联动再补对应 Store 或契约。纯状态逻辑直接测 Store，避免为其挂载整个工作区。测试须能独立运行。
 

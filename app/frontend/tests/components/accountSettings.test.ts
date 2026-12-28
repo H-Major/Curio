@@ -467,6 +467,8 @@ it('体验模式独立开启，勾选已开放模型，关闭重开保留链接'
   const row = page()
     .findAll('label')
     .find((l) => l.text().includes('GPT-6 Luna'))!;
+  expect(row.element.closest('[role="group"]')?.getAttribute('aria-label')).toContain('模拟连接');
+  expect(row.text()).not.toContain('模拟连接');
   await row.get<HTMLInputElement>('input').setValue(true);
   await flushPromises();
   expect((await admin.admin.demo()).harnesses[0].available_count).toBe(1);

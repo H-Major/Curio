@@ -102,10 +102,11 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
   };
   return {
     settings,
-    getAccountCapabilities: async () =>
+    getAccountCapabilities: async (firstUse = false) =>
       structuredClone({
         harnesses: harnesses.map((h) => ({
           catalog_state: 'ready' as const,
+          ...(firstUse && isAdapter(h.harness_id) ? { program_detected: true } : {}),
           ...h,
           ...mockSlice(h.models.map(mockModel), h.harness_id + ':' + h.models.length),
         })),

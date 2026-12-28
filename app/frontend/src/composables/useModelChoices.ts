@@ -3,7 +3,7 @@ import { sourceNames } from '@/lib/opencode';
 import type { ModelCapability } from '@/types/api';
 
 // Some catalogs already include the connection in the label. Keep model qualifiers intact.
-export function modelName(model: ModelCapability) {
+export function modelName(model: Pick<ModelCapability, 'label' | 'connection_label' | 'source'>) {
   const alias = model.connection_label;
   const source = model.source && sourceNames[model.source];
   const status = model.label.endsWith('（未确认）') ? '（未确认）' : '';

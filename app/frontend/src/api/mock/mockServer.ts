@@ -3231,7 +3231,7 @@ export class MockCurioServer {
         };
       },
 
-      getAccountCapabilities: async () => this.accountModels().getAccountCapabilities(),
+      getAccountCapabilities: async (firstUse) => this.accountModels().getAccountCapabilities(firstUse),
       queryModels: async (id, query) => this.accountModels().queryModels(id, query),
       getPersonalSettings: async () => structuredClone(this.state.settings),
       patchPersonalSettings: async (patch, revision) => {

@@ -9,11 +9,11 @@
 
 ## 模型选择列表
 
-遵循[提供商分组规范](../../../../docs/系统设计/UI设计规范.md#模型选择列表)。新增入口优先复用 [ModelChoiceList](../../../../app/frontend/src/components/workspace/ModelChoiceList.vue)，自定义布局与发送框共用 [useModelChoiceGroups 和 modelName](../../../../app/frontend/src/composables/useModelChoices.ts)。传原目录项，先过滤再分组。若模型名重复显示提供商，核对目录后缀与 `connection_label`、`source` 是否匹配，勿删除任意括号内容。用[首次选择和默认模型用例](../../../../app/frontend/tests/components/harnessModels.test.ts)核对跨组同名选择、模型限定词、未确认标记及同一连接多来源。
+遵循[提供商分组规范](../../../../docs/系统设计/UI设计规范.md#模型选择列表)。新增入口优先复用 [ModelChoiceList](../../../../app/frontend/src/components/workspace/ModelChoiceList.vue)，自定义布局与发送框共用 [useModelChoiceGroups 和 modelName](../../../../app/frontend/src/composables/useModelChoices.ts)。传原目录项，先过滤再分组。检查下拉选项、收起后的按钮、标题与总结的当前配置和 [Harness 设置的勾选行](../../../../app/frontend/src/components/settings/connections/ModelCatalog.vue)，均用 `modelName` 显示。批量勾选和体验授权保留独立选项。若模型名重复显示提供商，核对目录后缀与 `connection_label`、`source` 是否匹配，勿删除任意括号内容。用[首次选择和默认模型用例](../../../../app/frontend/tests/components/harnessModels.test.ts)核对跨组同名选择、模型限定词、未确认标记及同一连接多来源。
 
 ## 项目级记忆
 
-[AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md) [首次选择页](../../../../app/frontend/src/components/views/FirstUsePage.vue)在程序与连接检测结束后一次列出候选。按实际任务判断进度，覆盖启动扫描登记、程序探测、连接队列及直接触发的本机检查。旧失败记录也可能带有 `automatic_setup`，不用于首选页判断完成。首次选择通过同一次设置提交保存组合与确认标记。重复订阅先查 [equivalent_subscriptions](../../../../app/backend/src/workspaces/provider.py) 的身份、目标和模型能力，再查 [useModelChoices](../../../../app/frontend/src/composables/useModelChoices.ts)。只合并展示，切换来源必须提交真实选择 ID。不能用标签、页面次序或同名 Key 推导等价关系。
+[AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md) [首次选择页](../../../../app/frontend/src/components/views/FirstUsePage.vue)按实际任务逐项结束等待，整轮结束后一次列出候选。通过[首次使用能力接口](../../../../docs/系统设计/接口设计.md#平级-harness-契约)读取 `discovery_pending` 和 `program_detected`，用 `available` 区分有效连接，再按可用模型与目录判断可选项。进度覆盖启动扫描登记、程序探测、连接队列及直接触发的本机检查。旧失败记录也可能带有 `automatic_setup`，检测中使用 `discovery_pending`。首次选择通过同一次设置提交保存组合与确认标记。重复订阅先查 [equivalent_subscriptions](../../../../app/backend/src/workspaces/provider.py) 的身份、目标和模型能力，再查 [useModelChoices](../../../../app/frontend/src/composables/useModelChoices.ts)。只合并展示，切换来源必须提交真实选择 ID。不能用标签、页面次序或同名 Key 推导等价关系。
 
 新建会话选错模型或强度时，按目标项目 ID 对照 [settings.ts](../../../../app/frontend/src/stores/settings.ts) 的 `sessionHarness`、`newSessionCombo` 和 [create_tree](../../../../app/backend/src/catalog.py)。项目列表的 `question_choices` 来自[个人库](../../../../app/backend/src/project_choices.py)，先看项目再看账号。核对 [admit 与 commit_child](../../../../app/backend/src/commands.py) 的受理时间、是否真正创建子分支及目录变化通知。禁止从显示名、未发草稿或历史 `@native` 推断连接。验收见[项目级问答组合](../../../../docs/docs-for-agents/开发日志/2026-12-25-08-项目级问答组合.md)。
 

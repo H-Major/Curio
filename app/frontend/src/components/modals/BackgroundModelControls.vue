@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import { modelName } from '@/composables/useModelChoices';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { historicalModel, sourceKey, sourceLabel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
@@ -135,7 +136,7 @@ async function save(clear = false) {
       原模型已不支持调整思考强度，请重新选择模型。
     </p>
     <p v-else class="break-words text-[var(--text-muted)]">
-      当前{{ saved ? '使用 ' + harnessLabel(saved.harness_id) + ' · ' + active?.label : '未设置' }}
+      当前{{ saved && active ? '使用 ' + harnessLabel(saved.harness_id) + ' · ' + modelName(active) : '未设置' }}
     </p>
     <div class="grid min-w-0 items-center gap-2 @min-[30rem]:grid-cols-[8rem_minmax(0,1fr)]">
       <select

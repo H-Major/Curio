@@ -7,7 +7,7 @@ import { AlertCircle, Check, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { sortEfforts } from '@/lib/effortOrder';
-import { sourceKey, sourceNames } from '@/lib/opencode';
+import { sourceKey } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
 
@@ -123,23 +123,11 @@ const effortDisabledReason = computed(
     '这个模型不支持调节思考强度，将按默认强度回答。',
 );
 
-function connectionLabel(model: ModelCapability) {
-  const provider =
-    settingsMode.value &&
-    settingsStore.registered.get(props.harnessId ?? '')?.features.group_by === 'provider';
-  const source = provider && model.source && sourceNames[model.source];
-  return [model.connection_label, source].filter(Boolean).join(' · ');
-}
-
 const displayModelLabel = computed(() => {
   if (hidden.value) return '请重选模型';
   if (activeModelCap.value) {
     const model = activeModelCap.value;
-    const connection = settingsMode.value && !props.source && connectionLabel(model);
-    return (
-      [modelName(model), connection].filter(Boolean).join(' · ') +
-      (model.available ? '' : '（不可用）')
-    );
+    return modelName(model) + (model.available ? '' : '（不可用）');
   }
   if (props.defaultModels) return '未设置';
   if (props.auxiliary) {

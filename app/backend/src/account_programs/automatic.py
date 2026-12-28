@@ -86,6 +86,7 @@ class Automatic:
         self.admin = ""
         self.batch = set()
         self.checking = set()
+        self.detected: set[str] = set()
 
     async def start(self, registered):
         if self.auth.cfg.provider != "registered" or not machine() or self.closed:
@@ -165,6 +166,7 @@ class Automatic:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _run(self, h):
+        self.detected.discard(h)
         try:
             for delay in (0, 2, 12):
                 if delay:
@@ -299,6 +301,7 @@ class Automatic:
                 await storage.verify_files(
                     programs.base / h, programs.catalog[h], {primary: file}
                 )
+                self.detected.add(h)
                 new.history.current.files[primary] = file
                 await self._paired(h, new, old, row, guard)
             return
@@ -308,6 +311,7 @@ class Automatic:
         while item := await file_io(lambda: next(found, None)):
             entry, path, sha = item
             guard()
+            self.detected.add(h)
             self.checking.add(h)
             try:
                 await self._adopt(h, entry, path, sha, old, row, guard)
