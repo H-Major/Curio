@@ -293,12 +293,14 @@ it('体验开启后丢失响应，只重读开关，不会重发或显示链接'
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
   expect(body().html()).not.toContain('#demo=');
 });
-it('本机 HTTP 不允许开启远程访问或编辑域名', async ({ onTestFinished }) => {
+it('本机 HTTP 隐藏体验模式且不允许开启远程访问或编辑域名', async ({ onTestFinished }) => {
   const url = location.href;
   jsdom.reconfigure({ url: 'http://localhost:8000/' });
   onTestFinished(() => jsdom.reconfigure({ url }));
   const { send } = await fixture();
-  await show();
+  await show('demo');
+  expect(page().text()).not.toContain('体验模式');
+  expect(send.mock.calls.some(([path]) => path.includes('/admin/demo'))).toBe(false);
   await click('公网访问');
   await vi.waitFor(() =>
     expect(page().get('[role="switch"][aria-label="开放公网访问"]').attributes('disabled')).toBeDefined(),

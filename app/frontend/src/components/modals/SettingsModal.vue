@@ -48,6 +48,7 @@ import BranchSummarySettings from './BranchSummarySettings.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
 import HarnessIcon from './HarnessIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
+import { localHttpOnly } from '@/lib/publicDomains';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
 import { useProjectStore, useSettingsStore } from '@/stores';
@@ -107,6 +108,7 @@ const allItems = [
 
 type NavId = (typeof allItems)[number]['id'];
 function visible(id: NavId) {
+  if (id === 'demo' && localHttpOnly()) return false;
   if (demo.value && previewTabs.includes(id)) return true;
   const can = viewer.value?.permissions;
   switch (id) {
