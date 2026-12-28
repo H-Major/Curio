@@ -8,6 +8,8 @@
 
 ## [0.4.3] - 2026-12-28
 
+**预发行版。** Windows 和 Linux 的干净系统安装、升级及卸载流程仍在验收中。覆盖安装前请备份实例数据。
+
 ### 新增
 
 - 接入 [GitHub Actions 三端组包](packaging/README.md#github-一键发布)，汇总六项安装包和校验清单，默认生成 Release 草稿。预演可单独下载原文件或完整汇总包，公开发布后可从 Release 正文和 README 直接下载安装包。
@@ -17,12 +19,15 @@
 
 - Windows 安装向导根据屏幕可用空间调整尺寸，欢迎页增加工作台预览。安装完成后自动创建带 Curio 图标的桌面快捷方式。关闭已安装的桌面窗口时收起到托盘，从托盘回到原窗口可继续操作。
 - 打开工作区时优先显示首批会话，其余会话在后台补齐。还原窗口时继续使用已完成的首次检测结果，从工作区打开配置入口。
-- 本机连接显示为「Codex订阅」或「Google订阅」，已保存的连接标识继续有效。回访连接设置时复用当前账号已加载的列表。
+- 本机连接显示为「Codex订阅」或「Google订阅」。回访连接设置时复用当前账号已加载的列表。
+- 介绍页新增下载栏目，按系统列出可用格式。请通过 GitHub Release 下载安装包。
 - 首次检测时可先选择已就绪的连接。仍在启动的本机连接会在后台复查。
 - 「Harness 版本验收」入口仅在开发模式显示。
 
 ### 修复
 
+- Windows、Linux 和 WSL 的普通聊天可沿用本机 Codex 订阅登录，由 Codex 自行续签。登录文件同时含 API Key 时，仍单独使用所选订阅。工作目录保持独立，Codex 可能在本机保存会话记录。
+- 修复 Windows 商店版 Codex 移到其他磁盘后，Curio 暂时找不到同一版本程序和模型的问题。
 - 修复 Windows 上接入连接中断时站点监听可能退出的问题。
 - 兼容 Antigravity 的本机 agy 登录识别、原授权续期和启动延迟。
 
@@ -626,8 +631,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.3-desktop-release-and-startup...main
-[0.4.3]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...dev-v0.4.3-desktop-release-and-startup
+[未发布]: https://github.com/H-Major/Curio/compare/v0.4.3...main
+[0.4.3]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...v0.4.3
 [0.4.2]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...dev-v0.4.2-desktop-packaging-and-local-access
 [0.4.1]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...dev-v0.4.1-guidance-position-and-intro-page
 [0.4.0]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...dev-v0.4.0-personal-ai-workbench

@@ -31,7 +31,7 @@ Curio brings the leading AI coding tools (harnesses) on your computer together i
 
 ## Download Curio v0.4.3
 
-These links go live when [v0.4.3 is published](https://github.com/H-Major/Curio/releases). For preview builds, sign in to GitHub and open a successful [Release packages run](https://github.com/H-Major/Curio/actions/workflows/release.yml).
+Download the [v0.4.3 prerelease](https://github.com/H-Major/Curio/releases/tag/v0.4.3) below. Clean installation testing on Windows and Linux is still in progress. Back up your instance data before upgrading.
 
 | Platform | Recommended | Other formats |
 | --- | --- | --- |
