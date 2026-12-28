@@ -221,30 +221,7 @@ begin
   end;
 end;
 
-procedure InstallFeature(X, W: Integer; Title, Body: String);
-var
-  Heading, Detail: TNewStaticText;
-begin
-  Heading := TNewStaticText.Create(WizardForm.InstallingPage);
-  Heading.Parent := WizardForm.InstallingPage;
-  Heading.Font.Size := 12;
-  Heading.Font.Style := [fsBold];
-  Heading.Caption := Title;
-  Heading.Left := X;
-  Heading.Top := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + ScaleY(52);
-  Detail := TNewStaticText.Create(Heading.Parent);
-  Detail.Parent := Heading.Parent;
-  Detail.AutoSize := False;
-  Detail.WordWrap := True;
-  Detail.Font.Size := 10;
-  Detail.SetBounds(X, Heading.Top + Heading.Height + ScaleY(8), W, 1);
-  Detail.Caption := Body;
-  Detail.AdjustHeight;
-end;
-
 procedure LayoutProgress;
-var
-  Column: Integer;
 begin
   with WizardForm do begin
     FilenameLabel.Hide;
@@ -258,9 +235,6 @@ begin
     InstallPercent.Alignment := taRightJustify;
     InstallPercent.SetBounds(StatusLabel.Width, StatusLabel.Top, ScaleX(68), StatusLabel.Height);
     InstallPercent.Caption := '0%';
-    Column := (InstallingPage.Width - ScaleX(40)) div 2;
-    InstallFeature(0, Column, CustomMessage('BranchTitle'), CustomMessage('BranchBody'));
-    InstallFeature(InstallingPage.Width - Column, Column, CustomMessage('FileTitle'), CustomMessage('FileBody'));
   end;
 end;
 

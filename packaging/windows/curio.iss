@@ -92,14 +92,6 @@ zhcn.ClickFinish=以后也可以从开始菜单打开 Curio。
 [CustomMessages]
 english.Developer=Developer Glenn · GitHub @{#AuthorLogin}
 zhcn.Developer=开发者 Glenn · GitHub @{#AuthorLogin}
-english.BranchTitle=Explore another answer
-zhcn.BranchTitle=换个角度追问
-english.BranchBody=Select text to start a branch and compare two answers side by side.
-zhcn.BranchBody=选中文字开个分支，并排比较两份回答。
-english.FileTitle=Revisit earlier files
-zhcn.FileTitle=找回旧版文件
-english.FileBody=Open an earlier reply to download the file as it was then.
-zhcn.FileBody=打开之前的回答，下载当时的文件。
 english.WorkspaceTitle=Chats, files and a terminal in one place
 zhcn.WorkspaceTitle=对话、文件和终端，都在一处
 english.CurioTerms=Curio · AGPL-3.0
