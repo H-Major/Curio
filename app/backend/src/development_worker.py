@@ -7,7 +7,6 @@ import os
 import socket
 import sys
 from collections.abc import Callable
-from importlib import import_module
 
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -16,41 +15,8 @@ from api import build
 from db import Settings
 from frontend import DevelopmentFrontend
 from identity.storage import StorageError
-from listeners import DEVELOPMENT_HOST, LaunchError, LocalSite, LocalTLS, serve
+from listeners import DEVELOPMENT_HOST, LaunchError, LocalSite, LocalTLS, serve, windows_loop
 from local_https import ManagedHTTPS, manual, tunnel_port
-
-
-async def accept_shared(listener: socket.socket):
-    """Wait for readiness off-loop; accept only while this generation is alive."""
-    import select
-
-    while True:
-        # A bounded wait also lets the executor drain when the worker exits.
-        ready, _, _ = await asyncio.to_thread(select.select, [listener], [], [], 0.5)
-        if not ready:
-            continue
-        try:
-            client, address = listener.accept()
-        except (BlockingIOError, ConnectionAbortedError, ConnectionResetError):
-            continue
-        client.setblocking(False)
-        return client, address
-
-
-def windows_loop(listeners):
-    # Duplicated Winsock handles share one kernel object, which cannot move
-    # from a departing worker's IOCP to the next worker's completion port.
-    windows = import_module("asyncio.windows_events")
-
-    class ReloadProactor(windows.IocpProactor):
-        def accept(self, listener):
-            if listener in listeners:
-                return asyncio.create_task(accept_shared(listener))
-            return super().accept(listener)
-
-    # All connected sockets, private listeners, pipes and subprocesses retain
-    # the ordinary Proactor implementation.
-    return windows.ProactorEventLoop(ReloadProactor())
 
 
 def busy(app: FastAPI) -> bool:

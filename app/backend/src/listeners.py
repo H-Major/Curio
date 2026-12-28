@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
 
 import httpx
@@ -194,6 +195,45 @@ def bind(port: int, *, strict: bool = True) -> socket.socket:
     raise LaunchError("监听端口已占用，请核对服务实例及端口设置。")
 
 
+async def accept_windows(listener: socket.socket):
+    """Wait for readiness off-loop; accept only while this generation is alive."""
+    import select
+
+    while True:
+        # A bounded wait also lets the executor drain when the worker exits.
+        ready, _, _ = await asyncio.to_thread(select.select, [listener], [], [], 0.5)
+        if not ready:
+            continue
+        try:
+            client, address = listener.accept()
+        except (BlockingIOError, ConnectionAbortedError, ConnectionResetError):
+            continue
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 64:
+                raise
+            continue
+        client.setblocking(False)
+        return client, address
+
+
+def windows_loop(listeners):
+    # An interrupted AcceptEx (WinError 64) closes the entire listening socket
+    # in Python 3.12. Use nonblocking accept on the reserved site sockets only.
+    # Duplicated Winsock handles share one kernel object, which cannot move
+    # from a departing worker's IOCP to the next worker's completion port.
+    windows = import_module("asyncio.windows_events")
+
+    class SiteProactor(windows.IocpProactor):
+        def accept(self, listener):
+            if listener in listeners:
+                return asyncio.create_task(accept_windows(listener))
+            return super().accept(listener)
+
+    # All connected sockets, private listeners, pipes and subprocesses retain
+    # the ordinary Proactor implementation.
+    return windows.ProactorEventLoop(SiteProactor())
+
+
 class Entry:
     def __init__(self, app: ASGIApp, name: str):
         self.app = app
@@ -282,8 +322,11 @@ async def serve(
                         if any(t.done() for t in tasks):
                             raise LaunchError("监听器启动失败。")
                         await asyncio.sleep(0.05)
-                    if not await asyncio.to_thread(site.ready, local.getsockname()[1]):
-                        raise LaunchError("服务尚未就绪，请核对前端构建和实例状态。")
+                    port = local.getsockname()[1]
+                    if not await asyncio.to_thread(site.ready, port):
+                        # A reset may have interrupted the loopback probe itself.
+                        if sys.platform != "win32" or not await asyncio.to_thread(site.ready, port):
+                            raise LaunchError("服务尚未就绪，请核对前端构建和实例状态。")
                 on_ready()
                 while not shutdown.is_set() and not stopping():
                     if any(t.done() for t in tasks):

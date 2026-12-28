@@ -146,11 +146,29 @@ def test_restart_keeps_the_same_origin(unused_tcp_port):
         assert new.getsockname() == ("127.0.0.1", unused_tcp_port)
 
 
+async def test_accept_skips_only_disconnected_clients(monkeypatch):
+    import select
+    from unittest.mock import Mock
+
+    from listeners import accept_windows
+
+    dropped = OSError("connection dropped")
+    dropped.winerror = 64
+    listener, client = Mock(), Mock()
+    address = ("127.0.0.1", 12345)
+    listener.accept.side_effect = [dropped, (client, address), PermissionError()]
+    monkeypatch.setattr(select, "select", lambda sockets, *_: (sockets, [], []))
+    assert await accept_windows(listener) == (client, address)
+    client.setblocking.assert_called_once_with(False)
+    with pytest.raises(PermissionError):
+        await accept_windows(listener)
+
+
 def test_windows_reload_keeps_listener_and_async_subprocesses(unused_tcp_port):
     if sys.platform != "win32":
         return pytest.skip("Windows shared development sockets")
 
-    from development_worker import windows_loop
+    from listeners import windows_loop
 
     async def generation(sock):
         async def respond(reader, writer):

@@ -29,6 +29,7 @@ from listeners import (
     local_hostname,
     local_origin,
     serve,
+    windows_loop,
 )
 from local_https import ManagedHTTPS, https_folder, launch_settings, manual, tunnel_port
 from private_files import is_link, write_private
@@ -424,7 +425,10 @@ def run_service(
                     ready,
                     session.stopping,
                     renew=managed.renew if managed else None,
-                )
+                ),
+                loop_factory=(
+                    (lambda: windows_loop((local, tunnel))) if sys.platform == "win32" else None
+                ),
             )
     finally:
         session.clear()
