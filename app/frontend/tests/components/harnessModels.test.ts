@@ -7,6 +7,7 @@ import BackgroundModelControls from '@/components/modals/BackgroundModelControls
 import FirstUsePage from '@/components/views/FirstUsePage.vue';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
+import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
 
@@ -105,7 +106,7 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
     harnesses: [codex, { ...open, discovery_pending: true }, offline, missing],
   });
   const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
-  const page = mount(FirstUsePage, { props: { settingsOpen: false } });
+  const page = mount(FirstUsePage);
   await flushPromises();
 
   const rows = page.get('[aria-label="各 Harness 检测进度"]').findAll('li');
@@ -121,14 +122,9 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   expect(page.get('[aria-label="选择 Codex"]').element.closest('li')?.textContent).toContain(
     '主连接',
   );
-  const configure = page.get('button[aria-label="配置 Antigravity 连接"]');
-  expect(configure.element.closest('li')?.textContent).toContain('无有效连接');
+  const unavailable = page.findAll('li').filter((row) => !row.find('button').exists());
+  expect(unavailable.map((row) => row.get('p').text())).toEqual(['无有效连接', '未安装']);
   expect(page.text()).not.toContain('已失效的连接');
-  expect(
-    page.get('[aria-label="配置 DeepSeek Harness"]').element.closest('li')?.textContent,
-  ).toContain('未安装');
-  await configure.trigger('click');
-  expect(page.emitted('configure')).toEqual([['antigravity']]);
   const harness = page.get('[aria-label="选择 Harness"]');
   expect(harness.text()).toBe('Codex');
   await harness.trigger('click');
@@ -150,11 +146,35 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   expect(other.text()).toBe('星云（预览）');
   await other.trigger('click');
   expect(picker.text()).toBe('星云（预览）');
+  const auth = useAuthStore();
+  refresh.mockClear();
+  auth.masked = true;
+  await flushPromises();
+  auth.masked = false;
+  await flushPromises();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(harness.text()).toBe('OpenCode');
+  expect(page.find('[aria-label="各 Harness 检测进度"]').exists()).toBe(false);
   await page
     .findAll('button')
     .find((item) => item.text().includes('开始聊天'))!
     .trigger('click');
   expect(confirm).toHaveBeenCalledWith('opencode', 'two', null);
+});
+
+it('首次检测无可用项时管理员可以进入工作区，且不保存空选择', async () => {
+  const settings = useSettingsStore();
+  const harnesses = [{ ...mockHarness('codex'), available: false, program_detected: false }];
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  const confirm = vi.spyOn(settings, 'confirmChoice');
+  const page = mount(FirstUsePage);
+  await flushPromises();
+  expect(page.find('li button').exists()).toBe(false);
+  await page.get('button').trigger('click');
+  expect(page.emitted('enter')).toHaveLength(1);
+  expect(confirm).not.toHaveBeenCalled();
 });
 
 it.each(['title', 'summary', 'configuration'] as const)('%s 用分组区分同名模型，选中后只显示模型名', async (purpose) => {

@@ -147,8 +147,13 @@ const {
 }, props.takeReads);
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+// An empty scan can be dismissed for this workspace without persisting a fake choice.
+const deferredFirstChoice = ref(false);
+const showFirstUse = computed(
+  () => settings.isInitialized && settings.needsFirstUseConfirmation && !deferredFirstChoice.value,
+);
 watch(
-  () => settings.isInitialized && settings.needsFirstUseConfirmation,
+  showFirstUse,
   (first, previous) => {
     if (previous && !first && settings.isInitialized && !revoked.value) openHome(CHATS);
   },
@@ -709,11 +714,7 @@ function selectNode(id: string) {
         {{ settingsError }}，重试
       </Button>
     </main>
-    <FirstUsePage
-      v-else-if="settings.needsFirstUseConfirmation"
-      :settings-open="settingsOpen"
-      @configure="settingsPage.open({ harness: $event })"
-    />
+    <FirstUsePage v-else-if="showFirstUse" @enter="deferredFirstChoice = true" />
     <AppShell
       v-else
       ref="appShellRef"
@@ -768,7 +769,7 @@ function selectNode(id: string) {
       @delete-branch="deleteBranch"
     />
     <SettingsModal
-      v-if="SettingsModal"
+      v-if="SettingsModal && !showFirstUse"
       :open="settingsOpen"
       :start-archived="settingsTarget === 'archive'"
       :connection-target="settingsTarget === 'archive' ? undefined : settingsTarget"

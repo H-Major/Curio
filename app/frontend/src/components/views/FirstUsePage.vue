@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ArrowRight, Check, Settings2 } from 'lucide-vue-next';
+import { ArrowRight, Check } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
@@ -12,8 +12,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { AccountHarnessV2 } from '@/types/api';
 
-const props = defineProps<{ settingsOpen: boolean }>();
-defineEmits<{ configure: [harness: string] }>();
+defineEmits<{ enter: [] }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const admin = computed(
@@ -108,12 +107,11 @@ function chooseModel(id: string) {
 // Only the initial setup screen waits for the complete batch. A status read
 // observes existing work without resubmitting probes or sending a question.
 watch(
-  [() => props.settingsOpen, () => auth.masked, retry],
-  ([open, masked], _, cleanup) => {
-    if (open || masked) return;
+  [() => auth.masked, retry],
+  ([masked, attempt], previous, cleanup) => {
+    // Restoring this session must not restart a completed first-use scan.
+    if (masked || (!loading.value && attempt === previous[1])) return;
     loading.value = true;
-    pending.value = [];
-    report.value = new Map();
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -254,22 +252,11 @@ async function confirm() {
                   </button>
                   <template v-else>{{ h.display_name }}</template>
                 </h3>
-                <div class="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span
-                    class="text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-                  >
-                    {{ connectionNames(h) }}
-                  </span>
-                  <Button
-                    v-if="admin && !available.has(h.harness_id)"
-                    size="xs"
-                    variant="outline"
-                    :aria-label="'配置 ' + h.display_name + (programDetected(h) ? ' 连接' : '')"
-                    @click="$emit('configure', h.harness_id)"
-                  >
-                    <Settings2 :size="13" /> {{ programDetected(h) ? '配置连接' : '配置' }}
-                  </Button>
-                </div>
+                <p
+                  class="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+                >
+                  {{ connectionNames(h) }}
+                </p>
               </div>
               <Check
                 v-if="h.harness_id === harnessId"
@@ -359,7 +346,15 @@ async function confirm() {
               {{ saving ? '正在保存…' : '确认选择，开始聊天' }} <ArrowRight :size="16" />
             </Button>
           </template>
-          <div v-else-if="!admin" class="mt-3 flex items-center justify-between gap-2 text-sm">
+          <Button
+            v-else-if="admin"
+            class="mt-6 h-11 w-full rounded-xl"
+            :disabled="disabled"
+            @click="$emit('enter')"
+          >
+            进入工作区 <ArrowRight :size="16" />
+          </Button>
+          <div v-else class="mt-3 flex items-center justify-between gap-2 text-sm">
             请联系分享者开放可用模型。
             <Button variant="outline" @click="auth.logout()">退出登录</Button>
           </div>
