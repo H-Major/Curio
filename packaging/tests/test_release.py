@@ -16,8 +16,8 @@ import release_tools
 from ci_tools import MANIFEST, load_tools
 from github_release import preflight, upload_release
 from macos.verify import verify_dmg
-from release_tools import NOTES, SUMS, assemble, check_meta, checksums, package_names
-from runtime_assets import BuildError, digest
+from release_tools import NOTES, assemble, check_meta, package_names
+from runtime_assets import BuildError
 from signing import APPLE_KEYS, WINDOWS_KEYS, AppleSigning, WindowsSigning, configuration
 
 VERSION = "1.2.3"
@@ -37,7 +37,6 @@ class ReleaseFixture(unittest.TestCase):
             folder.mkdir()
             for name in names:
                 (folder / name).write_bytes(name.encode())
-            (folder / SUMS).write_bytes(checksums({name: digest(folder / name) for name in names}))
 
     def assemble(self, **overrides):
         out = self.root / "release"
@@ -72,15 +71,16 @@ class ReleaseFixture(unittest.TestCase):
             with self.assertRaises(BuildError):
                 check_meta(version, self.log, None)
 
-    def test_assemble_checks_seven_attachments_and_preserves_changelog(self):
+    def test_assemble_checks_six_packages_and_preserves_changelog(self):
         with patch.dict("os.environ", GITHUB_REPOSITORY="example/Curio"):
             out = self.assemble()
         names = [name for group in package_names(VERSION) for name in group]
-        self.assertEqual({p.name for p in out.iterdir()}, {*names, SUMS, NOTES})
-        self.assertEqual((out / SUMS).read_bytes(), checksums({name: digest(out / name) for name in names}))
+        self.assertEqual({p.name for p in out.iterdir()}, {*names, NOTES})
         notes = (out / NOTES).read_bytes()
         self.assertTrue(notes.endswith(CHANGE.encode()))
-        for name in (*names, SUMS):
+        self.assertNotIn(b"SHA256SUMS", notes)
+        for name in names:
+            self.assertEqual((out / name).read_bytes(), name.encode())
             link = f"](https://github.com/example/Curio/releases/download/v{VERSION}/{name})"
             self.assertIn(link.encode(), notes)
         self.assertIn("未知发布者".encode(), notes)
@@ -97,7 +97,7 @@ class ReleaseFixture(unittest.TestCase):
         self.assertNotIn("预览版", notes)
         self.assertNotIn("未知发布者", notes)
 
-    def test_assemble_rejects_wrong_platform_extra_file_and_invalid_bytes(self):
+    def test_assemble_rejects_wrong_platform_extra_file_empty_file_and_link(self):
         windows, linux, _ = self.inputs
         product = windows / package_names(VERSION)[0][0]
         original = product.read_bytes()
@@ -110,10 +110,9 @@ class ReleaseFixture(unittest.TestCase):
             self.assemble()
         (linux / "unknown").unlink()
 
-        for content in (b"", b"tampered"):
-            product.write_bytes(content)
-            with self.subTest(content=content), self.assertRaises(BuildError):
-                self.assemble()
+        product.write_bytes(b"")
+        with self.assertRaises(BuildError):
+            self.assemble()
         product.unlink()
         original_path = self.root / "unsuitable"
         original_path.write_bytes(original)
@@ -163,7 +162,6 @@ class ReleaseFixture(unittest.TestCase):
         api = MemoryGitHub()
         previous = "b" * 40
         upload_release(api, VERSION, previous, out, draft=True, prerelease=False)
-        api.assets[0]["digest"] = "sha256:" + "0" * 64
         api.fail_at = api.next_id
         with self.assertRaises(BuildError):
             upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=False)
@@ -182,12 +180,13 @@ class ReleaseFixture(unittest.TestCase):
         self.assertTrue(api.release["draft"])
         self.assertEqual(len(api.assets), 2)
         api.fail_at = None
-        api.assets[0]["digest"] = "sha256:" + "0" * 64
+        api.assets[0]["size"] = 0
         retained = api.assets[1].copy()
         release = upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=True)
         self.assertFalse(release["draft"])
         self.assertTrue(release["prerelease"])
-        self.assertEqual(len(api.assets), 7)
+        self.assertEqual(len(api.assets), 6)
+        self.assertTrue(all(asset["size"] for asset in api.assets))
         self.assertIn(retained, api.assets)
         self.assertEqual(api.mutations[-1], ("PATCH", "releases/1"))
 
@@ -236,12 +235,12 @@ class MemoryGitHub:
             if self.fail_at == self.next_id:
                 raise BuildError("interrupted upload")
             asset = {"id": self.next_id, "name": file.name, "size": file.stat().st_size,
-                     "digest": f"sha256:{digest(file)}", "state": "uploaded"}
+                     "state": "uploaded"}
             self.assets.append(asset)
             self.next_id += 1
             return asset.copy()
         if method == "PATCH":
-            assert len(self.assets) == 7
+            assert len(self.assets) == 6
             self.release.update(fields)
             if not self.release["draft"]:
                 self.commit = self.published_commit or self.commit or self.release["target_commitish"]

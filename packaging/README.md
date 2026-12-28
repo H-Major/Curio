@@ -14,7 +14,7 @@ uv run --python 3.12 packaging/build.py
 | Linux x86_64 | `appimage,deb,tar-gz` | `appimage` 需要 `appimagetool`，`deb` 需要 `nfpm`；发行基线 Ubuntu 22.04 |
 | macOS ARM64 | `dmg` | Xcode 命令行工具（含 `SetFile`）、`codesign`、`hdiutil`、`tiffutil`。未配置 Apple 证书时使用 ad-hoc 签名 |
 
-`--formats` 可选逗号分隔的子集，例如 `--formats tar-gz` 或 `--formats portable-zip`。`--target` 默认按本机检测，原生模块不支持跨平台组包。`--cn` 优先镜像，失败回退官方源。`--cache-dir` 默认 `.local/packaging-cache`，归档每次按锁定 SHA-256 复验；Windows Bootstrapper 由系统校验 Microsoft Authenticode 签名。产物和本次构建的 `SHA256SUMS.txt` 默认写入 `dist/packaging/<target>`，可用 `--out` 覆盖。
+`--formats` 可选逗号分隔的子集，例如 `--formats tar-gz` 或 `--formats portable-zip`。`--target` 默认按本机检测，原生模块不支持跨平台组包。`--cn` 优先镜像，失败回退官方源。`--cache-dir` 默认 `.local/packaging-cache`，归档每次按锁定 SHA-256 复验；Windows Bootstrapper 由系统校验 Microsoft Authenticode 签名。安装包默认写入 `dist/packaging/<target>`，可用 `--out` 覆盖。
 
 六项冒烟门禁在带空格与中文的临时目录验证真实包；POSIX 环境把安装树设为只读。`--skip-smoke` 仅用于本地调试，CI 拒绝使用。验证不会安装 Curio、修改系统启动项或使用当前实例数据。Windows 交互安装完成后，点击「完成并打开」即可启动 Curio。静默安装和需要重启系统时不启动。Windows 安装器在升级与卸载前尝试停止原服务；卸载保留用户数据。便携包可由 `Curio --stop` 停服。
 
@@ -25,16 +25,16 @@ uv run --python 3.12 packaging/build.py
 | 目的 | 手动选项 | 结果 |
 | --- | --- | --- |
 | 只验证打包 | 勾选 `dry_run`，其余选项忽略 | 三端构建、冒烟、汇总和单文件下载复验。跳过正式签名、公证和 Release 写入，已发布版本也能预演 |
-| 生成草稿 | 保持默认 | 先检查版本冲突，再构建和上传七项附件。推送匹配版本的 `v<版本>` 标签也走此路径 |
+| 生成草稿 | 保持默认 | 先检查版本冲突，再构建和上传六个安装包。推送匹配版本的 `v<版本>` 标签也走此路径 |
 | 直接公开 | 保持 `dry_run` 关闭，取消 `draft` | 远端附件复验通过后公开，再检查标签指向和发布状态 |
 
 `prerelease` 可将草稿或公开版本标为预发行。已验收草稿请直接在 GitHub 点击 **Publish release**，保留验收过的附件。重新运行工作流会重新构建。
 
-工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG 和总 `SHA256SUMS.txt`。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含七项附件和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核七项附件与真机结果。
+工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含六个安装包和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核六个安装包与真机结果。
 
-预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包或校验清单，保留 7 天。工作流在汇总包上传后统一下载七个文件，关闭自动解压，按原文件名逐字节比对并复核 SHA-256。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
+预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包，保留 7 天。工作流在汇总包上传后统一下载六个安装包，关闭自动解压，按原文件名逐字节比对。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
 
-公开发布后，Release 正文和中英文 README 中的按钮直接下载对应版本附件。README 下载区固定到指定版本，更新时同步核对标签、六个文件名和校验清单。
+公开发布后，Release 正文和中英文 README 中的按钮直接下载对应版本附件。README 下载区固定到指定版本，更新时同步核对标签和六个文件名。按[安装包分发要求](../AGENTS.md#按改动验证)直接提供安装包。
 
 | 平台 | 可选 Actions Secrets |
 | --- | --- |

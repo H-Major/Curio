@@ -25,7 +25,6 @@ from runtime_assets import (
     BuildError,
     build_environment,
     cached_download,
-    digest,
     extract_python,
     install_node,
     linked,
@@ -311,9 +310,6 @@ def compile_launcher(stage, target, go, env):
 
 
 def publish(out, product_dir, produced):
-    sums = product_dir / "SHA256SUMS.txt"
-    sums.write_text("".join(f"{digest(path)}  {path.name}\n" for path in sorted(produced)),
-                    encoding="utf-8", newline="\n")
     backup = out / ".curio-publish"
     try:
         backup.mkdir()
@@ -322,8 +318,7 @@ def publish(out, product_dir, produced):
 
     saved, new = [], []
     try:
-        # Remove the previous checksum first and publish the new one last.
-        for source in (sums, *produced):
+        for source in produced:
             current = out / source.name
             try:
                 regular(current)
@@ -331,7 +326,7 @@ def publish(out, product_dir, produced):
                 continue
             current.replace(backup / source.name)
             saved.append(source.name)
-        for source in (*produced, sums):
+        for source in produced:
             source.replace(out / source.name)
             new.append(source.name)
     except BaseException:
@@ -419,7 +414,7 @@ def build(args, version, tools):
             output.write(f"windows_signed={str(windows_signing is not None).lower()}\n")
             output.write(f"macos_signed={str(apple_signing is not None).lower()}\n")
             output.write(f"macos_notarized={str(apple_signing is not None).lower()}\n")
-    print(f"产物与 SHA256SUMS.txt：{args.out}", flush=True)
+    print(f"安装包输出目录：{args.out}", flush=True)
 
 
 def main(argv=None):

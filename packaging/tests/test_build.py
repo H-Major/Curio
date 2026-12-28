@@ -209,7 +209,7 @@ class PackagingTests(unittest.TestCase):
         constraints = desktop_build_constraints(lockfile, self.root).read_text()
         self.assertRegex(constraints, r"^setuptools==[0-9.]+ --hash=sha256:[0-9a-f]{64}")
 
-    def test_parameter_and_checksum_contract(self):
+    def test_parameters_and_atomic_package_output(self):
         with patch("build.host_target", return_value="linux-x64"), contextlib.redirect_stderr(io.StringIO()):
             for args in (["--target", "windows-x64"], ["--formats", "dmg"], ["--formats", "deb,deb"]):
                 with self.assertRaises(SystemExit) as raised:
@@ -219,20 +219,19 @@ class PackagingTests(unittest.TestCase):
             with patch.dict(os.environ, {"CI": "true"}), self.assertRaises(SystemExit):
                 arguments(["--skip-smoke"])
         product = self.file("staged/Curio.tar.gz")
-        expected = digest(product)
+        expected = product.read_bytes()
         out = self.root / "out"
         out.mkdir()
         publish(out, product.parent, [product])
-        self.assertEqual((out / "SHA256SUMS.txt").read_bytes(), f"{expected}  Curio.tar.gz\n".encode())
-        self.assertEqual(digest(out / product.name), expected)
+        self.assertEqual(list(out.iterdir()), [out / product.name])
+        self.assertEqual((out / product.name).read_bytes(), expected)
 
         replacement = self.file("staged/Curio.tar.gz", b"updated")
         conflict = self.file("staged/conflict.tar.gz")
         (out / conflict.name).mkdir()
         with self.assertRaises(BuildError):
             publish(out, replacement.parent, [replacement, conflict])
-        self.assertEqual((out / "SHA256SUMS.txt").read_bytes(), f"{expected}  Curio.tar.gz\n".encode())
-        self.assertEqual(digest(out / product.name), expected)
+        self.assertEqual((out / product.name).read_bytes(), expected)
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
     def test_rounded_desktop_icons(self):

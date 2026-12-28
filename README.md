@@ -39,8 +39,6 @@ Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作�
 | macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-macos-arm64.dmg) | |
 | Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.tar.gz) |
 
-[SHA256SUMS.txt](https://github.com/H-Major/Curio/releases/download/v0.4.3/SHA256SUMS.txt)
-
 ## 功能特性
 
 ### 主流 Harness，直接上场。

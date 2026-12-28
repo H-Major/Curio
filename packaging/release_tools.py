@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
-from runtime_assets import BuildError, digest, linked, regular
+from runtime_assets import BuildError, linked, regular
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = ROOT / "app/frontend/package.json"
@@ -20,7 +20,6 @@ MACOS_FLAGS = tuple(ROOT / "app/backend/src" / name for name in (
     "isolation/platforms/__init__.py", "development/host.py",
 ))
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-SUMS = "SHA256SUMS.txt"
 NOTES = "RELEASE_NOTES.md"
 
 
@@ -78,28 +77,16 @@ def package_names(version):
     )
 
 
-def checksums(files):
-    return "".join(f"{checksum}  {name}\n" for name, checksum in sorted(files.items())).encode("ascii")
-
-
 def verify_directory(directory, names, *, extras=()):
     if linked(directory) or not directory.is_dir():
         raise BuildError(f"需要普通产物目录：{directory}")
-    expected = {*names, SUMS, *extras}
+    expected = {*names, *extras}
     actual = {path.name for path in directory.iterdir()}
     if expected != actual:
         raise BuildError(f"{directory.name} 附件缺失 {sorted(expected - actual)}，多余 {sorted(actual - expected)}。")
-    results = {}
     for name in names:
-        path = directory / name
-        if not regular(path).st_size:
+        if not regular(directory / name).st_size:
             raise BuildError(f"产物为空：{name}")
-        results[name] = digest(path)
-    expected_sums = checksums(results)
-    sums = directory / SUMS
-    if regular(sums).st_size != len(expected_sums) or sums.read_bytes() != expected_sums:
-        raise BuildError(f"{directory.name} 的 {SUMS} 与产物不一致。")
-    return results
 
 
 def release_notes(version, section, windows_signed, macos_notarized, macos_released):
@@ -125,10 +112,6 @@ def release_notes(version, section, windows_signed, macos_notarized, macos_relea
         "",
         "发布后可直接下载上表中的文件。macOS 打开 DMG 后，将 Curio 拖入 Applications。",
         "",
-        f"下载 [SHA256SUMS.txt]({base}/{SUMS}) 后比对所选文件的 SHA-256。Linux 可用 "
-        "`sha256sum --ignore-missing -c SHA256SUMS.txt`，macOS 可用 `shasum -a 256 文件名`，"
-        "Windows PowerShell 可用 `Get-FileHash -Algorithm SHA256 文件名`。",
-        "",
     ]
     if not windows_signed:
         lines.append("- Windows 产物未签名。SmartScreen 首次运行可能提示「未知发布者」。")
@@ -147,8 +130,8 @@ def assemble(version, inputs, changelog, out, *, windows_signed, macos_notarized
                           windows_signed, macos_notarized, macos_released)
     products = {}
     for directory, names in zip(inputs, package_names(version), strict=True):
-        for name, checksum in verify_directory(directory, names).items():
-            products[name] = (directory / name, checksum)
+        verify_directory(directory, names)
+        products.update({name: directory / name for name in names})
 
     # A new directory avoids mixing old products or publishing a partial set.
     if out.exists() or linked(out):
@@ -157,12 +140,8 @@ def assemble(version, inputs, changelog, out, *, windows_signed, macos_notarized
     with tempfile.TemporaryDirectory(prefix=".curio-release-", dir=out.parent) as tmp:
         staged = Path(tmp) / "release"
         staged.mkdir()
-        for name, (source, checksum) in products.items():
-            target = staged / name
-            shutil.copyfile(source, target)
-            if digest(target) != checksum:
-                raise BuildError(f"复制后的 SHA-256 不匹配：{name}")
-        (staged / SUMS).write_bytes(checksums({name: value[1] for name, value in products.items()}))
+        for name, source in products.items():
+            shutil.copyfile(source, staged / name)
         (staged / NOTES).write_bytes(notes.encode("utf-8"))
         staged.rename(out)
 

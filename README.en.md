@@ -39,8 +39,6 @@ Download the [v0.4.3 prerelease](https://github.com/H-Major/Curio/releases/tag/v
 | macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-macos-arm64.dmg) | |
 | Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.tar.gz) |
 
-[SHA256SUMS.txt](https://github.com/H-Major/Curio/releases/download/v0.4.3/SHA256SUMS.txt)
-
 ## Features
 
 ### Leading harnesses. Ready out of the box.

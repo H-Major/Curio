@@ -11,8 +11,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from release_tools import NOTES, SUMS, check_version, package_names, verify_directory
-from runtime_assets import BuildError, digest, regular
+from release_tools import NOTES, check_version, package_names, verify_directory
+from runtime_assets import BuildError, regular
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -91,9 +91,8 @@ def require_draft(api, release_id, tag, commit, previous_target):
     return tagged_commit
 
 
-def matches_asset(asset, path, checksum):
-    return (asset["state"] == "uploaded" and asset["size"] == regular(path).st_size
-            and asset.get("digest") == f"sha256:{checksum}")
+def matches_asset(asset, path):
+    return asset["state"] == "uploaded" and asset["size"] == regular(path).st_size
 
 
 def release_tag(version, commit):
@@ -119,8 +118,7 @@ def upload_release(api, version, commit, source, *, draft, prerelease):
     notes_path = source / NOTES
     if not regular(notes_path).st_size:
         raise BuildError(f"{NOTES} 为空。")
-    sums = verify_directory(source, names, extras=(NOTES,))
-    sums[SUMS] = digest(source / SUMS)
+    verify_directory(source, names, extras=(NOTES,))
     fields = {
         "tag_name": tag, "target_commitish": commit, "name": f"Curio {tag}",
         "body": notes_path.read_bytes().decode("utf-8"), "draft": True, "prerelease": prerelease,
@@ -140,24 +138,24 @@ def upload_release(api, version, commit, source, *, draft, prerelease):
     require_draft(api, release_id, tag, commit, previous_target)
     path = f"releases/{release_id}/assets"
     assets = {asset["name"]: asset for asset in api.list(path)}
-    if assets.keys() - sums.keys():
+    if assets.keys() - set(names):
         raise BuildError(f"{tag} 的草稿含有清单之外的附件。")
 
-    for name, checksum in sums.items():
+    for name in names:
         asset = assets.get(name)
         file = source / name
-        if asset and matches_asset(asset, file, checksum):
+        if previous_target == commit and asset and matches_asset(asset, file):
             continue
         require_draft(api, release_id, tag, commit, previous_target)
         if asset:
             api.request("DELETE", f"releases/assets/{asset['id']}")
         uploaded = api.request("POST", path, file=file)
-        if uploaded["name"] != name or not matches_asset(uploaded, file, checksum):
+        if uploaded["name"] != name or not matches_asset(uploaded, file):
             raise BuildError(f"GitHub 上的附件未通过上传校验：{name}")
 
     assets = {asset["name"]: asset for asset in api.list(path)}
-    if assets.keys() != sums.keys() or any(
-        not matches_asset(assets[name], source / name, checksum) for name, checksum in sums.items()
+    if assets.keys() != set(names) or any(
+        not matches_asset(assets[name], source / name) for name in names
     ):
         raise BuildError(f"{tag} 的 GitHub 附件与发布清单不一致。")
     require_draft(api, release_id, tag, commit, previous_target)
