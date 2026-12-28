@@ -12,6 +12,7 @@ defineProps<{ admin: boolean }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const model = computed(() => settings.speechModel);
+const modelReady = computed(() => model.value?.state === 'ready');
 const saveIssue = ref('');
 const busy = ref(false);
 const removing = ref(false);
@@ -24,7 +25,7 @@ async function saveVoiceInput(enabled: boolean) {
   try {
     await settings.savePreferences({ voice_input: enabled });
   } catch (error) {
-    saveIssue.value = error instanceof Error ? error.message : '麦克风设置保存失败，请重试。';
+    saveIssue.value = error instanceof Error ? error.message : '语音输入设置保存失败，请重试。';
   }
 }
 
@@ -59,24 +60,27 @@ watch(
     <div
       class="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 text-xs"
     >
-      <div class="flex items-center justify-between gap-2">
-        <span class="font-medium">显示麦克风按钮</span>
-        <Switch
-          :model-value="settings.voiceEnabled"
-          :disabled="!settings.accountSettings || settings.isSavingSettings || auth.masked"
-          aria-label="启用语音输入"
-          @update:model-value="saveVoiceInput"
-        />
-      </div>
-      <p v-if="saveIssue" role="alert" class="text-[var(--status-danger)]">{{ saveIssue }}</p>
+      <template v-if="modelReady">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-medium">启用语音输入</span>
+          <Switch
+            :model-value="settings.voiceEnabled"
+            :disabled="!settings.accountSettings || settings.isSavingSettings || auth.masked"
+            aria-label="启用语音输入"
+            @update:model-value="saveVoiceInput"
+          />
+        </div>
+        <p v-if="saveIssue" role="alert" class="text-[var(--status-danger)]">{{ saveIssue }}</p>
+      </template>
       <div
-        v-if="admin || settings.voiceEnabled"
-        class="space-y-2 border-t border-[var(--border-default)] pt-3"
+        v-if="admin || settings.voiceEnabled || !modelReady"
+        class="space-y-2"
+        :class="{ 'border-t border-[var(--border-default)] pt-3': modelReady }"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="font-medium">SenseVoiceSmall · CPU</span>
           <span
-            v-if="model?.state === 'ready'"
+            v-if="modelReady"
             class="flex items-center gap-1 text-[var(--accent-primary)]"
             ><Check :size="14" />已安装</span
           >
@@ -100,7 +104,7 @@ watch(
           </p>
         </template>
         <p
-          v-else-if="model && model.state !== 'ready'"
+          v-else-if="model && !modelReady"
           role="status"
           class="text-[var(--text-secondary)]"
         >
@@ -124,7 +128,7 @@ watch(
             >取消下载</Button
           >
           <Button
-            v-else-if="model?.state !== 'ready'"
+            v-else-if="!modelReady"
             size="xs"
             :disabled="busy"
             @click="update('download')"

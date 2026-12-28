@@ -153,7 +153,7 @@ function demoModelsFor(iconKey: string) {
           <template v-else-if="page.id === 'input'">
             <div class="flex items-center justify-between gap-4 rounded-xl border p-4">
               <div>
-                <div class="font-medium">显示麦克风（本地语音输入）</div>
+                <div class="font-medium">启用语音输入</div>
                 <p>
                   服务电脑 CPU 本地转写，支持按住说话与分段预览。关闭后将隐藏预览输入框的麦克风按钮。
                 </p>
@@ -162,7 +162,7 @@ function demoModelsFor(iconKey: string) {
                 type="button"
                 role="switch"
                 :aria-checked="voiceEnabled"
-                aria-label="显示麦克风"
+                aria-label="启用语音输入"
                 class="shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium"
                 :class="
                   voiceEnabled

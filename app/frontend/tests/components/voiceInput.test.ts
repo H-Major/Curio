@@ -81,6 +81,31 @@ it('VO-02 下载完成后无需打开设置', async () => {
   expect(useSettingsStore().accountSettings?.voice_input).toBeNull();
 });
 
+it('VO-02 语音模型就绪后才显示启用开关，移除模型后再次隐藏', async () => {
+  const settings = useSettingsStore();
+  const missing = { state: 'missing' as const, received: 0, total: 3 };
+  vi.mocked(useAuthStore().client.speechModel).mockResolvedValueOnce(missing);
+  const view = mount(VoiceInputSettings, { props: { admin: true } });
+  expect(view.find('[role=switch]').exists()).toBe(false);
+  await flushPromises();
+  expect(view.find('[role=switch]').exists()).toBe(false);
+  expect(view.text()).toContain('下载模型');
+
+  settings.speechModel = { ...ready, state: 'downloading' };
+  await flushPromises();
+  expect(view.find('progress').exists()).toBe(true);
+  expect(view.find('[role=switch]').exists()).toBe(false);
+
+  settings.speechModel = ready;
+  await flushPromises();
+  expect(view.text()).toContain('启用语音输入');
+  expect(view.get('[role=switch]').attributes('aria-label')).toBe('启用语音输入');
+
+  settings.speechModel = missing;
+  await flushPromises();
+  expect(view.find('[role=switch]').exists()).toBe(false);
+});
+
 it('VO-02 仅管理员能操作共享模型，个人开关可独立保存和恢复', async () => {
   const settings = useSettingsStore();
   const view = mount(VoiceInputSettings, { props: { admin: false } });
