@@ -16,7 +16,7 @@ Windows 用户级 npm 程序复用 [windows_npm_dirs](../../../../app/backend/sr
 
 ### 桌面端内置 CLI
 
-在 [Program.desktop](../../../../app/backend/src/harness_plugins/contracts.py) 提供安装位置、入口识别和来源校验，回调延迟加载驱动。在文件工作线程调用 [inventory.locations](../../../../app/backend/src/account_programs/inventory.py) 与 `resolve`。手动候选和后台发现都应保留真实入口，自动接入按需逐个尝试。目录能解析后还要核对程序副本、离线协议、联合资格、升级重验与解除关联。不要在旧版 Provider 加了检测就认为账号版能发现。
+在 [Program.desktop](../../../../app/backend/src/harness_plugins/contracts.py) 提供安装位置、入口识别和来源校验，回调延迟加载驱动。在文件工作线程调用 [inventory.locations](../../../../app/backend/src/account_programs/inventory.py) 与 `resolve`。手动候选和后台发现都应保留真实入口，自动接入按需逐个尝试。目录能解析后还要核对程序副本、离线协议、联合资格、升级重验与解除关联。分别核对手动候选和 `account_programs` 的自动发现入口。
 
 - [三款入口与组合](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)覆盖 Store 跨盘安装、OpenCode 根目录和旧 resources、dsh ASAR 与 Electron。Windows 只使用同系统文件，检查发布开关与受管进程能力。签名核验通过也不能借用另一种布局的执行资格。
 - 新增成组文件时同步 [执行身份](../../../../app/backend/src/account_programs/execution.py)、[验收传输](../../../../app/backend/src/account_programs/local_copy.py)、隔离启动和验收夹具。用[桌面程序用例](../../../../app/backend/tests/test_desktop_programs.py)核对归档边界、文件替换、遗漏和多余依赖。修改支持布局后按[实测记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)区分发现、握手、建会和受控问答。
@@ -26,16 +26,16 @@ Windows 用户级 npm 程序复用 [windows_npm_dirs](../../../../app/backend/sr
 - Windows 用 [平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)查 `windows-x64` 的受审 `node.exe`，用 [host_files](../../../../app/backend/src/account_programs/host_files.py) 校验固定句柄。按文件名推断的执行位和旧 `ctime` 可能与句柄不同。不要跳过卷、文件 ID 与内容摘要校验。
 - [dsh wheel 文件名](../../../../app/backend/src/harness_versions/metadata.py)从目标包名生成。Windows x64 的平台为 `windows-x64`，PyPI 标签为 `win_amd64`，原生入口与助手使用 `win-x64`。不要套用 npm 命名，核对整包、入口和助手摘要后再分开检查握手与建会。
 
-[AC-46](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md) 的[自动接入入口](../../../../app/backend/src/account_programs/automatic.py)在正式管理员个人库就绪后、发现文件变化和恢复沙箱时检查。先查 `harness_auto.stopped`、当前占用、入口和实际解析目标，再查 `/versions` 的 `automatic` 与 `readiness`。手动关闭、解除关联或撤销后不能靠重启绕过。新增插件在 `Program.components` 里按依赖顺序声明，区分主程序、`internal` 和共享运行时。现有下载布局支持单个配套适配器。
+[AC-46](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md) 的[自动接入入口](../../../../app/backend/src/account_programs/automatic.py)在管理员个人库就绪、发现程序文件变化或触发重新扫描时检查。先查 `harness_auto.stopped`、当前占用、入口和实际解析目标，再查 `/versions` 的 `automatic` 与 `readiness`。手动关闭、解除关联或撤销后不能靠重启绕过。新增插件在 `Program.components` 里按依赖顺序声明，区分主程序、`internal` 和共享运行时。现有下载布局支持单个配套适配器。
 
 宿主文件导入与权限校验查[文件操作](../../../../app/backend/src/account_programs/host_files.py)。若安装成功却缺少运行时，按[平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)依次核对实际机器、目标包、`NODE` 的执行文件摘要及文件名。新增可下载的归档不自动授予受管执行权限。仓库版本区间仅按 `repository_hosts` 显式共享。
 
 Node 在启动器构建前经[三端公共入口](../../../../app/backend/src/node_runtime.py)复核。问答和验收使用[受审副本](../../../../app/backend/src/account_programs/dependency.py)，保留旧 Codex 目录的迁移。安装包优先通过 [verified_bundled_node](../../../../app/backend/src/node_runtime.py) 核对包内文件，离线生成实例副本。缺失或损坏时使用平台可写缓存修复。应用版本由 [app_version](../../../../app/backend/src/app_paths.py) 按运行布局读取，安装包及无 Git 的目录会跳过验收清单的仓库写回。见[打包态定向验收](../../../../docs/系统设计/专题设计/三端打包发布方案.md#35-m1-验收记录)。不要用相邻 npm 或系统 Node 的版本号代替文件核对。排查缺 ACP 时分别查签名安装清单和完整执行组合，只有前者能授权自动下载。见[本机接入用例](../../../../app/backend/tests/test_automatic.py)。
 
 - 只有开发项目需要同目录可执行文件时，参考 [Codex 声明](../../../../app/backend/src/harness_plugins/codex/spec.py)的 `Program.development_helper` 和 [开发启动复核](../../../../app/backend/src/account_programs/inventory.py)的 `prepare_development_helper`。区分完整托管包、主机导入副本和旧记录。只对已核实的主程序与助手摘要组合补齐旧副本，保持受管挂载不变。见[验收边界](../../../../docs/系统设计/专题设计/管理员开发项目.md#codex-code-mode)。
-- [发现与捕获](../../../../app/backend/src/account_programs/inventory.py)的 `discover / resolve / capture` 核对入口、依赖、文件身份和受控副本。程序共享与个人账号独立。管理员选用可信程序不代表任何人授权了宿主账号。
+- [发现与捕获](../../../../app/backend/src/account_programs/inventory.py)的 `discover / resolve / capture` 核对入口、依赖、文件身份和受控副本。程序是否就绪与连接授权分别核对。体验仅使用管理员已开放的连接与模型。
 - [断网探测](../../../../app/backend/src/isolation/probe.py)的 `probe_program` 先在私有环境读取版本，交给 [observed](../../../../app/backend/src/harness_plugins/versions.py) 保留预发布与构建信息。仅当版本不足以判断关键协议时注册 `Program.probe(program, version)`。ACP 可复用 `initialize_acp`，参考 [agy](../../../../app/backend/src/isolation/antigravity/__init__.py) 对身份和授权方式的确认。若版本查询方式也不同，先处理公共探测的前置假设。
-- 探测不使用用户凭据、不外发问题、不创建验收任务。安装或确认后由程序管理自动检测，执行前复核当前指纹、依赖、许可及沙箱。版本字符串、更多命令、可选字段缺失各自不足以判断兼容。
+- 探测不使用用户凭据、不外发问题、不创建验收任务。安装或确认后由程序管理自动检测，执行前复核当前指纹、依赖和执行资格。版本字符串、更多命令、可选字段缺失各自不足以判断兼容。
 - 遇到“缺少验收环境”，先查入口。[独立管理员验收](../../../../app/frontend/src/components/settings/AcceptanceSettings.vue)和超出已知依据的本机自动接入会用运行器与签发服务。普通路径查[程序面板](../../../../app/frontend/src/components/settings/ProgramPanel.vue)、`/versions` 的 `readiness`、[执行资格](../../../../app/backend/src/account_programs/qualification.py)及 [Driver.supports](../../../../app/backend/src/isolation/driver.py)。修复错误依赖，同时保留明确停用、兼容要求变化、指纹异常和隔离失败的拦截。
 
 ## 托管安装与发布

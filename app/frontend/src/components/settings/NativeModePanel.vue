@@ -1,36 +1,48 @@
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
-import type { NativeListing, NativeMode } from '@/types/auth';
+import type { NativeListing } from '@/types/auth';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
+import { useNativeConnectionSnapshot } from './connectionSnapshots';
 import { loginChoice } from './connections/choices';
 
 const props = defineProps<{ harnessId: string; managed: boolean; permitted: boolean }>();
 const nativeHint = loginChoice(props.harnessId)?.nativeHint;
 const api = useAuthStore().client.admin;
 const settings = useSettingsStore();
-const mode = shallowRef<NativeMode>();
-const listing = shallowRef<NativeListing>();
-const actions = useAccountActions(load);
+const connections = useNativeConnectionSnapshot(props.harnessId, () => props.managed);
+const mode = computed(() => connections.snapshot.value?.mode);
+const listing = computed(() => connections.snapshot.value?.listing);
+const actions = useAccountActions(
+  load,
+  props.managed && !!mode.value && (!mode.value.enabled || !!listing.value),
+);
 
-async function load(force = false) {
-  if (!props.managed) return;
-  mode.value = await api.nativeMode();
-  listing.value = mode.value.enabled ? await api.nativeRefresh(props.harnessId, force) : undefined;
-  if (mode.value.enabled || settings.accountCapabilities?.native_enabled)
-    await settings.refreshCapabilities();
+function load(force = false) {
+  return connections.read(async () => {
+    if (!props.managed) return;
+    const next = await api.nativeMode();
+    // A confirmed change of mode invalidates sources read under the old revision.
+    if (!next.enabled || (mode.value && next.revision !== mode.value.revision))
+      connections.replace({ mode: next });
+    if (next.enabled) {
+      const result = await api.nativeRefresh(props.harnessId, force);
+      connections.replace({ mode: next, listing: result });
+    }
+    if (next.enabled || settings.accountCapabilities?.native_enabled)
+      await settings.refreshCapabilities();
+  });
 }
 watch(
   () => [props.managed, props.permitted] as const,
   ([managed, permitted], [wasManaged]) => {
     if (!managed) {
-      mode.value = undefined;
-      listing.value = undefined;
+      connections.clear();
     } else if (!wasManaged || (permitted && mode.value?.enabled)) {
       void actions.reload();
     }
@@ -79,7 +91,7 @@ function refresh() {
     description: '允许 Curio 自动读取服务电脑上的登录和模型配置。已单独停用的来源仍会保持停用。',
     danger: false,
     submit: async () => {
-      mode.value = await api.setNativeMode(true, current.revision);
+      connections.replace({ mode: await api.setNativeMode(true, current.revision) });
       await settings.refreshCapabilities();
       void settings.syncNative(undefined, props.harnessId);
     },

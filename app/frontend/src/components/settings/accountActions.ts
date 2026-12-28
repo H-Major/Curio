@@ -23,7 +23,7 @@ interface Intent extends Operation {
 const failure = (error: unknown) => authMessage(error, '操作未完成，请刷新后重试。');
 
 /** One panel owns its pending confirmation. Leaving it cannot confirm a stale operation. */
-export function useAccountActions(load: () => Promise<void>) {
+export function useAccountActions(load: () => Promise<void>, hasSnapshot = false) {
   const auth = useAuthStore();
   const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
   let disposed = false;
@@ -33,7 +33,7 @@ export function useAccountActions(load: () => Promise<void>) {
     auth.view.user.role === 'admin' &&
     auth.view.session.id === session;
   const busy = ref(false);
-  const ready = ref(false);
+  const ready = ref(hasSnapshot);
   const message = ref('');
   const pending = shallowRef<Intent>();
   let resume = false;

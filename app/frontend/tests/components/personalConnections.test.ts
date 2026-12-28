@@ -11,8 +11,10 @@ import { mockHarness, mockAccount } from '@/api/mock/accountHarness';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { useUsageStore } from '@/stores/usage';
+import type { NativeListing } from '@/types/auth';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
+import { deferred } from '../workspaceFixture';
 
 const programStub = {
   name: 'ProgramPanel',
@@ -608,7 +610,7 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
   expect(useToasts().items).toHaveLength(0);
   await click('刷新');
   expect(panel().text()).not.toContain('读取失败');
-  expect(send.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
+  expect(send.mock.calls.filter(([path]) => path === '/api/v1/connection/codex/check')).toHaveLength(1);
 });
 
 it('停用 Harness 撤下编辑与执行入口，保留本人断开功能', async () => {
@@ -738,6 +740,7 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
   settings.globalSettings.search_enabled = false;
   setCaps(models);
   await openPanel();
+  vi.mocked(settings.refreshCapabilities).mockClear();
   await click('测试能力');
   expect(panel().text()).toContain('开始测试');
   setCaps(models);
@@ -749,7 +752,7 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
   await click('测试能力');
   expect(panel().text()).toContain('开始测试');
   expect(read).toHaveBeenCalledTimes(3);
-  expect(settings.refreshCapabilities).toHaveBeenCalledTimes(1);
+  expect(settings.refreshCapabilities).not.toHaveBeenCalled();
   expect(send.mock.calls.some(([path]) => path.endsWith('/models/verify'))).toBe(false);
 });
 
@@ -978,6 +981,53 @@ it('公网管理员不显示本机连接入口', async () => {
   await openPanel();
   await click('添加连接');
   expect(panel().text()).not.toContain('从本机导入');
+});
+
+it('重开 Harness 设置先显示已有连接和本机来源，后台复核后替换', async () => {
+  const { initialRevision, api, auth, send, openPanel } = await setup('opencode');
+  await api.create(initialRevision, '已有连接', { kind: 'free' });
+  const listing: NativeListing = {
+    items: [{ id: crypto.randomUUID(), alias: '已有本机来源', origin: 'local', state: 'ready', models: 2 }],
+    unsupported: 0,
+    program_changed: false,
+    components: [],
+    approval: null,
+  };
+  const fetch = send.getMockImplementation()!;
+  send.mockImplementation((url, init) =>
+    url.endsWith('/opencode/native/refresh') ? Promise.resolve(Response.json(listing)) : fetch(url, init),
+  );
+  const first = await openPanel();
+  expect(panel().text()).toContain('共 2 条连接');
+  first.unmount();
+
+  const page = await auth.client.personalPage('opencode');
+  const personal = deferred<Response>();
+  const native = deferred<Response>();
+  let nativeReads = 0;
+  send.mockImplementation((url, init) => {
+    if (url.endsWith('/connection/opencode')) return personal.promise;
+    if (url.endsWith('/opencode/native/refresh')) {
+      if (++nativeReads === 1) return native.promise;
+      return Promise.resolve(Response.json({ ...listing, items: [] }));
+    }
+    return fetch(url, init);
+  });
+  await openPanel();
+  expect(panel().text()).toContain('已有连接');
+  expect(panel().text()).toContain('已有本机来源');
+  expect(panel().text()).toContain('共 2 条连接');
+  expect(panel().find('.skeleton').exists()).toBe(false);
+
+  personal.resolve(Response.json({ ...page, revision: page.revision + 1, connections: [] }));
+  await flushPromises();
+  expect(panel().text()).not.toContain('已有连接');
+  expect(panel().text()).toContain('已有本机来源');
+  native.resolve(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }));
+  await flushPromises();
+  expect(panel().text()).toContain('已有本机来源');
+  expect(panel().text()).not.toContain('读取失败');
+  await vi.waitFor(() => expect(panel().text()).not.toContain('已有本机来源'));
 });
 
 it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Google 登录入口', async () => {

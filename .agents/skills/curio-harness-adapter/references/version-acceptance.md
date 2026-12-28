@@ -15,13 +15,13 @@
 日常自动接入另查[固定组合验收](../../../../app/backend/src/account_programs/automatic_evidence.py)。`entry=automatic` 的任务使用本机临时副本，签发仅限本实例，不可借管理员网页会话、自动下载主程序或推送版本清单。启用后由 [record_local](../../../../app/backend/src/account_programs/version_git.py) 合并本地清单，有 Git 时单文件提交。验收用例须隔离 `CHECKOUT` 和 `repository.PATH`，避免模拟组合写入真实清单。按[自动接入与升级用例](../../../../app/backend/tests/test_automatic.py)核对完整组合、原选择修订和撤权。下列用户确认下载与发布步骤针对手动验收。
 
 1. **候选与身份**　在各插件的 `releases.py` 声明 [AcceptanceSource](../../../../app/backend/src/harness_plugins/releases.py)，通过 `Release.acceptance` 注册。实现最新版和精确版本的来源选择、名称规范化及依赖版本绑定，缺包不可改取其他版本。复用[本机查找](../../../../app/backend/src/account_programs/acceptance_target.py)和[隔离副本](../../../../app/backend/src/account_programs/local_copy.py)，本机验收不得下载或比对官方包。缺包必须等待 download 或 recheck，仅同意下载且本机仍无目标版本时才取包。对照[区间计算](../../../../app/backend/src/account_programs/compatibility.py)验证预发布、版本边界、区间内免重复验收和换构建。辅助配置模型只判断区间，取包和签名仍由适配器与验收服务完成。沿 [registry.discover / candidate](../../../../scripts/harness/registry.py) 和 [execution.combo](../../../../app/backend/src/account_programs/execution.py) 核对实际入口、依赖、平台、架构、布局与协议版本。下载时额外检查官方来源和归档。按完整组合比较，不能只比版本号。原生 Linux 与 WSL2 x86_64 共用仓库区间，报告保留各自来源。预发布候选出现 `needs_choice` 时等明确选择，禁止静默改投其他构建。
-2. **独立验收**　检查 [check_acceptance.exercise](../../../../app/backend/tests/check_acceptance.py) 的临时程序构造、测试清单、工具和双账号分派。现有用例按插件或包布局分派，新增注册项不会自动获得真实程序覆盖。复用[双账号](../../../../app/backend/tests/check_isolated_accounts.py)和[托管程序](../../../../app/backend/tests/check_managed_programs.py)夹具，缺少适用样本时明确标未支持，不能落到另一厂商的用例。测试只使用隔离临时实例，不把测试授权或夹具引入 Web 生产路径。
+2. **独立验收**　检查 [check_acceptance.exercise](../../../../app/backend/tests/check_acceptance.py) 的临时程序构造、测试清单、工具和连接授权分派。现有用例按插件或包布局分派，新增注册项不会自动获得真实程序覆盖。复用[独立实例与多设备用例](../../../../app/backend/tests/check_isolated_accounts.py)和[托管程序](../../../../app/backend/tests/check_managed_programs.py)夹具，缺少适用样本时明确标未支持，不能落到另一厂商的用例。测试只使用隔离临时实例，不把测试授权或夹具引入 Web 生产路径。
 3. **推荐包审核**　用 `uv run --frozen --project app/backend python -m scripts.harness matrix` 查看注册项与平台，接着核对 [audit.execute](../../../../scripts/harness/audit.py) 是否选中了正确的入口、隔离环境和实包用例。`audit` 默认只查元数据与地址，实际执行候选的 `--test` 仅用于无密钥的专用测试环境。对照 [HP-11/12](../../../../app/backend/tests/harness_contract/test_release.py) 检查单项失败不遗漏其他平台、共享清单更新冲突和陌生 ID。
 
 | 已有插件 | 复用经验 |
 | --- | --- |
 | Codex | [CLI 与 ACP](../../../../app/backend/src/harness_plugins/codex/releases.py)分开检测、取包和判区间，与 Node 按整套核对。服务电脑有 Node 时仍须检查子进程能否找到受审版本 |
-| OpenCode | 核对实际程序内容。分别验证自定义服务读搜、双账号与撤权，不从单个提供商成功推断其他来源 |
+| OpenCode | 核对实际程序内容。分别验证自定义服务读搜、独立实例的连接授权与撤权，不从单个提供商成功推断其他来源 |
 | Antigravity | 分别核对官方构建号、归档和 `agy` 入口。Gemini Key 工具用例与 Google 账号链路分开记录，模拟搜索不能证明真实订阅同轮读搜 |
 | dsh | 区分本机 npm 树与托管 wheel。核对包版本、CLI 版本、辅助程序及安装凭证。托管包另查[账号与隔离用例](../../../../app/backend/tests/check_wheel_accounts.py)，不沿用裸二进制结果 |
 
@@ -56,7 +56,7 @@
 
 ## 复现与恢复
 
-- 用同一程序验证两个入口。在新实例正常选用程序应能自动探测，管理员验收才检查工作进程与沙箱。补齐环境后回读当前状态，区分旧的失败任务和新请求。普通用户无需传递内部标识或签名材料。
+- 用同一程序验证正常选用与独立验收。新实例选用程序时应能自动探测。管理员发起独立验收时，检查执行资格、工作进程和临时环境。补齐环境后回读当前状态，区分旧的失败任务和新请求。内部标识和签名材料由 Curio 管理。
 - 对同一候选分别注入依赖替换、审批预览后程序变化、清理失败与签发中断。确认旧报告不能批准新文件，重复点击不重复提交，失败保留原选择。共享清单中的另一款程序也要保持不变。对照[维护端用例](../../../../app/backend/tests/test_harness_maintenance.py)区分撤下推荐和停用组件，临时断网、余额不足或登录过期不能推断版本失效。
 
 [管理端测试](../../../../app/backend/tests/test_account_programs.py)与[面板测试](../../../../app/frontend/tests/components/accountPrograms.test.ts)可验证入口、缺环境、确认和停用。完整操作按 [HQ-07～20](../../../../docs/技术验证/Harness验收与发布验证方案.md#功能交付验收)选取对应场景。排障默认只读，签发、停用、对外送审和正式发布均需相应授权。

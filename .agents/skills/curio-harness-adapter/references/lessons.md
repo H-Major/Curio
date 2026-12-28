@@ -12,9 +12,10 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| 重开 Harness 设置时只有连接区出现骨架屏 | 延迟 `native/refresh` 并重开已读过的设置页。观察已保存连接与本机来源是否分别复用，模拟暂时不可用后检查自动恢复 | [设置回访](authentication.md#接入后逐项核查)与[连接组件用例](../../../../app/frontend/tests/components/personalConnections.test.ts) |
 | Windows 上 agy 看似未登录 | 区分系统订阅、文件型 Google 登录和 Gemini Key。空临时 USERPROFILE 下的结果不能代表宿主状态。本机来源须由相同服务账号和获准的 agy 复核身份。不要复制凭据或创建会话标记。真实短答另核对 CLI 在系统指令中附加的本机路径 | [本机登录](authentication.md)与[实测差异](../../../../docs/技术验证/Antigravity接入验证.md#windows-独立-cli) |
 | Codex 目录返回 200 但没有模型 | 分开计时远端目录和本地 `debug models --bundled`。后者在 Windows 首次暂存可能超过 8 秒。若固定 API 官方域名在 CONNECT 后握手失败，另核对同一代理的备用解析，不能重放推理 | [探测预算](../../../../app/backend/src/isolation/codex/capabilities.py)和[代理条件](../../../../app/backend/src/isolation/README.md#codex-订阅的备用解析) |
-| 手填路径能找到程序，账号版自动检测却没有桌面候选 | 隐藏终端 CLI，从服务账号执行 `inventory.locations` 并逐个解析。核对 Store 实装磁盘、OpenCode 根目录与 resources，以及 dsh 的归档和外置依赖。WSL2 不应发现 Windows 文件 | [桌面端入口](installation.md#桌面端内置-cli)与[实测证据](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md) |
+| 手填路径能找到程序，自动检测却没有桌面候选 | 隐藏终端 CLI，从服务账号执行 `inventory.locations` 并逐个解析。核对 Store 实装磁盘、OpenCode 根目录与 resources，以及 dsh 的归档和外置依赖。WSL2 不应发现 Windows 文件 | [桌面端入口](installation.md#桌面端内置-cli)与[实测证据](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md) |
 | Windows 多款桌面来源均在 `inventory.verify_desktop` 报 `PROGRAM_INCOMPATIBLE` | 对已识别的真实入口单独调用插件的 `desktop.verify`。若抛出 `TimeoutError`，在相同临时环境下为系统 PowerShell 启动和 Authenticode 验签一起计时，核对签名状态及发布者。保持原校验，勿直接使用未验签的文件 | [共用探测时限](../../../../app/backend/src/codex_programs/probe.py)与[三款 Windows 实测](../../../../docs/docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md) |
 | Windows 桌面程序验签通过，版本探测退出码为 0 但输出为空 | 在同一 Job 入口用 pythonw.exe 回显并合并错误流，核对 GUI 子系统能否收到标准句柄。不要拿包清单中的版本代替实际探测 | [Windows 启动器](../../../../app/backend/src/isolation/platforms/windows/launch.py)与[标准流复验](../../../../docs/docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md#标准流复验) |
 | Windows dsh 桌面端版本可读，建会或提问失败 | 分开检查 ACP 初始化、建会、扩展 ready 及模拟问答。ENOENT 核对归档外的原生组件，根目录 EPERM 核对 AC-47 受管环境与私有会话路径，不扩大系统盘访问 | [固定文件集](../../../../app/backend/src/account_programs/dsh_electron.py)与[联合验证](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md#验证) |

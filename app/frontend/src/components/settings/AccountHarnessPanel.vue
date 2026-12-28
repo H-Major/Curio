@@ -3,7 +3,6 @@ import { computed, inject, shallowRef, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { harnessLabel } from '@/lib/harnessLabel';
-import type { PersonalPage } from '@/types/api';
 import type { Endpoint } from '@/types/auth';
 import { harnessSectionKey } from '@/composables/useConnectionSettings';
 import HarnessSection from './HarnessSection.vue';
@@ -14,6 +13,7 @@ import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
+import { usePersonalConnectionSnapshot } from './connectionSnapshots';
 import { ArrowUp, RefreshCw } from 'lucide-vue-next';
 import ProgramPanel from './ProgramPanel.vue';
 
@@ -30,7 +30,7 @@ const canNavigate = section !== null;
 function connect() {
   if (section) section.value = 'connection';
 }
-const endpoints = shallowRef<Endpoint[]>([]);
+const noEndpoints: Endpoint[] = [];
 const canManage = computed(
   () =>
     id !== 'fake' &&
@@ -39,21 +39,25 @@ const canManage = computed(
     auth.view.permissions.includes('harness.manage'),
 );
 const program = shallowRef<InstanceType<typeof ProgramPanel>>();
-const page = shallowRef<PersonalPage>();
-async function loadPage(refreshCapabilities = true) {
-  const [personal] = await Promise.all([
-    auth.client.personalPage(id),
-    refreshCapabilities ? settings.refreshCapabilities() : undefined,
-  ]);
-  if (personal.harness_id !== id || personal.login) throw new Error();
-  // Only pre-existing shared endpoints need a separate address lookup.
-  const legacy = personal.connections.some((c) => c.endpoint_id && !c.base_url && !c.intranet_url);
-  endpoints.value = features.custom_endpoint && legacy
-    ? (await auth.client.endpointChoices()).items.filter((e) => e.harness_id === id)
-    : [];
-  page.value = personal;
+const connections = usePersonalConnectionSnapshot(id);
+const page = computed(() => connections.snapshot.value?.page);
+const endpoints = computed(() => connections.snapshot.value?.endpoints ?? noEndpoints);
+function loadPage(refreshCapabilities = true) {
+  return connections.read(async () => {
+    const [personal] = await Promise.all([
+      auth.client.personalPage(id),
+      refreshCapabilities ? settings.refreshCapabilities() : undefined,
+    ]);
+    if (personal.harness_id !== id || personal.login) throw new Error();
+    // Only pre-existing shared endpoints need a separate address lookup.
+    const legacy = personal.connections.some((c) => c.endpoint_id && !c.base_url && !c.intranet_url);
+    const addresses = features.custom_endpoint && legacy
+      ? (await auth.client.endpointChoices()).items.filter((e) => e.harness_id === id)
+      : noEndpoints;
+    connections.replace({ page: personal, endpoints: addresses });
+  });
 }
-const actions = useAccountActions(loadPage);
+const actions = useAccountActions(loadPage, !!page.value);
 function refresh() {
   void program.value?.reload();
   void actions.reload();
