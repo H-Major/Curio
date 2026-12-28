@@ -29,6 +29,18 @@
 
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
+## Download Curio v0.4.3
+
+These links go live when [v0.4.3 is published](https://github.com/H-Major/Curio/releases). For preview builds, sign in to GitHub and open a successful [Release packages run](https://github.com/H-Major/Curio/actions/workflows/release.yml).
+
+| Platform | Recommended | Other formats |
+| --- | --- | --- |
+| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.tar.gz) |
+
+[SHA256SUMS.txt](https://github.com/H-Major/Curio/releases/download/v0.4.3/SHA256SUMS.txt)
+
 ## Features
 
 ### Leading harnesses. Ready out of the box.

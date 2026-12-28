@@ -3,11 +3,13 @@
 import argparse
 import ast
 import json
+import os
 import re
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 from runtime_assets import BuildError, digest, linked, regular
 
@@ -102,16 +104,31 @@ def verify_directory(directory, names, *, extras=()):
 
 def release_notes(version, section, windows_signed, macos_notarized, macos_released):
     windows, linux, macos = package_names(version)
+    repository = os.environ.get("GITHUB_REPOSITORY", "H-Major/Curio")
+    base = f"https://github.com/{repository}/releases/download/v{version}"
+
+    def button(label, name, color):
+        badge = f"https://img.shields.io/badge/{quote(label, safe='')}-{color}"
+        return f"[![{label}]({badge})]({base}/{name})"
+
     lines = [
-        "## 安装与校验说明",
+        f"## 下载 Curio v{version}",
         "",
-        f"- Windows x64：推荐 `{windows[0]}`，也可下载便携版 `{windows[1]}`。",
-        f"- Linux x86_64：Ubuntu / Debian 推荐 `{linux[1]}`，也可选择 AppImage 或 tar.gz。",
-        f"- macOS 14 及以上（Apple Silicon）：下载 `{macos[0]}`，将 Curio 拖入 Applications 后双击打开。",
+        "| 系统 | 推荐下载 | 其他格式 |",
+        "| --- | --- | --- |",
+        f"| Windows x64 | {button('安装版 EXE', windows[0], '2563EB')} "
+        f"| {button('便携版 ZIP', windows[1], '475569')} |",
+        f"| macOS 14+ · Apple Silicon | {button('DMG', macos[0], '2563EB')} | |",
+        f"| Linux x86_64 | {button('AppImage', linux[0], '2563EB')} "
+        f"| {button('Debian · Ubuntu DEB', linux[1], '475569')} "
+        f"{button('tar.gz', linux[2], '475569')} |",
         "",
-        "下载 `SHA256SUMS.txt` 后比对所选文件的 SHA-256。Linux 可用 "
+        "发布后可直接下载上表中的文件。macOS 打开 DMG 后，将 Curio 拖入 Applications。",
+        "",
+        f"下载 [SHA256SUMS.txt]({base}/{SUMS}) 后比对所选文件的 SHA-256。Linux 可用 "
         "`sha256sum --ignore-missing -c SHA256SUMS.txt`，macOS 可用 `shasum -a 256 文件名`，"
         "Windows PowerShell 可用 `Get-FileHash -Algorithm SHA256 文件名`。",
+        "",
     ]
     if not windows_signed:
         lines.append("- Windows 产物未签名。SmartScreen 首次运行可能提示「未知发布者」。")

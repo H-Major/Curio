@@ -239,6 +239,8 @@ jobs:
     needs: [build-frontend, build-windows, build-linux, build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.build-frontend.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -253,7 +255,6 @@ jobs:
           path: dist/incoming
       - name: Verify and assemble all release assets
         env:
-          VERSION: ${{ needs.build-frontend.outputs.version }}
           WINDOWS_SIGNED: ${{ needs.build-windows.outputs.windows_signed }}
           MACOS_SIGNED: ${{ needs.build-macos.outputs.macos_signed }}
           MACOS_NOTARIZED: ${{ needs.build-macos.outputs.macos_notarized }}
@@ -294,14 +295,49 @@ jobs:
           compression-level: 0
           retention-days: 7
           overwrite: true
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-windows-x64-setup.exe
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-windows-x64-portable.zip
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-macos-arm64.dmg
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-linux-amd64.deb
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-linux-x86_64.AppImage
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: Curio-${{ env.VERSION }}-linux-x86_64.tar.gz
+      - uses: ./packaging/preview-download
+        if: inputs.dry_run
+        with:
+          filename: SHA256SUMS.txt
+      - name: Check downloaded preview packages
+        if: inputs.dry_run
+        working-directory: dist/downloaded
+        run: sha256sum --check SHA256SUMS.txt
       - name: Link verified bundle
         env:
           BUNDLE_URL: ${{ steps.bundle.outputs.artifact-url }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           {
-            printf '\n[下载三端安装包、校验清单和发布说明](%s) · 提交 `%s`\n' "$BUNDLE_URL" "$(git rev-parse HEAD)"
+            printf '\n[下载完整 ZIP（六个包、校验清单和发布说明）](%s) · 提交 `%s`\n' "$BUNDLE_URL" "$(git rev-parse HEAD)"
             if [[ "$DRY_RUN" == true ]]; then
+              printf '\n### 单文件下载（登录 GitHub 后可用，保留 7 天）\n\n'
+              cat dist/preview-links.md
+              echo
               echo '预演完成，未申请正式签名或公证，未写入 GitHub Release。'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

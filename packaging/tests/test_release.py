@@ -73,12 +73,16 @@ class ReleaseFixture(unittest.TestCase):
                 check_meta(version, self.log, None)
 
     def test_assemble_checks_seven_attachments_and_preserves_changelog(self):
-        out = self.assemble()
+        with patch.dict("os.environ", GITHUB_REPOSITORY="example/Curio"):
+            out = self.assemble()
         names = [name for group in package_names(VERSION) for name in group]
         self.assertEqual({p.name for p in out.iterdir()}, {*names, SUMS, NOTES})
         self.assertEqual((out / SUMS).read_bytes(), checksums({name: digest(out / name) for name in names}))
         notes = (out / NOTES).read_bytes()
         self.assertTrue(notes.endswith(CHANGE.encode()))
+        for name in (*names, SUMS):
+            link = f"](https://github.com/example/Curio/releases/download/v{VERSION}/{name})"
+            self.assertIn(link.encode(), notes)
         self.assertIn("未知发布者".encode(), notes)
         self.assertIn("尚未通过 Apple 公证".encode(), notes)
         self.assertIn("预览版".encode(), notes)
