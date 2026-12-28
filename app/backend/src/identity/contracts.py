@@ -74,6 +74,7 @@ class SessionBase(Contract):
     csrf_token: Secret
     user_access_enabled: Literal[False]
     setup_required: bool | None = None
+    local_auto: Literal[True] | None = None
 
 
 class Anonymous(SessionBase):

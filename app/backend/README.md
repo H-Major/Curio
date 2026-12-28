@@ -53,7 +53,7 @@ uv --version
 
 Windows 和 macOS 的配置脚本另行准备[可选桌面环境与用户入口](../desktop/README.md)。生产、开发和复用服务均接受 `-Open`（PowerShell）或 `--open`。可选 `auto`（按验收结果）、`desktop`（显式开窗）、`browser`（浏览器）和 `none`（只运行服务）。后台参数独立生效，`CURIO_NO_OPEN=1` 优先。停服命令不接受打开参数。Linux、WSL2 保持原有自动打开行为。
 
-在服务电脑运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，首次在本机页面创建管理员。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
+在服务电脑运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，默认在本机免登录进入工作台。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
 **默认本机启动无需设置环境变量。** 当前用户的 `~/.curio-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIO_DATA`，启动和停止保持一致。在 HTTPS 模式配置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。
 
@@ -156,13 +156,15 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 ## 认领与会话
 
-首个管理员仅在本机入口认领。前台、后台、双击和开发模式均可直接在本机页面填写邮箱、密码和确认密码。首个成功提交者成为唯一管理员。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
+默认 HTTP 仅适用于可信的个人电脑。能访问回环端口的本机用户和程序均可取得管理员会话，已注册也一样。共享电脑应启用 HTTPS。禁止转发本机入口。
 
-[登录与设备](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。仅唯一管理员可使用密码登录。公网入口默认关闭，在本机核对域名与专用入口后单独开启。改密提交两次新密码，成功后撤销管理员所有设备会话。无法登录时由本机所有者离线恢复。
+本机 HTTP 通过 `POST /auth/local` 自动建立唯一管理员和工作区。「设置 → 我的账号」可选注册。启用 HTTPS 后，未注册时先在本机注册，之后按原方式登录。两条注册路径都保留已有管理员 ID。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
+
+[登录与设备](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。仅唯一管理员可使用密码登录。公网入口默认关闭，在本机核对域名与专用入口后单独开启。已注册后改密提交两次新密码，HTTP 还需当前密码，成功后撤销管理员所有设备会话。无法登录时由本机所有者离线恢复。
 
 [体验模式](../../docs/系统设计/专题设计/个人AI工作台.md#体验用户的权限)默认关闭，仅面向完全可信的熟人。管理员先选定可用的 Harness 和模型，开启后在有效公网域名下复制链接。访客经原有外层认证和同源准备、点击兑换后，共用一个体验工作区。链接和准备凭证须保密。关闭或轮换立即撤销体验会话与任务。体验使用本机程序，系统提示词不能强制限制其系统权限。回归见 [test_demo.py](tests/test_demo.py)。
 
-首次认领通常返回 201，工作区尚在准备或遇到可接续故障返回 202，等待原任务继续。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+HTTPS 首次注册通常返回 201，工作区尚在准备或遇到可接续故障返回 202，等待原任务继续。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
 
 ## 每人工作区与实时授权
 

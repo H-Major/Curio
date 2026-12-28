@@ -218,9 +218,12 @@ class Identity:
         return self.store.db
 
     @property
-    def unclaimed(self) -> bool:
+    def registration_needed(self) -> bool:
         return (
-            self.db.execute("SELECT 1 FROM users WHERE role='admin'").fetchone() is None
+            self.db.execute(
+                "SELECT 1 FROM users WHERE role='admin' AND email_key<>''"
+            ).fetchone()
+            is None
         )
 
     def public_allowed(self, host: str) -> bool:
@@ -229,7 +232,7 @@ class Identity:
             and host in self.domains
             and host not in self.pending_hosts
             and policy(self.db)["public_access_enabled"]
-            and not self.unclaimed
+            and not self.registration_needed
         )
 
     def origin_active(self, site: Site) -> bool:
@@ -362,7 +365,9 @@ class Identity:
             "user_access_enabled": False,
         }
         if site.entry == "local":
-            result["setup_required"] = self.unclaimed
+            result["setup_required"] = self.cfg.https and self.registration_needed
+            if not self.cfg.https:
+                result["local_auto"] = True
         row = row or self.lookup(scope)
         if row is None:
             renewal = self.lookup(scope, refresh=True)
@@ -560,6 +565,8 @@ class Identity:
             "/api/v1/auth/demo/prepare": "demo.prepare",
             "/api/v1/auth/login": "login",
             "/api/v1/auth/setup": "setup",
+            "/api/v1/auth/local/register": "setup",
+            "/api/v1/auth/local": "local.session",
             "/api/v1/auth/reauth": "reauth",
             "/api/v1/auth/refresh": "refresh",
             "/api/v1/auth/password": "password",

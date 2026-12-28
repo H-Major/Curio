@@ -379,6 +379,25 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   await confirm('关闭隧道端口');
   await vi.waitFor(async () => expect((await admin.admin.tunnelPort()).saved_port).toBe(null));
 });
+it('HTTP 免登录进入工作台，在设置注册并沿用本机会话', async () => {
+  const server = new MockIdentityServer();
+  vi.stubGlobal('fetch', server.browser('local', true));
+  const auth = useAuthStore();
+  await auth.check();
+  if (auth.view?.state !== 'authenticated') throw Error('missing local session');
+  const session = auth.view.session.id;
+  await show('account');
+  expect(page().text()).not.toContain('退出 Curio');
+  await click('注册管理员账号');
+  await page().get('input[type=email]').setValue(email);
+  for (const input of page().findAll('input[type=password]')) await input.setValue(pwd);
+  await page().get('form').trigger('submit');
+  await vi.waitFor(() => expect(page().text()).toContain(email));
+  expect(auth.view.session.id).toBe(session);
+  await click('修改密码');
+  expect(page().find('input[autocomplete=current-password]').exists()).toBe(true);
+});
+
 it('管理员跨端撤销和改密均无需原密码，保留注销警告', async () => {
   const { auth, admin, send, advance } = await fixture();
   advance();

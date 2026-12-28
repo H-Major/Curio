@@ -12,6 +12,7 @@ import type {
 } from '@/types/auth';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
+import { localHttpOnly } from '@/lib/publicDomains';
 import { trackWrite } from '@/lib/developmentWrites';
 import { callbackForm } from '@/lib/personal';
 import { ManagementClient, pathId } from './admin';
@@ -26,6 +27,8 @@ function isSessionView(value: SessionView): boolean {
   if (
     !value ||
     !text(value.csrf_token) ||
+    (value.local_auto !== undefined &&
+      (value.local_auto !== true || value.entry !== 'local' || value.setup_required)) ||
     value.user_access_enabled !== false ||
     !(value.entry === 'local'
       ? typeof value.setup_required === 'boolean'
@@ -43,7 +46,8 @@ function isSessionView(value: SessionView): boolean {
     text(user?.id) &&
     (user.role === 'demo'
       ? user.email === '' && value.entry === 'public' && session?.remember === false
-      : user.role === 'admin' && text(user.email)) &&
+      : user.role === 'admin' &&
+        (text(user.email) || (value.local_auto === true && user.email === ''))) &&
     !value.setup_required &&
     typeof session.remember === 'boolean' &&
     [
@@ -423,7 +427,27 @@ export class IdentityClient {
   check(): Promise<SessionView> {
     if (this.checking) return this.checking;
     const previous = this.current;
-    const pending = this.request<SessionView>('/auth/session', { bootstrap: true })
+    const read = async () => {
+      const view = await this.request<SessionView>('/auth/session', { bootstrap: true });
+      if (this.current !== previous) stale();
+      if (!isSessionView(view)) throw error('SERVICE_UNAVAILABLE', 503);
+      if (view.state !== 'anonymous' || !view.local_auto) return view;
+      // Never publish an intermediate login screen or carry over an old device header.
+      const local = await this.exchange<Authenticated>(
+        '/auth/local',
+        { method: 'POST', body: {}, bootstrap: true },
+        new Headers({ 'X-CSRF-Token': view.csrf_token }),
+      );
+      if (local?.state !== 'authenticated' || !local.local_auto)
+        throw error('SERVICE_UNAVAILABLE', 503);
+      return local;
+    };
+    // Serialize first visits across tabs before either one sets the anonymous cookie.
+    const initial: Promise<SessionView> =
+      !previous && localHttpOnly() && navigator.locks
+        ? navigator.locks.request('curio.identity', read)
+        : read();
+    const pending = initial
       .then((view) => {
         if (this.current !== previous) stale();
         if (!isSessionView(view)) throw error('SERVICE_UNAVAILABLE', 503);
@@ -522,6 +546,19 @@ export class IdentityClient {
       status: 201,
       body: { email: email(input.email), ...passwordBody(input) },
     });
+  }
+
+  async registerLocal(input: SetupRequest) {
+    const view = this.authenticated();
+    if (!view.local_auto || view.user.email) throw error('PERMISSION_DENIED', 403);
+    await this.request<AccountResult>('/auth/local/register', {
+      method: 'POST',
+      status: 201,
+      body: { email: email(input.email), ...passwordBody(input) },
+    });
+    // An earlier background read may still contain the unregistered profile.
+    if (this.checking) await this.checking;
+    await this.check();
   }
 
   async login({ email: raw, password, remember }: LoginRequest) {

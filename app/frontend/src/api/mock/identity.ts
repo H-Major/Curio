@@ -1,4 +1,4 @@
-import { passwordError, passwordMinimum } from '@/lib/authForms';
+import { emailError, passwordError, passwordMinimum } from '@/lib/authForms';
 import { mockAdminDemo } from './experience';
 import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
@@ -76,7 +76,16 @@ export class MockIdentityServer {
   constructor(
     private readonly now: () => number = Date.now,
     private readonly adminId = id(),
-  ) {
+  ) {}
+
+  private createOwner(email: string) {
+    const user = { id: this.adminId, email, role: 'admin' as const };
+    this.administrator = user;
+    this.personal.set(
+      user.id,
+      this.policy.harnesses.map(({ harness_id, enabled }) => mockPage(harness_id, enabled)),
+    );
+    return user;
   }
 
   private expire(time: number) {
@@ -92,13 +101,18 @@ export class MockIdentityServer {
   private sessionView(
     entry: SessionContext['entry'],
     csrf: string,
+    localAuto: boolean,
     session?: Session,
   ): SessionView {
     const base: SessionContext = {
       entry,
       csrf_token: session?.csrf ?? csrf,
       user_access_enabled: false,
-      ...(entry === 'local' ? { setup_required: !this.administrator } : {}),
+      ...(localAuto
+        ? { setup_required: false, local_auto: true as const }
+        : entry === 'local'
+          ? { setup_required: !this.administrator?.email }
+          : {}),
     };
     if (!session) return { ...base, state: 'anonymous' };
     if (Date.parse(session.details.access_expires_at) <= this.now())
@@ -131,7 +145,8 @@ export class MockIdentityServer {
   }
 
   // Share the returned function between tabs for one cookie jar. Separate calls make devices.
-  browser(entry: SessionContext['entry'] = 'local'): IdentityFetch {
+  browser(entry: SessionContext['entry'] = 'local', http = false): IdentityFetch {
+    const localAuto = entry === 'local' && http;
     let sessionId: string = '';
     let csrf: string = id();
     return async (path, init) => {
@@ -151,7 +166,7 @@ export class MockIdentityServer {
       const now = stamp(time);
       this.expire(time);
       const session = this.sessions.get(sessionId);
-      const view = () => this.sessionView(entry, csrf, this.sessions.get(sessionId));
+      const view = () => this.sessionView(entry, csrf, localAuto, this.sessions.get(sessionId));
       if (entry === 'public' && !this.isPublic) return denied();
       if (!write && route === '/auth/session') return ok(view());
       if (headers.get('X-Session-Id') !== (session?.details.id ?? null))
@@ -167,11 +182,17 @@ export class MockIdentityServer {
       }
       if (!session) {
         if (method !== 'POST') return denied('SESSION_INVALID', 401);
-        if (route === '/auth/login') {
+        const auto = route === '/auth/local';
+        if (auto && !localAuto) return denied();
+        if (auto || route === '/auth/login') {
+          if (auto && !this.administrator) this.createOwner('');
           const user = this.administrator;
-          if (!user || user.email !== payload.email || this.password !== pwd)
+          if (
+            !user ||
+            (!auto && (!user.email || user.email !== payload.email || this.password !== pwd))
+          )
             return denied('LOGIN_FAILED', 401);
-          const remember = payload.remember;
+          const remember = auto || payload.remember;
           sessionId = id();
           const absolute_expires_at = stamp(time + (remember ? 90 * day : day / 2));
           this.sessions.set(sessionId, {
@@ -205,14 +226,10 @@ export class MockIdentityServer {
           passwordError(payload.password, payload.email)
         )
           return denied('VALIDATION_ERROR', 422);
-        if (entry !== 'local' || this.administrator)
+        if (entry !== 'local' || localAuto || this.administrator?.email)
           return denied('SETUP_FAILED', 422);
-        const newUser = { id: this.adminId, email: payload.email, role: 'admin' as const };
-        this.administrator = newUser;
-        this.personal.set(
-          newUser.id,
-          this.policy.harnesses.map(({ harness_id, enabled }) => mockPage(harness_id, enabled)),
-        );
+        const newUser = this.administrator ?? this.createOwner(payload.email);
+        newUser.email = payload.email;
         this.password = pwd;
         this.record('setup', null, newUser.id);
         return ok({ state: 'active' }, 201);
@@ -236,6 +253,19 @@ export class MockIdentityServer {
         return ok(view());
       }
       if (view().state !== 'authenticated') return denied('ACCESS_EXPIRED', 401);
+      if (route === '/auth/local/register' && method === 'POST') {
+        if (!localAuto || owner.email) return denied('SETUP_FAILED', 422);
+        if (
+          !pwd ||
+          emailError(payload.email) ||
+          passwordError(payload.password, payload.email) ||
+          payload.password !== payload.password_confirm
+        )
+          return denied('VALIDATION_ERROR', 422);
+        owner.email = payload.email;
+        this.password = pwd;
+        return ok({ state: 'active' }, 201);
+      }
       if (route.startsWith('/speech/')) {
         if (audio) return this.speechInstalled ? ok({ text: '模拟语音输入。' }) : conflict();
         if (write && owner.role !== 'admin') return denied();
@@ -360,6 +390,13 @@ export class MockIdentityServer {
         return ok(view());
       }
       if (route === '/auth/password' && method === 'POST') {
+        if (
+          localAuto &&
+          (!owner.email ||
+            !payload.current_password ||
+            (await fixtureTag(payload.current_password)) !== this.password)
+        )
+          return denied('LOGIN_FAILED', 401);
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||

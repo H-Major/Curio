@@ -373,6 +373,52 @@ def test_audit_scoped_cursor_and_payload_redaction(admin):
         assert secret not in json.dumps(admin.get(path))
 
 
+@pytest.mark.parametrize("register_in_settings", [True, False])
+def test_local_auto_registration_across_protocols(tmp_path, register_in_settings):
+    password = secrets.token_urlsafe()
+    body = cred(ADMIN, password)
+    with browser(application(tmp_path, https=False), base="http://localhost:8000") as c:
+        anon = bootstrap(c)
+        assert anon["local_auto"] and not anon["setup_required"]
+        view = ok(call(c, anon, "POST", "/auth/local"))
+        assert view["user"]["email"] == ""
+        library = ok(call(c, view, "GET", "/projects"))["library_id"]
+        if register_in_settings:
+            ok(call(c, view, "POST", "/auth/local/register", body), 201)
+            denied(
+                call(c, view, "POST", "/auth/local/register", body), 422, "SETUP_FAILED"
+            )
+            denied(
+                call(
+                    c,
+                    view,
+                    "POST",
+                    "/auth/password",
+                    {"password": password, "password_confirm": password},
+                ),
+                401,
+                "LOGIN_FAILED",
+            )
+            assert bootstrap(c)["session"]["id"] == view["session"]["id"]
+        plain = c.cookies
+
+    with browser(application(tmp_path)) as c:
+        c.cookies.update(plain)
+        anon = bootstrap(c)
+        assert anon["state"] == "anonymous" and "local_auto" not in anon
+        assert anon["setup_required"] is not register_in_settings
+        denied(call(c, anon, "POST", "/auth/local"), 403, "PERMISSION_DENIED")
+        if not register_in_settings:
+            ok(call(c, anon, "POST", "/auth/setup", body), 201)
+        owner = login(c, ADMIN, password)
+        assert owner["user"]["id"] == view["user"]["id"]
+        assert ok(call(c, owner, "GET", "/projects"))["library_id"] == library
+
+    with browser(application(tmp_path, https=False), base="http://localhost:8000") as c:
+        local = ok(call(c, bootstrap(c), "POST", "/auth/local"))
+        assert local["user"] == owner["user"]
+
+
 def test_switch_protocol_preserves_instance_but_keeps_http_local(tmp_path):
     password = secrets.token_urlsafe()
     network = "/admin/network"

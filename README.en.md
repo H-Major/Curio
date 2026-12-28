@@ -103,7 +103,7 @@ cd Curio
 
 For download mirrors in mainland China, replace the third line with `./scripts/linux/setup-cn.sh`.
 
-The launcher opens `http://localhost:8000/` by default. If the port is busy, use the address printed in the terminal. The landing page includes an interactive demo you can try before signing in.
+The launcher opens `http://localhost:8000/` by default. If the port is busy, use the address printed in the terminal. HTTP opens the workspace directly. The HTTPS landing page includes an interactive demo.
 
 All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local programs can be enabled without a passing compatibility report. Set it to `on` and restart to restore the previous acceptance checks.
 
@@ -113,9 +113,13 @@ All platforms use `CURIO_HTTPS` for production and development. The default (`of
 
 Remote access still requires an explicitly configured [dedicated listener](app/backend/README.md#开发模式公网联调), an HTTPS reverse proxy on the host or an encrypted tunnel, a registered domain, and the remote access switch. To change protocols, stop the service and restart with the same `CURIO_DATA`. Your account, conversations, files, and settings are preserved. You may need to sign in again.
 
-### 2. Create your administrator account
+### 2. Open the workspace
 
-On first launch, use the desktop window or local browser to enter your email, password and password confirmation. Create the administrator account, then sign in. Once discovery finishes, confirm your Harness, model and reasoning effort to open a new chat. Bookmark /app to return to the workspace.
+Local HTTP requires no registration or sign-in. You can register the administrator under **设置 → 我的账号**. With HTTPS enabled, open `/app` and sign in. If you have not registered yet, set an email and password on the host first. Both modes use the same workspace.
+
+> **Use HTTPS on shared computers.** Switching back to HTTP restores passwordless access even for registered accounts. Other users and programs that can reach the loopback port can obtain administrator access, including file and terminal access. Never forward this port.
+
+Once discovery finishes, confirm your Harness, model and reasoning effort to open a new chat. Bookmark /app to return to the workspace.
 
 > Each site has one administrator and a shared demo identity. Review the selected models and issue a fresh demo link after an upgrade.
 

@@ -289,7 +289,8 @@ declare(
     Permission(Audience.SHELL),
     "POST /auth/login",
 )
-declare(SYSTEM, Permission(Audience.SETUP), "POST /auth/setup")
+declare(SYSTEM, Permission(Audience.SETUP), "POST /auth/setup", "POST /auth/local")
+declare(SYSTEM, Permission(Audience.HOST), "POST /auth/local/register")
 declare(SYSTEM, Permission(Audience.REFRESH), "POST /auth/refresh", "POST /auth/logout")
 declare(
     SYSTEM,

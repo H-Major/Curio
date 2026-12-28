@@ -156,7 +156,7 @@ async function submit() {
       </div>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="setup" class="auth-note mt-2">
-        首次使用，请在本机创建管理员账号。
+        请在本机设置登录邮箱和密码，已有工作区将保留。
       </p>
       <form
         ref="form"

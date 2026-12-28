@@ -25,7 +25,7 @@ def _change(
         result = db.execute(
             """UPDATE users SET password_hash=?,password_changed_at=?,
                revision=revision+1
-               WHERE id=? AND role='admin' AND state='active' AND revision=?""",
+               WHERE id=? AND role='admin' AND state='active' AND email_key<>'' AND revision=?""",
             (password_hash, now, account["id"], account["revision"]),
         )
         require(result.rowcount == 1, "STATE_CONFLICT")
@@ -83,7 +83,7 @@ def reset_admin(root: Path):
     existing(root)
     with SystemStore(root).maintenance() as store:
         account = store.db.execute(
-            "SELECT id,email_key,revision FROM users WHERE role='admin' AND state='active'"
+            "SELECT id,email_key,revision FROM users WHERE role='admin' AND state='active' AND email_key<>''"
         ).fetchone()
         require(account is not None, "ADMIN_UNAVAILABLE")
         prefix = account["email_key"][:1]

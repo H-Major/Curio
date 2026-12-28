@@ -26,33 +26,76 @@ from .core import (
 from .security import digest, new_password, normalize_email, token
 
 
+def create_owner(auth: Identity, db, now, email="", key="", password_hash="!"):
+    # Empty email cannot be normalized as a login. "!" is a disabled hash.
+    target = uid()
+    db.execute(
+        """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
+           VALUES(?,?,?,?,'admin','provisioning',?,?)""",
+        (target, email, key, password_hash, now, now),
+    )
+    # Freeze the personal defaults at enrollment, not when a delayed
+    # provisioning job retries after a policy change.
+    enabled = [
+        r[0]
+        for r in db.execute(
+            "SELECT harness_id FROM harness_policy WHERE enabled=1 AND (harness_id!='fake' OR ?) ORDER BY harness_id",
+            (auth.cfg.provider == "fake",),
+        )
+    ]
+    db.execute(
+        "INSERT INTO maintenance_jobs(user_id,kind,stage,manifest_ref) VALUES(?,'provision','snapshot',?)",
+        (target, json.dumps(enabled)),
+    )
+    return target
+
+
+async def local_session(auth: Identity, req: Request, response: Response):
+    scope = req.scope
+    require(not auth.cfg.https, "PERMISSION_DENIED", 403)
+    async with auth.write(scope) as (db, now):
+        owner = db.execute("SELECT id,state FROM users WHERE role='admin'").fetchone()
+        if owner is None:
+            target = create_owner(auth, db, now)
+            audit(db, scope, now, "local.init", target=target)
+        else:
+            target = owner["id"]
+    # Provision outside the transaction. Parallel tabs share the same durable job.
+    if (owner is None or owner["state"] == "provisioning") and auth.provision:
+        await auth.provision(target)
+    async with auth.write(scope) as (db, now):
+        anon = auth.check_anonymous(scope)
+        row = user(db, target)
+        require(login_permitted(row), "WORKSPACE_UNAVAILABLE", 503)
+        session = new_session(db, now, req, row, policy(db)["access_epoch"], True)
+        audit(db, scope, now, "local.session", actor=target)
+    auth.consume_anonymous(anon)
+    auth.cookies.delete(response, ANON)
+    return auth.set_session(scope, response, *session)
+
+
 async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Response):
     email, key = normalize_email(body.email)
     password = new_password(key, body.password, body.password_confirm)
-    require(auth.unclaimed, "SETUP_FAILED", 422)
+    require(auth.registration_needed, "SETUP_FAILED", 422)
     password_hash = await auth.passwords.hash(password)
-    target = uid()
     async with auth.write(scope) as (db, now):
-        require(auth.unclaimed, "SETUP_FAILED", 422)
-        db.execute(
-            """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
-               VALUES(?,?,?,?,'admin','provisioning',?,?)""",
-            (target, email, key, password_hash, now, now),
-        )
-        # Freeze the personal defaults at enrollment, not when a delayed
-        # provisioning job retries after a policy change.
-        enabled = [
-            r[0]
-            for r in db.execute(
-                "SELECT harness_id FROM harness_policy WHERE enabled=1 AND (harness_id!='fake' OR ?) ORDER BY harness_id",
-                (auth.cfg.provider == "fake",),
+        require(auth.registration_needed, "SETUP_FAILED", 422)
+        owner = db.execute("SELECT id,state FROM users WHERE role='admin'").fetchone()
+        if owner is None:
+            require(auth.cfg.https, "PERMISSION_DENIED", 403)
+            target = create_owner(auth, db, now, email, key, password_hash)
+        else:
+            target = owner["id"]
+            db.execute(
+                """UPDATE users SET email=?,email_key=?,password_hash=?,password_changed_at=?,
+                   revision=revision+1 WHERE id=?""",
+                (email, key, password_hash, now, target),
             )
-        ]
-        db.execute(
-            "INSERT INTO maintenance_jobs(user_id,kind,stage,manifest_ref) VALUES(?,'provision','snapshot',?)",
-            (target, json.dumps(enabled)),
-        )
         audit(db, scope, now, "setup", target=target)
+    if owner and owner["state"] == "active":
+        response.status_code = 201
+        return {"state": "active"}
     # Acceptance is durable. An interrupted build cannot issue another owner.
     if auth.provision and await auth.provision(target):
         response.status_code = 201
@@ -213,6 +256,12 @@ async def apply_password(
     with auth.limits.attempt(before["email_key"]):
         upgrade = None
         require(who.role == "admin", "PERMISSION_DENIED", 403)
+        require(before["email_key"], "PERMISSION_DENIED", 403)
+        if replacement and not auth.cfg.https:
+            valid, _ = await auth.passwords.verify(
+                before["password_hash"], body.current_password or ""
+            )
+            require(valid, "LOGIN_FAILED", 401)
         if not replacement:
             valid, upgrade = await auth.passwords.verify(
                 before["password_hash"], body.password
@@ -271,6 +320,19 @@ def register(router: APIRouter, auth: Identity) -> None:
         "/setup", status_code=201, response_model=dto.Accepted, responses=creation
     )
     async def setup(req: Request, response: Response, body: dto.Setup):
+        require(auth.cfg.https, "PERMISSION_DENIED", 403)
+        with auth.limits.attempt(None):
+            return await enroll(auth, req.scope, body, response)
+
+    @router.post(
+        "/local", response_model=dto.Authenticated, response_model_exclude_none=True
+    )
+    async def local(req: Request, response: Response, body: dto.Empty):
+        return await local_session(auth, req, response)
+
+    @router.post("/local/register", status_code=201, response_model=dto.Accepted)
+    async def register_local(req: Request, response: Response, body: dto.Setup):
+        require(not auth.cfg.https, "PERMISSION_DENIED", 403)
         with auth.limits.attempt(None):
             return await enroll(auth, req.scope, body, response)
 

@@ -3,6 +3,7 @@ export interface SessionContext {
   user_access_enabled: false;
   csrf_token: string;
   setup_required?: boolean;
+  local_auto?: true;
 }
 
 export interface Authenticated extends SessionContext {

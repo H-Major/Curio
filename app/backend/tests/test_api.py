@@ -35,7 +35,7 @@ class Browser:
             pwd = TEST_PASSWORD
             view = (
                 initialize(self.http, pwd)
-                if self.site.state.identity.unclaimed
+                if self.site.state.identity.registration_needed
                 else login(self.http, "admin@example.org", pwd)
             )
             self.http.base_url = LOCAL + API + "/"

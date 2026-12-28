@@ -5,6 +5,7 @@ import './style.css';
 import { useAuthStore } from '@/stores/auth';
 import router from '@/router';
 import { guardIdentity } from '@/router/identity';
+import { localHttpOnly } from '@/lib/publicDomains';
 import { APP_VERSION } from '@/lib/appVersion';
 import { installButtonPress } from '@/lib/buttonPress';
 
@@ -86,7 +87,7 @@ function mountWorkspace(view?: Authenticated) {
 
 installButtonPress();
 
-if (location.pathname === '/') introduction();
+if (location.pathname === '/' && !localHttpOnly()) introduction();
 else if (__RUN_MODE__ === 'mock')
   void import('./api/mock/bootstrap').then(({ startMock }) => startMock());
 else mountWorkspace();

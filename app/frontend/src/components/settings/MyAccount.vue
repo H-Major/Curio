@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { ref, onScopeDispose, nextTick } from 'vue';
+import { computed, watch, ref, onScopeDispose, nextTick } from 'vue';
 import { LogOut, KeyRound } from 'lucide-vue-next';
 import PasswordField from '@/components/auth/PasswordField.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
-import { authMessage, passwordHint, passwordError, confirmationError } from '@/lib/authForms';
+import {
+  emailError,
+  authMessage,
+  passwordHint,
+  passwordError,
+  confirmationError,
+} from '@/lib/authForms';
 import { formatDateTime } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
 import type { Authenticated, DeviceSession } from '@/types/auth';
@@ -17,10 +23,14 @@ const sessions = ref<DeviceSession[]>([]);
 const sessionError = ref('');
 const stopping = ref(false);
 const form = ref(false);
+const registering = computed(() => !!props.view.local_auto && !props.view.user.email);
+const email = ref('');
+const current = ref('');
 const password = ref('');
 const confirm = ref('');
 const errors = ref<string[]>([]);
 const actions = useAccountActions(async () => {
+  if (props.view.local_auto) return;
   // A failed list must never remove the option to end the current login.
   try {
     sessions.value = (await auth.client.sessions()).items;
@@ -30,32 +40,54 @@ const actions = useAccountActions(async () => {
     sessionError.value = authMessage(reason, '未能读取设备列表，请刷新。');
   }
 });
-const warning = '修改后所有设备都需要重新登录，正在生成的回答也会停止。';
+const warning = computed(() =>
+  props.view.local_auto
+    ? '修改后 HTTPS 设备需要重新登录，本机工作台将重新打开，正在生成的回答也会停止。'
+    : '修改后所有设备都需要重新登录，正在生成的回答也会停止。',
+);
 function clear() {
-  password.value = confirm.value = '';
+  email.value = current.value = password.value = confirm.value = '';
   errors.value = [];
   form.value = false;
 }
 onScopeDispose(clear);
+watch(registering, clear);
 async function change() {
   errors.value = [
-    passwordError(password.value, props.view.user.email),
+    registering.value
+      ? emailError(email.value)
+      : props.view.local_auto && !current.value
+        ? '请输入当前密码。'
+        : '',
+    passwordError(password.value, registering.value ? email.value : props.view.user.email),
     confirmationError(password.value, confirm.value),
   ];
   const first = errors.value.findIndex(Boolean);
   if (first >= 0) {
     await nextTick();
-    document.getElementById('account-password-' + (first + 1))?.focus();
+    document.getElementById('account-password-' + first)?.focus();
+    return;
+  }
+  if (registering.value) {
+    await actions.run(async () => {
+      await auth.client.registerLocal({
+        email: email.value,
+        password: password.value,
+        password_confirm: confirm.value,
+      });
+      clear();
+    });
     return;
   }
   await actions.ask({
     title: '确认修改密码',
     target: props.view.user.email,
-    description: warning,
+    description: warning.value,
     cancel: clear,
     async submit() {
       try {
         await auth.client.changePassword({
+          current_password: props.view.local_auto ? current.value : undefined,
           password: password.value,
           password_confirm: confirm.value,
         });
@@ -103,16 +135,26 @@ function revoke(device: DeviceSession) {
 
 <template>
   <AccountActions :actions="actions">
-    <template #intro
-      >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API
-      Key。</template
-    >
+    <template #intro>
+      <template v-if="view.local_auto"
+        >本机 HTTP 免登录。注册后仍可直接使用，切换到 HTTPS 时才需要登录。共享电脑建议启用
+        HTTPS。</template
+      >
+      <template v-else
+        >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API
+        Key。</template
+      >
+    </template>
     <div class="record">
       <div>
-        <h3 class="font-medium">{{ view.user.email }}</h3>
+        <h3 class="font-medium">{{ view.user.email || '本机管理员' }}</h3>
         <p class="meta">
-          管理员 ·
-          {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}
+          <template v-if="view.local_auto"
+            >{{ registering ? '未注册' : '已注册' }} · 本机免登录</template
+          >
+          <template v-else
+            >管理员 · {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}</template
+          >
         </p>
       </div>
       <div class="controls">
@@ -121,15 +163,38 @@ function revoke(device: DeviceSession) {
           :disabled="actions.busy"
           :aria-expanded="form"
           @click="form ? clear() : (form = true)"
-          ><KeyRound :size="15" />修改密码</Button
+          ><KeyRound :size="15" />{{ registering ? '注册管理员账号' : '修改密码' }}</Button
         >
-        <Button variant="outline" :disabled="actions.busy" @click="logout(false)"
+        <Button
+          v-if="!view.local_auto"
+          variant="outline"
+          :disabled="actions.busy"
+          @click="logout(false)"
           ><LogOut :size="15" />退出 Curio</Button
         >
       </div>
     </div>
     <form v-if="form" method="post" novalidate class="max-w-md space-y-4" @submit.prevent="change">
+      <div v-if="registering" class="auth-field">
+        <label for="account-password-0">邮箱</label>
+        <input
+          id="account-password-0"
+          v-model="email"
+          class="auth-input"
+          type="email"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+          :aria-invalid="!!errors[0]"
+          :aria-describedby="errors[0] ? 'account-email-error' : undefined"
+        />
+        <p v-if="errors[0]" id="account-email-error" role="alert" class="auth-error">
+          {{ errors[0] }}
+        </p>
+      </div>
       <input
+        v-else
         type="text"
         class="sr-only"
         tabindex="-1"
@@ -139,55 +204,67 @@ function revoke(device: DeviceSession) {
         aria-label="登录邮箱"
       />
       <PasswordField
+        v-if="view.local_auto && !registering"
+        id="account-password-0"
+        v-model="current"
+        label="当前密码"
+        autocomplete="current-password"
+        :error="errors[0]"
+      />
+      <PasswordField
         id="account-password-1"
         v-model="password"
-        label="新密码"
+        :label="registering ? '密码' : '新密码'"
         autocomplete="new-password"
-        :error="errors[0]"
-        :hint="passwordHint('change')"
+        :error="errors[1]"
+        :hint="passwordHint(registering ? 'setup' : 'change')"
       />
       <PasswordField
         id="account-password-2"
         v-model="confirm"
-        label="确认新密码"
+        :label="registering ? '确认密码' : '确认新密码'"
         autocomplete="new-password"
-        :error="errors[1]"
+        :error="errors[2]"
       />
-      <p class="meta">{{ warning }}</p>
+      <p v-if="!registering" class="meta">{{ warning }}</p>
       <div class="controls">
-        <Button type="submit" :disabled="actions.busy">保存新密码</Button>
+        <Button type="submit" :disabled="actions.busy">{{
+          registering ? '完成注册' : '保存新密码'
+        }}</Button>
         <Button variant="outline" :disabled="actions.busy" @click="clear">取消</Button>
       </div>
     </form>
-    <h3 class="font-medium">登录设备</h3>
-    <p v-if="sessionError" role="alert" class="text-[var(--status-danger)]">{{ sessionError }}</p>
-    <ul>
-      <li v-for="device in sessions" :key="device.id" class="record">
-        <div>
-          {{ device.device }} · {{ device.entry === 'local' ? '本机' : '公网' }}
-          <Badge v-if="device.current" variant="success">当前设备</Badge>
-          <p class="meta">
-            登录于 {{ formatDateTime(device.created_at) }} · 最后活动
-            {{ formatDateTime(device.last_active_at) }}
-          </p>
-          <p class="meta">登录有效期至 {{ formatDateTime(device.absolute_expires_at) }}</p>
-        </div>
-        <Button
-          v-if="!device.current"
-          variant="outline"
-          size="sm"
-          :disabled="actions.busy"
-          @click="revoke(device)"
-          >下线设备</Button
+    <template v-if="!view.local_auto">
+      <h3 class="font-medium">登录设备</h3>
+      <p v-if="sessionError" role="alert" class="text-[var(--status-danger)]">{{ sessionError }}</p>
+      <ul>
+        <li v-for="device in sessions" :key="device.id" class="record">
+          <div>
+            {{ device.device }} · {{ device.entry === 'local' ? '本机' : '公网' }}
+            <Badge v-if="device.current" variant="success">当前设备</Badge>
+            <p class="meta">
+              登录于 {{ formatDateTime(device.created_at) }} · 最后活动
+              {{ formatDateTime(device.last_active_at) }}
+            </p>
+            <p class="meta">登录有效期至 {{ formatDateTime(device.absolute_expires_at) }}</p>
+          </div>
+          <Button
+            v-if="!device.current"
+            variant="outline"
+            size="sm"
+            :disabled="actions.busy"
+            @click="revoke(device)"
+            >下线设备</Button
+          >
+        </li>
+      </ul>
+      <div class="record">
+        <p class="meta">所有设备都会退出登录，正在生成的回答也会停止。</p>
+        <Button variant="destructiveOutline" :disabled="actions.busy" @click="logout(true)"
+          >退出全部设备</Button
         >
-      </li>
-    </ul>
-    <div class="record">
-      <p class="meta">所有设备都会退出登录，正在生成的回答也会停止。</p>
-      <Button variant="destructiveOutline" :disabled="actions.busy" @click="logout(true)"
-        >退出全部设备</Button
-      >
-    </div>
+      </div>
+    </template>
     <section v-if="view.permissions.includes('host.shutdown')" class="record">
       <div>
         <h3 class="font-medium">本机服务</h3>
