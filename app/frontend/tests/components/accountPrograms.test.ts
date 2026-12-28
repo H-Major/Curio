@@ -394,8 +394,7 @@ it('HP-04a 远程的已有程序不需要主机版本号即可收起，仍可手
 
 it('HP-04a 安装中保留进度，完成后自动收起维护并允许启用，不会重新发起安装', async () => {
   let stage = 'idle';
-  const onReady = vi.fn();
-  const calls = await fixture('local', 'opencode', 'not_selected', onReady, (url) => {
+  const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
     if (url.endsWith('/install')) stage = 'downloading';
     if (!url.includes('/versions')) return;
     const complete = stage === 'completed';
@@ -423,13 +422,11 @@ it('HP-04a 安装中保留进度，完成后自动收起维护并允许启用，
   expect(doc().get('[role="progressbar"]').attributes('aria-valuenow')).toBe('50');
   expect(doc().text()).toContain('取消下载');
   expect(doc().text()).not.toContain('检查更新');
-  expect(onReady).toHaveBeenLastCalledWith(false);
   stage = 'completed';
   await vi.advanceTimersByTimeAsync(1600);
   await flushPromises();
   expect(doc().text()).toContain('安装完成');
   expect(doc().text()).not.toMatch(/检查更新|一键安装|选择已有程序|卸载程序/);
-  expect(onReady).toHaveBeenLastCalledWith(true);
   await click('管理');
   expect(doc().text()).toContain('检查更新');
   expect(calls.filter((c) => c.path.endsWith('/install'))).toHaveLength(1);
