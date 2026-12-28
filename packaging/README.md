@@ -20,9 +20,26 @@ uv run --python 3.12 packaging/build.py
 
 ## 桌面安装界面
 
+- Windows 品牌向导在欢迎页展示版本、Glenn 和离线双栏工作台。点击「GitHub ↗」用系统浏览器打开 [Curio 仓库](https://github.com/H-Major/Curio)。安装进度页复用预览。预览只展示示例，既不读取账号数据，也不启动应用。即使没有 WebView2 也能查看。
 - Windows 首次安装可连续点「下一步」，仅更改路径时点「手动选择」。覆盖安装沿用已装位置。默认自动选择语言，`/LANG=zhcn` 和 `/LANG=english` 可覆盖。
 - 许可页读取 `licenses/LICENSE.txt`。已有 WebView2 时标题为「AGPL-3.0」。缺少时可点「查看 WebView2 协议」离线阅读，点「同意并安装」授权安装桌面组件，或选「仅安装 Curio」使用浏览器。静默部署默认不安装缺失的 WebView2，已获授权时可显式传 `/INSTALLWEBVIEW2=1`。只有缺少 WebView2 时才在许可页底部显示 SmartScreen 和隐私声明链接。安装目录中的 `licenses/THIRD_PARTY_NOTICES.md` 和第三方许可文件始终保留。
 - macOS 直接拖动 Curio 到 Applications。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。
-- 两端沿用介绍页的 [星空与波纹](../app/frontend/src/components/intro/IntroSky.vue) 和 [品牌配色](../app/frontend/src/brand.css)。[DMG 背景源](macos/install.html) 复用 [Windows 背景](windows/intro-sky.png)。调整后按 680 × 440 CSS 像素分别以 1×、2× 渲染为 `install.png` 和 `install@2x.png`。保持两处图标位为空，Finder 按 `layout()` 放置可拖动的真实应用和替身。
+- 两端沿用介绍页的 [星空与波纹](../app/frontend/src/components/intro/IntroSky.vue) 和 [品牌配色](../app/frontend/src/brand.css)。[DMG 背景源](macos/install.html) 复用 [Windows 静态回退背景](windows/intro-sky.png)。调整后按 680 × 440 CSS 像素分别以 1×、2× 渲染为 `install.png` 和 `install@2x.png`。保持两处图标位为空，Finder 按 `layout()` 放置可拖动的真实应用和替身。
+
+### 更新 Windows 向导素材
+
+常规组包直接使用已提交的 PNG。仅在介绍页或预览内容变化后，使用有中文字体的环境在仓库根目录执行下列命令。首次导出需安装 Playwright 对应的 Chromium。
+
+```sh
+pnpm --dir app/frontend build
+uv run --with playwright==1.48.0 python -m playwright install chromium
+uv run --with playwright==1.48.0 python packaging/windows/render.py
+```
+
+[导出脚本](windows/render.py) 仅从本地生产构建读取介绍页，关闭演示自动播放。检查 `workspace.png` 的双栏、中文和圆角，确保没有演示工具栏。头像和 GitHub 标志来自同页。背景分为 `aurora.png`、`stars.png` 和 `waves.png`，保留移动余量。修改导出尺寸时同步核对 [背景合成](windows/sky.iss) 和 [预览比例](windows/welcome.iss)。单独更新这些素材无需重做 macOS 背景。
+
+重新组包后查看中英文欢迎页、GitHub 目标和键盘默认焦点。检查安装位置页背景流动、许可页暂停、进度条和预览互不遮挡。关闭系统动画时应显示静态画面。验收进度与完成页请用隔离安装环境，避免覆盖已有安装。
+
+### 组包验证
 
 定向单测：`uv run --python 3.12 python -B -m unittest discover -s packaging/tests -v`。验收口径见[三端打包方案](../docs/系统设计/专题设计/三端打包发布方案.md#5-m3-统一打包脚本三端封装与冒烟门禁规格)。

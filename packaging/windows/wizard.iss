@@ -52,23 +52,19 @@ end;
 
 #if Ver >= EncodeVer(6, 7, 1)
 #include "controls.iss"
+#include "sky.iss"
+#include "welcome.iss"
 
 procedure SetHero(Page: TNewNotebookPage; Heading, Description: TNewStaticText);
 var
-  Logo: TBitmapImage;
   Size: Integer;
 begin
-  Logo := TBitmapImage.Create(Page);
-  Logo.Parent := Page;
-  Logo.Stretch := True;
-  Logo.BackColor := clNone;
   Size := ScaleX(58);
-  Logo.SetBounds((Page.Width - Size) div 2, Page.Height div 5, Size, Size);
-  Logo.PngImage.LoadFromFile(ExpandConstant('{tmp}\curio.png'));
+  Picture(Page, 'curio.png', (Page.Width - Size) div 2, Page.Height div 5, Size, Size);
   Heading.AutoSize := False;
   Heading.Alignment := taCenter;
   Heading.Font.Size := 24;
-  Heading.SetBounds(0, Logo.Top + Size + ScaleY(10), Page.Width, ScaleY(52));
+  Heading.SetBounds(0, Page.Height div 5 + Size + ScaleY(10), Page.Width, ScaleY(52));
   Description.AutoSize := False;
   Description.Alignment := taCenter;
   Description.Font.Size := 11;
@@ -188,7 +184,8 @@ begin
     OuterNotebook.Height := ClientHeight - ScaleY(62);
     InnerNotebook.Height := OuterNotebook.Height - InnerNotebook.Top - ScaleY(8);
 #if Ver >= EncodeVer(6, 7, 1)
-    SetHero(WelcomePage, WelcomeLabel1, WelcomeLabel2);
+    StartSky;
+    Welcome;
 #endif
     MainPanel.Height := InnerNotebook.Top;
     PageNameLabel.Left := InnerNotebook.Left;
@@ -225,6 +222,7 @@ begin
         StyleAction(CurioOnly, Secondary);
       end;
       LayoutProgress;
+      Preview(InstallingPage, ProgressGauge.Top + ProgressGauge.Height + ScaleY(5), InstallingPage.Width);
     end;
 #endif
   end;
@@ -246,7 +244,7 @@ begin
       if WebViewTab = nil then PageNameLabel.Caption := 'AGPL-3.0';
       ShowTerms(CurioTab);
     end;
-    if (CurPageID = wpSelectDir) or (CurPageID = wpReady) then
+    if (CurPageID = wpWelcome) or (CurPageID = wpSelectDir) or (CurPageID = wpReady) then
       ActiveControl := NextButton;
     if CurPageID = wpFinished then begin
       if YesRadio.Visible then

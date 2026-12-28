@@ -23,14 +23,18 @@ function SetStretchBltMode(DC, Mode: Integer): Integer;
 function StretchBlt(DC, X, Y, W, H, Source, SX, SY, SW, SH, Rop: Integer): Boolean;
   external 'StretchBlt@gdi32.dll stdcall';
 
+function AlphaBlend(DC, X, Y, W, H, Source, SX, SY, SW, SH, Blend: Integer): Boolean;
+  external 'AlphaBlend@msimg32.dll stdcall';
+
 const
   SurfaceColor = $211711;
   BodyColor = $ECD6CC;
   Supersample = 4;
 type
-  TSurface = (Primary, Secondary, LicenseTab, Field, Progress);
+  TSurface = (Primary, Secondary, LicenseTab, Repository, Field, Progress);
 var
   PaintProc: LongWord;
+  GitHubMark: TBitmap;
   Surfaces: array of TWinControl;
   Kinds: array of TSurface;
   InstallPercent: TNewStaticText;
@@ -80,7 +84,7 @@ var
   Control: TWinControl;
   Button: TNewButton;
   Face, Mask: TBitmap;
-  W, H, Radius, Done: Integer;
+  W, H, Radius, Done, TextX, IconSize: Integer;
   Ink: TColor;
   S: String;
 begin
@@ -115,6 +119,11 @@ begin
       else begin
         Button := TNewButton(Control);
         Ink := ButtonFace(Button, Kinds[Index], Mask);
+        if Kinds[Index] = Repository then begin
+          IconSize := ScaleX(16) * Supersample;
+          AlphaBlend(Mask.Canvas.Handle, ScaleX(12) * Supersample, (Mask.Height - IconSize) div 2,
+            IconSize, IconSize, GitHubMark.Canvas.Handle, 0, 0, GitHubMark.Width, GitHubMark.Height, $01FF0000);
+        end;
       end;
     end;
     SetStretchBltMode(Face.Canvas.Handle, 4); { HALFTONE }
@@ -125,8 +134,9 @@ begin
       Face.Canvas.Font.Assign(Button.Font);
       Face.Canvas.Font.Color := Ink;
       Face.Canvas.Brush.Style := bsClear;
-      Face.Canvas.TextOut((W - Face.Canvas.TextWidth(S)) div 2,
-        (H - Face.Canvas.TextHeight(S)) div 2, S);
+      TextX := (W - Face.Canvas.TextWidth(S)) div 2;
+      if Kinds[Index] = Repository then TextX := TextX + ScaleX(9);
+      Face.Canvas.TextOut(TextX, (H - Face.Canvas.TextHeight(S)) div 2, S);
     end;
     StretchBlt(DC, 0, 0, W, H, Face.Canvas.Handle, 0, 0, W, H, $CC0020);
   finally
@@ -173,9 +183,9 @@ procedure LayoutProgress;
 begin
   with WizardForm do begin
     FilenameLabel.Hide;
-    StatusLabel.Top := ScaleY(40);
+    StatusLabel.Top := ScaleY(4);
     StatusLabel.Width := InstallingPage.Width - ScaleX(68);
-    ProgressGauge.SetBounds(0, StatusLabel.Top + ScaleY(32), InstallingPage.Width, ScaleY(9));
+    ProgressGauge.SetBounds(0, StatusLabel.Top + ScaleY(24), InstallingPage.Width, ScaleY(9));
     StyleSurface(ProgressGauge, Progress);
     InstallPercent := TNewStaticText.Create(InstallingPage);
     InstallPercent.Parent := InstallingPage;
@@ -223,4 +233,5 @@ var
 begin
   for I := 0 to GetArrayLength(Surfaces) - 1 do
     RemoveWindowSubclass(Surfaces[I].Handle, PaintProc, I);
+  if GitHubMark <> nil then GitHubMark.Free;
 end;

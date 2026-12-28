@@ -2,6 +2,8 @@
   #error "Curio requires the Inno Setup 6 compiler (6.3 or newer)."
 #endif
 
+#define ProjectURL "https://github.com/H-Major/Curio"
+
 [Setup]
 ShowLanguageDialog=no
 DisableWelcomePage=no
@@ -23,7 +25,7 @@ AppId={{B8FB9DCF-DA36-4424-9ABE-B11F8CE20614}
 AppName=Curio
 AppVersion={#CurioVersion}
 AppPublisher=Curio
-AppPublisherURL=https://github.com/H-Major/Curio
+AppPublisherURL={#ProjectURL}
 DefaultDirName={localappdata}\Programs\Curio
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -87,6 +89,8 @@ english.ClickFinish=You can also launch Curio from the Start menu.
 zhcn.ClickFinish=以后也可以从开始菜单打开 Curio。
 
 [CustomMessages]
+english.WorkspaceTitle=Your open-source AI workspace
+zhcn.WorkspaceTitle=开源个人 AI 工作台
 english.CurioTerms=Curio · AGPL-3.0
 zhcn.CurioTerms=Curio · AGPL-3.0
 english.WebViewTerms=WebView2 license
@@ -106,6 +110,14 @@ zhcn.WebViewFailed=未能安装 Microsoft Edge WebView2。你仍可在浏览器�
 
 [Files]
 ; Keep wizard resources before the application in the solid archive.
+#if Ver >= EncodeVer(6, 7, 1)
+Source: "aurora.png"; Flags: dontcopy
+Source: "waves.png"; Flags: dontcopy
+Source: "stars.png"; Flags: dontcopy
+Source: "avatar.png"; Flags: dontcopy
+Source: "github.png"; Flags: dontcopy
+Source: "workspace.png"; Flags: dontcopy
+#endif
 Source: "{#StageDir}\assets\curio.png"; Flags: dontcopy
 Source: "{#StageDir}\licenses\LICENSE.txt"; Flags: dontcopy
 Source: "{#StageDir}\licenses\license\runtimes\webview2.txt"; Flags: dontcopy
