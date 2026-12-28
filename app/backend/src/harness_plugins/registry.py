@@ -64,6 +64,10 @@ class Registry:
                         callable(spec.program.desktop.locations)
                         and callable(spec.program.desktop.matches)
                         and callable(spec.program.desktop.verify)
+                        and (
+                            spec.program.desktop.relocated is None
+                            or callable(spec.program.desktop.relocated)
+                        )
                     )
                 )
                 or spec.routes not in _METHODS

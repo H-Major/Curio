@@ -178,6 +178,7 @@ def checked_components(root, instance, catalog, state):
 
 def checked_paths(root, instance, catalog, h, state: Selection):
     require(need_node(state) == bool(state.node), BAD, 503)
+    inventory.locate_primary(state, primary(h), instance)
     if not state.node:
         return checked_components(root, instance, catalog, state), None
     # The runtime and the application have independent pins. Hash both for

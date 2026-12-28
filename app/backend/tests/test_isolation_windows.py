@@ -29,6 +29,23 @@ def test_windows_native_x64_is_independent_of_release(monkeypatch):
     assert not host.eligible(0xAA64, 0)
 
 
+def test_codex_store_move_requires_same_registered_package(monkeypatch):
+    from harness_plugins.codex import releases
+
+    name = "OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0"
+    old = PureWindowsPath("D:/WindowsApps") / name / "app/resources/codex.exe"
+    new = PureWindowsPath("C:/Program Files/WindowsApps") / name
+    roots = [
+        new.with_name(name.replace("1.0", "2.0")),
+        PureWindowsPath("C:/other") / name,
+    ]
+    monkeypatch.setattr(releases, "desktop_locations", lambda: roots)
+    assert releases.relocated_cli(old) is None
+    roots.append(new)
+    assert releases.relocated_cli(old) == new / "app/resources/codex.exe"
+    assert releases.relocated_cli(old.with_name("other.exe")) is None
+
+
 def test_device_and_share_paths_rejected_before_io():
     from windows_files import local
 

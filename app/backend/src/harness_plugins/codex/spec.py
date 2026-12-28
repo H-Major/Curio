@@ -13,7 +13,15 @@ from ..contracts import (
     Program,
     Release,
 )
-from .releases import ACP, CLI, SOURCE, desktop_locations, in_desktop, verify_desktop
+from .releases import (
+    ACP,
+    CLI,
+    SOURCE,
+    desktop_locations,
+    in_desktop,
+    relocated_cli,
+    verify_desktop,
+)
 
 # Old imports only pinned the CLI. These Linux x64 distributions were checked
 # as pairs. New explicit selections bind their own sibling, regardless of version.
@@ -107,7 +115,7 @@ SPEC = HarnessSpec(
         ),
         probe=probe,
         development_helper=CODE_MODE_HOST,
-        desktop=Desktop(desktop_locations, in_desktop, verify_desktop),
+        desktop=Desktop(desktop_locations, in_desktop, verify_desktop, relocated_cli),
         environment=frozenset(
             {"CODEX_HOME", "CODEX_PATH", "CODEX_CONFIG", "INITIAL_AGENT_MODE"}
         ),

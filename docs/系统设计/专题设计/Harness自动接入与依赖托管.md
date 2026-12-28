@@ -53,6 +53,8 @@ macOS 的 Codex 和 ChatGPT 桌面包按顺序查找 `Contents/Resources/codex-c
 
 已有选择仍有效时不因出现新来源而切换。自动选用的主程序原件确已消失才允许重新发现。临时读失败、权限变化或已停用不能触发换源。个人凭据不进入程序副本。已固定的付费来源和会话不改投。
 
+Windows 运行中移动 Codex 商店包时，切换 Harness 触发的额度读取也会复核程序。原路径消失或变成目录联接时，[自动来源定位](../../../app/backend/src/account_programs/inventory.py)调用插件的 [Desktop.relocated](../../../app/backend/src/harness_plugins/codex/releases.py)，只跟随当前用户登记的同一完整包名和原相对入口。重新核对路径、发布者签名、CLI 与开发助手摘要，照常校验实例副本、ACP、Node 和执行资格。全部通过后沿用原指纹和模型目录，设置显示当前路径。新位置只在进程内记忆，重启后重新核实。手选路径不跟随，换版或内容变化仍走原有失效与重新接入流程。见[迁移复验](../../docs-for-agents/开发日志/2026-12-28-43-Windows切换Codex.md)。
+
 Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签名检查](../../../app/backend/src/codex_programs/probe.py)单次最多等待 30 秒，其他程序探测默认仍为 6 秒。验签超时、签名无效或发布者不符均不能导入。耗时和复验范围见[Windows 桌面程序验签](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md)。
 
 平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS ARM64 已启用原生进程层和本地开发项目。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。

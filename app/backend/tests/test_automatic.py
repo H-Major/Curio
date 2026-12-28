@@ -67,13 +67,9 @@ def auto_site(monkeypatch, tmp_path, legacy_program_evidence):
         yield programs, client, samples, settle
 
 
-@pytest.mark.parametrize("existing_adapter", [False, True])
-def test_first_setup_shared_program_one_notice_and_manual_stop(
-    auto_site, tmp_path, monkeypatch, existing_adapter
-):
+def setup_codex(auto_site, tmp_path, monkeypatch, path, existing_adapter):
     programs, client, samples, settle = auto_site
     h = "codex"
-    path = native(tmp_path, "first/codex")
     other = native(tmp_path, "second/codex")
     node = native(tmp_path, "tools/node")
     monkeypatch.setattr(inventory, "node", lambda *_: node)
@@ -116,6 +112,43 @@ def test_first_setup_shared_program_one_notice_and_manual_stop(
     assert programs.selection[h].pins["cli"].path == str(path)
     if existing_adapter:
         assert programs.selection[h].pins["adapter"].path == str(adapter)
+    return view
+
+
+def test_codex_desktop_move_keeps_active_program(auto_site, tmp_path, monkeypatch):
+    from codex_programs import discovery
+    from harness_plugins.codex import releases
+
+    programs, client, _, settle = auto_site
+    h = "codex"
+    old = tmp_path / "first" / "Codex"
+    moved = tmp_path / "second" / "Codex"
+    path = native(old, "resources/codex")
+    view = setup_codex(auto_site, tmp_path, monkeypatch, path, False)
+    program = programs.get(h)
+    before = programs.selection[h].model_dump_json()
+
+    # Simulate the Store registry on Linux. Use the actual verification path
+    # taken by a quota read when switching Harness.
+    old.rename(moved)
+    monkeypatch.setattr(discovery, "store_package", lambda path: path.parents[1])
+    monkeypatch.setattr(releases, "desktop_locations", lambda: [moved])
+    assert client.portal.call(programs.verify, h) is program
+    settle()
+    assert programs.get(h) is program and programs.readiness(h) == "ready"
+    assert programs.selection[h].model_dump_json() == before
+    host = call(client, view, "GET", "/admin/harnesses/codex/program").json()
+    assert host["path"] == str(moved / "resources/codex") and not host["error"]
+
+
+@pytest.mark.parametrize("existing_adapter", [False, True])
+def test_first_setup_shared_program_one_notice_and_manual_stop(
+    auto_site, tmp_path, monkeypatch, existing_adapter
+):
+    programs, client, _, settle = auto_site
+    h = "codex"
+    path = native(tmp_path, "first/codex")
+    view = setup_codex(auto_site, tmp_path, monkeypatch, path, existing_adapter)
     owner = programs.automatic.admin
     assert Vault(programs.instance, owner).list(h).enabled and programs.native.active(
         owner

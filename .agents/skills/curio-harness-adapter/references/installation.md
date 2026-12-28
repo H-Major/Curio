@@ -18,6 +18,7 @@ Windows 用户级 npm 程序复用 [windows_npm_dirs](../../../../app/backend/sr
 
 在 [Program.desktop](../../../../app/backend/src/harness_plugins/contracts.py) 提供安装位置、入口识别和来源校验，回调延迟加载驱动。在文件工作线程调用 [inventory.locations](../../../../app/backend/src/account_programs/inventory.py) 与 `resolve`。手动候选和后台发现都应保留真实入口，自动接入按需逐个尝试。目录能解析后还要核对程序副本、离线协议、联合资格、升级重验与解除关联。分别核对手动候选和 `account_programs` 的自动发现入口。
 
+- 若安装器允许移动同一安装包，可声明 `Desktop.relocated`，只返回同一来源的等价入口。[locate_primary](../../../../app/backend/src/account_programs/inventory.py) 负责自动选择范围、签名和摘要复核。运行时使用 `Pin.location`，保留原指纹。见[Windows 切换后程序消失](lessons.md#ac-50-个人工作台)。
 - [三款入口与组合](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)覆盖 Store 跨盘安装、OpenCode 根目录和旧 resources、dsh ASAR 与 Electron。Windows 只使用同系统文件，检查发布开关与受管进程能力。签名核验通过也不能借用另一种布局的执行资格。
 - 新增成组文件时同步 [执行身份](../../../../app/backend/src/account_programs/execution.py)、[验收传输](../../../../app/backend/src/account_programs/local_copy.py)、隔离启动和验收夹具。用[桌面程序用例](../../../../app/backend/tests/test_desktop_programs.py)核对归档边界、文件替换、遗漏和多余依赖。修改支持布局后按[实测记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)区分发现、握手、建会和受控问答。
 

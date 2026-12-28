@@ -68,11 +68,13 @@ class DevelopmentHelper:
 
 @dataclass(frozen=True)
 class Desktop:
-    """Optional local CLI source. Both callbacks run in a filesystem worker."""
+    """Optional local CLI source. Callbacks run in a filesystem worker."""
 
     locations: Callable[[], Iterable[Path]]
     matches: Callable[[Path], bool]
     verify: Callable[[Path], None]
+    # Only an identical desktop installation that moved, never an upgrade.
+    relocated: Callable[[Path], Path | None] | None = None
 
 
 @dataclass(frozen=True)

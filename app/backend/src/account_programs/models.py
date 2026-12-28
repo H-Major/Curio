@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from contracts import Contract
 from harness_plugins import versions as observed_versions
@@ -51,6 +51,17 @@ class Pin(Contract):
     development_digest: md.Digest | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+
+    # The imported selection and its fingerprint keep the original path.
+    # A verified move is process-local and must be rediscovered on restart.
+    _relocated: str | None = PrivateAttr(default=None)
+
+    @property
+    def location(self) -> str:
+        return self._relocated or self.path
+
+    def entry(self, auto_entry: str | None) -> Path:
+        return Path(self._relocated or auto_entry or self.path)
 
     @property
     def identity(self):

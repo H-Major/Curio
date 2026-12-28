@@ -7,7 +7,7 @@ import sys
 import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from app_paths import packaged
 from db import ROOT, Fault, require
@@ -57,6 +57,22 @@ def desktop_entries(folder: Path):
     else:
         yield folder / "resources/codex"
         yield folder / "resources/bin/codex"
+
+
+def store_package(path: Path) -> Path | None:
+    """Only the two known binaries in the Store package's native layout."""
+    if (
+        isinstance(path, PureWindowsPath)
+        and path.name in ("codex.exe", "codex-code-mode-host.exe")
+        and path.parts[-3:-1] == ("app", "resources")
+        and len(path.parts) in (6, 7)
+        and path.parents[3].parts[1:]
+        in (("WindowsApps",), ("Program Files", "WindowsApps"))
+        and path.parents[2].name.startswith("OpenAI.Codex_")
+        and path.parents[2].name.endswith("__2p2nqsd0c76g0")
+    ):
+        return path.parents[2]
+    return None
 
 
 def registered_root(folder: Path) -> Path:

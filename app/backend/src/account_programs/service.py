@@ -252,7 +252,7 @@ class Programs:
         state = self.selection[h]
 
         def path(key):
-            return state.pins[key].path if key in state.pins else ""
+            return state.pins[key].location if key in state.pins else ""
 
         main = selected.primary(h)
         return HostState(

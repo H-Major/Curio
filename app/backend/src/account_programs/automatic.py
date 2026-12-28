@@ -41,14 +41,14 @@ def candidates(programs, h, old):
 
     def entries():
         if pin:
-            entry = Path(old.auto_entry or pin.path)
+            entry = pin.entry(old.auto_entry)
             yield entry
             # A manually chosen path must not silently move to another install.
             # Only rediscover a missing automatic source (e.g. a Store update).
             if not old.automatic_primary:
                 return
             try:
-                inventory.check_path(Path(pin.path), programs.instance, key).stat()
+                inventory.check_path(Path(pin.location), programs.instance, key).stat()
             except FileNotFoundError:
                 pass
             except inventory.IGNORED:
@@ -327,16 +327,18 @@ class Automatic:
 
     def _unchanged(self, h, old):
         try:
-            pin = old.pins.get(selection.primary(h))
+            key = selection.primary(h)
+            pin = old.pins.get(key)
             if not pin:
                 return not old.auto_entry
+            inventory.locate_primary(old, key, self.programs.instance)
             path, sha, _, _ = inventory.resolve(
-                Path(old.auto_entry or pin.path),
-                selection.primary(h),
+                pin.entry(old.auto_entry),
+                key,
                 self.programs.instance,
                 self.programs.catalog[h],
             )
-            return str(path) == pin.path and sha == pin.digest
+            return str(path) == pin.location and sha == pin.digest
         except inventory.IGNORED:
             return False
 

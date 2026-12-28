@@ -38,6 +38,19 @@ def desktop_locations():
     yield from asyncio.run(discovery.desktops())
 
 
+def relocated_cli(path):
+    from codex_programs.discovery import store_package
+
+    package = store_package(path)
+    if package:
+        for folder in desktop_locations():
+            if folder != package and folder.name == package.name:
+                candidate = folder / path.relative_to(package)
+                if store_package(candidate) == folder:
+                    return candidate
+    return None
+
+
 def in_desktop(path):
     from codex_programs.discovery import bundled_cli
 

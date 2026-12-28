@@ -51,6 +51,33 @@ def test_discovery_is_lazy_and_manual_selections_stay_pinned(tmp_path, monkeypat
     assert next(automatic.candidates(service, "codex", state))[1] == sidecar
 
 
+def test_desktop_move_requires_automatic_selection_and_identical_files(
+    tmp_path, monkeypatch
+):
+    from harness_plugins.codex import releases
+
+    instance = tmp_path / "state"
+    root = instance / "programs/codex"
+    root.mkdir(parents=True)
+    old = native(tmp_path, "first/Codex/resources/codex")
+    moved = native(tmp_path, "second/Codex/resources/codex")
+    state = Selection()
+    selection.capture(state, root, instance, old, "cli", None, True)
+    old.unlink()
+    monkeypatch.setattr(discovery, "store_package", lambda path: path.parents[1])
+    monkeypatch.setattr(releases, "desktop_locations", lambda: [moved.parents[1]])
+    inventory.locate_primary(state, "cli", instance)
+    assert state.pins["cli"].location == str(old)
+
+    state.automatic_primary = True
+    moved.chmod(0o700)
+    with moved.open("ab") as stream:
+        stream.write(b"changed")
+    with pytest.raises(Fault, match="PROGRAM_CHANGED"):
+        inventory.locate_primary(state, "cli", instance)
+    assert state.pins["cli"].location == str(old)
+
+
 def test_unusable_desktop_does_not_hide_next_one(tmp_path, monkeypatch):
     old = native(tmp_path, "old/resources/opencode-cli")
     current = native(tmp_path, "new/opencode-cli")

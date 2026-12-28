@@ -51,6 +51,7 @@ from .models import Candidate, Pin
 INVALID = "PROGRAM_INCOMPATIBLE"
 IGNORED = (OSError, ValueError, RuntimeError, Fault)
 _helper_lock = threading.Lock()
+_relocation_lock = threading.Lock()
 
 
 def check_path(path: Path, instance: Path, key: str):
@@ -488,8 +489,46 @@ def capture(root, instance, entry, key, catalog, expected=None):
         raise
 
 
+def locate_primary(state, key, instance):
+    """Follow only a verified move of the very same automatically selected app."""
+    if not state.automatic_primary or not (pin := state.pins.get(key)):
+        return
+    desktop = desktop_source(key, Path(pin.location))
+    if not desktop or not desktop.relocated:
+        return
+
+    def missing():
+        try:
+            check_path(Path(pin.location), instance, key).stat()
+        except (FileNotFoundError, ValueError):
+            # A Store move off the system volume can replace the package
+            # folder with a junction. Never follow it via the old path.
+            return True
+        return False
+
+    if not missing():
+        return
+    # A quota read and a foreground launch can observe the same move.
+    with _relocation_lock:
+        if not missing():
+            return
+        moved = desktop.relocated(Path(pin.location))
+        if not moved:
+            return
+        path = check_path(moved, instance, key)
+        require(path == moved and verify_desktop(key, path), INVALID, 422)
+        checked_parent(path.parent, managed=False)
+        require(
+            digest(path) == pin.digest
+            and development_digest(key, path) == pin.development_digest,
+            "PROGRAM_CHANGED",
+        )
+        pin._relocated = str(path)
+
+
 def validate_pin(root, instance, key, pin, catalog):
-    path = check_path(Path(pin.path), instance, key)
+    source = pin.location
+    path = check_path(Path(source), instance, key)
     target = destination(root, key, pin)
     checked_parent(path.parent, managed=False)
     checked_tree(root, target)
@@ -498,7 +537,7 @@ def validate_pin(root, instance, key, pin, catalog):
             os.name == "nt"
             and key == "dsh"
             and not pin.npm
-            and str(path) == pin.path
+            and str(path) == source
             and dsh_desktop.archive(path)
             and dsh_desktop.project(path)[0] == pin.digest
             and dsh_electron.digest(target, snapshot=True) == pin.digest,
@@ -506,7 +545,7 @@ def validate_pin(root, instance, key, pin, catalog):
         )
         return target
     require(
-        str(path) == pin.path
+        str(path) == source
         and not is_link(target.parent)
         and not is_link(root / "imports")
         and (not pin.npm or ((spec := _entry(key)) and spec.program.script))
@@ -526,7 +565,7 @@ def prepare_development_helper(
 ):
     """Only after CLI verification, and only for a native development launch."""
     name = helper.name + EXE
-    entry = Path(pin.path)
+    entry = Path(pin.location)
     target = destination(root, key, pin).with_name(name)
     expected = pin.development_digest or dict(helper.legacy).get(pin.digest)
     # The private snapshot may be shared by concurrent projects. Publish a
