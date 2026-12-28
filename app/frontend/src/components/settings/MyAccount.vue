@@ -144,7 +144,7 @@ function revoke(device: DeviceSession) {
         label="新密码"
         autocomplete="new-password"
         :error="errors[0]"
-        :hint="passwordHint()"
+        :hint="passwordHint('change')"
       />
       <PasswordField
         id="account-password-2"
