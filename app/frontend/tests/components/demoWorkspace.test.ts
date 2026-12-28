@@ -6,6 +6,7 @@ import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
 import { checklistRequest, debounce, delay, search } from '@/components/intro/conversation';
 import { experienceKey } from '@/lib/experience';
+import { downloadRelease } from '@/lib/projectLinks';
 
 it('从原文打开不同分支，双栏草稿和已发送的追问在切换设备时各自保留', async () => {
   const wrapper = mount(DemoWorkspace, { props: { mobile: false } });
@@ -292,13 +293,23 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     const download = normal.get('#download');
     const platforms = download.findAll('li');
     expect(platforms.map((row) => row.get('h3').text())).toEqual(['Windows', 'macOS', 'Linux']);
-    expect(platforms.map((row) => row.findAll('button').map((button) => button.text()))).toEqual([
+    expect(platforms.map((row) => row.findAll('a').map((link) => link.text()))).toEqual([
       [expect.stringMatching(/\.exe.*推荐/), expect.stringContaining('ZIP')],
       ['.dmg'],
       ['.deb', 'AppImage', 'tar.gz'],
     ]);
-    expect(download.findAll('button:disabled')).toHaveLength(6);
-    expect(download.find('a').exists()).toBe(false);
+    const { version, prerelease } = downloadRelease;
+    expect(download.text()).toContain(`v${version}`);
+    expect(download.text().includes('预发布')).toBe(prerelease);
+    const base = `https://github.com/H-Major/Curio/releases/download/v${version}/Curio-${version}`;
+    expect(download.findAll('a').map((link) => link.attributes('href'))).toEqual([
+      `${base}-windows-x64-setup.exe`,
+      `${base}-windows-x64-portable.zip`,
+      `${base}-macos-arm64.dmg`,
+      `${base}-linux-amd64.deb`,
+      `${base}-linux-x86_64.AppImage`,
+      `${base}-linux-x86_64.tar.gz`,
+    ]);
     expect(normal.get('.hero a[href="#download"]').text()).toBe('下载 Curio');
     expect(normal.get('footer a[href="#download"]').text()).toBe('下载发行版');
     expect(normal.get(`footer a[href="${guide}"]`).attributes('target')).toBe('_blank');

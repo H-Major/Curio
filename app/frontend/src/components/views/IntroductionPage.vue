@@ -15,7 +15,7 @@ import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { workspacePath } from '@/router';
 import { APP_VERSION } from '@/lib/appVersion';
-import { repository } from '@/lib/projectLinks';
+import { downloadRelease, releaseAsset, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 
 const demo = inject(experienceKey, null);
@@ -55,25 +55,32 @@ const downloads: {
   name: string;
   icon: string;
   architecture: string;
-  packages: { label: string; recommended?: boolean }[];
+  packages: { label: string; href: string; recommended?: boolean }[];
 }[] = [
   {
     name: 'Windows',
     icon: windows,
     architecture: 'x64',
-    packages: [{ label: '.exe 安装版', recommended: true }, { label: 'ZIP 便携版' }],
+    packages: [
+      { label: '.exe 安装版', href: releaseAsset('windows-x64-setup.exe'), recommended: true },
+      { label: 'ZIP 便携版', href: releaseAsset('windows-x64-portable.zip') },
+    ],
   },
   {
     name: 'macOS',
     icon: apple,
     architecture: 'Apple 芯片 · macOS 14+',
-    packages: [{ label: '.dmg' }],
+    packages: [{ label: '.dmg', href: releaseAsset('macos-arm64.dmg') }],
   },
   {
     name: 'Linux',
     icon: linux,
     architecture: 'x86_64',
-    packages: [{ label: '.deb' }, { label: 'AppImage' }, { label: 'tar.gz' }],
+    packages: [
+      { label: '.deb', href: releaseAsset('linux-amd64.deb') },
+      { label: 'AppImage', href: releaseAsset('linux-x86_64.AppImage') },
+      { label: 'tar.gz', href: releaseAsset('linux-x86_64.tar.gz') },
+    ],
   },
 ];
 const capabilities = [
@@ -288,7 +295,15 @@ const questions = [
 
       <section id="download" class="reading" aria-labelledby="download-title">
         <h2 id="download-title" class="section-title">下载 Curio</h2>
-        <p class="subtitle">安装包暂未开放下载。</p>
+        <p class="subtitle flex items-center justify-center gap-2">
+          v{{ downloadRelease.version }}
+          <span
+            v-if="downloadRelease.prerelease"
+            class="rounded-full bg-amber-400/12 px-2.5 py-0.5 text-xs font-medium text-amber-200"
+          >
+            预发布
+          </span>
+        </p>
         <ul class="mt-12 grid grid-cols-3 gap-y-8 divide-x divide-white/12 text-center sm:mt-16">
           <li
             v-for="platform in downloads"
@@ -309,17 +324,17 @@ const questions = [
               </p>
             </div>
             <div class="flex w-full max-w-64 flex-wrap content-start gap-2 sm:gap-3">
-              <button
+              <a
                 v-for="pkg in platform.packages"
                 :key="pkg.label"
-                type="button"
-                disabled
+                :href="pkg.href"
                 class="download-option"
+                rel="noreferrer"
               >
                 <Download :size="17" aria-hidden="true" class="hidden md:block" />
                 {{ pkg.label }}
                 <span v-if="pkg.recommended" class="download-recommendation">推荐</span>
-              </button>
+              </a>
             </div>
           </li>
         </ul>
@@ -561,9 +576,12 @@ h1 {
   border: 1px solid var(--brand-panel-border);
   border-radius: 999px;
   background: var(--brand-panel);
-  color: var(--brand-device-label);
+  color: white;
   font-size: clamp(0.75rem, 2vw, 1rem);
-  cursor: not-allowed;
+  transition: background-color 0.18s;
+}
+.download-option:is(:hover, :focus-visible) {
+  background: var(--brand-device-selected);
 }
 .download-option:first-child {
   flex-basis: 100%;
