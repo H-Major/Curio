@@ -306,6 +306,9 @@ const questions = [
             预发布
           </span>
         </p>
+        <p class="mt-2 px-3 text-center text-sm text-balance text-zinc-400">
+          安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。
+        </p>
         <ul class="mt-12 grid grid-cols-3 gap-y-8 divide-x divide-white/12 text-center sm:mt-16">
           <li
             v-for="platform in downloads"
@@ -350,9 +353,6 @@ const questions = [
             Curio 并点击<strong>「仍要打开」</strong>。
           </p>
         </div>
-        <p class="mt-6 px-3 text-center text-sm text-balance text-zinc-400">
-          安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。
-        </p>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
