@@ -29,16 +29,19 @@ const ordered = computed(() =>
 );
 const available = computed(() => new Set(settings.askableFor(false)));
 const choices = computed(() => ordered.value.filter((h) => available.value.has(h.harness_id)));
-const detected = computed(() =>
+const resultRows = computed(() =>
   ordered.value.filter(
-    (h) => available.value.has(h.harness_id) || (admin.value && h.global_enabled),
+    (h) => available.value.has(h.harness_id) || (admin.value && h.harness_id !== 'fake'),
   ),
 );
-const pending = ref<string[] | null>(null);
+const pending = ref<string[]>([]);
 const scanRows = computed(() =>
   ordered.value.filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1),
 );
-const report = ref<AccountHarnessV2[]>([]);
+const report = ref(new Map<string, AccountHarnessV2>());
+const hasDetectedHarness = computed(() =>
+  resultRows.value.some((h) => h.available || (admin.value && programDetected(h))),
+);
 const loading = ref(true);
 const retry = ref(0);
 const error = ref('');
@@ -56,11 +59,23 @@ const valid = computed(
 );
 const disabled = computed(() => saving.value || auth.masked || loading.value);
 
+function programDetected(h: AccountHarnessV2) {
+  return report.value.get(h.harness_id)?.program_detected ?? h.global_enabled;
+}
+
+function scanStatus(id: string) {
+  const result = report.value.get(id);
+  if (!result || pending.value.includes(id)) return null;
+  if (result.available) return '已完成';
+  return admin.value && !programDetected(result) ? '未安装' : '无连接';
+}
+
 function connectionNames(h: AccountHarnessV2) {
-  const labels = report.value.find((entry) => entry.harness_id === h.harness_id)?.connection_labels;
+  if (!h.available) return programDetected(h) ? '无有效连接' : '未安装';
+  const labels = report.value.get(h.harness_id)?.connection_labels;
   if (labels?.length) return labels.join('、');
   const names = h.models.map((m) => m.connection_label).filter(Boolean);
-  return [...new Set(names)].join('、') || (h.available ? '默认连接' : '暂无可用连接');
+  return [...new Set(names)].join('、') || '默认连接';
 }
 
 function chooseHarness(id: string) {
@@ -97,7 +112,8 @@ watch(
   ([open, masked], _, cleanup) => {
     if (open || masked) return;
     loading.value = true;
-    pending.value = null;
+    pending.value = [];
+    report.value = new Map();
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -108,6 +124,7 @@ watch(
       try {
         const snapshot = await settings.refreshCapabilities(true);
         if (!live) return;
+        report.value = new Map(snapshot.harnesses.map((h) => [h.harness_id, h]));
         pending.value = snapshot.harnesses
           .filter(
             (h) =>
@@ -126,7 +143,6 @@ watch(
           if (!live) return;
           chooseHarness(first);
         }
-        report.value = snapshot.harnesses;
         loading.value = false;
       } catch {
         if (live) error.value = '暂时无法读取检测结果。';
@@ -180,14 +196,14 @@ async function confirm() {
           <h2 class="text-base font-medium">正在检测 Harness 和连接</h2>
           <p role="status" class="mt-1 text-sm text-[var(--text-secondary)]">
             {{
-              pending?.length
+              pending.length
                 ? '正在检测 ' + pending.map(harnessLabel).join('、')
-                : '全部检测完成后将统一显示结果'
+                : '正在读取检测结果'
             }}
           </p>
           <ul class="mt-5 grid gap-3 sm:grid-cols-2" aria-label="各 Harness 检测进度">
             <li
-              v-for="(h, index) in scanRows"
+              v-for="h in scanRows"
               :key="h.harness_id"
               class="min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3"
             >
@@ -197,22 +213,22 @@ async function confirm() {
                   {{ h.display_name }}
                 </span>
               </div>
-              <div class="scan-track mt-2.5" aria-hidden="true">
-                <div class="scan-fill" :style="{ '--scan-duration': 12 + index * 3 + 's' }" />
+              <div v-if="!scanStatus(h.harness_id)" class="scan-track mt-2.5" aria-hidden="true">
+                <div class="scan-fill" />
               </div>
               <p class="mt-1.5 text-xs text-[var(--text-secondary)]">
-                {{ !pending ? '准备检测' : pending.includes(h.harness_id) ? '检测中' : '等待汇总' }}
+                {{ scanStatus(h.harness_id) ?? '检测中' }}
               </p>
             </li>
           </ul>
         </div>
         <template v-else-if="!loading">
           <h2 class="text-sm font-medium">
-            {{ detected.length ? '检测到的 Harness 和连接' : '还没有检测到可用的 Harness' }}
+            {{ hasDetectedHarness ? '检测到的 Harness 和连接' : '还没有检测到可用的 Harness' }}
           </h2>
           <ul class="mt-3 grid gap-2 sm:grid-cols-2">
             <li
-              v-for="h in detected"
+              v-for="h in resultRows"
               :key="h.harness_id"
               class="relative flex min-h-16 min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors"
               :class="[
@@ -248,10 +264,10 @@ async function confirm() {
                     v-if="admin && !available.has(h.harness_id)"
                     size="xs"
                     variant="outline"
-                    :aria-label="'配置 ' + h.display_name + ' 连接'"
+                    :aria-label="'配置 ' + h.display_name + (programDetected(h) ? ' 连接' : '')"
                     @click="$emit('configure', h.harness_id)"
                   >
-                    <Settings2 :size="13" /> 配置连接
+                    <Settings2 :size="13" /> {{ programDetected(h) ? '配置连接' : '配置' }}
                   </Button>
                 </div>
               </div>
@@ -343,17 +359,7 @@ async function confirm() {
               {{ saving ? '正在保存…' : '确认选择，开始聊天' }} <ArrowRight :size="16" />
             </Button>
           </template>
-          <div v-else-if="admin" class="mt-4 flex flex-wrap gap-2">
-            <Button
-              v-for="h in ordered.filter((entry) => !entry.global_enabled)"
-              :key="h.harness_id"
-              variant="outline"
-              @click="$emit('configure', h.harness_id)"
-            >
-              <Settings2 :size="15" /> 配置 {{ h.display_name }}
-            </Button>
-          </div>
-          <div v-else class="mt-3 flex items-center justify-between gap-2 text-sm">
+          <div v-else-if="!admin" class="mt-3 flex items-center justify-between gap-2 text-sm">
             请联系分享者开放可用模型。
             <Button variant="outline" @click="auth.logout()">退出登录</Button>
           </div>
@@ -385,16 +391,13 @@ async function confirm() {
 
 @media (prefers-reduced-motion: no-preference) {
   .scan-fill {
-    animation: scan-progress var(--scan-duration) ease-out both;
+    animation: scan-progress 30s linear both;
   }
 }
 
 @keyframes scan-progress {
   0% {
     transform: scaleX(0.08);
-  }
-  38% {
-    transform: scaleX(0.63);
   }
   100% {
     transform: scaleX(0.9);

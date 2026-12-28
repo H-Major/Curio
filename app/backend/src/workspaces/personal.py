@@ -302,12 +302,13 @@ def register(router, runtime):
         paged = req.scope.get("curio.paged")
         who = req.scope["curio.principal"]
         gateway = runtime.gateway
-        automatic = gateway.programs.automatic if who.role == "admin" else None
+        programs = gateway.programs
+        automatic = programs.automatic if who.role == "admin" else None
         programs_pending = (
             automatic.batch | automatic.work.keys() if first_use and automatic else set()
         )
         refresh = gateway.connections.refresh
-        booting = first_use and who.user_id in refresh.boot
+        booting = first_use and who.user_id in refresh.boot_queueing
         # Wait for program discovery before offering its connections. The queue
         # reuses finished checks for the same source and program revision.
         for h in () if runtime.demo else HARNESSES:
@@ -335,10 +336,15 @@ def register(router, runtime):
                 }
                 if gateway.connections.native.active(who.user_id):
                     pending.update(gateway.connections.native.refreshing)
-                if booting and not pending:
+                if booting:
                     pending.update(HARNESSES)
                 for entry in data["harnesses"]:
-                    entry["discovery_pending"] = entry["harness_id"] in pending
+                    h = entry["harness_id"]
+                    if h in HARNESSES:
+                        entry["discovery_pending"] = h in pending
+                        entry["program_detected"] = h in programs.current or bool(
+                            automatic and h in automatic.detected
+                        )
             data["activation_pending"] = bool(automatic and automatic.pending())
             if automatic:
                 for entry in data["harnesses"]:

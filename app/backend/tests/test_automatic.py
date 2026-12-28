@@ -346,10 +346,25 @@ def test_failed_first_probe_can_recover_without_selecting_bad_program(
     settle()
 
     def send(method, route, body=None):
-        return call(client, admin, method, route, body).raise_for_status().json()
+        return (
+            call(client, admin, method, route, body, **{"X-Harness-Contract": "2"})
+            .raise_for_status()
+            .json()
+        )
 
     info = send("GET", OC + "/versions")
     assert not programs.get(h) and info["automatic"] == "incompatible"
+    caps = {
+        entry["harness_id"]: entry
+        for entry in send("GET", "/capabilities?first_use=true")["harnesses"]
+    }
+    assert caps[h]["program_detected"] and not caps[h]["available"]
+    assert not caps["codex"]["program_detected"]
+    assert not any(entry.get("discovery_pending") for entry in caps.values())
+    assert all(
+        "program_detected" not in entry
+        for entry in send("GET", "/capabilities")["harnesses"]
+    )
     send("POST", OC + "/versions/update", {"action_id": info["repair"]["action_id"]})
     assert finish(send)["readiness"] == "ready"
     settle()

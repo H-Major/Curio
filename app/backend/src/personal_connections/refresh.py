@@ -45,6 +45,7 @@ class RefreshQueue:
         self.checked = {}
         self.registry = None
         self.boot = set()
+        self.boot_queueing = set()
         self.updates = asyncio.Lock()
         self.loading = {}
         self.workers = set()
@@ -69,6 +70,7 @@ class RefreshQueue:
         self.registry = registry
         self.libraries.update(registered)
         self.boot.update(registered)
+        self.boot_queueing.update(registered)
         owners = iter(registered)
         # Each worker retains at most one offline directory. The driver also
         # charges every inspection to the existing per-Harness fair pool.
@@ -119,6 +121,7 @@ class RefreshQueue:
                 for h in HARNESSES:
                     with suppress(Fault, VaultError):
                         self.offer(owner, h, native=True)
+                self.boot_queueing.discard(owner)
                 if owner in self.draining:
                     await asyncio.shield(self.draining[owner])
             except Fault:
@@ -129,6 +132,7 @@ class RefreshQueue:
                     owner, uid(), "catalog", "catalog.start", "unavailable"
                 )
             finally:
+                self.boot_queueing.discard(owner)
                 self.boot.discard(owner)
                 await self.release(owner)
 

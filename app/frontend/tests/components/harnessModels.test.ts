@@ -67,12 +67,22 @@ const second: ModelCapability = {
   source: 'gemini_key',
 };
 
-it('首次选择联动卡片和菜单，提供商只显示在组名中，按原 ID 确认同名模型', async () => {
+it('首次检测逐项显示结果，完成后沿用连接名和模型选择', async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const settings = useSettingsStore();
   const codex = mockHarness('codex');
   const open = mockHarness('opencode');
-  const offline = mockHarness('antigravity');
-  offline.available = false;
+  const offline = {
+    ...mockHarness('antigravity'),
+    available: false,
+    global_enabled: false,
+    program_detected: true,
+    connection_labels: ['已失效的连接'],
+  };
+  const missing = { ...mockHarness('dsh'), available: false, program_detected: false };
   const base = { ...first, files: null, supports_title: true, supports_summary: true };
   codex.models = [base];
   const model = { ...base, source: 'provider' as const, connection_label: '公司 · 1' };
@@ -87,16 +97,35 @@ it('首次选择联动卡片和菜单，提供商只显示在组名中，按原 
     },
     { ...model, id: 'three', label: '月亮（公司 · 1）', catalog_status: 'unconfirmed' },
   ];
-  const harnesses = [codex, open, offline];
+  const harnesses = [codex, open, offline, missing];
   settings.accountCapabilities = { harnesses };
   settings.accountSettings = mockAccount(harnesses).settings;
-  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  const refresh = vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({
+    harnesses: [codex, { ...open, discovery_pending: true }, offline, missing],
+  });
   const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
   const page = mount(FirstUsePage, { props: { settingsOpen: false } });
   await flushPromises();
 
+  const rows = page.get('[aria-label="各 Harness 检测进度"]').findAll('li');
+  expect(rows.map((row) => row.get('p').text())).toEqual(['已完成', '检测中', '无连接', '未安装']);
+  expect(rows.map((row) => row.find('.scan-track').exists())).toEqual([false, true, false, false]);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(page.find('[aria-label="选择 Harness"]').exists()).toBe(false);
+  expect(rows[1].find('.scan-track').exists()).toBe(true);
+
+  refresh.mockResolvedValue({ harnesses });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(page.find('[aria-label="各 Harness 检测进度"]').exists()).toBe(false);
+  expect(page.get('[aria-label="选择 Codex"]').element.closest('li')?.textContent).toContain(
+    '主连接',
+  );
   const configure = page.get('button[aria-label="配置 Antigravity 连接"]');
-  expect(configure.element.closest('li')?.textContent).toContain('暂无可用连接');
+  expect(configure.element.closest('li')?.textContent).toContain('无有效连接');
+  expect(page.text()).not.toContain('已失效的连接');
+  expect(
+    page.get('[aria-label="配置 DeepSeek Harness"]').element.closest('li')?.textContent,
+  ).toContain('未安装');
   await configure.trigger('click');
   expect(page.emitted('configure')).toEqual([['antigravity']]);
   const harness = page.get('[aria-label="选择 Harness"]');
