@@ -64,7 +64,7 @@ it('DEV-12 shows the latest run output on each open and preserves upward scrolli
         finish = resolve;
       }),
   );
-  const view = mount(RunDetails, { props: { run: 'demo', active: false } });
+  const view = mount(RunDetails, { props: { run: 'demo' } });
   const button = view.get('button');
   const icon = button.get('svg');
   expect(icon.find('rect').exists()).toBe(true);
@@ -840,8 +840,12 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
     });
   });
 
-  const view = mount(RunDetails, { props: { run: 'structured-1', active: true } });
+  const view = mount(RunDetails, { props: { run: 'structured-1', status: 'queued' } });
+  const terminalIcon = () => view.get('button').get('svg');
+  expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
+  await view.setProps({ status: 'running' });
   await flushPromises();
+  expect(terminalIcon().classes()).toContain('curio-status-pulse');
 
   // While active, live compact preview + structured permission card show automatically
   expect(view.find('[data-testid="run-details-live"]').exists()).toBe(true);
@@ -860,8 +864,9 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
     questions: [],
   });
   await flushPromises();
-  await view.setProps({ active: false });
+  await view.setProps({ status: 'completed' });
   await flushPromises();
+  expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
   expect(view.find('[data-testid="run-details-live"]').exists()).toBe(false);
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
   expect(view.get('button').text()).toContain('已完成 4 步');
@@ -924,7 +929,7 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
       expired: true,
     },
   });
-  const expiredView = mount(RunDetails, { props: { run: 'old-1', active: false } });
+  const expiredView = mount(RunDetails, { props: { run: 'old-1' } });
   expect(development).not.toHaveBeenCalled();
   await expiredView.get('button').trigger('click');
   await flushPromises();
@@ -951,7 +956,7 @@ it('DEV-12 expands the historical changed files independently and opens a file i
       sidebarRef = provideRightSidebar(ref(false));
       return { files };
     },
-    template: '<RunDetails run="jump-1" :active="false" :saved-files="files" />',
+    template: '<RunDetails run="jump-1" :saved-files="files" />',
   };
   const view = mount(Wrapper, { global: { plugins: [pinia] } });
   const changed = view.get('[data-testid="changed-files"]');

@@ -878,12 +878,12 @@ describe('sidebar minimum width and floating tooltip', () => {
     }
   });
 
-  it('MessageBubble uses an accessible progress indicator without waiting text', async () => {
+  it('MessageBubble shows the current reply activity as visible status text', async () => {
     const wrapper = mount(MessageBubble, {
       props: {
         branchId: 'b-stream',
         questionMessageId: 'q-1',
-        questionText: '测试流式等待文案移除',
+        questionText: '测试流式回复状态',
         questionCreatedAt: '2026-12-14T00:00:00.000Z',
         version: null,
         activeRun: {
@@ -905,15 +905,30 @@ describe('sidebar minimum width and floating tooltip', () => {
       },
     });
     await flushPromises();
-    expect(wrapper.get('[role="status"]').text()).toBe('');
-    expect(wrapper.text()).not.toContain('正在等待模型返回首个片段…');
+    const status = () => wrapper.get('[role="status"]');
+    expect(status().text()).toBe('回复中');
+    expect(status().classes()).not.toContain('curio-status-pulse');
+    expect(status().get('[aria-hidden="true"]').classes()).toContain('curio-status-pulse');
     const run = wrapper.props('activeRun')!;
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'search' } });
-    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在联网搜索…');
+    expect(status().text()).toBe('网页搜索中');
+    expect(status().find('svg').exists()).toBe(true);
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
-    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在读取附件…');
+    expect(status().text()).toBe('读取附件中');
     await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
-    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('生成中…');
+    expect(status().text()).toBe('回复中');
+    await wrapper.setProps({
+      activeRun: { ...run, visible_status: 'queued', tool_activity: 'search' },
+    });
+    expect(status().text()).toBe('排队中');
+    expect(status().find('svg').exists()).toBe(false);
+    await wrapper.setProps({
+      activeRun: { ...run, visible_status: 'cancelling', tool_activity: 'attachment' },
+    });
+    expect(status().text()).toBe('取消中');
+    expect(status().find('svg').exists()).toBe(false);
+    await wrapper.setProps({ activeRun: { ...run, visible_status: 'completed' } });
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

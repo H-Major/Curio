@@ -26,7 +26,7 @@ import {
   type Notice,
   type TraceSnapshot,
 } from '@/lib/development';
-import type { TraceFileSummary } from '@/types/api';
+import type { TraceFileSummary, VisibleRunStatus } from '@/types/api';
 import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
 import { copyToClipboard } from '@/lib/utils';
@@ -45,7 +45,9 @@ import Button from '@/components/ui/Button.vue';
 import RunDetailsStep from './RunDetailsStep.vue';
 import ChangedFiles from './ChangedFiles.vue';
 
-const props = defineProps<{ run: string; active: boolean; savedFiles?: TraceFileSummary[] }>();
+const props = defineProps<{ run: string; status?: VisibleRunStatus; savedFiles?: TraceFileSummary[] }>();
+const executing = computed(() => props.status === 'running' || props.status === 'cancelling');
+const active = computed(() => props.status === 'queued' || executing.value);
 const rightSidebar = useRightSidebar();
 
 const open = ref(false);
@@ -62,7 +64,7 @@ const copiedAll = ref(false);
 let unconfirmed = '';
 let cursor = 0;
 let traceVersion: number | undefined;
-let seenActive = props.active;
+let seenActive = active.value;
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 const questions = ref<Question[]>([]);
@@ -73,16 +75,16 @@ const output = ref<HTMLElement>();
 
 const canJump = computed(() => !!rightSidebar?.project.value);
 const summaryInfo = computed(() =>
-  buildSummaryPresentation(snapshot.value?.summary, props.active),
+  buildSummaryPresentation(snapshot.value?.summary, active.value),
 );
 const timelineEntries = computed(() =>
   snapshot.value ? groupSteps(snapshot.value.steps) : [],
 );
 const liveRows = computed(() =>
-  props.active && !open.value ? selectLiveRows(snapshot.value ?? undefined, 4) : [],
+  active.value && !open.value ? selectLiveRows(snapshot.value ?? undefined, 4) : [],
 );
 const liveFallbackLines = computed(() => {
-  if (!props.active || open.value || snapshot.value || !text.value.trim()) return [];
+  if (!active.value || open.value || snapshot.value || !text.value.trim()) return [];
   return text.value
     .replace(/\r\n/g, '\n')
     .split('\n')
@@ -155,7 +157,7 @@ async function refresh(signal: AbortSignal, singleShot = false) {
 }
 
 watch(
-  () => [props.active, open.value] as const,
+  [active, open],
   ([active, isOpen], prev, cleanup) => {
     if (active) seenActive = true;
     const justFinished = !!prev?.[0] && !active;
@@ -259,6 +261,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         :stroke-width="1.75"
         aria-hidden="true"
         class="shrink-0 text-[var(--run-details-icon)] transition-[color,scale] duration-150 group-hover:text-[var(--run-details-icon-hover)] motion-reduce:transition-none"
+        :class="{ 'curio-status-pulse': executing }"
       />
       <template v-if="summaryInfo">
         <span class="min-w-0 truncate" :title="summaryInfo.primary">{{ summaryInfo.primary }}</span>

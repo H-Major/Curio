@@ -184,13 +184,15 @@ const effectiveStatus = computed(
   () => shownRun.value?.visible_status ?? props.version?.status ?? 'completed',
 );
 
+const runningActivity = computed(() =>
+  effectiveStatus.value === 'running' ? shownRun.value?.tool_activity : null,
+);
 const runningLabel = computed(() => {
   if (effectiveStatus.value === 'queued') return '排队中';
   if (effectiveStatus.value === 'cancelling') return '取消中';
-  const activity = props.activeRun?.tool_activity;
-  if (activity === 'search') return '正在联网搜索…';
-  if (activity === 'attachment') return '正在读取附件…';
-  return '生成中…';
+  if (runningActivity.value === 'search') return '网页搜索中';
+  if (runningActivity.value === 'attachment') return '读取附件中';
+  return '回复中';
 });
 
 const effectiveError = computed(() => shownRun.value?.error ?? props.version?.error ?? null);
@@ -854,12 +856,17 @@ function handleSelectionCheck() {
           <span
             v-if="isStreamingRun"
             role="status"
-            :aria-label="runningLabel"
-            class="grid size-4 place-items-center text-[var(--accent-primary)] curio-status-pulse"
+            class="inline-flex items-center gap-1.5 text-xs leading-4 font-medium text-[var(--text-muted)]"
           >
-            <Globe v-if="activeRun?.tool_activity === 'search'" class="size-full" aria-hidden="true" />
-            <FileText v-else-if="activeRun?.tool_activity === 'attachment'" class="size-full" aria-hidden="true" />
-            <span v-else class="size-2 rounded-full bg-current" />
+            <span
+              aria-hidden="true"
+              class="grid size-4 shrink-0 place-items-center text-[var(--accent-primary)] curio-status-pulse"
+            >
+              <Globe v-if="runningActivity === 'search'" class="size-full" />
+              <FileText v-else-if="runningActivity === 'attachment'" class="size-full" />
+              <span v-else class="size-2 rounded-full bg-current" />
+            </span>
+            <span>{{ runningLabel }}</span>
           </span>
           <Badge v-else-if="effectiveStatus === 'failed'" variant="danger">生成失败</Badge>
           <Badge v-else-if="effectiveStatus === 'cancelled'" variant="warning">已取消</Badge>
@@ -1005,7 +1012,7 @@ v-for="(warning, index) in version.file_warnings" :key="index"
       "
       :key="activeRun?.run_id || version?.run_id || ''"
       :run="activeRun?.run_id || version?.run_id || ''"
-      :active="!!activeRun"
+      :status="activeRun?.visible_status"
       :saved-files="savedChangedFiles"
     />
 
