@@ -3,13 +3,13 @@ import type { Part, Versions } from '@/types/versions';
 export const programActions = {
   install: '一键安装',
   'versions/update': '更新版本',
-  'versions/rollback': '回退版本',
+  'versions/rollback': '退回上一版',
   uninstall: '卸载程序',
 };
-export const existingProgramLabel = '使用已有程序';
+export const existingProgramLabel = '选择已有程序';
 export const programSources = {
-  managed: '由 Curio 管理',
-  host: '由用户自行管理',
+  managed: 'Curio 自动管理',
+  host: '电脑上已安装',
   missing: '未安装',
 };
 
@@ -41,9 +41,9 @@ export const versionMessages: Record<string, string> = {
   INSTALL_REFRESH: '新版本已装好，但暂时没能刷新状态，请点「重新检测」。',
   INSTALL_FAILED: '安装未完成，请重试或改用本机已安装的程序。',
   VERSION_REVOKED: '这个版本已停用，不能继续使用。',
-  VERSION_INCOMPLETE: '程序或配套组件已变化，请重新检测。',
-  VERSION_NO_PREVIOUS: '没有可以回退的旧版本。',
-  VERSION_DATA: '旧版本无法读取当前数据，不能回退。',
+  VERSION_INCOMPLETE: '程序或所需组件有变化，请重新扫描确认。',
+  VERSION_NO_PREVIOUS: '没有可用的上一版程序。',
+  VERSION_DATA: '上一版程序无法读取当前数据，不能退回。',
   VERSION_NEWER: '当前版本已经比推荐版本更新，将保留当前版本。',
   VERSION_CHANGED: '程序或可用版本刚有变化，请刷新后再操作。',
   VERSION_STORAGE: '无法读取本机版本记录，请检查应用目录权限。',
@@ -64,6 +64,6 @@ export const versionMessages: Record<string, string> = {
   PROGRAM_SETTINGS: '保存本机设置失败，请检查应用目录权限。',
   BRANCH_BUSY: '程序正在回答问题或登录中，请等结束后再试。',
   OPENCODE_BUSY: 'OpenCode 正在使用中，请稍后再试。',
-  OPENCODE_ISOLATION: '无法确认本机运行环境，请在 Harness 设置中重新检测。',
+  OPENCODE_ISOLATION: '暂时无法确认 OpenCode 运行状态，请在 Harness 设置里重新扫描。',
   SANDBOX_CHECK_FAILED: '暂时无法确认程序状态，已停止切换。请在 Harness 设置中重新检测。',
 };

@@ -478,7 +478,7 @@ const repairReason = computed(() => {
     entry.connection_message ||
     (entry.reason === 'LOGIN_REQUIRED'
       ? '请检查账号连接或重新登录。'
-      : '请联系管理员检查程序状态。')
+      : '请去「设置 → Harness 设置」检查程序状态。')
   );
 });
 const { isMobile } = useSidebarLayout();
@@ -880,7 +880,7 @@ defineExpose({
           <span v-else>{{
             configurable.length
               ? '还没有可用的 Harness。前往配置连接后即可提问，输入的内容会保留。'
-              : '还没有可用的 Harness，请联系管理员。你输入的内容会保留。'
+              : '还没有可用的 Harness，请先去「设置 → Harness 设置」完成配置。你输入的内容会保留。'
           }}</span>
           <div class="flex flex-wrap gap-2">
             <Button

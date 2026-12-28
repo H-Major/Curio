@@ -230,8 +230,8 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
     const mobileSettings = wrapper.get('[aria-label="设置"]');
     expect(mobileSettings.find('nav[aria-label="设置分类"]').exists()).toBe(true);
     expect(mobileSettings.find('h2').exists()).toBe(false);
-    await mobileSettings.findAll('nav button').find((b) => b.text().includes('输入'))!.trigger('click');
-    expect(mobileSettings.get('h2').text()).toBe('输入');
+    await mobileSettings.findAll('nav button').find((b) => b.text().includes('输入与语音'))!.trigger('click');
+    expect(mobileSettings.get('h2').text()).toBe('输入与语音');
     await mobileSettings.get('button[role="switch"]').trigger('click');
     await mobileSettings.findAll('button').find((b) => b.text().includes('返回对话'))!.trigger('click');
     expect(wrapper.find('button[aria-label="体验语音输入"]').exists()).toBe(false);
@@ -368,8 +368,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     expect(normal.find('.screen.desktop').exists()).toBe(true);
     expect(normal.find('.screen.phone').exists()).toBe(true);
-    expect(normal.get('#access').text()).toContain('自建隧道');
-    expect(normal.get('#access').text()).toContain('中转服务器');
+    expect(normal.get('#access').text()).toContain('内网穿透');
+    expect(normal.get('#access').text()).toContain('中转服务');
     expect(normal.get('#access').text()).not.toContain('300 毫秒');
     expect(normal.get('#access').text()).not.toContain('demo@example.com');
 

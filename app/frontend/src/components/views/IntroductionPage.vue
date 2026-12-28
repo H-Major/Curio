@@ -82,12 +82,12 @@ const questions = [
   },
   {
     title: '本地语音输入需要显卡吗？',
-    answer: '不需要。在「设置 → 输入」下载语音模型后，服务电脑就能用 CPU 转写。',
+    answer: '不需要。在「设置 → 输入与语音」下载模型后，普通电脑用 CPU 就能本地转文字。',
   },
   {
     title: '除了浏览器，有桌面客户端吗？',
     answer:
-      '有。Windows x86_64 默认打开 WebView2 桌面窗口，macOS 14 及以上（ARM64）可选 WKWebView 窗口。窗口和浏览器连接同一台电脑的服务，关窗不中断后台任务。',
+      '有。Windows 默认直接打开桌面窗口，macOS（Apple 芯片）也支持桌面窗口。窗口和浏览器连的是同一份本地服务，关掉窗口也不会中断正在跑的任务。',
   },
   ...(demo
     ? [
@@ -111,7 +111,7 @@ const questions = [
         },
         {
           title: '怎么开始使用 Curio？',
-          answer: '在自己的电脑上部署 Curio，默认本机免登录。启用 HTTPS 后，首次登录前需在本机注册管理员账号。',
+          answer: '在自己的电脑上装好 Curio 后，本机可直接免密打开；开启 HTTPS 远程访问时，首次使用前在电脑上设一个登录密码即可。',
         },
       ]),
 ];
@@ -259,7 +259,7 @@ const questions = [
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
         <p class="mt-5 text-center text-sm text-zinc-400">
-          目前多端访问通过自建隧道实现，正在备案搭建中转服务器中。
+          目前手机和外网访问需要自行配置内网穿透，官方中转服务正在备案搭建中。
         </p>
       </section>
 

@@ -40,9 +40,9 @@ const candidates = computed(() =>
 <template>
   <div class="space-y-3 rounded-lg bg-[var(--bg-subtle)] p-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h4 class="font-medium">服务电脑已安装的程序 · {{ platformLabel }}</h4>
+      <h4 class="font-medium">电脑上已安装的程序 · {{ platformLabel }}</h4>
       <Button size="sm" variant="outline" :disabled="disabled" @click="emit('discover')">
-        检测服务电脑程序
+        扫描电脑上的程序
       </Button>
     </div>
     <p v-if="searched && !candidates.length" role="status" class="meta">
@@ -54,8 +54,8 @@ const candidates = computed(() =>
     <p v-if="host.runtime_available != null || dual" class="meta">
       {{
         host.runtime_available
-          ? 'Node 运行环境已就绪，支持远程一键安装。'
-          : '点击检测时，会顺便准备远程安装需要的 Node 运行环境。'
+          ? 'Node 环境已就绪，支持一键安装。'
+          : '点击扫描时，会顺便准备好一键安装所需的 Node 环境。'
       }}
     </p>
     <div v-for="{ item, label } in candidates" :key="item.candidate_id" class="record">
@@ -94,7 +94,7 @@ const candidates = computed(() =>
           variant="destructiveOutline"
           :disabled="disabled"
           @click="emit('pin', field, true)"
-          >解除关联</Button
+          >取消使用</Button
         >
       </div>
     </form>
@@ -104,7 +104,7 @@ const candidates = computed(() =>
       variant="destructiveOutline"
       :disabled="disabled"
       @click="emit('detachBoth')"
-      >同时解除两项关联</Button
+      >全部取消使用</Button
     >
   </div>
 </template>

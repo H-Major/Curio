@@ -158,7 +158,7 @@ function checkFailure(error: unknown) {
       case 'MODEL_UNAVAILABLE':
         return '没有获取到可用模型，请检查账号权限或稍后再试。';
       case 'HARNESS_UNAVAILABLE':
-        return '检查失败，请确认服务电脑上的 Harness 可以正常运行。';
+        return '检查失败，请确认运行 Curio 的电脑上该 Harness 可以正常运行。';
       case 'CONNECTION_CHECK_TIMEOUT':
       case 'CONNECTION_CATALOG_TIMEOUT':
       case 'CONNECTION_REFRESH_TIMEOUT':
@@ -280,7 +280,7 @@ function check() {
           variant="outline"
           :disabled="unavailable"
           @click="startImport"
-          >从本机导入</Button
+          >复制本机已有账号</Button
         >
       </ConnectionEditor>
       <article
@@ -308,7 +308,7 @@ function check() {
                     c.needs_reauth
                       ? '需重新授权'
                       : c.pending_approval
-                        ? '等待管理员允许该地址'
+                        ? '该地址暂未生效，请重新保存或替换连接'
                         : c.error === 'HARNESS_UNAVAILABLE'
                           ? '当前版本暂不支持此连接方式，请替换或断开'
                           : c.error

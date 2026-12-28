@@ -14,7 +14,7 @@ const saving = ref<ApprovalMode>();
 const checked = computed(() => (confirming.value ? 'auto' : (saving.value ?? selected.value)));
 const error = ref('');
 const options = [
-  { id: 'auto', label: '自动审批', detail: '允许直接操作，剩余的单次请求由 Curio 批准。' },
+  { id: 'auto', label: '自动审批', detail: '允许 AI 直接执行读写文件和命令，减少弹窗打断。' },
   { id: 'manual', label: '手动审批', detail: 'Harness 每次请求权限时，都由你确认。' },
 ] as const;
 
@@ -86,7 +86,7 @@ async function save(mode: ApprovalMode) {
   <ConfirmDialog
     v-model:open="confirming"
     title="开启自动审批？"
-    description="所有 Harness 都可以在已有权限内直接执行操作。原生工具可能运行命令或改动本机文件。"
+    description="所有 Harness 都可以在已有权限内直接执行操作，可能会运行命令或修改这台电脑上的文件。"
     confirm-label="开启自动审批"
     focus-cancel
     @confirm="save('auto')"

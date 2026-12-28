@@ -10,12 +10,12 @@ from playwright.async_api import expect
 
 
 async def share(page):
-    await settings(page, "公网访问")
+    await settings(page, "远程访问")
     await page.locator("#domain-draft").fill(PUBLIC)
     await button(page, "添加域名").click()
     await confirm(page, "添加域名")
-    await page.get_by_role("switch", name="开放公网访问").click()
-    await confirm(page, "开放公网访问")
+    await page.get_by_role("switch", name="允许远程访问").click()
+    await confirm(page, "允许远程访问")
     return await enable_demo(page)
 
 

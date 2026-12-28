@@ -128,7 +128,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
         : ['connection', 'models'],
     );
     expect(panel.text()).toContain('添加连接');
-    expect(panel.text()).not.toMatch(/程序管理|全局管理|全局启用|检测本机程序/);
+    expect(panel.text()).not.toMatch(/安装与版本|全局管理|全局启用|检测本机程序/);
     expect(endpoints).toHaveBeenCalledTimes(features.custom_endpoint ? 1 : 0);
     expect(request).not.toHaveBeenCalled();
   });

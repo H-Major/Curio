@@ -36,7 +36,7 @@ const host = ref<HostProgram>();
 const paths = ref({ path: '', adapter_path: '' });
 const installMessages = {
   no_approved_package: '当前系统暂无现成的安装包。',
-  runtime_required: '暂时无法准备运行环境，请检查网络和磁盘空间。',
+  runtime_required: '暂时无法准备所需的电脑环境，请检查网络和磁盘空间。',
   busy: '程序正在使用中，请等当前对话结束后再试。',
   unavailable: '当前系统暂不支持自动安装这个程序。',
 };
@@ -196,16 +196,16 @@ watch(installed, (complete) => {
 const notices: Record<ProgramStatus['readiness'], string> = {
   busy: '正在安装或更新，页面会自动刷新进度，不用重复点击。',
   not_selected: '请选择或安装程序，可用后会自动启用。',
-  unqualified: '当前版本与运行环境尚未确认兼容，请更新程序或换用推荐版本。',
-  unavailable: '当前系统暂时无法运行此程序，请检查本机程序和运行环境。',
+  unqualified: '当前版本尚未确认兼容，请更新程序或换用推荐版本。',
+  unavailable: '这台电脑暂时无法运行此程序，请检查程序安装和电脑环境。',
   ready: '',
 };
 const problem = computed(() => {
   const state = versions.value;
   if (checking.value) return '';
   if (failed.value) return state?.automatic === 'incompatible'
-    ? '无法启动本机程序或确认其版本，请检查程序路径和配套组件。'
-    : '未能接入本机程序，请检查程序文件和运行环境。';
+    ? '无法启动已选程序或确认版本，请检查程序路径和运行所需组件。'
+    : '没能连上已选程序，请检查程序文件是否完整。';
   if (!state || state.readiness !== 'unqualified') return state && notices[state.readiness];
   switch (state.qualification?.reason) {
     case 'revoked':
@@ -213,7 +213,7 @@ const problem = computed(() => {
     case 'retest_required':
       return '兼容性要求已变化，请在「Harness 版本验收」中重新验收当前组合。';
     case 'resume_required':
-      return '此版本已恢复可用，等待管理员确认恢复使用。';
+      return '此版本已恢复可用，确认后即可重新使用。';
     case 'reconciling':
       return '暂时无法确认此版本的可用状态，请稍后刷新。';
     default:
@@ -292,15 +292,15 @@ function maintain(action: keyof typeof programActions, state: VersionAction) {
   let effect: string;
   if (action === 'uninstall') {
     effect =
-      '会删除由 Curio 安装的程序和可回退的旧版本，工作台和体验区将暂停使用此 Harness。你的连接、历史对话和自行安装的程序都会保留。';
+      '会删除由 Curio 安装的程序和留作备用的旧版本，工作台和体验区将暂停使用此 Harness。你的连接、历史对话和自行安装的程序都会保留。';
   } else if (action === 'install') {
     const fallback = versions.value?.fallback_count ? '如主版本不可用，会自动改用备选版本。' : '';
     effect =
       '将在运行 Curio 的电脑上安装程序。' +
       download +
-      (state.reversible ? '安装后支持回退到上一版本。' : fallback);
+      (state.reversible ? '安装后可以退回上一版。' : fallback);
   } else {
-    const rollback = state.reversible ? '之后可以回退到上一版本。' : '切换后无法回退。';
+    const rollback = state.reversible ? '之后可以退回上一版。' : '切换后无法退回上一版。';
     effect = '此次操作会同时影响工作台和体验区。' + download + rollback;
   }
   ask(programActions[action], target, effect, () => api!.apply(action, body), action !== 'install');
@@ -342,11 +342,11 @@ function source(value: DownloadSource) {
 }
 function discover() {
   ask(
-    '检测服务电脑程序',
-    '运行 Curio 的服务电脑',
+    '扫描电脑上的程序',
+    '运行 Curio 的电脑',
     host.value?.runtime_available != null || api?.dual
-      ? '扫描服务电脑上已安装的程序，并顺便准备好 Node 运行环境（不会自动切换或登录）。'
-      : '扫描服务电脑上已安装的程序（不会自动切换或登录）。',
+      ? '扫描电脑上已安装的程序，并顺便准备好所需的 Node 环境（不会自动切换或登录）。'
+      : '扫描电脑上已安装的程序（不会自动切换或登录）。',
     async () => {
       await api!.discover();
       searched.value = true;
@@ -365,9 +365,9 @@ function choose(item: HostProgram['candidates'][number]) {
 }
 function detachBoth() {
   ask(
-    '同时解除两项关联',
+    '全部取消使用',
     'Codex 程序和 Codex 连接组件',
-    '解除关联后，工作台和体验区将暂停使用 Codex，电脑上的原文件不会被删除。',
+    '取消使用后，工作台和体验区将暂停使用 Codex，不会删除电脑上的原文件。',
     () => api!.select({ codex_path: '', acp_adapter_path: '' }),
     true,
   );
@@ -376,9 +376,9 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
   const path = clear ? '' : paths.value[field].trim();
   const body = api!.pinBody(field, path);
   ask(
-    clear ? '解除关联' : existingProgramLabel,
+    clear ? '取消使用' : existingProgramLabel,
     clear ? host.value![field] : path,
-    clear ? '解除关联后，工作台和体验区将暂停使用此组件，电脑上的原文件不会被删除。' : confirmExisting,
+    clear ? '取消使用后，工作台和体验区将暂停使用它，不会删除电脑上的原文件。' : confirmExisting,
     () => api!.select(body),
     true,
   );
@@ -389,7 +389,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
     <template #header>
       <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 class="flex items-center gap-2 whitespace-nowrap font-medium">
-          <Package :size="17" class="shrink-0 text-[var(--text-secondary)]" />程序管理
+          <Package :size="17" class="shrink-0 text-[var(--text-secondary)]" />安装与版本
         </h3>
         <p
           v-if="versions && actions.ready"
@@ -439,7 +439,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           size="sm"
           :disabled="disabled"
           @click="maintain('versions/rollback', versions.rollback)"
-          >回退版本</Button
+          >{{ programActions['versions/rollback'] }}</Button
         >
         <Button
           v-else
@@ -462,7 +462,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         }}
       </p>
       <p v-if="host?.error && !versions.automatic" role="alert" class="text-[var(--status-warning)]">
-        服务电脑程序已变动或不兼容，请重新检测并确认。
+        电脑上的程序已变动或不兼容，请重新扫描并确认。
       </p>
       <p v-if="revoked" role="alert" class="text-[var(--status-danger)]">
         当前版本已停用，请更换其他版本。

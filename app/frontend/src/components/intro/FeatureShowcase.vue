@@ -598,7 +598,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </p>
         <h3 id="feature-voice-title" class="feature-title">一边说，一边看转写结果</h3>
         <p class="feature-description">
-          服务电脑用 CPU 本地转写，每次最长两分钟。松手后，文字会插入光标处，改好再发。
+          在你的电脑上用 CPU 本地转文字，无需显卡，每次最长两分钟。松手后文字会插到光标位置，改好再发。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
           在预览中体验语音输入
@@ -666,7 +666,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           >
             <div>
               <p class="text-[12px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
-              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Windows / Linux / WSL2</p>
+              <p class="text-[11px] text-[var(--text-muted)]">本机目录 · Windows / Linux / WSL2</p>
             </div>
             <Check :size="13" class="mt-0.5 shrink-0 text-[var(--status-success)]" />
           </div>

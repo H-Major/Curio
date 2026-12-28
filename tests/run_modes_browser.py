@@ -231,13 +231,13 @@ async def open_remote(ui, page):
     remote.on("websocket", connect)
     remote.on("request", lambda req: requests.append(urlsplit(req.url).path))
     assert (await remote.goto(REMOTE + "/")).status == 403
-    await settings(page, "公网访问")
+    await settings(page, "远程访问")
     await page.locator("#domain-draft").fill(PUBLIC)
     await button(page, "添加域名").click()
     await confirm(page, "添加域名")
-    access = page.get_by_role("switch", name="开放公网访问")
+    access = page.get_by_role("switch", name="允许远程访问")
     await access.click()
-    await confirm(page, "开放公网访问")
+    await confirm(page, "允许远程访问")
     await expect(access).to_be_checked()
     await back(page)
     # A slow first script must leave the canvas free of fake controls.

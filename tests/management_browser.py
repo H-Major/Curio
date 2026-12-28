@@ -72,18 +72,18 @@ async def endpoints(page):
     await button(row, "取消允许").click()
     await confirm(page, "取消允许")
     await expect(row).to_have_count(0)
-    await select(page, "安全日志")
+    await select(page, "登录与操作记录")
     await page.get_by_text("取消允许自定义服务地址", exact=False).wait_for()
 
 
 async def public_access(ui, page):
-    await select(page, "公网访问")
+    await select(page, "远程访问")
     await page.locator("#domain-draft").fill(PUBLIC)
     await button(page, "添加域名").click()
     await confirm(page, "添加域名")
-    access = page.get_by_role("switch", name="开放公网访问")
+    access = page.get_by_role("switch", name="允许远程访问")
     await access.click()
-    await confirm(page, "开放公网访问")
+    await confirm(page, "允许远程访问")
     await expect(access).to_be_checked()
     remote = await ui.page(360, 700)
     paths = []
@@ -95,7 +95,7 @@ async def public_access(ui, page):
     await expect(remote.get_by_role("switch", name="沙箱")).to_have_count(0)
     await expect(remote.get_by_text("本机沙箱组件与下载线路")).to_have_count(0)
     await expect(remote.locator("#endpoint-url")).to_have_count(0)
-    assert "公网访问" not in await remote.locator("#settings-sidebar").text_content()
+    assert "远程访问" not in await remote.locator("#settings-sidebar").text_content()
     await select(remote, "体验模式")
     await remote.get_by_role("switch", name="体验模式").wait_for()
     assert "/api/v1/auth/reauth" not in paths
@@ -118,7 +118,7 @@ async def public_access(ui, page):
 
 
 async def personal_backup(page):
-    await select(page, "数据备份与恢复")
+    await select(page, "备份与恢复")
     await button(page, "立即备份").click()
     restore = button(page, "恢复此备份")
     await restore.click()

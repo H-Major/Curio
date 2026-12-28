@@ -17,7 +17,7 @@ import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 const programStub = {
   name: 'ProgramPanel',
   methods: { reload: vi.fn() },
-  template: '<section>程序管理</section>',
+  template: '<section>安装与版本</section>',
 };
 const body = () => new DOMWrapper(document.body);
 const panel = () => body().get('.account-panel');
@@ -183,10 +183,10 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
   expect(panel().find('article').exists()).toBe(false);
 });
 
-it('真实适配器页按权限挂载程序管理，初次读取不触发授权和验证', async () => {
+it('真实适配器页按权限挂载安装与版本，初次读取不触发授权和验证', async () => {
   const { openPanel, send } = await setup('antigravity');
   await openPanel();
-  expect(panel().text()).toContain('程序管理');
+  expect(panel().text()).toContain('安装与版本');
   expect(panel().get<HTMLButtonElement>('[aria-label^="启用 "]').element.disabled).toBe(false);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/antigravity',
@@ -215,7 +215,7 @@ it.each([
     props: { open: true, connectionTarget },
   });
   await flushPromises();
-  expect(panel().text()).toContain('程序管理');
+  expect(panel().text()).toContain('安装与版本');
   expect(document.activeElement).toBe(panel().get('#harness-connection').element);
   await click('Harness 设置', body());
   await click('模型与搜索', body());
@@ -464,7 +464,7 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
   expect((await owner.personalPage('codex')).connections).toEqual(saved.connections);
   expect(capture() + body().html() + JSON.stringify(saved)).not.toContain(key);
   await click('添加连接');
-  expect(panel().text()).toContain('从本机导入');
+  expect(panel().text()).toContain('复制本机已有账号');
   expect(send.mock.calls.some(([path]) => path.includes('/local/'))).toBe(false);
   await click('取消');
   await click('替换连接');
@@ -910,7 +910,7 @@ it('未填写名称时按授权方式给出不重名的建议，确认后才保�
   );
 });
 
-it.each(['公网', '内网'])('从本机导入%s服务，仅内网单独授权', async (scope) => {
+it.each(['公网', '内网'])('复制本机的%s服务连接，仅内网单独授权', async (scope) => {
   const intranet_token = scope === '内网' ? 'b'.repeat(64) : null;
   const { auth, send, openPanel } = await setup('opencode');
   const page = await auth.client.personalPage('opencode');
@@ -934,35 +934,38 @@ it.each(['公网', '内网'])('从本机导入%s服务，仅内网单独授权',
       ],
     }),
   );
-  expect(panel().text()).not.toContain('从本机导入');
+  expect(panel().text()).not.toContain('复制本机已有账号');
   await click('添加连接');
   expect(calls()).toHaveLength(0);
-  await click('从本机导入');
-  expect(panel().text()).toContain('2 个模型');
+  await click('复制本机已有账号');
+  const picker = panel().get('[aria-label="复制本机已有账号"]');
+  expect(picker.text()).toContain('2 个模型');
+  expect(picker.text()).toContain('独立连接');
+  expect(picker.text()).toContain('自动同步本机');
   if (intranet_token) {
     const privateText = crypto.randomUUID();
     send.mockResolvedValueOnce(
       Response.json({ code: 'ENDPOINT_DNS_FAILED', message: privateText }, { status: 422 }),
     );
-    await click('导入连接');
+    await click('复制连接');
     expect(panel().get('[role="alert"]').text()).toContain('无法解析这个服务地址');
     expect(panel().text()).not.toContain(privateText);
   }
   send.mockClear();
   send.mockResolvedValueOnce(Response.json({ intranet_token }));
-  await click('导入连接');
+  await click('复制连接');
   expect(calls()[0][0]).toBe('/api/v1/connection/opencode/local/target');
   expect(JSON.parse(String(calls()[0][1].body))).toEqual({ candidate_id });
   expect(dialog().text()).toContain(base_url);
   if (intranet_token) {
     await confirm('允许使用内网服务地址');
-    await click('导入连接');
+    await click('复制连接');
   }
   expect(calls()).toHaveLength(1);
   expect(send.mock.calls.some(([url]) => url.endsWith('/endpoints'))).toBe(false);
   expect(dialog().text()).toContain('跨设备使用');
   send.mockResolvedValueOnce(Response.json(page));
-  await confirm('导入连接');
+  await confirm('复制连接');
   const [url, options] = calls()[1];
   expect(url).toBe('/api/v1/connection/opencode/local/confirm');
   expect(new Headers(options.headers).get('if-match')).toBe('"' + page.revision + '"');
@@ -977,10 +980,10 @@ it('公网管理员不显示本机连接入口', async () => {
   const { openPanel } = await setup('codex', 'public');
   await openPanel();
   await click('添加连接');
-  expect(panel().text()).not.toContain('从本机导入');
+  expect(panel().text()).not.toContain('复制本机已有账号');
 });
 
-it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Google 登录入口', async () => {
+it('Antigravity 自动同步本机订阅并显示模型数量，保留独立 Google 登录入口', async () => {
   const { auth, send, openPanel } = await setup('antigravity');
   const mode = await auth.client.admin.nativeMode();
   await openPanel();
@@ -993,11 +996,11 @@ it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Goo
       approval: null,
     }),
   );
-  await click('刷新来源');
+  await click('重新扫描本机账号');
   expect(panel().find('[aria-label="本机原生复用"]').exists()).toBe(false);
   const source = panel().get('[aria-label="使用 Google 订阅"]');
   expect(source.attributes('aria-checked')).toBe('true');
-  expect(panel().text()).toContain('Google 订阅');
+  expect(source.element.closest('article')?.textContent).toContain('自动同步本机');
   expect(panel().text()).toContain('2 个模型');
   expect(panel().text()).not.toContain('暂不支持');
   expect(panel().text()).not.toContain('单独授权');
@@ -1019,9 +1022,9 @@ it('旧版停用本机来源后，刷新前须明确同意恢复自动发现', a
   await auth.client.admin.setNativeMode(false, 1);
   await openPanel();
   expect(panel().find('[aria-label="本机原生复用"]').exists()).toBe(false);
-  await click('刷新来源');
+  await click('重新扫描本机账号');
   expect((await auth.client.admin.nativeMode()).enabled).toBe(false);
-  await confirm('恢复本机连接');
+  await confirm('开启同步本机账号');
   expect((await auth.client.admin.nativeMode()).enabled).toBe(true);
   expect(send.mock.calls.some(([url]) => url.endsWith('/opencode/native/refresh'))).toBe(true);
 });

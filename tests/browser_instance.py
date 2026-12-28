@@ -238,6 +238,6 @@ async def setup(ui, page):
     await page.locator("#email").fill(ui.email)
     await page.locator("#password").fill(ui.password)
     await page.locator("#password-confirm").fill(ui.password)
-    await button(page, "创建管理员账号").click()
+    await button(page, "设置登录账号").click()
     await page.wait_for_url(ui.base + "/login")
-    await page.get_by_text("管理员账号已创建，请登录。").wait_for()
+    await page.get_by_text("账号已设置好，请登录。").wait_for()

@@ -105,11 +105,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-it('远端管理员能管理服务电脑的版本，复核后确认卸载仅提交对应操作 ID', async () => {
+it('远端管理员能管理运行 Curio 的电脑的版本，复核后确认卸载仅提交对应操作 ID', async () => {
   const calls = await fixture('public', 'opencode');
   expect(doc().text()).toContain('2.0.1');
-  expect(doc().text()).toContain('由 Curio 管理');
-  expect(doc().text()).not.toMatch(/使用已有程序|下载线路/);
+  expect(doc().text()).toContain('Curio 自动管理');
+  expect(doc().text()).not.toMatch(/选择已有程序|下载线路/);
   expect(calls.map((c) => c.path)).toEqual([
     '/api/v1/connection/opencode/versions',
     '/api/v1/admin/harnesses/opencode/program',
@@ -131,8 +131,8 @@ it('远端管理员能管理服务电脑的版本，复核后确认卸载仅提�
 it.each([
   ['一键安装', 'install', 'install'],
   ['更新版本', 'update', 'versions/update'],
-  ['回退版本', 'rollback', 'versions/rollback'],
-])('远端管理员确认「%s」后才向服务电脑提交操作', async (label, field, operation) => {
+  ['退回上一版', 'rollback', 'versions/rollback'],
+])('远端管理员确认「%s」后才向运行 Curio 的电脑提交操作', async (label, field, operation) => {
   const calls = await fixture('public', 'opencode', 'ready', undefined, (url) => {
     if (!url.includes('/versions')) return;
     return Response.json({
@@ -149,9 +149,9 @@ it.each([
       [field]: { ...target, versions: { opencode: field === 'rollback' ? '2.0.0' : '2.0.2' } },
     });
   });
-  if (field === 'install') expect(doc().text()).toContain('使用已有程序');
+  if (field === 'install') expect(doc().text()).toContain('选择已有程序');
   if (field !== 'install') {
-    expect(doc().text()).toContain('由 Curio 管理');
+    expect(doc().text()).toContain('Curio 自动管理');
     await click('管理');
     expect(doc().text()).toContain('检查更新');
   } else {
@@ -168,7 +168,7 @@ it.each([
   expect(sent()).toHaveLength(1);
   expect(sent()[0].body).toEqual(field === 'install' ? {} : { action_id });
 });
-it('已有程序显示管理方式，解除关联只清空原路径', async () => {
+it('已有程序显示管理方式，取消使用只清空原路径', async () => {
   const calls = await fixture('local', 'opencode', 'ready', undefined, (url) => {
     if (url.includes('/admin/'))
       return Response.json({ ...host, desktop: true, path: '/opt/example/opencode-cli' });
@@ -181,34 +181,34 @@ it('已有程序显示管理方式，解除关联只清空原路径', async () =
       });
   });
   expect(doc().text()).toContain('桌面端内置');
-  expect(doc().text()).toContain('由用户自行管理');
+  expect(doc().text()).toContain('电脑上已安装');
   expect(doc().text()).not.toContain('卸载程序');
   await click('管理');
-  await click('解除关联');
-  expect(doc().get('[role="dialog"]').text()).toContain('电脑上的原文件不会被删除');
-  await click('解除关联', true);
+  await click('取消使用');
+  expect(doc().get('[role="dialog"]').text()).toMatch(/不会删除.*原文件/);
+  await click('取消使用', true);
   expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ path: '' });
   expect(calls.some((c) => c.path.endsWith('/uninstall'))).toBe(false);
 });
-it('本机管理员确认使用已有程序，提交值在确认时冻结', async () => {
+it('本机管理员确认选择已有程序，提交值在确认时冻结', async () => {
   const calls = await fixture('local', 'antigravity');
   const path = '/opt/example/bin/agy';
-  await click('使用已有程序');
+  await click('选择已有程序');
   await doc().get('input').setValue(path);
   await click('确认路径');
   await doc().get('input').setValue('/opt/other');
-  await click('使用已有程序', true);
+  await click('选择已有程序', true);
   expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ path });
   expect(calls.some((c) => c.path.endsWith('/program/check'))).toBe(false);
 });
 it('测试执行方没有管理入口，禁止额外请求', async () => {
   expect(await fixture('local', 'fake')).toEqual([]);
 });
-it('两个旧路径同时失效时能一起解除关联', async () => {
+it('两个旧路径同时失效时能一起取消使用', async () => {
   const calls = await fixture('local', 'codex', 'not_selected');
-  await click('使用已有程序');
-  await click('同时解除两项关联');
-  await click('同时解除两项关联', true);
+  await click('选择已有程序');
+  await click('全部取消使用');
+  await click('全部取消使用', true);
   expect(calls.find((item) => item.method === 'PATCH')?.body).toEqual({
     codex_path: '',
     acp_adapter_path: '',
@@ -220,7 +220,7 @@ it('远程缺少可信的运行时须提示本机准备且不探测主机', asyn
   expect(calls.some((item) => item.path.endsWith('/program/check'))).toBe(false);
 });
 it.each([
-  ['ready', '由 Curio 管理'],
+  ['ready', 'Curio 自动管理'],
   ['unqualified', '兼容'],
   ['not_selected', '请先安装或选择程序'],
   ['unavailable', '暂时无法运行此程序'],
@@ -251,10 +251,10 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
       return Response.json({ ...host, path: stage === 'busy' ? '' : path });
   });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  await click('使用已有程序');
+  await click('选择已有程序');
   await doc().get('input').setValue(path);
   await click('确认路径');
-  await click('使用已有程序', true);
+  await click('选择已有程序', true);
   expect(doc().text()).toContain('暂不确定操作是否成功');
   expect(useAuthStore().masked).toBe(true);
   await useAuthStore().check();
@@ -280,7 +280,7 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
 });
 
 it.each([...mockHarnessIds, 'test-extra'])(
-  'HP-09 %s 无审核包说明原因，仍可检测并使用已有程序',
+  'HP-09 %s 无审核包说明原因，仍可检测并选择已有程序',
   async (id) => {
     const calls = await fixture('local', id, 'not_selected', undefined, (url) => {
       if (!url.includes('/versions')) return;
@@ -299,9 +299,9 @@ it.each([...mockHarnessIds, 'test-extra'])(
     expect(doc().text()).toContain('组件甲');
     expect(doc().text()).toContain('未安装');
     expect(doc().text()).not.toContain('检查更新');
-    await click('使用已有程序');
-    expect(doc().text()).toContain('检测服务电脑程序');
-    expect(doc().text()).not.toContain('一键安装');
+    await click('选择已有程序');
+    expect(doc().text()).toContain('扫描电脑上的程序');
+    expect(doc().findAll('button').some((button) => button.text() === '一键安装')).toBe(false);
     expect(calls.every((c) => c.headers.get('X-Harness-Contract') === '2')).toBe(true);
   },
 );
@@ -320,17 +320,17 @@ it.each([...mockHarnessIds, 'test-extra'])(
         uninstall: null,
       });
     });
-    expect(doc().text()).not.toMatch(/检查更新|更新版本|回退版本|卸载程序/);
+    expect(doc().text()).not.toMatch(/检查更新|更新版本|退回上一版|卸载程序/);
     const row = doc().get('[aria-label="选择程序"]');
-    expect(row.findAll('button').map((el) => el.text())).toEqual(['一键安装', '使用已有程序']);
+    expect(row.findAll('button').map((el) => el.text())).toEqual(['一键安装', '选择已有程序']);
     expect(doc().find('input').exists()).toBe(false);
     const before = calls.length;
-    await click('使用已有程序');
-    expect(doc().text()).toContain('检测服务电脑程序');
+    await click('选择已有程序');
+    expect(doc().text()).toContain('扫描电脑上的程序');
     await doc().get('input').setValue('/opt/custom');
-    await click('使用已有程序');
+    await click('选择已有程序');
     expect(doc().find('input').exists()).toBe(false);
-    await click('使用已有程序');
+    await click('选择已有程序');
     expect(doc().get('input').element.value).toBe('/opt/custom');
     expect(calls).toHaveLength(before);
   },
@@ -359,7 +359,7 @@ it.each(['missing', 'managed'])(
         rollback: target,
       });
     });
-    expect(doc().text()).not.toMatch(/检查更新|更新版本|回退版本/);
+    expect(doc().text()).not.toMatch(/检查更新|更新版本|退回上一版/);
     expect(doc().text()).toContain('一键安装');
     expect(doc().text()).not.toMatch(/ACP|Node/);
     await click('高级管理');
@@ -379,11 +379,11 @@ it('HP-04a 远程的已有程序不需要主机版本号即可收起，仍可手
       install_reason: 'unavailable',
     });
   });
-  expect(doc().text()).toContain('由用户自行管理');
-  expect(doc().text()).not.toMatch(/暂时无法安装|检查更新|使用已有程序|下载线路/);
+  expect(doc().text()).toContain('电脑上已安装');
+  expect(doc().text()).not.toMatch(/暂时无法安装|检查更新|选择已有程序|下载线路/);
   await click('管理');
   expect(doc().text()).toContain('下载线路');
-  expect(doc().text()).toContain('检测服务电脑程序');
+  expect(doc().text()).toContain('扫描电脑上的程序');
   await click('检查更新');
   await click('检查更新', true);
   expect(calls.filter((c) => c.path.endsWith('/versions/check')).map((c) => c.body)).toEqual([
@@ -428,7 +428,7 @@ it('HP-04a 安装中保留进度，完成后自动收起维护并允许启用，
   await vi.advanceTimersByTimeAsync(1600);
   await flushPromises();
   expect(doc().text()).toContain('安装完成');
-  expect(doc().text()).not.toMatch(/检查更新|一键安装|使用已有程序|卸载程序/);
+  expect(doc().text()).not.toMatch(/检查更新|一键安装|选择已有程序|卸载程序/);
   expect(onReady).toHaveBeenLastCalledWith(true);
   await click('管理');
   expect(doc().text()).toContain('检查更新');
@@ -453,8 +453,8 @@ it('HP-04a 管理已有程序时，收起再打开保留未提交路径，检测
   await click('管理');
   expect(doc().get('input').element.value).toBe('/opt/new');
   expect(calls.some((c) => c.path.endsWith('/program/check'))).toBe(false);
-  await click('检测服务电脑程序');
-  await click('检测服务电脑程序', true);
+  await click('扫描电脑上的程序');
+  await click('扫描电脑上的程序', true);
   expect(doc().text()).toContain('没有自动找到可用程序');
   expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
 });

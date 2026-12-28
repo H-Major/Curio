@@ -279,7 +279,7 @@ const impactText = computed(() => {
       : '') +
     (v.development ? '部署机上的工作目录和源文件会保留。' : '') +
     (archiving.value
-      ? '归档后会保留全部对话和附件，之后可在「设置 → 已归档项目和聊天」中恢复。'
+      ? '归档后会保留全部对话和附件，之后可在「设置 → 已归档内容」中恢复。'
       : '涉及 ' +
         v.draft_count +
         ' 份草稿、' +
@@ -555,7 +555,7 @@ async function moveTree(to: string, target = move.value) {
       { kind: 'move_tree', id: target.id, from: target.from, to, revision: target.revision },
       to === ARCHIVED_CHATS ? projects.revision : target.version,
     );
-    if (to === ARCHIVED_CHATS) pushToast('聊天已归档，可在「设置 → 已归档项目和聊天」中恢复');
+    if (to === ARCHIVED_CHATS) pushToast('聊天已归档，可在「设置 → 已归档内容」中恢复');
     else if (to === CHATS) pushToast('聊天已恢复');
     else if (target.from === CHATS) {
       projects.reveal(to, target.id);
@@ -862,7 +862,7 @@ function selectNode(id: string) {
       :description="sharedNotice + impactText"
       :detail="
         archiving
-          ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档项目和聊天」中恢复。'
+          ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档内容」中恢复。'
           : '5 秒内可撤销，过期后将永久删除。撤销后不会自动继续已停止的回答。'
       "
       :confirm-label="archiving ? '确认归档' : '确认删除'"

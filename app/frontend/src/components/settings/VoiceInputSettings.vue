@@ -86,8 +86,7 @@ watch(
           >
         </div>
         <p class="leading-relaxed text-[var(--text-secondary)]">
-          普通话、粤语、英语、日语、韩语。模型约 242 MB，建议服务电脑有 4 GB 以上内存，预留 500 MB
-          磁盘空间，无需独显。
+          支持普通话、粤语、英语、日语、韩语。模型约 242 MB，建议电脑有 4 GB 以上内存、预留 500 MB 空间，不需要独立显卡。
         </p>
         <template v-if="model?.state === 'downloading'">
           <progress
@@ -110,12 +109,12 @@ watch(
         >
           {{
             !admin
-              ? '请联系管理员安装语音模型。'
+              ? '语音模型尚未安装，请先在运行 Curio 的电脑上下载。'
               : model.state === 'failed'
                 ? '下载或校验失败，请检查网络和可用空间后重新下载。'
                 : model.received
                   ? '已暂停，可继续下载。'
-                  : '所有正式账号共用这份模型。'
+                  : '下载后可直接在电脑和手机上使用语音输入。'
           }}
         </p>
         <div v-if="admin" class="flex flex-wrap gap-2">
@@ -152,7 +151,7 @@ watch(
   <ConfirmDialog
     v-model:open="removing"
     title="删除语音模型？"
-    description="这会删除服务电脑上的模型和下载进度。重新下载前，所有账号都无法使用语音输入。"
+    description="会删除这台电脑上的语音模型和下载进度；重新下载前将无法使用语音输入。"
     confirm-label="删除"
     :loading="busy"
     focus-cancel

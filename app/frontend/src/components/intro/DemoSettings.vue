@@ -23,7 +23,7 @@ const voiceEnabled = defineModel<boolean>('voiceEnabled', { default: true });
 const pages = [
   { id: 'account', title: '我的账号', icon: CircleUserRound },
   { id: 'model', title: '模型与搜索', icon: Cpu },
-  { id: 'input', title: '输入', icon: Keyboard },
+  { id: 'input', title: '输入与语音', icon: Keyboard },
   { id: 'harness', title: 'Harness 设置', icon: PlugZap },
 ] as const;
 
@@ -155,7 +155,7 @@ function demoModelsFor(iconKey: string) {
               <div>
                 <div class="font-medium">启用语音输入</div>
                 <p>
-                  服务电脑 CPU 本地转写，支持按住说话与分段预览。关闭后将隐藏预览输入框的麦克风按钮。
+                  在电脑上用 CPU 本地转文字，支持按住说话与实时预览。关闭后会隐藏输入框里的麦克风按钮。
                 </p>
               </div>
               <button

@@ -71,7 +71,7 @@ export function experience(open: (session: Authenticated) => void, client = new 
       if (
         switching &&
         !window.confirm(
-          '当前浏览器已登录 Curio。切换到共享体验账号会让此站点其他标签页退出原账号。确定切换吗？',
+          '你在这个浏览器里已经登录了 Curio。进入共享体验区会让同一浏览器的其他 Curio 页面退出当前账号，确定要切换吗？',
         )
       )
         return;

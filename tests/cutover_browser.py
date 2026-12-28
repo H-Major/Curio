@@ -76,7 +76,7 @@ async def open_site(admin):
     await admin.locator("#domain-draft").fill(HOST)
     await button(admin, "添加域名").click()
     await confirm(admin, "添加域名")
-    await switch(admin, "开放公网访问", "开放公网访问", True)
+    await switch(admin, "允许远程访问", "允许远程访问", True)
 
 
 async def prepare(ui, edge):
@@ -89,7 +89,7 @@ async def prepare(ui, edge):
     assert denied["code"] == "SESSION_INVALID"
     await setup(ui, admin)
     await authenticate(admin, ui.email, ui.password)
-    await settings(admin, "公网访问")
+    await settings(admin, "远程访问")
     await open_site(admin)
     await gated(edge)
     before = edge.challenges
@@ -422,10 +422,10 @@ async def rollback(ui, admin, edge, b):
     assert status == 401 and b"www-authenticate: basic" in raw
     # Existing local admin retains control. Domain removal revokes even the
     # still-valid app cookie. Restoring the domain must never revive that cookie.
-    await select(admin, "公网访问")
+    await select(admin, "远程访问")
     await button(admin, "删除").click()
     await confirm(admin, "删除域名")
-    await expect(admin.get_by_role("switch", name="开放公网访问")).not_to_be_checked()
+    await expect(admin.get_by_role("switch", name="允许远程访问")).not_to_be_checked()
     assert (await edge.probe("/", basic=True))[0] == 403
     await open_site(admin)
     assert (await edge.probe(API + "/projects", headers=b.replay, basic=True))[0] == 401
@@ -436,7 +436,7 @@ async def rollback(ui, admin, edge, b):
     restored, replay = await proofs(fresh, ui.email)
     assert restored["X-Library-Id"] == b.headers["X-Library-Id"]
     assert restored["X-Session-Id"] != b.headers["X-Session-Id"]
-    await switch(admin, "开放公网访问", "关闭公网访问", False)
+    await switch(admin, "允许远程访问", "关闭远程访问", False)
     assert (await edge.probe(API + "/projects", headers=replay, basic=True))[0] == 403
     await fresh.context.close()
     await audit(ui, admin, b)
