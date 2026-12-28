@@ -73,9 +73,10 @@ function destination(c: PersonalConnection) {
   if (flow === 'confirm' && c.method === 'oauth' && c.needs_reauth)
     return '请在运行 Curio 的电脑上重新登录 DeepSeek 账号，旧授权已无法直接使用。';
   if (c.intranet_url) return '内网地址：' + c.intranet_url;
+  if (c.base_url) return c.base_url;
   if (c.endpoint_id)
-    return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务地址已不可用';
-  if (c.pending_approval) return '这个自定义服务地址还没有获得管理员允许，请换个地址或联系管理员。';
+    return props.endpoints.find((e) => e.id === c.endpoint_id)?.base_url ?? '原服务地址已不可用，请替换连接。';
+  if (c.pending_approval) return '请替换连接并填写服务地址。';
   if (c.kind === 'free') return FREE_WARNING;
   if (c.kind === 'provider') return props.page.providers[c.provider] ?? '原服务商不可用';
   return '';
@@ -261,7 +262,6 @@ function check() {
         :page="page"
         :actions="actions"
         :disabled="unavailable"
-        :endpoints="endpoints"
         @close="importing = false"
       />
       <ConnectionEditor

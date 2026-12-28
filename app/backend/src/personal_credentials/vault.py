@@ -166,6 +166,7 @@ class Vault:
             item.base_url,
             item.protocol,
             item.credential_ref,
+            *(["direct"] if item.direct_endpoint else []),
             *([item.intranet_pin] if item.intranet_pin else []),
         ]
 

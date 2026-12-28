@@ -8,12 +8,11 @@ import { loginChoice } from './choices';
 import { formFor } from '@/lib/personal';
 import { useAuthStore } from '@/stores/auth';
 import type { PersonalPage } from '@/types/api';
-import type { Endpoint, LocalConnection, LocalConnections } from '@/types/auth';
+import type { LocalConnection, LocalConnections } from '@/types/auth';
 import type { AccountActions } from '../accountActions';
 
 const props = defineProps<{
   page: PersonalPage;
-  endpoints: Endpoint[];
   actions: AccountActions;
   disabled: boolean;
 }>();
@@ -25,11 +24,6 @@ const checking = ref(false);
 const problem = ref('');
 const emit = defineEmits<{ close: [] }>();
 const approvals = ref(new Map<string, string | null>());
-const approved = (item: LocalConnection) =>
-  !item.base_url ||
-  !!approvals.value.get(item.candidate_id) ||
-  props.endpoints.some((e) => e.harness_id === harness && e.base_url === item.base_url);
-
 function close() {
   approvals.value.clear();
   emit('close');
@@ -94,19 +88,6 @@ async function choose(item: LocalConnection) {
       return;
     }
   }
-  if (address && !approved(item)) {
-    void props.actions.ask({
-      title: '允许该服务地址',
-      target: address,
-      description: '允许后，你可以在个人连接中选用这个地址。确认后可继续导入你的连接。',
-      submit: async () => {
-        const { revision } = await admin.endpoints();
-        await admin.approveEndpoint(revision, { harness_id: harness, base_url: address });
-        approvals.value.set(item.candidate_id, null);
-      },
-    });
-    return;
-  }
   const old = props.page.connections.find((c) => c.id === item.replace_id);
   const proof = approvals.value.get(item.candidate_id) ?? undefined;
   const accessOnly = item.method === 'oauth' && formFor(harness).flow !== 'confirm';
@@ -157,7 +138,7 @@ onMounted(preview);
           <p v-if="item.base_url" class="meta">{{ item.base_url }} · {{ item.models }} 个模型</p>
         </div>
         <Button size="sm" variant="outline" :disabled="disabled" @click="choose(item)">
-          {{ !approved(item) ? '允许服务地址' : item.replace_id ? '替换连接' : '导入连接' }}
+          {{ item.replace_id ? '替换连接' : '导入连接' }}
         </Button>
       </div>
     </div>

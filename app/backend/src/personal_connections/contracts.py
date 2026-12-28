@@ -61,6 +61,7 @@ class OpenCode(Replace):
     provider: str | None = Field(default=None, max_length=64)
     key: Key | None = None
     endpoint_id: Identifier | None = None
+    base_url: str | None = Field(default=None, min_length=1, max_length=2048)
     model_id: ModelId | None = None
 
 
@@ -78,6 +79,7 @@ class Dsh(Named):
     kind: Literal["api_key", "custom"]
     key: Key | None = None
     endpoint_id: Identifier | None = None
+    base_url: str | None = Field(default=None, min_length=1, max_length=2048)
     protocol: Literal["openai_chat", "anthropic_messages"] | None = None
     models: list[Native] = Field(default_factory=list)
 
@@ -202,6 +204,7 @@ class Summary(PersonalConnection):
         default=None, exclude_if=lambda value: value is None
     )
     intranet_url: str | None = None
+    base_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
     masked_identity: str | None
     protocol: str | None
     models: list[NativeView]

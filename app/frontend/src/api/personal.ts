@@ -136,7 +136,9 @@ export class PersonalClient {
       if (input.kind === 'custom' && input.models.length === 1)
         return submit(path, {
           ...data,
-          endpoint_id: pathId(input.endpoint_id),
+          ...('base_url' in input
+            ? { base_url: input.base_url }
+            : { endpoint_id: pathId(input.endpoint_id) }),
           model_id: input.models[0].id,
           key: input.key,
         });
@@ -156,7 +158,9 @@ export class PersonalClient {
           alias,
           replace_id,
           kind: input.kind,
-          endpoint_id: pathId(input.endpoint_id),
+          ...('base_url' in input
+            ? { base_url: input.base_url }
+            : { endpoint_id: pathId(input.endpoint_id) }),
           protocol: input.protocol,
           models: models(input.models),
           key: input.key,

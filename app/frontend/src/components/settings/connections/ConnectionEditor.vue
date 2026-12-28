@@ -48,7 +48,9 @@ const localBrowser = computed(
 const preferBrowser = computed(() => localBrowser.value && !deviceOnly.value);
 let popup: LoginWindow | undefined;
 const alias = ref(single ? '' : (item?.alias ?? ''));
-const endpoint = ref(item?.endpoint_id ?? '');
+const endpoint = ref(
+  item?.base_url ?? props.endpoints.find((e) => e.id === item?.endpoint_id)?.base_url ?? '',
+);
 const provider = ref(item?.kind === 'provider' ? item.provider : '');
 const key = ref<HTMLInputElement>();
 const providers = Object.entries(page.providers).filter(
@@ -56,9 +58,7 @@ const providers = Object.entries(page.providers).filter(
     !page.connections.some((c) => c.id !== item?.id && c.kind === 'provider' && c.provider === id),
 );
 const usingKey = computed(() => selected.value !== 'login' && selected.value !== 'free');
-const destination = computed(
-  () => props.endpoints.find((e) => e.id === endpoint.value && e.harness_id === harness)?.base_url,
-);
+const destination = computed(() => endpoint.value.trim().replace(/\/+$/, ''));
 const protocol = ref(item?.protocol ?? 'openai_chat');
 const empty = () => ({ id: '', label: '', limit: '' });
 const rows = ref(
@@ -212,9 +212,55 @@ async function save() {
     error.value = '请先选择要连接的服务。';
     return;
   }
+  const expected = generation;
+  const submit = async () => {
+    if (
+      disposed ||
+      auth.masked ||
+      expected !== generation ||
+      address !== target.value ||
+      kind !== selected.value
+    )
+      throw new Error();
+    const secret = key.value?.value.trim();
+    clear();
+    let data: NewConnection;
+    if (kind === 'login') data = { kind, prefer_browser: preferBrowser.value };
+    else if (kind === 'free') data = { kind };
+    else if (kind === 'custom') {
+      data = {
+        kind,
+        key: secret || undefined,
+        base_url: destination.value,
+        protocol: protocol.value,
+        models: providerForm ? models.slice(0, 1) : models,
+      };
+    } else {
+      if (!secret) throw new Error();
+      data =
+        kind === 'provider'
+          ? { kind, provider: provider.value, key: secret }
+          : { kind, key: secret };
+    }
+    const request = props.client.create(page.revision, aliasValue || address, data, item);
+    // Reserve during the trusted confirmation click, before the first await.
+    if (preferBrowser.value) popup = reserveLoginWindow();
+    try {
+      const reply = await request;
+      if (kind === 'login') props.started(reply, popup);
+      popup = undefined;
+    } finally {
+      popup?.();
+      popup = undefined;
+    }
+    if (!disposed) emit('close');
+  };
+  if (kind === 'custom' && !item) {
+    await props.actions.run(submit);
+    return;
+  }
   const title = kind === 'login' ? '开始授权' : item ? '替换连接' : '添加连接';
   const targetName = aliasValue && aliasValue !== address ? aliasValue + ' · ' + address : address;
-  const expected = generation;
   void props.actions
     .ask({
       title,
@@ -230,48 +276,7 @@ async function save() {
         choice.value!.detail +
         migratedModels.value,
       cancel: clear,
-      submit: async () => {
-        if (
-          disposed ||
-          auth.masked ||
-          expected !== generation ||
-          address !== target.value ||
-          kind !== selected.value
-        )
-          throw new Error();
-        const secret = key.value?.value.trim();
-        clear();
-        let data: NewConnection;
-        if (kind === 'login') data = { kind, prefer_browser: preferBrowser.value };
-        else if (kind === 'free') data = { kind };
-        else if (kind === 'custom') {
-          data = {
-            kind,
-            key: secret || undefined,
-            endpoint_id: endpoint.value,
-            protocol: protocol.value,
-            models: providerForm ? models.slice(0, 1) : models,
-          };
-        } else {
-          if (!secret) throw new Error();
-          data =
-            kind === 'provider'
-              ? { kind, provider: provider.value, key: secret }
-              : { kind, key: secret };
-        }
-        const request = props.client.create(page.revision, aliasValue || address, data, item);
-        // Reserve during the trusted confirmation click, before the first await.
-        if (preferBrowser.value) popup = reserveLoginWindow();
-        try {
-          const reply = await request;
-          if (kind === 'login') props.started(reply, popup);
-          popup = undefined;
-        } finally {
-          popup?.();
-          popup = undefined;
-        }
-        if (!disposed) emit('close');
-      },
+      submit,
     })
     .then(() => {
       if (!props.actions.pending) clear();
@@ -347,16 +352,15 @@ async function save() {
             <option value="anthropic_messages">Anthropic 格式（Messages）</option>
           </select>
         </label>
-        <label
-          >可选服务地址
-          <select v-model="endpoint" class="curio-select" required>
-            <option disabled value="">请选择服务地址</option>
-            <option v-for="e in endpoints" :key="e.id" :value="e.id">{{ e.base_url }}</option>
-          </select>
+        <label>服务地址
+          <Input
+            v-model="endpoint"
+            type="url"
+            placeholder="https://api.example.org/v1"
+            maxlength="2048"
+            required
+          />
         </label>
-        <p v-if="!endpoints.length" class="meta">
-          暂无可选地址，请让管理员在本机「设置 → 安全」里添加允许的自定义服务地址。
-        </p>
         <template v-if="migratedModels">
           <p class="meta">{{ migratedModels }}</p>
           <details v-if="item && item.models.length > 1">

@@ -161,7 +161,6 @@ async def confirm(actions, body, match):
     spec, manifest, profile, secret, recheck = await _selection(
         actions, body.candidate_id, match, reveal=True
     )
-    auth = actions.service.auth
     old = _replacement(spec, manifest, profile)
     fields = profile.model_dump()
     if body.intranet_token:
@@ -175,12 +174,11 @@ async def confirm(actions, body, match):
         # The personal connection is the entire approval. No shared endpoint row.
         fields.update(endpoint_id=uid(), intranet_pin=pin)
     elif profile.base_url:
-        row = auth.db.execute(
-            "SELECT endpoint_id FROM allowed_endpoints WHERE harness_id=? AND base_url=? AND enabled=1",
-            (actions.h, profile.base_url),
-        ).fetchone()
-        require(row, "PERMISSION_DENIED", 403)
-        fields["endpoint_id"] = row[0]
+        # Only an intranet import needs a separate grant tied to resolved addresses.
+        _, proof = await _intranet(actions, spec, profile, body.candidate_id)
+        recheck()
+        require(not proof, "PERMISSION_DENIED", 403)
+        fields.update(endpoint_id=uid(), direct_endpoint=True)
     grant = actions.grant(
         f'"{old.revision}"' if old else match,
         old.connection_id if old else None,

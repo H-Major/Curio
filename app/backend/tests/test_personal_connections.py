@@ -405,6 +405,7 @@ async def test_revision_authority_redaction_and_replacement(tmp_path):
             {
                 "kind": "custom",
                 "base_url": "https://example.invalid",
+                "endpoint_id": uid(),
                 "model_id": "example",
             },
             {"kind": "custom", "model_id": "example"},
@@ -822,6 +823,33 @@ async def test_opencode_revisions_efforts_and_reset(tmp_path, monkeypatch):
         assert not vault(user).list(h).connections[0].effort_overrides
 
 
+@pytest.mark.parametrize("h", ["dsh", "opencode"])
+async def test_direct_custom_address_is_owned_by_connection(tmp_path, h):
+    async with site(tmp_path, h, members=0) as (_, user):
+        url = "https://synthetic.example.invalid/v1"
+        body = {"kind": "custom", "alias": "custom", "base_url": url, "key": token()}
+        if h == "dsh":
+            body.update(protocol="openai_chat", models=[{"id": "test"}])
+        else:
+            body.update(model_id="test")
+        await user.request(
+            "POST",
+            add(h),
+            dict(body, endpoint_id=uid()),
+            headers=condition(2),
+            status=422,
+        )
+        created = await user.request("POST", add(h), body, headers=condition(2))
+        assert first(created)["base_url"] == url
+        assert body["key"] not in str(created)
+        assert not first(await user.get(root(h)))["pending_approval"]
+        assert not user.app.state.gateway.auth.db.execute(
+            "SELECT 1 FROM allowed_endpoints WHERE base_url=?", (url,)
+        ).fetchone()
+        item = vault(user).list(h).connections[0]
+        assert item.direct_endpoint and item.base_url == url
+
+
 async def test_custom_destination_is_immutable_and_rechecked_before_reactivation(
     tmp_path,
 ):
@@ -870,7 +898,7 @@ async def test_custom_destination_is_immutable_and_rechecked_before_reactivation
         with auth.store.transaction() as db:
             db.execute("UPDATE harness_policy SET enabled=0 WHERE harness_id=?", (h,))
         blocked = await user.get(root(h))
-        assert blocked["reason"] == "GLOBAL_DISABLED" and not blocked["key_supported"]
+        assert blocked["reason"] == "PERSONAL_DISABLED" and not blocked["key_supported"]
         await user.request("POST", root(h) + "/check", status=403)
         assert not (await user.request("DELETE", path, headers=condition(3)))[
             "connections"

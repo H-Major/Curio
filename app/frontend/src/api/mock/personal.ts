@@ -115,7 +115,13 @@ export class MockConnections {
       });
     const match = (target: { revision: number }) =>
       headers.get('if-match') === '"' + target.revision + '"';
-    if (['base_url', 'lan_enabled', 'remote_allowed', 'owner_id'].some((key) => key in payload))
+    if (
+      'base_url' in payload &&
+      (payload.kind !== 'custom' || !['/connect', '/connections'].includes(route) ||
+        typeof payload.base_url !== 'string' || !payload.base_url.startsWith('https://') ||
+        'endpoint_id' in payload)
+    ) return invalid();
+    if (['lan_enabled', 'remote_allowed', 'owner_id'].some((key) => key in payload))
       return invalid();
     // Simulate an occupied port. The offline mock never launches a real OAuth grant.
     if (
@@ -240,6 +246,7 @@ export class MockConnections {
     }
     if (
       payload.kind === 'custom' &&
+      !payload.base_url &&
       !endpoints.some((e) => e.id === payload.endpoint_id && e.harness_id === h)
     )
       return blocked();
@@ -247,7 +254,9 @@ export class MockConnections {
     const retain =
       custom &&
       replace?.kind === 'custom' &&
-      replace.endpoint_id === payload.endpoint_id &&
+      (payload.base_url
+        ? replace.base_url === payload.base_url
+        : replace.endpoint_id === payload.endpoint_id) &&
       replace.models[0]?.id === payload.model_id;
     const item: PersonalConnection = {
       id: crypto.randomUUID(),
@@ -281,7 +290,9 @@ export class MockConnections {
           ? (payload.models as ConnectionModel[])
           : [],
       masked_identity: null,
-      endpoint_id: typeof payload.endpoint_id === 'string' ? payload.endpoint_id : null,
+      base_url: typeof payload.base_url === 'string' ? payload.base_url : undefined,
+      endpoint_id: payload.base_url ? crypto.randomUUID() :
+        typeof payload.endpoint_id === 'string' ? payload.endpoint_id : null,
     };
     if (login) {
       const tx: LoginTransaction = {

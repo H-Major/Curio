@@ -1158,6 +1158,7 @@ export interface PersonalConnection {
   needs_reauth: boolean;
   pending_approval: boolean;
   endpoint_id: string | null;
+  base_url?: string | null;
   intranet_url?: string | null;
   method: 'oauth' | 'api_key' | 'anonymous' | 'host';
   masked_identity: string | null;

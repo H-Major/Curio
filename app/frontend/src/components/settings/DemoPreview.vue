@@ -23,13 +23,6 @@ const rows: Record<
       actions: ['复制体验链接', '重新生成链接'],
     },
   ],
-  security: [
-    {
-      label: '允许的自定义服务地址',
-      detail: '仅管理员可在运行 Curio 的电脑上管理服务地址。',
-      actions: ['允许该地址'],
-    },
-  ],
   public: [
     {
       label: '公网访问',

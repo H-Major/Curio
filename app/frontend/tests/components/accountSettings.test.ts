@@ -31,19 +31,6 @@ async function confirm(label: string) {
   await click(label, dialog());
   await flushPromises();
 }
-async function submitEndpoint(value: string) {
-  // Use the same input and submit events as the browser. A synthetic _vts
-  // can predate the Vue listener after a wall-clock adjustment.
-  const input = page().get<HTMLInputElement>('#endpoint-url').element;
-  expect(input.disabled).toBe(false);
-  input.value = value;
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  await flushPromises();
-  const submit = page().get<HTMLButtonElement>('button[type="submit"]').element;
-  expect(submit.disabled).toBe(false);
-  submit.click();
-  await flushPromises();
-}
 const toggle = async (label: string) => {
   await page()
     .get('[role="switch"][aria-label="' + label + '"]')
@@ -117,8 +104,7 @@ it('体验区只能看到脱敏预览，不能读取真实站点设置', async (
   await click('我的账号');
   expect(page().text()).toContain('体验用户');
   expect(page().text()).not.toContain(email);
-  await click('安全');
-  expect(page().text()).toContain('仅供查看');
+  expect(page().findAll('button').some((b) => b.text() === '安全')).toBe(false);
   expect(send).not.toHaveBeenCalled();
 });
 it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响入口', async () => {
@@ -244,19 +230,10 @@ it('恢复批量任务时可以切换程序，迟到的队列只更新进度', a
   expect(send.mock.calls.filter(([path]) => path.endsWith('/jobs/previous'))).toHaveLength(1);
   expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
-it('本机管理员只读取服务地址，远端看不到主机设置', async () => {
-  const { send } = await fixture();
-  await show('security');
-  await vi.waitFor(() => expect(page().text()).toContain('允许的自定义服务地址'));
-  expect(page().text()).not.toMatch(/沙箱|组件安装|用户管理|邀请码|注册/);
-  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/v1/admin/endpoints']);
-});
-
-it('远程管理员可读取日志，不探测主机或沙箱', async () => {
-  const { send } = await fixture('public');
-  await show('security');
-  expect(page().text()).not.toMatch(/允许的自定义服务地址|公网访问|局域网|沙箱/);
-  expect(send).not.toHaveBeenCalled();
+it('管理员设置移除安全分类，保留安全日志', async () => {
+  await fixture('public');
+  await show();
+  expect(page().findAll('button').some((b) => b.text() === '安全')).toBe(false);
   await click('安全日志');
   await vi.waitFor(() => expect(page().text()).toContain('操作账号'));
   expect(page().text()).not.toContain(email);
@@ -329,7 +306,7 @@ it('本机 HTTP 不允许开启远程访问或编辑域名', async ({ onTestFini
   expect(page().find('#domain-draft').exists()).toBe(false);
   expect(send.mock.calls.some(([path]) => path.endsWith('/network'))).toBe(false);
 });
-it('本机管理员登记精确域名、开关公网、批准端点和撤销', async () => {
+it('本机管理员登记精确域名、开关公网和配置隧道端口', async () => {
   const { admin } = await fixture();
   await show();
   await click('公网访问');
@@ -351,19 +328,6 @@ it('本机管理员登记精确域名、开关公网、批准端点和撤销', a
   expect(dialog().text()).toContain('公网访问也会自动关闭');
   await confirm('删除域名');
   expect((await admin.admin.network()).public_access_enabled).toBe(false);
-  useSettingsStore().accountCapabilities = { harnesses: [mockHarness('opencode')] };
-  await click('安全');
-  await vi.waitFor(() => expect(page().find('#endpoint-url').exists()).toBe(true));
-  await page().get('[aria-label="所属 Harness"]').setValue('opencode');
-  await submitEndpoint('https://api.example.invalid/?secret=test');
-  expect(page().text()).toContain('?/# 后的参数');
-  await submitEndpoint('https://api.example.invalid/v1');
-  await confirm('允许该服务地址');
-  expect((await admin.admin.endpoints()).items).toHaveLength(1);
-  await click('取消允许');
-  await confirm('取消允许');
-  expect((await admin.admin.endpoints()).items).toHaveLength(0);
-  await click('公网访问');
   await vi.waitFor(() => expect(page().find('#tunnel-port-draft').exists()).toBe(true));
   const portInput = page().get('#tunnel-port-draft');
   expect((portInput.element as HTMLInputElement).value).toBe('8001');

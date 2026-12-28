@@ -66,6 +66,7 @@ class Profile(Record):
     identity: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     enabled: bool = True
     endpoint_id: Identifier | None = None
+    direct_endpoint: bool = Field(default=False, exclude_if=lambda v: not v)
     intranet_pin: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda pin: pin is None
     )
@@ -81,6 +82,10 @@ class Profile(Record):
 
     @model_validator(mode="after")
     def _destination(self) -> Self:
+        if self.direct_endpoint and (
+            self.kind != "custom" or not self.endpoint_id or self.intranet_pin
+        ):
+            raise ValueError("invalid direct endpoint")
         if self.intranet_pin and (
             not self.endpoint_id
             or self.kind != "custom"

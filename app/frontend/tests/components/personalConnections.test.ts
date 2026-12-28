@@ -163,7 +163,6 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
   expect(panel().text()).not.toMatch(/全局启用|为我启用/);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
-    '/api/v1/connection/endpoints',
     '/api/v1/connection/native',
     '/api/v1/connection/opencode/native/refresh',
   ]);
@@ -248,52 +247,37 @@ it('只用连接区的启用开关即可停用并重新启用，不需要全局�
     .toEqual(Array(2).fill('/api/v1/connection/opencode/activation'));
 });
 
-it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且提交后不会回显', async () => {
-  const { auth, owner, policy, send, openPanel } = await setup('dsh');
-  const one = await owner.admin.approveEndpoint(policy.revision, {
-    harness_id: 'dsh',
-    base_url: 'https://one.example.org',
-  });
-  const both = await owner.admin.approveEndpoint(one.revision, {
-    harness_id: 'dsh',
-    base_url: 'https://two.example.org/v1',
-  });
+it('自定义服务直接保存地址，换地址清空密钥，替换时回填地址', async () => {
+  const { send, openPanel } = await setup('dsh');
   await openPanel();
   await click('添加连接');
   await select().setValue('custom');
-  const selects = panel().findAll('select');
-  expect(selects).toHaveLength(3);
-  expect(panel().find('input[type=password]').exists()).toBe(false);
-  await selects[2].setValue(both.items[0].id);
+  const address = panel().get('input[type=url]');
+  await address.setValue('https://one.example.org');
   await panel().findAll('input[type=text]')[0].setValue('研究');
   await panel().findAll('input[type=text]')[1].setValue('native');
   const key = crypto.randomUUID();
   await secret().setValue(key);
-  expect(capture()).not.toContain(password);
-  await selects[2].setValue(both.items[1].id);
+  expect(capture()).not.toContain(key);
+  const url = 'https://two.example.org/v1';
+  await address.setValue(url);
   expect(secret().element.value).toBe('');
   await secret().setValue(key);
+  expect(panel().text()).toContain(url + '/chat/completions');
   await submit();
-  expect(dialog().text()).toContain('https://two.example.org/v1/chat/completions');
-  expect(dialog().text()).not.toContain(password);
-  auth.masked = true;
-  await flushPromises();
-  expect(secret().element.value).toBe(key);
-  expect(body().find('[role="dialog"]').exists()).toBe(true);
-  auth.masked = false;
-  await confirm('添加连接');
+  expect(body().find('[role="dialog"]').exists()).toBe(false);
+  expect(send.mock.calls.some(([path]) => path.endsWith('/endpoints'))).toBe(false);
   const writes = send.mock.calls.filter(([, init]) => String(init.body).includes(key));
   expect(writes).toHaveLength(1);
   expect(JSON.parse(String(writes[0][1].body))).toMatchObject({
-    endpoint_id: both.items[1].id,
+    base_url: url,
     key,
     models: [{ id: 'native' }],
   });
-  expect(String(writes[0][1].body)).not.toContain('https');
-  expect(capture() + body().html()).not.toContain(password);
+  expect(capture() + body().html()).not.toContain(key);
   await click('管理连接');
   await click('替换连接');
-  expect(select().element.value).toBe('custom');
+  expect(panel().get<HTMLInputElement>('input[type=url]').element.value).toBe(url);
   expect(secret().element.value).toBe('');
   await secret().setValue(crypto.randomUUID());
   await submit();
@@ -301,7 +285,7 @@ it('切换端点、隐藏、取消均清除密钥。只能选已批准地址且�
   expect(secret().element.value).toBe('');
 });
 
-it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当前获批端点和首个模型', async () => {
+it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交填写的地址和首个模型', async () => {
   const { initialRevision, api, auth, owner, openPanel, policy, send } = await setup('opencode');
   const endpoints = await owner.admin.approveEndpoint(policy.revision, {
     harness_id: 'opencode',
@@ -330,7 +314,7 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
   await id.setValue('third');
   expect(panel().text()).toContain('原来的思考强度设置会重置');
   await id.setValue('first');
-  await panel().findAll('select')[1].setValue(endpoint_id);
+  await panel().get('input[type=url]').setValue(endpoints.items[0].base_url);
   expect(panel().text()).toContain('不会沿用之前的 Key');
   expect(secret().element.value).toBe('');
   send.mockClear();
@@ -343,7 +327,7 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交当
     alias: '个人服务',
     kind: 'custom',
     model_id: 'first',
-    endpoint_id,
+    base_url: endpoints.items[0].base_url,
     replace_id: item.id,
   });
 });
@@ -926,7 +910,7 @@ it('未填写名称时按授权方式给出不重名的建议，确认后才保�
   );
 });
 
-it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服务', async (scope) => {
+it.each(['公网', '内网'])('从本机导入%s服务，仅内网单独授权', async (scope) => {
   const intranet_token = scope === '内网' ? 'b'.repeat(64) : null;
   const { auth, send, openPanel } = await setup('opencode');
   const page = await auth.client.personalPage('opencode');
@@ -960,20 +944,22 @@ it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服�
     send.mockResolvedValueOnce(
       Response.json({ code: 'ENDPOINT_DNS_FAILED', message: privateText }, { status: 422 }),
     );
-    await click('允许服务地址');
+    await click('导入连接');
     expect(panel().get('[role="alert"]').text()).toContain('无法解析这个服务地址');
     expect(panel().text()).not.toContain(privateText);
   }
   send.mockClear();
   send.mockResolvedValueOnce(Response.json({ intranet_token }));
-  await click('允许服务地址');
+  await click('导入连接');
   expect(calls()[0][0]).toBe('/api/v1/connection/opencode/local/target');
   expect(JSON.parse(String(calls()[0][1].body))).toEqual({ candidate_id });
   expect(dialog().text()).toContain(base_url);
-  await confirm(intranet_token ? '允许使用内网服务地址' : '允许该服务地址');
+  if (intranet_token) {
+    await confirm('允许使用内网服务地址');
+    await click('导入连接');
+  }
   expect(calls()).toHaveLength(1);
-  expect(send.mock.calls.some(([url]) => url.endsWith('/admin/endpoints'))).toBe(!intranet_token);
-  await click('导入连接');
+  expect(send.mock.calls.some(([url]) => url.endsWith('/endpoints'))).toBe(false);
   expect(dialog().text()).toContain('跨设备使用');
   send.mockResolvedValueOnce(Response.json(page));
   await confirm('导入连接');

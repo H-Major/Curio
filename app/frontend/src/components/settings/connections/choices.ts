@@ -109,7 +109,7 @@ export function choices(
       result.push({
         title: '自定义服务',
         kind: 'custom',
-        detail: '只发往你选中的已允许服务地址。',
+        detail: '填写服务地址和模型 ID。',
       });
   }
   return features ? result.filter((item) => supportsMethod(features, item.kind)) : [];

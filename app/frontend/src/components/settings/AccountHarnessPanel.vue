@@ -41,13 +41,16 @@ const canManage = computed(
 const program = shallowRef<InstanceType<typeof ProgramPanel>>();
 const page = shallowRef<PersonalPage>();
 async function loadPage(refreshCapabilities = true) {
-  const [personal, targets] = await Promise.all([
+  const [personal] = await Promise.all([
     auth.client.personalPage(id),
-    features.custom_endpoint ? auth.client.endpointChoices() : undefined,
     refreshCapabilities ? settings.refreshCapabilities() : undefined,
   ]);
   if (personal.harness_id !== id || personal.login) throw new Error();
-  endpoints.value = targets?.items.filter((e) => e.harness_id === id) ?? [];
+  // Only pre-existing shared endpoints need a separate address lookup.
+  const legacy = personal.connections.some((c) => c.endpoint_id && !c.base_url && !c.intranet_url);
+  endpoints.value = features.custom_endpoint && legacy
+    ? (await auth.client.endpointChoices()).items.filter((e) => e.harness_id === id)
+    : [];
   page.value = personal;
 }
 const actions = useAccountActions(loadPage);

@@ -15,13 +15,12 @@ export type NewConnection =
   | { kind: 'free' }
   | { kind: 'console' | 'api_key' | 'gemini_key'; key: string }
   | { kind: 'provider'; provider: string; key: string }
-  | {
+  | ({
       kind: 'custom';
-      endpoint_id: string;
       protocol: NonNullable<PersonalConnection['protocol']>;
       models: ConnectionModel[];
       key?: string;
-    };
+    } & ({ base_url: string } | { endpoint_id: string }));
 
 export function supportsMethod(features: HarnessFeatures, kind: NewConnection['kind']) {
   const m = features.methods;

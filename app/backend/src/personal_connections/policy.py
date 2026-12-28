@@ -54,6 +54,8 @@ def target(auth, h, profile):
             403,
         )
         return None
+    if profile.direct_endpoint:
+        return None
     if profile.endpoint_id:
         url, version = endpoint(auth, h, profile.endpoint_id)
         require(url == profile.base_url, "PERMISSION_DENIED", 403)

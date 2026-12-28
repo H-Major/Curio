@@ -27,7 +27,6 @@ import {
   Pipette,
   PlugZap,
   RotateCcw,
-  ShieldCheck,
   Sun,
 } from 'lucide-vue-next';
 import Badge from '@/components/ui/Badge.vue';
@@ -85,10 +84,9 @@ const demo = computed(
   () => viewer.value?.user.role === 'demo' && viewer.value.permissions.includes('demo.preview'),
 );
 const DemoPreview = defineAsyncComponent(() => import('@/components/settings/DemoPreview.vue'));
-const previewTabs = ['demo', 'audit', 'security', 'acceptance', 'data', 'account', 'public'];
+const previewTabs = ['demo', 'audit', 'acceptance', 'data', 'account', 'public'];
 const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local' && viewer.value.permissions.includes('host.manage'));
 const DemoSettings = defineAsyncComponent(() => import('@/components/settings/DemoSettings.vue'));
-const PolicyPanel = defineAsyncComponent(() => import('@/components/settings/PolicyPanel.vue'));
 const AuditPanel = defineAsyncComponent(() => import('@/components/settings/AuditPanel.vue'));
 const AcceptanceSettings = defineAsyncComponent(() => import('@/components/settings/AcceptanceSettings.vue'));
 const PublicAccess = defineAsyncComponent(() => import('@/components/settings/PublicAccess.vue'));
@@ -101,7 +99,6 @@ const allItems = [
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
   { id: 'acceptance', label: 'Harness 版本验收', icon: ClipboardCheck },
-  { id: 'security', label: '安全', icon: ShieldCheck },
   { id: 'audit', label: '安全日志', icon: ListChecks },
   { id: 'public', label: '公网访问', icon: Globe },
   { id: 'archive', label: '已归档项目和聊天', icon: ArchiveRestore },
@@ -115,7 +112,6 @@ function visible(id: NavId) {
   switch (id) {
     case 'account': return !!viewer.value;
     case 'demo': return admin.value && can?.includes('demo.manage');
-    case 'security': return (admin.value && can?.includes('policy.manage'));
     case 'audit': return admin.value && can?.includes('audit.read');
     case 'public': return localAdmin.value;
     case 'harness': return harnessTabs.value.length > 0;
@@ -477,7 +473,6 @@ async function handleConfirmRestore() {
           v-if="admin && activeTab === 'demo' && visible('demo')"
           @network="chooseCategory('public')"
         />
-        <PolicyPanel v-if="!demo && viewer && activeTab === 'security' && visible('security')" :local-admin="localAdmin" />
         <AuditPanel v-if="!demo && activeTab === 'audit' && visible('audit')" />
         <section v-if="!demo && activeTab === 'acceptance' && visible('acceptance')" class="space-y-4">
           <p class="text-sm text-[var(--text-secondary)]">

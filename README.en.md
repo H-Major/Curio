@@ -136,7 +136,7 @@ On startup, Curio discovers compatible programs in the background and connects t
 | Antigravity | Google subscription / Gemini API key |
 | DeepSeek Harness | DeepSeek subscription (authorized on host, usable across devices) / official API key / custom endpoint |
 
-Manage updates and version rollbacks on each harness’s settings page. Curio discovers local connections automatically. Toggle individual sources or select **刷新来源** to refresh them. To save an independent copy, choose **添加连接 → 从本机导入** on the service computer. Approve custom endpoints under **设置 → 安全**.
+Manage updates and version rollbacks on each harness’s settings page. Curio discovers local connections automatically. Toggle individual sources or select **刷新来源** to refresh them. To save an independent copy, choose **添加连接 → 从本机导入** on the service computer. For OpenCode and DeepSeek Harness, enter an HTTPS base URL, model ID and optional API key under **添加连接 → 自定义服务**. Use **替换连接** to change the address.
 
 ### 4. Start chatting—or open a repository
 

@@ -346,6 +346,7 @@ class Connections:
                     needs_reauth=c.needs_reauth,
                     pending_approval=pending,
                     endpoint_id=c.endpoint_id,
+                    base_url=c.base_url if c.direct_endpoint else None,
                     intranet_url=c.base_url if c.intranet_pin else None,
                     method=c.purpose,
                     protocol=c.protocol,

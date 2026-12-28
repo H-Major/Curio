@@ -82,7 +82,7 @@ async def addresses(monkeypatch):
     return values
 
 
-async def test_custom_provider_requires_local_admin_approval_and_unchanged_source(
+async def test_custom_provider_import_without_shared_approval_requires_unchanged_source(
     tmp_path, home, addresses
 ):
     h = "opencode"
@@ -118,7 +118,6 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
             and row["models"] == 2
         )
         await confirm(user, h, listing, 403)
-        await confirm(admin, h, listing, 403)
         choice = {"candidate_id": row["candidate_id"]}
         headers = condition(listing["revision"])
         path = "/connection/opencode/local/target"
@@ -130,21 +129,15 @@ async def test_custom_provider_requires_local_admin_approval_and_unchanged_sourc
             "intranet_token": None
         }
         policy = await admin.get("/admin/endpoints")
-        saved = await admin.request(
-            "POST",
-            "/admin/endpoints",
-            {"harness_id": h, "base_url": address},
-            headers=condition(policy["revision"]),
-            status=201,
-        )
-        target = saved["items"][0]["id"]
         configure(token())
         await confirm(admin, h, listing, 409)
         assert not driver.observed
         configure(key)
         saved = await confirm(admin, h, listing)
         item = first(saved)
-        assert item["remote_allowed"] and item["endpoint_id"] == target
+        target = item["endpoint_id"]
+        assert target and item["base_url"] == address
+        assert await admin.get("/admin/endpoints") == policy
         assert [m["id"] for m in item["models"]] == ["first", "second"]
         assert key not in str(saved) and not vault(user).list(h).connections
         assert driver.observed == [(admin.id, h, target)]
