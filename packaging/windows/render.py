@@ -62,7 +62,8 @@ def render(browser):
             margin-bottom:0; grid-template-columns:1fr auto;
             grid-template-areas:'name role' 'profile profile';
         }
-        #overview .signature .role {align-self:center}
+        #overview .signature .name {color:#a3b1c9}
+        #overview .signature .role {align-self:center; color:#92a2bd}
         #preview .frame {width:1060px; height:660px; border-radius:26px;
             border:3px solid #b4d7ffac; box-shadow:0 12px 25px #03143970}
         #preview .toolbar {display:none}
