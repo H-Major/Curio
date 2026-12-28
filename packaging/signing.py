@@ -153,6 +153,8 @@ class AppleSession:
                 run_signing(f"签名内置 Mach-O {path.name}", [*cmd, *options, path], self.env)
         run_signing("签名 Curio 启动程序",
                     [*cmd, *entitlements, contents / "MacOS/Curio"], self.env)
+        run_signing("签名 Curio 桌面窗口",
+                    [*cmd, *entitlements, contents / "Helpers/Curio.app"], self.env)
         run_signing("签名 Curio.app", [*cmd, *entitlements, app], self.env)
         run_signing("复验 Curio.app 签名",
                     [codesign, "--verify", "--deep", "--strict", app], self.env)

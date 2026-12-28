@@ -503,8 +503,17 @@ def test_packaged_desktop_uses_an_isolated_dependency_directory(package, monkeyp
     site.mkdir()
     monkeypatch.setenv("PYTHONPATH", str(package / "foreign"))
     monkeypatch.setenv("CURIO_DESKTOP_SITE", str(package / "foreign"))
+    monkeypatch.setattr(app_paths, "sys", SimpleNamespace(platform="win32", executable=sys.executable))
     assert desktop_launcher.command() == [
         sys.executable,
+        "-I",
+        "-B",
+        str(desktop / "start.py"),
+        "--attach",
+    ]
+    monkeypatch.setattr(app_paths, "sys", SimpleNamespace(platform="darwin"))
+    assert desktop_launcher.command() == [
+        str(package.parent / "Helpers/Curio.app/Contents/MacOS/Curio"),
         "-I",
         "-B",
         str(desktop / "start.py"),

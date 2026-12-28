@@ -262,7 +262,13 @@ class SigningAndToolsTests(unittest.TestCase):
                 session.sign_app(app)
                 session.notarize(Path(tmp) / "Curio.dmg")
                 signed = [cmd[-1] for cmd in calls if cmd[:2] == ["codesign", "--force"]]
-                self.assertEqual(signed, [library, app / "Contents/MacOS/Curio", app, Path(tmp) / "Curio.dmg"])
+                self.assertEqual(signed, [
+                    library,
+                    app / "Contents/MacOS/Curio",
+                    app / "Contents/Helpers/Curio.app",
+                    app,
+                    Path(tmp) / "Curio.dmg",
+                ])
                 self.assertEqual([cmd[1:3] for cmd in calls if cmd[0] == "xcrun"],
                                  [["notarytool", "submit"], ["stapler", "staple"], ["stapler", "validate"]])
             self.assertEqual(calls[-1][1], "delete-keychain")

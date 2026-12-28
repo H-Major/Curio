@@ -177,14 +177,16 @@ def writable_tools_dir(data: Path | None = None) -> Path:
 def desktop_command() -> list[str]:
     root, meta = _layout()
     desktop = root / "app/desktop"
-    if meta is not None or sys.platform == "win32":
-        python = (
-            sys.executable
-            if meta is not None
-            else str(desktop / ".venv/Scripts/python.exe")
-        )
-        return [python, "-I", "-B", str(desktop / "start.py"), "--attach"]
-    return [str(root / ".local/macos/Curio.app/Contents/MacOS/Curio"), "--attach"]
+    if meta is not None:
+        if sys.platform == "darwin":
+            python = root.parent / "Helpers/Curio.app/Contents/MacOS/Curio"
+        else:
+            python = sys.executable
+    elif sys.platform == "win32":
+        python = desktop / ".venv/Scripts/python.exe"
+    else:
+        return [str(root / ".local/macos/Curio.app/Contents/MacOS/Curio"), "--attach"]
+    return [str(python), "-I", "-B", str(desktop / "start.py"), "--attach"]
 
 
 def desktop_env_overlay() -> dict[str, str]:

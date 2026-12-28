@@ -19,6 +19,17 @@ type backend struct {
 	python, script string
 }
 
+// Release the Finder launch so another double-click can reopen a closed window.
+func detachMacOSHost(executable string, args []string) error {
+	cmd := exec.Command(executable, args...)
+	cmd.Env = append(os.Environ(), macOSHostEnv+"=1")
+	configureChild(cmd)
+	if err := cmd.Start(); err != nil {
+		return errors.New(fallbackError)
+	}
+	return cmd.Process.Release()
+}
+
 func (i instance) backend() (backend, error) {
 	python, script, err := bundledFiles(i.root)
 	return backend{i, python, script}, err
@@ -199,7 +210,7 @@ func (i instance) wake(ctx context.Context, expected serviceState, opening strin
 	if err != nil || state.ID != expected.ID {
 		return publicStateError(err)
 	}
-	if opening == "browser" || runtime.GOOS == "linux" || (runtime.GOOS == "darwin" && opening != "desktop") {
+	if opening == "browser" || runtime.GOOS == "linux" {
 		return openBrowser(ctx, state.origin()+"/")
 	}
 	if wakeDesktop(state.ID) {

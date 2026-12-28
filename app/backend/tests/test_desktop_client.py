@@ -143,6 +143,29 @@ def test_legacy_desktop_launch_is_https_only(launch):
     assert not replace(legacy, https=False).current()
 
 
+def test_packaged_macos_default_does_not_open_a_browser(launch, monkeypatch):
+    monkeypatch.setattr(
+        launcher, "sys", SimpleNamespace(platform="darwin", stderr=sys.stderr)
+    )
+    monkeypatch.setattr(launcher, "interactive", lambda: True)
+    monkeypatch.setattr(launcher, "supported", lambda: True)
+    monkeypatch.setattr(launcher.app_paths, "packaged", lambda: True)
+    attach = Mock(side_effect=[True, False, False])
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(launcher, "attach", attach)
+    monkeypatch.setattr(launcher.webbrowser, "open", browser)
+    args = (launch.run, launch.id, launch.port, launch.mode, launch.origin + "/")
+
+    launcher.dispatch(*args, "auto")
+    launcher.dispatch(*args, "auto")
+    launcher.dispatch(*args, "desktop")
+    assert attach.call_count == 3
+    browser.assert_not_called()
+
+    launcher.dispatch(*args, "browser")
+    browser.assert_called_once_with(launch.origin + "/")
+
+
 def test_no_open_and_no_inherited_credentials(launch, monkeypatch):
     dispatch = Mock()
     monkeypatch.setattr(launcher, "dispatch", dispatch)

@@ -76,7 +76,10 @@ def main():
 
     logging.disable(logging.CRITICAL)
     launch = Launch.parse(sys.stdin.buffer.readline(16384))
-    icon = root / ("assets/curio.ico" if site is not None else ".local/windows/curio.ico")
+    if sys.platform == "darwin" and site is not None:
+        icon = root / "Curio.icns"
+    else:
+        icon = root / ("assets/curio.ico" if site is not None else ".local/windows/curio.ico")
     run(launch, icon)
 
 

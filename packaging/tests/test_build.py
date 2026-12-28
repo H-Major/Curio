@@ -29,7 +29,7 @@ from build import (
 )
 from frontend_build import load_build
 from macos.dmg import layout
-from package_formats import mac_bundle
+from package_formats import MAC_DESKTOP_APP, mac_bundle
 from runtime_assets import (
     BuildError,
     Download,
@@ -165,7 +165,8 @@ class PackagingTests(unittest.TestCase):
             load_build(folder, "1.2.3")
 
         self.file("stage/Curio")
-        self.file("stage/assets/Curio.icns")
+        self.file("stage/assets/Curio.icns", b"Curio icon")
+        self.file("stage/python/bin/python3", b"Bundled Python")
         stage = self.root / "stage"
         write_metadata(stage, {"version": "1.2.3"}, "dmg")
         app = self.root / "Curio.app"
@@ -174,9 +175,18 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(json.loads((resources / "curio-package.json").read_bytes())["format"], "dmg")
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.assertEqual(info["CFBundleIdentifier"], "org.curiotree.desktop")
+        self.assertIs(info["LSUIElement"], True)
         self.assertEqual(info["LSMinimumSystemVersion"], "14.0")
         self.assertEqual(set(info["NSAppTransportSecurity"]["NSExceptionDomains"]),
                          {"localhost", "curio-dev.localhost"})
+        desktop = app / MAC_DESKTOP_APP / "Contents"
+        desktop_info = plistlib.loads((desktop / "Info.plist").read_bytes())
+        self.assertEqual(desktop_info["CFBundleIdentifier"], "org.curiotree.desktop.window")
+        self.assertEqual(desktop_info["CFBundleDisplayName"], "Curio")
+        self.assertNotIn("LSUIElement", desktop_info)
+        self.assertEqual((desktop / "Resources/Curio.icns").read_bytes(),
+                         (resources / "Curio.icns").read_bytes())
+        self.assertEqual((desktop / "MacOS/Curio").read_bytes(), b"Bundled Python")
 
         finder = layout(app)
         self.assertEqual(finder["symlinks"], {"Applications": "/Applications"})
