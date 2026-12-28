@@ -1,0 +1,4 @@
+{
+    "ros.distro": "noetic",
+    "js/ts.tsdk.path": "app/frontend/node_modules/typescript/lib"
+}
