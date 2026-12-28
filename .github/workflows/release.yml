@@ -92,6 +92,8 @@ jobs:
   build-windows:
     needs: build-frontend
     runs-on: windows-2025
+    env:
+      PYTHONUTF8: '1'
     timeout-minutes: 45
     outputs:
       windows_signed: ${{ steps.package.outputs.windows_signed }}
