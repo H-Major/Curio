@@ -293,9 +293,9 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     const platforms = download.findAll('li');
     expect(platforms.map((row) => row.get('h3').text())).toEqual(['Windows', 'macOS', 'Linux']);
     expect(platforms.map((row) => row.findAll('button').map((button) => button.text()))).toEqual([
-      [expect.stringMatching(/EXE.*推荐/), expect.stringContaining('ZIP')],
-      ['DMG'],
-      ['AppImage', 'DEB', 'tar.gz'],
+      [expect.stringMatching(/\.exe.*推荐/), expect.stringContaining('ZIP')],
+      ['.dmg'],
+      ['.deb', 'AppImage', 'tar.gz'],
     ]);
     expect(download.findAll('button:disabled')).toHaveLength(6);
     expect(download.find('a').exists()).toBe(false);

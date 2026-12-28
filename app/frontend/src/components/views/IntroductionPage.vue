@@ -61,19 +61,19 @@ const downloads: {
     name: 'Windows',
     icon: windows,
     architecture: 'x64',
-    packages: [{ label: 'EXE 安装版', recommended: true }, { label: 'ZIP 便携版' }],
+    packages: [{ label: '.exe 安装版', recommended: true }, { label: 'ZIP 便携版' }],
   },
   {
     name: 'macOS',
     icon: apple,
     architecture: 'Apple 芯片 · macOS 14+',
-    packages: [{ label: 'DMG' }],
+    packages: [{ label: '.dmg' }],
   },
   {
     name: 'Linux',
     icon: linux,
     architecture: 'x86_64',
-    packages: [{ label: 'AppImage' }, { label: 'DEB' }, { label: 'tar.gz' }],
+    packages: [{ label: '.deb' }, { label: 'AppImage' }, { label: 'tar.gz' }],
   },
 ];
 const capabilities = [
