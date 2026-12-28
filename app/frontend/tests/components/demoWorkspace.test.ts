@@ -310,10 +310,11 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       `${base}-linux-x86_64.AppImage`,
       `${base}-linux-x86_64.tar.gz`,
     ]);
-    expect(normal.get('.hero a[href="#download"]').text()).toBe('下载 Curio');
-    expect(normal.get('footer a[href="#download"]').text()).toBe('下载发行版');
+    expect(download.text()).toMatch(/Windows.*更多信息.*仍要运行/);
+    expect(download.text()).toMatch(/macOS.*系统设置.*隐私与安全性.*仍要打开/);
     expect(normal.get(`footer a[href="${guide}"]`).attributes('target')).toBe('_blank');
     for (const area of ['.hero', 'footer']) {
+      expect(normal.get(area + ' a[href="#download"]').text()).toBe('下载体验Curio');
       expect(normal.get(area + ' address a').attributes('href')).toBe('https://github.com/H-Major');
     }
     expect(normal.text()).toContain('不止聊天');

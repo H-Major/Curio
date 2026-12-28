@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
-import { ArrowUp, ArrowUpRight, Download, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowUp, ArrowUpRight, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
@@ -235,8 +235,8 @@ const questions = [
             支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。
           </p>
           <a href="#download" class="action primary">
-            <Download :size="19" aria-hidden="true" />
-            下载 Curio
+            <Github :size="19" aria-hidden="true" />
+            下载体验Curio
           </a>
           <p class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
           <IntroAuthor signature />
@@ -338,6 +338,16 @@ const questions = [
             </div>
           </li>
         </ul>
+        <div class="mt-5 grid gap-y-3 text-sm leading-relaxed text-zinc-400 md:grid-cols-3">
+          <p class="px-3 md:px-5">
+            <strong class="md:sr-only">Windows　</strong>当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击<strong>「更多信息」→「仍要运行」</strong>。
+          </p>
+          <p class="px-3 md:px-5">
+            <strong class="md:sr-only">macOS　</strong>当前版本尚未通过 Apple
+            公证，首次打开时可能被系统拦截。请前往<strong>「系统设置」→「隐私与安全性」</strong>，向下滚动，找到
+            Curio 并点击<strong>「仍要打开」</strong>。
+          </p>
+        </div>
         <p class="mt-6 px-3 text-center text-sm text-balance text-zinc-400">
           安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。
         </p>
@@ -367,8 +377,8 @@ const questions = [
       <h2 class="section-title">部署自己的 Curio</h2>
       <div class="mt-7 flex flex-wrap justify-center gap-3 px-4">
         <a href="#download" class="action primary">
-          <Download :size="19" aria-hidden="true" />
-          下载发行版
+          <Github :size="19" aria-hidden="true" />
+          下载体验Curio
         </a>
         <DeploymentLink class="action guide">GitHub 部署指南</DeploymentLink>
       </div>
@@ -566,6 +576,10 @@ h1 {
 }
 #download {
   width: min(1160px, 96%);
+}
+#download strong {
+  color: var(--color-zinc-200);
+  font-weight: 500;
 }
 .download-option {
   position: relative;
