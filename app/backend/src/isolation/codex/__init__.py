@@ -374,6 +374,7 @@ async def worker(ctx, secret, turn=None, *, reporting=False, catalog_route=None)
     client = Session(ctx, secret, turn, reporting=reporting)
     if client.channel.oauth and turn is None and not reporting:
         require(catalog_route, ERROR, 503)
+    if catalog_route is not None:
         client.channel.catalog_route = catalog_route
     try:
         async with clock.initialization(20):
@@ -583,7 +584,12 @@ async def generate(ctx, secret, turn):
         403,
     )
     check_turn(ctx, turn)
-    async with worker(ctx, secret, turn) as client:
+    route = None
+    if auth.requires_managed_native_chat(ctx.profile):
+        # Resolve and verify this account before ACP starts its shorter
+        # account-routing deadline, just as catalog discovery does.
+        route = await auth.verified_route(ctx, secret)
+    async with worker(ctx, secret, turn, catalog_route=route) as client:
         await client.select(model.id, turn.effort)
         require(
             not turn.images or client.supports_image, "FILE_READER_UNAVAILABLE", 422

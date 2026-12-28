@@ -1,7 +1,5 @@
 """Account projections. Host programs and credential storage have no public DTO here."""
 
-import sys
-
 from fastapi import Request
 
 import contracts as c
@@ -334,8 +332,7 @@ def register(router, runtime):
                 paging.legacy(entry["models"])
         if who.role == "admin":
             if first_use:
-                if sys.platform == "darwin":
-                    data["progressive_discovery"] = True
+                data["progressive_discovery"] = True
                 pending = programs_pending | {
                     h for owner, h, _ in refresh.pending if owner == who.user_id
                 }
@@ -347,7 +344,7 @@ def register(router, runtime):
                     h = entry["harness_id"]
                     if h in HARNESSES:
                         entry["discovery_pending"] = h in pending
-                        if sys.platform == "darwin" and h in pending:
+                        if h in pending:
                             attempt = gateway.connections.native.attempts.get(h)
                             if attempt:
                                 entry["discovery_attempt"] = attempt
@@ -356,8 +353,7 @@ def register(router, runtime):
                             automatic and h in automatic.detected
                         )
                         if (
-                            sys.platform == "darwin"
-                            and h not in pending
+                            h not in pending
                             and entry["personal_enabled"]
                             and not entry["available"]
                             and not entry.get("connection_labels")
@@ -376,8 +372,7 @@ def register(router, runtime):
                             h in automatic.batch or automatic.status(h)
                         )
                         if (
-                            sys.platform == "darwin"
-                            and first_use
+                            first_use
                             and entry["program_detected"]
                             and not entry["discovery_pending"]
                             and entry["automatic_setup"]

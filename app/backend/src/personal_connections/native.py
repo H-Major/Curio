@@ -3,7 +3,6 @@
 import asyncio
 import os
 import platform
-import sys
 import time
 from dataclasses import dataclass, replace
 from functools import partial
@@ -340,11 +339,12 @@ class Native:
 
         return await self.service.run(grant, inspect_candidate)
 
-    async def inspect_for_catalog(self, actions, grant, source, item, guard, resume=None):
+    async def inspect_for_catalog(
+        self, actions, grant, source, item, guard, resume=None
+    ):
         """Bounded startup checks. A retry never shares the failed task's grant."""
         automatic = (
-            sys.platform == "darwin"
-            and isinstance(actions.who, CatalogOwner)
+            isinstance(actions.who, CatalogOwner)
             and not source.helper
             and (
                 item.purpose == "api_key"
@@ -365,8 +365,12 @@ class Native:
                     current, _ = await asyncio.to_thread(scan, grant.owner, grant.h)
                     guard()
                     grant.check()
-                    require(current.get(item.origin) == source, "LOCAL_CONNECTION_CHANGED")
-                    grant = actions.grant(f'"{grant.expected}"', profile=item, execute=True)
+                    require(
+                        current.get(item.origin) == source, "LOCAL_CONNECTION_CHANGED"
+                    )
+                    grant = actions.grant(
+                        f'"{grant.expected}"', profile=item, execute=True
+                    )
                 if resume:
                     grant.discovery.identify = partial(resume, grant)
                 try:
@@ -632,9 +636,7 @@ class Native:
                         state = "no_models"
                     elif code == "CATALOG_RETRIES_EXHAUSTED":
                         state = "network_exhausted"
-                    elif code in TRANSIENT_DISCOVERY or (
-                        sys.platform == "darwin" and code in _RETRYABLE_READS
-                    ):
+                    elif code in TRANSIENT_DISCOVERY or code in _RETRYABLE_READS:
                         state = "network_error"
                     else:
                         state = "check_failed"
@@ -667,9 +669,7 @@ class Native:
                 program.fingerprint,
                 bindings,
                 mode.revision,
-                scan_reason(entries, failed)
-                if sys.platform == "darwin" and available
-                else None,
+                scan_reason(entries, failed) if available else None,
             )
         listed = {entry.id for entry in entries}
         entries.extend(v for k, v in self.stale[h].items() if k not in listed)

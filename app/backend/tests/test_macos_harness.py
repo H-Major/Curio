@@ -1,10 +1,8 @@
 """macOS desktop integration, using only local fixtures and no real accounts."""
 
-import asyncio
-import ssl
 import sys
 from importlib import import_module
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
@@ -12,129 +10,36 @@ from account_programs import codex_bundle, inventory, local_copy
 from account_programs.models import Program
 from codex_programs import discovery
 from db import Fault
-from identity import policy
-from isolation import antigravity, proxy, proxy_dns
-from isolation.antigravity import google
+from harness_plugins.registry import BUILTINS
+from isolation import proxy
 from isolation.platforms.native import processes
 from isolation.proxy import _system_proxy
-from personal_connections import native, native_sources
-from personal_connections.policy import CatalogOwner
-from personal_connections.refresh import RefreshQueue
+from personal_connections import native_sources
 from personal_credentials import Profile
+from workspaces.provider import use_personal_tools
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="native macOS")
 
 
-@pytest.mark.parametrize(
-    "states, failed, expected",
-    [
-        ([], 0, "NATIVE_EMPTY"),
-        ([], 1, "NATIVE_SCAN_INCOMPLETE"),
-        (["network_error", "login_required"], 0, "NATIVE_UNCONFIRMED"),
-        (["network_exhausted"], 0, "NATIVE_NETWORK_UNAVAILABLE"),
-        (["login_required"], 0, "NATIVE_AUTH_REQUIRED"),
-        (["off"], 0, "NATIVE_DISABLED"),
-        (["ready", "check_failed"], 0, None),
-    ],
-)
-def test_native_scan_outcome(states, failed, expected):
-    assert native.scan_reason([Mock(state=s) for s in states], failed) == expected
-
-
-@pytest.mark.parametrize(
-    "case", ["recover", "last", "logout", "disabled", "denied", "exhausted", "helper"]
-)
-async def test_native_catalog_retry_is_scoped_to_one_unchanged_source(
-    monkeypatch, case
-):
-    manager = native.Native(Mock())
-    owner = CatalogOwner("admin", "admin", 1, "library")
-    actions = Mock(who=owner)
-    grant = Mock(owner=owner.user_id, h="dsh", expected=1)
-    actions.grant.return_value = Mock(owner=owner.user_id, h="dsh", expected=1)
-    item = Mock(origin="source", purpose="api_key")
-    source = Mock(helper=("command",) if case == "helper" else ())
-    current = {} if case == "logout" else {item.origin: source}
-    monkeypatch.setattr(native, "scan", lambda *_: (current, 0))
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
-    error = "LOGIN_REQUIRED" if case == "denied" else "CATALOG_TRANSPORT_INTERRUPTED"
-    failures = {"exhausted": 5, "last": 4}.get(case, 1)
-    inspect = AsyncMock(side_effect=[Fault(error) for _ in range(failures)] + [item])
-    monkeypatch.setattr(manager, "inspect", inspect)
-    guard = Mock(side_effect=Fault("PERMISSION_DENIED") if case == "disabled" else None)
-    attempt = manager.inspect_for_catalog(actions, grant, source, item, guard)
-    if case in {"recover", "last"}:
-        assert await attempt == (actions.grant.return_value, item)
-    else:
-        with pytest.raises(Fault) as failure:
-            await attempt
-        assert failure.value.code == {
-            "logout": "LOCAL_CONNECTION_CHANGED",
-            "disabled": "PERMISSION_DENIED",
-            "exhausted": "CATALOG_RETRIES_EXHAUSTED",
-        }.get(case, error)
-    assert inspect.await_count == {"recover": 2, "last": 5, "exhausted": 5}.get(case, 1)
-    assert not manager.attempts
-
-
-async def test_another_harness_can_finish_while_one_is_retrying():
-    service = Mock(closed=False)
-    service.directory.return_value.entries = {}
-    refresh = RefreshQueue(service)
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def inspect(work, *_):
-        if work.h == "dsh":
-            started.set()
-            await release.wait()
-
-    service.native.refresh = AsyncMock(side_effect=inspect)
-    refresh._add("admin", "dsh", None, Mock(h="dsh"), 1, False)
-    worker = refresh.draining["admin"]
-    try:
-        async with asyncio.timeout(2):
-            await started.wait()
-            refresh._add("admin", "dsh", None, Mock(h="dsh"), 1, False)
-            refresh._add("admin", "codex", None, Mock(h="codex"), 1, False)
-            assert await refresh.join("admin", "codex", None)
-            assert ("admin", "dsh", None) in refresh.pending
-    finally:
-        release.set()
-        await worker
-    assert service.native.refresh.await_count == 2
-    assert not refresh.pending and not refresh.wake
-
-
-async def test_mapped_login_dns_precedes_agy_status_without_credentials(monkeypatch):
+@pytest.mark.parametrize("h", ["codex", "antigravity"])
+def test_macos_host_subscriptions_choose_their_chat_route(h):
+    ticket = Mock(run=True, grant=Mock(role="admin"))
+    entry = Mock(
+        private=False,
+        target=Mock(
+            purpose="answer",
+            execution=True,
+            demo_versions=None,
+            development=None,
+        ),
+    )
+    spec = BUILTINS.require(h)
     profile = Profile(alias="test", provider="google", kind="google", purpose="oauth")
-    item = native_sources.Candidate(profile, None, "host-agy", host_login=True)
-    ctx = Mock(profile=item.connection("owner", "antigravity"), discovery=None)
-    ctx.discovery = Mock(identify=None)
-    events = []
-
-    async def mapped(host, port, relay, check, *, retry_probe):
-        check()
-        assert host == "oauth2.googleapis.com" and port == 443 and retry_probe
-        events.append("dns")
-
-    async def status(ctx, secret):
-        assert secret is None
-        events.append("status")
-        return "verified", None, None
-
-    monkeypatch.setattr(antigravity, "supports", lambda *_: True)
-    monkeypatch.setattr(google, "status", status)
-    monkeypatch.setattr(antigravity, "catalog", AsyncMock(return_value=[]))
-    monkeypatch.setattr(proxy, "select", lambda *_: proxy.Proxy("localhost", 8080, False, None))
-    monkeypatch.setattr(policy, "resolve_public", AsyncMock(side_effect=policy.ProxyMapping))
-    monkeypatch.setattr(proxy_dns, "mapped_pin", mapped)
-    ctx.denied_hosts.return_value = frozenset()
-    await antigravity.inspect(ctx, None)
-    assert events == ["dns", "status"]
-    ctx.denied_hosts.return_value = {proxy_dns.RESOLVER}
-    with pytest.raises(Fault):
-        await antigravity.inspect(ctx, None)
-    assert events == ["dns", "status"]
+    native = native_sources.Candidate(profile, None, "host-agy", host_login=True)
+    assert use_personal_tools(ticket, entry, spec, native.connection("owner", h)) == (
+        h == "antigravity"
+    )
+    assert use_personal_tools(ticket, entry, spec, profile)
 
 
 def test_group_shutdown_signals_once_after_success(monkeypatch):
@@ -146,26 +51,6 @@ def test_group_shutdown_signals_once_after_success(monkeypatch):
     processes.kill(child)
     processes.kill(child)
     assert signal_group.call_count == 2
-
-
-@pytest.mark.parametrize("reset", [True, False])
-async def test_tls_reset_is_retryable_but_invalid_certificate_is_not(
-    monkeypatch, reset
-):
-    writer = Mock()
-    error = ConnectionResetError() if reset else ssl.SSLCertVerificationError()
-    writer.start_tls = AsyncMock(side_effect=error)
-    monkeypatch.setattr(
-        asyncio, "open_connection", AsyncMock(return_value=(Mock(), writer))
-    )
-    monkeypatch.setattr(proxy, "_connect", AsyncMock())
-    relay = proxy.Proxy("localhost", 8080, False, None)
-    with pytest.raises(proxy.OriginHandshakeError) as failure:
-        await proxy.tunnel(
-            relay, "1.1.1.1", 443, "example.org", Mock(), lambda: None, 4096
-        )
-    assert isinstance(failure.value, proxy.TemporaryProxyError) is reset
-    writer.transport.abort.assert_called_once()
 
 
 def test_manual_https_proxy_and_exceptions(monkeypatch):

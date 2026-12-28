@@ -1,7 +1,6 @@
 """Bounded server startup pass and interactive single-flight catalog discovery."""
 
 import asyncio
-import sys
 from collections import OrderedDict
 from contextlib import suppress
 from contextvars import Context
@@ -343,7 +342,7 @@ class RefreshQueue:
         finally:
             self.pending.pop(key).set_result(None)
 
-    async def _drain_macos(self, owner, queue):
+    async def _drain_batch(self, owner, queue):
         """One worker per Harness, including jobs arriving during backoff."""
         wake = self.wake[owner] = asyncio.Event()
         active = set()
@@ -372,13 +371,8 @@ class RefreshQueue:
     async def _drain(self, owner):
         queue = self.queue[owner]
         try:
-            if sys.platform == "darwin":
-                while queue and not self.service.closed:
-                    await self._drain_macos(owner, queue)
-                return
             while queue and not self.service.closed:
-                key, (work, version) = queue.popitem(last=False)
-                await self._run_one(owner, key, work, version)
+                await self._drain_batch(owner, queue)
         finally:
             for key in queue:
                 self.pending.pop(key).set_result(None)
