@@ -6,6 +6,24 @@
 
 ## [未发布]
 
+## [0.4.4] - 2026-12-29
+
+**预发行版。** 覆盖安装前请备份实例数据。Windows 与 Linux 的干净系统安装、升级及卸载流程仍待整体验收。
+
+### 新增
+
+- 回答顶部显示「回复中」「网页搜索中」「读取附件中」等状态。工作目录里的任务在执行时，「执行详情」的终端图标轻微呼吸。
+
+### 变更
+
+- 划词后的「新建分支」改为随深浅外观切换的中性浮条，侧栏会话的状态点向内收。语音输入设置精简为一句转写位置说明。
+- 首次选择按 Harness 区分检测中和未安装。点击设置立即显示可返回的页面外框，随后按需加载正文。模型勾选立即反映到界面，保存期间可以继续选择。
+- 介绍页统一下载入口，同步展示 0.4.4 预发行信息和六个安装包，补充 Windows 与 macOS 首次打开说明。
+
+### 修复
+
+- Harness 设置在后台复核时保持已有连接和操作控件可用，迟到数据不会覆盖主动操作。重新打开设置可以先显示最近一次本机扫描结果。
+
 ## [0.4.3] - 2026-12-28
 
 **预发行版。** Windows 和 Linux 的干净系统安装、升级及卸载流程仍在验收中。覆盖安装前请备份实例数据。
@@ -632,7 +650,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/v0.4.3...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.4-harness-settings-and-chat-ui...main
+[0.4.4]: https://github.com/H-Major/Curio/compare/v0.4.3...dev-v0.4.4-harness-settings-and-chat-ui
 [0.4.3]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...v0.4.3
 [0.4.2]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...dev-v0.4.2-desktop-packaging-and-local-access
 [0.4.1]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...dev-v0.4.1-guidance-position-and-intro-page

@@ -4,7 +4,7 @@
   <p><strong>An open-source, self-hosted personal AI workspace.</strong></p>
   <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.4.3" src="https://img.shields.io/badge/version-0.4.3-green.svg" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.4.4" src="https://img.shields.io/badge/version-0.4.4-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#quick-start"><img alt="Platform Windows, Linux, WSL and macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20WSL%20%7C%20macOS-5365B9.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
@@ -29,15 +29,15 @@
 
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
-## Download Curio v0.4.3
+## Download Curio v0.4.4
 
-Download the [v0.4.3 prerelease](https://github.com/H-Major/Curio/releases/tag/v0.4.3) below. Clean installation testing on Windows and Linux is still in progress. Back up your instance data before upgrading.
+Download the [v0.4.4 prerelease](https://github.com/H-Major/Curio/releases/tag/v0.4.4) below. Clean installation testing on Windows and Linux is still in progress. Back up your instance data before upgrading.
 
 | Platform | Recommended | Other formats |
 | --- | --- | --- |
-| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.3/Curio-0.4.3-linux-x86_64.tar.gz) |
+| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-linux-x86_64.tar.gz) |
 
 ## Features
 
