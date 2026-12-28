@@ -241,7 +241,7 @@ def google_subscription():
                     directory(folder, private=False)
             yield Candidate(
                 Profile(
-                    alias="Google 订阅（本机 agy）",
+                    alias="Google 订阅",
                     provider="google",
                     kind="google",
                     purpose="oauth",
