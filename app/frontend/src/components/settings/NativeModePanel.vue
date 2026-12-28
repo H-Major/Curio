@@ -26,16 +26,17 @@ const actions = useAccountActions(
 function load(force = false) {
   return connections.read(async () => {
     if (!props.managed) return;
-    const next = await api.nativeMode();
-    // A confirmed change of mode invalidates sources read under the old revision.
-    if (!next.enabled || (mode.value && next.revision !== mode.value.revision))
-      connections.replace({ mode: next });
+    const snapshot = await api.nativeSnapshot(props.harnessId);
+    connections.replace(snapshot);
+    // The settings list can render while the host and provider checks run.
+    actions.ready = true;
+    const { mode: next } = snapshot;
     if (next.enabled) {
-      const result = await api.nativeRefresh(props.harnessId, force);
-      connections.replace({ mode: next, listing: result });
+      const listing = await api.nativeRefresh(props.harnessId, force);
+      connections.replace({ mode: next, listing });
     }
     if (next.enabled || settings.accountCapabilities?.native_enabled)
-      await settings.refreshCapabilities();
+      void settings.refreshCapabilities().catch(() => {});
   });
 }
 watch(
@@ -94,7 +95,7 @@ function refresh() {
     description: '允许 Curio 自动同步这台电脑上原程序的登录和模型配置（实时跟随变化）。已单独停用的账号仍保持停用。',
     danger: false,
     submit: async () => {
-      connections.replace({ mode: await api.setNativeMode(true, current.revision) });
+      connections.replace({ mode: await api.setNativeMode(true, current.revision), listing: null });
       await settings.refreshCapabilities();
       void settings.syncNative(undefined, props.harnessId);
     },

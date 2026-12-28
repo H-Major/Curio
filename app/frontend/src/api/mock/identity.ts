@@ -9,6 +9,7 @@ import type {
   Authenticated,
   DeviceSession,
   Endpoint,
+  NativeListing,
   Permission,
   Policy,
   SessionContext,
@@ -53,6 +54,7 @@ async function fixtureTag(value: string) {
 export class MockIdentityServer {
   speechInstalled = false;
   private native = { enabled: true, revision: 1 };
+  private nativeListings = new Map<string, NativeListing>();
   private administrator?: Authenticated['user'];
   private acceptanceJobs = new Map<string, { id: string; items: { harness_id: string }[] }>();
   private connections = new MockConnections();
@@ -336,7 +338,8 @@ export class MockIdentityServer {
           },
         });
       }
-      if (route === '/connection/native' || route.endsWith('/native/refresh')) {
+      const nativeHarness = /^\/connection\/([\w-]+)\/native(?:\/refresh)?$/.exec(route)?.[1];
+      if (route === '/connection/native' || nativeHarness) {
         if (owner.role !== 'admin') return denied();
         if (route === '/connection/native') {
           if (method === 'GET') return ok(this.native);
@@ -346,17 +349,22 @@ export class MockIdentityServer {
           )
             return conflict();
           this.native = { enabled: payload.enabled, revision: this.native.revision + 1 };
+          this.nativeListings.clear();
           return ok(this.native);
         }
-        return this.native.enabled
-          ? ok({
-              items: [],
-              program_changed: false,
-              unsupported: 0,
-              components: [],
-              approval: null,
-            })
-          : denied();
+        if (!nativeHarness || !mockHarnessIds.includes(nativeHarness)) return absent();
+        if (method === 'GET' && !route.endsWith('/refresh'))
+          return ok({ mode: this.native, listing: this.nativeListings.get(nativeHarness) ?? null });
+        if (!this.native.enabled) return denied();
+        const listing: NativeListing = {
+          items: [],
+          program_changed: false,
+          unsupported: 0,
+          components: [],
+          approval: null,
+        };
+        this.nativeListings.set(nativeHarness, listing);
+        return ok(listing);
       }
       if (route.startsWith('/connection/')) {
         const harness = route.split('/')[2];

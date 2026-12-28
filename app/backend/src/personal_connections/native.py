@@ -4,11 +4,12 @@ import asyncio
 import os
 import platform
 import time
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from contracts import Contract
 from db import Fault, require, uid
@@ -16,6 +17,7 @@ from identity.common import Revocation, audit, revision
 from personal_credentials.safe import VaultError, decode, read, write
 from personal_credentials.vault import check_metadata
 
+from .native_cache import NativeCache
 from .native_sources import digest, helper_id, scan
 from .policy import CatalogOwner, settings
 from .profiles import checked_result
@@ -99,6 +101,11 @@ class Listing(Contract):
     approval: str | None
 
 
+class Snapshot(Contract):
+    mode: Mode
+    listing: Listing | None
+
+
 def host_id():
     marker = Path("/etc/machine-id")
     return digest(
@@ -130,6 +137,7 @@ class Native:
         if self.loaded:
             return
         self.path = self.auth.store.root / "native.json"
+        self.listings = NativeCache(self.auth.store.root)
         if os.path.lexists(self.path):
             try:
                 data = decode(read(self.path, limit=512 * 1024))
@@ -224,6 +232,18 @@ class Native:
         )
         return self.mode
 
+    def snapshot(self, actions):
+        mode = self.admin(actions.who)
+        listing = None
+        if mode.enabled:
+            cached = self.listings.read(
+                actions.h, actions.who.user_id, actions.library, mode.revision
+            )
+            if cached:
+                with suppress(ValidationError):
+                    listing = Listing.model_validate_json(cached)
+        return Snapshot(mode=mode, listing=listing)
+
     async def change(self, scope, enabled, match, *, approval=None, source=None):
         who = scope["curio.principal"]
         async with self.auth.write(scope) as (db, now):
@@ -249,6 +269,7 @@ class Native:
             grants,
             disabled,
         )
+        self.listings.discard()
         if not enabled:
             for h in list(self.catalogs):
                 self.publish(h, {})
@@ -662,7 +683,6 @@ class Native:
             index.state(h, cid, "failed", code)
         if available:
             index.state(h, None, "ready")
-        index.notify(h)
         if program:
             self.inspected[h] = Inspection(
                 inspection.stamp if reuse and inspection else time.monotonic(),
@@ -673,13 +693,23 @@ class Native:
             )
         listed = {entry.id for entry in entries}
         entries.extend(v for k, v in self.stale[h].items() if k not in listed)
-        return Listing(
+        listing = Listing(
             items=entries,
             program_changed=program_changed,
             unsupported=failed,
             components=sorted(set(components.values())),
             approval=approval,
         )
+        library = a.who.library if isinstance(a.who, CatalogOwner) else a.library
+        self.listings.save(
+            h,
+            owner,
+            library,
+            mode.revision,
+            listing.model_copy(update={"approval": None}).model_dump_json(),
+        )
+        index.notify(h)
+        return listing
 
     async def execution(self, vault, ctx):
         item, owner, h = ctx.connection, ctx.owner, ctx.harness_id

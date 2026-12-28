@@ -13,7 +13,7 @@
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
 | Windows 切换到已启用的 Codex 后提示暂不可用，设置显示「正在检查本机程序」，模型和菜单项消失 | 对齐 AppX 的 `MovePackageOperation`、`HARNESS_UNAVAILABLE` 与第二次 `program.automatic`。将同一商店包的旧路径放入内存选择，调用 `Programs.verify`，观察是否触发 `PROGRAM_CHANGED`。额度读取也会触发复核 | [自动来源迁移](installation.md#桌面端内置-cli)与[Windows 重放](../../../../docs/docs-for-agents/开发日志/2026-12-28-43-Windows切换Codex.md)。区分同包移盘、版本升级和手选路径失效 |
-| 重开 Harness 设置时只有连接区出现骨架屏 | 延迟 `native/refresh` 并重开已读过的设置页。观察已保存连接与本机来源是否分别复用，模拟暂时不可用后检查自动恢复 | [设置回访](authentication.md#接入后逐项核查)与[连接组件用例](../../../../app/frontend/tests/components/personalConnections.test.ts) |
+| Harness 设置的连接区长时间显示骨架屏 | 延迟 `native/refresh` 和能力读取，分别重开面板、重新加载网页。检查 `GET /connection/{harness_id}/native` 是否已返回上次的列表，并核对后台结果变化后更新 | [设置回访](authentication.md#接入后逐项核查)与[连接组件用例](../../../../app/frontend/tests/components/personalConnections.test.ts) |
 | agy 启动时看似未登录 | 先分别检查发现线索、原生续订是否省略 scope、ACP 同连接只读探测。只记录状态码和字段是否存在。 区分系统订阅、文件型 Google 登录和 Gemini Key。空临时 USERPROFILE 下的结果不能代表宿主状态。本机来源须由相同服务账号和获准的 agy 复核身份。不要复制凭据或创建会话标记。真实短答另核对 CLI 在系统指令中附加的本机路径 | [本机登录](authentication.md)与[实测差异](../../../../docs/技术验证/Antigravity接入验证.md#本机登录识别) |
 | macOS 上 Codex 导入后退出 137，原路径可运行 | 比较原件、单文件和完整 CLI 包的 `codesign --verify --strict`。单文件丢失签名上下文时核对嵌套入口和清单 | [签名副本](../../../../app/backend/src/account_programs/codex_bundle.py) |
 | 首检后手动复查才能列出模型 | 区分完整空扫描、部分读取失败与临时传输错误。对照 DNS、代理、目录 GET 及 ACP 各阶段用时，核对时限与 `discovery_attempt`。连续 5 次网络失败后只报告无法验证 | [本机复查](../../../../docs/系统设计/专题设计/管理员本机原生复用.md#接口和存储) |

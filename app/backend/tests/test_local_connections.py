@@ -481,14 +481,22 @@ async def test_native_remote_discovery_rotation_and_revocation(
             )
 
         driver.inspect = inspect
+        snapshot = f"/connection/{h}/native"
+        await user.request("GET", snapshot, status=403)
         await user.request("POST", refresh, status=403)
         await remote.request("POST", refresh, status=403)
         await remote.request("PATCH", path, {"enabled": True}, headers=condition(1))
+        assert (await remote.get(snapshot))["listing"] is None
         listing = await remote.request("POST", refresh)
         assert key not in str(listing) and listing["items"][0]["state"] == "ready", (
             listing
         )
         assert listing["items"][0]["alias"] == "gateway"
+        # The read-only request returns the saved display even while a rescan is locked out.
+        native_service = gateway.connections.native
+        async with native_service.locks[h]:
+            saved = await asyncio.wait_for(admin.get(snapshot), 2)
+        assert saved["listing"] == listing
         cid = listing["items"][0]["id"]
         assert not store.list(h).connections and not await opencode_options(user)
         caps = next(
@@ -524,7 +532,9 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert (
             changed["items"][0]["id"] != cid and changed["items"][1]["state"] == "stale"
         )
+        assert (await remote.get(snapshot))["listing"] == changed
         await remote.request("PATCH", path, {"enabled": False}, headers=condition(4))
+        assert (await remote.get(snapshot))["listing"] is None
         assert not await opencode_options(admin)
 
 

@@ -268,6 +268,7 @@ declare(
     "POST /admin/harness-qualifications/compare",
     "GET /connection/native",
     "PATCH /connection/native",
+    "GET /connection/{harness_id}/native",
     "POST /connection/{harness_id}/native/refresh",
 )
 # Local discovery uses both host authority and the caller's leased workspace.

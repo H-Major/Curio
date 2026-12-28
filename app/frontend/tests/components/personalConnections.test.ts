@@ -165,7 +165,7 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
   expect(panel().text()).not.toMatch(/全局启用|为我启用/);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
-    '/api/v1/connection/native',
+    '/api/v1/connection/opencode/native',
     '/api/v1/connection/opencode/native/refresh',
   ]);
   await click('添加连接');
@@ -192,7 +192,7 @@ it('真实适配器页按权限挂载安装与版本，初次读取不触发授�
   expect(panel().get<HTMLButtonElement>('[aria-label^="启用 "]').element.disabled).toBe(false);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/antigravity',
-    '/api/v1/connection/native',
+    '/api/v1/connection/antigravity/native',
     '/api/v1/connection/antigravity/native/refresh',
   ]);
   expect(panel().text()).not.toContain('主机登录');
@@ -997,6 +997,7 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
     approval: null,
   };
   const fetch = send.getMockImplementation()!;
+  const mode = await auth.client.admin.nativeMode();
   send.mockImplementation((url, init) =>
     url.endsWith('/opencode/native/refresh') ? Promise.resolve(Response.json(listing)) : fetch(url, init),
   );
@@ -1010,6 +1011,7 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   let nativeReads = 0;
   send.mockImplementation((url, init) => {
     if (url.endsWith('/connection/opencode')) return personal.promise;
+    if (url.endsWith('/opencode/native')) return Promise.resolve(Response.json({ mode, listing }));
     if (url.endsWith('/opencode/native/refresh')) {
       if (++nativeReads === 1) return native.promise;
       return Promise.resolve(Response.json({ ...listing, items: [] }));
@@ -1033,11 +1035,45 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   await vi.waitFor(() => expect(panel().text()).not.toContain('已有本机来源'));
 });
 
+it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh'])(
+  '%s 首次挂载先显示数据库摘要，后台扫描完成后更新',
+  async (harness) => {
+    const { openPanel, send, settings } = await setup(harness);
+    const scan = deferred<Response>();
+    const capabilities = deferred<NonNullable<typeof settings.accountCapabilities>>();
+    vi.mocked(settings.refreshCapabilities).mockReturnValue(capabilities.promise);
+    const listing: NativeListing = {
+      items: [{ id: 'previous', alias: '上次扫描账号', origin: 'local', state: 'ready', models: 2 }],
+      unsupported: 0,
+      program_changed: false,
+      components: [],
+      approval: null,
+    };
+    const fetch = send.getMockImplementation()!;
+    send.mockImplementation((url, init) => {
+      if (url.endsWith('/' + harness + '/native/refresh')) return scan.promise;
+      if (url.endsWith('/' + harness + '/native')) {
+        return Promise.resolve(Response.json({ mode: { enabled: true, revision: 1 }, listing }));
+      }
+      return fetch(url, init);
+    });
+
+    await openPanel();
+    expect(panel().text()).toContain('上次扫描账号');
+    expect(panel().text()).toContain('共 1 条连接');
+    expect(panel().find('.skeleton').exists()).toBe(false);
+    scan.resolve(Response.json({ ...listing, items: [] }));
+    await flushPromises();
+    expect(panel().text()).not.toContain('上次扫描账号');
+    capabilities.resolve(settings.accountCapabilities!);
+  },
+);
+
 it('Antigravity 自动同步本机订阅并显示模型数量，保留独立 Google 登录入口', async () => {
   const { auth, send, openPanel } = await setup('antigravity');
   const mode = await auth.client.admin.nativeMode();
   await openPanel();
-  send.mockResolvedValueOnce(Response.json(mode)).mockResolvedValueOnce(
+  send.mockResolvedValueOnce(Response.json({ mode, listing: null })).mockResolvedValueOnce(
     Response.json({
       items: [{ id: crypto.randomUUID(), alias: 'Google 订阅', origin: 'google', state: 'ready', models: 2 }],
       unsupported: 0,

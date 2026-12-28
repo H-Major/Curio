@@ -44,10 +44,7 @@ const page = computed(() => connections.snapshot.value?.page);
 const endpoints = computed(() => connections.snapshot.value?.endpoints ?? noEndpoints);
 function loadPage(refreshCapabilities = true) {
   return connections.read(async () => {
-    const [personal] = await Promise.all([
-      auth.client.personalPage(id),
-      refreshCapabilities ? settings.refreshCapabilities() : undefined,
-    ]);
+    const personal = await auth.client.personalPage(id);
     if (personal.harness_id !== id || personal.login) throw new Error();
     // Only pre-existing shared endpoints need a separate address lookup.
     const legacy = personal.connections.some((c) => c.endpoint_id && !c.base_url && !c.intranet_url);
@@ -55,6 +52,7 @@ function loadPage(refreshCapabilities = true) {
       ? (await auth.client.endpointChoices()).items.filter((e) => e.harness_id === id)
       : noEndpoints;
     connections.replace({ page: personal, endpoints: addresses });
+    if (refreshCapabilities) void settings.refreshCapabilities().catch(() => {});
   });
 }
 const actions = useAccountActions(loadPage, !!page.value);

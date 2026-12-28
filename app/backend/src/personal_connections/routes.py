@@ -211,6 +211,11 @@ def register(router, runtime, registry=BUILTINS):
             req.scope, body.enabled, match
         )
 
+    @router.get("/connection/{harness_id}/native", response_model=native.Snapshot)
+    async def native_snapshot(req: Request, harness_id: str):
+        current = Actions(runtime, req, harness_id)
+        return current.service.native.snapshot(current)
+
     @router.post(
         "/connection/{harness_id}/native/refresh", response_model=native.Listing
     )

@@ -411,9 +411,11 @@ class RefreshQueue:
             if h:
                 native.catalogs.pop(h, None)
                 native.inspected.pop(h, None)
+                native.listings.discard(h)
             else:
                 native.catalogs.clear()
                 native.inspected.clear()
+                native.listings.discard()
         index = self.service.directories.get(owner)
         if index:
             index.clear(h, cid)

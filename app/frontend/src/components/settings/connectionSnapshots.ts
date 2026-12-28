@@ -2,7 +2,7 @@ import { onScopeDispose, shallowReadonly, shallowRef, type ShallowRef } from 'vu
 import { interruptedRead } from '@/lib/readRecovery';
 import { useAuthStore } from '@/stores/auth';
 import type { PersonalPage } from '@/types/api';
-import type { Endpoint, NativeListing, NativeMode } from '@/types/auth';
+import type { Endpoint, NativeSnapshot } from '@/types/auth';
 
 function connectionSnapshots<T>() {
   // IdentityClient aborts this lifetime on logout, session replacement or library restore.
@@ -60,7 +60,4 @@ export const usePersonalConnectionSnapshot = connectionSnapshots<{
   endpoints: Endpoint[];
 }>();
 
-export const useNativeConnectionSnapshot = connectionSnapshots<{
-  mode: NativeMode;
-  listing?: NativeListing;
-}>();
+export const useNativeConnectionSnapshot = connectionSnapshots<NativeSnapshot>();

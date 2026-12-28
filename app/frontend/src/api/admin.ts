@@ -8,6 +8,7 @@ import type {
   LocalConnections,
   NativeListing,
   NativeMode,
+  NativeSnapshot,
   Network,
   Page,
   Permission,
@@ -118,6 +119,10 @@ export class ManagementClient {
 
   nativeMode() {
     return this.request<NativeMode>('harness.manage', '/connection/native');
+  }
+
+  nativeSnapshot(id: string) {
+    return this.request<NativeSnapshot>('harness.manage', '/connection/' + pathId(id) + '/native');
   }
 
   setNativeMode(enabled: boolean, revision: number) {

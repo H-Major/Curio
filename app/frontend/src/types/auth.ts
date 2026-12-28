@@ -117,6 +117,8 @@ export type NativeListing = {
   approval: string | null;
 };
 
+export type NativeSnapshot = { mode: NativeMode; listing: NativeListing | null };
+
 export interface LocalConnection {
   candidate_id: string;
   name: string;
