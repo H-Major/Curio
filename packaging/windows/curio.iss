@@ -133,7 +133,8 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Source: "{#WebViewPath}"; Flags: dontcopy
 
 [Icons]
-Name: "{autoprograms}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\curio.ico"
+Name: "{autoprograms}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Curio.exe"; IconIndex: 0
+Name: "{autodesktop}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Curio.exe"; IconIndex: 0; Check: not FileExists(ExpandConstant('{autodesktop}\Curio.lnk'))
 
 [Code]
 const

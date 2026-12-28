@@ -379,6 +379,9 @@ def build(args, version, tools):
         install_node(cached_download(node_source, args.cache_dir), member, node_hash, node)
         compile_launcher(stage, target, tools["go"], env)
         copy_application(stage, python, target, env)
+        if windows:
+            subprocess.run([python, "-I", "-B", PACKAGING / "windows/embed_icon.py",
+                            stage / "Curio.exe", stage / "assets/curio.ico"], env=env, check=True)
         trim_runtime(stage, windows)
         for path in (python, node, stage / "app/backend/src/main.py"):
             regular(path)

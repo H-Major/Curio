@@ -21,6 +21,7 @@ uv run --python 3.12 packaging/build.py
 ## 桌面安装界面
 
 - Windows 品牌向导在欢迎页展示版本、开发者署名和离线项目工作台。点击整组署名可在系统浏览器打开 [Glenn 的 GitHub 主页](https://github.com/H-Major)。仅欢迎页显示预览，进度页用短句介绍分支和文件版本。预览只展示示例，既不读取账号数据，也不启动应用。即使没有 WebView2 也能查看。
+- Windows 安装器自动为当前用户创建桌面和开始菜单快捷方式，不额外询问。桌面已有同名 `Curio.lnk` 时保留原文件。两个新入口都从 `Curio.exe` 读取图标。组包时[嵌入脚本](windows/embed_icon.py)使用包内 Python 和已有的 pywin32，将六种尺寸的图标写入启动程序。便携版也带图标，解压不会创建快捷方式。
 - Windows 首次安装可连续点「下一步」，仅更改路径时点「手动选择」。覆盖安装沿用已装位置。默认自动选择语言，`/LANG=zhcn` 和 `/LANG=english` 可覆盖。
 - 许可页读取 `licenses/LICENSE.txt`。已有 WebView2 时标题为「AGPL-3.0」。缺少时可点「查看 WebView2 协议」离线阅读，点「同意并安装」授权安装桌面组件，或选「仅安装 Curio」使用浏览器。静默部署默认不安装缺失的 WebView2，已获授权时可显式传 `/INSTALLWEBVIEW2=1`。只有缺少 WebView2 时才在许可页底部显示 SmartScreen 和隐私声明链接。安装目录中的 `licenses/THIRD_PARTY_NOTICES.md` 和第三方许可文件始终保留。
 - macOS 直接拖动 Curio 到 Applications。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。
