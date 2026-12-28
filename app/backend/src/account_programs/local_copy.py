@@ -4,12 +4,13 @@ import asyncio
 import os
 from pathlib import Path
 
+from codex_programs import discovery
 from db import require
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from isolation.platforms.catalog import runtime
 
-from . import dsh_electron, helpers, inventory
+from . import codex_bundle, dsh_electron, helpers, inventory
 from .execution import Combo, combo
 from .models import Program
 
@@ -17,11 +18,14 @@ MISMATCH = "PROGRAM_CHANGED"
 
 
 def description(program, machine):
-    return {
+    data = {
         "combo": combo(program, machine),
         "wheel": program.wheel_package.model_dump() if program.wheel_package else None,
         "javascript": bool(program.acp and program.acp.suffix == ".js"),
     }
+    if discovery.bundled_cli(program.executable):
+        data["codex_bundle"] = True
+    return data
 
 
 def paths(folder, data):
@@ -31,6 +35,16 @@ def paths(folder, data):
     if os.name == "nt" and not name.lower().endswith(".exe"):
         name += ".exe"
     files = {"cli": folder / name}
+    if data.get("codex_bundle"):
+        entry = folder / discovery.MACOS_CLI
+        require(
+            discovery.bundled_cli(entry)
+            and spec.id == "codex"
+            and data["combo"]["machine"] == "macos-arm64"
+            and layout == "npm_pair",
+            MISMATCH,
+        )
+        files = codex_bundle.members(entry)
     if layout == "electron":
         return dict(dsh_electron.members(folder / "desktop/dsh.exe"))
     if layout == "npm_tree":
@@ -50,7 +64,10 @@ def paths(folder, data):
 
 
 def entries(program):
-    if program.electron:
+    if discovery.bundled_cli(program.executable):
+        for role, path in codex_bundle.members(program.executable).items():
+            yield role, "", path
+    elif program.electron:
         require(dsh_electron.valid(program), MISMATCH)
         for role, path in dsh_electron.members(program.executable):
             yield role, "", path
@@ -128,7 +145,8 @@ async def receive_files(reader, files, npm_tree=False):
                 chunk = await reader.readexactly(min(size, 1024**2))
                 dest.write(chunk)
                 size -= len(chunk)
-        target.chmod(0o400 if tree or target.suffix == ".js" else 0o500)
+        metadata = "signature" in files and role in codex_bundle.METADATA_ROLES
+        target.chmod(0o400 if tree or metadata or target.suffix == ".js" else 0o500)
     raise ValueError("too many files")
 
 
@@ -179,4 +197,6 @@ def restore(folder, data, machine):
         wheel_package=wheel,
     )
     require(combo(p, machine) == data["combo"], MISMATCH)
+    if discovery.bundled_cli(entry):
+        inventory.verify_desktop("cli", entry)
     return p

@@ -66,15 +66,39 @@ function unconfirmed(h: AccountHarnessV2) {
   return h.reason === 'CATALOG_UNAVAILABLE' || h.reason === 'CATALOG_LOADING';
 }
 
+const detectionMessages: Record<string, string> = {
+  PROGRAM_NOT_READY: '已检测到程序，接入失败',
+  NATIVE_EMPTY: '未发现本机连接',
+  NATIVE_SCAN_INCOMPLETE: '本机配置未能完整读取',
+  NATIVE_UNCONFIRMED: '已发现连接，暂时无法验证',
+  NATIVE_NETWORK_UNAVAILABLE: '已发现连接，网络异常，暂时无法验证',
+  NATIVE_AUTH_REQUIRED: '连接认证失败，请检查登录或密钥',
+  NATIVE_NO_MODELS: '已发现连接，暂无可用模型',
+  NATIVE_DISABLED: '本机连接已停用',
+  NATIVE_APPROVAL_REQUIRED: '请在连接设置中确认授权',
+};
+
+function scanProgress(id: string) {
+  const row = report.value.get(id);
+  if (row?.discovery_attempt && row.discovery_limit) {
+    return `正在复查连接（${row.discovery_attempt}/${row.discovery_limit}）`;
+  }
+  return '检测中';
+}
+
 function scanStatus(id: string) {
   const result = report.value.get(id);
   if (!result || pending.value.includes(id)) return null;
   if (result.available) return '已完成';
+  const message = detectionMessages[result.reason ?? ''];
+  if (message) return message;
   if (unconfirmed(result)) return '暂时无法确认';
   return admin.value && !programDetected(result) ? '未安装' : '无连接';
 }
 
 function connectionNames(h: AccountHarnessV2) {
+  const message = detectionMessages[report.value.get(h.harness_id)?.reason ?? ''];
+  if (!h.available && message) return message;
   if (!h.available && unconfirmed(h)) return '暂时无法确认连接';
   if (!h.available) return programDetected(h) ? '无有效连接' : '未安装';
   const labels = report.value.get(h.harness_id)?.connection_labels;
@@ -221,7 +245,7 @@ async function confirm() {
                 <div class="scan-fill" />
               </div>
               <p class="mt-1.5 text-xs text-[var(--text-secondary)]">
-                {{ scanStatus(h.harness_id) ?? '检测中' }}
+                {{ scanStatus(h.harness_id) ?? scanProgress(h.harness_id) }}
               </p>
             </li>
           </ul>

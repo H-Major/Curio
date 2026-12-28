@@ -103,14 +103,25 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   settings.accountCapabilities = { harnesses };
   settings.accountSettings = mockAccount(harnesses).settings;
   const refresh = vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({
-    harnesses: [codex, { ...open, discovery_pending: true }, offline, missing],
+    harnesses: [
+      codex,
+      { ...open, discovery_pending: true, discovery_attempt: 4, discovery_limit: 5 },
+      offline,
+      missing,
+    ],
   });
   const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
   const page = mount(FirstUsePage);
   await flushPromises();
 
   const rows = page.get('[aria-label="各 Harness 检测进度"]').findAll('li');
-  expect(rows.map((row) => row.get('p').text())).toEqual(['已完成', '检测中', '无连接', '未安装']);
+  expect(rows.map((row) => row.get('p').text())).toEqual([
+    '已完成',
+    '正在复查连接（4/5）',
+    '无连接',
+    '未安装',
+  ]);
+  expect(page.text()).not.toContain('网络异常');
   expect(rows.map((row) => row.find('.scan-track').exists())).toEqual([false, true, false, false]);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(page.find('[aria-label="选择 Harness"]').exists()).toBe(false);
@@ -162,9 +173,44 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   expect(confirm).toHaveBeenCalledWith('opencode', 'two', null);
 });
 
+it('首次检测区分扫描为空、无法确认、认证失败和配置读取失败', async () => {
+  const settings = useSettingsStore();
+  const harnesses = [
+    { ...mockHarness('codex'), reason: 'NATIVE_UNCONFIRMED' },
+    { ...mockHarness('opencode'), reason: 'NATIVE_EMPTY' },
+    { ...mockHarness('antigravity'), reason: 'NATIVE_AUTH_REQUIRED' },
+    { ...mockHarness('dsh'), reason: 'NATIVE_SCAN_INCOMPLETE' },
+  ].map((h) => ({ ...h, available: false, program_detected: true }));
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  const page = mount(FirstUsePage);
+  await flushPromises();
+  expect(page.findAll('li p').map((row) => row.text())).toEqual([
+    '已发现连接，暂时无法验证',
+    '未发现本机连接',
+    '连接认证失败，请检查登录或密钥',
+    '本机配置未能完整读取',
+  ]);
+});
+
 it('首次检测无可用项时管理员可以进入工作区，且不保存空选择', async () => {
   const settings = useSettingsStore();
-  const harnesses = [{ ...mockHarness('codex'), available: false, program_detected: false }];
+  const harnesses = [
+    { ...mockHarness('codex'), available: false, program_detected: false },
+    {
+      ...mockHarness('opencode'),
+      available: false,
+      program_detected: true,
+      reason: 'PROGRAM_NOT_READY',
+    },
+    {
+      ...mockHarness('dsh'),
+      available: false,
+      program_detected: true,
+      reason: 'NATIVE_NETWORK_UNAVAILABLE',
+    },
+  ];
   settings.accountCapabilities = { harnesses };
   settings.accountSettings = mockAccount(harnesses).settings;
   vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
@@ -172,6 +218,8 @@ it('首次检测无可用项时管理员可以进入工作区，且不保存空�
   const page = mount(FirstUsePage);
   await flushPromises();
   expect(page.find('li button').exists()).toBe(false);
+  expect(page.text()).toContain('已检测到程序，接入失败');
+  expect(page.text()).toContain('已发现连接，网络异常，暂时无法验证');
   await page.get('button').trigger('click');
   expect(page.emitted('enter')).toHaveLength(1);
   expect(confirm).not.toHaveBeenCalled();

@@ -15,6 +15,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from importlib import import_module
 from typing import cast
 from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment
@@ -29,8 +30,23 @@ class ProxyError(Exception):
     """A fixed failure without proxy configuration or response data."""
 
 
+class TemporaryProxyError(ProxyError):
+    """Interrupted transport before a provider request was sent."""
+
+
 class OriginHandshakeError(ProxyError):
     """CONNECT succeeded, but TLS to the pinned origin failed before HTTP."""
+
+
+class InterruptedHandshake(OriginHandshakeError, TemporaryProxyError):
+    """Transport reset during TLS, distinct from a certificate rejection."""
+
+
+class CatalogInterrupted(Fault):
+    """A timed macOS inspection exhausted its transport retries."""
+
+    def __init__(self):
+        super().__init__("CATALOG_TRANSPORT_INTERRUPTED", 503)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -61,7 +77,9 @@ def _bypass(host: str, port: int, exclusions: str) -> bool:
 
 
 def _system_proxy(host: str, port: int) -> str | None:
-    """Windows manual proxy only. No PAC execution, DNS probes or global changes."""
+    """Manual proxies only. No PAC execution, DNS probes or global changes."""
+    if sys.platform == "darwin":
+        return _macos_proxy(host)
     if sys.platform != "win32":
         return None
     import winreg
@@ -79,6 +97,19 @@ def _system_proxy(host: str, port: int) -> str | None:
     except OSError:
         return None
     return _windows_target(host, port, setting, bypass)
+
+
+def _macos_proxy(host: str) -> str | None:
+    # CPython's SystemConfiguration bridge reads live settings. urllib's
+    # bypass helper also resolves hostnames for IP rules, outside our DNS policy.
+    system = import_module("_scproxy")
+    settings = system._get_proxy_settings()
+    if settings.get("exclude_simple") and "." not in host:
+        return None
+    for pattern in settings.get("exceptions") or ():
+        if fnmatchcase(host.lower(), pattern.lower()):
+            return None
+    return system._get_proxies().get("https")
 
 
 def _windows_target(host: str, port: int, setting: str, bypass: str) -> str | None:
@@ -164,6 +195,8 @@ async def _connect(
     remaining = limit
     while True:
         data = await reader.read(remaining + 1)
+        if not data and sys.platform == "darwin":
+            raise TemporaryProxyError
         if not data or len(data) > remaining:
             raise ProxyError
         remaining -= len(data)
@@ -222,7 +255,9 @@ async def tunnel(
                 await writer.start_tls(
                     tls, server_hostname=hostname, ssl_handshake_timeout=clock.CONNECT
                 )
-            except OSError:
+            except OSError as exc:
+                if sys.platform == "darwin" and isinstance(exc, ConnectionError):
+                    raise InterruptedHandshake from None
                 raise OriginHandshakeError from None
             if not writer.get_extra_info("ssl_object"):
                 raise ProxyError
@@ -234,4 +269,6 @@ async def tunnel(
             raise Fault("NETWORK_TIMEOUT", 503) from None
         if isinstance(exc, (Fault, ProxyError)) or not isinstance(exc, Exception):
             raise
+        if sys.platform == "darwin" and isinstance(exc, (ConnectionError, TimeoutError)):
+            raise TemporaryProxyError from None
         raise ProxyError from None

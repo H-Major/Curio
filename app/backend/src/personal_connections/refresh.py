@@ -1,6 +1,7 @@
 """Bounded server startup pass and interactive single-flight catalog discovery."""
 
 import asyncio
+import sys
 from collections import OrderedDict
 from contextlib import suppress
 from contextvars import Context
@@ -50,6 +51,7 @@ class RefreshQueue:
         self.loading = {}
         self.workers = set()
         self.draining = {}
+        self.wake: dict[str, asyncio.Event] = {}
         self.queue = {}
         self.pending = {}
         self.failed = {}
@@ -289,66 +291,100 @@ class RefreshQueue:
         queue[key] = work, version
         if priority:
             queue.move_to_end(key, last=False)
+        if owner in self.wake:
+            self.wake[owner].set()
         if owner not in self.draining:
             self.draining[owner] = asyncio.create_task(
                 self._drain(owner), context=Context()
             )
 
+    async def _run_one(self, owner, key, work, version):
+        _, h, cid = key
+        index = self.service.directory(owner)
+        grant = None
+        try:
+            work.who.check(self.service)
+            if cid is None:
+                await self.service.native.refresh(work, Refresh(), None, None)
+                index.state(h, None, "ready")
+            else:
+                # Bind only at the head of the queue. Queued entries never
+                # retain credentials, full manifests or a browser session.
+                grant = bind(
+                    self.service,
+                    work.vault,
+                    work.who,
+                    uid(),
+                    h,
+                    work.revision,
+                    cid,
+                    execute=True,
+                )
+                await self.service.inspect(grant, background=True)
+            self.failed.pop(key, None)
+        except Exception as exc:  # noqa: BLE001 - isolate the failing connection
+            if (not grant or not grant.revoked) and self.valid(owner, work.who.library):
+                code = (
+                    exc.code
+                    if isinstance(exc, (VaultError, Fault))
+                    else "CATALOG_UNAVAILABLE"
+                )
+                if code in {"REVISION_CONFLICT", "PERMISSION_DENIED"}:
+                    if index.status(h, cid) in ("loading", "refreshing"):
+                        index.state(h, cid, "failed", code)
+                    return
+                self.failed[key] = version, code
+                self.service.failure(owner, uid(), h, "catalog.check", code)
+                if code == "LOGIN_REQUIRED" and cid:
+                    index.clear(h, cid)
+                    discard(self.auth.store.root, owner, h, cid)
+                state = "stale" if (h, cid) in index.entries else "failed"
+                index.state(h, cid, state, code)
+        finally:
+            self.pending.pop(key).set_result(None)
+
+    async def _drain_macos(self, owner, queue):
+        """One worker per Harness, including jobs arriving during backoff."""
+        wake = self.wake[owner] = asyncio.Event()
+        active = set()
+
+        async def run(key):
+            try:
+                # Leave the job queued until this task actually starts. Revocation
+                # or shutdown can then settle even a cancelled, unstarted job.
+                if key in queue and not self.service.closed:
+                    await self._run_one(owner, key, *queue.pop(key))
+            finally:
+                active.discard(key[1])
+                wake.set()
+
+        async with asyncio.TaskGroup() as group:
+            while (queue or active) and not self.service.closed:
+                wake.clear()
+                for key in tuple(queue):
+                    h = key[1]
+                    if h not in active:
+                        active.add(h)
+                        group.create_task(run(key))
+                if active:
+                    await wake.wait()
+
     async def _drain(self, owner):
         queue = self.queue[owner]
         try:
+            if sys.platform == "darwin":
+                while queue and not self.service.closed:
+                    await self._drain_macos(owner, queue)
+                return
             while queue and not self.service.closed:
                 key, (work, version) = queue.popitem(last=False)
-                _, h, cid = key
-                index = self.service.directory(owner)
-                grant = None
-                try:
-                    work.who.check(self.service)
-                    if cid is None:
-                        await self.service.native.refresh(work, Refresh(), None, None)
-                        index.state(h, None, "ready")
-                    else:
-                        # Bind only at the head of the queue. Queued entries never
-                        # retain credentials, full manifests or a browser session.
-                        grant = bind(
-                            self.service,
-                            work.vault,
-                            work.who,
-                            uid(),
-                            h,
-                            work.revision,
-                            cid,
-                            execute=True,
-                        )
-                        await self.service.inspect(grant, background=True)
-                    self.failed.pop(key, None)
-                except Exception as exc:  # noqa: BLE001 - isolate the failing connection
-                    if (not grant or not grant.revoked) and self.valid(
-                        owner, work.who.library
-                    ):
-                        code = (
-                            exc.code
-                            if isinstance(exc, (VaultError, Fault))
-                            else "CATALOG_UNAVAILABLE"
-                        )
-                        if code in {"REVISION_CONFLICT", "PERMISSION_DENIED"}:
-                            if index.status(h, cid) in ("loading", "refreshing"):
-                                index.state(h, cid, "failed", code)
-                            continue
-                        self.failed[key] = version, code
-                        self.service.failure(owner, uid(), h, "catalog.check", code)
-                        if code == "LOGIN_REQUIRED" and cid:
-                            index.clear(h, cid)
-                            discard(self.auth.store.root, owner, h, cid)
-                        state = "stale" if (h, cid) in index.entries else "failed"
-                        index.state(h, cid, state, code)
-                finally:
-                    self.pending.pop(key).set_result(None)
+                await self._run_one(owner, key, work, version)
         finally:
             for key in queue:
                 self.pending.pop(key).set_result(None)
             self.queue.pop(owner, None)
             self.draining.pop(owner, None)
+            self.wake.pop(owner, None)
 
     async def join(self, owner, h, cid):
         key = owner, h, cid

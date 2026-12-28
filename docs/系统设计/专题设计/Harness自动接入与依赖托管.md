@@ -49,11 +49,13 @@ Windows 的 [npm 用户目录](../../../app/backend/src/codex_programs/paths.py)
 | OpenCode | [安装目录解析](../../../app/backend/src/opencode/desktop.py)兼容安装根和 resources 下的 opencode-cli，macOS 查应用包。检查实际可执行文件、标识与适用签名。跳过安装器、未解包 AppImage 和无内置程序的 GUI |
 | DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，由 [Windows Job 启动器](../../../app/backend/src/isolation/platforms/windows/launch.py)显式转交标准流并调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
 
+macOS 的 Codex 和 ChatGPT 桌面包按顺序查找 `Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 与旧版 `Contents/Resources/codex`。内嵌 CLI 的受限权限依赖签名包结构。[固定文件集](../../../app/backend/src/account_programs/codex_bundle.py)只包含该 CLI、Info.plist、签名资源、描述文件和公证票据。导入时对原件与副本核验 Apple 信任链及 OpenAI 发布者。按角色汇总每个文件摘要，变更任一项都会影响程序指纹。拒绝链接、缺项和额外成员。独立验收按同一清单传输，在接收端重建摘要并验签。独立可执行文件沿用单文件流程。
+
 已有选择仍有效时不因出现新来源而切换。自动选用的主程序原件确已消失才允许重新发现。临时读失败、权限变化或已停用不能触发换源。个人凭据不进入程序副本。已固定的付费来源和会话不改投。
 
 Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签名检查](../../../app/backend/src/codex_programs/probe.py)单次最多等待 30 秒，其他程序探测默认仍为 6 秒。验签超时、签名无效或发布者不符均不能导入。耗时和复验范围见[Windows 桌面程序验签](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md)。
 
-平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS 尚无账号版执行平台。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
+平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS ARM64 本地预览版启用原生进程层，开发项目另行放行。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
 
 ### 共享 Node
 

@@ -31,6 +31,7 @@ from .paths import (
 )
 
 NPM_ADAPTER = Path("@agentclientprotocol/codex-acp/dist/index.js")
+MACOS_CLI = Path("CodexCLI.app/Contents/MacOS/codex")
 LEGACY = ROOT / "node_modules"
 EXPERIMENT = ROOT.parents[1] / "experiments/acp-verify/node_modules"
 
@@ -39,8 +40,16 @@ def release_entry(root: Path, target: Target, release: str) -> Path:
     return storage.entry(root, target, release)
 
 
+def bundled_cli(path: Path) -> bool:
+    return (
+        sys.platform == "darwin"
+        and path.parts[-len(MACOS_CLI.parts) :] == MACOS_CLI.parts
+    )
+
+
 def desktop_entries(folder: Path):
     if sys.platform == "darwin":
+        yield folder / "Contents/Resources/codex-cli" / MACOS_CLI
         yield folder / "Contents/Resources/codex"
     elif sys.platform == "win32":
         yield folder / "app/resources/codex.exe"
@@ -124,7 +133,7 @@ async def verify_desktop(path: Path):
             "--verify",
             "--strict",
             "-R",
-            'anchor apple generic and certificate leaf[subject.O] = "OpenAI"*',
+            '=anchor apple generic and certificate leaf[subject.O] = "OpenAI"*',
             app,
             cwd=Path("/"),
         )

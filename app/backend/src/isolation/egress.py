@@ -12,6 +12,7 @@ import ipaddress
 import re
 import socket
 import ssl
+import sys
 import zlib
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
@@ -273,9 +274,41 @@ async def dns_query(name, kind, relay, tls, check):
     path = f"/dns-query?name={name}&type={kind}"
     headers = upstream_headers({"accept": "application/dns-json"}, proxy_dns.RESOLVER)
     async with _request(*streams, check, "GET", path, headers, b"") as response:
+        if sys.platform == "darwin" and response.status_code in {502, 503, 504}:
+            raise proxy.TemporaryProxyError
         if response.status_code != 200:
             raise proxy.ProxyError
         return await bounded(response, 16384)
+
+
+async def probe_dns(name, port, kind, relay, tls, check):
+    return await _probe_transport(
+        lambda: dns_query(name, kind, relay, tls, check),
+        check,
+        name,
+        port,
+        relay,
+        dns=True,
+    )
+
+
+async def _probe_transport(call, check, name, port, relay, *, dns=False):
+    """Retry before provider HTTP, still inside the caller's inspection timer."""
+    delays = (0.3, 0.8) if dns else (0.3,)
+    for delay in delays:
+        try:
+            return await call()
+        except (proxy.TemporaryProxyError, ConnectionError, TimeoutError):
+            await asyncio.sleep(delay)
+        check()
+        if proxy.select(name, port) != relay or (
+            dns and proxy.select(proxy_dns.RESOLVER, 443) != relay
+        ):
+            raise proxy.ProxyError from None
+    try:
+        return await call()
+    except (proxy.TemporaryProxyError, ConnectionError, TimeoutError):
+        raise proxy.CatalogInterrupted from None
 
 
 @asynccontextmanager
@@ -302,6 +335,7 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         and not service.search
     )
     relay = None if native else proxy.select(name, port)
+    retry_probe = sys.platform == "darwin" and timing is not None
     resolver = service.resolver
     if resolver:
         allow(
@@ -339,7 +373,9 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         addresses = [str(row[4][0]) for row in results]
         if policy.proxy_mapping(addresses) and address.scheme == "https":
             relay = proxy.select(name, port)
-            mapping = await proxy_dns.mapped_pin(name, port, relay, check_dns)
+            mapping = await proxy_dns.mapped_pin(
+                name, port, relay, check_dns, retry_probe=retry_probe
+            )
             ip = mapping.address
         else:
             for value in addresses:
@@ -365,7 +401,9 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
             ips = await policy.resolve_public(name, port)
         except policy.ProxyMapping:
             # No business bytes have been sent. Resolve this virtual mapping once.
-            mapping = await proxy_dns.mapped_pin(name, port, relay, check_dns)
+            mapping = await proxy_dns.mapped_pin(
+                name, port, relay, check_dns, retry_probe=retry_probe
+            )
             ips = [mapping.address]
             resolver = None
         except Fault:
@@ -381,27 +419,35 @@ async def exchange(ctx, service: Service, method: str, msg: Forward):
         assert ip is not None
         async with asyncio.timeout(clock.CONNECT):
             reader, writer = await asyncio.open_connection(ip, port)
-    elif relay and (resolver or mapping):
+    elif relay:
 
-        def dial(ip):
-            recheck()
-            return proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
+        async def dial(ip):
+            if resolver or mapping:
+                recheck()
+
+            def connect():
+                return proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
+
+            if retry_probe:
+                return await _probe_transport(connect, recheck, name, port, relay)
+            return await connect()
 
         async def query(kind):
+            if retry_probe:
+                return await probe_dns(name, port, kind, relay, tls, check_dns)
             return await dns_query(name, kind, relay, tls, check_dns)
 
         if mapping:
             reader, writer = await proxy_dns.connect_mapped(
                 name, port, relay, mapping, dial, check_dns
             )
-        else:
-            assert resolver
+        elif resolver:
             reader, writer = await resolver.connect(
                 relay, ip, dial, query, recheck, scope=ctx if timing else None
             )
-    elif relay:
-        assert ip is not None
-        reader, writer = await proxy.tunnel(relay, ip, port, name, tls, recheck, HEAD)
+        else:
+            assert ip is not None
+            reader, writer = await dial(ip)
     else:
         assert ip is not None
         async with asyncio.timeout(clock.CONNECT):

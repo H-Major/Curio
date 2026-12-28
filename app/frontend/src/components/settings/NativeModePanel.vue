@@ -63,6 +63,7 @@ function status(entry: NativeListing['items'][number]) {
       return '需要你允许读取本机登录信息';
     case 'login_required':
       return '请在这台电脑的原程序里重新登录，再点「重新扫描本机账号」';
+    case 'network_exhausted':
     case 'network_error':
       return props.harnessId === 'antigravity'
         ? '暂时无法确认连接，网络恢复后可重新扫描本机账号'

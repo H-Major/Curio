@@ -14,6 +14,9 @@
 | --- | --- | --- |
 | 重开 Harness 设置时只有连接区出现骨架屏 | 延迟 `native/refresh` 并重开已读过的设置页。观察已保存连接与本机来源是否分别复用，模拟暂时不可用后检查自动恢复 | [设置回访](authentication.md#接入后逐项核查)与[连接组件用例](../../../../app/frontend/tests/components/personalConnections.test.ts) |
 | agy 启动时看似未登录 | 先分别检查发现线索、原生续订是否省略 scope、ACP 同连接只读探测。只记录状态码和字段是否存在。 区分系统订阅、文件型 Google 登录和 Gemini Key。空临时 USERPROFILE 下的结果不能代表宿主状态。本机来源须由相同服务账号和获准的 agy 复核身份。不要复制凭据或创建会话标记。真实短答另核对 CLI 在系统指令中附加的本机路径 | [本机登录](authentication.md)与[实测差异](../../../../docs/技术验证/Antigravity接入验证.md#本机登录识别) |
+| macOS 上 Codex 导入后退出 137，原路径可运行 | 比较原件、单文件和完整 CLI 包的 `codesign --verify --strict`。单文件丢失签名上下文时核对嵌套入口和清单 | [签名副本](../../../../app/backend/src/account_programs/codex_bundle.py) |
+| macOS 首检后手动复查才能列出模型 | 区分完整空扫描、部分读取失败与临时传输错误。对照 DNS、代理、目录 GET 及 ACP 各阶段用时，核对时限与 `discovery_attempt`。连续 5 次网络失败后只报告无法验证 | [本机复查](../../../../docs/系统设计/专题设计/管理员本机原生复用.md#接口和存储) |
+| macOS 上 agy 已登录却提示网络错误，或 OpenCode 已返回目录仍检测失败 | 先查系统 HTTPS 代理和 Fake-IP 解析，再区分目录读取与退出回收。重复发送组信号可能触发 EPERM，首次拒绝仍须上报 | [真机记录](../../../../docs/docs-for-agents/开发日志/2026-12-28-36-macOS本机Harness.md) |
 | Codex 目录返回 200 但没有模型 | 分开计时远端目录和本地 `debug models --bundled`。后者在 Windows 首次暂存可能超过 8 秒。若固定 API 官方域名在 CONNECT 后握手失败，另核对同一代理的备用解析，不能重放推理 | [探测预算](../../../../app/backend/src/isolation/codex/capabilities.py)和[代理条件](../../../../app/backend/src/isolation/README.md#codex-订阅的备用解析) |
 | 手填路径能找到程序，自动检测却没有桌面候选 | 隐藏终端 CLI，从服务账号执行 `inventory.locations` 并逐个解析。核对 Store 实装磁盘、OpenCode 根目录与 resources，以及 dsh 的归档和外置依赖。WSL2 不应发现 Windows 文件 | [桌面端入口](installation.md#桌面端内置-cli)与[实测证据](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md) |
 | Windows 多款桌面来源均在 `inventory.verify_desktop` 报 `PROGRAM_INCOMPATIBLE` | 对已识别的真实入口单独调用插件的 `desktop.verify`。若抛出 `TimeoutError`，在相同临时环境下为系统 PowerShell 启动和 Authenticode 验签一起计时，核对签名状态及发布者。保持原校验，勿直接使用未验签的文件 | [共用探测时限](../../../../app/backend/src/codex_programs/probe.py)与[三款 Windows 实测](../../../../docs/docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md) |

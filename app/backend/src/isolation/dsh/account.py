@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import secrets
+import sys
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -84,10 +85,23 @@ async def fetch(ctx, path, headers, body=None):
         headers = {**headers, "content-type": "application/json"}
     msg = egress.Forward(path, headers, payload)
     service = egress.Service(origin, lambda _: egress.Local(403, b""))
+    # The macOS inspection timer already bounds DNS, CONNECT and the model GET
+    # together. An inner eight-second timer can cut off a DNS retry.
+    timed_catalog = (
+        sys.platform == "darwin"
+        and path == "/models"
+        and body is None
+        and getattr(ctx, "timing", None) is not None
+    )
     async with (
-        asyncio.timeout(8),
+        asyncio.timeout(None if timed_catalog else 8),
         egress.exchange(ctx, service, "POST" if body else "GET", msg) as response,
     ):
+        if timed_catalog:
+            if response.status_code == 401:
+                raise Fault("LOGIN_REQUIRED", 403)
+            if response.status_code in {502, 503, 504}:
+                raise Fault("CATALOG_TRANSPORT_INTERRUPTED", 503)
         require(
             response.status_code == 200
             and response.headers.get("content-encoding", "identity") == "identity",

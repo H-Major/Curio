@@ -6,6 +6,8 @@ import json
 import os
 import ssl
 from contextlib import asynccontextmanager, suppress
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from test_isolation_egress import context, service
@@ -644,6 +646,56 @@ async def test_fake_ip_requires_independent_public_resolution(monkeypatch, case)
                 pytest.fail("unexpected response")
     assert sorted(requests) == ([1, 28] if case in ("mapped", "invalid") else [])
     assert attempts == ([("8.8.8.8", 8443, HOST)] if case == "mapped" else [])
+
+
+@pytest.mark.parametrize(
+    ("platform", "inspection", "attempts"),
+    [("darwin", True, 2), ("darwin", False, 1), ("win32", True, 1), ("linux", True, 1)],
+)
+async def test_only_macos_inspections_retry_an_interrupted_tunnel(
+    monkeypatch, platform, inspection, attempts
+):
+    monkeypatch.setattr(egress, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    monkeypatch.setattr(policy, "resolve_public", AsyncMock(return_value=["8.8.8.8"]))
+    tunnel = AsyncMock(side_effect=proxy.TemporaryProxyError)
+    monkeypatch.setattr(proxy, "tunnel", tunnel)
+    ctx = context()
+    if inspection:
+        ctx.timing = Mock()
+    expected = Fault if attempts == 2 else proxy.TemporaryProxyError
+    with pytest.raises(expected) as failure:
+        async with egress.exchange(ctx, service(), "GET", egress.Forward("/models")):
+            pytest.fail("no provider request expected")
+    if isinstance(failure.value, Fault):
+        assert failure.value.code == "CATALOG_TRANSPORT_INTERRUPTED"
+    assert tunnel.await_count == attempts
+
+
+@pytest.mark.parametrize(
+    "case", ["recover", "reset", "rejected", "changed", "certificate"]
+)
+async def test_macos_dns_retry_requires_same_route(monkeypatch, case):
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    relay = proxy.select(HOST, 443)
+    failure = proxy.ProxyError if case == "rejected" else proxy.TemporaryProxyError
+    outcomes = [failure(), b"ok"]
+    if case == "reset":
+        outcomes = [proxy.InterruptedHandshake(), proxy.InterruptedHandshake(), b"ok"]
+    if case == "certificate":
+        outcomes = [proxy.OriginHandshakeError()]
+    query = AsyncMock(side_effect=outcomes)
+    monkeypatch.setattr(egress, "dns_query", query)
+    if case == "changed":
+        monkeypatch.setenv("NO_PROXY", proxy_dns.RESOLVER)
+    read = egress.probe_dns(HOST, 443, 1, relay, None, lambda: None)
+    if case in {"recover", "reset"}:
+        assert await read == b"ok"
+        assert query.await_count == len(outcomes)
+    else:
+        with pytest.raises(proxy.ProxyError):
+            await read
+        assert query.await_count == 1
 
 
 async def test_mapped_endpoint_reuses_only_live_same_route(monkeypatch):

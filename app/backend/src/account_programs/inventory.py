@@ -24,7 +24,15 @@ from harness_versions import metadata as md
 from harness_versions.files import private_dir
 from private_files import is_link
 
-from . import dsh_desktop, dsh_electron, host_files, npm_payload, projection, repository
+from . import (
+    codex_bundle,
+    dsh_desktop,
+    dsh_electron,
+    host_files,
+    npm_payload,
+    projection,
+    repository,
+)
 from .host_files import (
     EXE,
     MAX_BYTES,
@@ -177,6 +185,8 @@ def npm_files(base: Path, *, snapshot=False, tree: projection.Projection | None 
 
 
 def digest(path: Path, npm=False, *, snapshot=False):
+    if discovery.bundled_cli(path):
+        return codex_bundle.digest(path, snapshot=snapshot)
     if npm:
         if not snapshot and dsh_desktop.archive(path):
             return dsh_desktop.project(path)[0]
@@ -383,6 +393,8 @@ def discover(h, instance, catalog, identity):
 
 def destination(root, key, pin):
     folder = root / "imports" / pin.directory
+    if key == "cli" and discovery.bundled_cli(Path(pin.path)):
+        return folder / discovery.MACOS_CLI
     if pin.npm:
         return folder / key
     if key == "adapter" and adapter_script(Path(pin.path)):
@@ -460,7 +472,10 @@ def capture(root, instance, entry, key, catalog, expected=None):
             dsh_electron.capture(path, target)
             actual = dsh_electron.digest(target, snapshot=True)
         else:
-            if npm:
+            if discovery.bundled_cli(target):
+                codex_bundle.capture(path, target)
+                verify_desktop(key, target)
+            elif npm:
                 copy_package(path, target, checksum_value)
             else:
                 copied(path, target, target.suffix != ".js")

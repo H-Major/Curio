@@ -1,5 +1,7 @@
 """Account projections. Host programs and credential storage have no public DTO here."""
 
+import sys
+
 from fastapi import Request
 
 import contracts as c
@@ -15,6 +17,7 @@ from maintenance import preferences
 from personal_connections import paging
 from personal_connections.actions import Actions
 from personal_connections.contracts import ModelQuery, Page
+from personal_connections.native import STARTUP_DELAYS
 from personal_credentials import Manifest, VaultError
 from personal_credentials.models import HARNESSES
 
@@ -342,9 +345,26 @@ def register(router, runtime):
                     h = entry["harness_id"]
                     if h in HARNESSES:
                         entry["discovery_pending"] = h in pending
+                        if sys.platform == "darwin" and h in pending:
+                            attempt = gateway.connections.native.attempts.get(h)
+                            if attempt:
+                                entry["discovery_attempt"] = attempt
+                                entry["discovery_limit"] = len(STARTUP_DELAYS)
                         entry["program_detected"] = h in programs.current or bool(
                             automatic and h in automatic.detected
                         )
+                        if (
+                            sys.platform == "darwin"
+                            and h not in pending
+                            and entry["personal_enabled"]
+                            and not entry["available"]
+                            and not entry.get("connection_labels")
+                        ):
+                            reason = gateway.connections.native.first_use_reason(
+                                who.user_id, h, programs.current.get(h)
+                            )
+                            if reason:
+                                entry["reason"] = reason
             data["activation_pending"] = bool(automatic and automatic.pending())
             if automatic:
                 for entry in data["harnesses"]:
@@ -353,6 +373,15 @@ def register(router, runtime):
                         entry["automatic_setup"] = bool(
                             h in automatic.batch or automatic.status(h)
                         )
+                        if (
+                            sys.platform == "darwin"
+                            and first_use
+                            and entry["program_detected"]
+                            and not entry["discovery_pending"]
+                            and entry["automatic_setup"]
+                            and h not in programs.current
+                        ):
+                            entry["reason"] = "PROGRAM_NOT_READY"
             data["native_enabled"] = runtime.gateway.connections.native.active(
                 who.user_id
             )
