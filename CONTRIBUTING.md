@@ -94,11 +94,13 @@ uv run scripts/check.py --full              # 完整离线回归
 
 工作流使用 uv 托管的 Python 3.12，避免选到缺少[所需 SQLite](app/backend/src/db.py) 或 pip 资源的系统解释器。Windows 按原生 x64 架构与功能取证，不按 Windows 版本或版本类型分组。
 
-[回归工作流](.github/workflows/regression.yml) 在 PR 上按基线选测，向 `main` 推送代码、每周一和手动触发时跑完整前后端回归、前端类型检查和生产构建。[Harness 专项工作流](.github/workflows/harness-versions.yml) 继续独立核对插件覆盖和版本审核。仅改文档时跳过这两条工作流的代码检查。
+[回归工作流](.github/workflows/regression.yml) 在 PR 上按基线选测，向 `main` 推送代码、每周一和手动触发时跑完整前后端和打包离线回归、前端类型检查和生产构建。[Harness 专项工作流](.github/workflows/harness-versions.yml) 继续独立核对插件覆盖和版本审核。仅改文档时跳过这两条工作流的代码检查。
 
 需要指定可信 CLI、浏览器环境、真实账号或平台资格的检查仍按各自方案执行，跳过项单独报告。根目录 `tests/` 的浏览器脚本不会由选测命令自动启动。
 
 [Windows 预检](.github/workflows/windows-preflight.yml)在相关拉取请求和手动触发时使用 Windows Server，覆盖文件、授权、回收和包校验。[Windows 原生 x64 复验](docs/技术验证/Windows原生适配验证方案.md#检查入口)在独立副本配置后运行 `.\scripts\windows\check-native.ps1`。传 `-IncludeSite` 可用 Git for Windows 验证管理员、可信体验、旧库迁移、个人问答、开发项目和恢复。可选 `-Samples` 使用本地固定样本，再加 `-Desktop` 验证三款实际桌面程序副本。均使用模拟上游。严禁把托管预检或模拟结果当成实机放行。
+
+[打包与 Release 工作流](packaging/README.md#github-一键发布)变更可用 `uv run scripts/check.py --group packaging` 定向检查。普通回归只运行组包离线测试，原生组包与冒烟由发版工作流执行。
 
 ### 按需补充检查
 

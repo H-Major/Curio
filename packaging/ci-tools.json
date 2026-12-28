@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "windows-x64": {
+    "inno": {
+      "version": "6.7.3",
+      "filename": "innosetup-6.7.3.exe",
+      "urls": [
+        "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe"
+      ],
+      "sha256": "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732"
+    }
+  },
+  "linux-x64": {
+    "appimagetool": {
+      "version": "1.9.1",
+      "filename": "appimagetool-x86_64.AppImage",
+      "urls": [
+        "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+      ],
+      "sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+    },
+    "appimage-runtime": {
+      "version": "20251108",
+      "filename": "runtime-x86_64",
+      "urls": [
+        "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+      ],
+      "sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+    },
+    "nfpm": {
+      "version": "2.45.0",
+      "filename": "nfpm_2.45.0_Linux_x86_64.tar.gz",
+      "urls": [
+        "https://github.com/goreleaser/nfpm/releases/download/v2.45.0/nfpm_2.45.0_Linux_x86_64.tar.gz"
+      ],
+      "sha256": "940f0c3ba8e2c9cc5669026a1c0c20453403b9c32ea4c66fd25426bcbe605a84"
+    }
+  }
+}

@@ -47,7 +47,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: uv run scripts/check.py --base "$BASE"
-      - name: Run both complete offline suites
+      - name: Run complete frontend, backend and packaging suites
         if: github.event_name != 'pull_request'
         run: uv run scripts/check.py --full
       - name: Check types and production build

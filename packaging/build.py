@@ -22,6 +22,7 @@ from pathlib import Path
 from package_formats import FORMATS, REQUIRED, make_package
 from runtime_assets import (
     BuildError,
+    build_environment,
     cached_download,
     digest,
     extract_python,
@@ -31,6 +32,7 @@ from runtime_assets import (
     node_download,
     regular,
 )
+from signing import APPLE_KEYS, WINDOWS_KEYS, AppleSigning, WindowsSigning, configuration
 from smoke import run_smoke
 
 PACKAGING = Path(__file__).resolve().parent
@@ -62,6 +64,7 @@ def arguments(argv=None):
     parser.add_argument("--cn", action="store_true")
     parser.add_argument("--skip-smoke", action="store_true")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--github-output", type=Path)
     args = parser.parse_args(argv)
     host = host_target(sys.platform, platform.machine())
     if host not in FORMATS or args.target not in ("current", host):
@@ -108,16 +111,6 @@ def preflight(args):
         if b"--require-build-hashes" not in help_text:
             raise BuildError("请升级 uv：桌面依赖的源码包构建需要 --require-build-hashes。")
     return version, tools
-
-
-def build_environment():
-    allowed = {
-        "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT",
-        "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMDATA", "TMP", "TEMP", "TMPDIR",
-        "LANG", "LC_ALL", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-        "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CI",
-    }
-    return {key: value for key, value in os.environ.items() if key.upper() in allowed}
 
 
 def prepare_frontend(source, version, stage, work, tools, env):
@@ -356,9 +349,13 @@ def build(args, version, tools):
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(BACKEND / "src"))
     target, env = args.target, build_environment()
+    windows = target == "windows-x64"
+    win_config = configuration(os.environ, WINDOWS_KEYS) if windows else None
+    apple_config = configuration(os.environ, APPLE_KEYS) if target == "macos-arm64" else None
+    windows_signing = WindowsSigning(win_config, os.environ, env) if win_config else None
+    apple_signing = AppleSigning(apple_config, env) if apple_config else None
     py_version, py_source, webview_source = load_manifest(PACKAGING / "runtimes.json", target, args.cn)
     node_source, member, node_hash = node_download(BACKEND / "src", target, args.cn)
-    windows = target == "windows-x64"
     with tempfile.TemporaryDirectory(prefix="curio-build-") as tmp:
         work = Path(tmp).resolve()
         stage = work / "stage"
@@ -382,6 +379,8 @@ def build(args, version, tools):
         if windows:
             subprocess.run([python, "-I", "-B", PACKAGING / "windows/embed_icon.py",
                             stage / "Curio.exe", stage / "assets/curio.ico"], env=env, check=True)
+            if windows_signing:
+                windows_signing.sign(stage / "Curio.exe")
         trim_runtime(stage, windows)
         for path in (python, node, stage / "app/backend/src/main.py"):
             regular(path)
@@ -406,8 +405,17 @@ def build(args, version, tools):
             for fmt in args.formats:
                 print(f"封装 {fmt}。", flush=True)
                 write_metadata(stage, meta, fmt)
-                produced.append(make_package(fmt, stage, product_dir, work, version, tools, webview, env))
+                product = make_package(fmt, stage, product_dir, work, version, tools, webview, env,
+                                       apple_signing=apple_signing)
+                if fmt == "inno" and windows_signing:
+                    windows_signing.sign(product)
+                produced.append(product)
             publish(args.out, product_dir, produced)
+    if args.github_output:
+        with args.github_output.open("a", encoding="utf-8") as output:
+            output.write(f"windows_signed={str(windows_signing is not None).lower()}\n")
+            output.write(f"macos_signed={str(apple_signing is not None).lower()}\n")
+            output.write(f"macos_notarized={str(apple_signing is not None).lower()}\n")
     print(f"产物与 SHA256SUMS.txt：{args.out}", flush=True)
 
 

@@ -1,0 +1,286 @@
+"""Offline M4 release-gate, signing and recovery cases."""
+
+import base64
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import release_tools
+from ci_tools import MANIFEST, load_tools
+from github_release import upload_release
+from release_tools import NOTES, SUMS, assemble, check_meta, checksums, package_names
+from runtime_assets import BuildError, digest
+from signing import APPLE_KEYS, WINDOWS_KEYS, AppleSigning, WindowsSigning, configuration
+
+VERSION = "1.2.3"
+COMMIT = "a" * 40
+CHANGE = "## [1.2.3] - 2026-12-28\r\n\r\n### 新增\r\n\r\n- 保留更新正文。\r\n\r\n"
+
+
+class ReleaseFixture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.log = self.root / "CHANGELOG.md"
+        self.log.write_bytes(("# Curio\r\n" + CHANGE + "## [1.2.2]\r\n- 旧版\r\n").encode())
+        self.inputs = tuple(self.root / name for name in ("windows", "linux", "macos"))
+        for folder, names in zip(self.inputs, package_names(VERSION), strict=True):
+            folder.mkdir()
+            for name in names:
+                (folder / name).write_bytes(name.encode())
+            (folder / SUMS).write_bytes(checksums({name: digest(folder / name) for name in names}))
+
+    def assemble(self, **overrides):
+        out = self.root / "release"
+        flags = dict(windows_signed=False, macos_notarized=False, macos_released=False) | overrides
+        assemble(VERSION, self.inputs, self.log, out, **flags)
+        return out
+
+    def test_check_meta_uses_both_macos_release_gates_and_exact_tag(self):
+        version = self.root / "package.json"
+        version.write_text(json.dumps({"version": VERSION}))
+        flags = [self.root / f"flag{index}.py" for index in range(2)]
+        for flag in flags:
+            flag.write_text("raise RuntimeError('read only')\nMACOS_RELEASED = True\n")
+        with patch.object(release_tools, "MACOS_FLAGS", flags):
+            self.assertEqual(check_meta(version, self.log, "v1.2.3"), {
+                "version": "1.2.3", "tag": "v1.2.3", "macos_released": "true",
+            })
+            flags[1].write_text("MACOS_RELEASED = False\n")
+            self.assertEqual(check_meta(version, self.log, None)["macos_released"], "false")
+            for tag in ("", "1.2.3", "v1.2.4"):
+                with self.subTest(tag=tag), self.assertRaises(BuildError):
+                    check_meta(version, self.log, tag)
+            for invalid in ("## [1.2.2]\n- No", "## [1.2.3]\n\n", CHANGE * 2):
+                self.log.write_text(invalid)
+                with self.subTest(log=invalid), self.assertRaises(BuildError):
+                    check_meta(version, self.log, None)
+            flags[1].write_text("MACOS_RELEASED = bool('false')\n")
+            self.log.write_bytes(CHANGE.encode())
+            with self.assertRaises(BuildError):
+                check_meta(version, self.log, None)
+            version.write_text('{"version": "1.2.3-rc.1"}')
+            with self.assertRaises(BuildError):
+                check_meta(version, self.log, None)
+
+    def test_assemble_checks_seven_attachments_and_preserves_changelog(self):
+        out = self.assemble()
+        names = [name for group in package_names(VERSION) for name in group]
+        self.assertEqual({p.name for p in out.iterdir()}, {*names, SUMS, NOTES})
+        self.assertEqual((out / SUMS).read_bytes(), checksums({name: digest(out / name) for name in names}))
+        notes = (out / NOTES).read_bytes()
+        self.assertTrue(notes.endswith(CHANGE.encode()))
+        self.assertIn("未知发布者".encode(), notes)
+        self.assertIn("尚未通过 Apple 公证".encode(), notes)
+        shutil.rmtree(out)
+        self.assertIn("已通过 Apple 公证".encode(), (self.assemble(macos_notarized=True) / NOTES).read_bytes())
+        shutil.rmtree(out)
+        notes = (self.assemble(windows_signed=True, macos_notarized=True, macos_released=True) / NOTES).read_text()
+        self.assertNotIn("预览版", notes)
+        self.assertNotIn("未知发布者", notes)
+
+    def test_assemble_rejects_wrong_platform_extra_file_and_invalid_bytes(self):
+        windows, linux, _ = self.inputs
+        product = windows / package_names(VERSION)[0][0]
+        original = product.read_bytes()
+        product.rename(linux / product.name)
+        with self.assertRaises(BuildError):
+            self.assemble()
+        (linux / product.name).rename(product)
+        (linux / "unknown").touch()
+        with self.assertRaises(BuildError):
+            self.assemble()
+        (linux / "unknown").unlink()
+
+        for content in (b"", b"tampered"):
+            product.write_bytes(content)
+            with self.subTest(content=content), self.assertRaises(BuildError):
+                self.assemble()
+        product.unlink()
+        original_path = self.root / "unsuitable"
+        original_path.write_bytes(original)
+        product.symlink_to(original_path)
+        with self.assertRaises(BuildError):
+            self.assemble()
+        self.assertFalse((self.root / "release").exists())
+
+    def test_published_release_and_conflicting_target_are_read_only(self):
+        out = self.assemble()
+        api = MemoryGitHub()
+        upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=False)
+        requests = len(api.mutations)
+        with self.assertRaises(BuildError):
+            upload_release(api, VERSION, COMMIT, out, draft=True, prerelease=False)
+        self.assertEqual(len(api.mutations), requests)
+
+        api = MemoryGitHub()
+        api.commit = "b" * 40
+        with self.assertRaises(BuildError):
+            upload_release(api, VERSION, COMMIT, out, draft=True, prerelease=False)
+        self.assertFalse(api.mutations)
+
+    def test_untagged_draft_can_follow_a_new_commit_after_assets_are_verified(self):
+        out = self.assemble()
+        api = MemoryGitHub()
+        previous = "b" * 40
+        upload_release(api, VERSION, previous, out, draft=True, prerelease=False)
+        api.assets[0]["digest"] = "sha256:" + "0" * 64
+        api.fail_at = api.next_id
+        with self.assertRaises(BuildError):
+            upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=False)
+        self.assertEqual(api.release["target_commitish"], previous)
+        api.fail_at = None
+        updated = upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=False)
+        self.assertEqual(updated["target_commitish"], COMMIT)
+        self.assertFalse(updated["draft"])
+
+    def test_interrupted_upload_resumes_and_publishes_only_verified_assets(self):
+        out = self.assemble()
+        api = MemoryGitHub()
+        api.fail_at = 3
+        with self.assertRaises(BuildError):
+            upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=True)
+        self.assertTrue(api.release["draft"])
+        self.assertEqual(len(api.assets), 2)
+        api.fail_at = None
+        api.assets[0]["digest"] = "sha256:" + "0" * 64
+        retained = api.assets[1].copy()
+        release = upload_release(api, VERSION, COMMIT, out, draft=False, prerelease=True)
+        self.assertFalse(release["draft"])
+        self.assertTrue(release["prerelease"])
+        self.assertEqual(len(api.assets), 7)
+        self.assertIn(retained, api.assets)
+        self.assertEqual(api.mutations[-1], ("PATCH", "releases/1"))
+
+    def test_unexpected_draft_assets_block_update(self):
+        api = MemoryGitHub()
+        out = self.assemble()
+        upload_release(api, VERSION, COMMIT, out, draft=True, prerelease=False)
+        self.assertTrue(api.release["draft"])
+        api.assets.append({"name": "unexpected.zip"})
+        api.mutations.clear()
+        with self.assertRaises(BuildError):
+            upload_release(api, VERSION, COMMIT, out, draft=True, prerelease=False)
+        self.assertFalse(api.mutations)
+
+
+class MemoryGitHub:
+    def __init__(self):
+        self.release = None
+        self.commit = None
+        self.assets = []
+        self.mutations = []
+        self.fail_at = None
+        self.next_id = 1
+
+    def list(self, path):
+        return ([self.release] if self.release else []) if path == "releases" else list(self.assets)
+
+    def tag_commit(self, tag):
+        return self.commit
+
+    def request(self, method, path, fields=None, *, file=None):
+        if method == "GET":
+            return self.release.copy()
+        self.mutations.append((method, path))
+        if method == "POST" and path == "releases":
+            assert fields["draft"]
+            self.release = fields | {"id": 1}
+            return self.release.copy()
+        if method == "DELETE":
+            self.assets[:] = [asset for asset in self.assets if str(asset["id"]) != path.rsplit("/", 1)[1]]
+        if method == "POST" and file:
+            if self.fail_at == self.next_id:
+                raise BuildError("interrupted upload")
+            asset = {"id": self.next_id, "name": file.name, "size": file.stat().st_size,
+                     "digest": f"sha256:{digest(file)}", "state": "uploaded"}
+            self.assets.append(asset)
+            self.next_id += 1
+            return asset.copy()
+        if method == "PATCH":
+            assert len(self.assets) == 7
+            self.release.update(fields)
+            return self.release.copy()
+        return None
+
+
+class SigningAndToolsTests(unittest.TestCase):
+    def test_signing_requires_complete_credentials(self):
+        for keys in (WINDOWS_KEYS, APPLE_KEYS):
+            self.assertIsNone(configuration({}, keys))
+            self.assertIsNone(configuration(dict.fromkeys(keys, ""), keys))
+            with self.assertRaises(BuildError) as error:
+                configuration({keys[0]: "secret value"}, keys)
+            self.assertIn(keys[1], str(error.exception))
+            self.assertNotIn("secret value", str(error.exception))
+            self.assertEqual(configuration(dict.fromkeys(keys, "test"), keys), dict.fromkeys(keys, "test"))
+
+    def test_windows_signing_verifies_and_removes_certificate_even_on_failure(self):
+        values = {WINDOWS_KEYS[0]: base64.b64encode(b"certificate").decode(), WINDOWS_KEYS[1]: "secret"}
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0))
+        with patch("signing.shutil.which", return_value="signtool.exe"), patch("signing.subprocess.run", runner):
+            signing = WindowsSigning(values, {}, {})
+            signing.sign(Path("Curio.exe"))
+            sign, verify = [call.args[0] for call in runner.call_args_list]
+            self.assertIn("/tr", sign)
+            self.assertEqual(verify[1:3], ["verify", "/pa"])
+            self.assertFalse(sign[3].exists())
+            runner.side_effect = subprocess.TimeoutExpired(sign, 1)
+            with self.assertRaises(BuildError) as error:
+                signing.sign(Path("setup.exe"))
+            self.assertNotIn("secret", str(error.exception))
+            self.assertFalse(runner.call_args.args[0][3].exists())
+
+    def test_apple_signed_inside_out_and_notarized_before_output(self):
+        values = dict.fromkeys(APPLE_KEYS, "secret")
+        for key in (APPLE_KEYS[0], APPLE_KEYS[3]):
+            values[key] = base64.b64encode(b"credential").decode()
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            if command[1] == "create-keychain":
+                Path(command[-1]).touch()
+            receipt = b'{"status":"Accepted"}' if command[1] == "notarytool" else b""
+            return subprocess.CompletedProcess(command, 0, stdout=receipt)
+
+        with tempfile.TemporaryDirectory() as tmp, patch("signing.subprocess.run", side_effect=run):
+            app = Path(tmp) / "Curio.app"
+            library = app / "Contents/Resources/library.so"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(bytes.fromhex("cffaedfe"))
+            with AppleSigning(values, {}).session("codesign") as session:
+                private = session.key.parent
+                session.sign_app(app)
+                session.notarize(Path(tmp) / "Curio.dmg")
+                signed = [cmd[-1] for cmd in calls if cmd[:2] == ["codesign", "--force"]]
+                self.assertEqual(signed, [library, app / "Contents/MacOS/Curio", app, Path(tmp) / "Curio.dmg"])
+                self.assertEqual([cmd[1:3] for cmd in calls if cmd[0] == "xcrun"],
+                                 [["notarytool", "submit"], ["stapler", "staple"], ["stapler", "validate"]])
+            self.assertEqual(calls[-1][1], "delete-keychain")
+            self.assertFalse(private.exists())
+
+    def test_tool_manifest_rejects_unverified_or_insecure_sources_and_old_inno(self):
+        for target in ("linux-x64", "windows-x64"):
+            self.assertTrue(load_tools(target))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tools.json"
+            for field, value in (("version", "6.6.0"), ("sha256", "unknown"),
+                                 ("urls", ["http://insecure.invalid/tool"])):
+                manifest = json.loads(MANIFEST.read_bytes())
+                manifest["windows-x64"]["inno"][field] = value
+                path.write_text(json.dumps(manifest))
+                with self.subTest(field=field), self.assertRaises(BuildError):
+                    load_tools("windows-x64", path)
+
+
+if __name__ == "__main__":
+    unittest.main()

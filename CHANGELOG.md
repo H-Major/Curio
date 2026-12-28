@@ -13,6 +13,7 @@
 ### 新增
 
 - 接入[统一组包与包内冒烟验证](packaging/README.md)，支持 Windows x64 安装包和便携 ZIP、Linux x64 AppImage、DEB 和 tar.gz，以及 macOS ARM64 DMG 预览。Windows 与 Linux 已产包并通过包内冒烟，macOS 签名与 DMG 仍待原生验收。
+- 接入 [GitHub Actions 三端一键发布](packaging/README.md#github-一键发布)，汇总六个安装包和校验清单，默认生成 Release 草稿。
 - Windows 与 Linux 的包内启动器支持系统托盘和单实例启动。Windows 安装向导可点「完成并打开」直接启动，缺少 WebView2 时可选择安装组件或用浏览器打开。macOS 预览采用拖放安装布局。
 - 本机 HTTP 无需注册或登录即可进入工作台，可在「设置 → 我的账号」按需注册。HTTP 下隐藏体验入口，已注册的管理员可用同一工作区切换到 HTTPS 登录。
 - 「设置 → 公网访问」可保存隧道端口，重启后生效。启动环境指定的端口优先。

@@ -1,0 +1,279 @@
+name: Release packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Keep the verified release as a draft
+        type: boolean
+        default: true
+      prerelease:
+        description: Mark the release as a pre-release
+        type: boolean
+        default: false
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_MANAGED_PYTHON: '1'
+  CI: 'true'
+  GO_VERSION: '1.25.11'
+
+jobs:
+  build-frontend:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      macos_released: ${{ steps.meta.outputs.macos_released }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Check version and release notes
+        id: meta
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
+          uv run --python 3.12 python -B packaging/release_tools.py check-meta "${args[@]}" --github-output "$GITHUB_OUTPUT"
+      - name: Run offline packaging tests
+        run: uv run --python 3.12 python -B -m unittest discover -s packaging/tests -v
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Build production frontend
+        working-directory: app/frontend
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          VITE_USE_MOCK=false pnpm build
+      - name: Verify production receipt
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          PYTHONPATH: app/backend/src
+        run: >-
+          uv run --python 3.12 python -B -c
+          'import sys; from pathlib import Path; from frontend_build import load_build;
+          load_build(Path("app/frontend/dist"), sys.argv[1])' "$VERSION"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: frontend-dist
+          path: app/frontend/dist
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  build-windows:
+    needs: build-frontend
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      windows_signed: ${{ steps.package.outputs.windows_signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: frontend-dist
+          path: app/frontend/dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Prepare Inno Setup
+        run: >-
+          uv run --python 3.12 python -B packaging/ci_tools.py
+          --target windows-x64 --out "$env:RUNNER_TEMP/curio-tools" --github-path "$env:GITHUB_PATH"
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .local/packaging-cache
+          key: packaging-windows-x64-${{ hashFiles('packaging/runtimes.json', 'app/backend/src/node_runtime.py') }}
+      - name: Package and smoke test Windows
+        id: package
+        env:
+          WINDOWS_SIGN_CERT_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+          WINDOWS_SIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: >-
+          uv run --python 3.12 packaging/build.py
+          --target windows-x64 --formats inno,portable-zip
+          --frontend-dist app/frontend/dist --out dist/windows-x64 --github-output "$env:GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-windows-x64
+          path: dist/windows-x64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  build-linux:
+    needs: build-frontend
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: frontend-dist
+          path: app/frontend/dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Prepare Linux packaging tools
+        run: >-
+          uv run --python 3.12 python -B packaging/ci_tools.py
+          --target linux-x64 --out "$RUNNER_TEMP/curio-tools" --github-path "$GITHUB_PATH"
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .local/packaging-cache
+          key: packaging-linux-x64-${{ hashFiles('packaging/runtimes.json', 'app/backend/src/node_runtime.py') }}
+      - name: Package and smoke test Linux
+        run: |
+          export APPIMAGETOOL_RUNTIME_FILE="$RUNNER_TEMP/curio-tools/appimage-runtime"
+          uv run --python 3.12 packaging/build.py --target linux-x64 --formats appimage,deb,tar-gz \
+            --frontend-dist app/frontend/dist --out dist/linux-x64
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-linux-x64
+          path: dist/linux-x64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  build-macos:
+    needs: build-frontend
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      macos_signed: ${{ steps.package.outputs.macos_signed }}
+      macos_notarized: ${{ steps.package.outputs.macos_notarized }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: frontend-dist
+          path: app/frontend/dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Check native packaging tools
+        run: |
+          for tool in codesign hdiutil SetFile tiffutil; do command -v "$tool"; done
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .local/packaging-cache
+          key: packaging-macos-arm64-${{ hashFiles('packaging/runtimes.json', 'app/backend/src/node_runtime.py') }}
+      - name: Package and smoke test macOS
+        id: package
+        env:
+          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: >-
+          uv run --python 3.12 packaging/build.py
+          --target macos-arm64 --formats dmg
+          --frontend-dist app/frontend/dist --out dist/macos-arm64 --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-macos-arm64
+          path: dist/macos-arm64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish-release:
+    needs: [build-frontend, build-windows, build-linux, build-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-curio-${{ needs.build-frontend.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: dist/incoming
+      - name: Verify and assemble all release assets
+        env:
+          VERSION: ${{ needs.build-frontend.outputs.version }}
+          WINDOWS_SIGNED: ${{ needs.build-windows.outputs.windows_signed }}
+          MACOS_SIGNED: ${{ needs.build-macos.outputs.macos_signed }}
+          MACOS_NOTARIZED: ${{ needs.build-macos.outputs.macos_notarized }}
+          MACOS_RELEASED: ${{ needs.build-frontend.outputs.macos_released }}
+        run: |
+          args=()
+          [[ "$WINDOWS_SIGNED" != true ]] || args+=(--windows-signed)
+          [[ "$MACOS_NOTARIZED" != true ]] || args+=(--macos-notarized)
+          [[ "$MACOS_RELEASED" != true ]] || args+=(--macos-released)
+          uv run --python 3.12 python -B packaging/release_tools.py assemble \
+            --version "$VERSION" --inputs dist/incoming/release-{windows-x64,linux-x64,macos-arm64} \
+            --out dist/release "${args[@]}"
+          {
+            printf '## Curio v%s\n\n' "$VERSION"
+            printf -- '- Windows Authenticode: %s\n- macOS Developer ID: %s\n- macOS notarized: %s\n- macOS released: %s\n\n' \
+              "$WINDOWS_SIGNED" "$MACOS_SIGNED" "$MACOS_NOTARIZED" "$MACOS_RELEASED"
+            printf '%s\n' 'Six packages and SHA256SUMS.txt' '' '```text'
+            cat dist/release/SHA256SUMS.txt
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified attachments to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build-frontend.outputs.version }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && !inputs.draft }}
+          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
+        run: |
+          args=()
+          [[ "$PUBLISH" != true ]] || args+=(--publish)
+          [[ "$PRERELEASE" != true ]] || args+=(--prerelease)
+          release_url=$(uv run --python 3.12 python -B packaging/github_release.py \
+            --version "$VERSION" --commit "$(git rev-parse HEAD)" --source dist/release "${args[@]}")
+          printf '\n[Open GitHub Release](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"

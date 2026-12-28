@@ -21,10 +21,11 @@ class Suite:
     # Relative to tests/. Backend names may include a glob or a pytest node.
     backend: str = ""
     frontend: str = ""
+    packaging: bool = False
 
 
 ACTIVATION = Suite(
-    "account_programs::test_activation_enables_admin_once_and_preserves_personal_choice "
+    "account_programs::test_activation_works_without_global_switch "
     "account_programs::test_activation_rolls_back_on_failed_audit_or_personal_write "
     "account_programs::test_activation_verifies_content_outside_policy_lock "
     "account_programs::test_activation_rechecks_at_commit workspace_gateway "
@@ -39,6 +40,7 @@ CONNECTION_UI = (
 )
 HARNESS_UI = "harnessContract/account components/accountPrograms " + CONNECTION_UI
 GROUPS = {
+    "packaging": Suite(packaging=True),
     "activation": ACTIVATION,
     "auth": Suite(
         "identity_api identity_races identity_security identity_storage demo entry listeners "
@@ -116,7 +118,7 @@ BACK_RULES = {
     "workspaces/realtime.py workspaces/meters.py workspaces/usage_watch.py": Suite(
         "realtime realtime_entry task_authority"
     ),
-    "node_runtime.py": GROUPS["launcher"],
+    "node_runtime.py frontend_build.py": GROUPS["launcher"],
     "main.py desktop_launcher.py development*.py frontend.py lifecycle.py listeners.py local_*.py": GROUPS[
         "launcher"
     ],
@@ -231,8 +233,10 @@ class Plan:
     backend: set[str] = field(default_factory=set)
     frontend: set[str] = field(default_factory=set)
     notes: set[str] = field(default_factory=set)
+    packaging: bool = False
 
     def add(self, suite: Suite):
+        self.packaging |= suite.packaging
         for spec in suite.backend.split():
             name, sep, node = spec.partition("::")
             folder, _, stem = name.rpartition("/")
@@ -254,6 +258,12 @@ class Plan:
     def select(self, path: str):
         if path.endswith((".md", ".rst")) or path.startswith(("docs/", "license/")):
             return
+        if path.startswith("packaging/") or path in (
+            ".github/workflows/release.yml", BACK + "/src/frontend_build.py",
+        ):
+            self.add(GROUPS["packaging"])
+            if path != BACK + "/src/frontend_build.py":
+                return
         if path.startswith(("tests/", BACK + "/tests/check_")):
             self.notes.add(f"{path} 需按对应环境单独验收，未自动启动外部程序。")
             return
@@ -342,6 +352,9 @@ class Plan:
         self.notes.add(f"{path} 涉及公共入口或未映射，扩大到对应端完整回归。")
 
     def commands(self):
+        if self.packaging:
+            yield ".", ["uv", "run", "--python", "3.12", "python", "-B",
+                        "-m", "unittest", "discover", "-s", "packaging/tests", "-v"]
         for folder, targets, command in (
             (BACK, self.backend, ["uv", "run", "--frozen", "pytest", "-q", "-rs"]),
             (FRONT, self.frontend, ["pnpm", "test"]),
@@ -368,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan", action="store_true", help="仅打印命令")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--base", help="从与指定提交的共同祖先起计算改动")
-    mode.add_argument("--full", action="store_true", help="完整前后端回归")
+    mode.add_argument("--full", action="store_true", help="完整前后端和打包离线回归")
     mode.add_argument("--group", choices=sorted(GROUPS), help="仅运行指定专项")
     parser.add_argument("files", nargs="*", help="仅考虑这些仓库相对路径")
     args = parser.parse_args(argv)
@@ -376,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("指定文件时不能同时选择其他模式")
     plan = Plan()
     if args.full:
+        plan.add(GROUPS["packaging"])
         plan.backend.add("*")
         plan.frontend.add("*")
     elif args.group:
@@ -387,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     for note in sorted(plan.notes):
         print(note, flush=True)
     if not commands:
-        print("本次没有需要自动运行的前后端测试。")
+        print("本次没有需要自动运行的测试。")
     status = 0
     for folder, cmd in commands:
         print(f"[{folder}] {subprocess.list2cmdline(cmd)}", flush=True)

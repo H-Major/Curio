@@ -1,0 +1,187 @@
+"""Validate and assemble the three native package artifacts for GitHub Releases."""
+
+import argparse
+import ast
+import json
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from runtime_assets import BuildError, digest, linked, regular
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION_FILE = ROOT / "app/frontend/package.json"
+CHANGELOG = ROOT / "CHANGELOG.md"
+MACOS_FLAGS = tuple(ROOT / "app/backend/src" / name for name in (
+    "isolation/platforms/__init__.py", "development/host.py",
+))
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+SUMS = "SHA256SUMS.txt"
+NOTES = "RELEASE_NOTES.md"
+
+
+def check_version(version):
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        raise BuildError("发布版本须为三段数字。")
+    return version
+
+
+def changelog_section(path, version):
+    # Keep the heading and body intact, including nested Markdown headings.
+    text = path.read_bytes().decode("utf-8")
+    headings = list(re.finditer(r"^#{1,2}[ \t]+[^\r\n]*", text, re.MULTILINE))
+    title = re.compile(rf"##[ \t]+\[{re.escape(version)}\](?:[ \t]+.*)?")
+    matches = [index for index, heading in enumerate(headings) if title.fullmatch(heading[0])]
+    if len(matches) != 1:
+        raise BuildError(f"CHANGELOG.md 必须有且仅有一个 ## [{version}] 节。")
+    index = matches[0]
+    heading = headings[index]
+    end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
+    if not text[heading.end():end].strip():
+        raise BuildError(f"CHANGELOG.md 的 {version} 节没有正文。")
+    return text[heading.start():end]
+
+
+def macos_flag(path):
+    assignments = [
+        node.value for node in ast.parse(path.read_bytes()).body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "MACOS_RELEASED"
+                for target in node.targets)
+    ]
+    if (len(assignments) != 1 or not isinstance(assignments[0], ast.Constant)
+            or type(assignments[0].value) is not bool):
+        raise BuildError(f"{path.name} 须以布尔字面量声明 MACOS_RELEASED。")
+    return assignments[0].value
+
+
+def check_meta(version_file, changelog, tag):
+    version = check_version(json.loads(version_file.read_bytes())["version"])
+    expected = f"v{version}"
+    if tag is not None and tag != expected:
+        raise BuildError(f"Git 标签须与发布版本一致（{expected}）。")
+    changelog_section(changelog, version)
+    flags = [macos_flag(path) for path in MACOS_FLAGS]
+    return {"version": version, "tag": expected, "macos_released": str(all(flags)).lower()}
+
+
+def package_names(version):
+    return (
+        (f"Curio-{version}-windows-x64-setup.exe", f"Curio-{version}-windows-x64-portable.zip"),
+        (f"Curio-{version}-linux-x86_64.AppImage", f"Curio-{version}-linux-amd64.deb",
+         f"Curio-{version}-linux-x86_64.tar.gz"),
+        (f"Curio-{version}-macos-arm64.dmg",),
+    )
+
+
+def checksums(files):
+    return "".join(f"{checksum}  {name}\n" for name, checksum in sorted(files.items())).encode("ascii")
+
+
+def verify_directory(directory, names, *, extras=()):
+    if linked(directory) or not directory.is_dir():
+        raise BuildError(f"需要普通产物目录：{directory}")
+    expected = {*names, SUMS, *extras}
+    actual = {path.name for path in directory.iterdir()}
+    if expected != actual:
+        raise BuildError(f"{directory.name} 附件缺失 {sorted(expected - actual)}，多余 {sorted(actual - expected)}。")
+    results = {}
+    for name in names:
+        path = directory / name
+        if not regular(path).st_size:
+            raise BuildError(f"产物为空：{name}")
+        results[name] = digest(path)
+    expected_sums = checksums(results)
+    sums = directory / SUMS
+    if regular(sums).st_size != len(expected_sums) or sums.read_bytes() != expected_sums:
+        raise BuildError(f"{directory.name} 的 {SUMS} 与产物不一致。")
+    return results
+
+
+def release_notes(version, section, windows_signed, macos_notarized, macos_released):
+    windows, linux, macos = package_names(version)
+    lines = [
+        "## 安装与校验说明",
+        "",
+        f"- Windows x64：推荐 `{windows[0]}`，也可下载便携版 `{windows[1]}`。",
+        f"- Linux x86_64：Ubuntu / Debian 推荐 `{linux[1]}`，也可选择 AppImage 或 tar.gz。",
+        f"- macOS ARM64：下载 `{macos[0]}`，将 Curio 拖入 Applications。",
+        "",
+        "下载 `SHA256SUMS.txt` 后比对所选文件的 SHA-256。Linux 可用 "
+        "`sha256sum --ignore-missing -c SHA256SUMS.txt`，macOS 可用 `shasum -a 256 文件名`，"
+        "Windows PowerShell 可用 `Get-FileHash -Algorithm SHA256 文件名`。",
+    ]
+    if not windows_signed:
+        lines.append("- Windows 产物未签名。SmartScreen 首次运行可能提示「未知发布者」。")
+    if not macos_released or not macos_notarized:
+        status = "已通过 Apple 公证" if macos_notarized else "尚未通过 Apple 公证"
+        gate = "原生功能已放行" if macos_released else "原生功能尚未正式放行"
+        lines.append(f"- macOS ARM64 为预览版（{status}，{gate}）。")
+    return "\n".join(lines) + "\n\n" + section
+
+
+def assemble(version, inputs, changelog, out, *, windows_signed, macos_notarized, macos_released):
+    check_version(version)
+    notes = release_notes(version, changelog_section(changelog, version),
+                          windows_signed, macos_notarized, macos_released)
+    products = {}
+    for directory, names in zip(inputs, package_names(version), strict=True):
+        for name, checksum in verify_directory(directory, names).items():
+            products[name] = (directory / name, checksum)
+
+    # A new directory avoids mixing old products or publishing a partial set.
+    if out.exists() or linked(out):
+        raise BuildError(f"汇总输出目录须为新目录：{out}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".curio-release-", dir=out.parent) as tmp:
+        staged = Path(tmp) / "release"
+        staged.mkdir()
+        for name, (source, checksum) in products.items():
+            target = staged / name
+            shutil.copyfile(source, target)
+            if digest(target) != checksum:
+                raise BuildError(f"复制后的 SHA-256 不匹配：{name}")
+        (staged / SUMS).write_bytes(checksums({name: value[1] for name, value in products.items()}))
+        (staged / NOTES).write_bytes(notes.encode("utf-8"))
+        staged.rename(out)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    meta = sub.add_parser("check-meta")
+    meta.add_argument("--version-file", type=Path, default=VERSION_FILE)
+    meta.add_argument("--changelog", type=Path, default=CHANGELOG)
+    meta.add_argument("--tag")
+    meta.add_argument("--github-output", type=Path)
+    merge = sub.add_parser("assemble")
+    merge.add_argument("--version", required=True)
+    merge.add_argument("--inputs", type=Path, nargs=3, required=True, metavar=("WINDOWS", "LINUX", "MACOS"))
+    merge.add_argument("--changelog", type=Path, default=CHANGELOG)
+    merge.add_argument("--out", type=Path, required=True)
+    for flag in ("windows-signed", "macos-notarized", "macos-released"):
+        merge.add_argument(f"--{flag}", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "check-meta":
+            values = check_meta(args.version_file, args.changelog, args.tag)
+            output = "".join(f"{key}={value}\n" for key, value in values.items())
+            if args.github_output:
+                with args.github_output.open("a", encoding="utf-8") as stream:
+                    stream.write(output)
+            else:
+                print(output, end="")
+        else:
+            assemble(args.version, args.inputs, args.changelog, args.out,
+                     windows_signed=args.windows_signed, macos_notarized=args.macos_notarized,
+                     macos_released=args.macos_released)
+    except (BuildError, OSError, ValueError, KeyError, TypeError, SyntaxError) as exc:
+        print(f"发布校验失败：{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

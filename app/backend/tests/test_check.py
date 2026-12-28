@@ -44,7 +44,7 @@ def test_scopes_resolve_and_protect_sensitive_changes():
         plan.add(suite)
     for names in check.FRONT_RULES.values():
         plan.add(check.Suite(frontend=names))
-    assert len(list(plan.commands())) == 2
+    assert len(list(plan.commands())) == 3
     for item in plan.backend:
         file, _, function = item.partition("::")
         if function:
@@ -68,6 +68,14 @@ def test_scopes_resolve_and_protect_sensitive_changes():
         "tests/test_personal_credentials.py",
         "tests/test_site_recovery.py",
     } <= selected.backend
+    packages = check.Plan()
+    packages.select(".github/workflows/release.yml")
+    packages.select("packaging/runtime_assets.py")
+    ((folder, command),) = list(packages.commands())
+    assert folder == "." and "packaging/tests" in command
+    packages.select("app/backend/src/frontend_build.py")
+    assert packages.packaging and "tests/test_frontend.py" in packages.backend
+
     selected.select("app/backend/src/new_subsystem/file.py")
     assert "*" in selected.backend
 

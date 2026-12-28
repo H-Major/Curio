@@ -150,6 +150,16 @@ def cached_download(source, cache):
     raise BuildError(f"无法取得已验证的 {source.filename}：" + "；".join(failures))
 
 
+def build_environment():
+    allowed = {
+        "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT",
+        "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMDATA", "TMP", "TEMP", "TMPDIR",
+        "LANG", "LC_ALL", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+        "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CI", "APPIMAGETOOL_RUNTIME_FILE",
+    }
+    return {key: value for key, value in os.environ.items() if key.upper() in allowed}
+
+
 def verify_microsoft(path):
     powershell = shutil.which("powershell.exe")
     if os.name != "nt" or powershell is None:
@@ -159,7 +169,7 @@ def verify_microsoft(path):
          ("$s = Get-AuthenticodeSignature -LiteralPath $env:CURIO_SIGNATURE_FILE; "
           "if ($s.Status -ne 'Valid' -or "
           "$s.SignerCertificate.Subject -notmatch '(^|,\\s*)O=Microsoft Corporation(,|$)') {exit 1}")],
-        env=os.environ | {"CURIO_SIGNATURE_FILE": str(path)}, timeout=90, check=False,
+        env=build_environment() | {"CURIO_SIGNATURE_FILE": str(path)}, timeout=90, check=False,
     )
     if result.returncode:
         raise BuildError("WebView2 安装引导程序的 Microsoft Authenticode 签名无效。")

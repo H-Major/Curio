@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tarfile
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from string import Template
 
@@ -38,7 +39,7 @@ def mac_bundle(stage, app, version):
     return resources, contents / "MacOS/Curio"
 
 
-def make_package(fmt, stage, output, work, version, tools, webview, env):
+def make_package(fmt, stage, output, work, version, tools, webview, env, *, apple_signing=None):
     if fmt == "portable-zip":
         base = f"Curio-{version}-windows-x64"
         product = output / f"{base}-portable.zip"
@@ -59,9 +60,11 @@ def make_package(fmt, stage, output, work, version, tools, webview, env):
         (appdir / "AppRun").chmod(0o755)
         shutil.copy2(stage / "assets/curio.png", appdir / "curio.png")
         (appdir / ".DirIcon").symlink_to("curio.png")
-        subprocess.run([tools["appimagetool"], "--no-appstream", appdir, product],
-                       cwd=work, env=env | {"ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"},
-                       check=True)
+        command = [tools["appimagetool"], "--no-appstream"]
+        if runtime := env.get("APPIMAGETOOL_RUNTIME_FILE"):
+            command.extend(("--runtime-file", runtime))
+        subprocess.run([*command, appdir, product], cwd=work,
+                       env=env | {"ARCH": "x86_64", "APPIMAGE_EXTRACT_AND_RUN": "1"}, check=True)
     elif fmt == "deb":
         product = output / f"Curio-{version}-linux-amd64.deb"
         desktop = work / "curio.desktop"
@@ -87,11 +90,18 @@ def make_package(fmt, stage, output, work, version, tools, webview, env):
         product = output / f"Curio-{version}-macos-arm64.dmg"
         app = work / "Curio.app"
         mac_bundle(stage, app, version)
-        subprocess.run([tools["codesign"], "--force", "--deep", "--sign", "-", app],
-                       cwd=work, env=env, check=True)
-        subprocess.run([tools["uv"], "run", "--locked", "--python", "3.12", "--script",
-                        HERE / "macos/dmg.py", app, product], cwd=work, env=env, check=True)
-        subprocess.run([tools["hdiutil"], "verify", product], cwd=work, env=env, check=True)
+        session = apple_signing.session(tools["codesign"]) if apple_signing else nullcontext()
+        with session as signing:
+            if signing:
+                signing.sign_app(app)
+            else:
+                subprocess.run([tools["codesign"], "--force", "--deep", "--sign", "-", app],
+                               cwd=work, env=env, check=True)
+            subprocess.run([tools["uv"], "run", "--locked", "--python", "3.12", "--script",
+                            HERE / "macos/dmg.py", app, product], cwd=work, env=env, check=True)
+            subprocess.run([tools["hdiutil"], "verify", product], cwd=work, env=env, check=True)
+            if signing:
+                signing.notarize(product)
     else:
         raise BuildError(f"未知输出格式：{fmt}")
     if regular(product).st_size == 0:

@@ -9,3 +9,12 @@
 5. 重新获取远端状态，核对 `origin/<原分支>` 的提交 ID，用 `git merge-base --is-ancestor <提交ID> origin/main` 确认提交已纳入主线，并核对当前分支名与推送前一致。
 
 示例中的 `origin` 代表本次推送的目标远端。遇到合并冲突、分支保护或远端拒绝时，保留原分支及工作区改动，明确报告未完成的步骤。禁止强制覆盖远端 `main`。
+
+
+## 三端安装包发布
+
+1. 按上文核对前端三段版本号、CHANGELOG 版本节与中文 README 摘要，将版本提交合入远端默认分支。以该版本的目标提交发布副本。
+2. 在 GitHub Actions 选择 **Release packages → Run workflow**，选择目标分支或标签，`draft` 保持默认勾选。也可给目标提交打 `v<版本>` 标签并单独推送该标签，例如 `git push origin refs/tags/v0.4.2`。标签触发直接生成草稿。
+3. 等待三个原生构建与发布检查通过。从 Actions 摘要打开草稿，核对更新日志、签名状态、六项安装包和 `SHA256SUMS.txt`。按[真机清单](../系统设计/专题设计/三端打包发布方案.md#66-干净真机全流程验收与发版操作规程)验收 Windows 与 Linux 后点 **Publish release**，macOS 预览按独立条件转正。
+
+已完成该版本真机复核时，可在手动触发中取消 `draft`，工作流在远端附件全部通过校验后公开 Release。按需勾选 `prerelease`。上传中断可重跑续传，已公开版本的附件受到覆盖保护。签名配置与本地预演见 [组包说明](../../packaging/README.md#github-一键发布)。
