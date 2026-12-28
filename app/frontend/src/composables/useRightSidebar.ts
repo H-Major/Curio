@@ -1,12 +1,22 @@
 import { computed, inject, provide, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
+import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 
 export type RightTab = 'materials' | 'files' | 'terminal' | 'git';
 
 const key: InjectionKey<ReturnType<typeof createSidebar>> = Symbol('rightSidebar');
 
-function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
+interface OpeningGesture {
+  enabled: () => boolean;
+  viewportWidth: Readonly<Ref<number>>;
+}
+
+function createSidebar(
+  mobile: Readonly<Ref<boolean>>,
+  closeLeft?: () => void,
+  gesture?: OpeningGesture,
+) {
   const settings = useSettingsStore();
   const projects = useProjectStore();
   const branches = useBranchStore();
@@ -38,6 +48,17 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
       settings.setMaterialsDrawerOpen(visible);
     }
   }
+  const swipe = gesture
+    ? useSidebarSwipe(
+        () => mobile.value && !open.value && gesture.enabled(),
+        () => open.value,
+        () => gesture.viewportWidth.value,
+        change,
+        undefined,
+        'right',
+      )
+    : undefined;
+  if (gesture && swipe) watch(gesture.viewportWidth, swipe.cancel, { flush: 'sync' });
   function setExpanded(value: boolean) {
     if (value && (mobile.value || !open.value)) return;
     expanded.value = value;
@@ -79,6 +100,7 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
     project,
     pendingFile,
     showToggle,
+    swipe,
     show,
     openFile,
     clearPendingFile,
@@ -89,8 +111,12 @@ function createSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
   };
 }
 
-export function provideRightSidebar(mobile: Readonly<Ref<boolean>>, closeLeft?: () => void) {
-  const sidebar = inject(key, null) ?? createSidebar(mobile, closeLeft);
+export function provideRightSidebar(
+  mobile: Readonly<Ref<boolean>>,
+  closeLeft?: () => void,
+  gesture?: OpeningGesture,
+) {
+  const sidebar = inject(key, null) ?? createSidebar(mobile, closeLeft, gesture);
   provide(key, sidebar);
   return sidebar;
 }

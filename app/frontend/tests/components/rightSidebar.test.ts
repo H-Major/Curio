@@ -1,4 +1,5 @@
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
+import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { bindDirectory } from '@/lib/development';
 import {
@@ -8,12 +9,120 @@ import {
 } from '@/lib/devicePreferences';
 import { useProjectStore } from '@/stores';
 import { touch } from '../touch';
-import { workspaceFixture } from '../workspaceFixture';
+import { deferred, workspaceFixture } from '../workspaceFixture';
 
 const workspace = workspaceFixture();
 const expand = 'header [aria-label="展开右侧栏"]';
 const collapse = 'header [aria-label="收起右侧栏"]';
 const selected = '[role="tab"][aria-selected="true"]';
+
+// jsdom 缺少 inert DOM 属性的布尔反射，Vue 会把 false 写成存在的 HTML 属性。
+function installInertReflection() {
+  const prototype = HTMLElement.prototype;
+  const original = Object.getOwnPropertyDescriptor(prototype, 'inert');
+  Object.defineProperty(prototype, 'inert', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute('inert');
+    },
+    set(this: HTMLElement, value: boolean) {
+      this.toggleAttribute('inert', value);
+    },
+  });
+  return () => {
+    Reflect.deleteProperty(prototype, 'inert');
+    if (original) Object.defineProperty(prototype, 'inert', original);
+  };
+}
+
+it('MOB-05 follows a leftward drag from mobile chat and only opens after a committed swipe', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 390);
+  onTestFinished(installInertReflection());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const { app, router } = await workspace.open();
+  const body = new DOMWrapper(document.body);
+  const drawer = '[role="dialog"][aria-label="会话右侧栏"]';
+  const panel = 'aside[aria-label="会话右侧栏"]';
+  const chat = await vi.waitFor(
+    () => app.get('[data-message-scroll]:not([inert] *)').element,
+  );
+  const originalRoute = router.currentRoute.value.fullPath;
+  chat.focus();
+
+  touch(chat, 'touchstart', 310);
+  expect(touch(chat, 'touchmove', 300, 240).defaultPrevented).toBe(false);
+  touch(chat, 'touchend', 300, 240);
+  await nextTick();
+  expect(body.find(panel).exists()).toBe(false);
+
+  touch(chat, 'touchstart', 310);
+  expect(touch(chat, 'touchmove', 232, 100, 250).defaultPrevented).toBe(true);
+  await nextTick();
+  const preview = body.get(panel).element.parentElement!;
+  expect(preview.classList.contains('dragging')).toBe(true);
+  expect(preview.style.getPropertyValue('--reveal')).toBe('0.2');
+  expect(preview.hasAttribute('inert')).toBe(true);
+  expect(body.find(drawer).exists()).toBe(false);
+  expect(body.find('[data-testid="materials-drawer-mobile"]').exists()).toBe(false);
+  expect(document.activeElement).toBe(chat);
+
+  const rebound = deferred<void>();
+  Object.defineProperty(body.get(panel).element, 'getAnimations', {
+    value: () => [{ finished: rebound.promise }],
+  });
+  touch(chat, 'touchend', 232, 100, 300);
+  await nextTick();
+  expect(preview.dataset.motion).toBe('leave');
+  expect(preview.classList.contains('dragging')).toBe(false);
+  rebound.resolve();
+  await flushPromises();
+  expect(body.find(panel).exists()).toBe(false);
+
+  touch(chat, 'touchstart', 310);
+  touch(chat, 'touchmove', 130, 100, 250);
+  await nextTick();
+  const openingPanel = body.get(panel).element;
+  touch(chat, 'touchend', 130, 100, 300);
+  await flushPromises();
+  expect(body.get(drawer).get(panel).element).toBe(openingPanel);
+  expect(body.get(drawer).get(selected).text()).toBe('资料');
+  expect(document.activeElement).toBe(body.get(drawer).element);
+  expect(body.find('[aria-label="对话导航抽屉"]').exists()).toBe(false);
+  expect(router.currentRoute.value.fullPath).toBe(originalRoute);
+});
+
+it('uses the same left swipe on new chat and withdraws it when the layout changes', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 390);
+  onTestFinished(installInertReflection());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const { app } = await workspace.open('/app');
+  const body = new DOMWrapper(document.body);
+  const panel = 'aside[aria-label="会话右侧栏"]';
+  const blank = app.get('[data-testid="first-question-layout"]').element;
+
+  touch(blank, 'touchstart', 310);
+  touch(blank, 'touchmove', 130, 100, 250, false);
+  await nextTick();
+  expect(body.find(panel).exists()).toBe(true);
+  vi.stubGlobal('innerWidth', 960);
+  window.dispatchEvent(new Event('resize'));
+  touch(blank, 'touchend', 130, 100, 300);
+  await flushPromises();
+  expect(body.find(panel).exists()).toBe(false);
+  touch(blank, 'touchstart', 310);
+  expect(touch(blank, 'touchmove', 130, 100, 250).defaultPrevented).toBe(false);
+  touch(blank, 'touchend', 130, 100, 300);
+  await flushPromises();
+  expect(body.find(panel).exists()).toBe(false);
+});
 
 it('MOB-06 only shows the mobile toggle in directory sessions and keeps the materials shortcut', async ({
   onTestFinished,

@@ -103,7 +103,7 @@ const projects = useProjectStore(),
   runs = useRunStore(),
   usage = useUsageStore();
 const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
-const { isMobile } = provideSidebarLayout();
+const { isMobile, viewportWidth } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const drafts = provideSourceDrafts(() => projects.projects);
 // The native window asks only at close time. Never expose store contents to the host.
@@ -123,12 +123,6 @@ function checkDesktopClose(event: Event) {
 }
 document.addEventListener('curio-check-close', checkDesktopClose);
 onScopeDispose(() => document.removeEventListener('curio-check-close', checkDesktopClose));
-const rightSidebar = provideRightSidebar(isMobile, () => {
-  mobileDrawerOpen.value = false;
-});
-watch(mobileDrawerOpen, (open) => {
-  if (open && isMobile.value) rightSidebar.change(false);
-});
 const panoramaOpen = ref(false);
 const {
   confirmed,
@@ -148,6 +142,28 @@ const {
 }, props.takeReads);
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+const rightSidebar = provideRightSidebar(
+  isMobile,
+  () => {
+    mobileDrawerOpen.value = false;
+  },
+  {
+    viewportWidth,
+    enabled: () =>
+      !!confirmed.value &&
+      !blocked.value &&
+      !branches.activeSession &&
+      !mobileDrawerOpen.value &&
+      !settingsOpen.value &&
+      !panoramaOpen.value &&
+      !editingProject.value,
+  },
+);
+const rightSwipe = rightSidebar.swipe;
+watch([confirmed, confirmedChild], () => rightSwipe?.cancel(), { flush: 'sync' });
+watch(mobileDrawerOpen, (open) => {
+  if (open && isMobile.value) rightSidebar.change(false);
+});
 // An empty scan can be dismissed for this workspace without persisting a fake choice.
 const deferredFirstChoice = ref(false);
 const showFirstUse = computed(
@@ -740,6 +756,9 @@ function selectNode(id: string) {
         <div
           class="relative min-h-0 flex-1"
           :inert="(isMobile && rightSidebar.open.value) || !!editingProject"
+          @touchstart.capture.passive="rightSwipe?.start($event)"
+          @compositionstart.capture="rightSwipe?.composition($event)"
+          @compositionend.capture="rightSwipe?.composition($event)"
         >
           <SessionWriting
             v-if="branches.activeSession"

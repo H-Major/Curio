@@ -87,6 +87,7 @@ function move(event: KeyboardEvent) {
     :title="standalone?.title ?? '会话右侧栏'"
     :width="sheetWidth"
     :swipe-to-close="mobile"
+    :opening-progress="mobile && !standalone ? sidebar.swipe?.progress.value : null"
     :header-class="inline ? 'h-[var(--workspace-header-height)] py-0 pr-0 pl-1' : undefined"
     :class="
       mobile

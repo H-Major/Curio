@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 import { cn } from '@/lib/utils';
@@ -16,6 +16,7 @@ interface Props {
   preventClose?: boolean;
   showBackdrop?: boolean;
   swipeToClose?: boolean;
+  openingProgress?: number | null;
   width?: string;
   headerClass?: string;
   class?: string;
@@ -62,10 +63,14 @@ const { progress, start, composition, cancel } = useSidebarSwipe(
   props.side,
 );
 watch(() => props.width, cancel, { flush: 'sync' });
+const reveal = computed(() => progress.value ?? props.openingProgress);
+const revealed = computed(() => props.open || reveal.value != null);
+// 预览只显示面板外框，完成打开后才挂载需要读取数据的内容。
+const showContent = computed<boolean>((previous) => props.open || (!!previous && moving.value));
 
 // 仅在开合时过渡，切换会话或跨越布局断点时直接使用目标布局。
 watch(
-  [() => props.open, () => props.inline],
+  [revealed, () => props.inline],
   async ([, inline], [, wasInline], cleanup) => {
     if (inline !== wasInline) return;
     moving.value = true;
@@ -122,18 +127,18 @@ watch(
 <template>
   <Teleport to="body" :disabled="inline">
     <div
-      v-if="open || moving"
+      v-if="revealed || moving"
       ref="layer"
       :inert="!open || undefined"
-      :data-motion="moving ? (open ? 'enter' : 'leave') : undefined"
+      :data-motion="moving ? (revealed ? 'enter' : 'leave') : undefined"
       :data-side="side"
-      :style="{ '--reveal': progress ?? undefined }"
+      :style="{ '--reveal': reveal ?? undefined }"
       :class="
         inline
           ? 'contents'
           : [
               'fixed inset-0 flex outline-none',
-              { swipeable: swipeToClose, dragging: progress !== null },
+              { swipeable: swipeToClose, dragging: reveal != null },
               overlayClass,
               side === 'right' ? 'justify-end' : 'justify-start',
               showBackdrop ? '' : 'pointer-events-none',
@@ -195,7 +200,7 @@ watch(
           </button>
         </div>
 
-        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div v-if="showContent" class="flex min-h-0 flex-1 flex-col overflow-hidden">
           <slot />
         </div>
 

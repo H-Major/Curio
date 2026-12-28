@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
       data-message-scroll
       tabindex="0"
       aria-label="对话内容"
-      class="h-full overflow-y-auto [overflow-anchor:none]"
+      class="h-full overflow-y-auto [overflow-anchor:none] max-[960px]:[touch-action:pan-y_pinch-zoom]"
       :class="compact ? 'px-3.5 py-4' : 'px-4 py-5 sm:px-6'"
       v-on="pages.events"
       @scroll="handleScroll"
