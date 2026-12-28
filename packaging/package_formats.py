@@ -21,7 +21,7 @@ REQUIRED = {
     "inno": ("iscc",),
     "appimage": ("appimagetool",),
     "deb": ("nfpm",),
-    "dmg": ("codesign", "hdiutil"),
+    "dmg": ("codesign", "hdiutil", "SetFile", "tiffutil"),
 }
 
 
@@ -85,14 +85,13 @@ def make_package(fmt, stage, output, work, version, tools, webview, env):
                        cwd=work, env=env, check=True)
     elif fmt == "dmg":
         product = output / f"Curio-{version}-macos-arm64.dmg"
-        disk = work / "disk"
-        app = disk / "Curio.app"
+        app = work / "Curio.app"
         mac_bundle(stage, app, version)
-        (disk / "Applications").symlink_to("/Applications", target_is_directory=True)
         subprocess.run([tools["codesign"], "--force", "--deep", "--sign", "-", app],
                        cwd=work, env=env, check=True)
-        subprocess.run([tools["hdiutil"], "create", "-volname", "Curio", "-srcfolder", disk,
-                        "-format", "UDZO", product], cwd=work, env=env, check=True)
+        subprocess.run([tools["uv"], "run", "--locked", "--python", "3.12", "--script",
+                        HERE / "macos/dmg.py", app, product], cwd=work, env=env, check=True)
+        subprocess.run([tools["hdiutil"], "verify", product], cwd=work, env=env, check=True)
     else:
         raise BuildError(f"未知输出格式：{fmt}")
     if regular(product).st_size == 0:
