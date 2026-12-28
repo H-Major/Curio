@@ -108,7 +108,7 @@ export interface CurioApiClient {
   getAccountCapabilities(firstUse?: boolean): Promise<AccountCapabilities>;
   queryModels(h: string, query: ModelQuery): Promise<ModelSlice<AccountHarnessV2['models'][number]>>;
   setLibrary(id: string): void;
-  listProjects(state?: 'active' | 'archived'): Promise<Directory>;
+  listProjects(state?: 'active' | 'archived', sidebar?: string): Promise<Directory>;
   listTrees(projectId: string, flatLimit?: number, flatTarget?: string): Promise<TreeList>;
   legacyTitles(id: string): Promise<LegacyTitles>;
   impact(kind: ImpactKind, id: string): Promise<Impact>;
@@ -437,9 +437,12 @@ export class RealHttpClient implements CurioApiClient {
     this.http.defaults.headers.common['X-Library-Id'] = id;
   }
 
-  listProjects(state: 'active' | 'archived' = 'active'): Promise<Directory> {
+  listProjects(state: 'active' | 'archived' = 'active', sidebar?: string): Promise<Directory> {
     return this.requestWithResponse<Directory>(() =>
-      this.http.get('/projects', { params: { state } }),
+      this.http.get('/projects', {
+        params: { state },
+        headers: sidebar ? { 'X-Curio-Sidebar': sidebar } : undefined,
+      }),
     ).then(({ data, headers }) => ({
       ...data,
       branchSync: state === 'active' && headers['x-curio-branch-sync'] === '1',

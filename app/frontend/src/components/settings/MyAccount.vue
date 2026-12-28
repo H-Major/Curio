@@ -137,8 +137,7 @@ function revoke(device: DeviceSession) {
   <AccountActions :actions="actions">
     <template #intro>
       <template v-if="view.local_auto"
-        >本机 HTTP 免登录。注册后仍可直接使用，切换到 HTTPS 时才需要登录。共享电脑建议启用
-        HTTPS。</template
+        >本机直接免密打开（远程访问时需设密码）。设好邮箱和密码后，本机仍可直接打开；开启 HTTPS 或远程访问时才需要登录。与他人共用电脑建议开启 HTTPS。</template
       >
       <template v-else
         >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API
@@ -147,13 +146,13 @@ function revoke(device: DeviceSession) {
     </template>
     <div class="record">
       <div>
-        <h3 class="font-medium">{{ view.user.email || '本机管理员' }}</h3>
+        <h3 class="font-medium">{{ view.user.email || '本机账号' }}</h3>
         <p class="meta">
           <template v-if="view.local_auto"
-            >{{ registering ? '未注册' : '已注册' }} · 本机免登录</template
+            >{{ registering ? '未设密码' : '已设密码' }} · 本机直接免密打开</template
           >
           <template v-else
-            >管理员 · {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}</template
+            >本机账号 · {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}</template
           >
         </p>
       </div>
@@ -163,7 +162,7 @@ function revoke(device: DeviceSession) {
           :disabled="actions.busy"
           :aria-expanded="form"
           @click="form ? clear() : (form = true)"
-          ><KeyRound :size="15" />{{ registering ? '注册管理员账号' : '修改密码' }}</Button
+          ><KeyRound :size="15" />{{ registering ? '设置登录密码' : '修改密码' }}</Button
         >
         <Button
           v-if="!view.local_auto"
@@ -229,7 +228,7 @@ function revoke(device: DeviceSession) {
       <p v-if="!registering" class="meta">{{ warning }}</p>
       <div class="controls">
         <Button type="submit" :disabled="actions.busy">{{
-          registering ? '完成注册' : '保存新密码'
+          registering ? '保存账号和密码' : '保存新密码'
         }}</Button>
         <Button variant="outline" :disabled="actions.busy" @click="clear">取消</Button>
       </div>

@@ -16,8 +16,9 @@ import type {
   ImpactKind,
   Project,
   TreeSummary,
+  TreeList,
 } from '@/types/api';
-import { useSidebarLists } from '@/composables/useSidebarLists';
+import { initialSidebarHint, sidebarLibraryKey, useSidebarLists } from '@/composables/useSidebarLists';
 import type { WsBranchUnreadEvent, WsCatalogChangedEvent } from '@/types/ws';
 import { useTreeStore } from './tree';
 import { reloadLibrary } from '@/lib/workspaceAccess';
@@ -135,7 +136,7 @@ export const useProjectStore = defineStore('project', () => {
   function restartReads() {
     readEpoch++;
   }
-  function refresh(state: 'active' | 'archived' = 'active', initial?: WorkspaceReads) {
+  function refresh(state: 'active' | 'archived' = 'active', initial?: WorkspaceReads | 'startup') {
     return sharedDirectory(state, readKey(), () => readDirectory(state, initial));
   }
   function list(pid: string) {
@@ -235,6 +236,7 @@ export const useProjectStore = defineStore('project', () => {
     if (!libraryId.value) {
       libraryId.value = s.library_id;
       getApiClient().setLibrary(libraryId.value);
+      device.write(sidebarLibraryKey, libraryId.value);
       Object.assign(memory, parseMemory(device.read(storage())));
       lists.restore();
     }
@@ -261,13 +263,15 @@ export const useProjectStore = defineStore('project', () => {
       if (!s.operations.some((op) => op.id === id)) deadlines.delete(id);
     schedule();
   }
-  async function readDirectory(state: 'active' | 'archived', initial?: WorkspaceReads) {
+  async function readDirectory(state: 'active' | 'archived', initial?: WorkspaceReads | 'startup') {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const early = state === 'active' && !attempt ? initial : undefined;
+      const early = state === 'active' && !attempt && initial !== 'startup' ? initial : undefined;
       const seq = ++requestSeq,
         start = early?.started ?? performance.now();
       const epoch = readEpoch;
-      const data = await (early?.directory ?? getApiClient().listProjects(state));
+      const opening = !!initial && state === 'active' && !libraryId.value;
+      const data = await (early?.directory ??
+        getApiClient().listProjects(state, opening ? initialSidebarHint() : undefined));
       if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (epoch !== readEpoch || seq < (loaded.get(state) ?? 0)) return;
       check(data);
@@ -282,6 +286,21 @@ export const useProjectStore = defineStore('project', () => {
         hasChats.value = !!data.has_chats;
         if (!notifiedRevision) notifiedRevision = data.catalog_revision;
         lists.clamp(data.projects.length);
+        if (opening) {
+          for (const group of data.sidebar ?? []) {
+            const pid = group.project_id;
+            if (
+              !hasGroup(pid) || order.value[pid] || group.library_id !== data.library_id ||
+              group.catalog_revision !== data.catalog_revision ||
+              !!group.flat === lists.treeMode.value
+            ) continue;
+            try {
+              applyRows(pid, group, seq, rowEpoch.value[pid] ?? 0, undefined, group.partial);
+            } catch {
+              // A rejected optional page leaves its group eligible for an independent read.
+            }
+          }
+        }
         for (const pid of Object.keys(order.value)) {
           if (!hasGroup(pid)) {
             delete order.value[pid];
@@ -344,63 +363,80 @@ export const useProjectStore = defineStore('project', () => {
         if (!hasGroup(pid)) throw new Error('项目已关闭');
         return list(pid);
       }
-      // Keep the blank root addressable by navigation and draft sync. It
-      // never consumes a visible slot or changes the rank of a published chat.
-      const rows = data.chat_draft ? [...data.trees, data.chat_draft] : data.trees;
-      if (
-        data.project_id !== pid ||
-        (data.chat_draft &&
-          (pid !== CHATS || data.trees.some((t) => t.id === data.chat_draft?.id))) ||
-        rows.some(
-          (t) =>
-            t.project_id !== pid ||
-            t.root.tree_id !== t.id ||
-            t.root.id !== t.root_branch_id ||
-            t.root.parent_branch_id !== null,
-        )
-      )
-        throw new Error('对话列表归属异常，请重试');
-      const page = data.flat;
-      if (page) {
-        const members = new Set(data.trees.map((t) => t.id));
-        if (
-          page.rows.some((r) => !members.has(r.tree_id)) ||
-          page.branches.some((n) => !members.has(n.tree_id))
-        )
-          throw new Error('会话列表归属异常，请重试');
-      }
-      check(data);
-      if (data.catalog_revision < revision.value) continue;
-      loaded.set(pid, seq);
-      loadedAt.set(pid, data.catalog_revision);
-      rowLoaded.set(pid, stamp);
-      const hints = data.root_child_draft_tree_ids && new Set(data.root_child_draft_tree_ids);
-      for (const t of rows) {
-        noteDraftRoot(t.id, hints?.has(t.id), seq);
-        const from = tree.summaries[t.id]?.project_id;
-        if (from && from !== pid && order.value[from]) {
-          order.value[from] = order.value[from].filter((id) => id !== t.id);
-          if (memory.recent[from]?.treeId === t.id) delete memory.recent[from];
-        }
-      }
-      if (pid === CHATS) chatDraftId.value = data.chat_draft?.id;
-      order.value[pid] = rows.map((t) => t.id);
-      tree.cacheRoots(rows);
-      tree.migrateRoot(pid, rows);
-      if (page) flatPages.value[pid] = page;
-      else delete flatPages.value[pid];
-      if (lists.treeMode.value) lists.clamp(data.trees.length, pid);
-      else if (page) {
-        if (target && locate.value?.pid === pid && locate.value.id === target) {
-          locate.value = undefined;
-          const rank = page.rows.findIndex((r) => (r.draft_id ?? r.branch_id) === target) + 1;
-          lists.showRank(pid, rank);
-        }
-        lists.clamp(page.total, pid);
-      }
-      return rows;
+      const rows = applyRows(pid, data, seq, stamp, target);
+      if (rows) return rows;
     }
     throw new Error('对话列表刚有更新，请重试');
+  }
+  function applyRows(
+    pid: string,
+    data: TreeList,
+    seq: number,
+    stamp: number,
+    target?: string,
+    partial = false,
+  ) {
+    const tree = useTreeStore();
+    // Keep the blank root addressable by navigation and draft sync. It
+    // never consumes a visible slot or changes the rank of a published chat.
+    const rows = data.chat_draft ? [...data.trees, data.chat_draft] : data.trees;
+    if (
+      data.project_id !== pid ||
+      (data.chat_draft &&
+        (pid !== CHATS || data.trees.some((t) => t.id === data.chat_draft?.id))) ||
+      rows.some(
+        (t) =>
+          t.project_id !== pid ||
+          t.root.tree_id !== t.id ||
+          t.root.id !== t.root_branch_id ||
+          t.root.parent_branch_id !== null,
+      )
+    )
+      throw new Error('对话列表归属异常，请重试');
+    const page = data.flat;
+    if (page) {
+      const members = new Set(data.trees.map((t) => t.id));
+      if (
+        page.rows.some((r) => !members.has(r.tree_id)) ||
+        page.branches.some((n) => !members.has(n.tree_id))
+      )
+        throw new Error('会话列表归属异常，请重试');
+    }
+    check(data);
+    if (data.catalog_revision < revision.value) return;
+    loaded.set(pid, seq);
+    // A first page can render immediately, but only complete membership can
+    // authorize navigation, clamp saved limits or migrate legacy expansion.
+    if (!partial) {
+      loadedAt.set(pid, data.catalog_revision);
+      rowLoaded.set(pid, stamp);
+    }
+    const hints = data.root_child_draft_tree_ids && new Set(data.root_child_draft_tree_ids);
+    for (const t of rows) {
+      noteDraftRoot(t.id, hints?.has(t.id), seq);
+      const from = tree.summaries[t.id]?.project_id;
+      if (from && from !== pid && order.value[from]) {
+        order.value[from] = order.value[from].filter((id) => id !== t.id);
+        if (memory.recent[from]?.treeId === t.id) delete memory.recent[from];
+      }
+    }
+    if (pid === CHATS) chatDraftId.value = data.chat_draft?.id;
+    order.value[pid] = rows.map((t) => t.id);
+    tree.cacheRoots(rows);
+    if (!partial) tree.migrateRoot(pid, rows);
+    if (page) flatPages.value[pid] = page;
+    else delete flatPages.value[pid];
+    if (partial) return rows;
+    if (lists.treeMode.value) lists.clamp(data.trees.length, pid);
+    else if (page) {
+      if (target && locate.value?.pid === pid && locate.value.id === target) {
+        locate.value = undefined;
+        const rank = page.rows.findIndex((r) => (r.draft_id ?? r.branch_id) === target) + 1;
+        lists.showRank(pid, rank);
+      }
+      lists.clamp(page.total, pid);
+    }
+    return rows;
   }
   function invalidate(
     version?: Pick<CatalogSnapshot, 'library_id' | 'catalog_revision'> &

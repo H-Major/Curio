@@ -98,7 +98,7 @@ function ask(operation: 'toggle' | 'rotate') {
       ? '旧链接将永久失效。所有体验者立即下线，正在生成的回答会停止。工作区和模型选择保留。'
       : enable
         ? (p.link_issued ? '以前收到链接的人也能重新进入。' : '') +
-          '仅将链接发给完全可信的熟人。链接被转发后，收到的人也能进入。体验者共享内容，包括草稿和待发附件，可修改或删除这些内容。调用你勾选的模型会消耗你的额度。AI 在本机运行，系统提示词无法保证文件隔离。'
+          '链接被转发后，收到的人也能进入。体验者共享内容，包括草稿和待发附件，可修改或删除这些内容。调用你勾选的模型会消耗你的额度。AI 在你的电脑上运行，无法靠提示词完全隔离本机文件，请只发给完全信任的熟人。'
         : '所有体验者立即下线，正在生成的回答会停止。工作区和模型选择保留，重新开启后原链接仍可使用。',
     submit: async () => {
       apply(rotate ? await admin.rotateDemo(p.revision) : await admin.setDemo(p.revision, enable));
@@ -122,7 +122,7 @@ async function copy() {
       if (!disposed) manual.value = url;
     }
   } catch (err) {
-    message.value = authMessage(err, '未能复制，请检查公网访问设置。');
+    message.value = authMessage(err, '未能复制，请检查远程访问设置。');
   } finally {
     saving.value = false;
   }
@@ -258,7 +258,7 @@ function toggleModel(item: DemoOption) {
         <template v-if="policy.state === 'ready' && !policy.can_copy">
           <span>{{ localOnly ? '分享链接需要先启用 HTTPS 和远程访问。' : '请先启用公网域名。' }}</span>
           <Button v-if="local" size="sm" variant="outline" @click="emit('network')"
-            >前往公网访问</Button
+            >前往远程访问</Button
           >
         </template>
         <select

@@ -110,10 +110,10 @@ async def exercise(ui, program, secret, *, edge=None):
         await settings(admin, "OpenCode")
         switch = admin.get_by_role("switch", name="启用 OpenCode", exact=True)
         await expect(button(admin, "检查更新")).to_have_count(0)
-        await button(admin, "使用已有程序").click()
+        await button(admin, "选择已有程序").click()
         await admin.get_by_label("OpenCode 路径", exact=True).fill(program)
         await button(admin, "确认路径").click()
-        await confirm(admin, "使用已有程序")
+        await confirm(admin, "选择已有程序")
         await expect(switch).to_be_checked(timeout=28000)
         await switch.press("Space")
         await confirm(admin, "停用 Harness")
@@ -145,7 +145,7 @@ async def exercise(ui, program, secret, *, edge=None):
         if edge is not None:
             # The new connection was created on localhost. The same account
             # must be able to use it from another device on a different site.
-            await select(admin, "公网访问")
+            await select(admin, "远程访问")
             await open_site(admin)
             await gated(edge)
             await edge.protect(False)

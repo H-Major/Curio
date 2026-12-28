@@ -4,6 +4,7 @@ import { KeyRound, LockKeyhole, LogOut } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { modelName } from '@/composables/useModelChoices';
+import { existingProgramLabel, programActions } from '@/lib/versions';
 import SettingRow from './SettingRow.vue';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -36,8 +37,8 @@ const rows: Record<
   ],
   public: [
     {
-      label: '公网访问',
-      detail: '通过已登记的 HTTPS 域名访问 Curio。',
+      label: '远程访问',
+      detail: '通过已登记的 HTTPS 域名在手机或其他电脑打开 Curio。',
       enabled: true,
       actions: ['添加域名', '保存'],
     },
@@ -58,8 +59,8 @@ const rows: Record<
   ],
   audit: [
     {
-      label: '安全日志',
-      detail: '记录登录、权限及配置变更。体验时不显示站点日志。',
+      label: '登录与操作记录',
+      detail: '记录登录与关键设置变更，体验模式下不会显示。',
       actions: ['刷新'],
     },
   ],
@@ -68,7 +69,9 @@ const rows: Record<
 <template>
   <section class="space-y-3 text-sm">
     <p class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-      <LockKeyhole :size="14" />体验模式下，管理功能仅供查看。
+      <LockKeyhole :size="14" />{{
+        tab === 'acceptance' ? '体验模式下，管理功能仅供查看。' : '当前为体验模式，这里仅可查看，无法修改设置。'
+      }}
     </p>
     <template v-if="tab === 'account'">
       <SettingRow label="体验用户">
@@ -90,12 +93,12 @@ const rows: Record<
       <div class="flex flex-wrap gap-2">
         <Button
           v-for="label in [
-            '使用已有程序',
-            '一键安装',
+            existingProgramLabel,
+            programActions.install,
             '检查更新',
-            '更新版本',
-            '回退版本',
-            '卸载程序',
+            programActions['versions/update'],
+            programActions['versions/rollback'],
+            programActions.uninstall,
           ]"
           :key="label"
           size="sm"

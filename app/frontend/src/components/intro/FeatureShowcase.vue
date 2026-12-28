@@ -55,29 +55,30 @@ defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const initialMarkdown = `# search-ui
 
-搜索框防抖与请求竞态清单：
+> 300 ms 防抖 + 递增序号校验，避免旧请求覆盖新输入。
 
-- [x] 忽略过期的搜索结果
-- [ ] 补充输入防抖测试
-- [ ] 核对按回车立即搜索
+## 验收清单
 
-改动入口：\`src/search.ts\``;
+- [x] 忽略过期的搜索结果（\`src/search.ts\`）
+- [ ] 补充输入防抖单测（\`tests/search.test.ts\`）
+- [ ] 核对按回车立即搜索与拼音组词
+
+| 场景 | 预期行为 |
+| --- | --- |
+| 连续输入 | 取消前序请求，仅保留最新结果 |
+| 按下回车 | 跳过防抖等待，立即触发查询 |`;
 const markdownSaved = ref(initialMarkdown);
 const markdownDraft = ref(initialMarkdown);
-const markdownStatus = ref('');
 const markdownDirty = computed(() => markdownDraft.value !== markdownSaved.value);
 function updateMarkdown(value: string) {
   markdownDraft.value = value;
-  markdownStatus.value = '';
 }
 function saveMarkdown() {
   if (!markdownDirty.value) return;
   markdownSaved.value = markdownDraft.value;
-  markdownStatus.value = '已保存（预览）';
 }
 function resetMarkdown() {
   markdownDraft.value = markdownSaved.value;
-  markdownStatus.value = '';
 }
 
 const sampleDirectories = [
@@ -228,7 +229,8 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       <div class="editor-subpanel">
         <h4 class="text-base font-semibold tracking-tight text-white">可交互 Markdown 预览</h4>
         <div
-          class="showcase-panel markdown-stage flex flex-1 flex-col bg-[var(--bg-canvas)]"
+          class="showcase-panel markdown-stage flex flex-1 flex-col"
+          data-markdown-theme-swatch="kanagawa"
           role="region"
           aria-label="可交互 Markdown 演示"
         >
@@ -236,23 +238,13 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             :model-value="markdownDraft"
             demo
             theme="dark"
+            markdown-theme="kanagawa"
             path="README.md"
             :dirty="markdownDirty"
             @update:model-value="updateMarkdown"
             @reload="resetMarkdown"
             @save="saveMarkdown"
           />
-          <p
-            class="mt-auto border-t border-[var(--border-default)] bg-[var(--bg-sidebar)] px-3 py-2 text-[11px] text-[var(--text-muted)]"
-            role="status"
-          >
-            {{
-              markdownStatus ||
-              (markdownDirty
-                ? '有未保存的勾选或编辑，点保存按钮仅在当前预览内生效'
-                : '试着勾选任务、点右上角切换源码并保存（仅在预览内生效）')
-            }}
-          </p>
         </div>
       </div>
     </article>
@@ -606,7 +598,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </p>
         <h3 id="feature-voice-title" class="feature-title">一边说，一边看转写结果</h3>
         <p class="feature-description">
-          服务电脑用 CPU 本地转写，每次最长两分钟。松手后，文字会插入光标处，改好再发。
+          在你的电脑上用 CPU 本地转文字，无需显卡，每次最长两分钟。松手后文字会插到光标位置，改好再发。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
           在预览中体验语音输入
@@ -674,7 +666,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           >
             <div>
               <p class="text-[12px] font-semibold text-[var(--text-primary)]">选择工作目录</p>
-              <p class="text-[11px] text-[var(--text-muted)]">部署机 · Windows / Linux / WSL2</p>
+              <p class="text-[11px] text-[var(--text-muted)]">本机目录 · Windows / Linux / WSL2</p>
             </div>
             <Check :size="13" class="mt-0.5 shrink-0 text-[var(--status-success)]" />
           </div>
@@ -1111,8 +1103,52 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 .guidance-stage {
   background: var(--bg-canvas);
 }
+.markdown-stage {
+  background: var(--bg-canvas);
+}
 .markdown-stage :deep(.file-preview) {
-  max-height: 15.5rem;
+  --reading-font-size: 13px;
+  --reading-line-height: 1.56;
+  padding: 0.95rem 1.15rem;
+}
+.markdown-stage :deep(textarea) {
+  padding: 0.95rem 1.15rem;
+  font-size: 0.72rem;
+  line-height: 1.65;
+}
+.markdown-stage :deep(.file-preview h1) {
+  font-size: 1.25em;
+  margin: 0 0 0.5rem;
+  padding-bottom: 0.28rem;
+}
+.markdown-stage :deep(.file-preview h2) {
+  font-size: 1.03em;
+  margin: 0.68rem 0 0.34rem;
+  padding-bottom: 0.18rem;
+}
+.markdown-stage :deep(.file-preview blockquote) {
+  margin: 0.45rem 0 0.6rem;
+  padding: 0.36rem 0.72rem;
+  font-size: 0.93em;
+}
+.markdown-stage :deep(.file-preview blockquote p) {
+  margin: 0;
+}
+.markdown-stage :deep(.file-preview ul) {
+  margin: 0.34rem 0 0.62rem;
+}
+.markdown-stage :deep(.file-preview li) {
+  margin: 0.22rem 0;
+}
+.markdown-stage :deep(.file-preview table) {
+  display: table;
+  width: 100%;
+  margin: 0.56rem 0 0;
+  font-size: 0.89em;
+}
+.markdown-stage :deep(.file-preview th),
+.markdown-stage :deep(.file-preview td) {
+  padding: 0.32rem 0.62rem;
 }
 .qa-stage {
   background: var(--bg-canvas);

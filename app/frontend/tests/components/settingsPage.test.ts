@@ -105,7 +105,7 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
   window.dispatchEvent(new Event('blur'));
   window.dispatchEvent(new MouseEvent('pointermove', { clientX: 412 }));
   expect(useDevicePreferences().read(sidebarWidthKey)).toBe('320');
-  await button('输入').trigger('click');
+  await button('输入与语音').trigger('click');
   await button('模型与搜索').trigger('click');
   router.back();
   await flushPromises();
@@ -237,12 +237,12 @@ it('SET-06 手机先显示菜单，点选进入详情，右滑或按返回回到
   await button('外观与阅读').trigger('click');
   expect(settings.get('main').element.scrollTop).toBe(86);
   await button('返回设置菜单').trigger('click');
-  await button('输入').trigger('click');
-  expect(settings.get('main h2').text()).toBe('输入');
+  await button('输入与语音').trigger('click');
+  expect(settings.get('main h2').text()).toBe('输入与语音');
   expect(main.scrollTop).toBe(0);
   escape();
   await nextTick();
-  expect(document.activeElement).toBe(button('输入').element);
+  expect(document.activeElement).toBe(button('输入与语音').element);
   expect(modal.emitted('update:open')).toBeUndefined();
   escape();
   expect(modal.emitted('update:open')).toEqual([[false]]);
@@ -255,7 +255,7 @@ it('SET-06 手机菜单可从分类行右滑，短拖回弹，整页滑出后才
   vi.stubGlobal('innerWidth', 390);
   const modal = mount(SettingsModal, { attachTo: document.body, props: { open: true } });
   const settings = body().get<HTMLElement>(page).element;
-  const row = button('输入').element;
+  const row = button('输入与语音').element;
   touch(row, 'touchstart', 90);
   expect(touch(row, 'touchmove', 98, 240).defaultPrevented).toBe(false);
   touch(row, 'touchend', 98, 240);
@@ -292,7 +292,7 @@ it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未�
   expect(settings.get('main h2').text()).toBe('Codex');
   await button('返回设置菜单').trigger('click');
   expect(document.activeElement).toBe(button('Codex').element);
-  await button('输入').trigger('click');
+  await button('输入与语音').trigger('click');
   const main = settings.get('main').element;
   touch(main, 'touchstart', 100);
   touch(main, 'touchmove', 550);
@@ -312,7 +312,7 @@ it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未�
 
   const archive = vi.spyOn(useProjectStore(), 'refreshArchive').mockResolvedValue(undefined);
   await modal.setProps({ connectionTarget: undefined, startArchived: true });
-  expect(settings.get('main h2').text()).toBe('已归档项目和聊天');
+  expect(settings.get('main h2').text()).toBe('已归档内容');
   await modal.setProps({ open: false, startArchived: false });
   await modal.setProps({ open: true });
   expect(archive).toHaveBeenCalledTimes(1);
@@ -322,7 +322,7 @@ it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未�
 it('AC-09c 备份列表遇到短时中断自动补读，等待时不显示空列表', async () => {
   await openFromApp();
   const read = vi.spyOn(mock.api, 'listBackups').mockRejectedValueOnce(responseError(0));
-  await button('数据备份与恢复').trigger('click');
+  await button('备份与恢复').trigger('click');
   await flushPromises();
   expect(useSettingsStore().isLoadingBackups).toBe(true);
   expect(body().text()).not.toContain('还没有备份');
@@ -333,7 +333,7 @@ it('AC-09c 备份列表遇到短时中断自动补读，等待时不显示空列
 it('SET-05 输入法和备份恢复确认分别处理 Esc，浏览器后退不执行恢复', async () => {
   const { router } = await openFromApp();
   const restore = vi.spyOn(useSettingsStore(), 'restoreBackup');
-  await button('数据备份与恢复').trigger('click');
+  await button('备份与恢复').trigger('click');
   await flushPromises();
   await button('立即备份').trigger('click');
   await flushPromises();

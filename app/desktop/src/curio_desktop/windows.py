@@ -30,7 +30,7 @@ def install(client):
 
         def on_navigation_completed(self, sender, args):
             if not args.IsSuccess:
-                if not client.visible.is_set():
+                if not client.ready.is_set():
                     client.failed.set()
                 return
             super().on_navigation_completed(sender, args)

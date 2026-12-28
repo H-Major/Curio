@@ -60,15 +60,15 @@ function status(entry: NativeListing['items'][number]) {
     case 'disabled':
       return '等待程序就绪并启用 Harness';
     case 'approval_required':
-      return '等待授权凭据组件';
+      return '需要你允许读取本机登录信息';
     case 'login_required':
-      return '请在服务电脑上重新登录，然后刷新来源';
+      return '请在这台电脑的原程序里重新登录，再点「重新扫描本机账号」';
     case 'network_error':
-      return '暂时无法连接服务，请检查网络后刷新来源';
+      return '暂时连不上服务，请检查网络后再点「重新扫描本机账号」';
     case 'no_models':
-      return '当前账号没有返回可用模型，请检查账号权限后刷新来源';
+      return '当前账号没有返回可用模型，请检查账号权限后再点「重新扫描本机账号」';
     default:
-      return '请检查原程序的登录、服务地址和模型后刷新';
+      return '请检查原程序的登录、服务地址和模型，再点「重新扫描本机账号」';
   }
 }
 
@@ -86,9 +86,9 @@ function refresh() {
   if (current.enabled) return actions.reload(() => load(true));
   // An older opt-out or a restored installation requires explicit consent.
   void actions.ask({
-    title: '恢复本机连接',
+    title: '开启同步本机账号',
     target: '所有已启用的 Harness',
-    description: '允许 Curio 自动读取服务电脑上的登录和模型配置。已单独停用的来源仍会保持停用。',
+    description: '允许 Curio 自动同步这台电脑上原程序的登录和模型配置（实时跟随变化）。已单独停用的账号仍保持停用。',
     danger: false,
     submit: async () => {
       connections.replace({ mode: await api.setNativeMode(true, current.revision) });
@@ -104,9 +104,9 @@ function approve() {
   const revision = mode.value?.revision;
   if (!target || !proof || !revision) return;
   void actions.ask({
-    title: '允许调用凭据组件',
+    title: '允许读取本机登录信息',
     target: target.components.join('、'),
-    description: '仅供当前 Harness 在本机读取授权。新增或更换组件时会重新确认。',
+    description: '仅用于让当前 Harness 读取你在这台电脑上已登录的账号信息。如有变更会重新向你确认。',
     submit: () => api.nativeRefresh(props.harnessId, true, proof, revision),
   });
 }
@@ -126,7 +126,7 @@ function approve() {
         <div class="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
           <p class="flex flex-wrap items-baseline gap-x-2 font-medium">
             {{ entry.alias }}
-            <span class="text-xs font-normal text-[var(--text-secondary)]">本机复用</span>
+            <span class="text-xs font-normal text-[var(--text-secondary)]">自动同步本机</span>
           </p>
           <p class="meta">{{ status(entry) }}</p>
         </div>
@@ -140,19 +140,22 @@ function approve() {
       </div>
     </article>
     <section v-if="mode" class="space-y-2 text-sm">
-      <Button size="sm" variant="ghost" :disabled="actions.busy" @click="refresh">
-        <RefreshCw :size="14" />刷新来源
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <h4 class="mr-auto font-medium">自动同步本机</h4>
+        <Button size="sm" variant="ghost" :disabled="actions.busy" @click="refresh">
+          <RefreshCw :size="14" />重新扫描本机账号
+        </Button>
+      </div>
       <template v-if="mode.enabled && listing">
         <p v-if="listing.program_changed" class="meta" role="status">
-          原程序已更改或找不到，已暂停使用。请在「使用已有程序」重新检测并确认。
+          原程序已变动或找不到，已暂停同步。请在上方「安装与版本 → 选择已有程序」中重新扫描确认。
         </p>
         <p v-if="nativeHint && !listing.items.length" class="meta">{{ nativeHint }}</p>
         <p v-if="listing.unsupported" class="meta">
-          {{ listing.unsupported }} 项本机配置无法读取。请检查原程序的登录和配置后刷新来源。
+          {{ listing.unsupported }} 项本机账号配置暂时无法读取，请检查原程序的登录状态后点「重新扫描本机账号」。
         </p>
         <p v-else-if="!listing.items.length && !nativeHint" class="meta">
-          当前服务账号下未找到配置。若服务在 WSL 或容器中运行，请检查该环境下的登录和配置。
+          这台电脑上还没有找到已登录的账号。如果 Curio 运行在 WSL 或容器中，请在对应环境登录原程序后再扫描。
         </p>
         <Button
           v-if="listing.approval"
@@ -160,7 +163,7 @@ function approve() {
           variant="outline"
           :disabled="actions.busy"
           @click="approve"
-          >授权凭据组件</Button
+          >允许读取本机登录</Button
         >
       </template>
     </section>

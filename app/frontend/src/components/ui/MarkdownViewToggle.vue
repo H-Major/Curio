@@ -3,23 +3,30 @@ import { computed } from 'vue';
 import { CodeXml, Eye } from 'lucide-vue-next';
 import Button from './Button.vue';
 
-const props = defineProps<{ preview: boolean; compact?: boolean }>();
+const props = defineProps<{ preview: boolean; compact?: boolean; labeled?: boolean }>();
 const label = computed(() => (props.preview ? '查看源码' : '查看 Markdown 预览'));
 </script>
 
 <template>
   <Button
     variant="ghost"
-    size="iconSm"
-    :class="compact ? 'rounded-full' : 'size-9 rounded-full'"
+    :size="labeled ? 'xs' : 'iconSm'"
+    :class="
+      labeled
+        ? 'h-6.5 gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+        : compact
+          ? 'rounded-full'
+          : 'size-9 rounded-full'
+    "
     :title="label"
     :aria-label="label"
   >
     <component
       :is="preview ? CodeXml : Eye"
-      :size="compact ? 15 : 19"
-      :stroke-width="1.75"
+      :size="labeled ? 12 : compact ? 15 : 19"
+      :stroke-width="1.8"
       aria-hidden="true"
     />
+    <span v-if="labeled">{{ preview ? '源码' : '预览' }}</span>
   </Button>
 </template>

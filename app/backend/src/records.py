@@ -15,7 +15,7 @@ def error(code):
     if not code:
         return None
     messages = {
-        "WORKSPACE_UNAVAILABLE": "暂时打不开你的工作区，请稍后重试或联系管理员",
+        "WORKSPACE_UNAVAILABLE": "暂时打不开工作区，请稍后重试，或检查 Curio 服务是否正常运行。",
         "SESSION_INVALID": "登录已失效，请重新登录",
         "ACCESS_EXPIRED": "登录状态需要刷新，请稍候",
         "LOGIN_FAILED": "邮箱或密码错误，或账号暂不可用",
@@ -26,15 +26,15 @@ def error(code):
         "PRECONDITION_REQUIRED": "页面信息不是最新的，请刷新后重试",
         "REFRESH_RACE": "另一个页面正在刷新登录状态，请稍后再试",
         "STATE_CONFLICT": "当前状态已变化，请刷新页面后重试",
-        "TUNNEL_PORT_CHANGED": "隧道端口配置已变化，请刷新页面后重试",
-        "TUNNEL_PORT_SAVE_FAILED": "无法保存隧道端口配置，请检查本机数据目录权限",
-        "TUNNEL_PORT_CONFLICT": "隧道端口不能与当前本机访问端口相同",
-        "TUNNEL_PORT_ENV_OVERRIDE": "当前隧道端口由环境变量 CURIO_TUNNEL_PORT 控制，请取消该变量并重启后再修改",
+        "TUNNEL_PORT_CHANGED": "转发端口设置刚有变化，请刷新页面后再试。",
+        "TUNNEL_PORT_SAVE_FAILED": "没能保存转发端口，请检查电脑上 Curio 数据目录的写入权限。",
+        "TUNNEL_PORT_CONFLICT": "转发端口不能和当前本机访问端口相同，请换一个端口号。",
+        "TUNNEL_PORT_ENV_OVERRIDE": "当前转发端口由启动参数 CURIO_TUNNEL_PORT 指定，取消该环境变量并重启 Curio 后才能在页面修改。",
         "CONNECTION_BUSY": "这个连接正在使用中，请等当前操作完成后再试",
         "CONNECTION_CHECK_TIMEOUT": "检查连接超时，请检查运行 Curio 的电脑网络是否正常",
         "CONNECTION_CATALOG_TIMEOUT": "拉取模型列表或检查账号超时，请检查运行电脑的网络和代理",
         "CONNECTION_REFRESH_TIMEOUT": "刷新账号授权超时，请检查运行电脑的网络连接",
-        "CONNECTION_PROGRAM_TIMEOUT": "检查程序超时，请检查运行电脑上的程序状态",
+        "CONNECTION_PROGRAM_TIMEOUT": "检查程序超时了，请确认电脑上的程序能正常运行后再试。",
         "CODEX_DNS_FAILED": "无法连接到 Codex 服务地址，请检查运行电脑的网络和代理设置",
         "ENDPOINT_DNS_FAILED": "无法解析这个服务地址，请检查地址是否正确以及电脑网络",
         "ENDPOINT_NOT_PUBLIC": "只能填写公网 HTTPS 服务地址，不能使用本机或内网地址",
@@ -47,6 +47,7 @@ def error(code):
         "CAPACITY_EXCEEDED": "这个 Harness 的连接数量已达上限，请先断开不用的连接",
         "WORKSPACE_BUSY": "当前工作区正忙，请稍后再试",
         "SESSION_LOST": "AI 连接意外中断，未自动重发，请先查看对话记录",
+        "DSH_VERSION": "这个程序版本与 DeepSeek Harness 不兼容，请在设置里更换版本。",
         "DSH_NO_MODELS": "没有找到可用模型，请检查连接设置",
         "INSTALL_CHECK_FAILED": "安装后检测未通过，请在运行电脑上重新检查",
         "INSTALL_UNSUPPORTED": "当前系统不支持自动安装",
@@ -54,16 +55,16 @@ def error(code):
         "PROGRAM_UNQUALIFIED": "这套程序暂未通过本机运行验收，目前还不能启用",
         "VERSION_DATA": "版本信息无效，请刷新后重试",
         "VERSION_STORAGE": "无法读取版本记录，请检查本机存储权限",
-        "SETUP_FAILED": "初始化未完成，请检查填写的信息",
+        "SETUP_FAILED": "没能设置登录账号，请刷新页面看看是否已经设置过了。",
         "DIRECTORY_CHANGED": "工作目录已改变，请核对项目目录后再发送。",
-        "DEVELOPMENT_ACCOUNT": "无法在开发账号下启动，请检查部署机账号设置。",
-        "DEVELOPMENT_ADAPTER": "缺少开发适配器，请安装与程序配套的 ACP。",
+        "DEVELOPMENT_ACCOUNT": "无法启动开发环境，请检查运行 Curio 的电脑上的账号权限。",
+        "DEVELOPMENT_ADAPTER": "缺少开发连接组件，请先在「设置 → Harness 设置」里安装或重新扫描程序。",
         "DEVELOPMENT_PLATFORM": "当前开发执行器支持 Linux 和 WSL2。",
-        "DEVELOPMENT_UNAVAILABLE": "开发程序启动失败，请检查部署机环境和登录。",
-        "DEVELOPMENT_PROTOCOL": "原生 Harness 返回错误，请检查当前项目配置和登录。",
+        "DEVELOPMENT_UNAVAILABLE": "开发程序没能启动，请检查电脑上的程序安装和账号登录状态。",
+        "DEVELOPMENT_PROTOCOL": "Harness 返回了错误，请检查当前项目设置和账号登录状态。",
         "DELIVERY_FAILED": "后台任务失败或未交付预期文件，请查看执行详情。",
-        "DEVELOPMENT_EXITED": "原生 Harness 已退出，请检查项目环境和登录。",
-        "DEVELOPMENT_INTERACTION": "原生请求无法处理，请在终端核对。",
+        "DEVELOPMENT_EXITED": "Harness 意外退出了，请检查项目目录和账号登录状态后重试。",
+        "DEVELOPMENT_INTERACTION": "这项交互请求暂时无法在页面里处理，请打开终端查看。",
         "TERMINAL_EXITED": "终端已退出，请新建终端。",
         "REQUEST_RESOLVED": "此请求已处理或已结束。",
         "PATH_UNAVAILABLE": "无法访问此路径，请检查目录是否存在及读写权限。",
@@ -82,10 +83,10 @@ def error(code):
         "IMPACT_CHANGED": "要操作的内容刚发生变化，请重新确认",
         "PROJECT_ORDER_MANAGED": "项目已自动排序，请刷新页面",
         "INVALID_ORDER": "排序信息不完整，请刷新后重试",
-        "PROJECT_TITLE_TAKEN": "已经有同名项目了，请换个名字（也可以去「设置 → 已归档项目和聊天」看看）",
+        "PROJECT_TITLE_TAKEN": "已经有同名项目了，请换个名字（也可以去「设置 → 已归档内容」看看）。",
         "LAST_ACTIVE_PROJECT": "至少需要保留一个使用中的项目，请先新建或恢复其他项目",
         "INVALID_PROJECT_STATE": "当前项目状态不允许这样做",
-        "PROJECT_ARCHIVED": "该项目或聊天已归档，可前往「设置 → 已归档项目和聊天」恢复",
+        "PROJECT_ARCHIVED": "该项目或聊天已归档，可前往「设置 → 已归档内容」恢复。",
         "PENDING_DELETE": "内容已删除，短时间内仍可撤销",
         "PENDING_DELETIONS": "还有正在处理的删除操作，请稍等几秒再试",
         "OPERATION_CLOSED": "这个操作已经撤销或过期了",
@@ -100,7 +101,7 @@ def error(code):
         "PROVIDER_UNAVAILABLE": "模型服务暂时不可用，请稍后重试",
         "EMPTY_RESPONSE": "模型没有返回有效的回答",
         "HARNESS_CANCELLED": "执行程序取消了这次生成",
-        "HARNESS_INIT_TIMEOUT": "程序启动时长时间没有进展，请检查运行环境",
+        "HARNESS_INIT_TIMEOUT": "Harness 启动超时，请到「设置 → Harness 设置」检查程序状态。",
         "NETWORK_TIMEOUT": "连接服务超时，请检查运行电脑的网络",
         "TOOL_AUTH_TIMEOUT": "等待工具授权超时，未发出请求",
         "RUN_IDLE_TIMEOUT": "任务长时间没有进展，已停止并保留收到的内容",
@@ -131,7 +132,7 @@ def error(code):
         "ANTIGRAVITY_CHANGED": "原来的连接或账号已变化，请重新检查并确认。",
         "ANTIGRAVITY_NO_MODELS": "没有找到可用的 Antigravity 模型，请检查账号后重试。",
         "ANTIGRAVITY_ISOLATION": "无法确认 Antigravity 的安全权限，已停止操作。",
-        "ANTIGRAVITY_LOGIN_ISOLATION": "暂不支持新建独立 Google 登录。可以在本机登录官方程序后复用，或改用 Gemini API Key。",
+        "ANTIGRAVITY_LOGIN_ISOLATION": "暂不支持在这里新建独立的 Google 登录。请先在这台电脑上登录官方程序自动同步，或改用 Gemini API Key。",
         "ANTIGRAVITY_BUSY": "Antigravity 正在忙，请等当前回答结束或先停止。",
         "ANTIGRAVITY_DUPLICATE": "这个账号或 API Key 已经添加过了，直接用已有连接即可。",
         "ANTIGRAVITY_STORAGE": "无法读写 Antigravity 设置，请检查数据目录权限。",
@@ -145,7 +146,7 @@ def error(code):
         "OPENCODE_VERSION": "OpenCode 版本过旧，请升级到受支持的 2.x 版本",
         "OPENCODE_INSTALL": "OpenCode 安装失败，请重试或选择本机已安装的程序",
         "OPENCODE_PLATFORM": "当前系统暂无可用的 OpenCode 程序",
-        "OPENCODE_ISOLATION": "无法确认 OpenCode 安全运行环境，已停止操作",
+        "OPENCODE_ISOLATION": "暂时无法确认 OpenCode 是否可安全运行，已停止操作，请到 Harness 设置里重新扫描。",
         "SANDBOX_CHECK_FAILED": "无法确认程序状态，请在 Harness 设置中重新检测",
         "OPENCODE_ENDPOINT": "请填写 HTTPS 地址（本机服务可用 HTTP），不要带密钥或 ?/# 后的参数",
         "OPENCODE_CHANGED": "原来的连接或模型已变化，请重新选择",
@@ -202,7 +203,7 @@ def error(code):
         "ENCRYPTED_FILE": "暂不支持加密或带密码的文件",
         "SIZE_MISMATCH": "上传的文件大小有变动，请重新上传",
         "INVALID_ATTACHMENT_INPUT": "附件信息无效，请刷新草稿后重试",
-        "FILE_READER_UNAVAILABLE": "文档读取功能暂不可用，请稍后再试",
+        "FILE_READER_UNAVAILABLE": "文档读取功能暂不可用，请检查电脑环境或重启 Curio 后重试。",
         "STORAGE_FULL": "电脑存储空间不足，保存失败",
         "UPLOAD_INTERRUPTED": "上传中断了，请重新选择或重试",
     }
@@ -410,15 +411,16 @@ def mark_tree_used(d, branch_id, *, first_root=False, child=False, draft_id=None
         d.catalog_changed([pid])
 
 
-def summaries(d, project_id, pending=(), tree_id=None):
+def summaries(d, project_id, pending=(), tree_ids=None):
+    selected = json.dumps(tree_ids) if tree_ids is not None else None
     trees = d.rows(
         """select t.id,t.title,t.project_id,t.created_at,t.updated_at,t.revision,
         (select count(*) from branches where tree_id=t.id) branch_count
         from trees t join projects p on p.id=t.project_id
-        where p.state='active' and t.state='active' and t.project_id=? and (? is null or t.id=?) order by t.position""",
+        where p.state='active' and t.state='active' and t.project_id=? and (? is null or t.id in (select value from json_each(?))) order by t.position""",
         project_id,
-        tree_id,
-        tree_id,
+        selected,
+        selected,
     )
     if not trees:
         return []
@@ -427,11 +429,11 @@ def summaries(d, project_id, pending=(), tree_id=None):
         for n in nodes_for(
             d,
             """b.parent_id is null and b.tree_id in
-        (select id from trees where project_id=? and state='active' and (? is null or id=?))""",
+        (select id from trees where project_id=? and state='active' and (? is null or id in (select value from json_each(?))))""",
             pending,
             project_id,
-            tree_id,
-            tree_id,
+            selected,
+            selected,
         )
     }
     desc_counts = {
@@ -442,11 +444,11 @@ def summaries(d, project_id, pending=(), tree_id=None):
             coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) completed
             from branches b join trees t on t.id=b.tree_id
             where b.parent_id is not null and b.unread_kind is not null
-            and t.project_id=? and t.state='active' and (? is null or t.id=?)
+            and t.project_id=? and t.state='active' and (? is null or t.id in (select value from json_each(?)))
             group by b.tree_id""",
             project_id,
-            tree_id,
-            tree_id,
+            selected,
+            selected,
         )
     }
     for row in trees:

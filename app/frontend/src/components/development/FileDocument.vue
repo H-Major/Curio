@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ChevronLeft, RefreshCw, Save } from 'lucide-vue-next';
+import { ChevronLeft, FileCode2, FileText, RefreshCw, Save } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import MarkdownViewToggle from '@/components/ui/MarkdownViewToggle.vue';
 import { isMarkdownFile, MarkdownFilePreview } from '@/components/ui/markdownFile';
@@ -27,8 +27,8 @@ function toggleView() {
   preview.value = !preview.value;
 }
 const reloadLabel = computed(() => (props.demo ? '还原示例内容' : '重新读取'));
-const iconSize = props.demo ? 15 : 19;
-const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
+const iconSize = props.demo ? 14 : 19;
+const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
 </script>
 
 <template>
@@ -39,7 +39,11 @@ const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
   >
     <div
       class="flex items-center"
-      :class="demo ? 'border-b border-[var(--border-default)] px-2 py-1' : 'mb-2'"
+      :class="
+        demo
+          ? 'gap-1.5 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] px-3 py-2'
+          : 'mb-2'
+      "
     >
       <Button
         v-if="!demo"
@@ -52,10 +56,34 @@ const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
       >
         <ChevronLeft :size="20" :stroke-width="1.75" aria-hidden="true" />
       </Button>
-      <span class="min-w-0 flex-1 truncate font-mono text-xs" :title="path">
-        {{ dirty ? '● ' : '' }}{{ path }}
+      <component
+        :is="markdown ? FileText : FileCode2"
+        v-if="demo"
+        :size="13"
+        :stroke-width="1.8"
+        aria-hidden="true"
+        class="shrink-0"
+        :class="markdown ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'"
+      />
+      <span
+        class="flex min-w-0 flex-1 items-center gap-1.5 truncate font-mono text-xs"
+        :class="demo ? 'text-[var(--text-primary)]' : ''"
+        :title="path"
+      >
+        <span
+          v-if="demo && dirty"
+          class="size-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]"
+          aria-hidden="true"
+        />
+        <span class="truncate">{{ !demo && dirty ? '● ' : '' }}{{ path }}</span>
       </span>
-      <MarkdownViewToggle v-if="markdown" :preview="preview" :compact="demo" @click="toggleView" />
+      <MarkdownViewToggle
+        v-if="markdown"
+        :preview="preview"
+        :compact="demo"
+        :labeled="demo"
+        @click="toggleView"
+      />
       <Button
         v-if="!demo || dirty"
         variant="ghost"
@@ -66,12 +94,16 @@ const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
         :disabled="busy"
         @click="emit('reload')"
       >
-        <RefreshCw :size="iconSize - 2" :stroke-width="1.75" aria-hidden="true" />
+        <RefreshCw :size="iconSize - 1" :stroke-width="1.75" aria-hidden="true" />
       </Button>
       <Button
         variant="ghost"
         size="iconSm"
-        :class="iconClass"
+        :class="
+          demo && dirty
+            ? `${iconClass} bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--anchor-tint-hover)] hover:text-[var(--accent-primary)]`
+            : iconClass
+        "
         title="保存"
         aria-label="保存"
         :aria-busy="saving"
@@ -88,9 +120,10 @@ const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
       v-show="preview"
       v-model="draft"
       :active="preview"
+      :flat="demo"
       :theme="theme"
       :markdown-theme="markdownTheme"
-      :class="{ 'max-h-72 text-xs': demo }"
+      :class="demo ? 'demo-markdown-preview px-3.5 py-3' : ''"
     />
     <textarea
       v-if="sourceOpened"
@@ -105,9 +138,16 @@ const iconClass = props.demo ? 'rounded-full' : 'size-9 rounded-full';
       class="min-h-0 w-full bg-[var(--bg-canvas)] font-mono outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
       :class="
         demo
-          ? 'resize-y p-2.5 text-[11px] leading-relaxed focus:ring-inset'
+          ? 'flex-1 resize-none px-3.5 py-3 text-xs leading-relaxed text-[var(--text-primary)] focus:ring-inset'
           : 'flex-1 resize-none rounded-lg p-3 text-base leading-6 sm:text-sm'
       "
     />
   </div>
 </template>
+
+<style scoped>
+.demo-markdown-preview {
+  --reading-font-size: 13px;
+  --reading-line-height: 1.58;
+}
+</style>

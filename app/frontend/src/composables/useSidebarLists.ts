@@ -12,6 +12,32 @@ const defaults = (): Lists => ({
   projects: { [CHATS]: listState(null, true, CHATS) },
 });
 
+export const sidebarLibraryKey = 'curio.sidebarLibrary';
+
+// This account-scoped pointer only helps select the initial page. The directory
+// response always determines the actual library and which preferences apply.
+export function initialSidebarHint() {
+  const device = useDevicePreferences();
+  const library = device.read(sidebarLibraryKey);
+  if (!validId(library)) return 'flat,first';
+  const lists = useSidebarLists(ref(library));
+  lists.restore();
+  const mode = lists.treeMode.value ? 'tree' : 'flat';
+  const { outer, projects } = lists.sidebar.value;
+  if (!outer.open) return mode;
+  let last: unknown;
+  try {
+    last = JSON.parse(device.read('curio.catalog.' + library) ?? 'null')?.last;
+  } catch {
+    // Ignore a damaged navigation preference.
+  }
+  if (validId(last)) lists.initial(last);
+  const ids = Object.keys(projects).filter((id) => id !== CHATS);
+  const opened = ids.filter((id) => projects[id].open).slice(0, pageSize());
+  if (!ids.length) opened.push('first');
+  return [mode, ...opened].join(',');
+}
+
 export function useSidebarLists(library: Ref<string>) {
   const device = useDevicePreferences();
   const sidebar = ref(defaults());

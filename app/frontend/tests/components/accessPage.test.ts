@@ -17,7 +17,7 @@ const anon = {
 };
 const addr = 'learner@example.invalid';
 const random = () => crypto.randomUUID();
-const title = { setup: '创建管理员账号' };
+const title = { setup: '设置登录账号' };
 
 enableAutoUnmount(afterEach);
 beforeEach(() => {
@@ -118,7 +118,7 @@ it('offers setup only at the unclaimed local entry and finishes without login', 
   await flushPromises();
   expect(calls).toHaveLength(1);
   expect(router.currentRoute.value.fullPath).toBe('/login');
-  expect(page.text()).toContain('已创建');
+  expect(page.text()).toContain('账号已设置好');
   expect((page.get('#password').element as HTMLInputElement).value).toBe('');
   expect(page.html()).not.toContain(password);
 });

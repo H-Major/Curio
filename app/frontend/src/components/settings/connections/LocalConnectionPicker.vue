@@ -79,7 +79,7 @@ async function choose(item: LocalConnection) {
         title: '允许使用内网服务地址',
         target: address,
         description:
-          '导入后，你可以在自己的所有设备上使用这个内网服务。体验区只可使用你明确开放的模型。',
+          '复制后，你可以在自己的所有设备上使用这个内网服务。体验区只可使用你明确开放的模型。',
         reloadAfterSubmit: false,
         submit: async () => {
           approvals.value.set(item.candidate_id, proof);
@@ -92,14 +92,14 @@ async function choose(item: LocalConnection) {
   const proof = approvals.value.get(item.candidate_id) ?? undefined;
   const accessOnly = item.method === 'oauth' && formFor(harness).flow !== 'confirm';
   void props.actions.ask({
-    title: old ? '替换连接' : '导入连接',
+    title: old ? '替换连接' : '复制连接',
     target: [item.name, address].filter(Boolean).join(' · '),
     danger: !!old,
     description:
       (old ? '会替换「' + old.alias + '」并停止它正在生成的回答。' : '') +
       '连接会加密保存，登录你的 Curio 账号即可跨设备使用。' +
-      '导入时会顺便检查连接是否正常。' +
-      (accessOnly ? '登录过期后，请先在原程序重新登录再导入，或者直接在 Curio 里独立登录。' : ''),
+      '复制时会顺便检查连接是否正常。' +
+      (accessOnly ? '登录过期后，请先在原程序重新登录再复制，或者直接在 Curio 里独立登录。' : ''),
     submit: async () => {
       await admin.useLocalConnection(harness, current.revision, item.candidate_id, proof);
       close();
@@ -112,16 +112,16 @@ onMounted(preview);
 <template>
   <section
     class="order-last min-w-0 basis-full rounded-lg bg-[var(--bg-subtle)] px-4 py-3"
-    aria-label="本机连接"
+    aria-label="复制本机已有账号"
     :aria-busy="loading"
   >
     <div class="flex items-center justify-between gap-2">
-      <h5 class="text-sm font-medium">从本机导入</h5>
+      <h5 class="text-sm font-medium">复制本机已有账号</h5>
       <Button size="sm" variant="ghost" :disabled="disabled" @click="preview">
         <RefreshCw :size="14" />重新读取
       </Button>
     </div>
-    <p class="meta">导入会保存一份独立连接，不会跟随本机配置更新。</p>
+    <p class="meta">一次性复制一份独立连接保存进 Curio，之后不会随本机原程序变化；如果想实时同步本机登录，直接用下方的「自动同步本机」即可。</p>
     <ContentSkeleton v-if="loading" class="my-3" />
     <p v-if="checking" role="status" class="meta">正在检查服务地址…</p>
     <p v-if="problem" role="alert" class="meta">{{ problem }}</p>
@@ -138,7 +138,7 @@ onMounted(preview);
           <p v-if="item.base_url" class="meta">{{ item.base_url }} · {{ item.models }} 个模型</p>
         </div>
         <Button size="sm" variant="outline" :disabled="disabled" @click="choose(item)">
-          {{ item.replace_id ? '替换连接' : '导入连接' }}
+          {{ item.replace_id ? '替换连接' : '复制连接' }}
         </Button>
       </div>
     </div>

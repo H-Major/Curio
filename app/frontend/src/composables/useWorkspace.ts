@@ -313,7 +313,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
       // On a new deep link the active directory and the authorized tree at
       // the same revision prove membership. Sibling rows only locate it in
       // the sidebar. A reconnect or a move still needs the full cross-check.
-      const direct = external && prepared && !known && !route.query.draft &&
+      const direct = external && prepared && !requestedProject && !route.query.draft &&
         detail?.project_id === pid && detail.catalog_revision === projects.revision &&
         projects.isCurrent('active') && !projects.isCurrent(pid);
       const concurrent = pid === known ? await rowsRead : null;
@@ -704,7 +704,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
         branches.refreshBranchIfLoaded(branch, request),
       );
       const started = initial?.started ?? performance.now();
-      await Promise.all([router.isReady(), projects.refresh('active', initial)]);
+      await Promise.all([router.isReady(), projects.refresh('active', initial ?? 'startup')]);
       if (!current()) return;
       measureRemote('directory', started);
       recovery.reset();

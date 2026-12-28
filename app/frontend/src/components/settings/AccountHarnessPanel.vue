@@ -83,7 +83,7 @@ const status = computed(() => {
   if (program.value?.needsProgram)
     return program.value.checking
       ? '正在检查本机程序。检查通过后会自动启用。'
-      : '尚未选定程序。点击「启用」选择本机程序，或在程序管理中安装。';
+      : '还没有选定程序。点右上角「启用」选择已有程序，或在下方「安装与版本」里一键安装。';
   if (!page.value?.enabled) return '可用程序会自动启用。已停用的程序可在此重新启用。';
   if (capability.value?.available && permitted.value) return '';
   if (needsCheck.value) return '请点一下「检查连接」来刷新可用模型。';
@@ -99,8 +99,8 @@ const status = computed(() => {
     return '请检查下方的连接状态。';
   }
   if (capability.value?.reason === 'VAULT_UNAVAILABLE')
-    return '暂时无法读取你保存的账号与密钥，请联系管理员检查服务端密钥配置。';
-  return canManage.value ? '请在上方检查程序状态。' : '程序或连接暂不可用，请联系管理员。';
+    return '暂时无法读取已保存的账号和密钥，请检查运行 Curio 的电脑上的密钥设置。';
+  return canManage.value ? '请在上方检查程序状态。' : '程序或连接暂不可用，请检查程序安装和连接状态。';
 });
 function personalChange(value: boolean) {
   const current = page.value;

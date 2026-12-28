@@ -48,6 +48,7 @@ import BranchSummarySettings from './BranchSummarySettings.vue';
 import AuxiliaryModelSettings from './AuxiliaryModelSettings.vue';
 import HarnessIcon from './HarnessIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
+import { localHttpOnly } from '@/lib/publicDomains';
 import { pushToast } from '@/lib/toast';
 import { formatDateTime } from '@/lib/utils';
 import { useProjectStore, useSettingsStore } from '@/stores';
@@ -92,21 +93,22 @@ const AcceptanceSettings = defineAsyncComponent(() => import('@/components/setti
 const PublicAccess = defineAsyncComponent(() => import('@/components/settings/PublicAccess.vue'));
 
 const allItems = [
-  { id: 'account', label: '我的账号', icon: CircleUserRound },
-  { id: 'demo', label: '体验模式', icon: Users },
   { id: 'appearance', label: '外观与阅读', icon: Palette },
-  { id: 'input', label: '输入', icon: Keyboard },
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
+  { id: 'input', label: '输入与语音', icon: Keyboard },
+  { id: 'account', label: '我的账号', icon: CircleUserRound },
+  { id: 'demo', label: '体验模式', icon: Users },
+  { id: 'public', label: '远程访问', icon: Globe },
+  { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
+  { id: 'data', label: '备份与恢复', icon: Database },
+  { id: 'audit', label: '登录与操作记录', icon: ListChecks },
   { id: 'acceptance', label: 'Harness 版本验收', icon: ClipboardCheck },
-  { id: 'audit', label: '安全日志', icon: ListChecks },
-  { id: 'public', label: '公网访问', icon: Globe },
-  { id: 'archive', label: '已归档项目和聊天', icon: ArchiveRestore },
-  { id: 'data', label: '数据备份与恢复', icon: Database },
 ] as const;
 
 type NavId = (typeof allItems)[number]['id'];
 function visible(id: NavId) {
+  if (id === 'demo' && localHttpOnly()) return false;
   if (demo.value && previewTabs.includes(id)) return true;
   const can = viewer.value?.permissions;
   switch (id) {
@@ -914,7 +916,7 @@ async function handleConfirmRestore() {
             v-else-if="!directory.archiveUnavailable && !directory.archived.length && !directory.archivedChats.length"
             class="text-sm text-[var(--text-muted)]"
           >
-            暂无已归档项目和聊天
+            暂无已归档内容
           </p>
           <h3 v-if="directory.archived.length" class="text-sm font-medium">项目</h3>
           <div
@@ -954,7 +956,7 @@ async function handleConfirmRestore() {
             <Button size="sm" variant="outline" @click="actions?.moveChat(chat, CHATS)">恢复</Button>
           </div>
         </section>
-        <!-- 数据备份与恢复 -->
+        <!-- 备份与恢复 -->
         <section v-else-if="!demo && activeTab === 'data'" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>

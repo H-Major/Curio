@@ -71,8 +71,8 @@ function details(m: ModelCapability) {
       ? '读附件 ' + text[evidence.read]
       : m.files?.readable_extensions?.length && '支持读附件',
     evidence ? '联网搜索 ' + text[evidence.search] : m.search_available && '支持联网搜索',
-    evidence ? '同轮读搜 ' + text[evidence.read_search] : together && '可同时读附件和联网搜索',
-    evidence && !m.search_available && evidence.search !== 'unsupported' && '当前连接无搜索通道',
+    evidence ? '同时读附件和联网搜索 ' + text[evidence.read_search] : together && '可同时读附件和联网搜索',
+    evidence && !m.search_available && evidence.search !== 'unsupported' && '当前连接不支持联网搜索',
     m.execution_available && '可执行工具',
     m.delegation_available && '可分派子任务',
   ]
@@ -187,7 +187,7 @@ async function check(m: ModelCapability) {
             : 'text' in result && !result.text
               ? '文字问答测试未通过。'
               : '测试通过：文字问答正常。';
-    if (read.value && search.value && !combined) status.value += '本次未确认同轮读取和搜索。';
+    if (read.value && search.value && !combined) status.value += '本次未确认能否同时读附件和联网搜索。';
     if (partial) status.value += '部分工具没有返回可核实的结果。';
     emit('refresh');
   } catch (e) {
@@ -254,7 +254,7 @@ async function check(m: ModelCapability) {
         <p v-if="paused">远程调用已暂停，但你仍可以调整模型的显示和默认设置。</p>
         <p v-else-if="canVerify">
           可直接使用可用工具，也可以主动测试。
-          <span v-if="!reader">文档读取功能暂不可用，请联系管理员。</span>
+          <span v-if="!reader">文档读取功能暂不可用，请检查运行 Curio 的电脑环境。</span>
           <span v-if="!searchEnabled">你已关闭联网搜索。</span>
         </p>
       </div>

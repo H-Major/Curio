@@ -26,7 +26,7 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const login = computed(() => props.page === 'login');
 const setup = computed(() => props.page === 'setup');
-const titles = { setup: '创建管理员账号', login: '登录' };
+const titles = { setup: '设置登录账号', login: '登录' };
 const resetHelp = ref(false);
 const email = ref('');
 const password = ref('');
@@ -87,8 +87,8 @@ async function submit() {
     const result = await auth.client.setup(pair);
     const message =
       result.state === 'provisioning'
-        ? '账号已创建，正在准备你的工作区，请稍候再登录。'
-        : '管理员账号已创建，请登录。';
+        ? '账号已设置好，正在准备你的工作区，请稍候再登录。'
+        : '账号已设置好，请登录。';
     clearSecrets();
     if (!disposed) emit('complete', message);
   } catch (err) {
@@ -243,7 +243,7 @@ async function submit() {
                 class="underline"
                 target="_blank"
                 rel="noopener noreferrer"
-                >管理员密码恢复说明</a
+                >本机密码重置说明</a
               >
               在本机终端重置密码。
             </p>

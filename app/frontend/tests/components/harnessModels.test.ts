@@ -207,7 +207,7 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
     .findAll('[data-model-group]')
     .map((group) => group.text())
     .join('\n');
-  expect(rows).not.toMatch(/思考强度|读附件|联网搜索|同轮读搜|执行工具|分派子任务|native-beta/);
+  expect(rows).not.toMatch(/思考强度|读附件|联网搜索|同时读附件和联网搜索|执行工具|分派子任务|native-beta/);
   expect(rows).toContain('暂不可用');
   expect(tip()).toBeNull();
 
@@ -218,7 +218,7 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
   expect(details).toMatch(/思考强度（1 档）/);
   expect(details).toContain('读附件 已支持');
   expect(details).toContain('联网搜索 尚未使用');
-  expect(details).toContain('同轮读搜 不支持');
+  expect(details).toContain('同时读附件和联网搜索 不支持');
   expect(details).toContain('可执行工具');
   expect(details).toContain('可分派子任务');
   await hover.trigger('mouseleave');

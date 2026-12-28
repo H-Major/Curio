@@ -123,7 +123,7 @@ it('管理员从独立分类切换验收程序，折叠 Harness 设置不影响�
     '/api/v1/connection/antigravity/versions',
     '/api/v1/connection/opencode/versions',
   ]);
-  expect(page().text()).not.toMatch(/全局启用|使用已有程序/);
+  expect(page().text()).not.toMatch(/全局启用|选择已有程序/);
   send.mockClear();
   const batch = {
     id: 'batch',
@@ -230,12 +230,26 @@ it('恢复批量任务时可以切换程序，迟到的队列只更新进度', a
   expect(send.mock.calls.filter(([path]) => path.endsWith('/jobs/previous'))).toHaveLength(1);
   expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
-it('管理员设置移除安全分类，保留安全日志', async () => {
-  await fixture('public');
+it('本机设置按常用顺序展示分类并可查看操作记录', async () => {
+  await fixture();
+  useSettingsStore().accountCapabilities = { harnesses: [mockHarness('codex')] };
   await show();
-  expect(page().findAll('button').some((b) => b.text() === '安全')).toBe(false);
-  await click('安全日志');
-  await vi.waitFor(() => expect(page().text()).toContain('操作账号'));
+  const navigation = page().get('nav[aria-label="设置分组"]');
+  expect(navigation.findAll(':scope > div > button').map((button) => button.text())).toEqual([
+    '外观与阅读',
+    '模型与搜索',
+    'Harness 设置',
+    '输入与语音',
+    '我的账号',
+    '体验模式',
+    '远程访问',
+    '已归档内容',
+    '备份与恢复',
+    '登录与操作记录',
+    'Harness 版本验收',
+  ]);
+  await click('登录与操作记录');
+  await vi.waitFor(() => expect(page().text()).toContain('操作者'));
   expect(page().text()).not.toContain(email);
 });
 
@@ -256,11 +270,11 @@ it('手机独立体验入口读取授权，取消不写，修订冲突后不重�
   ]);
   advance();
   await toggle('体验模式');
-  expect(dialog().text()).toContain('完全可信的熟人');
+  expect(dialog().text()).toContain('完全信任的熟人');
   expect(dialog().text()).toContain('转发');
   expect(dialog().text()).toContain('共享');
   expect(dialog().text()).toContain('额度');
-  expect(dialog().text()).toContain('系统提示词无法保证文件隔离');
+  expect(dialog().text()).toContain('隔离本机文件');
   await click('取消', dialog());
   await toggle('体验模式');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(0);
@@ -293,15 +307,17 @@ it('体验开启后丢失响应，只重读开关，不会重发或显示链接'
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
   expect(body().html()).not.toContain('#demo=');
 });
-it('本机 HTTP 不允许开启远程访问或编辑域名', async ({ onTestFinished }) => {
+it('本机 HTTP 隐藏体验模式且不允许开启远程访问或编辑域名', async ({ onTestFinished }) => {
   const url = location.href;
   jsdom.reconfigure({ url: 'http://localhost:8000/' });
   onTestFinished(() => jsdom.reconfigure({ url }));
   const { send } = await fixture();
-  await show();
-  await click('公网访问');
+  await show('demo');
+  expect(page().text()).not.toContain('体验模式');
+  expect(send.mock.calls.some(([path]) => path.includes('/admin/demo'))).toBe(false);
+  await click('远程访问');
   await vi.waitFor(() =>
-    expect(page().get('[role="switch"][aria-label="开放公网访问"]').attributes('disabled')).toBeDefined(),
+    expect(page().get('[role="switch"][aria-label="允许远程访问"]').attributes('disabled')).toBeDefined(),
   );
   expect(page().find('#domain-draft').exists()).toBe(false);
   expect(send.mock.calls.some(([path]) => path.endsWith('/network'))).toBe(false);
@@ -309,7 +325,7 @@ it('本机 HTTP 不允许开启远程访问或编辑域名', async ({ onTestFini
 it('本机管理员登记精确域名、开关公网和配置隧道端口', async () => {
   const { admin } = await fixture();
   await show();
-  await click('公网访问');
+  await click('远程访问');
   await vi.waitFor(() => expect(page().find('#domain-draft').exists()).toBe(true));
   await page().get('#domain-draft').setValue('*.example.invalid');
   await page().get('form').trigger('submit');
@@ -317,15 +333,15 @@ it('本机管理员登记精确域名、开关公网和配置隧道端口', asyn
   await page().get('#domain-draft').setValue('HTTPS://Site.example.invalid/');
   await page().get('form').trigger('submit');
   await confirm('添加域名');
-  await toggle('开放公网访问');
-  await confirm('开放公网访问');
+  await toggle('允许远程访问');
+  await confirm('允许远程访问');
   expect((await admin.admin.network()).public_access_enabled).toBe(true);
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   await click('复制工作区地址');
   expect(writeText).toHaveBeenCalledWith('https://site.example.invalid/app');
   await click('删除');
-  expect(dialog().text()).toContain('公网访问也会自动关闭');
+  expect(dialog().text()).toContain('远程访问也会自动关闭');
   await confirm('删除域名');
   expect((await admin.admin.network()).public_access_enabled).toBe(false);
   await vi.waitFor(() => expect(page().find('#tunnel-port-draft').exists()).toBe(true));
@@ -333,14 +349,14 @@ it('本机管理员登记精确域名、开关公网和配置隧道端口', asyn
   expect((portInput.element as HTMLInputElement).value).toBe('8001');
   await portInput.setValue('8000');
   await page().findAll('form')[1]!.trigger('submit');
-  expect(page().text()).toContain('不能与当前本机访问端口');
+  expect(page().get('#tunnel-port-error').text()).toContain('8000');
   await portInput.setValue('8001');
   await page().findAll('form')[1]!.trigger('submit');
-  await confirm('保存隧道端口');
+  await confirm('保存转发端口');
   await vi.waitFor(() => expect(page().text()).toContain('待重启生效'));
   expect((await admin.admin.tunnelPort()).saved_port).toBe(8001);
-  await click('关闭隧道');
-  await confirm('关闭隧道端口');
+  await click('关闭转发端口');
+  await confirm('关闭转发端口');
   await vi.waitFor(async () => expect((await admin.admin.tunnelPort()).saved_port).toBe(null));
 });
 it('HTTP 免登录进入工作台，在设置注册并沿用本机会话', async () => {
@@ -352,7 +368,7 @@ it('HTTP 免登录进入工作台，在设置注册并沿用本机会话', async
   const session = auth.view.session.id;
   await show('account');
   expect(page().text()).not.toContain('退出 Curio');
-  await click('注册管理员账号');
+  await click('设置登录密码');
   await page().get('input[type=email]').setValue(email);
   for (const input of page().findAll('input[type=password]')) await input.setValue(pwd);
   await page().get('form').trigger('submit');
@@ -415,7 +431,7 @@ it.each([
     await fixture();
     useSettingsStore().backups = [{ ...backup(), format, attachment_count, missing_count }];
     await show();
-    await click('数据备份与恢复');
+    await click('备份与恢复');
     expect(page().text()).toContain(label);
     expect(page().text()).toContain(`${attachment_count} 个附件`);
     await click('恢复此备份');
@@ -434,7 +450,7 @@ it('管理员恢复本人备份确认后提交，取消不发送覆盖请求', a
   if (auth.view?.state === 'authenticated')
     auth.view.session.reauth_until = new Date(0).toISOString();
   await show();
-  await click('数据备份与恢复');
+  await click('备份与恢复');
   await click('恢复此备份');
   expect(dialog().attributes('aria-label')).toBe('恢复我的备份');
   await click('取消', dialog());

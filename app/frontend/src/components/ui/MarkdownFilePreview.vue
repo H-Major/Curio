@@ -7,6 +7,7 @@ import type { MarkdownThemeId } from '@/lib/markdownTheme';
 const props = defineProps<{
   active: boolean;
   readonly?: boolean;
+  flat?: boolean;
   theme: 'light' | 'dark';
   markdownTheme?: MarkdownThemeId;
 }>();
@@ -101,7 +102,11 @@ function toggleSource(event: MouseEvent) {
     ref="root"
     class="curio-prose file-preview min-h-0 min-w-0 overflow-auto"
     :class="
-      readonly ? 'read-only overscroll-contain p-4' : 'flex-1 rounded-lg bg-[var(--bg-canvas)] p-3'
+      readonly
+        ? 'read-only overscroll-contain p-4'
+        : flat
+          ? 'flex-1 bg-[var(--bg-canvas)]'
+          : 'flex-1 rounded-lg bg-[var(--bg-canvas)] p-3'
     "
     aria-label="Markdown 预览"
     role="region"
@@ -128,22 +133,88 @@ function toggleSource(event: MouseEvent) {
 
 .file-preview :deep(ul > li[data-task-offset]) {
   list-style: none;
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .file-preview :deep(input[type='checkbox']) {
-  width: 1em;
-  height: 1em;
-  margin-inline-end: 0.5em;
-  vertical-align: -0.1em;
-  accent-color: var(--text-secondary);
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.05em;
+  height: 1.05em;
+  margin-inline-end: 0.55em;
+  vertical-align: -0.18em;
+  border-radius: 4.5px;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform 120ms var(--ease-standard);
+}
+
+.file-preview :deep(input[type='checkbox']::after) {
+  content: '';
+  width: 0.72em;
+  height: 0.72em;
+  background-color: var(--accent-primary-foreground);
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    opacity 120ms var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 
 .file-preview :deep(input[type='checkbox']:enabled) {
   cursor: pointer;
 }
 
+.file-preview :deep(input[type='checkbox']:enabled:hover) {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+}
+
+.file-preview :deep(input[type='checkbox']:enabled:active) {
+  transform: scale(0.92);
+}
+
+.file-preview :deep(input[type='checkbox']:checked) {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary);
+}
+
+.file-preview :deep(input[type='checkbox']:checked::after) {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.file-preview :deep(input[type='checkbox']:disabled) {
+  opacity: 0.72;
+}
+
 .file-preview :deep(ul > li[data-task-offset] > input),
 .file-preview :deep(ul > li[data-task-offset] > p:first-child > input) {
-  margin-inline-start: -1.5em;
+  margin-inline-start: -1.6em;
+}
+
+.file-preview :deep(li[data-task-offset]:has(> input[type='checkbox']:checked)),
+.file-preview :deep(li[data-task-offset]:has(> p:first-child > input[type='checkbox']:checked)) {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.file-preview :deep(li[data-task-offset]:has(> input[type='checkbox']:checked) code),
+.file-preview
+  :deep(li[data-task-offset]:has(> p:first-child > input[type='checkbox']:checked) code) {
+  display: inline-block;
+  text-decoration: none;
+  opacity: 0.72;
 }
 </style>

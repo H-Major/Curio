@@ -19,9 +19,9 @@ const labels: Record<string, string> = {
   'demo.group.disable': '关闭体验 Harness',
   'demo.select': '开放体验模型',
   'demo.unselect': '撤销体验模型',
-  setup: '注册管理员账号',
+  setup: '设置登录账号',
   'local.init': '初始化本机工作区',
-  'local.session': '本机免登录',
+  'local.session': '本机免密打开',
   login: '登录',
   logout: '退出',
   register: '注册',
@@ -42,11 +42,11 @@ const labels: Record<string, string> = {
   'user.enable': '启用用户',
   'user.delete': '删除用户',
   'user.undo-delete': '撤销删除用户',
-  'network.open': '开放公网访问',
-  'network.close': '关闭公网访问',
+  'network.open': '允许远程访问',
+  'network.close': '关闭远程访问',
   'domains.prepare': '开始修改公网域名',
   'domains.update': '更新公网域名',
-  'tunnel.port.update': '更新隧道端口',
+  'tunnel.port.update': '更新穿透转发端口',
   'endpoint.approve': '允许自定义服务地址',
   'endpoint.revoke': '取消允许自定义服务地址',
   'sandbox.auto': '开启沙箱',
@@ -57,7 +57,7 @@ const labels: Record<string, string> = {
 </script>
 <template>
   <AccountActions :actions="actions">
-    <template #intro>记录最近的登录、账号与安全设置变更（按最新在前排序）。为保护隐私，只显示账号编号，不显示对话内容。</template>
+    <template #intro>记录最近的登录、账号和关键设置变更（最新的在最前）。为保护隐私，只记录操作编号，不保存对话内容。</template>
     <p v-if="!page.items.length" class="meta">暂无记录</p>
     <ul>
       <li v-for="item in page.items" :key="item.id" class="record">
@@ -68,7 +68,7 @@ const labels: Record<string, string> = {
           </p>
           <p class="meta">{{ formatDateTime(item.created_at) }}</p>
           <p class="meta">
-            操作账号：{{ item.actor_id ?? '—' }}<br />操作对象：{{ item.target_id ?? '—' }}<br />记录编号：{{ item.request_id }}
+            操作者：{{ item.actor_id ?? '—' }}<br />涉及对象：{{ item.target_id ?? '—' }}<br />编号：{{ item.request_id }}
           </p>
         </div>
       </li>

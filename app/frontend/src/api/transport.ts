@@ -1,5 +1,6 @@
 import { type CurioApiClient, RealHttpClient } from './http';
 import { type CurioWsClient, RealWsClient } from './ws';
+import { initialSidebarHint } from '@/composables/useSidebarLists';
 import { useAuthStore } from '@/stores/auth';
 import { bindTransport, reloadLibrary } from '@/lib/workspaceAccess';
 
@@ -58,7 +59,7 @@ export function getApiClient(): CurioApiClient {
 export function startWorkspaceReads() {
   const api = getApiClient();
   const started = performance.now();
-  const directory = api.listProjects('active');
+  const directory = api.listProjects('active', initialSidebarHint());
   const settings = api.getPersonalSettings();
   const capabilities = api.getAccountCapabilities();
   void Promise.allSettled([directory, settings, capabilities]);

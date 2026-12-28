@@ -1,6 +1,7 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
+import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
 import { checklistRequest, debounce, delay, search } from '@/components/intro/conversation';
@@ -229,8 +230,8 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
     const mobileSettings = wrapper.get('[aria-label="设置"]');
     expect(mobileSettings.find('nav[aria-label="设置分类"]').exists()).toBe(true);
     expect(mobileSettings.find('h2').exists()).toBe(false);
-    await mobileSettings.findAll('nav button').find((b) => b.text().includes('输入'))!.trigger('click');
-    expect(mobileSettings.get('h2').text()).toBe('输入');
+    await mobileSettings.findAll('nav button').find((b) => b.text().includes('输入与语音'))!.trigger('click');
+    expect(mobileSettings.get('h2').text()).toBe('输入与语音');
     await mobileSettings.get('button[role="switch"]').trigger('click');
     await mobileSettings.findAll('button').find((b) => b.text().includes('返回对话'))!.trigger('click');
     expect(wrapper.find('button[aria-label="体验语音输入"]').exists()).toBe(false);
@@ -333,10 +334,12 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(editorCard.text()).toContain('可交互 Markdown');
     expect(editorCard.text()).not.toContain('在浏览器里编辑代码');
     const mdCheckbox = editorCard.get('[aria-label="可交互 Markdown 演示"] input[type="checkbox"]');
+    const mdSave = editorCard.get('[aria-label="可交互 Markdown 演示"] button[aria-label="保存"]');
+    expect(mdSave.attributes('disabled')).toBeDefined();
     await mdCheckbox.setValue(false);
-    expect(editorCard.text()).toContain('有未保存的勾选或编辑');
-    await editorCard.get('[aria-label="可交互 Markdown 演示"] button[aria-label="保存"]').trigger('click');
-    expect(editorCard.text()).toContain('已保存（预览）');
+    expect(mdSave.attributes('disabled')).toBeUndefined();
+    await mdSave.trigger('click');
+    expect(mdSave.attributes('disabled')).toBeDefined();
     expect(normal.get('#feature-branches').text()).toContain('分支全景图');
     expect(normal.get('#feature-tabs').text()).toContain('平铺列表');
     expect(normal.get('#feature-tabs').text()).toContain('树形排列');
@@ -365,8 +368,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     expect(normal.find('.screen.desktop').exists()).toBe(true);
     expect(normal.find('.screen.phone').exists()).toBe(true);
-    expect(normal.get('#access').text()).toContain('自建隧道');
-    expect(normal.get('#access').text()).toContain('中转服务器');
+    expect(normal.get('#access').text()).toContain('内网穿透');
+    expect(normal.get('#access').text()).toContain('中转服务');
     expect(normal.get('#access').text()).not.toContain('300 毫秒');
     expect(normal.get('#access').text()).not.toContain('demo@example.com');
 
@@ -450,5 +453,38 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(demo.text()).not.toContain('登录 / 注册');
   } finally {
     demo.unmount();
+  }
+});
+
+it('介绍页可交互 Markdown 预览支持勾选保存、还原与源码切换', async () => {
+  const wrapper = mount(FeatureShowcase);
+  try {
+    await vi.dynamicImportSettled();
+    const region = wrapper.get('[aria-label="可交互 Markdown 演示"]');
+    expect(region.attributes('data-markdown-theme-swatch')).toBe('kanagawa');
+    expect(region.find('table').exists()).toBe(true);
+    expect(region.find('[role="status"]').exists()).toBe(false);
+
+    const save = () => region.get('button[aria-label="保存"]');
+    expect(save().attributes('disabled')).toBeDefined();
+
+    const boxes = () => region.findAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(boxes()).toHaveLength(3);
+    await boxes()[1].setValue(true);
+    expect(save().attributes('disabled')).toBeUndefined();
+
+    await region.get('button[aria-label="还原示例内容"]').trigger('click');
+    expect(save().attributes('disabled')).toBeDefined();
+    expect(boxes()[1].element.checked).toBe(false);
+
+    await boxes()[1].setValue(true);
+    await region.get('button[aria-label="查看源码"]').trigger('click');
+    expect(region.get('textarea[aria-label="编辑 README.md"]').isVisible()).toBe(true);
+    await region.get('button[aria-label="查看 Markdown 预览"]').trigger('click');
+    await save().trigger('click');
+    expect(save().attributes('disabled')).toBeDefined();
+    expect(boxes()[1].element.checked).toBe(true);
+  } finally {
+    wrapper.unmount();
   }
 });

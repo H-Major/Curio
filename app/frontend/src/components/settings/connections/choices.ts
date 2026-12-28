@@ -38,8 +38,8 @@ const subscription: Partial<Record<Adapter, LoginChoice>> = {
   antigravity: {
     title: '登录 Google 账号',
     callbackHint: '仅支持已开通且只有一个订阅方案的账号。',
-    nativeHint: '未找到本机连接。请在服务电脑上登录 agy，然后刷新来源。',
-    localHint: '这里可以导入 Gemini API Key。Curio 会自动读取本机 agy 登录。',
+    nativeHint: '没有找到本机账号。请先在这台电脑上登录 agy，再点「重新扫描本机账号」。',
+    localHint: '这里可以复制 Gemini API Key。要同步本机 agy 登录，请使用「自动同步本机」。',
   },
   dsh: { title: '登录 DeepSeek 账号' },
   opencode: { title: '登录 OpenCode' },

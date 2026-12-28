@@ -31,30 +31,30 @@ const portInvalid = ref('');
 const accessDescription = computed(() => {
   if (network.value?.public_access_enabled) return '已开放 · 仅允许下面列出的域名访问';
   if (!tunnel.value?.tunnel_active && tunnel.value?.restart_required) {
-    return '已关闭 · 隧道端口已保存，请重启服务后再开启';
+    return '已关闭 · 转发端口已保存，重启 Curio 后即可开启';
   }
-  if (!tunnel.value?.tunnel_active) return '已关闭 · 请先在下方配置隧道端口并重启服务';
+  if (!tunnel.value?.tunnel_active) return '已关闭 · 请先在下方填好穿透转发端口并重启 Curio';
   if (!domains.value.length) return '已关闭 · 请先在下方添加域名';
-  return '已关闭 · 隧道与域名已就绪，可开启公网访问';
+  return '已关闭 · 端口和域名都已就绪，可以开启远程访问';
 });
 const tunnelDescription = computed(() => {
   const current = tunnel.value;
   if (!current) return '';
   if (current.env_override) {
     const label = current.port === null ? '已关闭' : String(current.port);
-    return `当前由环境变量 CURIO_TUNNEL_PORT 控制（${label}）。如需在此修改，请取消该变量并重启服务。`;
+    return `当前端口由启动参数 CURIO_TUNNEL_PORT 指定（${label}）。如需在这里修改，请取消该环境变量并重启 Curio。`;
   }
   if (current.restart_required) {
-    const saved = current.saved_port === null ? '关闭' : String(current.saved_port);
-    const active = current.active_port === null ? '未开启' : String(current.active_port);
-    return `待重启生效 · 已保存为 ${saved}，当前监听 ${active}。`;
+    const saved = current.saved_port === null ? '已保存关闭设置' : `已保存端口 ${current.saved_port}`;
+    const active = current.active_port === null ? '当前未开启' : `当前仍在使用 ${current.active_port}`;
+    return `待重启生效 · ${saved}，${active}，重启 Curio 后切换。`;
   }
   if (current.tunnel_active) {
     const active = current.active_port ?? current.port;
-    const target = active === null ? '专用隧道上游' : `127.0.0.1:${active}`;
-    return `已监听 ${target} · 请确认穿透工具转发到此地址。`;
+    const target = active === null ? '本机转发地址' : `127.0.0.1:${active}`;
+    return `已开启监听 ${target} · 请把内网穿透工具转发到这个地址。`;
   }
-  return `尚未开启 · 默认建议 ${defaultTunnelPort}，保存后需重启服务生效。`;
+  return `尚未开启 · 建议填写默认端口 ${defaultTunnelPort}，保存并重启 Curio 后生效。`;
 });
 const workspaceUrl = (name: string) => 'https://' + name + workspacePath;
 async function copyAddress(name: string) {
@@ -79,7 +79,7 @@ function access(enabled: boolean) {
   const current = network.value;
   if (!current) return;
   void actions.ask({
-    title: enabled ? '开放公网访问' : '关闭公网访问',
+    title: enabled ? '允许远程访问' : '关闭远程访问',
     target: '全部已添加的公网域名',
     description: enabled
       ? '开启后，手机等设备就能通过下面这些域名访问 Curio。请确认内网穿透和 HTTPS 已配置好，并保留外层访问保护。'
@@ -111,7 +111,7 @@ function save() {
       target: editing.value ? editing.value + ' → ' + name : name,
       description: editing.value
         ? '通过旧域名登录的设备会立即下线并断开连接。请确认新域名归你所有。'
-        : '请确认这个域名归你所有。开启公网访问后，就能用它登录 Curio。',
+        : '请确认这个域名归你所有。开启远程访问后，就能用它登录 Curio。',
       submit: () => admin.domains({ previous, domains: next }),
     });
     return;
@@ -125,7 +125,7 @@ function remove(name: string) {
     target: name,
     description:
       '通过这个域名登录的设备会立即下线并断开连接。' +
-      (previous.length === 1 ? '删除最后一个域名后，公网访问也会自动关闭。' : ''),
+      (previous.length === 1 ? '删除最后一个域名后，远程访问也会自动关闭。' : ''),
     submit: () => admin.domains({ previous, domains: previous.filter((item) => item !== name) }),
   });
 }
@@ -137,12 +137,12 @@ function savePort() {
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
     portInvalid.value = '请填写 1 至 65535 之间的整数端口。';
   } else if (parsed === current.local_port) {
-    portInvalid.value = `隧道端口不能与当前本机访问端口（${current.local_port}）相同。`;
+    portInvalid.value = `转发端口不能和当前本机访问端口（${current.local_port}）相同，请换一个端口号。`;
   } else {
     void actions.ask({
-      title: '保存隧道端口',
+      title: '保存转发端口',
       target: `127.0.0.1:${parsed}`,
-      description: '保存后需重启服务生效，并确保内网穿透转发到此地址。',
+      description: '保存并重启 Curio 后生效。请把内网穿透工具转发到这个地址。',
       submit: () => admin.tunnelPort({ previous: current.saved_port, port: parsed }),
     });
     return;
@@ -153,9 +153,9 @@ function disablePort() {
   const current = tunnel.value;
   if (!current || current.env_override || current.saved_port === null) return;
   void actions.ask({
-    title: '关闭隧道端口',
+    title: '关闭转发端口',
     target: `127.0.0.1:${current.saved_port}`,
-    description: '将立即关闭公网访问并下线公网设备，重启服务后释放该监听端口。',
+    description: '将立即关闭远程访问并让远程设备下线，重启 Curio 后释放该端口。',
     submit: () => admin.tunnelPort({ previous: current.saved_port, port: null }),
   });
 }
@@ -163,18 +163,18 @@ function disablePort() {
 <template>
   <SettingRow
     v-if="localOnly"
-    label="开放公网访问"
-    description="HTTP 模式仅限本机。需要远程访问时，请设置 CURIO_HTTPS=on 并重启，再配置专用入口和域名。"
+    label="允许远程访问"
+    description="当前为本机免密模式，仅限这台电脑打开。需要在手机或其他电脑远程访问时，请以 HTTPS 模式启动 Curio（环境变量 CURIO_HTTPS=on）并重启，再回来填写域名和转发端口。"
   >
-    <Switch aria-label="开放公网访问" :model-value="false" disabled />
+    <Switch aria-label="允许远程访问" :model-value="false" disabled />
   </SettingRow>
   <AccountActions v-else :actions="actions">
     <template #intro
-      >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 Curio（需提前配好支持 WebSocket 且保留原始域名的穿透隧道）。</template
+      >在这里登记你的 HTTPS 域名后，就能在手机或其他电脑上远程打开 Curio（需提前配好支持 WebSocket 且保留原域名的内网穿透工具）。</template
     >
-    <SettingRow v-if="network" label="开放公网访问" :description="accessDescription">
+    <SettingRow v-if="network" label="允许远程访问" :description="accessDescription">
       <Switch
-        aria-label="开放公网访问"
+        aria-label="允许远程访问"
         :model-value="network.public_access_enabled"
         :disabled="
           actions.busy ||
@@ -243,10 +243,10 @@ function disablePort() {
       </li>
     </ul>
     <template v-if="tunnel">
-      <h3 class="font-semibold">隧道上游端口</h3>
+      <h3 class="font-semibold">穿透转发端口</h3>
       <p class="meta">{{ tunnelDescription }}</p>
       <form class="space-y-2" @submit.prevent="savePort">
-        <label for="tunnel-port-draft">本地回环端口（仅绑定 127.0.0.1）</label>
+        <label for="tunnel-port-draft">本机转发端口（仅限 127.0.0.1）</label>
         <div class="flex flex-wrap gap-2">
           <Input
             id="tunnel-port-draft"
@@ -269,14 +269,14 @@ function disablePort() {
               !portDraft.trim() ||
               (tunnel.saved_port !== null && portDraft.trim() === String(tunnel.saved_port))
             "
-            >{{ tunnel.saved_port === null ? '保存并启用' : '保存端口' }}</Button
+            >保存转发端口</Button
           >
           <Button
             v-if="tunnel.saved_port !== null && !tunnel.env_override"
             variant="destructiveOutline"
             :disabled="actions.busy"
             @click="disablePort"
-            >关闭隧道</Button
+            >关闭转发端口</Button
           >
         </div>
         <p id="tunnel-port-error" role="alert" class="text-xs text-[var(--status-danger)]">
