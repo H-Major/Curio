@@ -48,6 +48,24 @@ else:
     assert NSBundle.mainBundle().bundleIdentifier() == "org.curiotree.desktop.window"
 """
 
+# Elevated Windows runners may default to group-owned files. Set the owner
+# for this isolated launcher process tree before it creates identity files.
+WINDOWS_SMOKE_LAUNCH = """
+import subprocess, sys
+import win32api, win32con, win32security as security
+
+token = security.OpenProcessToken(
+    win32api.GetCurrentProcess(), win32con.TOKEN_QUERY | win32con.TOKEN_ADJUST_DEFAULT
+)
+try:
+    user = security.GetTokenInformation(token, security.TokenUser)[0]
+    if security.GetTokenInformation(token, security.TokenOwner) != user:
+        security.SetTokenInformation(token, security.TokenOwner, user)
+finally:
+    token.Close()
+sys.exit(subprocess.call(sys.argv[1:]))
+"""
+
 VERIFY_LOCKS = """
 import os, sys
 from pathlib import Path
@@ -163,8 +181,11 @@ def cleanup(owner, launcher, data, folder, env):
 def smoke_service(root, launcher, python, data, folder, port, env, before, installed):
     run = data / ".launcher"
     output_path = folder / "service.log"
+    command = [launcher, "--data", data]
+    if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
+        command = [python, "-I", "-B", "-c", WINDOWS_SMOKE_LAUNCH, *command]
     with output_path.open("wb") as output:
-        owner = subprocess.Popen([launcher, "--data", data], cwd=folder, env=env,
+        owner = subprocess.Popen(command, cwd=folder, env=env,
                                  stdout=output, stderr=subprocess.STDOUT)
         try:
             state = ready(owner, run, port)
