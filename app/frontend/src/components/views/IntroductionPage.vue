@@ -338,6 +338,9 @@ const questions = [
             </div>
           </li>
         </ul>
+        <p class="mt-6 px-3 text-center text-sm text-balance text-zinc-400">
+          安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。
+        </p>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
