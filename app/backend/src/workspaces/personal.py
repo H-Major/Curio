@@ -16,7 +16,7 @@ from personal_connections import paging
 from personal_connections.actions import Actions
 from personal_connections.contracts import ModelQuery, Page
 from personal_credentials import Manifest, VaultError
-from personal_credentials.models import HARNESSES, NativeConnection
+from personal_credentials.models import HARNESSES
 
 from . import version_advice
 
@@ -95,10 +95,7 @@ def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False
                 # Include connections outside the first model page, never their credentials.
                 projected = runtime.gateway.connections.native.project(manifest)
                 labels = [
-                    item.alias
-                    + (" · 本机复用" if isinstance(item, NativeConnection) else "")
-                    for item in projected.connections
-                    if item.enabled
+                    item.alias for item in projected.connections if item.enabled
                 ]
             if not enabled or not personal:
                 reason = "PERSONAL_DISABLED"

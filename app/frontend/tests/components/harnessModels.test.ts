@@ -3,6 +3,7 @@ import { setActivePinia } from 'pinia';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
+import FirstUsePage from '@/components/views/FirstUsePage.vue';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { useSettingsStore } from '@/stores/settings';
@@ -65,6 +66,66 @@ const second: ModelCapability = {
   connection_label: '备用连接',
   source: 'gemini_key',
 };
+
+it('首次选择联动卡片和菜单，提供商只显示在组名中，按原 ID 确认同名模型', async () => {
+  const settings = useSettingsStore();
+  const codex = mockHarness('codex');
+  const open = mockHarness('opencode');
+  const offline = mockHarness('antigravity');
+  offline.available = false;
+  const base = { ...first, files: null, supports_title: true, supports_summary: true };
+  codex.models = [base];
+  const model = { ...base, source: 'provider' as const, connection_label: '公司 · 1' };
+  open.models = [
+    { ...model, label: '星云（预览）（公司 · 1）' },
+    {
+      ...model,
+      id: 'two',
+      connection_id: 'two',
+      connection_label: '个人',
+      label: '星云（预览）（个人）',
+    },
+    { ...model, id: 'three', label: '月亮（公司 · 1）', catalog_status: 'unconfirmed' },
+  ];
+  const harnesses = [codex, open, offline];
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
+  const page = mount(FirstUsePage, { props: { settingsOpen: false } });
+  await flushPromises();
+
+  const configure = page.get('button[aria-label="配置 Antigravity 连接"]');
+  expect(configure.element.closest('li')?.textContent).toContain('暂无可用连接');
+  await configure.trigger('click');
+  expect(page.emitted('configure')).toEqual([['antigravity']]);
+  const harness = page.get('[aria-label="选择 Harness"]');
+  expect(harness.text()).toBe('Codex');
+  await harness.trigger('click');
+  const options = page.findAll('[role="menuitemradio"]');
+  expect(options.map((item) => item.text())).toEqual(['Codex', 'OpenCode']);
+  await options[1].trigger('click');
+  expect(harness.attributes('aria-expanded')).toBe('false');
+  expect(page.get('[aria-label="选择 OpenCode"]').attributes('aria-pressed')).toBe('true');
+
+  const picker = page.get('[aria-label="选择模型"]');
+  await picker.trigger('click');
+  const groups = page.findAll('[role="menu"] [role="group"]');
+  expect(groups.map((item) => item.attributes('aria-label'))).toEqual(['公司 · 1', '个人']);
+  expect(groups[0].findAll('button').map((item) => item.text())).toEqual([
+    '星云（预览）',
+    '月亮（未确认）',
+  ]);
+  const other = groups[1].get('button');
+  expect(other.text()).toBe('星云（预览）');
+  await other.trigger('click');
+  expect(picker.text()).toBe('星云（预览）');
+  await page
+    .findAll('button')
+    .find((item) => item.text().includes('开始聊天'))!
+    .trigger('click');
+  expect(confirm).toHaveBeenCalledWith('opencode', 'two', null);
+});
 
 it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变模型偏好', async ({ onTestFinished }) => {
   vi.useFakeTimers();
@@ -211,14 +272,17 @@ it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改�
   expect(panel.text()).not.toContain('设为默认');
   const picker = panel.get('[aria-label="默认模型"]');
   await picker.trigger('click');
-  expect(panel.get('[data-testid="model-option-one"]').text()).toContain('Zen');
-  expect(panel.get('[data-testid="model-option-two"]').text()).toContain('Go');
+  const groups = panel.findAll('[role="menu"] [role="group"]');
+  expect(groups.map((group) => group.attributes('aria-label'))).toEqual([
+    '主连接 · Zen',
+    '主连接 · Go',
+  ]);
+  expect(groups.map((group) => group.get('button').text())).toEqual(['Model A', 'Model A']);
   expect(patch).not.toHaveBeenCalled();
   await panel.get('[data-testid="model-option-two"]').trigger('click');
   await flushPromises();
   expect(patch).toHaveBeenCalledWith({
     harness_preferences: { opencode: { default: { model: 'two', effort: 'default' } } },
-    confirm_selection: { harness_id: 'opencode', model: 'two', effort: 'default' },
   });
   expect(picker.text()).toContain('Model A · 主连接 · Go');
   expect(checkboxes()).toHaveLength(0);

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { useModelChoices } from '@/composables/useModelChoices';
-import ModelPages from './ModelPages.vue';
+import { modelName } from '@/composables/useModelChoices';
+import ModelChoiceList from './ModelChoiceList.vue';
+import PickerTrigger from './PickerTrigger.vue';
 import { computed, watch } from 'vue';
-import { AlertCircle, Check, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next';
+import { AlertCircle, Check, Cpu, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { sortEfforts } from '@/lib/effortOrder';
@@ -76,14 +77,7 @@ const pickerLabels = computed(() => {
 });
 const settingsTrigger =
   'h-9 w-full min-w-0 rounded-md border bg-[var(--bg-surface)] p-2 text-xs hover:bg-[var(--bg-subtle)]';
-const fullWidthTrigger = computed(() =>
-  props.formFields
-    ? 'h-11 w-full min-w-0 rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-3 text-sm hover:bg-[var(--bg-subtle)]'
-    : settingsMode.value && props.embedded
-      ? settingsTrigger
-      : '',
-);
-const modelRows = useModelChoices();
+const embeddedTrigger = computed(() => settingsMode.value && props.embedded && settingsTrigger);
 const models = computed(() => {
   // The management list includes hidden models and excludes unauthorized connections.
   if (props.defaultModels) return props.defaultModels;
@@ -131,7 +125,7 @@ const effortDisabledReason = computed(
 
 function connectionLabel(model: ModelCapability) {
   const provider =
-    (props.auxiliary || props.formFields) &&
+    settingsMode.value &&
     settingsStore.registered.get(props.harnessId ?? '')?.features.group_by === 'provider';
   const source = provider && model.source && sourceNames[model.source];
   return [model.connection_label, source].filter(Boolean).join(' · ');
@@ -141,8 +135,11 @@ const displayModelLabel = computed(() => {
   if (hidden.value) return '请重选模型';
   if (activeModelCap.value) {
     const model = activeModelCap.value;
-    const connection = props.auxiliary && !props.source && connectionLabel(model);
-    return [model.label, connection].filter(Boolean).join(' · ') + (model.available ? '' : '（不可用）');
+    const connection = settingsMode.value && !props.source && connectionLabel(model);
+    return (
+      [modelName(model), connection].filter(Boolean).join(' · ') +
+      (model.available ? '' : '（不可用）')
+    );
   }
   if (props.defaultModels) return '未设置';
   if (props.auxiliary) {
@@ -193,29 +190,36 @@ function selectEffort(nextEffort: string | null, close: () => void) {
       :side="menuSide"
       :align="modelAlign"
       :disabled="modelMenuDisabled"
-      :wrapper-class="stacked || settingsMode || formFields ? 'block w-full min-w-0' : 'inline-block'"
-      :class="stacked ? 'w-full min-w-[200px]' : formFields ? 'w-full max-w-[75vw]' : settingsMode ? 'min-w-0 w-full' : 'w-56'"
+      :wrapper-class="
+        stacked || settingsMode || formFields ? 'block w-full min-w-0' : 'inline-block'
+      "
+      :class="
+        stacked
+          ? 'w-full min-w-[200px]'
+          : formFields
+            ? 'w-full max-w-[75vw]'
+            : settingsMode
+              ? 'min-w-0 w-full'
+              : 'w-56'
+      "
       @opening="!formFields && settingsStore.syncNative(harnessId)"
     >
       <template #trigger="{ open }">
-        <span v-if="formFields" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-          模型
-        </span>
-        <button
-          type="button"
+        <PickerTrigger
           data-testid="model-picker-trigger"
+          :field="formFields ? '模型' : undefined"
+          :open="open"
+          :value="displayModelLabel"
           :disabled="modelMenuDisabled"
           :aria-label="pickerLabels[0]"
-          :aria-expanded="open"
-          aria-haspopup="menu"
-          class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           :class="[
-            fullWidthTrigger ||
-              (stacked
-                ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
-                : compact
-                  ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
-                  : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]'),
+            embeddedTrigger ||
+              (!formFields &&
+                (stacked
+                  ? 'h-8 w-full rounded-t-[calc(var(--radius-md)-1px)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]/80'
+                  : compact
+                    ? 'h-7 max-w-[144px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs font-medium hover:bg-[var(--bg-subtle)]'
+                    : 'h-7 max-w-[196px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs font-medium hover:bg-[var(--bg-subtle)]')),
             !stacked &&
               (activeModelCap && !activeModelCap.available
                 ? 'border-[var(--status-danger)] text-[var(--status-danger)]'
@@ -226,22 +230,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 : 'text-[var(--text-secondary)]'),
           ]"
         >
-          <span class="flex min-w-0 items-center gap-1.5">
-            <Cpu
-              v-if="!compact"
-              :size="13"
-              :stroke-width="1.75"
-              class="shrink-0 text-[var(--text-muted)]"
-            />
-            <span class="truncate">{{ displayModelLabel }}</span>
-          </span>
-          <ChevronDown
+          <Cpu
+            v-if="!compact"
             :size="13"
             :stroke-width="1.75"
-            class="shrink-0 text-[var(--text-muted)] transition-transform duration-150"
-            :class="open ? 'rotate-180' : ''"
+            class="shrink-0 text-[var(--text-muted)]"
           />
-        </button>
+        </PickerTrigger>
       </template>
 
       <template #default="{ close }">
@@ -279,35 +274,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             暂无可用模型
           </div>
 
-          <ModelPages v-slot="{ visible }" :harness-id="harnessId">
-            <button
-              v-for="m in modelRows(models.filter((row) => visible(row.id)), model)"
-              :key="m.id"
-              type="button"
-              role="menuitem"
-              :data-testid="`model-option-${m.id}`"
-              :disabled="!m.available"
-              class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
-              :class="
-                !m.available
-                  ? 'cursor-not-allowed text-[var(--text-muted)] opacity-55'
-                  : model === m.id
-                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
-                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-              "
-              :aria-expanded="m.expanded"
-              @click="m.toggle ? m.toggle() : selectModel(m.id, close)"
-            >
-              <span class="min-w-0 break-words [overflow-wrap:anywhere]" :title="m.label">
-                {{ m.label }}
-                <small v-if="connectionLabel(m)" class="block truncate text-[var(--text-muted)]">
-                  {{ connectionLabel(m) }}
-                </small>
-              </span>
-              <ChevronDown v-if="m.toggle" :size="13" />
-              <Check v-else-if="model === m.id" :size="13" :stroke-width="2" class="shrink-0" />
-            </button>
-          </ModelPages>
+          <ModelChoiceList
+            :harness-id="harnessId"
+            :models="models"
+            :selected="model"
+            menu
+            @select="selectModel($event, close)"
+          />
         </div>
       </template>
     </DropdownMenu>
@@ -328,28 +301,29 @@ function selectEffort(nextEffort: string | null, close: () => void) {
         :side="menuSide"
         :align="settingsMode || formFields ? 'right' : 'left'"
         :disabled="effortDisabled"
-        :wrapper-class="stacked || formFields || (settingsMode && embedded) ? 'block w-full' : 'inline-block'"
-        :class="stacked ? 'w-full min-w-[180px]' : settingsMode ? 'min-w-0 w-full' : 'w-44'"
+        :wrapper-class="
+          stacked || formFields || (settingsMode && embedded) ? 'block w-full' : 'inline-block'
+        "
+        :class="
+          stacked ? 'w-full min-w-[180px]' : settingsMode || formFields ? 'min-w-0 w-full' : 'w-44'
+        "
       >
         <template #trigger="{ open }">
-          <span v-if="formFields" class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-            思考强度
-          </span>
-          <button
-            type="button"
+          <PickerTrigger
             data-testid="effort-picker-trigger"
+            :field="formFields ? '思考强度' : undefined"
+            :open="open"
+            :value="displayEffortLabel"
             :disabled="effortDisabled"
             :aria-label="pickerLabels[1]"
-            :aria-expanded="open"
-            aria-haspopup="menu"
-            class="flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-55"
             :class="[
-              fullWidthTrigger ||
-                (stacked
-                  ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
-                  : compact
-                    ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'
-                    : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]'),
+              embeddedTrigger ||
+                (!formFields &&
+                  (stacked
+                    ? 'h-8 w-full rounded-b-[calc(var(--radius-md)-1px)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]/80'
+                    : compact
+                      ? 'h-7 max-w-[106px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2 text-xs hover:bg-[var(--bg-subtle)]'
+                      : 'h-7 max-w-[152px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-2.5 text-xs hover:bg-[var(--bg-subtle)]')),
               !stacked &&
                 (effortMismatch && !formFields
                   ? 'border-[var(--status-warning)] font-medium text-[var(--status-warning)]'
@@ -360,22 +334,13 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                   : 'text-[var(--text-secondary)]'),
             ]"
           >
-            <span class="flex min-w-0 items-center gap-1.5">
-              <Sparkles
-                v-if="!compact"
-                :size="13"
-                :stroke-width="1.75"
-                class="shrink-0 text-[var(--text-muted)]"
-              />
-              <span class="truncate">{{ displayEffortLabel }}</span>
-            </span>
-            <ChevronDown
+            <Sparkles
+              v-if="!compact"
               :size="13"
               :stroke-width="1.75"
-              class="shrink-0 text-[var(--text-muted)] transition-transform duration-150"
-              :class="open ? 'rotate-180' : ''"
+              class="shrink-0 text-[var(--text-muted)]"
             />
-          </button>
+          </PickerTrigger>
         </template>
 
         <template #default="{ close }">

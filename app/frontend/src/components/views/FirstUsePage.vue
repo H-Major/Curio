@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check, Settings2 } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Button from '@/components/ui/Button.vue';
+import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import PickerTrigger from '@/components/workspace/PickerTrigger.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { CHATS } from '@/engine/catalog';
 import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
@@ -209,68 +211,111 @@ async function confirm() {
             {{ detected.length ? '检测到的 Harness 和连接' : '还没有检测到可用的 Harness' }}
           </h2>
           <ul class="mt-3 grid gap-2 sm:grid-cols-2">
-            <li v-for="h in detected" :key="h.harness_id" class="flex min-w-0 flex-col gap-1">
-              <button
-                type="button"
-                :disabled="disabled || !available.has(h.harness_id)"
-                :aria-pressed="h.harness_id === harnessId"
-                :aria-label="'选择 ' + h.display_name"
-                class="flex min-h-16 w-full min-w-0 flex-1 items-start gap-2.5 rounded-xl border border-[var(--border-default)] px-3 py-2.5 text-left transition-colors enabled:cursor-pointer enabled:hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
-                :class="
-                  h.harness_id === harnessId &&
-                  'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
-                "
-                @click="chooseHarness(h.harness_id)"
-              >
-                <HarnessIcon
-                  :harness="harnessIconKey(h.harness_id)"
-                  :size="21"
-                  class="mt-0.5 shrink-0"
-                />
-                <span class="min-w-0 flex-1">
-                  <span class="block text-sm font-medium">{{ h.display_name }}</span>
+            <li
+              v-for="h in detected"
+              :key="h.harness_id"
+              class="relative flex min-h-16 min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors"
+              :class="[
+                h.harness_id === harnessId
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
+                  : 'border-[var(--border-default)]',
+                !disabled && available.has(h.harness_id) && 'hover:bg-[var(--bg-subtle)]',
+              ]"
+            >
+              <HarnessIcon :harness="h.icon_key" :size="21" class="mt-0.5 shrink-0" />
+              <div class="min-w-0 flex-1">
+                <h3 class="text-sm font-medium">
+                  <button
+                    v-if="available.has(h.harness_id)"
+                    type="button"
+                    :disabled="disabled"
+                    :aria-pressed="h.harness_id === harnessId"
+                    :aria-label="'选择 ' + h.display_name"
+                    class="text-left after:absolute after:inset-0 after:rounded-xl enabled:cursor-pointer"
+                    @click="chooseHarness(h.harness_id)"
+                  >
+                    {{ h.display_name }}
+                  </button>
+                  <template v-else>{{ h.display_name }}</template>
+                </h3>
+                <div class="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <span
-                    class="mt-0.5 block text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+                    class="text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
                   >
                     {{ connectionNames(h) }}
                   </span>
-                </span>
-                <Check
-                  v-if="h.harness_id === harnessId"
-                  :size="17"
-                  class="shrink-0 text-[var(--accent-primary)]"
-                  aria-hidden="true"
-                />
-              </button>
-              <Button
-                v-if="admin && !available.has(h.harness_id)"
-                size="sm"
-                variant="ghost"
-                class="self-start"
-                @click="$emit('configure', h.harness_id)"
-                >配置连接</Button
-              >
+                  <Button
+                    v-if="admin && !available.has(h.harness_id)"
+                    size="xs"
+                    variant="outline"
+                    :aria-label="'配置 ' + h.display_name + ' 连接'"
+                    @click="$emit('configure', h.harness_id)"
+                  >
+                    <Settings2 :size="13" /> 配置连接
+                  </Button>
+                </div>
+              </div>
+              <Check
+                v-if="h.harness_id === harnessId"
+                :size="17"
+                class="mt-0.5 shrink-0 text-[var(--accent-primary)]"
+                aria-hidden="true"
+              />
             </li>
           </ul>
           <template v-if="choices.length">
             <div
               class="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border-default)] pt-5 @min-[32rem]:grid-cols-[1fr_1.35fr_1fr]"
             >
-              <label class="col-span-full min-w-0 @min-[32rem]:col-span-1">
-                <span class="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-                  >Harness</span
-                >
-                <select
-                  class="curio-select h-11 w-full min-w-0 pl-3 text-sm"
-                  :value="harnessId"
-                  :disabled="disabled"
-                  @change="chooseHarness(($event.target as HTMLSelectElement).value)"
-                >
-                  <option v-for="h in choices" :key="h.harness_id" :value="h.harness_id">
-                    {{ h.display_name }}
-                  </option>
-                </select>
-              </label>
+              <DropdownMenu
+                side="top"
+                :disabled="disabled"
+                wrapper-class="col-span-full block w-full min-w-0 @min-[32rem]:col-span-1"
+                class="w-full min-w-0"
+              >
+                <template #trigger="{ open }">
+                  <PickerTrigger
+                    field="Harness"
+                    :open="open"
+                    :value="harnessLabel(harnessId)"
+                    :disabled="disabled"
+                    aria-label="选择 Harness"
+                  >
+                    <HarnessIcon
+                      :harness="harnessIconKey(harnessId)"
+                      :size="13"
+                      class="text-[var(--text-muted)]"
+                    />
+                  </PickerTrigger>
+                </template>
+                <template #default="{ close }">
+                  <div class="max-h-56 overflow-y-auto py-0.5">
+                    <button
+                      v-for="h in choices"
+                      :key="h.harness_id"
+                      type="button"
+                      role="menuitemradio"
+                      :aria-checked="h.harness_id === harnessId"
+                      class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
+                      :class="
+                        h.harness_id === harnessId
+                          ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                      "
+                      @click="
+                        chooseHarness(h.harness_id);
+                        close();
+                      "
+                    >
+                      <HarnessIcon :harness="h.icon_key" :size="13" />
+                      <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{
+                        h.display_name
+                      }}</span>
+                      <Check v-if="h.harness_id === harnessId" :size="13" class="shrink-0" />
+                    </button>
+                  </div>
+                </template>
+              </DropdownMenu>
               <ModelEffortPicker
                 :key="harnessId"
                 :harness-id="harnessId"

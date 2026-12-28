@@ -6,7 +6,6 @@ import Tooltip from '@/components/ui/Tooltip.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { harnessLabel } from '@/lib/harnessLabel';
-import { sourceNames } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
@@ -46,14 +45,6 @@ const checkboxId = useId();
 const hidden = computed(() => new Set(prefs.value.hidden_models));
 const shown = computed(() => props.models.filter((m) => !hidden.value.has(m.id)).length);
 const selected = computed(() => props.models.find((m) => m.id === prefs.value.model));
-const defaultModels = computed(() => {
-  if (groupBy.value === 'flat') return props.models;
-  return props.models.map((m) => {
-    const source = groupBy.value === 'provider' && m.source && sourceNames[m.source];
-    const label = [m.label, m.connection_label, source].filter(Boolean).join(' · ');
-    return { ...m, label, connection_label: null };
-  });
-});
 const verify = ref('');
 const read = ref(false);
 const search = ref(false);
@@ -235,7 +226,7 @@ async function check(m: ModelCapability) {
         <ModelEffortPicker
           embedded
           :harness-id="service"
-          :default-models="defaultModels"
+          :default-models="models"
           :model="prefs.model"
           :effort="prefs.effort"
           :disabled="busy"

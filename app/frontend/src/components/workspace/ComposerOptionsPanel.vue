@@ -26,34 +26,17 @@ export interface OptionPanelEvents {
 </script>
 
 <script setup lang="ts">
-import { useModelChoices } from '@/composables/useModelChoices';
+import { modelName, useModelChoiceGroups } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
-import { sourceNames } from '@/lib/opencode';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 const props = defineProps<OptionPanelProps>();
 const emit = defineEmits<OptionPanelEvents>();
 
 const current = computed(() => props.models.find((m) => m.id === props.model));
-
-// Some catalogs already include the connection in the label. Keep model qualifiers intact.
-function modelName(model: ModelCapability) {
-  const alias = model.connection_label;
-  const source = model.source && sourceNames[model.source];
-  const status = model.label.endsWith('（未确认）') ? '（未确认）' : '';
-  const name = model.label.slice(0, model.label.length - status.length);
-  const suffixes = [
-    ...(alias ? [`（${alias}）`, `(${alias})`, ` · ${alias}`] : []),
-    ...(alias && source ? [`（${alias} · ${source}）`] : []),
-    ...(source ? [`（${source}）`] : []),
-  ];
-  const suffix = suffixes.find((s) => name.endsWith(s));
-  if (!suffix) return model.label;
-  return (name.slice(0, -suffix.length).trimEnd() || name) + status;
-}
 
 const fields = computed(() => ({
   harness: {
@@ -180,7 +163,7 @@ interface Choice {
   choose: () => void;
 }
 
-const modelRows = useModelChoices();
+const modelGroups = useModelChoiceGroups();
 const choiceGroups = computed(() => {
   if (page.value === 'harness') {
     const items: Choice[] = props.harnessIds.map((id) => ({
@@ -194,29 +177,17 @@ const choiceGroups = computed(() => {
   }
   if (page.value !== 'model') return [];
 
-  const groups = new Map<string, { key: string; label: string; items: Choice[] }>();
-  const labels = new Set<string>();
-  for (const m of modelRows(props.models, props.model)) {
-    const connection = m.sourceGroup ?? m;
-    const key = connection.connection_id || connection.connection_label || '';
-    let group = groups.get(key);
-    if (!group) {
-      const label = connection.connection_label || props.harnessLabel(props.harnessId);
-      const title = labels.has(label) ? label + ' · ' + key.slice(-6) : label;
-      labels.add(label);
-      group = { key, label: title, items: [] };
-      groups.set(key, group);
-    }
-    group.items.push({
+  return modelGroups(props.models, props.model, props.harnessLabel(props.harnessId)).map((group) => ({
+    ...group,
+    items: group.items.map((m): Choice => ({
       expanded: m.expanded,
       value: m.id,
-      label: modelName(m),
+      label: m.label,
       selected: m.id === props.model,
       disabled: !m.available,
       choose: m.toggle ?? (() => emit('update:model', m.id)),
-    });
-  }
-  return [...groups.values()];
+    })),
+  }));
 });
 
 async function navigate(to: Field | null, previous: Picker | null = page.value, focus = true) {

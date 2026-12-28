@@ -7,6 +7,10 @@
 3. **Curio 展示**　插件 `selection(owner, cid, native)` 生成稳定且可区分来源的选择值。经 [Directory.publish / selections](../../../../app/backend/src/personal_connections/catalog.py)、[分页](../../../../app/backend/src/personal_connections/paging.py)与 [Provider.resolve](../../../../app/backend/src/workspaces/provider.py)反查。禁止按展示名去重、解析 UI 拼接文本或在前端静态枚举模型。检查两个连接有同名模型、一个连接移除和旧会话读取。
 4. **实际请求**　用所选模型和档位重建预期上游目标，发送前比对最终请求。分别核对显式档、默认档、错档以及目录变更后的旧选择。冻结的目标失效时仅终止受影响的调用。
 
+## 模型选择列表
+
+遵循[提供商分组规范](../../../../docs/系统设计/UI设计规范.md#模型选择列表)。新增入口优先复用 [ModelChoiceList](../../../../app/frontend/src/components/workspace/ModelChoiceList.vue)，自定义布局与发送框共用 [useModelChoiceGroups 和 modelName](../../../../app/frontend/src/composables/useModelChoices.ts)。传原目录项，先过滤再分组。若模型名重复显示提供商，核对目录后缀与 `connection_label`、`source` 是否匹配，勿删除任意括号内容。用[首次选择和默认模型用例](../../../../app/frontend/tests/components/harnessModels.test.ts)核对跨组同名选择、模型限定词、未确认标记及同一连接多来源。
+
 ## 项目级记忆
 
 [AC-46](../../../../docs/产品设计/Harness自动接入与依赖托管PRD.md) [首次选择页](../../../../app/frontend/src/components/views/FirstUsePage.vue)在程序与连接检测结束后一次列出候选。按实际任务判断进度，覆盖启动扫描登记、程序探测、连接队列及直接触发的本机检查。旧失败记录也可能带有 `automatic_setup`，不用于首选页判断完成。首次选择通过同一次设置提交保存组合与确认标记。重复订阅先查 [equivalent_subscriptions](../../../../app/backend/src/workspaces/provider.py) 的身份、目标和模型能力，再查 [useModelChoices](../../../../app/frontend/src/composables/useModelChoices.ts)。只合并展示，切换来源必须提交真实选择 ID。不能用标签、页面次序或同名 Key 推导等价关系。
