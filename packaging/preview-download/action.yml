@@ -1,5 +1,5 @@
-name: Verify a preview download
-description: Upload one release file as-is and check the downloaded bytes.
+name: Upload a preview download
+description: Upload one release file as-is and record its download link.
 inputs:
   filename:
     description: Verified filename under dist/release
@@ -16,17 +16,10 @@ runs:
         if-no-files-found: error
         retention-days: 7
         overwrite: true
-    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-      with:
-        artifact-ids: ${{ steps.upload.outputs.artifact-id }}
-        path: dist/downloaded
-        skip-decompress: true
     - shell: bash
       env:
         FILE: ${{ inputs.filename }}
         URL: ${{ steps.upload.outputs.artifact-url }}
       run: |
         test -n "$URL"
-        cmp "dist/release/$FILE" "dist/downloaded/$FILE"
-        file "dist/downloaded/$FILE"
         printf -- '- [%s](%s)\n' "$FILE" "$URL" >> dist/preview-links.md

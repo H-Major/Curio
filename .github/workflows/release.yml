@@ -285,16 +285,6 @@ jobs:
             cat dist/release/SHA256SUMS.txt
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Save verified packages, checksums and release notes
-        id: bundle
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: Curio-${{ needs.build-frontend.outputs.tag }}
-          path: dist/release
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-          overwrite: true
       - uses: ./packaging/preview-download
         if: inputs.dry_run
         with:
@@ -323,10 +313,35 @@ jobs:
         if: inputs.dry_run
         with:
           filename: SHA256SUMS.txt
+      # Upload the bundle before listing the newly created single-file artifacts.
+      - name: Save verified packages, checksums and release notes
+        id: bundle
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Curio-${{ needs.build-frontend.outputs.tag }}
+          path: dist/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - name: Download original preview files
+        if: inputs.dry_run
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: '{Curio-${{ env.VERSION }}-*,SHA256SUMS.txt}'
+          path: dist/downloaded
+          merge-multiple: true
+          skip-decompress: true
       - name: Check downloaded preview packages
         if: inputs.dry_run
         working-directory: dist/downloaded
-        run: sha256sum --check SHA256SUMS.txt
+        run: |
+          for source in ../release/Curio-* ../release/SHA256SUMS.txt; do
+            filename=${source##*/}
+            cmp "$source" "$filename"
+            file "$filename"
+          done
+          sha256sum --check SHA256SUMS.txt
       - name: Link verified bundle
         env:
           BUNDLE_URL: ${{ steps.bundle.outputs.artifact-url }}

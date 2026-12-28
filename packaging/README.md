@@ -32,7 +32,7 @@ uv run --python 3.12 packaging/build.py
 
 工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG 和总 `SHA256SUMS.txt`。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含七项附件和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核七项附件与真机结果。
 
-预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包或校验清单，保留 7 天。工作流逐件回下载，关闭自动解压，按原文件名逐字节比对并复核 SHA-256。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
+预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包或校验清单，保留 7 天。工作流在汇总包上传后统一下载七个文件，关闭自动解压，按原文件名逐字节比对并复核 SHA-256。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
 
 公开发布后，Release 正文和中英文 README 中的按钮直接下载对应版本附件。README 下载区固定到指定版本，更新时同步核对标签、六个文件名和校验清单。
 
