@@ -41,16 +41,24 @@ def load_tools(target, path=MANIFEST):
 def supported_iscc(path):
     if not path or not path.is_file():
         return False
-    command = (
-        "$v = (Get-Item -LiteralPath $env:CURIO_ISCC).VersionInfo; "
-        "'{0}.{1}.{2}' -f $v.FileMajorPart,$v.FileMinorPart,$v.FileBuildPart"
-    )
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                            env=os.environ | {"CURIO_ISCC": str(path)}, check=True,
-                            capture_output=True, text=True, timeout=30)
-    version = result.stdout.strip()
-    return (re.fullmatch(r"6\.[0-9]+\.[0-9]+", version) is not None
-            and tuple(map(int, version.split("."))) >= INNO_MINIMUM)
+    # ISCC.exe can report file version 0.0.0.0. Check the engine with ISPP,
+    # using the same Ver/EncodeVer comparison as the branded installer.
+    minimum = ", ".join(map(str, INNO_MINIMUM))
+    probe = f"""#if Ver < EncodeVer({minimum}) || Ver >= EncodeVer(7, 0, 0)
+#error "Unsupported Inno Setup compiler version"
+#endif
+[Setup]
+AppName=Curio
+AppVersion=1
+DefaultDirName={{tmp}}\\Curio
+OutputDir=.
+"""
+    try:
+        result = subprocess.run([path, "/Q", "/O-", "-"], input=probe, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Cannot run {path}: {exc}", file=sys.stderr)
+        return False
+    return result.returncode == 0
 
 
 def setup_inno(tool, out):
@@ -65,7 +73,7 @@ def setup_inno(tool, out):
     subprocess.run([installer, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                     "/CURRENTUSER", f"/DIR={destination}"], check=True, timeout=240)
     if not supported_iscc(destination / "ISCC.exe"):
-        raise BuildError("Inno Setup 安装后仍未达到 6.7.1 版。")
+        raise BuildError(f"Inno Setup 安装后未通过 6.7.1 至 6.x 编译检查：{destination / 'ISCC.exe'}")
     return destination
 
 
