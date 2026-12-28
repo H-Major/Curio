@@ -32,16 +32,18 @@ const available = computed(
 );
 const choices = computed(() => ordered.value.filter((h) => available.value.has(h.harness_id)));
 const resultRows = computed(() =>
-  ordered.value.filter(
-    (h) => available.value.has(h.harness_id) || (admin.value && h.harness_id !== 'fake'),
-  ),
+  ordered.value
+    .filter((h) => available.value.has(h.harness_id) || (admin.value && h.harness_id !== 'fake'))
+    .map((h) => ({ h, status: connectionStatus(h) })),
 );
 const scanRows = computed(() =>
-  ordered.value.filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1),
+  ordered.value
+    .filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1)
+    .map((h) => ({ h, status: scanStatus(h.harness_id) })),
 );
 const report = ref(new Map<string, AccountHarnessV2>());
 const hasDetectedHarness = computed(() =>
-  resultRows.value.some((h) => h.available || (admin.value && programDetected(h))),
+  resultRows.value.some(({ h }) => h.available || (admin.value && programDetected(h))),
 );
 const loading = ref(true);
 const retry = ref(0);
@@ -80,34 +82,40 @@ const detectionMessages: Record<string, string> = {
   NATIVE_APPROVAL_REQUIRED: '请在连接设置中确认授权',
 };
 
-function scanProgress(id: string) {
+type HarnessStatus = { text: string; tone?: 'pending' | 'uninstalled' };
+const uninstalledStatus: HarnessStatus = { text: '未安装', tone: 'uninstalled' };
+
+function scanProgress(id: string): HarnessStatus {
   const row = report.value.get(id);
-  if (row?.discovery_attempt && row.discovery_limit) {
-    return `正在复查连接（${row.discovery_attempt}/${row.discovery_limit}）`;
-  }
-  return '检测中';
+  return {
+    text:
+      row?.discovery_attempt && row.discovery_limit
+        ? `正在复查连接（${row.discovery_attempt}/${row.discovery_limit}）`
+        : '检测中',
+    tone: 'pending',
+  };
 }
 
-function scanStatus(id: string) {
+function scanStatus(id: string): HarnessStatus {
   const result = report.value.get(id);
-  if (!result || pending.value.includes(id)) return null;
-  if (result.available) return '已完成';
+  if (!result || pending.value.includes(id)) return scanProgress(id);
+  if (result.available) return { text: '已完成' };
   const message = detectionMessages[result.reason ?? ''];
-  if (message) return message;
-  if (unconfirmed(result)) return '暂时无法确认';
-  return admin.value && !programDetected(result) ? '未安装' : '无连接';
+  if (message) return { text: message };
+  if (unconfirmed(result)) return { text: '暂时无法确认' };
+  return admin.value && !programDetected(result) ? uninstalledStatus : { text: '无连接' };
 }
 
-function connectionNames(h: AccountHarnessV2) {
+function connectionStatus(h: AccountHarnessV2): HarnessStatus {
   if (pending.value.includes(h.harness_id)) return scanProgress(h.harness_id);
   const message = detectionMessages[report.value.get(h.harness_id)?.reason ?? ''];
-  if (!h.available && message) return message;
-  if (!h.available && unconfirmed(h)) return '暂时无法确认连接';
-  if (!h.available) return programDetected(h) ? '无有效连接' : '未安装';
+  if (!h.available && message) return { text: message };
+  if (!h.available && unconfirmed(h)) return { text: '暂时无法确认连接' };
+  if (!h.available) return programDetected(h) ? { text: '无有效连接' } : uninstalledStatus;
   const labels = report.value.get(h.harness_id)?.connection_labels;
-  if (labels?.length) return labels.join('、');
+  if (labels?.length) return { text: labels.join('、') };
   const names = h.models.map((m) => m.connection_label).filter(Boolean);
-  return [...new Set(names)].join('、') || '默认连接';
+  return { text: [...new Set(names)].join('、') || '默认连接' };
 }
 
 function chooseHarness(id: string) {
@@ -239,9 +247,10 @@ async function confirm() {
           </p>
           <ul class="mt-5 grid gap-3 sm:grid-cols-2" aria-label="各 Harness 检测进度">
             <li
-              v-for="h in scanRows"
+              v-for="{ h, status } in scanRows"
               :key="h.harness_id"
               class="min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3"
+              :class="{ 'harness-card-uninstalled': status.tone === 'uninstalled' }"
             >
               <div class="flex min-w-0 items-center gap-2">
                 <HarnessIcon :harness="h.icon_key" :size="19" class="shrink-0" />
@@ -249,11 +258,14 @@ async function confirm() {
                   {{ h.display_name }}
                 </span>
               </div>
-              <div v-if="!scanStatus(h.harness_id)" class="scan-track mt-2.5" aria-hidden="true">
+              <div v-if="status.tone === 'pending'" class="scan-track mt-2.5" aria-hidden="true">
                 <div class="scan-fill" />
               </div>
-              <p class="mt-1.5 text-xs text-[var(--text-secondary)]">
-                {{ scanStatus(h.harness_id) ?? scanProgress(h.harness_id) }}
+              <p
+                class="harness-status mt-1.5 text-xs"
+                :class="{ 'harness-status-pending': status.tone === 'pending' }"
+              >
+                {{ status.text }}
               </p>
             </li>
           </ul>
@@ -264,7 +276,7 @@ async function confirm() {
           </h2>
           <ul class="mt-3 grid gap-2 sm:grid-cols-2">
             <li
-              v-for="h in resultRows"
+              v-for="{ h, status } in resultRows"
               :key="h.harness_id"
               class="relative flex min-h-16 min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors"
               :class="[
@@ -272,6 +284,7 @@ async function confirm() {
                   ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
                   : 'border-[var(--border-default)]',
                 !disabled && available.has(h.harness_id) && 'hover:bg-[var(--bg-subtle)]',
+                status.tone === 'uninstalled' && 'harness-card-uninstalled',
               ]"
             >
               <HarnessIcon :harness="h.icon_key" :size="21" class="mt-0.5 shrink-0" />
@@ -291,9 +304,10 @@ async function confirm() {
                   <template v-else>{{ h.display_name }}</template>
                 </h3>
                 <p
-                  class="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+                  class="harness-status mt-0.5 text-xs leading-relaxed [overflow-wrap:anywhere]"
+                  :class="{ 'harness-status-pending': status.tone === 'pending' }"
                 >
-                  {{ connectionNames(h) }}
+                  {{ status.text }}
                 </p>
               </div>
               <Check
@@ -407,6 +421,24 @@ async function confirm() {
 </template>
 
 <style scoped>
+.harness-status {
+  color: var(--text-secondary);
+}
+
+.harness-status-pending {
+  color: color-mix(in srgb, var(--status-caution) 80%, var(--text-primary));
+}
+
+.harness-card-uninstalled {
+  border-color: color-mix(in srgb, var(--border-default), var(--bg-sidebar));
+  background-color: var(--bg-sidebar);
+  color: var(--text-muted);
+}
+
+.harness-card-uninstalled .harness-status {
+  color: inherit;
+}
+
 .scan-track {
   height: 4px;
   overflow: hidden;
