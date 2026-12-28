@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { KeyRound, LockKeyhole, LogOut } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
+import { modelName } from '@/composables/useModelChoices';
 import SettingRow from './SettingRow.vue';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
@@ -11,6 +12,16 @@ const props = defineProps<{ tab: string; harness?: string }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const program = computed(() => settings.registered.get(props.harness ?? ''));
+const modelGroups = computed(() => {
+  const groups = new Map<string, { id: string; name: string }[]>();
+  for (const model of program.value?.models ?? []) {
+    const name = model.connection_label || program.value!.display_name;
+    const items = groups.get(name) ?? [];
+    items.push({ id: model.id, name: modelName(model) });
+    groups.set(name, items);
+  }
+  return groups;
+});
 const rows: Record<
   string,
   { label: string; detail: string; actions?: string[]; enabled?: boolean }[]
@@ -102,15 +113,12 @@ const rows: Record<
       </SettingRow>
       <h3 class="font-medium">可体验的模型</h3>
       <p v-if="!program.models.length" class="text-[var(--text-secondary)]">暂无可用模型</p>
-      <label
-        v-for="model in program.models"
-        :key="model.id"
-        class="flex items-center gap-2 break-all"
-        ><input disabled checked type="checkbox" />{{ model.label }}
-        <span class="text-xs text-[var(--text-secondary)]">{{
-          model.connection_label
-        }}</span></label
-      >
+      <div v-for="[provider, models] in modelGroups" :key="provider" role="group" :aria-label="provider">
+        <h4 class="text-xs text-[var(--text-secondary)]">{{ provider }}</h4>
+        <label v-for="model in models" :key="model.id" class="flex items-center gap-2 break-all">
+          <input disabled checked type="checkbox" />{{ model.name }}
+        </label>
+      </div>
     </template>
     <SettingRow
       v-for="row in rows[tab]"

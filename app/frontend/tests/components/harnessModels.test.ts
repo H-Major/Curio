@@ -3,6 +3,7 @@ import { setActivePinia } from 'pinia';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mockAccount, mockHarness } from '@/api/mock/accountHarness';
+import BackgroundModelControls from '@/components/modals/BackgroundModelControls.vue';
 import FirstUsePage from '@/components/views/FirstUsePage.vue';
 import ModelCatalog from '@/components/settings/connections/ModelCatalog.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -156,6 +157,35 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   expect(confirm).toHaveBeenCalledWith('opencode', 'two', null);
 });
 
+it.each(['title', 'summary', 'configuration'] as const)('%s 用分组区分同名模型，选中后只显示模型名', async (purpose) => {
+  const settings = useSettingsStore();
+  const harness = mockHarness('opencode');
+  harness.models = [first, second].map((item) => ({
+    ...item,
+    source: 'provider',
+    label: '星云（预览）（' + item.connection_label + '）',
+    files: null,
+    supports_title: true,
+    supports_summary: true,
+  }));
+  settings.accountCapabilities = { harnesses: [harness] };
+  settings.accountSettings = mockAccount([harness]).settings;
+  const patch = vi.spyOn(settings, 'patchGlobalSettings').mockImplementation(async (change) => {
+    Object.assign(settings.accountSettings!, change);
+    return settings.globalSettings;
+  });
+  const panel = mount(BackgroundModelControls, { props: { purpose } });
+  const trigger = panel.get('[data-testid="model-picker-trigger"]');
+  await trigger.trigger('click');
+  const groups = panel.findAll('[role="menu"] [role="group"]');
+  expect(groups.map((group) => group.attributes('aria-label'))).toEqual(['主连接', '备用连接']);
+  expect(groups.map((group) => group.get('button').text())).toEqual(['星云（预览）', '星云（预览）']);
+  await groups[1].get('button').trigger('click');
+  await flushPromises();
+  expect(Object.values(patch.mock.calls[0][0])[0]).toMatchObject({ model: 'two' });
+  expect(trigger.text()).toBe('星云（预览）');
+});
+
 it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变模型偏好', async ({ onTestFinished }) => {
   vi.useFakeTimers();
   onTestFinished(() => {
@@ -271,9 +301,10 @@ it('每个连接独立批量勾选，只操作筛选命中项，保留默认模�
 
 it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改档和清空直接保存', async () => {
   const { panel, filter, checkboxes, click, patch } = catalog('opencode', [
-    { ...first, source: 'zen', billing: 'unknown' },
+    { ...first, label: 'Model A（预览）（Zen）', source: 'zen', billing: 'unknown' },
     {
       ...first,
+      label: 'Model A（预览）（主连接）',
       source: 'go',
       billing: 'unknown',
       id: 'two',
@@ -288,6 +319,10 @@ it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改�
   expect(panel.findAll('[data-model-group]')).toHaveLength(2);
   expect(panel.text()).toContain('主连接 · Go');
   expect(panel.text()).toContain('主连接 · Zen');
+  expect(panel.findAll('[data-model-group] label[for]').map((row) => row.text())).toEqual([
+    'Model A（预览）',
+    'Model A（预览）',
+  ]);
   await filter.setValue('hidden');
   await click('思考强度');
   const editor = panel.get('[aria-label="配置思考强度"]');
@@ -306,14 +341,14 @@ it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改�
     '主连接 · Zen',
     '主连接 · Go',
   ]);
-  expect(groups.map((group) => group.get('button').text())).toEqual(['Model A', 'Model A']);
+  expect(groups.map((group) => group.get('button').text())).toEqual(['Model A（预览）', 'Model A（预览）']);
   expect(patch).not.toHaveBeenCalled();
   await panel.get('[data-testid="model-option-two"]').trigger('click');
   await flushPromises();
   expect(patch).toHaveBeenCalledWith({
     harness_preferences: { opencode: { default: { model: 'two', effort: 'default' } } },
   });
-  expect(picker.text()).toContain('Model A · 主连接 · Go');
+  expect(picker.text()).toBe('Model A（预览）');
   expect(checkboxes()).toHaveLength(0);
   await click('清除筛选');
   expect(checkboxes().every((c) => c.element.checked)).toBe(true);
@@ -341,9 +376,12 @@ it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改�
   expect(checkboxes().every((c) => c.element.checked)).toBe(true);
 });
 
-it('单连接目录不显示多余分组或重复 ID，可在已隐藏筛选中恢复展示', async () => {
-  const { panel, filter, checkboxes, patch } = catalog('codex', [{ ...first, id: 'two' }]);
-  expect(panel.find('[data-model-group] h4').exists()).toBe(false);
+it('单连接目录只在组标题显示连接，可在已隐藏筛选中恢复展示', async () => {
+  const { panel, filter, checkboxes, patch } = catalog('codex', [
+    { ...first, id: 'two', label: 'Model A（主连接）' },
+  ]);
+  expect(panel.get('[data-model-group] h4').text()).toContain('主连接');
+  expect(panel.get('[data-model-group] label').text()).not.toContain('主连接');
   expect(
     panel
       .get('[data-model-group]')

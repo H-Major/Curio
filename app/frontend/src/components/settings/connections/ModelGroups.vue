@@ -20,9 +20,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ visibility: [models: ModelCapability[], shown: boolean] }>();
 const pending = ref<string>();
-const grouped = computed(
-  () => props.groupBy !== 'flat' || new Set(props.models.map((m) => m.connection_id)).size > 1,
-);
 const query = ref('');
 const visibility = ref<'all' | 'shown' | 'hidden'>('all');
 const collapsed = ref(new Set<string>());
@@ -39,7 +36,7 @@ const groups = computed(() => {
       ![m.label, m.connection_label, m.native_id, source].join(' ').toLocaleLowerCase().includes(q)
     )
       continue;
-    const key = props.groupBy === 'provider' ? sourceKey(m) : (m.connection_id ?? '');
+    const key = props.groupBy === 'provider' ? sourceKey(m) : (m.connection_id || m.connection_label || '');
     const group = matches.get(key) ?? [];
     group.push(m);
     matches.set(key, group);
@@ -52,7 +49,7 @@ const groups = computed(() => {
     return {
       key,
       name,
-      expanded: !grouped.value || filtering.value || !collapsed.value.has(key),
+      expanded: filtering.value || !collapsed.value.has(key),
       retained: models.map((m) => props.protectedUses.get(m.id)).filter(Boolean).join('、'),
       models,
     };
@@ -149,11 +146,11 @@ watch(
     <section
       v-for="group in groups"
       :key="group.key"
-      :aria-label="grouped ? group.name : harness"
+      :aria-label="group.name"
       data-model-group
     >
       <div class="mb-1 flex items-center justify-end gap-2">
-        <h4 v-if="grouped" class="min-w-0 flex-1">
+        <h4 class="min-w-0 flex-1">
           <button
             type="button"
             class="flex w-full min-w-0 items-center gap-2 py-1.5 text-left text-sm enabled:hover:text-[var(--accent-primary)]"

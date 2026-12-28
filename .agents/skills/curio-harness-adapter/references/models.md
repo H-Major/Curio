@@ -9,7 +9,7 @@
 
 ## 模型选择列表
 
-遵循[提供商分组规范](../../../../docs/系统设计/UI设计规范.md#模型选择列表)。新增入口优先复用 [ModelChoiceList](../../../../app/frontend/src/components/workspace/ModelChoiceList.vue)，自定义布局与发送框共用 [useModelChoiceGroups 和 modelName](../../../../app/frontend/src/composables/useModelChoices.ts)。传原目录项，先过滤再分组。若模型名重复显示提供商，核对目录后缀与 `connection_label`、`source` 是否匹配，勿删除任意括号内容。用[首次选择和默认模型用例](../../../../app/frontend/tests/components/harnessModels.test.ts)核对跨组同名选择、模型限定词、未确认标记及同一连接多来源。
+遵循[提供商分组规范](../../../../docs/系统设计/UI设计规范.md#模型选择列表)。新增入口优先复用 [ModelChoiceList](../../../../app/frontend/src/components/workspace/ModelChoiceList.vue)，自定义布局与发送框共用 [useModelChoiceGroups 和 modelName](../../../../app/frontend/src/composables/useModelChoices.ts)。传原目录项，先过滤再分组。检查下拉选项、收起后的按钮、标题与总结的当前配置和 [Harness 设置的勾选行](../../../../app/frontend/src/components/settings/connections/ModelCatalog.vue)，均用 `modelName` 显示。批量勾选和体验授权保留独立选项。若模型名重复显示提供商，核对目录后缀与 `connection_label`、`source` 是否匹配，勿删除任意括号内容。用[首次选择和默认模型用例](../../../../app/frontend/tests/components/harnessModels.test.ts)核对跨组同名选择、模型限定词、未确认标记及同一连接多来源。
 
 ## 项目级记忆
 
