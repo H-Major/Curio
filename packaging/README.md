@@ -36,7 +36,7 @@ uv run --with playwright==1.48.0 python -m playwright install chromium
 uv run --with playwright==1.48.0 python packaging/windows/render.py
 ```
 
-[导出脚本](windows/render.py) 仅从本地生产构建读取介绍页，关闭演示自动播放。检查 `workspace.png` 的双栏、中文和圆角，确保没有演示工具栏。开发者署名直接取自[介绍页首屏署名](../app/frontend/src/components/intro/IntroAuthor.vue)，仅在离线导出时去掉头像、院校行和卡片外框、底色。检查 `developer-zhcn.png` 和 `developer-english.png` 的姓名、角色标签和账号是否对齐。作者变动时同步核对 [Inno 脚本](windows/curio.iss) 中的账号、按钮标题和发布者网址。星空和蓝色波纹合并导出为 `blue-sky.png`。调整工作台截图尺寸时同步核对[欢迎页预览比例](windows/welcome.iss)。单独更新这些素材无需重做 macOS 背景。
+[导出脚本](windows/render.py) 仅从本地生产构建读取介绍页，关闭演示自动播放。导出时复用[介绍页 Harness 菜单](../app/frontend/src/components/intro/HarnessShowcase.vue)，去掉重复输入框，将悬停示意放在左栏输入框上方。检查 `workspace.png` 的双栏、中文、圆角、四项图标和选中标记，确保无裁切或演示工具栏。开发者署名直接取自[介绍页首屏署名](../app/frontend/src/components/intro/IntroAuthor.vue)，仅在离线导出时去掉头像、院校行和卡片外框、底色。检查 `developer-zhcn.png` 和 `developer-english.png` 的姓名、角色标签和账号是否对齐。作者变动时同步核对 [Inno 脚本](windows/curio.iss) 中的账号、按钮标题和发布者网址。星空和蓝色波纹合并导出为 `blue-sky.png`。调整工作台截图尺寸时同步核对[欢迎页预览比例](windows/welcome.iss)。单独更新这些素材无需重做 macOS 背景。
 
 重新组包后查看中英文欢迎页、开发者署名的链接和键盘焦点。各页背景应保持静止。检查[许可滑块](windows/reader.iss)随滚动和拖动同步、进度和两栏短文互不遮挡。验收进度与完成页请用隔离安装环境，避免覆盖已有安装。
 

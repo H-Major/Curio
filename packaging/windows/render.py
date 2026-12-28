@@ -26,10 +26,15 @@ def render(browser):
     # Keep CSS variables and scoped styles while isolating each layer from the page.
     page.evaluate("""() => {
       const root = document.querySelector('.overview');
+      const preview = document.querySelector('#preview');
+      // Keep the website's hover illustration, including its cursor and selection.
+      const showcase = document.querySelector('#harnesses .stage');
+      showcase.querySelector('.composer').remove();
+      preview.append(showcase);
       const card = document.querySelector('.author.signature');
       card.querySelector('p').remove();
       card.querySelector('img').remove();
-      root.replaceChildren(document.querySelector('#preview'), document.querySelector('.sky'), card);
+      root.replaceChildren(preview, document.querySelector('.sky'), card);
       document.body.replaceChildren(root);
     }""")
     page.add_style_tag(
@@ -50,6 +55,14 @@ def render(browser):
         #preview .frame {width:1080px; height:540px; border-radius:26px;
             border:3px solid #b4d7ffac; box-shadow:0 12px 25px #03143970}
         #preview .toolbar {display:none}
+        #preview .stage {
+            position:absolute; z-index:10; width:27rem; background:none;
+            margin:0; border:0; padding:0; pointer-events:none;
+            font-family:'Segoe UI','Microsoft YaHei',sans-serif;
+        }
+        #preview .stage .menus {grid-template-columns: 15rem 1fr}
+        #preview .stage .row {min-height:2.25rem; gap:0.5rem; padding-inline:0.5rem}
+        #preview .stage .controls {padding-inline:0.5rem}
         #preview .screen {height:534px!important; width:100%}
         #preview .display {zoom:1!important}
         #preview {width:1140px; height:600px; padding:30px}
@@ -79,6 +92,15 @@ def render(browser):
             page.get_by_text("新聊天", exact=True).first.wait_for()
             page.locator("#preview .pane").last.wait_for()
             page.evaluate("document.fonts.ready")
+            # Anchor the options panel over the left composer, leaving room for its flyout.
+            layer.evaluate("""preview => {
+              const stage = preview.querySelector('.stage');
+              const composer = preview.querySelector('.pane .composer-surface');
+              const trigger = composer.querySelector('.harness-trigger').getBoundingClientRect();
+              const bounds = preview.getBoundingClientRect();
+              stage.style.left = (trigger.right - bounds.left - stage.querySelector('.card').offsetWidth) + 'px';
+              stage.style.bottom = (bounds.bottom - composer.getBoundingClientRect().top + 8) + 'px';
+            }""")
         layer.screenshot(path=HERE / f"{name}.png", omit_background=True)
         layer.evaluate("el => el.style.visibility='hidden'")
 
