@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose, ref, shallowReactive } from 'vue';
 import { ChevronDown, Copy, RefreshCw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectStore } from '@/stores/project';
@@ -17,6 +17,8 @@ import { useAccountActions } from './accountActions';
 const emit = defineEmits<{ network: [] }>();
 const auth = useAuthStore();
 const admin = auth.client.admin;
+const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
+const sameSession = () => auth.view?.state === 'authenticated' && auth.view.session.id === session;
 const project = useProjectStore();
 const local = auth.view?.entry === 'local';
 const localOnly = localHttpOnly();
@@ -29,6 +31,17 @@ const domains = ref<string[]>([]);
 const domain = ref('');
 const manual = ref('');
 const saving = ref(false);
+const savingModels = ref(false);
+type ModelEdit = {
+  harness: string;
+  library: string;
+  selected: boolean;
+  original: boolean;
+  revision: number;
+  catalogRevision: string;
+};
+const modelEdits = shallowReactive(new Map<string, ModelEdit>());
+let lastModelRevision: number | undefined;
 const loading = ref(false);
 const message = ref('');
 const modelGroups = computed(() => demoModelGroups(options.value?.items ?? []));
@@ -39,7 +52,10 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let debounce: ReturnType<typeof setTimeout> | undefined;
 let delay = 1000;
 const actions = useAccountActions(load);
-const busy = computed(() => saving.value || actions.busy || !!actions.pending || auth.masked);
+const modelLocked = computed(
+  () => saving.value || actions.busy || !!actions.pending || auth.masked,
+);
+const busy = computed(() => modelLocked.value || savingModels.value);
 const available = computed(() =>
   policy.value?.harnesses.some(
     (h) => h.enabled && (h.available_count === null || h.available_count > 0),
@@ -108,7 +124,7 @@ function ask(operation: 'toggle' | 'rotate') {
   });
 }
 async function copy() {
-  if (busy.value) return;
+  if (modelLocked.value) return;
   saving.value = true;
   message.value = '';
   manual.value = '';
@@ -127,7 +143,7 @@ async function copy() {
     saving.value = false;
   }
 }
-async function query(more = false) {
+async function query(more = false, quietly = false) {
   const turn = ++generation;
   clearTimeout(debounce);
   const h = expanded.value;
@@ -135,20 +151,23 @@ async function query(more = false) {
     loading.value = false;
     return;
   }
-  loading.value = true;
   const before = options.value;
+  const append = more && before?.revision === policy.value?.revision;
+  const previousCount = before?.items.length ?? 0;
+  loading.value = !quietly || !before;
   try {
     const page = await admin.demoOptions(
       project.libraryId,
       h,
       search.value,
       selectedOnly.value,
-      more ? before?.catalog.next_cursor : null,
+      append ? before?.catalog.next_cursor : null,
     );
     if (disposed || generation !== turn) return;
-    // Restore visible pages after a mutation replaces the old cursors.
-    if (!more && before) {
-      while (page.items.length < before.items.length && page.catalog.next_cursor) {
+    // Rebuild the visible range if the write invalidated the previous cursor.
+    if (!append) {
+      const minimum = previousCount + (more ? 1 : 0);
+      while (page.items.length < minimum && page.catalog.next_cursor) {
         const next = await admin.demoOptions(
           project.libraryId,
           h,
@@ -162,14 +181,15 @@ async function query(more = false) {
       }
     }
     if (page.revision !== policy.value?.revision) {
+      if ((quietly && before) || savingModels.value) return;
       options.value = undefined;
       message.value = '设置刚有变化，请刷新后核对。';
       return;
     }
-    if (more && before) page.items.unshift(...before.items);
+    if (append && before) page.items.unshift(...before.items);
     options.value = page;
   } catch (err) {
-    if (generation === turn) {
+    if (generation === turn && (!quietly || !before) && !savingModels.value) {
       options.value = undefined;
       message.value = authMessage(err, '暂时无法读取模型，请重新展开或刷新。');
     }
@@ -211,20 +231,86 @@ async function save(operation: () => Promise<DemoPolicy>, open?: string) {
     saving.value = false;
   }
 }
-function toggleModel(item: DemoOption) {
+function modelSelected(item: DemoOption) {
+  return modelEdits.get(item.option_id)?.selected ?? item.selected;
+}
+async function saveModels(revision: number) {
+  if (savingModels.value) return;
+  savingModels.value = true;
+  message.value = '';
+  const saved = new Map<string, boolean>();
+  try {
+    while (modelEdits.size && sameSession()) {
+      const [id, edit] = modelEdits.entries().next().value!;
+      if (auth.masked || edit.library !== project.libraryId)
+        throw new Error('连接中断，未能保存剩余的模型勾选。');
+      if ((saved.get(id) ?? edit.original) === edit.selected) {
+        modelEdits.delete(id);
+        continue;
+      }
+      // A grant changes the policy revision, which also invalidates the old catalog token.
+      let catalogRevision = edit.catalogRevision;
+      if (edit.revision !== revision) {
+        const page = await admin.demoOptions(edit.library, edit.harness, '', false);
+        if (!sameSession() || edit.library !== project.libraryId) return;
+        if (page.revision !== revision) throw new Error('设置刚有变化，请核对模型勾选。');
+        if (modelEdits.get(id) !== edit) continue;
+        catalogRevision = page.catalog.revision;
+      }
+      const next = await admin.selectDemo(
+        edit.library,
+        edit.harness,
+        revision,
+        id,
+        edit.selected,
+        catalogRevision,
+      );
+      if (!sameSession() || edit.library !== project.libraryId) return;
+      revision = lastModelRevision = next.revision;
+      saved.set(id, edit.selected);
+      apply(next);
+      const row =
+        expanded.value === edit.harness && options.value && options.value.revision <= revision
+          ? options.value.items.find((item) => item.option_id === id)
+          : undefined;
+      if (row) row.selected = edit.selected;
+      if (modelEdits.get(id)?.selected === edit.selected) modelEdits.delete(id);
+    }
+  } catch (err) {
+    modelEdits.clear();
+    if (disposed || !sameSession()) return;
+    message.value = authMessage(err, '未能确认模型勾选是否保存，请核对当前选择。');
+    await actions.reload();
+    return;
+  } finally {
+    modelEdits.clear();
+    savingModels.value = false;
+  }
+  if (!disposed && sameSession() && expanded.value) void query(false, true);
+}
+function toggleModel(item: DemoOption, input: HTMLInputElement) {
   const page = options.value;
-  const h = expanded.value;
-  if (!page || loading.value || page.revision !== policy.value?.revision) return;
-  void save(() =>
-    admin.selectDemo(
-      project.libraryId,
-      h,
-      page.revision,
-      item.option_id,
-      !item.selected,
-      page.catalog.revision,
-    ),
-  );
+  const revision = policy.value?.revision;
+  const harness = expanded.value;
+  if (
+    !modelLocked.value &&
+    page &&
+    revision !== undefined &&
+    (page.revision === revision || lastModelRevision === revision) &&
+    policy.value?.harnesses.some((group) => group.harness_id === harness && group.enabled) &&
+    (item.available || !input.checked)
+  ) {
+    modelEdits.set(item.option_id, {
+      harness,
+      library: project.libraryId,
+      selected: input.checked,
+      original: item.selected,
+      revision: page.revision,
+      catalogRevision: page.catalog.revision,
+    });
+    void saveModels(revision);
+  }
+  input.checked = modelSelected(item);
 }
 </script>
 
@@ -236,7 +322,7 @@ function toggleModel(item: DemoOption) {
     <section v-if="policy" class="rounded-xl border border-[var(--border-default)] px-4 pb-3">
       <SettingRow label="体验模式" :description="status">
         <div class="flex flex-wrap items-center gap-3">
-          <Button variant="outline" size="sm" :disabled="busy || !policy.can_copy" @click="copy"
+          <Button variant="outline" size="sm" :disabled="modelLocked || !policy.can_copy" @click="copy"
             ><Copy :size="14" />复制体验链接</Button
           >
           <Switch
@@ -373,11 +459,11 @@ function toggleModel(item: DemoOption) {
                   <input
                     type="checkbox"
                     class="size-4 shrink-0"
-                    :checked="item.selected"
+                    :checked="modelSelected(item)"
                     :disabled="
-                      busy || loading || !group.enabled || (!item.available && !item.selected)
+                      modelLocked || !group.enabled || (!item.available && !modelSelected(item))
                     "
-                    @change="toggleModel(item)"
+                    @change="toggleModel(item, $event.target as HTMLInputElement)"
                   />
                   <span class="min-w-0 break-all">{{ name }}</span>
                   <span v-if="!item.available" class="shrink-0 text-xs text-[var(--text-secondary)]">暂不可用</span>

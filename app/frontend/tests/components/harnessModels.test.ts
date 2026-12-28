@@ -1,4 +1,5 @@
 import { workspacePinia } from '../workspaceAccount';
+import { deferred } from '../workspaceFixture';
 import { setActivePinia } from 'pinia';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -502,4 +503,42 @@ it('单连接目录只在组标题显示连接，可在已隐藏筛选中恢复�
   expect(checkboxes()).toHaveLength(0);
   await filter.setValue('shown');
   expect(checkboxes()[0].element.checked).toBe(true);
+});
+
+it('显示勾选即时更新，保存期间可继续勾选并撤回', async () => {
+  const { checkboxes, panel, patch } = catalog('codex', [first, second]);
+  const firstWrite = deferred<void>();
+  const save = patch.getMockImplementation()!;
+  patch.mockImplementationOnce(async (change) => {
+    await firstWrite.promise;
+    await save(change);
+  });
+  const [one, two] = checkboxes();
+  await one.setValue(false);
+  expect(one.element.checked).toBe(false);
+  expect(checkboxes().every((box) => !box.element.disabled)).toBe(true);
+  await two.setValue(true);
+  await one.setValue(true);
+  expect(panel.text()).toContain('已显示 2 / 2');
+  expect(patch).toHaveBeenCalledTimes(1);
+
+  firstWrite.resolve();
+  await flushPromises();
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(patch).toHaveBeenLastCalledWith({ harness_preferences: { codex: { hidden_models: [] } } });
+  expect(checkboxes().every((box) => box.element.checked)).toBe(true);
+});
+
+it('显示勾选保存失败时恢复已确认的选择，不写入剩余勾选', async () => {
+  const { checkboxes, patch } = catalog('codex', [first, second]);
+  const firstWrite = deferred<void>();
+  patch.mockReturnValueOnce(firstWrite.promise);
+  const [one, two] = checkboxes();
+  await one.setValue(false);
+  await two.setValue(true);
+
+  firstWrite.reject(new Error('保存失败'));
+  await flushPromises();
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(checkboxes().map((box) => box.element.checked)).toEqual([true, false]);
 });

@@ -1,6 +1,7 @@
 /// <reference types="vitest/jsdom" />
 // @vitest-environment-options {"url":"https://localhost:8000/"}
 import { webcrypto } from 'node:crypto';
+import { deferred } from '../workspaceFixture';
 import { createPinia, getActivePinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -290,7 +291,7 @@ it('手机独立体验入口读取授权，取消不写，修订冲突后不重�
   await click('取消', dialog());
   await toggle('体验模式');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(0);
-  await admin.admin.setHarness('opencode', 1, true);
+  await admin.admin.setHarness('opencode', 1, false);
   await confirm('开启体验模式');
   expect(page().text()).toContain('页面信息刚有更新');
   expect(send.mock.calls.filter(([, opts]) => opts.method === 'PATCH')).toHaveLength(1);
@@ -555,4 +556,56 @@ it('仅服务器授权的管理员可确认一次停止本机服务', async () =
   expect(button?.element.disabled).toBe(true);
   button?.element.click();
   expect(requests()).toHaveLength(1);
+});
+
+it.each([false, true])('体验模型勾选即时反馈并按修订依次写入，首笔冲突 %s', async (conflict) => {
+  const { admin, send, jar } = await fixture();
+  await show('demo');
+  await page().get<HTMLInputElement>('[aria-label="允许体验 Codex"]').setValue(true);
+  await flushPromises();
+
+  const boxes = () =>
+    page()
+      .get('[role="group"][aria-label*="模拟连接"]')
+      .findAll<HTMLInputElement>('input[type="checkbox"]')
+      .map(({ element }) => element);
+  const firstWrite = deferred<void>();
+  const writes = () =>
+    send.mock.calls.filter(([url, init]) => url.endsWith('/models') && init.method === 'PATCH');
+  send.mockImplementationOnce(async (url, init) => {
+    await firstWrite.promise;
+    return jar(url, init);
+  });
+
+  const [first, second, third] = boxes();
+  first.click();
+  await flushPromises();
+  expect(first.checked).toBe(true);
+  expect(boxes().every((box) => !box.disabled)).toBe(true);
+  second.click();
+  third.click();
+  third.click();
+  await flushPromises();
+  expect(boxes().map((box) => box.checked)).toEqual([true, true, false]);
+  expect(writes()).toHaveLength(1);
+
+  if (conflict) {
+    const before = await admin.admin.demo();
+    await admin.admin.setHarness('opencode', before.revision, false);
+  }
+  firstWrite.resolve();
+  await flushPromises();
+
+  expect(boxes().map((box) => box.checked)).toEqual(
+    conflict ? [false, false, false] : [true, true, false],
+  );
+  expect(boxes()[0]).toBe(first);
+  expect(writes()).toHaveLength(conflict ? 1 : 2);
+  if (conflict) expect(page().get('[role="alert"]').text()).toContain('页面信息刚有更新');
+  else {
+    const secondWrite = writes()[1][1];
+    const revision = (await admin.admin.demo()).revision - 1;
+    expect(new Headers(secondWrite.headers).get('If-Match')).toBe(JSON.stringify(String(revision)));
+    expect(JSON.parse(String(secondWrite.body)).catalog_revision).toBe(String(revision));
+  }
 });

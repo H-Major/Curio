@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, ref, shallowReactive, useId, watch } from 'vue';
 import { ArrowUp, Info, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
+import { ApiError } from '@/api/errors';
 import { modelName } from '@/composables/useModelChoices';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { pushToast } from '@/lib/toast';
+import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { ModelCapability } from '@/types/api';
 type HarnessPreferences = { model: string | null; effort: string | null; hidden_models: string[] };
@@ -27,6 +29,9 @@ const props = defineProps<{
   busy: boolean;
 }>();
 const service = computed(() => props.harnessId);
+const auth = useAuthStore();
+const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
+const sameSession = () => auth.view?.state === 'authenticated' && auth.view.session.id === session;
 const canVerify = computed(() => !!props.verifyModel);
 const editing = ref('');
 async function saveEfforts(id: string, options: string[] | null) {
@@ -43,7 +48,16 @@ const groupBy = computed(
   () => settings.registered.get(service.value)?.features.group_by ?? 'connection',
 );
 const checkboxId = useId();
-const hidden = computed(() => new Set(prefs.value.hidden_models));
+const visibilityEdits = shallowReactive(new Map<string, boolean>());
+const savingVisibility = ref(false);
+function applyVisibility(hidden: Set<string>, edits: ReadonlyMap<string, boolean>) {
+  for (const [id, visible] of edits) {
+    if (visible) hidden.delete(id);
+    else hidden.add(id);
+  }
+  return hidden;
+}
+const hidden = computed(() => applyVisibility(new Set(prefs.value.hidden_models), visibilityEdits));
 const shown = computed(() => props.models.filter((m) => !hidden.value.has(m.id)).length);
 const selected = computed(() => props.models.find((m) => m.id === prefs.value.model));
 const verify = ref('');
@@ -51,7 +65,10 @@ const read = ref(false);
 const search = ref(false);
 const checking = ref(false);
 const status = ref('');
-const busy = computed(() => props.busy || checking.value || settings.isSavingSettings);
+const visibilityLocked = computed(
+  () => props.busy || checking.value || (settings.isSavingSettings && !savingVisibility.value),
+);
+const controlsLocked = computed(() => visibilityLocked.value || savingVisibility.value);
 const searchEnabled = computed(() => settings.globalSettings.search_enabled);
 
 // Discard an obsolete confirmation instead of silently changing a billable test.
@@ -97,37 +114,67 @@ function use(m: ModelCapability) {
     list.push('长对话自动总结');
   return list.filter(Boolean).join('、');
 }
-async function patch(value: HarnessPreferences, visibility = false) {
-  if (busy.value) return;
+async function patch(value: HarnessPreferences) {
+  if (controlsLocked.value) return;
   try {
     const choice = value.model ? { model: value.model, effort: value.effort } : null;
-    const change = visibility ? { hidden_models: value.hidden_models } : { default: choice };
     await settings.savePreferences({
-      harness_preferences: { [props.harnessId]: change },
+      harness_preferences: { [props.harnessId]: { default: choice } },
     });
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
   }
 }
-function setVisible(models: ModelCapability[], visible: boolean) {
-  const next = new Set(hidden.value);
-  for (const model of models) {
-    if (!model.available) continue;
-    if (visible) next.delete(model.id);
-    else if (!protectedUses.value.has(model.id)) next.add(model.id);
+async function saveVisibility() {
+  if (savingVisibility.value) return;
+  savingVisibility.value = true;
+  const id = service.value;
+  try {
+    while (visibilityEdits.size && sameSession()) {
+      if (auth.masked) throw new Error('连接中断，未能保存剩余的模型勾选。');
+      const edits = new Map(visibilityEdits);
+      const saved = new Set(settings.accountSettings?.harness_preferences[id]?.hidden_models);
+      if ([...edits].some(([model, visible]) => saved.has(model) === visible)) {
+        // Each write uses the latest confirmed settings and only this batch's changes.
+        await settings.savePreferences({
+          harness_preferences: {
+            [id]: { hidden_models: [...applyVisibility(saved, edits)] },
+          },
+        });
+      }
+      for (const [model, visible] of edits) {
+        if (visibilityEdits.get(model) === visible) visibilityEdits.delete(model);
+      }
+    }
+  } catch (err) {
+    if (sameSession()) {
+      if (err instanceof ApiError && err.ambiguous) await settings.refreshSettings().catch(() => {});
+      if (sameSession())
+        pushToast(err instanceof Error ? err.message : '保存模型设置失败', { variant: 'danger' });
+    }
+  } finally {
+    visibilityEdits.clear();
+    savingVisibility.value = false;
   }
-  if (next.size !== hidden.value.size) void patch({ ...prefs.value, hidden_models: [...next] }, true);
 }
-function toggle(m: ModelCapability) {
-  const visible = hidden.value.has(m.id);
+function setVisible(models: ModelCapability[], visible: boolean) {
+  if (visibilityLocked.value) return;
+  const current = hidden.value;
+  for (const model of models) {
+    if (!model.available || (!visible && protectedUses.value.has(model.id))) continue;
+    if (current.has(model.id) === visible) visibilityEdits.set(model.id, visible);
+  }
+  if (visibilityEdits.size) void saveVisibility();
+}
+function toggle(m: ModelCapability, input: HTMLInputElement) {
+  const visible = input.checked;
   const reason = protectedUses.value.get(m.id);
   if (!visible && reason) {
     pushToast('这个模型正用于「' + reason + '」，请先换掉或清空后再隐藏。', {
       variant: 'warning',
     });
-    return;
-  }
-  setVisible([m], visible);
+  } else setVisible([m], visible);
+  input.checked = !hidden.value.has(m.id);
 }
 function chooseDefault(id: string) {
   const model = props.models.find((m) => m.id === id);
@@ -160,7 +207,7 @@ async function check(m: ModelCapability) {
   if (
     !props.verifyModel ||
     props.paused ||
-    busy.value ||
+    controlsLocked.value ||
     !m.available ||
     (!props.verifyText && !(read.value || search.value))
   )
@@ -210,7 +257,7 @@ async function check(m: ModelCapability) {
           v-if="prefs.model"
           variant="ghost"
           size="xs"
-          :disabled="busy"
+          :disabled="controlsLocked"
           @click="patch({ ...prefs, model: null, effort: null })"
           >清空默认</Button
         >
@@ -227,7 +274,7 @@ async function check(m: ModelCapability) {
           :default-models="models"
           :model="prefs.model"
           :effort="prefs.effort"
-          :disabled="busy"
+          :disabled="controlsLocked"
           @update:model="chooseDefault"
           @update:effort="chooseEffort"
         />
@@ -267,7 +314,7 @@ async function check(m: ModelCapability) {
           :protected-uses="protectedUses"
           :group-by="groupBy"
           :checking="checking"
-          :disabled="busy || pending"
+          :disabled="visibilityLocked || pending"
           :load-remaining="loadRemaining"
           @visibility="setVisible"
         >
@@ -278,7 +325,7 @@ async function check(m: ModelCapability) {
               <label
                 :for="checkboxId + m.id"
                 class="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]"
-                :class="{ 'cursor-pointer': m.available && !busy }"
+                :class="{ 'cursor-pointer': m.available && !visibilityLocked && !loadingAll }"
               >
                 <span
                   class="text-sm font-medium"
@@ -317,7 +364,7 @@ async function check(m: ModelCapability) {
                 v-if="editEfforts && !m.native"
                 size="xs"
                 :variant="editing === m.id ? 'subtle' : 'ghost'"
-                :disabled="busy || !m.available"
+                :disabled="controlsLocked || !m.available"
                 :aria-label="'配置思考强度 ' + modelName(m)"
                 :aria-expanded="editing === m.id"
                 @click="toggleEditor(m)"
@@ -329,7 +376,7 @@ async function check(m: ModelCapability) {
                 :variant="verify === m.id ? 'subtle' : 'ghost'"
                 :aria-expanded="verify === m.id"
                 :disabled="
-                  paused || busy || !m.available || (!verifyText && !(reader || searchEnabled))
+                  paused || controlsLocked || !m.available || (!verifyText && !(reader || searchEnabled))
                 "
                 @click="verify === m.id ? (verify = '') : confirmCheck(m)"
                 >{{ verifyText ? '测试模型' : '测试能力' }}</Button
@@ -341,12 +388,9 @@ async function check(m: ModelCapability) {
                 type="checkbox"
                 class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
                 :checked="!hidden.has(m.id)"
-                :disabled="busy || loadingAll || !m.available"
+                :disabled="visibilityLocked || loadingAll || !m.available"
                 :aria-label="'显示 ' + modelName(m)"
-                @change="
-                  ($event.target as HTMLInputElement).checked = !hidden.has(m.id);
-                  toggle(m);
-                "
+                @change="toggle(m, $event.target as HTMLInputElement)"
               />
             </label>
           </div>
@@ -354,7 +398,7 @@ async function check(m: ModelCapability) {
             v-if="editing === m.id && editEfforts"
             :harness-id="harnessId"
             :model="m"
-            :disabled="busy || !m.available"
+            :disabled="controlsLocked || !m.available"
             @save="saveEfforts(m.id, $event)"
             @close="editing = ''"
           />
@@ -390,7 +434,7 @@ async function check(m: ModelCapability) {
             </p>
             <Button
               size="xs"
-              :disabled="busy || (!verifyText && !read && !search)"
+              :disabled="controlsLocked || (!verifyText && !read && !search)"
               @click="check(m)"
               >开始测试</Button
             >
