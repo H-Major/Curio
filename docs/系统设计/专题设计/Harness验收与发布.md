@@ -8,7 +8,7 @@ AC-36 · V1.0 · 2026-12-21 · **首版已接入，实机及公开发布待验**
 
 [qualification.py](../../../app/backend/src/account_programs/qualification.py) 保留内置资格，[实例解析器](../../../app/backend/src/account_programs/execution.py) 叠加已核验的授权与停用。部署及当前差异见[运行说明](../../../scripts/harness/验收服务.md)和[实测范围](../../技术验证/Harness验收与发布验证方案.md#本次实施范围)。平台范围由 [machine](../../../app/backend/src/isolation/process.py) 决定。首批支持原生 Linux 和 WSL2 的 x86_64，共用仓库版本区间，各自保留实际验收来源。新增程序版本可以独立获批，新增协议、运行时布局、下载来源和平台驱动仍随应用审核交付。
 
-**2026-12-22 分离日常检测与发布**　管理员在独立的「设置 → Harness 版本验收」选择目标，[验收页](../../../app/frontend/src/components/settings/AcceptanceSettings.vue)按需加载所选程序。切换选项卡释放原面板，分类内共享[验收队列](../../../app/frontend/src/composables/useAcceptanceQueue.ts)，任务回读不改变所选程序。完整验收和签发继续遵循下文规则。日常安装与已有程序确认走[断网探测](../../../app/backend/src/isolation/probe.py)和[精确指纹核对](../../../app/backend/src/account_programs/README.md#隔离资格与升级)，无需部署外部服务。个人原生连接复用单独授权。程序停用、撤销、兼容要求变化、待恢复和沙箱检查对所有入口仍有效。
+**2026-12-28 设置入口**　[设置导航](../../../app/frontend/src/components/modals/SettingsModal.vue)先判断 `__RUN_MODE__`，仅在 `development` 下再按权限显示验收分类或体验预览。此条件只控制前端展示。管理员在独立的「设置 → Harness 版本验收」选择目标，[验收页](../../../app/frontend/src/components/settings/AcceptanceSettings.vue)按需加载所选程序。切换选项卡释放原面板，分类内共享[验收队列](../../../app/frontend/src/composables/useAcceptanceQueue.ts)，任务回读不改变所选程序。完整验收和签发继续遵循下文规则。日常安装与已有程序确认走[断网探测](../../../app/backend/src/isolation/probe.py)和[精确指纹核对](../../../app/backend/src/account_programs/README.md#隔离资格与升级)，无需部署外部服务。个人原生连接复用单独授权。程序停用、撤销、兼容要求变化、待恢复和沙箱检查对所有入口仍有效。
 
 [Windows x64 分项验证](Windows原生适配.md#本次实现)使用独立的 [Supervisor](../../../app/backend/src/isolation/platforms/windows/supervisor.py)、继承管道与按 PID 传递的套接字。[原生用例](../../../app/backend/tests/test_isolation_windows.py)覆盖签发中断恢复。以下 systemd 流程适用于 Linux、WSL2。Windows 不投递到 Linux 本机审核端，尚未取得完整 HQ 或首发资格。
 

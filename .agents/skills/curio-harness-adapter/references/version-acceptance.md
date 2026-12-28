@@ -5,7 +5,7 @@
 | 目标 | 证据与边界 |
 | --- | --- |
 | 日常选用、安装或更新 | [自动探测](installation.md)检查当前程序与必要协议，再查[执行决策](../../../../app/backend/src/account_programs/ledger.py)。本机确认只适用于受控副本及对应指纹。普通设置、登录和提问无需手动验收 |
-| 管理员验收候选版本 | 「设置 → Harness 版本验收」中的[控制器](../../../../app/backend/src/account_programs/acceptance.py)请求内置运行器，用本机副本或经确认下载的官方包、临时账号与模拟上游验证特定组合。通过产生报告，本实例切换仍需确认 |
+| 管理员验收候选版本 | 「设置 → Harness 版本验收」仅在 `--mode development` 下显示。入口缺失时先核对[运行模式及权限](../../../../app/frontend/src/components/modals/SettingsModal.vue)，再查运行器。[控制器](../../../../app/backend/src/account_programs/acceptance.py)请求内置运行器，用本机副本或经确认下载的官方包、临时账号与模拟上游验证特定组合。通过产生报告，本实例切换仍需确认 |
 | 随 Git 共享版本区间 | [绑定开发实例](../../../../scripts/harness/验收服务.md#git-版本清单)后逐项自动同步。核对[清单](../../../../app/backend/src/harness_versions/accepted.json)的组合与派生区间，再看报告的 `repository_status` 和远端 main。失败时核对绑定、网络和写权限，重启恢复。用[临时 Git 用例](../../../../app/backend/tests/test_harness_repository.py)检查单文件推送，勿将模拟报告写入真实清单 |
 | 提交项目审核 | 先看 `project_local`，[本机收件](../../../../scripts/harness/验收服务.md#项目端)不自动复验，也不授予公开资格。正式[项目侧](../../../../scripts/harness/hq_project.py)重新取包复验，维护者审核、签发并回读公开执行清单。项目审核和本实例批准各自独立，实例报告不能直接用于公开发布 |
 | 作为推荐包供用户安装 | 走[推荐版审核](../../../../scripts/harness/README.md)的安装清单流程。执行资格不授予下载与安装许可，安装许可也不代替运行时复核 |

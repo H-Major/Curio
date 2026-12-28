@@ -211,7 +211,9 @@ const problem = computed(() => {
     case 'revoked':
       return '当前版本已停用，请更换其他版本。';
     case 'retest_required':
-      return '兼容性要求已变化，请在「Harness 版本验收」中重新验收当前组合。';
+      return __RUN_MODE__ === 'development'
+        ? '兼容性要求已变化，请在「Harness 版本验收」中重新验收当前组合。'
+        : notices.unqualified;
     case 'resume_required':
       return '此版本已恢复可用，等待管理员确认恢复使用。';
     case 'reconciling':
