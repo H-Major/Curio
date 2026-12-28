@@ -286,20 +286,26 @@ const questions = [
       <section id="download" class="reading" aria-labelledby="download-title">
         <h2 id="download-title" class="section-title">下载 Curio</h2>
         <p class="subtitle">安装包暂未开放下载。</p>
-        <ul class="mt-9 divide-y divide-white/12 border-y border-white/12">
+        <ul class="mt-12 grid grid-cols-3 gap-y-8 divide-x divide-white/12 text-center sm:mt-16">
           <li
             v-for="platform in downloads"
             :key="platform.name"
-            class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between"
+            class="row-span-2 grid grid-rows-subgrid justify-items-center px-1.5 sm:px-5"
           >
-            <div class="flex items-center gap-4">
-              <img :src="platform.icon" alt="" width="32" height="32" class="invert" />
-              <div>
-                <h3 class="text-lg font-medium">{{ platform.name }}</h3>
-                <p class="text-sm text-zinc-400">{{ platform.architecture }}</p>
-              </div>
+            <div>
+              <img
+                :src="platform.icon"
+                alt=""
+                width="64"
+                height="64"
+                class="mx-auto mb-4 size-10 invert sm:mb-6 sm:size-16"
+              />
+              <h3 class="text-base font-medium sm:text-2xl">{{ platform.name }}</h3>
+              <p class="mt-1 text-xs text-balance text-zinc-400 sm:text-sm">
+                {{ platform.architecture }}
+              </p>
             </div>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex w-full max-w-64 flex-wrap content-start gap-2 sm:gap-3">
               <button
                 v-for="pkg in platform.packages"
                 :key="pkg.label"
@@ -307,14 +313,9 @@ const questions = [
                 disabled
                 class="download-option"
               >
-                <Download :size="16" aria-hidden="true" />
+                <Download :size="17" aria-hidden="true" class="hidden md:block" />
                 {{ pkg.label }}
-                <span
-                  v-if="pkg.recommended"
-                  class="rounded-full bg-blue-400/15 px-2 text-xs leading-5 text-[var(--brand-link)]"
-                >
-                  推荐
-                </span>
+                <span v-if="pkg.recommended" class="download-recommendation">推荐</span>
               </button>
             </div>
           </li>
@@ -528,19 +529,44 @@ h1 {
   margin: 3.5rem auto 0;
   line-height: 1.8;
 }
+#download {
+  width: min(1160px, 96%);
+}
 .download-option {
+  position: relative;
   display: inline-flex;
+  flex: 1 0 auto;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 44px;
-  padding: 0.5rem clamp(0.5rem, 2.5vw, 0.875rem);
+  min-height: clamp(44px, 5vw, 52px);
+  padding: 0.5rem clamp(0.25rem, 1vw, 1rem);
   border: 1px solid var(--brand-panel-border);
   border-radius: 999px;
   background: var(--brand-panel);
   color: var(--brand-device-label);
-  font-size: 0.875rem;
+  font-size: clamp(0.75rem, 2vw, 1rem);
   cursor: not-allowed;
+}
+.download-option:first-child {
+  flex-basis: 100%;
+}
+.download-recommendation {
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--brand-device-selected);
+  color: var(--brand-link);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+@media (width < 640px) {
+  .download-recommendation {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% -50%;
+    background: var(--brand-toolbar);
+  }
 }
 summary::-webkit-details-marker {
   display: none;
