@@ -2,6 +2,7 @@
 var
   CurioTab, WebViewTab, CurioOnly: TNewButton;
   CurioOnlyRequested, InstallWebView: Boolean;
+  HeaderHeight, HeadingTop: Integer;
 
 procedure InstallCurioOnly(Sender: TObject);
 begin
@@ -52,24 +53,53 @@ end;
 
 #if Ver >= EncodeVer(6, 7, 1)
 #include "controls.iss"
-#include "sky.iss"
 #include "welcome.iss"
+
+{ Place compact groups at the optical center. Dense pages use the full height. }
+function GroupTop(Available, Content: Integer): Integer;
+begin
+  Result := Available * 382 div 1000 - Content div 2;
+  if Result < 0 then Result := 0;
+end;
+
+procedure PositionPage(PageID: Integer);
+var
+  Offset: Integer;
+begin
+  Offset := 0;
+  with WizardForm do begin
+    if PageID = wpSelectDir then
+      Offset := GroupTop(OuterNotebook.Height, HeaderHeight + DiskSpaceLabel.Top + DiskSpaceLabel.Height)
+    else if (PageID = wpInstalling) and IsDarkInstallMode then
+      Offset := GroupTop(OuterNotebook.Height, HeaderHeight + ProgressGauge.Top + ProgressGauge.Height);
+    MainPanel.Height := HeaderHeight + Offset;
+    PageNameLabel.Top := HeadingTop + Offset;
+    PageDescriptionLabel.Top := PageNameLabel.Top + PageNameLabel.Height;
+    InnerNotebook.Top := MainPanel.Height;
+  end;
+end;
 
 procedure SetHero(Page: TNewNotebookPage; Heading, Description: TNewStaticText);
 var
-  Size: Integer;
+  Size, Row: Integer;
 begin
   Size := ScaleX(58);
-  Picture(Page, 'curio.png', (Page.Width - Size) div 2, Page.Height div 5, Size, Size);
   Heading.AutoSize := False;
   Heading.Alignment := taCenter;
   Heading.Font.Size := 24;
-  Heading.SetBounds(0, Page.Height div 5 + Size + ScaleY(10), Page.Width, ScaleY(52));
+  Heading.Width := Page.Width;
+  Heading.Height := ScaleY(40);
   Description.AutoSize := False;
   Description.Alignment := taCenter;
   Description.Font.Size := 11;
-  Description.SetBounds(ScaleX(20), Heading.Top + Heading.Height,
-    Page.Width - ScaleX(40), Page.Height div 3);
+  Description.Width := Page.Width - ScaleX(40);
+  Description.AdjustHeight;
+  Row := GroupTop(Page.Height, Size + ScaleY(20) + Heading.Height + Description.Height);
+  Picture(Page, 'curio.png', (Page.Width - Size) div 2, Row, Size, Size);
+  Heading.Left := 0;
+  Heading.Top := Row + Size + ScaleY(12);
+  Description.Left := ScaleX(20);
+  Description.Top := Heading.Top + Heading.Height + ScaleY(8);
 end;
 
 #endif
@@ -82,7 +112,7 @@ begin
     { The built-in folder picker still validates and writes DirEdit. }
     SelectDirBitmapImage.Hide;
     SelectDirLabel.Font.Style := [fsBold];
-    SelectDirLabel.SetBounds(0, ScaleY(28), SelectDirPage.Width, ScaleY(20));
+    SelectDirLabel.SetBounds(0, ScaleY(10), SelectDirPage.Width, ScaleY(20));
     DirEdit.ReadOnly := True;
     DirEdit.AutoSelect := False;
     DirEdit.Font.Size := 10;
@@ -149,14 +179,14 @@ begin
     ReadyMemo.SetBounds(0, Row, ReadyPage.Width, Bottom - Row);
 #if Ver >= EncodeVer(6, 7, 1)
     if IsDarkInstallMode then begin
-      { Let the dark style paint the native scrollbar in every pointer state. }
-      ReadyMemo.StyleElements := [seBorder];
+      ReadyMemo.StyleElements := [];
       ReadyMemo.Color := SurfaceColor;
       ReadyMemo.Font.Color := BodyColor;
       ReadyMemo.Font.Name := 'Segoe UI';
       ReadyMemo.Font.Size := 10;
       ReadyMemo.BorderStyle := bsNone;
       FrameField(ReadyMemo, 0, Row, ReadyPage.Width, ReadyMemo.Height);
+      LayoutReader;
       if PrivacyNotice <> nil then begin
         PrivacyNotice.StyleElements := PrivacyNotice.StyleElements - [seFont];
         PrivacyNotice.Font.Color := BodyColor;
@@ -184,10 +214,11 @@ begin
     OuterNotebook.Height := ClientHeight - ScaleY(62);
     InnerNotebook.Height := OuterNotebook.Height - InnerNotebook.Top - ScaleY(8);
 #if Ver >= EncodeVer(6, 7, 1)
-    StartSky;
     Welcome;
 #endif
-    MainPanel.Height := InnerNotebook.Top;
+    HeaderHeight := InnerNotebook.Top;
+    HeadingTop := PageNameLabel.Top;
+    MainPanel.Height := HeaderHeight;
     PageNameLabel.Left := InnerNotebook.Left;
     PageNameLabel.Font.Size := 16;
     PageNameLabel.Height := ScaleY(32);
@@ -222,7 +253,6 @@ begin
         StyleAction(CurioOnly, Secondary);
       end;
       LayoutProgress;
-      Preview(InstallingPage, ProgressGauge.Top + ProgressGauge.Height + ScaleY(5), InstallingPage.Width);
     end;
 #endif
   end;
@@ -231,6 +261,9 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if WizardSilent then Exit;
+#if Ver >= EncodeVer(6, 7, 1)
+  PositionPage(CurPageID);
+#endif
   with WizardForm do begin
     if CurioOnly <> nil then begin
       CurioOnly.Visible := CurPageID = wpReady;

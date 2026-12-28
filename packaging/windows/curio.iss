@@ -13,7 +13,7 @@ WizardSizePercent=130
 #if Ver >= EncodeVer(6, 7, 1)
 WizardStyle=modern dark windows11 hidebevels
 WizardBackColor=$100D09
-WizardBackImageFile=intro-sky.png
+WizardBackImageFile=blue-sky.png
 WizardImageFile=
 WizardSmallImageFile=
 #elif Ver >= EncodeVer(6, 6, 0)
@@ -89,8 +89,16 @@ english.ClickFinish=You can also launch Curio from the Start menu.
 zhcn.ClickFinish=以后也可以从开始菜单打开 Curio。
 
 [CustomMessages]
-english.WorkspaceTitle=Your open-source AI workspace
-zhcn.WorkspaceTitle=开源个人 AI 工作台
+english.BranchTitle=Explore another answer
+zhcn.BranchTitle=换个角度追问
+english.BranchBody=Select text to start a branch and compare two answers side by side.
+zhcn.BranchBody=选中文字开个分支，并排比较两份回答。
+english.FileTitle=Revisit earlier files
+zhcn.FileTitle=找回旧版文件
+english.FileBody=Open an earlier reply to download the file as it was then.
+zhcn.FileBody=打开之前的回答，下载当时的文件。
+english.WorkspaceTitle=Chats, files and a terminal in one place
+zhcn.WorkspaceTitle=对话、文件和终端，都在一处
 english.CurioTerms=Curio · AGPL-3.0
 zhcn.CurioTerms=Curio · AGPL-3.0
 english.WebViewTerms=WebView2 license
@@ -111,9 +119,6 @@ zhcn.WebViewFailed=未能安装 Microsoft Edge WebView2。你仍可在浏览器�
 [Files]
 ; Keep wizard resources before the application in the solid archive.
 #if Ver >= EncodeVer(6, 7, 1)
-Source: "aurora.png"; Flags: dontcopy
-Source: "waves.png"; Flags: dontcopy
-Source: "stars.png"; Flags: dontcopy
 Source: "avatar.png"; Flags: dontcopy
 Source: "github.png"; Flags: dontcopy
 Source: "workspace.png"; Flags: dontcopy

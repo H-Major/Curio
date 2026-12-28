@@ -1,3 +1,18 @@
+function LoadArtwork(Name: String): TBitmap;
+var
+  PNG: TPngImage;
+begin
+  PNG := TPngImage.Create;
+  try
+    ExtractTemporaryFile(Name);
+    PNG.LoadFromFile(ExpandConstant('{tmp}\') + Name);
+    Result := TBitmap.Create;
+    Result.Assign(PNG);
+  finally
+    PNG.Free;
+  end;
+end;
+
 procedure OpenProject(Sender: TObject);
 var
   Code: Integer;
@@ -18,53 +33,30 @@ begin
   Image.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Name);
 end;
 
-procedure Preview(Page: TNewNotebookPage; Top, Width: Integer);
-var
-  Height: Integer;
-begin
-  Height := Width * 10 div 19;
-  if Height > Page.Height - Top then begin
-    Height := Page.Height - Top;
-    Width := Height * 19 div 10;
-  end;
-  if Height > 0 then
-    Picture(Page, 'workspace.png', (Page.Width - Width) div 2,
-      Top + (Page.Height - Top - Height) div 2, Width, Height);
-end;
-
 procedure Welcome;
 var
   Page: TNewNotebookPage;
   Version, Author: TNewStaticText;
   Project: TNewButton;
-  Edge, Row, Size: Integer;
+  Edge, Row, Size, Avatar, W, H: Integer;
 begin
   Page := WizardForm.WelcomePage;
   Edge := WizardForm.InnerNotebook.Left;
-  Row := ScaleY(20);
-  Size := ScaleX(34);
+  Row := ScaleY(18);
+  Size := ScaleX(30);
+  Avatar := ScaleX(19);
   ExtractTemporaryFile('avatar.png');
   ExtractTemporaryFile('workspace.png');
   Picture(Page, 'curio.png', Edge, Row, Size, Size);
-  with WizardForm.WelcomeLabel1 do begin
-    AutoSize := False;
-    Font.Size := 19;
-    SetBounds(Edge + Size + ScaleX(8), Row + ScaleY(1), ScaleX(68), Size);
-  end;
   Version := TNewStaticText.Create(Page);
   Version.Parent := Page;
   Version.Caption := 'v{#CurioVersion}';
-  Version.Font.Size := 10;
-  Version.Left := WizardForm.WelcomeLabel1.Left + WizardForm.WelcomeLabel1.Width + ScaleX(2);
-  Version.Top := Row + (Size - Version.Height) div 2 + ScaleY(4);
-  if IsDarkInstallMode then begin
-    Version.StyleElements := Version.StyleElements - [seFont];
-    Version.Font.Color := BodyColor;
-  end;
+  Version.Left := Edge + Size + ScaleX(8);
+  Version.Top := Row + (Size - Version.Height) div 2;
   Project := TNewButton.Create(Page);
   Project.Parent := Page;
   Project.Caption := 'GitHub ↗';
-  Project.SetBounds(Page.Width - Edge - ScaleX(100), Row, ScaleX(100), Size);
+  Project.SetBounds(Page.Width - Edge - ScaleX(104), Row, ScaleX(104), Size);
   Project.OnClick := @OpenProject;
   if IsDarkInstallMode then begin
     GitHubMark := LoadArtwork('github.png');
@@ -73,19 +65,46 @@ begin
   Author := TNewStaticText.Create(Page);
   Author.Parent := Page;
   Author.Caption := 'Glenn';
-  Author.Font.Size := 11;
-  Author.Font.Style := [fsBold];
+  if IsDarkInstallMode then begin
+    Version.StyleElements := Version.StyleElements - [seFont];
+    Version.Font.Color := BodyColor;
+    Author.StyleElements := Author.StyleElements - [seFont];
+    Author.Font.Color := BodyColor;
+  end;
   Author.Left := Project.Left - ScaleX(14) - Author.Width;
   Author.Top := Row + (Size - Author.Height) div 2;
-  Picture(Page, 'avatar.png', Author.Left - ScaleX(34), Row + (Size - ScaleX(27)) div 2,
-    ScaleX(27), ScaleX(27));
+  Picture(Page, 'avatar.png', Author.Left - Avatar - ScaleX(5),
+    Row + (Size - Avatar) div 2, Avatar, Avatar);
+
+  with WizardForm.WelcomeLabel1 do begin
+    AutoSize := False;
+    Alignment := taCenter;
+    Font.Size := 36;
+    Font.Style := [fsBold];
+    if IsDarkInstallMode then begin
+      StyleElements := StyleElements - [seFont];
+      Font.Color := $FFEAE1;
+    end;
+    SetBounds(Page.Width div 4, ScaleY(26), Page.Width div 2, ScaleY(60));
+  end;
   with WizardForm.WelcomeLabel2 do begin
     AutoSize := False;
     Alignment := taCenter;
     Caption := CustomMessage('WorkspaceTitle');
-    Font.Size := 18;
-    Font.Style := [fsBold];
-    SetBounds(0, Row + Size + ScaleY(20), Page.Width, ScaleY(36));
-    Preview(Page, Top + Height, Page.Width * 88 div 100);
+    Font.Size := 12;
+    SetBounds(0, WizardForm.WelcomeLabel1.Top + WizardForm.WelcomeLabel1.Height,
+      Page.Width, ScaleY(24));
+    Row := Top + Height + ScaleY(6);
   end;
+
+  { Fit the 19:10 workspace image below the title on the welcome page only. }
+  W := Page.Width - 2 * Edge;
+  H := W * 10 div 19;
+  if H > Page.Height - Row then begin
+    H := Page.Height - Row;
+    W := H * 19 div 10;
+  end;
+  if H > 0 then
+    Picture(Page, 'workspace.png', (Page.Width - W) div 2,
+      Row + (Page.Height - Row - H) div 2, W, H);
 end;

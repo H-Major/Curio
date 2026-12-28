@@ -49,10 +49,21 @@ def render(browser):
         #preview .display {zoom:1!important}
         #preview {width:1140px; height:600px; padding:30px}
         #preview .workspace {font-family:'Segoe UI','Microsoft YaHei',sans-serif}
-        #overview .sky {width:1100px; height:780px; mask:none; z-index:0}
-        .sky .stars {top:0; height:80%}
-        .sky .light {opacity:1; transform:scale(1.12)}
-        .sky .waves {bottom:155px; translate:none; height:385px}
+        /* Keep the intro sky and paths. Shift the right-hand glow toward blue
+           and leave the upper half dark enough for small installer text. */
+        #overview .sky {
+            width:1491px; height:1080px; mask:none; z-index:0;
+            --brand-wave-lilac:#83b9ff;
+            --brand-wave-violet:#948eff;
+        }
+        #overview .stars {top:0; height:85%}
+        #overview .light {
+            background:
+              radial-gradient(ellipse 37% 26% at 18% 59%, #54c6ff78, transparent),
+              radial-gradient(ellipse 50% 22% at 44% 63%, #267cff99, transparent),
+              radial-gradient(ellipse 40% 32% at 82% 52%, #357eeeaa, transparent);
+        }
+        #overview .waves {bottom:100px; translate:none; height:515px; opacity:.82}
     """
     )
 
@@ -69,24 +80,8 @@ def render(browser):
     capture("#avatar", "avatar")
     capture("#mark", "github")
     capture("#preview", "workspace")
-    page.add_style_tag(content=".sky .waves, .sky .stars {display:none}")
-    capture(".sky", "aurora")
-    page.add_style_tag(
-        content="""
-        #overview .sky {background:transparent}
-        .sky .light {display:none}
-        .sky .stars {display:block}
-    """
-    )
-    capture(".sky", "stars")
-    page.add_style_tag(
-        content="""
-        #overview .sky {background:transparent; height:385px}
-        .sky .light, .sky .stars {display:none}
-        .sky .waves {display:block; bottom:0}
-    """
-    )
-    capture(".sky", "waves")
+    page.set_viewport_size({"width": 1491, "height": 1080})
+    capture(".sky", "blue-sky")
 
 
 if __name__ == "__main__":

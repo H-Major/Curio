@@ -31,7 +31,7 @@ const
   BodyColor = $ECD6CC;
   Supersample = 4;
 type
-  TSurface = (Primary, Secondary, LicenseTab, Repository, Field, Progress);
+  TSurface = (Primary, Secondary, LicenseTab, Repository, Field, Progress, Reader);
 var
   PaintProc: LongWord;
   GitHubMark: TBitmap;
@@ -39,6 +39,8 @@ var
   Kinds: array of TSurface;
   InstallPercent: TNewStaticText;
   Percent: Integer;
+
+#include "reader.iss"
 
 procedure Pill(Canvas: TCanvas; W, H, Inset: Integer; Color: TColor);
 begin
@@ -103,6 +105,7 @@ begin
     StretchBlt(Mask.Canvas.Handle, 0, 0, Mask.Width, Mask.Height, Face.Canvas.Handle, 0, 0, W, H, $CC0020);
     Mask.Canvas.Pen.Style := psClear;
     case Kinds[Index] of
+      Reader: PaintThumb(Mask);
       Field: begin
         Radius := ScaleX(24) * Supersample;
         Mask.Canvas.Brush.Color := $594433;
@@ -152,6 +155,9 @@ var
 begin
   Result := 0;
   case Msg of
+    $200, $201, $202, $215, $20A:
+      if Kinds[ID] = Reader then ReaderMouse(Msg, WParam, LParam)
+      else Result := DefSubclassProc(Wnd, Msg, WParam, LParam);
     $F: begin { WM_PAINT }
       DC := BeginPaint(Wnd, Info);
       try
@@ -179,11 +185,58 @@ begin
   SetWindowSubclass(Control.Handle, PaintProc, Index, 0);
 end;
 
+procedure LayoutReader;
+var
+  Clip: TPanel;
+begin
+  with WizardForm do begin
+    Clip := TPanel.Create(ReadyPage);
+    Clip.Parent := ReadyPage;
+    Clip.BevelOuter := bvNone;
+    Clip.StyleElements := [];
+    Clip.ParentBackground := False;
+    Clip.Color := SurfaceColor;
+    Clip.SetBounds(ReadyMemo.Left, ReadyMemo.Top, ReadyMemo.ClientWidth, ReadyMemo.Height);
+    ReadyMemo.Parent := Clip;
+    ReadyMemo.Left := 0;
+    ReadyMemo.Top := 0;
+    ReaderStrip := TPanel.Create(ReadyPage);
+    ReaderStrip.Parent := ReadyPage;
+    ReaderStrip.SetBounds(Clip.Left + Clip.Width, Clip.Top, ReadyMemo.Width - Clip.Width, Clip.Height);
+    StyleSurface(ReaderStrip, Reader);
+    ReaderProc := CreateCallback(@MemoProc);
+    SetWindowSubclass(ReadyMemo.Handle, ReaderProc, 0, 0);
+  end;
+end;
+
+procedure InstallFeature(X, W: Integer; Title, Body: String);
+var
+  Heading, Detail: TNewStaticText;
+begin
+  Heading := TNewStaticText.Create(WizardForm.InstallingPage);
+  Heading.Parent := WizardForm.InstallingPage;
+  Heading.Font.Size := 12;
+  Heading.Font.Style := [fsBold];
+  Heading.Caption := Title;
+  Heading.Left := X;
+  Heading.Top := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + ScaleY(52);
+  Detail := TNewStaticText.Create(Heading.Parent);
+  Detail.Parent := Heading.Parent;
+  Detail.AutoSize := False;
+  Detail.WordWrap := True;
+  Detail.Font.Size := 10;
+  Detail.SetBounds(X, Heading.Top + Heading.Height + ScaleY(8), W, 1);
+  Detail.Caption := Body;
+  Detail.AdjustHeight;
+end;
+
 procedure LayoutProgress;
+var
+  Column: Integer;
 begin
   with WizardForm do begin
     FilenameLabel.Hide;
-    StatusLabel.Top := ScaleY(4);
+    StatusLabel.Top := ScaleY(10);
     StatusLabel.Width := InstallingPage.Width - ScaleX(68);
     ProgressGauge.SetBounds(0, StatusLabel.Top + ScaleY(24), InstallingPage.Width, ScaleY(9));
     StyleSurface(ProgressGauge, Progress);
@@ -193,6 +246,9 @@ begin
     InstallPercent.Alignment := taRightJustify;
     InstallPercent.SetBounds(StatusLabel.Width, StatusLabel.Top, ScaleX(68), StatusLabel.Height);
     InstallPercent.Caption := '0%';
+    Column := (InstallingPage.Width - ScaleX(40)) div 2;
+    InstallFeature(0, Column, CustomMessage('BranchTitle'), CustomMessage('BranchBody'));
+    InstallFeature(InstallingPage.Width - Column, Column, CustomMessage('FileTitle'), CustomMessage('FileBody'));
   end;
 end;
 
@@ -231,6 +287,7 @@ procedure DeinitializeSetup;
 var
   I: Integer;
 begin
+  if ReaderProc <> 0 then RemoveWindowSubclass(WizardForm.ReadyMemo.Handle, ReaderProc, 0);
   for I := 0 to GetArrayLength(Surfaces) - 1 do
     RemoveWindowSubclass(Surfaces[I].Handle, PaintProc, I);
   if GitHubMark <> nil then GitHubMark.Free;
