@@ -121,13 +121,12 @@ def clean(root: Path, old: Selection, new: Selection):
             inventory.discard_import(root / "imports" / name)
 
 
-def capture(state: Selection, root, instance, entry, key, catalog, manual=False):
+def capture(state: Selection, root, instance, entry, key, catalog, with_helper=False):
     # Register the unpublished directory inside the same worker as creation.
     # Even if its awaiting request was cancelled, cleanup can now find it.
-    state.pins[key] = inventory.capture(root, instance, entry, key, catalog)
-    if manual:
-        pin = state.pins[key]
-        pin.development_digest = inventory.development_digest(key, Path(pin.path))
+    state.pins[key] = inventory.capture(
+        root, instance, entry, key, catalog, with_helper=with_helper
+    )
 
 
 def authorize(h, catalog, state):

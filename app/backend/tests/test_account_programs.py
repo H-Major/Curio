@@ -548,7 +548,8 @@ def test_codex_development_helper_is_bound_to_selection(tmp_path, site, monkeypa
     program = service.get("codex")
     assert program
     target = program.executable.with_name(source.name)
-    assert asyncio.run(service.verify("codex")) is program and not target.exists()
+    assert target.read_bytes() == source.read_bytes() and target != source
+    assert asyncio.run(service.verify("codex")) is program
 
     async def launch():
         return await asyncio.gather(
@@ -556,7 +557,6 @@ def test_codex_development_helper_is_bound_to_selection(tmp_path, site, monkeypa
         )
 
     assert asyncio.run(launch()) == [program, program]
-    assert target.read_bytes() == source.read_bytes() and target != source
     assert target.stat().st_mode & 0o777 == 0o500
     assert target not in image(program, adapter=True).mounts.values()
     source.rename(source.with_suffix(".moved"))
@@ -1265,8 +1265,8 @@ def test_expired_selection_does_not_start_a_probe_or_keep_files(
     captured = inventory.capture
     now = service.auth.clock()
 
-    def expire(*args):
-        pin = captured(*args)
+    def expire(*args, **kwargs):
+        pin = captured(*args, **kwargs)
         monkeypatch.setattr(service.auth, "clock", lambda: now + 901)
         return pin
 

@@ -121,7 +121,7 @@ def setup_codex(auto_site, tmp_path, monkeypatch, path, existing_adapter):
     return view
 
 
-def test_codex_personal_chat_prepares_imported_host(auto_site, tmp_path, monkeypatch):
+def test_codex_personal_chat_reuses_prepared_host(auto_site, tmp_path, monkeypatch):
     from test_personal_chat import scenario
 
     from db import Fault
@@ -134,17 +134,19 @@ def test_codex_personal_chat_prepares_imported_host(auto_site, tmp_path, monkeyp
     setup_codex(auto_site, tmp_path, monkeypatch, cli, False)
     program = programs.get("codex")
     target = program.executable.with_name(source.name)
+    assert target.read_bytes() == source.read_bytes()
+    original = target.stat()
     ctx, secret, turn, _, stream = scenario("codex", program)
     driver = Driver(None, programs)
     driver.qualified = True
 
     async def answer(ctx, secret, current):
-        assert target.read_bytes() == source.read_bytes()
+        assert target.stat().st_ino == original.st_ino
+        assert target.stat().st_mtime_ns == original.st_mtime_ns
         current.delta("ready")
 
     monkeypatch.setattr(personal, "generate", answer)
     client.portal.call(driver.verify_program, ctx)
-    assert not target.exists()
     client.portal.call(driver.generate, ctx, secret, turn)
     assert stream == ["ready"]
 

@@ -284,19 +284,28 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
     return path, checksum_value, False, version
 
 
-def development_digest(key: str, entry: Path) -> str | None:
+def development_digest(
+    key: str, entry: Path, *, copy_beside: Path | None = None
+) -> str | None:
     spec = _entry(key)
     if not spec or not (helper := spec.program.development_helper):
         return None
     # Use the resolved CLI's directory only. Never follow a sibling symlink
     # or mix the selected installation with another version on PATH.
     source = entry.with_name(helper.name + EXE)
-    with suppress(*IGNORED):
+    try:
         checked_parent(source.parent, managed=False)
         regular(source)
         probe.native(source, helper.name.encode())
-        return digest(source)
-    return None
+        expected = digest(source)
+    except IGNORED:
+        return None
+    if copy_beside is not None:
+        # Fail the unpublished import if the selected companion changes mid-copy.
+        sibling = copy_beside.with_name(source.name)
+        copied(source, sibling)
+        require(digest(sibling, snapshot=True) == expected, "PROGRAM_CHANGED")
+    return expected
 
 
 def candidate_id(identity, key, path, checksum, development):
@@ -452,7 +461,7 @@ def discard_import(folder: Path):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def capture(root, instance, entry, key, catalog, expected=None):
+def capture(root, instance, entry, key, catalog, expected=None, *, with_helper=False):
     path, checksum_value, npm, version = resolve(entry, key, instance, catalog)
     require(not expected or checksum_value == expected, "PROGRAM_CHANGED")
     verify_desktop(key, path)
@@ -482,6 +491,8 @@ def capture(root, instance, entry, key, catalog, expected=None):
                 copied(path, target, target.suffix != ".js")
             actual = digest(target, npm, snapshot=True)
         require(actual == checksum_value, "PROGRAM_CHANGED")
+        if with_helper:
+            pin.development_digest = development_digest(key, path, copy_beside=target)
         sync_snapshot(folder)
         return pin
     except BaseException:
