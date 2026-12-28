@@ -6,8 +6,7 @@
   <p>
     <a href="#近期更新"><img alt="版本 0.4.2" src="https://img.shields.io/badge/version-0.4.2-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <a href="#快速开始"><img alt="部署平台 Windows、Linux 和 WSL2" src="https://img.shields.io/badge/Host-Windows%20%7C%20Linux%20%7C%20WSL2-5365B9.svg" /></a>
-    <a href="#多端访问"><img alt="跨平台访问 Windows、macOS、Linux 和移动端" src="https://img.shields.io/badge/Web-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Mobile-167D83.svg" /></a>
+    <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20WSL%20%7C%20macOS-5365B9.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
     <br />
     <a href="app/backend/README.md"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&amp;logoColor=white" /></a>
@@ -27,8 +26,6 @@
     <a href="#文档">文档</a>
   </p>
 </div>
-
-> **升级 v0.4.0 前请先停服并[备份整机](app/backend/README.md#账号版整机恢复)。** 首次启动会[永久清除普通账号及其受管数据](docs/产品设计/个人AI工作台PRD.md#升级与回退)，保留管理员和体验工作区，关闭旧体验入口。Harness 与文件解析器使用部署机系统账号的权限。只运行可信程序、加载可信扩展和处理可信文件。
 
 Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 
