@@ -2,8 +2,9 @@ import { ApiError } from '@/api/errors';
 
 export const passwordMinimum = 8;
 
-export function passwordHint(minimum = passwordMinimum) {
-  return minimum + '～128 个字符，可含空格，请勿使用过于简单或常见的密码。';
+export function passwordHint(context: 'setup' | 'change', minimum = passwordMinimum) {
+  const spaceHint = context === 'change' ? '可含空格，' : '';
+  return `${minimum}～128 个字符，${spaceHint}请勿使用过于简单或常见的密码。`;
 }
 
 export function passwordError(raw: string, email = '', minimum = passwordMinimum) {

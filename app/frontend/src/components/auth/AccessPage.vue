@@ -196,7 +196,7 @@ async function submit() {
             label="密码"
             :placeholder="login ? '输入密码' : '设置密码'"
             :autocomplete="login ? 'current-password' : 'new-password'"
-            :hint="login ? undefined : passwordHint()"
+            :hint="login ? undefined : passwordHint('setup')"
             :error="faults.password"
             @update:model-value="
               faults.password = '';
