@@ -95,8 +95,10 @@ def codex():
                         continue
                 if base:
                     continue
+            # Keep the original OAuth slot stable across display name changes.
+            slot = "Codex · ChatGPT" if p.purpose == "oauth" else p.alias
             yield Candidate(
-                p, key, p.alias, cfg.get("model") if active == "openai" else None
+                p, key, slot, cfg.get("model") if active == "openai" else None
             )
     except Exception:  # noqa: BLE001 - independent providers can still be used
         yield None

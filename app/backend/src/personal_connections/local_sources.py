@@ -78,7 +78,7 @@ def codex(*, native=False):
         auth["local_access"] = True
         yield Source(
             Profile(
-                alias="Codex · ChatGPT",
+                alias="Codex订阅",
                 kind="codex",
                 provider="openai",
                 purpose="oauth",
