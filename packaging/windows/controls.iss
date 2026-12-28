@@ -30,78 +30,11 @@ const
 type
   TSurface = (Primary, Secondary, LicenseTab, Field, Progress);
 var
-  PaintProc, ScrollProc: LongWord;
+  PaintProc: LongWord;
   Surfaces: array of TWinControl;
   Kinds: array of TSurface;
   InstallPercent: TNewStaticText;
   Percent: Integer;
-
-{ Draw the reading pane's native scrollbar at the system thumb position.
-  Windows retains hit-testing, dragging, wheel and keyboard behavior. }
-type
-  TBarInfo = record
-    Size, Left, Top, Right, Bottom, Arrow, ThumbTop, ThumbBottom, Reserved: Integer;
-    States: array[0..5] of Integer;
-  end;
-
-function GetScrollBarInfo(Wnd, Obj: Integer; var Bar: TBarInfo): Boolean;
-  external 'GetScrollBarInfo@user32.dll stdcall';
-function GetWindowDC(Wnd: Integer): Integer;
-  external 'GetWindowDC@user32.dll stdcall';
-function ReleaseDC(Wnd, DC: Integer): Integer;
-  external 'ReleaseDC@user32.dll stdcall';
-
-procedure PaintReaderScroll(Wnd, DC: Integer);
-var
-  Bar: TBarInfo;
-  Track: TBitmap;
-  W, H, X: Integer;
-begin
-  Bar.Size := SizeOf(Bar);
-  if not GetScrollBarInfo(Wnd, -5, Bar) then Exit; { OBJID_VSCROLL }
-  W := Bar.Right - Bar.Left;
-  H := Bar.Bottom - Bar.Top;
-  if (W <= 0) or (H <= 0) or (Bar.ThumbBottom <= Bar.ThumbTop) then Exit;
-  Track := TBitmap.Create;
-  try
-    Track.Width := W * Supersample;
-    Track.Height := H * Supersample;
-    X := (Track.Width - ScaleX(6) * Supersample) div 2;
-    with Track.Canvas do begin
-      Pen.Style := psClear;
-      Brush.Color := SurfaceColor;
-      Rectangle(0, 0, Track.Width + 1, Track.Height + 1);
-      Brush.Color := $3E3026;
-      RoundRect(X, 0, Track.Width-X, Track.Height, Track.Width, Track.Width);
-      Brush.Color := $CEB29D;
-      RoundRect(X, Bar.ThumbTop * Supersample, Track.Width-X,
-        Bar.ThumbBottom * Supersample, Track.Width, Track.Width);
-    end;
-    SetStretchBltMode(DC, 4);
-    StretchBlt(DC, WizardForm.ReadyMemo.Width-W, 0, W, H,
-      Track.Canvas.Handle, 0, 0, Track.Width, Track.Height, $CC0020);
-  finally
-    Track.Free;
-  end;
-end;
-
-function ReaderProc(Wnd, Msg, WParam, LParam, ID, Data: LongWord): LongWord;
-var
-  DC: Integer;
-begin
-  Result := DefSubclassProc(Wnd, Msg, WParam, LParam);
-  case Msg of
-    $317: PaintReaderScroll(Wnd, WParam); { WM_PRINT }
-    $F, $85, $115, $20A, $A0, $A2: begin
-      DC := GetWindowDC(Wnd);
-      try
-        PaintReaderScroll(Wnd, DC);
-      finally
-        ReleaseDC(Wnd, DC);
-      end;
-    end;
-  end;
-end;
 
 procedure Pill(Canvas: TCanvas; W, H, Inset: Integer; Color: TColor);
 begin
@@ -288,8 +221,6 @@ procedure DeinitializeSetup;
 var
   I: Integer;
 begin
-  if ScrollProc <> 0 then
-    RemoveWindowSubclass(WizardForm.ReadyMemo.Handle, ScrollProc, 0);
   for I := 0 to GetArrayLength(Surfaces) - 1 do
     RemoveWindowSubclass(Surfaces[I].Handle, PaintProc, I);
 end;

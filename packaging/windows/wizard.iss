@@ -116,7 +116,7 @@ end;
   terms and starts installation. The two original texts stay independent. }
 procedure LayoutTerms;
 var
-  Row: Integer;
+  Row, Bottom: Integer;
   PrivacyNotice: TNewLinkLabel;
 begin
   ExtractTemporaryFile('LICENSE.txt');
@@ -125,6 +125,7 @@ begin
     ReadyMemo.WordWrap := True;
     ReadyMemo.ScrollBars := ssVertical;
     Row := 0;
+    Bottom := ReadyPage.Height;
     if not WebViewInstalled then begin
       ExtractTemporaryFile('webview2.txt');
       CurioTab := LicenseButton(0, ScaleX(156), CustomMessage('CurioTerms'));
@@ -135,32 +136,35 @@ begin
       CurioOnly.Caption := CustomMessage('CurioOnly');
       CurioOnly.OnClick := @InstallCurioOnly;
       CurioOnly.Hide;
-    end;
-    PrivacyNotice := TNewLinkLabel.Create(ReadyPage);
-    PrivacyNotice.Parent := ReadyPage;
-    PrivacyNotice.AutoSize := False;
+
+      PrivacyNotice := TNewLinkLabel.Create(ReadyPage);
+      PrivacyNotice.Parent := ReadyPage;
+      PrivacyNotice.AutoSize := False;
 #if Ver >= EncodeVer(6, 6, 0)
-    PrivacyNotice.UseVisualStyle := HighContrastActive;
+      PrivacyNotice.UseVisualStyle := HighContrastActive;
 #endif
-    PrivacyNotice.OnLinkClick := @OpenPrivacyLink;
-    PrivacyNotice.Width := ReadyPage.Width;
-    PrivacyNotice.Caption := CustomMessage('WebViewNotice');
-    PrivacyNotice.AdjustHeight;
-    PrivacyNotice.Top := ReadyPage.Height - PrivacyNotice.Height;
-    ReadyMemo.SetBounds(0, Row, ReadyPage.Width, PrivacyNotice.Top - Row - ScaleY(8));
+      PrivacyNotice.OnLinkClick := @OpenPrivacyLink;
+      PrivacyNotice.Width := ReadyPage.Width;
+      PrivacyNotice.Caption := CustomMessage('WebViewNotice');
+      PrivacyNotice.AdjustHeight;
+      PrivacyNotice.Top := ReadyPage.Height - PrivacyNotice.Height;
+      Bottom := PrivacyNotice.Top - ScaleY(8);
+    end;
+    ReadyMemo.SetBounds(0, Row, ReadyPage.Width, Bottom - Row);
 #if Ver >= EncodeVer(6, 7, 1)
     if IsDarkInstallMode then begin
-      ReadyMemo.StyleElements := [];
+      { Let the dark style paint the native scrollbar in every pointer state. }
+      ReadyMemo.StyleElements := [seBorder];
       ReadyMemo.Color := SurfaceColor;
       ReadyMemo.Font.Color := BodyColor;
       ReadyMemo.Font.Name := 'Segoe UI';
       ReadyMemo.Font.Size := 10;
       ReadyMemo.BorderStyle := bsNone;
       FrameField(ReadyMemo, 0, Row, ReadyPage.Width, ReadyMemo.Height);
-      ScrollProc := CreateCallback(@ReaderProc);
-      SetWindowSubclass(ReadyMemo.Handle, ScrollProc, 0, 0);
-      PrivacyNotice.StyleElements := PrivacyNotice.StyleElements - [seFont];
-      PrivacyNotice.Font.Color := BodyColor;
+      if PrivacyNotice <> nil then begin
+        PrivacyNotice.StyleElements := PrivacyNotice.StyleElements - [seFont];
+        PrivacyNotice.Font.Color := BodyColor;
+      end;
     end;
 #endif
   end;
