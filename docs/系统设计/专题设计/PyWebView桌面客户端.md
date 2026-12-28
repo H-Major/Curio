@@ -50,6 +50,8 @@ Windows 由 [dev.ps1](../../../scripts/windows/dev.ps1) 解析并转交，macOS 
 
 复用服务的 `.launcher/runtime.json` 与服务锁，不复制启动状态。在实例私有 `.launcher/desktop/lock` 上另取[窗口锁](../../../app/desktop/src/curio_desktop/control.py)。锁由主窗口进程持有，当前启动标识区分唤起端点。未取到窗口锁的请求仅唤起或取消，不参与回退。
 
+Windows 安装版在原生关闭回调中检查桌面就绪状态、安装包环境、同实例的启动器锁和服务运行状态。满足条件时取消销毁并隐藏，保留 WebView2、窗口锁与管道。隐藏和首次就绪分别记录，唤起只恢复并显示。托盘图标暂不可用时仍可双击快捷方式。加载失败、停服和换代由监视线程直接进入退出流程，需要确认时先显示隐藏窗口。
+
 Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前用户独占的短路径目录创建 Unix 域套接字，复核对端 UID。连接本身只表示唤起，不接收命令、URL、脚本或文件。窗口定期核对服务启动标识与锁，短时读取失败再复核。退出不依赖历史 PID。
 
 | 条件 | 处理 |
@@ -81,7 +83,7 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 ## 页面与系统交互
 
 - **页面就绪与关闭。** Vue 通过固定标记和关闭事件提供页面状态与未保存提示，不传正文或账号凭据。从 [App.vue](../../../app/frontend/src/App.vue) 的身份页与工作区挂载条件取值。[原生客户端](../../../app/desktop/src/curio_desktop/window.py)只在受控主文档读取页面状态。原生窗口按需读取当前路由和已验证的登录链接，不能据此授予权限。[PyWebView API](https://pywebview.flowrl.com/api/) 的 `evaluate_js` 使用 `eval`。使用固定的 `run_js` 表达式读取标记，保留[现有 CSP](../../../app/backend/src/entry.py)，不开放通用 Python 调用。
-- **本机未保存内容。** 复用[草稿同步](../前端架构设计.md#草稿隔离与跨刷新恢复)和[编辑器脏状态](../../../app/frontend/src/composables/useSourceDrafts.ts)。[热刷新保护](../../../app/frontend/src/composables/useLauncherUpdates.ts)把后台生成也算忙碌，不能原样用于关窗。正常关窗先取消本次原生关闭事件，异步完成必要同步或确认后仅放行对应窗口的一次关闭。无需保护时直接关闭。关闭、崩溃或重连都不得补发结果未知的写操作。
+- **本机未保存内容。** 复用[草稿同步](../前端架构设计.md#草稿隔离与跨刷新恢复)和[编辑器脏状态](../../../app/frontend/src/composables/useSourceDrafts.ts)。[热刷新保护](../../../app/frontend/src/composables/useLauncherUpdates.ts)把后台生成也算忙碌，不能原样用于关窗。真正退出时先取消本次原生关闭事件，异步完成必要同步或确认后仅放行对应窗口的一次关闭。无需保护时直接关闭。关闭、崩溃或重连都不得补发结果未知的写操作。
 - **导航。** 使用 [WebView2 导航事件](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)或 WKWebView 导航代理逐次检查主文档与重定向的精确来源。禁用文件 URL 和远程调试。只将用户主动打开、符合现有链接策略的外链交给系统处理，阻止任意协议、脚本弹窗和跨站顶层跳转。保留受控的站内附件预览、Blob 和下载，禁止将 Blob 或本机路径交给外部浏览器。
 - **第三方授权。** 浏览器保留[预开空白页逻辑](../../../app/frontend/src/components/settings/connections/loginWindow.ts)。窗口内跳过空白弹窗，在现有连接面板取得已校验的正式授权链接后交由系统浏览器处理，必要时沿用[手动打开或设备码入口](../../../app/frontend/src/components/settings/connections/SubscriptionLogin.vue)。继续由原发起账号核验授权结果，不在窗口代理中记录链接、回调或令牌。参见 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252#section-6)。
 - **文件与输入。** 显式启用文本选择、缩放和受控下载。保持[选区](../../../app/frontend/src/engine/selection.ts)、[附件拖放](../../../app/frontend/src/composables/useAttachmentDrop.ts)、[回答文件下载](../../../app/frontend/src/components/attachments/AnswerDownload.vue)与[语音采集](../../../app/frontend/src/lib/speech/capture.ts)的权限和上下文。麦克风仅在用户开始听写时申请，拒绝或不支持时保留文字输入。全局快捷键不得拦截输入法候选、编辑器或终端操作。

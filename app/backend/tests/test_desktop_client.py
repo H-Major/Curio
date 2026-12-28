@@ -223,7 +223,7 @@ def test_close_preserves_local_changes_and_geometry(launch, monkeypatch):
     native.confirm.return_value = False
     monkeypatch.setattr(client, "native", native, raising=False)
     client.window = Mock(x=10, y=20, width=960, height=800)
-    client.visible.set()
+    client.ready.set()
     client.window.run_js.side_effect = [False, False, True]
     monkeypatch.setattr(
         "app.desktop.src.curio_desktop.window.time",
@@ -240,3 +240,33 @@ def test_close_preserves_local_changes_and_geometry(launch, monkeypatch):
     assert geometry(
         [-1280, 0, 1100, 700], [(0, 0, 1024, 720), (-1280, 0, 1280, 800)]
     ) == (-1280, 0, 1100, 700)
+
+
+def test_tray_hide_restore_and_shutdown(launch, monkeypatch):
+    client = Client(launch)
+    client.folder = launch.run
+    client.window = Mock(x=10, y=20, width=960, height=800)
+    client.native = Mock()
+    client.ready.set()
+    monkeypatch.setattr("app.desktop.src.curio_desktop.window.tray_running", lambda _: True)
+    monkeypatch.setattr("app.desktop.src.curio_desktop.window.background", lambda fn: fn())
+    monkeypatch.setattr(
+        "app.desktop.src.curio_desktop.window.time", SimpleNamespace(sleep=lambda _: None)
+    )
+    assert not client.request_close()
+    client.window.hide.assert_called_once()
+    client.window.run_js.assert_not_called()
+    client.window.destroy.assert_not_called()
+    client.focus()
+    client.window.show.assert_called_once()
+    assert not client.request_close()
+    client.window.run_js.return_value = False
+    client.native.confirm.return_value = False
+    client._exit()
+    assert client.window.show.call_count == 2
+    client.native.confirm.assert_called_once()
+    client.window.destroy.assert_not_called()
+    client.window.run_js.return_value = True
+    client._exit()
+    client.window.destroy.assert_called_once()
+    assert client.request_close()

@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from .control import activate, owner, running
+from .control import activate, owner, running, tray_running
 from .policy import Launch, external, geometry, private, profile
 
 READY = """(() => {
@@ -34,7 +34,8 @@ def reply(state: str):
 class Client:
     def __init__(self, launch: Launch):
         self.launch = launch
-        self.visible = threading.Event()
+        self.ready = threading.Event()
+        self.hidden = threading.Event()
         self.shown = threading.Event()
         self.publishing = threading.Lock()
         self.failed = threading.Event()
@@ -45,13 +46,14 @@ class Client:
         self.approved = False
 
     def focus(self):
-        if self.visible.is_set() and not self.closed.is_set():
+        if self.ready.is_set() and not self.closed.is_set():
             if self.minimized.is_set():
                 self.window.restore()
             self.window.show()
+            self.hidden.clear()
 
     def external(self, url: str, clicked: bool):
-        if not external(url) or not self.visible.is_set():
+        if not external(url) or not self.ready.is_set():
             return
 
         # The settings link is a command, never a browser-supplied destination.
@@ -77,13 +79,28 @@ class Client:
         # This event runs on the GUI thread. Never wait there for script results.
         if self.approved:
             return True
+        if (
+            self.ready.is_set()
+            and not self.closing.locked()
+            and not self.failed.is_set()
+            and tray_running(self.launch)
+        ):
+            # WinForms delivers closing synchronously. Cancel disposal and keep
+            # the WebView, window lock and activation pipe alive together.
+            with contextlib.suppress(Exception):
+                self.window.hide()
+                self.hidden.set()
+                return False
+        self._exit()
+        return False
+
+    def _exit(self):
         if self.closing.acquire(blocking=False):
             background(self._check_close)
-        return False
 
     def _check_close(self):
         try:
-            if self.visible.is_set():
+            if self.ready.is_set():
                 safe = False
                 with contextlib.suppress(Exception):
                     safe = self.window.run_js(FLUSH) is True
@@ -91,6 +108,8 @@ class Client:
                         # Allow the existing debounced draft sync to finish.
                         time.sleep(0.5)
                         safe = self.window.run_js(SAFE) is True
+                if not safe and self.hidden.is_set():
+                    self.focus()
                 if not safe and not self.native.confirm(
                     self.window,
                     "关闭将丢失未保存的编辑、未完成的上传或录音。仍要关闭吗？",
@@ -108,7 +127,7 @@ class Client:
                         with tmp.open("x") as f:
                             json.dump(bounds, f)
                         tmp.replace(self.folder / "bounds.json")
-            if not self.visible.is_set() and not self.failed.is_set():
+            if not self.ready.is_set() and not self.failed.is_set():
                 reply("cancelled")
             self.approved = True
             self.window.destroy()
@@ -118,7 +137,7 @@ class Client:
     def watch(self):
         while not self.closed.wait(0.5):
             if self.failed.is_set():
-                self.request_close()
+                self._exit()
                 return
             # Ignore transient reads during an atomic update of runtime.json.
             if (
@@ -126,18 +145,18 @@ class Client:
                 and not self.closed.wait(0.3)
                 and not running(self.launch)
             ):
-                self.request_close()
+                self._exit()
                 return
 
     def loaded(self):
         # Reapply the UI-only hint after a full page reload. No Python API is exposed.
-        if self.visible.is_set():
+        if self.ready.is_set():
             self.window.run_js("document.documentElement.dataset.curioDesktop = ''")
             return
         while not self.closed.is_set() and not self.failed.is_set():
             state = self.window.run_js(READY)
             with self.publishing:
-                if state and self.visible.is_set():
+                if state and self.ready.is_set():
                     return
                 if state in ("starting", "ready") and self.launch.current(ready=True):
                     if not self.shown.is_set():
@@ -146,7 +165,7 @@ class Client:
                         self.window.show()
                         self.shown.set()
                     if state == "ready":
-                        self.visible.set()
+                        self.ready.set()
                         reply("ready")
                         return
             if self.closed.wait(0.12):
