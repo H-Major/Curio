@@ -227,7 +227,10 @@ const questions = [
             随时开分支，换个 Harness 接着问。<br />
             支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。
           </p>
-          <DeploymentLink class="action primary" />
+          <a href="#download" class="action primary">
+            <Download :size="19" aria-hidden="true" />
+            下载 Curio
+          </a>
           <p class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
           <IntroAuthor signature />
         </div>
@@ -344,7 +347,13 @@ const questions = [
 
     <footer class="text-center">
       <h2 class="section-title">部署自己的 Curio</h2>
-      <DeploymentLink class="action primary mt-7">GitHub 部署指南</DeploymentLink>
+      <div class="mt-7 flex flex-wrap justify-center gap-3 px-4">
+        <a href="#download" class="action primary">
+          <Download :size="19" aria-hidden="true" />
+          下载发行版
+        </a>
+        <DeploymentLink class="action guide">GitHub 部署指南</DeploymentLink>
+      </div>
       <IntroAuthor class="mt-16 px-3" />
       <div class="footer-row">
         <span>Curio · AGPL-3.0-only</span>
@@ -424,6 +433,14 @@ nav a:hover {
 }
 .action:hover {
   background: var(--brand-action-hover);
+}
+.guide {
+  color: white;
+  background: transparent;
+  border: 1px solid var(--brand-panel-border);
+}
+.guide:hover {
+  background: var(--brand-device-selected);
 }
 .primary:hover {
   transform: translateY(-2px);

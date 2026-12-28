@@ -299,9 +299,9 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     expect(download.findAll('button:disabled')).toHaveLength(6);
     expect(download.find('a').exists()).toBe(false);
-    for (const area of ['.hero', 'footer']) {
-      expect(normal.get(area + ' a').attributes('href')).toBe(guide);
-    }
+    expect(normal.get('.hero a[href="#download"]').text()).toBe('下载 Curio');
+    expect(normal.get('footer a[href="#download"]').text()).toBe('下载发行版');
+    expect(normal.get(`footer a[href="${guide}"]`).attributes('target')).toBe('_blank');
     for (const area of ['.hero', 'footer']) {
       expect(normal.get(area + ' address a').attributes('href')).toBe('https://github.com/H-Major');
     }
@@ -448,9 +448,11 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     await flushPromises();
     demo.get<HTMLButtonElement>('button[aria-label="新建项目"]').element.click();
     await flushPromises();
-    for (const area of ['.hero', '[role="dialog"]', 'footer']) {
-      const link = demo.get(area + ' a');
-      expect(link.attributes('href')).toBe(guide);
+    for (const area of ['.hero', 'footer']) {
+      expect(demo.get(area + ' a').attributes('href')).toBe('#download');
+    }
+    for (const area of ['[role="dialog"]', 'footer']) {
+      const link = demo.get(`${area} a[href="${guide}"]`);
       expect(link.attributes('rel')).toContain('noreferrer');
     }
     expect(enter).not.toHaveBeenCalled();
