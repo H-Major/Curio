@@ -90,7 +90,12 @@ Agent 启动或重启开发服务（`--mode development`）时，默认启用 HT
 Curio/
 ├── .agents/skills/ # 随仓库维护的开发技能
 ├── .github/       # GitHub 工作流与协作模板
-├── app/           # 前后端应用源码
+├── app/           # 应用源码
+│   ├── backend/   # 电脑端后端
+│   ├── frontend/  # 多端共用前端
+│   ├── desktop/   # 桌面客户端
+│   ├── ios/       # iOS 客户端（预留）
+│   └── remote/    # 远程连接服务器（预留）
 ├── docs/          # 项目文档
 ├── experiments/   # 技术验证与原型
 ├── scripts/       # 项目级自动化脚本
