@@ -20,7 +20,7 @@ uv run --python 3.12 packaging/build.py
 
 ## 桌面安装界面
 
-- Windows 品牌向导在欢迎页展示版本、开发者署名和离线双栏工作台。点击整组署名可在系统浏览器打开 [Glenn 的 GitHub 主页](https://github.com/H-Major)。仅欢迎页显示预览，进度页用短句介绍分支和文件版本。预览只展示示例，既不读取账号数据，也不启动应用。即使没有 WebView2 也能查看。
+- Windows 品牌向导在欢迎页展示版本、开发者署名和离线项目工作台。点击整组署名可在系统浏览器打开 [Glenn 的 GitHub 主页](https://github.com/H-Major)。仅欢迎页显示预览，进度页用短句介绍分支和文件版本。预览只展示示例，既不读取账号数据，也不启动应用。即使没有 WebView2 也能查看。
 - Windows 首次安装可连续点「下一步」，仅更改路径时点「手动选择」。覆盖安装沿用已装位置。默认自动选择语言，`/LANG=zhcn` 和 `/LANG=english` 可覆盖。
 - 许可页读取 `licenses/LICENSE.txt`。已有 WebView2 时标题为「AGPL-3.0」。缺少时可点「查看 WebView2 协议」离线阅读，点「同意并安装」授权安装桌面组件，或选「仅安装 Curio」使用浏览器。静默部署默认不安装缺失的 WebView2，已获授权时可显式传 `/INSTALLWEBVIEW2=1`。只有缺少 WebView2 时才在许可页底部显示 SmartScreen 和隐私声明链接。安装目录中的 `licenses/THIRD_PARTY_NOTICES.md` 和第三方许可文件始终保留。
 - macOS 直接拖动 Curio 到 Applications。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。
@@ -36,7 +36,7 @@ uv run --with playwright==1.48.0 python -m playwright install chromium
 uv run --with playwright==1.48.0 python packaging/windows/render.py
 ```
 
-[导出脚本](windows/render.py) 仅从本地生产构建读取介绍页，关闭演示自动播放。导出时复用[介绍页 Harness 菜单](../app/frontend/src/components/intro/HarnessShowcase.vue)，去掉重复输入框，将悬停示意放在左栏输入框上方。检查 `workspace.png` 的双栏、中文、圆角、四项图标和选中标记，确保无裁切或演示工具栏。开发者署名直接取自[介绍页首屏署名](../app/frontend/src/components/intro/IntroAuthor.vue)，仅在离线导出时去掉头像、院校行和卡片外框、底色。检查 `developer-zhcn.png` 和 `developer-english.png` 的姓名、角色标签和账号是否对齐。作者变动时同步核对 [Inno 脚本](windows/curio.iss) 中的账号、按钮标题和发布者网址。星空和蓝色波纹合并导出为 `blue-sky.png`。调整工作台截图尺寸时同步核对[欢迎页预览比例](windows/welcome.iss)。单独更新这些素材无需重做 macOS 背景。
+[导出脚本](windows/render.py) 仅从本地生产构建读取介绍页，关闭演示自动播放。导出时复用[介绍页 Harness 菜单](../app/frontend/src/components/intro/HarnessShowcase.vue)，去掉重复输入框，将悬停示意放在「修复搜索框单测」的输入框上方，保留官网菜单的宽度和行高。工作台外框为 1060 × 660，含阴影留白的图片为 1120 × 720。检查 `workspace.png` 的项目树、对话、源码、中文、圆角、四项图标和选中标记，确保无裁切或演示工具栏。开发者署名直接取自[介绍页首屏署名](../app/frontend/src/components/intro/IntroAuthor.vue)，仅在离线导出时去掉头像、院校行和卡片外框、底色。检查 `developer-zhcn.png` 和 `developer-english.png` 的姓名、角色标签和账号是否对齐。作者变动时同步核对 [Inno 脚本](windows/curio.iss) 中的账号、按钮标题和发布者网址。星空和蓝色波纹合并导出为 `blue-sky.png`。调整工作台截图尺寸时同步核对[欢迎页预览比例](windows/welcome.iss)。单独更新这些素材无需重做 macOS 背景。
 
 重新组包后查看中英文欢迎页、开发者署名的链接和键盘焦点。各页背景应保持静止。检查[许可滑块](windows/reader.iss)随滚动和拖动同步、进度和两栏短文互不遮挡。验收进度与完成页请用隔离安装环境，避免覆盖已有安装。
 

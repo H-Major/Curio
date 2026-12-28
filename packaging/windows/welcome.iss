@@ -95,12 +95,12 @@ begin
     Row := Top + Height + ScaleY(6);
   end;
 
-  { Fit the 19:10 workspace image below the title on the welcome page only. }
+  { Fit the 14:9 workspace (16:10 frame with shadow padding) image below the title on the welcome page only. }
   W := Page.Width - 2 * Edge;
-  H := W * 10 div 19;
+  H := W * 9 div 14;
   if H > Page.Height - Row then begin
     H := Page.Height - Row;
-    W := H * 19 div 10;
+    W := H * 14 div 9;
   end;
   if H > 0 then
     Picture(Page, 'workspace.png', (Page.Width - W) div 2,

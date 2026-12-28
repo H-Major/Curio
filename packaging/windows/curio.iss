@@ -10,7 +10,7 @@ ShowLanguageDialog=no
 DisableWelcomePage=no
 ; Keep the native reader visible on upgrades that skip directory selection.
 AlwaysShowDirOnReadyPage=yes
-WizardSizePercent=130
+WizardSizePercent=130,150
 #if Ver >= EncodeVer(6, 7, 1)
 WizardStyle=modern dark windows11 hidebevels
 WizardBackColor=$100D09
