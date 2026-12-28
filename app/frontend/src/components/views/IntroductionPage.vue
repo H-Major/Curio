@@ -204,7 +204,7 @@ const questions = [
             </h1>
           </div>
           <p class="intro-copy">
-            选中文字开分支，换个 Harness 接着问。<br />
+            随时开分支，换个 Harness 接着问。<br />
             支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。
           </p>
           <DeploymentLink class="action primary" />
