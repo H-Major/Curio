@@ -285,8 +285,13 @@ async function save() {
     autocomplete="off"
     @submit.prevent="save"
   >
-    <fieldset class="min-w-0 space-y-3" :disabled="actions.busy || !!actions.pending">
+    <div v-if="mode === 'auth' && !methods.length" class="controls">
+      <slot />
+      <Button size="sm" variant="ghost" @click="emit('close')">取消</Button>
+    </div>
+    <fieldset v-else class="min-w-0 space-y-3" :disabled="actions.busy || !!actions.pending">
       <legend class="mb-2 font-semibold break-words">{{ item?.alias ?? '添加个人连接' }}</legend>
+      <slot />
       <template v-if="mode === 'auth'">
         <label v-if="methods.length > 1"
           >连接方式

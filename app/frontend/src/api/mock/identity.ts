@@ -52,7 +52,7 @@ async function fixtureTag(value: string) {
 
 export class MockIdentityServer {
   speechInstalled = false;
-  private native = { enabled: false, revision: 1 };
+  private native = { enabled: true, revision: 1 };
   private administrator?: Authenticated['user'];
   private acceptanceJobs = new Map<string, { id: string; items: { harness_id: string }[] }>();
   private connections = new MockConnections();

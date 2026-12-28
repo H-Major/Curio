@@ -44,6 +44,22 @@ const mayAdd = computed(
   () =>
     props.permitted && choices(harness, props.page, undefined, props.client.features).length > 0,
 );
+const mayImport = computed(
+  () =>
+    props.permitted &&
+    props.page.local_supported &&
+    auth.view?.state === 'authenticated' &&
+    auth.view.entry === 'local' &&
+    auth.view.permissions.includes('host.manage'),
+);
+const importing = ref(false);
+watch(mayImport, (allowed) => {
+  if (!allowed) importing.value = false;
+});
+function startImport() {
+  editor.value = undefined;
+  importing.value = true;
+}
 type Editor = { mode: 'auth' | 'rename' | 'models'; item?: PersonalConnection };
 const editor = shallowRef<Editor>();
 const expanded = ref<string>();
@@ -178,7 +194,12 @@ function check() {
       :permitted="permitted"
     >
       <div
-        v-if="!editor && !active && (page.connections.length || nativeCount || mayAdd)"
+        v-if="
+          !editor &&
+          !importing &&
+          !active &&
+          (page.connections.length || nativeCount || mayAdd || mayImport)
+        "
         class="flex flex-wrap items-center gap-2"
       >
         <h4 class="mr-auto text-sm text-[var(--text-secondary)]">
@@ -190,19 +211,6 @@ function check() {
                 : '登录你的 AI 账号或填写 API Key。'
           }}
         </h4>
-        <LocalConnectionPicker
-          v-if="
-            permitted &&
-            page.local_supported &&
-            auth.view?.state === 'authenticated' &&
-            auth.view.entry === 'local' &&
-            auth.view.permissions.includes('host.manage')
-          "
-          :page="page"
-          :actions="actions"
-          :disabled="unavailable"
-          :endpoints="endpoints"
-        />
         <Button
           v-if="mayCheck"
           size="sm"
@@ -213,7 +221,7 @@ function check() {
           <Cable :size="14" />检查连接
         </Button>
         <Button
-          v-if="mayAdd"
+          v-if="mayAdd || mayImport"
           :variant="page.connections.length || nativeCount ? 'outline' : 'default'"
           size="sm"
           :disabled="unavailable"
@@ -223,7 +231,13 @@ function check() {
         </Button>
       </div>
       <p
-        v-if="permitted && nativeCount === 0 && !page.login_supported && !page.key_supported"
+        v-if="
+          permitted &&
+          !mayImport &&
+          nativeCount === 0 &&
+          !page.login_supported &&
+          !page.key_supported
+        "
         class="meta"
       >
         当前环境暂无可用的连接方式。
@@ -242,6 +256,14 @@ function check() {
         :client="client"
         @changed="actions.reload()"
       />
+      <LocalConnectionPicker
+        v-if="importing && mayImport"
+        :page="page"
+        :actions="actions"
+        :disabled="unavailable"
+        :endpoints="endpoints"
+        @close="importing = false"
+      />
       <ConnectionEditor
         v-if="editor && permitted"
         v-bind="editor"
@@ -251,7 +273,16 @@ function check() {
         :client="client"
         :started="started"
         @close="editor = undefined"
-      />
+      >
+        <Button
+          v-if="mayImport && !editor?.item"
+          size="sm"
+          variant="outline"
+          :disabled="unavailable"
+          @click="startImport"
+          >从本机导入</Button
+        >
+      </ConnectionEditor>
       <article
         v-for="c in page.connections"
         :key="c.id"
@@ -290,7 +321,11 @@ function check() {
               </p>
             </div>
           </div>
-          <fieldset v-if="permitted" class="controls min-w-0" :disabled="unavailable || !!editor">
+          <fieldset
+            v-if="permitted"
+            class="controls min-w-0"
+            :disabled="unavailable || !!editor || importing"
+          >
             <Button
               v-if="!single && (c.enabled || canExecute(c))"
               size="sm"
@@ -333,7 +368,7 @@ function check() {
         <fieldset
           v-if="permitted && expanded === c.id"
           class="controls min-w-0 border-t border-[var(--border-default)] pt-2"
-          :disabled="unavailable || !!editor"
+          :disabled="unavailable || !!editor || importing"
         >
           <Button
             v-if="!single && !providerForm"

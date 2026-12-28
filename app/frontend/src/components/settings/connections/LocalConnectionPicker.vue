@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
-import { ref, shallowRef, watch } from 'vue';
-import { Monitor, RefreshCw } from 'lucide-vue-next';
+import { onMounted, ref, shallowRef, watch } from 'vue';
+import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { authMessage } from '@/lib/authForms';
 import { loginChoice } from './choices';
@@ -23,7 +23,7 @@ const listing = shallowRef<LocalConnections>();
 const loading = ref(false);
 const checking = ref(false);
 const problem = ref('');
-const opened = ref(false);
+const emit = defineEmits<{ close: [] }>();
 const approvals = ref(new Map<string, string | null>());
 const approved = (item: LocalConnection) =>
   !item.base_url ||
@@ -32,7 +32,7 @@ const approved = (item: LocalConnection) =>
 
 function close() {
   approvals.value.clear();
-  opened.value = false;
+  emit('close');
   listing.value = undefined;
   problem.value = '';
 }
@@ -40,8 +40,9 @@ watch(() => props.page.revision, close);
 
 async function preview() {
   await props.actions.reload(async () => {
-    close();
-    opened.value = true;
+    approvals.value.clear();
+    listing.value = undefined;
+    problem.value = '';
     loading.value = true;
     try {
       const result = await admin.localConnections(harness);
@@ -83,7 +84,8 @@ async function choose(item: LocalConnection) {
       void props.actions.ask({
         title: '允许使用内网服务地址',
         target: address,
-        description: '导入后，你可以在自己的所有设备上使用这个内网服务。体验区只可使用你明确开放的模型。',
+        description:
+          '导入后，你可以在自己的所有设备上使用这个内网服务。体验区只可使用你明确开放的模型。',
         reloadAfterSubmit: false,
         submit: async () => {
           approvals.value.set(item.candidate_id, proof);
@@ -123,36 +125,28 @@ async function choose(item: LocalConnection) {
     },
   });
 }
+onMounted(preview);
 </script>
 
 <template>
-  <Button
-    size="sm"
-    variant="outline"
-    :aria-expanded="opened"
-    :disabled="disabled"
-    @click="opened ? close() : preview()"
-  >
-    <Monitor :size="14" />{{ opened ? '收起本机连接' : '使用本机连接' }}
-  </Button>
   <section
-    v-if="opened"
     class="order-last min-w-0 basis-full rounded-lg bg-[var(--bg-subtle)] px-4 py-3"
     aria-label="本机连接"
     :aria-busy="loading"
   >
     <div class="flex items-center justify-between gap-2">
-      <h5 class="text-sm font-medium">这台电脑上的连接</h5>
+      <h5 class="text-sm font-medium">从本机导入</h5>
       <Button size="sm" variant="ghost" :disabled="disabled" @click="preview">
         <RefreshCw :size="14" />重新读取
       </Button>
     </div>
+    <p class="meta">导入会保存一份独立连接，不会跟随本机配置更新。</p>
     <ContentSkeleton v-if="loading" class="my-3" />
     <p v-if="checking" role="status" class="meta">正在检查服务地址…</p>
     <p v-if="problem" role="alert" class="meta">{{ problem }}</p>
     <p v-if="!loading && !problem && !listing?.items.length" class="meta">
       没有找到可用的本机连接。{{
-        loginChoice(harness)?.localHint ?? '请确认这台电脑上已经登录并配置好，或点「添加连接」手动添加。'
+        loginChoice(harness)?.localHint ?? '请确认这台电脑上已经登录并配置好，或返回手动添加。'
       }}
     </p>
     <div v-if="listing?.items.length" class="max-h-72 overflow-y-auto">
@@ -167,5 +161,6 @@ async function choose(item: LocalConnection) {
         </Button>
       </div>
     </div>
+    <Button size="sm" variant="ghost" :disabled="disabled" @click="close">取消</Button>
   </section>
 </template>

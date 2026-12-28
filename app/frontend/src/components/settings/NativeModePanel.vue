@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { shallowRef, watch } from 'vue';
-import { Monitor } from 'lucide-vue-next';
+import { RefreshCw } from 'lucide-vue-next';
 import type { NativeListing, NativeMode } from '@/types/auth';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
@@ -68,13 +68,21 @@ function setSource(origin: string, enabled: boolean) {
   );
 }
 
-function toggle(enabled: boolean) {
-  const revision = mode.value?.revision;
-  if (!revision) return;
-  void actions.run(async () => {
-    mode.value = await api.setNativeMode(enabled, revision);
-    await settings.refreshCapabilities();
-    if (enabled) void settings.syncNative(undefined, props.harnessId);
+function refresh() {
+  const current = mode.value;
+  if (!current) return;
+  if (current.enabled) return actions.reload(() => load(true));
+  // An older opt-out or a restored installation requires explicit consent.
+  void actions.ask({
+    title: '恢复本机连接',
+    target: '所有已启用的 Harness',
+    description: '允许 Curio 自动读取服务电脑上的登录和模型配置。已单独停用的来源仍会保持停用。',
+    danger: false,
+    submit: async () => {
+      mode.value = await api.setNativeMode(true, current.revision);
+      await settings.refreshCapabilities();
+      void settings.syncNative(undefined, props.harnessId);
+    },
   });
 }
 
@@ -93,7 +101,9 @@ function approve() {
 </script>
 
 <template>
-  <slot :native-count="managed && actions.ready && mode?.enabled ? (listing?.items.length ?? 0) : 0" />
+  <slot
+    :native-count="managed && actions.ready && mode?.enabled ? (listing?.items.length ?? 0) : 0"
+  />
   <AccountActions v-if="managed" :actions="actions" compact>
     <article
       v-for="entry in mode?.enabled ? listing?.items : []"
@@ -117,35 +127,10 @@ function approve() {
         />
       </div>
     </article>
-    <section
-      v-if="mode"
-      class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3 text-sm"
-    >
-      <div class="flex items-center gap-2">
-        <Monitor :size="16" />
-        <h4 class="mr-auto font-medium">本机原生复用</h4>
-        <Button
-          v-if="mode.enabled"
-          size="xs"
-          variant="ghost"
-          :disabled="actions.busy"
-          @click="actions.reload(() => load(true))"
-          >刷新来源</Button
-        >
-        <Switch
-          aria-label="本机原生复用"
-          :model-value="mode.enabled"
-          :disabled="actions.busy"
-          @update:model-value="toggle"
-        />
-      </div>
-      <p class="meta">
-        {{
-          mode.enabled
-            ? '自动使用服务电脑上已登录的账号和可用模型。'
-            : '一次开启，自动查找服务电脑上所有 Harness 的连接和模型。'
-        }}
-      </p>
+    <section v-if="mode" class="space-y-2 text-sm">
+      <Button size="sm" variant="ghost" :disabled="actions.busy" @click="refresh">
+        <RefreshCw :size="14" />刷新来源
+      </Button>
       <template v-if="mode.enabled && listing">
         <p v-if="listing.program_changed" class="meta" role="status">
           原程序已更改或找不到，已暂停使用。请在「使用已有程序」重新检测并确认。

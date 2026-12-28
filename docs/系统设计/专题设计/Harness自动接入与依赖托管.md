@@ -12,7 +12,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | [后端启动](../../../app/backend/src/api.py)恢复已选程序。[Programs.follow_native](../../../app/backend/src/account_programs/service.py)只跟随已确认路径上能匹配发布清单的较新主程序 | 统一处理启动发现、同源升级与运行中变更。分开处理主程序、内部组件和公共运行时 |
 | [安装规划](../../../app/backend/src/harness_versions/plans.py)可只补 ACP。[依赖准备](../../../app/backend/src/account_programs/dependency.py)目前以单款程序为目录，[运行时选择](../../../app/backend/src/account_programs/selection.py)还会用相邻 Node 或 PATH | 在候选状态组装完整组合，验证后一次切换。多款插件共享受审 Node |
 | [维护](../../../app/backend/src/account_programs/maintenance.py)、[验收](../../../app/backend/src/account_programs/acceptance.py)及[实例发布](../../../app/backend/src/account_programs/publication.py)依赖登录会话 | 增加只有服务内部可创建的自动任务，复用隔离运行器、验收证据、实例签发和撤权检查。保留手动操作的会话校验 |
-| [原生复用](../../../app/backend/src/personal_connections/native.py)按管理员和主机保存总开关。[启动刷新](../../../app/backend/src/personal_connections/refresh.py)跳过未启用程序 | 按程序和来源记录自动接入范围及主动关闭决定。激活后补排受影响的目录，管理员离线也能完成 |
+| [原生复用](../../../app/backend/src/personal_connections/native.py)按管理员和主机保存授权状态。[启动刷新](../../../app/backend/src/personal_connections/refresh.py)跳过未启用程序 | 按程序和来源记录自动接入范围及主动关闭决定。激活后补排受影响的目录，管理员离线也能完成 |
 | [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 本轮检测结束后展示可用组合，用户确认并保存后进入工作区 |
 
 ## 启动顺序与触发点
@@ -111,7 +111,7 @@ Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签
 | 位置 | 需要表达的信息及约束 |
 | --- | --- |
 | 系统库与实例私有目录 | 每款程序区分未配置、自动接入、手选、主动停用和解除关联。另存安装来源、修订、组合、任务来源、失败原因码和提示批次。运行状态与用户决定分开，不能仅由 `enabled=false` 推断意图 |
-| 管理员本机授权 | 保留全局停止原生复用，补充每款工具范围和单条来源的停用记录。禁止用自动发现绕过已断开的同一来源。旧版明确决定优先，损坏或归属不明时不推断授权。异机恢复先重新核实主机和所有者，不继承旧机取密权 |
+| 管理员本机授权 | 设置页仅保留 Harness 和单条来源的启停。禁止用自动发现绕过已断开的同一来源。旧版明确决定优先，损坏或归属不明时不推断授权。异机恢复先重新核实主机和所有者，不继承旧机取密权 |
 | 程序设置 | 在现有 `/connection/{id}/versions` 和原生来源视图分别提供脱敏的自动处理结果及可执行恢复操作。首次选用失败也能获取合格的安装操作，已有失效选择复用 `repair`。[程序面板](../../../app/frontend/src/components/settings/ProgramPanel.vue)与[原生面板](../../../app/frontend/src/components/settings/NativeModePanel.vue)合并同因提示，组件信息移入高级管理 |
 | 工作区 | 复用 `capabilities.changed` 和 `/capabilities` 静默更新本人可选项。旧版提示领取接口保留兼容，当前客户端无须请求。无固定选择时按[本机订阅优先规则](管理员本机原生复用.md#用户操作和授权)提供默认模型 |
 | 备份、审计和迁移 | 个人备份不含主机授权、程序文件或原生凭据。整机恢复核对系统库、程序、运行时和签发进度。审计保留来源类别、阶段、结果和必要标识，避免记录路径、密钥、登录文件和上游原文 |

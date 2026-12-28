@@ -165,6 +165,7 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
     '/api/v1/connection/opencode',
     '/api/v1/connection/endpoints',
     '/api/v1/connection/native',
+    '/api/v1/connection/opencode/native/refresh',
   ]);
   await click('添加连接');
   await select().setValue('free');
@@ -191,6 +192,7 @@ it('真实适配器页按权限挂载程序管理，初次读取不触发授权�
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/antigravity',
     '/api/v1/connection/native',
+    '/api/v1/connection/antigravity/native/refresh',
   ]);
   expect(panel().text()).not.toContain('主机登录');
 });
@@ -462,7 +464,7 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
   await submit();
   expect(dialog().text()).toContain('OpenAI API Key');
   expect(dialog().text()).toContain('OpenAI 官方 API');
-  expect(capture() + body().html()).not.toContain(password);
+  expect(capture() + body().html()).not.toContain(key);
   expect(send.mock.calls.some(([, init]) => String(init.body).includes(key))).toBe(false);
   await confirm('添加连接');
   const writes = send.mock.calls.filter(([, init]) => String(init.body).includes(key));
@@ -476,7 +478,11 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
     expect.objectContaining({ method: 'api_key', provider: 'openai', kind: 'codex' }),
   ]);
   expect((await owner.personalPage('codex')).connections).toEqual(saved.connections);
-  expect(capture() + body().html() + JSON.stringify(saved)).not.toContain(password);
+  expect(capture() + body().html() + JSON.stringify(saved)).not.toContain(key);
+  await click('添加连接');
+  expect(panel().text()).toContain('从本机导入');
+  expect(send.mock.calls.some(([path]) => path.includes('/local/'))).toBe(false);
+  await click('取消');
   await click('替换连接');
   expect(select().element.value).toBe('api_key');
   expect(secret().element.value).toBe('');
@@ -944,7 +950,10 @@ it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服�
       ],
     }),
   );
-  await click('使用本机连接');
+  expect(panel().text()).not.toContain('从本机导入');
+  await click('添加连接');
+  expect(calls()).toHaveLength(0);
+  await click('从本机导入');
   expect(panel().text()).toContain('2 个模型');
   if (intranet_token) {
     const privateText = crypto.randomUUID();
@@ -981,16 +990,17 @@ it.each(['公网', '内网'])('本机连接审批和导入分别确认，%s服�
 it('公网管理员不显示本机连接入口', async () => {
   const { openPanel } = await setup('codex', 'public');
   await openPanel();
-  expect(panel().text()).not.toContain('使用本机连接');
+  await click('添加连接');
+  expect(panel().text()).not.toContain('从本机导入');
 });
 
 it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Google 登录入口', async () => {
   const { auth, send, openPanel } = await setup('antigravity');
-  const mode = await auth.client.admin.setNativeMode(true, 1);
+  const mode = await auth.client.admin.nativeMode();
   await openPanel();
   send.mockResolvedValueOnce(Response.json(mode)).mockResolvedValueOnce(
     Response.json({
-      items: [{ id: crypto.randomUUID(), alias: 'Google 订阅', state: 'ready', models: 2 }],
+      items: [{ id: crypto.randomUUID(), alias: 'Google 订阅', origin: 'google', state: 'ready', models: 2 }],
       unsupported: 0,
       program_changed: false,
       components: [],
@@ -998,26 +1008,34 @@ it('Antigravity 原生订阅按检测结果显示模型数量，保留独立 Goo
     }),
   );
   await click('刷新来源');
+  expect(panel().find('[aria-label="本机原生复用"]').exists()).toBe(false);
+  const source = panel().get('[aria-label="使用 Google 订阅"]');
+  expect(source.attributes('aria-checked')).toBe('true');
   expect(panel().text()).toContain('Google 订阅');
   expect(panel().text()).toContain('2 个模型');
   expect(panel().text()).not.toContain('暂不支持');
   expect(panel().text()).not.toContain('单独授权');
+  await source.trigger('click');
+  await flushPromises();
+  expect(send.mock.calls.some(([url, init]) =>
+    url.endsWith('/antigravity/native/refresh') &&
+    JSON.parse(String(init.body)).origin === 'google' &&
+    !JSON.parse(String(init.body)).enabled,
+  )).toBe(true);
+  expect((await auth.client.admin.nativeMode()).enabled).toBe(true);
   expect(body().find('[role="dialog"]').exists()).toBe(false);
   await click('添加连接');
   expect(select().element.value).toBe('login');
 });
 
-it('公网管理员可开启和停止本机原生复用，独立于个人连接导入', async () => {
+it('旧版停用本机来源后，刷新前须明确同意恢复自动发现', async () => {
   const { openPanel, send, auth } = await setup('opencode', 'public');
+  await auth.client.admin.setNativeMode(false, 1);
   await openPanel();
-  const toggle = panel().get('[aria-label="本机原生复用"]');
-  await toggle.trigger('click');
-  await flushPromises();
-  expect(body().find('[role="dialog"]').exists()).toBe(false);
+  expect(panel().find('[aria-label="本机原生复用"]').exists()).toBe(false);
+  await click('刷新来源');
+  expect((await auth.client.admin.nativeMode()).enabled).toBe(false);
+  await confirm('恢复本机连接');
   expect((await auth.client.admin.nativeMode()).enabled).toBe(true);
   expect(send.mock.calls.some(([url]) => url.endsWith('/opencode/native/refresh'))).toBe(true);
-  await toggle.trigger('click');
-  await flushPromises();
-  expect(body().find('[role="dialog"]').exists()).toBe(false);
-  expect((await auth.client.admin.nativeMode()).enabled).toBe(false);
 });
