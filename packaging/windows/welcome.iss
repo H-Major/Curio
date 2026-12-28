@@ -51,14 +51,18 @@ begin
   Card.Parent := Page;
   Card.Caption := CustomMessage('Developer');
   Card.OnClick := @OpenAuthor;
-  H := ScaleX(64);
-  W := ScaleX(206);
+  H := ScaleX(80);
   if IsDarkInstallMode then begin
     DeveloperImage := LoadArtwork('developer-' + ActiveLanguage + '.png');
     W := H * DeveloperImage.Width div DeveloperImage.Height;
     { The exported signature retains its 17px transparent padding at 88px high. }
     Inset := H * 17 div 88;
     StyleAction(Card, DeveloperCard);
+  end else begin
+    { Reserve room for the centered title beside the native text button. }
+    W := ScaleX(258);
+    if W > Page.Width div 2 - Edge - ScaleX(80) then
+      W := Page.Width div 2 - Edge - ScaleX(80);
   end;
   Card.SetBounds(Page.Width - Edge - W + Inset, CenterY - H div 2, W, H);
   Row := CenterY - Size div 2;

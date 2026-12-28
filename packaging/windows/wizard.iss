@@ -213,11 +213,11 @@ var
   Scale, MaxX, MaxY: Integer;
 begin
   { WizardSizePercent already uses the maximum height. Scale both axes
-    by sqrt(1.25), limiting the increase to the available monitor area. }
+    by 1.118 * sqrt(1.30), limited to the available monitor area. }
   Info.Size := SizeOf(Info);
   with WizardForm do begin
     if not GetMonitorInfo(MonitorFromWindow(Handle, 2), Info) then Exit;
-    Scale := 1118;
+    Scale := 1275;
     MaxX := (Info.WorkRight - Info.WorkLeft) * 1000 div Width;
     MaxY := (Info.WorkBottom - Info.WorkTop) * 1000 div Height;
     if Scale > MaxX then Scale := MaxX;
