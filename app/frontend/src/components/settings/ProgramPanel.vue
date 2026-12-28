@@ -70,11 +70,12 @@ const finishedHere = ref(false);
 const searched = ref(false);
 const installing = computed(() => running(versions.value?.installation.stage));
 const maintaining = computed(() => installing.value || versions.value?.readiness === 'busy');
-const actions = useAccountActions(async () => {
+const actions = useAccountActions(async (isCurrent) => {
   if (!api || !allowed.value) return;
   const ticket = ++epoch;
   const wasRunning = maintaining.value;
   const [current, machine] = await Promise.all([api.versions(), api.host()]);
+  if (!isCurrent()) return;
   versions.value = current;
   if (
     host.value?.path !== machine?.path ||
@@ -95,6 +96,7 @@ const actions = useAccountActions(async () => {
       .check('open')
       .then((snapshot) => {
         if (
+          isCurrent() &&
           ticket === epoch &&
           versions.value?.installation.task_id === current.installation.task_id &&
           !actions.busy &&
@@ -120,6 +122,7 @@ function showProgramChoice() {
 }
 defineExpose({
   reload: () => actions.reload(),
+  sync: () => actions.sync(),
   get checking() { return checking.value; },
   get needsProgram() { return versions.value?.readiness === 'not_selected'; },
   showProgramChoice,

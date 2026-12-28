@@ -42,20 +42,22 @@ const program = shallowRef<InstanceType<typeof ProgramPanel>>();
 const connections = usePersonalConnectionSnapshot(id);
 const page = computed(() => connections.snapshot.value?.page);
 const endpoints = computed(() => connections.snapshot.value?.endpoints ?? noEndpoints);
-function loadPage(refreshCapabilities = true) {
-  return connections.read(async () => {
+function loadPage(current: () => boolean, refreshCapabilities = true) {
+  return connections.read(current, async () => {
     const personal = await auth.client.personalPage(id);
+    if (!current()) return;
     if (personal.harness_id !== id || personal.login) throw new Error();
     // Only pre-existing shared endpoints need a separate address lookup.
     const legacy = personal.connections.some((c) => c.endpoint_id && !c.base_url && !c.intranet_url);
     const addresses = features.custom_endpoint && legacy
       ? (await auth.client.endpointChoices()).items.filter((e) => e.harness_id === id)
       : noEndpoints;
+    if (!current()) return;
     connections.replace({ page: personal, endpoints: addresses });
     if (refreshCapabilities) void settings.refreshCapabilities().catch(() => {});
   });
 }
-const actions = useAccountActions(loadPage, !!page.value);
+const actions = useAccountActions(loadPage, !!page.value, { backgroundReads: true });
 function refresh() {
   void program.value?.reload();
   void actions.reload();
@@ -74,8 +76,9 @@ const needsCheck = computed(
 // A WS invalidation can change the sample reader, credentials or endpoints
 // without changing model IDs. Don't fetch capabilities again on this path.
 watch(capability, (next, before) => {
-  if (next?.personal_enabled !== before?.personal_enabled || program.value?.checking) void program.value?.reload();
-  if (actions.ready) void actions.reload(() => loadPage(false));
+  if (next?.personal_enabled !== before?.personal_enabled || program.value?.checking)
+    void program.value?.sync();
+  if (actions.ready) void actions.sync((current) => loadPage(current, false));
 });
 const status = computed(() => {
   if (program.value?.needsProgram)
@@ -136,7 +139,7 @@ function personalChange(value: boolean) {
       :key="id"
       :harness-id="id"
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"
-      @changed="actions.reload()"
+      @changed="actions.sync()"
     />
     <template v-if="page">
       <HarnessSection name="connection">

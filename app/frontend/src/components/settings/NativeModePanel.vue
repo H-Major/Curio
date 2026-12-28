@@ -21,18 +21,21 @@ const listing = computed(() => connections.snapshot.value?.listing);
 const actions = useAccountActions(
   load,
   props.managed && !!mode.value && (!mode.value.enabled || !!listing.value),
+  { backgroundReads: true },
 );
 
-function load(force = false) {
-  return connections.read(async () => {
+function load(current: () => boolean, force = false) {
+  return connections.read(current, async () => {
     if (!props.managed) return;
     const snapshot = await api.nativeSnapshot(props.harnessId);
+    if (!current()) return;
     connections.replace(snapshot);
     // The settings list can render while the host and provider checks run.
     actions.ready = true;
     const { mode: next } = snapshot;
     if (next.enabled) {
       const listing = await api.nativeRefresh(props.harnessId, force);
+      if (!current()) return;
       connections.replace({ mode: next, listing });
     }
     if (next.enabled || settings.accountCapabilities?.native_enabled)
@@ -45,7 +48,7 @@ watch(
     if (!managed) {
       connections.clear();
     } else if (!wasManaged || (permitted && mode.value?.enabled)) {
-      void actions.reload();
+      void actions.sync();
     }
   },
 );
@@ -87,7 +90,7 @@ function setSource(origin: string, enabled: boolean) {
 function refresh() {
   const current = mode.value;
   if (!current) return;
-  if (current.enabled) return actions.reload(() => load(true));
+  if (current.enabled) return actions.reload((isCurrent) => load(isCurrent, true));
   // An older opt-out or a restored installation requires explicit consent.
   void actions.ask({
     title: '开启同步本机账号',

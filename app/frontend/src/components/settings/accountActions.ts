@@ -1,4 +1,4 @@
-import { onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { authFailure, authMessage } from '@/lib/authForms';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
@@ -22,8 +22,14 @@ interface Intent extends Operation {
 
 const failure = (error: unknown) => authMessage(error, '操作未完成，请刷新后重试。');
 
+type Read = (current: () => boolean) => Promise<void>;
+
 /** One panel owns its pending confirmation. Leaving it cannot confirm a stale operation. */
-export function useAccountActions(load: () => Promise<void>, hasSnapshot = false) {
+export function useAccountActions(
+  load: Read,
+  hasSnapshot = false,
+  { backgroundReads = false } = {},
+) {
   const auth = useAuthStore();
   const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
   let disposed = false;
@@ -32,13 +38,17 @@ export function useAccountActions(load: () => Promise<void>, hasSnapshot = false
     auth.view?.state === 'authenticated' &&
     auth.view.user.role === 'admin' &&
     auth.view.session.id === session;
-  const busy = ref(false);
+  const foregroundBusy = ref(false);
+  const backgroundReading = ref(false);
   const ready = ref(hasSnapshot);
+  const busy = computed(() => foregroundBusy.value || (!ready.value && backgroundReading.value));
+  let readRevision = 0;
   const message = ref('');
   const pending = shallowRef<Intent>();
   let resume = false;
   const recovery = readRecovery(() => {
-    if (live() && !busy.value && !pending.value) void read();
+    if (live() && !busy.value && !backgroundReading.value && !pending.value)
+      void read(load, backgroundReads);
   });
 
   function cancel() {
@@ -51,20 +61,27 @@ export function useAccountActions(load: () => Promise<void>, hasSnapshot = false
     cancel();
   });
 
-  async function read(operation = load) {
-    busy.value = true;
+  async function read(operation: Read, background = false) {
     if (auth.masked) {
       resume = true;
-      busy.value = false;
       return;
     }
+    const revision = ++readRevision;
+    const latest = () => revision === readRevision && live();
+    const current = () => latest() && !auth.masked;
+    backgroundReading.value = background;
+    if (!background) foregroundBusy.value = true;
     try {
-      await operation();
-      if (!live()) return;
+      await operation(current);
+      if (!latest()) return;
+      if (!current()) {
+        resume = true;
+        return;
+      }
       recovery.reset();
       ready.value = true;
     } catch (err) {
-      if (!live()) return;
+      if (!latest()) return;
       if (auth.masked || interruptedRead(err)) {
         if (auth.masked) resume = true;
         else recovery.schedule();
@@ -73,7 +90,10 @@ export function useAccountActions(load: () => Promise<void>, hasSnapshot = false
       ready.value = false;
       message.value = [message.value, '读取失败。', failure(err)].join(' ');
     } finally {
-      busy.value = false;
+      if (revision === readRevision) {
+        backgroundReading.value = false;
+        if (!background) foregroundBusy.value = false;
+      }
     }
   }
   async function reload(operation = load) {
@@ -81,13 +101,16 @@ export function useAccountActions(load: () => Promise<void>, hasSnapshot = false
     message.value = '';
     await read(operation);
   }
-  onMounted(() => reload());
-  // An unknown network result hides the workspace. Re-read only after
-  // the account has been verified again. Never resume the write itself.
-  watch([() => auth.masked, busy], ([masked, working]) => {
-    if (resume && !masked && !working && live()) {
+  async function sync(operation = load) {
+    if (busy.value || backgroundReading.value || pending.value || !live()) return;
+    await read(operation, true);
+  }
+  onMounted(() => (backgroundReads ? sync() : reload()));
+  // Re-read after identity verification. Never replay the write itself.
+  watch([() => auth.masked, busy, backgroundReading, pending], ([masked, working, reading, intent]) => {
+    if (resume && !masked && !working && !reading && !intent && live()) {
       resume = false;
-      void read();
+      void read(load, backgroundReads);
     }
   });
 
@@ -110,11 +133,14 @@ export function useAccountActions(load: () => Promise<void>, hasSnapshot = false
     await execute(action);
   }
   async function execute(action: Operation) {
-    busy.value = true;
+    foregroundBusy.value = true;
+    // A late background response must not replace the result of this action.
+    ++readRevision;
+    backgroundReading.value = false;
     try {
       await action.submit();
       pending.value = undefined;
-      if (live() && action.reloadAfterSubmit !== false) await read();
+      if (live() && action.reloadAfterSubmit !== false) await read(load);
       if (live() && ready.value && action.successMessage)
         pushToast(action.successMessage, { variant: 'success' });
     } catch (err) {
@@ -124,12 +150,12 @@ export function useAccountActions(load: () => Promise<void>, hasSnapshot = false
       message.value =
         action.failureMessage?.(err) ??
         (issue.uncertain ? '网络异常，暂不确定操作是否成功，请刷新页面查看。' : failure(err));
-      if (issue.reload) await read();
+      if (issue.reload) await read(load);
     } finally {
-      busy.value = false;
+      foregroundBusy.value = false;
     }
   }
-  return reactive({ pending, busy, ready, message, reload, run, ask, cancel, confirm });
+  return reactive({ pending, busy, ready, message, reload, sync, run, ask, cancel, confirm });
 }
 
 export type AccountActions = ReturnType<typeof useAccountActions>;

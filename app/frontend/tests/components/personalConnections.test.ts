@@ -18,7 +18,7 @@ import { deferred } from '../workspaceFixture';
 
 const programStub = {
   name: 'ProgramPanel',
-  methods: { reload: vi.fn() },
+  methods: { reload: vi.fn(), sync: vi.fn() },
   template: '<section>安装与版本</section>',
 };
 const body = () => new DOMWrapper(document.body);
@@ -1023,6 +1023,11 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   expect(panel().text()).toContain('已有本机来源');
   expect(panel().text()).toContain('共 2 条连接');
   expect(panel().find('.skeleton').exists()).toBe(false);
+  expect(panel().get<HTMLButtonElement>('[aria-label="启用 OpenCode"]').element.disabled).toBe(false);
+  expect(panel().get<HTMLButtonElement>('[aria-label="使用 已有本机来源"]').element.disabled).toBe(false);
+  expect(panel().get<HTMLButtonElement>('[aria-label="刷新设置"]').element.disabled).toBe(false);
+  const rescan = panel().findAll('button').find((button) => button.text() === '重新扫描本机账号');
+  expect(rescan?.element.disabled).toBe(false);
 
   personal.resolve(Response.json({ ...page, revision: page.revision + 1, connections: [] }));
   await flushPromises();
@@ -1068,6 +1073,49 @@ it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh'])(
     capabilities.resolve(settings.accountCapabilities!);
   },
 );
+
+it('Antigravity 后台扫描期间可停用本机来源，迟到结果不恢复开关', async () => {
+  const { openPanel, send } = await setup('antigravity');
+  const scan = deferred<Response>();
+  const listing: NativeListing = {
+    items: [{ id: 'google', alias: 'Google 订阅', origin: 'google', state: 'ready', models: 8 }],
+    unsupported: 0,
+    program_changed: false,
+    components: [],
+    approval: null,
+  };
+  const disabled: NativeListing = {
+    ...listing,
+    items: [{ ...listing.items[0], state: 'off' }],
+  };
+  const fetch = send.getMockImplementation()!;
+  let current = listing;
+  let scans = 0;
+  send.mockImplementation((url, init) => {
+    if (url.endsWith('/antigravity/native')) {
+      return Promise.resolve(Response.json({ mode: { enabled: true, revision: 1 }, listing: current }));
+    }
+    if (url.endsWith('/antigravity/native/refresh')) {
+      if (++scans === 1) return scan.promise;
+      if (JSON.parse(String(init.body)).origin === 'google') current = disabled;
+      return Promise.resolve(Response.json(current));
+    }
+    return fetch(url, init);
+  });
+
+  await openPanel();
+  const toggle = () => panel().get<HTMLButtonElement>('[aria-label="使用 Google 订阅"]');
+  expect(toggle().element.disabled).toBe(false);
+  expect(toggle().attributes('aria-checked')).toBe('true');
+  await toggle().trigger('click');
+  await flushPromises();
+  expect(toggle().attributes('aria-checked')).toBe('false');
+  expect(toggle().element.disabled).toBe(false);
+
+  scan.resolve(Response.json(listing));
+  await flushPromises();
+  expect(toggle().attributes('aria-checked')).toBe('false');
+});
 
 it('Antigravity 自动同步本机订阅并显示模型数量，保留独立 Google 登录入口', async () => {
   const { auth, send, openPanel } = await setup('antigravity');

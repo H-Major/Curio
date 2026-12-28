@@ -42,11 +42,11 @@ function connectionSnapshots<T>() {
       if (JSON.stringify(snapshot.value) !== JSON.stringify(value)) snapshot.value = value;
     }
 
-    async function read(load: () => Promise<void>) {
+    async function read(current: () => boolean, load: () => Promise<void>) {
       try {
         await load();
       } catch (error) {
-        if (!disposed && !signal.aborted && !interruptedRead(error)) clear();
+        if (current() && !disposed && !signal.aborted && !interruptedRead(error)) clear();
         throw error;
       }
     }
