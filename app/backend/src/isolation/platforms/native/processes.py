@@ -8,11 +8,13 @@ import signal
 import sys
 from contextlib import suppress
 from pathlib import Path
+from weakref import WeakSet
 
 from db import finish_io
 
 _WINDOWS = os.name == "nt"
 _jobs = {}
+_terminated: WeakSet[asyncio.subprocess.Process] = WeakSet()
 
 
 def environment(home: Path) -> dict[str, str]:
@@ -121,6 +123,13 @@ def kill(child):
     if _WINDOWS:
         if job := _jobs.pop(child, None):
             job.close()
+    elif sys.platform == "darwin":
+        # close, cancellation and reap can converge on the same child. Darwin
+        # can return EPERM for a second SIGKILL while the group is exiting.
+        if child not in _terminated:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            _terminated.add(child)
     else:
         with suppress(ProcessLookupError):
             os.killpg(child.pid, signal.SIGKILL)

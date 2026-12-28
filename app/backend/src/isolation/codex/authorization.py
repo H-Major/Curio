@@ -7,10 +7,12 @@ import base64
 import hashlib
 import hmac
 import re
+import sys
 from urllib.parse import parse_qs
 
 from codex import FEATURES
 from db import Fault, require
+from personal_credentials.models import NativeConnection
 from personal_credentials.safe import VaultError, decode, encode
 
 from .. import egress
@@ -50,6 +52,16 @@ def managed_mode(program):
     # ACP 2.14.1 modes are permission presets. Its default "agent" overrides
     # both the configured read-only sandbox and the client approval route.
     return "read-only" if program.acp_version == "2.14.1" else None
+
+
+def requires_managed_native_chat(profile: object) -> bool:
+    # With the macOS desktop host login the unmanaged ACP can time out during
+    # account routing. Reuse the qualified catalog path with the same grant.
+    return (
+        sys.platform == "darwin"
+        and isinstance(profile, NativeConnection)
+        and profile.purpose == "oauth"
+    )
 
 
 def plan_for(ctx, *, acp=False, search=False):

@@ -6,6 +6,7 @@ import json
 import os
 import ssl
 from contextlib import asynccontextmanager, suppress
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from test_isolation_egress import context, service
@@ -14,8 +15,10 @@ from test_listeners import issue
 from db import Fault
 from identity import policy
 from identity.security import token
-from isolation import egress, proxy, proxy_dns
+from isolation import antigravity, egress, proxy, proxy_dns
+from isolation.antigravity import google
 from isolation.codex import authorization as auth
+from personal_connections import native_sources
 from personal_credentials import Profile
 
 HOST = "model.example.org"
@@ -71,6 +74,43 @@ def test_host_environment_precedence(monkeypatch):
         monkeypatch.setenv(name, value)
         chosen = proxy.select(HOST, 443)
         assert chosen and chosen.port == port and chosen.secure is secure
+
+
+@pytest.mark.parametrize(
+    "address,expected",
+    [
+        ("127.0.0.1:8080", "http://127.0.0.1:8080"),
+        ("https://localhost:8080", "https://localhost:8080"),
+        ("http://user:password@localhost:8080", None),
+        ("socks5://localhost:8080", None),
+        (None, None),
+    ],
+)
+def test_native_child_inherits_manual_https_proxy(monkeypatch, address, expected):
+    def manual(host, port):
+        assert port == 443
+        return None if host == "direct.test" else address
+
+    monkeypatch.setattr(proxy, "_system_proxy", manual)
+    hosts = (HOST, "direct.test")
+    initial = {"HTTP_PROXY": "http://other.test:80", "NO_PROXY": "localhost"}
+    env = initial.copy()
+    proxy.inherit_system_https_proxy(env, hosts)
+    if expected is None:
+        assert env == initial
+    else:
+        assert env["HTTPS_PROXY"] == env["https_proxy"] == expected
+        assert env["NO_PROXY"] == env["no_proxy"] == "localhost,direct.test"
+        assert env["HTTP_PROXY"] == initial["HTTP_PROXY"]
+
+    for explicit in (
+        {"HTTPS_PROXY": ""},
+        {"all_proxy": "http://explicit.test:8080"},
+        {"Https_Proxy": "http://explicit.test:8081"},
+    ):
+        env = explicit.copy()
+        proxy.inherit_system_https_proxy(env, hosts)
+        assert env == explicit
 
 
 @pytest.mark.parametrize(
@@ -646,6 +686,96 @@ async def test_fake_ip_requires_independent_public_resolution(monkeypatch, case)
     assert attempts == ([("8.8.8.8", 8443, HOST)] if case == "mapped" else [])
 
 
+@pytest.mark.parametrize(("inspection", "attempts"), [(True, 2), (False, 1)])
+async def test_only_timed_inspections_retry_an_interrupted_tunnel(
+    monkeypatch, inspection, attempts
+):
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    monkeypatch.setattr(policy, "resolve_public", AsyncMock(return_value=["8.8.8.8"]))
+    tunnel = AsyncMock(side_effect=proxy.TemporaryProxyError)
+    monkeypatch.setattr(proxy, "tunnel", tunnel)
+    ctx = context()
+    if inspection:
+        ctx.timing = Mock()
+    expected = Fault if attempts == 2 else proxy.TemporaryProxyError
+    with pytest.raises(expected) as failure:
+        async with egress.exchange(ctx, service(), "GET", egress.Forward("/models")):
+            pytest.fail("no provider request expected")
+    if isinstance(failure.value, Fault):
+        assert failure.value.code == "CATALOG_TRANSPORT_INTERRUPTED"
+    assert tunnel.await_count == attempts
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_timed_fake_ip_uses_alternate_before_reporting_interruption(
+    monkeypatch, recovers
+):
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    monkeypatch.setattr(
+        policy, "resolve_public", AsyncMock(side_effect=policy.ProxyMapping)
+    )
+    pin = proxy_dns.Pin(None, "8.8.8.8", float("inf"), "2001:4860:4860::8888")
+    monkeypatch.setattr(proxy_dns, "mapped_pin", AsyncMock(return_value=pin))
+    streams = Mock(), Mock()
+    tunnel = AsyncMock(
+        side_effect=[
+            proxy.InterruptedHandshake(),
+            streams if recovers else proxy.InterruptedHandshake(),
+        ]
+    )
+    monkeypatch.setattr(proxy, "tunnel", tunnel)
+    requests = []
+
+    @asynccontextmanager
+    async def request(*args):
+        requests.append(args[:2])
+        yield object()
+
+    monkeypatch.setattr(egress, "_request", request)
+    ctx = context()
+    ctx.timing = Mock()
+    exchange = egress.exchange(ctx, service(), "GET", egress.Forward("/models"))
+    if recovers:
+        async with exchange:
+            assert requests == [streams]
+    else:
+        with pytest.raises(proxy.CatalogInterrupted) as failure:
+            async with exchange:
+                pytest.fail("no provider request expected")
+        assert failure.value.code == "CATALOG_TRANSPORT_INTERRUPTED"
+        assert requests == []
+    assert [call.args[1] for call in tunnel.await_args_list] == [
+        pin.address,
+        pin.alternate,
+    ]
+
+
+@pytest.mark.parametrize(
+    "case", ["recover", "reset", "rejected", "changed", "certificate"]
+)
+async def test_dns_retry_requires_same_route(monkeypatch, case):
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:8080")
+    relay = proxy.select(HOST, 443)
+    failure = proxy.ProxyError if case == "rejected" else proxy.TemporaryProxyError
+    outcomes = [failure(), b"ok"]
+    if case == "reset":
+        outcomes = [proxy.InterruptedHandshake(), proxy.InterruptedHandshake(), b"ok"]
+    if case == "certificate":
+        outcomes = [proxy.OriginHandshakeError()]
+    query = AsyncMock(side_effect=outcomes)
+    monkeypatch.setattr(egress, "dns_query", query)
+    if case == "changed":
+        monkeypatch.setenv("NO_PROXY", proxy_dns.RESOLVER)
+    read = egress.probe_dns(HOST, 443, 1, relay, None, lambda: None)
+    if case in {"recover", "reset"}:
+        assert await read == b"ok"
+        assert query.await_count == len(outcomes)
+    else:
+        with pytest.raises(proxy.ProxyError):
+            await read
+        assert query.await_count == 1
+
+
 async def test_mapped_endpoint_reuses_only_live_same_route(monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
     relay_config = proxy.select(HOST, 443)
@@ -715,3 +845,62 @@ async def test_mapped_tls_uses_one_checked_alternate_only_before_request(
         with pytest.raises((Fault, proxy.ProxyError)):
             await call
         assert candidates == ["8.8.8.8"]
+
+
+@pytest.mark.parametrize("reset", [True, False])
+async def test_tls_reset_is_retryable_but_invalid_certificate_is_not(
+    monkeypatch, reset
+):
+    writer = Mock()
+    error = ConnectionResetError() if reset else ssl.SSLCertVerificationError()
+    writer.start_tls = AsyncMock(side_effect=error)
+    monkeypatch.setattr(
+        asyncio, "open_connection", AsyncMock(return_value=(Mock(), writer))
+    )
+    monkeypatch.setattr(proxy, "_connect", AsyncMock())
+    relay = proxy.Proxy("localhost", 8080, False, None)
+    with pytest.raises(proxy.OriginHandshakeError) as failure:
+        await proxy.tunnel(
+            relay, "1.1.1.1", 443, "example.org", Mock(), lambda: None, 4096
+        )
+    assert isinstance(failure.value, proxy.TemporaryProxyError) is reset
+    writer.transport.abort.assert_called_once()
+
+
+async def test_mapped_login_dns_precedes_agy_status_without_credentials(monkeypatch):
+    profile = Profile(alias="test", provider="google", kind="google", purpose="oauth")
+    item = native_sources.Candidate(profile, None, "host-agy", host_login=True)
+    ctx = Mock(profile=item.connection("owner", "antigravity"), discovery=None)
+    ctx.discovery = Mock(identify=None)
+    events = []
+
+    async def mapped(host, port, relay, check, *, retry_probe):
+        check()
+        assert host == "oauth2.googleapis.com" and port == 443 and retry_probe
+        events.append("dns")
+
+    async def status(ctx, secret):
+        assert secret is None
+        events.append("status")
+        return "verified", None, None
+
+    monkeypatch.setattr(antigravity, "supports", lambda *_: True)
+    monkeypatch.setattr(google, "_status_once", status)
+    monkeypatch.setattr(antigravity, "catalog", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        proxy, "select", lambda *_: proxy.Proxy("localhost", 8080, False, None)
+    )
+    monkeypatch.setattr(
+        policy, "resolve_public", AsyncMock(side_effect=policy.ProxyMapping)
+    )
+    monkeypatch.setattr(proxy_dns, "mapped_pin", mapped)
+    ctx.denied_hosts.return_value = frozenset()
+    await antigravity.inspect(ctx, None)
+    assert events == ["dns", "status"]
+    ctx.timing = None
+    await google.status(ctx, None)
+    assert events == ["dns", "status", "dns", "status"]
+    ctx.denied_hosts.return_value = {proxy_dns.RESOLVER}
+    with pytest.raises(Fault):
+        await antigravity.inspect(ctx, None)
+    assert events == ["dns", "status", "dns", "status"]

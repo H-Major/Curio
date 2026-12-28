@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -265,6 +266,40 @@ def test_revocation_check_precedes_all_dispatch():
     with pytest.raises(Fault) as error:
         runtime.check(egress.Request("GET", "/models", "", {}, b""))
     assert error.value.code == "SESSION_INVALID"
+
+
+@pytest.mark.parametrize(
+    "path,status,timed,proxied,seconds,code",
+    [
+        ("/models", 401, True, True, None, "LOGIN_REQUIRED"),
+        ("/models", 503, True, True, None, "CATALOG_TRANSPORT_INTERRUPTED"),
+        ("/models", 503, True, False, 8, "CATALOG_TRANSPORT_INTERRUPTED"),
+        ("/models", 503, False, True, 8, account.AUTH),
+        (account.WHO, 503, True, True, 8, account.AUTH),
+    ],
+)
+async def test_only_timed_model_catalog_uses_outer_deadline(
+    monkeypatch, path, status, timed, proxied, seconds, code
+):
+    waits = []
+
+    @asynccontextmanager
+    async def timeout(duration):
+        waits.append(duration)
+        yield
+
+    @asynccontextmanager
+    async def exchange(*args):
+        yield httpx.Response(status)
+
+    monkeypatch.setattr(account, "asyncio", SimpleNamespace(timeout=timeout))
+    monkeypatch.setattr(account.proxy, "select", Mock(return_value=object() if proxied else None))
+    monkeypatch.setattr(egress, "exchange", exchange)
+    ctx = replace(operation(), timing=Mock() if timed else None)
+    with pytest.raises(Fault) as failure:
+        await account.fetch(ctx, path, {})
+    assert failure.value.code == code
+    assert waits == [seconds]
 
 
 @pytest.mark.parametrize("answer", [False, True])

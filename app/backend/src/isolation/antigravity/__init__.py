@@ -162,6 +162,7 @@ async def worker(ctx, secret, turn=None):
     # Client's existing runtime annotation predates the isolated transport.
     client = BoundClient(cast(Legacy, runtime), ctx.program.version)
     try:
+        await google.prepare_host_dns(ctx, catalog=True)
         async with clock.initialization(60 if runtime.oauth else 20):
             with ctx.bootstrap():
                 await client.open(turn.token if turn else None)

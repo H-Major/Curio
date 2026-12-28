@@ -1108,6 +1108,8 @@ export interface AccountHarness extends Omit<
   development_files?: FilesCapability;
   automatic_setup?: boolean;
   discovery_pending?: boolean;
+  discovery_attempt?: number;
+  discovery_limit?: number;
   program_detected?: boolean;
   connection_labels?: string[];
   global_enabled: boolean;
@@ -1126,6 +1128,7 @@ export interface AccountHarnessV2 extends AccountHarness {
 }
 
 export interface AccountCapabilities {
+  progressive_discovery?: boolean;
   activation_pending?: boolean;
   native_enabled?: boolean;
   harnesses: AccountHarnessV2[];

@@ -174,7 +174,7 @@ Once the public domain is ready, open **设置 → 体验模式**, choose the co
 
 Open **设置 → Harness 设置 → Codex** and select **添加连接 → 登录 Codex**. On the host, sign in through your browser; on mobile over a public domain, Curio walks you through device code login. If the local browser cannot redirect back, cancel and retry with **改用设备码登录**.
 
-The backend honors proxy environment variables and can use the manual Windows proxy with dual-stack Fake-IP DNS. Enable device code login in your ChatGPT security settings before using a device code. See [proxy settings](app/backend/README.md#harness-出站代理) if you route traffic through a proxy.
+The backend honors proxy environment variables and can use manual Windows and macOS HTTPS proxies with dual-stack Fake-IP DNS. Enable device code login in your ChatGPT security settings before using a device code. See [proxy settings](app/backend/README.md#harness-出站代理) if you route traffic through a proxy.
 
 </details>
 
@@ -211,11 +211,11 @@ The default launcher runs in production mode. When developing Curio itself, deve
 | macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
 | Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Native chat and local development projects are enabled on Windows x64 and pending on macOS. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
+Deployment targets are x86_64 Linux, WSL2 and Windows, plus ARM64 macOS. All Windows versions and editions share one verification process. Windows x64 and macOS ARM64 support native chat, local connection reuse and local development projects. Check the release notes for the DMG signing and notarization status. To explore the interface with [sample data](app/frontend/README.md#快速启动), run `pnpm dev` inside `app/frontend`. All three platforms include a `setup-cn` mirror script.
 
 See the [Windows release record](docs/docs-for-agents/开发日志/2026-12-27-39-Windows原生放行.md) for the verified combinations and remaining coverage.
 
-**[Desktop window](app/desktop/README.md)** opens by default on Windows x64 and falls back to the browser if unavailable. Use `.\scripts\windows\dev.ps1 -Open browser` to open the browser directly. On macOS 14 or later with Apple Silicon, use `./scripts/macos/dev.sh --open desktop` to opt in. Closing the window keeps the service running.
+**[Desktop window](app/desktop/README.md)** opens by default on Windows x64 and falls back to the browser if unavailable. Use `.\scripts\windows\dev.ps1 -Open browser` to open the browser directly. On macOS 14 or later with Apple Silicon, double-click the installed app to open the native window. When running from source, use `./scripts/macos/dev.sh --open desktop`. Closing the window keeps the service running.
 
 ## Documentation
 

@@ -26,14 +26,16 @@ function rank(id: string) {
 const ordered = computed(() =>
   [...settings.registered.values()].sort((a, b) => rank(a.harness_id) - rank(b.harness_id)),
 );
-const available = computed(() => new Set(settings.askableFor(false)));
+const pending = ref<string[]>([]);
+const available = computed(
+  () => new Set(settings.askableFor(false).filter((id) => !pending.value.includes(id))),
+);
 const choices = computed(() => ordered.value.filter((h) => available.value.has(h.harness_id)));
 const resultRows = computed(() =>
   ordered.value.filter(
     (h) => available.value.has(h.harness_id) || (admin.value && h.harness_id !== 'fake'),
   ),
 );
-const pending = ref<string[]>([]);
 const scanRows = computed(() =>
   ordered.value.filter((h) => h.harness_id !== 'fake' || ordered.value.length === 1),
 );
@@ -66,15 +68,40 @@ function unconfirmed(h: AccountHarnessV2) {
   return h.reason === 'CATALOG_UNAVAILABLE' || h.reason === 'CATALOG_LOADING';
 }
 
+const detectionMessages: Record<string, string> = {
+  PROGRAM_NOT_READY: '已检测到程序，接入失败',
+  NATIVE_EMPTY: '未发现本机连接',
+  NATIVE_SCAN_INCOMPLETE: '本机配置未能完整读取',
+  NATIVE_UNCONFIRMED: '已发现连接，暂时无法验证',
+  NATIVE_NETWORK_UNAVAILABLE: '已发现连接，网络异常，暂时无法验证',
+  NATIVE_AUTH_REQUIRED: '连接认证失败，请检查登录或密钥',
+  NATIVE_NO_MODELS: '已发现连接，暂无可用模型',
+  NATIVE_DISABLED: '本机连接已停用',
+  NATIVE_APPROVAL_REQUIRED: '请在连接设置中确认授权',
+};
+
+function scanProgress(id: string) {
+  const row = report.value.get(id);
+  if (row?.discovery_attempt && row.discovery_limit) {
+    return `正在复查连接（${row.discovery_attempt}/${row.discovery_limit}）`;
+  }
+  return '检测中';
+}
+
 function scanStatus(id: string) {
   const result = report.value.get(id);
   if (!result || pending.value.includes(id)) return null;
   if (result.available) return '已完成';
+  const message = detectionMessages[result.reason ?? ''];
+  if (message) return message;
   if (unconfirmed(result)) return '暂时无法确认';
   return admin.value && !programDetected(result) ? '未安装' : '无连接';
 }
 
 function connectionNames(h: AccountHarnessV2) {
+  if (pending.value.includes(h.harness_id)) return scanProgress(h.harness_id);
+  const message = detectionMessages[report.value.get(h.harness_id)?.reason ?? ''];
+  if (!h.available && message) return message;
   if (!h.available && unconfirmed(h)) return '暂时无法确认连接';
   if (!h.available) return programDetected(h) ? '无有效连接' : '未安装';
   const labels = report.value.get(h.harness_id)?.connection_labels;
@@ -110,14 +137,13 @@ function chooseModel(id: string) {
   error.value = '';
 }
 
-// Only the initial setup screen waits for the complete batch. A status read
-// observes existing work without resubmitting probes or sending a question.
+// A status read observes existing work without resubmitting probes.
 watch(
   [() => auth.masked, retry],
   ([masked, attempt], previous, cleanup) => {
     // Restoring this session must not restart a completed first-use scan.
-    if (masked || (!loading.value && attempt === previous[1])) return;
-    loading.value = true;
+    if (masked || (!loading.value && !pending.value.length && attempt === previous[1])) return;
+    if (!pending.value.length || !choices.value.length) loading.value = true;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -136,7 +162,7 @@ watch(
               (!admin.value && (h.catalog_state === 'loading' || h.catalog_state === 'refreshing')),
           )
           .map((h) => h.harness_id);
-        if (pending.value.length) {
+        if (pending.value.length && (!snapshot.progressive_discovery || !choices.value.length)) {
           loading.value = true;
           timer = setTimeout(collect, 1500);
           return;
@@ -148,8 +174,14 @@ watch(
           chooseHarness(first);
         }
         loading.value = false;
+        if (pending.value.length) timer = setTimeout(collect, 1500);
       } catch {
-        if (live) error.value = '暂时无法读取检测结果。';
+        if (!live) return;
+        if (!loading.value && pending.value.length) {
+          timer = setTimeout(collect, 3000);
+          return;
+        }
+        error.value = '暂时无法读取检测结果。';
       }
     }
     error.value = '';
@@ -221,7 +253,7 @@ async function confirm() {
                 <div class="scan-fill" />
               </div>
               <p class="mt-1.5 text-xs text-[var(--text-secondary)]">
-                {{ scanStatus(h.harness_id) ?? '检测中' }}
+                {{ scanStatus(h.harness_id) ?? scanProgress(h.harness_id) }}
               </p>
             </li>
           </ul>

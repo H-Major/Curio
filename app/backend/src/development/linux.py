@@ -6,7 +6,8 @@ import os
 import signal
 import struct
 import sys
-from contextlib import asynccontextmanager, suppress
+import tempfile
+from contextlib import asynccontextmanager, nullcontext, suppress
 from contextvars import Context
 from pathlib import Path
 
@@ -123,14 +124,22 @@ async def attachments(broker, token, check):
 
 @asynccontextmanager
 async def background(root, handle, delegated):
-    endpoint = str(Path(root) / "jobs.sock")
-    async with await asyncio.start_unix_server(handle, endpoint):
-        yield {
-            "name": "curio-jobs",
-            "command": "/usr/bin/python3" if delegated else sys.executable,
-            "args": [str(Path(__file__).with_name("linux_jobs.py"))],
-            "env": [{"name": "CURIO_TASK_SOCKET", "value": endpoint}],
-        }
+    # Darwin's per-user temp directory can exhaust the Unix socket path limit.
+    # Keep Linux delegation in the run directory with its existing ACLs.
+    folder = (
+        tempfile.TemporaryDirectory(dir="/tmp", prefix="curio-jobs-")
+        if sys.platform == "darwin"
+        else nullcontext(root)
+    )
+    with folder as private:
+        endpoint = str(Path(private) / "jobs.sock")
+        async with await asyncio.start_unix_server(handle, endpoint):
+            yield {
+                "name": "curio-jobs",
+                "command": "/usr/bin/python3" if delegated else sys.executable,
+                "args": [str(Path(__file__).with_name("linux_jobs.py"))],
+                "env": [{"name": "CURIO_TASK_SOCKET", "value": endpoint}],
+            }
 
 
 class Pty:

@@ -4,7 +4,7 @@
 
 ## 一键配置环境
 
-部署目标为 Linux / WSL2 x86_64、Windows 原生 x64、macOS ARM64。Windows 各系统版本共用同一套安装、诊断和[原生验收](../../docs/技术验证/Windows无WSL验收交接.md)。Windows x64 已启用原生问答、本地开发项目和桌面默认入口，程序资格仍须逐项核对。
+部署目标为 Linux / WSL2 x86_64、Windows 原生 x64、macOS ARM64。Windows 各系统版本共用同一套安装、诊断和[原生验收](../../docs/技术验证/Windows无WSL验收交接.md)。Windows x64 和 macOS ARM64 已启用原生问答、本地开发项目和安装版默认桌面窗口，程序资格仍须逐项核对。
 
 在仓库根目录执行，按操作系统分别位于 `scripts/linux/`、`scripts/macos/`、`scripts/windows/`，中国大陆网络可使用对应 `-cn` 镜像加速脚本（如 `./scripts/linux/setup-cn.sh`）。以 Linux / WSL2 为例，需 Bash 4.3+、curl、tar、gzip、sha256sum、setsid 及联网下载权限：
 
@@ -193,7 +193,7 @@ uv run --frozen python src/manage_identity.py reset-admin
 
 ## Harness 出站代理
 
-服务进程自动读取启动终端导出的 HTTP 或 HTTPS 代理和 `NO_PROXY`。Windows 未指定代理变量时自动读取当前用户启用的手动系统代理和排除项。无需为每个账号或程序重复填写。前台和后台启动相同。已有实例会沿用启动时的环境，修改变量后请先正常停止该实例，再从目标终端启动。代理只影响[受控出站](src/isolation/README.md#继承主机代理)，程序下载线路和公网入口另行管理。
+服务进程自动读取启动终端导出的 HTTP 或 HTTPS 代理和 `NO_PROXY`。未指定代理变量时，Windows 使用当前用户的手动系统代理，macOS 读取系统网络设置中的安全网页代理（HTTPS）与域名排除项。无需为每个账号或程序重复填写。前台和后台启动相同。已有实例会沿用启动时的环境，修改变量后请先正常停止该实例，再从目标终端启动。代理只影响[受控出站](src/isolation/README.md#继承主机代理)，程序下载线路和公网入口另行管理。
 
 使用 Fake-IP 时无需切换系统 DNS。Curio 识别常见的 IPv4、IPv6 代理占位地址，通过同一 HTTP(S) 代理解析真实目标。代理需要允许访问加密解析服务并支持 CONNECT。若系统只配置了自动脚本或 SOCKS，请使用可用的 HTTP(S) 代理环境变量。详见[代理的虚拟地址](src/isolation/README.md#代理的虚拟地址)。
 

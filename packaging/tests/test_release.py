@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import release_tools
 from ci_tools import MANIFEST, load_tools
-from github_release import upload_release
+from github_release import preflight, upload_release
+from macos.verify import verify_dmg
 from release_tools import NOTES, SUMS, assemble, check_meta, checksums, package_names
 from runtime_assets import BuildError, digest
 from signing import APPLE_KEYS, WINDOWS_KEYS, AppleSigning, WindowsSigning, configuration
@@ -80,6 +81,11 @@ class ReleaseFixture(unittest.TestCase):
         self.assertTrue(notes.endswith(CHANGE.encode()))
         self.assertIn("未知发布者".encode(), notes)
         self.assertIn("尚未通过 Apple 公证".encode(), notes)
+        self.assertIn("预览版".encode(), notes)
+        shutil.rmtree(out)
+        notes = (self.assemble(macos_released=True) / NOTES).read_text()
+        self.assertNotIn("预览版", notes)
+        self.assertIn("尚未通过 Apple 公证", notes)
         shutil.rmtree(out)
         self.assertIn("已通过 Apple 公证".encode(), (self.assemble(macos_notarized=True) / NOTES).read_bytes())
         shutil.rmtree(out)
@@ -111,6 +117,27 @@ class ReleaseFixture(unittest.TestCase):
         with self.assertRaises(BuildError):
             self.assemble()
         self.assertFalse((self.root / "release").exists())
+
+    def test_read_only_preflight_checks_published_release_and_commit(self):
+        api = MemoryGitHub()
+        preflight(api, VERSION, COMMIT)
+        api.commit = COMMIT
+        preflight(api, VERSION, COMMIT)
+        api.commit = "b" * 40
+        with self.assertRaises(BuildError):
+            preflight(api, VERSION, COMMIT)
+        api.commit = COMMIT
+        api.release = {"draft": False}
+        with self.assertRaises(BuildError):
+            preflight(api, VERSION, COMMIT)
+        self.assertFalse(api.mutations)
+
+    def test_publication_requires_the_actual_tag_to_match(self):
+        api = MemoryGitHub()
+        api.published_commit = "b" * 40
+        with self.assertRaisesRegex(BuildError, "公开"):
+            upload_release(api, VERSION, COMMIT, self.assemble(), draft=False, prerelease=True)
+        self.assertFalse(api.release["draft"])
 
     def test_published_release_and_conflicting_target_are_read_only(self):
         out = self.assemble()
@@ -176,6 +203,7 @@ class MemoryGitHub:
     def __init__(self):
         self.release = None
         self.commit = None
+        self.published_commit = None
         self.assets = []
         self.mutations = []
         self.fail_at = None
@@ -187,7 +215,10 @@ class MemoryGitHub:
     def tag_commit(self, tag):
         return self.commit
 
-    def request(self, method, path, fields=None, *, file=None):
+    def request(self, method, path, fields=None, *, file=None, optional=False):
+        if method == "GET" and path == f"releases/tags/v{VERSION}":
+            assert optional
+            return self.release
         if method == "GET":
             return self.release.copy()
         self.mutations.append((method, path))
@@ -208,6 +239,8 @@ class MemoryGitHub:
         if method == "PATCH":
             assert len(self.assets) == 7
             self.release.update(fields)
+            if not self.release["draft"]:
+                self.commit = self.published_commit or self.commit or self.release["target_commitish"]
             return self.release.copy()
         return None
 
@@ -257,16 +290,35 @@ class SigningAndToolsTests(unittest.TestCase):
             library = app / "Contents/Resources/library.so"
             library.parent.mkdir(parents=True)
             library.write_bytes(bytes.fromhex("cffaedfe"))
+            node = app / "Contents/Resources/runtime/node/node"
+            node.parent.mkdir(parents=True)
+            node.write_bytes(bytes.fromhex("cffaedfe"))
             with AppleSigning(values, {}).session("codesign") as session:
                 private = session.key.parent
                 session.sign_app(app)
                 session.notarize(Path(tmp) / "Curio.dmg")
                 signed = [cmd[-1] for cmd in calls if cmd[:2] == ["codesign", "--force"]]
-                self.assertEqual(signed, [library, app / "Contents/MacOS/Curio", app, Path(tmp) / "Curio.dmg"])
+                self.assertIn(["codesign", "--verify", "--strict", node], calls)
+                self.assertEqual(signed, [
+                    library,
+                    app / "Contents/MacOS/Curio",
+                    app / "Contents/Helpers/Curio.app",
+                    app,
+                    Path(tmp) / "Curio.dmg",
+                ])
                 self.assertEqual([cmd[1:3] for cmd in calls if cmd[0] == "xcrun"],
                                  [["notarytool", "submit"], ["stapler", "staple"], ["stapler", "validate"]])
             self.assertEqual(calls[-1][1], "delete-keychain")
             self.assertFalse(private.exists())
+
+    def test_final_image_is_detached_on_validation_failure(self):
+        with patch("macos.verify.subprocess.run") as run:
+            with self.assertRaises(BuildError):
+                verify_dmg(Path("Curio.dmg"), VERSION, "0" * 64,
+                           {"hdiutil": "hdiutil", "codesign": "codesign"}, {})
+        attach, detach = [call.args[0] for call in run.call_args_list]
+        self.assertIn("-readonly", attach)
+        self.assertEqual(detach, ["hdiutil", "detach", attach[attach.index("-mountpoint") + 1]])
 
     def test_tool_manifest_rejects_unverified_or_insecure_sources_and_old_inno(self):
         for target in ("linux-x64", "windows-x64"):

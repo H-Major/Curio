@@ -3,6 +3,7 @@
 import base64
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from harness_plugins.delivery import Delivery
 
@@ -34,6 +35,12 @@ def prepare(plan):
         plan.env.pop("GOOGLE_GEMINI_BASE_URL", None)
         plan.env.update(host_login_env(home))
         plan.auth = "oauth-personal"
+        if getattr(plan, "chat", None):
+            from isolation.antigravity.google import CATALOG, INFO, TOKEN
+            from isolation.proxy import inherit_system_https_proxy
+
+            hosts = tuple(urlsplit(origin).netloc for origin in (TOKEN, INFO, CATALOG))
+            inherit_system_https_proxy(plan.env, hosts)
         return
     personal = getattr(plan, "chat", None)
     if personal:

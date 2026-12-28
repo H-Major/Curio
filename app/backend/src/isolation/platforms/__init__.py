@@ -40,7 +40,7 @@ def loopback(default: str) -> str:
 
 # Platform release is separate from per-program qualification.
 WINDOWS_RELEASED = True
-MACOS_RELEASED = False
+MACOS_RELEASED = True
 
 
 def current() -> Platform | None:

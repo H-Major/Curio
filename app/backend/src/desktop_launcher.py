@@ -160,8 +160,10 @@ def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: 
         local_gui = sys.platform in {"win32", "darwin"}
         if local_gui and not interactive():
             return
+        mac_bundle = sys.platform == "darwin" and app_paths.packaged()
         use_window = opening == "desktop" or (
-            opening == "auto" and (sys.platform, platform.machine().lower()) in VERIFIED
+            opening == "auto"
+            and (mac_bundle or (sys.platform, platform.machine().lower()) in VERIFIED)
         )
         if local_gui and use_window:
             launch = {
@@ -183,6 +185,9 @@ def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: 
             if opened:
                 return
             if not same_launch(run, launch):
+                return
+            if mac_bundle:
+                print("无法打开 Curio 桌面窗口。", file=sys.stderr)
                 return
             if opening == "desktop":
                 checks = "桌面组件、系统架构和证书" if https else "桌面组件和系统架构"

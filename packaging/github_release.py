@@ -96,10 +96,25 @@ def matches_asset(asset, path, checksum):
             and asset.get("digest") == f"sha256:{checksum}")
 
 
-def upload_release(api, version, commit, source, *, draft, prerelease):
+def release_tag(version, commit):
     tag = "v" + check_version(version)
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise BuildError("发布目标须为完整 Git 提交 SHA。")
+    return tag
+
+
+def preflight(api, version, commit):
+    """Read-only check before native builds. Only the publisher can enumerate drafts."""
+    tag = release_tag(version, commit)
+    published = api.request("GET", f"releases/tags/{tag}", optional=True)
+    if published is not None and not published["draft"]:
+        raise BuildError(f"{tag} 已公开发布。如需验证构建，请选择 dry_run。")
+    if api.tag_commit(tag) not in (None, commit):
+        raise BuildError(f"{tag} 指向另一提交。")
+
+
+def upload_release(api, version, commit, source, *, draft, prerelease):
+    tag = release_tag(version, commit)
     names = tuple(name for platform in package_names(version) for name in platform)
     notes_path = source / NOTES
     if not regular(notes_path).st_size:
@@ -152,19 +167,30 @@ def upload_release(api, version, commit, source, *, draft, prerelease):
         raise BuildError(f"{tag} 的草稿未指向发布提交。")
     if draft:
         return release
-    return api.request("PATCH", f"releases/{release_id}", {"draft": False})
+    published = api.request("PATCH", f"releases/{release_id}", {"draft": False})
+    if (published["draft"] or published["tag_name"] != tag
+            or published["prerelease"] != prerelease or api.tag_commit(tag) != commit):
+        raise BuildError(f"{tag} 已请求公开，但发布状态或标签提交未通过复核。请检查 GitHub Release。")
+    return published
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
-    parser.add_argument("--source", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--source", type=Path)
+    mode.add_argument("--check-only", action="store_true", help="仅检查已公开版本和远端标签")
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--prerelease", action="store_true")
     args = parser.parse_args()
     try:
         api = GitHub(os.getenv("GITHUB_REPOSITORY", ""), os.getenv("GH_TOKEN", ""))
+        if args.check_only:
+            if args.publish or args.prerelease:
+                parser.error("--check-only 不能与发布参数一起使用。")
+            preflight(api, args.version, args.commit)
+            return 0
         release = upload_release(api, args.version, args.commit, args.source,
                                  draft=not args.publish, prerelease=args.prerelease)
         print(release["html_url"])

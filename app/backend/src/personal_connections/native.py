@@ -4,7 +4,8 @@ import asyncio
 import os
 import platform
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 from pydantic import Field
@@ -26,6 +27,48 @@ TRANSIENT_DISCOVERY = {
     "PROVIDER_UNAVAILABLE",
     "ANTIGRAVITY_UNAVAILABLE",
 }
+
+STARTUP_DELAYS = (0, 1, 2, 4, 8)
+_RETRYABLE_READS = {
+    "PROVIDER_UNAVAILABLE",
+    "NETWORK_TIMEOUT",
+    "CONNECTION_CATALOG_TIMEOUT",
+    "CONNECTION_CHECK_TIMEOUT",
+    "CATALOG_TRANSPORT_INTERRUPTED",
+    "CODEX_UNREACHABLE",
+}
+
+
+@dataclass(frozen=True)
+class Inspection:
+    stamp: float
+    fingerprint: str
+    bindings: dict[str, str]
+    revision: int
+    reason: str | None
+
+
+def scan_reason(entries, failed):
+    """An incomplete scan can never establish absence or invalid credentials."""
+    states = {entry.state for entry in entries}
+    if "ready" in states:
+        return None
+    if failed:
+        return "NATIVE_SCAN_INCOMPLETE"
+    if not states:
+        return "NATIVE_EMPTY"
+    if states <= {"off", "disabled"}:
+        return "NATIVE_DISABLED"
+    active = states - {"off", "disabled"}
+    if "network_exhausted" in active:
+        return "NATIVE_NETWORK_UNAVAILABLE"
+    if active == {"login_required"}:
+        return "NATIVE_AUTH_REQUIRED"
+    if active == {"no_models"}:
+        return "NATIVE_NO_MODELS"
+    if active == {"approval_required"}:
+        return "NATIVE_APPROVAL_REQUIRED"
+    return "NATIVE_UNCONFIRMED"
 
 
 class Mode(Contract):
@@ -77,9 +120,10 @@ class Native:
         self.grants = {}
         self.disabled: set[str] = set()
         self.catalogs = {}
-        self.inspected = {}
+        self.inspected: dict[str, Inspection] = {}
         self.locks = {}
         self.refreshing = {}
+        self.attempts: dict[str, int] = {}
         self.stale = {}
 
     def load(self):
@@ -295,6 +339,63 @@ class Native:
 
         return await self.service.run(grant, inspect_candidate)
 
+    async def inspect_for_catalog(
+        self, actions, grant, source, item, guard, resume=None
+    ):
+        """Bounded startup checks. A retry never shares the failed task's grant."""
+        automatic = (
+            isinstance(actions.who, CatalogOwner)
+            and not source.helper
+            and (
+                item.purpose == "api_key"
+                or source.host_login
+                or isinstance(source.secret, dict)
+                and source.secret.get("local_access") is True
+            )
+        )
+        delays = STARTUP_DELAYS if automatic else (0,)
+        try:
+            for attempt, delay in enumerate(delays, 1):
+                if delay:
+                    self.attempts[grant.h] = attempt
+                    await asyncio.sleep(delay)
+                    guard()
+                    grant.timing = None
+                    grant.check()
+                    current, _ = await asyncio.to_thread(scan, grant.owner, grant.h)
+                    guard()
+                    grant.check()
+                    require(
+                        current.get(item.origin) == source, "LOCAL_CONNECTION_CHANGED"
+                    )
+                    grant = actions.grant(
+                        f'"{grant.expected}"', profile=item, execute=True
+                    )
+                if resume:
+                    grant.discovery.identify = partial(resume, grant)
+                try:
+                    return grant, await self.inspect(grant, source, item, guard)
+                except Fault as exc:
+                    if not automatic or exc.code not in _RETRYABLE_READS:
+                        raise
+                finally:
+                    grant.discovery.identify = None
+        finally:
+            self.attempts.pop(grant.h, None)
+        raise Fault("CATALOG_RETRIES_EXHAUSTED", 503)
+
+    def first_use_reason(self, owner, h, program):
+        result = self.inspected.get(h)
+        if (
+            result
+            and program
+            and self.active(owner)
+            and result.fingerprint == program.fingerprint
+            and result.revision == self.mode.revision
+        ):
+            return result.reason
+        return None
+
     async def refresh(self, actions, body, scope, match):
         h = actions.h
         self.refreshing[h] = self.refreshing.get(h, 0) + 1
@@ -382,13 +483,15 @@ class Native:
             and program
             and self.service.driver.supports(h, program)
         )
-        stamp, fingerprint, previous = self.inspected.get(h, (0, None, {}))
+        inspection = self.inspected.get(h)
+        previous = inspection.bindings if inspection else {}
         bindings = {}
         reuse = (
             not body.force
             and program
-            and program.fingerprint == fingerprint
-            and time.monotonic() - stamp < 60
+            and inspection
+            and program.fingerprint == inspection.fingerprint
+            and time.monotonic() - inspection.stamp < 60
         )
         index = self.service.directory(owner)
         for source in sources.values():
@@ -426,10 +529,12 @@ class Native:
                             f'"{manifest.revision}"', profile=item, execute=True
                         )
 
-                        async def resume(identity=None, grant=grant, source=source):
+                        async def resume(grant, identity=None, source=source):
                             # A host subscription may only acquire its stable ID
                             # after WHO. Publish and report errors under that ID.
                             nonlocal item, cid, old
+                            if identity and item.identity:
+                                require(identity == item.identity, "LOCAL_CONNECTION_CHANGED")
                             current = (
                                 source.connection(owner, h, identity)
                                 if identity is not None
@@ -455,13 +560,11 @@ class Native:
 
                         if item.needs_reauth:
                             index.state(h, cid, "loading")
-                            grant.discovery.identify = resume
                         else:
-                            await resume()
-                        try:
-                            item = await self.inspect(grant, source, item, guard)
-                        finally:
-                            grant.discovery.identify = None
+                            await resume(grant)
+                        grant, item = await self.inspect_for_catalog(
+                            a, grant, source, item, guard, resume if item.needs_reauth else None
+                        )
                         guard()
                         # The inspection timer has drained. Recheck the binding at
                         # publication without extending the driver's access lease.
@@ -531,7 +634,9 @@ class Native:
                         state = "login_required"
                     elif code in {"MODEL_UNAVAILABLE", "ANTIGRAVITY_NO_MODELS"}:
                         state = "no_models"
-                    elif code in TRANSIENT_DISCOVERY:
+                    elif code == "CATALOG_RETRIES_EXHAUSTED":
+                        state = "network_exhausted"
+                    elif code in TRANSIENT_DISCOVERY or code in _RETRYABLE_READS:
                         state = "network_error"
                     else:
                         state = "check_failed"
@@ -559,10 +664,12 @@ class Native:
             index.state(h, None, "ready")
         index.notify(h)
         if program:
-            self.inspected[h] = (
-                stamp if reuse else time.monotonic(),
+            self.inspected[h] = Inspection(
+                inspection.stamp if reuse and inspection else time.monotonic(),
                 program.fingerprint,
                 bindings,
+                mode.revision,
+                scan_reason(entries, failed) if available else None,
             )
         listed = {entry.id for entry in entries}
         entries.extend(v for k, v in self.stale[h].items() if k not in listed)

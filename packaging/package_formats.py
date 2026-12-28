@@ -4,6 +4,7 @@ import json
 import plistlib
 import shutil
 import subprocess
+import sys
 import tarfile
 import zipfile
 from contextlib import nullcontext
@@ -13,6 +14,7 @@ from string import Template
 from runtime_assets import BuildError, regular
 
 HERE = Path(__file__).resolve().parent
+MAC_DESKTOP_APP = Path("Contents/Helpers/Curio.app")
 FORMATS = {
     "windows-x64": ("inno", "portable-zip"),
     "linux-x64": ("appimage", "deb", "tar-gz"),
@@ -36,6 +38,20 @@ def mac_bundle(stage, app, version):
     info = plistlib.loads((HERE / "macos/Info.plist.tmpl").read_bytes())
     info.update(CFBundleShortVersionString=version, CFBundleVersion=version)
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+
+    desktop = app / MAC_DESKTOP_APP / "Contents"
+    (desktop / "MacOS").mkdir(parents=True)
+    (desktop / "Resources").mkdir()
+    shutil.copy2(resources / "python/bin/python3", desktop / "MacOS/Curio")
+    shutil.copy2(resources / "Curio.icns", desktop / "Resources/Curio.icns")
+    # Keep the native window's bundle identity while using the outer app's Python libraries.
+    libraries = f"../../../../Resources/python/lib/python{sys.version_info.major}.{sys.version_info.minor}"
+    (desktop / "MacOS/Curio._pth").write_text(
+        f"{libraries}\n{libraries}/lib-dynload\n{libraries}/site-packages\n", encoding="utf-8"
+    )
+    info.pop("LSUIElement")
+    info["CFBundleIdentifier"] = "org.curiotree.desktop.window"
+    (desktop / "Info.plist").write_bytes(plistlib.dumps(info))
     return resources, contents / "MacOS/Curio"
 
 

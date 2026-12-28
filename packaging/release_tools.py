@@ -107,7 +107,7 @@ def release_notes(version, section, windows_signed, macos_notarized, macos_relea
         "",
         f"- Windows x64：推荐 `{windows[0]}`，也可下载便携版 `{windows[1]}`。",
         f"- Linux x86_64：Ubuntu / Debian 推荐 `{linux[1]}`，也可选择 AppImage 或 tar.gz。",
-        f"- macOS ARM64：下载 `{macos[0]}`，将 Curio 拖入 Applications。",
+        f"- macOS 14 及以上（Apple Silicon）：下载 `{macos[0]}`，将 Curio 拖入 Applications 后双击打开。",
         "",
         "下载 `SHA256SUMS.txt` 后比对所选文件的 SHA-256。Linux 可用 "
         "`sha256sum --ignore-missing -c SHA256SUMS.txt`，macOS 可用 `shasum -a 256 文件名`，"
@@ -115,10 +115,12 @@ def release_notes(version, section, windows_signed, macos_notarized, macos_relea
     ]
     if not windows_signed:
         lines.append("- Windows 产物未签名。SmartScreen 首次运行可能提示「未知发布者」。")
-    if not macos_released or not macos_notarized:
-        status = "已通过 Apple 公证" if macos_notarized else "尚未通过 Apple 公证"
-        gate = "原生功能已放行" if macos_released else "原生功能尚未正式放行"
-        lines.append(f"- macOS ARM64 为预览版（{status}，{gate}）。")
+    if not macos_released:
+        lines.append("- macOS ARM64 为预览版，原生问答或本地开发项目尚未开放。")
+    if macos_notarized:
+        lines.append("- macOS 安装包已使用 Developer ID 签名并已通过 Apple 公证。")
+    else:
+        lines.append("- macOS 应用仅作本地签名，尚未通过 Apple 公证。系统可能阻止首次打开。")
     return "\n".join(lines) + "\n\n" + section
 
 

@@ -32,14 +32,16 @@ Windows 与 macOS 使用以下启动参数。`--mode` 仍只控制生产和开�
 
 | `--open` 或 Windows `-Open` | 行为 |
 | --- | --- |
-| `auto`（省略） | Windows x64 默认优先桌面，macOS 默认浏览器。桌面组件缺失时回退浏览器，启动失败静默回退一次。Linux 与 WSL2 的现有自动打开分支不变 |
-| `desktop` | 在目标平台显式尝试桌面，供默认开放前验证。仍须满足引擎与隔离要求，启用 HTTPS 时需验证证书。失败给出简短的本机原因并回退一次 |
+| `auto`（省略） | Windows x64 默认优先桌面，启动失败自动打开浏览器。macOS 安装版默认开启桌面，开窗失败写入启动日志。macOS 源码版、Linux 与 WSL2 默认打开浏览器 |
+| `desktop` | 在目标平台显式尝试桌面，满足引擎与隔离要求，启用 HTTPS 时需验证证书。失败时按各平台入口的规则处理 |
 | `browser` | 直接调用现有系统浏览器路径，不创建或关闭桌面窗口 |
 | `none` | 不创建客户端，不唤起已有窗口 |
 
 Windows 由 [dev.ps1](../../../scripts/windows/dev.ps1) 解析并转交，macOS 沿用 [dev.sh](../../../scripts/macos/dev.sh) 透传。非法或重复的模式与打开参数在触及实例前拒绝。双击复用 [Windows 入口](../../../scripts/windows/open-curio.ps1) 和 [macOS 入口](../../../scripts/macos/open-curio.command) 的后台服务语义。命令示例为 `.\scripts\windows\dev.ps1 -Mode development -Open browser` 和 `./scripts/macos/dev.sh --open desktop`。
 
 安装包使用[随包桌面入口](三端打包发布方案.md#32-逐文件改造矩阵)。Windows 和 macOS 通过带 `-I -B` 的内置 Python 运行桌面入口，独立加载同一安装目录中的 `desktop-site`。源码版继续由上表的配置脚本准备桌面依赖。
+
+macOS 安装版的 Finder 入口交接给后台启动壳后退出。独立的窗口应用注册为 Curio，在 Dock 显示应用包的 `Curio.icns`。它使用内置 Python 的同一份标准库和隔离的桌面依赖。关窗后双击应用会重新连接原实例。
 
 1. **先确认服务。** 保留[启动互斥](三种运行模式.md#启动互斥)。前台由 `Session.publish` 首次就绪触发，后台由启动父进程触发，重复打开先核实活动服务。只使用模式、协议、服务启动标识、实际端口一致且对应协议探活成功的实例。已确认的同模式同协议启动中可合并打开意图，原服务锁仍拒绝二次启动。遇到停止、配置冲突或身份不明，遵守原拒绝规则。
 2. **分开处理异常。** `background()` 先完成启动事务，再调用 `open_client()`，使窗口故障离开 `process.terminate()` 的回滚范围。前台 `on_ready` 不等待 GUI、浏览器或 IPC，后台父进程可在退出前短暂等候窗口回执。打开失败不得向[服务循环](../../../app/backend/src/listeners.py)抛错、终止服务或阻止停止和续签。

@@ -39,6 +39,10 @@ def desktop_locations():
 
 
 def in_desktop(path):
+    from codex_programs.discovery import bundled_cli
+
+    if bundled_cli(path):
+        return True
     folder = path.parent
     if folder.name == "bin":
         folder = folder.parent

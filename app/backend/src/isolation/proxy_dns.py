@@ -34,7 +34,9 @@ def _key(host, port, relay):
     return host, port, relay.host, relay.port, relay.secure
 
 
-async def mapped_pin(host, port, relay, check, *, fresh=False) -> Pin:
+async def mapped_pin(
+    host, port, relay, check, *, fresh=False, retry_probe=False
+) -> Pin:
     from . import egress
 
     if (
@@ -63,6 +65,8 @@ async def mapped_pin(host, port, relay, check, *, fresh=False) -> Pin:
     tls = egress.client_tls()
 
     async def query(kind):
+        if retry_probe:
+            return await egress.probe_dns(host, port, kind, relay, tls, check)
         return await egress.dns_query(host, kind, relay, tls, check)
 
     pin = await Resolver(host, prefer_encrypted=True).primary(relay, query, check)
@@ -205,8 +209,14 @@ class Resolver:
                 resolved = await self._lookup(scope, relay, None, query)
         except (Fault, TimeoutError):
             raise
-        except Exception:  # noqa: BLE001 - never expose the upstream result
+        except Exception as exc:  # noqa: BLE001 - never expose the upstream result
             check()
+            # TaskGroup wraps interrupted A/AAAA requests. Keep these distinct
+            # from malformed records, policy failures and proxy rejection.
+            if isinstance(exc, ExceptionGroup) and all(
+                isinstance(error, proxy.CatalogInterrupted) for error in exc.exceptions
+            ):
+                raise proxy.CatalogInterrupted from None
             raise ResolutionError from None
         check()
         if not policy.foreign_address(resolved.address):

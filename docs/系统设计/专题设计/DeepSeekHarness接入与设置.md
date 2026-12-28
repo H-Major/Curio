@@ -31,6 +31,10 @@ V1.0 · 2026-12-18 · AC-21e 开发版已接入 · [用户流程与验收](../..
 2. 浏览器完成官方授权后，由账号服务调用 `getProfile` 核实稳定用户 ID。当前设置页显示脱敏身份，确认后才移动到独立授权目录。取消、超时、应用退出时关闭监听并回收临时授权。WSL2 需测试 Windows 浏览器回调。无法安全回调时明确说明，保留复用和手填入口。
 3. 手填官方 Key 只进入[官方 Key 路由](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-deepseek-api-key/README.zh.md)。官方账号只进入[账号路由](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-deepseek-account/README.zh.md)。固定各自官方服务，关闭其他路由和自动回退。授权检查只能使用相应身份，不能因账户有余额推定任意模型可用。
 
+### macOS 自动同步本机
+
+macOS ARM64 的桌面候选支持从应用目录读取 DeepSeek Harness 的签名包和 ASAR 内置 CLI。首次检测到本机 API Key 后，先经受控出口读取官方模型目录，再在临时配置下核对 ACP 可选项。计时检查中的 `GET /models` 共用连接检查的在线时限，允许[代理建连与加密 DNS 重试](../../../app/backend/src/isolation/README.md#继承主机代理)。[真机记录](../../docs-for-agents/开发日志/2026-12-28-36-macOS本机Harness.md)覆盖桌面版 0.4.0-rc.1。
+
 <a id="从本机导入"></a>
 
 ### 复制本机已有账号

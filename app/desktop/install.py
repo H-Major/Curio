@@ -42,7 +42,12 @@ def write_windows_icon(source: Path, dest: Path):
 
 
 def write_macos_icon(source: Path, dest: Path):
-    rounded_icon(source, 512).save(dest, format="ICNS")
+    from PIL import Image
+
+    # Match the macOS 824 px icon body on a 1024 px canvas.
+    canvas = Image.new("RGBA", (1024, 1024))
+    canvas.paste(rounded_icon(source, 824), (100, 100))
+    canvas.save(dest, format="ICNS")
 
 
 def write_desktop_icons(source: Path, dest: Path, *, macos: bool = False):

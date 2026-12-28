@@ -25,7 +25,7 @@ from personal_credentials.models import NativeConnection
 from personal_credentials.safe import decode, encode
 
 from ..authorization_code import AuthorizationCode, unique
-from ..egress import Forward, Local, Network, Service, allow
+from ..egress import Forward, Local, Network, Service, allow, prepare_mapped_dns
 from ..process import Process, image, target
 
 TOKEN = "https://oauth2.googleapis.com"
@@ -211,13 +211,19 @@ class Routes:
             headers["user-agent"] = agent
         return headers
 
+    def token_service(self):
+        return Service(TOKEN, self.token)
+
+    def catalog_service(self):
+        return Service(CATALOG, self.directory)
+
     def network(self):
         return Network(
             self.ctx,
             {
-                TOKEN: Service(TOKEN, self.token),
+                TOKEN: self.token_service(),
                 INFO: Service(INFO, self.userinfo),
-                CATALOG: Service(CATALOG, self.directory),
+                CATALOG: self.catalog_service(),
             },
         )
 
@@ -250,8 +256,21 @@ class _Starting(Exception):
     """A single CLI status read may race with keyring initialization."""
 
 
+async def prepare_host_dns(ctx, *, catalog=False):
+    if not (isinstance(ctx.profile, NativeConnection) and ctx.profile.host_login):
+        return
+    routes = Routes(ctx)
+    # Use the service that the next CLI will contact. The identity probe has
+    # already prepared the token address when we get to the ACP directory.
+    service = routes.catalog_service() if catalog else routes.token_service()
+    async with asyncio.timeout(30):
+        await prepare_mapped_dns(ctx, service)
+
+
 async def status(ctx, secret):
     try:
+        # Keep resolution outside the CLI's shorter HTTP timer.
+        await prepare_host_dns(ctx)
         async with asyncio.timeout(30):
             for delay in (0, 0.25, 0.75):
                 if delay:

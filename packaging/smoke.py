@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from package_formats import mac_bundle
+from package_formats import MAC_DESKTOP_APP, mac_bundle
 from runtime_assets import BuildError, digest, linked, regular
 
 CORE_IMPORTS = """
@@ -42,8 +42,10 @@ assert Path(webview.__file__).is_relative_to(site)
 if sys.platform == "win32":
     import win32pipe
 else:
+    from Foundation import NSBundle
     import WebKit
     assert Path(WebKit.__file__).is_relative_to(site)
+    assert NSBundle.mainBundle().bundleIdentifier() == "org.curiotree.desktop.window"
 """
 
 VERIFY_LOCKS = """
@@ -238,7 +240,8 @@ def run_smoke(stage, meta, repo, env):
                 desktop_env = smoke_env | {
                     "CURIO_APP_ROOT": str(root), "CURIO_DESKTOP_SITE": str(root / "desktop-site"),
                 }
-                subprocess.run([python, "-I", "-B", "-c", DESKTOP_IMPORTS, root],
+                desktop_python = python if windows else installed / MAC_DESKTOP_APP / "Contents/MacOS/Curio"
+                subprocess.run([desktop_python, "-I", "-B", "-c", DESKTOP_IMPORTS, root],
                                env=desktop_env, cwd=folder, timeout=30, check=True)
             passed("SM-02")
             node = root / "runtime/node" / ("node.exe" if windows else "node")

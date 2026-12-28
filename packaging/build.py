@@ -19,6 +19,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from macos.verify import verify_dmg
 from package_formats import FORMATS, REQUIRED, make_package
 from runtime_assets import (
     BuildError,
@@ -407,6 +408,8 @@ def build(args, version, tools):
                 write_metadata(stage, meta, fmt)
                 product = make_package(fmt, stage, product_dir, work, version, tools, webview, env,
                                        apple_signing=apple_signing)
+                if fmt == "dmg":
+                    verify_dmg(product, version, node_hash, tools, env, smoke=not args.skip_smoke)
                 if fmt == "inno" and windows_signing:
                     windows_signing.sign(product)
                 produced.append(product)

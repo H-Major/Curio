@@ -75,7 +75,7 @@ class Session:
     consumed: bool = False
 
 
-def use_personal_tools(ticket, entry, spec):
+def use_personal_tools(ticket, entry, spec, connection=None):
     """Only the current administrator's real answer may load user extensions."""
     target = entry.target
     return bool(
@@ -87,6 +87,10 @@ def use_personal_tools(ticket, entry, spec):
         and target.execution
         and not target.demo_versions
         and not target.development
+        and (
+            spec.requires_managed_chat is None
+            or not spec.requires_managed_chat(connection)
+        )
     )
 
 
@@ -942,7 +946,7 @@ class Provider(AgentProvider):
             if self.demo
             else frozen,
             private=entry.private,
-            personal=use_personal_tools(ticket, entry, self.spec),
+            personal=use_personal_tools(ticket, entry, self.spec, item),
             approval_mode=ticket.approval_mode
             if not entry.private and ticket.run
             else None,

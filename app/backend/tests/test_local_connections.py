@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from personal_driver import enable_driver
@@ -16,11 +17,13 @@ from test_personal_connections import (
     vault,
 )
 
-from db import uid
+from db import Fault, uid
 from identity.security import token
 from isolation import codex, dsh
 from isolation.opencode import device
-from personal_connections import Result
+from personal_connections import Result, native
+from personal_connections.policy import CatalogOwner
+from personal_connections.refresh import RefreshQueue
 from personal_credentials import Model
 from private_files import write_private
 
@@ -1005,3 +1008,83 @@ def test_google_unified_session_requires_complete_current_grant(home, monkeypatc
     assert not scan(owner, "antigravity")[0]
     marker.unlink()
     assert not scan(owner, "antigravity")[0]
+
+
+@pytest.mark.parametrize(
+    "states, failed, expected",
+    [
+        ([], 0, "NATIVE_EMPTY"),
+        ([], 1, "NATIVE_SCAN_INCOMPLETE"),
+        (["network_error", "login_required"], 0, "NATIVE_UNCONFIRMED"),
+        (["network_exhausted"], 0, "NATIVE_NETWORK_UNAVAILABLE"),
+        (["login_required"], 0, "NATIVE_AUTH_REQUIRED"),
+        (["off"], 0, "NATIVE_DISABLED"),
+        (["ready", "check_failed"], 0, None),
+    ],
+)
+def test_native_scan_outcome(states, failed, expected):
+    assert native.scan_reason([Mock(state=s) for s in states], failed) == expected
+
+
+@pytest.mark.parametrize(
+    "case", ["recover", "last", "logout", "disabled", "denied", "exhausted", "helper"]
+)
+async def test_native_catalog_retry_is_scoped_to_one_unchanged_source(
+    monkeypatch, case
+):
+    manager = native.Native(Mock())
+    owner = CatalogOwner("admin", "admin", 1, "library")
+    actions = Mock(who=owner)
+    grant = Mock(owner=owner.user_id, h="dsh", expected=1)
+    actions.grant.return_value = Mock(owner=owner.user_id, h="dsh", expected=1)
+    item = Mock(origin="source", purpose="api_key")
+    source = Mock(helper=("command",) if case == "helper" else ())
+    current = {} if case == "logout" else {item.origin: source}
+    monkeypatch.setattr(native, "scan", lambda *_: (current, 0))
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    error = "LOGIN_REQUIRED" if case == "denied" else "CATALOG_TRANSPORT_INTERRUPTED"
+    failures = {"exhausted": 5, "last": 4}.get(case, 1)
+    inspect = AsyncMock(side_effect=[Fault(error) for _ in range(failures)] + [item])
+    monkeypatch.setattr(manager, "inspect", inspect)
+    guard = Mock(side_effect=Fault("PERMISSION_DENIED") if case == "disabled" else None)
+    attempt = manager.inspect_for_catalog(actions, grant, source, item, guard)
+    if case in {"recover", "last"}:
+        assert await attempt == (actions.grant.return_value, item)
+    else:
+        with pytest.raises(Fault) as failure:
+            await attempt
+        assert failure.value.code == {
+            "logout": "LOCAL_CONNECTION_CHANGED",
+            "disabled": "PERMISSION_DENIED",
+            "exhausted": "CATALOG_RETRIES_EXHAUSTED",
+        }.get(case, error)
+    assert inspect.await_count == {"recover": 2, "last": 5, "exhausted": 5}.get(case, 1)
+    assert not manager.attempts
+
+
+async def test_another_harness_can_finish_while_one_is_retrying():
+    service = Mock(closed=False)
+    service.directory.return_value.entries = {}
+    refresh = RefreshQueue(service)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def inspect(work, *_):
+        if work.h == "dsh":
+            started.set()
+            await release.wait()
+
+    service.native.refresh = AsyncMock(side_effect=inspect)
+    refresh._add("admin", "dsh", None, Mock(h="dsh"), 1, False)
+    worker = refresh.draining["admin"]
+    try:
+        async with asyncio.timeout(2):
+            await started.wait()
+            refresh._add("admin", "dsh", None, Mock(h="dsh"), 1, False)
+            refresh._add("admin", "codex", None, Mock(h="codex"), 1, False)
+            assert await refresh.join("admin", "codex", None)
+            assert ("admin", "dsh", None) in refresh.pending
+    finally:
+        release.set()
+        await worker
+    assert service.native.refresh.await_count == 2
+    assert not refresh.pending and not refresh.wake

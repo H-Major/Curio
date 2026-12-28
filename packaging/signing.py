@@ -143,6 +143,11 @@ class AppleSession:
         entitlements = ["--entitlements", ENTITLEMENTS]
         contents = app / "Contents"
         for path in sorted((contents / "Resources").rglob("*")):
+            # Re-signing the upstream Developer ID executable would invalidate
+            # the reviewed Node digest used by the offline launcher.
+            if path == contents / "Resources/runtime/node/node":
+                run_signing("复验 Node 原厂签名", [codesign, "--verify", "--strict", path], self.env)
+                continue
             if path.is_symlink() or not path.is_file():
                 continue
             with path.open("rb") as stream:
@@ -153,6 +158,8 @@ class AppleSession:
                 run_signing(f"签名内置 Mach-O {path.name}", [*cmd, *options, path], self.env)
         run_signing("签名 Curio 启动程序",
                     [*cmd, *entitlements, contents / "MacOS/Curio"], self.env)
+        run_signing("签名 Curio 桌面窗口",
+                    [*cmd, *entitlements, contents / "Helpers/Curio.app"], self.env)
         run_signing("签名 Curio.app", [*cmd, *entitlements, app], self.env)
         run_signing("复验 Curio.app 签名",
                     [codesign, "--verify", "--deep", "--strict", app], self.env)

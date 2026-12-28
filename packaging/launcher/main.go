@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 )
+
+const macOSHostEnv = "CURIO_MACOS_LAUNCHER_HOST"
 
 func main() {
 	preparePlatform()
@@ -32,7 +35,14 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stdout, meta.Version)
 		return 0
 	}
-	if err == nil {
+	macOSHost := os.Getenv(macOSHostEnv) == "1"
+	if macOSHost {
+		_ = os.Unsetenv(macOSHostEnv)
+	}
+	if err == nil && runtime.GOOS == "darwin" && !macOSHost && opts.action == "" &&
+		opts.opening == "" && os.Getenv("CURIO_NO_OPEN") != "1" {
+		err = detachMacOSHost(executable, args)
+	} else if err == nil {
 		err = runInstance(root, executable, opts)
 	}
 	if err != nil {

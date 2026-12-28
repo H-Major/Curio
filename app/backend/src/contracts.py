@@ -1133,6 +1133,8 @@ class ModelV2(PersonalModel):
 
 class AccountHarnessV2(HarnessFields):
     discovery_pending: bool = Field(default=False, exclude_if=lambda v: not v)
+    discovery_attempt: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    discovery_limit: int | None = Field(default=None, exclude_if=lambda v: v is None)
     program_detected: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     connection_labels: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     automatic_setup: bool = Field(default=False, exclude_if=lambda v: not v)
@@ -1155,6 +1157,7 @@ class AccountHarnessV2(HarnessFields):
 
 
 class CapabilitiesV2(Contract):
+    progressive_discovery: bool = Field(default=False, exclude_if=lambda value: not value)
     activation_pending: bool = Field(default=False, exclude_if=lambda value: not value)
     native_enabled: bool = Field(default=False, exclude_if=lambda value: not value)
     harnesses: list[AccountHarnessV2]
