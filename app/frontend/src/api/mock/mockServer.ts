@@ -1,6 +1,6 @@
 import { MockQuestionQueue } from './questionQueue';
 import { historicalLocation, MockBranchSync } from './branchSync';
-import { ARCHIVED_CHATS, CHATS } from '@/engine/catalog';
+import { ARCHIVED_CHATS, CHATS, pageSize } from '@/engine/catalog';
 import {mockAccount, mockHarness} from './accountHarness';
 import {
   count,
@@ -1722,11 +1722,25 @@ export class MockCurioServer {
       if (library && library !== current) failure('LIBRARY_CHANGED');
       return current;
     };
+    const treeList = (pid: string, limit: number, target?: string) => {
+      if (pid !== CHATS) getProject(this.state, pid);
+      const trees = roots(this.state, pid);
+      const blank = pid === CHATS
+        ? trees.findIndex((tree) => !this.state.branches[tree.root_branch_id].turns.length)
+        : -1;
+      const chat_draft = blank < 0 ? null : trees.splice(blank, 1)[0];
+      const parents = new Set(Object.values(this.state.drafts).filter(visibleChild).map((d) => d.branch_id));
+      return {
+        ...snapshot(this.state), project_id: pid, trees, chat_draft,
+        flat: limit ? flatPage(this.state, trees, limit, target) : null,
+        root_child_draft_tree_ids: trees.filter((t) => parents.has(t.root_branch_id)).map((t) => t.id),
+      };
+    };
     return {
       setLibrary: (value) => {
         library = value;
       },
-      listProjects: async (state = 'active') => {
+      listProjects: async (state = 'active', hint) => {
         const c = this.sweepCatalog();
         const projects = c.projects
           .filter(
@@ -1735,8 +1749,29 @@ export class MockCurioServer {
               !c.ops.some((o) => o.target_id === p.id && o.kind === 'delete_project'),
           )
           .map((p) => count(this.state, p));
+        const [mode, ...opened] = (hint ?? '').split(',');
+        const groups = projects
+          .filter((p, i) => opened.includes(p.id) || (!i && opened.includes('first')))
+          .slice(0, pageSize())
+          .map((p) => p.id);
+        if (c.order[CHATS]?.length) groups.push(CHATS);
+        const sidebar = hint && state === 'active' ? groups.map((pid) => {
+          const size = pageSize(pid);
+          const group = treeList(pid, mode === 'tree' ? 0 : size);
+          const partial = group.trees.length > size;
+          if (partial) {
+            const visible = new Set(group.flat?.rows.map((r) => r.tree_id));
+            group.trees = group.flat
+              ? group.trees.filter((t) => visible.has(t.id))
+              : group.trees.slice(0, size);
+            const members = new Set(group.trees.map((t) => t.id));
+            group.root_child_draft_tree_ids = group.root_child_draft_tree_ids.filter((id) => members.has(id));
+          }
+          return { ...group, partial };
+        }) : undefined;
         return {
           ...snapshot(this.state),
+          ...(sidebar && { sidebar }),
           branchSync: this.branchSync && state === 'active',
           voice: state === 'active' ? {
             settings_revision: this.state.settings.settings_revision,
@@ -1757,18 +1792,7 @@ export class MockCurioServer {
       },
       listTrees: async (pid, limit = 0, target) => {
         this.sweepCatalog();
-        if (pid !== CHATS) getProject(this.state, pid);
-        const trees = roots(this.state, pid);
-        const blank = pid === CHATS
-          ? trees.findIndex((tree) => !this.state.branches[tree.root_branch_id].turns.length)
-          : -1;
-        const chat_draft = blank < 0 ? null : trees.splice(blank, 1)[0];
-        const parents = new Set(Object.values(this.state.drafts).filter(visibleChild).map((d) => d.branch_id));
-        return {
-          ...snapshot(this.state), project_id: pid, trees, chat_draft,
-          flat: limit ? flatPage(this.state, trees, limit, target) : null,
-          root_child_draft_tree_ids: trees.filter((t) => parents.has(t.root_branch_id)).map((t) => t.id),
-        };
+        return treeList(pid, limit, target);
       },
       legacyTitles: async (id) => {
         getTree(this.state, id);

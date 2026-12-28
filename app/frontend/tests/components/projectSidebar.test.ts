@@ -1,6 +1,7 @@
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
-import { useSidebarLists } from '@/composables/useSidebarLists';
+import { startWorkspaceReads } from '@/api/transport';
+import { sidebarLibraryKey, useSidebarLists } from '@/composables/useSidebarLists';
 import { expect, it, vi } from 'vitest';
 import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
 import { useDevicePreferences } from '@/lib/devicePreferences';
@@ -20,6 +21,58 @@ async function add(title: string) {
 
 const chatGroup = 'section[aria-labelledby="chats-heading"]';
 const chatRows = chatGroup + ' [id^="branch-row-"]';
+
+it('MP-10 renders the initial project rows with the directory without a second read', async () => {
+  const list = vi.spyOn(workspace.mock.api, 'listTrees');
+  const { app } = await workspace.open('/app');
+  const group = app.get('[data-project-id="default"]');
+  expect(group.find('[id^="branch-row-"]').exists()).toBe(true);
+  expect(group.find('[aria-busy="true"]').exists()).toBe(false);
+  expect(list).not.toHaveBeenCalled();
+});
+
+it('MP-10 reuses saved tree mode and skips folded projects in the early directory read', async () => {
+  const { api } = workspace.mock;
+  const { library_id: library } = await api.listProjects();
+  const device = useDevicePreferences();
+  device.write(sidebarLibraryKey, library);
+  const lists = useSidebarLists(ref(library));
+  lists.initial('default');
+  lists.toggleTreeMode();
+  const projects = useProjectStore();
+  await projects.refresh('active', startWorkspaceReads());
+  expect(projects.treeMode).toBe(true);
+  expect(projects.rowsReady('default')).toBe(true);
+  expect(projects.order.default).toContain('tree-recursion');
+  lists.toggleList('default');
+  const next = await startWorkspaceReads().directory;
+  expect(next.sidebar?.some((group) => group.project_id === 'default')).toBe(false);
+});
+
+it('MP-10 keeps partial rows visible until the full membership arrives', async () => {
+  const api = workspace.mock.api;
+  const directory = api.listProjects;
+  vi.spyOn(api, 'listProjects').mockImplementationOnce(async (...args) => {
+    const data = await directory(...args);
+    data.sidebar![0].partial = true;
+    return data;
+  });
+  const gate = deferred<void>();
+  const read = api.listTrees;
+  vi.spyOn(api, 'listTrees').mockImplementationOnce(async (...args) => {
+    await gate.promise;
+    return read(...args);
+  });
+  const { app } = await workspace.open('/app');
+  const group = app.get('[data-project-id="default"]');
+  const row = group.get('[id^="branch-row-"]').element;
+  expect(group.find('[aria-busy="true"]').exists()).toBe(false);
+  expect(useProjectStore().isCurrent('default')).toBe(false);
+  gate.resolve();
+  await flushPromises();
+  expect(useProjectStore().isCurrent('default')).toBe(true);
+  expect(group.get('[id^="branch-row-"]').element).toBe(row);
+});
 
 it('MP-10 distinguishes a pending directory from a confirmed empty chat group', async () => {
   vi.useFakeTimers();

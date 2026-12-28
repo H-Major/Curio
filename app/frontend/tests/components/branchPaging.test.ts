@@ -12,6 +12,13 @@ const scroll = '[data-message-scroll]';
 it('LAT-14 opens a verified deep link without waiting for sibling rows', async () => {
   const gate = deferred<void>();
   const { api } = workspace.mock;
+  // Even if the deep-linked root is in the first page, the rest may be slow.
+  const directory = api.listProjects;
+  vi.spyOn(api, 'listProjects').mockImplementationOnce(async (...args) => {
+    const data = await directory(...args);
+    data.sidebar![0].partial = true;
+    return data;
+  });
   const list = api.listTrees;
   vi.spyOn(api, 'listTrees').mockImplementation(async (pid) => {
     await gate.promise;

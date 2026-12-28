@@ -411,15 +411,16 @@ def mark_tree_used(d, branch_id, *, first_root=False, child=False, draft_id=None
         d.catalog_changed([pid])
 
 
-def summaries(d, project_id, pending=(), tree_id=None):
+def summaries(d, project_id, pending=(), tree_ids=None):
+    selected = json.dumps(tree_ids) if tree_ids is not None else None
     trees = d.rows(
         """select t.id,t.title,t.project_id,t.created_at,t.updated_at,t.revision,
         (select count(*) from branches where tree_id=t.id) branch_count
         from trees t join projects p on p.id=t.project_id
-        where p.state='active' and t.state='active' and t.project_id=? and (? is null or t.id=?) order by t.position""",
+        where p.state='active' and t.state='active' and t.project_id=? and (? is null or t.id in (select value from json_each(?))) order by t.position""",
         project_id,
-        tree_id,
-        tree_id,
+        selected,
+        selected,
     )
     if not trees:
         return []
@@ -428,11 +429,11 @@ def summaries(d, project_id, pending=(), tree_id=None):
         for n in nodes_for(
             d,
             """b.parent_id is null and b.tree_id in
-        (select id from trees where project_id=? and state='active' and (? is null or id=?))""",
+        (select id from trees where project_id=? and state='active' and (? is null or id in (select value from json_each(?))))""",
             pending,
             project_id,
-            tree_id,
-            tree_id,
+            selected,
+            selected,
         )
     }
     desc_counts = {
@@ -443,11 +444,11 @@ def summaries(d, project_id, pending=(), tree_id=None):
             coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) completed
             from branches b join trees t on t.id=b.tree_id
             where b.parent_id is not null and b.unread_kind is not null
-            and t.project_id=? and t.state='active' and (? is null or t.id=?)
+            and t.project_id=? and t.state='active' and (? is null or t.id in (select value from json_each(?)))
             group by b.tree_id""",
             project_id,
-            tree_id,
-            tree_id,
+            selected,
+            selected,
         )
     }
     for row in trees:

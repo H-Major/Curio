@@ -191,15 +191,6 @@ class VoiceHint(Contract):
     downloading: bool
 
 
-class Projects(CatalogSnapshot):
-    voice: VoiceHint | None = None
-    projects: list[Project]
-    has_chats: bool
-    archived_chats: list[ArchivedChat]
-    operations: list[CatalogOperation]
-    pending_delete_count: int
-
-
 class TreeSummary(Contract):
     project_id: str
     root: BranchNodeSummary
@@ -232,6 +223,22 @@ class Trees(CatalogSnapshot):
     trees: list[TreeSummary]
     chat_draft: TreeSummary | None
     root_child_draft_tree_ids: list[str]
+
+
+class SidebarPage(Trees):
+    partial: bool
+
+
+class Projects(CatalogSnapshot):
+    voice: VoiceHint | None = None
+    projects: list[Project]
+    has_chats: bool
+    archived_chats: list[ArchivedChat]
+    operations: list[CatalogOperation]
+    pending_delete_count: int
+    sidebar: list[SidebarPage] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 class LegacyTitles(Contract):

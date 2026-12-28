@@ -320,7 +320,7 @@ def response(d, jobs, kind, target, oid, replayed):
         p = next(iter(projects(d, "active", target)), None)
     if kind in ("create_tree", "rename_tree", "move_tree"):
         pid = d.value("select project_id from trees where id=?", target)
-        t = next(iter(records.summaries(d, pid, jobs.pending, target)), None)
+        t = next(iter(records.summaries(d, pid, jobs.pending, [target])), None)
     return dict(
         **records.snapshot(d),
         replayed=replayed,
@@ -440,6 +440,71 @@ def execute(
     return result, isolation
 
 
+def tree_list(d, pid, pending, limit, target=None, *, startup_size=0):
+    # A recently used child can belong to any root. Rank lightweight IDs before
+    # loading summaries for large groups in the initial directory.
+    blank = draft_id(d) if pid == CHATS else None
+    page = selected = None
+    if startup_size:
+        roots = d.rows(
+            """select t.id,t.project_id,b.id root_branch_id from trees t
+            join branches b on b.tree_id=t.id and b.parent_id is null
+            where t.project_id=? and t.state='active' and t.id is not ?
+            order by t.position""",
+            pid,
+            blank,
+        )
+        if len(roots) > startup_size:
+            if limit:
+                page = sidebar_activity.page(d, roots, startup_size, None, pending)
+                selected = [row["tree_id"] for row in page["rows"]]
+            else:
+                selected = [root["id"] for root in roots[:startup_size]]
+            if blank:
+                selected.append(blank)
+
+    trees = records.summaries(d, pid, pending, selected)
+    draft = next((t for t in trees if t["id"] == blank), None) if blank else None
+    if draft:
+        trees.remove(draft)
+    if limit > 0 and page is None:
+        page = sidebar_activity.page(d, trees, limit, target, pending)
+    hints = drafts.roots_with_child_drafts(d, pid) if trees else []
+    if selected is not None:
+        hints = [tid for tid in hints if tid in selected]
+    result = dict(
+        **records.snapshot(d),
+        project_id=pid,
+        trees=trees,
+        chat_draft=draft,
+        flat=page,
+        root_child_draft_tree_ids=hints,
+    )
+    if startup_size:
+        result["partial"] = selected is not None
+    return result
+
+
+def initial_sidebar(d, data, hint, pending):
+    mode, *opened = hint.split(",")
+    if mode not in ("flat", "tree"):
+        return
+    # Select from this account's active directory, never by direct lookup.
+    groups = [
+        p["id"]
+        for i, p in enumerate(data["projects"])
+        if p["id"] in opened or (i == 0 and "first" in opened)
+    ][:6]
+    if data["has_chats"]:
+        groups.append(CHATS)
+    data["sidebar"] = []
+    for pid in groups:
+        size = 10 if pid == CHATS else 6
+        data["sidebar"].append(
+            tree_list(d, pid, pending, size if mode == "flat" else 0, startup_size=size)
+        )
+
+
 def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
     db = jobs.db
 
@@ -482,10 +547,14 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
         },
     )
     async def get_projects(
-        response: Response, state: Literal["active", "archived"] = "active"
+        response: Response,
+        state: Literal["active", "archived"] = "active",
+        x_curio_sidebar: Annotated[str | None, Header(max_length=512)] = None,
     ):
         def read(d):
             data = listing(d, state)
+            if state == "active" and x_curio_sidebar:
+                initial_sidebar(d, data, x_curio_sidebar, jobs.pending)
             if state == "active" and speech_status:
                 prefs = preferences(d)
                 enabled = prefs["voice_input"]
@@ -515,27 +584,7 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
             if project_id != CHATS:
                 require_project(project_id)
                 active(d, project_id)
-            trees = records.summaries(d, project_id, jobs.pending)
-            draft = None
-            if project_id == CHATS and trees:
-                blank = draft_id(d)
-                draft = next((t for t in trees if t["id"] == blank), None)
-                if draft:
-                    trees.remove(draft)
-            return dict(
-                **records.snapshot(d),
-                project_id=project_id,
-                trees=trees,
-                chat_draft=draft,
-                flat=sidebar_activity.page(
-                    d, trees, flat_limit, flat_target, jobs.pending
-                )
-                if flat_limit > 0
-                else None,
-                root_child_draft_tree_ids=(
-                    drafts.roots_with_child_drafts(d, project_id) if trees else []
-                ),
-            )
+            return tree_list(d, project_id, jobs.pending, flat_limit, flat_target)
 
         return await db.read(read)
 

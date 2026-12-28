@@ -69,6 +69,35 @@ def ids(items):
     return [i["id"] for i in items]
 
 
+def test_initial_sidebar(ui):
+    def initial(hint, path="projects"):
+        response = ui.http.get(path, headers={"X-Curio-Sidebar": hint})
+        return response.raise_for_status().json()
+
+    (first,) = initial("flat,first")["sidebar"]
+    assert first["project_id"] == ui.pid and first["flat"]["total"] == 0
+    assert not first["partial"] and "sidebar" not in ui.get("projects")
+    for _ in range(7):
+        ui.root()
+    other = add(ui, "closed")
+    body = {"project_id": "chats", "title": "新建对话", "reuse_blank": True}
+    blank = ui.post("trees", body, 201)["tree"]
+    full = ui.get(f"trees?project_id={ui.pid}&flat_limit=6")
+    data = initial(f"flat,{ui.pid},archived-chats,unknown")
+    project, chats = data["sidebar"]
+    assert project["catalog_revision"] == data["catalog_revision"]
+    assert project["library_id"] == data["library_id"]
+    assert project["partial"] and len(project["trees"]) == 6
+    assert project["flat"] == full["flat"]
+    assert set(ids(project["trees"])) == {r["tree_id"] for r in full["flat"]["rows"]}
+    assert chats["chat_draft"] == blank and not chats["trees"]
+    tree = initial(f"tree,{ui.pid}")["sidebar"][0]
+    assert tree["flat"] is None and tree["trees"] == full["trees"][:6]
+    archive(ui, other)
+    assert "sidebar" not in initial("flat,first", "projects?state=archived")
+    assert [g["project_id"] for g in initial(f"tree,{other}")["sidebar"]] == ["chats"]
+
+
 def test_catalog_contract_and_replay(ui):
     assert ui.http.get("trees").status_code == 422
     h = headers(ui)
