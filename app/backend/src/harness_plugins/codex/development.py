@@ -12,18 +12,27 @@ from personal_credentials.models import NativeConnection
 from personal_credentials.safe import VaultError
 
 
-def check_subscription(home, identity):
-    """The CLI can rotate its own tokens during initialization, or change accounts."""
-    from personal_connections.local_sources import codex
+def subscription_has_file_key(home, identity):
+    """Verify the selected account and detect competing credentials in its file."""
+    from personal_connections.local_sources import CODEX_FILE_KEY, codex
 
     try:
+        sources = list(codex(native=True))
         matched = home == host_codex_home() and any(
             source.profile.purpose == "oauth" and source.profile.identity == identity
-            for source in codex(native=True)
+            for source in sources
         )
+        has_key = any(source.slot == CODEX_FILE_KEY for source in sources)
     except (Fault, OSError, VaultError, ValueError, AttributeError, RecursionError):
-        matched = False
+        raise Fault("LOCAL_CONNECTION_CHANGED", 409) from None
     require(matched, "LOCAL_CONNECTION_CHANGED")
+    return has_key
+
+
+def check_subscription(home, identity, *, shared_chat=False):
+    """The CLI can rotate its own tokens during initialization, or change accounts."""
+    has_key = subscription_has_file_key(home, identity)
+    require(not shared_chat or not has_key, "LOCAL_CONNECTION_CHANGED")
 
 
 def prepare(plan):
@@ -62,35 +71,42 @@ def prepare(plan):
         "cli_auth_credentials_store": "file",
         "model_provider": "openai",
     }
-    if getattr(plan, "chat", None):
-        cfg["web_search"] = "live" if plan.chat.search else "disabled"
+    chat = getattr(plan, "chat", None)
+    if chat:
+        cfg["web_search"] = "live" if chat.search else "disabled"
         cfg["approval_policy"] = "on-request"
     base_url = item.base_url
-    if getattr(plan, "chat", None):
-        # Ordinary chat borrows personal settings, never the live credential store.
-        # A native API key remains distinct from any subscription in that store.
-        temporary_profile(plan)
-        cfg["model"] = plan.model
-        if item.purpose == "api_key":
-            from isolation.codex.authorization import API
+    native = isinstance(item, NativeConnection) and not plan.delegated
+    home = (
+        host_codex_home() if native and (not chat or item.purpose == "oauth") else None
+    )
+    if home and chat:
+        from isolation.codex.authorization import managed_mode
 
-            base_url = base_url or API + "/v1"
-    elif isinstance(item, NativeConnection) and not plan.delegated:
-        home = host_codex_home()
+        # Match the permission preset bound during catalog discovery.
+        if mode := managed_mode(program):
+            plan.env["INITIAL_AGENT_MODE"] = mode
+        # A mixed auth.json cannot unambiguously pin the chosen subscription.
+        if subscription_has_file_key(home, item.identity):
+            home = None
+    # Only the original CLI can renew a host subscription. Its login home is
+    # independent of the answer directory supplied to session/new.
+    if home:
         # Leave an absent default home implicit for first-time API key users.
         if plan.env.get("CODEX_HOME") or home.is_dir():
             plan.env["CODEX_HOME"] = str(home)
         if item.purpose == "oauth":
-            plan.check_connection = lambda: check_subscription(home, item.identity)
-        else:
-            # A selected environment key must not fall back to a ChatGPT
-            # subscription or a different key in the shared auth.json.
-            from isolation.codex.authorization import API
-
-            base_url = base_url or API + "/v1"
+            plan.check_connection = lambda: check_subscription(
+                home, item.identity, shared_chat=bool(chat)
+            )
     else:
         temporary_profile(plan)
         cfg["model"] = plan.model
+    if item.purpose == "api_key" and (chat or native):
+        # Never let a selected key fall back to the host subscription.
+        from isolation.codex.authorization import API
+
+        base_url = base_url or API + "/v1"
     if base_url:
         cfg.update(
             model_provider="curio",

@@ -677,26 +677,28 @@ def codex_launch(tmp_path, monkeypatch):
     (home / "auth.json").write_text(json.dumps({"tokens": tokens}))
     stub = tmp_path / "codex-acp"
     stub.touch(mode=0o700)
-    program = SimpleNamespace(acp=stub, node=None)
+    program = SimpleNamespace(acp=stub, node=None, acp_version="2.14.1")
 
-    def launch(purpose="oauth"):
+    def launch(purpose="oauth", *, chat=False):
         owner = uid()
         sources, _ = scan(owner, "codex")
         source = next(s for s in sources.values() if s.profile.purpose == purpose)
         item = source.connection(owner, "codex")
         binding = Binding(item, Model(id="chosen"), None, "test")
-        return Launch(tmp_path, "codex", program, binding, source.secret)
+        turn = SimpleNamespace(search=True) if chat else None
+        return Launch(tmp_path, "codex", program, binding, source.secret, chat=turn)
 
     return launch
 
 
+@pytest.mark.parametrize("chat", [False, True], ids=["project", "chat"])
 @pytest.mark.parametrize("switch", [False, True])
-async def test_codex_native_session_selection(tmp_path, codex_launch, switch):
+async def test_codex_native_session_selection(tmp_path, codex_launch, switch, chat):
     from development import host
     from development.acp import Conversation
     from harness_plugins.codex.development import prepare
 
-    launch = codex_launch()
+    launch = codex_launch(chat=chat)
     home = Path(launch.env["CODEX_HOME"])
     original = (home / "config.toml").read_bytes()
     prepare(launch)
@@ -705,6 +707,9 @@ async def test_codex_native_session_selection(tmp_path, codex_launch, switch):
     assert not {"OPENAI_API_KEY", "MODEL_PROVIDER"} & launch.env.keys()
     cfg = json.loads(launch.env["CODEX_CONFIG"])
     assert not {"model", "model_reasoning_effort"} & cfg.keys()
+    if chat:
+        assert cfg["web_search"] == "live" and cfg["approval_policy"] == "on-request"
+        assert launch.env["INITIAL_AGENT_MODE"] == "read-only"
     # Simulate a login change or a legitimate refresh during session startup.
     launch.env["ACCOUNT"] = uid() if switch else ""
     launch.program.acp.write_text(r"""#!/usr/bin/env python3
@@ -717,6 +722,7 @@ for line in sys.stdin:
     if method == "initialize":
         result = {"protocolVersion": 1}
     elif method == "session/new":
+        assert Path(args["cwd"]).samefile(Path.cwd())
         path = Path(os.environ["CODEX_HOME"]) / "auth.json"
         auth = json.loads(path.read_text())
         assert auth["tokens"]["refresh_token"]
@@ -738,9 +744,11 @@ for line in sys.stdin:
     result["configOptions"] = [dict(id=k, currentValue=v) for k, v in values.items()]
     print(json.dumps(dict(jsonrpc="2.0", id=req["id"], result=result)), flush=True)
 """)
-    directory = await host.call("resolve", path=str(tmp_path))
+    work = tmp_path / "work"
+    work.mkdir()
+    directory = await host.call("resolve", path=str(work))
     client = Conversation(launch, directory, lambda: None, None, lambda _: None, None)
-    sent = tmp_path / "sent"
+    sent = work / "sent"
     if switch:
         with pytest.raises(Fault) as error:
             await client.send("question", "high", [])
@@ -759,31 +767,42 @@ for line in sys.stdin:
     )
 
 
-@pytest.mark.parametrize("kind", ["delegated", "import", "environment"])
+@pytest.mark.parametrize(
+    "kind",
+    ["delegated", "import", "environment", "chat-key", "chat-import", "chat-mixed"],
+)
 def test_codex_selected_credentials(tmp_path, codex_launch, kind):
     from dataclasses import replace
 
     from harness_plugins.codex.development import prepare
     from personal_credentials import Connection
 
-    launch = codex_launch("api_key" if kind == "environment" else "oauth")
+    launch = codex_launch(
+        "api_key" if kind in ("environment", "chat-key") else "oauth",
+        chat=kind.startswith("chat-"),
+    )
     home = Path(launch.env["CODEX_HOME"])
+    if kind == "chat-mixed":
+        path = home / "auth.json"
+        data = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(data, OPENAI_API_KEY=uid())))
     original = (home / "auth.json").read_bytes()
     if kind == "delegated":
         launch.delegated = 10001
-    if kind == "import":
+    if kind in ("import", "chat-import"):
         item = launch.binding.item
         fields = item.model_dump(include=set(Connection.model_fields))
         fields["credential_ref"] = uid()
         launch.binding = replace(launch.binding, item=Connection(**fields))
     prepare(launch)
     actual = Path(launch.env["CODEX_HOME"])
-    if kind == "environment":
-        assert actual == home
+    if kind in ("environment", "chat-key"):
         cfg = json.loads(launch.env["CODEX_CONFIG"])
         provider = cfg["model_providers"][cfg["model_provider"]]
         assert launch.env[provider["env_key"]] == "another-key"
         assert "another-key" not in launch.env["CODEX_CONFIG"]
+    if kind == "environment":
+        assert actual == home
     else:
         assert actual != home and actual.is_relative_to(tmp_path)
         assert json.loads((actual / "auth.json").read_text()) == launch.secret

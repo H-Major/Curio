@@ -84,7 +84,7 @@ AC-50 · v0.4.0 · 2026-12-27 · **已接入，按平台与证据范围验收**
 
 | 可复用的适配入口 | 实施时重点核对 |
 | --- | --- |
-| [Codex](../../../app/backend/src/harness_plugins/codex/development.py) | 本机登录与独立配置分别处理。核对个人技能、规则和插件能否加载，不能把本机只读复用写成独立授权续签成功 |
+| [Codex](../../../app/backend/src/harness_plugins/codex/development.py) | 按[平台和连接来源](全会话原生执行.md#当前实现与限制)选择登录目录。核对个人技能、规则和插件能否加载，区分原生 CLI 续签与 Curio 独立授权续签 |
 | [OpenCode](../../../app/backend/src/harness_plugins/opencode/development.py) | 合并个人配置与选定提供方，保留原生模型标识。分开核实会话恢复、旧回答分叉和跨目录历史 |
 | [Antigravity](../../../app/backend/src/harness_plugins/antigravity/development.py) | 对照 Google 独立授权的临时用户目录和 API Key 路径，分别核实扩展、模型选择及最终成品 |
 | [DeepSeek Harness](../../../app/backend/src/harness_plugins/dsh/development.py) | 核实 CLI、内嵌脚本和桌面程序入口，保留 ACP 配置、交付回执和后台任务结束语义 |
