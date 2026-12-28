@@ -139,7 +139,9 @@ async def anonymous(ui, edge):
         and policy["x-content-type-options"] == "nosniff"
         and policy["referrer-policy"] == "no-referrer"
     )
-    await guest.locator('header a[href="/app"]').click()
+    await guest.locator('header .action[href="#download"]').click()
+    await guest.wait_for_url(REMOTE + "/#download")
+    await guest.goto(REMOTE + "/app")
     await signed_out(guest)
     view = await request(guest, "/auth/session")
     assert view["state"] == "anonymous" and "setup_required" not in view
@@ -365,7 +367,7 @@ async def access(ui, admin, edge):
     assert not connection.is_closed()
     await switch(admin, "体验模式", "关闭体验模式", False)
     await a.tab.wait_for_url(REMOTE + "/")
-    await expect(a.tab.get_by_role("link", name="登录")).to_be_visible()
+    await expect(a.tab.locator('.hero a[href="#download"]')).to_be_visible()
     assert connection.is_closed()
     await expect(a.tab.locator("body")).not_to_contain_text(a.marker)
     assert (await edge.probe(API + "/projects", headers=a.replay))[0] == 401

@@ -39,7 +39,7 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-介绍页、登录与管理员认领页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。首屏和页尾的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的页眉显示「进入体验区」。
+介绍页、登录与管理员认领页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
@@ -49,7 +49,7 @@ Mock 模式内置丰富演示与验证场景：
 
 [提问选项图示](src/components/intro/HarnessShowcase.vue)展示四款 Harness，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)、[FileDocument](src/components/development/FileDocument.vue)（文件系统卡片右侧直接展示可勾选任务、可切源码与预览内保存的 `README.md`）、[ChangedFiles](src/components/development/ChangedFiles.vue) 与 [ComposerDirectoryButton](src/components/workspace/ComposerDirectoryButton.vue)（在本机目录中工作卡片展示选目录与绑定后的工作态），并新增「排队与引导」卡片。[上传文件与资料图示](src/components/intro/MaterialsShowcase.vue)和两端预览共用 `checklistRequest` 与[示例资料列表](src/components/intro/DemoMaterials.vue)。示例提问的 `attachments` 表示上传的附件，`files` 表示回答生成的文件。预览只展示示例，不接收真实文件。工作区和图示共用[文件图标](src/components/attachments/AttachmentGlyph.vue)、[拖放提示](src/components/attachments/AttachmentDropHint.vue)与 `style.css` 的文件卡片、主题色进度条。星标沿用 `focus_attachment_ids`，作用于当前提问。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)（已支持 `guidance`，且在开发项目对话里支持点击改动文件直达右侧 `文件系统` 对应文件）。
 
-网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。点击右上角「登录」或直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
+网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
 
 [页面壳](src/App.vue)只经 [auth Store](src/stores/auth.ts) 请求 `GET /api/v1/auth/session`，不从旧设置、项目或其他业务接口取得身份。网络失败时手动重试。身份未确认前不挂载[工作区](src/Workspace.vue)，不读取偏好、启动 WebSocket、订阅版本通知或加载私人数据。
 

@@ -42,7 +42,7 @@ async def visit(page, link, *, refresh=False):
     assert not urlsplit(page.url).fragment
     if refresh:
         await page.reload()
-    enter = button(page.locator("header").first, "进入体验区")
+    enter = button(page, "立即体验Curio")
     await expect(enter).to_be_visible()
     await no_spill(page)
     await enter.click()
@@ -105,7 +105,7 @@ async def main():
             )
         assert (await uploaded.value).ok
         await b.goto("https://" + PUBLIC + "/")
-        await expect(b.get_by_role("link", name="登录")).to_be_visible()
+        await expect(b.locator('.hero a[href="#download"]')).to_be_visible()
         await visit(b, link)
         await b.goto(path)
         await b.get_by_text("体验工作区问题", exact=True).first.wait_for()
@@ -141,7 +141,7 @@ async def main():
         await confirm(admin, "关闭体验模式")
         for page in (a, b):
             await page.wait_for_url("https://" + PUBLIC + "/")
-            await expect(page.get_by_role("link", name="登录")).to_be_visible()
+            await expect(page.locator('.hero a[href="#download"]')).to_be_visible()
         print("DEMO both sessions revoked", flush=True)
 
 

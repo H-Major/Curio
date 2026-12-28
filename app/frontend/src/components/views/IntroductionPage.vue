@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
-import { ArrowUp, ArrowUpRight, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
@@ -13,7 +13,6 @@ import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
-import { workspacePath } from '@/router';
 import { APP_VERSION } from '@/lib/appVersion';
 import { downloadRelease, releaseAsset, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
@@ -120,7 +119,7 @@ const questions = [
     ? [
         {
           title: '如何开始体验？',
-          answer: '点右上角「进入体验区」，使用分享者开放的模型。',
+          answer: '点首屏「立即体验Curio」，使用分享者开放的模型。',
         },
         {
           title: '体验内容会和谁共享？',
@@ -128,7 +127,7 @@ const questions = [
         },
         {
           title: '如何换设备继续？',
-          answer: '在新设备上打开同一条链接，点右上角「进入体验区」。',
+          answer: '在新设备上打开同一条链接，点首屏「立即体验Curio」。',
         },
       ]
     : [
@@ -195,18 +194,9 @@ const questions = [
             <img :src="githubMark" alt="" width="19" height="19" class="shrink-0 object-contain" />
             GitHub
           </a>
-          <button
-            v-if="demo"
-            type="button"
-            class="action account cursor-pointer disabled:opacity-60"
-            :disabled="demo.busy"
-            @click="demo.enter"
-          >
-            进入体验区
-          </button>
-          <a v-else :href="workspacePath" class="action account">
-            登录
-            <ArrowUpRight :size="16" aria-hidden="true" class="hidden min-[420px]:block" />
+          <a href="#download" class="action header-download">
+            下载
+            <Download :size="16" aria-hidden="true" class="hidden min-[420px]:block" />
           </a>
         </div>
       </div>
@@ -234,11 +224,23 @@ const questions = [
             随时开分支，换个 Harness 接着问。<br />
             支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。
           </p>
-          <a href="#download" class="action primary">
+          <button
+            v-if="demo"
+            type="button"
+            class="action primary cursor-pointer disabled:opacity-60"
+            :disabled="demo.busy"
+            @click="demo.enter"
+          >
+            立即体验Curio
+            <ArrowRight :size="19" aria-hidden="true" />
+          </button>
+          <a v-else href="#download" class="action primary">
             <Github :size="19" aria-hidden="true" />
             下载体验Curio
+            <ArrowDown :size="19" aria-hidden="true" />
           </a>
-          <p class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
+          <p v-if="demo" class="deploy-hint">无需安装，直接在浏览器中开始体验。</p>
+          <p v-else class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
           <IntroAuthor signature />
         </div>
       </section>
@@ -451,7 +453,7 @@ nav a:hover {
     background-color 0.18s,
     transform 0.18s;
 }
-.account {
+.header-download {
   flex-shrink: 0;
   white-space: nowrap;
   padding-inline: 1rem;
@@ -691,7 +693,7 @@ footer {
   .subtitle {
     font-size: 0.9375rem;
   }
-  .account {
+  .header-download {
     padding-inline: 0.625rem;
   }
 }
@@ -699,7 +701,7 @@ footer {
   .bar {
     padding-inline: 5px;
   }
-  .account {
+  .header-download {
     margin-right: 0;
     padding-inline: 0.5rem;
     font-size: 0.75rem;

@@ -71,8 +71,7 @@ async def signed_out(page):
 
 async def two_tabs(ui, page):
     tab = await page.context.new_page()
-    await tab.goto(ui.base + "/")
-    await tab.locator('header a[href="/app"]').click()
+    await tab.goto(ui.base + "/app")
     await home(tab)
     assert tab.url == ui.base + "/app"
     updates = []

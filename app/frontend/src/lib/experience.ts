@@ -93,7 +93,7 @@ export function experience(open: (session: Authenticated) => void, client = new 
           else if (reason.code === 'CSRF_INVALID' && current.state === 'anonymous' && !switching)
             result = await client.enterDemo(intent.intent_id, false);
           else {
-            state.message = '登录状态已变化，请再次点击「进入体验区」。';
+            state.message = '登录状态已变化，请再次点击「立即体验Curio」。';
             return;
           }
         } else throw reason;
@@ -106,7 +106,7 @@ export function experience(open: (session: Authenticated) => void, client = new 
       state.message =
         reason instanceof ApiError && reason.code === 'DEMO_UNAVAILABLE'
           ? invalid
-          : '暂时无法进入，请再次点击「进入体验区」。';
+          : '暂时无法进入，请再次点击「立即体验Curio」。';
     } finally {
       state.busy = false;
     }
