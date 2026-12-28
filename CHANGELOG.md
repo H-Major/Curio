@@ -6,6 +6,23 @@
 
 ## [未发布]
 
+## [0.4.3] - 2026-12-28
+
+### 新增
+
+- 接入 [GitHub Actions 三端组包](packaging/README.md#github-一键发布)，汇总六项安装包和校验清单，默认生成 Release 草稿。三端 CI 实跑与真机验收待完成。
+
+### 变更
+
+- Windows 安装向导根据屏幕可用空间调整尺寸，欢迎页增加工作台预览。安装完成后自动创建带 Curio 图标的桌面快捷方式。关闭已安装的桌面窗口时收起到托盘，从托盘回到原窗口可继续操作。
+- 打开工作区时优先显示首批会话，其余会话在后台补齐。还原窗口时继续使用已完成的首次检测结果，从工作区打开配置入口。
+- 本机连接显示为「Codex订阅」或「Google订阅」，已保存的连接标识继续有效。回访连接设置时复用当前账号已加载的列表。
+
+### 修复
+
+- 修复 Windows 上接入连接中断时站点监听可能退出的问题。
+- 兼容 Antigravity 的本机 agy 登录识别、原授权续期和启动延迟。
+
 ## [0.4.2] - 2026-12-28
 
 **共享电脑请启用 HTTPS。** 升级后，默认本机 HTTP 直接打开管理员工作台。能访问回环端口的本机用户或程序可取得管理员权限，请勿转发该端口。启用 HTTPS 后继续使用原账号登录，尚未注册可先在本机设置账号。切换协议时沿用原实例目录。
@@ -13,7 +30,6 @@
 ### 新增
 
 - 接入[统一组包与包内冒烟验证](packaging/README.md)，支持 Windows x64 安装包和便携 ZIP、Linux x64 AppImage、DEB 和 tar.gz，以及 macOS ARM64 DMG 预览。Windows 与 Linux 已产包并通过包内冒烟，macOS 签名与 DMG 仍待原生验收。
-- 接入 [GitHub Actions 三端一键发布](packaging/README.md#github-一键发布)，汇总六个安装包和校验清单，默认生成 Release 草稿。
 - Windows 与 Linux 的包内启动器支持系统托盘和单实例启动。Windows 安装向导可点「完成并打开」直接启动，缺少 WebView2 时可选择安装组件或用浏览器打开。macOS 预览采用拖放安装布局。
 - 本机 HTTP 无需注册或登录即可进入工作台，可在「设置 → 我的账号」按需注册。HTTP 下隐藏体验入口，已注册的管理员可用同一工作区切换到 HTTPS 登录。
 - 「设置 → 公网访问」可保存隧道端口，重启后生效。启动环境指定的端口优先。
@@ -607,7 +623,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...main
+[未发布]: https://github.com/H-Major/Curio/compare/dev-v0.4.3-desktop-release-and-startup...main
+[0.4.3]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...dev-v0.4.3-desktop-release-and-startup
 [0.4.2]: https://github.com/H-Major/Curio/compare/dev-v0.4.1-guidance-position-and-intro-page...dev-v0.4.2-desktop-packaging-and-local-access
 [0.4.1]: https://github.com/H-Major/Curio/compare/dev-v0.4.0-personal-ai-workbench...dev-v0.4.1-guidance-position-and-intro-page
 [0.4.0]: https://github.com/H-Major/Curio/compare/dev-v0.3.14-windows-native-and-proxy...dev-v0.4.0-personal-ai-workbench

@@ -4,7 +4,7 @@
   <p><strong>An open-source, self-hosted personal AI workspace.</strong></p>
   <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.4.2" src="https://img.shields.io/badge/version-0.4.2-green.svg" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.4.3" src="https://img.shields.io/badge/version-0.4.3-green.svg" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
     <a href="#quick-start"><img alt="Platform Windows, Linux, WSL and macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20WSL%20%7C%20macOS-5365B9.svg" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
