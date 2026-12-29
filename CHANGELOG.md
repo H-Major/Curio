@@ -6,8 +6,19 @@
 
 ## [未发布]
 
+## [0.4.6] - 2026-12-30
+
+**升级前请停服备份实例数据。** 个人库自动升级至 `0019`，保留已有设置和历史任务的回答篇幅。回退旧版时需恢复配套备份。使用旧版公开安装包的用户需先手动安装本版。
+
+### 新增
+
+- Windows、macOS 和 Linux 发行包可自动发现 GitHub 正式版，默认后台下载安装包。在「设置 → 我的账号 → 客户端更新」可检查更新或关闭自动下载。自部署服务保持原有升级方式。
+- 设置按钮右侧可手动下载、查看进度和启动安装。安装前会询问，仍有工作未完成时保留原窗口与安装包。
 - 回答篇幅新增「默认」，选中时不向 AI 添加篇幅提示。新账号和恢复默认设置时选中此项，升级保留已保存的选择。
-- 个人库自动升级至 `0019`，保留历史任务的回答篇幅。升级前请停服备份，回退需恢复配套副本。
+
+### 变更
+
+- 介绍页横排展示四款 Harness，优化卡片演示的重播时机和语音演示状态。
 
 ## [0.4.5] - 2026-12-29
 
@@ -676,7 +687,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/v0.4.5...main
+[未发布]: https://github.com/H-Major/Curio/compare/v0.4.6...main
+[0.4.6]: https://github.com/H-Major/Curio/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/H-Major/Curio/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/H-Major/Curio/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/H-Major/Curio/compare/dev-v0.4.2-desktop-packaging-and-local-access...v0.4.3
