@@ -15,7 +15,7 @@ const checked = computed(() => (confirming.value ? 'auto' : (saving.value ?? sel
 const error = ref('');
 const options = [
   { id: 'auto', label: '自动审批', detail: '允许 AI 直接执行读写文件和命令，减少弹窗打断。' },
-  { id: 'manual', label: '手动审批', detail: 'Harness 每次请求权限时，都由你确认。' },
+  { id: 'manual', label: '手动审批', detail: '逐次确认 Harness 发来的权限请求。原生配置已允许的操作可能直接执行。' },
 ] as const;
 
 function choose(mode: ApprovalMode) {

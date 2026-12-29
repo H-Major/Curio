@@ -49,6 +49,15 @@ describe('markdown rendering engine & single-block fallback', () => {
     expect(renderMarkdownSync(raw).html).not.toContain('data-task-offset');
   });
 
+  it('keeps short file links on the answer and blocks relative navigation into a branch', () => {
+    const { html } = renderMarkdownSync(
+      '[下载](qa.txt) [副本](./qa.txt) [项目](../qa.txt) [目录](project/qa.txt)',
+    );
+    expect(html.match(/href="#ct-output\/qa.txt"/g)).toHaveLength(2);
+    expect(html).not.toContain('href="../qa.txt"');
+    expect(html).not.toContain('href="project/qa.txt"');
+  });
+
   it('disables raw HTML, blocks unsafe links and remote images, and keeps safe links isolated', () => {
     const md = [
       '正常文本 <script>alert("xss")</script> <img src="https://evil.test/x.png" onerror="alert(1)">',

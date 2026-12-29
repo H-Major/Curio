@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -316,6 +317,44 @@ def test_generic_fifth_harness_works_without_adapter():
     assert snap["plan"] == [{"content": "Do X", "priority": "high", "status": "in_progress"}]
     assert snap["steps"][0]["additions"] == 2 and snap["steps"][0]["deletions"] == 1
     assert snap["summary"]["files"][0]["path"] == "app.py"
+
+
+def test_denied_edit_is_not_a_changed_file():
+    trace = TraceCollector(cwd="/work")
+    trace.observe_update({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "write",
+        "kind": "edit",
+        "status": "pending",
+        "locations": [{"path": "/work/proposed.txt"}],
+        "content": [{"type": "diff", "path": "/work/proposed.txt", "newText": "proposal"}],
+    })
+    assert not trace.summary(active=True)["files"]
+    trace.observe_update({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "write",
+        "status": "cancelled",
+    })
+    trace.finish()
+    assert not trace.persistent_summary()["files"]
+
+
+@pytest.mark.asyncio
+async def test_permission_between_polls_is_visible_without_opening_details():
+    trace = Trace("proj-1")
+    first = await trace.read_events(0, False)
+    pending = asyncio.create_task(trace.ask("Write file", [{"id": "once"}]))
+    try:
+        await asyncio.sleep(0)
+        async with asyncio.timeout(1):
+            asked = await trace.read_events(0, True, first["version"])
+            trace.reply(asked["questions"][0]["id"], "once")
+            assert await pending == "once"
+            answered = await trace.read_events(0, True, asked["version"])
+            assert not answered["questions"]
+    finally:
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
 
 
 @pytest.mark.asyncio

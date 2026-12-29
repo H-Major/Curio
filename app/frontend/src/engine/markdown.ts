@@ -93,10 +93,8 @@ function isSafeHref(href: string): boolean {
   if (!trimmed) return false;
   if (trimmed.startsWith('#')) return true;
   try {
-    const parsed = new URL(trimmed, 'http://localhost');
-    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-      return false;
-    }
+    // Relative paths would navigate into the current conversation's route.
+    const parsed = new URL(trimmed.startsWith('//') ? 'https:' + trimmed : trimmed);
     return ALLOWED_LINK_PROTOCOLS.has(parsed.protocol);
   } catch {
     return false;
@@ -124,8 +122,10 @@ function createMarkdownParser(): MarkdownIt {
       token.attrs = token.attrs?.filter(([name]) => name !== 'href') ?? null;
       return defaultLinkOpen(tokens, idx, options, env, self);
     }
-    if (href.startsWith('outputs/')) {
-      token.attrSet('href', '#ct-output/' + href.slice(8));
+    // A short filename can only resolve to a verified file on this answer.
+    const filename = /^(?:\.\/)?([^/\\:#?]+\.[a-zA-Z0-9]+)$/.exec(href)?.[1];
+    if (href.startsWith('outputs/') || filename) {
+      token.attrSet('href', '#ct-output/' + (filename ?? href.slice(8)));
       return defaultLinkOpen(tokens, idx, options, env, self);
     }
     if (href.trim().startsWith('#ct-file/')) {

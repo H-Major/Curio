@@ -1,7 +1,7 @@
 import { ref, type Ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { ApiError } from '@/api/errors';
-import { recoverRead } from '@/lib/readRecovery';
+import { interruptedRead, recoverRead } from '@/lib/readRecovery';
 import {
   createEmptyQuestionDraftSlot,
   mergeServerDraftIntoSlot,
@@ -74,6 +74,12 @@ export function useQuestionDraftSync(
     if (!current(slot)) return;
     Object.assign(slot, mergeServerDraftIntoSlot(slot, remote, keepLocal));
     text.value[slot.branchId] = slot.question;
+  }
+  function acknowledge(slot: QuestionDraftSlot, remote: DraftRecord, edit: number) {
+    const newer = slot.edit !== edit;
+    merge(slot, remote, newer);
+    if (!newer) slot.dirtySince = undefined;
+    slot.syncError = null;
   }
   function reconcile(slot: QuestionDraftSlot, remote: DraftRecord | null) {
     if (!current(slot)) return;
@@ -224,8 +230,19 @@ export function useQuestionDraftSync(
     }
     const existing = creates.get(id);
     if (existing) return existing;
-    const request = getApiClient()
-      .createBranchDraft(id, { kind: 'question', anchor: null })
+    const create = () => getApiClient().createBranchDraft(id, { kind: 'question', anchor: null });
+    const request = create()
+      .catch(async (err) => {
+        if (!current(slot) || !interruptedRead(err)) throw err;
+        // The server may have created the draft before its receipt was lost.
+        const drafts = await recoverRead(
+          () => getApiClient().listBranchDrafts(id),
+          () => current(slot),
+        );
+        if (!current(slot)) throw err;
+        const remote = drafts.find((d) => d.kind === 'question' && d.branch_id === id);
+        return remote ?? create();
+      })
       .then((created) => {
         if (!current(slot)) return null;
         // create_or_get_draft may have returned someone else's existing text/files.
@@ -307,29 +324,42 @@ export function useQuestionDraftSync(
             if (!matches(updated, patch.question, patch.focus_attachment_ids, target))
               return conflict(slot, updated);
           }
-          const newer = slot.edit !== edit;
-          if (!newer) {
-            slot.hasUnsyncedText = slot.hasUnsyncedFocus = false;
-            slot.dirtySince = undefined;
-          }
-          merge(slot, updated, newer);
-          slot.syncError = null;
+          acknowledge(slot, updated, edit);
           return;
         } catch (err) {
           if (!current(slot)) return;
+          const interrupted = interruptedRead(err);
+          const code = err instanceof ApiError ? err.code : undefined;
           if (
-            !(err instanceof ApiError) ||
-            !['DRAFT_CONFLICT', 'DRAFT_LOCKED', 'UPLOAD_CONFLICT', 'ATTACHMENT_NOT_READY'].includes(
-              err.code,
-            )
+            !interrupted &&
+            (!code ||
+              ![
+                'DRAFT_CONFLICT',
+                'DRAFT_LOCKED',
+                'UPLOAD_CONFLICT',
+                'ATTACHMENT_NOT_READY',
+              ].includes(code))
           )
             throw err;
-          const fresh = await getApiClient().getDraft(slot.draftId);
+          const draftId: string = slot.draftId;
+          const fresh = await recoverRead(
+            () => getApiClient().getDraft(draftId),
+            () => current(slot),
+          );
           if (!current(slot)) return;
+          if (
+            interrupted &&
+            fresh.draft_id === slot.draftId &&
+            fresh.draft_revision >= slot.draftRevision &&
+            matches(fresh, patch.question, patch.focus_attachment_ids, target)
+          ) {
+            acknowledge(slot, fresh, edit);
+            return;
+          }
           reconcile(slot, fresh);
           // Upload-only revision changes are safe. Never silently retry a text conflict.
           if (!dirty(slot) || slot.conflict !== undefined) return;
-          if (attempt || err.code !== 'DRAFT_CONFLICT') throw err;
+          if (attempt || (!interrupted && code !== 'DRAFT_CONFLICT')) throw err;
         }
       }
     } catch (err) {

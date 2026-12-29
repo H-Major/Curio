@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ChevronLeft, FileCode2, FileText, RefreshCw, Save } from 'lucide-vue-next';
+import { ChevronLeft, Download, FileCode2, FileText, RefreshCw, Save } from 'lucide-vue-next';
+import { downloadBlob } from '@/lib/utils';
 import Button from '@/components/ui/Button.vue';
 import MarkdownViewToggle from '@/components/ui/MarkdownViewToggle.vue';
 import { isMarkdownFile, MarkdownFilePreview } from '@/components/ui/markdownFile';
@@ -22,6 +23,10 @@ const emit = defineEmits<{ back: []; reload: []; save: [] }>();
 const markdown = isMarkdownFile(props.path);
 const preview = ref(markdown);
 const sourceOpened = ref(!markdown);
+function download() {
+  const name = props.path.split('/').at(-1) || 'download.txt';
+  downloadBlob(new Blob([draft.value], { type: 'application/octet-stream' }), name);
+}
 function toggleView() {
   sourceOpened.value = true;
   preview.value = !preview.value;
@@ -84,6 +89,18 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
         :labeled="demo"
         @click="toggleView"
       />
+      <Button
+        v-if="!demo"
+        variant="ghost"
+        size="iconSm"
+        :class="iconClass"
+        title="下载当前内容"
+        aria-label="下载当前内容"
+        :disabled="busy"
+        @click="download"
+      >
+        <Download :size="iconSize - 1" :stroke-width="1.75" aria-hidden="true" />
+      </Button>
       <Button
         v-if="!demo || dirty"
         variant="ghost"

@@ -214,6 +214,31 @@ it('LAT-07 blocks uploads, pasted files and focus changes until the draft is che
   expect(attach.disabled).toBe(false);
 });
 
+it('LAT-07 recovers lost create and save receipts without duplicating the draft or the edit', async () => {
+  const store = useBranchStore();
+  const { api } = workspace.mock;
+  const id = 'b-root';
+  await store.loadBranch(id);
+  const create = api.createBranchDraft;
+  const edit = api.patchDraft;
+  const creates = vi.spyOn(api, 'createBranchDraft').mockImplementationOnce(async (...args) => {
+    await create(...args);
+    throw responseError(0);
+  });
+  const edits = vi.spyOn(api, 'patchDraft').mockImplementationOnce(async (...args) => {
+    await edit(...args);
+    throw responseError(0);
+  });
+  store.setDraft(id, '保留输入');
+  await store.flushQuestionDraftSync(id);
+  const slot = store.getQuestionDraft(id);
+  expect(creates).toHaveBeenCalledOnce();
+  expect(edits).toHaveBeenCalledOnce();
+  expect(slot.hasUnsyncedText).toBe(false);
+  expect(slot.syncError).toBeNull();
+  expect((await api.getDraft(slot.draftId!)).question).toBe('保留输入');
+});
+
 it('LAT-07 rechecks a late PATCH after another operation advanced the revision', async () => {
   const store = useBranchStore();
   const { api } = workspace.mock;

@@ -25,6 +25,33 @@ def members(entry: Path) -> dict[str, Path]:
     return {role: bundle / name for role, name in _FILES.items()}
 
 
+def helper_files(entry: Path, name: str) -> tuple[Path, Path]:
+    # The CLI discovers bin/ via the package marker outside the signed .app.
+    package = entry.parents[3]
+    return package / "bin" / name, package / "codex-package.json"
+
+
+def check_manifest(data: dict):
+    # Only the known package layout is portable. Do not import launch scripts,
+    # other package resources or path overrides from a desktop installation.
+    require(
+        isinstance(data, dict)
+        and isinstance(data.get("version"), str)
+        and data
+        == {
+            "layoutVersion": 1,
+            "version": data["version"],
+            "target": "aarch64-apple-darwin",
+            "variant": "codex",
+            "entrypoint": "bin/codex",
+            "resourcesDir": "codex-resources",
+            "pathDir": "codex-path",
+        },
+        "PROGRAM_INCOMPATIBLE",
+        422,
+    )
+
+
 def digest(entry: Path, *, snapshot: bool) -> str:
     from .inventory import checksum
 

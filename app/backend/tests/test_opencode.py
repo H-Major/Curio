@@ -1,5 +1,6 @@
 """OpenCode tool, usage, endpoint and price contracts."""
 
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,35 @@ from opencode import runtime
 from opencode.client import Client
 from opencode.models import GoUsage, endpoint, price
 from opencode.runtime import Runtime, configuration
+
+
+def test_manual_default_requests_native_writes_without_replacing_explicit_permissions(
+    tmp_path,
+):
+    from development.provider import Launch
+    from harness_plugins.opencode.development import prepare
+
+    def environment(mode, **overrides):
+        launch = Launch(tmp_path, "opencode", None, None, None)
+        launch.env = {"XDG_CONFIG_HOME": str(tmp_path), **overrides}
+        launch.approval_mode = mode
+        prepare(launch)
+        return launch.env
+
+    assert "OPENCODE_CONFIG" not in environment("auto")
+    config = Path(environment("manual")["OPENCODE_CONFIG"])
+    rules = json.loads(config.read_text())["permissions"]
+    assert {r["action"] for r in rules} == {"edit", "write", "apply_patch", "shell"}
+    assert all(r["effect"] == "ask" for r in rules)
+    assert (
+        environment("manual", OPENCODE_CONFIG="custom")["OPENCODE_CONFIG"] == "custom"
+    )
+    user = tmp_path / "opencode" / "opencode.jsonc"
+    user.parent.mkdir()
+    user.write_text(
+        '{"permissions":[{"action":"edit","resource":"*","effect":"deny"}]}'
+    )
+    assert "OPENCODE_CONFIG" not in environment("manual")
 
 
 def test_tool_profiles_separate_config_and_limit_permissions(tmp_path):

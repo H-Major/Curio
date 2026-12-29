@@ -13,11 +13,15 @@ Antigravity 经 call_mcp_tool 转交读文件和计算时，核对外层的 Serv
 
 ## 追踪一次审批
 
+OpenCode 本机默认代理可直接写入。检查 [manual_permissions](../../../../app/backend/src/harness_plugins/opencode/development.py) 的临时配置、显式用户规则和后加载的项目规则。用真实 ACP 对照允许一次、拒绝及磁盘结果。若等待状态只在展开详情后出现，检查 [Trace.version](../../../../app/backend/src/development/sessions.py) 是否随问题增删推进。
+
 Codex 工具发现后报 `EMPTY_RESPONSE`，先核对实际权限预设和 `tool_call` 的类型。区分原生评审失败、客户端拒绝、工具没有执行和回执配对失败。ACP 2.14.1 可以把工具名放在开始事件中，后续权限帧只用 `toolCallId` 关联。核对同会话的明确 MCP 审批标记和仍生效的本轮授权，不根据标题或最后一项猜测。见[固定版本对照](../../../../docs/docs-for-agents/开发日志/2026-12-27-25-Codex工具发现与审批.md)及[处理入口](../../../../app/backend/src/isolation/README.md#codex-工具审批)。
 
 按 [AC-45](../../../../docs/产品设计/统一权限选择器PRD.md)，缺省自动审批。先看受理时的 `Ticket.approval_mode`，再区分原生程序是否发出请求、适配器如何回复、工具是否实际执行。没有卡片时，从[四款入口对照](../../../../docs/系统设计/专题设计/统一权限选择器.md#1-当前实现)核对原生配置和客户端回调。在插件确认操作已获授权后，用 [permissions.select](../../../../app/backend/src/harness_plugins/permissions.py) 区分单次与长期授权。管理员普通聊天检查 [PersonalConversation.answer](../../../../app/backend/src/development/personal.py)，受管路径检查 [Client.permission](../../../../app/backend/src/acp_proxy/client.py) 和 [Scheduler.approve](../../../../app/backend/src/scheduler.py)，开发项目检查 [Conversation.answer](../../../../app/backend/src/development/acp.py) 与 [Trace.ask](../../../../app/backend/src/development/sessions.py)，区分批准操作和补充输入。可对照[搜索审批](../../../../app/backend/tests/test_codex_tools.py)和[原生交互](../../../../app/backend/tests/test_development.py)用例，两者均不能证明原生跳过参数生效。原生参数须核对实际 ACP 子命令，参考[逐款依据](../../../../docs/系统设计/专题设计/统一权限选择器.md#自动审批的原生入口)与[实测范围](../../../../docs/docs-for-agents/开发日志/2026-12-25-22-统一权限选择器.md#实施与验证)。
 
 ## 回答输出文件
+
+短文件名链接只在当前回答的已交付清单中匹配。复验时分别检查工作目录、回答卡片和下载字节。调试项目输出时留意 [Developer](../../../../app/backend/src/development/provider.py) 追加的复制要求，改动文件的路径或差异仅供查看。
 
 按 [AC-50 实施范围](../../../../docs/系统设计/专题设计/全会话原生执行.md#当前实现与限制)从 [Workspace](../../../../app/backend/src/answer_files.py) 核对输入、前驱版本、工作目录、交付目录和终态。管理员普通聊天在启动时调用 stage_inputs，运行中引导也生成副本。体验计算与分派按当前授权取用输入，分派不继承父目录。开发项目让原生 Harness 复制成品到本轮独立目录。只从该目录取件，禁止从回复解析宿主路径。用[真实程序与受控上游](../../../../app/backend/tests/check_account_opencode.py)核对实际写盘与授权下载，再按[版本与隔离用例](../../../../app/backend/tests/test_answer_files.py)区分原件、历史和工作快照。工具声明或正文链接都不能证明交付。
 

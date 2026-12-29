@@ -59,7 +59,7 @@ class Component:
 
 @dataclass(frozen=True)
 class DevelopmentHelper:
-    """Optional sibling of an imported CLI. Never mounted in managed sessions."""
+    """Optional companion from the selected CLI package for native sessions."""
 
     name: str
     # For older selections only, exact pairs of CLI and companion digests.

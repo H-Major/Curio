@@ -689,6 +689,10 @@ class TraceCollector:
                 running += 1
                 active_label = _step_live_label(step)
 
+            # ACP can send a proposed diff before asking permission. A rejected
+            # or cancelled operation must not appear among applied edits.
+            if st != "completed":
+                continue
             if step["diffs"]:
                 for d in step["diffs"]:
                     p = d.get("path")

@@ -3,6 +3,7 @@ import { Download, LoaderCircle } from 'lucide-vue-next';
 import { shallowRef, watch } from 'vue';
 import { useBranchStore } from '@/stores';
 import { pushToast } from '@/lib/toast';
+import { downloadBlob } from '@/lib/utils';
 import type { Attachment, AttachmentContextQuery } from '@/types/api';
 
 const props = defineProps<{
@@ -33,12 +34,7 @@ async function download() {
       true,
     );
     if (request.signal.aborted) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = props.file.name;
-    a.click();
-    const revoke = URL.revokeObjectURL?.bind(URL);
-    if (revoke) setTimeout(() => revoke(a.href), 30000);
+    downloadBlob(blob, props.file.name);
   } catch {
     if (!request.signal.aborted)
       pushToast('文件下载失败，请确认文件仍可用后重试。', { variant: 'warning' });

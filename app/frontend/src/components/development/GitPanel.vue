@@ -178,7 +178,8 @@ watch(
   },
 );
 onActivated(() => {
-  if (repo.value && !file.value) void load();
+  // A terminal can initialize a repository after the first status read failed.
+  if (!file.value) void load();
 });
 </script>
 

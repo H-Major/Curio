@@ -412,7 +412,16 @@ class Developer:
                             workspace.base, launch.delegated, writable=False
                         )
                         await host.grant_access(workspace.out, launch.delegated)
-                    prompt += f"\n\n本轮授权输入副本位于 {workspace.inputs}/<附件ID>/<文件名>。需要交付文件时，将成品复制到 {workspace.out}/ 顶层，用 [下载](outputs/文件名) 引用。不要输出临时路径。"
+                    prompt += (
+                        f"\n\n本轮授权输入副本位于 {workspace.inputs}/<附件ID>/<文件名>。"
+                        "\nCurio 文件交付规则：用户要求提供文件、下载或文件链接时，"
+                        "除了在项目中完成指定操作，还必须使用工具"
+                        f"将成品复制到 {workspace.out}/ 顶层，保留原文件名。"
+                        "这是本轮专用的交付目录，项目中已有同名文件也需要这一步。"
+                        "复制成功后用 [下载](outputs/文件名) 引用。"
+                        "本地绝对路径、file://、仅文件名的链接都不能下载。"
+                        "复制失败时说明原因。不要输出临时路径或复制无关文件。"
+                    )
                 client = Conversation(launch, directory, check, trace, delta, usage)
                 try:
                     await client.send(
