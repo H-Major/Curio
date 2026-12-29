@@ -84,6 +84,8 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 
 ## 页面与系统交互
 
+[AC-51 多机客户端](../前端架构设计.md#远程连接与中转服务)接入后，桌面仍只访问本机入口。机器快捷键只在桌面窗口启用，托盘隐藏保留所有标签，真正关闭合并检查未保存内容。大版本不符时仅通过明确点击的[一次性网页交接](../接口设计.md#门户与本机网关)唤起系统浏览器，校验当前所配站点 origin 与精确 `/connect` 路径，不将外站载入桌面窗口。
+
 macOS 的 [WKWebView 配置](../../../app/desktop/src/curio_desktop/macos.py)使用 `WKInactiveSchedulingPolicyNone`，让已发出的草稿保存、会话切换和审批请求在窗口暂时失活时仍可处理回执。页面可见性变化仍由工作区管理订阅暂停和恢复。
 
 - **页面就绪与关闭。** Vue 通过固定标记和关闭事件提供页面状态与未保存提示，不传正文或账号凭据。从 [App.vue](../../../app/frontend/src/App.vue) 的身份页与工作区挂载条件取值。[原生客户端](../../../app/desktop/src/curio_desktop/window.py)只在受控主文档读取页面状态。原生窗口按需读取当前路由和已验证的登录链接，不能据此授予权限。[PyWebView API](https://pywebview.flowrl.com/api/) 的 `evaluate_js` 使用 `eval`。使用固定的 `run_js` 表达式读取标记，保留[现有 CSP](../../../app/backend/src/entry.py)，不开放通用 Python 调用。
