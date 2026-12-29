@@ -6,7 +6,7 @@ import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useRightSidebar, type RightTab } from '@/composables/useRightSidebar';
-import { bindingKey, useSourceDrafts } from '@/composables/useSourceDrafts';
+import { bindingKey, hasDrafts, useSourceDrafts } from '@/composables/useSourceDrafts';
 import { useBranchStore } from '@/stores';
 import type { Project } from '@/types/api';
 
@@ -27,7 +27,7 @@ const Workbench = defineAsyncComponent({
 });
 const project = computed(() => props.standalone ?? sidebar.project.value);
 const binding = computed(() => project.value && bindingKey(project.value));
-const dirty = computed(() => !!binding.value && !!drafts?.has(binding.value));
+const dirty = computed(() => !!project.value && hasDrafts(drafts, project.value));
 const files = { id: 'files', label: '文件系统', icon: FolderTree } as const;
 const terminal = { id: 'terminal', label: '终端', icon: Terminal } as const;
 const git = { id: 'git', label: 'Git', icon: GitBranch } as const;
@@ -176,8 +176,7 @@ function move(event: KeyboardEvent) {
           v-if="project && active !== 'materials'"
           :project="project"
           :active="active"
-          :dirty="dirty"
-          @rebound="standalone && close()"
+          :standalone="!!standalone"
         />
       </KeepAlive>
     </div>

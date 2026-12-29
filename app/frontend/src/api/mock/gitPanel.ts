@@ -18,7 +18,7 @@ export function mockGitStatus(root: string): Repository {
       { xy: '.D', path: 'src/legacy.ts', original_path: '' },
       { xy: '??', path: 'notes.md', original_path: '' },
     ],
-    worktrees: [{ path: root, branch: 'main', head }],
+    worktrees: [{ path: root, branch: 'main', head, view_id: 'mock', included: false }],
     truncated: false,
   };
 }

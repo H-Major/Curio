@@ -289,6 +289,90 @@ def parse_porcelain_v2(raw, prefix, *, include_ignored=False):
     return headers, changes, ignored, truncated
 
 
+def worktree_records():
+    # Git 2.25 does not support worktree list -z. Only accept absolute roots.
+    records = git("-c", "core.quotePath=false", "worktree", "list", "--porcelain")
+    trees = []
+    for block in records.split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        path = Path(fields.get("worktree", ""))
+        if path.is_absolute() and "bare" not in fields:
+            trees.append(
+                {
+                    "path": str(path),
+                    "branch": fields.get("branch", "").removeprefix("refs/heads/"),
+                    "head": fields.get("HEAD", ""),
+                    "locked": "locked" in fields,
+                }
+            )
+    return trees
+
+
+def view_key(root):
+    # Directory names and branch names can be reused after removal. Include the
+    # linked tree's registration file, but ignore changes inside the main .git dir.
+    marker = root / ".git"
+    info = marker.lstat()
+    stamp = info.st_ctime_ns if stat.S_ISREG(info.st_mode) else 0
+    return hashlib.sha256(
+        f"{identity(root)}:{identity(marker)}:{stamp}".encode()
+    ).hexdigest()
+
+
+def registered_views():
+    for tree in worktree_records():
+        root = Path(tree["path"])
+        try:
+            if os.name == "nt":
+                from windows_files import checked
+
+                checked(root)
+            tree["view_id"] = view_key(root)
+        except (OSError, ValueError):
+            tree["view_id"] = None
+        yield tree
+
+
+def git_common_dir():
+    return Path(git("rev-parse", "--git-common-dir").removesuffix("\n")).resolve()
+
+
+def enter_view(view_id, stack=None):
+    """Resolve from the bound repository, never from a client-supplied path."""
+    tree = next((t for t in registered_views() if t["view_id"] == view_id), None)
+    if not tree:
+        raise Problem("DIRECTORY_CHANGED")
+    root = Path(tree["path"])
+    common = git_common_dir()
+    if stack is not None:
+        from windows_files import pinned
+
+        stack.enter_context(pinned(root, directory=True))
+    os.chdir(root)
+    if (
+        git_common_dir() != common
+        or git("rev-parse", "--show-prefix") != "\n"
+        or view_key(Path.cwd()) != view_id
+    ):
+        raise Problem("DIRECTORY_CHANGED")
+    return inspect(".")
+
+
+def worktree_views():
+    trees = list(registered_views())
+    # A positive ancestry result covers only this commit, never uncommitted files.
+    if len(trees) > 1:
+        try:
+            merged = set(
+                git("branch", "--merged=HEAD", "--format=%(objectname)").splitlines()
+            )
+        except Problem:
+            merged = set()
+        for tree in trees:
+            tree["included"] = tree["head"] in merged
+    return trees
+
+
 def git_status(previous):
     # Porcelain v2 uses repository-root paths even when the binding is a subdirectory.
     prefix = git("rev-parse", "--show-prefix")[:-1]
@@ -304,7 +388,7 @@ def git_status(previous):
         limit=4 * 1024**2,
     )
     branches = git("branch", "--format=%(refname:short)")
-    worktrees = git("worktree", "list", "--porcelain")
+    worktrees = worktree_views()
     # The list can stay identical while the actual patch changes. Never cache a diff by this ID.
     digest = hashlib.sha256(raw)
     digest.update(json.dumps([truncated, prefix, branches, worktrees]).encode())
@@ -320,17 +404,6 @@ def git_status(previous):
         plus, minus = headers["branch.ab"].split()
         if plus[1:].isdigit() and minus[1:].isdigit():
             ahead, behind = int(plus[1:]), int(minus[1:])
-    trees = []
-    for block in worktrees.split("\n\n"):
-        fields = dict(line.split(" ", 1) for line in block.split("\n") if " " in line)
-        if "worktree" in fields:
-            trees.append(
-                {
-                    "path": str(Path(fields["worktree"])),
-                    "branch": fields.get("branch", "")[len("refs/heads/") :],
-                    "head": fields.get("HEAD", ""),
-                }
-            )
     return {
         "revision": revision,
         "branch": "" if branch == "(detached)" else branch,
@@ -340,7 +413,7 @@ def git_status(previous):
         "ahead": ahead,
         "behind": behind,
         "changes": changes,
-        "worktrees": trees,
+        "worktrees": worktrees,
         "truncated": truncated,
     }
 
@@ -473,16 +546,13 @@ def repository(body):
         return {"text": diff[:MAX_TEXT], "truncated": len(diff) > MAX_TEXT}
     if body.get("panel"):
         return git_status(body.get("revision") if op == "status" else None)
-    records = git(
-        "-c", "core.quotePath=false", "worktree", "list", "--porcelain"
-    ).splitlines()
     return {
         "status": git("status", "--short", "--branch", "--untracked-files=normal")[
             :MAX_TEXT
         ],
         "branches": git("branch", "--format=%(refname:short)").splitlines(),
         "branch": git("branch", "--show-current").strip(),
-        "worktrees": [str(Path(i[9:])) for i in records if i.startswith("worktree ")],
+        "worktrees": [t["path"] for t in worktree_records()],
     }
 
 
@@ -491,6 +561,12 @@ def operate(body):
         enter(directory)
     op = body["action"]
     name = body.get("path", "")
+    if op == "worktrees":
+        return {"views": worktree_views()}
+    if body.get("view_id"):
+        resolved = enter_view(body["view_id"])
+        if op == "view":
+            return resolved
     if op == "check":
         return {}
     if op == "resolve":

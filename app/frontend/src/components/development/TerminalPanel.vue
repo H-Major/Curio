@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
       class="truncate font-mono text-xs text-[var(--text-secondary)]"
       :title="selected.path"
     >
-      {{ selected.path }}
+      启动目录 · {{ selected.path }}
     </p>
     <ActionNotice :notice="error" />
     <div class="relative min-h-0 flex-1 rounded-lg bg-[var(--terminal-background)] p-2">

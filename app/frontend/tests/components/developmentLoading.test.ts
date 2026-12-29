@@ -1,6 +1,8 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { responseError } from '@/api/errors';
+import Workbench from '@/components/development/Workbench.vue';
+import { provideSourceDrafts } from '@/composables/useSourceDrafts';
 import DirectoryPicker from '@/components/development/DirectoryPicker.vue';
 import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
@@ -479,7 +481,7 @@ it.each([
   async (root, subdirectory) => {
     const info = mockGitStatus(root);
     info.upstream = 'origin/release/main';
-    info.worktrees.push({ path: root + 'er', branch: 'topic', head: info.head });
+    info.worktrees.push({ path: root + 'er', branch: 'topic', head: info.head, view_id: 'topic', included: false });
     development.mockResolvedValueOnce(info);
     const view = mount(GitPanel, {
       props: {
@@ -493,9 +495,9 @@ it.each([
     expect(view.findAll('article').map((item) => item.text())).toEqual([
       expect.stringContaining('topic'),
     ]);
-    const targets = view.findAll('button').filter((button) => button.text() === '设为项目目录');
+    const targets = view.findAll('button').filter((button) => button.text() === '查看');
     expect(targets).toHaveLength(2);
-    expect(targets.every((button) => button.element.disabled)).toBe(true);
+    expect(targets.every((button) => !button.element.disabled)).toBe(true);
     await view.setProps({ dirty: false });
     await targets[0].trigger('click');
     await targets[1].trigger('click');
@@ -972,4 +974,59 @@ it('DEV-12 expands the historical changed files independently and opens a file i
   expect(sidebarRef.pendingFile.value?.path).toBe('src/main.ts');
   await toggle.trigger('click');
   expect(changed.findAll('li')).toHaveLength(3);
+});
+
+it('AC-52 follows external worktrees, keeps drafts separate and falls back only for viewing', async () => {
+  const { ref } = await import('vue');
+  const { useProjectStore } = await import('@/stores/project');
+  const pinia = workspacePinia();
+  const store = useProjectStore(pinia);
+  store.projects = [project];
+  store.currentId = project.id;
+  const a = { path: '/work', branch: 'main', view_id: 'a', head: 'abc' };
+  const b = { path: '/other', branch: 'topic', view_id: 'b', head: 'def' };
+  let views = [a];
+  development.mockImplementation(async (_url, body) => {
+    if (body.action === 'worktrees') return { views };
+    if (body.action === 'list') return { entries: [{ name: 'same.py', folder: false }] };
+    if (body.action === 'tree_status') return { repository: false };
+    if (body.action === 'read') return { text: body.view_id ?? 'base', revision: '1' };
+    throw new Error('unexpected ' + body.action);
+  });
+  let sidebar!: ReturnType<typeof provideRightSidebar>;
+  const wrapper = mount({
+    components: { Workbench, RunDetails },
+    setup() {
+      sidebar = provideRightSidebar(ref(false));
+      provideSourceDrafts(() => [project]);
+      const files = [{ path: '/other/same.py', additions: 1, deletions: 0 }];
+      return { project, files };
+    },
+    template: '<Workbench :project="project" active="files" /><RunDetails run="r" :saved-files="files" />',
+  }, { global: { plugins: [pinia] } });
+  await flushPromises();
+  views = [a, b];
+  sidebar.worktrees.schedule(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await flushPromises();
+  await wrapper.get('select[aria-label="查看工作树"]').setValue('/other');
+  await flushPromises();
+  await wrapper.get('ul button').trigger('click');
+  await flushPromises();
+  expect(wrapper.get('textarea').element.value).toBe('b');
+  await wrapper.get('textarea').setValue('unsaved in B');
+  sidebar.openFile('same.py');
+  await flushPromises();
+  expect(wrapper.get('textarea').element.value).toBe('base');
+  await wrapper.get('[title="/other/same.py"]').trigger('click');
+  await flushPromises();
+  expect(wrapper.get('textarea').element.value).toBe('unsaved in B');
+  views = [a];
+  window.dispatchEvent(new Event('focus'));
+  await flushPromises();
+  expect(sidebar.worktrees.viewing.value?.development?.path).toBe('/work');
+  expect(wrapper.get('textarea[readonly]').element).toHaveProperty('value', 'unsaved in B');
+  expect(wrapper.get('[title="/other/same.py"]').attributes('disabled')).toBeDefined();
+  expect(store.current?.development).toEqual(project.development);
+  expect(development.mock.calls.every(([url]) => url === '/development/files')).toBe(true);
 });

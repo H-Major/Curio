@@ -1833,7 +1833,7 @@ export class MockCurioServer {
         if (path.endsWith('/terminals') && data.action === 'list') return [] as T;
         if (
           path.endsWith('/files') &&
-          ['status', 'tree_status', 'diff', 'history'].includes(data.action ?? '')
+          ['status', 'tree_status', 'diff', 'history', 'worktrees'].includes(data.action ?? '')
         ) {
           const { mockGitStatus, mockGitTreeStatus, mockGitHistory, mockGitPatch } = await import(
             './gitPanel'
@@ -1847,6 +1847,9 @@ export class MockCurioServer {
             return (revision === tree.revision ? { unchanged: true } : tree) as T;
           }
           const status = mockGitStatus(root);
+          if (data.action === 'worktrees') {
+            return { views: status.worktrees } as T;
+          }
           return (revision === status.revision ? { unchanged: true } : status) as T;
         }
         if (path.endsWith('/files') && data.action === 'list') {

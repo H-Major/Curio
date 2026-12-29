@@ -31,6 +31,14 @@ export interface Source {
   text: string;
   revision: string;
 }
+export interface WorktreeView {
+  path: string;
+  branch: string;
+  head: string;
+  locked?: boolean;
+  view_id: string | null;
+  included: boolean;
+}
 export interface Repository {
   revision: string;
   branch: string;
@@ -40,7 +48,7 @@ export interface Repository {
   ahead: number | null;
   behind: number | null;
   changes: { path: string; original_path: string; xy: string }[];
-  worktrees: { path: string; branch: string; head: string }[];
+  worktrees: WorktreeView[];
   truncated: boolean;
 }
 export interface GitTreeStatus {
@@ -206,7 +214,12 @@ export async function bindDirectory(project: Project, path: string | null) {
   store.invalidate();
 }
 export function target(project: Project) {
-  return { project_id: project.id, development_id: project.development?.id };
+  const directory = project.development;
+  return {
+    project_id: project.id,
+    development_id: directory?.id,
+    ...(directory?.view_id && { view_id: directory.view_id }),
+  };
 }
 export async function files<T>(
   project: Project,
@@ -219,6 +232,7 @@ export async function files<T>(
     | 'history'
     | 'save'
     | 'switch'
+    | 'worktrees'
     | 'worktree',
   body: object = {},
   signal?: AbortSignal,

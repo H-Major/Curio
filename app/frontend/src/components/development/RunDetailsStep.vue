@@ -22,6 +22,7 @@ import {
   stepKindLabel,
 } from '@/engine/runDetails';
 import type { TraceStep } from '@/lib/development';
+import { useRightSidebar } from '@/composables/useRightSidebar';
 import { copyToClipboard } from '@/lib/utils';
 
 const props = defineProps<{
@@ -47,11 +48,15 @@ const hasDetail = computed(
     props.step.locations.length > 0,
 );
 
+const sidebar = useRightSidebar();
+function canLocate(path: string) {
+  return sidebar ? !!sidebar.worktrees.locate(path) : canOpenFileInSidebar(path);
+}
 const primaryFile = computed(() => {
   const fromDiff = props.step.diffs[0]?.path;
-  if (fromDiff && canOpenFileInSidebar(fromDiff)) return fromDiff;
+  if (fromDiff && canLocate(fromDiff)) return fromDiff;
   const fromLoc = props.step.locations[0]?.path;
-  if (fromLoc && canOpenFileInSidebar(fromLoc)) return fromLoc;
+  if (fromLoc && canLocate(fromLoc)) return fromLoc;
   return '';
 });
 
@@ -239,7 +244,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           class="flex items-center justify-between gap-2 border-b border-[var(--border-default)]/70 px-2.5 py-1 text-[11px]"
         >
           <button
-            v-if="canJump && canOpenFileInSidebar(diff.path)"
+            v-if="canJump && canLocate(diff.path)"
             type="button"
             class="min-w-0 truncate cursor-pointer font-mono text-[var(--accent-primary)] hover:underline"
             :title="`打开 ${diff.path}`"

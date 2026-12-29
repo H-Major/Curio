@@ -36,6 +36,7 @@ class Target(Contract):
 
 
 class FileOperation(Target):
+    view_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     action: Literal[
         "list",
         "read",
@@ -46,6 +47,7 @@ class FileOperation(Target):
         "history",
         "switch",
         "worktree",
+        "worktrees",
     ]
     panel: bool = False
     scope: Literal["staged", "unstaged", "untracked", "conflict"] | None = None
@@ -63,6 +65,7 @@ class Size(Contract):
 
 
 class TerminalRequest(Size):
+    view_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     action: Literal["start", "list"]
     project_id: str
     development_id: str | None = None
@@ -128,10 +131,17 @@ class GitChange(Contract):
     xy: str
 
 
-class Worktree(Contract):
+class WorktreeView(Contract):
     path: str
     branch: str
     head: str
+    locked: bool = False
+    view_id: str | None
+    included: bool = False
+
+
+class WorktreeList(Contract):
+    views: list[WorktreeView]
 
 
 class GitUnchanged(Contract):
@@ -146,7 +156,7 @@ class GitPanel(Revision):
     ahead: int | None
     behind: int | None
     changes: list[GitChange]
-    worktrees: list[Worktree]
+    worktrees: list[WorktreeView]
     truncated: bool
 
 
@@ -367,6 +377,7 @@ def register(router, runtime):
         | Revision
         | Repository
         | GitPanel
+        | WorktreeList
         | GitTreeStatus
         | GitUnchanged
         | History
@@ -376,6 +387,14 @@ def register(router, runtime):
     async def files(body: FileOperation):
         bindings.admin()
         directory = await runtime.handle.db.read(target, body)
+        if body.action == "switch" and not body.view_id:
+            require(
+                not any(
+                    trace.project_id == body.project_id and not trace.closed
+                    for trace in runtime.development.traces.values()
+                ),
+                "BRANCH_BUSY",
+            )
         if body.action in ("switch", "worktree"):
             require(
                 body.branch and not body.branch.startswith("-"), "INVALID_PATH", 422
@@ -402,11 +421,20 @@ def register(router, runtime):
         if body.action == "start":
             require(body.key, "VALIDATION_ERROR", 422)
             directory = await runtime.handle.db.read(target, body)
-            await host.call("check", directory=directory)
+            view = None
+            if body.view_id:
+                view = await host.call(
+                    "view", directory=directory, view_id=body.view_id
+                )
+                require("identity" in view, "DIRECTORY_CHANGED")
+            else:
+                await host.call("check", directory=directory)
             require(
                 await runtime.handle.db.read(target, body) == directory,
                 "DIRECTORY_CHANGED",
             )
+            if view:
+                directory.update(view)
             term = await finish_io(
                 asyncio.create_task(
                     runtime.development.start(

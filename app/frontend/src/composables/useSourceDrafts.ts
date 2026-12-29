@@ -3,6 +3,8 @@ import type { Notice, Source } from '@/lib/development';
 import type { Project } from '@/types/api';
 
 interface Editor {
+  binding: string;
+  directory: string;
   path: string;
   source: Source | undefined;
   draft: string;
@@ -15,13 +17,18 @@ interface Editor {
 const key: InjectionKey<Map<string, Editor>> = Symbol('sourceDrafts');
 export const bindingKey = (project: Project) =>
   JSON.stringify([project.id, project.development?.id]);
+export const editorKey = (project: Project, view = project.development?.view_id) =>
+  JSON.stringify([bindingKey(project), view]);
+export function hasDrafts(drafts: Map<string, Editor> | null, project: Project) {
+  return !!drafts && [...drafts.values()].some((draft) => draft.binding === bindingKey(project));
+}
 export const useSourceDrafts = () => inject(key, null);
 
 export function provideSourceDrafts(projects: () => Project[]) {
   const drafts = shallowReactive(new Map<string, Editor>());
   provide(key, drafts);
   watch(
-    () => drafts.size > 0 && projects().some((project) => drafts.has(bindingKey(project))),
+    () => drafts.size > 0 && projects().some((project) => hasDrafts(drafts, project)),
     (dirty, _, cleanup) => {
       if (!dirty) return;
       const warn = (event: BeforeUnloadEvent) => {
@@ -37,10 +44,12 @@ export function provideSourceDrafts(projects: () => Project[]) {
 
 export function useSourceEditor(project: Project) {
   const drafts = useSourceDrafts();
-  const id = bindingKey(project);
+  const id = editorKey(project);
   const state =
     drafts?.get(id) ??
     reactive<Editor>({
+      binding: bindingKey(project),
+      directory: project.development?.path ?? '',
       path: '',
       source: undefined,
       draft: '',

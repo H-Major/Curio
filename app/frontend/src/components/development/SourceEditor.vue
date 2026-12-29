@@ -26,7 +26,7 @@ const FILE_TREE_MAX = 480;
 const EDITOR_MIN = 200;
 
 const props = defineProps<{ project: Project }>();
-const emit = defineEmits<{ dirty: [dirty: boolean] }>();
+const emit = defineEmits<{ refresh: [] }>();
 const { isMobile } = useSidebarLayout();
 const settings = useSettingsStore();
 const rightSidebar = useRightSidebar();
@@ -68,7 +68,7 @@ onBeforeUnmount(() => sizeObserver?.disconnect());
 const { path, source, draft, conflict, error, saving, remember } = useSourceEditor(props.project);
 const showingTree = ref(!source.value);
 const dirty = computed(() => !!source.value && draft.value !== source.value.text);
-watch(dirty, (v) => emit('dirty', v), { flush: 'sync' });
+
 const { reading, read, cancel } = useLatestRead();
 const busy = computed(() => reading.value || saving.value);
 function readSource(name: string) {
@@ -121,12 +121,13 @@ async function loadGitStatus() {
   }
 }
 function refreshTree() {
+  emit('refresh');
   version.value++;
   void loadGitStatus();
 }
 function consumePendingFile() {
   const req = rightSidebar?.pendingFile.value;
-  if (!req) return;
+  if (!req || req.view !== props.project.development?.view_id) return;
   if (rightSidebar?.project.value?.development?.id !== props.project.development?.id) return;
   rightSidebar.clearPendingFile(req.seq);
   void open(req.path);
@@ -137,10 +138,17 @@ onMounted(() => {
   consumePendingFile();
 });
 onActivated(() => {
-  if (gitLoaded.value) void loadGitStatus();
+  if (gitLoaded.value) {
+    version.value++;
+    void loadGitStatus();
+  }
   consumePendingFile();
 });
 async function open(name: string) {
+  if (source.value && name === path.value && dirty.value) {
+    showingTree.value = false;
+    return;
+  }
   if (saving.value || (dirty.value && !window.confirm('放弃当前文件尚未保存的修改？'))) return;
   error.value = undefined;
   try {
@@ -153,6 +161,7 @@ async function open(name: string) {
     showingTree.value = false;
   } catch (e) {
     error.value = problem(e);
+    if (props.project.development?.view_id) emit('refresh');
   }
 }
 async function save() {
@@ -170,6 +179,7 @@ async function save() {
     conflict.value = undefined;
     void loadGitStatus();
   } catch (e) {
+    if (props.project.development?.view_id) emit('refresh');
     const uncertain = interruptedRead(e);
     if (uncertain || (e instanceof ApiError && e.code === 'SOURCE_CHANGED')) {
       try {

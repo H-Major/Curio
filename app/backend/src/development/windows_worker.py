@@ -154,7 +154,15 @@ def operate(body, stack):
                 windows_files.io_path(root), body["offset"], for_picker=True
             ),
         )
-    if action in ("status", "tree_status", "history", "diff", "switch", "worktree"):
+    if body.get("view_id") or action in (
+        "worktrees",
+        "status",
+        "tree_status",
+        "history",
+        "diff",
+        "switch",
+        "worktree",
+    ):
         # Resolve before entering the project. A local git.exe in an untrusted
         # working tree must not be executed when opening the Git panel.
         git = shutil.which("git.exe")
@@ -163,6 +171,12 @@ def operate(body, stack):
         worker.GIT = git
     directory = body.pop("directory")
     root = bound_root(directory, stack)
+    if view_id := body.pop("view_id", None):
+        os.chdir(root)
+        resolved = worker.enter_view(view_id, stack)
+        if action == "view":
+            return resolved
+        root = Path(resolved["path"])
     if action == "check":
         return {}
     if action in ("list", "read", "save"):

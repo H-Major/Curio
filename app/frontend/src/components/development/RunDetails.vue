@@ -32,7 +32,6 @@ import { interruptedRead } from '@/lib/readRecovery';
 import { copyToClipboard } from '@/lib/utils';
 import {
   buildSummaryPresentation,
-  canOpenFileInSidebar,
   formatDuration,
   formatNoticeText,
   groupSteps,
@@ -50,6 +49,9 @@ const executing = computed(() => props.status === 'running' || props.status === 
 const active = computed(() => props.status === 'queued' || executing.value);
 const rightSidebar = useRightSidebar();
 
+watch(active, (value, old) => {
+  if (value || old) rightSidebar?.worktrees.schedule(0);
+}, { immediate: true });
 const open = ref(false);
 const expandedTall = ref(false);
 const thoughtOpen = ref(false);
@@ -126,7 +128,11 @@ async function fetchOnce(signal: AbortSignal, wait: boolean): Promise<boolean> {
   if (page.data) text.value = (text.value + page.data).slice(-1024 * 1024);
   cursor = page.cursor;
   if (typeof page.version === 'number') traceVersion = page.version;
-  if (page.snapshot) snapshot.value = page.snapshot;
+  if (page.snapshot) {
+    if (active.value && page.snapshot.steps.length !== snapshot.value?.steps.length)
+      rightSidebar?.worktrees.schedule();
+    snapshot.value = page.snapshot;
+  }
   if (page.done) {
     loaded.value = true;
     return true;
@@ -204,7 +210,7 @@ function toggleGroup(id: string) {
 }
 
 function openFileInSidebar(relPath: string) {
-  if (canJump.value && canOpenFileInSidebar(relPath)) {
+  if (canJump.value) {
     rightSidebar?.openFile(relPath);
   }
 }

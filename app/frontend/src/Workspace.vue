@@ -38,7 +38,7 @@ import type { BranchNodeSummary, Project, Impact, ImpactKind } from '@/types/api
 import { catalogActionsKey, type CatalogActions } from '@/composables/useCatalogActions';
 import RightSidebar from '@/components/workspace/RightSidebar.vue';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
-import { bindingKey, provideSourceDrafts } from '@/composables/useSourceDrafts';
+import { bindingKey, hasDrafts, provideSourceDrafts } from '@/composables/useSourceDrafts';
 import { hasLocalWork } from '@/composables/useLauncherUpdates';
 import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
@@ -628,7 +628,7 @@ const projectAction: CatalogActions['project'] = (action, p) => {
   if (!p || busy.value) return;
   switch (action) {
     case 'directory':
-      if (drafts.has(bindingKey(p))) {
+      if (hasDrafts(drafts, p)) {
         pushToast('请先在「文件系统」保存修改，再更换工作目录。', { variant: 'warning' });
         return;
       }
@@ -637,7 +637,7 @@ const projectAction: CatalogActions['project'] = (action, p) => {
       break;
     case 'tools':
       mobileDrawerOpen.value = false;
-      if (rightSidebar.project.value?.id === p.id) rightSidebar.show('files');
+      if (rightSidebar.project.value?.id === p.id) rightSidebar.showProjectFiles();
       else editingProject.value = { ...p };
       break;
     case 'rename':

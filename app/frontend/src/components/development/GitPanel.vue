@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   GitBranch,
   RefreshCw,
@@ -18,14 +18,19 @@ import GitRows from './GitRows.vue';
 import Button from '@/components/ui/Button.vue';
 import type { Project } from '@/types/api';
 import { useLatestRead } from '@/composables/useLatestRead';
+import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
 import { directoryKey, files, problem, type Notice, type Repository } from '@/lib/development';
 
-const props = defineProps<{ project: Project; dirty: boolean }>();
-const emit = defineEmits<{ worktree: [path: string] }>();
+const props = defineProps<{ project: Project; dirty: boolean; revision?: number }>();
+const emit = defineEmits<{
+  worktree: [path: string];
+  refresh: [];
+  discovered: [views: Repository['worktrees']];
+}>();
 const repo = shallowRef<Repository>();
 const groups = computed(() => groupChanges(repo.value?.changes ?? []));
 const folded = ref(new Set<GitScope>());
@@ -109,6 +114,7 @@ async function status(current?: Repository) {
 }
 async function load(action: 'status' | 'switch' | 'worktree' = 'status') {
   if (pending.value) return;
+  const revision = props.revision;
   pending.value = true;
   error.value = undefined;
   try {
@@ -137,6 +143,9 @@ async function load(action: 'status' | 'switch' | 'worktree' = 'status') {
       }
     }
     if (!result) return;
+    if (revision === props.revision && !props.project.development?.view_id)
+      emit('discovered', result.worktrees);
+    else if (action !== 'status') emit('refresh');
     const keepSelection =
       action === 'status' &&
       repo.value?.branch === result.branch &&
@@ -150,11 +159,24 @@ async function load(action: 'status' | 'switch' | 'worktree' = 'status') {
     }
   } catch (e) {
     error.value = problem(e);
+    if (e instanceof ApiError && ['PATH_UNAVAILABLE', 'DIRECTORY_CHANGED'].includes(e.code))
+      emit('refresh');
   } finally {
     pending.value = false;
+    if (revision !== props.revision && !file.value) void load();
   }
 }
+function refresh() {
+  if (props.project.development?.view_id) emit('refresh');
+  void load();
+}
 onMounted(() => load());
+watch(
+  () => props.revision,
+  () => {
+    if (!file.value) void load();
+  },
+);
 onActivated(() => {
   if (repo.value && !file.value) void load();
 });
@@ -222,7 +244,7 @@ onActivated(() => {
         :disabled="pending"
         title="刷新 Git 状态"
         aria-label="刷新 Git 状态"
-        @click="load()"
+        @click="refresh"
       >
         <PulseDots v-if="pending" /><RefreshCw v-else :size="15" :stroke-width="1.75" />
       </Button>
@@ -239,7 +261,7 @@ onActivated(() => {
         </Button>
       </div>
       <p v-if="dirty" class="text-xs text-[var(--text-secondary)]">
-        请先保存编辑器里的改动，再切换分支或目录。
+        请先保存编辑器里的改动，再切换 Git 分支。
       </p>
       <div
         ref="overview"
@@ -285,9 +307,9 @@ onActivated(() => {
             <Button
               size="xs"
               variant="secondary"
-              :disabled="dirty || pending"
+              :disabled="pending"
               @click="emit('worktree', currentTree.path)"
-              >设为项目目录</Button
+              >查看</Button
             >
           </div>
           <form v-if="creating" class="space-y-2" @submit.prevent="load('worktree')">
@@ -330,9 +352,9 @@ onActivated(() => {
             <Button
               size="xs"
               variant="secondary"
-              :disabled="dirty || pending"
+              :disabled="pending || !tree.view_id"
               @click="emit('worktree', tree.path)"
-              >设为项目目录</Button
+              >{{ tree.view_id ? '查看' : '不可用' }}</Button
             >
           </article>
         </section>

@@ -231,6 +231,8 @@ export interface CatalogSnapshot {
   server_time: string;
 }
 export interface WorkingDirectory {
+  // Only set on a window-local developer tools view, never in the project store.
+  view_id?: string;
   id: string;
   path: string;
   environment: string;

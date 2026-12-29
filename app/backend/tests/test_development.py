@@ -238,6 +238,62 @@ async def test_files_git_and_binding(tmp_path):
         assert src.exists()
 
 
+async def test_external_worktree_view_keeps_project_and_rejects_stale_save(tmp_path):
+    root = tmp_path / "project"
+    subdir = root / "server"
+    subdir.mkdir(parents=True)
+    (subdir / "file").write_text("server")
+    (root / "file").write_text("root")
+    second = tmp_path / "临时 tree"
+
+    async def git(*args):
+        await asyncio.to_thread(
+            subprocess.run, ["git", *args], cwd=root, check=True, capture_output=True
+        )
+
+    await git("init")
+    await git("add", ".")
+    await git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-m", "base")
+    async with accounts(tmp_path, members=0) as (admin,):
+        project = (await create(admin, subdir))["project"]
+        binding = project["development"]
+        target = {"project_id": project["id"], "development_id": binding["id"]}
+
+        async def files(action, status=200, **data):
+            return await admin.request(
+                "POST", "/development/files", dict(target, action=action, **data), status=status
+            )
+
+        assert len((await files("worktrees"))["views"]) == 1
+        await git("worktree", "add", "-b", "topic", str(second))
+        views = (await files("worktrees"))["views"]
+        tree = next(v for v in views if v["path"] == str(second))
+        assert tree["included"] and tree["view_id"]
+        view = {"view_id": tree["view_id"]}
+        assert (await files("read", path="file"))["text"] == "server"
+        src = await files("read", path="file", **view)
+        assert src["text"] == "root"
+        panel = await files("status", panel=True, **view)
+        assert panel["branch"] == "topic"
+        assert {t["view_id"] for t in panel["worktrees"]} == {t["view_id"] for t in views}
+        term = await admin.request("POST", "/development/terminals", {
+            **target, **view, "action": "start", "key": uid(), "command": "pwd"
+        })
+        assert term["path"] == str(second)
+        await files("save", path="file", revision=src["revision"], text="edit", **view)
+        assert (second / "file").read_text() == "edit"
+        assert (root / "file").read_text() == "root"
+        assert (subdir / "file").read_text() == "server"
+        await git("-C", str(second), "restore", "file")
+        await git("worktree", "remove", str(second))
+        assert len((await files("worktrees"))["views"]) == 1
+        await files("read", path="file", status=409, **view)
+        await git("worktree", "add", str(second), "topic")
+        await files("save", path="file", revision=src["revision"], text="stale", status=409, **view)
+        assert (second / "file").read_text() == "root"
+        assert (await admin.get("/projects"))["projects"][0]["development"] == binding
+
+
 async def test_pty_and_background(tmp_path):
     root = tmp_path / "project"
     root.mkdir()

@@ -1,6 +1,7 @@
 import { computed, inject, provide, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
+import { useWorktreeViews } from './useWorktreeViews';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
 
 export type RightTab = 'materials' | 'files' | 'terminal' | 'git';
@@ -24,7 +25,7 @@ function createSidebar(
   const active = ref<RightTab>('materials');
   const drawer = ref(false);
   const expanded = ref(false);
-  const pendingFile = ref<{ path: string; seq: number } | null>(null);
+  const pendingFile = ref<{ path: string; seq: number; view?: string } | null>(null);
   let fileSeq = 0;
   const project = computed(() => {
     if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
@@ -32,6 +33,7 @@ function createSidebar(
     const item = projects.projects.find((p) => p.id === id);
     return item?.development && item.state === 'active' ? item : undefined;
   });
+  const worktrees = useWorktreeViews(project);
   const showToggle = computed(
     () => !mobile.value || (!!project.value && !branches.activeSession && !!branches.currentBranchId),
   );
@@ -73,9 +75,14 @@ function createSidebar(
     active.value = tab;
     if (!open.value) change(true);
   }
+  function showProjectFiles() {
+    worktrees.select();
+    show('files');
+  }
   function openFile(path: string) {
-    if (!path || !project.value) return;
-    pendingFile.value = { path, seq: ++fileSeq };
+    const file = worktrees.locate(path);
+    if (!file || !worktrees.select(file.tree?.path)) return;
+    pendingFile.value = { path: file.path, seq: ++fileSeq, view: file.tree?.view_id ?? undefined };
     show('files');
   }
   function clearPendingFile(seq?: number) {
@@ -88,6 +95,7 @@ function createSidebar(
   watch(
     () => project.value?.development?.id,
     (binding) => {
+      pendingFile.value = null;
       active.value = binding ? 'git' : 'materials';
     },
     { immediate: true },
@@ -98,6 +106,8 @@ function createSidebar(
     expanded,
     coversConversation,
     project,
+    worktrees,
+    showProjectFiles,
     pendingFile,
     showToggle,
     swipe,

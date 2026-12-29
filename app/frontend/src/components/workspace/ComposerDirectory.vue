@@ -12,6 +12,6 @@ const sidebar = useRightSidebar();
     :project-title="sidebar.project.value.title"
     :path="sidebar.project.value.development.path"
     :disabled="disabled"
-    @click="sidebar.show('files')"
+    @click="sidebar.showProjectFiles()"
   />
 </template>
