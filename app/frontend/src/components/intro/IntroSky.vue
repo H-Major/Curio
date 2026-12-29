@@ -11,7 +11,7 @@ const sparks = stars(64, 256);
 </script>
 
 <template>
-  <div class="sky" aria-hidden="true" data-scene>
+  <div class="sky" aria-hidden="true" data-sky>
     <div class="light" />
     <svg
       class="stars"

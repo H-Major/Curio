@@ -107,7 +107,7 @@ const materials = [...attachments, ...files];
 /* 共用工作区的投放提示、附件卡片和进度条。只有图示按时间模拟上传。 */
 @media (prefers-reduced-motion: no-preference) {
   .materials-stage[data-playing] {
-    --cycle: 9s var(--ease-standard) infinite;
+    --cycle: 9s var(--ease-standard) forwards;
   }
   [data-playing] .upload {
     display: block;
@@ -229,12 +229,11 @@ const materials = [...attachments, ...files];
 }
 @keyframes submit {
   0%,
-  41%,
-  100% {
+  41% {
     opacity: 1;
   }
   46%,
-  96% {
+  100% {
     opacity: 0;
   }
 }
@@ -245,12 +244,9 @@ const materials = [...attachments, ...files];
     transform: translateX(12px);
   }
   48%,
-  96% {
+  100% {
     opacity: 1;
     transform: translateX(0);
-  }
-  100% {
-    opacity: 0;
   }
 }
 @keyframes select-file {

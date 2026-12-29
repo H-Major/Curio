@@ -5,6 +5,7 @@ import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
+import { startCardMotion } from '@/components/intro/cardMotion';
 import IntroSky from '@/components/intro/IntroSky.vue';
 import IntroAuthor from '@/components/intro/IntroAuthor.vue';
 import AccessPreview from '@/components/intro/AccessPreview.vue';
@@ -22,10 +23,12 @@ const header = ref<HTMLElement>();
 const topMarker = ref<HTMLElement>();
 const compact = ref(typeof IntersectionObserver === 'undefined');
 let visibility: IntersectionObserver | undefined;
+let stopCards: (() => void) | undefined;
 let headerSize: ResizeObserver | undefined;
 
 onMounted(() => {
   const page = header.value?.parentElement;
+  if (page) stopCards = startCardMotion(page);
   if (page && topMarker.value && typeof IntersectionObserver !== 'undefined') {
     visibility = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -34,7 +37,7 @@ onMounted(() => {
       }
     });
     visibility.observe(topMarker.value);
-    for (const scene of page.querySelectorAll('[data-scene]')) visibility.observe(scene);
+    for (const scene of page.querySelectorAll('[data-sky]')) visibility.observe(scene);
   }
   if (!page || !header.value || typeof ResizeObserver === 'undefined') return;
   headerSize = new ResizeObserver(([entry]) => {
@@ -45,6 +48,7 @@ onMounted(() => {
   headerSize.observe(header.value);
 });
 onBeforeUnmount(() => {
+  stopCards?.();
   headerSize?.disconnect();
   visibility?.disconnect();
 });
