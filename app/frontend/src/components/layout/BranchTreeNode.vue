@@ -204,12 +204,14 @@ function selectNode() {
           aria-label="正在打开"
           class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
         />
-        <!-- 迷你状态点 (6~8px) -->
+        <!-- 标题间距 8 + 4，行尾内边距或按钮间距 4 + 8，圆环两侧各留 12px。 -->
         <span
           v-if="statusIndicator"
-          class="mr-2 inline-block h-[7px] w-[7px] shrink-0 rounded-full"
+          class="mr-2 shrink-0 rounded-full"
           :class="{
-            'bg-[var(--accent-primary)] curio-status-pulse': statusIndicator === 'running',
+            'sidebar-spinner ml-1 size-3 text-[var(--text-muted)] motion-safe:animate-spin':
+              statusIndicator === 'running',
+            'size-[7px]': statusIndicator !== 'running',
             'bg-[var(--status-warning)]': statusIndicator === 'approval',
             'bg-[var(--status-danger)]': statusIndicator === 'danger',
             'bg-[var(--status-success)]': statusIndicator === 'unread',
@@ -268,3 +270,10 @@ function selectNode() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.sidebar-spinner {
+  background: conic-gradient(color-mix(in srgb, currentColor 25%, transparent), currentColor);
+  mask-image: radial-gradient(closest-side, transparent 65%, black 80% 90%, transparent);
+}
+</style>
