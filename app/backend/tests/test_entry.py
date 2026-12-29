@@ -149,6 +149,32 @@ def test_missing_or_untrusted_distribution_blocks_readiness(tmp_path, case):
         assert c.get(API + "/auth/session").status_code == 503
 
 
+def test_external_navigation_only_opens_public_introduction(tmp_path):
+    app = application(tmp_path)
+    with browser(app) as local:
+        public = browser(app, "public")
+        nav = {
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        }
+        assert local.get("/", headers=nav).status_code == 403
+        assert public.get("/", headers=nav).status_code == 403
+        app.state.public_allowed = lambda h: h == "chat.example.org"
+        for source in ("cross-site", "same-site"):
+            headers = {**nav, "Sec-Fetch-Site": source}
+            assert public.get("/", headers=headers).status_code == 200
+        for path in ("/app", API + "/auth/session"):
+            assert public.get(path, headers=nav).status_code == 403
+        for override in (
+            {"Sec-Fetch-Dest": "iframe"},
+            {"Sec-Fetch-Mode": "cors"},
+            {"Origin": "https://other.example"},
+        ):
+            assert public.get("/", headers={**nav, **override}).status_code == 403
+        assert public.post("/", headers={**nav, "Origin": PUBLIC}).status_code == 403
+
+
 def test_entry_is_socket_bound_and_exact(tmp_path):
     app = application(tmp_path)
     with browser(app) as local:

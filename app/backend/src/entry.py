@@ -122,7 +122,18 @@ def identify(
     else:
         # The reverse proxy terminates TLS. Its client-facing origin is always HTTPS.
         require(https and entry == "public" and public_allowed(host), *denied)
-    require(headers.get("sec-fetch-site") in (None, "same-origin", "none"), *denied)
+    fetch_site = headers.get("sec-fetch-site")
+    if fetch_site not in (None, "same-origin", "none"):
+        # External links may open the public introduction in a top-level tab.
+        require(
+            fetch_site in ("same-site", "cross-site")
+            and entry == "public"
+            and scope.get("method") == "GET"
+            and scope["path"] == "/"
+            and headers.getlist("sec-fetch-mode") == ["navigate"]
+            and headers.getlist("sec-fetch-dest") == ["document"],
+            *denied,
+        )
     origin = headers.get("origin")
     if scope.get("method") != "GET" or origin is not None:
         require(origin == site.origin, *denied)
