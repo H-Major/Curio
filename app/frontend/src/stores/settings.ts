@@ -260,7 +260,7 @@ export const useSettingsStore = defineStore('settings', () => {
     first_use_confirmed: false,
     search_enabled: true,
     approval_mode: 'auto',
-    response_verbosity: 'balanced',
+    response_verbosity: 'default',
   });
   const globalSettings = computed<WorkspaceSettings>(
     () => accountSettings.value ?? defaultSettings(),
@@ -746,7 +746,7 @@ export const useSettingsStore = defineStore('settings', () => {
       title_config: null,
       search_enabled: true,
       approval_mode: 'auto',
-      response_verbosity: 'balanced',
+      response_verbosity: 'default',
     });
     return globalSettings.value;
   }

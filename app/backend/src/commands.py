@@ -165,7 +165,7 @@ def request_status(d, i):
     }
 
 
-def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
+def enqueue(d, req, b, q, target, combo, response_verbosity):
     ts = now()
     rid = uid()
     d.insert(
@@ -185,7 +185,7 @@ def enqueue(d, req, b, q, target, combo, response_verbosity="balanced"):
         model=combo[0],
         effort=combo[1],
         search_enabled=bool(combo[2]),
-        response_verbosity=response_verbosity or "balanced",
+        response_verbosity=response_verbosity,
         created_at=ts,
         updated_at=ts,
     )
@@ -373,7 +373,6 @@ def admit(d, scheduler, op, i, data, key):
     )
     target = None
     q = None
-    default_verbosity = prefs.get("response_verbosity") or "balanced"
     if op == "retry":
         r = d.get("runs", i)
         require(r.get("harness_id") in (None, owner), "HARNESS_MISMATCH", 422)
@@ -386,7 +385,7 @@ def admit(d, scheduler, op, i, data, key):
             and prefs["search_enabled"]
             and provider.supports_search(r["model"]),
         )
-        verbosity = r.get("response_verbosity") or default_verbosity
+        verbosity = r["response_verbosity"]
     else:
         if op == "regenerate":
             b = d.get("messages", i)["branch_id"]
@@ -411,7 +410,7 @@ def admit(d, scheduler, op, i, data, key):
             data.get("effort", effort),
             prefs["search_enabled"] and provider.supports_search(model),
         )
-        verbosity = data.get("response_verbosity") or default_verbosity
+        verbosity = data.get("response_verbosity") or prefs["response_verbosity"]
     queued = d.get("queue_items", item) if item else None
     previous_default = None
     if queued:
@@ -732,12 +731,7 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
     if sid:
         bind(d, child, sid, None, combo[2])
     d.update("requests", req, revision=info["revision"])
-    verbosity = (
-        data.get("response_verbosity")
-        or preferences(d).get("response_verbosity")
-        or "balanced"
-    )
-    run = enqueue(d, req, child, q, None, combo, verbosity)
+    run = enqueue(d, req, child, q, None, combo, data["response_verbosity"])
     if item:
         followups.started(d, item, b, run, req)
     if "project_choice" in data:
@@ -923,11 +917,7 @@ def plan(
         tail = rebuild([], p.quote, q["body"], budget, materials_block)
         prompt = "\n\n".join([*history, tail])
 
-    effective_verbosity = (
-        r.get("response_verbosity")
-        or preferences(d).get("response_verbosity")
-        or "balanced"
-    )
+    effective_verbosity = r["response_verbosity"]
     budget -= 2048 * len(native_image_ids)
     prompt = with_response_verbosity(prompt, effective_verbosity)
     if native:

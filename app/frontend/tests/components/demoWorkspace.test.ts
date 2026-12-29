@@ -64,7 +64,10 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
     expect(body.find('[data-testid="composer-options"]').exists()).toBe(false);
     const settings = wrapper.get('[aria-label="设置"]');
     await settings.findAll('nav button')[1].trigger('click');
-    await settings.findAll('button[aria-pressed]')[2].trigger('click');
+    await settings
+      .findAll('button[aria-pressed]')
+      .find((button) => button.text().startsWith('详尽'))!
+      .trigger('click');
     expect(settings.text()).toContain('工具权限');
     expect(settings.text()).toContain('自动审批（默认）');
     await settings.findAll('nav button')[3].trigger('click');

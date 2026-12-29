@@ -308,7 +308,7 @@ defineExpose({ openPicker, escape });
           class="flex h-[2.625rem] items-center gap-2.5"
         >
           <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
-          <div class="segments grid min-w-0 flex-1 grid-cols-3 rounded-full p-0.5">
+          <div class="segments grid min-w-0 flex-1 grid-cols-4 rounded-full p-0.5">
             <button
               v-for="option in RESPONSE_VERBOSITY_OPTIONS"
               :key="option.value"

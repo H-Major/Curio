@@ -209,7 +209,7 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     );
     expect(patch).toHaveBeenCalledTimes(2);
     expect(settings.globalSettings.search_enabled).toBe(false);
-    expect(settings.globalSettings.response_verbosity).toBe('balanced');
+    expect(settings.globalSettings.response_verbosity).toBe('default');
     expect(settings.accountSettings?.settings_revision).toBe(api.settings.settings_revision);
   });
   it('首次确认可调档提交 default，固定档仅接受 null，隐藏与离线均阻止新问题', async () => {

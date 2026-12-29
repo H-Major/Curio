@@ -3,14 +3,15 @@ from alembic import context
 from sqlalchemy import URL, create_engine, event
 
 from db import canonical_id, guard, setup
+from owned_library import LEGACY, VERSION
 
 
 def run(conn, owner, target):
     context.configure(connection=conn, transactional_ddl=True)
     current = context.get_context().get_current_revision()
-    if current in ("0013", "0014", "0015", "0016", "0017", "0018"):
+    if current in (*LEGACY, VERSION):
         if (
-            current in ("0013", "0014", "0015", "0016", "0017")
+            current in LEGACY
             and target != current
             and not context.config.attributes.get("staged")
         ):
@@ -42,7 +43,7 @@ owner = context.config.attributes.get("owner_id")
 target = context.get_revision_argument() or ""
 if not isinstance(target, str):
     raise TypeError("A single workspace revision is required")
-if target not in ("0013", "0014", "0015", "0016", "0017", "0018") or not canonical_id(owner):
+if target not in (*LEGACY, VERSION) or not canonical_id(owner):
     raise RuntimeError("A server-provided owner is required")
 path = context.config.attributes["path"]
 path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

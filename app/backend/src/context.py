@@ -25,11 +25,9 @@ RESPONSE_VERBOSITY_INSTRUCTIONS = {
 }
 
 
-def with_response_verbosity(prompt: str, verbosity: str | None = "balanced") -> str:
-    note = RESPONSE_VERBOSITY_INSTRUCTIONS.get(
-        verbosity or "balanced", RESPONSE_VERBOSITY_INSTRUCTIONS["balanced"]
-    )
-    return f"{note}\n\n{prompt}"
+def with_response_verbosity(prompt: str, verbosity: str = "default") -> str:
+    note = RESPONSE_VERBOSITY_INSTRUCTIONS.get(verbosity)
+    return f"{note}\n\n{prompt}" if note else prompt
 
 
 def _escape_name(name: str) -> str:

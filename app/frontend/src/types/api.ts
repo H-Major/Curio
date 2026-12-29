@@ -851,7 +851,7 @@ export interface ApprovalReplyResponse {
   resolved_at: string;
 }
 
-export type ResponseVerbosity = 'concise' | 'balanced' | 'detailed';
+export type ResponseVerbosity = 'default' | 'concise' | 'balanced' | 'detailed';
 
 export interface Compression {
   phase: 'batch' | 'merge' | 'validate';

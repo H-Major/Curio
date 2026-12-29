@@ -560,7 +560,7 @@ def test_guidance_records_answer_offset_breaks_paragraph_and_resets_on_regenerat
         )
     upgraded = owned_library.prepare_library(legacy, owner)
     assert upgraded["source_version"] == "0017"
-    assert upgraded["schema_version"] == "0018"
+    assert upgraded["schema_version"] == "0019"
     with closing(sqlite3.connect(legacy)) as db:
         assert db.execute(
             "SELECT answer_offset FROM run_guidance WHERE run_id=?", (rid0,)

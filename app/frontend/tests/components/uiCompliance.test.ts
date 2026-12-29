@@ -1076,6 +1076,9 @@ describe('sidebar minimum width and floating tooltip', () => {
       });
       await composer.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
+      const optionsList = body.findAll('[data-testid^="verbosity-option-"]');
+      expect(optionsList.map((option) => option.text())).toEqual(['默认', '简洁', '均衡', '详尽']);
+      expect(optionsList[0].attributes('aria-pressed')).toBe('true');
       await body.get('[data-testid="verbosity-option-concise"]').trigger('click');
       await composer.get('[data-testid="composer-harness"]').trigger('click');
       await composer.get('textarea').setValue('在输入框中选择简洁模式');
@@ -1084,7 +1087,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
       const latestRunId = Object.keys(mock.state.runs).pop()!;
       expect(mock.runVerbosityById[latestRunId]).toBe('concise');
-      expect(settingsStore.globalSettings.response_verbosity).toBe('balanced');
+      expect(settingsStore.globalSettings.response_verbosity).toBe('default');
       composer.unmount();
 
       // 2. 划词新建子分支时选择回答详略度「详尽」
@@ -1183,7 +1186,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(bubble.emitted('regenerate')?.[0]?.[0]).toMatchObject({
         responseVerbosity: 'concise',
       });
-      expect(settingsStore.globalSettings.response_verbosity).toBe('balanced');
+      expect(settingsStore.globalSettings.response_verbosity).toBe('default');
       bubble.unmount();
       combo.mockRestore();
     } finally {

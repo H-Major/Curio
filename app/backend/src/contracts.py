@@ -12,7 +12,7 @@ RunExecutionStatus = Literal[
     "queued", "running", "cancelling", "completed", "failed", "cancelled", "interrupted"
 ]
 VisibleRunStatus = RunExecutionStatus
-ResponseVerbosity = Literal["concise", "balanced", "detailed"]
+ResponseVerbosity = Literal["default", "concise", "balanced", "detailed"]
 
 
 class UsageFields(Contract):
@@ -82,7 +82,7 @@ class Preferences0013(Contract):
     effort: str | None = None
     first_use_confirmed: bool = False
     search_enabled: bool = True
-    response_verbosity: ResponseVerbosity = "balanced"
+    response_verbosity: ResponseVerbosity = "default"
 
 
 class ApiErrorPayload(Contract):
@@ -1010,7 +1010,7 @@ class PersonalSettingsV2(Contract):
     last_root_harness_id: str | None
     last_root_combo: Combo | None = None
     search_enabled: bool
-    response_verbosity: ResponseVerbosity
+    response_verbosity: ResponseVerbosity = "default"
     harness_preferences: dict[str, HarnessPreferences]
     title_config: ModelChoice | None
     branch_summary: ModelChoice | None
@@ -1021,7 +1021,7 @@ class PersonalPatchV2(Contract):
     approval_mode: ApprovalMode = "auto"
     voice_input: bool | None = None
     search_enabled: bool = True
-    response_verbosity: ResponseVerbosity = "balanced"
+    response_verbosity: ResponseVerbosity = "default"
     harness_preferences: dict[str, HarnessUpdate] = Field(default_factory=dict)
     title_config: ModelChoice | None = None
     branch_summary: ModelChoice | None = None

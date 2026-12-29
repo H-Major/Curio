@@ -803,7 +803,7 @@ export class MockCurioServer {
   }): RunSnapshot {
     const runId = `run-${generateUuid().slice(0, 8)}`;
     this.runVerbosityById[runId] =
-      params.responseVerbosity ?? this.state.settings.response_verbosity ?? 'balanced';
+      params.responseVerbosity ?? this.state.settings.response_verbosity ?? 'default';
     const questionFiles = buildQuestionFilesDto(this.state, params.questionVersionId);
     params.answerVersion.harness_id = params.branch.harness_id ?? this.state.capabilities.harness_id;
     const snapshot: RunSnapshot = {

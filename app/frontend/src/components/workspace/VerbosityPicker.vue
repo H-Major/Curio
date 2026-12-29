@@ -32,7 +32,7 @@ const emit = defineEmits<{
 const currentOption = computed(
   () =>
     RESPONSE_VERBOSITY_OPTIONS.find((opt) => opt.value === props.modelValue) ??
-    RESPONSE_VERBOSITY_OPTIONS[1],
+    RESPONSE_VERBOSITY_OPTIONS[0],
 );
 
 const autoAlign = ref<'left' | 'right'>('right');

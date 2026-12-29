@@ -38,14 +38,14 @@ const model = current.models[0];
           <div class="flex h-10.5 items-center gap-2.5">
             <Text :size="17" />
             <div
-              class="segments grid flex-1 grid-cols-3 rounded-full p-0.5 text-center text-[13px]"
+              class="segments grid flex-1 grid-cols-4 rounded-full p-0.5 text-center text-[13px]"
             >
               <span
                 v-for="option in RESPONSE_VERBOSITY_OPTIONS"
                 :key="option.value"
                 class="rounded-full leading-8"
                 :class="
-                  option.value === 'balanced' && 'bg-[var(--bg-surface)] font-medium shadow-sm'
+                  option.value === 'default' && 'bg-[var(--bg-surface)] font-medium shadow-sm'
                 "
               >
                 {{ option.label }}
