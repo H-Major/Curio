@@ -43,7 +43,7 @@ Mock 模式内置丰富演示与验证场景：
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
-[星空背景](src/components/intro/IntroSky.vue)按视口播放。[功能演示](src/components/intro/featureMotion.css)由[卡片播放逻辑](src/components/intro/cardMotion.ts)自动循环，从卡片最后一次 `animationend` 起停留 3 秒再重播。页面隐藏时停止，返回后重新播放。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。预览工具栏的开关不控制这些区域。语音图每轮用 7 秒演示长按转写、发送和回复。Markdown 勾选动效只改变外观，按下或聚焦后停止，不改草稿。
+[星空背景](src/components/intro/IntroSky.vue)按视口播放。[功能演示](src/components/intro/featureMotion.css)由[卡片播放逻辑](src/components/intro/cardMotion.ts)自动循环，从卡片最后一次 `animationend` 起停留 1 秒再重播。页面隐藏时停止，返回后重新播放。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。预览工具栏的开关不控制这些区域。语音图每轮用 7 秒演示长按转写、发送和回复。Markdown 勾选动效只改变外观，按下或聚焦后停止，不改草稿。
 
 预览默认运行[自动演示](src/components/intro/previewTour.ts)。点「关闭动画」后可手动操作，系统开启减少动态效果时直接进入手动预览。扩展示例时复用 [DemoWorkspace](src/components/intro/DemoWorkspace.vue) 的操作和会话数据，从无子节点的父对话开始划词建分支，避免改动手动草稿。将模拟光标目标标在实际控件上，移动前先等目标渲染。首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 

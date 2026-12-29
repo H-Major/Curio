@@ -1,4 +1,4 @@
-const replayDelay = 3000;
+const replayDelay = 1000;
 
 export function startCardMotion(page: HTMLElement) {
   const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -16,6 +16,9 @@ export function startCardMotion(page: HTMLElement) {
     const timer = window.setTimeout(() => {
       timers.delete(card);
       if (!card.isConnected || !card.hasAttribute('data-playing')) return;
+      // Short steps (e.g. waveform bars) can finish well before the rest of the card.
+      const steps = card.getAnimations?.({ subtree: true });
+      if (steps?.some((step) => 'animationName' in step && step.playState === 'running')) return;
       card.removeAttribute('data-playing');
       // Commit the static style before reapplying the same CSS animation names.
       void getComputedStyle(target).animationName;
