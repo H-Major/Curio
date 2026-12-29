@@ -357,21 +357,24 @@ const questions = [
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
         <h2 id="faq-title" class="section-title mb-9">常见问题</h2>
-        <details
-          v-for="item in questions"
-          :key="item.title"
-          class="group border-b border-white/12 first-of-type:border-t"
-        >
-          <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium">
-            {{ item.title }}
-            <Plus
-              class="shrink-0 text-zinc-400 group-open:rotate-45"
-              :size="20"
-              aria-hidden="true"
-            />
-          </summary>
-          <p class="pb-6 text-zinc-400">{{ item.answer }}</p>
-        </details>
+        <!-- 将折叠项单独分组，减少 Safari 阅读器把问题列表与其他栏目合并为正文的机会。 -->
+        <div>
+          <details
+            v-for="item in questions"
+            :key="item.title"
+            class="group border-b border-white/12 first-of-type:border-t"
+          >
+            <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium">
+              {{ item.title }}
+              <Plus
+                class="shrink-0 text-zinc-400 group-open:rotate-45"
+                :size="20"
+                aria-hidden="true"
+              />
+            </summary>
+            <p class="pb-6 text-zinc-400">{{ item.answer }}</p>
+          </details>
+        </div>
       </section>
     </main>
 
