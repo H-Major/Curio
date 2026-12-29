@@ -253,6 +253,24 @@ it('MP-12 pages chats 10/20/all/10 even with projects folded and a pending draft
   expect(app.get('#projects-heading').attributes('aria-expanded')).toBe('false');
 });
 
+it('MP-13 deletes the last standalone chat and restores it on undo', async () => {
+  await seedChats(1);
+  const { app, router } = await workspace.open('/app');
+  const body = new DOMWrapper(document.body);
+  await app.get(chatRows).trigger('click');
+  await flushPromises();
+  await app.get(chatRows + ' [aria-haspopup="menu"]').trigger('click');
+  await body.get('[data-testid="panorama-ctx-delete"]').trigger('click');
+  await flushPromises();
+  const dialog = body.get('[role="dialog"]');
+  expect(dialog.text()).toContain('聊天0');
+  await dialog.findAll('button').find((b) => b.text() === '确认删除')!.trigger('click');
+  await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/app'));
+  expect(app.findAll(chatRows)).toHaveLength(0);
+  await body.findAll('button').find((b) => b.text() === '撤销')!.trigger('click');
+  await vi.waitFor(() => expect(app.findAll(chatRows)).toHaveLength(1));
+});
+
 it('MP-13 selects a neighboring chat before the unsent draft after archiving', async () => {
   await seedChats(2);
   const draft = await useTreeStore().openSession('chats', 'codex');

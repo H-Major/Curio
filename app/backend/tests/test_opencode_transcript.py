@@ -172,3 +172,25 @@ def test_only_registered_guidance_can_extend_a_live_transcript():
         assert window.pending is None
         with pytest.raises(Fault):
             step(initial(CHAT, text))
+
+
+def test_openai_chat_route_requires_declared_tool_free_model():
+    from isolation.egress import Request
+    from isolation.opencode.network import Inference
+    from isolation.turn import Turn
+    from personal_credentials.safe import encode
+
+    profile = SimpleNamespace(provider="openai", kind="provider", purpose="api_key")
+    ctx = SimpleNamespace(profile=profile, authorize=lambda: None)
+    model = SimpleNamespace(id="openai/example", source="provider", function_tools=False)
+    turn = Turn(model, None, False, QUESTION, None, None, None)
+    route = Inference(ctx, {"type": "api", "key": "fixture"}, turn)
+    route.active = True
+    body = {"model": "example", "stream": True, "messages": [initial(CHAT)]}
+    request = Request("POST", CHAT, "", {}, encode(body))
+    for supported in (True, None):
+        model.function_tools = supported
+        with pytest.raises(Fault):
+            route.call(request)
+    model.function_tools = False
+    assert route.call(request).path == CHAT

@@ -88,6 +88,8 @@ Harness 设置 ▾      │ OpenCode
 
 ## 3. 额度与失败处理
 
+普通聊天与开发项目共用 OpenCode 的 ACP 提问错误分类。仅从已核对的 session/prompt 错误提取服务商错误类型，使用固定文案区分模型不可用、需要音频、需要 Agent 接口、工具不兼容或路由缺失。未知错误保留通用提示。原始服务商文本不进入界面。受管 OpenAI 模型明确声明不支持函数工具时，也接受 CLI 选择的 Chat Completions 路径，继续逐轮核对模型、正文、工具与历史。
+
 | 页面读数 | 建议来源与行为 |
 | --- | --- |
 | 当前分支上下文 | [ACP 的 `usage_update`](https://opencode.ai/docs/cli/acp/) 在有实测值时提供 `used/size`。按分支与会话代次计算剩余比例。回合 token 和会话累计 `cost` 不代表账户余额 |

@@ -657,6 +657,13 @@ def test_standalone_chat_draft_archive_restore_and_move(ui):
     assert next_draft["id"] != blank["id"]
     assert ids(chats()["trees"]) == [blank["id"]]
     assert [r["branch_id"] for r in chats()["flat"]["rows"]] == [child, root]
+    assert ui.http.get(f"trees/{next_draft['id']}/impact?action=delete_tree").json()[
+        "code"
+    ] == "INVALID_PROJECT_STATE"
+    op = client.delete(ui.http, blank["id"])
+    assert not chats()["trees"] and chats()["chat_draft"] == next_draft
+    client.undo(ui.http, op)
+    assert chats()["trees"][0]["branch_count"] == 2
     assert move(ui, chats()["trees"][0], "archived-chats") is None
     assert not chats()["trees"] and chats()["chat_draft"] == next_draft
     assert chats()["flat"]["total"] == 0

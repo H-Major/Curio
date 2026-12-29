@@ -70,6 +70,7 @@ class Conversation:
             check,
             directory.get("path"),
             supplement=partial(supplement, launch, directory) if supplement else None,
+            prompt_error=getattr(launch, "prompt_error", None),
         )
         self.peer = self.proxy.client
         self.identity = None

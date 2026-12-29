@@ -126,6 +126,7 @@ class Launch:
         self.secret = secret
         self.model = binding.native.id if binding else None
         self.auth = None
+        self.prompt_error: Callable[[dict], str | None] | None = None
         self.check_connection = None
         self.fork_before = None
         self.checkpoint: Checkpoint | None = None

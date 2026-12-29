@@ -5,9 +5,12 @@ from pathlib import Path
 
 
 def prepare(plan):
+    from opencode.client import prompt_error
+
     from .delivery import Jobs
     from .fork import before
 
+    plan.prompt_error = prompt_error
     plan.delivery = Jobs(plan)
     plan.trace_adapter = OpenCodeTraceAdapter()
     plan.fork_before = before

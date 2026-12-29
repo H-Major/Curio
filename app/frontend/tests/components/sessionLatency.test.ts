@@ -1,3 +1,4 @@
+import { responseError } from '@/api/errors';
 import { flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { expect, it, vi } from 'vitest';
@@ -65,6 +66,32 @@ it('LAT-03 shares one unresolved session, blocks implicit submission and preserv
   expect([real.selectionStart, real.selectionEnd]).toEqual([1, 3]);
   expect(submit).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(1);
+});
+
+it('LAT-03 reconciles an interrupted opening with the original key and keeps typed text', async () => {
+  const { app, mock } = await workspace.open();
+  const original = mock.api.catalog;
+  const command = vi.spyOn(mock.api, 'catalog').mockImplementationOnce(async (...args) => {
+    await original(...args);
+    throw new DOMException('', 'AbortError');
+  });
+  await app.get(newSession).trigger('click');
+  await app.get(temp + ' textarea').setValue('保留输入');
+  await vi.waitFor(() => expect(app.find(temp).exists()).toBe(false));
+  expect(command).toHaveBeenCalledTimes(2);
+  expect(command.mock.calls[1]).toEqual(command.mock.calls[0]);
+  expect(app.get<HTMLTextAreaElement>(composer).element.value).toBe('保留输入');
+});
+
+it('LAT-03 shows a reason for empty failures and retries on the next plus click', async () => {
+  const { app, mock } = await workspace.open();
+  vi.spyOn(mock.api, 'catalog').mockRejectedValueOnce(new Error());
+  await app.get(newSession).trigger('click');
+  await flushPromises();
+  expect(app.get(temp + ' [role=alert]').text()).toBeTruthy();
+  await app.get(newSession).trigger('click');
+  await flushPromises();
+  expect(app.find(temp).exists()).toBe(false);
 });
 
 it('LAT-03 compares an existing draft, keeps both after conflict and appends exactly once', async () => {
@@ -262,4 +289,22 @@ it('LAT-07 ignores a late save and stops automatic overwrite on a remote text ch
   store.resolveDraftConflict(id, false);
   expect(slot.question).toBe('新稿');
   expect(slot.dirtySince).toBeUndefined();
+});
+
+it('LAT-03 waits for Retry-After before reopening a rate-limited chat', async () => {
+  const { app, mock } = await workspace.open();
+  const command = vi.spyOn(mock.api, 'catalog').mockRejectedValueOnce(
+    responseError(429, { code: 'RATE_LIMITED' }, '2'),
+  );
+  vi.useFakeTimers();
+  try {
+    await app.get(newSession).trigger('click');
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(command).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(command).toHaveBeenCalledTimes(2);
+    expect(app.find(temp).exists()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -31,12 +31,12 @@ class InternalFork:
 class Native:
     """The lower peer is never allowed to choose an earlier answer by guessing."""
 
-    def __init__(self, transport, check, cwd, *, supplement=None):
+    def __init__(self, transport, check, cwd, *, supplement=None, prompt_error=None):
         self.transport = transport
         self.check = check
         self.cwd = cwd
         self.supplement = supplement
-        self.lower = Client(transport.exchange, check)
+        self.lower = Client(transport.exchange, check, prompt_error=prompt_error)
         self.client = Client(self.exchange, check)
         self.source: Reference | None = None
         self.created = False

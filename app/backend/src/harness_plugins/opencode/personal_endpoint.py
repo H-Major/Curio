@@ -23,6 +23,18 @@ async def connect(launch, ctx):
     auth = authentication(ctx.profile, launch.secret)
     seen = set()
 
+    def rejected(status, raw):
+        if status != 404:
+            return
+        try:
+            payload = json.loads(raw)
+        except (ValueError, RecursionError):
+            return
+        if isinstance(payload, dict):
+            error = payload.get("error", payload)
+            if isinstance(error, dict) and error.get("message") == "No available route":
+                launch.chat.feedback.error = "PROVIDER_NO_ROUTE"
+
     def dispatch(req):
         ctx.authorize()
         allow(
@@ -56,6 +68,7 @@ async def connect(launch, ctx):
             auth | {"accept": "text/event-stream", "content-type": "application/json"},
             encode(body),
             generation=True,
+            on_error=rejected,
         )
 
     async with await asyncio.start_server(

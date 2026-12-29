@@ -17,7 +17,14 @@ class Unsupported(Exception):
 
 
 class Client:
-    def __init__(self, exchange: Callable[[dict], Awaitable[dict]], check: Callable):
+    def __init__(
+        self,
+        exchange: Callable[[dict], Awaitable[dict]],
+        check: Callable,
+        *,
+        prompt_error: Callable[[dict], str | None] | None = None,
+    ):
+        self.prompt_error = prompt_error
         self.exchange = exchange
         self.check = check
         self.seq = 0
@@ -100,7 +107,12 @@ class Client:
             code = reply["error"].get("code")
             if code == -32601 or (code == -32602 and method in ("session/fork", FORK)):
                 raise Unsupported
-            raise Fault("LOGIN_REQUIRED" if code == -32000 else PROTOCOL, 503)
+            if code == -32000:
+                raise Fault("LOGIN_REQUIRED", 503)
+            reason = None
+            if method == "session/prompt" and self.prompt_error:
+                reason = self.prompt_error(reply["error"])
+            raise Fault(reason or PROTOCOL, 503)
         value = reply["result"]
         require(isinstance(value, dict), PROTOCOL, 503)
         return value

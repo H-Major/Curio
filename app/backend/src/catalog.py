@@ -148,7 +148,9 @@ def listing(d, state="active"):
     return dict(
         **snap,
         projects=projects(d, state),
-        has_chats=bool(d.value("select 1 from trees where project_id=? limit 1", CHATS)),
+        has_chats=bool(
+            d.value("select 1 from trees where project_id=? and state='active' limit 1", CHATS)
+        ),
         archived_chats=archived_chats(d) if state == "archived" else [],
         operations=[lifecycle.operation(d, o["id"]) for o in ops],
         pending_delete_count=lifecycle.pending(d),

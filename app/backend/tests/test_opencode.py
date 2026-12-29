@@ -13,6 +13,7 @@ from opencode.client import Client
 from opencode.models import GoUsage, endpoint, price
 from opencode.runtime import Runtime, configuration
 
+
 def test_tool_profiles_separate_config_and_limit_permissions(tmp_path):
     base = Runtime(Path("opencode"), tmp_path)
     paths = set()
@@ -187,3 +188,37 @@ def test_strict_custom_endpoint_and_price():
     config = configuration({})
     assert config["agents"]["title"]["disabled"]
     assert all(x["effect"] == "deny" for x in config["permissions"])
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("model_not_found: model", "MODEL_UNAVAILABLE"),
+        ("model is no longer available to new users", "MODEL_UNAVAILABLE"),
+        ("entry refers to an agent", "MODEL_REQUIRES_AGENT"),
+        ("input or output modality contain audio", "MODEL_REQUIRES_AUDIO"),
+        ("No available route", "PROVIDER_NO_ROUTE"),
+        ("tools is not supported in this model", "MODEL_TOOLS_UNSUPPORTED"),
+        ("other detail", "PROVIDER_REQUEST_REJECTED"),
+    ],
+)
+async def test_prompt_rejection_is_scoped_to_provider(message, expected):
+    from acp_proxy.client import Client as Peer
+    from opencode.client import prompt_error
+
+    async def exchange(packet):
+        return {
+            "jsonrpc": "2.0",
+            "id": packet["id"],
+            "error": {
+                "code": -32603,
+                "message": message,
+                "data": {"service": "session", "errorName": "provider.invalid-request"},
+            },
+        }
+
+    peer = Peer(exchange, lambda: None, prompt_error=prompt_error)
+    with pytest.raises(Fault, match=expected):
+        await peer.call("session/prompt")
+    with pytest.raises(Fault, match="HARNESS_PROTOCOL"):
+        await peer.call("session/new")

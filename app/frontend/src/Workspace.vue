@@ -22,6 +22,7 @@ import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import RenameDialog from '@/components/modals/RenameDialog.vue';
 import ToastContainer from '@/components/modals/ToastContainer.vue';
 import SettingsLayout from '@/components/settings/SettingsLayout.vue';
+import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { pushToast } from '@/lib/toast';
@@ -283,11 +284,8 @@ const impactText = computed(() => {
   const v = impact.value;
   if (!v) return '';
   const subject = v.tree_id
-    ? '项目「' +
-      v.project_title +
-      '」中的对话「' +
-      v.tree_title +
-      '」' +
+    ? (v.project_id === CHATS ? '' : `项目「${v.project_title}」中的`) +
+      `对话「${v.tree_title}」` +
       (v.branch_count > 1 ? '（包含 ' + (v.branch_count - 1) + ' 个下级分支）。' : '。')
     : '项目「' +
       v.project_title +

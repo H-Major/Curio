@@ -1754,7 +1754,8 @@ export class MockCurioServer {
           .filter((p, i) => opened.includes(p.id) || (!i && opened.includes('first')))
           .slice(0, pageSize())
           .map((p) => p.id);
-        if (c.order[CHATS]?.length) groups.push(CHATS);
+        const hasChats = roots(this.state, CHATS).length > 0;
+        if (hasChats) groups.push(CHATS);
         const sidebar = hint && state === 'active' ? groups.map((pid) => {
           const size = pageSize(pid);
           const group = treeList(pid, mode === 'tree' ? 0 : size);
@@ -1779,7 +1780,7 @@ export class MockCurioServer {
             downloading: false,
           } : null,
           projects,
-          has_chats: !!c.order[CHATS]?.length,
+          has_chats: hasChats,
           archived_chats: state === 'archived'
             ? (c.order[ARCHIVED_CHATS] ?? []).map((tid) => {
                 const { id, title, revision } = this.state.trees[tid].summary;

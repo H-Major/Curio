@@ -46,6 +46,17 @@ async def check_protocol(runtime: Runtime):
             await client.close()
 
 
+def prompt_error(error: dict) -> str | None:
+    """Translate only OpenCode provider failures. Never expose the raw RPC text."""
+    data = error.get("data")
+    if not isinstance(data, dict) or data.get("service") != "session":
+        return None
+    name = data.get("errorName")
+    if not isinstance(name, str) or not name.startswith("provider."):
+        return None
+    return classify({**data, "message": error.get("message", "")})
+
+
 def classify(exc):
     # Only fixed error codes cross this boundary. A provider error may quote a
     # credential, a raw upstream URL, or the user's question.
@@ -67,6 +78,17 @@ def classify(exc):
         name = data.get("errorName") or data.get("type") or ""
         message = data.get("message", "") if isinstance(exc, dict) else str(exc)
         text = f"{name} {message}".lower()
+        if name == "provider.invalid-request":
+            if "model_not_found" in text or "no longer available to new users" in text:
+                return "MODEL_UNAVAILABLE"
+            if "refers to an agent" in text:
+                return "MODEL_REQUIRES_AGENT"
+            if "modality contain audio" in text:
+                return "MODEL_REQUIRES_AUDIO"
+            if "no available route" in text:
+                return "PROVIDER_NO_ROUTE"
+            if "tools is not supported" in text:
+                return "MODEL_TOOLS_UNSUPPORTED"
     else:
         text = str(exc).lower()
     if re.search(
@@ -85,6 +107,8 @@ def classify(exc):
         return "MODEL_UNAVAILABLE"
     if "context" in text and ("length" in text or "window" in text):
         return "INPUT_TOO_LONG"
+    if isinstance(data, dict) and data.get("errorName") == "provider.invalid-request":
+        return "PROVIDER_REQUEST_REJECTED"
     return UNAVAILABLE
 
 

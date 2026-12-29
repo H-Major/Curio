@@ -247,7 +247,11 @@ export function count(s: MockDbState, p: Project) {
 }
 export function preview(s: MockDbState, action: ImpactKind, id: string): Impact {
   const t = action === 'delete_tree' ? getTree(s, id).summary : null;
-  const p = getProject(s, t?.project_id ?? id, action === 'delete_project');
+  if (t?.project_id === CHATS && !s.branches[t.root_branch_id].turns.length)
+    failure('INVALID_PROJECT_STATE');
+  const p = t?.project_id === CHATS
+    ? { id: CHATS, title: '聊天', state: 'active' }
+    : getProject(s, t?.project_id ?? id, action === 'delete_project');
   if ((action === 'delete_project') !== (p.state === 'archived')) failure('INVALID_PROJECT_STATE');
   const trees = t ? [t] : roots(s, p.id);
   const nodes = trees.flatMap((t) => s.trees[t.id].branch_ids);

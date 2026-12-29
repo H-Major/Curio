@@ -313,7 +313,16 @@ class Inference:
             return Local(200, b"{}")
         allow(self.active and req.method == "POST")
         if self.path:
-            allow(req.path == self.path)
+            # OpenCode selects Chat Completions for some text-only OpenAI models.
+            # Keep the origin, model and transcript checks for either wire format.
+            allow(
+                req.path == self.path
+                or (
+                    self.name == "openai"
+                    and self.turn.model.function_tools is False
+                    and req.path == "/v1/chat/completions"
+                )
+            )
         else:
             root = "/inference/" + ("go/" if self.name == "opencode-go" else "")
             allow(

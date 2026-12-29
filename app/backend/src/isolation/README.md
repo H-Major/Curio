@@ -42,7 +42,7 @@
 
 - Antigravity 取 ACP 选项与本人目录交集。[Gemini Key](antigravity/gemini.py) 只接受安全的单段模型 ID，保留 CLI 协议别名。[Google 订阅](antigravity/subscription.py)以本进程取得的项目和可用模型为准，拒绝附加点数。agy 适配器从 `groupedModels` 读取分组和 `thinkingSuffix`，只保留 ACP 支持且在本人 `models` 目录中有效的具体档位。公共层始终接收模型 ID 与独立强度。发送时核对实际的完整 ID，未指定强度时使用目录中记录的默认值。非分组模型仍按原 ID 核对。两者都在本地响应 CLI 标题请求，按批准的工具调用单独放行搜索。
 - [DeepSeek Harness](dsh/runtime.py) 发现时使用本人目录中首个兼容协议的条目启动 ACP，实际问答绑定已选模型。它与 Antigravity 使用原生默认 Agent，允许本轮清单。自定义 dsh 连接不能使用官方搜索。
-- [OpenCode](opencode/runtime.py) 从目录读取工具支持和思考档位来源。仅缺少来源的旧记录沿用兼容判断。原生档位即便与备用档位同名，也保留提供商参数。
+- [OpenCode](opencode/runtime.py) 从目录读取工具支持和思考档位来源。受管 OpenAI 连接在目录明确声明无函数工具时可使用同一官方来源的 /v1/chat/completions。仍核对模型、请求参数、正文和工具回执，单轮协议由首个有效请求固定。仅缺少来源的旧记录沿用兼容判断。原生档位即便与备用档位同名，也保留提供商参数。
 
 [Google 授权](antigravity/google.py)区分原设备的一次性授权码和带 state 的完整链接。在固定交换出口核验客户端、授权码、回调和 S256。无选单退出仍须证明授权交换成功，并在新的临时会话复核身份。管理员本机 Google OAuth 续订允许原授权省略 `scope`，保持原请求并校验字段集合。显式范围仍按允许列表核对。新版空标记只允许位于 `.gemini/antigravity-unified-session`，不遍历其他配置或系统钥匙串。实测见 [Windows 订阅复验](../../../../docs/技术验证/Windows原生适配验证方案.md#专业版订阅复验)。
 

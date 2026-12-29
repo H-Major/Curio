@@ -101,7 +101,9 @@ export function useSessionOpening(
     if (action && directory.currentId !== project) return;
     if (visible.value && visible.value !== project) hideSession();
     const prior = sessions.value[project];
-    if (prior && !retry) {
+    // A new click on the same project also retries a failed opening. A pending
+    // home submission still needs the user to resolve the earlier input first.
+    if (prior && !retry && (action || prior.state !== 'failed')) {
       if (action) {
         pushToast(project === CHATS ? '请先点击「新聊天」处理上次的输入。' : '请先点击这个项目旁的「＋」处理上次的输入。', { variant: 'warning' });
         return;
@@ -155,7 +157,7 @@ export function useSessionOpening(
     } catch (err) {
       if (!retained(item)) return;
       item.action = undefined;
-      item.error = err instanceof Error ? err.message : '新建对话失败';
+      item.error = err instanceof Error && err.message ? err.message : '新建对话中断，请重新打开。';
       item.state = 'failed';
     }
   }
@@ -271,7 +273,7 @@ export function useSessionOpening(
     } catch (err) {
       if (!current()) return;
       item.action = undefined;
-      item.error = err instanceof Error ? err.message : '草稿读取失败';
+      item.error = err instanceof Error && err.message ? err.message : '草稿读取中断，请重新打开。';
       item.state = 'failed';
     }
   }

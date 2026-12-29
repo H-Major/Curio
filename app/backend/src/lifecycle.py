@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import project_choices
 import records
 import sidebar_activity
-from chat_groups import GROUPS, require_project
+from chat_groups import CHATS, GROUPS, draft_id, require_project
 from db import ACTIVE, now, require, uid
 
 
@@ -86,7 +86,10 @@ def impact(d, action, target, hub=None):
     tree = records.require_tree(d, target) if action == "delete_tree" else {}
     tid = tree.get("id")
     pid = tree.get("project_id", target)
-    require_project(pid)
+    if not tid:
+        require_project(pid)
+    elif pid == CHATS:
+        require(tid != draft_id(d), "INVALID_PROJECT_STATE")
     p = d.get("projects", pid)
     require(
         p["state"] == ("archived" if action == "delete_project" else "active"),

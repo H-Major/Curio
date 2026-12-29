@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
+import { interruptedRead, recoverRead } from '@/lib/readRecovery';
 import { getApiClient } from '@/api/transport';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import type {
@@ -279,10 +280,12 @@ export const useTreeStore = defineStore('tree', () => {
     const existing = openings.get(key);
     if (existing) return existing;
     const request = (async () => {
-      if (unresolved.has(key)) await directory.refresh();
+      const current = () =>
+        device.live() && key === directory.libraryId + '/' + pid && directory.hasGroup(pid);
+      const refresh = () => recoverRead(() => directory.refresh(), current);
+      if (unresolved.has(key)) await refresh();
       for (let attempt = 0; ; attempt++) {
-        if (!device.live() || key !== directory.libraryId + '/' + pid)
-          throw new DOMException('工作区已失效', 'AbortError');
+        if (!current()) throw new DOMException('工作区已失效', 'AbortError');
         const entry = unresolved.get(key) ?? {
           body: { project_id: pid, title: '新建对话', harness_id: harnessId, reuse_blank: true },
           conditions: {
@@ -297,10 +300,21 @@ export const useTreeStore = defineStore('tree', () => {
           unresolved.delete(key);
           return result;
         } catch (err) {
-          if (!(err instanceof ApiError) || !err.status || err.status >= 500) throw err;
-          unresolved.delete(key);
-          if (err.code !== 'CATALOG_CONFLICT' || attempt) throw err;
-          await directory.refresh();
+          // A lost receipt must reuse the exact opening key and revision. Only
+          // an explicit rejection permits a new key after refreshing the catalog.
+          if (err instanceof ApiError && err.status && err.status < 500) unresolved.delete(key);
+          if (attempt || !current()) throw err;
+          if (err instanceof ApiError && err.code === 'RATE_LIMITED') {
+            const seconds = Number(err.details?.retry_after);
+            if (!(seconds > 0 && seconds <= 60)) throw err;
+            await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+          } else if (
+            !interruptedRead(err) &&
+            !(err instanceof ApiError && err.code === 'CATALOG_CONFLICT')
+          ) {
+            throw err;
+          }
+          await refresh();
         }
       }
     })().finally(() => {

@@ -21,6 +21,7 @@ const chat = computed(() => {
   const tree = trees.summaries[props.node.tree_id];
   return root.value && tree?.project_id === CHATS ? tree : null;
 });
+const isChatDraft = computed(() => !!chat.value && chat.value.id === projects.chatDraftId);
 const showSource = computed(() => !root.value && !projects.treeMode);
 const source = computed(() =>
   trees
@@ -70,7 +71,7 @@ onMounted(loadSource);
       <button role="menuitem" data-testid="panorama-ctx-rename" @click="emit('rename', node)">
         <Pencil :size="15" :stroke-width="1.75" />重命名
       </button>
-      <template v-if="chat.id !== projects.chatDraftId">
+      <template v-if="!isChatDraft">
         <button role="menuitem" @click="actions?.moveChat(chat, ARCHIVED_CHATS)">
           <Archive :size="15" :stroke-width="1.75" />归档
         </button>
@@ -84,15 +85,16 @@ onMounted(loadSource);
       <button v-if="root" role="menuitem" @click="actions?.move(node)">
         <FolderInput :size="15" :stroke-width="1.75" />移动到项目
       </button>
-      <button
-        role="menuitem"
-        class="text-[var(--status-danger)]"
-        :disabled="!ready"
-        data-testid="panorama-ctx-delete"
-        @click="emit('delete', node)"
-      >
-        <Trash2 :size="15" :stroke-width="1.75" />{{ root ? '删除对话' : '删除分支' }}
-      </button>
     </template>
+    <button
+      v-if="!isChatDraft"
+      role="menuitem"
+      class="text-[var(--status-danger)]"
+      :disabled="!ready"
+      data-testid="panorama-ctx-delete"
+      @click="emit('delete', node)"
+    >
+      <Trash2 :size="15" :stroke-width="1.75" />{{ root ? '删除对话' : '删除分支' }}
+    </button>
   </SidebarMenu>
 </template>

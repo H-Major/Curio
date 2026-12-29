@@ -48,7 +48,7 @@ it('MOB-05 follows a leftward drag from mobile chat and only opens after a commi
   const drawer = '[role="dialog"][aria-label="会话右侧栏"]';
   const panel = 'aside[aria-label="会话右侧栏"]';
   const chat = await vi.waitFor(
-    () => app.get('[data-message-scroll]:not([inert] *)').element,
+    () => app.get<HTMLElement>('[data-message-scroll]:not([inert] *)').element,
   );
   const originalRoute = router.currentRoute.value.fullPath;
   chat.focus();
