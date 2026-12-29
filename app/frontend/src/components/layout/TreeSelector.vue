@@ -369,6 +369,15 @@ watch(
 /* 滚动条靠近分割线，行宽仍与「新聊天」一致。 */
 .branch-tree {
   margin-right: calc(2px - var(--row-inset));
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0 / 80%) 8px,
+    black 16px,
+    black calc(100% - 16px),
+    rgb(0 0 0 / 80%) calc(100% - 8px),
+    transparent
+  );
 }
 
 .branch-tree > * {
