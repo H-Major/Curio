@@ -286,6 +286,9 @@ defineExpose({
 
 <style scoped>
 .sidebar-drawer {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   /* 列表内部的横滚仍由其自身的滚动容器处理。 */
   touch-action: pan-y pinch-zoom;
 }
