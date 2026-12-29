@@ -18,18 +18,6 @@ await build({
         )
           throw new Error('前端构建必须使用真实服务和同源 API');
       },
-      // Let the HTML shell paint while CSS is in flight. Deferred modules still wait for CSS.
-      transformIndexHtml: {
-        order: 'post',
-        handler(html) {
-          const styles = [];
-          const page = html.replace(/<link rel="stylesheet"[^>]*>/g, (tag) => {
-            styles.push(tag);
-            return '';
-          });
-          return page.replace('</body>', styles.join('\n') + '\n</body>');
-        },
-      },
     },
   ],
 });

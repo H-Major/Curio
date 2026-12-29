@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { relative } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig, type ConfigEnv, type Plugin, type ServerOptions } from 'vite';
+import { defineConfig, type ConfigEnv, type Plugin, type ServerOptions, type UserConfig } from 'vite';
 import { mockOnly } from './vitePublicDomains';
+import { pageShell } from './pageShell.mjs';
 import { productionReceipt } from './productionReceipt';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
@@ -56,7 +57,7 @@ function privateServer({ port, upgrades }: NonNullable<Launcher['gateway']>): Se
   };
 }
 
-export default defineConfig(({ command, mode, gateway }: Launcher) => {
+export default defineConfig(({ command, mode, gateway }: Launcher): UserConfig => {
   if (command === 'build' && (mode !== 'production' || gateway))
     throw new Error('仅支持生产模式构建。');
   const runMode: RunMode = command === 'build' ? 'production' : gateway ? 'development' : 'mock';
@@ -72,11 +73,7 @@ export default defineConfig(({ command, mode, gateway }: Launcher) => {
     plugins: [
       !gateway && mockOnly(),
       gateway && sameOriginHmr(),
-      {
-        name: 'curio-page-title',
-        transformIndexHtml: (html) =>
-          html.replace('<title>Curio</title>', `<title>Curio·v${pkg.version}</title>`),
-      },
+      pageShell(pkg.version),
       productionReceipt(pkg.version),
       vue(),
       tailwindcss(),

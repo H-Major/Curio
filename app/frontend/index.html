@@ -19,6 +19,14 @@
         background: inherit; color: var(--text-secondary, #cdcdcd);
         font: 15px/1.5 system-ui, sans-serif; text-align: center;
       }
+      .startup-brand { display: none; }
+      @media (width < 960px) and (pointer: coarse) and (hover: none) {
+        .startup-brand {
+          display: grid; justify-items: center; gap: 14px;
+          color: var(--text-primary, #fff);
+          font: 600 32px/1.1 system-ui, sans-serif; letter-spacing: -0.02em;
+        }
+      }
       @media (min-width: 960px) {
         #startup { border-left: 260px solid var(--bg-sidebar, #171717); }
       }
@@ -27,6 +35,10 @@
   <body>
     <div id="app">
       <main id="startup" aria-busy="true">
+        <div class="startup-brand">
+          <img src="data:image/svg+xml;base64,__CURIO_ICON__" width="80" height="80" alt="" />
+          Curio
+        </div>
         <noscript>请启用 JavaScript 后刷新页面。</noscript>
       </main>
       <div id="root"></div>

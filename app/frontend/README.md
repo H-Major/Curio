@@ -51,6 +51,8 @@ Mock 模式内置丰富演示与验证场景：
 
 网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与三档篇幅各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
 
+[启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
+
 [页面壳](src/App.vue)只经 [auth Store](src/stores/auth.ts) 请求 `GET /api/v1/auth/session`，不从旧设置、项目或其他业务接口取得身份。网络失败时手动重试。身份未确认前不挂载[工作区](src/Workspace.vue)，不读取偏好、启动 WebSocket、订阅版本通知或加载私人数据。
 
 回归运行 `pnpm test tests/components/identityShell.test.ts tests/launcherBundle.test.mjs tests/viteProxy.test.ts`，覆盖匿名直达、重试、开发入口和正式构建。

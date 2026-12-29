@@ -328,7 +328,7 @@ class Plan:
                 return
             if matches(
                 relative,
-                "vite.config.ts vitePublicDomains.ts launcherBundle.mjs *-launcher.mjs dev*.mjs productionReceipt.ts watchBundle.mjs",
+                "vite.config.ts vitePublicDomains.ts pageShell.mjs launcherBundle.mjs *-launcher.mjs dev*.mjs productionReceipt.ts watchBundle.mjs",
             ):
                 self.add(GROUPS["launcher"])
                 return

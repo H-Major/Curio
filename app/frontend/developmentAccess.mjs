@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { build } from 'vite';
+import { pageShell } from './pageShell.mjs';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -28,7 +29,7 @@ const { output } = await build({
   base: accessBase,
   define,
   resolve,
-  plugins: [vue(), tailwindcss()],
+  plugins: [pageShell(JSON.parse(define.__APP_VERSION__)), vue(), tailwindcss()],
   build: { ...options, write: false },
 });
 
@@ -45,8 +46,5 @@ for (const asset of output) {
 }
 const version = digest.digest('hex');
 const page = files.get(accessBase + 'index.html');
-// This worker builds without vite.config.ts and its HTML transforms.
-page.data = page.data
-  .replace('<title>Curio</title>', `<title>Curio·v${JSON.parse(define.__APP_VERSION__)}</title>`)
-  .replace('</head>', `<meta name="curio-bundle" content="${version}"></head>`);
+page.data = page.data.replace('</head>', `<meta name="curio-bundle" content="${version}"></head>`);
 parentPort.postMessage({ files, version });

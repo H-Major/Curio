@@ -22,6 +22,7 @@ const inputs = [
   'pnpm-lock.yaml',
   'vite.config.ts',
   'vitePublicDomains.ts',
+  'pageShell.mjs',
   'productionReceipt.ts',
   'publicAssets.json',
   'tsconfig.app.json',
@@ -226,10 +227,12 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
     vi.stubEnv('VITE_API_BASE_URL', '');
     put(root, 'index.html', readFileSync(resolve('index.html')));
+    put(root, 'src/style.css', 'body { margin: 0 }');
     put(
       root,
       'src/main.ts',
-      "if (__RUN_MODE__ === 'mock') import('./mock'); else import('./lazy');" +
+      "import './style.css';" +
+        "if (__RUN_MODE__ === 'mock') import('./mock'); else import('./lazy');" +
         "if (__RUN_MODE__ === 'development') import('./dev-only');",
     );
     put(root, 'src/dev-only.ts', "document.title='forbidden-development-marker';");
@@ -243,9 +246,11 @@ describe('production receipt for same-origin FastAPI delivery', () => {
     const receipt = 'curio-build.json';
     const { assets, mock, version } = JSON.parse(readFileSync(join(dir, receipt), 'utf8'));
     expect(version).toBe(JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version);
-    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toContain(
-      `<title>Curio·v${version}</title>`,
-    );
+    const html = readFileSync(join(dir, 'index.html'), 'utf8');
+    expect(html).toContain(`<title>Curio·v${version}</title>`);
+    const icon = readFileSync(join(dir, 'favicon.svg'), 'base64');
+    expect(html).toContain(`data:image/svg+xml;base64,${icon}`);
+    expect(html.indexOf('<link rel="stylesheet"')).toBeGreaterThan(html.indexOf('id="startup"'));
     expect(mock).toBe(false);
     expect(readdirSync(dir).sort()).toEqual(
       ['assets', receipt, ...publicAssets, 'index.html'].sort(),
