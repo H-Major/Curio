@@ -5,7 +5,7 @@
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
     <a href="#近期更新"><img alt="版本 0.4.4" src="docs/assets/badges/version.svg" height="28" /></a>
-    <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="docs/assets/badges/license.svg" height="28" /></a>
+    <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
     <br />

@@ -5,7 +5,7 @@
   <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.4.4" src="docs/assets/badges/version.svg" height="28" /></a>
-    <a href="LICENSE.txt"><img alt="License AGPL-3.0-only" src="docs/assets/badges/license.svg" height="28" /></a>
+    <a href="LICENSE.txt"><img alt="License AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#quick-start"><img alt="Platform Windows, Linux, WSL and macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
     <br />

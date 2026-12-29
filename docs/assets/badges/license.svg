@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="141" height="28" viewBox="0 0 141 28" role="img" aria-label="AGPL-3.0-only">
-  <title>AGPL-3.0-only</title>
-  <rect width="141" height="28" rx="6" fill="#16273D"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="28" viewBox="0 0 100 28" role="img" aria-label="AGPL V3">
+  <title>AGPL V3</title>
+  <rect width="100" height="28" rx="6" fill="#16273D"/>
   <g transform="translate(7 4)">
     <g stroke="#C2ACFF" fill="none" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="M10 2V18M6 18h8M2 5h16M4 5l-3 7h6L4 5ZM16 5l-3 7h6L16 5Z"/><path fill="#C2ACFF" d="M1 12q3 4 6 0M13 12q3 4 6 0"/></g>
   </g>
-  <text x="82" y="18.5" text-anchor="middle" fill="#F1F7FF" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="bold">AGPL-3.0-only</text>
+  <text x="61.5" y="18.5" text-anchor="middle" fill="#F1F7FF" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="bold">AGPL V3</text>
 </svg>
