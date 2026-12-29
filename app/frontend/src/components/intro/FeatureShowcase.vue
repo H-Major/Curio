@@ -37,6 +37,7 @@ import {
 import ChangedFiles from '@/components/development/ChangedFiles.vue';
 import FileDocument from '@/components/development/FileDocument.vue';
 import ComposerDirectoryButton from '@/components/workspace/ComposerDirectoryButton.vue';
+import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
 import MaterialsShowcase from './MaterialsShowcase.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
@@ -627,31 +628,39 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
             <span class="voice-answer col-start-1 row-start-1">可以…</span>
           </div>
         </div>
-        <div class="voice-composer flex items-center gap-2">
+        <div class="voice-composer flex items-end gap-2">
           <div class="grid min-w-0 flex-1 px-1">
             <span
-              class="voice-idle col-start-1 row-start-1 self-center text-sm text-[var(--text-muted)]"
+              class="voice-idle col-start-1 row-start-1 flex h-9 items-center self-end text-sm text-[var(--text-muted)]"
               >按住说话</span
             >
             <div class="recording col-start-1 row-start-1 min-w-0">
               <p class="dictation w-fit whitespace-nowrap text-sm">{{ voiceQuestion }}</p>
-              <div class="mt-2 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                录音中
-                <div class="waveform flex h-6 min-w-0 max-w-60 flex-1 items-center gap-0.5">
-                  <span
-                    v-for="(level, i) in sampleLevels"
-                    :key="i"
-                    class="max-w-1 flex-1 rounded-full bg-[var(--accent-primary)]"
-                    :style="{ height: level * 100 + '%' }"
-                  />
-                </div>
+              <div class="mt-2 flex items-center gap-2">
+                <span class="grid size-9 shrink-0 place-items-center text-[var(--text-primary)]">
+                  <X :size="22" :stroke-width="1.9" />
+                </span>
+                <VoiceInputStatus
+                  class="flex-1"
+                  phase="recording"
+                  :seconds="0"
+                  :levels="sampleLevels"
+                  :slipping="false"
+                >
+                  <template #timer>
+                    <span class="h-4 shrink-0 overflow-hidden leading-4 tabular-nums">
+                      <span class="voice-seconds block">00:00<br />00:01<br />00:02</span>
+                    </span>
+                  </template>
+                </VoiceInputStatus>
               </div>
             </div>
           </div>
           <span
-            class="voice-mic relative grid size-10 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
+            class="voice-mic relative grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
           >
-            <Mic :size="19" />
+            <Mic class="voice-idle col-start-1 row-start-1" :size="19" />
+            <Square class="recording col-start-1 row-start-1" :size="14" fill="currentColor" />
             <Pointer
               class="finger absolute top-1/2 left-1/2 fill-white text-black"
               :size="31"

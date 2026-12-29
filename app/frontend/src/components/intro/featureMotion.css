@@ -81,16 +81,20 @@
     width: fit-content;
     animation: answer var(--voice-cycle);
   }
-  [data-playing] .waveform span {
+  /* Recording starts at 12% of 7s. Advance the clock once per elapsed second. */
+  [data-playing] .voice-seconds {
+    animation: voice-seconds 2s steps(2) 0.84s forwards;
+  }
+  [data-playing] :deep(.voice-waveform span) {
     animation: volume 0.55s ease-in-out 12 alternate;
   }
-  [data-playing] .waveform span:nth-child(2n) {
+  [data-playing] :deep(.voice-waveform span:nth-child(2n)) {
     animation-duration: 0.37s;
   }
-  [data-playing] .waveform span:nth-child(3n) {
+  [data-playing] :deep(.voice-waveform span:nth-child(3n)) {
     animation-delay: -0.45s;
   }
-  [data-playing] .waveform span:nth-child(5n) {
+  [data-playing] :deep(.voice-waveform span:nth-child(5n)) {
     animation-duration: 0.26s;
   }
 
@@ -169,12 +173,17 @@
     opacity: 1;
   }
 }
+@keyframes voice-seconds {
+  to {
+    transform: translateY(-2rem);
+  }
+}
 @keyframes volume {
   from {
-    transform: scaleY(0.3);
+    scale: 1 0.3;
   }
   to {
-    transform: scaleY(1.32);
+    scale: 1 1.32;
   }
 }
 @keyframes task-pointer {

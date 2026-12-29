@@ -26,7 +26,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
     <template v-if="phase === 'recording'">
       <div
         aria-hidden="true"
-        class="flex h-6 min-w-0 max-w-60 flex-1 items-center justify-center gap-0.5 overflow-hidden"
+        class="voice-waveform flex h-6 min-w-0 max-w-60 flex-1 items-center justify-center gap-0.5 overflow-hidden"
         :class="{ 'text-[var(--accent-primary)]': !slipping }"
       >
         <span
@@ -36,9 +36,11 @@ const pad = (n: number) => String(n).padStart(2, '0');
           :style="{ transform: `scaleY(${(2 + (levels[i - 1] ?? 0) * 20) / 22})` }"
         />
       </div>
-      <span class="shrink-0 tabular-nums"
-        >{{ pad(Math.floor(seconds / 60)) }}:{{ pad(seconds % 60) }}</span
-      >
+      <slot name="timer">
+        <span class="shrink-0 tabular-nums"
+          >{{ pad(Math.floor(seconds / 60)) }}:{{ pad(seconds % 60) }}</span
+        >
+      </slot>
     </template>
   </div>
 </template>
