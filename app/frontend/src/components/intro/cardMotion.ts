@@ -1,51 +1,48 @@
-// Keep the original staggered CSS timings and wait for the last step of each card.
-function loopCard(scene: Element) {
-  const steps = scene
-    .getAnimations({ subtree: true })
-    .filter((step) => step instanceof CSSAnimation);
-  const end = (step: Animation) => Number(step.effect?.getComputedTiming().endTime);
-  const last = steps.reduce<Animation | undefined>(
-    (latest, step) => (!latest || end(step) > end(latest) ? step : latest),
-    undefined,
-  );
-  if (!last?.effect || !Number.isFinite(end(last))) return;
-
-  last.effect.updateTiming({ endDelay: 3000 });
-  last.onfinish = () => {
-    if (!scene.isConnected || !scene.closest('[data-playing]')) return;
-    for (const step of steps) {
-      if (step.playState === 'finished') step.play();
-    }
-  };
-}
+const replayDelay = 3000;
 
 export function startCardMotion(page: HTMLElement) {
   const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const cards = page.querySelectorAll('[data-scene]');
-  // Markdown creates its task input asynchronously. Ignore the editor's own transitions.
-  function onTaskStart(event: AnimationEvent) {
-    if (!(event.target instanceof HTMLInputElement) || event.pseudoElement) return;
-    const card = event.target.closest('.demo-tasks[data-playing]');
-    if (!card || typeof CSSAnimation === 'undefined') return;
-    if (event.target.getAnimations().some((step) => step.effect?.getTiming().endDelay)) return;
-    loopCard(event.target);
+  const timers = new Map<Element, number>();
+
+  // Each later step moves the replay back, including steps rendered asynchronously.
+  function onEnd(event: AnimationEvent) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const card = target.closest('[data-scene][data-playing]');
+    if (!card || (card.matches('.markdown-stage') && !target.matches('.demo-tasks input'))) return;
+
+    window.clearTimeout(timers.get(card));
+    const timer = window.setTimeout(() => {
+      timers.delete(card);
+      if (!card.isConnected || !card.hasAttribute('data-playing')) return;
+      card.removeAttribute('data-playing');
+      // Commit the static style before reapplying the same CSS animation names.
+      void getComputedStyle(target).animationName;
+      card.setAttribute('data-playing', '');
+    }, replayDelay);
+    timers.set(card, timer);
   }
+
+  function stop() {
+    for (const timer of timers.values()) window.clearTimeout(timer);
+    timers.clear();
+    for (const card of cards) card.removeAttribute('data-playing');
+  }
+
   function sync() {
-    const active = !document.hidden && !preference?.matches;
-    for (const card of cards) card.toggleAttribute('data-playing', active);
-    if (active && typeof CSSAnimation !== 'undefined') {
-      for (const card of cards) {
-        if (!card.matches('.markdown-stage')) loopCard(card);
-      }
-    }
+    if (document.hidden || preference?.matches) return stop();
+    for (const card of cards) card.setAttribute('data-playing', '');
   }
-  page.addEventListener('animationstart', onTaskStart);
-  sync();
+
+  page.addEventListener('animationend', onEnd);
   document.addEventListener('visibilitychange', sync);
-  preference?.addEventListener('change', sync);
+  preference?.addEventListener?.('change', sync);
+  sync();
   return () => {
-    page.removeEventListener('animationstart', onTaskStart);
+    page.removeEventListener('animationend', onEnd);
     document.removeEventListener('visibilitychange', sync);
-    preference?.removeEventListener('change', sync);
+    preference?.removeEventListener?.('change', sync);
+    stop();
   };
 }

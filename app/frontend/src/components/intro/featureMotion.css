@@ -12,10 +12,10 @@
     animation: select-row 1.6s ease-out;
   }
   [data-playing] .command {
-    animation: type-command 7s steps(16);
+    animation: type-command 1.68s steps(16);
   }
   [data-playing] .shell-output p ~ p {
-    animation: output 7s backwards;
+    animation: output 2.17s backwards;
   }
   [data-playing] .shell-output p:nth-child(3) {
     animation-delay: 0.16s;
@@ -152,10 +152,9 @@
 }
 @keyframes type-command {
   0%,
-  6% {
+  25% {
     clip-path: inset(0 100% 0 0);
   }
-  24%,
   100% {
     clip-path: inset(0);
     opacity: 1;
@@ -163,10 +162,9 @@
 }
 @keyframes output {
   0%,
-  27% {
+  87% {
     opacity: 0;
   }
-  31%,
   100% {
     opacity: 1;
   }
