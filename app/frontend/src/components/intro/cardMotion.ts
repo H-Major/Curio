@@ -1,4 +1,4 @@
-const replayDelay = 1000;
+const replayDelay = 1500;
 
 export function startCardMotion(page: HTMLElement) {
   const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');

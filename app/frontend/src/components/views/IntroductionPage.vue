@@ -11,6 +11,8 @@ import IntroAuthor from '@/components/intro/IntroAuthor.vue';
 import AccessPreview from '@/components/intro/AccessPreview.vue';
 import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
+import { harnesses } from '@/components/intro/harnesses';
+import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
@@ -256,6 +258,17 @@ const questions = [
           <span class="inline-block">一个工作区，</span
           ><span class="inline-block">四款 Harness</span>
         </h2>
+        <ul class="harness-list mx-auto grid grid-cols-4 text-center font-medium">
+          <li
+            v-for="item in harnesses"
+            :key="item.icon_key"
+            class="flex flex-col items-center gap-2.5"
+          >
+            <HarnessIcon :harness="item.icon_key" :size="42" />
+            <span>{{ item.display_name }}</span>
+          </li>
+        </ul>
+        <p class="mt-4 text-center text-sm text-[var(--brand-note)]">更多 Harness 接入适配中</p>
         <p class="subtitle">
           {{ demo ? '选用分享者开放的模型。' : '用订阅、账号或 API Key 连接。' }}<br />
           选择模型，调整思考强度和回答篇幅。
@@ -577,6 +590,17 @@ h1 {
   color: var(--brand-note);
   text-align: center;
   text-wrap: balance;
+}
+.harness-list {
+  margin-top: clamp(1.5rem, 4vw, 2.25rem);
+  max-width: 40rem;
+  font-size: clamp(0.6875rem, 3.25vw, 1rem);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.harness-list svg {
+  width: clamp(1.75rem, 8vw, 2.625rem);
+  height: auto;
 }
 .highlights {
   width: min(1060px, 88%);
