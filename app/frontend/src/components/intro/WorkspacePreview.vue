@@ -105,7 +105,7 @@ defineExpose({ openAccessExample, openFeature });
         </button>
         <div class="devices" role="group" aria-label="预览设备">
           <button :aria-pressed="!phone" @click="phone = false">
-            <Monitor :size="16" />网页端
+            <Monitor :size="16" />桌面端
           </button>
           <button :aria-pressed="phone" @click="phone = true">
             <Smartphone :size="16" />移动端
