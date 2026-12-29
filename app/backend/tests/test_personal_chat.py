@@ -11,7 +11,7 @@ import answer_files
 from acp_proxy.history import Attempt
 from db import Fault, uid
 from development import host, personal
-from harness_plugins import experience
+from harness_plugins import agent, experience
 from harness_plugins.registry import BUILTINS
 from isolation.decisions import POLICY_VERSION
 from isolation.turn import Turn
@@ -21,7 +21,7 @@ from workspaces.provider import use_personal_tools
 from workspaces.tasks import Target
 
 
-def scenario(h, program, *, endpoint=None, demo=False):
+def scenario(h, program, *, endpoint=None, demo=False, catalog_mode=None):
     spec = BUILTINS.require(h)
     key = uid()
     name = {"codex": "gpt-5.5", "antigravity": "gemini-3.1-pro"}.get(h, "fixture")
@@ -33,7 +33,10 @@ def scenario(h, program, *, endpoint=None, demo=False):
     }[h]
     user, cid = uid(), uid()
     extra = {}
-    model = Model(id=name, verified=True, program_fingerprint=program.fingerprint)
+    selected = None
+    if catalog_mode:
+        selected = agent.identity(program, [{"id": "mode", "currentValue": catalog_mode}])
+    model = Model(id=name, verified=True, program_fingerprint=program.fingerprint, agent=selected)
     if endpoint is not None:
         extra.update(
             base_url=endpoint,
@@ -65,6 +68,7 @@ def scenario(h, program, *, endpoint=None, demo=False):
         program_fingerprint=program.fingerprint,
         policy_version=POLICY_VERSION,
         execution=True,
+        agent=model.agent,
         demo_versions=(1, 1) if demo else None,
     )
     ctx = Operation(user, h, program, item, item, False, lambda: None)
@@ -169,6 +173,9 @@ async def test_ordinary_chat_approval_and_files(monkeypatch, tmp_path, mode, all
         monkeypatch.setattr(development, "prepare", prepare)
     for name, value in clean.items():
         monkeypatch.setenv(name, value)
+    config = tmp_path / ".config" / "opencode" / "opencode.jsonc"
+    config.parent.mkdir(parents=True)
+    config.write_text('{"default_agent":"plan",}')
     monkeypatch.setattr(host, "environment", clean.copy)
     reader = tmp_path / "agent"
     reader.write_text(
@@ -186,7 +193,7 @@ for line in sys.stdin:
         assert Path(q["params"]["cwd"]).resolve()==Path.cwd()
         assert (Path.cwd()/"outputs").is_dir()
         assert q["params"]["mcpServers"]==[]
-        send(id=q["id"],result={"sessionId":"session","configOptions":[{"id":"model","currentValue":"ct-custom/fixture"}]})
+        send(id=q["id"],result={"sessionId":"session","configOptions":[{"id":"model","currentValue":"ct-custom/fixture"},{"id":"mode","currentValue":"plan"}]})
     elif method=="session/prompt":
         prompt_id=q["id"]
         send(id="p",method="session/request_permission",params={"sessionId":"session","toolCall":{"name":"write"},"options":[{"optionId":"ok","kind":"allow_once","name":"Once"}]})
@@ -206,6 +213,7 @@ for line in sys.stdin:
         "opencode",
         SimpleNamespace(fingerprint="same", executable=reader),
         endpoint="http://127.0.0.1:1/v1",
+        catalog_mode="build",
     )
     monkeypatch.setenv("CURIO_DEVELOPMENT_USER", "unavailable-delegated-user")
 
@@ -285,7 +293,7 @@ async def test_selected_agent_change_stops_before_delivery():
     _, _, turn, _, _ = scenario("opencode", program)
     client = object.__new__(personal.PersonalConversation)
     client.agent = "stale"
-    client.launch = SimpleNamespace(program=program)
+    client.launch = SimpleNamespace(program=program, chat_mode=None)
     with pytest.raises(Fault) as error:
         await client.select(
             {"configOptions": [{"id": "agent", "currentValue": "new"}]},

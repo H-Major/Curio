@@ -50,20 +50,29 @@ class PersonalConversation(Conversation):
         self.used_tools = False
         self.agent = turn.model.agent
 
-    async def select(self, state, effort):
-        if self.agent:
-            agent.confirm(
-                self.agent, agent.identity(self.launch.program, state, fixed=True)
+    def check_agent(self, state):
+        if self.agent or self.launch.chat_mode:
+            actual = agent.identity(
+                self.launch.program, state, fixed=True, chat_mode=self.launch.chat_mode
             )
+            agent.confirm(self.agent, actual)
+
+    async def call(self, method, **params):
+        result = await super().call(method, **params)
+        if method in ("session/set_model", "session/set_config_option"):
+            self.check_update(result)
+        return result
+
+    async def select(self, state, effort):
+        self.check_agent(state)
         await super().select(state, effort)
 
-    def show_model(self, data):
-        if self.agent and any(
+    def check_update(self, data):
+        if any(
             o.get("id") in ("mode", "agent") or o.get("category") == "mode"
             for o in data.get("configOptions", [])
         ):
-            agent.confirm(self.agent, agent.identity(self.launch.program, data))
-        super().show_model(data)
+            self.check_agent(data)
 
     async def answer(self, key, method, data):
         if (
@@ -89,6 +98,10 @@ class PersonalConversation(Conversation):
         await self.write(id=key, result={"outcome": outcome})
 
     def update(self, change):
+        if change.get("sessionUpdate") == "config_option_update":
+            self.check_update(change)
+        if change.get("sessionUpdate") == "current_mode_update" and self.launch.chat_mode:
+            self.launch.chat_mode.check(change.get("currentModeId"))
         if change.get("sessionUpdate") in ("tool_call", "tool_call_update"):
             self.used_tools = True
             cid = change.get("toolCallId")

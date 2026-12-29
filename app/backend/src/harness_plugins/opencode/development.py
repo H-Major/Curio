@@ -30,6 +30,10 @@ def prepare(plan):
     cfg: dict = {"model": plan.model}
     chat = getattr(plan, "chat", None)
     if chat:
+        from harness_plugins.agent import ChatMode
+        from opencode.local_providers import default_agent
+
+        selected = default_agent(plan.env)
         # The normal file-based profile remains in place. Preserve explicitly
         # configured extensions as well, without inheriting provider credentials.
         if inline := plan.env.get("OPENCODE_CONFIG_CONTENT"):
@@ -38,9 +42,14 @@ def prepare(plan):
             except (ValueError, RecursionError):
                 personal = {}
             if isinstance(personal, dict):
+                if isinstance(personal.get("default_agent"), str):
+                    selected = personal["default_agent"]
                 for field in ("plugin", "plugins", "mcp", "skills", "instructions"):
                     if field in personal:
                         cfg[field] = personal[field]
+        if selected:
+            cfg["default_agent"] = selected
+            plan.chat_mode = ChatMode(catalog="build", expected=selected)
         cfg.update(
             websearch={"provider": "exa"} if plan.chat.search else False,
             agents={"title": {"disabled": True}},

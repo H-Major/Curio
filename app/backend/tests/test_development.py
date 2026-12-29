@@ -709,7 +709,20 @@ async def test_codex_native_session_selection(tmp_path, codex_launch, switch, ch
     assert not {"model", "model_reasoning_effort"} & cfg.keys()
     if chat:
         assert cfg["web_search"] == "live" and cfg["approval_policy"] == "on-request"
-        assert launch.env["INITIAL_AGENT_MODE"] == "read-only"
+        assert launch.env["INITIAL_AGENT_MODE"] == cfg["sandbox_mode"] == "workspace-write"
+        from harness_plugins import agent
+
+        launch.program.fingerprint = "same"
+
+        def identity(mode, policy=None):
+            options = [{"id": "mode", "currentValue": mode}]
+            return agent.identity(launch.program, options, chat_mode=policy)
+
+        assert identity("read-only") == identity("workspace-write", launch.chat_mode)
+        with pytest.raises(Fault, match="AGENT_CHANGED"):
+            identity("agent-full-access", launch.chat_mode)
+    else:
+        assert launch.chat_mode is None
     # Simulate a login change or a legitimate refresh during session startup.
     launch.env["ACCOUNT"] = uid() if switch else ""
     launch.program.acp.write_text(r"""#!/usr/bin/env python3

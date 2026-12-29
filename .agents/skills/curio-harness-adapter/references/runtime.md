@@ -18,6 +18,8 @@
 | 完成 | ACP 由 [prompt_reason / finish_reason](../../../../app/backend/src/harness_plugins/protocol.py) 核对最终答复，公共 `Answer.check` 再核对非空正文与生成错误。仅文件回答允许暂存成品进入[最终核验](tools.md#回答输出文件)，至少一个合格成品才可提交。区分截断、拒绝、撤销和未知终态。流结束、退出码 0、非空 CLI 文本均不足以独立证明完成 |
 | 收尾 | 区分单次推理结束、HTTP 连接关闭与整轮任务结束。前一请求已合法结束时允许工具续轮，仍拒绝并发生成和重放。清理沿用 `Process.close`。唯一任务终态交给调度器 |
 
+普通聊天中，插件在 prepare 阶段通过 Launch.chat_mode 声明 [ChatMode](../../../../app/backend/src/harness_plugins/agent.py) 的目录值和期望值。按[模式契约](../../../../docs/系统设计/专题设计/Harness兼容性与运行限制.md#公共契约)区分权限预设与工作模式。无差异时保留严格指纹校验。
+
 ## 运行中引导
 
 [AC-48 实施设计](../../../../docs/系统设计/专题设计/提问排队与引导.md#引导协议) · [四款实测与范围](../../../../docs/技术验证/提问排队与引导验证方案.md#应用接入验证)。[Followups](../../../../app/backend/src/question_queue/service.py) 负责持久队列，[投递入口](../../../../app/backend/src/question_queue/guidance.py)只向当前任务的 [Window](../../../../app/backend/src/acp_proxy/steering.py) 发送一条增量。接入新程序时保留单个正文任务。按握手能力或适配器明确支持的协议选择引导方式，没有可用通道时只开放排队。
