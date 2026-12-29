@@ -144,6 +144,7 @@ const draft = computed({
 
 const voice = reactive(useVoiceInput({
   draft,
+  send: handleSend,
   composing,
   target: () => JSON.stringify([props.branchId, props.child?.key, props.homeProjectId, props.paneRole]),
   locked: () => !!branchStore.activeSession || frozen.value || isSubmitting.value || awaitingDraft.value ||
@@ -1028,10 +1029,11 @@ defineExpose({
       <p
         v-if="voice.holding && voice.phase === 'recording'"
         role="status"
-        class="select-none pb-2 text-center text-[13px]"
-        :class="voice.slipping ? 'text-[var(--status-danger)]' : 'text-[var(--text-secondary)]'"
+        class="select-none pb-2 text-center text-[13px] text-[var(--text-secondary)]"
       >
-        {{ voice.slipping ? '松开取消' : '松手完成录音，上移取消' }}
+        <span v-if="voice.release === 'cancel'" class="font-semibold text-[var(--status-danger)]">松开取消</span>
+        <span v-else-if="voice.release === 'send'" class="font-semibold text-[var(--accent-primary)]">松开发送</span>
+        <template v-else>松手填入 · ↑ 取消 · → 发送</template>
       </p>
       <AttachmentDropZone
         :disabled="filesLocked || !filesEnabled"
@@ -1199,7 +1201,7 @@ defineExpose({
                 :phase="voice.phase"
                 :seconds="voice.seconds"
                 :levels="voice.levels"
-                :slipping="voice.slipping"
+                :slipping="voice.release === 'cancel'"
               />
             </template>
             <template #actions>

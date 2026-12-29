@@ -19,6 +19,7 @@ interface Input {
   locked: () => boolean;
   composing: Ref<boolean>;
   activate: () => void;
+  send: () => void;
 }
 
 function explain(error: unknown, transcribing = false) {
@@ -67,9 +68,10 @@ export function useVoiceInput(input: Input) {
   const levels = ref<number[]>([]);
   const seconds = ref(0);
   const holding = ref(false);
-  const slipping = ref(false);
+  type Release = 'draft' | 'cancel' | 'send';
+  const release = ref<Release>('draft');
   let session: AbortController | undefined;
-  let finish: (() => Promise<void>) | undefined;
+  let finish: ((send: boolean) => Promise<void>) | undefined;
   let hold:
     { id: number; x: number; y: number; timer: number; field?: HTMLTextAreaElement } | undefined;
   let suppressClick = false;
@@ -78,7 +80,7 @@ export function useVoiceInput(input: Input) {
     clearTimeout(hold?.timer);
     hold = undefined;
     holding.value = false;
-    slipping.value = false;
+    release.value = 'draft';
   }
 
   function reset() {
@@ -93,11 +95,11 @@ export function useVoiceInput(input: Input) {
     transcript.value = '';
   }
 
-  function stop() {
+  function stop(send = false) {
     if (phase.value === 'starting') reset();
     else if (phase.value === 'recording') {
       const current = session;
-      void finish?.().catch((error) => {
+      void finish?.(send).catch((error) => {
         if (current !== session) return;
         reset();
         pushToast(explain(error), { variant: 'warning' });
@@ -219,7 +221,8 @@ export function useVoiceInput(input: Input) {
           if (seconds.value >= 120) stop();
         }, 250);
         signal.addEventListener('abort', () => clearInterval(timer), { once: true });
-        finish = async () => {
+        finish = async (send) => {
+          const releasedDraft = input.draft.value;
           phase.value = 'finishing';
           clearInterval(timer);
           await end();
@@ -238,8 +241,12 @@ export function useVoiceInput(input: Input) {
           const current = input.draft.value;
           const at = current === original ? cursor : current.length;
           const before = join(current.slice(0, at), result);
-          input.draft.value = before + current.slice(at);
+          const updated = before + current.slice(at);
+          input.draft.value = updated;
+          const submit = send && !failure && !device.aborted && current === releasedDraft &&
+            !signal.aborted && input.draft.value === updated;
           reset();
+          if (submit) input.send();
           if (failure) pushToast('仅保留已识别的部分。' + failure, { variant: 'warning' });
           await nextTick();
           if (input.field() === field) field.setSelectionRange(before.length, before.length);
@@ -274,10 +281,25 @@ export function useVoiceInput(input: Input) {
     };
   }
 
+  function actionAt(event: PointerEvent): Release {
+    if (!hold) return 'draft';
+    const dy = hold.y - event.clientY;
+    if (dy >= 60) return 'cancel';
+    const dx = event.clientX - hold.x;
+    // The microphone can sit close to the right edge on narrow screens.
+    const threshold = Math.max(24, Math.min(60, (window.innerWidth - hold.x) * 0.7));
+    return dx >= threshold && dx > Math.abs(dy) ? 'send' : 'draft';
+  }
+
   function move(event: PointerEvent) {
     if (!hold || hold.id !== event.pointerId) return;
-    if (holding.value) slipping.value = hold.y - event.clientY >= 60;
-    else if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 12) {
+    if (holding.value) {
+      if (phase.value !== 'recording') return;
+      const next = actionAt(event);
+      if (next === release.value) return;
+      release.value = next;
+      if (next !== 'draft' && event.pointerType === 'touch') navigator.vibrate?.(12);
+    } else if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 12) {
       suppressClick = true;
       clearHold();
     }
@@ -288,8 +310,9 @@ export function useVoiceInput(input: Input) {
     const tap = !holding.value && event.type === 'pointerup' ? hold.field : undefined;
     if (holding.value) {
       event.preventDefault();
-      if (slipping.value || event.type !== 'pointerup') reset();
-      else stop();
+      const action = actionAt(event);
+      if (action === 'cancel' || event.type !== 'pointerup') reset();
+      else stop(action === 'send' && release.value === 'send');
     }
     clearHold();
     // 在本次手势内同步聚焦，避免 iOS 因延迟到下一帧而不弹出键盘。
@@ -322,7 +345,7 @@ export function useVoiceInput(input: Input) {
     transcript,
     levels,
     holding,
-    slipping,
+    release,
     down,
     detachField,
     move,

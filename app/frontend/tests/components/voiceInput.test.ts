@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { deferred, workspaceFixture } from '../workspaceFixture';
 import { useAuthStore } from '@/stores/auth';
 import { responseError } from '@/api/errors';
+import { useBranchStore } from '@/stores/branch';
 import { useRunStore } from '@/stores/run';
 import { useSettingsStore } from '@/stores/settings';
 import Composer from '@/components/workspace/Composer.vue';
@@ -160,7 +161,7 @@ it('VO-03 分段预览不写草稿，收尾只插入一次，转写期间不能�
   sentence();
   await flushPromises();
   expect(view.get('[data-voice-active]').text()).toContain('句子。');
-  expect(view.text()).not.toContain('松手完成录音，上移取消');
+  expect(view.text()).not.toContain('松手填入');
   expect(view.find(harness).exists()).toBe(false);
   expect(input.element.value).toBe('开头结尾');
   expect(view.find('[data-testid=composer-send-button]').exists()).toBe(false);
@@ -246,6 +247,72 @@ it('VO-04 空框长按从按下到转写完成都不聚焦，手势中途聚焦�
   expect(document.activeElement).not.toBe(input.element);
 });
 
+it('VO-04 右滑松手等待完整转写，只提交一次，滑回则仅填入', async () => {
+  const { input, view, button, transcribe } = start();
+  const store = useBranchStore();
+  const send = vi.spyOn(store, 'beginSession').mockResolvedValue(undefined);
+  vi.useFakeTimers();
+  const touch = { button: 0, pointerId: 4, pointerType: 'touch', clientX: 50, clientY: 140 };
+  const right = { ...touch, clientX: 120 };
+  const layer = view.get('.voice-touch');
+  await layer.trigger('pointerdown', touch);
+  await vi.advanceTimersByTimeAsync(360);
+  sentence();
+  await layer.trigger('pointermove', right);
+  expect(view.text()).toContain('松开发送');
+  await layer.trigger('pointermove', touch);
+  await layer.trigger('pointerup', touch);
+  await flushPromises();
+  expect(input.element.value).toBe('句子。');
+  expect(send).not.toHaveBeenCalled();
+
+  const pending = deferred<{ text: string }>();
+  transcribe.mockReturnValueOnce(pending.promise);
+  const edge = { ...touch, clientX: window.innerWidth - 40 };
+  const end = { ...edge, clientX: edge.clientX + 32 };
+  await button.trigger('pointerdown', edge);
+  await vi.advanceTimersByTimeAsync(360);
+  sentence();
+  await button.trigger('pointermove', { ...edge, clientX: edge.clientX + 15 });
+  expect(view.text()).not.toContain('松开发送');
+  await button.trigger('pointermove', end);
+  expect(view.text()).toContain('松开发送');
+  await button.trigger('pointerup', end);
+  await button.trigger('lostpointercapture', end);
+  expect(send).not.toHaveBeenCalled();
+  pending.resolve({ text: '补充。' });
+  await flushPromises();
+  expect(send).toHaveBeenCalledOnce();
+  expect(store.homeDrafts.one.text).toBe('句子。补充。');
+});
+
+it.each(['部分失败', '改稿', '中断'])('VO-04 右滑遇到%s不提交', async (scenario) => {
+  const { input, view, transcribe } = start();
+  const send = vi.spyOn(useBranchStore(), 'beginSession').mockResolvedValue(undefined);
+  vi.useFakeTimers();
+  const touch = { button: 0, pointerId: 5, pointerType: 'touch', clientX: 40, clientY: 160 };
+  const right = { ...touch, clientX: 120 };
+  const layer = view.get('.voice-touch');
+  await layer.trigger('pointerdown', touch);
+  await vi.advanceTimersByTimeAsync(360);
+  sentence();
+  await flushPromises();
+  const pending = deferred<{ text: string }>();
+  transcribe.mockReturnValueOnce(pending.promise);
+  frame(new Int16Array(800).fill(4000));
+  await layer.trigger('pointermove', right);
+  await layer.trigger(scenario === '中断' ? 'pointercancel' : 'pointerup', right);
+  await flushPromises();
+  if (scenario === '改稿') await input.setValue('编辑');
+  if (scenario === '部分失败') pending.reject(new Error());
+  else pending.resolve({ text: '补充。' });
+  await flushPromises();
+  expect(send).not.toHaveBeenCalled();
+  expect(input.element.value).toBe(
+    scenario === '中断' ? '' : scenario === '改稿' ? '编辑句子。补充。' : '句子。',
+  );
+});
+
 it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () => {
   const { input, button, capture, transcribe, view } = start();
   vi.useFakeTimers();
@@ -255,11 +322,11 @@ it('VO-04 长按上滑放弃，释放后不会被合成点击重启', async () =
   expect(view.find(harness).exists()).toBe(false);
   const status = view.get('.composer-recording [role="status"]');
   expect(status.classes()).toContain('sr-only');
-  expect(view.text()).toContain('松手完成录音，上移取消');
+  expect(view.text()).toContain('松手填入');
   sentence();
   await button.trigger('pointermove', { ...e, clientY: 60 });
   expect(view.text()).toContain('松开取消');
-  expect(view.text()).not.toContain('松手完成录音，上移取消');
+  expect(view.text()).not.toContain('松手填入');
   await button.trigger('pointerup', { ...e, clientY: 60 });
   expect(view.text()).not.toContain('松开取消');
   await button.trigger('click', { detail: 1 });

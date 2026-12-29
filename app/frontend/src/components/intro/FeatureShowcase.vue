@@ -605,7 +605,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         </p>
         <h3 id="feature-voice-title" class="feature-title">一边说，一边看转写结果</h3>
         <p class="feature-description">
-          在你的电脑上用 CPU 本地转文字，无需显卡，每次最长两分钟。松手后文字会插到光标位置，改好再发。
+          在你的电脑上用 CPU 本地转文字，无需显卡，每次最长两分钟。松手填入文字，上滑取消，右滑松手直接发送。
         </p>
         <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
           在预览中体验语音输入
