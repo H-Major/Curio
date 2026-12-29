@@ -566,6 +566,13 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* 根元素覆盖挂到 body 的抽屉和浮层，保留双指缩放及组件各自的滑动方向。 */
+  @media (width < 960px) {
+    html {
+      touch-action: manipulation;
+    }
+  }
+
   /* 原生窗口标题栏下沿与 WebView 内容的分界。 */
   html[data-curio-desktop]::after {
     content: '';
