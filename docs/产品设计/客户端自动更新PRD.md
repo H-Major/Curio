@@ -1,6 +1,6 @@
 # Curio 客户端自动更新
 
-AC-53 · V1.3 · 2026-12-30 · **需求稿，待实施**
+AC-53 · V1.3 · 2026-12-30 · **已接入，验收范围见[记录](../docs-for-agents/开发日志/2026-12-29-22-客户端自动更新设计.md)**
 
 [主需求](产品需求文档.md) · [技术设计](../系统设计/专题设计/客户端自动更新.md) · [设置分类](全屏设置页PRD.md#设置分类) · [桌面与浏览器](PyWebView桌面客户端PRD.md#适用范围) · [三端安装包](../../packaging/README.md#github-一键发布)
 
@@ -68,6 +68,7 @@ AC-53 · V1.3 · 2026-12-30 · **需求稿，待实施**
 ## 正式版判定
 
 - 只跟随 [H-Major/Curio](https://github.com/H-Major/Curio/releases) 的最新正式版。按 [GitHub Latest 规则](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)排除草稿和预发行版。单独推送标签、构建预演和发布测试包都不触发更新。无需用户登录 GitHub 或部署更新服务器。
+- 匿名 API 限流时，按 [GitHub 官方 Latest 链接](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)的跳转检查正式版，核对同仓库标签和当前格式的公开附件。跳转到发布列表时不推断版本，也不下载预发行包。
 - 预发行版仅供从 GitHub 手动获取和测试。自动检查和「检查更新」同样只看正式版，客户端不提供预发行通道。已装预发行版也遵守同一规则。
 - 比较实际运行版本与正式版标签的三段数字。只接受更高版本，不按字符串、发布时间或介绍页版本判断。相同版本不重装，低版本不降级。
 - 维护者发布后核对目标正式版已成为 GitHub Latest。没有可用正式版时保持安静。检查失败、暂时无法访问 GitHub 或缺少本机安装包时，不误报已是最新版。

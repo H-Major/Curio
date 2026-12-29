@@ -17,6 +17,7 @@ export interface WsAccess {
 }
 
 export interface CurioWsClient {
+  acknowledgeRestart?(id: string, safe: boolean): void;
   connect(): void;
   disconnect(): void;
   reconnect(): void;
@@ -52,6 +53,11 @@ export class RealWsClient implements CurioWsClient {
     for (const listener of this.stateListeners) {
       listener(next);
     }
+  }
+
+  acknowledgeRestart(id: string, safe: boolean) {
+    if (this.socket && this.active(this.socket) && this.socket.readyState === WebSocket.OPEN)
+      this.socket.send(JSON.stringify({ type: 'service.restart_ack', request_id: id, safe }));
   }
 
   connect(): void {

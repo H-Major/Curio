@@ -137,6 +137,10 @@ export interface WsBranchUnreadEvent {
 }
 
 export type WsServerEvent =
+  | { type: 'client_update.capability_changed' }
+  | { type: 'client_update.changed'; revision: number }
+  | { type: 'service.restart_prepare'; request_id: string; expires_at: string }
+  | { type: 'service.restart_cancelled'; request_id: string }
   | { type: 'approval_mode.changed'; settings_revision: number }
   | { type: 'capabilities.changed' }
   | QueueChanged

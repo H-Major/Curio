@@ -119,6 +119,9 @@ func (i instance) host(ctx context.Context, executable string, opts options, id 
 		args = append(args, "--open", opts.opening)
 	}
 	cmd := b.command(context.Background(), args...)
+	if _, meta, err := packageRoot(executable, "", false); err == nil && meta.Distribution == "github-release" {
+		cmd.Env = append(cmd.Env, "CURIO_RELEASE_GENERATION="+id)
+	}
 	cmd.Stdout = childOutput{log: log}
 	cmd.Stderr = childOutput{log: log, tail: tail}
 	log.event("正在启动本机服务。")

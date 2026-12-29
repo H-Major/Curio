@@ -15,6 +15,10 @@ def error(code):
     if not code:
         return None
     messages = {
+        "UPDATE_CHANGED": "可用版本已经变化，请重新检查更新。",
+        "CONFIRMATION_EXPIRED": "本次确认已过期，请重新选择安装更新。",
+        "UPDATE_BUSY": "仍有任务正在运行，请完成后再安装。",
+        "UPDATE_UNAVAILABLE": "更新暂不可用，请稍后重试。",
         "WORKSPACE_UNAVAILABLE": "暂时打不开工作区，请稍后重试，或检查 Curio 服务是否正常运行。",
         "SESSION_INVALID": "登录已失效，请重新登录",
         "ACCESS_EXPIRED": "登录状态需要刷新，请稍候",

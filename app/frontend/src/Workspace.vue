@@ -14,6 +14,9 @@ import { useAuthStore } from '@/stores/auth';
 import { useRouter } from 'vue-router';
 import FirstUsePage from '@/components/views/FirstUsePage.vue';
 import SessionWriting from '@/components/workspace/SessionWriting.vue';
+import { provideClientUpdates } from '@/composables/useClientUpdates';
+import ClientUpdateAction from '@/components/layout/ClientUpdateAction.vue';
+import ClientUpdatePrompt from '@/components/modals/ClientUpdatePrompt.vue';
 import ConnectionFeedback from '@/components/layout/ConnectionFeedback.vue';
 import OpeningFeedback from '@/components/workspace/OpeningFeedback.vue';
 import AppShell from '@/components/layout/AppShell.vue';
@@ -107,6 +110,7 @@ const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
 const { isMobile, viewportWidth } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const drafts = provideSourceDrafts(() => projects.projects);
+provideClientUpdates(() => drafts.size > 0);
 // The native window asks only at close time. Never expose store contents to the host.
 function checkDesktopClose(event: Event) {
   if (!document.documentElement.hasAttribute('data-curio-desktop')) return;
@@ -726,6 +730,7 @@ function selectNode(id: string) {
 </script>
 <template>
   <template v-if="!revoked">
+    <ClientUpdatePrompt v-if="confirmed && !showFirstUse" />
     <main v-if="!settings.isInitialized" class="grid h-full place-items-center">
       <Button v-if="settingsError" variant="outline" @click="loadSettings()">
         {{ settingsError }}，重试
@@ -747,6 +752,7 @@ function selectNode(id: string) {
           @delete-branch="deleteBranch"
           @open-settings="settingsPage.open()"
         >
+          <ClientUpdateAction v-if="confirmed" />
           <ConnectionFeedback v-if="confirmed" :error="syncError" @retry="retryRecovery" />
         </Sidebar>
       </template>

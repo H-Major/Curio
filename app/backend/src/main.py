@@ -403,6 +403,7 @@ def run_service(
                 dist=dist,
                 tunnel_configured=tunnel is not None,
                 tunnel_port=session.tunnel_port,
+                release_session=session if generation else None,
                 request_shutdown=session.request_shutdown if app_paths.packaged() else None,
             )
             if managed:
@@ -415,6 +416,8 @@ def run_service(
                 if output:
                     output.release()
                 session.publish(True)
+                if updates := app.state.identity.updater:
+                    updates.verified()
 
             asyncio.run(
                 serve(
@@ -430,6 +433,8 @@ def run_service(
                     (lambda: windows_loop((local, tunnel))) if sys.platform == "win32" else None
                 ),
             )
+            if session.stopping() and (updates := app.state.identity.updater):
+                updates.released()
     finally:
         session.clear()
 

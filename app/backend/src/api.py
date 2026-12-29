@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 import account_programs
 import app_paths
+import client_update.routes
 import speech.routes
 from account_programs.automatic import Automatic
 from contracts import error_responses
@@ -36,6 +37,7 @@ def build(
     tunnel_configured: bool = False,
     tunnel_port: int | None = None,
     clock: Callable[[], float] = time.time,
+    release_session=None,
     request_shutdown: Callable[[], None] | None = None,
 ) -> FastAPI:
     cfg = settings or Settings()
@@ -75,10 +77,16 @@ def build(
         automatic = Automatic(gateway)
         maintenance = None
         try:
+            if release_session:
+                auth.updater = client_update.create(release_session, auth, gateway, workspaces)
+                if auth.updater:
+                    await auth.updater.preflight()
             await asyncio.to_thread(auth.start)
             await gateway.programs.start()
             gateway.driver.start()
             registered = await workspaces.start()
+            if auth.updater:
+                auth.updater.started(registered)
             maintenance = asyncio.create_task(auth.maintain())
             app.state.ready = True
             gateway.connections.refresh.start(registered, workspaces.registry)
@@ -87,6 +95,8 @@ def build(
             yield
         finally:
             app.state.ready = False
+            if auth.updater:
+                await auth.updater.close()
             gateway.shutdown()
             workspaces.admin_ready = None
             await automatic.close()
@@ -143,6 +153,7 @@ def build(
     accounts.register(router, auth)
     router.prefix = "/api/v1/admin"
     admin.register(router, auth)
+    client_update.routes.register(router, auth)
 
     def signal_shutdown(callback: Callable[[], None]):
         nonlocal shutdown_pending

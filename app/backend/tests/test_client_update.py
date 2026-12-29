@@ -1,0 +1,222 @@
+"""AC-53. Exercise the HTTP boundary and release selection without contacting GitHub."""
+
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from account_client import application, browser, call, initialize, login
+from test_demo import configured
+from test_identity_api import denied, ok
+
+import app_paths
+import client_update
+from client_update import GitHub, releases
+from client_update.formats import copy_extras, swap
+from client_update.handoff import Busy
+from identity.security import token
+
+ROOT = "/admin/client-update"
+META = {"version": "0.4.9", "target": "windows-x64", "format": "inno"}
+
+
+def release(meta, version="0.4.10"):
+    url = releases.download_url({"version": version}, meta)
+    return {
+        "id": 7,
+        "tag_name": "v" + version,
+        "prerelease": False,
+        "draft": False,
+        "published_at": "2026-12-30T00:00:00Z",
+        "assets": [
+            {
+                "name": url.split("/")[-1],
+                "size": 5,
+                "state": "uploaded",
+                "id": 90,
+                "browser_download_url": url,
+            }
+        ],
+    }
+
+
+def test_all_installation_types_and_duplicate_assets():
+    for target, fmt in releases.PACKAGES:
+        meta = META | {"format": fmt, "target": target}
+        item = release(meta)
+        assert releases.asset(item, meta)["format"] == fmt
+        item["assets"] *= 2
+        assert releases.asset(item, meta) is None
+
+
+@pytest.mark.asyncio
+async def test_anonymous_latest_rate_limit_and_resume():
+    source = GitHub(META)
+    current = release(META)
+    count = 0
+
+    def respond(request):
+        nonlocal count
+        assert "Authorization" not in request.headers
+        if request.url.host == "api.github.com":
+            count += 1
+            if count > 4:
+                return httpx.Response(403, headers={"Retry-After": "60"})
+            return httpx.Response(200, json=current)
+        if request.url.path.endswith("/latest"):
+            return httpx.Response(
+                302, headers={"location": releases.PUBLIC + "/tag/v0.4.10"}
+            )
+        if request.method == "HEAD":
+            return httpx.Response(200, headers={"content-length": "5"})
+        assert request.headers["range"] == "bytes=2-"
+        return httpx.Response(
+            206, headers={"content-range": "bytes 2-4/5"}, content=b"rio"
+        )
+
+    await source.client.aclose()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        source.client = client
+        for field in ("draft", "prerelease"):
+            current[field] = True
+            with pytest.raises(ValueError):
+                await source.latest()
+            current[field] = False
+        current = release(META, "0.4.9")
+        assert (await source.latest())[0] == "current"
+        current = release(META)
+        _, original, _ = await source.latest()
+        _, fallback, _ = await source.latest()
+        assert original["candidate_id"] == fallback["candidate_id"]
+        assert (await source.latest())[1] == fallback
+        assert count == 5
+        assert [c async for c in source.chunks(fallback, 2)] == [2, b"rio"]
+
+
+def test_self_hosted_has_no_updater(tmp_path):
+    app = application(tmp_path)
+    with browser(app) as local:
+        view = initialize(local, token())
+        assert "host.update" not in view["permissions"]
+        denied(call(local, view, "POST", ROOT + "/check"), 404, "NOT_FOUND")
+        assert app.state.identity.updater is None
+
+
+def test_local_download_consent_and_replay(tmp_path, monkeypatch):
+    session = SimpleNamespace(id="abc", opening="none", port=8000, https=True)
+    target = releases.asset(release(META), META)
+
+    async def published(self):
+        return True
+
+    async def latest(self, etag=None):
+        return "available", target, None
+
+    async def chunks(self, candidate, start):
+        yield start
+        yield b"Curio"[start:]
+
+    async def handoff(self, path, who):
+        self.fail("UPDATE_UNAVAILABLE", "中断")
+
+    install = tmp_path / "app"
+    install.mkdir()
+    (install / "curio-package.json").touch()
+    monkeypatch.setattr(app_paths, "app_root", lambda: install)
+    monkeypatch.setattr(app_paths, "packaged", lambda: True)
+    monkeypatch.setattr(app_paths, "default_data_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(
+        client_update, "eligible", lambda session: (META, tmp_path / "app")
+    )
+    monkeypatch.setattr(GitHub, "published", published)
+    monkeypatch.setattr(GitHub, "latest", latest)
+    monkeypatch.setattr(GitHub, "chunks", chunks)
+    monkeypatch.setattr(client_update.Updates, "handoff", handoff)
+    with configured(
+        tmp_path, monkeypatch, release_session=session, request_shutdown=lambda: None
+    ) as (app, _, password):
+        with_device = browser(app)
+        with_device.portal = app.state.portal
+        owner = login(with_device, "admin@example.org", password)
+        assert "host.update" in owner["permissions"]
+
+        def act(path="", method="GET", body=None, **headers):
+            return call(with_device, owner, method, ROOT + path, body, **headers)
+
+        remote = browser(app, "public")
+        remote.portal = app.state.portal
+        other = login(remote, "admin@example.org", password)
+        assert "host.update" not in other["permissions"]
+        denied(call(remote, other, "GET", ROOT), 403, "PERMISSION_DENIED")
+        denied(act("/check", "POST", {"url": "other"}), 422, "VALIDATION_ERROR")
+        state = ok(act())
+        assert state["phase"] == "ready" and state["auto_download"]
+        assert (
+            ok(
+                act(
+                    method="PATCH",
+                    body={"settings_revision": 0, "auto_download": False},
+                )
+            )["phase"]
+            == "ready"
+        )
+        denied(
+            act(method="PATCH", body={"settings_revision": 0, "auto_download": True}),
+            409,
+            "STATE_CONFLICT",
+        )
+        chosen = {"candidate_id": target["candidate_id"]}
+        assert ok(act("/download", "POST", chosen))["phase"] == "ready"
+        claim = chosen | {"action": "claim"}
+        lease = ok(act("/notice", "POST", claim))
+        assert lease["lease_id"] and not ok(act("/notice", "POST", claim))["lease_id"]
+        ok(
+            act(
+                "/notice",
+                "POST",
+                chosen | {"action": "shown", "lease_id": lease["lease_id"]},
+            )
+        )
+        service = app.state.identity.updater
+
+        def busy():
+            raise Busy("unsaved")
+
+        with monkeypatch.context() as m:
+            m.setattr(service, "idle", busy)
+            denied(act("/prepare", "POST", chosen), 409, "UPDATE_BUSY")
+
+        def confirm():
+            return chosen | {
+                "confirmation_id": ok(act("/prepare", "POST", chosen))[
+                    "confirmation_id"
+                ]
+            }
+
+        data = confirm()
+        ok(act("/prepare/cancel", "POST", {"confirmation_id": data["confirmation_id"]}))
+        key = str(uuid4())
+        headers = {"Idempotency-Key": key}
+        denied(act("/install", "POST", data, **headers), 409, "CONFIRMATION_EXPIRED")
+        data = confirm()
+        denied(act("/install", "POST", data), 428, "PRECONDITION_REQUIRED")
+        assert ok(act("/install", "POST", data, **headers), 202)["operation_id"] == key
+        assert ok(act("/operations/" + key))["status"] == "failed"
+        assert ok(act("/install", "POST", data, **headers))["status"] == "failed"
+        denied(act("/install", "POST", confirm(), **headers), 409, "KEY_CONFLICT")
+
+
+def test_portable_extra_files_survive_and_rollback(tmp_path):
+    before, after, backup = [tmp_path / n for n in ("Curio", "new", "old")]
+    for tree in (before, after):
+        tree.mkdir()
+        (tree / "curio-files.json").write_text(
+            '["curio-files.json","curio-package.json"]'
+        )
+        (tree / "curio-package.json").write_text(tree.name)
+    (before / "notes").write_text("keep")
+    copy_extras(before, after)
+    swap(after, before, backup)
+    assert (before / "notes").read_text() == "keep"
+    swap(backup, before, after)
+    assert (before / "curio-package.json").read_text() == "Curio"

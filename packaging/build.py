@@ -401,8 +401,22 @@ def build(args, version, tools):
             for fmt in args.formats:
                 print(f"封装 {fmt}。", flush=True)
                 write_metadata(stage, meta, fmt)
+                if os.getenv("CURIO_RELEASE_PACKAGE") == "1" and os.getenv("GITHUB_ACTIONS") == "true":
+                    write_metadata(stage, meta | {"distribution": "github-release"}, fmt)
+                if fmt == "deb":
+                    tool = stage / "assets/curio-deb-update"
+                    shutil.copyfile(PACKAGING / "linux/curio-deb-update", tool)
+                    tool.chmod(0o755)
+                if fmt in ("portable-zip", "tar-gz"):
+                    ownership = stage / "curio-files.json"
+                    owned = [p.relative_to(stage).as_posix() for p in stage.rglob("*") if p != ownership]
+                    ownership.write_text(json.dumps(sorted(owned + [ownership.name])), encoding="utf-8")
                 product = make_package(fmt, stage, product_dir, work, version, tools, webview, env,
                                        apple_signing=apple_signing)
+                if fmt == "deb":
+                    tool.unlink()
+                if fmt in ("portable-zip", "tar-gz"):
+                    ownership.unlink()
                 if fmt == "dmg":
                     verify_dmg(product, version, node_hash, tools, env, smoke=not args.skip_smoke)
                 if fmt == "inno" and windows_signing:

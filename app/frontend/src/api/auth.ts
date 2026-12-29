@@ -64,7 +64,9 @@ function isSessionView(value: SessionView): boolean {
         permissions.every((k) => k === 'workspace' || k === 'demo.preview')
       : user.role === 'admin') &&
     (value.entry === 'local' ||
-      (!permissions.includes('host.manage') && !permissions.includes('host.shutdown')))
+      (!permissions.includes('host.manage') &&
+        !permissions.includes('host.shutdown') &&
+        !permissions.includes('host.update')))
   );
 }
 
@@ -93,6 +95,7 @@ interface Options {
   body?: object;
   status?: number;
   revision?: number;
+  operation?: string;
   activity?: boolean;
   // A separate, public read never borrows headers from the previous user.
   bootstrap?: boolean;
@@ -157,6 +160,20 @@ export async function rejection(response: Response) {
   const body = await response.json().catch(() => null);
   // Never expose an upstream error page, request values, raw details or stack traces.
   const known = typeof body?.code === 'string' && Object.hasOwn(DEFAULT_ERROR_MESSAGES, body.code);
+  if (body?.code === 'UPDATE_BUSY') {
+    const reasons: Record<string, string> = {
+      queued: '还有排队的问题，请处理后再安装。',
+      terminal: '请先关闭运行中的终端。',
+      transfer: '文件还在传输，请稍后安装。',
+      maintenance: '工作区正在维护，请稍后安装。',
+      other_instance: '请先停止使用同一安装目录的其他实例。',
+    };
+    return new ApiError(response.status, {
+      code: 'UPDATE_BUSY',
+      message: reasons[body.details?.reasons?.[0]] || DEFAULT_ERROR_MESSAGES.UPDATE_BUSY,
+      retryable: true,
+    });
+  }
   const seconds = Number(response.headers.get('Retry-After'));
   return error(
     known ? body.code : 'SERVICE_UNAVAILABLE',
@@ -220,7 +237,9 @@ export class IdentityClient {
     if (
       view.user.role !== 'admin' ||
       !view.permissions.includes(permission) ||
-      ((permission === 'host.manage' || permission === 'host.shutdown') &&
+      ((permission === 'host.manage' ||
+        permission === 'host.shutdown' ||
+        permission === 'host.update') &&
         view.entry !== 'local') ||
       !(
         path === '/settings/public-domains' ||
@@ -231,6 +250,22 @@ export class IdentityClient {
       throw error('PERMISSION_DENIED', 403);
     const { method, body, revision, status, library } = options;
     return this.request(path, { method, body, revision, status, library });
+  }
+
+  clientUpdate<T>(suffix = '', body?: object, operation?: string): Promise<T> {
+    const view = this.authenticated();
+    if (
+      view.entry !== 'local' ||
+      view.user.role !== 'admin' ||
+      !view.permissions.includes('host.update')
+    )
+      throw error('PERMISSION_DENIED', 403);
+    return this.request<T>('/admin/client-update' + suffix, {
+      method: !body ? 'GET' : suffix ? 'POST' : 'PATCH',
+      body,
+      operation,
+      status: ['/install', '/download', '/check'].includes(suffix) ? 202 : 200,
+    });
   }
 
   async shutdownHost(): Promise<{ status: 'stopping' }> {
@@ -353,6 +388,7 @@ export class IdentityClient {
     if (path.startsWith('/connection/')) headers.set('X-Model-Catalog', 'paged');
     if (options.audio) headers.set('Content-Type', 'application/octet-stream');
     else if (body !== undefined) headers.set('Content-Type', 'application/json');
+    if (options.operation) headers.set('Idempotency-Key', options.operation);
     if (revision !== undefined) {
       if (
         !Number.isSafeInteger(revision) ||
@@ -383,7 +419,9 @@ export class IdentityClient {
       if (!response.ok) throw await rejection(response);
       const provisioning =
         (path === '/auth/setup' || path === '/admin/demo') && response.status === 202;
-      if (response.status !== status && !provisioning)
+      const reused =
+        status === 202 && response.status === 200 && path.startsWith('/admin/client-update/');
+      if (response.status !== status && !provisioning && !reused)
         throw error('SERVICE_UNAVAILABLE', 503, true);
       const result = status === 204 ? undefined : await response.json();
       if (epoch !== this.lifetime) stale();

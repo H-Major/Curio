@@ -29,13 +29,14 @@ var (
 )
 
 type packageMeta struct {
-	Schema  int    `json:"schema_version"`
-	Version string `json:"version"`
-	Target  string `json:"target"`
-	Format  string `json:"format"`
-	BuiltAt string `json:"built_at"`
-	Python  string `json:"python_version"`
-	NodeSHA string `json:"node_sha256"`
+	Distribution string `json:"distribution"`
+	Schema       int    `json:"schema_version"`
+	Version      string `json:"version"`
+	Target       string `json:"target"`
+	Format       string `json:"format"`
+	BuiltAt      string `json:"built_at"`
+	Python       string `json:"python_version"`
+	NodeSHA      string `json:"node_sha256"`
 }
 
 func packageRoot(executable, override string, explicit bool) (string, packageMeta, error) {

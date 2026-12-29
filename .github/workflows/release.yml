@@ -29,6 +29,7 @@ env:
   UV_MANAGED_PYTHON: '1'
   CI: 'true'
   GO_VERSION: '1.25.11'
+  CURIO_RELEASE_PACKAGE: ${{ github.repository == 'H-Major/Curio' && !inputs.dry_run && '1' || '0' }}
 
 jobs:
   build-frontend:

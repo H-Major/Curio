@@ -139,6 +139,7 @@ class Identity:
     ):
         self.cfg = cfg
         self.shutdown_enabled = shutdown_enabled
+        self.updater = None
         self.store = SystemStore(cfg.data)
         self.clock = clock
         self.tunnel = cfg.https and tunnel
@@ -393,6 +394,8 @@ class Identity:
         permissions = who.permissions
         if self.shutdown_enabled and "host.manage" in permissions:
             permissions.append("host.shutdown")
+            if self.updater and self.updater.enabled:
+                permissions.append("host.update")
         scope["curio.delivery"] = who
         return dict(
             result,

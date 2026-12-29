@@ -219,6 +219,9 @@ def harden(message: Message, site: Site | None, *, built: bool = False):
 def failure(scope: Scope, exc: Fault) -> JSONResponse:
     state = scope["app"].state
     payload = error(exc.code) or {}
+    if exc.code == "UPDATE_BUSY":
+        payload["details"] = {"reasons": [exc.reason]}
+        payload["message"] = exc.message
     if state.ready:
         state.identity.failure(scope, exc.code)
     headers = (
@@ -406,6 +409,11 @@ class Boundary:
                 require(site.entry == "local", "NOT_FOUND", 404)
                 return await self.app(scope, receive, reply)
             require(state.ready, "SERVICE_UNAVAILABLE", 503)
+            updates = getattr(state.identity, "updater", None)
+            if updates and updates.restarting:
+                raise Fault("UPDATE_UNAVAILABLE", 503)
+            if updates and updates.guard and (method == "WS" or method != "GET" and not path.startswith("/api/v1/admin/client-update")):
+                raise Fault("UPDATE_UNAVAILABLE", 503)
             remote_dev = frontend.development and site.entry == "public"
             if scope["type"] == "websocket":
                 protocol = socket_protocol(

@@ -125,7 +125,7 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Source: "{#WebViewPath}"; Flags: dontcopy
 
 [Icons]
-Name: "{autoprograms}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Curio.exe"; IconIndex: 0
+Name: "{autoprograms}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Curio.exe"; IconIndex: 0; Check: not FileExists(ExpandConstant('{autoprograms}\Curio.lnk'))
 Name: "{autodesktop}\Curio"; Filename: "{app}\Curio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Curio.exe"; IconIndex: 0; Check: not FileExists(ExpandConstant('{autodesktop}\Curio.lnk'))
 
 [Code]
@@ -205,9 +205,20 @@ begin
   until GetTickCount64 >= Deadline;
 end;
 
+function UpdateId: String;
+begin
+  Result := ExpandConstant('{param:CURIOUPDATE|}');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  if UpdateId <> '' then begin
+    if (Length(UpdateId) <> 36) or
+       not FileExists(ExpandConstant('{app}\.curio-update-') + UpdateId) then
+      Result := CustomMessage('StopFailed');
+    Exit;
+  end;
   if not StopInstalledCurio then
     Result := CustomMessage('StopFailed');
 end;
@@ -234,7 +245,7 @@ begin
   Result := True;
   if (CurPageID = wpReady) and not WizardSilent then
     InstallWebView := (WebViewTab <> nil) and not CurioOnlyRequested;
-  if (CurPageID = wpFinished) and not WizardSilent and not WizardForm.YesRadio.Visible then
+  if (CurPageID = wpFinished) and (UpdateId = '') and not WizardSilent and not WizardForm.YesRadio.Visible then
     if not Exec(ExpandConstant('{app}\Curio.exe'), '', ExpandConstant('{app}'),
         SW_SHOWNORMAL, ewNoWait, Code) then
       MsgBox(CustomMessage('OpenFailed'), mbError, MB_OK);

@@ -33,7 +33,8 @@ export type Permission =
   | 'harness.manage'
   | 'audit.read'
   | 'host.manage'
-  | 'host.shutdown';
+  | 'host.shutdown'
+  | 'host.update';
 
 export interface NewPassword {
   password: string;

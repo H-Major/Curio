@@ -1336,6 +1336,26 @@ class WsApprovalModeChangedEvent(Contract):
     settings_revision: int
 
 
+class WsClientUpdate(Contract):
+    type: Literal["client_update.changed"]
+    revision: int
+
+
+class WsUpdateCapability(Contract):
+    type: Literal["client_update.capability_changed"]
+
+
+class WsRestartPrepare(Contract):
+    type: Literal["service.restart_prepare"]
+    request_id: str
+    expires_at: str
+
+
+class WsRestartCancel(Contract):
+    type: Literal["service.restart_cancelled"]
+    request_id: str
+
+
 class WsCapabilitiesChangedEvent(Contract):
     type: Literal["capabilities.changed"]
 
@@ -1395,6 +1415,10 @@ server_events = TypeAdapter(
         | WsCatalogChangedEvent
         | WsBranchUnreadEvent
         | WsApprovalModeChangedEvent
+        | WsClientUpdate
+        | WsUpdateCapability
+        | WsRestartPrepare
+        | WsRestartCancel
         | WsCapabilitiesChangedEvent
         | WsUsageUpdatedEvent,
         Field(discriminator="type"),

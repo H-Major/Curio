@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import { inject } from 'vue';
+import { PackageCheck } from 'lucide-vue-next';
+import { updatesKey } from '@/composables/useClientUpdates';
+import Button from '@/components/ui/Button.vue';
+import ConfirmDialog from './ConfirmDialog.vue';
+const { notice, consent, target, pending, restart, primary, confirm, cancel } = inject(updatesKey)!;
+</script>
+<template>
+  <Teleport to="body">
+    <aside
+      v-if="notice && target && !consent"
+      role="status"
+      class="fixed right-4 bottom-5 z-[120] max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-primary)] shadow-lg"
+    >
+      <div class="flex items-center gap-2 font-medium">
+        <PackageCheck class="text-[var(--accent-primary)]" :size="19" />Curio v{{
+          target.version
+        }}
+        已下载
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <a
+          :href="target.release_url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="mr-2 text-xs text-[var(--text-secondary)] hover:underline"
+          >查看更新内容</a
+        >
+        <Button size="sm" variant="ghost" @click="notice = false">稍后</Button>
+        <Button size="sm" :disabled="!!pending" @click="primary">安装更新</Button>
+      </div>
+    </aside>
+    <div
+      v-if="restart"
+      role="status"
+      tabindex="-1"
+      class="fixed inset-0 z-[180] grid place-items-center bg-black/30"
+    >
+      <p
+        class="rounded-xl bg-[var(--bg-surface)] px-5 py-4 text-sm text-[var(--text-primary)] shadow-lg"
+      >
+        Curio 即将重启，连接恢复后将自动返回。
+      </p>
+    </div>
+  </Teleport>
+  <ConfirmDialog
+    v-if="consent && target"
+    :open="true"
+    :title="'安装 Curio v' + target.version"
+    description="更新会重启 Curio，其他设备会短暂断开。"
+    :detail="target.upgrade_notes.split('### ')[0].slice(0, 320).trim()"
+    :danger="false"
+    confirm-label="安装并重启"
+    focus-cancel
+    @update:open="!$event && cancel()"
+    @confirm="confirm"
+  />
+</template>

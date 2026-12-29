@@ -336,6 +336,9 @@ class _Device:
         if who.site.entry == "public" and self.runtime.remote_sockets is not None:
             self.runtime.remote_sockets[self.queue] = who.site.host
         await self.ws.send_text(c.WsAuthOk(library_id=self.library).model_dump_json())
+        if (self.auth.updater and self.auth.updater.enabled and who.role == "admin"
+                and who.site.entry == "local"):
+            self.enqueue({"type": "client_update.capability_changed"})
 
     async def receiver(self):
         while True:
@@ -343,6 +346,10 @@ class _Device:
             if not self.check():
                 return
             self.auth.limits.request(self.connection_id, "ws")
+            if isinstance(raw, dict) and raw.get("type") == "service.restart_ack":
+                if self.auth.updater:
+                    self.auth.updater.ack(self, raw)
+                continue
             msg = c.client_events.validate_python(raw)
             if len(msg.branch_ids) > MAX_BRANCHES:
                 self.stop(1013)
