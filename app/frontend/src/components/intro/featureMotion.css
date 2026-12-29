@@ -4,9 +4,6 @@
   vertical-align: bottom;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .showcase-panel[data-playing] {
-    animation: fade-in 0.65s var(--ease-standard);
-  }
   [data-playing] .code-line {
     animation: show-step 0.32s calc(var(--step) * 0.12s) backwards;
   }
@@ -15,10 +12,10 @@
     animation: select-row 1.6s ease-out;
   }
   [data-playing] .command {
-    animation: type-command 7s steps(16) infinite;
+    animation: type-command 7s steps(16);
   }
   [data-playing] .shell-output p ~ p {
-    animation: output 7s infinite backwards;
+    animation: output 7s backwards;
   }
   [data-playing] .shell-output p:nth-child(3) {
     animation-delay: 0.16s;
@@ -32,10 +29,10 @@
 
   /* 光标锚定真实任务框，示意勾选不写入草稿。 */
   .demo-tasks[data-playing] :deep(li[data-task-offset]:nth-child(2) input) {
-    animation: mark-task 5s infinite;
+    animation: mark-task 5s;
   }
   .demo-tasks[data-playing] :deep(li[data-task-offset]:nth-child(2) input::after) {
-    animation: task-check 5s infinite;
+    animation: task-check 5s;
   }
   .demo-tasks[data-playing] :deep(li[data-task-offset]:nth-child(2) input::before) {
     content: '';
@@ -48,12 +45,12 @@
     height: 21px;
     background: white;
     clip-path: polygon(0 0, 100% 58%, 57% 61%, 80% 92%, 61% 100%, 38% 68%, 8% 95%);
-    animation: task-pointer 5s infinite;
+    animation: task-pointer 5s;
   }
 
   /* 同一周期内，12% 按下，48% 松手，随后显示提问与回复。 */
   .voice-stage[data-playing] {
-    --voice-cycle: 7s ease-in-out infinite;
+    --voice-cycle: 7s ease-in-out;
   }
   [data-playing] .finger {
     animation: hold-mic var(--voice-cycle);
@@ -78,14 +75,14 @@
     animation: replying var(--voice-cycle);
   }
   [data-playing] .replying i {
-    animation: breathe 0.85s ease-in-out infinite alternate;
+    animation: breathe 0.85s ease-in-out 8 alternate;
   }
   [data-playing] .voice-answer {
     width: fit-content;
     animation: answer var(--voice-cycle);
   }
   [data-playing] .waveform span {
-    animation: volume 0.55s ease-in-out infinite alternate;
+    animation: volume 0.55s ease-in-out 12 alternate;
   }
   [data-playing] .waveform span:nth-child(2n) {
     animation-duration: 0.37s;
@@ -138,11 +135,6 @@
     --step: 6;
   }
 }
-@keyframes fade-in {
-  from {
-    opacity: 0.45;
-  }
-}
 @keyframes show-step {
   from {
     opacity: 0;
@@ -164,23 +156,18 @@
     clip-path: inset(0 100% 0 0);
   }
   24%,
-  96% {
+  100% {
     clip-path: inset(0);
     opacity: 1;
-  }
-  100% {
-    opacity: 0;
   }
 }
 @keyframes output {
   0%,
-  27%,
-  93%,
-  100% {
+  27% {
     opacity: 0;
   }
   31%,
-  89% {
+  100% {
     opacity: 1;
   }
 }
@@ -302,12 +289,9 @@
     transform: translateY(1.5rem);
   }
   55%,
-  94% {
+  100% {
     opacity: 1;
     transform: none;
-  }
-  100% {
-    opacity: 0;
   }
 }
 @keyframes replying {
@@ -344,12 +328,9 @@
     clip-path: inset(0 33% 0 0);
   }
   85%,
-  94% {
+  100% {
     opacity: 1;
     clip-path: inset(0);
-  }
-  100% {
-    opacity: 0;
   }
 }
 @keyframes branch {
