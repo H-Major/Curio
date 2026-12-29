@@ -27,7 +27,7 @@ macOS 内嵌 Codex 的[签名文件清单](codex_bundle.py)由导入和独立验
 
 ## 新插件和管理接口
 
-- 插件可用 [`Program.development_helper`](../harness_plugins/contracts.py) 声明本机 CLI 同目录的可选辅助程序。发现候选、自动接入和手选时将该文件摘要纳入指纹。自动接入和手选通过 [selection.capture](selection.py) 的 `with_helper=True` 在导入发布前复制并校验只读副本。仅列候选时不复制。管理员开发项目与[使用原生工具的普通聊天](../isolation/driver.py)共用 `Programs.verify(development=True)` 复核并复用副本。受管执行和验收不加载它。旧选择的补齐条件和恢复方式见 [Codex Code Mode](../../../../docs/系统设计/专题设计/管理员开发项目.md#codex-code-mode)。
+- 插件可用 [`Program.development_helper`](../harness_plugins/contracts.py) 声明本机 CLI 的可选辅助程序。独立 CLI 使用同目录的可执行文件，macOS 内嵌 CLI 使用[同包助手与布局清单](codex_bundle.py)。发现候选、自动接入和手选时将对应摘要纳入指纹。自动接入和手选通过 [selection.capture](selection.py) 的 `with_helper=True` 在导入发布前复制并校验只读副本。仅列候选时不复制。管理员开发项目与[使用原生工具的普通聊天](../isolation/driver.py)共用 `Programs.verify(development=True)` 复核并复用副本。旧选择的补齐条件和恢复方式见 [Codex Code Mode](../../../../docs/系统设计/专题设计/管理员开发项目.md#codex-code-mode)。
 - [注册对象](../harness_plugins/contracts.py)的 `program.entry` 选择程序入口，`components` 给出组件与依赖，`release.profile` 指定已审来源和布局。按 `catalog_id` 复用同一清单和缓存，按插件分别维护操作、候选、占用和运行时。旧签名格式由[清单读取](../harness_versions/layout.py)兼容。
 - 三端环境脚本运行[离线预检](../prepare_harnesses.py)，逐个列出内置签名组合、到期状态与执行资格。无已签文件时继续检查其他插件。预检不读实例和个人目录，不执行程序，不能代替本机复核。
 - 管理端 `GET /connection/{id}/versions` 通过 `components` 返回组件名、版本及来源。`managed` 显示「由 Curio 管理」，`host` 显示「由用户自行管理」，`missing` 显示「未安装」。管理员可见已有程序版本与 qualification 摘要。`install_reason` 区分无已审包、需本机准备依赖、忙碌及其他不可用状态。普通用户不可调用管理接口。

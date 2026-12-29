@@ -1,4 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { h, KeepAlive, ref } from 'vue';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { responseError } from '@/api/errors';
 import Workbench from '@/components/development/Workbench.vue';
@@ -49,6 +50,20 @@ const project: Project = {
   updated_at: '',
   development: { id: 'd', path: '/work', environment: 'Linux' },
 };
+
+function mountEditor() {
+  let drafts!: ReturnType<typeof provideSourceDrafts>;
+  const view = mount(
+    {
+      setup() {
+        drafts = provideSourceDrafts(() => [project]);
+        return () => h(SourceEditor, { project });
+      },
+    },
+    { global: { plugins: [workspacePinia()] } },
+  );
+  return { view, drafts };
+}
 
 it('DEV-12 shows the latest run output on each open and preserves upward scrolling', async ({
   onTestFinished,
@@ -197,10 +212,7 @@ it('DEV-12 preserves edits with soft wrapping on mobile and desktop while checki
     if (body.action === 'save') return Promise.reject(responseError(0));
     throw new Error('unexpected ' + body.action);
   });
-  const view = mount(SourceEditor, {
-    props: { project },
-    global: { plugins: [workspacePinia()] },
-  });
+  const { view, drafts } = mountEditor();
   await flushPromises();
   await view.get('ul button').trigger('click');
   await flushPromises();
@@ -219,7 +231,7 @@ it('DEV-12 preserves edits with soft wrapping on mobile and desktop while checki
   await input.setValue('next change');
   await vi.advanceTimersByTimeAsync(1500);
   expect(input.element.value).toBe('next change');
-  expect(view.emitted('dirty')?.at(-1)).toEqual([true]);
+  expect([...drafts.values()].map((state) => state.draft)).toEqual(['next change']);
   expect(
     development.mock.calls
       .map(([, body]) => body.action)
@@ -256,10 +268,7 @@ it('DEV-12 edits Markdown file tasks and source in one draft, saving explicitly 
     }
     throw new Error('unexpected ' + body.action);
   });
-  const view = mount(SourceEditor, {
-    props: { project },
-    global: { plugins: [workspacePinia()] },
-  });
+  const { view, drafts } = mountEditor();
   await flushPromises();
   await view.get('button[title="plan.MD"]').trigger('click');
   await flushPromises();
@@ -269,7 +278,7 @@ it('DEV-12 edits Markdown file tasks and source in one draft, saving explicitly 
   expect(save.attributes('disabled')).toBeDefined();
   const boxes = () => view.findAll<HTMLInputElement>('input[type=checkbox]');
   await boxes()[1].setValue(true);
-  expect(view.emitted('dirty')?.at(-1)).toEqual([true]);
+  expect([...drafts.values()].map((state) => state.draft)).toEqual([checked]);
   highlight('<pre><code><span>1</span></code></pre>');
   await flushPromises();
   expect(view.get('pre code span').text()).toBe('1');
@@ -429,6 +438,23 @@ it('DEV-12 colors Git folders and files by status and stays neutral outside Git 
   expect(plain.find('[role=alert]').exists()).toBe(false);
   expect(plain.get('ul button').attributes('title')).toBe('plain.txt');
   expect(plain.get('ul button span').classes()).not.toContain('text-[var(--status-success)]');
+});
+
+it('DEV-12 refreshes a cached non-repository after git init in the terminal', async () => {
+  const shown = ref(true);
+  development.mockRejectedValueOnce(new Error('not a git repository'))
+    .mockResolvedValueOnce(mockGitStatus('/work'));
+  const view = mount({
+    render: () => h(KeepAlive, () => shown.value ? h(GitPanel, { project, dirty: false }) : null),
+  });
+  await flushPromises();
+  expect(development).toHaveBeenCalledTimes(1);
+  shown.value = false;
+  await flushPromises();
+  shown.value = true;
+  await flushPromises();
+  expect(development).toHaveBeenCalledTimes(2);
+  expect(view.get<HTMLSelectElement>('select').element.value).toBe('main');
 });
 
 it('DEV-12 recovers Git status and verifies an uncertain branch switch with reads only', async () => {

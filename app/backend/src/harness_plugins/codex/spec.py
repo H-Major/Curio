@@ -23,11 +23,15 @@ from .releases import (
     verify_desktop,
 )
 
-# Old imports only pinned the CLI. These Linux x64 distributions were checked
-# as pairs. New explicit selections bind their own sibling, regardless of version.
+# Old imports only pinned the CLI. Allow only verified pairs for those records.
 CODE_MODE_HOST = DevelopmentHelper(
     "codex-code-mode-host",
     legacy=(
+        # macOS arm64, signed CodexCLI.app 0.180.0-alpha.5.1 and its host + manifest.
+        (
+            "eea7f891deecdadabf7646dcbb7094a76999a5b03393efdf07a90cc9e0687251",
+            "2dc90e7fe097153278c723006ca3333e54d2894eda18fed04ae7eb6161214c32",
+        ),
         (
             "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316",
             "f7d8d2508f4c757b712ba736579b95d3249b602245136760cd95770cd21d9fec",

@@ -95,6 +95,22 @@ def _config_paths(env):
     return dict.fromkeys(paths)
 
 
+def has_permission_overrides(env):
+    """Don't replace an explicit host policy with Curio's manual defaults."""
+    if env.get("OPENCODE_CONFIG"):
+        return True
+    try:
+        for path in _config_paths(env):
+            if not path.is_absolute():
+                return True
+            config = _read(path, comments=True)
+            if "permission" in config or "permissions" in config:
+                return True
+    except (OSError, TypeError, ValueError, RecursionError):
+        return True
+    return False
+
+
 def default_agent(env):
     selected = None
     for path in _config_paths(env):

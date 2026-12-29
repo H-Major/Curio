@@ -23,6 +23,11 @@ def install(client):
                 def init():
                     config = WebKit.WKWebViewConfiguration.alloc().init()
                     config.setWebsiteDataStore_(store)
+                    # Let in-flight draft and permission replies settle while
+                    # the window is inactive. The workspace pauses its own feeds.
+                    config.preferences().setInactiveSchedulingPolicy_(
+                        WebKit.WKInactiveSchedulingPolicyNone
+                    )
                     return config
 
             return Builder

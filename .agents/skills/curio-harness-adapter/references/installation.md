@@ -16,6 +16,8 @@ Windows 用户级 npm 程序复用 [windows_npm_dirs](../../../../app/backend/sr
 
 ### 桌面端内置 CLI
 
+macOS 内嵌 `CodexCLI.app` 的 Code Mode 主机位于应用包外。按 [helper_files](../../../../app/backend/src/account_programs/codex_bundle.py) 同时检查 `bin/codex-code-mode-host`、`codex-package.json` 和签名包。新导入和旧副本补齐分别验收，参见[桌面回归](../../../../docs/docs-for-agents/开发日志/2026-12-29-19-macOS桌面回归.md)。
+
 在 [Program.desktop](../../../../app/backend/src/harness_plugins/contracts.py) 提供安装位置、入口识别和来源校验，回调延迟加载驱动。在文件工作线程调用 [inventory.locations](../../../../app/backend/src/account_programs/inventory.py) 与 `resolve`。手动候选和后台发现都应保留真实入口，自动接入按需逐个尝试。目录能解析后还要核对程序副本、离线协议、联合资格、升级重验与解除关联。分别核对手动候选和 `account_programs` 的自动发现入口。
 
 - 若安装器允许移动同一安装包，可声明 `Desktop.relocated`，只返回同一来源的等价入口。[locate_primary](../../../../app/backend/src/account_programs/inventory.py) 负责自动选择范围、签名和摘要复核。运行时使用 `Pin.location`，保留原指纹。见[Windows 切换后程序消失](lessons.md#ac-50-个人工作台)。

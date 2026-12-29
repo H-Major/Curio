@@ -84,6 +84,8 @@ Windows 命名管道仅授权当前用户并拒绝远程连接。macOS 在当前
 
 ## 页面与系统交互
 
+macOS 的 [WKWebView 配置](../../../app/desktop/src/curio_desktop/macos.py)使用 `WKInactiveSchedulingPolicyNone`，让已发出的草稿保存、会话切换和审批请求在窗口暂时失活时仍可处理回执。页面可见性变化仍由工作区管理订阅暂停和恢复。
+
 - **页面就绪与关闭。** Vue 通过固定标记和关闭事件提供页面状态与未保存提示，不传正文或账号凭据。从 [App.vue](../../../app/frontend/src/App.vue) 的身份页与工作区挂载条件取值。[原生客户端](../../../app/desktop/src/curio_desktop/window.py)只在受控主文档读取页面状态。原生窗口按需读取当前路由和已验证的登录链接，不能据此授予权限。[PyWebView API](https://pywebview.flowrl.com/api/) 的 `evaluate_js` 使用 `eval`。使用固定的 `run_js` 表达式读取标记，保留[现有 CSP](../../../app/backend/src/entry.py)，不开放通用 Python 调用。
 - **本机未保存内容。** 复用[草稿同步](../前端架构设计.md#草稿隔离与跨刷新恢复)和[编辑器脏状态](../../../app/frontend/src/composables/useSourceDrafts.ts)。[热刷新保护](../../../app/frontend/src/composables/useLauncherUpdates.ts)把后台生成也算忙碌，不能原样用于关窗。真正退出时先取消本次原生关闭事件，异步完成必要同步或确认后仅放行对应窗口的一次关闭。无需保护时直接关闭。关闭、崩溃或重连都不得补发结果未知的写操作。
 - **导航。** 使用 [WebView2 导航事件](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)或 WKWebView 导航代理逐次检查主文档与重定向的精确来源。禁用文件 URL 和远程调试。只将用户主动打开、符合现有链接策略的外链交给系统处理，阻止任意协议、脚本弹窗和跨站顶层跳转。保留受控的站内附件预览、Blob 和下载，禁止将 Blob 或本机路径交给外部浏览器。

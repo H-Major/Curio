@@ -664,7 +664,7 @@ function handleContentClick(event: MouseEvent) {
     }
     const file = props.version?.answer_files?.find((item) => item.name === filename);
     if (!file) {
-      pushToast('此回答没有交付该文件。', { variant: 'warning' });
+      pushToast('此回答没有交付该文件，请让 AI 将文件复制到本轮交付目录。', { variant: 'warning' });
       return;
     }
     const buttons = answerBubbleRef.value?.querySelectorAll<HTMLButtonElement>('[data-download-id]');

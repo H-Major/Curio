@@ -4,6 +4,24 @@ import json
 from pathlib import Path
 
 
+def manual_permissions(plan):
+    from opencode.local_providers import has_permission_overrides
+
+    if (
+        plan.approval_mode != "manual"
+        or plan.delegated
+        or has_permission_overrides(plan.env)
+    ):
+        return
+    # OpenCode's build agent normally writes without asking. OPENCODE_CONFIG
+    # loads before the project's own rules. Inline rules would override its denies.
+    rules = [
+        {"action": tool, "resource": "*", "effect": "ask"}
+        for tool in ("write", "edit", "apply_patch", "shell")
+    ]
+    plan.env["OPENCODE_CONFIG"] = plan.write("approval.json", {"permissions": rules})
+
+
 def prepare(plan):
     from opencode.client import prompt_error
 
@@ -16,6 +34,7 @@ def prepare(plan):
     plan.fork_before = before
     plan.command += ["acp"]
     if not plan.binding:
+        manual_permissions(plan)
         data = Path(plan.env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
         config = Path(plan.env.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         plan.identity_files = [
@@ -32,6 +51,17 @@ def prepare(plan):
     provider, _, name = plan.model.partition("/")
     cfg: dict = {"model": plan.model}
     chat = getattr(plan, "chat", None)
+    personal = {}
+    if inline := plan.env.get("OPENCODE_CONFIG_CONTENT"):
+        try:
+            parsed = json.loads(inline)
+            if isinstance(parsed, dict):
+                personal = parsed
+        except (ValueError, RecursionError):
+            pass
+    for field in ("permission", "permissions", "policies"):
+        if field in personal:
+            cfg[field] = personal[field]
     if chat:
         from harness_plugins.agent import ChatMode
         from opencode.local_providers import default_agent
@@ -39,17 +69,11 @@ def prepare(plan):
         selected = default_agent(plan.env)
         # The normal file-based profile remains in place. Preserve explicitly
         # configured extensions as well, without inheriting provider credentials.
-        if inline := plan.env.get("OPENCODE_CONFIG_CONTENT"):
-            try:
-                personal = json.loads(inline)
-            except (ValueError, RecursionError):
-                personal = {}
-            if isinstance(personal, dict):
-                if isinstance(personal.get("default_agent"), str):
-                    selected = personal["default_agent"]
-                for field in ("plugin", "plugins", "mcp", "skills", "instructions"):
-                    if field in personal:
-                        cfg[field] = personal[field]
+        if isinstance(personal.get("default_agent"), str):
+            selected = personal["default_agent"]
+        for field in ("plugin", "plugins", "mcp", "skills", "instructions"):
+            if field in personal:
+                cfg[field] = personal[field]
         if selected:
             cfg["default_agent"] = selected
             plan.chat_mode = ChatMode(catalog="build", expected=selected)
@@ -113,6 +137,7 @@ def prepare(plan):
         plan.env["XDG_DATA_HOME"] = str(plan.root)
         plan.write("opencode/auth.json", {provider: plan.secret})
     plan.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(cfg)
+    manual_permissions(plan)
 
 
 class OpenCodeTraceAdapter:

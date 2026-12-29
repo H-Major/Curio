@@ -284,27 +284,42 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
     return path, checksum_value, False, version
 
 
+def _helper_files(entry: Path, name: str) -> tuple[Path, ...]:
+    if discovery.bundled_cli(entry):
+        return codex_bundle.helper_files(entry, name)
+    return (entry.with_name(name),)
+
+
+def _helper_digest(files: tuple[Path, ...], *, snapshot: bool):
+    values = [digest(path, snapshot=snapshot) for path in files]
+    if len(files) == 1:
+        return values[0]
+    codex_bundle.check_manifest(read_metadata(files[1]))
+    return md.digest(values)
+
+
 def development_digest(
     key: str, entry: Path, *, copy_beside: Path | None = None
 ) -> str | None:
     spec = _entry(key)
     if not spec or not (helper := spec.program.development_helper):
         return None
-    # Use the resolved CLI's directory only. Never follow a sibling symlink
-    # or mix the selected installation with another version on PATH.
-    source = entry.with_name(helper.name + EXE)
+    # Never mix the selected installation with another version on PATH.
+    sources = _helper_files(entry, helper.name + EXE)
     try:
-        checked_parent(source.parent, managed=False)
-        regular(source)
-        probe.native(source, helper.name.encode())
-        expected = digest(source)
+        for source in sources:
+            checked_parent(source.parent, managed=False)
+            regular(source)
+        probe.native(sources[0], helper.name.encode())
+        expected = _helper_digest(sources, snapshot=False)
     except IGNORED:
         return None
     if copy_beside is not None:
         # Fail the unpublished import if the selected companion changes mid-copy.
-        sibling = copy_beside.with_name(source.name)
-        copied(source, sibling)
-        require(digest(sibling, snapshot=True) == expected, "PROGRAM_CHANGED")
+        targets = _helper_files(copy_beside, helper.name + EXE)
+        for source, target in zip(sources, targets, strict=True):
+            copied(source, target, executable=source == sources[0])
+        require(_helper_digest(targets, snapshot=True) == expected, "PROGRAM_CHANGED")
     return expected
 
 
@@ -577,29 +592,38 @@ def prepare_development_helper(
     """Only after CLI verification, and only for a native project or personal chat."""
     name = helper.name + EXE
     entry = Path(pin.location)
-    target = destination(root, key, pin).with_name(name)
+    targets = _helper_files(destination(root, key, pin), name)
     expected = pin.development_digest or dict(helper.legacy).get(pin.digest)
     # The private snapshot may be shared by concurrent projects. Publish a
     # complete read-only file once, then recheck its content on every launch.
     with _helper_lock:
-        present = os.path.lexists(target)
         actual = development_digest(key, entry) if expected else None
         if not expected or actual != expected:
             # A bare CLI or an unknown older pair has no approved companion.
-            require(not present and not pin.development_digest, "PROGRAM_CHANGED")
+            require(
+                not pin.development_digest and not any(map(os.path.lexists, targets)),
+                "PROGRAM_CHANGED",
+            )
             return
-        checked_tree(root, target)
-        if not present:
-            staging = target.with_name(uuid4().hex)
-            try:
-                copied(entry.with_name(name), staging)
-                require(digest(staging, snapshot=True) == expected, "PROGRAM_CHANGED")
-                staging.replace(target)
-            finally:
-                staging.unlink(missing_ok=True)
-        else:
-            require(digest(target, snapshot=True) == expected, "PROGRAM_CHANGED")
-            probe.native(target)
+        sources = _helper_files(entry, name)
+        if discovery.bundled_cli(entry):
+            checked_tree(root, targets[1])
+            targets[0].parent.mkdir(mode=0o700, exist_ok=True)
+        with ExitStack() as cleanup:
+            staged = {}
+            for source, target in zip(sources, targets, strict=True):
+                checked_tree(root, target)
+                if not os.path.lexists(target):
+                    temp = target.with_name(uuid4().hex)
+                    cleanup.callback(temp.unlink, missing_ok=True)
+                    copied(source, temp, executable=source == sources[0])
+                    staged[target] = temp
+            # Verify the complete set before publishing even one recovered file.
+            files = tuple(staged.get(path, path) for path in targets)
+            require(_helper_digest(files, snapshot=True) == expected, "PROGRAM_CHANGED")
+            for target, temp in staged.items():
+                temp.replace(target)
+            probe.native(targets[0])
 
 
 def node(entry: Path | None = None):

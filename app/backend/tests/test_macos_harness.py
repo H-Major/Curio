@@ -1,6 +1,8 @@
 """macOS desktop integration, using only local fixtures and no real accounts."""
 
+import json
 import sys
+from dataclasses import replace
 from importlib import import_module
 from unittest.mock import Mock
 
@@ -10,6 +12,7 @@ from account_programs import codex_bundle, inventory, local_copy
 from account_programs.models import Program
 from codex_programs import discovery
 from db import Fault
+from harness_plugins.codex.spec import CODE_MODE_HOST
 from harness_plugins.registry import BUILTINS
 from isolation import proxy
 from isolation.platforms.native import processes
@@ -127,3 +130,56 @@ def test_signed_cli_layout_survives_capture_and_runner_transfer(tmp_path, monkey
     extra.symlink_to(cli)
     with pytest.raises(Fault):
         inventory.validate_pin(root, instance, "cli", pin, None)
+
+
+def test_code_mode_host_is_imported_outside_signed_cli(tmp_path, monkeypatch):
+    app = tmp_path.resolve() / "ChatGPT.app"
+    cli = app / "Contents/Resources/codex-cli" / discovery.MACOS_CLI
+    for role, path in codex_bundle.members(cli).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(role.encode())
+        path.chmod(0o700 if role == "cli" else 0o600)
+    monkeypatch.setattr(inventory.probe, "native", lambda *args: None)
+    monkeypatch.setattr(inventory, "verify_desktop", lambda *args: True)
+    instance = tmp_path.resolve() / "instance"
+    root = instance / "codex"
+    root.mkdir(parents=True)
+    host, manifest = codex_bundle.helper_files(cli, CODE_MODE_HOST.name)
+    host.parent.mkdir()
+    host.write_bytes(b"host")
+    host.chmod(0o700)
+    package = {
+        "layoutVersion": 1,
+        "version": "0.180.0",
+        "target": "aarch64-apple-darwin",
+        "variant": "codex",
+        "entrypoint": "bin/codex",
+        "resourcesDir": "codex-resources",
+        "pathDir": "codex-path",
+    }
+    manifest.write_text(json.dumps(package))
+    pin = inventory.capture(root, instance, app, "cli", None, with_helper=True)
+    imported = inventory.validate_pin(root, instance, "cli", pin, None)
+    target, marker = codex_bundle.helper_files(imported, CODE_MODE_HOST.name)
+    assert pin.development_digest and not imported.with_name(host.name).exists()
+    assert (
+        target.read_bytes() == host.read_bytes() and not target.stat().st_mode & 0o222
+    )
+    assert marker.read_bytes() == manifest.read_bytes()
+    inventory.prepare_development_helper(root, "cli", pin, CODE_MODE_HOST)
+
+    old = inventory.capture(root, instance, app, "cli", None)
+    approved = replace(CODE_MODE_HOST, legacy=((old.digest, pin.development_digest),))
+    inventory.prepare_development_helper(root, "cli", old, approved)
+    recovered = inventory.validate_pin(root, instance, "cli", old, None)
+    for src, dest in zip(
+        (host, manifest), codex_bundle.helper_files(recovered, host.name)
+    ):
+        assert dest.read_bytes() == src.read_bytes()
+    marker.chmod(0o600)
+    marker.write_bytes(b"{}")
+    marker.chmod(0o400)
+    with pytest.raises(Fault):
+        inventory.prepare_development_helper(root, "cli", pin, CODE_MODE_HOST)
+    manifest.write_text(json.dumps(dict(package, entrypoint="../other")))
+    assert inventory.development_digest("cli", cli) is None

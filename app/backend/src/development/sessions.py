@@ -68,6 +68,7 @@ class Trace(Stream):
         super().__init__()
         self.project_id = project_id
         self.questions = {}
+        self.question_revision = 0
         self.collector = TraceCollector()
 
     def configure(self, *, harness=None, cwd=None, adapter=None):
@@ -110,13 +111,18 @@ class Trace(Stream):
             future.cancel()
         self.wake()
 
+    @property
+    def version(self):
+        # An approval can arrive between polls without another tool or text event.
+        return self.collector.version + self.question_revision
+
     async def read_events(self, cursor, wait, trace_version=None):
-        unchanged_trace = trace_version is not None and trace_version == self.collector.version
+        unchanged_trace = trace_version == self.version
         if wait and cursor == self.cursor and unchanged_trace and not self.closed:
             with suppress(TimeoutError):
                 await asyncio.wait_for(self.changed.wait(), 12)
         page = await self.read(cursor, False)
-        version = self.collector.version
+        version = self.version
         include_snapshot = trace_version is None or version != trace_version
         return {
             **page,
@@ -149,12 +155,14 @@ class Trace(Stream):
         }
         answer = asyncio.get_running_loop().create_future()
         self.questions[key] = (question, answer)
+        self.question_revision += 1
         self.wake()
         try:
             with activity.waiting():
                 return await answer
         finally:
             self.questions.pop(key, None)
+            self.question_revision += 1
             self.wake()
 
     def reply(self, key, value):
