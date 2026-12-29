@@ -23,17 +23,10 @@ async def connect(launch, ctx):
     auth = authentication(ctx.profile, launch.secret)
     seen = set()
 
-    def rejected(status, raw):
-        if status != 404:
-            return
-        try:
-            payload = json.loads(raw)
-        except (ValueError, RecursionError):
-            return
-        if isinstance(payload, dict):
-            error = payload.get("error", payload)
-            if isinstance(error, dict) and error.get("message") == "No available route":
-                launch.chat.feedback.error = "PROVIDER_NO_ROUTE"
+    def rejected(status, _body):
+        # A custom gateway can answer with plain text, JSON or an empty 404.
+        if status == 404:
+            launch.chat.feedback.error = "PROVIDER_NO_ROUTE"
 
     def dispatch(req):
         ctx.authorize()

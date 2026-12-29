@@ -14,6 +14,7 @@ from personal_credentials.safe import decode, encode
 from ..egress import Forward, Local, Network, Service, allow
 from ..operations import names
 from ..platforms import loopback
+from ..proxy_dns import Resolver
 from ..turn import refusals
 from .runtime import INTERNAL, OFFICIAL, native_id, workspace_tools
 from .transcript import Transcript
@@ -192,6 +193,7 @@ class Inference:
         self.headers = authentication(ctx.profile, secret)
         self.name, self.model = native_id(ctx.profile, turn.model).split("/", 1)
         self.path = ""
+        resolver = None
         profile = ctx.profile
         if profile.kind == "custom":
             allow(
@@ -220,7 +222,10 @@ class Inference:
             allow(self.name == profile.provider and self.name in DESTINATIONS)
             name, self.path = DESTINATIONS[self.name]
             origin = upstream = "https://" + name
-        services = {origin: Service(upstream, self.call)}
+            if self.name == "openai":
+                # Only the fixed API host can use the pre-HTTP TLS fallback.
+                resolver = Resolver(name)
+        services = {origin: Service(upstream, self.call, resolver=resolver)}
         if turn.search:
             services[EXA] = Service(EXA, self.request_search, search=True)
         self.network = Network(ctx, services)

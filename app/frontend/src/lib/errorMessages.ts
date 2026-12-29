@@ -164,7 +164,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   MODEL_REQUIRES_AGENT: '服务商要求通过 Agent 接口调用此项，请选择聊天模型。',
   MODEL_REQUIRES_AUDIO: '此模型要求音频输入或输出，请选择支持纯文字问答的模型。',
   MODEL_TOOLS_UNSUPPORTED: '此模型不支持本次请求中的工具，请换用支持工具的模型。',
-  PROVIDER_NO_ROUTE: '服务商当前没有可用路由，请切换模型或连接。',
+  PROVIDER_NO_ROUTE: '服务商找不到此模型或请求路径，请检查模型和连接。',
   PROVIDER_REQUEST_REJECTED: '模型服务未接受这次请求，请检查所选模型和参数。',
   PROVIDER_UNAVAILABLE: '模型服务暂时不可用，请稍后重试。',
   EMPTY_RESPONSE: '模型没有返回有效的回答。',

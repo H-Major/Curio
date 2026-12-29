@@ -104,7 +104,7 @@
 
 ### Codex 订阅的备用解析
 
-除上述虚拟地址以外，仅为 [Codex](codex/authorization.py) 的两个订阅域名及固定 API 域名注册[加密解析](proxy_dns.py)。后端经业务请求所用的同一代理查询 [Cloudflare DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)（`1.1.1.1:443`，按 `cloudflare-dns.com` 验证证书）。只查询固定域名的 A 和 AAAA，独立构造请求，不带业务头、授权码或令牌。将 `cloudflare-dns.com` 加入生效的 `NO_PROXY` 名单可禁止此查询，不会直连解析器。
+除上述虚拟地址以外，仅为 [Codex](codex/authorization.py) 的两个订阅域名及固定 API 域名注册[加密解析](proxy_dns.py)。后端经业务请求所用的同一代理查询 [Cloudflare DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)（`1.1.1.1:443`，按 `cloudflare-dns.com` 验证证书）。[OpenCode 的官方 OpenAI 连接](opencode/network.py)也为同一个固定 API 域名启用下述握手失败恢复。只查询固定域名的 A 和 AAAA，独立构造请求，不带业务头、授权码或令牌。将 `cloudflare-dns.com` 加入生效的 `NO_PROXY` 名单可禁止此查询，不会直连解析器。
 
 - 服务端自行构造的 `chatgpt.com` 订阅模型目录、账号核验和额度 GET，在目标与解析器使用同一代理且策略允许时，直接使用上述加密解析。解析器被排除或入口策略禁止访问解析器时使用系统解析。发起查询前确定来源，拒绝混合公网与非公网的结果，不从中挑选可用地址，不在解析失败后切换来源。这些请求不复用之前的备用地址。
 - 其他订阅请求和官方 API Key 请求先完整验证系统解析结果。仅在 `auth.openai.com`、`chatgpt.com` 或 `api.openai.com` 的 CONNECT 成功后目标 TLS 握手失败，尚未交付业务数据时，才可在原建连时限内经同一代理备用解析。最多换一个地址，仅在系统首地址相同且仍合规时复用已验证的备用地址，进程内保留时间取 DNS TTL 与 60 秒的较小值。
