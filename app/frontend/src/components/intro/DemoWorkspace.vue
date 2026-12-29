@@ -73,7 +73,7 @@ watch(
 );
 
 const defaultModel = demoHarnesses[0].models[0].id;
-const verbosity = ref<ResponseVerbosity>('balanced');
+const verbosity = ref<ResponseVerbosity>('default');
 const approvalMode = ref<'auto' | 'manual'>('auto');
 const voiceEnabled = ref(true);
 

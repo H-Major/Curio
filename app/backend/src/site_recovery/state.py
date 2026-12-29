@@ -117,9 +117,9 @@ def validate(store: SystemStore):
         )
     versions = {"0013"} if schema == "s0002" else {"0014"}
     if schema in ("s0005", "s0006", "s0007"):
-        versions.update({"0015", "0016", "0017", owned_library.VERSION})
+        versions.update({"0015", "0016", "0017", "0018"})
     if schema == "s0007":
-        versions.add("0013")  # restored legacy library awaiting first startup
+        versions.update({"0013", owned_library.VERSION})
         check(
             not db.execute(
                 "SELECT 1 FROM users WHERE role='user' AND is_demo=0"

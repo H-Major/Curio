@@ -70,7 +70,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 // 仅本次重新生成使用的临时模型/档位/回答详略度（不修改全局设置，对齐 PRD §5.8 AC-24）
 const regenModel = ref<string | null>(null);
 const regenEffort = ref<string | null>(null);
-const regenVerbosity = ref<ResponseVerbosity>('balanced');
+const regenVerbosity = ref<ResponseVerbosity>('default');
 
 const currentVersionPos = computed(() => {
   if (!props.version || props.allVersions.length === 0) return -1;

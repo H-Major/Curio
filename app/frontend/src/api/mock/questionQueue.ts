@@ -122,7 +122,7 @@ export class MockQuestionQueue {
         harness_id: body.harness_id!,
         model: body.model!,
         effort: body.effort,
-        response_verbosity: body.response_verbosity ?? 'balanced',
+        response_verbosity: body.response_verbosity ?? db.settings.response_verbosity,
         can_control: true,
         can_steer: false,
         can_withdraw: true,
@@ -213,7 +213,7 @@ export class MockQuestionQueue {
     const item = q.items.find((x) => x.state !== 'withdrawn');
     if (!branch || branch.active_run_id || q.paused || item?.state !== 'waiting') return;
     const tip = branch.turns.at(-1)?.active_answer_version_id ?? null;
-    const params = { ...item.body };
+    const params = { ...item.body, response_verbosity: item.response_verbosity };
     const cross = item.harness_id !== (branch.harness_id ?? db.capabilities.harness_id);
     const draft = {
       ...item.draft,

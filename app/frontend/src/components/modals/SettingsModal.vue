@@ -830,11 +830,11 @@ async function handleConfirmRestore() {
                 {{
                   RESPONSE_VERBOSITY_OPTIONS.find(
                     (opt) => opt.value === settingsStore.globalSettings.response_verbosity,
-                  )?.label ?? '均衡'
+                  )?.label ?? '默认'
                 }}
               </span>
             </template>
-            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(120px,100%),1fr))] gap-2">
+            <div class="grid grid-cols-4 gap-1.5">
               <button
                 v-for="opt in RESPONSE_VERBOSITY_OPTIONS"
                 :key="opt.value"
@@ -842,7 +842,7 @@ async function handleConfirmRestore() {
                 :data-testid="`verbosity-option-${opt.value}`"
                 :aria-pressed="settingsStore.globalSettings.response_verbosity === opt.value"
                 :disabled="settingsStore.isSavingSettings"
-                class="flex flex-col items-start gap-1 rounded-[var(--radius-md)] border px-3 py-2 text-left transition-colors disabled:opacity-60"
+                class="flex flex-col items-start gap-1 rounded-[var(--radius-md)] border px-2 py-2 text-left transition-colors disabled:opacity-60"
                 :class="
                   settingsStore.globalSettings.response_verbosity === opt.value
                     ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
@@ -865,7 +865,7 @@ async function handleConfirmRestore() {
               </button>
             </div>
             <p class="text-[11px] text-[var(--text-muted)]">
-              决定 AI 回答默认写多详细，只影响之后发送的问题，提问时也可以临时切换。
+              只影响之后发送的问题，提问时也可以临时切换。
             </p>
           </SettingRow>
 

@@ -807,13 +807,12 @@ def test_context_reading_after_restart(tmp_path):
 
 def test_response_verbosity_setting_and_prompt_injection(ui):
     initial = ui.get("settings")
-    assert initial["response_verbosity"] == "balanced"
+    assert initial["response_verbosity"] == "default"
     assert ui.patch_settings({"response_verbosity": "invalid"}).status_code == 422
 
     b = ui.root()
-    ui.ask(b, "问题均衡")
-    assert "均衡" in ui.agent.calls[-1][-1]
-    assert "问题均衡" in ui.agent.calls[-1][-1]
+    ui.ask(b, "问题一")
+    assert ui.agent.calls[-1][-1] == "问题一"
 
     patched = ui.patch_settings({"response_verbosity": "concise"})
     assert patched.status_code == 200
@@ -830,26 +829,26 @@ def test_response_verbosity_setting_and_prompt_injection(ui):
     assert "详尽" in ui.agent.calls[-1][-1]
     # Persisted user question text remains clean without injected directive
     turns = ui.branch(b)["turns"]
-    assert [t["question_text"] for t in turns] == ["问题均衡", "问题简洁", "问题详尽"]
+    assert [t["question_text"] for t in turns] == ["问题一", "问题简洁", "问题详尽"]
 
 
 def test_per_request_response_verbosity_overrides(ui):
-    # Global default stays balanced
+    ui.patch_settings({"response_verbosity": "balanced"}).raise_for_status()
     assert ui.get("settings")["response_verbosity"] == "balanced"
     b = ui.root()
 
-    # 1. Question-level override to concise
+    # 1. Explicit default suppresses even a configured global instruction
     q1 = ui.post(
         f"branches/{b}/questions",
         {
             **COMBO,
-            "question": "输入框指定简洁",
+            "question": "原样发送",
             "tip_version_id": None,
-            "response_verbosity": "concise",
+            "response_verbosity": "default",
         },
     )
     ui.wait(f"runs/{q1['run_id']}")
-    assert "简洁" in ui.agent.calls[-1][-1]
+    assert ui.agent.calls[-1][-1] == "原样发送"
     assert ui.get("settings")["response_verbosity"] == "balanced"
 
     # 2. Child branch creation override to detailed

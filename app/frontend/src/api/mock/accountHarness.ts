@@ -89,7 +89,7 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
     voice_input: null,
     approval_mode: 'auto',
     search_enabled: true,
-    response_verbosity: 'balanced',
+    response_verbosity: 'default',
     harness_preferences: Object.fromEntries(
       harnesses.map((h) => [
         h.harness_id,

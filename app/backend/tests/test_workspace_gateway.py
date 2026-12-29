@@ -260,7 +260,7 @@ async def test_personal_patch_and_global_controls(tmp_path):
                 if item["harness_id"] != "fake"
             )
         await member.patch_settings({"response_verbosity": "concise"})
-        assert (await admin.get("/settings"))["response_verbosity"] == "balanced"
+        assert (await admin.get("/settings"))["response_verbosity"] == "default"
         page = "/connection/fake"
         await member.get(page, status=403)
         state = await admin.get(page)

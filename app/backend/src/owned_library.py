@@ -20,12 +20,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0018"
-LEGACY = ("0013", "0014", "0015", "0016", "0017")
+VERSION = "0019"
+LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0019": "0a39a98743bc67607587d342662d04ee4d26b14eb075a3076282796048d24343",
     "0018": "5772372d588b9e437d0230c629c373a795ac21f48a2711fe962568e6fe813b77",
     "0017": "d4523b5596db0f89e3d879f0a27965c0d8202a69ca91ba25541ae630369fceac",
     "0016": "27fc02745dc5a6a598491d21723a5f3755dfa8f1cfbbe19d501f0387db61405e",
@@ -260,7 +261,7 @@ def _digest(
         )
     }
     version = d.value("SELECT version_num FROM alembic_version")
-    has_queue = version in ("0017", VERSION)
+    has_queue = version in ("0017", "0018", VERSION)
     require(
         tables == _TABLES | {"alembic_version"} | (_QUEUE_TABLES if has_queue else set()),
         *_INVALID,
@@ -329,11 +330,11 @@ def _validate(d: Query):
     )
     lifecycle.validate(d)
     version = d.value("SELECT version_num FROM alembic_version")
-    if version in ("0017", VERSION):
+    if version in ("0017", "0018", VERSION):
         from question_queue.storage import validate
 
         validate(d)
-    if version in ("0015", "0016", "0017", VERSION):
+    if version in ("0015", "0016", "0017", "0018", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id

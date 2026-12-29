@@ -352,7 +352,7 @@ class Followups:
             "effort": data["effort"],
             "development_id": data.get("development_id"),
             "response_verbosity": data.get("response_verbosity")
-            or prefs.get("response_verbosity", "balanced"),
+            or prefs["response_verbosity"],
             "search": bool(prefs["search_enabled"] and provider.supports_search(model)),
             "approval": approval_mode(d, principal()),
             "title_config": prefs["title_config"],

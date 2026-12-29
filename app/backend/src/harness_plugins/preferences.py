@@ -68,7 +68,7 @@ def migrate_settings(
             "settings_revision": 1,
             "first_use_confirmed": old.get("first_use_confirmed", False),
             "search_enabled": old.get("search_enabled", True),
-            "response_verbosity": old.get("response_verbosity", "balanced"),
+            "response_verbosity": old.get("response_verbosity", "default"),
             "last_root_harness_id": old.get("last_root_harness_id"),
             "harness_preferences": items,
             "title_config": choice(title),
