@@ -158,7 +158,7 @@ watch(
       class="sidebar-new-chat mb-2 flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-1.5 text-left font-medium"
       :class="
         newChatActive
-          ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+          ? 'bg-[var(--bg-sidebar-selected)] text-[var(--text-primary)]'
           : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]'
       "
       :aria-current="newChatActive ? 'page' : undefined"

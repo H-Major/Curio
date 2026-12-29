@@ -263,6 +263,8 @@ describe('工作区导航和审批', () => {
   it('expands a sidebar destination and toggles the current root or branch without navigating', async () => {
     const mock = new MockCurioServer({ persist: false });
     setTransportForTest(mock);
+    await useSettingsStore().init();
+    await useSettingsStore().confirmChoice('codex', 'gpt-6-luna', 'low');
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -284,7 +286,7 @@ describe('工作区导航和审批', () => {
       await flushPromises();
       expect(router.currentRoute.value.params.branchId).toBe(id);
       expect(title(id).attributes('aria-current')).toBe('page');
-      expect(row(id).classes()).toContain('bg-[var(--accent-primary-soft)]');
+      expect(row(id).classes()).toContain('bg-[var(--bg-sidebar-selected)]');
       expect(row(id).classes()).toContain('text-[var(--text-primary)]');
       expect(row(id).find('.absolute.left-0').exists()).toBe(false);
     };

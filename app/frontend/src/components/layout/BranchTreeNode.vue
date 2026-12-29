@@ -180,7 +180,7 @@ function selectNode() {
           class="inline-block h-[5px] w-[5px] rounded-full transition-colors duration-150"
           :class="
             isActive
-              ? 'bg-[var(--accent-primary)]/80'
+              ? 'bg-[var(--text-secondary)]/80'
               : 'bg-[var(--text-muted)]/60 group-hover:bg-[var(--text-secondary)]/75'
           "
         />

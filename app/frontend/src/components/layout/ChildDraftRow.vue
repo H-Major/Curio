@@ -29,14 +29,15 @@ const actions = inject<{
     class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
     :class="
       draft.active && !branches.activeSession
-        ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--text-primary)]'
+        ? 'bg-[var(--bg-sidebar-selected)] font-medium text-[var(--text-primary)]'
         : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
     "
     @click="actions?.openChild(treeId, parentId, draft.id)"
   >
     <span
       v-if="!flat"
-      class="h-2 w-2 rounded-full border border-dashed border-[var(--accent-primary)]"
+      class="h-2 w-2 rounded-full border border-dashed"
+      :class="draft.active && !branches.activeSession ? 'border-[var(--text-secondary)]' : 'border-[var(--accent-primary)]'"
     />
     <span
       v-if="navigation?.opening.value?.draft === draft.id"
