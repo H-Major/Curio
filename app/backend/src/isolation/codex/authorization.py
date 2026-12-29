@@ -51,7 +51,7 @@ def credential_path():
 def managed_mode(program):
     # ACP 2.14.1 modes are permission presets. Its default "agent" overrides
     # both the configured read-only sandbox and the client approval route.
-    return "read-only" if program.acp_version == "2.14.1" else None
+    return "read-only" if program.acp_version in {"2.14.1", "2.17.0"} else None
 
 
 def requires_managed_native_chat(profile: object) -> bool:

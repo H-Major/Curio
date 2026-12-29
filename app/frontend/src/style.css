@@ -15,6 +15,7 @@
   /* 色彩语义 Token - 浅色模式 */
   --bg-canvas: #ffffff;
   --bg-sidebar: #f9f9f9;
+  --bg-sidebar-selected: #e7e7e7;
   --bg-surface: #ffffff;
   --bg-file-card: #f9f9fa;
   --bg-user-bubble: #f4f4f4;
@@ -97,6 +98,7 @@
   /* 色彩语义 Token - 深色模式 */
   --bg-canvas: #212121;
   --bg-sidebar: #171717;
+  --bg-sidebar-selected: #2e2e2e;
   --bg-surface: #303030;
   --bg-file-card: #28292d;
   --bg-user-bubble: #303030;

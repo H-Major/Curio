@@ -8,6 +8,12 @@
 
 ## 公共契约
 
+[普通聊天](../../../app/backend/src/development/personal.py)通过插件启动计划的 [ChatMode](../../../app/backend/src/harness_plugins/agent.py) 区分目录模式和本次预期模式。首次握手要求实际值符合预期且属于原生候选（若提供）。随后用声明的目录值核对已有指纹，程序和其他 Agent 选择项仍须匹配。切换模型、强度或收到模式更新时复核明确回传的选择。缺少初始模式、返回未授权值或实际身份变化时终止。
+
+- Codex 的 mode 表示权限。目录只读，普通原生问答使用 workspace-write，开发项目使用原生配置。
+- OpenCode 的 mode 表示工作模式。目录使用内置 build，普通聊天可绑定用户配置的 default_agent（包括 plan），配置与回执不符时拒绝。
+- 未声明差异的插件沿用目录指纹校验。Antigravity 的审批参数单独传递，dsh 当前没有独立模式，后续出现新选择项时仍需核对。
+
 > [AC-41 统一 ACP 入口](ACP协议代理.md#当前实现与限制)已接入。下表描述已接入的工作区、驱动和资源策略。具体 Harness 调用放在 ACP Proxy 内部，Curio 业务层对 Harness 的操作全部经统一客户端。
 
 从 [HarnessSpec](../../../app/backend/src/harness_plugins/contracts.py) 引用受审适配器工厂。静态注册只描述可提供的协议和通道，实际可用项按程序、连接和会话发现。沿用 [Driver](../../../app/backend/src/isolation/driver.py) 的程序资格和授权检查。以下是业务调用方依赖的实现入口。

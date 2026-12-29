@@ -7,6 +7,7 @@ from pathlib import Path
 from codex_programs.paths import host_codex_home
 from db import ROOT, Fault, require
 from development.trace import relativize_title, strip_shell_wrapper
+from harness_plugins.agent import ChatMode
 from harness_plugins.delivery import Delivery
 from personal_credentials.models import NativeConnection
 from personal_credentials.safe import VaultError
@@ -75,20 +76,17 @@ def prepare(plan):
     if chat:
         cfg["web_search"] = "live" if chat.search else "disabled"
         cfg["approval_policy"] = "on-request"
+        cfg["sandbox_mode"] = "workspace-write"
+        plan.env["INITIAL_AGENT_MODE"] = "workspace-write"
+        plan.chat_mode = ChatMode(catalog="read-only", expected="workspace-write")
     base_url = item.base_url
     native = isinstance(item, NativeConnection) and not plan.delegated
     home = (
         host_codex_home() if native and (not chat or item.purpose == "oauth") else None
     )
-    if home and chat:
-        from isolation.codex.authorization import managed_mode
-
-        # Match the permission preset bound during catalog discovery.
-        if mode := managed_mode(program):
-            plan.env["INITIAL_AGENT_MODE"] = mode
-        # A mixed auth.json cannot unambiguously pin the chosen subscription.
-        if subscription_has_file_key(home, item.identity):
-            home = None
+    # A mixed auth.json cannot unambiguously pin the chosen subscription.
+    if home and chat and subscription_has_file_key(home, item.identity):
+        home = None
     # Only the original CLI can renew a host subscription. Its login home is
     # independent of the answer directory supplied to session/new.
     if home:

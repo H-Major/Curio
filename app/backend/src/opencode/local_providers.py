@@ -86,14 +86,32 @@ def _read(path: Path, *, comments=False) -> dict:
     return obj
 
 
-def _config(defaults=None) -> dict:
-    root = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
-    directory = Path(os.getenv("OPENCODE_CONFIG_DIR") or root)
+def _config_paths(env):
+    root = Path(env.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
+    directory = Path(env.get("OPENCODE_CONFIG_DIR") or root)
     paths = [directory / x for x in ("config.json", "opencode.json", "opencode.jsonc")]
-    if extra := os.getenv("OPENCODE_CONFIG"):
+    if extra := env.get("OPENCODE_CONFIG"):
         paths.append(Path(extra))
+    return dict.fromkeys(paths)
+
+
+def default_agent(env):
+    selected = None
+    for path in _config_paths(env):
+        if not path.is_absolute():
+            continue
+        try:
+            config = _read(path, comments=True)
+        except (OSError, TypeError, ValueError, RecursionError):
+            continue
+        if isinstance(config.get("default_agent"), str):
+            selected = config["default_agent"]
+    return selected
+
+
+def _config(defaults=None) -> dict:
     providers = {}
-    for path in dict.fromkeys(paths):
+    for path in _config_paths(os.environ):
         if not path.is_absolute():
             raise ValueError
         config = _read(path, comments=True)

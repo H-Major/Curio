@@ -14,6 +14,7 @@ from typing import Protocol
 import answer_files
 from acp_proxy.history import signature
 from db import Fault, current_principal, require
+from harness_plugins.agent import ChatMode
 from harness_plugins.delivery import Delivery
 from harness_plugins.registry import BUILTINS
 from personal_connections.driver import Operation
@@ -107,6 +108,7 @@ class Launch:
         self.command = [executable]
         self.program = program
         self.chat = chat
+        self.chat_mode: ChatMode | None = None
         self.host = host.Personal() if chat is not None else host
         self.delegated = (
             None if chat is not None else host.backend().delegated_account()

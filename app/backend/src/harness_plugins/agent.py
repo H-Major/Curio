@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from db import require
 
@@ -31,15 +32,33 @@ def options(response):
     return result
 
 
-def identity(program, config, *, fixed=False):
+@dataclass(frozen=True)
+class ChatMode:
+    """A plugin-authorized difference between discovery and ordinary chat."""
+
+    catalog: str
+    expected: str
+
+    def check(self, current):
+        require(current == self.expected, CHANGED, 409)
+
+
+def identity(program, config, *, fixed=False, chat_mode: ChatMode | None = None):
     selectors = []
-    for key, entry in options(config).items():
+    entries = options(config)
+    if chat_mode:
+        chat_mode.check(entries.get("mode", {}).get("currentValue"))
+    for key, entry in entries.items():
         if key not in {"mode", "agent"} and entry.get("category") != "mode":
             continue
         current = entry.get("currentValue")
         require(valid(current), CHANGED, 409)
         if entry.get("options"):
             require(current in choices(entry["options"]), CHANGED, 409)
+        # Compare against the original catalog binding only after checking the
+        # effective session mode. All other selectors remain exact matches.
+        if chat_mode and key == "mode":
+            current = chat_mode.catalog
         selectors.append((key, current))
     require(fixed or selectors, CHANGED, 409)
     values = [program.fingerprint, sorted(selectors)]
