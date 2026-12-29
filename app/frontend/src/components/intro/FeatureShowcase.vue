@@ -24,6 +24,7 @@ import {
   ListTree,
   Mic,
   Plus,
+  Pointer,
   RefreshCw,
   Route,
   Save,
@@ -39,7 +40,6 @@ import ComposerDirectoryButton from '@/components/workspace/ComposerDirectoryBut
 import DemoGitPanel from './DemoGitPanel.vue';
 import MaterialsShowcase from './MaterialsShowcase.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
-import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 
 export type IntroFeature =
   | 'directory'
@@ -67,10 +67,12 @@ const initialMarkdown = `# search-ui
 | --- | --- |
 | 连续输入 | 取消前序请求，仅保留最新结果 |
 | 按下回车 | 跳过防抖等待，立即触发查询 |`;
+const markdownManual = ref(false);
 const markdownSaved = ref(initialMarkdown);
 const markdownDraft = ref(initialMarkdown);
 const markdownDirty = computed(() => markdownDraft.value !== markdownSaved.value);
 function updateMarkdown(value: string) {
+  markdownManual.value = true;
   markdownDraft.value = value;
 }
 function saveMarkdown() {
@@ -87,6 +89,7 @@ const sampleDirectories = [
   { name: 'search-ui', active: true },
 ];
 
+const voiceQuestion = '回车能直接搜索吗？';
 const sampleLevels = [
   0.22, 0.36, 0.62, 0.45, 0.78, 0.55, 0.34, 0.72, 0.88, 0.5, 0.4, 0.66, 0.84, 0.52, 0.38, 0.74, 0.6,
   0.42, 0.8, 0.48, 0.35, 0.65, 0.44, 0.28,
@@ -230,6 +233,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <h4 class="text-base font-semibold tracking-tight text-white">可交互 Markdown 预览</h4>
         <div
           class="showcase-panel markdown-stage flex flex-1 flex-col"
+          data-scene
+          :class="{ 'demo-tasks': !markdownManual }"
+          @pointerdown.capture="markdownManual = true"
+          @focusin="markdownManual = true"
           data-markdown-theme-swatch="kanagawa"
           role="region"
           aria-label="可交互 Markdown 演示"
@@ -607,37 +614,50 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
 
       <div data-scene class="showcase-panel voice-stage" aria-hidden="true">
-        <div class="mb-3 flex justify-center">
-          <span
-            class="rounded-full border border-white/12 bg-white/6 px-3.5 py-1 text-xs text-zinc-300"
-          >
-            松手完成录音，上移取消
-          </span>
-        </div>
-
-        <div class="voice-composer">
-          <p class="dictation px-2 pb-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            <span>帮我检查搜索框的防抖逻辑，</span><span>按回车时直接搜索。</span>
+        <div class="voice-chat grid gap-4 pb-5 text-sm">
+          <p class="voice-question justify-self-end rounded-2xl bg-[var(--bg-surface)] px-4 py-2.5">
+            {{ voiceQuestion }}
           </p>
-          <div class="flex items-center gap-2">
+          <div class="grid items-center px-2">
             <span
-              class="grid size-9 shrink-0 place-items-center rounded-full text-[var(--text-primary)]"
+              class="replying col-start-1 row-start-1 flex items-center gap-2 text-[var(--text-secondary)]"
             >
-              <X :size="20" :stroke-width="1.9" />
+              <i class="size-2 rounded-full bg-[var(--accent-primary)]" />回复中
             </span>
-            <VoiceInputStatus
-              class="waveform min-w-0 flex-1"
-              phase="recording"
-              :seconds="6"
-              :levels="sampleLevels"
-              :slipping="false"
-            />
-            <span
-              class="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
-            >
-              <Square :size="13" fill="currentColor" />
-            </span>
+            <span class="voice-answer col-start-1 row-start-1">可以…</span>
           </div>
+        </div>
+        <div class="voice-composer flex items-center gap-2">
+          <div class="grid min-w-0 flex-1 px-1">
+            <span
+              class="voice-idle col-start-1 row-start-1 self-center text-sm text-[var(--text-muted)]"
+              >按住说话</span
+            >
+            <div class="recording col-start-1 row-start-1 min-w-0">
+              <p class="dictation w-fit whitespace-nowrap text-sm">{{ voiceQuestion }}</p>
+              <div class="mt-2 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                录音中
+                <div class="waveform flex h-6 min-w-0 max-w-60 flex-1 items-center gap-0.5">
+                  <span
+                    v-for="(level, i) in sampleLevels"
+                    :key="i"
+                    class="max-w-1 flex-1 rounded-full bg-[var(--accent-primary)]"
+                    :style="{ height: level * 100 + '%' }"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          <span
+            class="voice-mic relative grid size-10 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)]"
+          >
+            <Mic :size="19" />
+            <Pointer
+              class="finger absolute top-1/2 left-1/2 fill-white text-black"
+              :size="31"
+              :stroke-width="1.4"
+            />
+          </span>
         </div>
       </div>
     </article>
@@ -1185,6 +1205,11 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 .voice-stage {
   padding: 1.75rem 1.25rem 1.25rem;
   background: var(--bg-canvas);
+}
+.recording,
+.finger,
+.replying {
+  opacity: 0;
 }
 .voice-composer {
   border-radius: 26px;
