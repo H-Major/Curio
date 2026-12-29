@@ -6,7 +6,7 @@ export const adminRecoveryGuide =
 export const deploymentGuide = `${repository}#快速开始`;
 
 // The published downloads can lag behind the running app version.
-export const downloadRelease = { version: '0.4.4', prerelease: true };
+export const downloadRelease = { version: '0.4.5', prerelease: true };
 
 export function releaseAsset(suffix: string): string {
   const { version } = downloadRelease;

@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.4.4" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="#近期更新"><img alt="版本 0.4.5" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -29,15 +29,15 @@
 
 Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 
-## 下载 Curio v0.4.4
+## 下载 Curio v0.4.5
 
-[v0.4.4 预发行版](https://github.com/H-Major/Curio/releases/tag/v0.4.4)提供以下下载。Windows 和 Linux 的干净系统验收仍在进行，覆盖安装前请备份实例数据。
+[v0.4.5 预发行版](https://github.com/H-Major/Curio/releases/tag/v0.4.5)提供以下下载。Windows 和 Linux 的干净系统验收仍在进行，覆盖安装前请备份实例数据。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |
-| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.4/Curio-0.4.4-linux-x86_64.tar.gz) |
+| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.5/Curio-0.4.5-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.5/Curio-0.4.5-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.5/Curio-0.4.5-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.5/Curio-0.4.5-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.5/Curio-0.4.5-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.5/Curio-0.4.5-linux-x86_64.tar.gz) |
 
 ## 功能特性
 
@@ -238,11 +238,11 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
-| **v0.4.4** | 2026-12-29 | 分支后续更新支持独立聊天删除与撤销、Git 工作树联动查看、手机左滑打开右栏和长按录音右滑发送。修复 macOS 上 Codex 写文件失败的问题，改进文件下载、OpenCode 兼容性与手动审批、Git 状态刷新、会话和草稿恢复。Harness 设置后台复核时可继续操作，模型勾选立即生效。回答区显示回复、网页搜索与附件读取状态，运行中的执行详情图标增加呼吸反馈。划词分支按钮改为中性浮条，介绍页提供三端预发行版下载，支持外站直达，预览分为桌面端和移动端，调整常见问题分组以减少 Safari 阅读器误判。 |
+| **v0.4.5** | 2026-12-29 | 开发项目可切换 Git 工作树、下载交付文件。手机支持左滑打开右栏、录音右滑发送，独立聊天删除后可撤销。修复 macOS 开发项目写文件、OpenCode 审批与草稿中断恢复。 |
+| **v0.4.4** | 2026-12-29 | Harness 设置后台复核时可继续操作，模型勾选立即生效。回答区显示回复、网页搜索与附件读取状态，划词分支按钮改为中性浮条，介绍页提供三端预发行版下载。 |
 | **v0.4.3** | 2026-12-28 | 介绍页可直接下载三端[预发行版](https://github.com/H-Major/Curio/releases/tag/v0.4.3)安装包。macOS ARM64 支持原生窗口、问答与开发项目。Windows、Linux 和 WSL 普通聊天复用本机 Codex 订阅，接入时一并准备 Code Mode 主机。修复 Windows 商店版移盘识别。放大 Windows 安装向导，改进托盘恢复、会话首屏及 Antigravity 本机登录。 |
 | **v0.4.2** | 2026-12-28 | 接入 [Windows、Linux 桌面组包与 macOS 预览](packaging/README.md)。本机 HTTP 免登录并可按需注册，共享电脑请启用 HTTPS。统一设置导航、首次检测和模型分组，可在连接中直接填写自定义服务地址。 |
 | **v0.4.1** | 2026-12-27 | 提问引导按接收时的回复正文位置展示；调整介绍页桌面端开发者卡片位置，并修复开发模式下介绍页 JPEG 与 Vue 外部样式转发。升级前停服备份，个人库升至 0018。 |
-| **v0.4.0** | 2026-12-27 | [个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md)保留管理员和可信熟人体验，移除普通账号与三端系统沙箱。本机可直接创建管理员，首次检测后可保存默认 Harness 与模型。工作目录回答单独展示改动文件，OpenCode 修复原生思考档位。Windows x64 支持原生问答、开发项目和默认桌面窗口。默认仅本机 HTTP，远程访问需启用 HTTPS 并[配置专用入口](app/backend/README.md#开发模式公网联调)。首次升级会清除普通账号数据，请先[备份](docs/产品设计/个人AI工作台PRD.md#升级与回退)。 |
 
 [完整更新记录与升级说明](CHANGELOG.md)
 
