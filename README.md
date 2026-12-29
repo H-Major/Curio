@@ -4,15 +4,15 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.4.4" src="https://img.shields.io/badge/version-0.4.4-green.svg" /></a>
-    <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" /></a>
-    <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20WSL%20%7C%20macOS-5365B9.svg" /></a>
-    <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="https://img.shields.io/badge/Protocol-ACP-5865C0.svg" /></a>
+    <a href="#近期更新"><img alt="版本 0.4.4" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="LICENSE.txt"><img alt="许可证 AGPL-3.0-only" src="docs/assets/badges/license.svg" height="28" /></a>
+    <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
+    <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
     <br />
-    <a href="app/backend/README.md"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&amp;logoColor=white" /></a>
-    <a href="app/backend/README.md"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-00877D.svg?logo=fastapi&amp;logoColor=white" /></a>
-    <a href="app/frontend/README.md"><img alt="Vue 3" src="https://img.shields.io/badge/Vue-3-29865F.svg?logo=vuedotjs&amp;logoColor=white" /></a>
-    <a href="app/frontend/README.md"><img alt="Vite 6" src="https://img.shields.io/badge/Vite-6-7053BE.svg?logo=vite&amp;logoColor=white" /></a>
+    <a href="app/backend/README.md"><img alt="Python 3.12" src="docs/assets/badges/python.svg" height="28" /></a>
+    <a href="app/backend/README.md"><img alt="FastAPI" src="docs/assets/badges/fastapi.svg" height="28" /></a>
+    <a href="app/frontend/README.md"><img alt="Vue 3" src="docs/assets/badges/vue.svg" height="28" /></a>
+    <a href="app/frontend/README.md"><img alt="Vite 6" src="docs/assets/badges/vite.svg" height="28" /></a>
   </p>
   <p>
     <b>简体中文</b> · <a href="README.en.md">English</a>

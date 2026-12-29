@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="122" height="28" viewBox="0 0 122 28" role="img" aria-label="Python 3.12">
+  <title>Python 3.12</title>
+  <rect width="122" height="28" rx="6" fill="#16273D"/>
+  <g transform="translate(7 4)">
+    <path fill="#60B7F9" d="M10 1Q5 1 5 4V6H10V7H3Q1 7 1 11T4 15V13Q4 9.5 7.8 9.5H12Q15 9.5 15 7V4Q15 1 10 1Z"/><path fill="#FFDC67" d="M10 19Q15 19 15 16V14H10V13H17Q19 13 19 9T16 5V7Q16 10.5 12.2 10.5H8Q5 10.5 5 13V16Q5 19 10 19Z"/><circle cx="8" cy="4" r="1" fill="#112238"/><circle cx="12" cy="16" r="1" fill="#112238"/>
+  </g>
+  <text x="72.5" y="18.5" text-anchor="middle" fill="#F1F7FF" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="bold">Python 3.12</text>
+</svg>

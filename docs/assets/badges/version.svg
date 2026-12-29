@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="28" viewBox="0 0 84 28" role="img" aria-label="v0.4.4">
+  <title>v0.4.4</title>
+  <rect width="84" height="28" rx="6" fill="#16273D"/>
+  <g transform="translate(7 4)">
+    <g fill="none" stroke="#70E3B7" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M2 3a1 1 0 0 1 1-1h7l8 8a1.5 1.5 0 0 1 0 2l-6 6a1.5 1.5 0 0 1-2 0l-8-8Z"/>
+      <circle cx="6.5" cy="6.5" r="1.1"/>
+    </g>
+  </g>
+  <text x="53.5" y="18.5" text-anchor="middle" fill="#F1F7FF" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="bold">v0.4.4</text>
+</svg>

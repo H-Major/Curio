@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="70" height="28" viewBox="0 0 70 28" role="img" aria-label="ACP">
+  <title>ACP</title>
+  <rect width="70" height="28" rx="6" fill="#16273D"/>
+  <g transform="translate(7 4)">
+    <g stroke="#9FABFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M2 6h16l-4-4M18 14H2l4 4"/>
+    </g>
+  </g>
+  <text x="46.5" y="18.5" text-anchor="middle" fill="#F1F7FF" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" font-weight="bold">ACP</text>
+</svg>
