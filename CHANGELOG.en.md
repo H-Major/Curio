@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-30
+
+Upgrade self-hosted relays separately to enable release notifications. Stop the service and back up your data first.
+
+### Added
+
+- Desktop packages can receive stable release notifications when connected to a relay or reconnecting. Curio verifies the version with GitHub, respects your automatic download preference, and checks every six hours.
+
+### Changed
+
+- On phones, the bottom sidebar buttons sit higher, the overlay extends to the status bar, and the plus and Harness menus are larger. Sidebar group headings are lighter on all devices.
+- Scrolling follows the answer smoothly after sending and stays in sync as execution details expand or collapse. Offline and unavailable execution detail notices appear after ten continuous seconds and clear on recovery.
+
+### Fixed
+
+- Follow-up questions on the same branch retain the original instructions and attachments after you cancel an answer.
+- Mobile sidebar text no longer covers the New chat button.
+
 ## [0.4.12] - 2026-12-30
 
 ### Changed
