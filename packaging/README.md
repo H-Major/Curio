@@ -32,7 +32,7 @@ uv run --python 3.12 packaging/build.py
 
 `prerelease` 可将草稿或公开版本标为预发行。已验收草稿请直接在 GitHub 点击 **Publish release**，保留验收过的附件。重新运行工作流会重新构建。
 
-工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含六个安装包和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核六个安装包与真机结果。
+工作流共享一次生产前端构建，三端各自运行六项包内冒烟。通过后上传 Windows EXE 与 ZIP、Linux AppImage / DEB / tar.gz、macOS ARM64 DMG。在 Actions 摘要中可下载保留 7 天的 `Curio-v<版本>` 汇总包，包含六个安装包和 `RELEASE_NOTES.md`。只有发布任务申请仓库写权限，发布说明用作正文，不另作附件。草稿可以重跑续传，未打标签的草稿可在附件复验后更新目标提交。公开前按[发版规程](../docs/Agent协作/git推送规范.md#三端安装包发布)复核三端冒烟结果、六个安装包、签名状态及双语发布说明。真机安装检查可按需执行。
 
 预演成功后，登录 GitHub，在运行摘要「单文件下载」中直接获取任一安装包，保留 7 天。工作流在汇总包上传后统一下载六个安装包，关闭自动解压，按原文件名逐字节比对。Windows 便携 ZIP 和 Linux tar.gz 保留原归档格式。
 
