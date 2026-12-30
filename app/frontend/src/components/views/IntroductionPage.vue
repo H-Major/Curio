@@ -331,10 +331,12 @@ const questions = [
         <p class="subtitle flex items-center justify-center gap-2">
           v{{ downloadRelease.version }}
           <span
-            v-if="downloadRelease.prerelease"
-            class="rounded-full bg-amber-400/12 px-2.5 py-0.5 text-xs font-medium text-amber-200"
+            class="rounded-full px-2.5 py-0.5 text-xs font-medium"
+            :class="downloadRelease.prerelease
+              ? 'bg-amber-400/12 text-amber-200'
+              : 'bg-emerald-400/12 text-emerald-200'"
           >
-            预发布
+            {{ downloadRelease.prerelease ? '预发布' : '正式版' }}
           </span>
         </p>
         <p class="mt-2 px-3 text-center text-sm text-balance text-zinc-400">
@@ -379,9 +381,7 @@ const questions = [
             <strong class="md:sr-only">Windows&#x3000;</strong>当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击<strong>「更多信息」→「仍要运行」</strong>。
           </p>
           <p class="px-3 md:px-5">
-            <strong class="md:sr-only">macOS&#x3000;</strong>当前版本尚未通过 Apple
-            公证，首次打开时可能被系统拦截。请前往<strong>「系统设置」→「隐私与安全性」</strong>，向下滚动，找到
-            Curio 并点击<strong>「仍要打开」</strong>。
+            <strong class="md:sr-only">macOS&#x3000;</strong>打开 DMG，将 Curio 拖入<strong>「应用程序」</strong>文件夹，然后从那里启动。
           </p>
         </div>
       </section>

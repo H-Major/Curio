@@ -6,6 +6,19 @@
 
 ## [未发布]
 
+## [0.4.8] - 2026-12-30
+
+**升级前请停服备份实例数据。**
+
+### 修复
+
+- 在已有对话中切换 Harness 后，输入法选词、清空重输、移除最后一个附件或星标时，发送框会保留所选 Harness、模型和思考强度。草稿自动保存后继续输入也不会回退。
+
+### 变更
+
+- 桌面发行包启动时检查更新，运行期间每小时检查一次。打开或恢复工作区、进入设置时，复用最近十分钟的检查结果。仍可手动检查。
+- 介绍页演示完整进入视野后播放一次，离开后再次进入可重播。下载区在版本号旁标明正式版或预发布状态。
+
 ## [0.4.7] - 2026-12-30
 
 **升级前请停服备份实例数据。**
@@ -695,7 +708,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/v0.4.7...main
+[未发布]: https://github.com/H-Major/Curio/compare/v0.4.8...main
+[0.4.8]: https://github.com/H-Major/Curio/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/H-Major/Curio/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/H-Major/Curio/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/H-Major/Curio/compare/v0.4.4...v0.4.5

@@ -306,7 +306,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     const { version, prerelease } = downloadRelease;
     expect(download.text()).toContain(`v${version}`);
-    expect(download.text().includes('预发布')).toBe(prerelease);
+    expect(download.get('.subtitle span').text()).toBe(prerelease ? '预发布' : '正式版');
     const base = `https://github.com/H-Major/Curio/releases/download/v${version}/Curio-${version}`;
     expect(download.findAll('a').map((link) => link.attributes('href'))).toEqual([
       `${base}-windows-x64-setup.exe`,
@@ -317,7 +317,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       `${base}-linux-x86_64.tar.gz`,
     ]);
     expect(download.text()).toMatch(/Windows.*更多信息.*仍要运行/);
-    expect(download.text()).toMatch(/macOS.*系统设置.*隐私与安全性.*仍要打开/);
+    expect(download.text()).toMatch(/macOS.*DMG.*应用程序/);
     expect(normal.get(`footer a[href="${guide}"]`).attributes('target')).toBe('_blank');
     for (const area of ['.hero', 'footer']) {
       expect(normal.get(area + ' a[href="#download"]').text()).toBe('下载体验Curio');
