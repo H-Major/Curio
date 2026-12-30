@@ -3,14 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { ArrowUp, ArrowRight, Folder, FolderPlus, Check } from 'lucide-vue-next';
 import Dialog from '@/components/ui/Dialog.vue';
 import Button from '@/components/ui/Button.vue';
-import {
-  browse,
-  childDirectory,
-  createFolder,
-  problem,
-  type DirectoryPage,
-  type Notice,
-} from '@/lib/development';
+import { useDevelopment,childDirectory, problem, type DirectoryPage, type Notice} from '@/lib/development';
+const {browse, createFolder} = useDevelopment();
 import { useLatestRead } from '@/composables/useLatestRead';
 import { interruptedRead } from '@/lib/readRecovery';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';

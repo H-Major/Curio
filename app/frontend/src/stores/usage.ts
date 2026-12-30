@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { ref, watchEffect } from 'vue';
 import { defineStore } from 'pinia';
@@ -60,7 +61,8 @@ export function useQuotaValue(snapshot: () => QuotaPoolState) {
 }
 
 export const useUsageStore = defineStore('usage', () => {
-  const device = useDevicePreferences();
+  const pinia=getActivePinia();
+  const device = useDevicePreferences(pinia);
   const contextByBranch = ref<Record<string, BranchContextEntry>>({});
   const pools = ref<Record<string, QuotaUsage>>({});
   const branchPool = ref<Record<string, string>>({});
@@ -133,7 +135,7 @@ export const useUsageStore = defineStore('usage', () => {
     const token = Symbol();
     pending.set(pool, token);
     try {
-      const next = await getApiClient().getQuota(harnessId, model);
+      const next = await getApiClient(pinia).getQuota(harnessId, model);
       if (pending.get(pool) === token && next.pool_id === pool) applyQuota(next);
     } catch {
       // Keep the last bounded reading. Only a later user or connection event retries.
@@ -199,7 +201,7 @@ export const useUsageStore = defineStore('usage', () => {
   function fetchBranchUsage(branchId: string, fresh = false): Promise<UsageSnapshot | null> {
     const prior = requests.get(branchId);
     if (!fresh && prior) return prior;
-    const work = getApiClient().getBranchUsage(branchId)
+    const work = getApiClient(pinia).getBranchUsage(branchId)
       .then((snap) => {
         if (!device.live() || requests.get(branchId) !== work || snap.branch_id !== branchId)
           return null;

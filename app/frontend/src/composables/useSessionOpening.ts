@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
 import { getApiClient } from '@/api/transport';
@@ -59,6 +60,7 @@ export function useSessionOpening(
     complete: (id: string, action: HomeAction) => void;
   },
 ) {
+  const pinia=getActivePinia();
   const homeDrafts = ref<Record<string, HomeDraft>>({});
   const sessions = ref<Record<string, OpeningSession>>({});
   const visible = ref('');
@@ -66,7 +68,7 @@ export function useSessionOpening(
   let visit = 0;
 
   function retained(item: OpeningSession) {
-    return sessions.value[item.project] === item && useProjectStore().libraryId === item.library;
+    return sessions.value[item.project] === item && useProjectStore(pinia).libraryId === item.library;
   }
 
   function hideSession() {
@@ -96,7 +98,7 @@ export function useSessionOpening(
     retry = false,
     action?: HomeAction,
   ) {
-    const directory = useProjectStore();
+    const directory = useProjectStore(pinia);
     if (!directory.libraryId || !directory.hasGroup(project)) return;
     if (action && directory.currentId !== project) return;
     if (visible.value && visible.value !== project) hideSession();
@@ -137,7 +139,7 @@ export function useSessionOpening(
         tree,
         root_branch: root,
         reused,
-      } = await useTreeStore().openSession(project, harness);
+      } = await useTreeStore(pinia).openSession(project, harness);
       if (!retained(item)) return;
       if (
         tree.project_id !== project ||
@@ -163,8 +165,8 @@ export function useSessionOpening(
   }
 
   function validRoot(item: OpeningSession, id: string) {
-    const directory = useProjectStore();
-    const tree = item.tree && useTreeStore().summaries[item.tree];
+    const directory = useProjectStore(pinia);
+    const tree = item.tree && useTreeStore(pinia).summaries[item.tree];
     return (
       retained(item) && directory.currentId === item.project && directory.hasGroup(item.project) &&
       !!tree && tree.project_id === item.project && tree.root_branch_id === id &&
@@ -301,7 +303,7 @@ export function useSessionOpening(
         throw new Error('原有草稿刚有更新，请重新刷新');
       const question = original ? original + '\n' + item.text : item.text;
       item.append = { id: slot.draftId, revision: slot.draftRevision, question };
-      const saved = await getApiClient().patchDraft(slot.draftId, { question }, slot.draftRevision);
+      const saved = await getApiClient(pinia).patchDraft(slot.draftId, { question }, slot.draftRevision);
       if (!retained(item)) return;
       if (
         slot !== slotFor(id) ||

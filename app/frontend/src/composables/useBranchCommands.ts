@@ -1,8 +1,9 @@
+import { getActivePinia } from 'pinia';
 import { turnCount, versionsOf } from '@/engine/branchSync';
 import { ref, watch } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
-import { pendingCommand, readForCommand, recoverSubmission } from '@/lib/commandRecovery';
+import { useCommandRecovery } from '@/lib/commandRecovery';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { useProjectStore } from '@/stores/project';
 import { useRunStore } from '@/stores/run';
@@ -55,14 +56,16 @@ function matches(detail: BranchDetail | undefined, receipt: Receipt) {
 }
 
 export function useBranchCommands(bindings: Bindings) {
+  const pinia=getActivePinia();
+  const {pendingCommand, readForCommand, recoverSubmission} = useCommandRecovery(pinia);
   const commands = ref<Record<string, BranchCommand>>({});
-  const device = useDevicePreferences();
+  const device = useDevicePreferences(pinia);
   const submittingByBranch = ref<Record<string, 'sending' | 'accepted'>>({});
   const retryingByBranch = ref<Record<string, boolean>>({});
 
   function current(c: BranchCommand) {
     return (
-      device.live() && commands.value[c.branch] === c && c.library === useProjectStore().libraryId
+      device.live() && commands.value[c.branch] === c && c.library === useProjectStore(pinia).libraryId
     );
   }
   function remove(id: string) {
@@ -75,7 +78,7 @@ export function useBranchCommands(bindings: Bindings) {
   }
   function begin(id: string, kind: Request['kind'], text?: string, messageId?: string) {
     const detail = bindings.detail(id);
-    const runs = useRunStore();
+    const runs = useRunStore(pinia);
     if (
       !detail ||
       commands.value[id] ||
@@ -87,7 +90,7 @@ export function useBranchCommands(bindings: Bindings) {
     if (navigator.onLine === false) throw new Error('当前离线，恢复网络后请重新操作');
     commands.value[id] = {
       branch: id,
-      library: useProjectStore().libraryId,
+      library: useProjectStore(pinia).libraryId,
       stage: 'saving',
       key: createIdempotencyKey(kind),
       originalCount: turnCount(detail),
@@ -103,7 +106,7 @@ export function useBranchCommands(bindings: Bindings) {
   function confirmed(c: BranchCommand) {
     const receipt = c.receipt;
     if (!receipt) return false;
-    const run = useRunStore().runsById[receipt.run_id];
+    const run = useRunStore(pinia).runsById[receipt.run_id];
     return (
       run?.branch_id === c.branch &&
       run.answer_version_id === receipt.answer_version_id &&
@@ -125,7 +128,7 @@ export function useBranchCommands(bindings: Bindings) {
     const receipt = c.receipt;
     if (!receipt || !current(c)) return;
     const id = c.branch;
-    const runs = useRunStore();
+    const runs = useRunStore(pinia);
     c.stage = 'accepted';
     const ready = () => {
       const run = runs.runsById[receipt.run_id];
@@ -169,7 +172,7 @@ export function useBranchCommands(bindings: Bindings) {
   }
 
   async function send(c: BranchCommand, request?: Request) {
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const id = c.branch;
     if (!current(c)) return;
     c.stage = 'sending';
@@ -180,7 +183,7 @@ export function useBranchCommands(bindings: Bindings) {
         branch: id,
         key: c.key,
         current: () => current(c),
-        canReplay: () => !bindings.blocked(id) && !useRunStore().getActiveRunForBranch(id),
+        canReplay: () => !bindings.blocked(id) && !useRunStore(pinia).getActiveRunForBranch(id),
         submit:
           request &&
           (() => {
@@ -220,7 +223,7 @@ export function useBranchCommands(bindings: Bindings) {
     commands.value[id] = {
       branch: id,
       kind,
-      library: useProjectStore().libraryId,
+      library: useProjectStore(pinia).libraryId,
       key: ticket.key,
       originalCount: turnCount(bindings.detail(id)),
       stage: 'sending',
@@ -258,7 +261,7 @@ export function useBranchCommands(bindings: Bindings) {
       await send(c, {
         kind: 'retry',
         target: runId,
-        developmentId: useProjectStore().current?.development?.id,
+        developmentId: useProjectStore(pinia).current?.development?.id,
       });
   }
 

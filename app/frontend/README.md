@@ -10,6 +10,10 @@
 
 [切换 Harness 自动分支](../../docs/产品设计/切换Harness自动分支PRD.md)通过普通输入框选择下一问目标。提交与回执见 [useHarnessSwitch](src/composables/useHarnessSwitch.ts)，阅读缓存见 [useSwitchHistory](src/composables/useSwitchHistory.ts)。手动子首问仍保留独立草稿。
 
+## 远程连接
+
+[多机工作区、门户、兼容包与浏览器验证](REMOTE.md)记录 AC-51 一期三个构建入口、通信归属及实测范围。
+
 ## 快速启动
 
 ```bash

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Archive,
@@ -311,7 +313,7 @@ watch(
         />
       </section>
     </div>
-    <Teleport to="body">
+    <Teleport :to="machineLayer">
       <SidebarMenu
         v-if="menu && target"
         :key="menu.id"

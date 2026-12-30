@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { ref, type Ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { ApiError } from '@/api/errors';
@@ -39,6 +40,7 @@ export function useQuestionDraftSync(
   refreshChildren: (id: string, drafts: DraftRecord[]) => void,
   frozen: (id: string) => boolean,
 ) {
+  const pinia=getActivePinia();
   const draftReads = ref<Record<string, DraftState>>({});
   const reads = new Map<string, Promise<DraftRead>>();
   const creates = new Map<string, Promise<DraftRecord | null>>();
@@ -174,7 +176,7 @@ export function useQuestionDraftSync(
     const request: Promise<DraftRead> = recoverRead(() => {
       const initial = prepared;
       prepared = undefined;
-      return initial ?? getApiClient().listBranchDrafts(id);
+      return initial ?? getApiClient(pinia).listBranchDrafts(id);
     }, valid)
       .then((drafts) => {
         if (!valid()) return empty;
@@ -230,13 +232,13 @@ export function useQuestionDraftSync(
     }
     const existing = creates.get(id);
     if (existing) return existing;
-    const create = () => getApiClient().createBranchDraft(id, { kind: 'question', anchor: null });
+    const create = () => getApiClient(pinia).createBranchDraft(id, { kind: 'question', anchor: null });
     const request = create()
       .catch(async (err) => {
         if (!current(slot) || !interruptedRead(err)) throw err;
         // The server may have created the draft before its receipt was lost.
         const drafts = await recoverRead(
-          () => getApiClient().listBranchDrafts(id),
+          () => getApiClient(pinia).listBranchDrafts(id),
           () => current(slot),
         );
         if (!current(slot)) throw err;
@@ -312,12 +314,12 @@ export function useQuestionDraftSync(
         } satisfies PatchDraftRequest;
         const edit = slot.edit;
         try {
-          let updated = await getApiClient().patchDraft(slot.draftId, patch, slot.draftRevision);
+          let updated = await getApiClient(pinia).patchDraft(slot.draftId, patch, slot.draftRevision);
           if (!current(slot)) return;
           // An upload can advance the revision while this PATCH is in flight.
           // Keep the dirty indicator until the newer version confirms this edit.
           if (updated.draft_revision < slot.draftRevision) {
-            updated = await getApiClient().getDraft(slot.draftId);
+            updated = await getApiClient(pinia).getDraft(slot.draftId);
             if (!current(slot)) return;
             if (updated.draft_revision < slot.draftRevision)
               throw new Error('草稿刚有更新，请刷新后再试');
@@ -343,7 +345,7 @@ export function useQuestionDraftSync(
             throw err;
           const draftId: string = slot.draftId;
           const fresh = await recoverRead(
-            () => getApiClient().getDraft(draftId),
+            () => getApiClient(pinia).getDraft(draftId),
             () => current(slot),
           );
           if (!current(slot)) return;

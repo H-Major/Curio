@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import {
   computed,
   nextTick,
@@ -78,8 +79,9 @@ export const updatesKey: InjectionKey<ReturnType<typeof provideClientUpdates>> =
   Symbol('clientUpdates');
 
 export function provideClientUpdates(hasEditorWork: () => boolean) {
-  const auth = useAuthStore();
-  const ws = getWsClient();
+  const pinia=getActivePinia();
+  const auth = useAuthStore(pinia);
+  const ws = getWsClient(pinia);
   const identity = computed(() => {
     const view = auth.view;
     return view?.state === 'authenticated' &&
@@ -247,7 +249,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
   }
 
   async function protect(id: string, until: string) {
-    const branches = useBranchStore();
+    const branches = useBranchStore(pinia);
     const dirty = Object.entries(branches.questionDraftsByBranch).filter(
       ([, draft]) =>
         draft.conflict === undefined &&
@@ -258,10 +260,10 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     await nextTick();
     const safe =
       !hasEditorWork() &&
-      !hasPendingWork() &&
+      !hasPendingWork(pinia) &&
       !writes().pending &&
       !writes().uncertain &&
-      !useSettingsStore().isSavingSettings &&
+      !useSettingsStore(pinia).isSavingSettings &&
       !document.querySelector(
         'input[type=password]:not(:placeholder-shown):focus,[data-voice-active]',
       );
@@ -291,7 +293,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
       disconnected = true;
       return;
     }
-    if (disconnected && restart.value && !hasPendingWork() && !hasEditorWork()) {
+    if (disconnected && restart.value && !hasPendingWork(pinia) && !hasEditorWork()) {
       location.reload();
       return;
     }

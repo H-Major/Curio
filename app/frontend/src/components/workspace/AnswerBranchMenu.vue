@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { GitBranchPlus } from 'lucide-vue-next';
 import type { ViewportRect } from '@/lib/floatingPosition';
@@ -37,7 +39,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <Transition name="curio-popover" appear>
       <div
         ref="menu"

@@ -1,3 +1,6 @@
+import {onScopeDispose} from 'vue'
+import {endpointFor,pageAppearance} from '@/remote/scope'
+import { getActivePinia } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { rememberCanvas } from '@/lib/canvas';
@@ -159,17 +162,28 @@ function readLocalPrefs(raw: string | null): LocalUiPreferences {
 }
 
 export const useSettingsStore = defineStore('settings', () => {
-  const device = useDevicePreferences();
-  const localPrefs = ref<LocalUiPreferences>(readLocalPrefs(device.read(uiKey)));
+  const pinia=getActivePinia();
+  const device = useDevicePreferences(pinia);
+  const endpoint=endpointFor(pinia)
+  const shared=endpoint?.appearance??(pinia?pageAppearance.get(pinia):undefined)
+  const initialPrefs=()=>{
+    const local=readLocalPrefs(device.read(uiKey))
+    if(!shared?.read())return local
+    const {theme,accentColor,customAccentColor,markdownTheme,fontSize,chatWidth}=readLocalPrefs(shared.read())
+    return {...local,theme,accentColor,customAccentColor,markdownTheme,fontSize,chatWidth}
+  }
+  const localPrefs = ref<LocalUiPreferences>(initialPrefs());
+  if(shared)onScopeDispose(shared.subscribe(next=>{Object.assign(localPrefs.value,next)}))
+
   const accountCapabilities = ref<AccountCapabilities | null>(null);
   const accountSettings = ref<AccountSettings | null>(null);
-  const auth = useAuthStore();
+  const auth = useAuthStore(pinia);
   const speechModel = ref<SpeechModel>();
   const voiceEnabled = computed(() => {
     const view = auth.view;
     if (view?.state !== 'authenticated' || view.user.role === 'demo') return false;
     // The directory can render the composer before settings and capabilities arrive.
-    const hint = useProjectStore().voiceHint;
+    const hint = useProjectStore(pinia).voiceHint;
     const prefs = accountSettings.value;
     if (hint && (!prefs || hint.settings_revision > prefs.settings_revision)) return hint.enabled;
     if (prefs?.voice_input != null) return prefs.voice_input;
@@ -249,7 +263,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   function reloadPreferences() {
     if (!device.live()) return;
-    localPrefs.value = readLocalPrefs(device.read(uiKey));
+    localPrefs.value=initialPrefs()
     applyLocalPrefsToDom();
   }
   const defaultSettings = (): WorkspaceSettings => ({
@@ -267,7 +281,7 @@ export const useSettingsStore = defineStore('settings', () => {
   );
   let lifetime = 0;
   let initVersion = 0;
-  const usage = useUsageStore();
+  const usage = useUsageStore(pinia);
   watch(
     () => catalog.value,
     (next) => {
@@ -332,6 +346,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function persistLocalPrefs(): void {
     device.write(uiKey, JSON.stringify(localPrefs.value));
+    shared?.set(localPrefs.value)
     applyLocalPrefsToDom();
   }
 
@@ -412,7 +427,7 @@ export const useSettingsStore = defineStore('settings', () => {
     persistLocalPrefs();
   }
 
-  const development = computed(() => !!useProjectStore().current?.development);
+  const development = computed(() => !!useProjectStore(pinia).current?.development);
   const nativeAvailable = (id: string) =>
     development.value && registered.value.get(id)?.development_available;
   const configuredHarnessIds = computed(() => [...registered.value.keys()]);
@@ -425,7 +440,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const availableHarnessIds = computed(() => askableFor(development.value));
   const askableHarnessIds = availableHarnessIds;
   function targetProject(pid?: string) {
-    const store = useProjectStore();
+    const store = useProjectStore(pinia);
     return pid === undefined ? store.current : store.projects.find((p) => p.id === pid);
   }
   function sessionHarness(pid?: string) {
@@ -459,7 +474,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const current = () =>
       accept() && epoch === lifetime && registered.value.get(id)?.catalog?.revision === revision;
     try {
-      const data = await getApiClient().queryModels(id, query);
+      const data = await getApiClient(pinia).queryModels(id, query);
       if (!current()) return;
       if (revision !== data.catalog.revision) {
         await refreshCapabilities();
@@ -590,7 +605,7 @@ export const useSettingsStore = defineStore('settings', () => {
     valid(lifetime);
     reloadPreferences();
     bindSystemThemeListener();
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const version = ++initVersion;
     const epoch = lifetime;
     const revision = ++refreshRevision;
@@ -632,7 +647,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function refreshSettings() {
     const epoch = lifetime;
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     valid(epoch);
     const data = await api.getPersonalSettings();
     valid(epoch);
@@ -683,7 +698,7 @@ export const useSettingsStore = defineStore('settings', () => {
   async function savePreferences(patch: PersonalPatch) {
     const epoch = lifetime;
     valid(epoch);
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     if (!accountSettings.value) throw new Error('请等待设置加载完成。');
     const origin = accountSettings.value;
     if (++saves === 1) savingSince.value = performance.now();
@@ -754,7 +769,7 @@ export const useSettingsStore = defineStore('settings', () => {
   let refreshRevision = 0;
   async function refreshCapabilities(firstUse = false) {
     const revision = ++refreshRevision;
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const epoch = lifetime;
     valid(epoch);
     const res = await api.getAccountCapabilities(firstUse);
@@ -771,7 +786,7 @@ export const useSettingsStore = defineStore('settings', () => {
     // Check a selection without handing over the draft. Refresh even on rejection
     // so a removed selection cannot remain available after a missed WS event.
     try {
-      await getApiClient().queryModels(id, { ids: [model], prepare: true });
+      await getApiClient(pinia).queryModels(id, { ids: [model], prepare: true });
     } finally {
       valid(epoch);
       await refreshCapabilities();
@@ -804,7 +819,7 @@ export const useSettingsStore = defineStore('settings', () => {
       valid(epoch);
       const current = () => request === backupRead && epoch === lifetime && device.live();
       const list = await recoverRead(
-        () => getApiClient().listBackups(),
+        () => getApiClient(pinia).listBackups(),
         () => current() && !!active?.(),
       );
       valid(epoch);
@@ -820,7 +835,7 @@ export const useSettingsStore = defineStore('settings', () => {
     try {
       const epoch = lifetime;
       valid(epoch);
-      const created = await getApiClient().createBackup();
+      const created = await getApiClient(pinia).createBackup();
       valid(epoch);
       backups.value = [created, ...backups.value.filter((b) => b.id !== created.id)];
       return created;
@@ -834,9 +849,9 @@ export const useSettingsStore = defineStore('settings', () => {
     try {
       const epoch = lifetime;
       valid(epoch);
-      await getApiClient().restoreBackup(backupId, { confirm: true });
+      await getApiClient(pinia).restoreBackup(backupId, { confirm: true });
       valid(epoch);
-      return reloadLibrary();
+      return reloadLibrary(pinia);
     } finally {
       isRestoringBackup.value = false;
     }
@@ -854,7 +869,7 @@ export const useSettingsStore = defineStore('settings', () => {
       mediaQueryList.removeEventListener('change', mediaListener);
     mediaQueryList = mediaListener = null;
     localPrefs.value = { ...DEFAULT_LOCAL_PREFS };
-    if (typeof document !== 'undefined') {
+    if (!endpoint && typeof document !== 'undefined') {
       const root = document.documentElement;
       root.classList.remove('dark');
       root.removeAttribute('data-accent');

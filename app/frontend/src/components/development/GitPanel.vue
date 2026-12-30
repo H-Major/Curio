@@ -23,7 +23,8 @@ import { interruptedRead } from '@/lib/readRecovery';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
-import { directoryKey, files, problem, type Notice, type Repository } from '@/lib/development';
+import { useDevelopment,directoryKey, problem, type Notice, type Repository} from '@/lib/development';
+const {files} = useDevelopment();
 
 const props = defineProps<{ project: Project; dirty: boolean; revision?: number }>();
 const emit = defineEmits<{

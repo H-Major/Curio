@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { inject } from 'vue';
 import { PackageCheck } from 'lucide-vue-next';
 import { updatesKey } from '@/composables/useClientUpdates';
@@ -7,7 +9,7 @@ import ConfirmDialog from './ConfirmDialog.vue';
 const { notice, consent, target, pending, restart, primary, confirm, cancel } = inject(updatesKey)!;
 </script>
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <aside
       v-if="notice && target && !consent"
       role="status"

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {Monitor} from 'lucide-vue-next'
+import {useControls} from '@/remote/controller'
+const remote=useControls()
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -184,7 +189,8 @@ defineExpose({
             >
               <Pin :size="18" :stroke-width="1.75" aria-hidden="true" />
             </Button>
-            <BrandBadge class="sidebar-brand mr-11" :class="{ 'translate-x-9': visible }" />
+            <BrandBadge class="sidebar-brand" :class="{ 'translate-x-9': visible, 'mr-11': !remote }" />
+            <button v-if="remote" aria-label="切换电脑" title="切换电脑" class="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--bg-subtle)]" :class="{'translate-x-9':visible}" @click.stop="remote.picker($event)"><Monitor :size="16"/></button>
             <button
               v-if="!visible"
               type="button"
@@ -213,7 +219,7 @@ defineExpose({
     </div>
 
     <!-- 窄屏点按和两种布局的触摸侧滑共用抽屉，宽屏侧滑不改变固定偏好。 -->
-    <Teleport to="body">
+    <Teleport :to="machineLayer">
       <div
         v-if="mountedDrawer"
         ref="drawer"
@@ -248,6 +254,7 @@ defineExpose({
             class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
           >
             <BrandBadge />
+            <button v-if="remote" aria-label="切换电脑" title="切换电脑" class="mr-auto grid size-10 place-items-center" @click.stop="remote.picker($event, closeMobileDrawer)"><Monitor :size="16"/></button>
             <button
               type="button"
               class="inline-flex size-9 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"

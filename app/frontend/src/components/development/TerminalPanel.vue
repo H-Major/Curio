@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { machineActive } from '@/remote/scope'
+import { watch as watchActive } from 'vue'
+const machine = machineActive()
 import {
   onMounted,
   onBeforeUnmount,
@@ -19,7 +22,8 @@ import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
 import Button from '@/components/ui/Button.vue';
 import type { Project } from '@/types/api';
-import { start, io, request, problem, type Notice, type Program } from '@/lib/development';
+import { useDevelopment,problem, type Notice, type Program} from '@/lib/development';
+const {start, io, request} = useDevelopment();
 
 const props = defineProps<{ project: Project }>();
 const canStart = computed(() => props.project.state === 'active' && !!props.project.development);
@@ -88,7 +92,7 @@ async function connect(target: string) {
   flush();
   debounce = undefined;
   reading?.abort();
-  if (!target || closed || !visible) return;
+  if (!machine.value || !target || closed || !visible) return;
   const controller = (reading = new AbortController());
   if (id.value === target && ended) return;
   connecting.value = true;
@@ -131,7 +135,7 @@ async function connect(target: string) {
   }
 }
 async function list() {
-  if (busy.value || listing.value || !visible || closed) return;
+  if (!machine.value || busy.value || listing.value || !visible || closed) return;
   error.value = undefined;
   try {
     const result = await read((signal) =>
@@ -189,6 +193,10 @@ onMounted(() => {
   observer.observe(screen.value!);
   void list();
 });
+watchActive(machine,active=>{
+  if (!active) { reading?.abort();cancel();flush();debounce=undefined; }
+  else if (visible) void list();
+},{flush:'sync'})
 onActivated(() => {
   if (!visible) {
     visible = true;

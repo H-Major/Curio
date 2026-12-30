@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { GitBranchPlus } from 'lucide-vue-next';
 import { isPointInSelection } from '@/engine/selection';
@@ -70,7 +72,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <Transition name="curio-popover" appear>
       <div
         ref="popoverRef"

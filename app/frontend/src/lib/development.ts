@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { interruptedRead } from '@/lib/readRecovery';
 import { getApiClient } from '@/api/transport';
 import type { Project, TraceFileSummary, WorkingDirectory } from '@/types/api';
@@ -183,36 +184,6 @@ export interface Events extends Page {
   snapshot?: TraceSnapshot | null;
 }
 
-export function request<T>(operation: string, body: object, signal?: AbortSignal) {
-  return getApiClient().development<T>('/development/' + operation, body, signal);
-}
-export function browse(path: string, offset: number, signal: AbortSignal) {
-  return request<DirectoryPage>('directories/list', { path, offset }, signal);
-}
-export function createFolder(path: string, name: string) {
-  return request<DirectoryPage>('directories', { path, name });
-}
-export async function bindDirectory(project: Project, path: string | null) {
-  const store = useProjectStore();
-  let result: { development: WorkingDirectory | null };
-  try {
-    result = await getApiClient().development<typeof result>(
-      '/projects/' + encodeURIComponent(project.id) + '/working-directory',
-      { development_id: project.development?.id ?? null, path },
-    );
-  } catch (e) {
-    if (!interruptedRead(e)) throw e;
-    store.invalidate();
-    await store.refresh();
-    const refreshed = store.projects.find((p) => p.id === project.id);
-    if (refreshed && (refreshed.development?.path ?? null) === path) return;
-    throw e;
-  }
-  const current = store.projects.find((p) => p.id === project.id);
-  if (current && current.development?.id === project.development?.id)
-    current.development = result.development ?? undefined;
-  store.invalidate();
-}
 export function target(project: Project) {
   const directory = project.development;
   return {
@@ -221,48 +192,85 @@ export function target(project: Project) {
     ...(directory?.view_id && { view_id: directory.view_id }),
   };
 }
-export async function files<T>(
-  project: Project,
-  action:
-    | 'list'
-    | 'read'
-    | 'status'
-    | 'tree_status'
-    | 'diff'
-    | 'history'
-    | 'save'
-    | 'switch'
-    | 'worktrees'
-    | 'worktree',
-  body: object = {},
-  signal?: AbortSignal,
-) {
-  const result = await request<T & { error?: string; detail?: string }>(
-    'files',
-    {
+export function useDevelopment(pinia = getActivePinia()) {
+  function request<T>(operation: string, body: object, signal?: AbortSignal) {
+    return getApiClient(pinia).development<T>('/development/' + operation, body, signal);
+  }
+  function browse(path: string, offset: number, signal: AbortSignal) {
+    return request<DirectoryPage>('directories/list', { path, offset }, signal);
+  }
+  function createFolder(path: string, name: string) {
+    return request<DirectoryPage>('directories', { path, name });
+  }
+  async function bindDirectory(project: Project, path: string | null) {
+    const store = useProjectStore(pinia);
+    let result: { development: WorkingDirectory | null };
+    try {
+      result = await getApiClient(pinia).development<typeof result>(
+        '/projects/' + encodeURIComponent(project.id) + '/working-directory',
+        { development_id: project.development?.id ?? null, path },
+      );
+    } catch (e) {
+      if (!interruptedRead(e)) throw e;
+      store.invalidate();
+      await store.refresh();
+      const refreshed = store.projects.find((p) => p.id === project.id);
+      if (refreshed && (refreshed.development?.path ?? null) === path) return;
+      throw e;
+    }
+    const current = store.projects.find((p) => p.id === project.id);
+    if (current && current.development?.id === project.development?.id)
+      current.development = result.development ?? undefined;
+    store.invalidate();
+  }
+  async function files<T>(
+    project: Project,
+    action:
+      | 'list'
+      | 'read'
+      | 'status'
+      | 'tree_status'
+      | 'diff'
+      | 'history'
+      | 'save'
+      | 'switch'
+      | 'worktrees'
+      | 'worktree',
+    body: object = {},
+    signal?: AbortSignal,
+  ) {
+    const result = await request<T & { error?: string; detail?: string }>(
+      'files',
+      {
+        ...target(project),
+        action,
+        ...body,
+      },
+      signal,
+    );
+    if (result.error) throw new Error(result.detail || '无法读取 Git 仓库。');
+    return result;
+  }
+  function start(project: Project, command = '') {
+    return request<Program>('terminals', {
       ...target(project),
-      action,
-      ...body,
-    },
-    signal,
-  );
-  if (result.error) throw new Error(result.detail || '无法读取 Git 仓库。');
-  return result;
+      action: 'start',
+      key: generateUuid(),
+      command,
+    });
+  }
+  function io(id: string, action: string, params: object = {}, signal?: AbortSignal) {
+    return request<Page>(
+      'terminals/' + encodeURIComponent(id) + '/io',
+      { action, ...params },
+      signal,
+    );
+  }
+
+  return { request, browse, createFolder, bindDirectory, files, start, io };
 }
-export function start(project: Project, command = '') {
-  return request<Program>('terminals', {
-    ...target(project),
-    action: 'start',
-    key: generateUuid(),
-    command,
-  });
-}
-export function io(id: string, action: string, params: object = {}, signal?: AbortSignal) {
-  return request<Page>(
-    'terminals/' + encodeURIComponent(id) + '/io',
-    { action, ...params },
-    signal,
-  );
+export function bindDirectory(project: Project, path: string | null, pinia = getActivePinia()) {
+  return useDevelopment(pinia).bindDirectory(project, path);
 }
 export interface Notice {
   message: string;

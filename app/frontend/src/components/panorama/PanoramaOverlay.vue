@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import NodeMenu from '@/components/layout/NodeMenu.vue';
 import { vNodeMenu } from '@/composables/nodeMenu';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -721,7 +723,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <Transition name="curio-panorama">
       <div
         v-if="open"

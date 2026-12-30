@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getActivePinia } from "pinia";
 import {
   computed,
   onBeforeUnmount,
@@ -8,6 +9,7 @@ import {
   watchEffect,
   type Component,
 } from 'vue';
+import MachineShell from '@/remote/MachineShell.vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { accessDenied, libraryChanged } from '@/lib/workspaceAccess';
@@ -17,7 +19,9 @@ import { warmRoute } from '@/router';
 import { lastCanvas, rememberCanvas } from '@/lib/canvas';
 import type { WorkspaceReads } from '@/api/transport';
 
-const auth = useAuthStore();
+const real=__RUN_MODE__!=='mock';
+const owner = getActivePinia();
+const auth = useAuthStore(owner);
 const router = useRouter();
 const route = router.currentRoute;
 const initialRoute = router.resolve(router.options.history.location || { name: 'home' });
@@ -84,7 +88,7 @@ watch(
     });
     void import('./api/transport').then(({ startWorkspaceReads }) => {
       if (!cancelled && !leaving.value && !wasPrivate.value && !auth.masked)
-        initialReads = startWorkspaceReads();
+        initialReads = startWorkspaceReads(owner);
     }).catch(() => {
       // The workspace can still start its own reads after a module retry.
     });
@@ -200,7 +204,10 @@ onBeforeUnmount(() => {
     class="identity-content"
     :data-curio-page="access || workspace ? 'ready' : 'starting'"
   >
-    <Workspace v-if="workspace" :take-reads="takeReads" />
+    <MachineShell v-if="workspace && auth.view?.entry==='local' && auth.view.state==='authenticated' && auth.view.permissions.includes('host.manage') && real">
+      <Workspace :take-reads="takeReads" />
+    </MachineShell>
+    <Workspace v-else-if="workspace" :take-reads="takeReads" />
     <RouterView
       v-else-if="access"
       :key="access"

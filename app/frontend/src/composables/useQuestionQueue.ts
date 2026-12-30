@@ -1,8 +1,9 @@
+import { getActivePinia } from 'pinia';
 import { ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { ApiError } from '@/api/errors';
-import { readForCommand } from '@/lib/commandRecovery';
+import { useCommandRecovery } from '@/lib/commandRecovery';
 import { useProjectStore } from '@/stores/project';
 import type { QueueCommand, QueueMeta, QueueReceipt, QueueSnapshot } from '@/types/api';
 import type { QueueChanged } from '@/types/ws';
@@ -10,6 +11,8 @@ import type { QueueChanged } from '@/types/ws';
 // Snapshots and command ownership are independent of the streaming answer.
 // A lost HTTP response never makes the browser dispatch a second write.
 export function useQuestionQueue(live: () => boolean, moved: (event: QueueChanged) => void) {
+  const pinia=getActivePinia();
+  const {readForCommand} = useCommandRecovery(pinia);
   const snapshots = ref<Record<string, QueueSnapshot>>({});
   const busy = ref<Record<string, string>>({});
   const versions = ref<Record<string, number>>({});
@@ -19,8 +22,8 @@ export function useQuestionQueue(live: () => boolean, moved: (event: QueueChange
   function scope(id: string) {
     const marker = scopes.get(id) ?? {};
     scopes.set(id, marker);
-    const library = useProjectStore().libraryId;
-    return () => live() && scopes.get(id) === marker && library === useProjectStore().libraryId;
+    const library = useProjectStore(pinia).libraryId;
+    return () => live() && scopes.get(id) === marker && library === useProjectStore(pinia).libraryId;
   }
 
   function refresh(id: string, force = false) {
@@ -37,11 +40,11 @@ export function useQuestionQueue(live: () => boolean, moved: (event: QueueChange
     const valid = scope(id);
     const current = () => valid() && reads.get(id) === marker;
     try {
-      const data = await readForCommand(() => getApiClient().questionQueue(id), current);
+      const data = await readForCommand(() => getApiClient(pinia).questionQueue(id), current);
       if (
         !current() ||
         data.branch_id !== id ||
-        (useProjectStore().libraryId && data.library_id !== useProjectStore().libraryId) ||
+        (useProjectStore(pinia).libraryId && data.library_id !== useProjectStore(pinia).libraryId) ||
         data.queue_revision < (versions.value[id] ?? 0)
       )
         return;
@@ -70,7 +73,7 @@ export function useQuestionQueue(live: () => boolean, moved: (event: QueueChange
   }
 
   async function commit(id: string, cmd: QueueCommand) {
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const current = scope(id);
     const key = createIdempotencyKey('queue');
     const operation: QueueReceipt['operation'] = ('queue_' +

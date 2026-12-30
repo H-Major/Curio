@@ -1,3 +1,4 @@
+import { machineActive } from '@/remote/scope';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useAuthStore } from '@/stores/auth';
@@ -335,6 +336,7 @@ export function useVoiceInput(input: Input) {
     reset,
     { flush: 'sync' },
   );
+  watch(machineActive(),active=>{if(!active){clearHold();stop()}},{flush:'sync'})
   onBeforeUnmount(reset);
   return {
     enabled,

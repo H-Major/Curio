@@ -1,4 +1,6 @@
-import { recoverStop, wakeCommandReads } from '@/lib/commandRecovery';
+import { machineActive } from '@/remote/scope';
+import { getActivePinia } from 'pinia';
+import { useCommandRecovery } from '@/lib/commandRecovery';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import { shareReads } from '@/lib/inflight';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
@@ -20,7 +22,10 @@ export type BranchRefreshHook = (
 ) => Promise<void> | void;
 
 export const useRunStore = defineStore('run', () => {
-  const device = useDevicePreferences();
+  const pinia=getActivePinia();
+  const activeMachine=machineActive(pinia);
+  const {recoverStop, wakeCommandReads} = useCommandRecovery(pinia);
+  const device = useDevicePreferences(pinia);
   const wsState = ref<WsConnectionState>('disconnected');
   const runsById = ref<Record<string, RunSnapshot>>({});
   const activeRunIdByBranch = ref<Record<string, string>>({});
@@ -76,7 +81,7 @@ export const useRunStore = defineStore('run', () => {
   function snapshotFor(id: string) {
     const epoch = lifetime;
     return readRun(id, connection + '/' + epoch, async () => {
-      const snap = await getApiClient().getRun(id);
+      const snap = await getApiClient(pinia).getRun(id);
       if ((removedAt.get(snap.branch_id) ?? 0) > epoch || lastReset > epoch) {
         throw new DOMException('任务已失效', 'AbortError');
       }
@@ -129,7 +134,7 @@ export const useRunStore = defineStore('run', () => {
   }
 
   function syncTreeRunIndicator(run: RunSnapshot): void {
-    const treeStore = useTreeStore();
+    const treeStore = useTreeStore(pinia);
     const unfinished = isUnfinishedStatus(run.visible_status);
     const brief: ActiveRunBrief | null = unfinished
       ? {
@@ -178,7 +183,7 @@ export const useRunStore = defineStore('run', () => {
   function applyOrderedTaskEvent(event: WsTaskEvent): void {
     if (knownDeletedBranchIds.value[event.branch_id]) return;
 
-    const treeStore = useTreeStore();
+    const treeStore = useTreeStore(pinia);
     // 防复活校验：若树已加载但目标节点不存在，则丢弃迟到事件
     if (
       treeStore.currentTree &&
@@ -353,8 +358,8 @@ export const useRunStore = defineStore('run', () => {
     reconnectDirectory = undefined;
     delayed.clear();
     recovery.reset();
-    if (useProjectStore().branchSync) {
-      const branches = useBranchStore();
+    if (useProjectStore(pinia).branchSync) {
+      const branches = useBranchStore(pinia);
       for (const id of subscribedBranchSet) branches.detachRead(id);
       branches.invalidateVersions();
     }
@@ -375,17 +380,17 @@ export const useRunStore = defineStore('run', () => {
     syncingBranches.value.add(branchId);
     delete syncFailures.value[branchId];
     const current = () => bufferedEventsByBranch.get(branchId) === queue;
-    if (useBranchStore().branchesById[branchId]?.harness_id !== null)
-      void useUsageStore().fetchBranchUsage(branchId, replace);
+    if (useBranchStore(pinia).branchesById[branchId]?.harness_id !== null)
+      void useUsageStore(pinia).fetchBranchUsage(branchId, replace);
     try {
       if (reconnectDirectory && !(await reconnectDirectory))
         throw new Error('项目列表加载失败，请重试');
       if (!current()) return;
       let active: RunSnapshot | null;
-      if (useProjectStore().branchSync) {
-        active = await useBranchStore().syncSubscription(branchId, replace);
+      if (useProjectStore(pinia).branchSync) {
+        active = await useBranchStore(pinia).syncSubscription(branchId, replace);
       } else {
-        const request = getApiClient()
+        const request = getApiClient(pinia)
           .getBranch(branchId)
           .then((detail) => {
             if (!current()) throw new DOMException('订阅已更新', 'AbortError');
@@ -426,31 +431,31 @@ export const useRunStore = defineStore('run', () => {
 
   function handleWsEvent(event: WsServerEvent): void {
     if (!device.live()) return;
-    const treeStore = useTreeStore();
-    const usageStore = useUsageStore();
+    const treeStore = useTreeStore(pinia);
+    const usageStore = useUsageStore(pinia);
 
     if (event.type === 'approval_mode.changed') {
-      const settings = useSettingsStore();
+      const settings = useSettingsStore(pinia);
       if ((settings.accountSettings?.settings_revision ?? 0) < event.settings_revision)
         void settings.refreshSettings().catch(() => {});
       return;
     }
     if (event.type === 'capabilities.changed') {
-      void useSettingsStore()
+      void useSettingsStore(pinia)
         .refreshCapabilities()
         .catch(() => {});
       return;
     }
     if (event.type === 'queue.changed') {
-      useBranchStore().queueChanged(event);
+      useBranchStore(pinia).queueChanged(event);
       return;
     }
     if (event.type === 'catalog.changed') {
-      useProjectStore().invalidate(event);
+      useProjectStore(pinia).invalidate(event);
       return;
     }
     if (event.type === 'branch.unread') {
-      const branchStore = useBranchStore();
+      const branchStore = useBranchStore(pinia);
       const autoRead = Boolean(event.unread && branchStore.isVisiblyViewing(event.branch_id));
       if (autoRead) {
         branchStore.markBranchRead(event.branch_id, event.event_version);
@@ -482,7 +487,7 @@ export const useRunStore = defineStore('run', () => {
             ),
           }
         : event;
-      useProjectStore().applyBranchUnread(effectiveEvent);
+      useProjectStore(pinia).applyBranchUnread(effectiveEvent);
       treeStore.applyBranchUnread(effectiveEvent);
       branchStore.applyBranchUnread(effectiveEvent);
       if (
@@ -510,7 +515,7 @@ export const useRunStore = defineStore('run', () => {
             }
           }
         })
-        .catch(() => useProjectStore().invalidate());
+        .catch(() => useProjectStore(pinia).invalidate());
       return;
     }
 
@@ -546,7 +551,7 @@ export const useRunStore = defineStore('run', () => {
 
   function initWs(): void {
     if (!device.live()) return;
-    const ws = getWsClient();
+    const ws = getWsClient(pinia);
     wsState.value = ws.getState();
 
     if (!unsubEvent) {
@@ -558,7 +563,7 @@ export const useRunStore = defineStore('run', () => {
         else wakeCommandReads();
         if (next === 'connected' && wsState.value !== 'reconnecting') {
           // A startup check can finish between the first HTTP snapshot and WS registration.
-          const settings = useSettingsStore();
+          const settings = useSettingsStore(pinia);
           if (
             [...settings.registered.values()].some(
               (h) => h.catalog_state === 'loading' || h.catalog_state === 'refreshing',
@@ -569,13 +574,13 @@ export const useRunStore = defineStore('run', () => {
         if (next === 'connected' && wsState.value === 'reconnecting') {
           for (const id of subscribedBranchSet) syncingBranches.value.add(id);
           // 重载后服务端序号重新计数，订阅确认后重新读取各分支快照。
-          useUsageStore().reconnect();
-          useBranchStore().flushPendingReadMarks();
-          void useSettingsStore().refreshSettings().catch(() => {});
-          void useSettingsStore()
+          useUsageStore(pinia).reconnect();
+          useBranchStore(pinia).flushPendingReadMarks();
+          void useSettingsStore(pinia).refreshSettings().catch(() => {});
+          void useSettingsStore(pinia)
             .refreshCapabilities()
             .catch(() => {});
-          const projects = useProjectStore();
+          const projects = useProjectStore(pinia);
           projects.invalidate();
           const negotiated = projects.refresh().then(
             () => true,
@@ -603,24 +608,25 @@ export const useRunStore = defineStore('run', () => {
       unsubState();
       unsubState = null;
     }
-    getWsClient().disconnect();
-    wsState.value = getWsClient().getState();
+    getWsClient(pinia).disconnect();
+    wsState.value = getWsClient(pinia).getState();
   }
 
   function syncSubscriptions(branchIds: string[]) {
     if (!device.live()) return [];
+    if (!activeMachine.value) branchIds=[];
     const filtered = Array.from(
       new Set(branchIds.filter((id) => Boolean(id) && !knownDeletedBranchIds.value[id])),
     );
     for (const id of subscribedBranchSet)
       if (!filtered.includes(id)) {
-        if (useProjectStore().branchSync && bufferedEventsByBranch.has(id))
-          useBranchStore().detachRead(id);
+        if (useProjectStore(pinia).branchSync && bufferedEventsByBranch.has(id))
+          useBranchStore(pinia).detachRead(id);
         clearBranchSync(id);
       }
     const added = filtered.filter((id) => !subscribedBranchSet.has(id));
     subscribedBranchSet = new Set(filtered);
-    getWsClient().setSubscriptions(filtered);
+    getWsClient(pinia).setSubscriptions(filtered);
     return added;
   }
 
@@ -657,8 +663,8 @@ export const useRunStore = defineStore('run', () => {
     stopping.value[runId] = { branch, displayed };
     const intent = stopping.value[runId];
     locallyCancelledRunIds.value[runId] = true;
-    const api = getApiClient();
-    const projects = useProjectStore();
+    const api = getApiClient(pinia);
+    const projects = useProjectStore(pinia);
     const library = projects.libraryId;
     const current = () =>
       device.live() && projects.libraryId === library && stopping.value[runId] === intent;
@@ -719,7 +725,7 @@ export const useRunStore = defineStore('run', () => {
   ): Promise<void> {
     const epoch = lastReset;
     if (!device.live()) return;
-    await getApiClient().replyApproval(approvalId, { decision });
+    await getApiClient(pinia).replyApproval(approvalId, { decision });
     if (!device.live() || epoch !== lastReset) return;
     const run = runsById.value[runId];
     if (run && run.pending_approval?.approval_id === approvalId) {
@@ -756,7 +762,7 @@ export const useRunStore = defineStore('run', () => {
       cancellations.delete(id);
       resyncingRuns.delete(id);
     }
-    getWsClient().unsubscribe(branchIds);
+    getWsClient(pinia).unsubscribe(branchIds);
   }
 
   function resetAll(): void {
@@ -773,12 +779,12 @@ export const useRunStore = defineStore('run', () => {
     knownDeletedBranchIds.value = {};
     endConnection();
     subscribedBranchSet.clear();
-    getWsClient().setSubscriptions([]);
+    getWsClient(pinia).setSubscriptions([]);
   }
 
   function resetAllAndReconnect(): void {
     resetAll();
-    getWsClient().reconnect();
+    getWsClient(pinia).reconnect();
   }
 
   return {

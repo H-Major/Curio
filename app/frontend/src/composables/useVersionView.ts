@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { recoverRead } from '@/lib/readRecovery';
 import { ref } from 'vue';
 import { getApiClient } from '@/api/transport';
@@ -32,7 +33,8 @@ export function useVersionView(bindings: {
   ) => void;
   failed: (id: string, error: unknown, targeted: boolean) => void;
 }) {
-  const projects = useProjectStore();
+  const pinia=getActivePinia();
+  const projects = useProjectStore(pinia);
   const versionRequests = ref<Record<string, { id: string; started: number; failed: boolean }>>({});
   const cache = new Map<string, Map<string, VersionLookupResponse>>();
   const requests = new Map<string, symbol>();
@@ -103,7 +105,7 @@ export function useVersionView(bindings: {
           const saved = cache.get(id);
           const revision = bindings.detail(id)?.revision;
           const response =
-            saved?.get(versionId) ?? (await recoverRead(() => getApiClient().getVersion(versionId), valid));
+            saved?.get(versionId) ?? (await recoverRead(() => getApiClient(pinia).getVersion(versionId), valid));
           if (!valid()) return;
           if (
             response.branch_id !== id ||
@@ -127,7 +129,7 @@ export function useVersionView(bindings: {
           }
         }
       } else {
-        const response = await recoverRead(() => getApiClient().getVersion(versionId), valid);
+        const response = await recoverRead(() => getApiClient(pinia).getVersion(versionId), valid);
         if (!valid()) return;
         if (response.branch_id !== id || response.version.id !== versionId)
           throw new Error('回答版本加载异常，请重试');

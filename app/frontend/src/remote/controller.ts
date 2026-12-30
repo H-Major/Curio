@@ -1,0 +1,33 @@
+import { inject, type InjectionKey, type Ref } from 'vue';
+import type { Machine, NodeState, Gateway, Usage } from './protocol';
+
+export interface Controls {
+  picker: (event: MouseEvent, closeDrawer?: () => void) => void;
+  offline?: () => boolean;
+  name: () => string;
+  configure?: () => void;
+  manage?: () => void;
+  node?: {
+    state: Ref<NodeState | undefined>;
+    usage: Ref<Usage | undefined>;
+    machines: Ref<Machine[]>;
+    open: (machine: Machine) => void;
+    request: <T>(
+      path: string,
+      method?: string,
+      body?: unknown,
+      headers?: Record<string, string>,
+    ) => Promise<T>;
+    refresh: () => Promise<void>;
+    replace: (s: NodeState) => void;
+    gateway: () => Gateway | undefined;
+  };
+}
+export const controlsKey: InjectionKey<Controls> = Symbol.for('curio.remote.controls.v1');
+export const layerKey: InjectionKey<HTMLElement> = Symbol.for('curio.remote.layer.v1');
+export function useControls() {
+  return inject(controlsKey, undefined);
+}
+export function useLayer() {
+  return inject(layerKey, undefined) ?? 'body';
+}

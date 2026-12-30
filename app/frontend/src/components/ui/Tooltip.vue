@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { nextTick, onBeforeUnmount, ref } from 'vue';
 import { clamp, cn } from '@/lib/utils';
 
@@ -180,7 +182,7 @@ onBeforeUnmount(() => {
     @click="showOnClick && show()"
   >
     <slot :description="text" />
-    <Teleport to="body">
+    <Teleport :to="machineLayer">
       <Transition name="curio-tooltip">
         <span
           v-if="visible && !disabled && text"

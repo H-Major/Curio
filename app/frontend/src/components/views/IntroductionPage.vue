@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineProps<{portal?:boolean}>()
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
 import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
@@ -240,12 +241,14 @@ const questions = [
             立即体验Curio
             <ArrowRight :size="19" aria-hidden="true" />
           </button>
+          <a v-else-if="portal" href="/connect" class="action primary">连接我的电脑 <ArrowRight :size="19" aria-hidden="true"/></a>
           <a v-else href="#download" class="action primary">
             <Github :size="19" aria-hidden="true" />
             下载体验Curio
             <ArrowDown :size="19" aria-hidden="true" />
           </a>
           <p v-if="demo" class="deploy-hint">无需安装，直接在浏览器中开始体验。</p>
+          <p v-else-if="portal" class="deploy-hint">无需安装，登录后即可在浏览器中使用你电脑上的 Curio。</p>
           <p v-else class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
           <IntroAuthor signature />
         </div>
@@ -362,10 +365,10 @@ const questions = [
         </ul>
         <div class="mt-5 grid gap-y-3 text-sm leading-relaxed text-zinc-400 md:grid-cols-3">
           <p class="px-3 md:px-5">
-            <strong class="md:sr-only">Windows　</strong>当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击<strong>「更多信息」→「仍要运行」</strong>。
+            <strong class="md:sr-only">Windows&#x3000;</strong>当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击<strong>「更多信息」→「仍要运行」</strong>。
           </p>
           <p class="px-3 md:px-5">
-            <strong class="md:sr-only">macOS　</strong>当前版本尚未通过 Apple
+            <strong class="md:sr-only">macOS&#x3000;</strong>当前版本尚未通过 Apple
             公证，首次打开时可能被系统拦截。请前往<strong>「系统设置」→「隐私与安全性」</strong>，向下滚动，找到
             Curio 并点击<strong>「仍要打开」</strong>。
           </p>

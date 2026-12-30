@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ArrowLeft, ExternalLink } from 'lucide-vue-next';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
@@ -113,7 +115,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <Transition name="curio-fade" :css="!isMobile" :appear="!loading && !alreadyVisible">
       <div
         ref="root"
@@ -121,7 +123,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         aria-modal="true"
         aria-label="设置"
         data-testid="settings-page"
-        class="fixed inset-0 z-[78] flex overflow-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+        class="fixed inset-0 top-[var(--machine-bar-height,0px)] z-[78] flex overflow-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]"
         :class="{ 'mobile-settings': isMobile, dragging: progress !== null, closing }"
         :inert="closing || undefined"
         :style="menu ? swipeStyle : undefined"

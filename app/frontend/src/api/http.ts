@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import type {
   CatalogCommand,
   CatalogConditions,
@@ -249,16 +250,23 @@ const directoryTimeout = 90_000;
 
 export class RealHttpClient implements CurioApiClient {
   private readonly http: AxiosInstance;
+  private get baseURL() {
+    return this.identity?.endpoint?.base ?? '/api/v1'
+  }
+  private readonly changed: () => void;
   private readonly lifetime = new AbortController();
 
   constructor(
-    private readonly baseURL = '/api/v1',
+    baseURL = '/api/v1',
     private readonly identity?: IdentityClient,
   ) {
     if (baseURL !== '/api/v1') throw new TypeError('无效服务入口');
+    this.changed = identity?.endpoint?.changed ?? (() => reloadLibrary(pinia));
+    const pinia = getActivePinia();
+    if (identity?.endpoint) this.library = identity.endpoint.library;
     identity?.signal.addEventListener('abort', () => this.close(), { once: true });
     this.http = axios.create({
-      baseURL,
+      baseURL: this.baseURL,
       timeout: 30_000,
       headers: { 'Content-Type': 'application/json', 'X-Harness-Contract': '2' },
       withXSRFToken: false,
@@ -285,13 +293,14 @@ export class RealHttpClient implements CurioApiClient {
             if (previous && previous !== this.library) aborted();
             const outgoing = new axios.AxiosHeaders(config.headers);
             outgoing.delete(['X-Curio-Activity', 'X-CSRF-Token', 'X-Session-Id']);
-            if (personal) outgoing.delete('X-Library-Id');
+            if (personal && !identity?.endpoint) outgoing.delete('X-Library-Id');
             headers.forEach((value, key) => {
-              if (!personal || key !== 'x-library-id') outgoing.set(key, value);
+              if (identity?.endpoint || !personal || key !== 'x-library-id') outgoing.set(key, value);
             });
             const external = config.signal;
             const response = await send({
               ...config,
+              baseURL:this.baseURL,
               fetchOptions: { ...config.fetchOptions, referrerPolicy: apiReferrerPolicy(method) },
               headers: outgoing,
               signal: external instanceof AbortSignal && AbortSignal.any
@@ -349,7 +358,7 @@ export class RealHttpClient implements CurioApiClient {
       if (signal.aborted || (library && library !== this.library)) aborted();
       return result;
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'LIBRARY_CHANGED') reloadLibrary();
+      if (error instanceof ApiError && error.code === 'LIBRARY_CHANGED') this.changed();
       throw error;
     }
   }
@@ -432,7 +441,7 @@ export class RealHttpClient implements CurioApiClient {
   }
   setLibrary(id: string) {
     if (this.lifetime.signal.aborted) return;
-    if (this.library && this.library !== id) return reloadLibrary();
+    if (this.library && this.library !== id) return this.changed();
     this.library = id;
     this.http.defaults.headers.common['X-Library-Id'] = id;
   }

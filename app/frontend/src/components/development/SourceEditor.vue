@@ -12,7 +12,8 @@ import { fileTreeWidthKey, useDevicePreferences } from '@/lib/devicePreferences'
 import { interruptedRead } from '@/lib/readRecovery';
 import { clamp } from '@/lib/utils';
 import ActionNotice from './ActionNotice.vue';
-import { files, problem, type GitTreeStatus, type Source } from '@/lib/development';
+import { useDevelopment,problem, type GitTreeStatus, type Source} from '@/lib/development';
+const {files} = useDevelopment();
 import { ApiError } from '@/lib/errorMessages';
 import type { Project } from '@/types/api';
 import Button from '@/components/ui/Button.vue';
