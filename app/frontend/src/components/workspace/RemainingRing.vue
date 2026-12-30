@@ -33,8 +33,8 @@ const ringStrokeVar = computed<string>(() => {
 
 <template>
   <svg
-    width="15"
-    height="15"
+    width="17"
+    height="17"
     viewBox="0 0 16 16"
     fill="none"
     role="progressbar"

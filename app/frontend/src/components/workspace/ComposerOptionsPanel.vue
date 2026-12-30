@@ -284,17 +284,17 @@ defineExpose({ openPicker, escape });
         <HarnessIcon
           v-if="key === 'harness' && initialized && harnessId"
           :harness="harnessIconKey(harnessId)"
-          :size="17"
+          :size="19"
         />
-        <component :is="field.icon" v-else :size="17" :stroke-width="1.7" aria-hidden="true" />
+        <component :is="field.icon" v-else :size="19" :stroke-width="1.7" aria-hidden="true" />
         <span class="sr-only">{{ tr(field.label) }}</span>
         <span class="min-w-0 flex-1 truncate text-left" :title="field.value">{{ field.value }}</span>
         <LockKeyhole
           v-if="key === 'harness' && !canChangeHarness"
-          :size="14"
+          :size="16"
           :aria-label="tr('当前对话已锁定 Harness')"
         />
-        <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
+        <ChevronRight v-else :size="17" class="text-[var(--text-muted)]" aria-hidden="true" />
       </button>
       <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
       <div class="px-2.5 pb-1">
@@ -311,13 +311,13 @@ defineExpose({ openPicker, escape });
           :aria-label="tr('回答篇幅')"
           class="flex h-[2.625rem] items-center gap-2.5"
         >
-          <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
+          <Text :size="19" :stroke-width="1.7" aria-hidden="true" />
           <div class="segments grid min-w-0 flex-1 grid-cols-4 rounded-full p-0.5">
             <button
               v-for="option in RESPONSE_VERBOSITY_OPTIONS"
               :key="option.value"
               type="button"
-              class="h-8 truncate rounded-full text-[13px] transition-colors"
+              class="h-8 truncate rounded-full text-[15px] transition-colors"
               :data-testid="`verbosity-option-${option.value}`"
               :title="tr(option.description)"
               :aria-pressed="verbosity === option.value"
@@ -361,8 +361,8 @@ defineExpose({ openPicker, escape });
           class="back sticky top-0 z-10 bg-[var(--bg-surface)] font-medium"
           @click="navigate(null)"
         >
-          <ChevronLeft :size="17" aria-hidden="true" />
-          <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+          <ChevronLeft :size="19" aria-hidden="true" />
+          <component :is="fields[page].icon" :size="19" :stroke-width="1.7" aria-hidden="true" />
           <span class="sr-only">{{ tr('返回提问选项，') }}</span>{{ tr(fields[page].label) }}
         </button>
         <div
@@ -370,7 +370,7 @@ defineExpose({ openPicker, escape });
           data-testid="options-subpanel-header"
           class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 rounded-t-[0.625rem] bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
         >
-          <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
+          <component :is="fields[page].icon" :size="19" :stroke-width="1.7" aria-hidden="true" />
           <span>{{ tr(fields[page].label) }}</span>
         </div>
         <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
@@ -407,16 +407,16 @@ defineExpose({ openPicker, escape });
                 if (item.expanded === undefined) navigate(null);
               "
             >
-              <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="17" />
+              <HarnessIcon v-if="page === 'harness'" :harness="harnessIconKey(item.value)" :size="19" />
               <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
               <ChevronRight
                 v-if="item.expanded !== undefined"
                 class="transition-transform duration-150 ease-[var(--ease-standard)]"
                 :class="{ 'rotate-90': item.expanded }"
-                :size="16"
+                :size="18"
                 :stroke-width="1.75"
               />
-              <Check v-else-if="item.selected" :size="17" aria-hidden="true" />
+              <Check v-else-if="item.selected" :size="19" aria-hidden="true" />
             </button>
           </div>
         </ModelPages>

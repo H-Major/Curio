@@ -65,7 +65,7 @@ function position(event: Event) {
     role="group"
     :aria-label="tr('思考强度')"
   >
-    <Brain class="shrink-0" :size="17" :stroke-width="1.7" aria-hidden="true" />
+    <Brain class="shrink-0" :size="19" :stroke-width="1.7" aria-hidden="true" />
     <button
       v-if="effort !== null && selected < 0"
       type="button"
@@ -131,7 +131,7 @@ function position(event: Event) {
     >
       {{ tr('选择') }} {{ tr(levels[0].label) }}
     </button>
-    <span v-else class="truncate text-[13px] text-[var(--text-secondary)]" :title="tr(label)">
+    <span v-else class="truncate text-[15px] text-[var(--text-secondary)]" :title="tr(label)">
       {{ shortLabel }}
     </span>
   </div>

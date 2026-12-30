@@ -1356,6 +1356,10 @@ button.curio-selection-action:active {
 }
 
 .composer-options-popover {
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
+  --text-xs: 0.875rem;
+  --text-xs--line-height: calc(20 / 14);
   transform-origin: var(--reka-popover-content-transform-origin, right bottom);
 }
 
