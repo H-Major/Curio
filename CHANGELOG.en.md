@@ -8,6 +8,7 @@ Each time you sign in manually on an installed client, remote access and incomin
 
 ### Changed
 
+- On phones, switch between computers or disconnect them from the sidebar. When adding a computer, the current workspace stays open until the new one is ready, even if you cancel or the connection fails.
 - Relay administrators can view and edit quotas in GB and Mbps. Existing limits stay the same.
 - The local tab shows the computer name. The device picker uses consistent OS names and shows only the username for the account. Clicking the local status dot no longer opens a pop-up.
 - Fixed the overview layout when the machine tab bar appears or disappears and restored launching the installed app directly from the macOS Dock.
