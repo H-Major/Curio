@@ -1,51 +1,74 @@
-const replayDelay = 1500;
+export function observeSceneMotion(
+  scenes: NodeListOf<Element>,
+  setPlaying: (scene: Element, playing: boolean) => void,
+) {
+  if (typeof IntersectionObserver === 'undefined') return;
 
-export function startCardMotion(page: HTMLElement) {
   const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const cards = page.querySelectorAll('[data-scene]');
-  const timers = new Map<Element, number>();
+  const fullyVisible = new Set<Element>();
+  const played = new Set<Element>();
+  let observer: IntersectionObserver | undefined;
+  let topInset: number | undefined;
 
-  // Each later step moves the replay back, including steps rendered asynchronously.
-  function onEnd(event: AnimationEvent) {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const card = target.closest('[data-scene][data-playing]');
-    if (!card || (card.matches('.markdown-stage') && !target.matches('.demo-tasks input'))) return;
-
-    window.clearTimeout(timers.get(card));
-    const timer = window.setTimeout(() => {
-      timers.delete(card);
-      if (!card.isConnected || !card.hasAttribute('data-playing')) return;
-      // Short steps (e.g. waveform bars) can finish well before the rest of the card.
-      const steps = card.getAnimations?.({ subtree: true });
-      if (steps?.some((step) => 'animationName' in step && step.playState === 'running')) return;
-      card.removeAttribute('data-playing');
-      // Commit the static style before reapplying the same CSS animation names.
-      void getComputedStyle(target).animationName;
-      card.setAttribute('data-playing', '');
-    }, replayDelay);
-    timers.set(card, timer);
+  function startVisibleScenes() {
+    if (document.hidden || preference?.matches) return;
+    for (const scene of fullyVisible) {
+      if (played.has(scene)) continue;
+      played.add(scene);
+      setPlaying(scene, true);
+    }
   }
 
-  function stop() {
-    for (const timer of timers.values()) window.clearTimeout(timer);
-    timers.clear();
-    for (const card of cards) card.removeAttribute('data-playing');
+  function syncPreference() {
+    if (preference?.matches) {
+      for (const scene of played) setPlaying(scene, false);
+    } else {
+      startVisibleScenes();
+    }
   }
 
-  function sync() {
-    if (document.hidden || preference?.matches) return stop();
-    for (const card of cards) card.setAttribute('data-playing', '');
+  function reset(scene: Element) {
+    fullyVisible.delete(scene);
+    if (played.delete(scene)) setPlaying(scene, false);
   }
 
-  page.addEventListener('animationend', onEnd);
-  document.addEventListener('visibilitychange', sync);
-  preference?.addEventListener?.('change', sync);
-  sync();
-  return () => {
-    page.removeEventListener('animationend', onEnd);
-    document.removeEventListener('visibilitychange', sync);
-    preference?.removeEventListener?.('change', sync);
-    stop();
+  function setTopInset(height: number) {
+    if (height === topInset) return;
+    topInset = height;
+    observer?.disconnect();
+    fullyVisible.clear();
+    observer = new IntersectionObserver(
+      (entries, source) => {
+        if (observer !== source) return;
+        for (const entry of entries) {
+          const scene = entry.target;
+          if (entry.isIntersecting && entry.intersectionRatio === 1) fullyVisible.add(scene);
+          else fullyVisible.delete(scene);
+          // Only a full exit re-arms the scene, so small scrolls at the edge never replay it.
+          if (!entry.isIntersecting) reset(scene);
+        }
+        startVisibleScenes();
+      },
+      { rootMargin: `-${height}px 0px 0px`, threshold: [0, 1] },
+    );
+    for (const scene of scenes) observer.observe(scene);
+  }
+
+  document.addEventListener('visibilitychange', startVisibleScenes);
+  preference?.addEventListener?.('change', syncPreference);
+  return {
+    setTopInset,
+    reobserve(scene: Element) {
+      reset(scene);
+      observer?.unobserve(scene);
+      observer?.observe(scene);
+    },
+    disconnect() {
+      observer?.disconnect();
+      observer = undefined;
+      document.removeEventListener('visibilitychange', startVisibleScenes);
+      preference?.removeEventListener?.('change', syncPreference);
+      for (const scene of played) setPlaying(scene, false);
+    },
   };
 }

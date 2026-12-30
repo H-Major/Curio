@@ -247,10 +247,12 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
 
 it('预览自动播放时锁住工作区，关闭动画后双端共用手动进度', async () => {
   vi.useFakeTimers();
-  const wrapper = mount(WorkspacePreview);
+  const wrapper = mount(WorkspacePreview, { props: { sceneActive: false } });
   const current = () => wrapper.get('[aria-label="当前对话面板"]');
   const locked = () => !!current().element.closest('[inert]');
   try {
+    expect(locked()).toBe(false);
+    await wrapper.setProps({ sceneActive: true });
     expect(locked()).toBe(true);
     expect(current().text()).toContain(search.turns[0].prompt);
     expect(wrapper.find('[aria-label="上级对话面板"]').exists()).toBe(false);

@@ -6,7 +6,7 @@ import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
 import windows from '@/components/intro/windows11.svg';
-import { startCardMotion } from '@/components/intro/cardMotion';
+import { observeSceneMotion } from '@/components/intro/cardMotion';
 import IntroSky from '@/components/intro/IntroSky.vue';
 import IntroAuthor from '@/components/intro/IntroAuthor.vue';
 import AccessPreview from '@/components/intro/AccessPreview.vue';
@@ -25,14 +25,21 @@ const demo = inject(experienceKey, null);
 const header = ref<HTMLElement>();
 const topMarker = ref<HTMLElement>();
 const compact = ref(typeof IntersectionObserver === 'undefined');
+const previewActive = ref(false);
 let visibility: IntersectionObserver | undefined;
-let stopCards: (() => void) | undefined;
+let sceneMotion: ReturnType<typeof observeSceneMotion>;
 let headerSize: ResizeObserver | undefined;
 
 onMounted(() => {
-  const page = header.value?.parentElement;
-  if (page) stopCards = startCardMotion(page);
-  if (page && topMarker.value && typeof IntersectionObserver !== 'undefined') {
+  const masthead = header.value;
+  const page = masthead?.parentElement;
+  if (!masthead || !page) return;
+  sceneMotion = observeSceneMotion(page.querySelectorAll('[data-scene]'), (scene, playing) => {
+    if (scene.matches('[data-scene="preview"]')) previewActive.value = playing;
+    else scene.toggleAttribute('data-playing', playing);
+  });
+  sceneMotion?.setTopInset(Math.floor(masthead.getBoundingClientRect().height));
+  if (topMarker.value && typeof IntersectionObserver !== 'undefined') {
     visibility = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.target === topMarker.value) compact.value = !entry.isIntersecting;
@@ -42,16 +49,16 @@ onMounted(() => {
     visibility.observe(topMarker.value);
     for (const scene of page.querySelectorAll('[data-sky]')) visibility.observe(scene);
   }
-  if (!page || !header.value || typeof ResizeObserver === 'undefined') return;
+  if (typeof ResizeObserver === 'undefined') return;
   headerSize = new ResizeObserver(([entry]) => {
-    const height =
-      entry.borderBoxSize?.[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
+    const height = entry.borderBoxSize?.[0]?.blockSize ?? masthead.getBoundingClientRect().height;
     page.style.setProperty('--intro-offset', height + 12 + 'px');
+    sceneMotion?.setTopInset(Math.floor(height));
   });
-  headerSize.observe(header.value);
+  headerSize.observe(masthead);
 });
 onBeforeUnmount(() => {
-  stopCards?.();
+  sceneMotion?.disconnect();
   headerSize?.disconnect();
   visibility?.disconnect();
 });
@@ -217,7 +224,7 @@ const questions = [
     </header>
 
     <main>
-      <section class="hero text-center" aria-labelledby="intro-title">
+      <section class="hero text-center" data-scene="hero" aria-labelledby="intro-title">
         <IntroSky />
         <div class="headline">
           <div class="title-group">
@@ -254,7 +261,11 @@ const questions = [
         </div>
       </section>
 
-      <WorkspacePreview ref="preview" />
+      <WorkspacePreview
+        ref="preview"
+        :scene-active="previewActive"
+        @device-change="sceneMotion?.reobserve($event)"
+      />
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
@@ -683,8 +694,7 @@ footer {
   :global(html:has(#overview)) {
     scroll-behavior: smooth;
   }
-  .hero :where(.kicker, h1, .signature, .intro-copy, .primary, .deploy-hint),
-  .overview :deep(.preview) {
+  .hero[data-playing] :where(.kicker, h1, .signature, .intro-copy, .primary, .deploy-hint) {
     animation: arrive 0.8s var(--ease-standard) backwards;
   }
   .hero h1 {
@@ -696,9 +706,6 @@ footer {
   }
   .hero :is(.primary, .deploy-hint) {
     animation-delay: 210ms;
-  }
-  .overview :deep(.preview) {
-    animation-delay: 280ms;
   }
   @keyframes arrive {
     from {

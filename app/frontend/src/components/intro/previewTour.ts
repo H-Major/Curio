@@ -1,39 +1,32 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 
-// The tour yields the delay before its next action. Only one timeout is ever
-// pending, and scrolling away or hiding the tab suspends the current scene.
-export function usePreviewTour(element: Ref<HTMLElement | undefined>, tour: Generator<number>) {
-  let visible = false;
-  let observer: IntersectionObserver | undefined;
+// The scene mounts once it is fully in view. Keep only one pending step and
+// suspend the sequence when the tab is hidden.
+export function usePreviewTour(tour: Generator<number>, finish: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
 
   function advance() {
     const step = tour.next();
-    if (!step.done) timer = setTimeout(advance, step.value);
+    if (step.done) {
+      done = true;
+      finish();
+    } else {
+      timer = setTimeout(advance, step.value);
+    }
   }
 
   function sync() {
     clearTimeout(timer);
-    if (visible && !document.hidden) advance();
+    if (!done && !document.hidden) advance();
   }
 
   onMounted(() => {
     document.addEventListener('visibilitychange', sync);
-    if (!element.value || typeof IntersectionObserver === 'undefined') {
-      visible = true;
-      sync();
-      return;
-    }
-    observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      sync();
-    });
-    observer.observe(element.value);
+    sync();
   });
-
   onBeforeUnmount(() => {
     tour.return(undefined);
-    observer?.disconnect();
     document.removeEventListener('visibilitychange', sync);
     clearTimeout(timer);
   });

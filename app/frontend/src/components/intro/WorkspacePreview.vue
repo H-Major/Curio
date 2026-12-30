@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Monitor, Pause, Play, RotateCcw, Smartphone } from 'lucide-vue-next';
 import DemoWorkspace from './DemoWorkspace.vue';
 import type { IntroFeature } from './FeatureShowcase.vue';
+
+const props = defineProps<{ sceneActive: boolean }>();
+const emit = defineEmits<{ deviceChange: [scene: HTMLElement] }>();
 
 const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const reduced = ref(preference?.matches ?? false);
@@ -16,6 +19,7 @@ function syncPreference(event: MediaQueryListEvent) {
   }
 }
 const phone = ref(false);
+const frame = ref<HTMLElement>();
 const screen = ref<HTMLElement>();
 const desktopZoom = ref(1);
 let observer: ResizeObserver | undefined;
@@ -32,7 +36,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   preference?.removeEventListener?.('change', syncPreference);
   observer?.disconnect();
-  clearTimeout(resume);
 });
 
 const revision = ref(0);
@@ -40,8 +43,20 @@ const restart = ref(0);
 const tour = ref<InstanceType<typeof DemoWorkspace>>();
 const workspace = ref<InstanceType<typeof DemoWorkspace>>();
 const showingTarget = ref(false);
-const touring = computed(() => motion.value && !showingTarget.value);
-let resume: ReturnType<typeof setTimeout> | undefined;
+const touring = computed(() => motion.value && props.sceneActive && !showingTarget.value);
+watch(
+  phone,
+  () => {
+    if (frame.value && !showingTarget.value) emit('deviceChange', frame.value);
+  },
+  { flush: 'post' },
+);
+watch(
+  () => props.sceneActive,
+  (active) => {
+    if (!active) clearTarget();
+  },
+);
 let hasManualSession = reduced.value;
 
 async function toggleMotion() {
@@ -57,26 +72,25 @@ async function toggleMotion() {
   else workspace.value?.openFeature(target);
 }
 function clearTarget() {
-  clearTimeout(resume);
   showingTarget.value = false;
 }
 function reset() {
   clearTarget();
-  if (motion.value) restart.value++;
+  if (touring.value) restart.value++;
   else revision.value++;
 }
 
-// A section link previews its target under the same interaction lock. Pausing
-// before the tour resumes leaves that panel in place for manual exploration.
+// Keep a requested example on screen until the visitor moves away or resets it.
 async function showTarget() {
   hasManualSession = true;
-  if (motion.value) {
-    clearTimeout(resume);
-    showingTarget.value = true;
-    resume = setTimeout(clearTarget, 10000);
-  }
+  showingTarget.value = true;
   await nextTick();
   return workspace.value;
+}
+function takeOver() {
+  hasManualSession = true;
+  automatic.value = false;
+  clearTarget();
 }
 async function openAccessExample(mobile: boolean) {
   phone.value = mobile;
@@ -90,7 +104,7 @@ defineExpose({ openAccessExample, openFeature });
 
 <template>
   <section id="preview" class="preview" aria-label="Curio 工作区交互预览">
-    <div class="frame" :class="{ handheld: phone }">
+    <div ref="frame" class="frame" :class="{ handheld: phone }" data-scene="preview">
       <div class="toolbar">
         <span v-if="!phone" class="lights" aria-hidden="true" />
         <button
@@ -120,8 +134,10 @@ defineExpose({ openAccessExample, openFeature });
       <div ref="screen" class="screen" :class="{ phone }">
         <div
           class="display"
-          :inert="motion || undefined"
+          :inert="touring || undefined"
           :style="{ zoom: phone ? 0.75 : desktopZoom }"
+          @pointerdown.capture="takeOver"
+          @focusin="takeOver"
         >
           <div v-if="phone" class="status" aria-hidden="true">
             <span>9:41</span>

@@ -361,7 +361,12 @@ const selection = ref<TourSelection>();
 const { position, pressing, move, click } = useTourCursor(stage, !!props.autoplay);
 const typing = ref('');
 const streaming = ref(false);
-if (props.autoplay) usePreviewTour(stage, tour());
+const tourRunning = ref(!!props.autoplay);
+if (props.autoplay) {
+  usePreviewTour(tour(), () => {
+    tourRunning.value = false;
+  });
+}
 
 function* streamAnswer(item: ExampleThread) {
   const turn = item.history.at(-1)!;
@@ -406,55 +411,53 @@ function* createBranch(topic: typeof debounce) {
 
 function* tour() {
   const [example, dev] = trees.value;
-  while (true) {
-    projectOpen.value.dev = false;
-    rightOpen.value = false;
-    treeMode.value = false;
-    example.children = [];
-    select(example.root, example);
-    yield* streamAnswer(example.root);
+  projectOpen.value.dev = false;
+  rightOpen.value = false;
+  treeMode.value = false;
+  example.children = [];
+  select(example.root, example);
+  yield* streamAnswer(example.root);
 
-    yield* createBranch(debounce);
-    yield* ask();
-    yield* click('[data-testid="jump-parent-button"]');
-    select(example.root);
-    yield 600;
-    yield* createBranch(delay);
+  yield* createBranch(debounce);
+  yield* ask();
+  yield* click('[data-testid="jump-parent-button"]');
+  select(example.root);
+  yield 600;
+  yield* createBranch(delay);
 
-    yield* click('[data-testid="open-panorama-button"]');
-    panel.value = 'panorama';
-    yield 1300;
-    yield* click(`[data-tour-node="${debounce.id}"]`);
-    selectBranch(debounce.id);
-    yield 850;
+  yield* click('[data-testid="open-panorama-button"]');
+  panel.value = 'panorama';
+  yield 1300;
+  yield* click(`[data-tour-node="${debounce.id}"]`);
+  selectBranch(debounce.id);
+  yield 850;
 
-    if (props.mobile) {
-      yield* click('[data-sidebar-trigger]');
-      openSidebar();
-    } else {
-      yield* click('.workspace-header [role="switch"]');
-      treeMode.value = true;
+  if (props.mobile) {
+    yield* click('[data-sidebar-trigger]');
+    openSidebar();
+  } else {
+    yield* click('.workspace-header [role="switch"]');
+    treeMode.value = true;
+  }
+  yield 550;
+  yield* click('[data-tour-project="dev"]');
+  projectOpen.value.dev = true;
+  yield 320;
+  yield* click(`[data-tour-thread="${devFix.id}"]`, 430);
+  select(dev.root, dev);
+  yield 750;
+  yield* click('[data-testid="demo-right-sidebar-toggle"]');
+  toggleRight();
+  yield 2000;
+  for (const tab of ['files', 'terminal'] as const) {
+    yield* click(`[data-tour-tab="${tab}"]`, 450);
+    openRight(tab);
+    if (tab === 'files') {
+      yield 1200;
+      yield* click('[data-tour-file="readme"]', 400);
+      requestedFile.value = { key: 'readme', seq: ++fileRequestSeq };
     }
-    yield 550;
-    yield* click('[data-tour-project="dev"]');
-    projectOpen.value.dev = true;
-    yield 320;
-    yield* click(`[data-tour-thread="${devFix.id}"]`, 430);
-    select(dev.root, dev);
-    yield 750;
-    yield* click('[data-testid="demo-right-sidebar-toggle"]');
-    toggleRight();
-    yield 2000;
-    for (const tab of ['files', 'terminal'] as const) {
-      yield* click(`[data-tour-tab="${tab}"]`, 450);
-      openRight(tab);
-      if (tab === 'files') {
-        yield 1200;
-        yield* click('[data-tour-file="readme"]', 400);
-        requestedFile.value = { key: 'readme', seq: ++fileRequestSeq };
-      }
-      yield 1850;
-    }
+    yield 1850;
   }
 }
 </script>
@@ -463,7 +466,7 @@ function* tour() {
   <div
     ref="stage"
     class="workspace relative flex min-h-0 flex-1 bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-    :class="{ mobile, autoplay }"
+    :class="{ mobile, autoplay: tourRunning }"
     @click.capture="interacted = true"
     @contextmenu.capture="interacted = true"
     @keydown.capture="interacted = true"
@@ -749,7 +752,7 @@ function* tour() {
                   "
                   :show-model="item.draft.model !== item.history.at(-1)?.model"
                   :prompt="
-                    autoplay && item === current
+                    tourRunning && item === current
                       ? typing
                       : item.draft.filled ? item.remaining[0]?.prompt : undefined
                   "
@@ -818,7 +821,7 @@ function* tour() {
       </section>
     </div>
     <span
-      v-if="autoplay"
+      v-if="tourRunning"
       class="tour-cursor"
       :class="{ pressing }"
       :style="position"

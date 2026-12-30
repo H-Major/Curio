@@ -45,7 +45,7 @@
     height: 21px;
     background: white;
     clip-path: polygon(0 0, 100% 58%, 57% 61%, 80% 92%, 61% 100%, 38% 68%, 8% 95%);
-    animation: task-pointer 5s;
+    animation: task-pointer 5s both;
   }
 
   /* 同一周期内，12% 按下，48% 松手，随后显示提问与回复。 */
