@@ -152,7 +152,6 @@ function textColorClass(level: UsageLevel): string {
         :historical="metrics[0].historical"
         :label="metrics[0].label"
       />
-      <span v-if="metrics[0].historical" title="上次读数，可能已变化">上次</span>
       {{ metrics[0].label }}
       <span :class="metrics[0].historical ? 'text-[var(--text-muted)]' : textColorClass(getLevel(metrics[0].percent))">
         {{ Math.round(metrics[0].percent) }}%
