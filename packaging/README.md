@@ -66,6 +66,8 @@ uv run --python 3.12 python -B packaging/release_tools.py assemble --version 0.4
 uv run scripts/check.py --group packaging
 ```
 
+发布前在 [中文日志](../CHANGELOG.md) 和 [英文日志](../CHANGELOG.en.md) 同步填写同一版本的 `## [<版本>]` 节。`check-meta` 与 `assemble` 都会检查两份正文。自定义 `--changelog` 时，英文稿在同目录、扩展名前加 `.en`。签名申请状态见[发版核对](../docs/Agent协作/git推送规范.md#三端安装包发布)。
+
 `assemble` 使用一个新的输出目录，只写入本地附件和发布说明。将路径和版本替换为本次产物，签名状态参数见 `assemble --help`。
 
 ## 客户端更新

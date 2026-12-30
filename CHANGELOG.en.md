@@ -1,0 +1,135 @@
+# Curio release notes
+
+## [0.4.10] - 2026-12-30
+
+Upgrade self-hosted relays separately. Stop the service and back up its configuration and data first. Sites on r0003 retain accounts and login sessions. For older sites with anonymous access, read the [v0.4.9 upgrade notes](https://github.com/H-Major/Curio/releases/tag/v0.4.9) first.
+
+### Added
+
+- Relay administrators can open a limited number of registration slots without invite codes on the Invite Codes page. Only successful registrations count. Once all slots are taken, registration requires an invite code again. While registration is open, the relay ignores codes submitted by older forms and assigns the default plan to everyone who signs up.
+- The relay landing page can be published separately. Every ten minutes, the relay checks GitHub for the latest stable release and updates the version and download links once all six packages are available. If the check fails, it keeps the last verified version.
+- [Deploy or update a standalone relay from source in one step](https://github.com/H-Major/Curio/blob/v0.4.10/app/remote/deploy/README.md#quick-deploy) using an SSH password or key. The deployment script backs up the relay before updating and rolls back if startup checks fail.
+
+### Improved
+
+- Opening settings or switching connections shows the saved model list immediately. The list refreshes periodically in the background. Model details retain native IDs, reasoning levels and known context window sizes.
+- Image, file and search requests now follow the active harness’s actual capabilities, reducing unnecessary blocks when model catalog data is incomplete.
+- The installer waits for short requests to finish and identifies any tasks that are still running or awaiting approval.
+
+## [0.4.9] - 2026-12-30
+
+**Stop the services and back up both your local instance and relay before upgrading.** On first startup, the new relay clears existing regular user accounts, sessions, usage records and individual plans. It preserves the site identity, administrators, shared plans, invite codes and their usage counts. Upgrade the relay first, then update clients. Existing users must register again. Older clients cannot sign in to the new relay. Reissue any exhausted invite codes. To roll back, restore the backup for the corresponding version.
+
+### Changed
+
+- Local HTTP access still requires no login. HTTPS uses only the local access password. Upgrading removes the local login email and keeps your password and workspace.
+- Both the client and the web interface use invite codes for relay registration and a username and password for sign-in. The client fills in the default relay and also supports self-hosted sites. Add Connection in the computer menu opens remote settings directly. Pausing keeps you signed in. Signing out clears the session.
+
+## [0.4.8] - 2026-12-30
+
+**Stop the service and back up your instance data before upgrading.**
+
+Upgrade self-hosted relays separately. Stop the relay and back up its configuration and entire private data directory first. The database upgrades automatically from r0001 to r0002 on first startup. Do not reinitialize it. To roll back, restore a backup matching the earlier version.
+
+### Added
+
+- Self-hosted relays now include a [web admin console](https://github.com/H-Major/Curio/blob/v0.4.8/app/remote/deploy/README.md#首次登录管理后台). Register the first administrator with a one-time key, then sign in to view the site overview and generate invite codes. If you use a reverse proxy, forward `/admin` and its subpaths.
+
+### Fixed
+
+- After switching harnesses in an existing conversation, the composer keeps the selected harness, model and reasoning level when you choose an input method candidate, clear and retype text, or remove the last attachment or star. Continuing to type after a draft autosaves also preserves the selection.
+
+### Changed
+
+- Check for Updates now opens a dedicated page from the bottom of the desktop settings menu. In a local browser, client updates remain under My Account.
+- Desktop packages check for updates on startup and every hour while running. Opening or restoring the workspace or entering settings reuses results from the last ten minutes. You can still check manually.
+- Landing page demos play once when fully visible and can replay after leaving and reentering the viewport. The download section shows stable or prerelease status beside the version.
+
+## [0.4.7] - 2026-12-30
+
+**Stop the service and back up your instance data before upgrading.**
+
+### Added
+
+- Remote connections are off by default. Once enabled, you can switch workspaces using computer tabs. Curio supports direct QUIC connections on the LAN and self-hosted HTTPS/WSS relays. Relays can meter monthly usage and throttle connections above the quota. See the [relay deployment guide](https://github.com/H-Major/Curio/blob/v0.4.7/app/remote/deploy/README.md).
+
+## [0.4.6] - 2026-12-30
+
+**Stop the service and back up your instance data before upgrading.** The personal database upgrades automatically to `0019`, preserving existing settings and response lengths for past tasks. Restore the matching backup to roll back. Users of older public packages must install this release manually first.
+
+### Added
+
+- Windows, macOS and Linux packages detect stable GitHub releases and download updates in the background by default. Check for updates or turn off automatic downloads under Settings → My Account → Client Updates. Self-hosted services keep their existing upgrade process.
+- Controls to the right of Settings let you download manually, track progress and start installation. Curio asks before installing and keeps the current window and downloaded package if work is unfinished.
+- The new Default response length adds no length instruction to the AI prompt. New accounts and resets use this option. Upgrades preserve your saved choice.
+
+### Changed
+
+- The landing page displays all four harnesses in one row and improves demo replay timing and voice demo status.
+
+## [0.4.5] - 2026-12-29
+
+**Prerelease.** Back up your instance data before installing over an existing version. Full validation of clean installs, upgrades and uninstalls on Windows and Linux is still pending.
+
+### Added
+
+- Development projects discover Git worktrees in the same repository, show files and Git status together and let you open a terminal in the directory you are viewing. Swipe left on a phone to open the conversation’s right sidebar. Sidebar lists fade at the edges. The landing page adds voice and Markdown demos.
+- File delivery in development projects now lets you download the delivered version of a file via a short filename link in an answer. You can also download the current text from the editor. After initializing a repository in the terminal, switch back to the Git overview to see its latest state.
+- Hold to record, then release to insert text, swipe up to cancel, or swipe right and release to send after transcription. You can slide back to the starting position before releasing.
+- Delete standalone chats directly and undo within five seconds of confirmation. New conversations recover automatically from disconnects or brief rate limits without losing your input.
+
+### Changed
+
+- Mobile startup centers the Curio icon and name. Accidental double-tap zoom and text selection in drawers are less likely.
+- External links can open the public landing page directly. The preview switcher now calls the Web view Desktop. Grouping FAQs separately makes Safari less likely to treat the page as an article.
+
+### Fixed
+
+- Importing the bundled Codex CLI on macOS now includes the Code Mode helper and package manifest, restoring file writes in development projects where only chat worked.
+- In manual approval mode, OpenCode asks before writing files or running commands by default and respects existing native permission settings. Pending requests appear promptly. Rejected actions are excluded from the current turn’s changes.
+- If the connection drops while creating or saving a draft, Curio checks server records first, preserves subsequent input and avoids duplicate writes.
+- Fixed work mode validation in regular chat and request routing for some OpenCode models without tools. Model, audio, agent and routing errors now provide more detail.
+
+## [0.4.4] - 2026-12-29
+
+**Prerelease.** Back up your instance data before installing over an existing version. Full validation of clean installs, upgrades and uninstalls on Windows and Linux is still pending.
+
+### Added
+
+- Answers show statuses such as Replying, Searching the web and Reading attachments at the top. The terminal icon in Execution Details pulses gently while a task runs in a working directory.
+
+### Changed
+
+- Selecting text shows a neutral New Branch toolbar that follows the light or dark theme. Conversation status dots sit farther inside the sidebar. Voice input settings now explain where transcription runs in one sentence.
+- Initial selection distinguishes detection in progress from missing installations for each harness. Settings immediately shows a page with back navigation, then loads content on demand. Model selections appear immediately and you can keep selecting while changes save.
+- The landing page consolidates downloads, shows the 0.4.4 prerelease status and all six packages, and adds first-launch instructions for Windows and macOS.
+
+### Fixed
+
+- Harness settings keep existing connections and controls available during background checks. Late results no longer overwrite user actions. Reopening settings can show the most recent local scan first.
+
+## [0.4.3] - 2026-12-28
+
+**Prerelease.** Validation of clean installs, upgrades and uninstalls on Windows and Linux is ongoing. Back up your instance data before installing over an existing version.
+
+### Added
+
+- [Cross-platform packaging with GitHub Actions](https://github.com/H-Major/Curio/blob/v0.4.3/packaging/README.md#github-一键发布) publishes only the six packages and creates a draft release by default. Dry runs offer individual files or a complete bundle. Once published, packages are available directly from the release notes and README.
+- Install via DMG on Apple Silicon running macOS 14 or later. Double-click to open the native window. All four harnesses support local connections, native conversations and local development projects for administrators.
+
+### Changed
+
+- The Windows installer and developer card are larger and adapt to available screen space. The welcome page previews the workspace. Installation creates a desktop shortcut with the Curio icon. Closing the installed desktop window minimizes it to the tray. Reopen it from the tray to resume in the same window.
+- The workspace displays the first batch of conversations while loading the rest in the background. Restoring the window reuses completed initial checks. Open configuration from the workspace.
+- Local connections appear as Codex Subscription or Google Subscription. Returning to connection settings reuses the list loaded for the current account.
+- The top and bottom of the landing page link to downloads for all three platforms, with prerelease labels, download guidance and direct links. Windows recommends the .exe installer. Linux lists .deb first.
+- During initial detection, you can select connections as soon as they are ready. Curio rechecks local connections that are still starting in the background.
+- Harness Version Validation appears only in development mode.
+
+### Fixed
+
+- Regular chats on Windows, Linux and WSL can reuse a local Codex subscription login. Codex handles renewal. Even when the login file also contains an API key, only the selected subscription is used. Working directories remain separate. Codex may store conversation history locally.
+- Fixed missing Code Mode host errors in regular Codex chats. When connecting automatically or selecting local Codex manually, Curio copies and verifies the host executable from the same package for use from the first chat.
+- Fixed temporary failures to locate the matching executable and models after moving the Microsoft Store version of Codex to another drive.
+- Fixed a Windows issue where an interrupted connection during setup could stop the site listener.
+- Improved compatibility with local agy login detection, renewal of existing authorization and startup delays in Antigravity.

@@ -36,13 +36,18 @@ def changelog_section(path, version):
     title = re.compile(rf"##[ \t]+\[{re.escape(version)}\](?:[ \t]+.*)?")
     matches = [index for index, heading in enumerate(headings) if title.fullmatch(heading[0])]
     if len(matches) != 1:
-        raise BuildError(f"CHANGELOG.md 必须有且仅有一个 ## [{version}] 节。")
+        raise BuildError(f"{path.name} 必须有且仅有一个 ## [{version}] 节。")
     index = matches[0]
     heading = headings[index]
     end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
     if not text[heading.end():end].strip():
-        raise BuildError(f"CHANGELOG.md 的 {version} 节没有正文。")
+        raise BuildError(f"{path.name} 的 {version} 节没有正文。")
     return text[heading.start():end]
+
+
+def release_sections(changelog, version):
+    english = changelog.with_name(f"{changelog.stem}.en{changelog.suffix}")
+    return changelog_section(changelog, version), changelog_section(english, version)
 
 
 def macos_flag(path):
@@ -63,7 +68,7 @@ def check_meta(version_file, changelog, tag):
     expected = f"v{version}"
     if tag is not None and tag != expected:
         raise BuildError(f"Git 标签须与发布版本一致（{expected}）。")
-    changelog_section(changelog, version)
+    release_sections(changelog, version)
     flags = [macos_flag(path) for path in MACOS_FLAGS]
     return {"version": version, "tag": expected, "macos_released": str(all(flags)).lower()}
 
@@ -89,7 +94,10 @@ def verify_directory(directory, names, *, extras=()):
             raise BuildError(f"产物为空：{name}")
 
 
-def release_notes(version, section, windows_signed, macos_notarized, macos_released):
+def release_notes(version, section, windows_signed, macos_notarized, macos_released, *, english=False):
+    def tr(zh, en):
+        return en if english else zh
+
     windows, linux, macos = package_names(version)
     repository = os.environ.get("GITHUB_REPOSITORY", "H-Major/Curio")
     base = f"https://github.com/{repository}/releases/download/v{version}"
@@ -99,35 +107,45 @@ def release_notes(version, section, windows_signed, macos_notarized, macos_relea
         return f"[![{label}]({badge})]({base}/{name})"
 
     lines = [
-        f"## 下载 Curio v{version}",
+        f"## {tr('下载', 'Download')} Curio v{version}",
         "",
-        "| 系统 | 推荐下载 | 其他格式 |",
+        tr("| 系统 | 推荐下载 | 其他格式 |",
+           "| Platform | Recommended download | Other formats |"),
         "| --- | --- | --- |",
-        f"| Windows x64 | {button('安装版 EXE', windows[0], '2563EB')} "
-        f"| {button('便携版 ZIP', windows[1], '475569')} |",
+        f"| Windows x64 | {button(tr('安装版 EXE', 'Setup EXE'), windows[0], '2563EB')} "
+        f"| {button(tr('便携版 ZIP', 'Portable ZIP'), windows[1], '475569')} |",
         f"| macOS 14+ · Apple Silicon | {button('DMG', macos[0], '2563EB')} | |",
         f"| Linux x86_64 | {button('AppImage', linux[0], '2563EB')} "
         f"| {button('Debian · Ubuntu DEB', linux[1], '475569')} "
         f"{button('tar.gz', linux[2], '475569')} |",
         "",
-        "发布后可直接下载上表中的文件。macOS 打开 DMG 后，将 Curio 拖入 Applications。",
+        tr("发布后可直接下载上表中的文件。macOS 打开 DMG 后，将 Curio 拖入 Applications。",
+           "Once published, the files above are available for direct download. On macOS, open the DMG and drag Curio to Applications."),
         "",
     ]
     if not windows_signed:
-        lines.append("- Windows 产物未签名。SmartScreen 首次运行可能提示「未知发布者」。")
+        lines.append(tr("- Windows 产物未签名。SmartScreen 首次运行可能提示「未知发布者」。",
+                        "- Windows packages are unsigned. SmartScreen may show “Unknown publisher” on first launch."))
     if not macos_released:
-        lines.append("- macOS ARM64 为预览版，原生问答或本地开发项目尚未开放。")
+        lines.append(tr("- macOS ARM64 为预览版，原生问答或本地开发项目尚未开放。",
+                        "- The macOS ARM64 preview does not yet support native conversations or local development projects."))
     if macos_notarized:
-        lines.append("- macOS 安装包已使用 Developer ID 签名并已通过 Apple 公证。")
+        lines.append(tr("- macOS 安装包已使用 Developer ID 签名并已通过 Apple 公证。",
+                        "- The macOS package is signed with Developer ID and notarized by Apple."))
     else:
-        lines.append("- macOS 应用仅作本地签名，尚未通过 Apple 公证。系统可能阻止首次打开。")
+        lines.append(tr("- macOS 应用仅作本地签名，尚未通过 Apple 公证。系统可能阻止首次打开。",
+                        "- The macOS app has only an ad hoc signature and has not been notarized by Apple. macOS may block the first launch."))
+    if english:
+        lines.extend(["", "Curio is applying to SignPath Foundation for code signing."])
     return "\n".join(lines) + "\n\n" + section
 
 
 def assemble(version, inputs, changelog, out, *, windows_signed, macos_notarized, macos_released):
     check_version(version)
-    notes = release_notes(version, changelog_section(changelog, version),
-                          windows_signed, macos_notarized, macos_released)
+    zh, en = release_sections(changelog, version)
+    flags = windows_signed, macos_notarized, macos_released
+    notes = (release_notes(version, zh, *flags) + "\n\n---\n\n# English\n\n"
+             + release_notes(version, en, *flags, english=True))
     products = {}
     for directory, names in zip(inputs, package_names(version), strict=True):
         verify_directory(directory, names)

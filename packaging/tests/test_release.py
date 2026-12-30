@@ -32,6 +32,8 @@ class ReleaseFixture(unittest.TestCase):
         self.root = Path(tmp.name)
         self.log = self.root / "CHANGELOG.md"
         self.log.write_bytes(("# Curio\r\n" + CHANGE + "## [1.2.2]\r\n- 旧版\r\n").encode())
+        self.english = self.root / "CHANGELOG.en.md"
+        self.english.write_text("## [1.2.3] - 2026-12-28\n\nEnglish changes.\n")
         self.inputs = tuple(self.root / name for name in ("windows", "linux", "macos"))
         for folder, names in zip(self.inputs, package_names(VERSION), strict=True):
             folder.mkdir()
@@ -77,12 +79,16 @@ class ReleaseFixture(unittest.TestCase):
         names = [name for group in package_names(VERSION) for name in group]
         self.assertEqual({p.name for p in out.iterdir()}, {*names, NOTES})
         notes = (out / NOTES).read_bytes()
-        self.assertTrue(notes.endswith(CHANGE.encode()))
+        self.assertIn(CHANGE.encode(), notes)
+        self.assertTrue(notes.endswith(self.english.read_bytes()))
+        self.assertEqual(notes.count(b"Curio is applying to SignPath Foundation for code signing."), 1)
+        self.assertIn(b"Windows packages are unsigned", notes)
+        self.assertIn(b"has not been notarized", notes)
         self.assertNotIn(b"SHA256SUMS", notes)
         for name in names:
             self.assertEqual((out / name).read_bytes(), name.encode())
             link = f"](https://github.com/example/Curio/releases/download/v{VERSION}/{name})"
-            self.assertIn(link.encode(), notes)
+            self.assertEqual(notes.count(link.encode()), 2)
         self.assertIn("未知发布者".encode(), notes)
         self.assertIn("尚未通过 Apple 公证".encode(), notes)
         self.assertIn("预览版".encode(), notes)
@@ -96,6 +102,13 @@ class ReleaseFixture(unittest.TestCase):
         notes = (self.assemble(windows_signed=True, macos_notarized=True, macos_released=True) / NOTES).read_text()
         self.assertNotIn("预览版", notes)
         self.assertNotIn("未知发布者", notes)
+        self.assertNotIn("Windows packages are unsigned", notes)
+        self.assertIn("notarized by Apple", notes)
+
+    def test_missing_english_version(self):
+        self.english.write_text("## [1.2.2]\nOlder changes.")
+        with self.assertRaisesRegex(BuildError, "CHANGELOG.en.md"):
+            self.assemble()
 
     def test_assemble_rejects_wrong_platform_extra_file_empty_file_and_link(self):
         windows, linux, _ = self.inputs
