@@ -6,7 +6,13 @@
 
 ## [未发布]
 
-- 新增默认关闭的远程连接，可在多机标签间切换工作区。支持局域网 QUIC 直连和自建 HTTPS/WSS 中转，中转站可按月计量并在超额后限速。详见[中转站部署指南](app/remote/deploy/README.md)。
+## [0.4.7] - 2026-12-30
+
+**升级前请停服备份实例数据。**
+
+### 新增
+
+- 默认关闭的远程连接，可在多机标签间切换工作区。支持局域网 QUIC 直连和自建 HTTPS/WSS 中转，中转站可按月计量并在超额后限速。详见[中转站部署指南](app/remote/deploy/README.md)。
 
 ## [0.4.6] - 2026-12-30
 
@@ -689,7 +695,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/v0.4.6...main
+[未发布]: https://github.com/H-Major/Curio/compare/v0.4.7...main
+[0.4.7]: https://github.com/H-Major/Curio/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/H-Major/Curio/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/H-Major/Curio/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/H-Major/Curio/compare/v0.4.3...v0.4.4
