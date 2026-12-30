@@ -323,11 +323,14 @@ def compile_launcher(stage, target, go, env):
         "macos-arm64": ("darwin", "arm64"),
     }[target]
     flags = "-s -w -H=windowsgui" if windows else "-s -w"
-    subprocess.run([go, "build", "-mod=readonly", "-trimpath", "-ldflags", flags,
-                    "-o", stage / ("Curio.exe" if windows else "Curio"), "."],
-                   cwd=PACKAGING / "launcher",
-                   env=env | {"CGO_ENABLED": "0", "GOOS": system, "GOARCH": architecture},
-                   check=True)
+    programs = {"Curio.exe" if windows else "Curio": "."}
+    if system == "darwin":
+        programs["CurioDock"] = "./dock"
+    for name, package in programs.items():
+        subprocess.run([go, "build", "-mod=readonly", "-trimpath", "-ldflags", flags,
+                        "-o", stage / name, package], cwd=PACKAGING / "launcher",
+                       env=env | {"CGO_ENABLED": "0", "GOOS": system, "GOARCH": architecture},
+                       check=True)
 
 
 def publish(out, product_dir, produced):

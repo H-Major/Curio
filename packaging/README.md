@@ -80,7 +80,7 @@ uv run scripts/check.py --group packaging
 - Windows 安装器自动为当前用户创建桌面和开始菜单快捷方式，不额外询问。桌面已有同名 `Curio.lnk` 时保留原文件。两个新入口都从 `Curio.exe` 读取图标。组包时[嵌入脚本](windows/embed_icon.py)使用包内 Python 和已有的 pywin32，将六种尺寸的图标写入启动程序。便携版也带图标，解压不会创建快捷方式。
 - Windows 首次安装可连续点「下一步」，仅更改路径时点「手动选择」。覆盖安装沿用已装位置。默认自动选择语言，`/LANG=zhcn` 和 `/LANG=english` 可覆盖。
 - 许可页读取 `licenses/LICENSE.txt`。已有 WebView2 时标题为「AGPL-3.0」。缺少时可点「查看 WebView2 协议」离线阅读，点「同意并安装」授权安装桌面组件，或选「仅安装 Curio」使用浏览器。静默部署默认不安装缺失的 WebView2，已获授权时可显式传 `/INSTALLWEBVIEW2=1`。只有缺少 WebView2 时才在许可页底部显示 SmartScreen 和隐私声明链接。安装目录中的 `licenses/THIRD_PARTY_NOTICES.md` 和第三方许可文件始终保留。
-- macOS 直接拖动 Curio 到 Applications。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。封装及可选公证完成后，[只读挂载复验](macos/verify.py)会检查安装替身、签名、版本与 Node 摘要，并从镜像运行启动壳、内置 Python 和 WebKit 导入检查，验证已开放的开发项目可以解析临时目录。
+- macOS 直接拖动 Curio 到 Applications。更新或重装时保留原安装位置。窗口的[程序坞入口](launcher/dock/main.go)随包安装，成品冒烟通过它检查外层启动壳版本和桌面依赖。打包时 `uv` 根据 [dmg.py.lock](macos/dmg.py.lock) 隔离运行 [DMG 构建脚本](macos/dmg.py)，首次构建需要下载工具。应用无需安装这些工具。使用 `hdiutil verify` 校验压缩卷。封装及可选公证完成后，[只读挂载复验](macos/verify.py)会检查安装替身、签名、版本与 Node 摘要，并从镜像运行启动壳、内置 Python 和 WebKit 导入检查，验证已开放的开发项目可以解析临时目录。
 - 两端沿用介绍页的 [星空与波纹](../app/frontend/src/components/intro/IntroSky.vue) 和 [品牌配色](../app/frontend/src/brand.css)。Windows 使用[静态蓝色背景](windows/blue-sky.png)。[DMG 背景源](macos/install.html) 使用[原版背景](windows/intro-sky.png)。调整后按 680 × 440 CSS 像素分别以 1×、2× 渲染为 `install.png` 和 `install@2x.png`。保持两处图标位为空，Finder 按 `layout()` 放置可拖动的真实应用和替身。
 
 ### 更新 Windows 向导素材

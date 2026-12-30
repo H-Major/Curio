@@ -323,6 +323,7 @@ class SigningAndToolsTests(unittest.TestCase):
                 self.assertEqual(signed, [
                     library,
                     app / "Contents/MacOS/Curio",
+                    app / "Contents/Helpers/Curio.app/Contents/MacOS/CurioWindow",
                     app / "Contents/Helpers/Curio.app",
                     app,
                     Path(tmp) / "Curio.dmg",

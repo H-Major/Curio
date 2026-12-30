@@ -57,6 +57,8 @@ def verify_contents(volume, version, node_hash, codesign, env, *, smoke):
     # Developer ID signing enables library validation after the staging smoke.
     python = resources / "python/bin/python3"
     desktop = app / MAC_DESKTOP_APP / "Contents/MacOS/Curio"
+    if subprocess.check_output([desktop, "--version"], env=env, cwd=folder, timeout=15).strip() != version.encode():
+        raise BuildError("程序坞入口未找到当前安装的 Curio 启动程序。")
     subprocess.run([python, "-I", "-B", "-c", MACOS_IMPORTS, resources],
                    cwd=folder, env=env, check=True, timeout=60)
     env.update(CURIO_APP_ROOT=str(resources), CURIO_DESKTOP_SITE=str(resources / "desktop-site"))

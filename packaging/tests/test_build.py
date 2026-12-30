@@ -165,6 +165,7 @@ class PackagingTests(unittest.TestCase):
             load_build(folder, "1.2.3")
 
         self.file("stage/Curio")
+        self.file("stage/CurioDock", b"Dock launcher")
         self.file("stage/assets/Curio.icns", b"Curio icon")
         self.file("stage/python/bin/python3", b"Bundled Python")
         stage = self.root / "stage"
@@ -186,7 +187,10 @@ class PackagingTests(unittest.TestCase):
         self.assertNotIn("LSUIElement", desktop_info)
         self.assertEqual((desktop / "Resources/Curio.icns").read_bytes(),
                          (resources / "Curio.icns").read_bytes())
-        self.assertEqual((desktop / "MacOS/Curio").read_bytes(), b"Bundled Python")
+        self.assertEqual(desktop_info["CFBundleExecutable"], "Curio")
+        self.assertEqual((desktop / "MacOS/Curio").read_bytes(), b"Dock launcher")
+        self.assertEqual((desktop / "MacOS/CurioWindow").read_bytes(), b"Bundled Python")
+        self.assertTrue((desktop / "MacOS/CurioWindow._pth").is_file())
 
         finder = layout(app)
         self.assertEqual(finder["symlinks"], {"Applications": "/Applications"})
