@@ -490,7 +490,8 @@ it('限额开放时隐藏邀请码，耗尽后保留输入并恢复邀请码框'
     await flushPromises();
     expect(enrollments).toHaveLength(1);
     expect(enrollments[0]).not.toHaveProperty('invite_code');
-    expect(page.find('#relay-invite').exists()).toBe(true);
+    expect(page.get('#relay-invite').attributes('aria-required')).toBe('true');
+    expect(page.get('label[for="relay-invite"]').text()).toMatch(/^\*\s*邀请码$/);
     expect(page.get<HTMLInputElement>('#relay-username').element.value).toBe('User');
     expect(page.get<HTMLInputElement>('#relay-confirm').element.value).toBe('test password');
   } finally {

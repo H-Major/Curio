@@ -117,9 +117,6 @@ onBeforeUnmount(() => clearTimeout(timer));
       <h1 class="flex items-center gap-2 text-2xl font-semibold">
         <Monitor aria-hidden="true" />连接我的电脑
       </h1>
-      <p class="text-sm leading-6 text-[var(--text-secondary)]">
-        在目标电脑的「设置 → 远程连接」里登录同一中转账号，并开启「允许其他设备连接本机」。
-      </p>
       <p v-if="message" role="alert" class="auth-error">{{ message }}</p>
       <p v-if="busy" role="status" class="auth-note">正在恢复登录…</p>
       <RelayAccountForm v-else @login="adopt" />

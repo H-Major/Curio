@@ -219,9 +219,12 @@ async function submit() {
         autocomplete="new-password"
       />
       <div v-if="registering && (meta?.auth_mode || mode) === 'invite_code'" class="auth-field">
-        <label for="relay-invite">邀请码</label>
+        <label for="relay-invite" class="text-[var(--status-danger)]">
+          <span aria-hidden="true" class="mr-1">*</span>邀请码
+        </label>
         <input
           id="relay-invite"
+          aria-required="true"
           v-model="invite"
           class="auth-input"
           autocomplete="off"
