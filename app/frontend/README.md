@@ -43,7 +43,7 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-介绍页默认中文，右上角 GitHub 左侧切换语言。新增介绍文案时将中文原文和英文补入[词表](src/components/intro/en.json)，用 [useDisplayText](src/lib/displayText.ts) 在显示时翻译，避免把译文用作状态或列表标识。偏好仅保存在浏览器的 `curio.intro.language`，不影响工作台。
+介绍页默认英文，优先沿用已保存的语言选择，右上角 GitHub 左侧切换语言。新增介绍文案时将中文原文和英文补入[词表](src/components/intro/en.json)，用 [useDisplayText](src/lib/displayText.ts) 在显示时翻译，避免把译文用作状态或列表标识。偏好仅保存在浏览器的 `curio.intro.language`，不影响工作台。
 
 介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 

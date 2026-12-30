@@ -293,8 +293,10 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
   document.head.append(title);
   const page = mount(IntroductionPage, { props: { portal: true } });
   try {
+    expect(page.attributes('lang')).toBe('en');
+    expect(page.get('.hero address p').text()).toBe('NUAA·CCST');
     expect(page.get('.masthead').text()).toContain('v8.1.10');
-    expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*正式版/);
+    expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');
     expect(links).toHaveLength(6);
     for (const link of links) {
@@ -305,14 +307,14 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
     const toggle = page.get('header button');
     const targets = links.map(link => link.attributes('href'));
     await toggle.trigger('click');
-    expect(page.attributes('lang')).toBe('en');
-    expect(page.get('#download .subtitle').text()).toContain('Stable');
+    expect(page.attributes('lang')).toBe('zh-CN');
+    expect(page.get('#download .subtitle').text()).toContain('正式版');
     expect(page.findAll('#download a').map(link => link.attributes('href'))).toEqual(targets);
     expect(page.get('a[href="/connect"]').exists()).toBe(true);
     expect(page.get('details').element).toBe(faq);
     expect(faq.open).toBe(true);
     await toggle.trigger('click');
-    expect(page.attributes('lang')).toBe('zh-CN');
+    expect(page.attributes('lang')).toBe('en');
   } finally {
     localStorage.removeItem('curio.intro.language');
     page.unmount();
@@ -320,7 +322,9 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
   }
 });
 
-it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async () => {
+it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async ({ onTestFinished }) => {
+  localStorage.setItem('curio.intro.language', 'zh-CN');
+  onTestFinished(() => localStorage.removeItem('curio.intro.language'));
   const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);
   try {
@@ -500,7 +504,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     demo.get<HTMLButtonElement>('button[aria-label="新建项目"]').element.click();
     await flushPromises();
     expect(demo.get('.masthead .action[href="#download"]').text()).toBe('下载');
-    expect(demo.find('.masthead button').exists()).toBe(false);
+    expect(demo.findAll('.masthead button').map((button) => button.text())).toEqual(['EN']);
     expect(demo.get('footer a[href="#download"]').text()).toBe('下载体验Curio');
     const start = demo.get<HTMLButtonElement>('.hero button');
     expect(start.text()).toBe('立即体验Curio');

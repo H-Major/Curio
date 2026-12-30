@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Switch between Chinese and English to the left of the GitHub button on the landing page. The browser remembers your choice.
+- The landing page opens in English unless you have a saved preference. Switch languages to the left of the GitHub button.
 - On Linux and WSL2, the `curio` shortcut opens the running instance from a source installation using its current protocol and mode.
 
 ## [0.4.10] - 2026-12-30
