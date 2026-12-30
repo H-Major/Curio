@@ -142,7 +142,11 @@ const optionProps = computed(() => ({
       @click="emit('openFiles')"
     />
 
-    <div class="composer-surface" :class="mobile ? 'is-mobile' : 'is-desktop'">
+    <div
+      class="composer-surface"
+      :class="mobile ? 'is-mobile' : 'is-desktop'"
+      data-composer-preview
+    >
       <p
         v-if="recording && voiceTranscript"
         class="px-2 pt-1 pb-2 text-sm text-[var(--text-secondary)]"
@@ -269,8 +273,17 @@ const optionProps = computed(() => ({
 
 /* 预览模式按所选设备而非宿主页宽度决定 Harness 按钮形态。 */
 .is-mobile :deep(.harness-trigger) {
+  width: calc(var(--spacing) * 9);
+  min-width: calc(var(--spacing) * 9);
+  height: calc(var(--spacing) * 9);
+  justify-content: center;
   background: transparent;
-  padding-inline: 0.5rem;
+  padding-inline: 0;
+}
+
+.is-mobile :deep(.harness-trigger > svg) {
+  width: calc(var(--spacing) * 5);
+  height: calc(var(--spacing) * 5);
 }
 
 .is-mobile :deep(.harness-trigger[aria-expanded='true']) {

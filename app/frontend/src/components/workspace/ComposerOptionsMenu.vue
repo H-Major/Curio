@@ -100,6 +100,19 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
 
 <style scoped>
 @media (width < 960px) {
+  .harness-trigger:not(:where([data-composer-preview] *)) {
+    width: calc(var(--spacing) * 9);
+    min-width: calc(var(--spacing) * 9);
+    height: calc(var(--spacing) * 9);
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .harness-trigger:not(:where([data-composer-preview] *)) > svg {
+    width: calc(var(--spacing) * 5);
+    height: calc(var(--spacing) * 5);
+  }
+
   .harness-trigger[data-icon-pressed]:enabled {
     color: var(--text-primary);
   }
