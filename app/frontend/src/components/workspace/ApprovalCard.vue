@@ -18,6 +18,7 @@ const capabilityLabels: Record<string, string> = {
   search: '联网搜索', web_search: '联网搜索', attachment: '读取附件',
   execute_code: '运行代码', delegate_task: '分派子任务', checklist: '更新任务清单',
   read: '读取文件', write: '写入文件', edit: '修改文件', apply_patch: '应用修改',
+  list_references: '查询已引用的会话', send_message: '向已引用的会话发信',
   glob: '查找文件', grep: '搜索文件内容',
 };
 const nowMs = ref(Date.now());

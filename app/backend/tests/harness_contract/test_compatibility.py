@@ -414,7 +414,14 @@ async def test_child_cannot_change_authority_or_reuse_calls():
         None,
         target=target,
     )
+
+    async def messaging(name, args):
+        return {"isError": False, "content": [{"type": "text", "text": name}]}
+
+    assert "send_message" not in definitions(turn)
+    turn.messaging = messaging
     assert not definitions(replace(turn, private=True))
+    assert not definitions(replace(turn, target=replace(target, purpose="summary")))
     children = []
 
     async def dispatch(child, check):
@@ -425,6 +432,8 @@ async def test_child_cannot_change_authority_or_reuse_calls():
             and child.effort == turn.effort
         )
         assert child.prompt == "subtask" and not child.images and child.token is None
+        assert child.messaging is None
+        assert "send_message" not in definitions(child)
         children.append(child)
         child.delta("answer")
 
@@ -437,6 +446,16 @@ async def test_child_cannot_change_authority_or_reuse_calls():
         for field in ("model", "target", "search", "attachments", "effort", "program"):
             with pytest.raises(Fault, match="PERMISSION_DENIED"):
                 await channel.call(1, DELEGATE, {"task": "subtask", field: "outside"})
+        listing = await channel.call(2, "list_references", {})
+        assert listing["content"][0]["text"] == "list_references"
+        with pytest.raises(Fault):
+            await channel.call(
+                3, "send_message", {"to": "test", "content": "ping", "from": "other"}
+            )
+        sent = await channel.call(3, "send_message", {"to": "test", "content": "ping"})
+        assert sent["content"][0]["text"] == "send_message"
+        with pytest.raises(Fault):
+            await channel.call(3, "send_message", {"to": "test", "content": "ping"})
         result = await channel.call(1, DELEGATE, {"task": "subtask"})
         assert not result["isError"] and result["content"][0]["text"] == "answer"
         with pytest.raises(Fault):

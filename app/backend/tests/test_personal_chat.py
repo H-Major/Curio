@@ -238,12 +238,15 @@ for line in sys.stdin:
 
 
 def test_personal_tools_only_for_executable_admin_answer():
+    from workspaces.provider import admin_chat_answer
+
     _, _, turn, workspace, _ = scenario("codex", SimpleNamespace(fingerprint="same"))
     ticket = workspace.ticket
     ticket.run = uid()
     spec = BUILTINS.require("codex")
     entry = SimpleNamespace(target=turn.target, private=False)
     assert use_personal_tools(ticket, entry, spec)
+    assert admin_chat_answer(ticket, entry.target, spec)
     for override in (
         {"purpose": "summary"},
         {"purpose": "title"},
@@ -253,11 +256,13 @@ def test_personal_tools_only_for_executable_admin_answer():
     ):
         entry.target = replace(turn.target, **override)
         assert not use_personal_tools(ticket, entry, spec)
+        assert not admin_chat_answer(ticket, entry.target, spec)
     entry.target = turn.target
     entry.private = True
     assert not use_personal_tools(ticket, entry, spec)
     entry.private = False
     ticket.grant.role = "demo"
+    assert not admin_chat_answer(ticket, entry.target, spec)
     assert not use_personal_tools(ticket, entry, spec)
 
 

@@ -42,6 +42,8 @@ class Turn:
     feedback: Feedback = field(default_factory=Feedback)
     # Only set by Provider for a real, unbound administrator answer.
     personal: bool = False
+    # Only the provider can bind an administrator answer to a messaging callback.
+    messaging: Any = None
 
     @property
     def local_state(self):

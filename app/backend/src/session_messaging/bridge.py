@@ -41,6 +41,23 @@ async def invoke(ticket, name, args):
     return "Curio 已受理，无需等待回执。"
 
 
+async def tool_response(ticket, name, args):
+    try:
+        text = await invoke(ticket, name, args)
+    except Fault as exc:
+        text = {
+            store.OFFLINE: "设备离线",
+            store.INVALID: "引用或参数已失效",
+            "STORAGE_LIMIT": "没有可用存储空间",
+        }.get(exc.code, "本轮授权已失效")
+    except (ValueError, TypeError, *STORAGE_FAILURE):
+        text = "Curio 无法保存此次请求。"
+    else:
+        return {"isError": False, "content": [{"type": "text", "text": text}]}
+    prefix = "查询失败：" if name == "list_references" else "发送失败："
+    return {"isError": True, "content": [{"type": "text", "text": prefix + text}]}
+
+
 @asynccontextmanager
 async def bridge(platform, root, ticket, delegated=None):
     active = set()
@@ -49,32 +66,19 @@ async def bridge(platform, root, ticket, delegated=None):
         task = asyncio.current_task()
         active.add(task)
         try:
-            error = True
-            name = ""
             try:
                 async with asyncio.timeout(5):
                     name, args = json.loads(await reader.readline())
-                text = await invoke(ticket, name, args)
-                error = False
-            except Fault as exc:
-                reason = {
-                    store.OFFLINE: "设备离线",
-                    store.INVALID: "引用或参数已失效",
-                    "STORAGE_LIMIT": "没有可用存储空间",
-                }.get(exc.code, "本轮授权已失效")
-                text = (
-                    "Curio 操作失败：" + reason
-                    if name == "list_references"
-                    else "发送失败：" + reason
-                )
-            except (ValueError, TypeError, TimeoutError, *STORAGE_FAILURE):
-                text = "发送失败：Curio 无法保存此次请求。"
-            writer.write(
-                json.dumps(
-                    {"isError": error, "content": [{"type": "text", "text": text}]}
-                ).encode()
-                + b"\n"
-            )
+            except (TimeoutError, ValueError, TypeError):
+                response = {
+                    "isError": True,
+                    "content": [
+                        {"type": "text", "text": "发送失败：Curio 无法读取此次请求。"}
+                    ],
+                }
+            else:
+                response = await tool_response(ticket, name, args)
+            writer.write(json.dumps(response).encode() + b"\n")
             await writer.drain()
         finally:
             writer.close()

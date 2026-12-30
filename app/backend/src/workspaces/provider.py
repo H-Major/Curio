@@ -6,6 +6,7 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import replace as replace_target
+from functools import partial
 from typing import cast
 
 import db
@@ -93,7 +94,7 @@ def use_personal_tools(ticket, entry, spec, connection=None):
     return not entry.private and personal_answer(ticket, entry.target, spec, connection)
 
 
-def personal_answer(ticket, target, spec, connection):
+def admin_chat_answer(ticket, target, spec):
     return bool(
         ticket.grant.role == "admin"
         and ticket.run
@@ -102,10 +103,12 @@ def personal_answer(ticket, target, spec, connection):
         and target.execution
         and not target.demo_versions
         and not target.development
-        and (
-            spec.requires_managed_chat is None
-            or not spec.requires_managed_chat(connection)
-        )
+    )
+
+
+def personal_answer(ticket, target, spec, connection):
+    return admin_chat_answer(ticket, target, spec) and (
+        spec.requires_managed_chat is None or not spec.requires_managed_chat(connection)
     )
 
 
@@ -955,6 +958,15 @@ class Provider(AgentProvider):
             else None,
             native=ticket.native if not entry.private and ticket.run else None,
         )
+        # Managed admin chat uses the runtime MCP endpoint instead of personal stdio.
+        if (
+            not entry.private
+            and not turn.personal
+            and admin_chat_answer(ticket, frozen, self.spec)
+        ):
+            from session_messaging.bridge import tool_response
+
+            turn.messaging = partial(tool_response, ticket)
         order = next(self.directory.sequence)
         key, _ = self.facts(binding)
         try:

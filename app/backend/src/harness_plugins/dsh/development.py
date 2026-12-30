@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from harness_plugins.delivery import Delivery
+from private_files import write_private
 
 
 def prepare(plan):
@@ -61,7 +62,8 @@ def prepare(plan):
         plan.env[key] = plan.secret or "curio-no-auth"
         credentials["refs"] = {key: plan.env[key]}
     plan.env["DSH_HOME"] = str(plan.root / "dsh")
-    plan.write("dsh/.credentials.yaml", credentials)
+    # dsh checks the file mode itself, even inside a private temporary directory.
+    write_private(plan.root / "dsh/.credentials.yaml", credentials)
     choice = {"provider": provider, "model": plan.model}
     patch += [
         {"id": "acp", "config": choice},

@@ -48,7 +48,7 @@ macOS ARM64 的桌面候选支持从应用目录读取 DeepSeek Harness 的签�
 | [Messages](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-deepseek/README.zh.md) 和 [pi-ai](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-pi-ai/README.zh.md) | 识别 `llm-deepseek` 的兼容地址、`llm-pi-ai` 的 `config.providers` 以及声明式 `@deepseek-ai/dsh-llm-pi-ai/provider`。提取路由名、协议、地址、模型、容量和已知档位。支持 `openai-completions / anthropic-messages`。需任意请求头、脚本或未知协议时只显示原因 |
 | 自定义服务授权 | 仅按该路由显式的 `apiKeyEnv` 查同一凭据文件的 `refs`。没有显式引用才检查对应 [pi-ai 记录](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/llm/llm-pi-ai/src/auth.ts) `records["llm-pi-ai/<route>"]`，只认 `kind=api-key` 且只有单个 `key` 的已知结构。不解析环境注入或 OAuth。官方专用凭据不转交自定义服务。缺引用时提示手填，明确无鉴权的服务可以免 Key |
 
-**预览到使用。** 预览不向自定义地址发请求，不试问。按配置来源、路由和目标去重，对候选生成随机短期标识，私下绑定管理会话、程序指纹、来源、解析结果和凭据摘要。确认及每次新任务交付前重读所选项，按字段比较，源文件内其它无关项变化不影响已选项。只把本次需要的一项授权注入临时私有凭据范围。登录退出、换号、换 Key 或路由被替换时先失效，再让用户复核。禁止向源配置写入登录刷新结果。
+**预览到使用。** 预览不向自定义地址发请求，不试问。按配置来源、路由和目标去重，对候选生成随机短期标识，私下绑定管理会话、程序指纹、来源、解析结果和凭据摘要。确认及每次新任务交付前重读所选项，按字段比较，源文件内其它无关项变化不影响已选项。只把本次需要的一项授权注入临时私有凭据范围。[普通聊天启动](../../../app/backend/src/harness_plugins/dsh/development.py)在 POSIX 上按 0600 创建临时 `.credentials.yaml`。权限过宽时 credentials-local 会在新建会话时拒绝读取。登录退出、换号、换 Key 或路由被替换时先失效，再让用户复核。禁止向源配置写入登录刷新结果。
 
 ### 自定义地址
 

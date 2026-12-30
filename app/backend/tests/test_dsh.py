@@ -112,3 +112,30 @@ def test_desktop_and_wrapper_share_fingerprint(tmp_path):
     assert not first.current
     with pytest.raises(ValueError):
         programs.layout(root)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX credential file mode")
+def test_native_credentials_are_owner_only(tmp_path, monkeypatch):
+    import stat
+
+    from development.provider import Launch
+    from harness_plugins.dsh.development import prepare
+
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "empty-home"))
+    plan = Launch(
+        tmp_path,
+        "dsh",
+        None,
+        SimpleNamespace(
+            item=SimpleNamespace(kind="api_key", base_url=None),
+            native=SimpleNamespace(id="fixture"),
+        ),
+        "fixture-only",
+        chat=SimpleNamespace(search=False),
+    )
+    prepare(plan)
+    path = tmp_path / "dsh" / ".credentials.yaml"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert yaml.safe_load(path.read_text())["refs"] == {
+        "DEEPSEEK_API_KEY": "fixture-only"
+    }

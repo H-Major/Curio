@@ -14,6 +14,7 @@ from pathlib import Path
 from db import Fault, finish_io, require
 from harness_plugins import activity as clock
 from personal_credentials.safe import decode, encode
+from session_messaging.mcp import TOOLS as SESSION_TOOLS
 
 from . import compute, platforms, process, resources
 from .turn import Feedback
@@ -21,6 +22,7 @@ from .turn import Feedback
 EXECUTE = "execute_code"
 DELEGATE = "delegate_task"
 TOOLS = (EXECUTE, DELEGATE)
+MESSAGING = {tool["name"]: tool for tool in SESSION_TOOLS}
 UNAVAILABLE = "TOOL_EXECUTION_UNAVAILABLE"
 EXHAUSTED = "EXECUTION_RESOURCE_LIMIT"
 DENIED = "PERMISSION_DENIED"
@@ -30,6 +32,8 @@ def definitions(turn):
     if turn.private or not turn.target or turn.target.purpose != "answer":
         return {}
     schemas = {}
+    if turn.messaging:
+        schemas.update(MESSAGING)
     files = (
         {
             "attachments": {
@@ -259,7 +263,7 @@ class Channel:
         )
         shape = self.tools[name]["inputSchema"]
         require(
-            set(shape["required"]) <= args.keys() <= shape["properties"].keys(),
+            set(shape.get("required", ())) <= args.keys() <= shape["properties"].keys(),
             DENIED,
             403,
         )
@@ -282,6 +286,10 @@ class Channel:
         async with self.serial:
             self.check()
             async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT", dependent=True):
+                if turn.messaging and name in MESSAGING:
+                    response = await turn.messaging(name, args)
+                    self.check()
+                    return response
                 with (
                     turn.broker.subset(turn.token, ids)
                     if ids
@@ -353,6 +361,7 @@ class Channel:
             reader=self.turn.reader if token else None,
             broker=self.turn.broker if token else None,
             operations=None,
+            messaging=None,
             native=None,
             results={},
             feedback=Feedback(),
