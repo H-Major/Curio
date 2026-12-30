@@ -333,6 +333,7 @@ defineExpose({
   --hidden-x: calc(-100% - var(--drawer-fade));
   transform: translateX(calc((1 - var(--reveal)) * var(--hidden-x)));
   padding-block: var(--workspace-top-inset) env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
 }
 
 @media (width < 960px) {
@@ -377,6 +378,10 @@ defineExpose({
 main :deep(.workspace-header) {
   height: calc(var(--workspace-header-height) + var(--workspace-top-inset));
   padding-top: var(--workspace-top-inset);
+}
+
+.mobile-workspace {
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
 .mobile-workspace :deep(.workspace-header) {
