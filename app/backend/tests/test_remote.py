@@ -19,11 +19,34 @@ from remote.wire import Frame, Kind, Version
 PROTOCOL = Path(__file__).resolve().parents[2] / "remote/protocol"
 
 
-async def exercise_session_channel(a, b, branch):
+@pytest.mark.parametrize("color", [{"icon_color": None}, {}])
+def test_remote_chat_candidate_without_project_color(color):
+    from contracts import SessionCandidate
+    from db import now
+    from session_messaging.network import Peer
+
+    peer = Peer(None, None, None, None)
+    peer.remote, peer.machine, peer.name = uid(), uid(), "工作站"
+    chat = {
+        "address": uid(),
+        "tree_id": uid(),
+        "project_id": "chats",
+        "project": "聊天",
+        "name": "普通聊天",
+        "device": "本机",
+        "updated_at": now(),
+        **color,
+    }
+    remote = peer.qualify(chat)
+    assert SessionCandidate.model_validate(remote).icon_color is None
+    # Older receivers require the field even for standalone chats.
+    assert remote["icon_color"] is None
+
+
+async def exercise_session_channel(a, b, branch, sender):
     from session_messaging import store
     from workspaces.tasks import Grant
 
-    _, sender = await b.tree()
     async with asyncio.timeout(6):
         while not a.jobs.network.peers or not b.jobs.network.peers:
             await asyncio.sleep(0.05)
@@ -408,7 +431,23 @@ async def test_link(tmp_path, monkeypatch):
         assert projects["projects"][0]["id"] == a.project
         await b.get(route + "/projects", headers=view, status=409)
         await b.get(route + "/admin/network", headers=headers, status=404)
-        _, branch = await a.tree()
+        _, project_branch = await a.tree()
+        chat = await a.request(
+            "POST",
+            "/trees",
+            {
+                "project_id": "chats",
+                "title": "新建对话",
+                "reuse_blank": True,
+                "harness_id": "fake",
+            },
+            headers={
+                "idempotency-key": uid(),
+                "x-catalog-revision": str((await a.get("/projects"))["catalog_revision"]),
+            },
+            status=201,
+        )
+        branch = chat["root_branch"]["id"]
         payload = {
             "question": "on the relay",
             "tip_version_id": None,
@@ -430,7 +469,26 @@ async def test_link(tmp_path, monkeypatch):
             route + f"/branches/{branch}/sync?mode=tail", headers=headers
         )
         assert sync["library_id"] == a.library
-        await exercise_session_channel(a, b, branch)
+        _, local = await b.tree()
+        devices = {
+            "peers": [
+                {"machine": astate["machine_id"], "library": a.library},
+                {"machine": bstate["machine_id"], "library": b.library},
+            ]
+        }
+        rows = await b.request("POST", "/branches", devices)
+        colors = {r["address"]: r["icon_color"] for r in rows}
+        assert colors[local]
+        assert (
+            colors[a.library + ":" + project_branch]
+            == projects["projects"][0]["icon_color"]
+        )
+        assert colors[a.library + ":" + branch] is None
+        projected = await b.request("POST", route + "/branches", devices, headers=headers)
+        assert {branch, project_branch, b.library + ":" + local} <= {
+            r["address"] for r in projected
+        }
+        await exercise_session_channel(a, b, branch, local)
         updated = await b.request(
             "PATCH",
             path + "/host",

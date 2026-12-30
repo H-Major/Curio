@@ -418,7 +418,8 @@ class SessionCandidate(Contract):
     project: str
     project_id: str
     tree_id: str
-    icon_color: str | None
+    # Older peers may omit the color. Keep explicit null on output for chats.
+    icon_color: str | None = None
     updated_at: str
     reference: str | None = Field(default=None, exclude_if=lambda v: v is None)
 

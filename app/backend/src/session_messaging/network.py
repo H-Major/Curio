@@ -152,12 +152,8 @@ class Peer:
             and len(msg["references"]) <= 20,
             "INVALID_FRAME",
         )
-        source = SessionCandidate.model_validate(msg["source"]).model_dump(
-            exclude_none=True
-        )
-        target = SessionCandidate.model_validate(msg["target"]).model_dump(
-            exclude_none=True
-        )
+        source = SessionCandidate.model_validate(msg["source"]).model_dump()
+        target = SessionCandidate.model_validate(msg["target"]).model_dump()
         require(
             canonical_id(source["address"])
             and target["address"].startswith(self.network.library + ":"),
@@ -177,7 +173,7 @@ class Peer:
         )
 
     def qualify(self, raw):
-        ref = SessionCandidate.model_validate(raw).model_dump(exclude_none=True)
+        ref = SessionCandidate.model_validate(raw).model_dump()
         ref.pop("reference", None)
         address = ref["address"]
         if canonical_id(address):
