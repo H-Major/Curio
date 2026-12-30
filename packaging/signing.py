@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import secrets
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -18,6 +19,19 @@ WINDOWS_KEYS = ("WINDOWS_SIGN_CERT_BASE64", "WINDOWS_SIGN_CERT_PASSWORD")
 APPLE_KEYS = (
     "APPLE_CERT_BASE64", "APPLE_CERT_PASSWORD", "APPLE_SIGN_IDENTITY",
     "APPLE_NOTARY_KEY_BASE64", "APPLE_NOTARY_KEY_ID", "APPLE_NOTARY_ISSUER_ID",
+)
+SIGNING_DIAGNOSTICS = (
+    "unable to build chain to self-signed root",
+    "errSecInternalComponent",
+    "errSecAuthFailed",
+    "User interaction is not allowed",
+    "no identity found",
+    "The timestamp service is not available",
+    "Permission denied",
+    "Operation not permitted",
+    "resource fork, Finder information, or similar detritus not allowed",
+    "main executable failed strict validation",
+    "code object is not signed at all",
 )
 ENTITLEMENTS = Path(__file__).resolve().parent / "macos/entitlements.plist"
 MACHO = {
@@ -50,13 +64,16 @@ def decode(path, value):
 
 
 def run_signing(label, command, env, *, timeout=180, check=True):
-    # Do not expose the child command or outputs, even when the tool fails.
+    # Report only fixed diagnostic strings. Commands and raw output can contain credentials.
     try:
         result = subprocess.run(command, env=env, capture_output=True, timeout=timeout, check=False)
     except (OSError, ValueError, subprocess.SubprocessError):
         raise BuildError(f"{label}无法完成。") from None
     if check and result.returncode:
-        raise BuildError(f"{label}失败（退出码 {result.returncode}）。")
+        stderr = (result.stderr or b"").lower()
+        details = "、".join(message for message in SIGNING_DIAGNOSTICS if message.lower().encode() in stderr)
+        suffix = f" {details}" if details else ""
+        raise BuildError(f"{label}失败（退出码 {result.returncode}）。{suffix}")
     return result
 
 
@@ -109,6 +126,7 @@ class AppleSigning:
             decode(key, self.values["APPLE_NOTARY_KEY_BASE64"])
             keychain = directory / "curio.keychain-db"
             password = secrets.token_urlsafe()
+            original_keychains = None
             try:
                 run_signing("创建 Apple 签名钥匙串",
                             ["security", "create-keychain", "-p", password, keychain], self.env)
@@ -122,8 +140,17 @@ class AppleSigning:
                     "security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
                     "-s", "-k", password, keychain,
                 ], self.env)
+                if self.env.get("GITHUB_ACTIONS") == "true":
+                    search = ["security", "list-keychains", "-d", "user"]
+                    current = run_signing("读取 Apple 钥匙串搜索列表", search, self.env)
+                    original_keychains = shlex.split(os.fsdecode(current.stdout))
+                    run_signing("注册 CI 签名钥匙串",
+                                [*search, "-s", keychain, *original_keychains], self.env)
                 yield AppleSession(codesign, keychain, key, self.values, self.env)
             finally:
+                if original_keychains is not None:
+                    run_signing("恢复 Apple 钥匙串搜索列表",
+                                [*search, "-s", *original_keychains], self.env, check=False)
                 if keychain.exists():
                     run_signing("清理 Apple 签名钥匙串",
                                 ["security", "delete-keychain", keychain], self.env, check=False)

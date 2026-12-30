@@ -286,6 +286,8 @@ class SigningAndToolsTests(unittest.TestCase):
             if command[1] == "create-keychain":
                 Path(command[-1]).touch()
             receipt = b'{"status":"Accepted"}' if command[1] == "notarytool" else b""
+            if command == ["security", "list-keychains", "-d", "user"]:
+                receipt = b'    "/Users/runner/Library/Keychains/login.keychain-db"\n'
             return subprocess.CompletedProcess(command, 0, stdout=receipt)
 
         with tempfile.TemporaryDirectory() as tmp, patch("signing.subprocess.run", side_effect=run):
@@ -296,8 +298,11 @@ class SigningAndToolsTests(unittest.TestCase):
             node = app / "Contents/Resources/runtime/node/node"
             node.parent.mkdir(parents=True)
             node.write_bytes(bytes.fromhex("cffaedfe"))
-            with AppleSigning(values, {}).session("codesign") as session:
+            with AppleSigning(values, {"GITHUB_ACTIONS": "true"}).session("codesign") as session:
                 private = session.key.parent
+                search = ["security", "list-keychains", "-d", "user", "-s"]
+                original = "/Users/runner/Library/Keychains/login.keychain-db"
+                self.assertIn([*search, private / "curio.keychain-db", original], calls)
                 session.sign_app(app)
                 session.notarize(Path(tmp) / "Curio.dmg")
                 signed = [cmd[-1] for cmd in calls if cmd[:2] == ["codesign", "--force"]]
@@ -311,6 +316,7 @@ class SigningAndToolsTests(unittest.TestCase):
                 ])
                 self.assertEqual([cmd[1:3] for cmd in calls if cmd[0] == "xcrun"],
                                  [["notarytool", "submit"], ["stapler", "staple"], ["stapler", "validate"]])
+            self.assertEqual(calls[-2], [*search, original])
             self.assertEqual(calls[-1][1], "delete-keychain")
             self.assertFalse(private.exists())
 

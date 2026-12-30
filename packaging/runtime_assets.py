@@ -155,7 +155,7 @@ def build_environment():
         "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT",
         "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMDATA", "TMP", "TEMP", "TMPDIR",
         "LANG", "LC_ALL", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-        "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CI", "APPIMAGETOOL_RUNTIME_FILE",
+        "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CI", "GITHUB_ACTIONS", "APPIMAGETOOL_RUNTIME_FILE",
     }
     return {key: value for key, value in os.environ.items() if key.upper() in allowed}
 

@@ -55,7 +55,7 @@ uv run --python 3.12 packaging/build.py
    uv run --no-project --python 3.12 --env-file .env python -B packaging/upload_macos_signing.py --repo H-Major/Curio
    ```
 
-脚本在内存中把两个文件转为 Base64，再通过 GitHub CLI 写入六项 Actions Secrets。本地材料变更后可重新运行。正式 Release packages 工作流会自动签名、提交公证并装订票据。Actions 摘要中 `macOS Developer ID` 和 `macOS notarized` 都应为 `true`。需要单独设置时也可按上表在仓库的 Actions Secrets 页面录入。
+导出 P12 时可包含匹配的 Apple Developer ID 中间证书，以便 CI 构建完整证书链。脚本在内存中把两个文件转为 Base64，再通过 GitHub CLI 写入六项 Actions Secrets。签名期间，macOS CI 会将临时钥匙串加入搜索列表，并在结束时恢复原配置。本地材料变更后可重新运行。正式 Release packages 工作流会自动签名、提交公证并装订票据。Actions 摘要中 `macOS Developer ID` 和 `macOS notarized` 都应为 `true`。需要单独设置时也可按上表在仓库的 Actions Secrets 页面录入。
 
 仅预演校验可从仓库根目录运行：
 
