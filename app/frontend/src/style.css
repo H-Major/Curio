@@ -1275,6 +1275,12 @@ button.curio-selection-action:active {
   transform-origin: var(--reka-popover-content-transform-origin, right bottom);
 }
 
+@media (width < 960px) {
+  .composer-options-popover {
+    width: calc(100vw - 24px);
+  }
+}
+
 .composer-options-popover[data-align='start'] {
   transform-origin: var(--reka-popover-content-transform-origin, left bottom);
 }
