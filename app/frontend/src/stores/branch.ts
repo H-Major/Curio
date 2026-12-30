@@ -1609,6 +1609,7 @@ function refreshOnDenied(error: ApiError) {
       [
         'HAS_DESCENDANT_ANCHOR',
         'HISTORICAL_VERSION_READ_ONLY',
+        'QUESTION_CONTEXT_CHANGED',
         'HARNESS_MISMATCH',
         'BRANCH_BUSY',
       ].includes(error.code)
@@ -1671,6 +1672,7 @@ function refreshOnDenied(error: ApiError) {
     )
       return;
     const queued = Boolean(active || queue.snapshots.value[id]?.items.length);
+    const requiresCurrentTip = queued || Boolean(slot.target);
     if (active && queue.versions.value[id] === undefined) return;
     const choice = slot.target ?? combo(id);
     useSettingsStore(pinia).validateQuestionChoice(choice);
@@ -1726,11 +1728,13 @@ function refreshOnDenied(error: ApiError) {
           focus_attachment_ids: focus,
         });
       }
+      const current = branchesById.value[id];
       if (
+        !current ||
         body.harness_id !== (slot.target ?? combo(id)).harnessId ||
         body.model !== (slot.target ?? combo(id)).model ||
         body.effort !== (slot.target ?? combo(id)).effort ||
-        body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
+        (requiresCurrentTip && body.tip_version_id !== current.current_tip_version_id) ||
         historicalViewByBranch.value[id]?.is_historical ||
         versions.versionBusy(id) ||
         slot !== questionDraftsByBranch.value[id]

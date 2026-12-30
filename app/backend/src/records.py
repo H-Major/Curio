@@ -171,6 +171,7 @@ def error(code):
         "OPENCODE_EFFORT_IN_USE": "这个思考强度正在被默认模型、自动起标题或长对话总结使用，请先更换",
         "HAS_DESCENDANT_ANCHOR": "这条或后面的回答已经创建了分支，不能重新回答，可以继续往下提问",
         "HISTORICAL_VERSION_READ_ONLY": "正在查看历史版本，仅供浏览",
+        "QUESTION_CONTEXT_CHANGED": "对话内容已更新，请查看最新回答后再发送。",
         "INPUT_TOO_LONG": "内容太长，超过了这个模型的字数上限，请精简问题或换个模型",
         "SUMMARY_NOT_CONFIGURED": "历史对话太长了，请先设置「长对话自动总结」，或换一个容量更大的模型",
         "SUMMARY_UNAVAILABLE": "「长对话自动总结」选用的模型暂不可用，请在设置中检查",

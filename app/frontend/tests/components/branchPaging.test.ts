@@ -16,7 +16,7 @@ it('后台刷新失败时仍可发送，实际提交失败后保留草稿并允�
     const { app, mock } = await workspace.open();
     const store = useBranchStore();
     const refreshError = responseError(503, { code: 'CODEX_UNREACHABLE' });
-    const sendError = responseError(409, { code: 'HISTORICAL_VERSION_READ_ONLY' });
+    const sendError = responseError(409, { code: 'BRANCH_BUSY' });
     const sync = vi.spyOn(mock.api, 'syncBranch')
       .mockRejectedValueOnce(refreshError)
       .mockRejectedValueOnce(refreshError);
@@ -53,6 +53,68 @@ it('后台刷新失败时仍可发送，实际提交失败后保留草稿并允�
   } finally {
     clearToasts();
   }
+});
+
+it('保存草稿期间同步到追加的回答时，续问仍接到最新一轮', async () => {
+  const branch = seedTurns(workspace.mock, 1);
+  const { app, mock } = await workspace.open();
+  const store = useBranchStore();
+  const save = deferred<void>();
+  const patch = mock.api.patchDraft;
+  const patchDraft = vi.spyOn(mock.api, 'patchDraft').mockImplementationOnce(async (...args) => {
+    await save.promise;
+    return patch(...args);
+  });
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const draft = '接着刚才的对话';
+  await app.get('textarea').setValue(draft);
+  await app.get('[data-testid="composer-send-button"]').trigger('click');
+  await flushPromises();
+  expect(patchDraft).toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+
+  seedTurns(mock, 2);
+  mock.state.trees[branch.tree_id].summary.revision++;
+  await store.refreshBranchIfLoaded(id);
+  expect(store.branchesById[id].current_tip_version_id).toBe('answer-2-1');
+  save.resolve();
+  await flushPromises();
+
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][1].tip_version_id).toBe('answer-1-1');
+  expect(app.findAll(question).map((bubble) => bubble.text())).toEqual([
+    '提问【1】', '提问【2】', draft,
+  ]);
+  expect(app.get<HTMLTextAreaElement>('textarea').element.value).toBe('');
+});
+
+it('上一条回答被替换时刷新回答并保留草稿，由用户再次发送', async () => {
+  const branch = seedTurns(workspace.mock, 5);
+  branch.turns[4].active_answer_version_id = 'answer-5-4';
+  const { app, mock } = await workspace.open();
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const input = app.get<HTMLTextAreaElement>('textarea');
+  const draft = '按你刚才说的做';
+  await input.setValue(draft);
+  const send = app.get<HTMLButtonElement>('[data-testid="composer-send-button"]');
+  branch.turns[4].active_answer_version_id = 'answer-5-5';
+  mock.state.trees[branch.tree_id].summary.revision++;
+  await send.trigger('click');
+  await flushPromises();
+
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0][1].tip_version_id).toBe('answer-5-4');
+  expect(useBranchStore().branchActionError[id]?.code).toBe('QUESTION_CONTEXT_CHANGED');
+  expect(app.get(scroll).text()).toContain('独有回答【5-5】');
+  expect(input.element.value).toBe(draft);
+  expect(send.element.disabled).toBe(false);
+  await send.trigger('click');
+  await flushPromises();
+
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.calls[1][1].tip_version_id).toBe('answer-5-5');
+  expect(input.element.value).toBe('');
+  expect(app.findAll(question).filter((bubble) => bubble.text().includes(draft))).toHaveLength(1);
 });
 
 it('LAT-14 opens a verified deep link without waiting for sibling rows', async () => {

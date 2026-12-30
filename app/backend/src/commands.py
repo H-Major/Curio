@@ -595,7 +595,12 @@ def admit(d, scheduler, op, i, data, key):
         )
         require(not d.protected(q), "HAS_DESCENDANT_ANCHOR")
     if op == "questions":
-        require(p.tip == data["tip_version_id"])
+        seen_tip = data["tip_version_id"]
+        if seen_tip != p.tip:
+            require(
+                seen_tip in p.path and p.versions[seen_tip]["role"] == "assistant",
+                "QUESTION_CONTEXT_CHANGED",
+            )
         dtuple = _extract_draft_tuple(data)
         if dtuple is not None:
             draft_id, draft_rev, att_ids, focus_ids = dtuple

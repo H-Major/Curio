@@ -305,6 +305,28 @@ def test_recursive_isolation_and_delete(ui):
     )
 
 
+def test_followup_with_an_earlier_answer_appends_to_the_current_tip(ui):
+    branch = ui.root()
+    first = ui.ask(branch, "第一轮")
+    second = ui.ask(branch, "另一设备先提交的续问")
+    url = f"branches/{branch}/questions"
+    body = dict(**COMBO, question="这台设备随后发的续问")
+    assert ui.post(url, {**body, "tip_version_id": None}, 409)["code"] == (
+        "QUESTION_CONTEXT_CHANGED"
+    )
+    body["tip_version_id"] = first["answer_version_id"]
+    key = uid()
+    result = ui.post(url, body, key=key)
+    assert ui.wait("runs/" + result["run_id"])["status"] == "completed"
+    assert ui.post(url, body, key=key) == result
+    turns = ui.branch(branch)["turns"]
+    assert [turn["active_answer_version_id"] for turn in turns] == [
+        first["answer_version_id"],
+        second["answer_version_id"],
+        result["answer_version_id"],
+    ]
+
+
 def test_versions_backup_and_restore(ui):
     a = ui.root()
     a1, a2, a3 = [ui.ask(a, q) for q in ("Q1", "Q2", "Q3")]
@@ -332,7 +354,7 @@ def test_versions_backup_and_restore(ui):
             dict(**COMBO, question="q", tip_version_id=a3["answer_version_id"]),
             409,
         )["code"]
-        == "HISTORICAL_VERSION_READ_ONLY"
+        == "QUESTION_CONTEXT_CHANGED"
     )
     ui.ask(a, "Q4")
     assert "Q3" not in ui.agent.calls[-2][-1]

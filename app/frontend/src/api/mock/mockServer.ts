@@ -2857,12 +2857,11 @@ export class MockCurioServer {
 
         const lastTurn = branch.turns[branch.turns.length - 1];
         const currentTip = lastTurn?.active_answer_version_id ?? null;
-        if (req.tip_version_id !== currentTip) {
-          throw new ApiError(409, {
-            code: 'HISTORICAL_VERSION_READ_ONLY',
-            message: '对话已更新或当前处于历史只读模式，请回到最新对话后再发送。',
-            retryable: false,
-          });
+        if (
+          req.tip_version_id !== currentTip &&
+          !(req.tip_version_id && this.isVersionOnCurrentPath(branch, req.tip_version_id))
+        ) {
+          failure('QUESTION_CONTEXT_CHANGED');
         }
 
         const { draft, attachmentIds, focusIds } = this.validateAndPrepareDraftSubmission({

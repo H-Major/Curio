@@ -82,6 +82,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   OPERATION_CLOSED: '这个操作已经撤销或过期了。',
   UNDO_EXPIRED: '已超过可撤销时间。',
   HISTORICAL_VERSION_READ_ONLY: '正在查看历史版本，仅供浏览，回到最新对话后才能继续提问。',
+  QUESTION_CONTEXT_CHANGED: '对话内容已更新，请查看最新回答后再发送。',
   QUEUE_CHANGED: '排队的问题已变化，当前输入已保留。',
   RUN_CHANGED: '当前回答已变化，请查看队列。',
   GUIDANCE_UNAVAILABLE: '当前回答无法接收引导，问题仍在队列中。',
