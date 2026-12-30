@@ -647,7 +647,7 @@
   @apply text-2xl sm:text-[28px] sm:leading-9;
 }
 
-/* 触屏抽屉比桌面侧栏大一档，保留品牌、导航与列表操作的层级。 */
+/* 触屏抽屉使用较大字号，保留品牌、导航与列表操作的层级。 */
 [data-sidebar-drawer] .brand-name {
   @apply text-[22px];
 }
@@ -660,7 +660,23 @@
   @apply order-last mt-auto mb-0 shrink-0;
 }
 
+[data-sidebar-drawer] .sidebar-list-actions {
+  @apply text-sm;
+}
+
 @media (width < 960px) {
+  [data-sidebar-drawer] .brand-name {
+    font-size: 23px;
+  }
+
+  [data-sidebar-drawer] :is(.sidebar-navigation, .sidebar-title) {
+    font-size: 17px;
+  }
+
+  [data-sidebar-drawer] .sidebar-list-actions {
+    font-size: 15px;
+  }
+
   [data-sidebar-drawer] .workspace-sidebar {
     position: relative;
     --sidebar-clearance: 72px;
@@ -699,7 +715,7 @@
     height: 48px;
     border-radius: 999px;
     box-shadow: 0 2px 10px rgb(0 0 0 / 16%);
-    @apply text-lg;
+    @apply text-[19px] leading-7;
   }
 
   .workspace-sidebar .sidebar-new-chat {
@@ -725,10 +741,6 @@
   [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) > svg {
     @apply size-5;
   }
-}
-
-[data-sidebar-drawer] .sidebar-list-actions {
-  @apply text-sm;
 }
 
 /* 抽屉长按整行打开菜单。「…」不占标题空间，读屏和键盘仍可直接操作。 */
