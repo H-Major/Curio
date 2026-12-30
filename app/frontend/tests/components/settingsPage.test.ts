@@ -487,7 +487,7 @@ it('桌面端从浏览器入口下方进入独立更新页，进入和手动点�
     expect(item.text()).toBe('检查更新');
     const site = item.element.nextElementSibling;
     expect(site?.textContent?.trim()).toBe('打开官网');
-    expect(site?.getAttribute('href')).toBe('https://chat.security.knight.cn/');
+    expect(site?.getAttribute('href')).toBe('https://chat.curio.net.cn/');
     expect(site?.getAttribute('target')).toBe('_blank');
     update.mockClear();
     await item.trigger('click');
