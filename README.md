@@ -118,6 +118,8 @@ cd Curio
 
 中国大陆环境可将第三行替换为 `./scripts/linux/setup-cn.sh`。
 
+Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实例时沿用其模式、端口和协议，未运行时后台启动生产模式。安装脚本不会覆盖已有命令。若 `~/.local/bin` 未加入 PATH，可直接运行 `./scripts/linux/open-curio.sh`。
+
 启动器默认打开 `http://localhost:8000/`，仅限本机访问，无需安装证书。若端口被占用，请以终端显示的地址为准。默认直接进入工作台。HTTPS 首页保留交互演示。
 
 ### 本机 Harness 接入

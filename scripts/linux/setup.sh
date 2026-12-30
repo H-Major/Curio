@@ -166,4 +166,10 @@ if [[ ! -e app/backend/src/harness_versions/execution-authority.json ]]; then
         ./scripts/linux/setup-review.sh || echo '  -> 项目收件服务暂不可用，不影响本机问答。' >&2
     fi
 fi
+if ! command -v curio >/dev/null && mkdir -p "$HOME/.local/bin" &&
+    ln -sT "$script_dir/open-curio.sh" "$HOME/.local/bin/curio"; then
+    echo '已创建 ~/.local/bin/curio。若终端找不到 curio，请将 ~/.local/bin 加入 PATH。'
+else
+    echo '未创建快捷命令，保留已有配置。可直接运行 ./scripts/linux/open-curio.sh。'
+fi
 echo '环境配置完成。首次在交互终端运行 ./scripts/linux/dev.sh 认领管理员。默认自动配置和续签 localhost 证书，手动配置见 app/backend/README.md。'

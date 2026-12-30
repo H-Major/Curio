@@ -123,7 +123,7 @@ def stop_requested(command: Path, generation: str) -> bool:
         return False
 
 
-def check_state(run: Path, mode: str) -> dict:
+def check_state(run: Path, mode: str | None) -> dict:
     state = read_state(run)
     actual = state.get("mode", "production")  # Pre-mode launchers host production.
     port = state.get("port")
@@ -145,7 +145,7 @@ def check_state(run: Path, mode: str) -> dict:
         or type(state.get("ready", True)) is not bool
     ):
         raise LaunchError("无法确认当前实例，服务可能正在启动或停止，请稍后重试。")
-    if actual != mode:
+    if mode is not None and actual != mode:
         command = (
             f"stop.ps1 -Mode {actual}"
             if os.name == "nt"
@@ -516,7 +516,12 @@ def arguments():
         "--stop", action="store_true", help="停止当前实例的指定模式。"
     )
     operation.add_argument("-s", "--silent", action="store_true", help="在后台运行。")
+    parser.add_argument("--reuse-running", action="store_true", help="沿用运行中实例的模式与协议。")
     args = parser.parse_args()
+    if args.reuse_running and (
+        args.mode or args.build or args.stop or args.child or app_paths.packaged()
+    ):
+        parser.error("--reuse-running 仅用于未指定模式的源码启动。")
     if args.mode and len(args.mode) != 1:
         parser.error("--mode 只能指定一次。")
     args.mode = args.mode[0] if args.mode else "production"
@@ -567,6 +572,7 @@ def main():
         if (args.managed_generation and not acquired) or (args.attach_generation and acquired):
             raise LaunchError("当前实例状态已变化，请重新打开 Curio。")
         state = None
+        https = settings.https
         if not acquired:
             # A second double-click can arrive before the first build publishes
             # its port. Wait for that launch, never acquire another service here.
@@ -589,20 +595,23 @@ def main():
                         if released:
                             raise LaunchError("启动已结束，请重新打开 Curio。")
                     time.sleep(0.2)
-            state = check_state(run, args.mode)
+            state = check_state(run, None if args.reuse_running else args.mode)
+            if args.reuse_running:
+                args.mode = state.get("mode", "production")
+                https = state.get("https", True)
             if args.attach_generation and (
                 state["id"] != args.attach_generation
                 or stop_requested(run / "stop.json", args.attach_generation)
             ):
                 raise LaunchError("当前实例状态已变化，请重新打开 Curio。")
-            if state.get("https", True) != settings.https:
+            if state.get("https", True) != https:
                 raise LaunchError("当前实例的协议不同，请先停止服务，再切换 CURIO_HTTPS。")
             if args.child or not state.get("ready", True):
                 raise LaunchError("当前实例正在启动、重载或退出，请稍后重试。")
         else:
             (run / "runtime.json").unlink(missing_ok=True)
         managed = None
-        if not settings.https:
+        if not https:
             site = LocalSite(local_hostname(args.mode))
         elif manual(args.mode):
             site = LocalTLS.load(args.mode)
@@ -634,7 +643,7 @@ def main():
                     args.mode,
                     state["tunnel_port"],
                     args.opening,
-                    https=settings.https,
+                    https=https,
                 )
                 return
             raise LaunchError("当前实例尚未就绪，请检查运行终端。")

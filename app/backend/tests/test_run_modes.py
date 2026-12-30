@@ -293,8 +293,13 @@ def test_conflicting_start_and_stop_never_target_the_running_site(
         monkeypatch.setenv("CURIO_HTTPS", "on")
         with pytest.raises(LaunchError, match="CURIO_HTTPS"):
             main.main()
-        monkeypatch.setenv("CURIO_HTTPS", "off")
         monkeypatch.setattr(main.LocalSite, "ready", lambda *_: True)
+        with monkeypatch.context() as reuse:
+            reuse.setattr(sys, "argv", ["main.py", "--reuse-running", "--silent"])
+            main.main()
+            announce.assert_called_once_with(8191, active, None, https=False)
+            announce.reset_mock()
+        monkeypatch.setenv("CURIO_HTTPS", "off")
         main.main()
         announce.assert_called_once_with(8191, active, None, https=False)
 

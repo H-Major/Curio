@@ -53,6 +53,8 @@ uv --version
 
 Windows 和 macOS 的配置脚本另行准备[可选桌面环境与用户入口](../desktop/README.md)。生产、开发和复用服务均接受 `-Open`（PowerShell）或 `--open`。可选 `auto`（按验收结果）、`desktop`（显式开窗）、`browser`（浏览器）和 `none`（只运行服务）。后台参数独立生效，`CURIO_NO_OPEN=1` 优先。停服命令不接受打开参数。Linux、WSL2 保持原有自动打开行为。
 
+Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实例时沿用其模式、端口和协议，未运行时后台启动生产模式。安装脚本不会覆盖已有命令。若 `~/.local/bin` 未加入 PATH，可直接运行 `./scripts/linux/open-curio.sh`。
+
 在服务电脑运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，默认在本机免登录进入工作台。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
 **默认本机启动无需设置环境变量。** 当前用户的 `~/.curio-local/instance` 是新的独立账号实例，Windows 的 `~` 指当前用户目录。不会查找或迁移旧库。指定其他实例时，从同一终端导出绝对路径 `CURIO_DATA`，启动和停止保持一致。在 HTTPS 模式配置隧道端口时必须显式指定，离线维护也须写明实例。POSIX 数据根归服务账号所有且权限为 0700。旧副本权限异常时先离线核实，勿改动生产目录。

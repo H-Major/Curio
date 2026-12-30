@@ -205,6 +205,8 @@ The backend honors proxy environment variables and can use manual Windows and ma
 <details>
 <summary><b>How do I start and stop Curio day to day?</b></summary>
 
+On Linux and WSL2, source setup adds `curio` without replacing an existing command. It opens the running instance in your browser using its mode, port and protocol, or starts production in the background. If `~/.local/bin` is outside PATH, run `./scripts/linux/open-curio.sh`.
+
 Run `./scripts/linux/dev.sh --silent` to start in the background and `./scripts/linux/stop.sh` to stop. In the foreground, press `Ctrl+C`. Use the same environment variables when starting and stopping a custom data directory or tunnel.
 
 </details>
