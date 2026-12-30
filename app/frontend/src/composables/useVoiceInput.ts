@@ -215,7 +215,7 @@ export function useVoiceInput(input: Input) {
       if (submit) input.send();
       if (failure) pushToast('仅保留已识别的部分。' + failure, { variant: 'warning' });
       void nextTick(() => {
-        if (input.field() === field) field.setSelectionRange(before.length, before.length);
+        if (field && input.field() === field) field.setSelectionRange(before.length, before.length);
       });
     }
 

@@ -701,14 +701,14 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     expect(picker('A').attributes('aria-label')).toContain('已连接');
     await picker('A').trigger('click');
     await shell.get('[aria-expanded="false"].pick').trigger('click');
-    expect(shell.get('.machine-menu [aria-label="未连接"]').exists()).toBe(true);
+    expect(shell.find('.machine-menu [aria-label="未连接"]').exists()).toBe(true);
     await shell
       .findAll('.machine-menu .pick')
       .find((button) => button.text().includes('Host B'))!
       .trigger('click');
     await flushPromises();
     expect(shell.get('#machine-A').isVisible()).toBe(true);
-    expect(shell.get('.machine-menu [aria-label="连接中"]').exists()).toBe(true);
+    expect(shell.find('.machine-menu [aria-label="连接中"]').exists()).toBe(true);
     expect(shell.find('[role=tablist]').exists()).toBe(false);
     ready();
     await flushPromises();
