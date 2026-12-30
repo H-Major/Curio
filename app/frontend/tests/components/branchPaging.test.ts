@@ -227,6 +227,7 @@ it('SW-02 从已离线的工具直接发送，自动分支保留来源和分隔�
   document.querySelector<HTMLButtonElement>('[data-testid="harness-option-codex"]')!.click();
   await flushPromises();
   expect(store.getQuestionDraft('b-root').target?.harnessId).toBe('codex');
+  expect(mock.state.settings.last_root_harness_id).toBe('codex');
   const choice = store.getQuestionDraft(id).target;
   await input.trigger('compositionstart');
   await input.setValue('ni');
@@ -239,7 +240,7 @@ it('SW-02 从已离线的工具直接发送，自动分支保留来源和分隔�
   await input.setValue('  ');
   await store.flushQuestionDraftSync(id);
   await store.loadBranchDrafts(id, true);
-  expect((await mock.api.getDraft(store.getQuestionDraft(id).draftId!)).harness_id).toBeNull();
+  expect((await mock.api.getDraft(store.getQuestionDraft(id).draftId!)).harness_id).toBe('codex');
   expect(store.getQuestionDraft(id).target).toEqual(choice);
   await input.setValue('从这里继续');
   expect(store.combo('b-root').harnessId).toBe('opencode');

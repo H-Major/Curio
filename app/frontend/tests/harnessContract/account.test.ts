@@ -374,6 +374,7 @@ it('HP-05 首页切换 Harness 恢复各自的模型与强度，清空后不再�
     if (id === 'codex') page.resolve();
     await flushPromises();
     expect(useBranchStore().homeDrafts.home.choice).toEqual({ harnessId: id, ...choice });
+    expect(api.settings.last_root_harness_id).toBe(id);
   }
   expect(view.get('textarea').element.value).toBe('保留草稿');
   await settings.savePreferences({ harness_preferences: { [fifth]: { default: null } } });

@@ -253,3 +253,19 @@ async def test_unselected_root_and_first_admission(actor):
     )
     assert cleared["last_root_combo"] is None
     assert (await actor.get(f"/branches/{third['id']}"))["next_model"] == "fixed"
+
+
+async def test_composer_selection_without_question(actor):
+    project = (await actor.get("/projects"))["projects"][0]
+    before = await actor.get("/settings", headers=V2)
+    saved = await patch(
+        actor,
+        {"composer_choice": dict(CHOICE, project_id=project["id"])},
+        before["settings_revision"],
+    )
+    assert saved["first_use_confirmed"] == before["first_use_confirmed"]
+    assert saved["last_root_harness_id"] == "fake"
+    assert (await actor.get("/projects"))["projects"][0]["question_choices"] == {
+        "last_harness_id": "fake",
+        "by_harness": {"fake": COMBO},
+    }

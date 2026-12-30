@@ -443,6 +443,44 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   const availableHarnessIds = computed(() => askableFor(development.value));
   const askableHarnessIds = availableHarnessIds;
+  let choiceWrites = Promise.resolve();
+  function rememberChoice(
+    choice: { harnessId: string; model: string | null; effort: string | null },
+    pid?: string,
+  ) {
+    const epoch = lifetime;
+    const project_id = pid ?? targetProject()?.id ?? 'chats';
+    const { harnessId: harness_id, model, effort } = choice;
+    const rememberModel = model && model !== '@native' && !model.startsWith('@native/') &&
+      harness(harness_id)?.models.find((item) => item.id === model)?.catalog_status !== 'unconfirmed';
+    const patch = { composer_choice: { project_id, harness_id, model, effort } };
+    const write = choiceWrites.then(async () => {
+      valid(epoch);
+      const api = getApiClient(pinia);
+      for (let attempt = 0; ; attempt++) {
+        if (!accountSettings.value) throw new Error('设置尚未加载');
+        try {
+          const result = await api.patchPersonalSettings(patch, accountSettings.value.settings_revision);
+          valid(epoch);
+          adopt(result);
+          const project = targetProject(project_id);
+          if (project && project_id !== 'chats' && project_id !== 'archived-chats') {
+            const by_harness = { ...project.question_choices?.by_harness };
+            if (model && rememberModel) by_harness[harness_id] = { model, effort };
+            project.question_choices = { last_harness_id: harness_id, by_harness };
+          }
+          return;
+        } catch (err) {
+          if (attempt || !(err instanceof ApiError && err.code === 'REVISION_CONFLICT')) throw err;
+          await refreshSettings();
+          valid(epoch);
+        }
+      }
+    });
+    choiceWrites = write.catch(() => {});
+    return write;
+  }
+
   function targetProject(pid?: string) {
     const store = useProjectStore(pinia);
     return pid === undefined ? store.current : store.projects.find((p) => p.id === pid);
@@ -921,6 +959,7 @@ export const useSettingsStore = defineStore('settings', () => {
     askableHarnessIds,
     development,
     sessionHarness,
+    rememberChoice,
     newSessionHarnessId,
     newSessionCombo,
     refreshCapabilities,

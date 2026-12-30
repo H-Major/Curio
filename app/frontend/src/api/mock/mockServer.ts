@@ -3263,6 +3263,19 @@ export class MockCurioServer {
       getPersonalSettings: async () => structuredClone(this.state.settings),
       patchPersonalSettings: async (patch, revision) => {
         const account = mockAccount([], this.state.settings);
+        if (patch.composer_choice) {
+          const { project_id, harness_id, model, effort } = patch.composer_choice;
+          const project = directory(this.state).projects.find((p) => p.id === project_id);
+          const choice = model ? { model, effort } : null;
+          const result = await account.patchPersonalSettings(project?.development ? {} : patch, revision);
+          if (project) {
+            const by_harness = { ...project.question_choices?.by_harness };
+            if (choice) by_harness[harness_id] = choice;
+            project.question_choices = { last_harness_id: harness_id, by_harness };
+          }
+          this.saveState();
+          return result;
+        }
         const result = await account.patchPersonalSettings(patch, revision);
         this.saveState();
         return result;

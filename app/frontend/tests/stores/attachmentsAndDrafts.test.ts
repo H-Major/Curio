@@ -49,7 +49,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     setTransportForTest(null);
   });
 
-  it('SW-07 移除最后一个星标或附件只清除服务端空稿的目标', async () => {
+  it('SW-07 移除最后一个星标或附件仍保存空稿的目标', async () => {
     const store = useBranchStore();
     const id = 'b-root';
     mock.state.branches[id].harness_id = 'opencode';
@@ -57,7 +57,8 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     const choice = { harnessId: 'codex', model: 'gpt-6-luna', effort: 'low' };
     store.setDraftTarget(id, choice);
     const draft = store.getQuestionDraft(id);
-    expect(draft.draftId).toBeNull();
+    await store.flushQuestionDraftSync(id);
+    expect((await mock.api.getDraft(draft.draftId!)).harness_id).toBe('codex');
 
     const file = (await mock.api.getBranchAttachments(id)).items[0].attachment_id;
     store.toggleQuestionFocusAttachment(id, file);
@@ -66,7 +67,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect((await saved()).harness_id).toBe('codex');
     store.toggleQuestionFocusAttachment(id, file);
     await store.flushQuestionDraftSync(id);
-    expect((await saved()).harness_id).toBeNull();
+    expect((await saved()).harness_id).toBe('codex');
     expect(draft.target).toEqual(choice);
 
     store.enqueueQuestionFiles(id, [makeMockFile('note.txt', 6)]);
@@ -74,9 +75,11 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect((await saved()).harness_id).toBe('codex');
     await store.removeQuestionUpload(id, draft.uploads[0].uploadId);
     await store.flushQuestionDraftSync(id);
-    expect((await saved()).harness_id).toBeNull();
+    expect((await saved()).harness_id).toBe('codex');
     expect(draft.target).toEqual(choice);
     store.setDraftTarget(id);
+    await store.flushQuestionDraftSync(id);
+    expect((await saved()).harness_id).toBeNull();
     expect(draft.target).toBeUndefined();
   });
 

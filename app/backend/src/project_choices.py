@@ -33,6 +33,10 @@ def attach(d, projects):
 
 def remember(d, tree, harness, choice, admitted):
     pid = d.value("SELECT project_id FROM trees WHERE id=?", tree)
+    remember_project(d, pid, harness, choice, admitted)
+
+
+def remember_project(d, pid, harness, choice, admitted):
     if pid in GROUPS:
         return
     saved = read(d, pid)
@@ -45,7 +49,8 @@ def remember(d, tree, harness, choice, admitted):
     choices = saved.setdefault("by_harness", {})
     changed = saved.get("last_harness_id") != last or choices.get(harness) != choice
     saved["last_harness_id"] = last
-    choices[harness] = choice
+    if choice:
+        choices[harness] = choice
     d.execute(
         """INSERT INTO settings(key,value_json) VALUES (?,?)
         ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json""",

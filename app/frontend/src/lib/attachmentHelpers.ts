@@ -195,14 +195,7 @@ export function mergeServerDraftIntoSlot(
     hasUnsyncedFocus: preserveEdits ? slot.hasUnsyncedFocus : false,
   };
 
-  // 空稿回执不含本地预选。接受冲突版本或载入另一份草稿时仍以服务端为准。
-  const keepPreselection =
-    mode === 'refresh' &&
-    slot.draftId === next.draftId &&
-    !savedTarget &&
-    !hasQuestionContent(slot) &&
-    !hasQuestionContent(next);
-  if (mode === 'acknowledge' || next.hasUnsyncedText || next.hasUnsyncedFocus || keepPreselection) {
+  if (mode === 'acknowledge' || next.hasUnsyncedText || next.hasUnsyncedFocus) {
     next.target = slot.target;
   }
   return next;

@@ -30,7 +30,7 @@ function matches(remote: DraftRecord, question: string, focus: string[], target?
   );
 }
 function targetForSave(slot: QuestionDraftSlot) {
-  return hasQuestionContent(slot) ? slot.target : undefined;
+  return slot.target;
 }
 function dirty(slot: QuestionDraftSlot) {
   return slot.hasUnsyncedText || slot.hasUnsyncedFocus;
@@ -273,7 +273,7 @@ export function useQuestionDraftSync(
     const slot = slotFor(id);
     slot.edit++;
     if (slot.conflict !== undefined || frozen(id)) return;
-    if (!slot.draftId && !creates.has(id) && !hasQuestionContent(slot)) {
+    if (!slot.draftId && !creates.has(id) && !slot.target && !hasQuestionContent(slot)) {
       slot.hasUnsyncedText = false;
       slot.hasUnsyncedFocus = false;
       slot.dirtySince = undefined;
