@@ -403,10 +403,12 @@ it('returns from an earlier disconnected page on submit without loading the gap'
     question_text: '最新一问',
   });
   store.reading[branch.id] = 'qv';
+  store.setQuestionHighlight(branch.id, 'not-in-page');
   await nextTick();
   expect(el.textContent).not.toContain('最新一问');
   pane.getComponent(Composer).vm.$emit('submitting', branch.id, true);
   await flushPromises();
+  expect(store.questionHighlightTarget).toBeNull();
   expect(el.textContent).toContain('最新一问');
   expect(detail.turns).toHaveLength(2);
   await layout(1850);
@@ -449,7 +451,7 @@ it('animates toward a moving bottom and yields before the pending user scroll ev
     expect(el.scrollTop).toBeGreaterThan(500);
     expect(el.scrollTop).toBeLessThan(1100);
     await layout(2000);
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(1000);
     expect(el.scrollTop).toBeGreaterThanOrEqual(1599);
     await layout(2900);
     vi.advanceTimersByTime(32);
@@ -458,8 +460,55 @@ it('animates toward a moving bottom and yields before the pending user scroll ev
     expect(el.scrollTop).toBe(1200);
     await scroll(2500);
     await layout(3300);
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(1000);
     expect(el.scrollTop).toBeGreaterThanOrEqual(2899);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('limits the speed and acceleration across a long return, streaming growth and composer resize', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+  const { pane, el, layout, resizeComposer, scroll, send } = await openPane();
+  await layout(4200);
+  await scroll(100);
+  const content = el.firstElementChild as HTMLElement;
+  let bodyHeight = 4144;
+  Object.defineProperty(el, 'scrollHeight', {
+    get: () => bodyHeight + parseFloat(content.style.paddingBottom),
+  });
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  try {
+    await send();
+    expect(el.scrollTop).toBe(100);
+    let previousStep = 0;
+    for (let frame = 0; frame < 170; frame++) {
+      if (frame === 18) {
+        bodyHeight += 760;
+        await layout(bodyHeight + 56);
+      }
+      if (frame === 36) pane.getComponent(Composer).vm.$emit('submitting', branch.id, true);
+      if (frame === 85) {
+        const before = el.scrollTop;
+        await resizeComposer(136);
+        expect(el.scrollTop).toBe(before);
+      }
+      const before = el.scrollTop;
+      vi.advanceTimersToNextFrame();
+      const step = el.scrollTop - before;
+      expect(step).toBeGreaterThanOrEqual(0);
+      expect(step).toBeLessThanOrEqual(2600 * 0.016 + 0.001);
+      expect(Math.abs(step - previousStep)).toBeLessThanOrEqual(9000 * 0.016 ** 2 + 0.001);
+      previousStep = step;
+    }
+    expect(el.scrollHeight - el.clientHeight - el.scrollTop).toBeLessThanOrEqual(1);
+
+    bodyHeight += 260;
+    await layout(bodyHeight + 136);
+    const before = el.scrollTop;
+    await pane.get('[data-message-scroll]').trigger('wheel', { deltaY: -30 });
+    vi.advanceTimersByTime(400);
+    expect(el.scrollTop).toBe(before);
   } finally {
     vi.useRealTimers();
   }

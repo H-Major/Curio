@@ -1,6 +1,6 @@
 import { inject, nextTick, onBeforeUnmount, ref, watch, type InjectionKey } from 'vue';
 
-// 外层消息流直接跟随详情的高度动画，避免再叠加一段有延迟的滚动。
+// 详情过渡完成后，外层消息流可以结束本次跟随。
 export const runDetailsMotionKey: InjectionKey<(motion: Animation) => void> = Symbol();
 
 export function useRunDetailsMotion(view: () => string) {

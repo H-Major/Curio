@@ -99,16 +99,28 @@ const awaitingAnswer = computed(
 
 let observer: ResizeObserver | undefined;
 
-// 跟随时记住上次对齐的位置，只有首次打开静止会话的排版等待有时间限制。
-let follow: { top: number; until?: number; release?: boolean } | null = null;
+const FOLLOW_MAX_SPEED = 2600; // CSS px/s
+const FOLLOW_MAX_ACCELERATION = 9000; // CSS px/s²
+const FOLLOW_EASE_OUT = 0.07; // s
+
+function followFrom(el: HTMLElement, options: { until?: number; release?: boolean } = {}) {
+  return { top: el.scrollTop, velocity: 0, remainder: 0, ...options };
+}
+
+// 只有首次打开静止会话的排版等待有时间限制。
+let follow: ReturnType<typeof followFrom> | null = null;
 let frame: number | undefined;
 let lastTop = 0;
 let detailsMotion: Animation | undefined;
 const smooth = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
 
-function stopFollowing() {
+function cancelScrollFrame() {
   if (frame !== undefined) cancelAnimationFrame(frame);
   frame = undefined;
+}
+
+function stopFollowing() {
+  cancelScrollFrame();
   follow = null;
 }
 
@@ -174,7 +186,11 @@ function shouldShowBottomButton(atBottom: boolean) {
 function onSubmitting(branchId: string, pending: boolean) {
   if (branchId !== props.branch.id) return;
   submitting.value = pending;
-  if (pending) void returnToBottom();
+  if (!pending || isHistorical.value) return;
+  if (matchesJumpTarget(branchStore.jumpHighlightTarget, branchId)) branchStore.clearJumpHighlight();
+  if (branchStore.questionHighlightTarget?.branchId === branchId)
+    branchStore.clearQuestionHighlight();
+  void returnToBottom();
 }
 
 // 重发和新问题共用同一套回底规则。
@@ -185,15 +201,24 @@ watch(
 
 async function returnToBottom() {
   const id = props.branch.id;
+  const el = scrollContainer.value;
+  if (!el || locating.value) return;
   pages.cancel();
+  const current = follow && !movedOutsideAnimation(el, follow.top, bottomOf(el)) ? follow : null;
+  if (!current) {
+    // 停止尚未结束的原生定位滚动，从此刻的位置开始。
+    const top = el.scrollTop;
+    el.scrollTop = top;
+  }
+  const requested = current ?? followFrom(el);
+  requested.until = undefined;
+  requested.release = !awaitingAnswer.value;
+  follow = requested;
   if (hasAfter.value) {
     delete branchStore.reading[id];
     await nextTick();
-    if (id !== props.branch.id || locating.value || isHistorical.value) return;
+    if (follow !== requested || id !== props.branch.id || el !== scrollContainer.value) return;
   }
-  const el = scrollContainer.value;
-  if (!el) return;
-  follow = { top: el.scrollTop, release: !awaitingAnswer.value };
   syncPosition();
 }
 
@@ -216,7 +241,8 @@ watch(
     restoreReading?.();
     restoreReading = undefined;
     if (!el || !open || locating.value) return;
-    if (follow || (!awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1)) {
+    if (follow) return;
+    if (!awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1) {
       restoreReading = () => {
         el.scrollTop = bottomOf(el);
       };
@@ -240,8 +266,7 @@ watch(
   },
 );
 
-// 将输入区的真实高度留在内容尾部。先用原留白判断是否在底部，
-// 只有调整留白这一帧保持贴底，不改变用户手动暂停的跟随状态。
+// 用原有留白判断是否已经在底部。空闲时只对齐这次输入区尺寸变化。
 function syncLayout() {
   if (firstQuestion.value) return;
   const el = scrollContainer.value;
@@ -251,16 +276,22 @@ function syncLayout() {
   const padding = isHistorical.value ? '' : `${Math.ceil(area.getBoundingClientRect().height)}px`;
   if (content.style.paddingBottom !== padding) {
     const pinned =
-      !hasAfter.value && !isHistorical.value && !locating.value && bottomOf(el) - el.scrollTop <= 1;
+      !follow &&
+      !hasAfter.value &&
+      !isHistorical.value &&
+      !locating.value &&
+      bottomOf(el) - el.scrollTop <= 1;
+    if (pinned) follow = followFrom(el, { release: true });
     content.style.paddingBottom = padding;
-    if (pinned) {
-      el.scrollTop = bottomOf(el);
-      lastTop = el.scrollTop;
-    }
   }
   restoreReading?.();
   pages.adjust();
   syncPosition();
+}
+
+function movedOutsideAnimation(el: HTMLElement, top: number, bottom: number) {
+  // 视口增长或内容变短时，浏览器会直接把旧位置限制到新的底部。
+  return Math.abs(el.scrollTop - Math.min(top, bottom)) > 1;
 }
 
 // 同一面板最多挂一个动画帧。每帧读取最新底部，连续到字不重启动画。
@@ -271,17 +302,38 @@ function animateScroll() {
     frame = undefined;
     const el = scrollContainer.value;
     if (!el || !follow) return;
-    const distance = bottomOf(el) - el.scrollTop;
+    const bottom = bottomOf(el);
     // 用户可能已经移动，浏览器还没派发 scroll。先让出控制权。
-    if (distance <= 1 || Math.abs(el.scrollTop - follow.top) > 1) {
+    if (
+      bottom - el.scrollTop <= 1 ||
+      movedOutsideAnimation(el, follow.top, bottom) ||
+      !smooth?.matches
+    ) {
       syncPosition();
       return;
     }
-    const fraction = 1 - Math.exp(-Math.max(1, now - last) / 42);
+    // 后台恢复或掉帧时限制单帧位移。保留小数，兼容取整的 scrollTop。
+    const dt = Math.min(32, Math.max(0, now - last)) / 1000;
     last = now;
-    el.scrollTop += distance <= 2 ? distance : Math.max(1, distance * fraction);
+    const position = el.scrollTop + follow.remainder;
+    const distance = bottom - position;
+    const speedChange = FOLLOW_MAX_ACCELERATION * dt;
+    // 用剩余刹车距离提前减速，短距离再逐步收敛到终点。
+    const targetSpeed = Math.min(
+      FOLLOW_MAX_SPEED,
+      distance / FOLLOW_EASE_OUT,
+      Math.max(0, Math.sqrt(2 * FOLLOW_MAX_ACCELERATION * distance) - speedChange),
+    );
+    const speed = Math.max(
+      follow.velocity - speedChange,
+      Math.min(follow.velocity + speedChange, targetSpeed),
+    );
+    const next = Math.min(bottom, position + ((follow.velocity + speed) * dt) / 2);
+    el.scrollTop = next;
+    follow.velocity = speed;
     follow.top = el.scrollTop;
-    if (bottomOf(el) - el.scrollTop > 1) frame = requestAnimationFrame(step);
+    follow.remainder = next - follow.top;
+    if (bottom - el.scrollTop > 1) frame = requestAnimationFrame(step);
     else syncPosition();
   }
   frame = requestAnimationFrame(step);
@@ -296,7 +348,7 @@ function syncPosition(scrolled = false) {
   if (
     follow &&
     ((follow.until !== undefined && performance.now() > follow.until) ||
-      (!atBottom && Math.abs(el.scrollTop - follow.top) > 1))
+      (!atBottom && movedOutsideAnimation(el, follow.top, bottom)))
   ) {
     stopFollowing();
   }
@@ -311,14 +363,17 @@ function syncPosition(scrolled = false) {
     el.scrollTop > lastTop
   ) {
     pages.cancel();
-    follow = { top: el.scrollTop };
+    follow = followFrom(el);
   }
   if (follow) {
-    if (!atBottom && smooth?.matches && !detailsMotion && !follow.until && !document.hidden) {
+    if (!atBottom && smooth?.matches && follow.until === undefined && !document.hidden) {
       animateScroll();
     } else {
+      cancelScrollFrame();
       if (!atBottom) el.scrollTop = bottom;
       follow.top = el.scrollTop;
+      follow.velocity = 0;
+      follow.remainder = 0;
       if (follow.release && !detailsMotion) stopFollowing();
     }
   }
@@ -359,7 +414,10 @@ const pages = useMessagePages(
   scrollContainer,
   isHistorical,
   locating,
-  stopFollowing,
+  () => {
+    stopFollowing();
+    syncPosition();
+  },
   () => !!follow && follow.until === undefined,
 );
 const { turns, inherited, localBefore, before: hasBefore, after: hasAfter, failed: pageFailed, pending: pagePending } = pages;
@@ -416,16 +474,15 @@ watch(
       if (!el || props.branch.id !== branchId || locating.value) return;
       if (branchStore.hasSavedScrollTop(branchId)) {
         el.scrollTop = branchStore.getScrollTop(branchId);
-        if (awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1) follow = { top: el.scrollTop };
+        if (awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1) follow = followFrom(el);
         syncPosition();
       } else if (!isHistorical.value) {
         el.scrollTop = bottomOf(el);
         showBottomButton.value = false;
         // 首屏异步渲染的图表和代码高亮可能在 nextTick 之后才撑开正文。
-        follow = {
-          top: el.scrollTop,
+        follow = followFrom(el, {
           until: awaitingAnswer.value ? undefined : performance.now() + 1500,
-        };
+        });
       }
     });
   },

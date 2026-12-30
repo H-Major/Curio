@@ -41,6 +41,7 @@ export function useMessagePages(
   const phase = useWaitPhase(() => loading.value?.started);
   const failed = ref<Partial<Record<Direction, boolean>>>({});
   let generation = 0;
+  let positionRevision = 0;
   let touch: { x: number; y: number; vertical: boolean } | undefined;
   let armed: { direction: Direction; until: number } | undefined;
   let pin: ReturnType<typeof firstVisible>;
@@ -49,6 +50,7 @@ export function useMessagePages(
   let priorTop = 0;
 
   function cancel() {
+    positionRevision++;
     pin = undefined;
     armed = undefined;
     correctedTop = undefined;
@@ -176,12 +178,14 @@ export function useMessagePages(
     async ([id, earlier, old]) => {
       if (old || earlier || !inherited.value) return;
       const visit = generation;
+      const revision = positionRevision;
       await nextTick();
       const container = el.value;
       if (!container || visit !== generation || !inherited.value || locating.value) return;
       const anchor = store.switchPositions.get(id);
       if (anchor) {
         store.switchPositions.delete(id);
+        if (revision !== positionRevision) return;
         if (!inherited.value.items.some((t) => t.question_version_id === anchor.question)) {
           try {
             await store.loadSwitchHistory(id, 'at', anchor.question);
@@ -191,7 +195,7 @@ export function useMessagePages(
             return;
           }
         }
-        if (visit !== generation) return;
+        if (visit !== generation || revision !== positionRevision) return;
         const row = Array.from(
           container.querySelectorAll<HTMLElement>('[data-question-version]'),
         ).find((node) => node.dataset.questionVersion === anchor.question);
@@ -200,7 +204,11 @@ export function useMessagePages(
           pin = { row, offset: anchor.offset, index: anchor.index };
           adjust();
         }
-      } else if (inherited.value.before && container.scrollHeight <= container.clientHeight) {
+      } else if (
+        !following() &&
+        inherited.value.before &&
+        container.scrollHeight <= container.clientHeight
+      ) {
         await load('before');
       }
     },
@@ -220,10 +228,16 @@ export function useMessagePages(
   function intent(delta: number) {
     if (!delta) return;
     cancel();
+    if (delta < 0 && following()) unpin();
     const direction = delta < 0 ? 'before' : 'after';
     if (direction === 'before' ? !before.value : !after.value) return;
     armed = { direction, until: performance.now() + 600 };
     near(direction);
+  }
+
+  function insideIndependentScroller(event: Event) {
+    const nested = (event.target as Element)?.closest?.('.overscroll-contain');
+    return nested && nested !== el.value && nested.scrollHeight > nested.clientHeight;
   }
 
   function key(event: KeyboardEvent) {
@@ -232,6 +246,7 @@ export function useMessagePages(
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
+      insideIndependentScroller(event) ||
       (event.target as Element)?.closest?.('input, textarea, button, [contenteditable=true]')
     )
       return;
@@ -249,6 +264,7 @@ export function useMessagePages(
       return true;
     }
     if (dragging && delta) intent(delta);
+    if (following()) return false;
     if (armed && performance.now() <= armed.until) near(armed.direction);
     if (!pin) remember();
     return false;
@@ -282,13 +298,13 @@ export function useMessagePages(
     load,
     events: {
       wheel: (e: WheelEvent) => {
-        if (!e.ctrlKey) intent(e.deltaY);
+        if (!e.ctrlKey && !e.defaultPrevented && !insideIndependentScroller(e)) intent(e.deltaY);
       },
       keydown: key,
       touchstart: (e: TouchEvent) => {
         const point = e.touches[0];
         touch =
-          e.touches.length === 1
+          e.touches.length === 1 && !insideIndependentScroller(e)
             ? { x: point.clientX, y: point.clientY, vertical: false }
             : undefined;
       },
