@@ -55,7 +55,7 @@ const extra = ref(false);
 const active = computed(() => tabs.find((t) => t.id === current.value));
 const bar = computed(() => tabs.length + (props.portal ? 0 : 1) > 1);
 const offline = computed(() => active.value?.endpoint?.available.value === false);
-function menu(event: MouseEvent, closeDrawer?: () => void) {
+function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) {
   if (picker.value) {
     picker.value = undefined;
     return;
@@ -103,6 +103,7 @@ const controls: Controls = { node, picker: menu, name: () => '本机', configure
 function target(tab: Tab): Controls {
   return {
     picker: menu,
+    close: () => close(tab),
     name: () => tab.name,
     manage: () => manage(tab),
     offline: () => tab.link?.state === 'offline',

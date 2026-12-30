@@ -115,7 +115,7 @@ export const DEFAULT_LOCAL_PREFS: LocalUiPreferences = {
   materialsDrawerOpen: false,
 };
 
-function readLocalPrefs(raw: string | null): LocalUiPreferences {
+export function readLocalPrefs(raw: string | null): LocalUiPreferences {
   try {
     if (!raw) return { ...DEFAULT_LOCAL_PREFS };
     const parsed = JSON.parse(raw) as Partial<LocalUiPreferences>;
@@ -173,7 +173,7 @@ export const useSettingsStore = defineStore('settings', () => {
     return {...local,theme,accentColor,customAccentColor,markdownTheme,fontSize,chatWidth}
   }
   const localPrefs = ref<LocalUiPreferences>(initialPrefs());
-  if(shared)onScopeDispose(shared.subscribe(next=>{Object.assign(localPrefs.value,next)}))
+  if(shared)onScopeDispose(shared.subscribe(next=>{Object.assign(localPrefs.value,next);applyLocalPrefsToDom()}))
 
   const accountCapabilities = ref<AccountCapabilities | null>(null);
   const accountSettings = ref<AccountSettings | null>(null);

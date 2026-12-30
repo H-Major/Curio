@@ -15,8 +15,8 @@ export interface MountOptions {
 }
 export interface Handle {
   setActive: (active: boolean) => void;
-  available: (ready: boolean) => void;
-  dirty: () => boolean;
+  available?: (ready: boolean) => void;
+  dirty?: () => boolean;
   dispose: () => void;
 }
 
