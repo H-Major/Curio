@@ -221,6 +221,15 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 
 平台包、程序指纹、代理与连接授权仍分别核对。旧资格不直接授权原生执行。Windows 和 macOS 的正式开关独立于桌面外壳，按[平台证据](../../docs/技术验证/个人AI工作台验证方案.md#平台与遗留问题)决定。
 
+## 远程连接一期
+
+[实施计划](../../docs/docs-for-agents/远程连接一期实施计划.md) · [代理与主机授权](../../docs/系统设计/后端架构设计.md#远程连接与中转服务) · [协议](../../docs/系统设计/接口设计.md#代理私有管道)
+
+- 在本机管理员的「远程连接」中先启用站点并开户或登录。单独开启允许连入后才发布本机。停用、退出和关入站分别按作用范围回收。默认关闭时不启动后台代理，测试地址仅运行一个短命进程。旧单机公网域名和转发端口相互独立。
+- [代理管理](src/remote/supervisor.py)从源码目录的 `app/remote/bin/curio-link[.exe]` 或安装目录的 `runtime/remote/curio-link[.exe]` 拉起子进程。仅源码模式可用 `CURIO_LINK_PATH` 指定开发二进制绝对路径。凭据只经继承的管道交付。实例 `remote.json` 保存非敏感配置和私密记录引用，密文在平台用户配置目录的 Curio/remote 下。勿将此引用与密钥复制到新实例。
+- [本机入口](src/remote/routes.py)仅对已认证本机管理员开放。入站业务经[私有 ASGI 分派](src/remote/host.py)进入目标工作区。修改 [route_access.py](src/route_access.py) 的远程标注或参数后，用 [schema.py](src/schema.py) 在临时目录导出 `projection.json`，复核方法、参数、请求头和能力，更新 [Go 共用清单](../remote/protocol/projection.json)后重新构建代理、站点与兼容包。新增路由默认不开放。
+- 在本目录用 `uv run --frozen pytest -q tests/test_remote.py::test_remote_contract` 检查共享样例。联调先构建 Go 程序，设置 `CURIO_TEST_RELAY` 和 `CURIO_LINK_PATH` 为站点与代理的绝对路径，选跑 `test_link` 或 `test_portal`。测试使用临时数据和回环站点。显式设置 `CURIO_TEST_LAN=1` 才运行需要组播的 `test_offline_lan`。显式设置 `CURIO_TEST_LONG_UPLOAD=1` 才运行超过 300 秒的 `test_long_upload`。自动化只验证受控链路，物理网络和平台结果另见[分期验收](../../docs/技术验证/远程连接与中转服务验证方案.md#分期记录)。
+
 ## 入口和约定
 
 - `src/api.py` 与 `contracts.py` 定义 REST、WS 和静态资源。API 前缀为 `/api/v1`，按[入口与权限契约](../../docs/系统设计/接口设计.md#9-多用户身份与授权)执行，旧版引导 Cookie 无效。

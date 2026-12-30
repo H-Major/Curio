@@ -7,6 +7,7 @@ import hmac
 import json
 import sqlite3
 from contextlib import suppress
+from contextvars import Context
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,7 +16,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import contracts as c
 from db import Fault, require, uid
-from identity.common import Principal, Revocation
+from identity.common import Principal, Revocation, is_remote
 from identity.core import Identity, authenticated
 from identity.security import RateLimit
 
@@ -92,6 +93,7 @@ class _Device:
         self.done = asyncio.get_running_loop().create_future()
         self.ready = False
         self.question_queue = False
+        self.activity = False
         self.queue: asyncio.Queue[_Packet | None] = asyncio.Queue(QUEUE_ITEMS)
         self.waiting: _Packet | None = None
         self.used = 0
@@ -140,6 +142,12 @@ class _Device:
             self.stop(4409)
             return 0
         try:
+            if who.site.entry == "remote":
+                until = self.auth.remote_until(who)
+                if until <= self.auth.clock() or workspace.owner != who.user_id:
+                    self.stop(4403)
+                    return 0
+                return until
             row = self.auth.by_id(who.session_id)
             if not self.auth.same_entry(self.ws.scope):
                 self.stop(4403)
@@ -222,7 +230,7 @@ class _Device:
             return
         try:
             if (
-                self.who.site.entry == "public"
+                is_remote(self.who.site.entry)
                 and "quota" in event
                 and self.runtime.remote_usage
             ):
@@ -317,27 +325,40 @@ class _Device:
         return json.loads(text, object_pairs_hook=_unique)
 
     async def authenticate(self):
-        async with asyncio.timeout(HANDSHAKE_SECONDS):
-            frame = c.WsAuthMessage.model_validate(await self.receive())
+        who = self.who
+        if who.site.entry == "remote":
+            # The authenticated private pipe transferred the grant and target library.
+            library = self.ws.scope["curio.remote_library"]
+            self.activity = True
+        else:
+            async with asyncio.timeout(HANDSHAKE_SECONDS):
+                frame = c.WsAuthMessage.model_validate(await self.receive())
+            if frame.session_id != who.session_id or not hmac.compare_digest(
+                frame.csrf_token.encode(),
+                self.auth.device_csrf(who.site, who.session_id).encode(),
+            ):
+                self.stop(4403)
+                return
+            library = frame.library_id
+            self.activity = frame.machine_activity == 1
         if not self.check():
             return
-        who = self.who
-        if frame.session_id != who.session_id or not hmac.compare_digest(
-            frame.csrf_token.encode(),
-            self.auth.device_csrf(who.site, who.session_id).encode(),
-        ):
-            self.stop(4403)
-            return
-        if frame.library_id != self.library:
+        if library != self.library:
             self.stop(4409)
             return
         self.ready = True
         self.runtime.jobs.listeners[self.queue] = self.ids
-        if who.site.entry == "public" and self.runtime.remote_sockets is not None:
+        if is_remote(who.site.entry) and self.runtime.remote_sockets is not None:
             self.runtime.remote_sockets[self.queue] = who.site.host
         await self.ws.send_text(c.WsAuthOk(library_id=self.library).model_dump_json())
-        if (self.auth.updater and self.auth.updater.enabled and who.role == "admin"
-                and who.site.entry == "local"):
+        if self.activity:
+            self.enqueue(await activity_snapshot(self.runtime))
+        if (
+            self.auth.updater
+            and self.auth.updater.enabled
+            and who.role == "admin"
+            and who.site.entry == "local"
+        ):
             self.enqueue({"type": "client_update.capability_changed"})
 
     async def receiver(self):
@@ -420,12 +441,46 @@ class _Device:
                 await self.ws.close(self.done.result())
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Runtime:
     workspace: Workspace
     jobs: Any
     remote_usage: Any
     remote_sockets: dict | None
+    activity: dict | None = None
+    updating: asyncio.Task | None = None
+    dirty: bool = False
+
+
+def _unread(d):
+    return d.one(
+        """select max(b.unread_kind='danger') failed, max(b.unread_kind='completed') completed
+        from branches b join trees t on t.id=b.tree_id join projects p on p.id=t.project_id
+        where b.unread_kind is not null and t.state='active' and p.state='active'"""
+    )
+
+
+async def activity_snapshot(runtime: _Runtime):
+    library = runtime.workspace.library_id
+    unread = await runtime.workspace.db.read(_unread)
+    require(library == runtime.workspace.library_id, "LIBRARY_CHANGED")
+    flags = {
+        "library_id": library,
+        "pending_approval": bool(runtime.jobs.pending),
+        "generating": any(
+            r["status"] in ("queued", "running", "cancelling")
+            for r in runtime.jobs.runs.values()
+        ),
+        "unread_failed": bool(unread["failed"]),
+        "unread_completed": bool(unread["completed"]),
+    }
+    old = runtime.activity
+    if old and all(old[k] == v for k, v in flags.items()):
+        return old
+    runtime.activity = dict(
+        type="machine.activity", revision=(old["revision"] if old else 0) + 1, **flags
+    )
+    return runtime.activity
 
 
 class Realtime:
@@ -457,12 +512,37 @@ class Realtime:
         )
         runtime = _Runtime(workspace, jobs, remote_usage, remote_sockets)
 
+        async def update_activity():
+            while runtime.dirty:
+                runtime.dirty = False
+                before = runtime.activity
+                try:
+                    summary = await activity_snapshot(runtime)
+                except Exception:  # noqa: BLE001 - a failed summary cannot take down live events.
+                    return
+                if before is not summary:
+                    for peer in tuple(self.devices.get(workspace.owner, ())):
+                        if peer.runtime is runtime and peer.activity:
+                            peer.enqueue(summary)
+
         def deliver(event: dict):
             if event.get("type") == "subscribed":
                 return
             for peer in tuple(self.devices.get(workspace.owner, ())):
                 if peer.runtime is runtime:
                     peer.enqueue(event)
+                    if peer.activity and event.get("type") in {
+                        "run.status",
+                        "approval.requested",
+                        "branch.unread",
+                        "catalog.changed",
+                        "tree.changed",
+                    }:
+                        runtime.dirty = True
+                        if runtime.updating is None or runtime.updating.done():
+                            runtime.updating = asyncio.create_task(
+                                update_activity(), context=Context()
+                            )
 
         jobs.realtime = runtime
         jobs.deliver = deliver
@@ -481,7 +561,11 @@ class Realtime:
             await ws.close(4403)
             return
         peers = self.devices.setdefault(who.user_id, set())
-        if len(peers) >= MAX_CONNECTIONS:
+        if who.site.entry == "remote":
+            for old in tuple(peers):
+                if old.who.session_id == who.session_id:
+                    old.stop(1012)
+        elif sum(p.who.site.entry != "remote" for p in peers) >= MAX_CONNECTIONS:
             await ws.accept()
             await ws.close(1013)
             return

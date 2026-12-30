@@ -14,6 +14,10 @@ if TYPE_CHECKING:
     from entry import Site
 
 
+def is_remote(entry: str) -> bool:
+    return entry in ("public", "remote")
+
+
 @dataclass(frozen=True, slots=True)
 class Principal:
     user_id: str

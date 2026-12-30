@@ -1049,14 +1049,29 @@ def prune_question_draft_focus(d: Any, branch_id: str) -> None:
         )
 
 
-def expire_stale_uploads(d: Any, timeout_seconds: float) -> int:
+def expire_stale_uploads(
+    d: Any, timeout_seconds: float, active: set[Upload] | None = None
+) -> int:
     """Mark reserved/uploading rows inactive longer than timeout_seconds as failed."""
     cutoff = (datetime.now(UTC) - timedelta(seconds=timeout_seconds)).isoformat()
     stale = d.rows(
-        """SELECT id, draft_id FROM draft_uploads
+        """SELECT id, draft_id, size_bytes, created_at FROM draft_uploads
            WHERE state IN ('reserved','uploading') AND updated_at < ?""",
         cutoff,
     )
+    if active:
+        stale = [
+            row
+            for row in stale
+            if Upload(
+                d.owner_id,
+                row["draft_id"],
+                row["id"],
+                row["size_bytes"],
+                row["created_at"],
+            )
+            not in active
+        ]
     if not stale:
         return 0
     ts = now()

@@ -17,6 +17,7 @@ from db import Fault, current_principal, require
 from harness_plugins.agent import ChatMode
 from harness_plugins.delivery import Delivery
 from harness_plugins.registry import BUILTINS
+from identity.common import is_remote
 from personal_connections.driver import Operation
 from personal_credentials import VaultError
 from workspaces.tasks import Target
@@ -360,7 +361,7 @@ class Developer:
                     program,
                     binding.item,
                     binding.item,
-                    ticket.grant.entry == "public",
+                    is_remote(ticket.grant.entry),
                     check,
                     lambda: p.gateway.auth.domains,
                 )

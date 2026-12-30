@@ -19,7 +19,7 @@ from acp_proxy.history import Attempt
 from acp_proxy.history import scope as position_scope
 from db import Fault, require
 from harness_plugins.preferences import approval_mode
-from identity.common import Revocation
+from identity.common import Revocation, is_remote
 from identity.security import RateLimit
 from personal_credentials import Vault, VaultError
 from personal_credentials.safe import directory, protected, read
@@ -684,7 +684,7 @@ class Ticket:
 
     def start(self, coro):
         context = Context()
-        context.run(db.remote_request.set, self.grant.entry == "public")
+        context.run(db.remote_request.set, is_remote(self.grant.entry))
         context.run(db.task_check.set, self.check)
         context.run(current_ticket.set, self)
         self.handle = asyncio.create_task(coro, context=context)

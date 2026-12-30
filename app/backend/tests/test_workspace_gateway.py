@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import time
 
 from account_client import API
 from leased_client import accounts
@@ -164,8 +165,13 @@ async def test_owner_admin_are_peers_for_private_content(tmp_path):
 
 
 async def test_roles_and_library_required_before_payload(tmp_path):
-    async with accounts(tmp_path, demo=True) as (admin, member):
-        for (method, template), rule in (SYSTEM | WORKSPACE).items():
+    # With projected routes the census exceeds a full minute of the normal
+    # write budget. Advance the fixture clock, retaining all rate checks.
+    now = time.time()
+    async with accounts(tmp_path, demo=True, clock=lambda: now) as (admin, member):
+        for i, ((method, template), rule) in enumerate((SYSTEM | WORKSPACE).items()):
+            if i % 80 == 0:
+                now += 61
             if rule.audience not in (Audience.ADMIN, Audience.HOST):
                 continue
             url = re.sub(r"\{[^{}]+\}", uid(), template.removeprefix(API))
