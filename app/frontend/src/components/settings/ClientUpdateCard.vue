@@ -4,6 +4,7 @@ import { ArrowUpRight, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import { updatesKey } from '@/composables/useClientUpdates';
+import { officialWebsite } from '@/lib/projectLinks';
 import { formatDateTime } from '@/lib/utils';
 
 const props = defineProps<{ standalone?: boolean; visible?: boolean }>();
@@ -70,10 +71,20 @@ const feedback = computed(() => {
           >
         </p>
       </div>
-      <Button variant="outline" size="sm" :disabled="!canCheck" @click="updates.check">
-        <RefreshCw :size="14" :class="{ 'animate-spin': checking }" />
-        {{ checking ? '检查中…' : '检查更新' }}
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" :disabled="!canCheck" @click="updates.check">
+          <RefreshCw :size="14" :class="{ 'animate-spin': checking }" />
+          {{ checking ? '检查中…' : '检查更新' }}
+        </Button>
+        <a
+          :href="officialWebsite"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border border-[var(--border-default)] px-3 text-xs font-medium hover:bg-[var(--bg-subtle)]"
+        >
+          <ArrowUpRight :size="14" />打开官网
+        </a>
+      </div>
     </div>
     <div v-if="current" class="flex items-center justify-between gap-3">
       <div>
