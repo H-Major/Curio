@@ -14,6 +14,7 @@ import records
 from db import Fault, current_principal, now, remote_request, require, task_check, uid
 from development import bindings
 from harness_plugins.preferences import approval_mode
+from identity.common import is_remote
 from identity.security import RateLimit
 from maintenance import preferences
 from workspaces.tasks import Grant, Target, Ticket, current_ticket
@@ -625,7 +626,7 @@ class Followups:
                 ephemeral=True,
             )
             token = current_ticket.set(bound)
-            remote = remote_request.set(permit.grant.entry == "public")
+            remote = remote_request.set(is_remote(permit.grant.entry))
             key = uid()
             try:
                 bound.check()

@@ -23,13 +23,14 @@ from db import (
     resource_check,
 )
 from entry import json_body
+from identity.common import is_remote
 from isolation.driver import Driver
 from isolation.probe import probe_program
 from personal_connections import Connections
 from personal_credentials.models import HARNESSES
 
 from .authorization import request_check
-from .capacity import JSON_LIMIT, Capacity
+from .capacity import JSON_LIMIT, Capacity, current_upload
 from .demo import DemoAccess
 from .realtime import Realtime
 from .runtime import Runtime
@@ -90,6 +91,7 @@ class Transfer:
         self.template = scope["curio.route"][0].removeprefix("/api/v1")
         self.recent = scope["curio.route"][1].recent
         self.generation = runtime.index.generation
+        self.stream = scope.get("curio.remote_stream")
         self.waiting: set[asyncio.Timeout] = set()
         self.sending = False
 
@@ -114,6 +116,8 @@ class Transfer:
         try:
             async with asyncio.timeout(self.runtime.handle.cfg.upload_timeout) as timer:
                 self.waiting.add(timer)
+                if self.stream is not None:
+                    self.stream.track(timer, self.runtime.handle.cfg.upload_timeout)
                 return await fn(*args)
         except TimeoutError:
             self.check()
@@ -121,6 +125,8 @@ class Transfer:
         finally:
             if timer is not None:
                 self.waiting.discard(timer)
+                if self.stream is not None:
+                    self.stream.deadlines.pop(timer, None)
 
     async def serve(self, scope: Scope, receive: Receive, send: Send):
         runtime = self.runtime
@@ -184,6 +190,7 @@ class Transfer:
         access = access_check.set(validate)
         resource = resource_check.set(guard)
         device = request_check.set(self.check)
+        active = None
         runtime.requests.add(self)
         try:
             self.check()
@@ -198,6 +205,10 @@ class Transfer:
                         "VALIDATION_ERROR",
                         415,
                     )
+                    if self.stream is not None:
+                        active = current_upload.get()
+                        assert active is not None
+                        runtime.active_uploads.add(active)
                     body = read
                 else:
                     connection = self.template.startswith("/connection/")
@@ -225,6 +236,8 @@ class Transfer:
         except _DeliveryRejected as rejected:
             raise rejected.fault from None
         finally:
+            if active is not None:
+                runtime.active_uploads.discard(active)
             runtime.requests.discard(self)
             request_check.reset(device)
             resource_check.reset(resource)
@@ -241,6 +254,7 @@ class Gateway:
     ):
         self.speech_status = speech_status
         self.auth = auth
+        self.remote_library_changed: Callable[[str], None] = lambda _: None
         self.registry = registry
         self.capacity = Capacity(auth)
         self.tasks = TaskAuthority(auth)
@@ -311,7 +325,7 @@ class Gateway:
             extensions = dict(scope.get("extensions", {}))
             extensions.pop("http.response.pathsend", None)
             private = {**scope, "curio.lease": runtime, "extensions": extensions}
-            token = remote_request.set(who.site.entry == "public")
+            token = remote_request.set(is_remote(who.site.entry))
             try:
                 if scope["type"] == "websocket":
                     return await handle.app(private, receive, send)

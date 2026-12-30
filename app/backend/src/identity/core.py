@@ -140,6 +140,7 @@ class Identity:
         self.cfg = cfg
         self.shutdown_enabled = shutdown_enabled
         self.updater = None
+        self.remote_until: Callable[[Principal], float] = lambda _: 0.0
         self.store = SystemStore(cfg.data)
         self.clock = clock
         self.tunnel = cfg.https and tunnel
@@ -241,6 +242,9 @@ class Identity:
 
     def same_entry(self, scope: Scope) -> bool:
         site: Site = scope["curio.site"]
+        if site.entry == "remote":
+            actor = scope.get("curio.principal")
+            return bool(actor and actor.site == site and self.live(actor))
         return self.origin_active(site) and (
             site.entry == "local"
             or scope.get("curio.generation") == self.public_generation[site.host]
@@ -274,6 +278,8 @@ class Identity:
         return self.db.execute(_SESSION + "s.id=?", (sid,)).fetchone()
 
     def live(self, who: Principal) -> bool:
+        if who.site.entry == "remote":
+            return self.remote_until(who) > self.clock()
         row = self.by_id(who.session_id)
         return (
             self.valid(row, who.site)
@@ -287,6 +293,10 @@ class Identity:
 
     def check_live(self, who: Principal, *, recent: bool = False):
         """Distinguish expiry mid-operation from a revoked or replaced device."""
+        if who.site.entry == "remote":
+            require(self.live(who), "SESSION_INVALID", 401)
+            require(who.role == "admin", "PERMISSION_DENIED", 403)
+            return
         row = self.by_id(who.session_id)
         if (
             row is None
@@ -444,6 +454,17 @@ class Identity:
     def require_device(
         self, scope: Scope, permission: Permission, *, charge: bool = False
     ) -> Principal:
+        if scope["curio.site"].entry == "remote":
+            actor = scope["curio.principal"]
+            require(
+                permission.remote and actor.site == scope["curio.site"],
+                "PERMISSION_DENIED",
+                403,
+            )
+            self.check_live(actor)
+            if charge:
+                self._charge(actor, scope)
+            return actor
         headers = Headers(scope=scope)
         row = self.lookup(scope)
         if not row:
@@ -460,25 +481,7 @@ class Identity:
                 self.csrf(scope, who.session_id)
         scope["curio.principal"] = who
         if charge:
-            method = scope.get("method", "WS")
-            template = scope["curio.route"][0]
-            control = (method, template) in _CONTROL or (
-                method == "POST" and template.endswith("/cancel")
-            )
-            self.limits.request(
-                who.user_id,
-                "stream"
-                if template
-                in {
-                    "/api/v1/development/terminals/{id}/io",
-                    "/api/v1/development/runs/{id}/events",
-                }
-                else "control"
-                if control
-                else "read"
-                if method in {"GET", "WS"}
-                else "write",
-            )
+            self._charge(who, scope)
         require(who.role != "demo" or permission.demo, "PERMISSION_DENIED", 403)
         if permission.audience in (Audience.ADMIN, Audience.HOST):
             require(who.role == "admin", "PERMISSION_DENIED", 403)
@@ -487,6 +490,27 @@ class Identity:
         if permission.recent:
             self._check_recent(row)
         return who
+
+    def _charge(self, who: Principal, scope: Scope):
+        method = scope.get("method", "WS")
+        template = scope["curio.route"][0]
+        control = (method, template) in _CONTROL or (
+            method == "POST" and template.endswith("/cancel")
+        )
+        self.limits.request(
+            who.user_id,
+            "stream"
+            if template
+            in {
+                "/api/v1/development/terminals/{id}/io",
+                "/api/v1/development/runs/{id}/events",
+            }
+            else "control"
+            if control
+            else "read"
+            if method in {"GET", "WS"}
+            else "write",
+        )
 
     def bind_entry(self, scope: Scope):
         site: Site = scope["curio.site"]

@@ -13,6 +13,7 @@ from acp_proxy.history import CannotResume
 from db import Fault, require, uid
 from harness_plugins import activity as clock
 from harness_plugins.registry import BUILTINS
+from identity.common import is_remote
 from isolation.decisions import POLICY_VERSION, decide
 from isolation.turn import Turn
 from personal_connections import paging
@@ -786,7 +787,7 @@ class Provider(AgentProvider):
             self.gateway.programs.get(self.harness_id),
             binding.item,
             binding.item,
-            ticket.grant.entry == "public",
+            is_remote(ticket.grant.entry),
             ticket.check,
         )
         return await self.gateway.driver.fork(
@@ -850,7 +851,7 @@ class Provider(AgentProvider):
             403,
         )
         self.validate(model, effort)
-        remote = ticket.grant.entry == "public"
+        remote = is_remote(ticket.grant.entry)
         binding = self.bind(model)
         item = binding.item
         operation = asyncio.current_task()

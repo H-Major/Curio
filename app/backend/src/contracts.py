@@ -1241,6 +1241,7 @@ class RestoreBackupResponse(Contract):
 
 
 class WsAuthMessage(Contract):
+    machine_activity: Literal[1] | None = None
     type: Literal["auth"]
     session_id: str
     csrf_token: str
@@ -1402,9 +1403,20 @@ class WsUsageUpdatedEvent(Contract):
 client_events = TypeAdapter(
     Annotated[WsSubscribeMessage | WsUnsubscribeMessage, Field(discriminator="type")]
 )
+class WsMachineActivity(Contract):
+    type: Literal["machine.activity"]
+    library_id: str
+    revision: int
+    pending_approval: bool
+    generating: bool
+    unread_failed: bool
+    unread_completed: bool
+
+
 server_events = TypeAdapter(
     Annotated[
         WsSubscribedEvent
+        | WsMachineActivity
         | WsRunDeltaEvent
         | WsRunReplaceEvent
         | WsRunStatusEvent

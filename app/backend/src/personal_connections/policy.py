@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from db import Fault, require
 from harness_plugins.registry import BUILTINS
-from identity.common import Principal, Revocation, audit
+from identity.common import Principal, Revocation, audit, is_remote
 from personal_credentials import Connection, Harness, Manifest, Profile, Vault
 from personal_credentials.models import HARNESSES, NativeConnection
 
@@ -138,7 +138,7 @@ class Grant:
 
     @property
     def remote(self):
-        return isinstance(self.who, CatalogOwner) or self.who.site.entry == "public"
+        return isinstance(self.who, CatalogOwner) or is_remote(self.who.site.entry)
 
     @property
     def scope(self):
@@ -156,7 +156,11 @@ class Grant:
             ):
                 return False
         return (
-            (event.reason not in {"domain", "network"} or self.remote)
+            (
+                event.reason not in {"domain", "network"}
+                or isinstance(self.who, CatalogOwner)
+                or self.who.site.entry == "public"
+            )
             and (not event.user_id or event.user_id == self.owner)
             and (not event.harness_id or event.harness_id == self.h)
             and (not event.connection_id or event.connection_id == self.cid)

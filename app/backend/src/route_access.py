@@ -29,6 +29,7 @@ class Permission:
     recent: bool = False
     library: bool = False
     demo: bool = False
+    remote: bool = False
 
 
 Registry = dict[tuple[str, str], Permission]
@@ -87,7 +88,7 @@ declare(SYSTEM, Permission(Audience.SHELL), "GET /auth/session")
 WORKSPACE: Registry = {}
 declare(
     WORKSPACE,
-    Permission(Audience.OWNER, demo=True),
+    Permission(Audience.OWNER, demo=True, remote=True),
     "GET /projects",
     "GET /trees",
     "GET /trees/{id}",
@@ -111,7 +112,7 @@ declare(
 )
 declare(
     WORKSPACE,
-    Permission(Audience.OWNER, library=True, demo=True),
+    Permission(Audience.OWNER, library=True, demo=True, remote=True),
     "WS /ws",
     "GET /branches/{id}/sync",
     "GET /branches/{id}/switch-history",
@@ -147,10 +148,10 @@ declare(
     "PUT|DELETE /drafts/{draft_id}/uploads/{upload_id}",
     "PUT /drafts/{draft_id}/uploads/{upload_id}/content",
 )
-declare(WORKSPACE, Permission(Audience.OWNER), "GET /backups")
+declare(WORKSPACE, Permission(Audience.OWNER, remote=True), "GET /backups")
 declare(
     WORKSPACE,
-    Permission(Audience.OWNER, library=True),
+    Permission(Audience.OWNER, library=True, remote=True),
     "POST /usage/quota",
     "POST /backups",
     "POST /backups/{id}/restore",
@@ -175,11 +176,13 @@ def plugin_permissions(registry):
         harness = spec.id
         prefix = "/connection/" + harness
         if spec.program.paired:
-            declare(routes, Permission(Audience.ADMIN), f"POST {prefix}/select")
+            declare(
+                routes, Permission(Audience.ADMIN, remote=True), f"POST {prefix}/select"
+            )
         if spec.routes == "device":
             declare(
                 routes,
-                Permission(Audience.OWNER),
+                Permission(Audience.OWNER, remote=True),
                 f"POST {prefix}/login/{{action}}",
                 f"POST {prefix}/logout",
                 f"POST {prefix}/connections",
@@ -187,7 +190,7 @@ def plugin_permissions(registry):
         if spec.routes == "provider":
             declare(
                 routes,
-                Permission(Audience.OWNER),
+                Permission(Audience.OWNER, remote=True),
                 f"POST {prefix}/connect",
                 f"POST {prefix}/login",
                 f"DELETE {prefix}/connections/{{id}}",
@@ -197,21 +200,25 @@ def plugin_permissions(registry):
         if spec.features.edit_efforts:
             declare(
                 routes,
-                Permission(Audience.OWNER),
+                Permission(Audience.OWNER, remote=True),
                 f"PATCH {prefix}/connections/{{id}}/efforts",
             )
         declare(
             routes,
-            Permission(Audience.OWNER),
+            Permission(Audience.OWNER, remote=True),
             f"GET {prefix}",
         )
         declare(
-            routes, Permission(Audience.OWNER, demo=True), f"POST {prefix}/models/query"
+            routes,
+            Permission(Audience.OWNER, demo=True, remote=True),
+            f"POST {prefix}/models/query",
         )
-        declare(routes, Permission(Audience.ADMIN), f"GET {prefix}/versions")
+        declare(
+            routes, Permission(Audience.ADMIN, remote=True), f"GET {prefix}/versions"
+        )
         declare(
             routes,
-            Permission(Audience.ADMIN),
+            Permission(Audience.ADMIN, remote=True),
             *(
                 f"POST {prefix}/{action}"
                 for action in (
@@ -225,17 +232,21 @@ def plugin_permissions(registry):
         )
         declare(
             routes,
-            Permission(Audience.ADMIN),
+            Permission(Audience.ADMIN, remote=True),
             f"PATCH {prefix}/program",
             f"PATCH {prefix}/download-source",
         )
-        declare(routes, Permission(Audience.OWNER), f"POST {prefix}/check")
+        declare(routes, Permission(Audience.OWNER, remote=True), f"POST {prefix}/check")
         if spec.features.verify_tools:
-            declare(routes, Permission(Audience.OWNER), f"POST {prefix}/models/verify")
+            declare(
+                routes,
+                Permission(Audience.OWNER, remote=True),
+                f"POST {prefix}/models/verify",
+            )
         if spec.routes in ("key", "oauth_key"):
             declare(
                 routes,
-                Permission(Audience.OWNER),
+                Permission(Audience.OWNER, remote=True),
                 f"POST {prefix}/connections",
                 f"PATCH|DELETE {prefix}/connections/{{id}}",
                 f"POST {prefix}/login/start",
@@ -250,22 +261,30 @@ WORKSPACE.update(plugin_permissions(BUILTINS))
 for _key, _permission in WORKSPACE.copy().items():
     if _permission.audience in (Audience.HOST, Audience.ADMIN):
         SYSTEM[_key] = WORKSPACE.pop(_key)
-declare(SYSTEM, Permission(Audience.ADMIN), "GET /admin/harnesses/{harness_id}/program")
 declare(
     SYSTEM,
-    Permission(Audience.ADMIN),
+    Permission(Audience.ADMIN, remote=True),
+    "GET /admin/harnesses/{harness_id}/program",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN, remote=True),
     "POST /admin/harnesses/{harness_id}/program/check",
     "POST /admin/harnesses/activation-notices",
 )
 declare(
     SYSTEM,
-    Permission(Audience.ADMIN),
+    Permission(Audience.ADMIN, remote=True),
     *(f"POST /connection/{h}/uninstall" for h in BUILTINS.ids),
 )
 declare(
     WORKSPACE,
     Permission(Audience.ADMIN),
     "POST /admin/harness-qualifications/compare",
+)
+declare(
+    WORKSPACE,
+    Permission(Audience.ADMIN, remote=True),
     "GET /connection/native",
     "PATCH /connection/native",
     "GET /connection/{harness_id}/native",
@@ -281,7 +300,7 @@ declare(
 )
 declare(
     WORKSPACE,
-    Permission(Audience.OWNER),
+    Permission(Audience.OWNER, remote=True),
     "GET /connection/fake",
     "PATCH /connection/{harness_id}/activation",
 )
@@ -298,22 +317,26 @@ declare(
     Permission(Audience.SESSION),
     "POST /auth/reauth",
     "POST /auth/password",
-    "GET /auth/sessions",
-    "GET /connection/endpoints",
-    "GET /speech/model",
-    "POST /speech/transcribe",
     "DELETE /auth/sessions/{id}",
     "POST /auth/logout-all",
 )
 declare(
     SYSTEM,
-    Permission(Audience.ADMIN),
+    Permission(Audience.SESSION, remote=True),
+    "GET /auth/sessions",
+    "GET /connection/endpoints",
+    "GET /speech/model",
+    "POST /speech/transcribe",
+)
+declare(
+    SYSTEM,
+    Permission(Audience.ADMIN, remote=True),
     "GET /admin/policy",
     "GET /admin/audit",
 )
 declare(
     SYSTEM,
-    Permission(Audience.ADMIN),
+    Permission(Audience.ADMIN, remote=True),
     "POST /speech/model/download",
     "POST /speech/model/cancel",
     "DELETE /speech/model",
@@ -383,7 +406,7 @@ declare(
 
 declare(
     WORKSPACE,
-    Permission(Audience.ADMIN, library=True),
+    Permission(Audience.ADMIN, library=True, remote=True),
     "POST /development/directories",
     "POST /development/directories/list",
     "PUT /projects/{id}/working-directory",
@@ -393,3 +416,51 @@ declare(
     "POST /development/runs/{id}/events",
     "POST /development/runs/{id}/reply",
 )
+
+# Only explicitly projected methods may cross the private relay boundary.
+PROJECTED = {key: rule for key, rule in (SYSTEM | WORKSPACE).items() if rule.remote}
+for (_, template), rule in PROJECTED.items():
+    if rule.audience not in {
+        Audience.OWNER,
+        Audience.ADMIN,
+        Audience.SESSION,
+    } or template.startswith(
+        (
+            "/api/v1/admin/client-update",
+            "/api/v1/admin/harness-qualifications",
+            "/api/v1/admin/demo",
+            "/api/v1/remote/",
+        )
+    ):
+        raise RuntimeError("Invalid remote projection")
+
+REMOTE_PREFIX = "/api/v1/remote"
+REMOTE_CONTROL: Registry = {}
+declare(
+    REMOTE_CONTROL,
+    Permission(Audience.HOST),
+    "GET|PATCH /remote/state",
+    "POST /remote/probe",
+    "POST /remote/enroll",
+    "POST /remote/login",
+    "POST /remote/credentials/copy",
+    "GET /remote/sessions",
+    "DELETE /remote/sessions/{id}",
+    "DELETE /remote/session",
+    "DELETE /remote/inbound/{link_id}",
+    "POST /remote/links/{link_id}/browser",
+    "WS /remote/events",
+    "GET /remote/machines",
+    "POST /remote/links",
+    "GET|DELETE /remote/links/{link_id}",
+    "POST /remote/links/{link_id}/actions",
+    "GET /remote/links/{link_id}/workspace",
+    "PATCH /remote/links/{link_id}/host",
+    "POST /remote/links/{link_id}/host/actions",
+)
+REMOTE_BUSINESS: Registry = {
+    (method, REMOTE_PREFIX + "/links/{link_id}" + path): Permission(Audience.HOST)
+    for method, path in PROJECTED
+}
+SYSTEM.update(REMOTE_CONTROL)
+SYSTEM.update(REMOTE_BUSINESS)

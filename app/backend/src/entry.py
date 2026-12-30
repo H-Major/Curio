@@ -22,7 +22,7 @@ from frontend_build import PUBLIC_ASSETS, load_build
 from http_compression import AssetEncoding
 from listeners import DEVELOPMENT_HOST, local_origin
 from records import error
-from route_access import SYSTEM, WORKSPACE, resolve
+from route_access import REMOTE_BUSINESS, SYSTEM, WORKSPACE, resolve
 
 _UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _PAGE = re.compile(
@@ -473,7 +473,8 @@ class Boundary:
             if route:
                 scope["curio.route"] = route
                 state.identity.admit(scope)
-                receive = await identity_body(scope, receive)
+                if method != "WS" and (method, route[0]) not in REMOTE_BUSINESS:
+                    receive = await identity_body(scope, receive)
                 require(state.identity.same_entry(scope), "PERMISSION_DENIED", 403)
                 if "curio.principal" in scope:
                     state.identity.require_device(scope, route[1])

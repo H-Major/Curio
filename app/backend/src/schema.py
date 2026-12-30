@@ -8,6 +8,7 @@ from api import build
 from contracts import client_events, server_events
 from db import Settings
 from identity.core import ACCESS, ANON, REFRESH, SessionCookies
+from remote.projection import manifest
 from route_access import SYSTEM, WORKSPACE, Audience
 from workspace import build as workspace_app
 
@@ -22,6 +23,7 @@ def describe(schema: dict, cookies: SessionCookies):
         methods = schema["paths"].get(path, {})
         operation = methods[verb.lower()]
         operation["x-curio-audience"] = rule.audience.value
+        operation["x-curio-remote"] = rule.remote
         operation["x-curio-demo"] = (
             rule.demo
             or rule.audience in (Audience.REFRESH, Audience.SHELL)
@@ -100,6 +102,7 @@ def http_schema(cfg: Settings):
 
 
 if __name__ == "__main__":
+    Path("projection.json").write_bytes(manifest())
     with TemporaryDirectory() as tmp:
         cfg = Settings(data=Path(tmp))
         for name, model in [

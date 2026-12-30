@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from app_paths import app_root, packaged
-from db import Fault, canonical_id, file_io, require, uid
+from db import Fault, canonical_id, current_principal, file_io, require, uid
 from identity.storage import StorageError
 from private_files import is_link
 from workspaces import paths
@@ -597,6 +597,12 @@ class BlobStore:
                 "UPLOAD_CONFLICT",
             )
             try:
+                actor = current_principal.get()
+                if actor and actor.site.entry == "remote":
+                    # Transfer.io enforces inactivity on reads, including relay flow control.
+                    return await self._write_temp(
+                        chunks, declared_size, cancel_event, remote=True
+                    )
                 async with asyncio.timeout(self.cfg.upload_timeout):
                     return await self._write_temp(chunks, declared_size, cancel_event)
             except TimeoutError:
@@ -608,6 +614,8 @@ class BlobStore:
         chunks: AsyncIterator[bytes],
         declared_size: int,
         cancel_event: asyncio.Event,
+        *,
+        remote: bool = False,
     ) -> tuple[Path, str, int]:
         self.ensure_dirs()
         tmp_path = self.tmp_dir / f"{uid()}.part"
@@ -632,9 +640,14 @@ class BlobStore:
                     if total > limit:
                         raise Fault("SIZE_MISMATCH", 422)
                     hasher.update(chunk)
-                    await file_io(fh.write, chunk)
-                await file_io(fh.flush)
-                await file_io(os.fsync, fh.fileno())
+                    if remote:
+                        async with asyncio.timeout(self.cfg.upload_timeout):
+                            await file_io(fh.write, chunk)
+                    else:
+                        await file_io(fh.write, chunk)
+                async with asyncio.timeout(self.cfg.upload_timeout if remote else None):
+                    await file_io(fh.flush)
+                    await file_io(os.fsync, fh.fileno())
             if cancel_event.is_set():
                 raise Fault("UPLOAD_INTERRUPTED", 409)
             if total == 0:

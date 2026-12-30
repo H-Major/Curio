@@ -24,6 +24,8 @@ from identity import accounts, admin, demo, policy
 from identity import contracts as dto
 from identity.common import audit
 from identity.core import Identity
+from remote import routes as remote_routes
+from remote.supervisor import Supervisor
 from route_access import SYSTEM, validate
 from workspaces.gateway import Gateway
 from workspaces.service import Workspaces
@@ -92,11 +94,13 @@ def build(
             gateway.connections.refresh.start(registered, workspaces.registry)
             workspaces.admin_ready = automatic.start
             await automatic.start(registered)
+            await remote.start()
             yield
         finally:
             app.state.ready = False
             if auth.updater:
                 await auth.updater.close()
+            await remote.close()
             gateway.shutdown()
             workspaces.admin_ready = None
             await automatic.close()
@@ -186,4 +190,7 @@ def build(
     demo.register(router, gateway)
     account_programs.register(router, gateway.programs)
     router.prefix, router.responses = prefix, responses
+    remote = Supervisor(app, request_shutdown)
+    app.state.remote = remote
+    remote_routes.register(router, remote)
     return app

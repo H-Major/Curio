@@ -1,0 +1,626 @@
+"""AC-51 transport, host authority and opt-in two-instance integration."""
+
+import asyncio
+import json
+import os
+import socket
+import subprocess
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+from leased_client import accounts, isolated_owners
+
+from db import uid
+from remote.agent import version
+from remote.projection import manifest
+from remote.wire import Frame, Kind, Version
+
+PROTOCOL = Path(__file__).resolve().parents[2] / "remote/protocol"
+
+
+async def test_remote_contract():
+    assert manifest() == (PROTOCOL / "projection.json").read_bytes()
+    for sample in json.loads((PROTOCOL / "frames.json").read_bytes()):
+        reader = asyncio.StreamReader()
+        reader.feed_data(bytes.fromhex(sample["hex"]))
+        reader.feed_eof()
+        frame = await Frame.read(reader)
+        assert frame.pack().hex() == sample["hex"]
+        assert (
+            frame.type == Kind(sample["type"])
+            and frame.payload.hex() == sample["payload"]
+        )
+        assert frame.seq == sample["seq"] and frame.link_id == sample["link_id"]
+        assert (
+            frame.flags == sample["flags"]
+            and frame.stream_id == sample["stream_id"]
+            and frame.path_epoch == sample["path_epoch"]
+        )
+    for case in json.loads((PROTOCOL / "versions.json").read_bytes()):
+        if case["valid"]:
+            Version.model_validate(case["value"])
+        else:
+            with pytest.raises(ValueError):
+                Version.model_validate(case["value"])
+
+
+async def test_disabled(tmp_path):
+    async with accounts(tmp_path) as (owner,):
+        state = await owner.get("/remote/state")
+        assert not state["enabled"] and owner.app.state.remote.agent is None
+        patch = {"if-match": f'"{state["revision"]}"'}
+        await owner.request(
+            "PATCH",
+            "/remote/state",
+            {"origin": "https://localhost/bad"},
+            headers=patch,
+            status=422,
+        )
+        state = await owner.request(
+            "PATCH",
+            "/remote/state",
+            {"origin": "https://EXAMPLE.invalid:443/"},
+            headers=patch,
+        )
+        assert state["origin"] == "https://example.invalid"
+        assert owner.app.state.remote.agent is None
+        await owner.request(
+            "PATCH", "/remote/state", {"enabled": True}, headers=patch, status=409
+        )
+        assert owner.app.state.remote.agent is None
+
+
+@asynccontextmanager
+async def relay(root):
+    root.mkdir(mode=0o700)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    endpoint = f"127.0.0.1:{port}"
+    origin = "https://" + endpoint
+    binary = os.environ["CURIO_TEST_RELAY"]
+    args = ["--config", str(root / "site.toml")]
+    result = await asyncio.to_thread(
+        subprocess.check_output,
+        [
+            binary,
+            "init",
+            *args,
+            "--origin",
+            origin,
+            "--auth-mode",
+            "none",
+            "--listen",
+            endpoint,
+        ],
+    )
+    async with serve(root, port):
+        yield {"origin": origin, "pin": json.loads(result)["fingerprint"]}
+
+
+@asynccontextmanager
+async def serve(root, port):
+    server = await asyncio.create_subprocess_exec(
+        os.environ["CURIO_TEST_RELAY"], "serve", "--config", str(root / "site.toml")
+    )
+    try:
+        async with asyncio.timeout(8):
+            while server.returncode is None:
+                try:
+                    _, writer = await asyncio.open_connection("127.0.0.1", port)
+                    writer.close()
+                    await writer.wait_closed()
+                    break
+                except OSError:
+                    await asyncio.sleep(0.05)
+            else:
+                raise RuntimeError("site failed to start")
+        yield
+    finally:
+        if server.returncode is None:
+            server.terminate()
+        await server.wait()
+
+
+async def configure(device, **kwargs):
+    state = await device.get("/remote/state")
+    return await device.request(
+        "PATCH", "/remote/state", kwargs, headers={"if-match": f'"{state["revision"]}"'}
+    )
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_RELAY"), reason="requires isolated Go binaries"
+)
+async def test_link(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with (
+        relay(tmp_path / "site") as target,
+        isolated_owners(tmp_path / "local", monkeypatch) as (a, _other, b),
+    ):
+        for device in (a, b):
+            probe = await device.request("POST", "/remote/probe", target)
+            assert probe["meta"]["health"] == "ready"
+            await configure(device, **target, enabled=True, policy={"lan": False})
+        astate = await a.request("POST", "/remote/enroll")
+        assert "token" not in astate["account"]
+        copy = await a.request("POST", "/remote/credentials/copy", {"kind": "pass"})
+        await b.request(
+            "POST", "/remote/login", {"kind": "pass", "credential": copy["value"]}
+        )
+        astate = await configure(a, allow_inbound=True)
+        async with asyncio.timeout(10):
+            while not (await b.get("/remote/machines"))["items"]:
+                await asyncio.sleep(0.15)
+        vid = uid()
+        link = await b.request(
+            "POST",
+            "/remote/links",
+            {"view_id": vid, "machine_id": astate["machine_id"], "version": version()},
+            status=202,
+        )
+        path = "/remote/links/" + link["link_id"]
+        view = {"x-curio-view": vid}
+        async with asyncio.timeout(10):
+            while True:
+                state = await b.get(path, headers=view)
+                if state["state"] == "ready":
+                    break
+                await asyncio.sleep(0.2)
+        assert state["mode"] == "relay"
+        info = await b.get(path + "/workspace", headers=view)
+        assert info["library_id"] == a.library
+        assert "host.manage" not in info["permissions"]
+        await b.get(path + "/workspace", headers={"x-curio-view": uid()}, status=410)
+        route = path + "/api/v1"
+        headers = {"x-library-id": a.library, **view}
+        projects = await b.get(route + "/projects", headers=headers)
+        assert projects["projects"][0]["id"] == a.project
+        await b.get(route + "/projects", headers=view, status=409)
+        await b.get(route + "/admin/network", headers=headers, status=404)
+        _, branch = await a.tree()
+        payload = {
+            "question": "on the relay",
+            "tip_version_id": None,
+            "harness_id": "fake",
+            **a.combo,
+        }
+        key = uid()
+        sent = await b.request(
+            "POST",
+            route + f"/branches/{branch}/questions",
+            payload,
+            headers=headers | {"idempotency-key": key},
+            status=202,
+        )
+        await a.wait_jobs()
+        run = await b.get(route + "/runs/" + sent["run_id"], headers=headers)
+        assert run["status"] == "completed"
+        sync = await b.get(
+            route + f"/branches/{branch}/sync?mode=tail", headers=headers
+        )
+        assert sync["library_id"] == a.library
+        updated = await b.request(
+            "PATCH",
+            path + "/host",
+            {"name": "renamed"},
+            headers=view | {"if-match": f'"{info["management_revision"]}"'},
+        )
+        assert updated["machine"]["name"] == "renamed"
+        await configure(a, allow_inbound=False)
+        assert not a.app.state.remote.inbound
+        assert (await a.get("/projects"))["library_id"] == a.library
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_RELAY"), reason="requires isolated Go binaries"
+)
+async def test_portal(tmp_path, monkeypatch):
+    """Use real TLS, web login, projected writes and a business WebSocket."""
+    import ssl
+
+    import httpx
+    import websockets
+    from websockets.typing import Origin
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with relay(tmp_path / "site") as target, accounts(tmp_path / "host") as (a,):
+        await configure(a, **target, enabled=True, policy={"lan": False})
+        await a.request("POST", "/remote/enroll")
+        copy = await a.request(
+            "POST", "/remote/credentials/copy", {"kind": "browser_code"}
+        )
+        state = await configure(a, allow_inbound=True)
+        origin = target["origin"]
+        tls = ssl.create_default_context(cafile=tmp_path / "site/data/https.pem")
+        async with httpx.AsyncClient(
+            verify=tls,
+            base_url=origin + "/relay/v1/",
+            headers={"origin": origin},
+            trust_env=False,
+        ) as client:
+            login = (
+                (
+                    await client.post(
+                        "sessions",
+                        json={
+                            "kind": "browser_code",
+                            "credential": copy["value"],
+                            "client": "web",
+                        },
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            view = uid()
+            client.headers.update(
+                {
+                    "x-session-id": login["login_id"],
+                    "x-csrf-token": login["csrf_token"],
+                    "x-curio-view": view,
+                }
+            )
+            async with asyncio.timeout(10):
+                while (
+                    not (await client.get("machines"))
+                    .raise_for_status()
+                    .json()["items"]
+                ):
+                    await asyncio.sleep(0.1)
+            link = (
+                (
+                    await client.post(
+                        "links",
+                        json={
+                            "view_id": view,
+                            "machine_id": state["machine_id"],
+                            "version": version(),
+                        },
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            path = "links/" + link["link_id"]
+            async with asyncio.timeout(10):
+                while (await client.get(path)).raise_for_status().json()[
+                    "state"
+                ] != "ready":
+                    await asyncio.sleep(0.1)
+            info = (await client.get(path + "/workspace")).raise_for_status().json()
+            assert info["library_id"] == a.library and "token" not in info
+            client.headers.update(
+                {"x-library-id": a.library, "x-harness-contract": "2"}
+            )
+            path += "/api/v1"
+            projects = (await client.get(path + "/projects")).raise_for_status().json()
+            tree = (
+                (
+                    await client.post(
+                        path + "/trees",
+                        json={
+                            "project_id": projects["projects"][0]["id"],
+                            "title": "Test",
+                            "harness_id": "fake",
+                        },
+                        headers={
+                            "x-catalog-revision": str(projects["catalog_revision"]),
+                            "idempotency-key": uid(),
+                        },
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            branch = tree["root_branch"]["id"]
+            url = origin.replace("https:", "wss:") + "/relay/v1/" + path + "/ws"
+            cookie = "; ".join(k + "=" + v for k, v in client.cookies.items())
+            async with (
+                asyncio.timeout(16),
+                websockets.connect(
+                    url,
+                    ssl=tls,
+                    origin=Origin(origin),
+                    proxy=None,
+                    additional_headers={"cookie": cookie},
+                ) as ws,
+            ):
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "auth",
+                            "session_id": login["login_id"],
+                            "csrf_token": login["csrf_token"],
+                            "library_id": a.library,
+                            "view_id": view,
+                            "machine_activity": 1,
+                        }
+                    )
+                )
+                assert json.loads(await ws.recv())["type"] == "auth.ok"
+                await ws.send(json.dumps({"type": "subscribe", "branch_ids": [branch]}))
+                while json.loads(await ws.recv())["type"] != "subscribed":
+                    pass
+                key = uid()
+                question = path + "/branches/" + branch
+                sent = (
+                    (
+                        await client.post(
+                            question + "/questions",
+                            json={
+                                "question": "hello",
+                                "tip_version_id": None,
+                                "harness_id": "fake",
+                                **a.combo,
+                            },
+                            headers={"idempotency-key": key},
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                receipt = (
+                    (
+                        await client.post(
+                            question + "/receipt",
+                            json={"operation": "questions"},
+                            headers={"idempotency-key": key},
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert (
+                    receipt["status"] == "accepted"
+                    and receipt["receipt"]["run_id"] == sent["run_id"]
+                )
+                pieces = []
+                while True:
+                    e = json.loads(await ws.recv())
+                    if e.get("run_id") != sent["run_id"]:
+                        continue
+                    if e["type"] == "run.delta":
+                        pieces.append(e["delta"])
+                    elif e["type"] == "run.status" and e["status"] == "completed":
+                        break
+                run = (
+                    (await client.get(path + "/runs/" + sent["run_id"]))
+                    .raise_for_status()
+                    .json()
+                )
+                assert len(pieces) > 1 and "".join(pieces) == run["text"]
+                assert (
+                    e["completed_version_id"]
+                    == run["answer_version_id"]
+                    != run["message_id"]
+                )
+            await a.wait_jobs()
+            draft = await a.draft(branch)
+            data = b"hello stream\n" * 8000
+            upload = await a.reserve(draft, len(data))
+            result = await client.put(
+                path + upload + "/content",
+                content=data,
+                headers={"content-type": "application/octet-stream"},
+            )
+            attachment = result.raise_for_status().json()["attachment"]["attachment_id"]
+            content = (
+                await client.get(
+                    f"{question}/attachments/{attachment}/content?draft_id={draft}"
+                )
+            ).raise_for_status()
+            assert content.content == data
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_LAN"),
+    reason="requires multicast and two isolated native nodes",
+)
+async def test_offline_lan(tmp_path, monkeypatch):
+    import ssl
+
+    import httpx
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with isolated_owners(tmp_path / "local", monkeypatch) as (a, _, b):
+        async with relay(tmp_path / "site") as target:
+            for device in (a, b):
+                await configure(device, **target, enabled=True)
+            await a.request("POST", "/remote/enroll")
+            copy = await a.request("POST", "/remote/credentials/copy", {"kind": "pass"})
+            await b.request(
+                "POST", "/remote/login", {"kind": "pass", "credential": copy["value"]}
+            )
+            async with asyncio.timeout(8):
+                for d in (a, b):
+                    while not d.app.state.remote.private.get("material", {}).get(
+                        "direct_leaf"
+                    ):
+                        await asyncio.sleep(0.1)
+            code = await a.request(
+                "POST", "/remote/credentials/copy", {"kind": "browser_code"}
+            )
+            revoked = b.app.state.remote.account["login_id"]
+            for d in (a, b):
+                await d.app.state.remote.detach()
+        # Both proxies restart with no access to the site and no previous peer.
+        for d in (a, b):
+            manager = d.app.state.remote
+            manager.config, manager.private = manager.storage.load()
+            await manager.ensure()
+        astate = await configure(a, allow_inbound=True)
+        async with asyncio.timeout(14):
+            while not (await b.get("/remote/machines"))["items"]:
+                await asyncio.sleep(0.3)
+        vid = uid()
+        link = await b.request(
+            "POST",
+            "/remote/links",
+            {"view_id": vid, "machine_id": astate["machine_id"], "version": version()},
+            status=202,
+        )
+        path = "/remote/links/" + link["link_id"]
+        view = {"x-curio-view": vid}
+        async with asyncio.timeout(9):
+            while True:
+                state = await b.get(path, headers=view)
+                if state["state"] == "ready":
+                    break
+                await asyncio.sleep(0.2)
+        assert state["mode"] == "lan"
+        projects = await b.get(
+            path + "/api/v1/projects", headers=view | {"x-library-id": a.library}
+        )
+        assert projects["projects"][0]["id"] == a.project
+        # Revoke an old login while both nodes are still off the control channel.
+        site = tmp_path / "site"
+        tls = ssl.create_default_context(cafile=site / "data/https.pem")
+        origin = target["origin"]
+        async with (
+            serve(site, int(origin.rsplit(":", 1)[1])),
+            httpx.AsyncClient(
+                verify=tls,
+                base_url=origin + "/relay/v1/",
+                headers={"origin": origin},
+                trust_env=False,
+            ) as web,
+        ):
+            login = (
+                (
+                    await web.post(
+                        "sessions",
+                        json={
+                            "kind": "browser_code",
+                            "credential": code["value"],
+                            "client": "web",
+                        },
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            web.headers.update(
+                {"x-session-id": login["login_id"], "x-csrf-token": login["csrf_token"]}
+            )
+            (await web.delete("sessions/" + revoked)).raise_for_status()
+            manager = a.app.state.remote
+            async with asyncio.timeout(40):
+                while (
+                    not manager.revoked(revoked)
+                    or manager.inbound
+                    or b.app.state.remote.account
+                ):
+                    await asyncio.sleep(0.1)
+            old = manager.agent
+            old.process.kill()
+            async with asyncio.timeout(10):
+                while (
+                    not manager.agent
+                    or manager.agent is old
+                    or manager.status != "online"
+                ):
+                    await asyncio.sleep(0.1)
+            assert manager.revoked(revoked)
+            _, private = manager.storage.load()
+            assert revoked in {i["login_id"] for i in private["revocations"]["items"]}
+            assert manager.account["login_id"] == astate["account"]["login_id"]
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_LONG_UPLOAD"), reason="opt-in 300 second RC-09"
+)
+async def test_long_upload(tmp_path, monkeypatch):
+    """Real IPC/WSS transfer at an account-wide 32 KiB/s, including stale scans."""
+    import time
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with (
+        relay(tmp_path / "site") as target,
+        isolated_owners(tmp_path / "local", monkeypatch) as (a, _, b),
+    ):
+        for device in (a, b):
+            await configure(device, **target, enabled=True, policy={"lan": False})
+        await a.request("POST", "/remote/enroll")
+        copy = await a.request("POST", "/remote/credentials/copy", {"kind": "pass"})
+        await b.request(
+            "POST", "/remote/login", {"kind": "pass", "credential": copy["value"]}
+        )
+        state = await configure(a, allow_inbound=True)
+        async with asyncio.timeout(10):
+            while not (await b.get("/remote/machines"))["items"]:
+                await asyncio.sleep(0.15)
+        vid = uid()
+        link = await b.request(
+            "POST",
+            "/remote/links",
+            {"view_id": vid, "machine_id": state["machine_id"], "version": version()},
+            status=202,
+        )
+        path = "/remote/links/" + link["link_id"]
+        headers = {"x-curio-view": vid, "x-library-id": a.library}
+        async with asyncio.timeout(10):
+            while (await b.get(path, headers=headers))["state"] != "ready":
+                await asyncio.sleep(0.2)
+        path += "/api/v1"
+        _, branch = await a.tree()
+        draft = await a.draft(branch)
+        big = b"A" * (10 * 1024**2)
+        small = b"B" * (96 * 1024)
+
+        async def upload(data, name):
+            slot = await a.reserve(draft, len(data), name=name)
+            response = await b.send(
+                "PUT",
+                path + slot + "/content",
+                content=data,
+                headers=headers | {"content-type": "application/octet-stream"},
+            )
+            assert response.status_code == 200, response.status_code
+            item = response.json()["attachment"]["attachment_id"]
+            local = await a.send(
+                "GET", f"/branches/{branch}/attachments/{item}/content?draft_id={draft}"
+            )
+            assert local.content == data
+
+        await asyncio.to_thread(
+            subprocess.check_output,
+            [
+                os.environ["CURIO_TEST_RELAY"],
+                "account",
+                "plan",
+                "--config",
+                str(tmp_path / "site/site.toml"),
+                "--id",
+                state["account"]["relay_account_id"],
+                "--monthly-bytes",
+                "65536",
+                "--overage-bytes-per-second",
+                "32768",
+            ],
+        )
+        started = time.monotonic()
+        async with asyncio.timeout(480), asyncio.TaskGroup() as group:
+            first = group.create_task(upload(big, "big.txt"))
+            await asyncio.sleep(3)
+            second = group.create_task(upload(small, "small.txt"))
+            size = 0
+            while not first.done():
+                async with asyncio.timeout(10):
+                    current = await b.get(
+                        path + f"/branches/{branch}/sync?mode=tail", headers=headers
+                    )
+                    assert current["library_id"] == a.library
+                await asyncio.sleep(10)
+                if not first.done():
+                    now = max(
+                        p.stat().st_size for p in a.workspace.store.active_temporaries()
+                    )
+                    assert now > size
+                    size = now
+                    print(
+                        f"progress {time.monotonic() - started:.1f}s {size} bytes, second={second.done()}",
+                        flush=True,
+                    )
+            assert second.done() and time.monotonic() - started > 300

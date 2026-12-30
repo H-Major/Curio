@@ -46,6 +46,7 @@ class Runtime:
         self.index = branch_sync.Index()
         self.wake = asyncio.Event()
         self.requests = set()
+        self.active_uploads = set()
         cfg = handle.cfg
         broker = ReaderBroker(
             handle.store, tools, timeout=cfg.reader_timeout, capacity=gateway.capacity
@@ -98,7 +99,9 @@ class Runtime:
             if not self.jobs.stopping:
                 with suppress(Exception):
                     await self.handle.db.call(
-                        drafts.expire_stale_uploads, self.handle.cfg.upload_timeout
+                        drafts.expire_stale_uploads,
+                        self.handle.cfg.upload_timeout,
+                        self.active_uploads,
                     )
 
     @asynccontextmanager
@@ -192,6 +195,7 @@ class Runtime:
                     if stamp != handle.library_id:
                         self.index.invalidate()
                         self.gateway.realtime.close_library(handle.owner)
+                        self.gateway.remote_library_changed(handle.owner)
                         await self.development.close()
                         await jobs.stop()
                         self.gateway.connections.refresh.reset(handle.owner, stamp)
