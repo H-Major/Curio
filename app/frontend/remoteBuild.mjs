@@ -1,5 +1,5 @@
 import process from 'node:process';
-// Both targets are production-only. The station serves the portal, and each
+// All targets are production-only. The station serves the portal, and each
 // installed host carries the matching relative-URL, mountable workspace.
 import { build } from 'vite';
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -11,9 +11,12 @@ import { pageShell } from './pageShell.mjs';
 
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const target = process.argv[2];
-if (!['mount', 'portal'].includes(target)) throw new Error('未知构建目标');
+if (!['mount', 'portal', 'intro'].includes(target)) throw new Error('未知构建目标');
 const mount = target === 'mount';
-const outDir = mount ? 'portal-mount' : 'portal-dist';
+const intro = target === 'intro';
+const outDir = intro ? process.argv[3] : mount ? 'portal-mount' : 'portal-dist';
+const introId = process.argv[4];
+if (intro && (!outDir || !/^[a-f0-9]{16}$/.test(introId))) throw new Error('缺少介绍页发布参数');
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const mime = {
   '.js': 'text/javascript',
@@ -31,7 +34,7 @@ const projectionId = mount ? sha256(readFileSync('../remote/protocol/projection.
 await build({
   configFile: false,
   mode: 'production',
-  base: mount ? './' : '/',
+  base: intro ? `/intro/${introId}/` : mount ? './' : '/',
   publicDir: mount ? false : 'public',
   resolve: { alias: { '/favicon.svg': resolve('public/favicon.svg'), '@': resolve('src') } },
   define: { __APP_VERSION__: JSON.stringify(version), __RUN_MODE__: JSON.stringify('production') },
@@ -45,7 +48,7 @@ await build({
         order: 'pre',
         handler: (html) =>
           html
-            .replace('/src/main.ts', '/src/remote/portal.ts')
+            .replace('/src/main.ts', intro ? '/src/remote/intro.ts' : '/src/remote/portal.ts')
             .replace('<head>', '<head><meta name="referrer" content="no-referrer">'),
       },
       writeBundle(options, bundle) {
@@ -83,7 +86,7 @@ await build({
   ],
   build: {
     outDir,
-    emptyOutDir: true,
+    emptyOutDir: !intro,
     sourcemap: false,
     cssCodeSplit: !mount,
     target: 'es2022',

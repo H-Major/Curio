@@ -12,7 +12,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +25,18 @@ import (
 //go:embed all:portal
 var ui embed.FS
 
-func static(w http.ResponseWriter, r *http.Request) {
+var introAsset = regexp.MustCompile(`^/intro/[0-9a-f]{16}/(assets/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$`)
+
+func readIntro(dataDir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Join(dataDir, "intro"))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(name)
+}
+
+func static(w http.ResponseWriter, r *http.Request, dataDir string) {
 	p := r.URL.Path
 	if p == "/connect" || p == "/" {
 		p = "/index.html"
@@ -31,13 +45,27 @@ func static(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	b, e := ui.ReadFile("portal" + p)
+	external := introAsset.MatchString(p)
+	var b []byte
+	var e error
+	switch {
+	case external:
+		b, e = readIntro(dataDir, strings.TrimPrefix(p, "/intro/"))
+	case p == "/index.html" && r.URL.Path != "/connect":
+		w.Header().Set("X-Curio-Intro", "1")
+		b, e = readIntro(dataDir, "index.html")
+		if e != nil || len(b) == 0 {
+			b, e = ui.ReadFile("portal/index.html")
+		}
+	default:
+		b, e = ui.ReadFile("portal" + p)
+	}
 	if e != nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-cache")
-	if strings.HasPrefix(p, "/assets/") {
+	if external || strings.HasPrefix(p, "/assets/") {
 		w.Header().Set("Cache-Control", "public,max-age=31536000,immutable")
 	}
 	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(p)))
@@ -69,7 +97,7 @@ func (h *Hub) Close() error {
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p, ok := strings.CutPrefix(r.URL.Path, "/relay/v1/")
 	if !ok {
-		static(w, r)
+		static(w, r, h.s.Config().DataDir)
 		return
 	}
 	u, ok := site.SessionOf(r)
