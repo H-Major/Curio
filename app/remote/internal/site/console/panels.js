@@ -73,28 +73,52 @@ function select(label, name, options, current = "") {
 const num = (label, name, value, max = Number.MAX_SAFE_INTEGER) =>
   field(label, name, value, "number", `required min="1" max="${max}"`);
 const date = (t) => (t ? new Date(t * 1000).toLocaleString() : "长期有效");
-const bytes = (n) =>
-  n >= 1e9
-    ? (n / 1e9).toFixed(2) + " GB"
-    : n >= 1e6
-      ? (n / 1e6).toFixed(2) + " MB"
-      : n >= 1000
-        ? (n / 1000).toFixed(1) + " KB"
-        : Math.round(n) + " B";
+const GB = 1_000_000_000;
+const MBPS = 125_000; // 1 Mbps = 1,000,000 bits/s = 125,000 bytes/s.
+function quantity(bytes, unit) {
+  // Keep the fractional part separate so large quotas retain individual bytes.
+  const remainder = bytes % unit;
+  const fraction = (remainder / unit).toFixed(9).slice(1).replace(/\.?0+$/, "");
+  return (bytes - remainder) / unit + fraction;
+}
+const traffic = (n) => quantity(n, GB) + " GB";
+const speed = (n) => quantity(Math.round(n), MBPS) + " Mbps";
+const quotaField = (label, name, bytes, unit) =>
+  field(
+    label,
+    name,
+    quantity(bytes, unit),
+    "number",
+    `required inputmode="decimal" min="${quantity(1, unit)}" step="${quantity(1, unit)}"`,
+  );
+function toBytes(value, unit, label) {
+  if (!/^\d*\.?\d+$/.test(value))
+    throw new Error(`请用普通十进制数字填写${label}`);
+  const [whole, fraction = ""] = value.split(".");
+  const bytes = Number(whole) * unit + Math.round(Number("0." + fraction) * unit);
+  if (!Number.isSafeInteger(bytes) || bytes <= 0)
+    throw new Error(`${label}超出可用范围`);
+  const decimals = fraction.replace(/0+$/, "");
+  if (quantity(bytes, unit) !== Number(whole) + (decimals ? "." + decimals : ""))
+    throw new Error(`${label}必须能换算为整数${unit === GB ? "字节" : "字节/秒"}`);
+  return bytes;
+}
 const pill = (s) => `<span class="pill ${e(s)}">${e(labels[s] || s)}</span>`;
 const detail = (k, v) =>
   `<div class="pair"><small>${e(k)}</small><span>${e(v)}</span></div>`;
 const publicPlans = (d) => d.plans.filter((p) => p.id.length < 36);
 const planOptions = (d) =>
   Object.fromEntries(publicPlans(d).map((p) => [p.id, p.id]));
+const planSummary = (p) =>
+  `${p.slots} 条 · ${traffic(p.monthly)}/月 · 超额 ${speed(p.rate)}`;
 const planFields = (p) =>
   num("并发连接数", "Slots", p.slots) +
-  num("月流量（字节，1 GB = 10 亿字节）", "Monthly", p.monthly) +
-  num("超额速率（字节/秒）", "Rate", p.rate);
+  quotaField("月流量（GB）", "Monthly", p.monthly, GB) +
+  quotaField("超额速率（Mbps）", "Rate", p.rate, MBPS);
 const planData = (f) => ({
   Slots: +f.Slots,
-  Monthly: +f.Monthly,
-  Rate: +f.Rate,
+  Monthly: toBytes(f.Monthly, GB, "月流量"),
+  Rate: toBytes(f.Rate, MBPS, "超额速率"),
 });
 const impact = (p) =>
   `<p>涉及 ${p.accounts} 个账号、${p.invites} 个可兑换邀请码。已用流量和现有连接保留。</p>`;
@@ -162,7 +186,7 @@ function overview(d, history) {
   const last = new Date(
     Date.UTC(+month.slice(0, 4), +month.slice(5), 0),
   ).getUTCDate();
-  const rate = history.length ? bytes(history.at(-1)) + "/s" : "暂无数据";
+  const rate = history.length ? speed(history.at(-1)) : "暂无数据";
   const metrics = [
     ["在线账号", new Set(d.live.map((i) => i.Account)).size, ""],
     ["在线电脑", count(d, "node"), "node"],
@@ -171,8 +195,8 @@ function overview(d, history) {
   ];
   const max = Math.max(1, ...history);
   return `<div class="metrics">${metrics.map(([name, n, id]) => `<button data-do="metric" data-id="${id}"><small>${name}</small><strong>${n}</strong></button>`).join("")}</div>
- <article><div class="row"><div><small>实时带宽</small><h2>${rate}</h2></div><div><small>本月累计中转流量</small><h2>${bytes(d.monthly)}</h2></div></div>
- <div class="bars" aria-label="最近 30 次采样">${history.map((x) => `<meter min="0" max="${max}" value="${x}" title="${bytes(x)}/s"></meter>`).join("")}</div>
+ <article><div class="row"><div><small>实时带宽</small><h2>${rate}</h2></div><div><small>本月累计中转流量</small><h2>${traffic(d.monthly)}</h2></div></div>
+ <div class="bars" aria-label="最近 30 次采样">${history.map((x) => `<meter min="0" max="${max}" value="${x}" title="${speed(x)}"></meter>`).join("")}</div>
  <small>${month}-01 至 ${month}-${last} UTC · 仅统计中转业务载荷</small></article>
  <h2>常用操作</h2><div class="actions">${d.mode === "invite_code" ? button("issue", "生成邀请码", "", "primary") : ""}${button("accounts", "查看用户")}${button("connections", "查看连接")}</div>`;
 }
@@ -213,7 +237,7 @@ export function render(section, d, f, page, history) {
         detail("准入模式", labels[d.mode]) +
         detail(
           "默认配额",
-          `${p.slots} 条 · ${bytes(p.monthly)}/月 · 超额 ${bytes(p.rate)}/s`,
+          planSummary(p),
         ) +
         button("settings", "编辑配置", "", "primary") +
         "</article>"
@@ -224,7 +248,7 @@ export function render(section, d, f, page, history) {
       view = (a) =>
         row(
           a.username,
-          planName(a.plan_id) + " · " + bytes(a.used) + " 已用",
+          planName(a.plan_id) + " · " + traffic(a.used) + " 已用",
           pill(a.status),
           button("user", "详情", a.id),
         );
@@ -273,12 +297,7 @@ export function render(section, d, f, page, history) {
         row(
           p.id,
           p.accounts + " 个账号 · " + p.invites + " 个可兑换邀请码",
-          p.slots +
-            " 条 · " +
-            bytes(p.monthly) +
-            "/月 · 超额 " +
-            bytes(p.rate) +
-            "/s",
+          planSummary(p),
           button(p.id === "default" ? "settings" : "plan", "编辑", p.id),
         );
       break;
@@ -413,7 +432,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
         detail("邀请码", a.invite_id || "无") +
         detail("批次", a.batch || "无") +
         detail("套餐", planName(p.id)) +
-        detail("本月用量", bytes(a.used) + " / " + bytes(p.monthly)) +
+        detail("本月用量", traffic(a.used) + " / " + traffic(p.monthly)) +
         detail(
           "并发",
           count(d, "active", id) +
@@ -424,7 +443,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
         ) +
         detail(
           "当前限速",
-          a.used >= p.monthly ? bytes(p.rate) + "/s" : "额度内不限速",
+          a.used >= p.monthly ? speed(p.rate) : "额度内不限速",
         ),
     );
     secondary("调整配额", () =>

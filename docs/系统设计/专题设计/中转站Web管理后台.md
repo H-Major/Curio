@@ -38,4 +38,5 @@ Web 和 CLI 共用站点操作及管理互斥锁，普通用户注册与管理�
 - `apply` 使用 `Revision` 和 `Command`。命令的 `Op` 允许 registration open/close、invite issue/revoke、account plan/assign/restore/ban/unban、plan set、disconnect、configure。账号和连接用 ID 寻址，批次作废只传 Batch。Slots 为并发数，Monthly 为月字节数，Rate 为超额字节每秒，TTL 沿用 Go duration 纳秒数。configure 的 Plan 表示准入模式。详细字段见 [command](../../../app/remote/internal/site/admin.go) 和[白名单](../../../app/remote/internal/site/admin_operations.go)。
 - 邀请码模式的 invites 快照返回 registrationTotal 和 registrationLeft。registration open 只在剩余为零时接受正整数 Count，registration close 结束本轮。两者复用管理修订、写锁和审计。关闭时接受本轮开启以来的修订，避免持续注册导致管理员无法关闭。上一轮的弹窗不能关闭新一轮。切走邀请码模式时清零，重启时也按生效配置核对。
 - 一次批量发码或作废共用一个事务。失败不提交部分结果。发码审计以首个邀请码 ID 和数量标识本次签发，原码无法再次下载。配置使用规范化 TOML 写回，保留配置值，不保留注释。外部文件编辑需与 Web 保存错开，先完成本机 reload。
+- 管理后台在界面换算单位，1 GB = 10 亿字节，1 Mbps = 125000 字节/秒。编辑时保留完整精度，保存时校验可精确换算为正整数，接口和存储继续使用字节及字节/秒。
 - 页面刷新间隔为 6 秒，仅当前可见栏目更新，两次采样之间的转发量包含双向载荷。首个样本无速率。管理修订按站点统一维护，其他管理写入和新普通用户注册也会让打开的编辑过期。客户端不得自动重放写操作。
