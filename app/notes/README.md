@@ -22,7 +22,7 @@ bash app/notes/deploy.sh
 | --- | --- |
 | @ | 静态笔记 |
 | www | 301 到根域，保留路径和查询 |
-| chat | 复用介绍页，中央「远程连接」直达 https://relay.curio.net.cn/connect |
+| chat | 中转程序提供介绍页和自动更新的下载版本，保留本地静态回退，中央「远程连接」直达 https://relay.curio.net.cn/connect |
 | relay | 根路径跳到 /connect，管理入口 /admin，其他路径按中转协议转发 |
 
 ### 安装与使用
@@ -34,3 +34,5 @@ bash app/notes/deploy.sh
 首次上线后在私人交互终端运行脚本输出的 admin claim 命令。按[首次建号说明](../remote/deploy/README.md#首次登录管理后台)在 https://relay.curio.net.cn/admin 设置管理员，生成自用单次邀请码。不要分享密钥。两端在远程连接设置中确认 https://relay.curio.net.cn 。首次用邀请码注册用户名和密码，两端登录同一中转账号，目标电脑允许连入。另一个网络用 /connect 选机验证双向操作。
 
 再次执行会重启中转并短暂断开连接。**从旧匿名账号版本升级到 r0003 将清空旧普通用户、用量和会话**。站点身份、管理员和邀请码已用次数保留。旧用户需重新注册，已用完的邀请码需另发。停服后才执行独占检查。替换不同二进制前，在 /var/backups 的私有备份目录中用 curio-relay 保存旧程序，用 state 保存数据目录。备份含私密数据。证书申请失败先核对四条 DNS 和外网 80 可达性，修复后重跑。服务异常检查 sudo nginx -t 和 sudo systemctl status curio-relay，升级恢复须停服并成对恢复旧程序和数据。
+
+更新本实例时用本目录的构建适配保留备案号和跨域连接按钮。chat 只代理介绍页及其资源，根域笔记和 relay 登录路径各自独立。旧静态资源用于已打开页面。
