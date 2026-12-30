@@ -61,6 +61,7 @@ type Site struct {
 	draining   atomic.Bool
 	intro      atomic.Pointer[string]
 	introMu    sync.Mutex
+	onRelease  func(string)
 	ledger     *ledger
 	limits     limiter
 	plans      struct {

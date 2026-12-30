@@ -142,7 +142,7 @@ func (s *session) readControl(c *websocket.Conn) {
 		}
 	}()
 	s.mu.Lock()
-	hello := M{"version": s.cfg["version"], "machine_id": s.cfg["machine_id"], "allow_inbound": s.profile["allow_inbound"], "host": s.host()}
+	hello := M{"release_hints": true, "version": s.cfg["version"], "machine_id": s.cfg["machine_id"], "allow_inbound": s.profile["allow_inbound"], "host": s.host()}
 	s.mu.Unlock()
 	if s.signal("hello", hello) != nil {
 		return
@@ -157,6 +157,11 @@ func (s *session) readControl(c *websocket.Conn) {
 		}
 		d := Map(event["data"])
 		switch S(event, "type") {
+		case "release.available":
+			// Deliver once per installation even when there are no open views.
+			if version := S(d, "version"); version != "" && len(version) <= 64 {
+				_ = s.a.control(Event("ipc.event", M{"event": M{"type": "release.available", "data": M{"version": version}}}))
+			}
 		case "welcome":
 			s.mu.Lock()
 			s.broadcast("usage.changed", Map(d["usage"]))

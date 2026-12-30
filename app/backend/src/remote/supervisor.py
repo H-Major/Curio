@@ -463,6 +463,10 @@ class Supervisor:
         if kind == "ipc.event":
             view = data.get("view_id")
             event = data["event"]
+            if event["type"] == "release.available":
+                if self.auth.updater:
+                    self.auth.updater.release_hint(event["data"].get("version"))
+                return 204, None
             for v, (_, q) in self.events.items():
                 if not view or view == v:
                     if q.full():

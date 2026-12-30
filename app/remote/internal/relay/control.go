@@ -48,6 +48,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 			old.cancel()
 			h.publish(old, nil)
 		}
+		n.releaseHints = b["release_hints"] == true
 		h.nodes[u.LoginID] = n
 		n.emit("welcome", M{"presence_id": n.presence, "revision": h.rev, "region": h.s.Config().Region, "relay_endpoint": h.s.Config().Origin, "usage": h.usageLocked(u.AccountID)})
 		machines := h.machines(u.AccountID, n.id)
@@ -59,6 +60,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 			}
 			machines = machines[k:]
 		}
+		n.notifyRelease(h.s.IntroVersion())
 		if b["allow_inbound"] == true && validHost(n, Map(b["host"])) {
 			h.publish(n, Map(b["host"]))
 		}

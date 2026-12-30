@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 import shutil
 import sys
 import time
@@ -16,11 +17,11 @@ import app_paths
 from db import Fault, require
 
 from .handoff import Handoff
-from .releases import PACKAGES, GitHub, Limited
+from .releases import PACKAGES, GitHub, Limited, version_tuple
 from .state import ACTIVE, lock, operation_view, problem, read, write
 
 RETRY_ERRORS = (httpx.HTTPError, OSError, KeyError, ValueError, TypeError, Limited)
-PERIOD = 3600
+PERIOD = 6 * 3600
 REUSE_WINDOW = 10 * 60
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,9 @@ class Updates(Handoff):
                 shared=True,
                 create=False,
             )
+        self.pending_release = None
+        self.last_hint = None
+        self.hint_after = 0
         self.restarting = False
 
     async def preflight(self):
@@ -212,6 +216,7 @@ class Updates(Handoff):
                 except (OSError, ValueError, KeyError, TypeError):
                     log.warning("未清理过期更新缓存。")
             while True:
+                self.check_hint()
                 if not self.active_operation and self.s["next"] <= time.time():
                     self.trigger()
                 await asyncio.sleep(10)
@@ -436,7 +441,34 @@ class Updates(Handoff):
                 self.changed()
         return self.snapshot()
 
-    def check_automatically(self, *, startup=False):
+    def release_hint(self, version):
+        # Relay data may only wake the scheduler. GitHub selects all assets.
+        if not self.leader or not isinstance(version, str) or len(version) > 64:
+            return
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+            return
+        hint = version_tuple(version)
+        if hint <= version_tuple(self.meta["version"]) or hint == self.last_hint:
+            return
+        self.pending_release = hint
+        self.check_hint()
+
+    def check_hint(self):
+        hint = self.pending_release
+        if not hint or not self.enabled or self.checker or self.active_operation:
+            return
+        if self.candidate and version_tuple(self.candidate["version"]) >= hint:
+            self.pending_release = None
+            return
+        if time.monotonic() < self.hint_after:
+            return
+        self.check_automatically(release=True)
+        if self.checker:
+            self.pending_release = None
+            self.last_hint = hint
+            self.hint_after = time.monotonic() + 60
+
+    def check_automatically(self, *, startup=False, release=False):
         if self.active_operation or self.checker:
             return
         now = time.time()
@@ -447,7 +479,7 @@ class Updates(Handoff):
             if not startup and error["code"] == "UPDATE_NETWORK":
                 return
         checked = self.s["checked"]
-        if not startup and checked is not None and 0 <= now - checked < REUSE_WINDOW:
+        if not (startup or release) and checked is not None and 0 <= now - checked < REUSE_WINDOW:
             return
         self.trigger()
 
@@ -484,7 +516,7 @@ class Updates(Handoff):
         except RETRY_ERRORS as exc:
             limited = isinstance(exc, Limited)
             count = min(self.s.get("failures", 0) + 1, 10)
-            delay = exc.wait if limited else min(PERIOD, 30 * 2**count)
+            delay = exc.wait if limited else min(3600, 30 * 2**count)
             self.s.update(
                 failures=count,
                 next=time.time() + delay,

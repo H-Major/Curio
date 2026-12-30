@@ -107,6 +107,8 @@ func TestIntroPush(t *testing.T) {
 	}
 	release := releaseFixture(t, "1.0.10", 6)
 	initial := s.IntroVersion()
+	var hints []string
+	s.OnRelease(func(v string) { hints = append(hints, v) })
 	post(defaultRelayOrigin, release, key, 0, 404)
 	require(t, os.WriteFile(keyPath, []byte(hex.EncodeToString(key)+"\n"), 0600))
 	post("https://other.example", release, key, 0, 404)
@@ -125,6 +127,9 @@ func TestIntroPush(t *testing.T) {
 	s.refreshIntro(t.Context(), client, path)
 	data, err := os.ReadFile(path)
 	require(t, err)
+	if len(hints) != 1 || hints[0] != "1.0.10" {
+		t.Fatalf("unexpected notifications: %v", hints)
+	}
 	if string(data) != "1.0.10" || s.IntroVersion() != "1.0.10" {
 		t.Fatal("late poll or push overwrote the new release")
 	}

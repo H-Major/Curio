@@ -9,7 +9,7 @@
       "enum": ["hello","welcome","snapshot","publish","withdraw","machine.upsert","machine.remove",
         "prepare","offer","accept","projection.get","projection.part","relay.ready","activate","waiting",
         "admit","release","close","flow.wait","flow.resume","session.revoked","peer.renewed",
-        "usage.changed","server.draining","revocations.snapshot","revocations.sync","revocations.changed",
+        "release.available","usage.changed","server.draining","revocations.snapshot","revocations.sync","revocations.changed",
         "discover","discovered","ipc.hello","ipc.configure","ipc.request","ipc.response","ipc.persist",
         "ipc.register","ipc.renew","ipc.event","ipc.revoke","ipc.stop","error"]
     },

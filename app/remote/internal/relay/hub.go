@@ -34,6 +34,8 @@ type account struct {
 	budget    quota.Scheduler
 }
 type node struct {
+	releaseHints bool
+	lastRelease  string
 	management   site.OnlineItem
 	session      site.Session
 	presence, id string
@@ -72,8 +74,28 @@ type route struct {
 	pending                                       atomic.Int64
 }
 
+// An update hint must never evict a slow node from the control channel.
+// Called under h.mu for both initial sync and subsequent releases.
+func (n *node) notifyRelease(version string) {
+	if !n.releaseHints || n.lastRelease == version {
+		return
+	}
+	select {
+	case n.send <- Event("release.available", M{"version": version}):
+		n.lastRelease = version
+	default:
+	}
+}
+
 func New(s *site.Site) http.Handler {
 	h := &Hub{s: s, nodes: map[string]*node{}, links: map[string]*route{}, accounts: map[string]*account{}, views: map[string]*view{}}
+	s.OnRelease(func(version string) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, n := range h.nodes {
+			n.notifyRelease(version)
+		}
+	})
 	s.OnUsage(func(id string) (int, int) { h.mu.Lock(); defer h.mu.Unlock(); return h.count(id) })
 	s.OnOnline(func(id string) bool {
 		h.mu.Lock()

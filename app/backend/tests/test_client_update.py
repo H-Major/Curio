@@ -144,7 +144,7 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
 
     def restart(service):
         restore(service)
-        service.s.update(checked=now - 30, next=now + 6 * 3600)
+        service.s.update(checked=now - 30, next=now + 3600)
 
     monkeypatch.setattr(client_update.Updates, "restore", restart)
     monkeypatch.setattr(GitHub, "published", published)
@@ -171,7 +171,7 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
         state = ok(act())
         assert state["phase"] == "ready" and state["auto_download"]
         assert checks == [now]
-        assert state["next_check_at"] == client_update.stamp(now + 3600)
+        assert state["next_check_at"] == client_update.stamp(now + 6 * 3600)
         automatic = {"automatic": True}
         now += 599
         assert not ok(act("/check", "POST", automatic), 202)["checking"]
@@ -316,3 +316,42 @@ async def test_install_drains_requests_and_rechecks_tasks(tmp_path, monkeypatch)
     with pytest.raises(Busy) as failure:
         await service.idle(who)
     assert failure.value.details == {"reasons": ["request"]}
+
+
+@pytest.mark.asyncio
+async def test_relay_hint_wakes_official_check():
+    from remote.supervisor import Supervisor
+
+    service = object.__new__(client_update.Updates)
+    service.leader = service.enabled = True
+    service.op = service.checker = service.last_hint = None
+    service.hint_after = 0
+    service.meta = META
+    service.s = dict(checked=time.time(), candidate=None, check_error=None)
+    service.trigger = lambda: setattr(service, "checker", True)
+    owner = SimpleNamespace(
+        auth=SimpleNamespace(updater=service),
+        agent=object(),
+        config=SimpleNamespace(enabled=True),
+        stopping=False,
+    )
+
+    async def notify(version):
+        event = {"type": "release.available", "data": {"version": version}}
+        await Supervisor.handle(owner, owner.agent, "ipc.event", {"event": event})
+
+    for version in (None, "invalid", "0.4.9", "0.4.8"):
+        await notify(version)
+    assert not service.checker
+    service.s.update(check_error={"code": "UPDATE_RATE_LIMITED"}, next=time.time() + 120)
+    await notify("0.4.10")
+    assert not service.checker
+    service.s["check_error"] = None
+    service.check_hint()
+    assert service.checker and not service.candidate
+    service.checker = None
+    service.hint_after = 0
+    await notify("0.4.10")
+    assert not service.checker
+    await notify("0.4.11")
+    assert service.checker

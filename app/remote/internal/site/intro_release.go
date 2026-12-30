@@ -94,6 +94,13 @@ func (s *Site) refreshIntro(ctx context.Context, client *http.Client, path strin
 	}
 }
 
+// OnRelease registers the relay before it accepts node connections.
+func (s *Site) OnRelease(notify func(string)) {
+	s.introMu.Lock()
+	defer s.introMu.Unlock()
+	s.onRelease = notify
+}
+
 // The poll may have started before a push. Serialize the comparison and both
 // writes so that delayed responses cannot roll the page back, even on restart.
 func (s *Site) storeIntro(path, version string) error {
@@ -112,6 +119,9 @@ func (s *Site) storeIntro(path, version string) error {
 			return err
 		}
 		s.intro.Store(&version)
+		if s.onRelease != nil {
+			s.onRelease(version)
+		}
 		break
 	}
 	return nil
