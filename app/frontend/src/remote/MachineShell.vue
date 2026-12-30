@@ -13,6 +13,7 @@ import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
 import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
 import ConnectionDot from './ConnectionDot.vue';
+import OfflineNotice from './OfflineNotice.vue';
 import { type ConnectionLight, controlsKey, layerKey, type Controls } from './controller';
 import { type Machine, type Login, type Link, idPath, reason } from './protocol';
 import { useMachines, type Tab } from './connection';
@@ -57,7 +58,6 @@ const dragging = shallowRef<Tab>();
 const extra = ref(false);
 const active = computed(() => tabs.find((t) => t.id === current.value));
 const bar = computed(() => !isMobile.value && tabs.length + (props.portal ? 0 : 1) > 1);
-const offline = computed(() => active.value?.endpoint?.available.value === false);
 const pending = shallowRef<Tab>();
 const adding = ref(false);
 const candidates = computed(() =>
@@ -523,14 +523,7 @@ onBeforeUnmount(end);
             ><button @click="close(t)">{{ isMobile ? '断开连接' : '关闭标签' }}</button>
           </div>
         </div>
-        <div
-          v-if="offline && t.endpoint"
-          class="pointer-events-none absolute inset-x-0 bottom-24 z-30 text-center text-sm"
-        >
-          <span class="rounded-lg bg-[var(--bg-sidebar)] px-3 py-2"
-            >{{ t.name }} 当前离线，上线后将自动重连</span
-          >
-        </div>
+        <OfflineNotice v-if="t.endpoint?.available.value === false" :name="t.name" />
       </section>
     </template>
     <div

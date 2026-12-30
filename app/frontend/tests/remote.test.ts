@@ -628,6 +628,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
   const release = vi.spyOn(Gateway.prototype, 'release').mockResolvedValue(undefined);
   let view = '';
   const opened: string[] = [];
+  let linkState = 'ready';
   let ready!: () => void;
   const wait = new Promise<void>((resolve) => {
     ready = resolve;
@@ -643,7 +644,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
       const id = (body as { machine_id: string }).machine_id;
       view = this.view;
       opened.push(id);
-      return { machine_id: id, link_id: id, view_id: this.view, state: 'ready' };
+      return { machine_id: id, link_id: id, view_id: this.view, state: linkState };
     }
     if (path.endsWith('/workspace')) {
       if (path.includes('/B/')) await wait;
@@ -731,12 +732,33 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     expect(release).toHaveBeenCalledWith('B');
     expect(shell.get('#machine-A').isVisible()).toBe(true);
     await picker('A').trigger('click');
+    vi.useFakeTimers();
+    const changeLink = (state: string) =>
+      receive('link.changed', { machine_id: 'A', link_id: 'A', view_id: view, state });
+    const offlineNotice = () => shell.get('#machine-A').find('[role="status"]');
+    changeLink('reconnecting');
+    await flushPromises();
+    expect(offlineNotice().exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000); // 自动重连成功
+    expect(picker('A').attributes('aria-label')).toContain('已连接');
+
+    linkState = 'offline';
+    changeLink('offline');
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(offlineNotice().exists()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(offlineNotice().text()).toContain('Host A');
+    changeLink('ready');
+    await flushPromises();
+    expect(offlineNotice().exists()).toBe(false);
+
     for (const [state, label] of [
       ['reconnecting', '正在恢复'],
       ['offline', '离线'],
       ['incompatible', '版本不兼容'],
     ]) {
-      receive('link.changed', { machine_id: 'A', link_id: 'A', view_id: view, state });
+      changeLink(state);
       await flushPromises();
       expect(picker('A').attributes('aria-label')).toContain(label);
       expect(shell.get('.machine-menu [aria-current="true"] [role=img]').attributes('aria-label')).toBe(label);
@@ -745,6 +767,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     expect(shell.get('h1').text()).toBe('我的在线电脑');
   } finally {
     shell.unmount();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
