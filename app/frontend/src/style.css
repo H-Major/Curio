@@ -691,12 +691,13 @@
 
   [data-sidebar-drawer] .workspace-sidebar {
     position: relative;
-    --sidebar-clearance: 72px;
+    --sidebar-action-bottom: 16px;
+    --sidebar-clearance: calc(var(--sidebar-action-bottom) + 64px);
   }
 
   /* 下载进度和同步重试在按钮上方另占一行。 */
   .workspace-sidebar:has(.sidebar-panel > div > :not(.sidebar-settings)) {
-    --sidebar-clearance: 120px;
+    --sidebar-clearance: calc(var(--sidebar-action-bottom) + 112px);
   }
 
   .workspace-sidebar .branch-tree {
@@ -706,7 +707,7 @@
 
   .workspace-sidebar .sidebar-panel {
     position: absolute;
-    inset: auto 20px 8px;
+    inset: auto 20px var(--sidebar-action-bottom);
     padding: 0 0 56px;
     pointer-events: none;
   }
@@ -731,8 +732,10 @@
   }
 
   .workspace-sidebar .sidebar-new-chat {
-    bottom: 8px;
+    bottom: var(--sidebar-action-bottom);
     left: 20px;
+    /* 列表的渐隐遮罩会创建独立层叠上下文。 */
+    z-index: 1;
     padding-inline: 18px;
     background: var(--accent-primary);
     color: var(--accent-primary-foreground);
