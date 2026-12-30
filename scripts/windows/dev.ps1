@@ -27,8 +27,8 @@ try {
     if ($Silent) { $options += '--silent' }
     if ($Open) { $options += @('--open', $Open.ToLowerInvariant()) }
     if ($Stop) { $options += '--stop' }
-    if (!$Stop -and $env:CURIO_BUILD_REMOTE -eq '1') {
-        & uv.exe run --frozen python ../remote/build_remote.py client
+    if (!$Stop) {
+        & uv.exe run --frozen python ../remote/build_remote.py auto
         if ($LASTEXITCODE -ne 0) { throw 'Remote client build failed.' }
     }
     & uv.exe run --frozen python src/main.py @options

@@ -6,7 +6,7 @@ export PATH="$tools/uv:$tools/node/bin:$tools/pnpm/node_modules/.bin:$PATH:$tool
 export UV_PROJECT_ENVIRONMENT="$root/app/backend/.venv"
 export CURIO_PROVIDER="${CURIO_PROVIDER:-registered}"
 cd -- "$root/app/backend"
-if [[ "${CURIO_BUILD_REMOTE:-0}" == 1 && " $* " != *" --stop "* ]]; then
-    uv run --frozen python ../remote/build_remote.py client
+if [[ " $* " != *" --stop "* ]]; then
+    uv run --frozen python ../remote/build_remote.py auto
 fi
 exec uv run --frozen python src/main.py --launcher "$@"

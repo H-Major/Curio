@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
+import sys
 import subprocess
 import tempfile
 
@@ -78,22 +80,71 @@ def compile_go(directory, tool, binary, go, env):
     )
 
 
+def build_link(binary, go, env, *, automatic):
+    # Include the embedded projection and linker inputs, but not relay or test sources.
+    inputs = [ROOT / name for name in ("go.mod", "go.sum", "protocol/projection.json")]
+    for folder in ("cmd/curio-link", "internal/node", "internal/wire", "protocol"):
+        inputs.extend(
+            path
+            for path in sorted((ROOT / folder).glob("*.go"))
+            if not path.name.endswith("_test.go")
+        )
+    version = json.loads((FRONT / "package.json").read_bytes())["version"]
+    digest = hashlib.sha256(f"{sys.platform}:{platform.machine()}:{version}".encode())
+    digest.update(Path(__file__).read_bytes())
+    for path in inputs:
+        digest.update(path.relative_to(ROOT).as_posix().encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    stamp = binary.with_name(binary.name + ".stamp")
+
+    def signature():
+        stat = binary.stat()
+        return f"{digest.hexdigest()}:{stat.st_size}:{stat.st_mtime_ns}".encode()
+
+    if automatic:
+        if binary.is_file() and stamp.is_file() and stamp.read_bytes() == signature():
+            return
+        if not Path(go).is_file():
+            if binary.exists():
+                raise SystemExit("Install Go 1.26+ to refresh the outdated curio-link.")
+            print(
+                "Remote connection unavailable. Install Go 1.26+ to build curio-link.",
+                file=sys.stderr,
+            )
+            return
+        print("Building curio-link...", flush=True)
+    compile_go(ROOT, "curio-link", binary, go, env)
+    stamp.write_bytes(signature())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "target", choices=["client", "site", "all"], default="all", nargs="?"
+        "target", choices=["auto", "client", "site", "all"], default="all", nargs="?"
     )
     args = parser.parse_args()
-    go = shutil.which("go") or str(Path.home() / ".local/go/bin/go")
-    pnpm = shutil.which("pnpm")
-    if not pnpm:
-        parser.error("pnpm not found")
+    target = args.target
+    if target == "auto":
+        if os.environ.get("CURIO_BUILD_REMOTE") == "1":
+            target = "client"
+        elif (
+            os.environ.get("CURIO_LINK_PATH")
+            or os.environ.get("CURIO_BUILD_REMOTE") == "0"
+        ):
+            return
     suffix = ".exe" if os.name == "nt" else ""
+    go = shutil.which("go") or str(Path.home() / ".local/go/bin" / ("go" + suffix))
+    pnpm = shutil.which("pnpm")
+    if target != "auto" and not pnpm:
+        parser.error("pnpm not found")
     env = dict(os.environ, VITE_USE_MOCK="false")
-    if args.target != "site":
+    if target in ("client", "all"):
         subprocess.run([pnpm, "build:mount"], cwd=FRONT, env=env, check=True)
-        compile_go(ROOT, "curio-link", ROOT / "bin" / ("curio-link" + suffix), go, env)
-    if args.target != "client":
+    if target != "site":
+        build_link(
+            ROOT / "bin" / ("curio-link" + suffix), go, env, automatic=target == "auto"
+        )
+    if target in ("site", "all"):
         subprocess.run([pnpm, "build:portal"], cwd=FRONT, env=env, check=True)
         # Clean embedding directory on every build. Never mix two portal versions.
         with tempfile.TemporaryDirectory() as tmp:
