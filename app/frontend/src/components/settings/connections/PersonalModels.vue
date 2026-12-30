@@ -13,7 +13,7 @@ import { canExecute } from './choices';
 const props = defineProps<{
   client: PersonalClient;
   actions: AccountActions;
-  page: PersonalPage;
+  page?: PersonalPage;
 }>();
 const settings = useSettingsStore();
 const auth = useAuthStore();
@@ -22,16 +22,17 @@ const harness = props.client.harness;
 const writing = ref(false);
 const message = ref('');
 const busy = computed(
-  () => writing.value || auth.masked || props.actions.busy || !!props.actions.pending,
+  () => !props.page || writing.value || auth.masked || props.actions.busy || !!props.actions.pending,
 );
 const allowed = computed(() =>
-  props.page.connections.filter((c) => c.enabled && canExecute(c)),
+  props.page?.connections.filter((c) => c.enabled && canExecute(c)) ?? [],
 );
 const models = computed(() =>
   settings
     .modelsFor(harness, 'manage')
     .filter(
       (m) =>
+        !props.page ||
         m.native ||
         (!m.connection_id && !props.client.features?.methods.length) ||
         allowed.value.some((c) => c.id === m.connection_id),
@@ -78,7 +79,7 @@ async function editEfforts(model: string, efforts: string[] | null) {
     :edit-efforts="client.features?.edit_efforts ? editEfforts : undefined"
     :models="models"
     :paused="false"
-    :reader="page.reader_ready === true"
+    :reader="page?.reader_ready === true"
     :busy="busy"
     :verify-model="client.features?.verify_tools ? verifyModel : undefined"
     @refresh="actions.reload()"

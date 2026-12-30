@@ -19,6 +19,7 @@ import {
 import { authFailure } from '@/lib/authForms';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
+import { useProgramSnapshot } from './connectionSnapshots';
 
 const { harnessId: id } = defineProps<{ harnessId: string }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -31,9 +32,13 @@ const allowed = computed(
     supported(id),
 );
 const api = allowed.value ? programClient(id) : undefined;
-const versions = ref<ProgramStatus>();
-const host = ref<HostProgram>();
-const paths = ref({ path: '', adapter_path: '' });
+const programState = useProgramSnapshot(id, () => allowed.value);
+const versions = computed(() => programState.snapshot.value?.versions);
+const host = computed(() => programState.snapshot.value?.host);
+function savedPaths(machine?: HostProgram) {
+  return { path: machine?.path || '', adapter_path: machine?.adapter_path || '' };
+}
+const paths = ref(savedPaths(host.value));
 const installMessages = {
   no_approved_package: '当前系统暂无现成的安装包。',
   runtime_required: '暂时无法准备所需的电脑环境，请检查网络和磁盘空间。',
@@ -64,50 +69,52 @@ const sources: Record<DownloadSource, string> = {
 };
 const poll = useProgressPoll();
 let opening = true;
-let epoch = 0;
 const uncertain = ref(false);
 const finishedHere = ref(false);
 const searched = ref(false);
 const installing = computed(() => running(versions.value?.installation.stage));
 const maintaining = computed(() => installing.value || versions.value?.readiness === 'busy');
-const actions = useAccountActions(async (isCurrent) => {
-  if (!api || !allowed.value) return;
-  const ticket = ++epoch;
-  const wasRunning = maintaining.value;
-  const [current, machine] = await Promise.all([api.versions(), api.host()]);
-  if (!isCurrent()) return;
-  versions.value = current;
-  if (
-    host.value?.path !== machine?.path ||
-    host.value?.adapter_path !== machine?.adapter_path ||
-    (uncertain.value && !maintaining.value)
-  )
-    paths.value = { path: machine?.path || '', adapter_path: machine?.adapter_path || '' };
-  host.value = machine;
-  if (wasRunning && !maintaining.value) {
-    finishedHere.value = true;
-    emit('changed');
-  }
-  if (maintaining.value) opening = false;
-  if (opening && !current.busy && allowed.value) {
-    opening = false;
-    // A failed automatic check must leave the signed local snapshot accessible.
-    void api
-      .check('open')
-      .then((snapshot) => {
-        if (
-          isCurrent() &&
-          ticket === epoch &&
-          versions.value?.installation.task_id === current.installation.task_id &&
-          !actions.busy &&
-          !actions.pending
-        )
-          versions.value = snapshot;
-      })
-      .catch(() => {});
-  }
-  poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
+const actions = useAccountActions(load, !!versions.value, {
+  backgroundReads: true,
+  onOpen: (current) => load(current, true),
+  invalidate: programState.invalidate,
 });
+async function load(isCurrent: () => boolean, revisit = false) {
+  if (!api || !allowed.value) return;
+  const client = api;
+  let wasRunning = maintaining.value;
+  let previous = host.value;
+  await programState.read(() => isCurrent() && !actions.pending, async () => {
+    const [versions, host] = await Promise.all([client.versions(), client.host()]);
+    return { versions, host };
+  }, {
+    opening: revisit,
+    active: wasRunning || versions.value?.automatic === 'checking',
+    received({ host: machine }) {
+      actions.ready = true;
+      if (
+        previous?.path !== machine.path ||
+        previous?.adapter_path !== machine.adapter_path ||
+        (uncertain.value && !maintaining.value)
+      ) paths.value = savedPaths(machine);
+      previous = machine;
+      if (wasRunning && !maintaining.value) {
+        finishedHere.value = true;
+        emit('changed');
+      }
+      wasRunning = maintaining.value;
+      if (maintaining.value) opening = false;
+      poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
+    },
+    refresh(value) {
+      if (!opening || value.versions.busy || !allowed.value) return;
+      opening = false;
+      // Failure of the automatic check leaves the signed local snapshot accessible.
+      return client.check('open').then((versions) => ({ ...value, versions })).catch(() => value);
+    },
+  });
+  opening = false;
+}
 // A failed automatic check can leave no selected program. Reuse the normal
 // chooser and its verification rather than sending an activation that cannot work.
 function showProgramChoice() {
@@ -143,8 +150,10 @@ watch(
     if (!ready || searched.value || !api) return;
     searched.value = true;
     existing.value = true;
-    void actions.reload(async () => {
-      host.value = await api.discover();
+    void actions.reload(async (current) => {
+      programState.invalidate();
+      const machine = await api.discover();
+      if (current() && versions.value) programState.replace({ versions: versions.value, host: machine });
     });
   },
 );
@@ -271,7 +280,6 @@ function ask(
     description,
     danger,
     async submit() {
-      ++epoch;
       opening = false;
       uncertain.value = false;
       try {
@@ -314,17 +322,20 @@ function useRecommended(state: VersionAction) {
   if (failed.value && api) {
     // The recovery button names the installation. Reconcile an unclear receipt
     // with a read only, never replay the update.
-    void actions.reload(async () => {
-      ++epoch;
+    void actions.reload(async (current) => {
+      programState.invalidate();
       opening = false;
+      let next: ProgramStatus;
       try {
-        versions.value = await api.apply('versions/update', { action_id: state.action_id });
+        next = await api.apply('versions/update', { action_id: state.action_id });
         uncertain.value = false;
       } catch (err) {
         if (!authFailure(err).uncertain) throw err;
         uncertain.value = true;
-        versions.value = await api.versions();
+        next = await api.versions();
       }
+      if (!current() || !host.value) return;
+      programState.replace({ versions: next, host: host.value });
       emit('changed');
       poll(() => maintaining.value, actions.reload);
     });
@@ -390,7 +401,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
 }
 </script>
 <template>
-  <AccountActions v-if="allowed && api" :actions="actions" compact>
+  <AccountActions v-if="allowed && api" :actions="actions" compact progressive>
     <template #header>
       <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 class="flex items-center gap-2 whitespace-nowrap font-medium">
@@ -420,7 +431,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         </div>
       </header>
     </template>
-    <div v-if="versions" class="space-y-3 text-sm empty:hidden">
+    <div v-if="versions && actions.ready" class="space-y-3 text-sm empty:hidden">
       <p v-if="problem && !installing && !revoked && (!host?.error || failed)" class="meta" role="status">
         {{ problem }}
       </p>

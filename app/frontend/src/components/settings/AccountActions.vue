@@ -5,7 +5,7 @@ import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import type { AccountActions } from './accountActions';
-const props = defineProps<{ actions: AccountActions; compact?: boolean }>();
+const props = defineProps<{ actions: AccountActions; compact?: boolean; progressive?: boolean }>();
 const alert = ref<HTMLElement>();
 watch(
   () => props.actions.message,
@@ -23,10 +23,13 @@ watch(
     :class="compact && $slots.header ? 'flex flex-col gap-3' : 'space-y-4'"
   >
     <slot name="header" />
-    <div v-if="!compact || !actions.ready" class="flex flex-wrap items-center gap-2">
+    <div
+      v-if="!compact || (!actions.ready && (!progressive || actions.message))"
+      class="flex flex-wrap items-center gap-2"
+    >
       <div class="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text-secondary)]">
         <slot name="intro" />
-        <ContentSkeleton v-if="actions.busy && !actions.ready" class="my-2" />
+        <ContentSkeleton v-if="!progressive && actions.busy && !actions.ready" class="my-2" />
       </div>
       <Button
         v-if="!compact || !actions.busy"
@@ -48,7 +51,7 @@ watch(
     >
       {{ actions.message }}
     </p>
-    <slot v-if="actions.ready" />
+    <slot v-if="actions.ready || progressive" />
     <ConfirmDialog
       v-if="actions.pending"
       :open="true"

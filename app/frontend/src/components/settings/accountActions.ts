@@ -1,4 +1,13 @@
-import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  onBeforeMount,
+  onMounted,
+  onScopeDispose,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import { authFailure, authMessage } from '@/lib/authForms';
 import { interruptedRead, readRecovery } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
@@ -28,7 +37,7 @@ type Read = (current: () => boolean) => Promise<void>;
 export function useAccountActions(
   load: Read,
   hasSnapshot = false,
-  { backgroundReads = false } = {},
+  { backgroundReads = false, onOpen = load, invalidate = () => {} } = {},
 ) {
   const auth = useAuthStore();
   const session = auth.view?.state === 'authenticated' ? auth.view.session.id : null;
@@ -105,14 +114,18 @@ export function useAccountActions(
     if (busy.value || backgroundReading.value || pending.value || !live()) return;
     await read(operation, true);
   }
-  onMounted(() => (backgroundReads ? sync() : reload()));
+  if (backgroundReads) onBeforeMount(() => sync(onOpen));
+  else onMounted(() => reload(onOpen));
   // Re-read after identity verification. Never replay the write itself.
-  watch([() => auth.masked, busy, backgroundReading, pending], ([masked, working, reading, intent]) => {
-    if (resume && !masked && !working && !reading && !intent && live()) {
-      resume = false;
-      void read(load, backgroundReads);
-    }
-  });
+  watch(
+    [() => auth.masked, busy, backgroundReading, pending],
+    ([masked, working, reading, intent]) => {
+      if (resume && !masked && !working && !reading && !intent && live()) {
+        resume = false;
+        void read(load, backgroundReads);
+      }
+    },
+  );
 
   function canStart() {
     return live() && !auth.masked && ready.value && !busy.value && !pending.value;
@@ -135,6 +148,7 @@ export function useAccountActions(
   async function execute(action: Operation) {
     foregroundBusy.value = true;
     // A late background response must not replace the result of this action.
+    invalidate();
     ++readRevision;
     backgroundReading.value = false;
     try {

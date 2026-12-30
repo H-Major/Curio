@@ -11,7 +11,7 @@ import { useAccountActions } from './accountActions';
 import { useNativeConnectionSnapshot } from './connectionSnapshots';
 import { loginChoice } from './connections/choices';
 
-const props = defineProps<{ harnessId: string; managed: boolean; permitted: boolean }>();
+const props = defineProps<{ harnessId: string; managed: boolean; permitted: boolean | null }>();
 const nativeHint = loginChoice(props.harnessId)?.nativeHint;
 const api = useAuthStore().client.admin;
 const settings = useSettingsStore();
@@ -21,33 +21,31 @@ const listing = computed(() => connections.snapshot.value?.listing);
 const actions = useAccountActions(
   load,
   props.managed && !!mode.value && (!mode.value.enabled || !!listing.value),
-  { backgroundReads: true },
+  {
+    backgroundReads: true,
+    onOpen: (current) => load(current, false, true),
+    invalidate: connections.invalidate,
+  },
 );
 
-function load(current: () => boolean, force = false) {
-  return connections.read(current, async () => {
-    if (!props.managed) return;
-    const snapshot = await api.nativeSnapshot(props.harnessId);
-    if (!current()) return;
-    connections.replace(snapshot);
-    // The settings list can render while the host and provider checks run.
-    actions.ready = true;
-    const { mode: next } = snapshot;
-    if (next.enabled) {
-      const listing = await api.nativeRefresh(props.harnessId, force);
-      if (!current()) return;
-      connections.replace({ mode: next, listing });
-    }
-    if (next.enabled || settings.accountCapabilities?.native_enabled)
-      void settings.refreshCapabilities().catch(() => {});
+async function load(current: () => boolean, force = false, opening = false) {
+  if (!props.managed) return;
+  const loaded = await connections.read(current, () => api.nativeSnapshot(props.harnessId), {
+    opening,
+    received: () => { actions.ready = true; },
+    refresh: ({ mode }) => mode.enabled
+      ? api.nativeRefresh(props.harnessId, force).then((listing) => ({ mode, listing }))
+      : undefined,
   });
+  if (loaded && current() && (mode.value?.enabled || settings.accountCapabilities?.native_enabled))
+    void settings.refreshCapabilities().catch(() => {});
 }
 watch(
   () => [props.managed, props.permitted] as const,
-  ([managed, permitted], [wasManaged]) => {
+  ([managed, permitted], [wasManaged, wasPermitted]) => {
     if (!managed) {
       connections.clear();
-    } else if (!wasManaged || (permitted && mode.value?.enabled)) {
+    } else if (!wasManaged || (wasPermitted === false && permitted && mode.value?.enabled)) {
       void actions.sync();
     }
   },
@@ -123,7 +121,7 @@ function approve() {
   <slot
     :native-count="managed && actions.ready && mode?.enabled ? (listing?.items.length ?? 0) : 0"
   />
-  <AccountActions v-if="managed" :actions="actions" compact>
+  <AccountActions v-if="managed" :actions="actions" compact progressive>
     <article
       v-for="entry in mode?.enabled ? listing?.items : []"
       :key="entry.id"

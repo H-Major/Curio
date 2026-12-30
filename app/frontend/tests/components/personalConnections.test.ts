@@ -225,11 +225,13 @@ it.each([
   expect(group.attributes('aria-expanded')).toBe('true');
   expect(document.activeElement).toBe(panel().get('#harness-' + target).element);
   if (harness === 'codex') {
-    await click('前往我的连接');
+    await click('前往连接');
     expect(document.activeElement).toBe(panel().get('#harness-connection').element);
     expect(panel().text()).toContain('请点一下「检查连接」');
   }
-  expect(send.mock.calls.every(([, init]) => (init.method ?? 'GET') === 'GET')).toBe(true);
+  const writes = send.mock.calls.filter(([, init]) => (init.method ?? 'GET') !== 'GET');
+  expect(writes.map(([url]) => url)).toEqual([`/api/v1/connection/${harness}/native/refresh`]);
+  expect(JSON.parse(String(writes[0][1].body))).toEqual({ force: false });
 });
 
 it('只用连接区的启用开关即可停用并重新启用，不需要全局管理请求', async () => {
@@ -985,6 +987,91 @@ it('公网管理员不显示本机连接入口', async () => {
   expect(panel().text()).not.toContain('复制本机已有账号');
 });
 
+it('轮流切换 Harness 时复用在途请求和刚读到的三块内容，手动刷新仍读最新版本', async () => {
+  const { initialRevision, api, send, setCaps, settings } = await setup('opencode');
+  const page = await api.create(initialRevision, '已有连接', { kind: 'free' });
+  setCaps([sample(page.connections[0].id)]);
+  settings.accountCapabilities!.harnesses.push(mockHarness('codex'));
+  const personal = deferred<Response>();
+  const scan = deferred<Response>();
+  const check = deferred<Response>();
+  const fetch = send.getMockImplementation()!;
+  const version = (v: string) => ({
+    current: { opencode: { version: v, managed: true } },
+    readiness: 'ready', recommended: {}, previous: {}, installation: { stage: 'idle' },
+  });
+  const listing = {
+    items: [{ id: 'local', alias: '本机订阅', state: 'ready', models: 1 }],
+    unsupported: 0, program_changed: false, components: [], approval: null,
+  };
+  send.mockClear();
+  send.mockImplementation((url, init) => {
+    if (url.endsWith('/connection/opencode')) return personal.promise;
+    if (url.endsWith('/opencode/versions')) return Promise.resolve(Response.json(version('1.2.3')));
+    if (url.endsWith('/opencode/versions/check')) return check.promise;
+    if (url.endsWith('/opencode/native')) {
+      return Promise.resolve(Response.json({ mode: { enabled: true, revision: 1 }, listing }));
+    }
+    if (url.endsWith('/opencode/native/refresh')) return scan.promise;
+    return fetch(url, init);
+  });
+  const open = async (harnessId: string) => {
+    const view = mount(AccountHarnessPanel, {
+      global: { plugins: [getActivePinia()!] },
+      props: { harnessId },
+    });
+    expect(view.find('.skeleton').exists()).toBe(false);
+    await flushPromises();
+    return view;
+  };
+  const wrapper = await open('opencode');
+  expect(wrapper.find('.skeleton').exists()).toBe(false);
+  expect(wrapper.text()).toContain('1.2.3');
+  expect(wrapper.text()).toContain('本机订阅');
+  expect(wrapper.text()).toContain('新模型');
+  wrapper.unmount();
+  const other = await open('codex');
+  expect(other.text()).not.toMatch(/1\.2\.3|本机订阅|新模型/);
+  personal.resolve(Response.json(page));
+  await flushPromises();
+  expect(other.text()).not.toContain('已有连接');
+  other.unmount();
+  const second = await open('opencode');
+  expect(second.find('.skeleton').exists()).toBe(false);
+  expect(second.text()).toContain('本机订阅');
+  check.resolve(Response.json(version('1.2.4')));
+  scan.resolve(Response.json(listing));
+  await flushPromises();
+  expect(second.text()).toContain('1.2.4');
+  second.unmount();
+  const third = await open('opencode');
+  expect(third.text()).toContain('已有连接');
+  expect(third.text()).toContain('1.2.4');
+  expect(third.text()).toContain('新模型');
+  const reads = () => send.mock.calls.filter(([url]) => url.includes('/opencode'));
+  expect(reads()).toHaveLength(6);
+  expect(new Set(reads().map(([url]) => url)).size).toBe(6);
+  send.mockImplementation((url, init) => url.endsWith('/opencode/versions')
+    ? Promise.resolve(Response.json(version('1.2.5'))) : fetch(url, init));
+  await third.get('[aria-label="刷新设置"]').trigger('click');
+  await flushPromises();
+  expect(third.text()).toContain('1.2.5');
+  third.unmount();
+
+  // Expired results are still visible while the next background request is pending.
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6000);
+  const delayed = deferred<Response>();
+  send.mockImplementation((url, init) =>
+    url.endsWith('/opencode/versions') ? delayed.promise : fetch(url, init),
+  );
+  const fourth = await open('opencode');
+  expect(fourth.text()).toContain('1.2.5');
+  delayed.resolve(Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 }));
+  await flushPromises();
+  expect(fourth.text()).toContain('1.2.5');
+  expect(fourth.find('.skeleton').exists()).toBe(false);
+});
+
 it('重开 Harness 设置先显示已有连接和本机来源，后台复核后替换', async () => {
   const { initialRevision, api, auth, send, openPanel } = await setup('opencode');
   await api.create(initialRevision, '已有连接', { kind: 'free' });
@@ -1004,6 +1091,7 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   expect(panel().text()).toContain('共 2 条连接');
   first.unmount();
 
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6000);
   const page = await auth.client.personalPage('opencode');
   const personal = deferred<Response>();
   const native = deferred<Response>();

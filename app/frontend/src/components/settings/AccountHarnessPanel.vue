@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { harnessLabel } from '@/lib/harnessLabel';
 import type { Endpoint } from '@/types/auth';
 import { harnessSectionKey } from '@/composables/useConnectionSettings';
+import NativeModePanel from './NativeModePanel.vue';
 import HarnessSection from './HarnessSection.vue';
 import PersonalConnections from './connections/PersonalConnections.vue';
 import PersonalModels from './connections/PersonalModels.vue';
@@ -42,22 +43,29 @@ const program = shallowRef<InstanceType<typeof ProgramPanel>>();
 const connections = usePersonalConnectionSnapshot(id);
 const page = computed(() => connections.snapshot.value?.page);
 const endpoints = computed(() => connections.snapshot.value?.endpoints ?? noEndpoints);
-function loadPage(current: () => boolean, refreshCapabilities = true) {
-  return connections.read(current, async () => {
+async function loadPage(current: () => boolean, refreshCapabilities = true, opening = false) {
+  const loaded = await connections.read(current, async () => {
+    const signal = auth.client.signal;
     const personal = await auth.client.personalPage(id);
-    if (!current()) return;
     if (personal.harness_id !== id || personal.login) throw new Error();
     // Only pre-existing shared endpoints need a separate address lookup.
     const legacy = personal.connections.some((c) => c.endpoint_id && !c.base_url && !c.intranet_url);
+    if (legacy && auth.client.signal !== signal) throw new DOMException('', 'AbortError');
     const addresses = features.custom_endpoint && legacy
       ? (await auth.client.endpointChoices()).items.filter((e) => e.harness_id === id)
       : noEndpoints;
-    if (!current()) return;
-    connections.replace({ page: personal, endpoints: addresses });
-    if (refreshCapabilities) void settings.refreshCapabilities().catch(() => {});
-  });
+    return { page: personal, endpoints: addresses };
+  }, { opening });
+  // The native scan already refreshes the catalog after checking this Harness.
+  const scanning = opening && canManage.value && settings.accountCapabilities?.native_enabled;
+  if (loaded && current() && refreshCapabilities && !scanning)
+    void settings.refreshCapabilities().catch(() => {});
 }
-const actions = useAccountActions(loadPage, !!page.value, { backgroundReads: true });
+const actions = useAccountActions(loadPage, !!page.value, {
+  backgroundReads: true,
+  onOpen: (current) => loadPage(current, true, true),
+  invalidate: connections.invalidate,
+});
 function refresh() {
   void program.value?.reload();
   void actions.reload();
@@ -120,7 +128,7 @@ function personalChange(value: boolean) {
 </script>
 
 <template>
-  <AccountActions :actions="actions" compact>
+  <AccountActions :actions="actions" compact progressive>
     <Teleport v-if="page" :to="titleActions ?? 'body'" :disabled="!titleActions">
       <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
         启用
@@ -141,56 +149,64 @@ function personalChange(value: boolean) {
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"
       @changed="actions.sync()"
     />
-    <template v-if="page">
-      <HarnessSection name="connection">
-        <template #actions>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="刷新设置"
-            title="刷新设置"
-            :disabled="actions.busy"
-            @click="refresh"
-          >
-            <RefreshCw :size="15" />
-          </Button>
-        </template>
-        <p v-if="status" role="status" class="meta">{{ status }}</p>
-        <PersonalConnections
-          v-if="id !== 'fake'"
-          :can-manage-native="canManage"
-          :actions="actions"
-          :page="page"
-          :client="client"
-          :endpoints="endpoints"
-          :permitted="!!permitted"
-          :may-check="mayCheck"
-          :needs-check="needsCheck"
-        />
-      </HarnessSection>
-      <HarnessSection name="models">
-        <div
-          v-if="!capability?.available || !permitted"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
+    <HarnessSection name="connection" :waiting="!page">
+      <template #actions>
+        <Button
+          v-if="page"
+          size="icon"
+          variant="ghost"
+          aria-label="刷新设置"
+          title="刷新设置"
+          :disabled="actions.busy"
+          @click="refresh"
         >
-          <span>当前没有可用模型，请查看连接状态或添加连接。</span>
-          <Button
-            v-if="canNavigate && id !== 'fake' && page.enabled"
-            size="sm"
-            variant="ghost"
-            @click="connect"
-          >
-            <ArrowUp :size="14" />前往连接
-          </Button>
-        </div>
-        <PersonalModels
-          v-else
-          :client="client"
-          :actions="actions"
-          :page="page"
-          @connect="connect"
-        />
-      </HarnessSection>
-    </template>
+          <RefreshCw :size="15" />
+        </Button>
+      </template>
+      <p v-if="page && status" role="status" class="meta">{{ status }}</p>
+      <div v-if="id !== 'fake'" class="min-w-0 space-y-3 empty:hidden">
+        <NativeModePanel
+          v-slot="{ nativeCount }"
+          :harness-id="id"
+          :managed="canManage"
+          :permitted="page ? permitted : null"
+        >
+          <PersonalConnections
+            v-if="page"
+            :native-count="nativeCount"
+            :actions="actions"
+            :page="page"
+            :client="client"
+            :endpoints="endpoints"
+            :permitted="permitted"
+            :may-check="mayCheck"
+            :needs-check="needsCheck"
+          />
+        </NativeModePanel>
+      </div>
+    </HarnessSection>
+    <HarnessSection name="models" :waiting="!page">
+      <div
+        v-if="page && (!capability?.available || !permitted)"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
+      >
+        <span>当前没有可用模型，请查看连接状态或添加连接。</span>
+        <Button
+          v-if="canNavigate && id !== 'fake' && page.enabled"
+          size="sm"
+          variant="ghost"
+          @click="connect"
+        >
+          <ArrowUp :size="14" />前往连接
+        </Button>
+      </div>
+      <PersonalModels
+        v-else-if="page || (!actions.message && capability?.available && capability.personal_enabled)"
+        :client="client"
+        :actions="actions"
+        :page="page"
+        @connect="connect"
+      />
+    </HarnessSection>
   </AccountActions>
 </template>
