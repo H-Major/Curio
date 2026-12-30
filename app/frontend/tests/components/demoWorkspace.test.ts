@@ -295,7 +295,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.find('header a[href="/app"]').exists()).toBe(false);
     expect(normal.get('.hero').text()).toContain('个人 AI 工作台');
     expect(normal.get('.hero').text()).toContain('桌面端');
-    expect(normal.text()).not.toMatch(/注册|邀请码|普通用户|多用户模式|多用户系统|体验模式|体验链接|体验区/);
+    expect(normal.text()).not.toMatch(/普通用户|多用户模式|多用户系统|体验模式|体验链接|体验区/);
     const download = normal.get('#download');
     const platforms = download.findAll('li');
     expect(platforms.map((row) => row.get('h3').text())).toEqual(['Windows', 'macOS', 'Linux']);
@@ -393,8 +393,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ]);
     expect(normal.find('.screen.desktop').exists()).toBe(true);
     expect(normal.find('.screen.phone').exists()).toBe(true);
-    expect(normal.get('#access').text()).toContain('内网穿透');
-    expect(normal.get('#access').text()).toContain('中转服务');
+    expect(normal.get('#access').text()).toContain('远程连接');
+    expect(normal.get('#access').text()).toContain('邀请码注册');
     expect(normal.get('#access').text()).not.toContain('300 毫秒');
     expect(normal.get('#access').text()).not.toContain('demo@example.com');
 

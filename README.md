@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.4.8" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="#近期更新"><img alt="版本 0.4.9" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -29,15 +29,15 @@
 
 Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 
-## 下载 Curio v0.4.8
+## 下载 Curio v0.4.9
 
-[v0.4.8 正式版](https://github.com/H-Major/Curio/releases/tag/v0.4.8)提供以下下载。升级前请停服备份实例数据。v0.4.8 桌面窗口可在「设置 → 检查更新」检查新版或关闭自动下载，安装前会询问。本机浏览器和 v0.4.6～v0.4.7 桌面发行包仍从「设置 → 我的账号 → 客户端更新」进入。更早的版本请手动安装。
+[v0.4.9 正式版](https://github.com/H-Major/Curio/releases/tag/v0.4.9)提供以下下载。升级前请停服备份实例数据。v0.4.9 桌面窗口可在「设置 → 检查更新」检查新版或关闭自动下载，安装前会询问。本机浏览器从「设置 → 本地访问密码」查看更新。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |
-| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.8/Curio-0.4.8-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.8/Curio-0.4.8-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.8/Curio-0.4.8-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.8/Curio-0.4.8-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.8/Curio-0.4.8-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.8/Curio-0.4.8-linux-x86_64.tar.gz) |
+| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.9/Curio-0.4.9-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.9/Curio-0.4.9-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.9/Curio-0.4.9-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.9/Curio-0.4.9-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.9/Curio-0.4.9-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.9/Curio-0.4.9-linux-x86_64.tar.gz) |
 
 ## 功能特性
 
@@ -118,7 +118,7 @@ cd Curio
 
 ### 连接自己的其他电脑
 
-**当前源码的登录变更**　下文适用于开发分支。v0.4.8 安装包仍使用旧登录方式，无法登录新版中转站。升级影响和备份要求见[未发布记录](CHANGELOG.md#未发布)。
+**升级提示**　旧中转账号需用新邀请码重新注册。本地访问沿用原密码和工作区。详见[升级说明](CHANGELOG.md)。
 
 点击左上角的电脑图标，选「添加连接」进入「设置 → 远程连接」。确认预填的 `https://relay.curio.net.cn` 或填写可信的[自建站点](app/remote/deploy/README.md)。默认站点用邀请码注册，之后各端用同一中转用户名和密码登录。只在目标电脑开启「允许其他设备连接本机」，再从电脑列表或站点网页选机。中转站能读取转发内容。暂停保留登录，退出则清除。源码运行时先按[构建说明](app/remote/README.md)准备匹配的代理和站点版本。
 
@@ -244,11 +244,11 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.4.9** | 2026-12-30 | 中转账号支持邀请码注册、用户名和密码登录。添加连接直达设置，暂停保留登录。本机 HTTPS 登录无需邮箱。 |
 | **v0.4.8** | 2026-12-30 | 修复清空重输时 Harness 和模型回退的问题。桌面端启动时检查更新，设置新增独立更新页。自建中转站新增 [Web 管理后台](app/remote/deploy/README.md#首次登录管理后台)，需单独升级。介绍页演示完整进入视野后播放一次。 |
 | **v0.4.7** | 2026-12-30 | 新增默认关闭的远程连接，可在多机标签间切换工作区，支持局域网直连和自建中转站。 |
 | **v0.4.6** | 2026-12-30 | 三端发行包自动检查正式版，可关闭自动下载，安装前需确认。回答篇幅可选「默认」。个人库升至 0019，升级前请停服备份。 |
 | **v0.4.5** | 2026-12-29 | 开发项目可切换 Git 工作树、下载交付文件。手机支持左滑打开右栏、录音右滑发送，独立聊天删除后可撤销。修复 macOS 开发项目写文件、OpenCode 审批与草稿中断恢复。 |
-| **v0.4.4** | 2026-12-29 | Harness 设置后台复核时可继续操作，模型勾选立即生效。回答区显示回复、网页搜索与附件读取状态，划词分支按钮改为中性浮条，介绍页提供三端预发行版下载。 |
 
 [完整更新记录与升级说明](CHANGELOG.md)
 
