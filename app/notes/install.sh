@@ -65,21 +65,21 @@ if [[ ! -f $config ]]; then
         --origin https://relay.curio.net.cn --auth-mode invite_code \
         --tls-mode proxy --listen 127.0.0.1:9080 --trusted-proxy 127.0.0.1
 fi
-"${as_relay[@]}" check --config "$config"
+# Both check and serve take the same exclusive station lock.
+if systemctl is-active --quiet curio-relay; then
+    systemctl stop curio-relay
+    trap 'systemctl start curio-relay' EXIT
+fi
 if [[ -f $bin ]] && ! cmp -s "$bin" "$bin.new"; then
-    echo '备份旧站后升级中转程序'
     install -d /var/backups
-    if systemctl is-active --quiet curio-relay; then
-        systemctl stop curio-relay
-        trap 'systemctl start curio-relay' EXIT
-    fi
     backup=$(mktemp -d /var/backups/curio.XXXXXXXX)
     echo "备份目录 $backup"
-    cp -a "$state" "$backup/"
-    cp "$bin" "$backup/"
-    trap - EXIT
+    cp -a "$state" "$backup/state"
+    cp -a "$bin" "$backup/curio-relay"
 fi
+"${as_relay[@]}" check --config "$config"
 mv "$bin.new" "$bin"
+trap - EXIT
 install -m 644 deploy/curio-relay.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable curio-relay

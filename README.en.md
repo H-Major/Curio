@@ -116,6 +116,8 @@ All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local
 
 ### Connect your computers
 
+**Source builds** use the new login flow described below. The v0.4.8 installers still use the previous flow and cannot sign in to an upgraded relay. See the [upgrade notes](CHANGELOG.md#未发布) before updating.
+
 Select the computer icon in the upper left, then **添加连接** to open **设置 → 远程连接**. Confirm `https://relay.curio.net.cn` or choose a trusted [self-hosted relay](app/remote/deploy/README.md). Register with an invitation on the default relay, then sign in with the same relay username and password on each device. Enable incoming access on the target computer and select it in the computer list or the web portal. A relay can read forwarded content. Pausing keeps your session. Signing out clears it. For source installs, [build the matching agent and relay](app/remote/README.md).
 
 ### Choose HTTP or HTTPS
