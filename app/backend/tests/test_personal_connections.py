@@ -1762,6 +1762,12 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
     async with accounts(tmp_path, password=password) as actors:
         driver = enable_driver(actors[0].app)
         driver.requires_agent = True
+        driver.programs[h].version = "1.2.3"
+        driver.programs[h].source = "host"
+        driver.programs[h].electron = False
+        gateway = actors[0].app.state.gateway
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
 
         async def initial(ctx, secret):
             ctx.authorize()
@@ -1786,6 +1792,12 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
                 "POST", add(h), key_body(h, token()), headers=condition(2)
             )
             owners[actor.id] = first(page)["id"]
+            data = await actor.get("/capabilities", headers={"x-model-catalog": "paged"})
+            preview = data["settings_previews"][h]
+            assert preview["program"]["version"] == "1.2.3"
+            assert next(e for e in data["harnesses"] if e["harness_id"] == h)["models"]
+            assert preview["connections"][0]["alias"] == "same"
+            assert not preview["models"]  # live models are only transmitted once
             assert (await actor.device.send("/auth/logout")).status_code == 204
         member = actors[0].id
     base = tmp_path / "state" / "model-cache"
@@ -1830,6 +1842,21 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
                 )
                 return next(e for e in data["harnesses"] if e["harness_id"] == h)
 
+            # Suspend even the normal catalog during the cold read. Only the
+            # settings view may use the previous process's SQLite projection.
+            with monkeypatch.context() as pending:
+                provider = actor.jobs.providers[h]
+                pending.setattr(provider, "capabilities", lambda **kw: {"auth_status": "unknown"})
+                cold = await actor.get("/capabilities", headers={"x-model-catalog": "paged"})
+                entry = next(e for e in cold["harnesses"] if e["harness_id"] == h)
+                assert not entry["models"] and not entry["available"]
+                preview = cold["settings_previews"][h]
+                assert preview["program"]["version"] == "1.2.3"
+                assert preview["models"][0]["native_id"] == "private-model"
+                assert preview["connections"][0]["alias"] == "same"
+                pending.setattr(driver.programs[h], "fingerprint", fingerprint("replacement"))
+                changed = await actor.get("/capabilities", headers={"x-model-catalog": "paged"})
+                assert not changed["settings_previews"][h]["models"]
             before = await capabilities()
             assert before["available"] and before["catalog_state"] == "refreshing"
             selected = before["models"][0]

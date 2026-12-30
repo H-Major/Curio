@@ -19,7 +19,7 @@ from personal_connections.native import STARTUP_DELAYS
 from personal_credentials import Manifest, VaultError
 from personal_credentials.models import HARNESSES
 
-from . import version_advice
+from . import settings_preview, version_advice
 
 
 def page(manifest: Manifest):
@@ -63,15 +63,17 @@ def personal_state(runtime, h):
     return runtime.gateway.tasks.vault(runtime.jobs).list(h)
 
 
-def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False):
+def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False, include_previews=False):
     jobs = runtime.jobs
     auth = runtime.gateway.auth
     result = []
+    previews = {}
     for h, adapter in jobs.providers.items():
         if only and h != only:
             continue
         enabled = global_enabled(auth, h)
         personal = False
+        manifest = None
         caps = {}
         labels = []
         directory = runtime.gateway.connections.directory(
@@ -193,6 +195,8 @@ def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False
                 reason=reason,
             )
         )
+        if include_previews and manifest and h in HARNESSES and reason != "VAULT_UNAVAILABLE":
+            previews[h] = settings_preview.project(runtime, result[-1], manifest)
     for entry in result:
         h = entry["harness_id"]
         spec = BUILTINS.get(h)
@@ -230,7 +234,10 @@ def capabilities(runtime, *, only=None, query=None, origin=None, first_use=False
                 supports_summary=features.supports_summary,
                 supports_title=features.supports_title,
             )
-    return {"harnesses": result}
+    response = {"harnesses": result}
+    if previews:
+        response["settings_previews"] = previews
+    return response
 
 
 def register(router, runtime):
@@ -321,6 +328,9 @@ def register(router, runtime):
                 pass
         data = capabilities(
             runtime,
+            include_previews=(
+                paged and not first_use and not runtime.demo and "harness.manage" in who.permissions
+            ),
             query=ModelQuery(view="capabilities") if paged else None,
             first_use=first_use and who.role == "admin",
         )

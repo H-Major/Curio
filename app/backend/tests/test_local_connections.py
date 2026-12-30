@@ -497,6 +497,12 @@ async def test_native_remote_discovery_rotation_and_revocation(
         async with native_service.locks[h]:
             saved = await asyncio.wait_for(admin.get(snapshot), 2)
         assert saved["listing"] == listing
+        paged = {"x-model-catalog": "paged"}
+        caps = await remote.get("/capabilities", headers=paged)
+        rows = caps["settings_previews"][h]["native"]
+        assert rows == [{"alias": "gateway", "state": "ready", "models": 2}]
+        assert key not in str(caps["settings_previews"])
+        assert "settings_previews" not in await user.get("/capabilities", headers=paged)
         cid = listing["items"][0]["id"]
         assert not store.list(h).connections and not await opencode_options(user)
         caps = next(
@@ -535,6 +541,9 @@ async def test_native_remote_discovery_rotation_and_revocation(
         assert (await remote.get(snapshot))["listing"] == changed
         await remote.request("PATCH", path, {"enabled": False}, headers=condition(4))
         assert (await remote.get(snapshot))["listing"] is None
+        caps = await remote.get("/capabilities", headers=paged)
+        assert not caps["settings_previews"][h]["native"]
+        assert not caps["settings_previews"][h]["models"]
         assert not await opencode_options(admin)
 
 

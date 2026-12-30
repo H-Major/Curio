@@ -987,6 +987,47 @@ it('公网管理员不显示本机连接入口', async () => {
   expect(panel().text()).not.toContain('复制本机已有账号');
 });
 
+it('重启后先显示能力响应中的只读摘要，独立复核后恢复当前数据和操作', async () => {
+  const { send, settings, setCaps } = await setup('opencode');
+  const caps = settings.accountCapabilities!;
+  caps.native_enabled = true;
+  caps.harnesses[0].reason = 'CATALOG_LOADING';
+  caps.settings_previews = {
+    opencode: {
+      program: { version: '1.2.3', source: 'host', desktop: false },
+      connections: [{ alias: '上次保存的连接', enabled: true, needs_reauth: false }],
+      native: [{ alias: '上次的本机来源', state: 'ready', models: 1 }],
+      models: [{ id: 'previous', label: '上次的模型', supports_effort: false, efforts: [] }],
+    },
+  };
+  const resume = deferred<void>();
+  const fetch = send.getMockImplementation()!;
+  send.mockImplementation(async (url, init) => {
+    await resume.promise;
+    return fetch(url, init);
+  });
+  const view = mount(AccountHarnessPanel, {
+    global: { plugins: [getActivePinia()!] },
+    props: { harnessId: 'opencode' },
+  });
+  expect(view.text()).toContain('1.2.3');
+  expect(view.text()).toContain('上次保存的连接');
+  expect(view.text()).toContain('上次的本机来源');
+  expect(view.text()).toContain('上次的模型');
+  expect(view.find('.skeleton').exists()).toBe(false);
+  expect(view.find('[role=switch]').exists()).toBe(false);
+  expect(view.get<HTMLInputElement>('input[type=checkbox]').element.disabled).toBe(true);
+  expect(settings.modelsFor('opencode')).toEqual([]);
+  resume.resolve();
+  await flushPromises();
+  expect(view.text()).not.toMatch(/1\.2\.3|上次保存的连接|上次的本机来源/);
+  expect(view.get<HTMLButtonElement>('[aria-label="启用 OpenCode"]').element.disabled).toBe(false);
+  setCaps([{ ...sample('current'), native: true }]);
+  await flushPromises();
+  expect(view.text()).not.toContain('上次的模型');
+  expect(view.text()).toContain('新模型');
+});
+
 it('轮流切换 Harness 时复用在途请求和刚读到的三块内容，手动刷新仍读最新版本', async () => {
   const { initialRevision, api, send, setCaps, settings } = await setup('opencode');
   const page = await api.create(initialRevision, '已有连接', { kind: 'free' });

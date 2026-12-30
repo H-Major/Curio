@@ -8,6 +8,7 @@ import { harnessSectionKey } from '@/composables/useConnectionSettings';
 import NativeModePanel from './NativeModePanel.vue';
 import HarnessSection from './HarnessSection.vue';
 import PersonalConnections from './connections/PersonalConnections.vue';
+import ModelCatalog from './connections/ModelCatalog.vue';
 import PersonalModels from './connections/PersonalModels.vue';
 import { canExecute } from './connections/choices';
 import Button from '@/components/ui/Button.vue';
@@ -38,6 +39,14 @@ const canManage = computed(
     auth.view?.state === 'authenticated' &&
     auth.view.user.role === 'admin' &&
     auth.view.permissions.includes('harness.manage'),
+);
+const preview = computed(() =>
+  canManage.value ? settings.accountCapabilities?.settings_previews?.[id] : undefined,
+);
+const previewModels = computed(() =>
+  !capability.value?.available && capability.value?.personal_enabled
+    ? preview.value?.models.map((model) => ({ ...model, available: true }))
+    : undefined,
 );
 const program = shallowRef<InstanceType<typeof ProgramPanel>>();
 const connections = usePersonalConnectionSnapshot(id);
@@ -146,6 +155,7 @@ function personalChange(value: boolean) {
       ref="program"
       :key="id"
       :harness-id="id"
+      :preview="preview?.program"
       class="rounded-xl border border-[var(--border-default)] px-4 py-3"
       @changed="actions.sync()"
     />
@@ -182,12 +192,36 @@ function personalChange(value: boolean) {
             :may-check="mayCheck"
             :needs-check="needsCheck"
           />
+          <template v-else-if="preview && !actions.message">
+            <h4 v-if="preview.connections.length || nativeCount" class="text-sm text-[var(--text-secondary)]">
+              共 {{ preview.connections.length + nativeCount }} 条连接
+            </h4>
+            <article
+              v-for="(item, index) in preview.connections"
+              :key="index"
+              class="rounded-xl border border-[var(--border-default)] px-4 py-3"
+            >
+              <p class="font-medium [overflow-wrap:anywhere]">{{ item.alias }}</p>
+              <p v-if="item.needs_reauth || !item.enabled" class="meta">
+                {{ item.needs_reauth ? '需重新授权' : '已停用' }}
+              </p>
+            </article>
+          </template>
         </NativeModePanel>
       </div>
     </HarnessSection>
     <HarnessSection name="models" :waiting="!page">
+      <ModelCatalog
+        v-if="previewModels?.length && !actions.message && (!page || page.enabled)"
+        :harness-id="id"
+        :models="previewModels"
+        :paused="false"
+        :reader="false"
+        busy
+        inert
+      />
       <div
-        v-if="page && (!capability?.available || !permitted)"
+        v-else-if="page && (!capability?.available || !permitted)"
         class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
       >
         <span>当前没有可用模型，请查看连接状态或添加连接。</span>

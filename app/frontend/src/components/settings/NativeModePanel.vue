@@ -51,6 +51,13 @@ watch(
   },
 );
 
+const entries = computed(() => {
+  if (mode.value) return mode.value.enabled ? listing.value?.items ?? [] : [];
+  const preview = settings.accountCapabilities?.settings_previews?.[props.harnessId];
+  if (actions.message || !settings.accountCapabilities?.native_enabled || !preview) return [];
+  return preview.native.map((item, index) => ({ ...item, id: 'preview-' + index, origin: undefined }));
+});
+
 function status(entry: NativeListing['items'][number]) {
   switch (entry.state) {
     case 'off':
@@ -119,11 +126,11 @@ function approve() {
 
 <template>
   <slot
-    :native-count="managed && actions.ready && mode?.enabled ? (listing?.items.length ?? 0) : 0"
+    :native-count="managed ? entries.length : 0"
   />
   <AccountActions v-if="managed" :actions="actions" compact progressive>
     <article
-      v-for="entry in mode?.enabled ? listing?.items : []"
+      v-for="entry in entries"
       :key="entry.id"
       class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3"
     >

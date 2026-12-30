@@ -1156,7 +1156,43 @@ class AccountHarnessV2(HarnessFields):
     features: HarnessFeatures
 
 
+class ProgramPreview(Contract):
+    version: str
+    source: Literal["managed", "host"]
+    desktop: bool
+
+
+class ConnectionPreview(Contract):
+    alias: str
+    enabled: bool
+    needs_reauth: bool
+
+
+class NativePreview(Contract):
+    alias: str
+    state: str
+    models: int
+
+
+class ModelPreview(Contract):
+    id: str
+    label: str
+    native_id: str | None = None
+    connection_label: str | None = None
+    source: str | None = None
+    supports_effort: bool
+    efforts: list[EffortOption]
+
+
+class HarnessPreview(Contract):
+    program: ProgramPreview | None
+    connections: list[ConnectionPreview]
+    native: list[NativePreview] = Field(default_factory=list)
+    models: list[ModelPreview] = Field(default_factory=list)
+
+
 class CapabilitiesV2(Contract):
+    settings_previews: dict[str, HarnessPreview] = Field(default_factory=dict, exclude_if=lambda v: not v)
     progressive_discovery: bool = Field(default=False, exclude_if=lambda value: not value)
     activation_pending: bool = Field(default=False, exclude_if=lambda value: not value)
     native_enabled: bool = Field(default=False, exclude_if=lambda value: not value)

@@ -1137,7 +1137,18 @@ export interface AccountHarnessV2 extends AccountHarness {
   models: Array<AccountHarness['models'][number] & { supports_summary: boolean; supports_title: boolean }>;
 }
 
+/** Settings-only projection. No action IDs or authority to send a question. */
+export interface HarnessPreview {
+  program: { version: string; source: 'managed' | 'host'; desktop: boolean } | null;
+  connections: Pick<PersonalConnection, 'alias' | 'enabled' | 'needs_reauth'>[];
+  native: { alias: string; state: string; models: number }[];
+  models: Pick<ModelCapability,
+    'id' | 'label' | 'native_id' | 'connection_label' | 'source' | 'supports_effort' | 'efforts'
+  >[];
+}
+
 export interface AccountCapabilities {
+  settings_previews?: Record<string, HarnessPreview>;
   progressive_discovery?: boolean;
   activation_pending?: boolean;
   native_enabled?: boolean;

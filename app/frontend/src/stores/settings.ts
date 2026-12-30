@@ -246,7 +246,11 @@ export const useSettingsStore = defineStore('settings', () => {
         catalog: previous.catalog,
       };
     });
-    accountCapabilities.value = { native_enabled: data.native_enabled, harnesses };
+    accountCapabilities.value = {
+      native_enabled: data.native_enabled,
+      settings_previews: data.settings_previews,
+      harnesses,
+    };
     for (const h of harnesses) void resolveModels(h.harness_id, ...h.models.map(m => m.equivalent_model).filter(Boolean).slice(0, 200));
     restoreChoices();
   }

@@ -7,6 +7,7 @@ import ProgramProgress from '@/components/modals/ProgramProgress.vue';
 import { useAuthStore } from '@/stores/auth';
 import { programClient, supported, running, useProgressPoll } from '@/composables/usePrograms';
 import type { HostProgram, ProgramStatus } from '@/composables/usePrograms';
+import type { HarnessPreview } from '@/types/api';
 import type { DownloadSource, Part, VersionAction } from '@/types/versions';
 import {
   parts,
@@ -21,7 +22,10 @@ import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 import { useProgramSnapshot } from './connectionSnapshots';
 
-const { harnessId: id } = defineProps<{ harnessId: string }>();
+const { harnessId: id, preview } = defineProps<{
+  harnessId: string;
+  preview?: HarnessPreview['program'];
+}>();
 const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 const allowed = computed(
@@ -177,6 +181,12 @@ const installed = computed(
     components.value.every((item) => item.source !== 'missing'),
 );
 const summary = computed(() => {
+  if (!versions.value && preview)
+    return [
+      preview.version,
+      preview.source === 'host' && preview.desktop && '桌面端内置',
+      programSources[preview.source],
+    ].filter(Boolean).join(' · ');
   if (versions.value?.automatic && !installed.value) return program.value[0]?.version ?? '';
   if (!installed.value)
     return program.value.some((c) => c.source !== 'missing') ? '缺少部分组件' : '未安装';
@@ -408,11 +418,11 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           <Package :size="17" class="shrink-0 text-[var(--text-secondary)]" />安装与版本
         </h3>
         <p
-          v-if="versions && actions.ready"
+          v-if="(versions && actions.ready) || (!versions && preview && !actions.message)"
           class="program-summary text-xs text-[var(--text-secondary)]"
         >
           {{ summary }}
-          <span v-if="installed && versions.update" class="text-[var(--accent-primary)]">
+          <span v-if="installed && versions?.update" class="text-[var(--accent-primary)]">
             · 有可用更新
           </span>
         </p>
@@ -605,7 +615,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             <RefreshCw :size="14" />检查更新
           </Button>
           <Button
-            v-if="installed && versions.update"
+            v-if="installed && versions?.update"
             size="sm"
             :disabled="disabled"
             @click="maintain('versions/update', versions.update)"

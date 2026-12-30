@@ -1,4 +1,4 @@
-"""Rebuildable SQLite cache for the administrator's native connection list."""
+"""Rebuildable SQLite cache for the administrator's Harness settings."""
 
 import os
 import sqlite3
@@ -13,6 +13,7 @@ _CACHE_ERRORS = (OSError, StorageError, safe.VaultError, sqlite3.Error)
 class NativeCache:
     def __init__(self, root):
         self.path = root / "native-listings.sqlite3"
+        self._saved = {}
 
     @contextmanager
     def connect(self, *, create=False):
@@ -57,14 +58,59 @@ class NativeCache:
                 (harness, owner, library, revision, listing),
             )
 
+    def preview(self, harness, owner, library, binding):
+        with suppress(*_CACHE_ERRORS), self.connect() as db:
+            row = db.execute(
+                """SELECT preview FROM harness_previews
+                   WHERE harness=? AND owner=? AND library=? AND binding=?""",
+                (harness, owner, library, binding),
+            ).fetchone()
+            if row:
+                return row[0]
+        return None
+
+    def save_preview(self, harness, owner, library, binding, preview):
+        values = (harness, owner, library, binding, preview)
+        if self._saved.get(harness) == values:
+            return
+        with suppress(*_CACHE_ERRORS):
+            with self.connect(create=True) as db:
+                db.execute(
+                    """CREATE TABLE IF NOT EXISTS harness_previews (
+                           harness TEXT PRIMARY KEY,
+                           owner TEXT NOT NULL,
+                           library TEXT NOT NULL,
+                           binding TEXT NOT NULL,
+                           preview TEXT NOT NULL
+                       )"""
+                )
+                db.execute(
+                    """INSERT INTO harness_previews VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(harness) DO UPDATE SET
+                           owner=excluded.owner, library=excluded.library,
+                           binding=excluded.binding, preview=excluded.preview
+                       WHERE (owner, library, binding, preview) IS NOT
+                             (excluded.owner, excluded.library, excluded.binding, excluded.preview)""",
+                    values,
+                )
+            self._saved[harness] = values
+
     def discard(self, harness=None):
+        if harness is None:
+            self._saved.clear()
+        else:
+            self._saved.pop(harness, None)
         with suppress(*_CACHE_ERRORS):
             if not self.path.exists():
                 return
             with self.connect(create=True) as db:
-                if harness is None:
-                    db.execute("DELETE FROM native_listings")
-                else:
-                    db.execute(
-                        "DELETE FROM native_listings WHERE harness=?", (harness,)
-                    )
+                for table in ("native_listings", "harness_previews"):
+                    if not db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,),
+                    ).fetchone():
+                        continue
+                    if harness is None:
+                        db.execute(f"DELETE FROM {table}")
+                    else:
+                        db.execute(f"DELETE FROM {table} WHERE harness=?", (harness,))
