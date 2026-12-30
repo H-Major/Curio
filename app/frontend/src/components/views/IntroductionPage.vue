@@ -322,7 +322,7 @@ const questions = [
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
         <p class="mt-5 text-center text-sm text-zinc-400">
-          目前手机和外网访问需要自行配置内网穿透，官方中转服务正在备案搭建中。
+          在电脑的「设置 → 远程连接」中启用中转服务。默认站点需邀请码开户，也可使用自建站点。
         </p>
       </section>
 

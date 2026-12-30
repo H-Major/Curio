@@ -116,7 +116,7 @@ All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local
 
 ### Connect your computers
 
-This development branch includes [remote connections](app/remote/README.md). For source installs, build the agent first. In **设置 → 远程连接**, choose a [relay](app/remote/deploy/README.md) you trust, sign in and allow incoming connections on the target computer. Sign in to the same account from another installation or use the relay website. A relay can read the content it forwards. This feature is off by default and independent of the single-host listener.
+This development branch includes [remote connections](app/remote/README.md). For source installs, build the agent first. In **设置 → 远程连接**, use the prefilled `https://relay.curio.net.cn` (invitation required to register) or enter a trusted [self-hosted relay](app/remote/deploy/README.md), enable it, sign in and allow incoming connections on the target computer. Sign in to the same account from another installation or use the relay website. A relay can read the content it forwards. This feature is off by default and independent of the single-host listener.
 
 ### Choose HTTP or HTTPS
 

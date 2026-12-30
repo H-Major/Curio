@@ -355,3 +355,32 @@ it('waits for gateway auth before resolving the bridge socket, delivering frames
     dispose();
   }
 });
+
+it('远程连接预填默认站点，保留自建地址与编辑中的草稿，启用时才提交', async () => {
+  const { mount } = await import('@vue/test-utils');
+  const { controlsKey } = await import('@/remote/controller');
+  const { default: RemoteSettings } = await import('@/remote/RemoteSettings.vue');
+  const state = ref({ origin: '', revision: 1, enabled: false });
+  const request = vi.fn(async () => state.value);
+  const node = { state, request, refresh: vi.fn(async () => {}), replace: vi.fn() };
+  const page = mount(RemoteSettings, { global: { provide: { [controlsKey]: { node } } } });
+  const field = page.get<HTMLInputElement>('input[type=url]');
+  const official = 'https://relay.curio.net.cn';
+  expect(field.element.value).toBe(official);
+  state.value = { ...state.value, origin: 'https://custom.example' };
+  await page.vm.$nextTick();
+  expect(field.element.value).toBe('https://custom.example');
+  state.value = { ...state.value, origin: '' };
+  await page.vm.$nextTick();
+  await field.setValue('');
+  state.value = { ...state.value, revision: 2 };
+  await page.vm.$nextTick();
+  expect(field.element.value).toBe('');
+  await field.setValue(official);
+  expect(request).not.toHaveBeenCalled();
+  await page.get('button.filled').trigger('click');
+  expect(request).toHaveBeenCalledWith(
+    '/state', 'PATCH', { origin: official, enabled: true }, { 'If-Match': '"2"' },
+  );
+  page.unmount();
+});

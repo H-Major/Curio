@@ -7,6 +7,7 @@ const emit = defineEmits<{ navigate: [] }>();
 const controls = useControls()!;
 const node = controls.node;
 const machine = node?.state;
+const defaultOrigin = 'https://relay.curio.net.cn';
 const origin = ref('');
 const pin = ref('');
 const label = ref('');
@@ -45,7 +46,9 @@ if (machine)
     (s, previous) => {
       if (!s) return;
       if (!s.account) sessions.value = [];
-      if (!previous || previous.origin === origin.value) origin.value = s.origin ?? '';
+      if (!previous || (previous.origin || defaultOrigin) === origin.value) {
+        origin.value = s.origin || defaultOrigin;
+      }
       if (!previous || previous.name === label.value) label.value = s.name;
       mode.value = s.account?.mode ?? mode.value;
     },
@@ -239,7 +242,7 @@ function toggle(key: keyof Policy, value: boolean) {
           v-model="origin"
           class="field"
           type="url"
-          placeholder="https://relay.example.org"
+          :placeholder="defaultOrigin"
           aria-label="中转服务器网址"
         />
         <details>
