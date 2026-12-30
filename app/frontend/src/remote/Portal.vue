@@ -3,9 +3,11 @@ import { ref, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { R, exchange, idPath, reason, RemoteError, type Login } from './protocol';
 import MachineShell from './MachineShell.vue';
 import RelayAccountForm from './RelayAccountForm.vue';
-import { Monitor } from 'lucide-vue-next';
+import { ArrowLeft, Monitor } from 'lucide-vue-next';
+import { portalLinks } from '@/lib/projectLinks';
 import { APP_VERSION } from '@/lib/appVersion';
 
+const { home } = portalLinks(window.location.hostname);
 const props = defineProps<{ handoff?: string }>();
 const portal = shallowRef<{ login: Login; base: string }>();
 const busy = ref(true);
@@ -110,10 +112,18 @@ onBeforeUnmount(() => clearTimeout(timer));
     class="flex h-full flex-col items-center overflow-y-auto bg-[var(--bg-sidebar)] p-6 text-[var(--text-primary)]"
   >
     <div class="my-auto flex w-full max-w-sm flex-col gap-4">
-      <a href="/" class="mb-3 flex items-center gap-2 text-xl font-semibold"
-        ><img src="/favicon.svg" alt="" class="size-7" />Curio
-        <span class="text-xs font-normal text-[var(--text-muted)]">{{ APP_VERSION }}</span></a
-      >
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <a :href="home" class="flex items-center gap-2 text-xl font-semibold">
+          <img src="/favicon.svg" alt="" class="size-7" />Curio
+          <span class="text-xs font-normal text-[var(--text-muted)]">{{ APP_VERSION }}</span>
+        </a>
+        <a
+          :href="home"
+          class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        >
+          <ArrowLeft :size="16" aria-hidden="true" />返回官网
+        </a>
+      </div>
       <h1 class="flex items-center gap-2 text-2xl font-semibold">
         <Monitor aria-hidden="true" />连接我的电脑
       </h1>

@@ -299,10 +299,10 @@ it.each([
   try {
     const page = mount(IntroductionPage, { props: { portal: true } });
     try {
-      const target = () => page.get('.hero a.primary').attributes('href');
-      expect(target()).toBe(expected);
+      const targets = () => page.findAll('.hero a.action').map((link) => link.attributes('href'));
+      expect(targets()).toEqual(['#download', expected]);
       await page.get('header button').trigger('click');
-      expect(target()).toBe(expected);
+      expect(targets()).toEqual(['#download', expected]);
     } finally {
       page.unmount();
       localStorage.removeItem('curio.intro.language');

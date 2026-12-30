@@ -5,6 +5,14 @@ export const localRecoveryGuide =
   repository + '/blob/main/app/backend/README.md#离线重置本地访问密码';
 export const deploymentGuide = `${repository}#快速开始`;
 
+// The official landing page and relay use separate hosts. Self-hosted sites use one.
+export function portalLinks(hostname: string) {
+  return {
+    connect: hostname === 'chat.curio.net.cn' ? 'https://relay.curio.net.cn/connect' : '/connect',
+    home: hostname === 'relay.curio.net.cn' ? 'https://chat.curio.net.cn/' : '/',
+  };
+}
+
 // The published downloads can lag behind the running app version.
 export const downloadRelease = { version: '0.4.10', prerelease: false };
 

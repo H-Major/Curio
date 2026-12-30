@@ -1,3 +1,4 @@
+/// <reference types="vitest/jsdom" />
 import { readFileSync } from 'node:fs';
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
 import { ref } from 'vue';
@@ -419,6 +420,35 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   expect(page.text()).toContain('Alice');
   expect(page.find('[aria-label="允许其他设备连接本机"]').exists()).toBe(false);
   page.unmount();
+});
+
+it.each([
+  ['https://relay.curio.net.cn/connect', 'https://chat.curio.net.cn/'],
+  ['https://relay.example:8443/connect', '/'],
+])('中转登录、注册和品牌链接均返回对应介绍页 %s', async (url, home) => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { default: Portal } = await import('@/remote/Portal.vue');
+  const original = location.href;
+  jsdom.reconfigure({ url });
+  vi.stubGlobal('fetch', async (path: string) =>
+    path.endsWith('/session')
+      ? Response.json({}, { status: 401 })
+      : Response.json({ password_login: true, auth_mode: 'invite_code' }),
+  );
+  const page = mount(Portal);
+  try {
+    await flushPromises();
+    const links = () => page.findAll('a').map((link) => link.attributes('href'));
+    expect(links()).toEqual([home, home]);
+    await page.get('fieldset > button[type=button]').trigger('click');
+    await flushPromises();
+    expect(page.find('#relay-confirm').exists()).toBe(true);
+    expect(links()).toEqual([home, home]);
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+    jsdom.reconfigure({ url: original });
+  }
 });
 
 it('注册只兑换一次邀请码，随后用用户名和原样密码登录中转站', async () => {

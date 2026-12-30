@@ -45,6 +45,8 @@ Mock 模式内置丰富演示与验证场景：
 
 介绍页默认英文，优先沿用已保存的语言选择，右上角 GitHub 左侧切换语言。新增介绍文案时将中文原文和英文补入[词表](src/components/intro/en.json)，用 [useDisplayText](src/lib/displayText.ts) 在显示时翻译，避免把译文用作状态或列表标识。偏好仅保存在浏览器的 `curio.intro.language`，不影响工作台。
 
+中转介绍页首屏左侧下载，右侧远程连接。登录和注册页的「返回官网」与品牌链接共用 [portalLinks](src/lib/projectLinks.ts) 返回对应首页。改动后核对[官方和自建站往返路径](../../docs/系统设计/专题设计/中转服务器.md#介绍页独立发布)。
+
 介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。

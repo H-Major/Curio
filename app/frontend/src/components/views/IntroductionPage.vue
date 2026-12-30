@@ -2,7 +2,7 @@
 import { provideIntroLanguage } from '@/components/intro/language';
 
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
-import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
+import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import linux from '@/components/intro/linux.svg';
@@ -19,16 +19,13 @@ import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { APP_VERSION } from '@/lib/appVersion';
-import { downloadRelease as bundledRelease, releaseAsset, repository } from '@/lib/projectLinks';
+import { downloadRelease as bundledRelease, portalLinks, releaseAsset, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
 
 const props = defineProps<{ portal?: boolean }>();
 const { tr, english, toggleLanguage } = provideIntroLanguage();
 
-// Only the public introduction site hosts its connection page on a separate origin.
-const connectHref = window.location.hostname === 'chat.curio.net.cn'
-  ? 'https://relay.curio.net.cn/connect'
-  : '/connect';
+const { connect } = portalLinks(window.location.hostname);
 
 const published = props.portal
   ? document.querySelector<HTMLTitleElement>('title[data-curio-release]')?.dataset.curioRelease
@@ -275,15 +272,21 @@ const questions = [
             {{ tr('立即体验Curio') }}
             <ArrowRight :size="19" aria-hidden="true" />
           </button>
-          <a v-else-if="portal" :href="connectHref" class="action primary">{{ tr('连接我的电脑') }} <ArrowRight :size="19" aria-hidden="true"/></a>
+          <div v-else-if="portal" class="portal-actions">
+            <a href="#download" class="action primary">
+              <Download :size="18" aria-hidden="true" />{{ tr('下载体验 Curio') }}
+            </a>
+            <a :href="connect" class="action guide">
+              <Monitor :size="18" aria-hidden="true" />{{ tr('远程连接') }}
+            </a>
+          </div>
           <a v-else href="#download" class="action primary">
             <Github :size="19" aria-hidden="true" />
             {{ tr('下载体验Curio') }}
             <ArrowDown :size="19" aria-hidden="true" />
           </a>
           <p v-if="demo" class="deploy-hint">{{ tr('无需安装，直接在浏览器中开始体验。') }}</p>
-          <p v-else-if="portal" class="deploy-hint">{{ tr('无需安装，登录后即可在浏览器中使用你电脑上的 Curio。') }}</p>
-          <p v-else class="deploy-hint">{{ tr('在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。') }}</p>
+          <p v-else-if="!portal" class="deploy-hint">{{ tr('在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。') }}</p>
           <IntroAuthor signature />
         </div>
       </section>
@@ -591,6 +594,28 @@ nav a:hover {
 .guide:hover {
   background: var(--brand-device-selected);
 }
+.portal-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(0.5rem, 2.5vw, 0.875rem);
+}
+.portal-actions .action {
+  justify-content: center;
+  padding-inline: clamp(0.375rem, 12vw - 2rem, 1.5rem);
+  font-size: clamp(0.75rem, 3.6vw, 0.9375rem);
+  gap: clamp(0.25rem, 1.6vw, 0.5625rem);
+}
+.portal-actions .primary {
+  font-weight: 600;
+}
+.portal-actions .guide {
+  border-color: #ffffff66;
+  background: #14204059;
+}
+.portal-actions .guide:hover {
+  background: var(--brand-device-selected);
+}
 .primary:hover {
   transform: translateY(-2px);
 }
@@ -779,7 +804,7 @@ footer {
   :global(html:has(#overview)) {
     scroll-behavior: smooth;
   }
-  .hero[data-playing] :where(.kicker, h1, .signature, .intro-copy, .primary, .deploy-hint) {
+  .hero[data-playing] :where(.kicker, h1, .signature, .intro-copy, .primary, .portal-actions .guide, .deploy-hint) {
     animation: arrive 0.8s var(--ease-standard) backwards;
   }
   .hero h1 {
@@ -789,7 +814,7 @@ footer {
   .hero .intro-copy {
     animation-delay: 140ms;
   }
-  .hero :is(.primary, .deploy-hint) {
+  .hero :is(.primary, .portal-actions .guide, .deploy-hint) {
     animation-delay: 210ms;
   }
   @keyframes arrive {
@@ -824,6 +849,10 @@ footer {
   }
 }
 @media (width < 380px) {
+  .portal-actions svg {
+    width: 15px;
+    height: 15px;
+  }
   .bar {
     padding-inline: 5px;
   }
