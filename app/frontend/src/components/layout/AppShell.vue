@@ -190,7 +190,17 @@ defineExpose({
               <Pin :size="18" :stroke-width="1.75" aria-hidden="true" />
             </Button>
             <BrandBadge class="sidebar-brand" :class="{ 'translate-x-9': visible, 'mr-11': !remote }" />
-            <button v-if="remote" aria-label="切换电脑" title="切换电脑" class="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--bg-subtle)]" :class="{'translate-x-9':visible}" @click.stop="remote.picker($event)"><Monitor :size="16"/></button>
+            <button
+              v-if="remote"
+              type="button"
+              aria-label="切换电脑"
+              title="切换电脑"
+              class="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--bg-subtle)]"
+              :class="{ 'translate-x-9': visible }"
+              @click.stop="remote.picker($event)"
+            >
+              <Monitor class="machine-picker-icon" :size="16" />
+            </button>
             <button
               v-if="!visible"
               type="button"
@@ -254,7 +264,16 @@ defineExpose({
             class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
           >
             <BrandBadge />
-            <button v-if="remote" aria-label="切换电脑" title="切换电脑" class="mr-auto grid size-10 place-items-center" @click.stop="remote.picker($event, closeMobileDrawer)"><Monitor :size="16"/></button>
+            <button
+              v-if="remote"
+              type="button"
+              aria-label="切换电脑"
+              title="切换电脑"
+              class="mr-auto grid size-10 place-items-center"
+              @click.stop="remote.picker($event, closeMobileDrawer)"
+            >
+              <Monitor class="machine-picker-icon" :size="16" />
+            </button>
             <button
               type="button"
               class="inline-flex size-9 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -392,6 +411,11 @@ main :deep(.workspace-header) {
 
 .desktop-sidebar[data-phase='open'] {
   transition-duration: 180ms;
+}
+
+/* 显示器主体偏上，单独校正图标与 Curio 字标的视觉对齐。 */
+.machine-picker-icon {
+  translate: 0 1px;
 }
 
 .sidebar-brand {
