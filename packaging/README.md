@@ -45,6 +45,18 @@ uv run --python 3.12 packaging/build.py
 
 每端必需项全空时分别生成未签名 Windows 包或 ad-hoc macOS 包。部分填写会中止该端，完整填写会自动签名复验，macOS 另进行公证与票据装订。macOS ARM64 的原生问答和本地开发项目均已开放。公证状态单独标注，未公证的应用首次打开时可能被系统阻止。正式签名保留内置 Node 的上游签名，避免改变受审摘要。
 
+### 配置 macOS 发布签名
+
+1. 在仓库根目录创建 `macos-signing/`。将包含私钥的 **Developer ID Application** 证书导出为 `macos-signing/developer-id.p12`，将 App Store Connect **团队 API 密钥**的 `.p8` 保存为 `macos-signing/notary-key.p8`。
+2. 首次配置时复制 `.env.example` 为 `.env`，按示例填写 `APPLE_CERT_PASSWORD`、`APPLE_SIGN_IDENTITY`、`APPLE_NOTARY_KEY_ID`、`APPLE_NOTARY_ISSUER_ID`。已有 `.env` 时补齐这四项。签名身份可用 `security find-identity -v -p codesigning` 查看。Git 会忽略证书目录和 `.env`。
+3. 用有权管理目标仓库 Actions Secrets 的账号执行 `gh auth login`，然后从仓库根目录运行：
+
+   ```sh
+   uv run --no-project --python 3.12 --env-file .env python -B packaging/upload_macos_signing.py --repo H-Major/Curio
+   ```
+
+脚本在内存中把两个文件转为 Base64，再通过 GitHub CLI 写入六项 Actions Secrets。本地材料变更后可重新运行。正式 Release packages 工作流会自动签名、提交公证并装订票据。Actions 摘要中 `macOS Developer ID` 和 `macOS notarized` 都应为 `true`。需要单独设置时也可按上表在仓库的 Actions Secrets 页面录入。
+
 仅预演校验可从仓库根目录运行：
 
 ```sh
