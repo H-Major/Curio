@@ -76,6 +76,8 @@ export type Link = {
   view_id: string;
   machine_id: string;
   host_epoch?: string;
+  projection_id?: string;
+  build_id?: string;
   state:
     'connecting' | 'waiting' | 'ready' | 'reconnecting' | 'offline' | 'incompatible' | 'closed';
   mode?: 'lan' | 'p2p' | 'relay';

@@ -197,3 +197,161 @@ it('rebinds only the same machine and library after a lost link and retires late
     app.unmount();
   }
 });
+
+it('rejects cross-machine bundle substitution and refreshes a missing manifest once', async () => {
+  const { checkBundle, loadBundle } = await import('@/remote/bundle');
+  const { Gateway, RemoteError, version } = await import('@/remote/protocol');
+  const link = {
+    machine_id: 'a',
+    link_id: 'a',
+    view_id: 'view',
+    state: 'ready' as const,
+    renderer: 'host' as const,
+    peer_version: { ...version, api_protocol_major: 2 },
+    build_id: 'build',
+    projection_id: 'projection',
+  };
+  const bundle = {
+    mount: 1,
+    api_protocol_major: 2,
+    build_id: 'build',
+    projection_id: 'projection',
+    entry: 'assets/page.js',
+    styles: [],
+    assets: [{ path: 'assets/page.js', mime: 'text/javascript', size: 1 }],
+  };
+  expect(() => checkBundle(link, bundle)).not.toThrow();
+  for (const invalid of [
+    { build_id: 'other' },
+    { projection_id: 'other' },
+    { api_protocol_major: 1 },
+    { entry: '../index.js' },
+  ]) {
+    expect(() => checkBundle(link, { ...bundle, ...invalid })).toThrow();
+  }
+  const g = new Gateway(
+    '/relay/v1',
+    { id: 'a', csrf: 'csrf', expires: '' },
+    { site_id: 's', login_id: 'l', relay_account_id: 'a', mode: 'none', expires_at: '' },
+    [],
+  );
+  const calls = vi.spyOn(g, 'call').mockRejectedValue(new RemoteError(404, ''));
+  await expect(
+    loadBundle(g, link, document.createElement('div').attachShadow({ mode: 'open' }), () => true),
+  ).rejects.toMatchObject({ status: 404 });
+  expect(calls).toHaveBeenCalledTimes(2);
+});
+
+it('binds the public compatibility bridge to the target and its lifetime', async () => {
+  const { portalBridge } = await import('@/remote/bridge');
+  const { version } = await import('@/remote/protocol');
+  const { endpoint, dispose } = machine('a');
+  const tab: import('@/remote/connection').Tab = {
+    id: 'a',
+    name: 'A',
+    endpoint,
+    link: {
+      link_id: 'a',
+      view_id: 'page',
+      machine_id: 'a',
+      state: 'ready',
+      renderer: 'host',
+      peer_version: { ...version, api_protocol_major: 2 },
+    },
+    info: {
+      machine: { machine_id: 'a', name: 'A', platform: 'linux' },
+      user: endpoint.session.user,
+      library_id: 'same',
+      management_revision: 1,
+      permissions: ['workspace'],
+    },
+    activity: ref(),
+    busy: false,
+    error: '',
+    generation: 1,
+    attempts: 0,
+  };
+  const lifetime = new AbortController();
+  const api = portalBridge(
+    tab,
+    { name: () => tab.name, picker: vi.fn(), close: vi.fn() },
+    lifetime.signal,
+  );
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+  try {
+    expect(api.version).toBe(1);
+    expect(api.apiMajor).toBe(2);
+    expect((await api.workspace()).library_id).toBe('same');
+    await api.request('/projects-v2', { method: 'POST', headers: { 'X-Curio-View': 'wrong' } });
+    expect(send.mock.calls[0]![0]).toBe('/relay/v1/links/a/api/v1/projects-v2');
+    const headers = send.mock.calls[0]![1]!.headers as Headers;
+    expect(headers.get('X-Curio-View')).toBe('page');
+    expect(headers.get('X-CSRF-Token')).toBe('csrf');
+    expect(headers.get('X-Library-Id')).toBe('same');
+    await expect(api.request('/../session')).rejects.toThrow();
+    lifetime.abort();
+    await expect(api.request('/projects')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+  }
+});
+it('waits for gateway auth before resolving the bridge socket, delivering frames in order', async () => {
+  const { portalBridge } = await import('@/remote/bridge');
+  const { version } = await import('@/remote/protocol');
+  const { endpoint, dispose } = machine('s');
+  const tab: import('@/remote/connection').Tab = {
+    id: 's',
+    name: 'S',
+    endpoint,
+    link: {
+      link_id: 's',
+      view_id: 'page',
+      machine_id: 's',
+      state: 'ready',
+      renderer: 'host',
+      peer_version: { ...version, api_protocol_major: 2 },
+    },
+    activity: endpoint.activity,
+    busy: false,
+    error: '',
+    generation: 1,
+    attempts: 0,
+  };
+  const lifetime = new AbortController();
+  const api = portalBridge(tab, { name: () => tab.name, picker: vi.fn() }, lifetime.signal);
+  const send = vi.fn(),
+    close = vi.fn(),
+    received = vi.fn(),
+    resolved = vi.fn();
+  const fake = { send, close, onopen: () => {}, onmessage: (_e: { data: string }) => {} };
+  vi.stubGlobal(
+    'WebSocket',
+    vi.fn(() => fake),
+  );
+  try {
+    const promise = api.openSocket(received, vi.fn());
+    void promise.then(resolved);
+    fake.onopen();
+    expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({
+      type: 'auth',
+      view_id: 'page',
+      library_id: 'same',
+    });
+    await Promise.resolve();
+    expect(resolved).not.toHaveBeenCalled();
+    fake.onmessage({ data: JSON.stringify({ type: 'auth.ok', library_id: 'same' }) });
+    const socket = await promise;
+    const texts = ['{"type":"machine.activity","revision":3}', '{"type":"subscribed"}'];
+    for (const data of texts) fake.onmessage({ data });
+    expect(received.mock.calls.map(([s]) => s)).toEqual(texts);
+    expect(endpoint.activity.value?.revision).toBe(3);
+    socket.send('hello');
+    expect(send).toHaveBeenCalledWith('hello');
+    lifetime.abort();
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+    dispose();
+  }
+});

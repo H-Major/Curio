@@ -50,6 +50,8 @@ export interface Tab {
   polling?: boolean;
   attempts: number;
   renderer?: Link['renderer'];
+  build?: string;
+  projection?: string;
 }
 
 export function useMachines(portal: { base: string; login: Login } | undefined, exit: () => void) {
@@ -172,7 +174,7 @@ export function useMachines(portal: { base: string; login: Login } | undefined, 
     if (at < 0) return;
     if (
       !force &&
-      tab.handle?.dirty() &&
+      tab.handle?.dirty?.() &&
       !window.confirm('关闭「' + tab.name + '」将丢失未保存的编辑或上传。确定关闭？')
     )
       return;
@@ -212,7 +214,7 @@ export function useMachines(portal: { base: string; login: Login } | undefined, 
     if (!tabs.includes(tab)) return;
     if (tab.endpoint) {
       tab.endpoint.available.value = false;
-      tab.handle?.available(false);
+      tab.handle?.available?.(false);
     }
     if (tab.link) tab.link = { ...tab.link, state: 'offline' };
     clearTimeout(tab.retry);
@@ -349,7 +351,9 @@ export function useMachines(portal: { base: string; login: Login } | undefined, 
         if (
           tab.endpoint.library !== info.library_id ||
           tab.endpoint.session.user.id !== info.user.id ||
-          tab.renderer !== link.renderer
+          tab.renderer !== link.renderer ||
+          (link.renderer === 'host' &&
+            (tab.build !== link.build_id || tab.projection !== link.projection_id))
         ) {
           reset(tab);
           return;
@@ -358,10 +362,12 @@ export function useMachines(portal: { base: string; login: Login } | undefined, 
         tab.activity.value = info.activity;
         tab.endpoint.base = checkedBase(g.base + url + '/api/v1');
         tab.endpoint.available.value = true;
-        tab.handle?.available(true);
+        tab.handle?.available?.(true);
         return;
       }
       tab.renderer = link.renderer;
+      tab.build = link.build_id;
+      tab.projection = link.projection_id;
       tab.name = info.machine?.name || tab.name;
       tab.info = info;
       tab.activity.value = info.activity;

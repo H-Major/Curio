@@ -2,7 +2,8 @@ import { inject, type InjectionKey, type Ref } from 'vue';
 import type { Machine, NodeState, Gateway, Usage } from './protocol';
 
 export interface Controls {
-  picker: (event: MouseEvent, closeDrawer?: () => void) => void;
+  close?: () => void;
+  picker: (event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) => void;
   offline?: () => boolean;
   name: () => string;
   configure?: () => void;
