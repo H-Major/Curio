@@ -61,17 +61,11 @@ def test_default_and_resource_discovery(harness_spec):
     evidence = Observation().evidence(native)
     item = SimpleNamespace(kind="api_key")
     assert set(evidence.values()) == {"unknown"}
-    access = decide(spec.resources, item, evidence, reader=True, execution=True)
+    access = decide(spec.resources, item, reader=True, execution=True)
     assert access.read_search and access.execution and access.delegation
-    assert not decide(frozenset(), item, evidence, reader=True, execution=True).read
-    assert not decide(
-        spec.resources,
-        item,
-        evidence,
-        reader=True,
-        execution=True,
-        function_tools=False,
-    ).delegation
+    assert not decide(frozenset(), item, reader=True, execution=True).read
+    assert not decide(spec.resources, item, reader=False).read
+    assert not decide({"search"}, SimpleNamespace(kind="custom"), reader=True).search
 
 
 def test_frozen_selection_cannot_switch_to_a_sibling_model(harness_spec, monkeypatch):

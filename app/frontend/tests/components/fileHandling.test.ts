@@ -378,7 +378,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     expect(viewer.find('input:enabled, textarea, [contenteditable=true]').exists()).toBe(false);
   });
 
-  it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and updates model capability hints on model switch (FE-FP-12)', async () => {
+  it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and allows image questions without a vision declaration (FE-FP-12)', async () => {
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
 
@@ -390,13 +390,15 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await waitUntil(() => Boolean(branchStore.branchesById[rootId]));
     await flushPromises();
 
-    // 切换至无视觉能力模型 codex-mini-fast 并添加图片：展示 OCR 能力提示
+    // 切换至无视觉能力模型 codex-mini-fast 并添加图片，仍可直接发送
     branchStore.branchesById[rootId].next_model = 'codex-mini-fast';
     branchStore.branchesById[rootId].next_effort = null;
     branchStore.enqueueQuestionFiles(rootId, [makeMockFile('diagram.png', 'pngbytes', 'image/png')]);
     await waitUntil(() => branchStore.getQuestionDraft(rootId).uploads[0]?.state === 'ready');
     await flushPromises();
-    expect(wrapper.find('[data-testid="model-files-hint"]').text()).toContain('识别图片中的文字');
+    expect(wrapper.find('[data-testid="model-files-hint"]').exists()).toBe(false);
+    await wrapper.get('textarea').setValue('分析图片');
+    expect(wrapper.get('[data-testid="composer-send-button"]').attributes('disabled')).toBeUndefined();
 
     // 在历史只读态下打开非原生附件预览：「向 Harness 提问」必须禁用
     branchStore.openAttachmentPreview({

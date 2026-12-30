@@ -918,7 +918,7 @@ async function handleConfirmRestore() {
 
           <Separator />
 
-          <SettingRow label="按需联网搜索" description="开启后，支持搜索的模型会自动查网页，也能同时读附件。关闭后只停用网页搜索，不影响读附件，使用云端模型本身仍需联网。">
+          <SettingRow label="按需联网搜索" description="开启后，允许 Harness 在处理问题和附件时按需搜索网页。关闭后只停用网页搜索，不影响读附件，使用云端模型本身仍需联网。">
             <Switch
               :model-value="settingsStore.globalSettings.search_enabled"
               aria-label="切换按需联网搜索"

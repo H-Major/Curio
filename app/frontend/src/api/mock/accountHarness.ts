@@ -67,9 +67,6 @@ export function mockModel(m: AccountHarnessV2['models'][number]) {
   return {
     catalog_state: 'ready' as const,
     catalog_status: 'listed' as const,
-    tool_evidence: { read: 'unknown', search: 'unknown', read_search: 'unknown' } as const,
-    execution_available: false,
-    delegation_available: false,
     ...m,
   };
 }

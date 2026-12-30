@@ -32,6 +32,8 @@
 - [Codex](../../app/backend/tests/test_codex_search.py)覆盖 304、增删和能力变化。[Antigravity](../../app/backend/tests/test_isolated_antigravity.py)覆盖连续分页和不重复逐项检查。[dsh](../../app/backend/tests/test_isolated_dsh.py)覆盖版本变化及拒绝仅 CLI 可见的条目。OpenCode 使用原生批量目录，复核原生连接、轮换、撤权与档位修订。
 - [输入框](../../app/frontend/tests/components/composer.test.ts)覆盖后台超时不预警、直接发送、连续触发仅提交一次、提交被拒后手动复检和一键改用默认模型。[检查计时](../../app/backend/tests/test_connection_timing.py)覆盖 30 秒累计时限与 Codex 目录超时后沿用原选择完成模拟问答。[受理边界](../../app/backend/tests/test_personal_concurrency.py)验证无匹配快照时明确拒绝。浏览器和真实服务商尚未联调。
 
+- [模型缓存与任务交付](../docs-for-agents/开发日志/2026-12-30-24-模型缓存与任务交付.md)覆盖周期刷新中断与恢复、原生授权副本、模型元数据不阻止读搜、实际下架后仅刷新来源。核对首屏无额外扫描、手动操作仍可刷新。模拟驱动和本地 ACP 样本不能证明真实模型理解了附件。
+
 ## 功能与隔离
 
 | 编号 | 构造与判定 |

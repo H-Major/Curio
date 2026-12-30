@@ -31,6 +31,18 @@ UNAVAILABLE = "HARNESS_UNAVAILABLE"
 DENIED = "PERMISSION_DENIED"
 USAGE = {"context": True, "five_hour": False, "week": False, "monthly": False}
 TRANSIENT_CATALOG_ERRORS = {
+    "CODEX_DNS_FAILED",
+    "ENDPOINT_DNS_FAILED",
+    "ENDPOINT_UNAVAILABLE",
+    "DSH_UNAVAILABLE",
+    "OPENCODE_CONNECT",
+    "PROVIDER_LIMIT",
+    "RATE_LIMITED",
+    "CONNECTION_BUSY",
+    "CATALOG_TRANSPORT_INTERRUPTED",
+    "CATALOG_UNAVAILABLE",
+    "CATALOG_RETRIES_EXHAUSTED",
+    "MODEL_UNAVAILABLE",
     "CONNECTION_CATALOG_TIMEOUT",
     "CONNECTION_CHECK_TIMEOUT",
     "CONNECTION_PROGRAM_TIMEOUT",
@@ -78,11 +90,13 @@ class Session:
 
 def use_personal_tools(ticket, entry, spec, connection=None):
     """Only the current administrator's real answer may load user extensions."""
-    target = entry.target
+    return not entry.private and personal_answer(ticket, entry.target, spec, connection)
+
+
+def personal_answer(ticket, target, spec, connection):
     return bool(
         ticket.grant.role == "admin"
         and ticket.run
-        and not entry.private
         and target.purpose == "answer"
         and spec.development
         and target.execution
@@ -280,16 +294,11 @@ class Provider(AgentProvider):
         )
         return key, self.directory.facts.get(key, Observation())
 
-    def access(self, binding, *, frozen=False, execution=None):
-        m = binding.native
-        _, facts = self.facts(binding)
-        evidence = (Observation() if frozen else facts).evidence(m)
+    def access(self, binding, *, execution=None):
         return decide(
             self.spec.resources,
             binding.item,
-            evidence,
             reader=self.broker.ready,
-            function_tools=m.function_tools,
             execution=getattr(self.gateway.driver, "execution_ready", False)
             if execution is None
             else execution,
@@ -351,7 +360,7 @@ class Provider(AgentProvider):
             # composer keep its draft without treating delivery as uncertain.
             require(self.catalog_usable(binding), "CATALOG_UNAVAILABLE", 409)
         tools = role == "answer"
-        grants = self.access(binding, frozen=frozen is not None)
+        grants = self.access(binding)
         require(not search or (tools and grants.search), "SEARCH_UNAVAILABLE", 503)
         if frozen:
             require(frozen.agent == m.agent, "AGENT_CHANGED", 409)
@@ -383,15 +392,9 @@ class Provider(AgentProvider):
             and (not frozen or frozen.delegation),
         )
 
-    def project(self, key, binding, *, execution=None):
+    def project(self, key, binding):
         c, m = binding.item, binding.native
-        grants = self.access(binding, execution=execution)
         _, facts = self.facts(binding)
-        vision = binding.verified and m.vision
-        read = grants.read
-        files = self.tools.model_files_capability(vision=vision)
-        if not read:
-            files["readable_extensions"] = []
         choices = c.effort_overrides.get(m.id, m.efforts)
         data = {
             "id": key,
@@ -400,9 +403,6 @@ class Provider(AgentProvider):
             "catalog_status": "observed"
             if m.catalog_status == "unconfirmed" and facts.observed
             else m.catalog_status,
-            "tool_evidence": facts.evidence(m),
-            "execution_available": grants.execution,
-            "delegation_available": grants.delegation,
             "native_id": m.id,
             "label": m.label or m.id,
             "supports_effort": bool(choices),
@@ -418,10 +418,7 @@ class Provider(AgentProvider):
             "billing": m.billing,
             "pool_id": meters.pool(self.harness_id, binding),
             "supported_usage_fields": self.meters.fields(binding),
-            "files": files,
             "context_window": self.meters.window(key, binding),
-            "search_available": grants.search,
-            "read_search_available": grants.read_search,
         }
         if self.demo:
             data.update(
@@ -487,9 +484,15 @@ class Provider(AgentProvider):
         return binding, self.project(model, binding)
 
     def model_files(self, model_id):
-        # Admission and dispatch already have an exact selector. Avoid building
-        # every other model's file and effort descriptors for these hot paths.
-        return self.resolve(model_id)[1]["files"]
+        self.selected()
+        binding = self.bind(model_id)
+        # An explicit native image declaration only selects a transport.
+        return self.tools.model_files_capability(
+            vision=binding.verified and binding.native.vision
+        )
+
+    def input_copies(self, model, ticket):
+        return personal_answer(ticket, ticket.targets[0], self.spec, self.bind(model).item)
 
     def supports_search(self, model):
         if not model:
@@ -504,8 +507,7 @@ class Provider(AgentProvider):
     @property
     def models(self):
         self.selected()
-        execution = getattr(self.gateway.driver, "execution_ready", False)
-        return {k: self.project(k, b, execution=execution) for k, b in self.catalog()}
+        return {k: self.project(k, b) for k, b in self.catalog()}
 
     def alternatives(self, key, origin, state, items):
         """Verify the old selector against each candidate, including opaque IDs."""
@@ -663,7 +665,7 @@ class Provider(AgentProvider):
             )
             shown = out["models"]
             page["catalog"] = out["catalog"]
-        models = [self.project(k, v, execution=execution) for k, v in shown]
+        models = [self.project(k, v) for k, v in shown]
         for model in models:
             if model["id"] in pairs:
                 model["equivalent_model"] = pairs[model["id"]]
@@ -676,7 +678,7 @@ class Provider(AgentProvider):
         if not self.broker.ready or not any(
             self.access(b, execution=execution).read for _, b in items
         ):
-            # Draft uploads depend on installed parsers, not model grants.
+            # Draft uploads use the application allowlist.
             # Reading remains independently authorized when a turn is sent.
             files.update(reader_ready=False, ocr_ready=False)
         data = capabilities(
@@ -999,6 +1001,10 @@ class Provider(AgentProvider):
                         k: v for k, v in turn.results.items() if v == "unsupported"
                     },
                 )
+                if turn.feedback.denied and ticket.handle:
+                    self.gateway.connections.refresh.after_rejection(
+                        ticket, self.owner, h, binding.id, isinstance(item, NativeConnection)
+                    )
             raise
         except Exception:  # noqa: BLE001 - redact provider and vault errors at the scheduler boundary
             raise Fault(UNAVAILABLE, 503) from None

@@ -859,7 +859,10 @@ class Scheduler:
         files_cap = provider.caps.get("files") or {}
         model_files = provider.model_files(r["model"])
         native_exts = tuple(model_files.get("native_image_extensions") or ())
-        reader_ready = bool(files_cap.get("reader_ready", False))
+        reader_ready = bool(
+            files_cap.get("reader_ready")
+            and (ticket.targets[0].read or provider.harness_id == "fake")
+        )
         ocr_ready = bool(files_cap.get("ocr_ready", False))
 
         attempt = ticket.native
@@ -927,22 +930,24 @@ class Scheduler:
             )
         }
         attempt.auth = tuple(sorted(auth_sig))
-        # A model with native image input can still receive those images when
-        # the native document parser is unavailable. Never grant it an MCP
-        # session in that case, including one left over from a prior turn.
-        needs_reader = bool(internal_materials) and reader_ready
-        # Account grants for native images can authorize vision without any
-        if internal_materials.keys() <= native_image_ids:
-            needs_reader = False
+        # Require a real delivery channel, never a prediction about model skills.
+        remaining = internal_materials.keys() - native_image_ids
+        needs_reader = bool(remaining) and reader_ready
+        if not needs_reader and any(
+            internal_materials[k]["blob_state"] == "available" for k in remaining
+        ):
+            require(
+                workspace
+                and workspace.base
+                and (
+                    isinstance(provider, Developer)
+                    or provider.input_copies(r["model"], ticket)
+                ),
+                "FILE_READER_UNAVAILABLE",
+                422,
+            )
         if not internal_materials and self._reader_for_followup(provider, ticket, attempt.source):
             needs_reader = True
-        cmd.check_materials(
-            provider,
-            r["model"],
-            internal_materials,
-            native_image_ids,
-            search=effective_search,
-        )
         session_token = sessions.session_tokens.get(b) if sid else None
 
         if (

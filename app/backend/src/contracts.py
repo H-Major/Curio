@@ -1034,12 +1034,6 @@ class EffortOption(Contract):
     label: str
 
 
-class ModelFilesCapability(Contract):
-    vision: bool
-    native_image_extensions: list[str]
-    readable_extensions: list[str]
-
-
 class FilesCapability(Contract):
     enabled: bool
     max_new_files: int
@@ -1049,15 +1043,6 @@ class FilesCapability(Contract):
     read_events: bool
     extensions: list[str]
     source_extensions: list[str]
-
-
-Evidence = Literal["unknown", "supported", "unsupported"]
-
-
-class ToolEvidence(Contract):
-    read: Evidence = "unknown"
-    search: Evidence = "unknown"
-    read_search: Evidence = "unknown"
 
 
 class CatalogPage(Contract):
@@ -1077,21 +1062,15 @@ class PersonalModel(Contract):
     )
     default_effort: str | None = None
     catalog_status: Literal["listed", "unconfirmed", "observed"] = "listed"
-    tool_evidence: ToolEvidence = Field(default_factory=ToolEvidence)
-    execution_available: bool = False
-    delegation_available: bool = False
     native: bool = Field(default=False, exclude_if=lambda value: not value)
     id: str
     label: str
-    search_available: bool | None = None
-    read_search_available: bool | None = None
     supports_effort: bool
     efforts: list[EffortOption]
     effort_source: Literal["imported", "native", "fallback", "manual"] | None = None
     original_efforts: list[str] | None = None
     effort_disabled_reason: str | None = None
     available: bool
-    files: ModelFilesCapability | None = None
     connection_id: str | None = None
     connection_label: str | None = None
     source: str | None = None

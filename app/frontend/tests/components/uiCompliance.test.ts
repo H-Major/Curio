@@ -1167,13 +1167,13 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(regenHarness.harness_id).toBe('codex');
       const regenModel = regenHarness.models.find((m) => m.id === 'gpt-6-luna')!;
       for (const source of [regenHarness, regenModel]) {
-        source.search_available = false;
+        Object.assign(source, { search_available: false });
         await flushPromises();
-        expect(panel.text()).toContain('联网搜索不可用');
+        expect(panel.text()).not.toContain('联网搜索不可用');
         expect(
           panel.get('[data-testid="confirm-custom-regenerate"]').attributes('disabled'),
         ).toBeUndefined();
-        source.search_available = true;
+        Object.assign(source, { search_available: true });
         await flushPromises();
         expect(panel.text()).not.toContain('联网搜索不可用');
       }

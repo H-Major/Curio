@@ -49,7 +49,6 @@ class Turn:
             self.target
             and self.target.purpose == "answer"
             and not self.private
-            and self.model.function_tools is not False
         )
 
     def rejection(self, status, raw, *, read_name, search_name):

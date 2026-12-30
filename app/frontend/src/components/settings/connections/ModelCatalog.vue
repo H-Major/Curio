@@ -78,20 +78,10 @@ watch([() => props.reader, searchEnabled, checking], ([reader, enabled, sending]
 });
 
 function details(m: ModelCapability) {
-  const together = m.read_search_available;
-  const text = { unknown: '尚未使用', supported: '已支持', unsupported: '不支持' };
-  const evidence = m.tool_evidence;
   return [
     m.native_id && m.native_id !== modelName(m) && m.native_id,
     m.supports_effort ? '支持调节思考强度（' + m.efforts.length + ' 档）' : '固定思考强度',
-    evidence
-      ? '读附件 ' + text[evidence.read]
-      : m.files?.readable_extensions?.length && '支持读附件',
-    evidence ? '联网搜索 ' + text[evidence.search] : m.search_available && '支持联网搜索',
-    evidence ? '同时读附件和联网搜索 ' + text[evidence.read_search] : together && '可同时读附件和联网搜索',
-    evidence && !m.search_available && evidence.search !== 'unsupported' && '当前连接不支持联网搜索',
-    m.execution_available && '可执行工具',
-    m.delegation_available && '可分派子任务',
+    m.context_window && '上下文窗口 ' + m.context_window.toLocaleString() + ' tokens',
   ]
     .filter(Boolean)
     .join('\n');

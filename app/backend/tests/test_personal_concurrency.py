@@ -58,6 +58,36 @@ async def test_timeout_without_matching_snapshot_rejects_before_admission(
         assert not gateway.tasks.active
 
 
+async def test_model_rejection_refreshes_after_release_without_replay(monkeypatch, tmp_path):
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, _, _, item, branch, model, _ = scenario
+        events = []
+
+        async def rotate(ctx, secret):
+            ctx.authorize()
+
+        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
+
+        async def generate(ctx, secret, turn):
+            events.append("question")
+            turn.feedback.denied = True
+            turn.feedback.error = "MODEL_UNAVAILABLE"
+            raise Fault("MODEL_UNAVAILABLE", 503)
+
+        async def inspect(ctx, secret):
+            ctx.authorize()
+            events.append("refresh")
+            return Result(identity=item.identity, models=item.models)
+
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        monkeypatch.setattr(driver, "inspect", inspect)
+        run = await submit(actor, branch, model)
+        await actor.wait_jobs()
+        await gateway.connections.refresh.join(actor.id, "opencode", item.connection_id)
+        assert events == ["question", "refresh"]
+        assert (await actor.get("/runs/" + run["run_id"]))["error"]["code"] == "MODEL_UNAVAILABLE"
+
+
 async def test_running_turn_survives_sibling_rotation(monkeypatch, tmp_path):
     async with go_connection(monkeypatch, tmp_path) as scenario:
         _, actor, _, gateway, driver, grant, _, item, branch, model, _ = scenario

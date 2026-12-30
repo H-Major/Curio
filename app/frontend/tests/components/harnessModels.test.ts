@@ -304,9 +304,7 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
       ...first,
       supports_effort: true,
       efforts: [{ value: 'high', label: '高' }],
-      tool_evidence: { read: 'supported', search: 'unknown', read_search: 'unsupported' },
-      execution_available: true,
-      delegation_available: true,
+      context_window: 8192,
     },
     { ...second, label: 'Model B', available: false },
   ]);
@@ -324,11 +322,8 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
   await vi.runOnlyPendingTimersAsync();
   const details = tip()?.textContent;
   expect(details).toMatch(/思考强度（1 档）/);
-  expect(details).toContain('读附件 已支持');
-  expect(details).toContain('联网搜索 尚未使用');
-  expect(details).toContain('同时读附件和联网搜索 不支持');
-  expect(details).toContain('可执行工具');
-  expect(details).toContain('可分派子任务');
+  expect(details).toContain('上下文窗口');
+  expect(details).not.toMatch(/读附件|联网搜索|可执行工具|分派子任务/);
   await hover.trigger('mouseleave');
   expect(tip()).toBeNull();
 

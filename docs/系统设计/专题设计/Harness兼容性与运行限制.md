@@ -8,6 +8,10 @@
 
 ## 公共契约
 
+**模型目录与任务交付**　客户端读取 Curio 的目录快照，缺页按 ID 补取。打开页面、模型选择器、重新回答和发送均不触发上游复检。目录为选择提供名称、原生 ID、来源、档位和明确默认值，窗口未知可用。保留身份、计费与路由绑定。适配器可用协议自带的声明选择传输方式，不主动逐模型试探可用性或工具。禁止将历史工具失败变成后续任务的准入条件。
+
+[调度器](../../../app/backend/src/scheduler.py)在执行时确认原生图片、授权副本或读取器至少有一种可交付途径。普通原生问答在启动时准备输入副本，引导时补入新增文件。受管调用不得借用不可见的宿主路径。由 Harness 决定如何解析、搜索和组合工具。实际交付失败保留原问题和附件，不盲目重放。
+
 [普通聊天](../../../app/backend/src/development/personal.py)通过插件启动计划的 [ChatMode](../../../app/backend/src/harness_plugins/agent.py) 区分目录模式和本次预期模式。首次握手要求实际值符合预期且属于原生候选（若提供）。随后用声明的目录值核对已有指纹，程序和其他 Agent 选择项仍须匹配。切换模型、强度或收到模式更新时复核明确回传的选择。缺少初始模式、返回未授权值或实际身份变化时终止。
 
 - Codex 的 mode 表示权限。目录只读，普通原生问答使用 workspace-write，开发项目使用原生配置。
@@ -23,7 +27,7 @@
 | [平台执行接口](../../../app/backend/src/isolation/README.md#平台执行接口) | `Target.paths` 提供私有布局，`Process` 交付程序计划与受控服务绑定，`Session` 负责一次调用 | 插件负责协议与配置，公共层负责授权、外发及撤权，平台实现负责隔离进程和回收。[新增平台](跨平台执行解耦.md#后续接入点)无须按插件重写启动器 |
 | [插件声明](../../../app/backend/src/harness_plugins/contracts.py)、[版本解析](../../../app/backend/src/harness_plugins/versions.py)、[原生入口](../../../app/backend/src/harness_plugins/agent.py) | `HarnessSpec.resources` 声明资源类别，`observed` 保留版本，`agent.identity` 将实际默认选择与程序指纹绑定 | 仅做无正文探测。可选说明缺失保留未知。声明本身不授权 |
 | [个人目录](../../../app/backend/src/personal_connections/catalog.py)、[页查询](../../../app/backend/src/personal_connections/paging.py)与驱动 | `Driver.inspect` 获取已核对的模型，`Directory.publish / selections` 发布并反查绑定，`page` 负责快照查询，`Provider.resolve` 返回单个精确目标 | 提供商目录、原生配置、显式名单按各自范围处理。选择、偏好和执行使用同一来源 |
-| [资源策略](../../../app/backend/src/isolation/decisions.py)与[工具调度](../../../app/backend/src/isolation/operations.py) | `decide` 计算每项可用性，`Provider.freeze` 固定权限，`check_turn` 核对目标及通道，`Channel` 逐次核对操作 | [任务绑定](Agent原生能力与沙箱边界.md#1-公共决策与任务绑定)有效且通道受控时允许尝试未知能力。图片仍须明确支持 |
+| [资源策略](../../../app/backend/src/isolation/decisions.py)与[工具调度](../../../app/backend/src/isolation/operations.py) | `decide` 计算每项可用性，`Provider.freeze` 固定权限，`check_turn` 核对目标及通道，`Channel` 逐次核对操作 | [任务绑定](Agent原生能力与沙箱边界.md#1-公共决策与任务绑定)有效且通道受控时可尝试。原生图片声明仅用于选择传输方式 |
 | [协议](../../../app/backend/src/harness_plugins/protocol.py)、[进度](../../../app/backend/src/harness_plugins/activity.py)与[出口](../../../app/backend/src/isolation/egress.py) | `prompt_reason / finish_reason / Answer` 判定终态和有效正文，`watch` 维护活动期限，`Forward.receipt` 与 `Turn` 关联实际交付 | 驱动识别协议事件，公共层计时与归一化错误。未知敏感语义不当作展示字段 |
 | [Provider](../../../app/backend/src/workspaces/provider.py)、[调度器](../../../app/backend/src/scheduler.py) | `Directory.observe` 按绑定、工具和受理顺序合并证据。调度器向原任务提交唯一终态 | 公共业务层不检查品牌、命令名或原始终止字符串。UI 只读[公开投影](../接口设计.md#agent-能力与目录状态) |
 
@@ -60,9 +64,9 @@
 
 ### 启动增量更新
 
-**AC-38**　启动恢复个人库标识后启动[后台队列](../../../app/backend/src/personal_connections/refresh.py)。服务就绪和登录均无需等待远端。覆盖所有有效账号，跳过禁用、撤权、端点待批准、程序不可用和需重新登录的连接。后台按账号限流，最多四个启动工作者，同一账号逐连接执行，并沿用各 Harness 的公平并发池和检查计时。离线检查不打开工作区，不创建会话。访问、发布和同身份续签均复核账号、库代次、执行权限、目标与程序。管理员原生来源仅在已开启并授权时读取，不替用户批准凭据助手。内部依赖和程序选用按 [AC-46](Harness自动接入与依赖托管.md) 独立处理。
+**AC-38**　恢复个人库标识后，服务启动时和此后每 6 小时运行[后台队列](../../../app/backend/src/personal_connections/refresh.py)。服务就绪和登录均无需等待远端。覆盖所有有效账号，跳过禁用、撤权、端点待批准、程序不可用和需重新登录的连接。后台按账号限流，最多四个启动工作者，同一账号逐连接执行，并沿用各 Harness 的公平并发池和检查计时。离线检查不打开工作区，不创建会话。访问、发布和同身份续签均复核账号、库代次、执行权限、目标与程序。管理员原生来源仅在已开启并授权时读取，不替用户批准凭据助手。内部依赖和程序选用按 [AC-46](Harness自动接入与依赖托管.md) 独立处理。
 
-1. 先恢复匹配的[加密目录快照](../数据库设计.md#agent-能力证据)。启动和首屏合并在途检查。本次启动已核对的快照在工作区释放后可按摘要复用，失败不引发页面轮询。
+1. 先恢复匹配的[加密目录快照](../数据库设计.md#agent-能力证据)。已命中快照的页面读取不发起上游请求。冷启动缺项和手动刷新复用在途检查。实际调用明确拒绝模型时只调度对应来源刷新，不重放问题。本次启动已核对的快照在工作区释放后可按摘要复用，失败不引发页面轮询。
 2. [增量比较](../../../app/backend/src/personal_connections/incremental.py)由各适配器提供可信名单和影响能力的字段。Codex 与单页 Gemini 支持整份目录的 ETag。没有可用标记时读取一次完整名单，分页取完再发布。重新核对原生默认 Agent，按原生 ID 和能力摘要复用未变项，显示名可单独更新。Codex、Antigravity 与 dsh 仅为新增或变化项重查模型选项，OpenCode 复用批量目录。后续适配器沿用该入口，不能从缓存授予执行权限。
 3. 完整结果原子替换，移除消失项，保留历史引用。刷新中或临时联网失败时，[受理入口](../../../app/backend/src/workspaces/provider.py)可沿用匹配当前连接、身份、程序和端点的快照。已确认 Agent 变化的快照不能复用。撤权清理对应范围。明确失效的凭据须重新授权。程序、身份、配置或策略不匹配以及缓存缺失、损坏时仅该连接重建。手动复检可重建完整目录。
 4. [目录状态](../接口设计.md#agent-能力与目录状态)按连接独立处理。默认联网检查时限为 30 秒。后台检查静默执行，用户发送时直接走问答受理，核对原连接、模型、计费、来源和 Agent，保留凭据互斥和撤权检查。实际失败后提供恢复操作，不能因后台完成自动重投。

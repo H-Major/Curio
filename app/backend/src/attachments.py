@@ -225,7 +225,8 @@ class ToolEnv:
             "reader_ready": True if fake else bool(exts),
             "ocr_ready": True if fake else self.ocr_ready,
             "read_events": False,
-            "extensions": exts,
+            # Upload policy is independent of locally installed parsers.
+            "extensions": list(ALL_TARGET_EXTENSIONS),
             "source_extensions": [e for e in SOURCE_EXTENSIONS if e in exts],
         }
 

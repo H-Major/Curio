@@ -19,7 +19,6 @@ import {
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
 import {
-  attachmentAccess,
   createEmptyQuestionDraftSlot,
   hasMissingAttachmentInMaterials,
 } from '@/lib/attachmentHelpers';
@@ -455,18 +454,10 @@ async function selectCombo(model: string | null, effort: string | null) {
     saving.value = false;
   }
 }
-const access = computed(() =>
-  attachmentAccess(
-    caps.value,
-    currentCap.value,
-    draftSlot.value,
-    inheritedMaterials.value,
-    !settingsStore.development && settingsStore.globalSettings.search_enabled,
-  ),
-);
+const uploadExtensions = computed(() => caps.value?.files?.enabled ? caps.value.files.extensions : []);
 const needsTarget = computed(() => (firstQuestion.value || !!question.value?.target) &&
   (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
-const filesEnabled = computed(() => !needsTarget.value && access.value.uploadExtensions.length > 0);
+const filesEnabled = computed(() => !needsTarget.value && uploadExtensions.value.length > 0);
 const repairReason = computed(() => {
   if (demo.value) return '请联系分享者检查开放的模型，或在其他可用的 Harness 中开始新对话。';
   const entry = repairTarget.value && settingsStore.registered.get(repairTarget.value);
@@ -506,11 +497,11 @@ async function chooseTarget(forceHarness = false) {
 const filesLocked = computed(() =>
   blocked.value || (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
 );
-const acceptAttr = computed(() => buildAcceptAttribute(access.value.uploadExtensions));
+const acceptAttr = computed(() => buildAcceptAttribute(uploadExtensions.value));
 const attachHint = computed(() => {
   if (filesLocked.value) return '当前草稿暂时无法添加附件';
   if (needsTarget.value) return '请先选好 Harness、模型和思考强度';
-  if (!filesEnabled.value) return '当前 Harness 暂不支持上传文件，请在设置中检查连接或附件读取能力';
+  if (!filesEnabled.value) return '当前无法上传文件';
   return '添加附件（支持多选、拖入或粘贴截图）';
 });
 
@@ -617,7 +608,6 @@ const sendGate = computed(() =>
         !!branchStore.loadErrors[props.branchId] ||
         branchStore.versionBusy(props.branchId),
     isPreparing: frozen.value,
-    filesBlockedMessage: access.value.blocked,
     isModelBlocked: isModelBlocked.value,
     isSubmitting: isSubmitting.value,
   }),
@@ -1056,9 +1046,6 @@ defineExpose({
           >
             {{ sendHint }}
           </p>
-          <p v-else-if="!waitingForSettings && access.hint" class="px-2 pb-1 text-[13px] text-[var(--text-muted)]">
-            {{ access.hint }}
-          </p>
           <CompressionProgress
             v-if="!child && branchStore.switching[branchId]?.compression"
             :state="branchStore.switching[branchId]!.compression!"
@@ -1083,8 +1070,6 @@ defineExpose({
 
           <div v-if="hasAttachmentsOrFocus" class="mb-2 max-h-[18dvh] overflow-y-auto">
             <DraftAttachmentsBar
-              :files="caps?.files"
-              :model-files="currentCap?.files"
               :uploads="draftSlot.uploads"
               :focus-attachment-ids="draftSlot.focusAttachmentIds"
               :inherited-materials="inheritedMaterials"

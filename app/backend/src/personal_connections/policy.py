@@ -72,7 +72,7 @@ def pending_approval(auth, h, profile):
 
 @dataclass(frozen=True, slots=True)
 class CatalogOwner:
-    """Server-only authority for one boot pass. Never a device, login or turn."""
+    """Server-only authority for one background pass. Never a device, login or turn."""
 
     user_id: str
     role: str

@@ -41,7 +41,6 @@ import {
   anchorTextFromMarkdown,
   sliceByCodePoints,
 } from '@/engine/textModel';
-import { supportsSearch } from '@/lib/attachmentHelpers';
 import { projectBranchPreview } from '@/lib/branchPreview';
 import { generateUuid } from '@/lib/utils';
 import type {
@@ -716,7 +715,7 @@ export class MockCurioServer {
 
     if (harnessId && this.state.settings.harness_preferences[harnessId]?.hidden_models.includes(modelCap.id)) failure('MODEL_UNAVAILABLE');
     // Freeze the model's search permission on submission, before any child preparation.
-    const searchEnabled = this.state.settings.search_enabled && supportsSearch(caps, modelCap);
+    const searchEnabled = this.state.settings.search_enabled && caps.search_available !== false;
     if (!modelCap.supports_effort) {
       return { resolvedModel: modelCap.id, resolvedEffort: null, searchEnabled };
     }

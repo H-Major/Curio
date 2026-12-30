@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Info, Star, X } from 'lucide-vue-next';
+import { Star, X } from 'lucide-vue-next';
 import { truncateFilenameMiddle } from '@/engine/attachmentRules';
 import type { ClientUploadItem } from '@/lib/attachmentHelpers';
 import type { Attachment, MaterialRecord } from '@/types/api';
@@ -8,8 +8,6 @@ import AttachmentChip from './AttachmentChip.vue';
 
 const props = withDefaults(
   defineProps<{
-    files?: import("@/types/api").FilesCapability;
-    modelFiles?: import("@/types/api").ModelFilesCapability;
     uploads: readonly ClientUploadItem[];
     focusAttachmentIds: readonly string[];
     inheritedMaterials?: readonly MaterialRecord[];
@@ -54,25 +52,6 @@ const inheritedFocusItems = computed(() => {
     .filter((id) => !draftReadyIds.value.has(id))
     .map((id) => byId.get(id))
     .filter((item): item is MaterialRecord => Boolean(item));
-});
-
-const modelCapabilityHint = computed<string | null>(() => {
-  if (props.uploads.length === 0 && props.focusAttachmentIds.length === 0) return null;
-  const filesCap = props.files;
-  const modelFiles = props.modelFiles;
-  if (!filesCap || !modelFiles) return null;
-  const hasImage = props.uploads.some((u) =>
-    ['png', 'jpg', 'jpeg', 'webp'].includes((u.attachment?.extension ?? '').toLowerCase()),
-  );
-  if (hasImage && !modelFiles.vision) {
-    return filesCap.ocr_ready
-      ? '当前模型不支持直接看图，发送后将先识别图片中的文字。'
-      : '当前模型不支持看图，且未启用文字识别，可能无法读取图片内容。';
-  }
-  if (!filesCap.reader_ready) {
-    return '文档读取功能暂未就绪，部分文档可能无法被模型读取。';
-  }
-  return null;
 });
 </script>
 
@@ -156,15 +135,5 @@ const modelCapabilityHint = computed<string | null>(() => {
         </button>
       </span>
     </div>
-
-    <!-- 模型文件能力轻提示（随切换模型动态更新） -->
-    <p
-      v-if="modelCapabilityHint"
-      data-testid="model-files-hint"
-      class="flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
-    >
-      <Info :size="12" :stroke-width="1.75" class="shrink-0" />
-      <span>{{ modelCapabilityHint }}</span>
-    </p>
   </div>
 </template>

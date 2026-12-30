@@ -10,7 +10,7 @@ from leased_client import Actor, accounts, isolated_owners
 from personal_driver import enable_driver, fingerprint
 from test_identity_races import ADMIN, Device, another_device, devices, pair
 
-from db import current_principal, uid
+from db import Fault, current_principal, uid
 from identity.security import token
 from listeners import Entry
 from personal_connections import Result
@@ -709,8 +709,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
         (model,) = caps["models"]
         assert caps["files"]["enabled"] and "txt" in caps["files"]["extensions"]
         assert caps["files"]["reader_ready"]
-        assert model["files"]["readable_extensions"]
-        assert model["tool_evidence"]["read"] == "unknown"
+        assert "files" not in model and "tool_evidence" not in model
         path = root(h) + "/models/verify"
         body = {"model": model["id"], "confirmed": True, "read": True, "search": False}
         version = condition(item["revision"])
@@ -729,8 +728,7 @@ async def test_first_sample_verification_does_not_require_file_grants(
         assert driver.verifications == [(user.id, h, "test", True, False)]
         verified = await capabilities()
         assert verified["files"]["reader_ready"]
-        assert verified["models"][0]["files"]["readable_extensions"]
-        assert verified["models"][0]["tool_evidence"]["read"] == "supported"
+        assert "tool_evidence" not in verified["models"][0]
         paused = await user.request(
             "PATCH",
             root(h) + "/activation",
@@ -1574,6 +1572,8 @@ async def test_catalog_paging_large_reference_and_owner_scope(tmp_path, monkeypa
             Model(
                 id="unlisted / 特殊",
                 catalog_status="unconfirmed",
+                function_tools=False,
+                unavailable_tools=("read", "search"),
                 efforts=levels,
                 effort_labels={levels[-1]: "深入"},
             )
@@ -1660,11 +1660,6 @@ async def test_catalog_paging_large_reference_and_owner_scope(tmp_path, monkeypa
             )
         )["models"]
         assert observed["catalog_status"] == "observed"
-        assert observed["tool_evidence"] == {
-            "search": "supported",
-            "read": "unknown",
-            "read_search": "unknown",
-        }
         assert not vault(user).list(h).connections[0].models
 
         # AC-26: an opaque ID must still match after its connection disappears.
@@ -1861,6 +1856,9 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
             assert before["available"] and before["catalog_state"] == "refreshing"
             selected = before["models"][0]
             assert selected["catalog_status"] == "unconfirmed"
+            # Neither negative tool metadata nor missing function declarations
+            # override the configured search channel.
+            assert before["search_available"] and "search_available" not in selected
             target = {"view": "capabilities", "ids": [selected["id"]], "prepare": True}
             waiting = asyncio.create_task(
                 actor.request("POST", root(h) + "/models/query", target)
@@ -1875,6 +1873,25 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
                 "private-model",
                 "added",
             }
+            assert sorted(seen) == sorted(owners)
+            seen.clear()
+
+            async def interrupted(ctx, secret):
+                ctx.authorize()
+                seen.append(ctx.owner)
+                raise Fault("CATALOG_TRANSPORT_INTERRUPTED", 503)
+
+            driver.inspect = interrupted
+            service.refresh._schedule(tuple(owners), periodic=True)
+            await asyncio.gather(*service.refresh.workers)
+            stale = await capabilities()
+            assert stale["catalog_state"] == "stale"
+            assert [m["id"] for m in stale["models"]] == [m["id"] for m in after["models"]]
+            assert sorted(seen) == sorted(owners)
+            seen.clear()
+            driver.inspect = restarted
+            service.refresh._schedule(tuple(owners), periodic=True)
+            await asyncio.gather(*service.refresh.workers)
             assert sorted(seen) == sorted(owners)
             assert unchanged.read_bytes() != original
             assert (member, h, owners[member]) not in service.refresh.failed

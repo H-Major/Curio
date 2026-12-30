@@ -14,7 +14,6 @@ import {
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import Button from '@/components/ui/Button.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { searchHint } from '@/lib/attachmentHelpers';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { historicalModel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
@@ -111,19 +110,11 @@ async function navigate(to: typeof page.value) {
     regenModel.value = null;
     regenEffort.value = combo.value.effort;
     regenVerbosity.value = settingsStore.globalSettings.response_verbosity;
-    void settingsStore.syncNative(combo.value.harnessId);
   }
   await nextTick();
   panel.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true });
 }
 
-const regenSearchHint = computed(() =>
-  searchHint(
-    settingsStore.harness(combo.value.harnessId),
-    regenCap.value,
-    settingsStore.globalSettings.search_enabled,
-  ),
-);
 const regenEffortMismatch = computed(() => {
   const cap = regenCap.value;
   if (!cap) return true;
@@ -341,7 +332,6 @@ const panelProps = {
                   @update:model="handleRegenModelChange"
                   @update:effort="regenEffort = $event"
                 />
-                <p v-if="regenSearchHint" class="text-[var(--text-muted)]">{{ regenSearchHint }}</p>
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-medium text-[var(--text-secondary)]">回答篇幅</span>
                   <VerbosityPicker v-model="regenVerbosity" compact menu-side="top" align="right" />

@@ -263,7 +263,6 @@ export interface SendGateInput {
   isPreparing?: boolean;
   isHistorical?: boolean;
   isBranchBusy?: boolean;
-  filesBlockedMessage?: string;
   isModelBlocked?: boolean;
   isSubmitting?: boolean;
 }
@@ -281,7 +280,6 @@ export interface SendGateResult {
     | 'UPLOADS_PENDING'
     | 'UPLOADS_FAILED'
     | 'MISSING_ATTACHMENT'
-    | 'FILES_UNSUPPORTED'
     | 'MODEL_BLOCKED';
   message: string | null;
 }
@@ -301,9 +299,6 @@ export function evaluateSendGate(input: SendGateInput): SendGateResult {
   }
   if (input.isBranchBusy) {
     return { allowed: false, reasonCode: 'BRANCH_BUSY', message: null };
-  }
-  if (input.filesBlockedMessage) {
-    return { allowed: false, reasonCode: 'FILES_UNSUPPORTED', message: input.filesBlockedMessage };
   }
   if (input.isModelBlocked) {
     return { allowed: false, reasonCode: 'MODEL_BLOCKED', message: '请先确认或重新选择模型和思考强度。' };

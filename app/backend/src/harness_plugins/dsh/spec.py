@@ -73,7 +73,6 @@ SPEC = HarnessSpec(
         compact_id=True,
         local_login=True,
         replace_text=True,
-        read_search_error="DSH_READ_SEARCH_UNVERIFIED",
     ),
     Program(
         "dsh",

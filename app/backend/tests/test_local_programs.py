@@ -97,7 +97,7 @@ def test_native_images_without_reader_drop_existing_reader_session(tmp_path):
         # Start with an actual reader-backed session. A native-only image
         # already needs no token, even when the parser is available.
         ui.agent.model_files(COMBO["model"]).update(
-            vision=False, native_image_extensions=[]
+            vision=False, native_image_extensions=[], readable_extensions=[]
         )
         answer = submit(
             tip_version_id=None,

@@ -108,11 +108,11 @@ class AgentProvider(ABC):
             422,
         )
 
+    def input_copies(self, model, ticket):
+        return False
+
     def supports_search(self, model: str | None) -> bool:
-        return self.caps.get("search_available", True) and not any(
-            m["id"] == model and m.get("search_available") is False
-            for m in self.caps.get("models", [])
-        )
+        return self.caps.get("search_available", True)
 
     def model_files(self, model_id: str | None) -> dict[str, Any]:
         for m in self.caps.get("models", []):

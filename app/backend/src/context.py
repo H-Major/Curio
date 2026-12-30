@@ -80,7 +80,7 @@ def format_materials_block(
                 else ""
             )
         else:
-            channel = "当前读取通道不可用"
+            channel = "请使用本轮工作环境提供的授权副本或工具，无法读取时说明原因"
         lines.append(
             f"- id={aid} | name={name} | type=.{ext} | {origin}{focus_tag} | status={avail} | channel={channel}"
         )

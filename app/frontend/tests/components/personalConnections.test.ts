@@ -165,7 +165,6 @@ it('管理员跨设备管理同一连接，自动加载设置不触发检查', a
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/opencode',
     '/api/v1/connection/opencode/native',
-    '/api/v1/connection/opencode/native/refresh',
   ]);
   await click('添加连接');
   await select().setValue('free');
@@ -192,7 +191,6 @@ it('真实适配器页按权限挂载安装与版本，初次读取不触发授�
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     '/api/v1/connection/antigravity',
     '/api/v1/connection/antigravity/native',
-    '/api/v1/connection/antigravity/native/refresh',
   ]);
   expect(panel().text()).not.toContain('主机登录');
 });
@@ -230,8 +228,7 @@ it.each([
     expect(panel().text()).toContain('请点一下「检查连接」');
   }
   const writes = send.mock.calls.filter(([, init]) => (init.method ?? 'GET') !== 'GET');
-  expect(writes.map(([url]) => url)).toEqual([`/api/v1/connection/${harness}/native/refresh`]);
-  expect(JSON.parse(String(writes[0][1].body))).toEqual({ force: false });
+  expect(writes).toEqual([]);
 });
 
 it('只用连接区的启用开关即可停用并重新启用，不需要全局管理请求', async () => {
@@ -1034,7 +1031,6 @@ it('轮流切换 Harness 时复用在途请求和刚读到的三块内容，手�
   setCaps([sample(page.connections[0].id)]);
   settings.accountCapabilities!.harnesses.push(mockHarness('codex'));
   const personal = deferred<Response>();
-  const scan = deferred<Response>();
   const check = deferred<Response>();
   const fetch = send.getMockImplementation()!;
   const version = (v: string) => ({
@@ -1053,7 +1049,6 @@ it('轮流切换 Harness 时复用在途请求和刚读到的三块内容，手�
     if (url.endsWith('/opencode/native')) {
       return Promise.resolve(Response.json({ mode: { enabled: true, revision: 1 }, listing }));
     }
-    if (url.endsWith('/opencode/native/refresh')) return scan.promise;
     return fetch(url, init);
   });
   const open = async (harnessId: string) => {
@@ -1081,7 +1076,6 @@ it('轮流切换 Harness 时复用在途请求和刚读到的三块内容，手�
   expect(second.find('.skeleton').exists()).toBe(false);
   expect(second.text()).toContain('本机订阅');
   check.resolve(Response.json(version('1.2.4')));
-  scan.resolve(Response.json(listing));
   await flushPromises();
   expect(second.text()).toContain('1.2.4');
   second.unmount();
@@ -1090,8 +1084,8 @@ it('轮流切换 Harness 时复用在途请求和刚读到的三块内容，手�
   expect(third.text()).toContain('1.2.4');
   expect(third.text()).toContain('新模型');
   const reads = () => send.mock.calls.filter(([url]) => url.includes('/opencode'));
-  expect(reads()).toHaveLength(6);
-  expect(new Set(reads().map(([url]) => url)).size).toBe(6);
+  expect(reads().some(([url]) => url.endsWith('/native/refresh'))).toBe(false);
+  expect(new Set(reads().map(([url]) => url)).size).toBe(reads().length);
   send.mockImplementation((url, init) => url.endsWith('/opencode/versions')
     ? Promise.resolve(Response.json(version('1.2.5'))) : fetch(url, init));
   await third.get('[aria-label="刷新设置"]').trigger('click');
@@ -1126,7 +1120,7 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   const fetch = send.getMockImplementation()!;
   const mode = await auth.client.admin.nativeMode();
   send.mockImplementation((url, init) =>
-    url.endsWith('/opencode/native/refresh') ? Promise.resolve(Response.json(listing)) : fetch(url, init),
+    url.endsWith('/opencode/native') ? Promise.resolve(Response.json({ mode, listing })) : fetch(url, init),
   );
   const first = await openPanel();
   expect(panel().text()).toContain('共 2 条连接');
@@ -1139,10 +1133,9 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   let nativeReads = 0;
   send.mockImplementation((url, init) => {
     if (url.endsWith('/connection/opencode')) return personal.promise;
-    if (url.endsWith('/opencode/native')) return Promise.resolve(Response.json({ mode, listing }));
-    if (url.endsWith('/opencode/native/refresh')) {
+    if (url.endsWith('/opencode/native')) {
       if (++nativeReads === 1) return native.promise;
-      return Promise.resolve(Response.json({ ...listing, items: [] }));
+      return Promise.resolve(Response.json({ mode, listing: { ...listing, items: [] } }));
     }
     return fetch(url, init);
   });
@@ -1169,12 +1162,11 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
 });
 
 it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh'])(
-  '%s 首次挂载先显示数据库摘要，后台扫描完成后更新',
+  '%s 首次挂载先显示数据库摘要，手动重新扫描后更新',
   async (harness) => {
     const { openPanel, send, settings } = await setup(harness);
     const scan = deferred<Response>();
-    const capabilities = deferred<NonNullable<typeof settings.accountCapabilities>>();
-    vi.mocked(settings.refreshCapabilities).mockReturnValue(capabilities.promise);
+    vi.mocked(settings.refreshCapabilities).mockClear();
     const listing: NativeListing = {
       items: [{ id: 'previous', alias: '上次扫描账号', origin: 'local', state: 'ready', models: 2 }],
       unsupported: 0,
@@ -1195,16 +1187,18 @@ it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh'])(
     expect(panel().text()).toContain('上次扫描账号');
     expect(panel().text()).toContain('共 1 条连接');
     expect(panel().find('.skeleton').exists()).toBe(false);
+    expect(send.mock.calls.some(([url]) => url.endsWith('/native/refresh'))).toBe(false);
+    expect(settings.refreshCapabilities).not.toHaveBeenCalled();
+    await click('重新扫描本机账号');
     scan.resolve(Response.json({ ...listing, items: [] }));
     await flushPromises();
     expect(panel().text()).not.toContain('上次扫描账号');
-    capabilities.resolve(settings.accountCapabilities!);
+    expect(settings.refreshCapabilities).toHaveBeenCalledOnce();
   },
 );
 
-it('Antigravity 后台扫描期间可停用本机来源，迟到结果不恢复开关', async () => {
+it('Antigravity 停用本机来源后读取新快照，不额外扫描', async () => {
   const { openPanel, send } = await setup('antigravity');
-  const scan = deferred<Response>();
   const listing: NativeListing = {
     items: [{ id: 'google', alias: 'Google 订阅', origin: 'google', state: 'ready', models: 8 }],
     unsupported: 0,
@@ -1224,7 +1218,7 @@ it('Antigravity 后台扫描期间可停用本机来源，迟到结果不恢复�
       return Promise.resolve(Response.json({ mode: { enabled: true, revision: 1 }, listing: current }));
     }
     if (url.endsWith('/antigravity/native/refresh')) {
-      if (++scans === 1) return scan.promise;
+      scans++;
       if (JSON.parse(String(init.body)).origin === 'google') current = disabled;
       return Promise.resolve(Response.json(current));
     }
@@ -1240,8 +1234,7 @@ it('Antigravity 后台扫描期间可停用本机来源，迟到结果不恢复�
   expect(toggle().attributes('aria-checked')).toBe('false');
   expect(toggle().element.disabled).toBe(false);
 
-  scan.resolve(Response.json(listing));
-  await flushPromises();
+  expect(scans).toBe(1);
   expect(toggle().attributes('aria-checked')).toBe('false');
 });
 

@@ -3,72 +3,10 @@ import type {
   ApiErrorPayload,
   Attachment,
   AttachmentContextQuery,
-  CapabilitiesResponse,
   DraftRecord,
   MaterialRecord,
-  ModelCapability,
   UploadRecord,
 } from '@/types/api';
-
-/** Older model entries inherit the Harness's search capability. */
-export function supportsSearch(
-  caps: CapabilitiesResponse | null | undefined,
-  model: ModelCapability,
-) {
-  return caps?.search_available !== false && model.search_available !== false;
-}
-
-export function searchHint(
-  caps: CapabilitiesResponse | null | undefined,
-  model: ModelCapability | undefined,
-  enabled: boolean,
-) {
-  if (!enabled || !model || supportsSearch(caps, model)) return '';
-  return model.source === 'custom'
-    ? '这个自定义服务不支持联网搜索。'
-    : '当前模型的联网搜索不可用。';
-}
-
-/** Keep draft files visible when a different model cannot read them. */
-export function attachmentAccess(
-  caps: CapabilitiesResponse | null | undefined,
-  model: ModelCapability | undefined,
-  draft: Pick<QuestionDraftSlot, 'uploads' | 'focusAttachmentIds'>,
-  inherited: readonly Attachment[],
-  searchEnabled: boolean,
-) {
-  const files = caps?.files;
-  const supported = model?.files
-    ? new Set([...model.files.readable_extensions, ...model.files.native_image_extensions])
-    : null;
-  // Draft uploads use the Harness allowlist. Only sending depends on the selected model.
-  const uploadExtensions = files?.enabled ? files.extensions : [];
-  const readable = uploadExtensions.filter((ext) => !supported || supported.has(ext));
-  const enabled = readable.length > 0;
-  const required = inherited.filter((file) => !('origin' in file && file.origin === 'generated'));
-  const hasFiles = !!(required.length || draft.uploads.length || draft.focusAttachmentIds.some(
-    (id) => !inherited.some((file) => file.attachment_id === id && 'origin' in file && file.origin === 'generated'),
-  ));
-  const available = [...required, ...draft.uploads.map((u) => u.attachment)].filter(
-    (file): file is Attachment => file?.availability === 'available',
-  );
-  const unreadable = available.some((file) => !readable.includes(file.extension));
-  let blocked: string | undefined;
-  if (hasFiles && (!enabled || unreadable)) {
-    blocked = '当前模型不支持读取这些附件，请换个支持该格式的模型，或先移除附件。';
-  }
-  const hint = searchHint(caps, model, searchEnabled);
-  if (
-    !blocked &&
-    searchEnabled &&
-    model?.available &&
-    supportsSearch(caps, model) &&
-    model.read_search_available === false &&
-    available.some((file) => !model.files?.native_image_extensions.includes(file.extension))
-  )
-    blocked = '当前模型暂不能同时读附件和联网搜索，请先关掉联网搜索或换一个模型。';
-  return { uploadExtensions, blocked, hint };
-}
 
 export interface ClientUploadItem {
   uploadId: string;

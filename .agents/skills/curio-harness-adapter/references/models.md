@@ -34,6 +34,8 @@ AC-26 先按选择 ID 补取原项。原项缺失或实际提交被拒且连接�
 
 ## 增量与弱网
 
+[后台队列](../../../../app/backend/src/personal_connections/refresh.py)在启动和每 6 小时运行，主动刷新可合并在途任务。查页面、改选、重新回答和发送时复用已有目录，缺页只补取 Curio 快照。模型行不发布逐项工具矩阵。实际下架时通过 `after_rejection` 在票据释放后刷新对应来源，避免占用冲突。复验见[目录重启与周期更新](../../../../app/backend/tests/test_personal_connections.py)和[失败不重放](../../../../app/backend/tests/test_personal_concurrency.py)。
+
 重启后模型可见，首问却返回 `CONNECTION_BUSY` 时，先区分手动操作和服务启动检查。前者保留互斥，后者按[首问并发规则](../../../../docs/系统设计/专题设计/Harness兼容性与运行限制.md#启动增量更新)检查同一连接的后台续签是否已完成。不要让问答占用续签所需的执行槽，也不要通过自动重发验证。
 
 后台目录超时不触发提示或发送前复检。先查 [Provider.catalog_usable](../../../../app/backend/src/workspaces/provider.py) 的快照范围、失效标记和临时错误，再看实际提交结果。沿用目录时仍按当前授权执行，禁止重投问题。用户主动[检查连接](../../../../app/frontend/src/stores/settings.ts)时，对仍可解析的失败项调用 `prepareModel`，按[单个选择 ID](../../../../docs/系统设计/接口设计.md#按需读取模型目录)加入或重启目录检查。普通能力读取和 `recover` 只用于同步与查候选。遇到浏览器先于检查结束报错，核对 [queryModels](../../../../app/frontend/src/api/http.ts) 的 `prepare` 请求是否沿用连接检查时限。复检失败按原连接的错误码判断，不能由同一 Harness 的其他连接推断登录失效。

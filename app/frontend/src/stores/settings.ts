@@ -622,7 +622,6 @@ export const useSettingsStore = defineStore('settings', () => {
     if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
     adopt(settings);
     isInitialized.value = true;
-    if (caps.native_enabled && !needsFirstUseConfirmation.value) void syncNative();
   }
 
   const scanning = new Set<string>();

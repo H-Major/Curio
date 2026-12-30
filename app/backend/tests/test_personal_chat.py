@@ -193,6 +193,7 @@ for line in sys.stdin:
         assert Path(q["params"]["cwd"]).resolve()==Path.cwd()
         assert (Path.cwd()/"outputs").is_dir()
         assert q["params"]["mcpServers"]==[]
+        assert next((Path.cwd().parent/"inputs").glob("*/image.png")).read_bytes()==b"fixture"
         send(id=q["id"],result={"sessionId":"session","configOptions":[{"id":"model","currentValue":"ct-custom/fixture"},{"id":"mode","currentValue":"plan"}]})
     elif method=="session/prompt":
         prompt_id=q["id"]
@@ -225,6 +226,12 @@ for line in sys.stdin:
     turn.approve = approval
     async with workspace:
         workspace.make()
+
+        async def copy(entry, dest):
+            dest.write_bytes(b"fixture")
+
+        monkeypatch.setattr(workspace, "copy", copy)
+        await workspace.add_inputs({uid(): {"name": "image.png", "blob_state": "available"}})
         await personal.generate(ctx, secret, turn)
         assert stream == ["ready"]
         assert (workspace.out / "file.txt").is_file() is allowed

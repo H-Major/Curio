@@ -93,15 +93,15 @@ def test_file_retry_cannot_gain_search_but_regeneration_uses_current_setting(
         assert not ui.app.state.jobs.broker._grants_by_token
 
 
-def test_model_without_search_can_still_receive_files(tmp_path):
+def test_model_hints_do_not_block_files_and_authorized_search(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()
         model = next(m for m in ui.agent.caps["models"] if m["id"] == COMBO["model"])
-        model["search_available"] = False
+        model.update(search_available=False, read_search_available=False)
         turn, aid = submit_file(ui, ui.root())
         assert ui.wait("runs/" + turn["run_id"])["status"] == "completed"
         sid, _, _, prompt = ui.agent.calls[-1]
-        assert not ui.agent.sessions[sid] and aid in prompt
+        assert ui.agent.sessions[sid] and aid in prompt
 
 
 def test_lost_search_capability_does_not_silently_downgrade_queued_turn(

@@ -1,4 +1,4 @@
-"""Bounded server startup pass and interactive single-flight catalog discovery."""
+"""Bounded background passes and interactive single-flight catalog discovery."""
 
 import asyncio
 from collections import OrderedDict
@@ -22,6 +22,7 @@ class CatalogJob:
     vault: Vault
     h: str
     revision: int | None = None
+    force: bool = False
 
     def grant(self, match, *, profile, execute):
         return bind(
@@ -49,6 +50,7 @@ class RefreshQueue:
         self.updates = asyncio.Lock()
         self.loading = {}
         self.workers = set()
+        self.timer = None
         self.draining = {}
         self.wake: dict[str, asyncio.Event] = {}
         self.queue = {}
@@ -72,13 +74,33 @@ class RefreshQueue:
         self.libraries.update(registered)
         self.boot.update(registered)
         self.boot_queueing.update(registered)
+        self.timer = asyncio.create_task(self._periodic(), context=Context())
+        self._schedule(registered)
+
+    async def _periodic(self):
+        while not self.service.closed:
+            await asyncio.sleep(6 * 60 * 60)
+            if not self.service.closed:
+                self._schedule(tuple(self.libraries), periodic=True)
+
+    def _schedule(self, registered, *, periodic=False):
         owners = iter(registered)
         # Each worker retains at most one offline directory. The driver also
         # charges every inspection to the existing per-Harness fair pool.
         for _ in range(min(len(registered), max(1, self.auth.cfg.concurrency), 4)):
-            task = asyncio.create_task(self._worker(owners), context=Context())
+            task = asyncio.create_task(self._worker(owners, periodic), context=Context())
             self.workers.add(task)
             task.add_done_callback(self.workers.discard)
+
+    def after_rejection(self, ticket, owner, h, cid, native):
+        # Inspection needs an idle connection. Ticket._done releases the
+        # reservation first. Never retain the prompt or replay the turn.
+        def refresh(_):
+            if not ticket.revoked and self.valid(owner, ticket.grant.library_id):
+                with suppress(Fault, VaultError):
+                    self.offer(owner, h, native=native, retry=cid)
+
+        ticket.handle.add_done_callback(refresh, context=Context())
 
     def after_switch(self, h, admin):
         # Do not load every offline workspace into memory at once. Active sessions
@@ -110,10 +132,12 @@ class RefreshQueue:
         self.workers.add(task)
         task.add_done_callback(self.workers.discard)
 
-    async def _worker(self, owners):
+    async def _worker(self, owners, periodic):
         for owner in owners:
             if self.service.closed:
                 return
+            if periodic and (owner in self.boot or owner in self.draining):
+                continue
             try:
                 library = self.libraries[owner]
                 actor = CatalogOwner.current(self.service, owner, library)
@@ -121,8 +145,9 @@ class RefreshQueue:
                 actor.check(self.service)
                 for h in HARNESSES:
                     with suppress(Fault, VaultError):
-                        self.offer(owner, h, native=True)
-                self.boot_queueing.discard(owner)
+                        self.offer(owner, h, native=True, periodic=periodic)
+                if not periodic:
+                    self.boot_queueing.discard(owner)
                 if owner in self.draining:
                     await asyncio.shield(self.draining[owner])
             except Fault:
@@ -133,8 +158,9 @@ class RefreshQueue:
                     owner, uid(), "catalog", "catalog.start", "unavailable"
                 )
             finally:
-                self.boot_queueing.discard(owner)
-                self.boot.discard(owner)
+                if not periodic:
+                    self.boot_queueing.discard(owner)
+                    self.boot.discard(owner)
                 await self.release(owner)
 
     async def attach(self, handle):
@@ -208,7 +234,7 @@ class RefreshQueue:
                 with suppress(Fault):
                     yield item, program.fingerprint, target(self.auth, h, item)
 
-    def offer(self, owner, h, *, native=False, retry=None):
+    def offer(self, owner, h, *, native=False, retry=None, periodic=False):
         if self.service.closed or owner not in self.libraries:
             return
         actor = CatalogOwner.current(self.service, owner, self.libraries[owner])
@@ -216,15 +242,22 @@ class RefreshQueue:
         vault = Vault(self.auth.store.root, owner)
         for item, fp, endpoint in self.connections(owner, h):
             cid = item.connection_id
+            if retry and cid != retry:
+                continue
+            if periodic and self.service.connection_busy(owner, h, cid):
+                continue
             prior = index.prior(h, item, fp, endpoint)
             if (
-                prior
+                not periodic
+                and retry != cid
+                and prior
                 and not prior.stale
                 and index.states.get((h, cid), "ready") == "ready"
             ):
                 continue
             if (
                 not prior
+                and not retry
                 and item.models
                 and not getattr(self.service.driver, "requires_agent", False)
                 and all(
@@ -240,7 +273,7 @@ class RefreshQueue:
                 cid,
                 CatalogJob(self.service, actor, vault, h, item.revision),
                 (fp, item.execution_revision, endpoint),
-                retry == cid,
+                retry == cid or periodic,
             )
         if (
             native
@@ -250,7 +283,8 @@ class RefreshQueue:
             and vault.list(h).enabled
             and self.service.programs.get(h)
             and (
-                (h, None) not in index.states
+                periodic
+                or (h, None) not in index.states
                 or retry is not None
                 or any(
                     index.status(h, cid) == "refreshing"
@@ -262,12 +296,12 @@ class RefreshQueue:
                 owner,
                 h,
                 None,
-                CatalogJob(self.service, actor, vault, h),
+                CatalogJob(self.service, actor, vault, h, force=retry is not None),
                 (
                     self.service.native.mode.revision,
                     self.service.programs.get(h).fingerprint,
                 ),
-                retry is not None,
+                retry is not None or periodic,
             )
 
     def _add(self, owner, h, cid, work, version, priority):
@@ -304,7 +338,9 @@ class RefreshQueue:
         try:
             work.who.check(self.service)
             if cid is None:
-                await self.service.native.refresh(work, Refresh(), None, None)
+                await self.service.native.refresh(
+                    work, Refresh(force=work.force), None, None
+                )
                 index.state(h, None, "ready")
             else:
                 # Bind only at the head of the queue. Queued entries never
@@ -439,6 +475,8 @@ class RefreshQueue:
 
     async def close(self):
         tasks = (*self.workers, *self.draining.values(), *self.loading.values())
+        if self.timer:
+            tasks += (self.timer,)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

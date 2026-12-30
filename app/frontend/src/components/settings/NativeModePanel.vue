@@ -33,11 +33,11 @@ async function load(current: () => boolean, force = false, opening = false) {
   const loaded = await connections.read(current, () => api.nativeSnapshot(props.harnessId), {
     opening,
     received: () => { actions.ready = true; },
-    refresh: ({ mode }) => mode.enabled
+    refresh: ({ mode }) => force && mode.enabled
       ? api.nativeRefresh(props.harnessId, force).then((listing) => ({ mode, listing }))
       : undefined,
   });
-  if (loaded && current() && (mode.value?.enabled || settings.accountCapabilities?.native_enabled))
+  if (!opening && loaded && current() && (mode.value?.enabled || settings.accountCapabilities?.native_enabled))
     void settings.refreshCapabilities().catch(() => {});
 }
 watch(
@@ -100,12 +100,13 @@ function refresh() {
   void actions.ask({
     title: '开启同步本机账号',
     target: '所有已启用的 Harness',
-    description: '允许 Curio 自动同步这台电脑上原程序的登录和模型配置（实时跟随变化）。已单独停用的账号仍保持停用。',
+    description: '允许 Curio 自动同步这台电脑上原程序的登录和模型配置（启动时和后台定期刷新）。已单独停用的账号仍保持停用。',
     danger: false,
     submit: async () => {
       connections.replace({ mode: await api.setNativeMode(true, current.revision), listing: null });
       await settings.refreshCapabilities();
       void settings.syncNative(undefined, props.harnessId);
+      await api.nativeRefresh(props.harnessId);
     },
   });
 }

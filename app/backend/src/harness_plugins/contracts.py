@@ -25,7 +25,6 @@ class Features:
     catalog_requires_fingerprint: bool = False
     local_login: bool = False
     replace_text: bool = False
-    read_search_error: str = "SEARCH_UNAVAILABLE"
     supports_title: bool = True
     supports_summary: bool = True
 

@@ -21,21 +21,13 @@ class Access:
     delegation: bool
 
 
-def decide(resources, item, evidence, *, reader, execution=False, function_tools=None):
-    if function_tools is False:
-        reader = execution = False
-    read = "attachments" in resources and reader and evidence["read"] != "unsupported"
-    search = (
-        "search" in resources
-        and evidence["search"] != "unsupported"
-        and (item.kind != "custom" or "custom_search" in resources)
+def decide(resources, item, *, reader, execution=False):
+    """Grant configured channels independently of model metadata and past results."""
+    read = "attachments" in resources and reader
+    search = "search" in resources and (
+        item.kind != "custom" or "custom_search" in resources
     )
-    both = (
-        read
-        and search
-        and "combined" in resources
-        and evidence["read_search"] != "unsupported"
-    )
+    both = read and search and "combined" in resources
     return Access(
         read,
         search,

@@ -1053,23 +1053,17 @@ export interface ModelQuery {
   cursor?: string;
   limit?: number;
 }
-export type ModelEvidence = 'supported' | 'unsupported' | 'unknown';
 export interface ModelCapability {
   equivalent_model?: string;
   catalog_state?: CatalogState;
   catalog_error?: ApiErrorCode | null;
   default_effort?: string | null;
   catalog_status?: 'listed' | 'unconfirmed' | 'observed';
-  tool_evidence?: Record<'read' | 'search' | 'read_search', ModelEvidence>;
-  execution_available?: boolean;
-  delegation_available?: boolean;
   native?: boolean;
   supports_summary?: boolean;
   supports_title?: boolean;
   effort_source?: 'imported' | 'native' | 'fallback' | 'manual' | null;
   original_efforts?: string[] | null;
-  search_available?: boolean | null;
-  read_search_available?: boolean | null;
   supported_usage_fields?: CapabilitiesResponse['supported_usage_fields'] | null;
   connection_id?: string | null;
   connection_label?: string | null;
@@ -1127,7 +1121,7 @@ export interface AccountHarness extends Omit<
   available: boolean;
   reason: string | null;
   files: FilesCapability | null;
-  models: Array<Omit<ModelCapability, 'files'> & { files: ModelFilesCapability | null }>;
+  models: Array<Omit<ModelCapability, 'files'> & { files?: ModelFilesCapability | null }>;
 }
 
 export interface AccountHarnessV2 extends AccountHarness {

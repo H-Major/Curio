@@ -15,7 +15,6 @@ from context import (
 )
 from db import ACTIVE, Fault, now, remote_request, require, uid
 from development import bindings
-from harness_plugins.registry import BUILTINS
 from maintenance import preferences
 from question_queue import storage as followups
 from records import (
@@ -628,8 +627,6 @@ def admit(d, scheduler, op, i, data, key):
         if item:
             followups.bind(d, item, q)
     require(q)
-    _, materials = drafts.compute_materials(d, b, version_id=q)
-    check_materials(provider, combo[0], materials, search=bool(combo[2]))
     run = enqueue(d, req, b, q, target, combo, verbosity)
     if item:
         followups.started(d, item, b, run, req)
@@ -760,7 +757,7 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
 def check_child_prompt(d, r, provider, budget, native=None):
     files = provider.caps.get("files") or {}
     caps = provider.model_files(r["model"])
-    _, text, _, _, _, materials, images = plan(
+    _, text, _, _, _, _, images = plan(
         d,
         r,
         None,
@@ -771,46 +768,9 @@ def check_child_prompt(d, r, provider, budget, native=None):
         reader_ready=files.get("reader_ready", False),
         ocr_ready=files.get("ocr_ready", False),
     )
-    check_materials(provider, r["model"], materials, images, search=r["search_enabled"])
     if not isinstance(text, str):
         raise Fault("INPUT_TOO_LONG", 422)
     return budget - len(text.encode()) - 2048 * len(images)
-
-
-def check_materials(provider, model, materials, images=None, *, search=False):
-    """Check model formats at admission, then the actual image plan at dispatch."""
-    materials = {i: m for i, m in materials.items() if not m.get("generated")}
-    if not materials:
-        return
-    files = provider.caps.get("files") or {}
-    caps = provider.model_files(model)
-    require(files.get("enabled"), "FILE_READER_UNAVAILABLE", 422)
-    needs_reader = False
-    for key, m in materials.items():
-        native = (
-            m["extension"] in caps["native_image_extensions"]
-            if images is None
-            else key in images
-        )
-        if m["blob_state"] == "available" and not native:
-            needs_reader = True
-            require(
-                files.get("reader_ready")
-                and m["extension"] in caps["readable_extensions"],
-                "FILE_READER_UNAVAILABLE",
-                422,
-            )
-    spec = BUILTINS.get(provider.harness_id)
-    if (
-        needs_reader
-        and search
-        and spec
-        and (hasattr(provider, "spec") or spec.features.verify_tools)
-    ):
-        flags = provider.resolve(model)[1]
-        require(
-            flags.get("read_search_available"), spec.features.read_search_error, 422
-        )
 
 
 def plan(

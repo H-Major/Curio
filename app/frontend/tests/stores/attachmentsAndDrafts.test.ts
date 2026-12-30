@@ -386,7 +386,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(refreshed.turns[0].answer_versions.map((v) => v.search_enabled)).toEqual([false, false]);
   });
 
-  it('FE-FP-11 搜索失败后原模型失去搜索能力，重试仍可读取继承资料', async () => {
+  it('FE-FP-11 搜索失败后关闭搜索，重试仍可读取继承资料', async () => {
     const branches = useBranchStore();
     const id = 'b-root';
     useRunStore().initWs();
@@ -400,9 +400,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     expect(failed.error?.code).toBe('SEARCH_UNAVAILABLE');
     expect(failed.search_enabled).toBe(true);
 
-    const model = mock.state.capabilities.models.find((m) => m.id === failed.model)!;
-    model.search_available = false;
-    await useSettingsStore().refreshCapabilities();
+    mock.state.settings.search_enabled = false;
     await branches.retryRun(id, failed.run_id!);
     await waitUntil(() => mock.state.branches[id].last_visible_status === 'completed');
     const retried = mock.state.versions[turn.active_answer_version_id!];

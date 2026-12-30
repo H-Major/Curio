@@ -65,9 +65,7 @@ async function loadPage(current: () => boolean, refreshCapabilities = true, open
       : noEndpoints;
     return { page: personal, endpoints: addresses };
   }, { opening });
-  // The native scan already refreshes the catalog after checking this Harness.
-  const scanning = opening && canManage.value && settings.accountCapabilities?.native_enabled;
-  if (loaded && current() && refreshCapabilities && !scanning)
+  if (loaded && current() && refreshCapabilities && !opening)
     void settings.refreshCapabilities().catch(() => {});
 }
 const actions = useAccountActions(loadPage, !!page.value, {

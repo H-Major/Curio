@@ -62,14 +62,12 @@ def prepare(d, window, b, item, rid):
         ):
             image_ids.add(aid)
             size += m["size_bytes"]
-    commands.check_materials(
-        provider, run["model"], materials, image_ids, search=run["search_enabled"]
-    )
     require(
         materials.keys() <= image_ids
         or window.reader_token
         or (
-            window.workspace and window.workspace.base and not window.workspace.private
+            window.workspace and window.workspace.base
+            and (not window.workspace.private or window.workspace.native_inputs)
         ),
         "FILE_READER_UNAVAILABLE",
     )
@@ -86,7 +84,7 @@ def prepare(d, window, b, item, rid):
         focus,
         search_enabled=run["search_enabled"],
         native_image_ids=image_ids,
-        reader_ready=bool(files.get("reader_ready")),
+        reader_ready=bool(window.reader_token),
         ocr_ready=bool(files.get("ocr_ready")),
     )
     text = row["question"]

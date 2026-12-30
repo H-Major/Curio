@@ -190,7 +190,6 @@ function selectEffort(nextEffort: string | null, close: () => void) {
               ? 'min-w-0 w-full'
               : 'w-56'
       "
-      @opening="!formFields && settingsStore.syncNative(harnessId)"
     >
       <template #trigger="{ open }">
         <PickerTrigger
