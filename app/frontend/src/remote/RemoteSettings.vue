@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue';
 import { ArrowRight } from 'lucide-vue-next';
 import Switch from '@/components/ui/Switch.vue';
+import InfoTooltip from '@/components/ui/InfoTooltip.vue';
 import SettingRow from '@/components/settings/SettingRow.vue';
 import RelayAccountForm from './RelayAccountForm.vue';
 import { useControls } from './controller';
@@ -195,8 +196,7 @@ function toggle(key: keyof Policy, value: boolean) {
       重新读取
     </button>
     <template v-if="node && machine">
-      <div v-if="!machine.account" class="max-w-md space-y-4">
-        <p class="hint">在要连接的电脑和当前设备上，使用同一台中转服务器和同一个中转账号。</p>
+      <div v-if="!machine.account" class="max-w-md">
         <RelayAccountForm
           :node="node"
           :server="origin"
@@ -206,7 +206,13 @@ function toggle(key: keyof Policy, value: boolean) {
           :disabled="!!busy"
         >
           <div class="auth-field">
-            <label for="relay-origin">中转服务器网址</label>
+            <div class="flex items-center gap-1">
+              <label for="relay-origin">中转服务器网址</label>
+              <InfoTooltip
+                label="中转服务器网址说明"
+                text="在要连接的电脑和当前设备上，使用同一台中转服务器和同一个中转账号。"
+              />
+            </div>
             <input
               id="relay-origin"
               v-model="origin"
@@ -295,7 +301,6 @@ function toggle(key: keyof Policy, value: boolean) {
               v-model="label"
               class="field"
               aria-label="本机名称"
-              placeholder="本机名称"
               maxlength="64"
               required
             />

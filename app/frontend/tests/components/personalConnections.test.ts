@@ -706,7 +706,7 @@ it.each([
   await click(label);
   const reader = panel()
     .findAll('label')
-    .find((el) => el.text() === '读附件');
+    .find((el) => el.text().startsWith('读附件'));
   const input = reader!.get<HTMLInputElement>('input').element;
   expect(input.disabled).toBe(!ready);
   expect(input.checked).toBe(ready);
@@ -744,7 +744,9 @@ it('收到同一模型的新能力快照后重读本人连接，读取器离线�
   setCaps(models);
   await flushPromises();
   expect(panel().text()).not.toContain('开始测试');
-  expect(panel().text()).toContain('文档读取功能暂不可用');
+  expect(
+    panel().findAll('button').find((button) => button.text() === '测试能力')?.attributes('disabled'),
+  ).toBeDefined();
   setCaps(models);
   await flushPromises();
   await click('测试能力');
@@ -938,11 +940,11 @@ it.each(['公网', '内网'])('复制本机的%s服务连接，仅内网单独�
   expect(panel().text()).not.toContain('复制本机已有账号');
   await click('添加连接');
   expect(calls()).toHaveLength(0);
+  const info = panel().get('button[aria-label="复制本机已有账号说明"]');
+  expect(info.attributes('aria-description')).toMatch(/独立连接.*自动同步本机/);
   await click('复制本机已有账号');
   const picker = panel().get('[aria-label="复制本机已有账号"]');
   expect(picker.text()).toContain('2 个模型');
-  expect(picker.text()).toContain('独立连接');
-  expect(picker.text()).toContain('自动同步本机');
   if (intranet_token) {
     const privateText = crypto.randomUUID();
     send.mockResolvedValueOnce(

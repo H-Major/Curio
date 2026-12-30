@@ -5,6 +5,7 @@ import type { NativeListing } from '@/types/auth';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import Button from '@/components/ui/Button.vue';
+import InfoTooltip from '@/components/ui/InfoTooltip.vue';
 import Switch from '@/components/ui/Switch.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
@@ -154,7 +155,13 @@ function approve() {
     </article>
     <section v-if="mode" class="space-y-2 text-sm">
       <div class="flex flex-wrap items-center gap-2">
-        <h4 class="mr-auto font-medium">自动同步本机</h4>
+        <div class="mr-auto flex items-center gap-1">
+          <h4 class="font-medium">自动同步本机</h4>
+          <InfoTooltip
+            label="自动同步本机说明"
+            text="随运行 Curio 的电脑上原程序的登录和模型配置更新。"
+          />
+        </div>
         <Button size="sm" variant="ghost" :disabled="actions.busy" @click="refresh">
           <RefreshCw :size="14" />重新扫描本机账号
         </Button>

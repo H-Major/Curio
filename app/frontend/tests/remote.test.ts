@@ -390,6 +390,11 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   const field = page.get<HTMLInputElement>('input[type=url]');
   const official = 'https://relay.curio.net.cn';
   expect(field.element.value).toBe(official);
+  expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+  await page.get('button[aria-label="中转服务器网址说明"]').trigger('click');
+  expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('同一个中转账号');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect(request).not.toHaveBeenCalled();
   state.value = { ...state.value, origin: 'https://custom.example' };
   await page.vm.$nextTick();
   expect(field.element.value).toBe('https://custom.example');
@@ -415,6 +420,7 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   ]);
   expect(page.text()).toContain('Alice');
   expect(page.find('#relay-password').exists()).toBe(false);
+  expect(page.get('input[aria-label="本机名称"]').attributes('placeholder')).toBeUndefined();
   await page.get('[aria-label="启用远程连接"]').trigger('click');
   await flushPromises();
   expect(page.text()).toContain('Alice');

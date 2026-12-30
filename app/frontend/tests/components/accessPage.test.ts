@@ -115,6 +115,8 @@ it('keeps local setup off public routes and does not leak anonymous failure deta
     post: async () => Response.json({ code: 'LOGIN_FAILED', message: secret }, { status: 401 }),
   });
   expect(router.currentRoute.value.path).toBe('/login');
+  expect(page.get('h1').text()).toBe('登录 Curio');
+  expect(page.get('label[for="password"]').text()).toBe('本地访问密码');
   expect(page.text()).not.toMatch(/初始化|邮箱|管理员/);
   const remember = page.get<HTMLInputElement>('input[type=checkbox]');
   expect(remember.element.checked).toBe(true);

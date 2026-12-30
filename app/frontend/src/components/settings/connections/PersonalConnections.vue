@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ChevronDown, Plus, Cable } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import InfoTooltip from '@/components/ui/InfoTooltip.vue';
 import { authFailure } from '@/lib/authForms';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import { useAuthStore } from '@/stores/auth';
@@ -196,14 +197,11 @@ function check() {
       "
       class="flex flex-wrap items-center gap-2"
     >
-      <h4 class="mr-auto text-sm text-[var(--text-secondary)]">
-        {{
-          page.connections.length + nativeCount
-            ? '共 ' + (page.connections.length + nativeCount) + ' 条连接'
-            : providerForm
-              ? '添加你要使用的 AI 服务商。'
-              : '登录你的 AI 账号或填写 API Key。'
-        }}
+      <h4
+        v-if="page.connections.length || nativeCount"
+        class="mr-auto text-sm text-[var(--text-secondary)]"
+      >
+        共 {{ page.connections.length + nativeCount }} 条连接
       </h4>
       <Button
         v-if="mayCheck"
@@ -267,14 +265,15 @@ function check() {
       :started="started"
       @close="editor = undefined"
     >
-      <Button
-        v-if="mayImport && !editor?.item"
-        size="sm"
-        variant="outline"
-        :disabled="unavailable"
-        @click="startImport"
-        >复制本机已有账号</Button
-      >
+      <div v-if="mayImport && !editor?.item" class="flex flex-wrap items-center gap-1">
+        <Button size="sm" variant="outline" :disabled="unavailable" @click="startImport">
+          复制本机已有账号
+        </Button>
+        <InfoTooltip
+          label="复制本机已有账号说明"
+          text="一次性保存独立连接。若要跟随原程序的登录和模型配置，请用「自动同步本机」。"
+        />
+      </div>
     </ConnectionEditor>
     <article
       v-for="c in page.connections"

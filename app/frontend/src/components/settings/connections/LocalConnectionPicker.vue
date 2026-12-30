@@ -121,7 +121,6 @@ onMounted(preview);
         <RefreshCw :size="14" />重新读取
       </Button>
     </div>
-    <p class="meta">一次性复制一份独立连接保存进 Curio，之后不会随本机原程序变化；如果想实时同步本机登录，直接用下方的「自动同步本机」即可。</p>
     <ContentSkeleton v-if="loading" class="my-3" />
     <p v-if="checking" role="status" class="meta">正在检查服务地址…</p>
     <p v-if="problem" role="alert" class="meta">{{ problem }}</p>

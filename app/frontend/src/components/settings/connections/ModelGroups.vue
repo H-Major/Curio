@@ -3,6 +3,7 @@ import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { ChevronDown, Ellipsis, Search } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
+import InfoTooltip from '@/components/ui/InfoTooltip.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { pushToast } from '@/lib/toast';
 import { sourceKey, sourceNames } from '@/lib/opencode';
@@ -11,6 +12,7 @@ import type { HarnessFeatures, ModelCapability } from '@/types/api';
 const props = defineProps<{
   harness: string;
   models: ModelCapability[];
+  visibilitySummary: string;
   hidden: Set<string>;
   protectedUses: Map<string, string>;
   groupBy: HarnessFeatures['group_by'];
@@ -105,32 +107,41 @@ watch(
 </script>
 
 <template>
-  <div ref="filters" class="sticky top-0 z-[1] flex items-center gap-2 bg-[var(--bg-canvas)] py-2">
-    <label
-      class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent-primary)]"
-    >
-      <Search :size="15" class="shrink-0 text-[var(--text-muted)]" />
-      <input
-        v-model="query"
-        type="search"
-        placeholder="搜索模型名称或连接"
-        :aria-label="'搜索 ' + harness + ' 模型'"
-        class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
+  <div ref="filters" class="sticky top-0 z-[1] bg-[var(--bg-canvas)] py-2">
+    <div class="flex items-center gap-2">
+      <label
+        class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent-primary)]"
+      >
+        <Search :size="15" class="shrink-0 text-[var(--text-muted)]" />
+        <input
+          v-model="query"
+          type="search"
+          placeholder="搜索模型名称或连接"
+          :aria-label="'搜索 ' + harness + ' 模型'"
+          class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
+          :disabled="checking || pending !== undefined"
+        />
+      </label>
+      <select
+        v-model="visibility"
+        aria-label="按显示状态筛选"
+        class="curio-select h-9 pl-2.5 text-sm"
         :disabled="checking || pending !== undefined"
+      >
+        <option value="all">全部模型</option>
+        <option value="shown">已显示</option>
+        <option value="hidden">已隐藏</option>
+      </select>
+    </div>
+    <div class="flex items-center justify-end gap-1 px-2 pt-1 text-xs text-[var(--text-secondary)]">
+      <span>{{ visibilitySummary }}</span>
+      <InfoTooltip
+        label="模型显示范围说明"
+        text="自动起标题和长对话自动总结仍可使用未勾选的模型。"
       />
-    </label>
-    <select
-      v-model="visibility"
-      aria-label="按显示状态筛选"
-      class="curio-select h-9 pl-2.5 text-sm"
-      :disabled="checking || pending !== undefined"
-    >
-      <option value="all">全部模型</option>
-      <option value="shown">已显示</option>
-      <option value="hidden">已隐藏</option>
-    </select>
+    </div>
   </div>
-  <div ref="results" class="scroll-mt-16 space-y-4">
+  <div ref="results" class="scroll-mt-24 space-y-4">
     <div v-if="!groups.length" class="py-4 text-center text-sm text-[var(--text-secondary)]">
       没有匹配的模型
       <Button

@@ -146,8 +146,7 @@ async function submit() {
     <section class="access-card" aria-labelledby="access-title">
       <div class="access-heading">
         <img src="/favicon.svg" alt="" width="48" height="48" />
-        <h1 id="access-title">{{ login ? '欢迎回来' : titles.setup }}</h1>
-        <p v-if="login">输入本地访问密码，继续你的对话</p>
+        <h1 id="access-title">{{ login ? '登录 Curio' : titles.setup }}</h1>
       </div>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="setup" class="auth-note mt-2">
@@ -166,8 +165,8 @@ async function submit() {
           <PasswordField
             id="password"
             v-model="password"
-            label="密码"
-            :placeholder="login ? '输入密码' : '设置密码'"
+            :label="login ? '本地访问密码' : '密码'"
+            :placeholder="setup ? '设置密码' : undefined"
             :autocomplete="login ? 'current-password' : 'new-password'"
             :hint="login ? undefined : passwordHint('setup')"
             :error="faults.password"
@@ -299,12 +298,6 @@ async function submit() {
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.02em;
-}
-.access-heading p {
-  margin-top: 6px;
-  font-size: 14px;
-  color: var(--text-secondary);
-  text-wrap: balance;
 }
 .branded form {
   margin-block: 24px;

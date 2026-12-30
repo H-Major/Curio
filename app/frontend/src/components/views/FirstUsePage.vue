@@ -3,11 +3,8 @@ import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Button from '@/components/ui/Button.vue';
-import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import PickerTrigger from '@/components/workspace/PickerTrigger.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { CHATS } from '@/engine/catalog';
-import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import type { AccountHarnessV2 } from '@/types/api';
@@ -227,7 +224,7 @@ async function confirm() {
   <main
     class="flex h-dvh overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 text-[var(--text-primary)]"
   >
-    <div class="@container m-auto w-full max-w-[40rem]">
+    <div class="m-auto w-full max-w-[40rem]">
       <header class="mb-6 text-center">
         <img src="/favicon.svg" alt="" class="mx-auto mb-4 size-11" />
         <h1 class="text-2xl font-medium tracking-tight">欢迎使用 Curio</h1>
@@ -237,14 +234,9 @@ async function confirm() {
         aria-label="首次选择"
       >
         <div v-if="loading && !error">
-          <h2 class="text-base font-medium">正在检测 Harness 和连接</h2>
-          <p role="status" class="mt-1 text-sm text-[var(--text-secondary)]">
-            {{
-              pending.length
-                ? '正在检测 ' + pending.map(harnessLabel).join('、')
-                : '正在读取检测结果'
-            }}
-          </p>
+          <h2 class="text-base font-medium">
+            <span role="status">正在检测 Harness 和连接</span>
+          </h2>
           <ul class="mt-5 grid gap-3 sm:grid-cols-2" aria-label="各 Harness 检测进度">
             <li
               v-for="{ h, status } in scanRows"
@@ -320,57 +312,8 @@ async function confirm() {
           </ul>
           <template v-if="choices.length">
             <div
-              class="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border-default)] pt-5 @min-[32rem]:grid-cols-[1fr_1.35fr_1fr]"
+              class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3 border-t border-[var(--border-default)] pt-5"
             >
-              <DropdownMenu
-                side="top"
-                :disabled="disabled"
-                wrapper-class="col-span-full block w-full min-w-0 @min-[32rem]:col-span-1"
-                class="w-full min-w-0"
-              >
-                <template #trigger="{ open }">
-                  <PickerTrigger
-                    field="Harness"
-                    :open="open"
-                    :value="harnessLabel(harnessId)"
-                    :disabled="disabled"
-                    aria-label="选择 Harness"
-                  >
-                    <HarnessIcon
-                      :harness="harnessIconKey(harnessId)"
-                      :size="13"
-                      class="text-[var(--text-muted)]"
-                    />
-                  </PickerTrigger>
-                </template>
-                <template #default="{ close }">
-                  <div class="max-h-56 overflow-y-auto py-0.5">
-                    <button
-                      v-for="h in choices"
-                      :key="h.harness_id"
-                      type="button"
-                      role="menuitemradio"
-                      :aria-checked="h.harness_id === harnessId"
-                      class="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
-                      :class="
-                        h.harness_id === harnessId
-                          ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
-                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-                      "
-                      @click="
-                        chooseHarness(h.harness_id);
-                        close();
-                      "
-                    >
-                      <HarnessIcon :harness="h.icon_key" :size="13" />
-                      <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{
-                        h.display_name
-                      }}</span>
-                      <Check v-if="h.harness_id === harnessId" :size="13" class="shrink-0" />
-                    </button>
-                  </div>
-                </template>
-              </DropdownMenu>
               <ModelEffortPicker
                 :key="harnessId"
                 :harness-id="harnessId"
@@ -395,7 +338,7 @@ async function confirm() {
               :disabled="disabled || !valid"
               @click="confirm"
             >
-              {{ saving ? '正在保存…' : '确认选择，开始聊天' }} <ArrowRight :size="16" />
+              {{ saving ? '正在保存…' : '开始聊天' }} <ArrowRight :size="16" />
             </Button>
           </template>
           <Button

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowReactive, useId, watch } from 'vue';
-import { ArrowUp, Info, SlidersHorizontal } from 'lucide-vue-next';
+import { ArrowUp, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import Tooltip from '@/components/ui/Tooltip.vue';
+import InfoTooltip from '@/components/ui/InfoTooltip.vue';
 import EffortEditor from '@/components/modals/opencode/EffortEditor.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { ApiError } from '@/api/errors';
@@ -58,7 +58,11 @@ function applyVisibility(hidden: Set<string>, edits: ReadonlyMap<string, boolean
   return hidden;
 }
 const hidden = computed(() => applyVisibility(new Set(prefs.value.hidden_models), visibilityEdits));
-const shown = computed(() => props.models.filter((m) => !hidden.value.has(m.id)).length);
+const visibilitySummary = computed(() => {
+  const shown = props.models.filter((model) => !hidden.value.has(model.id)).length;
+  const count = `在发送框显示 ${shown} / ${props.models.length}`;
+  return settings.harness(service.value)?.catalog?.next_cursor ? count + '（已加载）' : count;
+});
 const selected = computed(() => props.models.find((m) => m.id === prefs.value.model));
 const verify = ref('');
 const read = ref(false);
@@ -242,7 +246,13 @@ async function check(m: ModelCapability) {
       class="space-y-2 rounded-lg bg-[var(--bg-subtle)] px-3 py-2"
     >
       <div class="flex min-h-7 items-center justify-between gap-2">
-        <h4 class="text-sm font-medium">默认模型</h4>
+        <div class="flex items-center gap-1">
+          <h4 class="text-sm font-medium">默认模型</h4>
+          <InfoTooltip
+            label="默认模型说明"
+            text="项目首次使用这个 Harness 时采用这里的模型和思考强度，之后优先沿用该项目上次的选择。"
+          />
+        </div>
         <Button
           v-if="prefs.model"
           variant="ghost"
@@ -281,25 +291,19 @@ async function check(m: ModelCapability) {
       /></Button>
     </div>
     <template v-else>
-      <div class="space-y-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-        <p>新会话优先沿用本项目上次使用的模型和思考强度。项目里首次使用这个 Harness 时，才会用这里的默认值。</p>
-        <p>
-          {{ settings.harness(service)?.catalog?.next_cursor ? '已加载模型中' : '' }}已显示
-          {{ shown }} / {{ models.length }} ·
-          勾选的模型会出现在发送框里。取消勾选不影响自动起标题和长对话自动总结。
-        </p>
-        <p v-if="paused">远程调用已暂停，但你仍可以调整模型的显示和默认设置。</p>
-        <p v-else-if="canVerify">
-          可直接使用可用工具，也可以主动测试。
-          <span v-if="!reader">文档读取功能暂不可用，请检查运行 Curio 的电脑环境。</span>
-          <span v-if="!searchEnabled">你已关闭联网搜索。</span>
-        </p>
-      </div>
+      <p v-if="paused" class="text-xs text-[var(--text-secondary)]">远程调用已暂停。</p>
+      <p
+        v-else-if="canVerify && !verifyText && !reader && !searchEnabled"
+        class="text-xs text-[var(--text-secondary)]"
+      >
+        读附件暂不可用，联网搜索已关闭。
+      </p>
       <ModelPages v-slot="{ visible, loadRemaining, pending, loadingAll }" :harness-id="service">
         <ModelGroups
           v-slot="{ model: m }"
           :harness="harnessLabel(service)"
           :models="models.filter((row) => visible(row.id))"
+          :visibility-summary="visibilitySummary"
           :hidden="hidden"
           :protected-uses="protectedUses"
           :group-by="groupBy"
@@ -331,23 +335,10 @@ async function check(m: ModelCapability) {
                   >暂不可用</span
                 >
               </label>
-              <Tooltip
-                v-slot="{ description }"
+              <InfoTooltip
+                :label="modelName(m) + ' 详细信息'"
                 :text="details(m)"
-                show-on-click
-                class="shrink-0"
-                content-class="z-[79] max-w-[min(320px,calc(100vw-16px))] leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]"
-              >
-                <Button
-                  variant="ghost"
-                  size="iconSm"
-                  class="rounded-full"
-                  :aria-label="modelName(m) + ' 详细信息'"
-                  :aria-description="description"
-                >
-                  <Info :size="15" aria-hidden="true" />
-                </Button>
-              </Tooltip>
+              />
             </div>
             <div class="model-actions flex flex-wrap gap-1 empty:hidden">
               <Button
@@ -379,7 +370,7 @@ async function check(m: ModelCapability) {
                 class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
                 :checked="!hidden.has(m.id)"
                 :disabled="visibilityLocked || loadingAll || !m.available"
-                :aria-label="'显示 ' + modelName(m)"
+                :aria-label="'在发送框显示 ' + modelName(m)"
                 @change="toggle(m, $event.target as HTMLInputElement)"
               />
             </label>
@@ -404,21 +395,20 @@ async function check(m: ModelCapability) {
               }}
             </p>
             <div class="flex flex-wrap gap-3">
-              <label
-                ><input v-model="read" type="checkbox" :disabled="!reader || checking" />
-                读附件</label
-              >
-              <label
-                ><input
+              <label>
+                <input v-model="read" type="checkbox" :disabled="!reader || checking" />
+                {{ reader ? '读附件' : '读附件（暂不可用）' }}
+              </label>
+              <label>
+                <input
                   v-model="search"
                   type="checkbox"
                   :disabled="!searchEnabled || checking || (verifyText && m.source === 'custom')"
                 />
-                联网搜索</label
-              >
+                {{ searchEnabled ? '联网搜索' : '联网搜索（已关闭）' }}
+              </label>
             </div>
             <p v-if="verifyText && m.source === 'custom'">自定义服务不支持官方联网搜索。</p>
-            <p>同轮测试请勾选两项。模型没有调用工具时，已有能力记录会保留。</p>
             <p v-if="status" role="status" class="font-medium text-[var(--text-primary)]">
               {{ status }}
             </p>
@@ -431,6 +421,11 @@ async function check(m: ModelCapability) {
             <Button size="xs" variant="ghost" :disabled="checking" @click="verify = ''"
               >关闭</Button
             >
+            <InfoTooltip
+              v-if="read || search"
+              label="模型测试结果说明"
+              text="模型未调用所选工具时，已有能力记录会保留。"
+            />
           </div>
         </ModelGroups>
       </ModelPages>

@@ -122,10 +122,11 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
     '无连接',
     '未安装',
   ]);
+  expect(page.get('[role="status"]').text()).toBe('正在检测 Harness 和连接');
   expect(page.text()).not.toContain('网络异常');
   expect(rows.map((row) => row.find('.scan-track').exists())).toEqual([false, true, false, false]);
   await vi.advanceTimersByTimeAsync(30_000);
-  expect(page.find('[aria-label="选择 Harness"]').exists()).toBe(false);
+  expect(page.find('[aria-label="选择模型"]').exists()).toBe(false);
   expect(rows[1].find('.scan-track').exists()).toBe(true);
 
   refresh.mockResolvedValue({ harnesses });
@@ -137,14 +138,13 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   const unavailable = page.findAll('li').filter((row) => !row.find('button').exists());
   expect(unavailable.map((row) => row.get('p').text())).toEqual(['无有效连接', '未安装']);
   expect(page.text()).not.toContain('已失效的连接');
-  const harness = page.get('[aria-label="选择 Harness"]');
-  expect(harness.text()).toBe('Codex');
-  await harness.trigger('click');
-  const options = page.findAll('[role="menuitemradio"]');
-  expect(options.map((item) => item.text())).toEqual(['Codex', 'OpenCode']);
-  await options[1].trigger('click');
-  expect(harness.attributes('aria-expanded')).toBe('false');
-  expect(page.get('[aria-label="选择 OpenCode"]').attributes('aria-pressed')).toBe('true');
+  expect(page.find('[aria-label="选择 Harness"]').exists()).toBe(false);
+  const codexCard = page.get('[aria-label="选择 Codex"]');
+  const openCard = page.get('[aria-label="选择 OpenCode"]');
+  expect(codexCard.attributes('aria-pressed')).toBe('true');
+  await openCard.trigger('click');
+  expect(codexCard.attributes('aria-pressed')).toBe('false');
+  expect(openCard.attributes('aria-pressed')).toBe('true');
 
   const picker = page.get('[aria-label="选择模型"]');
   await picker.trigger('click');
@@ -165,7 +165,7 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   auth.masked = false;
   await flushPromises();
   expect(refresh).not.toHaveBeenCalled();
-  expect(harness.text()).toBe('OpenCode');
+  expect(openCard.attributes('aria-pressed')).toBe('true');
   expect(page.find('[aria-label="各 Harness 检测进度"]').exists()).toBe(false);
   await page
     .findAll('button')
@@ -317,7 +317,9 @@ it('模型详情仅在悬停、聚焦或点按信息按钮时显示，不改变�
   expect(rows).toContain('暂不可用');
   expect(tip()).toBeNull();
 
-  const hover = panel.getComponent(Tooltip);
+  const hover = panel
+    .findAllComponents(Tooltip)
+    .find((hint) => hint.find('button[aria-label="Model A 详细信息"]').exists())!;
   await hover.trigger('mouseenter');
   await vi.runOnlyPendingTimersAsync();
   const details = tip()?.textContent;
@@ -353,7 +355,7 @@ it('按连接折叠、搜索、筛选与重置不会写入偏好，清空后恢�
   expect(heading.text()).toContain('主连接 · Google');
   expect(panel.text()).toContain('备用连接 · Gemini API Key');
   expect(panel.text()).not.toMatch(/计费|账号额度/);
-  expect(panel.text()).toContain('已显示 1 / 2');
+  expect(panel.text()).toContain('在发送框显示 1 / 2');
   await heading.trigger('click');
   expect(heading.attributes('aria-expanded')).toBe('false');
   expect(checkboxes()).toHaveLength(1);
@@ -514,7 +516,7 @@ it('显示勾选即时更新，保存期间可继续勾选并撤回', async () =
   expect(checkboxes().every((box) => !box.element.disabled)).toBe(true);
   await two.setValue(true);
   await one.setValue(true);
-  expect(panel.text()).toContain('已显示 2 / 2');
+  expect(panel.text()).toContain('在发送框显示 2 / 2');
   expect(patch).toHaveBeenCalledTimes(1);
 
   firstWrite.resolve();

@@ -828,10 +828,9 @@ async function handleConfirmRestore() {
                   class="mt-0.5 accent-[var(--accent-primary)]"
                   @change="settingsStore.setSendShortcut('enter')"
                 />
-                <div class="text-xs">
-                  <p class="font-medium text-[var(--text-primary)]">Enter 发送，Shift + Enter 换行</p>
-                  <p class="mt-0.5 text-[var(--text-secondary)]">适合平时快速发短问题。</p>
-                </div>
+                <span class="text-xs font-medium text-[var(--text-primary)]">
+                  Enter 发送，Shift + Enter 换行
+                </span>
               </label>
 
               <label
@@ -849,10 +848,9 @@ async function handleConfirmRestore() {
                   class="mt-0.5 accent-[var(--accent-primary)]"
                   @change="settingsStore.setSendShortcut('ctrl_enter')"
                 />
-                <div class="text-xs">
-                  <p class="font-medium text-[var(--text-primary)]">Ctrl / Cmd + Enter 发送，Enter 换行</p>
-                  <p class="mt-0.5 text-[var(--text-secondary)]">适合写多段文字或粘贴代码，不容易误发。</p>
-                </div>
+                <span class="text-xs font-medium text-[var(--text-primary)]">
+                  Ctrl / Cmd + Enter 发送，Enter 换行
+                </span>
               </label>
             </div>
           </SettingRow>
@@ -956,9 +954,6 @@ async function handleConfirmRestore() {
           :title-actions="titleActions"
         />
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
-          <p class="text-xs text-[var(--text-secondary)]">
-            归档的项目和聊天会一直保留。恢复后可在左侧栏重新打开。
-          </p>
           <div v-if="directory.archiveLoading && !directory.archived.length && !directory.archivedChats.length" aria-busy="true">
             <ContentSkeleton />
           </div>
@@ -987,7 +982,7 @@ async function handleConfirmRestore() {
               variant="outline"
               @click="actions?.project('tools', p)"
             >终端记录</Button>
-            <Button size="sm" variant="outline" @click="actions?.project('restore', p)">恢复</Button>
+            <Button size="sm" variant="outline" @click="actions?.project('restore', p)">恢复到侧栏</Button>
             <Button
               size="sm"
               variant="ghost"
@@ -1003,7 +998,7 @@ async function handleConfirmRestore() {
             class="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] p-3 text-sm"
           >
             <p class="min-w-0 flex-1 truncate" :title="chat.title">{{ chat.title }}</p>
-            <Button size="sm" variant="outline" @click="actions?.moveChat(chat, CHATS)">恢复</Button>
+            <Button size="sm" variant="outline" @click="actions?.moveChat(chat, CHATS)">恢复到侧栏</Button>
           </div>
         </section>
         <!-- 备份与恢复 -->
