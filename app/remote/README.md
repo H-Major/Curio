@@ -1,0 +1,34 @@
+# Curio 远程连接
+
+[一期计划](../../docs/docs-for-agents/远程连接一期实施计划.md) · [验收记录](../../docs/技术验证/远程连接与中转服务验证方案.md) · [部署](deploy/README.md) · [站点运维](internal/site/README.md) · [多机前端](../frontend/REMOTE.md)
+
+## 本地构建
+
+以下命令从仓库根目录执行。需要 Go 1.26 以上、Node 22、项目指定的 pnpm 和 uv。安装包自行携带代理，使用安装包无需另装 Go。源码开发未使用远程功能时无需构建这些产物。
+
+```sh
+pnpm --dir app/frontend install --frozen-lockfile
+uv run --python 3.12 --no-project python app/remote/build_remote.py all
+```
+
+仅准备安装端将 ``all`` 改为 ``client``，仅建站改为 ``site``。也可在平台 dev 脚本执行前设置 ``CURIO_BUILD_REMOTE=1`` 重新生成代理和兼容包。源码模式的开发与生产入口使用相同的 ``app/remote/bin/curio-link[.exe]``。代理由 FastAPI 拉起和回收，不手工运行。``curio-relay[.exe]`` 在独立目录嵌入门户，单独交付。直接 go build 未准备门户时只适合协议测试。
+
+## 第一次连接
+
+1. 按[部署示例](deploy/README.md)在站点初始化、启动服务并签发邀请码。只信任自己认可的站点。通过中转的业务内容在站点内存中可见。裸 IP 使用管理员提供的指纹，浏览器仍需独立信任 HTTPS 证书。
+2. 电脑打开「设置 → 远程连接」，填写站点根网址。主动启用，再开户或登录。只有在本机开启允许连入后才会对同账号发布。个人通行证和恢复码只交给本人，勿存放在仓库中。
+3. 另一台电脑登录同一站点同一账号，点侧栏电脑图标选机。浏览器可打开站点首页进入门户，使用一次码或个人凭据。多个网页窗口独立计入实际中转连接数。只关标签不会取消主机已受理的任务。
+4. 安装端优先尝试已认证的局域网 QUIC，无法直连时使用 WSS。第一阶段无公网 P2P 或在途热切。网页始终经站点。若无外网，双方必须事先取得仍有效的证明，且网络允许组播和 UDP。离线无法获知站点新撤销，联网核实或证书到期后旧授权停止。
+5. 仅停止入站时关闭允许连入。停用整个功能会退出本站并清理双向连接。原单机域名和穿透设置在兼容区独立管理。恢复或换机不复制远程身份。
+
+## 开发入口
+
+| 模块 | 修改时同步检查 |
+| --- | --- |
+| [wire](internal/wire)、[protocol](protocol) | Go 与 Python 共享二进制帧样例，三端共享版本正反例。控制信封见 [Schema](protocol/control.schema.json)，关键先后顺序见[时序样例](protocol/sequences.json) |
+| [主机投影](../backend/src/remote/projection.py) | 先在 [route_access.py](../backend/src/route_access.py) 明确方法及访问范围，更新 [projection.json](protocol/projection.json)，重建代理、门户和兼容包。仅通过投影的业务请求才能交给主机 |
+| [node](internal/node)、[Python 私有入口](../backend/src/remote) | 站点登录与控制连接、LAN、授权代次、IPC、撤销与断线恢复。协议常量、分片和头字段见[接口](../../docs/系统设计/接口设计.md#远程连接与中转服务) |
+| [relay](internal/relay)、[quota](internal/quota) | 浏览器、控制和数据通道共享按账号调度。保留位和预备通道不计费，已转发载荷仅在发送成功后累计 |
+| [site](internal/site) | 站点登录、准入、授权、用量、TLS、CLI 和数据恢复。站点私有目录放在仓库外 |
+
+按改动选择验证。Go 在此目录执行 ``go test ./internal/wire``、``go test ./internal/quota`` 或对应站点用例。构建后从仓库根目录运行 ``uv run --project app/backend --frozen python app/remote/tests/relay_queue.py`` 可单独复核真实站点六节点候位和计量。其他联调入口见 [后端](../backend/README.md) 和 [前端](../frontend/REMOTE.md)。[兼容样例](protocol/compat_fixture.py)生成独立测试代理和清单，仅供隔离的第二套页面和主机适配器联调，不能替换正式产物。

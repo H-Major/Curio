@@ -95,7 +95,7 @@ Curio/
 │   ├── frontend/  # 多端共用前端
 │   ├── desktop/   # 桌面客户端
 │   ├── ios/       # iOS 客户端（预留）
-│   └── remote/    # 远程连接服务器（预留）
+│   └── remote/    # 中转站、安装端代理和跨语言协议
 ├── docs/          # 项目文档
 ├── experiments/   # 技术验证与原型
 ├── scripts/       # 项目级自动化脚本

@@ -104,8 +104,8 @@ def preflight(args):
         tools[name] = path
     result = subprocess.check_output([tools["go"], "version"], text=True, timeout=60)
     match = re.search(r"\bgo([0-9]+)\.([0-9]+)", result)
-    if match is None or tuple(map(int, match.groups())) < (1, 23):
-        raise BuildError("组包需要 Go 1.23 或更高版本。")
+    if match is None or tuple(map(int, match.groups())) < (1, 26):
+        raise BuildError("组包需要 Go 1.26 或更高版本。")
     if args.target != "linux-x64":
         help_text = subprocess.check_output([tools["uv"], "pip", "install", "--help"], timeout=30)
         if b"--require-build-hashes" not in help_text:
@@ -128,6 +128,27 @@ def prepare_frontend(source, version, stage, work, tools, env):
         path = out / name
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(data)
+
+
+def prepare_remote(args, stage, env, tools):
+    remote = REPO / "app/remote"
+    sys.path.insert(0, str(remote))
+    try:
+        from build_remote import compile_go, stage_mount
+    finally:
+        sys.path.pop(0)
+    if args.frontend_dist is None:
+        subprocess.run([tools["pnpm"], "build:mount"], cwd=FRONTEND,
+                       env=env | {"VITE_USE_MOCK": "false"}, check=True)
+        source = FRONTEND / "portal-mount"
+    else:
+        source = args.frontend_dist.absolute().parent / "portal-mount"
+    stage_mount(source, stage / "app/frontend/portal-mount")
+    name = "curio-link.exe" if args.target == "windows-x64" else "curio-link"
+    binary = stage / "runtime/remote" / name
+    compile_go(remote, "curio-link", binary, tools["go"], env)
+    regular(binary)
+    return binary
 
 
 def executable(stage, target):
@@ -371,12 +392,14 @@ def build(args, version, tools):
         node = stage / "runtime/node" / ("node.exe" if windows else "node")
         install_node(cached_download(node_source, args.cache_dir), member, node_hash, node)
         compile_launcher(stage, target, tools["go"], env)
+        remote_binary = prepare_remote(args, stage, env, tools)
         copy_application(stage, python, target, env)
         if windows:
             subprocess.run([python, "-I", "-B", PACKAGING / "windows/embed_icon.py",
                             stage / "Curio.exe", stage / "assets/curio.ico"], env=env, check=True)
             if windows_signing:
                 windows_signing.sign(stage / "Curio.exe")
+                windows_signing.sign(remote_binary)
         trim_runtime(stage, windows)
         for path in (python, node, stage / "app/backend/src/main.py"):
             regular(path)

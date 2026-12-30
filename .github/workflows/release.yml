@@ -28,7 +28,7 @@ concurrency:
 env:
   UV_MANAGED_PYTHON: '1'
   CI: 'true'
-  GO_VERSION: '1.25.11'
+  GO_VERSION: '1.27.5'
   CURIO_RELEASE_PACKAGE: ${{ github.repository == 'H-Major/Curio' && !inputs.dry_run && '1' || '0' }}
 
 jobs:
@@ -74,6 +74,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm typecheck
           VITE_USE_MOCK=false pnpm build
+          VITE_USE_MOCK=false pnpm build:mount
       - name: Verify production receipt
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -85,7 +86,9 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: frontend-dist
-          path: app/frontend/dist
+          path: |
+            app/frontend/dist
+            app/frontend/portal-mount
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -105,7 +108,7 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: frontend-dist
-          path: app/frontend/dist
+          path: app/frontend
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.12'
@@ -152,7 +155,7 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: frontend-dist
-          path: app/frontend/dist
+          path: app/frontend
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.12'
@@ -197,7 +200,7 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: frontend-dist
-          path: app/frontend/dist
+          path: app/frontend
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.12'

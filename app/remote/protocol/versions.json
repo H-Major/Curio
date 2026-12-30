@@ -1,0 +1,7 @@
+[
+ {"valid":true,"value":{"wire_major":1,"wire_minor":0,"api_protocol_major":1,"api_protocol_minor":0,"app_version":"0.4.6","features":["projection_v1"]}},
+ {"valid":true,"value":{"wire_major":1,"wire_minor":0,"api_protocol_major":2,"api_protocol_minor":1,"app_version":"next","features":[]}},
+ {"valid":false,"value":{"wire_major":2,"wire_minor":0,"api_protocol_major":1,"api_protocol_minor":0,"app_version":"next","features":[]}},
+ {"valid":false,"value":{"wire_major":1,"wire_minor":0,"api_protocol_major":1,"api_protocol_minor":0,"app_version":"next","features":[false]}},
+ {"valid":false,"value":{"wire_major":1}}
+]

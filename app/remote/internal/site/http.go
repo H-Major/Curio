@@ -341,6 +341,11 @@ func (s *Site) Handler(gateway http.Handler) http.Handler {
 			path = "/" + rest
 			r.URL.Path = prefix + path
 		}
+		// A compatibility import may retry exactly once with a fresh module URL.
+		if r.Method == "GET" && strings.HasPrefix(path, "/bundles/") && r.URL.RawQuery == "retry=1" {
+			r = r.Clone(r.Context())
+			r.URL.RawQuery = ""
+		}
 		if !strings.HasPrefix(path, "/links/") && r.URL.RawQuery != "" {
 			s.failure(w, errInvalid)
 			return

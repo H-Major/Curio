@@ -8,6 +8,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -264,6 +265,14 @@ def run_smoke(stage, meta, repo, env):
                 desktop_python = python if windows else installed / MAC_DESKTOP_APP / "Contents/MacOS/Curio"
                 subprocess.run([desktop_python, "-I", "-B", "-c", DESKTOP_IMPORTS, root],
                                env=desktop_env, cwd=folder, timeout=30, check=True)
+            agent = root / "runtime/remote" / ("curio-link.exe" if windows else "curio-link")
+            regular(agent)
+            subprocess.run([sys.executable, "-I", "-B",
+                            Path(__file__).resolve().parents[1] / "app/remote/tests/agent_handshake.py", agent],
+                           env=smoke_env, cwd=folder, timeout=15, check=True)
+            mount = root / "app/frontend/portal-mount"
+            manifest = json.loads((mount / "manifest.json").read_bytes())
+            regular(mount / manifest["entry"])
             passed("SM-02")
             node = root / "runtime/node" / ("node.exe" if windows else "node")
             regular(node)

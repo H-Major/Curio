@@ -116,16 +116,20 @@ cd Curio
 
 所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 仍保留手动停用、文件完整性检查与明确撤销的限制。
 
+### 连接自己的其他电脑
+
+当前开发分支已接入[远程连接](app/remote/README.md)。源码运行时先按该文档构建代理。打开「设置 → 远程连接」，选择可信的[中转站](app/remote/deploy/README.md)，启用并登录，在目标电脑开启允许连入。另一台电脑可登录同一账号并从侧栏选机，也可直接访问站点网页。中转站能读取经过它的内容。功能默认关闭，需与个人单机域名入口分别管理。
+
 ### 选择 HTTP 或 HTTPS
 
 所有平台、生产与开发模式都读取同一个启动变量 `CURIO_HTTPS`。浏览器与桌面窗口沿用服务协议，登录、问答和文件操作共用同一实例。切换前先停服，保留原 `CURIO_DATA`，重新启动后可能需要登录。
 
-| 启动设置 | 本机 | 远程 |
+| 启动设置 | 本机 | 旧单机入口 |
 | --- | --- | --- |
 | 不设置或 `off` | HTTP 与 WS，跳过证书管理 | 禁用局域网和公网入口，忽略隧道端口 |
 | `on` | HTTPS 与 WSS，自动管理本机证书，也可[手动配置](app/backend/README.md#手动提供本机证书) | 默认仍关闭，需另行配置专用入口、域名和访问开关 |
 
-在启动命令前，Windows PowerShell 使用 `$env:CURIO_HTTPS = "on"`，Linux、WSL2 和 macOS 使用 `export CURIO_HTTPS=on`。改回 `off` 可恢复仅本机访问。此设置只控制 Curio 站点，模型服务的连接协议不变。
+在启动命令前，Windows PowerShell 使用 `$env:CURIO_HTTPS = "on"`，Linux、WSL2 和 macOS 使用 `export CURIO_HTTPS=on`。改回 `off` 可关闭旧域名入口。此设置不影响独立启用的远程连接，也不改变模型服务的连接协议。
 
 ### 2. 进入工作台
 

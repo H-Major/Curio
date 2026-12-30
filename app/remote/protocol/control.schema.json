@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Curio wire v1 control envelope",
+  "type": "object",
+  "required": ["type", "id", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "enum": ["hello","welcome","snapshot","publish","withdraw","machine.upsert","machine.remove",
+        "prepare","offer","accept","projection.get","projection.part","relay.ready","activate","waiting",
+        "admit","release","close","flow.wait","flow.resume","session.revoked","peer.renewed",
+        "usage.changed","server.draining","revocations.snapshot","revocations.sync","revocations.changed",
+        "discover","discovered","ipc.hello","ipc.configure","ipc.request","ipc.response","ipc.persist",
+        "ipc.register","ipc.renew","ipc.event","ipc.revoke","ipc.stop","error"]
+    },
+    "id": {"type":"string","format":"uuid"},
+    "reply_to": {"type":"string","format":"uuid"},
+    "data": {"type":"object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties":{"type":{"pattern":"^ipc[.]"}}},
+      "then": {"properties":{"data":{
+        "required":["agent_generation","identity_generation"],
+        "properties":{"agent_generation":{"type":"string","format":"uuid"},"identity_generation":{"type":"string","format":"uuid"}}
+      }}}
+    },
+    {
+      "if": {"properties":{"type":{"const":"ipc.response"}}},
+      "then": {"required":["reply_to"],"properties":{"data":{"required":["status","body"],"properties":{"status":{"type":"integer","minimum":100,"maximum":599}}}}}
+    },
+    {
+      "if": {"properties":{"type":{"const":"ipc.persist"}}},
+      "then": {"properties":{"data":{"required":["revision","operation_id","kind","changes"],"properties":{"kind":{"enum":["pending","login","credential","certificate","renew","revocations","logout"]}}}}}
+    },
+    {
+      "if": {"properties":{"type":{"enum":["prepare","offer","accept","projection.get","projection.part","relay.ready","waiting","admit","activate","release"]}}},
+      "then": {"properties":{"data":{"required":["link_id","attempt_id"],"properties":{"link_id":{"type":"string","format":"uuid"},"attempt_id":{"type":"string","format":"uuid"}}}}}
+    },
+    {
+      "if": {"properties":{"type":{"const":"ipc.register"}}},
+      "then": {"properties":{"data":{"required":["direction","link_id","machine_id","mode","path_epoch","host_epoch","peer_login_id","peer_expires_at","projection_id"],"properties":{"direction":{"enum":["inbound","outbound"]},"mode":{"enum":["lan","relay"]},"path_epoch":{"type":"integer","minimum":1}}}}}
+    },
+    {
+      "if": {"properties":{"type":{"enum":["hello","ipc.hello"]}}},
+      "then": {"properties":{"data":{"required":["version"],"properties":{"version":{"$ref":"#/$defs/version"}}}}}
+    }
+  ],
+  "$defs": {
+    "version": {
+      "type":"object","required":["wire_major","wire_minor","api_protocol_major","api_protocol_minor","features","app_version"],
+      "properties":{"wire_major":{"const":1},"wire_minor":{"type":"integer","minimum":0},
+        "api_protocol_major":{"type":"integer","minimum":1},"api_protocol_minor":{"type":"integer","minimum":0},
+        "app_version":{"type":"string","minLength":1},"features":{"type":"array","items":{"type":"string"}}}
+    }
+  }
+}

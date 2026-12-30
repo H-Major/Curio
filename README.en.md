@@ -114,11 +114,15 @@ The launcher opens `http://localhost:8000/` by default. If the port is busy, use
 
 All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local programs can be enabled without a passing compatibility report. Set it to `on` and restart to restore the previous acceptance checks.
 
+### Connect your computers
+
+This development branch includes [remote connections](app/remote/README.md). For source installs, build the agent first. In **设置 → 远程连接**, choose a [relay](app/remote/deploy/README.md) you trust, sign in and allow incoming connections on the target computer. Sign in to the same account from another installation or use the relay website. A relay can read the content it forwards. This feature is off by default and independent of the single-host listener.
+
 ### Choose HTTP or HTTPS
 
-All platforms use `CURIO_HTTPS` for production and development. The default (`off`) serves HTTP and WS on loopback only, skips certificate management, and disables LAN and tunnel access. Set `$env:CURIO_HTTPS = "on"` in PowerShell or `export CURIO_HTTPS=on` in Bash before starting Curio to use HTTPS and WSS with automatically managed local certificates.
+All platforms use `CURIO_HTTPS` for production and development. The default (`off`) serves HTTP and WS on loopback only, skips certificate management, and disables the legacy LAN and tunnel listeners. Set `$env:CURIO_HTTPS = "on"` in PowerShell or `export CURIO_HTTPS=on` in Bash before starting Curio to use HTTPS and WSS with automatically managed local certificates.
 
-Remote access still requires an explicitly configured [dedicated listener](app/backend/README.md#开发模式公网联调), an HTTPS reverse proxy on the host or an encrypted tunnel, a registered domain, and the remote access switch. To change protocols, stop the service and restart with the same `CURIO_DATA`. Your account, conversations, files, and settings are preserved. You may need to sign in again.
+The legacy single-host option requires an explicitly configured [dedicated listener](app/backend/README.md#开发模式公网联调), an HTTPS reverse proxy on the host or an encrypted tunnel, a registered domain, and the remote access switch. To change protocols, stop the service and restart with the same `CURIO_DATA`. Your account, conversations, files, and settings are preserved. You may need to sign in again.
 
 ### 2. Open the workspace
 

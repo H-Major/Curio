@@ -1,0 +1,1 @@
+Run app/remote/build_remote.py site to embed the production portal.

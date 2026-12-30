@@ -311,6 +311,8 @@ func TestHTTPSLifecycle(t *testing.T) {
 	web.id = b["login_id"].(string)
 	web.csrf = b["csrf_token"].(string)
 	web.call("/session/renew", "POST", struct{}{}, 200)
+	web.call("/bundles/build/assets/entry.js?retry=1", "GET", nil, 200)
+	web.call("/bundles/build/assets/entry.js?retry=2", "GET", nil, 422)
 	useCode := loginRequest{"browser_code", code["code"].(string), "web", ""}
 	handoff := web.call("/sessions", "POST", useCode, 201)
 	web.call("/sessions", "POST", useCode, 410)

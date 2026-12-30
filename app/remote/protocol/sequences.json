@@ -1,0 +1,10 @@
+[
+  {"case":"bootstrap","steps":["parent:ipc.hello","node:ipc.response","parent:ipc.configure","node:ipc.response"],"deadline_hello_ms":5000},
+  {"case":"enrollment","steps":["parent:ipc.request","node:ipc.persist(pending)","parent:ipc.response","node:accounts","site:201","node:sessions","site:201","node:ipc.persist(login)","parent:ipc.response","node:ipc.response"]},
+  {"case":"reuse-enrollment","steps":["node:accounts","site:committed","disconnect","node:accounts(same enrollment_id and material)","site:200"],"charged_uses":1},
+  {"case":"stale-generation","steps":["parent:ipc.stop","EOF","parent:ipc.hello(new generation)","old-node:ipc.persist"],"result":"reject"},
+  {"case":"premature-open","steps":["node:ipc.register","node:OPEN"],"result":"no dispatch before parent confirms grant"},
+  {"case":"grant","steps":["node:ipc.register","parent:ipc.response","node:OPEN","parent:HEADERS","parent:DATA","node:ACK","parent:FIN","node:ipc.renew","parent:ipc.response","parent:ipc.revoke","node:ipc.response"],"result":"old link closed"},
+  {"case":"wait","steps":["client:activate","site:waiting","standby closed","site:relay.ready(new ticket)","both connected","site:admit","client:OPEN"],"reservation_ms":10000},
+  {"case":"revocation-gap","steps":["site:revocations.snapshot(part 0)","site:revocations.snapshot(part 2)","node:revocations.sync","site:revocations.snapshot"],"result":"apply known revocations immediately, advance only complete revision"}
+]

@@ -413,6 +413,79 @@ async def test_portal(tmp_path, monkeypatch):
             ).raise_for_status()
             assert content.content == data
 
+            if os.name == "posix":
+                monkeypatch.delenv("CURIO_DEVELOPMENT_USER", raising=False)
+                root = tmp_path / "workspace"
+                root.mkdir()
+                (root / "note.txt").write_text("local fixture", encoding="utf-8")
+                catalog = (
+                    (await client.get(path + "/projects")).raise_for_status().json()
+                )
+                created = (
+                    (
+                        await client.post(
+                            path + "/projects",
+                            json={
+                                "title": "relay development",
+                                "working_directory": str(root),
+                            },
+                            headers={
+                                "idempotency-key": uid(),
+                                "x-catalog-revision": str(catalog["catalog_revision"]),
+                            },
+                        )
+                    )
+                    .raise_for_status()
+                    .json()["project"]
+                )
+                directory = {
+                    "project_id": created["id"],
+                    "development_id": created["development"]["id"],
+                }
+                read = (
+                    (
+                        await client.post(
+                            path + "/development/files",
+                            json=dict(directory, action="read", path="note.txt"),
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert read["text"] == "local fixture"
+                terminals = path + "/development/terminals"
+                job = (
+                    (
+                        await client.post(
+                            terminals,
+                            json=dict(
+                                directory,
+                                action="start",
+                                key=uid(),
+                                command="printf relay-terminal",
+                            ),
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                endpoint = terminals + "/" + job["id"] + "/io"
+                cursor = 0
+                output = ""
+                async with asyncio.timeout(8):
+                    while True:
+                        result = await client.post(
+                            endpoint,
+                            json={"action": "read", "wait": True, "cursor": cursor},
+                        )
+                        page = result.raise_for_status().json()
+                        assert page["cursor"] >= cursor
+                        cursor = page["cursor"]
+                        output += page["data"]
+                        if page["done"]:
+                            break
+                assert output.strip() == "relay-terminal"
+
 
 @pytest.mark.skipif(
     not os.getenv("CURIO_TEST_LAN"),
