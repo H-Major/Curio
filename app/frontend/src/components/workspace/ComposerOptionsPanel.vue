@@ -1,4 +1,6 @@
 <script lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import type { ModelCapability, ResponseVerbosity } from '@/types/api';
 
 export interface OptionPanelProps {
@@ -33,6 +35,8 @@ import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'l
 import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
+
+const tr = useDisplayText();
 const props = defineProps<OptionPanelProps>();
 const emit = defineEmits<OptionPanelEvents>();
 
@@ -283,12 +287,12 @@ defineExpose({ openPicker, escape });
           :size="17"
         />
         <component :is="field.icon" v-else :size="17" :stroke-width="1.7" aria-hidden="true" />
-        <span class="sr-only">{{ field.label }}</span>
+        <span class="sr-only">{{ tr(field.label) }}</span>
         <span class="min-w-0 flex-1 truncate text-left" :title="field.value">{{ field.value }}</span>
         <LockKeyhole
           v-if="key === 'harness' && !canChangeHarness"
           :size="14"
-          aria-label="当前对话已锁定 Harness"
+          :aria-label="tr('当前对话已锁定 Harness')"
         />
         <ChevronRight v-else :size="15" class="text-[var(--text-muted)]" aria-hidden="true" />
       </button>
@@ -304,7 +308,7 @@ defineExpose({ openPicker, escape });
         />
         <div
           role="group"
-          aria-label="回答篇幅"
+          :aria-label="tr('回答篇幅')"
           class="flex h-[2.625rem] items-center gap-2.5"
         >
           <Text :size="17" :stroke-width="1.7" aria-hidden="true" />
@@ -315,12 +319,12 @@ defineExpose({ openPicker, escape });
               type="button"
               class="h-8 truncate rounded-full text-[13px] transition-colors"
               :data-testid="`verbosity-option-${option.value}`"
-              :title="option.description"
+              :title="tr(option.description)"
               :aria-pressed="verbosity === option.value"
               :disabled="disabled"
               @click="emit('update:verbosity', option.value)"
             >
-              {{ option.label }}
+              {{ tr(option.label) }}
             </button>
           </div>
         </div>
@@ -348,7 +352,7 @@ defineExpose({ openPicker, escape });
       <div
         ref="list"
         role="group"
-        :aria-label="fields[page].label"
+        :aria-label="tr(fields[page].label)"
         class="options back-list overflow-y-auto overscroll-contain"
       >
         <button
@@ -359,7 +363,7 @@ defineExpose({ openPicker, escape });
         >
           <ChevronLeft :size="17" aria-hidden="true" />
           <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
-          <span class="sr-only">返回提问选项，</span>{{ fields[page].label }}
+          <span class="sr-only">{{ tr('返回提问选项，') }}</span>{{ tr(fields[page].label) }}
         </button>
         <div
           v-else
@@ -367,7 +371,7 @@ defineExpose({ openPicker, escape });
           class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 rounded-t-[0.625rem] bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
         >
           <component :is="fields[page].icon" :size="17" :stroke-width="1.7" aria-hidden="true" />
-          <span>{{ fields[page].label }}</span>
+          <span>{{ tr(fields[page].label) }}</span>
         </div>
         <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
         <ModelPages

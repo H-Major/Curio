@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed, ref, watch } from 'vue';
 import {
   ChevronDown,
@@ -19,6 +21,8 @@ import FileDocument from '../development/FileDocument.vue';
 import type { DemoFile } from './conversation';
 import DemoMaterials from './DemoMaterials.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
+
+const tr = useDisplayText();
 
 export type DemoRightTab = 'files' | 'terminal' | 'git' | 'materials';
 export type DemoFileKey = 'search' | 'test' | 'readme';
@@ -82,21 +86,25 @@ export async function runSearch(query: string) {
   },
   test: {
     path: 'tests/search.test.ts',
-    code: `it('ignores stale response after newer input', async () => {
-  const first = runSearch('笔')
-  const second = runSearch('笔记本')
+    get code() {
+      return `it('ignores stale response after newer input', async () => {
+  const first = runSearch('${tr('笔')}')
+  const second = runSearch('${tr('笔记本')}')
   expect(await first).toBeNull()
-  expect(await second).toEqual(['笔记本'])
-})`,
+  expect(await second).toEqual(['${tr('笔记本')}'])
+})`;
+    },
   },
   readme: {
     path: 'README.md',
-    code: `# search-ui
+    get code() {
+      return `# search-ui
 
-输入防抖与请求竞态演示项目。
+${tr('输入防抖与请求竞态演示项目。')}
 
-- [x] 忽略过期的搜索结果
-- [ ] 补充输入防抖测试`,
+- [x] ${tr('忽略过期的搜索结果')}
+- [ ] ${tr('补充输入防抖测试')}`;
+    },
   },
 };
 const savedFiles = ref<Record<FileKey, string>>({
@@ -109,6 +117,14 @@ const fileDrafts = ref<Record<FileKey, string>>({
   test: initialFiles.test.code,
   readme: initialFiles.readme.code,
 });
+// Update untouched examples only. Keep both pending and saved visitor edits.
+for (const key of ['test', 'readme'] as const) {
+  watch(() => initialFiles[key].code, (next, previous) => {
+    if (fileDrafts.value[key] === previous && savedFiles.value[key] === previous) {
+      fileDrafts.value[key] = savedFiles.value[key] = next;
+    }
+  });
+}
 const savedNotice = ref('');
 const dirtyMap = computed(() => ({
   search: fileDrafts.value.search !== savedFiles.value.search,
@@ -193,7 +209,7 @@ function simulatedOutput(cmd: string): DemoTerminalJob['lines'] {
   }
   return [
     { text: '$ ' + cmd, tone: 'muted' },
-    { text: `（预览模拟输出）已执行：${cmd}`, tone: 'muted' },
+    { text: `${tr('（预览模拟输出）已执行：')}${cmd}`, tone: 'muted' },
   ];
 }
 
@@ -229,7 +245,7 @@ function addTerminal() {
   const id = `t${nextIndex}`;
   terminals.value.push({
     id,
-    label: `终端 ${nextIndex}`,
+    label: `${tr('终端')} ${nextIndex}`,
     running: true,
     lines: [{ text: '$ # 新交互终端已就绪（预览模拟）', tone: 'muted' }],
   });
@@ -244,7 +260,7 @@ function launchBackground() {
     label: cmd,
     running: true,
     lines: [
-      { text: `$ ${cmd}  # 后台运行中`, tone: 'muted' },
+      { text: `$ ${cmd}  # ${tr('后台运行中')}`, tone: 'muted' },
       { text: '（预览模拟）收起侧栏或切设备不会终止任务。', tone: 'success' },
     ],
   });
@@ -261,7 +277,7 @@ function stopCurrentTerminal() {
 
 <template>
   <aside
-    aria-label="会话右侧栏"
+    :aria-label="tr('会话右侧栏')"
     class="right-sidebar flex min-h-0 shrink-0 flex-col bg-[var(--bg-sidebar)] text-xs text-[var(--text-primary)]"
     :class="
       mobile
@@ -277,7 +293,7 @@ function stopCurrentTerminal() {
     >
       <div
         role="tablist"
-        aria-label="右侧栏选项卡"
+        :aria-label="tr('右侧栏选项卡')"
         class="flex min-w-0 flex-1 gap-0.5 overflow-x-auto"
       >
         <button
@@ -291,11 +307,11 @@ function stopCurrentTerminal() {
           @click="active = tab.id"
         >
           <component :is="tab.icon" v-if="mobile || !development" :size="14" aria-hidden="true" />
-          {{ tab.label }}
+          {{ tr(tab.label) }}
           <span
             v-if="tab.id === 'files' && anyDirty"
             class="size-1.5 rounded-full bg-[var(--accent-primary)]"
-            aria-label="有未保存编辑"
+            :aria-label="tr('有未保存编辑')"
           />
         </button>
       </div>
@@ -303,7 +319,7 @@ function stopCurrentTerminal() {
         v-if="mobile"
         type="button"
         class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-        aria-label="关闭右侧栏"
+        :aria-label="tr('关闭右侧栏')"
         @click="emit('close')"
       >
         <X :size="16" />
@@ -319,7 +335,7 @@ function stopCurrentTerminal() {
         <p class="mb-2 truncate font-mono text-[11px] text-[var(--text-muted)]">{{ workDir }}</p>
         <ul
           class="mb-2.5 space-y-0.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]/55 p-1.5 text-xs"
-          aria-label="示例文件树"
+          :aria-label="tr('示例文件树')"
         >
           <li>
             <button
@@ -370,7 +386,7 @@ function stopCurrentTerminal() {
           <li class="flex items-center gap-1.5 rounded px-1.5 py-1 pl-5 text-[var(--text-muted)]">
             <Folder :size="13" class="shrink-0" />
             <span class="truncate">dist</span>
-            <span class="ml-auto text-[10px]">已忽略</span>
+            <span class="ml-auto text-[10px]">{{ tr('已忽略') }}</span>
           </li>
           <li>
             <button
@@ -408,7 +424,7 @@ function stopCurrentTerminal() {
           />
         </div>
         <p class="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]" role="status">
-          {{ savedNotice || '可编辑源码或勾选 README.md 中的任务。保存只在当前预览中生效。' }}
+          {{ tr(savedNotice) || tr('可编辑源码或勾选 README.md 中的任务。保存只在当前预览中生效。') }}
         </p>
       </template>
 
@@ -416,11 +432,11 @@ function stopCurrentTerminal() {
         <div class="mb-2 flex items-center gap-1.5">
           <select
             v-model="activeTerminalId"
-            aria-label="当前示例终端"
+            :aria-label="tr('当前示例终端')"
             class="min-w-0 flex-1 truncate rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]"
           >
             <option v-for="job in terminals" :key="job.id" :value="job.id">
-              {{ job.running ? '●' : '○' }} {{ job.label }}
+              {{ job.running ? '●' : '○' }} {{ tr(job.label) }}
             </option>
           </select>
           <button
@@ -428,7 +444,7 @@ function stopCurrentTerminal() {
             class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-md bg-[var(--accent-primary)] px-2 py-1 text-[11px] font-medium text-[var(--accent-primary-foreground)]"
             @click="addTerminal"
           >
-            <Plus :size="12" />新终端
+            <Plus :size="12" />{{ tr('新终端') }}
           </button>
           <button
             v-if="currentTerminal?.running"
@@ -436,7 +452,7 @@ function stopCurrentTerminal() {
             class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-md border border-[var(--status-danger)]/50 px-1.5 py-1 text-[11px] text-[var(--status-danger)]"
             @click="stopCurrentTerminal"
           >
-            <Square :size="10" />停止
+            <Square :size="10" />{{ tr('停止') }}
           </button>
         </div>
         <p class="mb-1.5 truncate font-mono text-[11px] text-[var(--text-muted)]">{{ workDir }}</p>
@@ -454,7 +470,7 @@ function stopCurrentTerminal() {
               'text-[var(--status-danger)]': line.tone === 'danger',
             }"
           >
-            {{ line.text }}
+            {{ tr(line.text) }}
           </p>
         </div>
 
@@ -462,8 +478,8 @@ function stopCurrentTerminal() {
           <input
             v-model="terminalCommand"
             type="text"
-            aria-label="输入示例终端命令"
-            placeholder="试试 pnpm test / git status / ls"
+            :aria-label="tr('输入示例终端命令')"
+            :placeholder="tr('试试 pnpm test / git status / ls')"
             :disabled="!currentTerminal?.running"
             class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-transparent px-2 py-1 font-mono text-[11px] outline-none focus:border-[var(--accent-primary)] disabled:opacity-50"
           />
@@ -472,7 +488,7 @@ function stopCurrentTerminal() {
             class="shrink-0 cursor-pointer rounded-md border border-[var(--border-default)] px-2 py-1 text-[11px] hover:bg-[var(--bg-subtle)] disabled:opacity-45"
             :disabled="!currentTerminal?.running || !terminalCommand.trim()"
           >
-            运行
+            {{ tr('运行') }}
           </button>
         </form>
 
@@ -492,8 +508,8 @@ function stopCurrentTerminal() {
           <input
             v-model="bgCommand"
             type="text"
-            aria-label="后台命令"
-            placeholder="输入后台命令（如 pnpm build）"
+            :aria-label="tr('后台命令')"
+            :placeholder="tr('输入后台命令（如 pnpm build）')"
             class="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-transparent px-2 py-1 font-mono text-[11px] outline-none focus:border-[var(--accent-primary)]"
           />
           <button
@@ -501,18 +517,18 @@ function stopCurrentTerminal() {
             class="shrink-0 cursor-pointer rounded-md border border-[var(--border-default)] px-2 py-1 text-[11px] hover:bg-[var(--bg-subtle)] disabled:opacity-45"
             :disabled="!bgCommand.trim()"
           >
-            后台运行
+            {{ tr('后台运行') }}
           </button>
         </form>
         <p class="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-          预览仅模拟输出。正式工作区使用 xterm.js 真实终端，收起面板或切设备不终止后台任务。
+          {{ tr('预览仅模拟输出。正式工作区使用 xterm.js 真实终端，收起面板或切设备不终止后台任务。') }}
         </p>
       </template>
 
       <template v-else>
         <DemoMaterials :files="files" />
         <p class="mt-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
-          后续修改同名文件时，从旧回答下载的仍是当时的版本。
+          {{ tr('后续修改同名文件时，从旧回答下载的仍是当时的版本。') }}
         </p>
       </template>
     </div>

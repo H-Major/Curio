@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ChevronRight, GitBranch, MoreHorizontal } from 'lucide-vue-next';
 import { sidebarPreviewKey } from '@/composables/useSidebarPreview';
 import type { BranchNodeSummary } from '@/types/api';
+
+const tr = useDisplayText();
 
 const props = defineProps<{
   path: BranchNodeSummary[];
@@ -160,10 +163,10 @@ onBeforeUnmount(keepOpen);
 <template>
   <nav
     ref="nav"
-    :aria-label="isMobile ? '当前会话' : '对话路径'"
+    :aria-label="isMobile ? tr('当前会话') : tr('对话路径')"
     class="relative flex min-w-0 flex-1 items-center text-sm sm:gap-1 max-sm:[&>svg]:size-3"
   >
-    <span v-if="!path.length" class="truncate text-[var(--text-muted)]">未选择对话</span>
+    <span v-if="!path.length" class="truncate text-[var(--text-muted)]">{{ tr('未选择对话') }}</span>
     <template v-for="(node, index) in visible" :key="node?.id ?? 'ellipsis'">
       <ChevronRight
         v-if="index && !compact"
@@ -175,7 +178,7 @@ onBeforeUnmount(keepOpen);
         type="button"
         :data-testid="node ? 'breadcrumb-' + node.id : 'breadcrumb-ellipsis'"
         :title="node?.title"
-        :aria-label="node ? undefined : '查看被折叠的上级对话'"
+        :aria-label="node ? undefined : tr('查看被折叠的上级对话')"
         :aria-current="node && node.id === currentId ? 'page' : undefined"
         :aria-expanded="menu?.parentId === (node?.id ?? null)"
         aria-haspopup="menu"
@@ -209,7 +212,7 @@ onBeforeUnmount(keepOpen);
             ? 'min-w-0 truncate font-medium text-[var(--text-primary)] sm:px-1.5 sm:text-base'
             : 'min-w-0 truncate font-semibold'
         "
-        >新建分支</span
+        >{{ tr('新建分支') }}</span
       >
     </template>
 
@@ -218,7 +221,7 @@ onBeforeUnmount(keepOpen);
         v-if="menu"
         ref="panel"
         role="menu"
-        :aria-label="parent ? parent.title + ' 的下级分支' : '上级对话'"
+        :aria-label="parent ? parent.title + tr(' 的下级分支') : tr('上级对话')"
         :data-testid="parent ? 'child-branches-popover' : 'ancestor-popover'"
         class="absolute top-full z-30 mt-1.5 flex max-h-[min(20rem,calc(100dvh-var(--workspace-overlay-top)))] w-60 max-w-[calc(100vw-56px)] flex-col rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)] before:absolute before:inset-x-0 before:bottom-full before:h-1.5"
         @mouseenter="keepOpen"
@@ -229,16 +232,16 @@ onBeforeUnmount(keepOpen);
       >
         <div class="flex shrink-0 items-center gap-2 px-2 py-1 text-[13px] text-[var(--text-secondary)]">
           <span class="min-w-0 flex-1 truncate" :title="parent?.title">
-            {{ parent?.title ?? '上级对话' }}
+            {{ parent?.title ?? tr('上级对话') }}
           </span>
-          <span v-if="parent" class="shrink-0">下级分支 · {{ items.length }}</span>
+          <span v-if="parent" class="shrink-0">{{ tr('下级分支') }} · {{ items.length }}</span>
         </div>
         <div
           v-if="!items.length"
           data-testid="child-branches-empty"
           class="px-2 py-2 text-[var(--text-secondary)]"
         >
-          暂无下级分支
+          {{ tr('暂无下级分支') }}
         </div>
         <div v-else :key="menu.parentId ?? 'ancestors'" class="min-h-0 overflow-y-auto overscroll-contain">
           <button
@@ -255,7 +258,7 @@ onBeforeUnmount(keepOpen);
           >
             <GitBranch v-if="parent" :size="15" :stroke-width="1.75" class="shrink-0 opacity-65" />
             <span v-else class="shrink-0 text-[13px] text-[var(--text-muted)]"
-              >第 {{ node.depth + 1 }} 层</span
+              >{{ tr('第') }} {{ node.depth + 1 }} {{ tr('层') }}</span
             >
             <span class="min-w-0 flex-1 truncate">{{ node.title }}</span>
             <span

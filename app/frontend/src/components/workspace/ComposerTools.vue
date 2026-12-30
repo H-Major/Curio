@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
+
+const tr = useDisplayText();
 
 const open = defineModel<boolean>('open', { default: false });
 withDefaults(
@@ -37,8 +41,8 @@ function openMaterials() {
         type="button"
         data-testid="composer-toggle"
         :disabled="triggerDisabled"
-        :aria-label="label ?? '文件与用量'"
-        :title="label ?? '文件与用量'"
+        :aria-label="label ?? tr('文件与用量')"
+        :title="label ?? tr('文件与用量')"
         class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] transition-colors enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
@@ -51,7 +55,7 @@ function openMaterials() {
         :side-offset="8"
         :collision-padding="12"
         hide-when-detached
-        :aria-label="label ?? '文件与用量'"
+        :aria-label="label ?? tr('文件与用量')"
         data-testid="composer-tools"
         class="composer-options-popover group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
@@ -69,7 +73,7 @@ function openMaterials() {
             @click="attach"
           >
             <Paperclip :size="18" :stroke-width="1.75" aria-hidden="true" />
-            添加文件
+            {{ tr('添加文件') }}
           </button>
           <button
             v-if="materialsCount !== undefined"
@@ -80,17 +84,17 @@ function openMaterials() {
             @click="openMaterials"
           >
             <Files :size="18" :stroke-width="1.75" aria-hidden="true" />
-            会话文件·{{ materialsCount }}
+            {{ tr('会话文件·') }}{{ materialsCount }}
           </button>
           <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
           <div class="reading">
             <Layers :size="18" :stroke-width="1.75" aria-hidden="true" />
-            上下文
+            {{ tr('上下文') }}
             <div class="ml-auto text-xs"><slot name="context">—</slot></div>
           </div>
           <div v-if="showQuota && $slots.quota" class="reading">
             <Gauge :size="18" :stroke-width="1.75" aria-hidden="true" />
-            额度余量
+            {{ tr('额度余量') }}
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
           </div>
         </div>

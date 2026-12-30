@@ -287,7 +287,7 @@ it('预览自动播放时锁住工作区，关闭动画后双端共用手动进�
   }
 });
 
-it('中转站页眉和六个下载入口共用服务端确认的正式版', () => {
+it('中转站页眉和六个下载入口共用服务端确认的正式版，切换语言保留链接和展开状态', async () => {
   const title = document.createElement('title');
   title.dataset.curioRelease = '8.1.10';
   document.head.append(title);
@@ -300,7 +300,21 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版', () =
     for (const link of links) {
       expect(link.attributes('href')).toContain('/releases/download/v8.1.10/Curio-8.1.10-');
     }
+    const faq = page.get('details').element as HTMLDetailsElement;
+    faq.open = true;
+    const toggle = page.get('header button');
+    const targets = links.map(link => link.attributes('href'));
+    await toggle.trigger('click');
+    expect(page.attributes('lang')).toBe('en');
+    expect(page.get('#download .subtitle').text()).toContain('Stable');
+    expect(page.findAll('#download a').map(link => link.attributes('href'))).toEqual(targets);
+    expect(page.get('a[href="/connect"]').exists()).toBe(true);
+    expect(page.get('details').element).toBe(faq);
+    expect(faq.open).toBe(true);
+    await toggle.trigger('click');
+    expect(page.attributes('lang')).toBe('zh-CN');
   } finally {
+    localStorage.removeItem('curio.intro.language');
     page.unmount();
     title.remove();
   }

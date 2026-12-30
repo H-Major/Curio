@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const props = defineProps<{ portal?: boolean }>();
+import { provideIntroLanguage } from '@/components/intro/language';
+
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
 import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
@@ -20,6 +21,9 @@ import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { APP_VERSION } from '@/lib/appVersion';
 import { downloadRelease as bundledRelease, releaseAsset, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
+
+const props = defineProps<{ portal?: boolean }>();
+const { tr, english, toggleLanguage } = provideIntroLanguage();
 
 const published = props.portal
   ? document.querySelector<HTMLTitleElement>('title[data-curio-release]')?.dataset.curioRelease
@@ -167,13 +171,13 @@ const questions = [
 </script>
 
 <template>
-  <div id="overview" class="overview">
+  <div id="overview" class="overview" :lang="english ? 'en' : 'zh-CN'">
     <span ref="topMarker" class="absolute top-0 h-20 w-px" aria-hidden="true" />
     <header ref="header" class="masthead sticky top-0 z-20" :class="{ compact }">
       <div class="bar mx-auto flex flex-wrap items-center gap-x-2">
         <a
           href="#overview"
-          aria-label="Curio 首页"
+          :aria-label="tr('Curio 首页')"
           :aria-description="headerVersion"
           class="flex min-h-11 items-center gap-1.5 sm:gap-2"
         >
@@ -195,30 +199,39 @@ const questions = [
           </span>
         </a>
         <nav
-          class="absolute left-1/2 hidden -translate-x-1/2 gap-5 text-[13px] text-zinc-300 min-[1180px]:flex"
-          aria-label="页内导航"
+          class="absolute left-1/2 hidden -translate-x-1/2 gap-4 text-[13px] text-zinc-300 min-[1180px]:flex"
+          :aria-label="tr('页内导航')"
         >
-          <a href="#overview">产品介绍</a>
-          <a href="#preview">交互预览</a>
+          <a href="#overview">{{ tr('产品介绍') }}</a>
+          <a href="#preview">{{ tr('交互预览') }}</a>
           <a href="#harnesses">Harness</a>
-          <a href="#capabilities">核心能力</a>
-          <a href="#access">多端访问</a>
-          <a href="#download">下载</a>
-          <a href="#faq">常见问题</a>
+          <a href="#capabilities">{{ tr('核心能力') }}</a>
+          <a href="#access">{{ tr('多端访问') }}</a>
+          <a href="#download">{{ tr('下载') }}</a>
+          <a href="#faq">{{ tr('常见问题') }}</a>
         </nav>
-        <div class="ml-auto flex items-center gap-2 max-[360px]:gap-1 sm:gap-5">
+        <div class="header-actions ml-auto flex items-center gap-2 max-[360px]:gap-1 sm:gap-3">
+          <button
+            type="button"
+            class="language-switch"
+            :lang="english ? 'zh-CN' : 'en'"
+            :aria-label="english ? '切换到中文' : 'Switch to English'"
+            @click="toggleLanguage"
+          >
+            {{ english ? '中文' : 'EN' }}
+          </button>
           <a
             :href="repository"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="GitHub 项目（新窗口打开）"
+            :aria-label="tr('GitHub 项目（新窗口打开）')"
             class="inline-flex min-h-11 items-center gap-1 text-sm text-zinc-300 hover:text-white max-[360px]:text-xs sm:gap-2"
           >
             <img :src="githubMark" alt="" width="19" height="19" class="shrink-0 object-contain" />
             GitHub
           </a>
           <a href="#download" class="action header-download">
-            下载
+            {{ tr('下载') }}
             <Download :size="16" aria-hidden="true" class="hidden min-[420px]:block" />
           </a>
         </div>
@@ -237,15 +250,15 @@ const questions = [
         <IntroSky />
         <div class="headline">
           <div class="title-group">
-            <p class="kicker"><Sparkles :size="14" aria-hidden="true" />开源个人 AI 工作台</p>
+            <p class="kicker"><Sparkles :size="14" aria-hidden="true" />{{ tr('开源个人 AI 工作台') }}</p>
             <h1 id="intro-title">
               <span class="wordmark">Curio</span>
-              <span class="tagline">直接调用主流 Harness</span>
+              <span class="tagline">{{ tr('直接调用主流 Harness') }}</span>
             </h1>
           </div>
           <p class="intro-copy">
-            随时开分支，换个 Harness 接着问。<br />
-            支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。
+            {{ tr('随时开分支，换个 Harness 接着问。') }}<br />
+            {{ tr('支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。') }}
           </p>
           <button
             v-if="demo"
@@ -254,18 +267,18 @@ const questions = [
             :disabled="demo.busy"
             @click="demo.enter"
           >
-            立即体验Curio
+            {{ tr('立即体验Curio') }}
             <ArrowRight :size="19" aria-hidden="true" />
           </button>
-          <a v-else-if="portal" href="/connect" class="action primary">连接我的电脑 <ArrowRight :size="19" aria-hidden="true"/></a>
+          <a v-else-if="portal" href="/connect" class="action primary">{{ tr('连接我的电脑') }} <ArrowRight :size="19" aria-hidden="true"/></a>
           <a v-else href="#download" class="action primary">
             <Github :size="19" aria-hidden="true" />
-            下载体验Curio
+            {{ tr('下载体验Curio') }}
             <ArrowDown :size="19" aria-hidden="true" />
           </a>
-          <p v-if="demo" class="deploy-hint">无需安装，直接在浏览器中开始体验。</p>
-          <p v-else-if="portal" class="deploy-hint">无需安装，登录后即可在浏览器中使用你电脑上的 Curio。</p>
-          <p v-else class="deploy-hint">在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。</p>
+          <p v-if="demo" class="deploy-hint">{{ tr('无需安装，直接在浏览器中开始体验。') }}</p>
+          <p v-else-if="portal" class="deploy-hint">{{ tr('无需安装，登录后即可在浏览器中使用你电脑上的 Curio。') }}</p>
+          <p v-else class="deploy-hint">{{ tr('在自己的电脑上运行 Curio，桌面窗口、手机和浏览器随时接续。') }}</p>
           <IntroAuthor signature />
         </div>
       </section>
@@ -278,8 +291,8 @@ const questions = [
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
-          <span class="inline-block">一个工作区，</span
-          ><span class="inline-block">四款 Harness</span>
+          <span class="inline-block">{{ tr('一个工作区，') }}</span
+          ><span class="inline-block">{{ tr('四款 Harness') }}</span>
         </h2>
         <ul class="harness-list mx-auto grid grid-cols-4 text-center font-medium">
           <li
@@ -291,10 +304,10 @@ const questions = [
             <span>{{ item.display_name }}</span>
           </li>
         </ul>
-        <p class="mt-4 text-center text-sm text-[var(--brand-note)]">更多 Harness 接入适配中</p>
+        <p class="mt-4 text-center text-sm text-[var(--brand-note)]">{{ tr('更多 Harness 接入适配中') }}</p>
         <p class="subtitle">
-          {{ demo ? '选用分享者开放的模型。' : '用订阅、账号或 API Key 连接。' }}<br />
-          选择模型，调整思考强度和回答篇幅。
+          {{ demo ? tr('选用分享者开放的模型。') : tr('用订阅、账号或 API Key 连接。') }}<br />
+          {{ tr('选择模型，调整思考强度和回答篇幅。') }}
         </p>
         <HarnessShowcase />
       </section>
@@ -302,8 +315,8 @@ const questions = [
       <section id="capabilities" class="capabilities-section" aria-labelledby="capabilities-title">
         <div class="reading">
           <h2 id="capabilities-title" class="section-title">
-            <span class="inline-block">不止聊天，</span
-            ><span class="inline-block">文件、终端与语音</span>
+            <span class="inline-block">{{ tr('不止聊天，') }}</span
+            ><span class="inline-block">{{ tr('文件、终端与语音') }}</span>
           </h2>
         </div>
 
@@ -316,27 +329,27 @@ const questions = [
               :key="item.title"
               class="border-t border-white/15 pt-6"
             >
-              <h3 class="mb-2.5 text-lg font-semibold text-white">{{ item.title }}</h3>
-              <p class="text-sm text-zinc-300">{{ item.description }}</p>
+              <h3 class="mb-2.5 text-lg font-semibold text-white">{{ tr(item.title) }}</h3>
+              <p class="text-sm text-zinc-300">{{ tr(item.description) }}</p>
             </li>
           </ul>
         </div>
       </section>
 
       <section id="access" class="reading" aria-labelledby="access-title">
-        <h2 id="access-title" class="section-title">多端访问</h2>
+        <h2 id="access-title" class="section-title">{{ tr('多端访问') }}</h2>
         <p class="subtitle">
-          电脑上对照原文和分支，手机上接着问。<br />
-          {{ demo ? '打开同一条体验链接即可继续。' : '登录同一账号，对话自动同步。' }}
+          {{ tr('电脑上对照原文和分支，手机上接着问。') }}<br />
+          {{ demo ? tr('打开同一条体验链接即可继续。') : tr('登录同一账号，对话自动同步。') }}
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
         <p class="mt-5 text-center text-sm text-zinc-400">
-          在「设置 → 远程连接」中登录同一中转站。默认凭邀请码注册，站点限额开放时免填。也可使用自建站点。
+          {{ tr('在「设置 → 远程连接」中登录同一中转站。默认凭邀请码注册，站点限额开放时免填。也可使用自建站点。') }}
         </p>
       </section>
 
       <section id="download" class="reading" aria-labelledby="download-title">
-        <h2 id="download-title" class="section-title">下载 Curio</h2>
+        <h2 id="download-title" class="section-title">{{ tr('下载 Curio') }}</h2>
         <p class="subtitle flex items-center justify-center gap-2">
           v{{ downloadRelease.version }}
           <span
@@ -345,11 +358,11 @@ const questions = [
               ? 'bg-amber-400/12 text-amber-200'
               : 'bg-emerald-400/12 text-emerald-200'"
           >
-            {{ downloadRelease.prerelease ? '预发布' : '正式版' }}
+            {{ downloadRelease.prerelease ? tr('预发布') : tr('正式版') }}
           </span>
         </p>
         <p class="mt-2 px-3 text-center text-sm text-balance text-zinc-400">
-          安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。
+          {{ tr('安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。') }}
         </p>
         <ul class="mt-12 grid grid-cols-3 gap-y-8 divide-x divide-white/12 text-center sm:mt-16">
           <li
@@ -367,7 +380,7 @@ const questions = [
               />
               <h3 class="text-base font-medium sm:text-2xl">{{ platform.name }}</h3>
               <p class="mt-1 text-xs text-balance text-zinc-400 sm:text-sm">
-                {{ platform.architecture }}
+                {{ tr(platform.architecture) }}
               </p>
             </div>
             <div class="flex w-full max-w-64 flex-wrap content-start gap-2 sm:gap-3">
@@ -379,24 +392,24 @@ const questions = [
                 rel="noreferrer"
               >
                 <Download :size="17" aria-hidden="true" class="hidden md:block" />
-                {{ pkg.label }}
-                <span v-if="pkg.recommended" class="download-recommendation">推荐</span>
+                {{ tr(pkg.label) }}
+                <span v-if="pkg.recommended" class="download-recommendation">{{ tr('推荐') }}</span>
               </a>
             </div>
           </li>
         </ul>
         <div class="mt-5 grid gap-y-3 text-sm leading-relaxed text-zinc-400 md:grid-cols-3">
           <p class="px-3 md:px-5">
-            <strong class="md:sr-only">Windows&#x3000;</strong>当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击<strong>「更多信息」→「仍要运行」</strong>。
+            <strong class="md:sr-only">Windows&#x3000;</strong>{{ tr('当前版本尚未进行数字签名，首次运行时可能出现安全提示。点击') }}<strong>{{ tr('「更多信息」→「仍要运行」') }}</strong>{{ tr('。') }}
           </p>
           <p class="px-3 md:px-5">
-            <strong class="md:sr-only">macOS&#x3000;</strong>打开 DMG，将 Curio 拖入<strong>「应用程序」</strong>文件夹，然后从那里启动。
+            <strong class="md:sr-only">macOS&#x3000;</strong>{{ tr('打开 DMG，将 Curio 拖入') }}<strong>{{ tr('「应用程序」') }}</strong>{{ tr('文件夹，然后从那里启动。') }}
           </p>
         </div>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
-        <h2 id="faq-title" class="section-title mb-9">常见问题</h2>
+        <h2 id="faq-title" class="section-title mb-9">{{ tr('常见问题') }}</h2>
         <!-- 将折叠项单独分组，减少 Safari 阅读器把问题列表与其他栏目合并为正文的机会。 -->
         <div>
           <details
@@ -405,27 +418,27 @@ const questions = [
             class="group border-b border-white/12 first-of-type:border-t"
           >
             <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium">
-              {{ item.title }}
+              {{ tr(item.title) }}
               <Plus
                 class="shrink-0 text-zinc-400 group-open:rotate-45"
                 :size="20"
                 aria-hidden="true"
               />
             </summary>
-            <p class="pb-6 text-zinc-400">{{ item.answer }}</p>
+            <p class="pb-6 text-zinc-400">{{ tr(item.answer) }}</p>
           </details>
         </div>
       </section>
     </main>
 
     <footer class="text-center">
-      <h2 class="section-title">部署自己的 Curio</h2>
+      <h2 class="section-title">{{ tr('部署自己的 Curio') }}</h2>
       <div class="mt-7 flex flex-wrap justify-center gap-3 px-4">
         <a href="#download" class="action primary">
           <Github :size="19" aria-hidden="true" />
-          下载体验Curio
+          {{ tr('下载体验Curio') }}
         </a>
-        <DeploymentLink class="action guide">GitHub 部署指南</DeploymentLink>
+        <DeploymentLink class="action guide">{{ tr('GitHub 部署指南') }}</DeploymentLink>
       </div>
       <IntroAuthor class="mt-16 px-3" />
       <div class="footer-row">
@@ -434,7 +447,7 @@ const questions = [
           href="#overview"
           class="inline-flex items-center gap-1 py-3 text-zinc-300 hover:text-white"
         >
-          回到顶部 <ArrowUp :size="16" aria-hidden="true" />
+          {{ tr('回到顶部') }} <ArrowUp :size="16" aria-hidden="true" />
         </a>
       </div>
     </footer>
@@ -474,6 +487,67 @@ const questions = [
   border-color: var(--brand-panel-border);
   backdrop-filter: blur(22px) saturate(150%);
   box-shadow: var(--brand-header-shadow);
+}
+.language-switch {
+  min-width: 2.5rem;
+  min-height: 44px;
+  cursor: pointer;
+  color: #e4e4e7;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.language-switch:hover {
+  color: white;
+}
+.overview:lang(en) .tagline {
+  text-wrap: balance;
+}
+.overview:lang(en) .inline-block + .inline-block {
+  margin-inline-start: 0.22em;
+}
+@media (width >= 960px) {
+  .overview:lang(en) .title-group {
+    max-width: calc(100vw - 550px);
+  }
+  .overview:lang(en) .intro-copy {
+    margin-top: 4.5rem;
+  }
+  .overview:lang(en) .signature {
+    width: 17rem;
+  }
+}
+@media (width < 480px) {
+  .header-actions {
+    gap: 0.25rem;
+    font-size: 0.75rem;
+  }
+  .header-actions a, .language-switch {
+    font-size: inherit;
+  }
+  .language-switch {
+    min-width: 2rem;
+  }
+}
+@media (width < 375px) {
+  .bar {
+    column-gap: 2px;
+  }
+  .header-actions .header-download {
+    padding-inline: 0.3125rem;
+  }
+  .bar > a {
+    gap: 0.25rem;
+  }
+  .bar > a img {
+    width: 20px;
+    height: 20px;
+  }
+  .header-actions a, .language-switch {
+    font-size: 0.6875rem;
+  }
+  .header-actions img {
+    width: 15px;
+  }
 }
 nav a {
   transition: color 0.18s;

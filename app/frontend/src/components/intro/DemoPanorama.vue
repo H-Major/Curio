@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { onMounted, ref } from 'vue';
 import { X } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 import type { BranchNodeSummary } from '@/types/api';
+
+const tr = useDisplayText();
 
 defineProps<{ root: BranchNodeSummary; branches: BranchNodeSummary[]; currentId?: string }>();
 const emit = defineEmits<{ close: []; select: [id: string] }>();
@@ -15,7 +19,7 @@ onMounted(() => dialog.value?.querySelector('button')?.focus({ preventScroll: tr
   <section
     ref="dialog"
     role="dialog"
-    aria-label="对话全景图"
+    :aria-label="tr('对话全景图')"
     class="curio-panorama-grid absolute inset-0 z-20 grid place-items-center p-4"
   >
     <div class="absolute inset-x-3 top-3 flex items-center justify-between gap-3">
@@ -23,14 +27,14 @@ onMounted(() => dialog.value?.querySelector('button')?.focus({ preventScroll: tr
         class="flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs shadow-[var(--shadow-popover)]"
       >
         <PanoramaIcon class="h-4 w-5 shrink-0 text-[var(--accent-primary)]" />
-        <span class="truncate font-semibold">{{ root.title }}</span>
-        <span class="shrink-0 text-[var(--text-muted)]">{{ branches.length + 1 }} 个分支</span>
+        <span class="truncate font-semibold">{{ tr(root.title) }}</span>
+        <span class="shrink-0 text-[var(--text-muted)]">{{ branches.length + 1 }} {{ tr('个分支') }}</span>
       </div>
       <Button
         variant="secondary"
         size="icon"
         class="rounded-full"
-        aria-label="返回对话"
+        :aria-label="tr('返回对话')"
         @click="emit('close')"
         ><X :size="17"
       /></Button>
@@ -40,7 +44,7 @@ onMounted(() => dialog.value?.querySelector('button')?.focus({ preventScroll: tr
       :class="branches.length ? 'grid-cols-[1fr_16%_1fr]' : 'justify-center'"
     >
       <button class="node" :aria-current="currentId === root.id" @click="emit('select', root.id)">
-        {{ root.title }}
+        {{ tr(root.title) }}
       </button>
       <svg
         v-if="branches.length"
@@ -69,7 +73,7 @@ onMounted(() => dialog.value?.querySelector('button')?.focus({ preventScroll: tr
           :aria-current="currentId === node.id"
           @click="emit('select', node.id)"
         >
-          {{ node.title }}
+          {{ tr(node.title) }}
         </button>
       </div>
     </div>

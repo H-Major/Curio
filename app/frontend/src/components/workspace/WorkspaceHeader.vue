@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import RightSidebarToggle from '@/components/workspace/RightSidebarToggle.vue';
 import { computed } from 'vue';
 import { useRightSidebar } from '@/composables/useRightSidebar';
@@ -12,6 +14,8 @@ import PanoramaIcon from './PanoramaIcon.vue';
 import BranchBreadcrumbs from './BranchBreadcrumbs.vue';
 import type { WorkspaceViewMode } from '@/stores/settings';
 import type { AnchorInput, BranchNodeSummary } from '@/types/api';
+
+const tr = useDisplayText();
 
 const props = withDefaults(
   defineProps<{
@@ -108,8 +112,8 @@ function toggleViewMode() {
         size="iconSm"
         class="size-9 rounded-full"
         data-testid="jump-parent-button"
-        title="返回上级对话"
-        aria-label="返回上级对话"
+        :title="tr('返回上级对话')"
+        :aria-label="tr('返回上级对话')"
         @click="emit('jump-parent')"
       >
         <svg width="24" height="16" viewBox="0 0 24 14" fill="none" aria-hidden="true">
@@ -129,8 +133,8 @@ function toggleViewMode() {
         data-testid="view-mode-toggle"
         :data-view-mode="viewMode"
         :aria-pressed="viewMode === 'dual'"
-        :title="viewModeToggleLabel"
-        :aria-label="viewModeToggleLabel"
+        :title="tr(viewModeToggleLabel)"
+        :aria-label="tr(viewModeToggleLabel)"
         @click="toggleViewMode"
       />
       <SidebarModeToggle />
@@ -140,8 +144,8 @@ function toggleViewMode() {
         size="iconSm"
         data-testid="open-panorama-button"
         :disabled="!canOpenPanorama"
-        title="打开全景图，查看整棵对话树"
-        aria-label="全景图"
+        :title="tr('打开全景图，查看整棵对话树')"
+        :aria-label="tr('全景图')"
         class="size-9 rounded-full disabled:pointer-events-auto disabled:cursor-not-allowed"
         @click="emit('open-panorama')"
       >

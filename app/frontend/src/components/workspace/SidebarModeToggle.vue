@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, inject, type Ref } from 'vue';
 import { List, ListTree } from 'lucide-vue-next';
 import WorkspaceModeToggle from './WorkspaceModeToggle.vue';
+
+const tr = useDisplayText();
 
 const workspace = inject<{
   isMobile: Readonly<Ref<boolean>>;
@@ -21,10 +24,10 @@ const hint = computed(() =>
     v-if="workspace && !workspace.isMobile.value && treeMode !== undefined"
     :icon="treeMode ? ListTree : List"
     role="switch"
-    aria-label="树形排列"
+    :aria-label="tr('树形排列')"
     :aria-checked="treeMode"
-    :aria-description="hint"
-    :title="hint"
+    :aria-description="tr(hint)"
+    :title="tr(hint)"
     @click="workspace.toggleTreeMode"
   />
 </template>

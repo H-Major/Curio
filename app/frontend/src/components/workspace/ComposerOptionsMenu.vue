@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import ComposerOptionsPanel from './ComposerOptionsPanel.vue';
 import type { OptionPanelProps, OptionPanelEvents } from './ComposerOptionsPanel.vue';
 import { computed, ref, watch } from 'vue';
@@ -6,6 +8,8 @@ import { Box } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+
+const tr = useDisplayText();
 
 const props = withDefaults(defineProps<OptionPanelProps & { verifying?: boolean }>(), {
   mobile: true,
@@ -56,7 +60,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         data-testid="composer-harness"
         :disabled="disabled"
         :aria-busy="!initialized"
-        :aria-label="initialized ? `提问选项，当前 Harness：${harness}` : '提问选项'"
+        :aria-label="initialized ? tr('提问选项，当前 Harness：') + harness : tr('提问选项')"
         class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent min-[960px]:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors min-[960px]:hover:bg-[var(--border-default)] min-[960px]:hover:text-[var(--text-primary)] min-[960px]:focus-visible:border-[var(--accent-primary)] disabled:cursor-default min-[960px]:aria-expanded:bg-[var(--border-default)]"
       >
         <HarnessIcon
@@ -75,7 +79,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         :side-offset="8"
         :collision-padding="12"
         hide-when-detached
-        aria-label="提问选项"
+        :aria-label="tr('提问选项')"
         data-testid="composer-options"
         class="composer-options-popover group/popover relative z-50 w-64 max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
         @open-auto-focus="focusOnOpen"

@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed, inject, type Ref } from 'vue';
 import { SquarePen } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { CHATS } from '@/engine/catalog';
+
+const tr = useDisplayText();
 
 const actions = inject<{
   isMobile: Readonly<Ref<boolean>>;
@@ -19,8 +22,8 @@ const label = computed(() => (projectId?.value === CHATS ? '新聊天' : '在当
     variant="ghost"
     size="iconSm"
     class="size-9 rounded-full"
-    :aria-label="label"
-    :title="label"
+    :aria-label="tr(label)"
+    :title="tr(label)"
     @click="actions.createTree(projectId)"
   >
     <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />

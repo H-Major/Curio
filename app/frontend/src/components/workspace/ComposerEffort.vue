@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed, nextTick, ref, watch } from 'vue';
 import { Brain } from 'lucide-vue-next';
 import { sortEfforts } from '@/lib/effortOrder';
 import type { ModelCapability } from '@/types/api';
+
+const tr = useDisplayText();
 
 const props = defineProps<{
   model?: ModelCapability;
@@ -30,7 +34,7 @@ const label = computed(() => {
 // Decorative ticks stay evenly spaced regardless of the number of model options.
 const ticks = Array.from({ length: 25 }, (_, i) => i / 24);
 const progress = computed(() => (last.value > 0 ? Math.max(index.value, 0) / last.value : 0));
-const shortLabel = computed(() => label.value.replace(/（[a-z]+）$/i, ''));
+const shortLabel = computed(() => tr(label.value).replace(/（[a-z]+）$/i, ''));
 
 // Drag locally. Keep the chosen stop visible until the branch confirms or rejects the change.
 watch(
@@ -59,7 +63,7 @@ function position(event: Event) {
     v-if="model?.supports_effort || effort !== null"
     class="flex h-[2.625rem] items-center gap-2.5"
     role="group"
-    aria-label="思考强度"
+    :aria-label="tr('思考强度')"
   >
     <Brain class="shrink-0" :size="17" :stroke-width="1.7" aria-hidden="true" />
     <button
@@ -69,25 +73,25 @@ function position(event: Event) {
       class="min-w-0 flex-1 truncate rounded-md px-1 text-sm"
       @click="emit('select', null)"
     >
-      档位已失效，使用模型默认
+      {{ tr('档位已失效，使用模型默认') }}
     </button>
     <select
       v-else-if="last > 10 || levels.some((o) => o.label.length > 16)"
-      aria-label="思考强度"
+      :aria-label="tr('思考强度')"
       data-field="effort"
       class="curio-select h-8 min-w-0 flex-1 pl-2 text-sm"
       :disabled="saving || disabled"
       :value="selected"
       @change="choose(Number(($event.target as HTMLSelectElement).value))"
     >
-      <option v-if="selected < 0" disabled :value="-1">{{ label }}</option>
-      <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ level.label }}</option>
+      <option v-if="selected < 0" disabled :value="-1">{{ tr(label) }}</option>
+      <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ tr(level.label) }}</option>
     </select>
     <div
       v-else-if="last > 0"
       class="slider"
       :style="{ '--position': progress * 100 + '%' }"
-      :title="label"
+      :title="tr(label)"
     >
       <div class="scale" aria-hidden="true">
         <span
@@ -103,8 +107,8 @@ function position(event: Event) {
       <input
         type="range"
         data-field="effort"
-        aria-label="思考强度"
-        :aria-valuetext="label"
+        :aria-label="tr('思考强度')"
+        :aria-valuetext="tr(label)"
         min="0"
         :max="last"
         step="1"
@@ -125,9 +129,9 @@ function position(event: Event) {
       :disabled="disabled || saving"
       @click="choose(0)"
     >
-      选择 {{ levels[0].label }}
+      {{ tr('选择') }} {{ tr(levels[0].label) }}
     </button>
-    <span v-else class="truncate text-[13px] text-[var(--text-secondary)]" :title="label">
+    <span v-else class="truncate text-[13px] text-[var(--text-secondary)]" :title="tr(label)">
       {{ shortLabel }}
     </span>
   </div>

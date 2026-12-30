@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+import { useIntroEnglish } from './language';
+
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Monitor, Pause, Play, RotateCcw, Smartphone } from 'lucide-vue-next';
 import DemoWorkspace from './DemoWorkspace.vue';
 import type { IntroFeature } from './FeatureShowcase.vue';
+
+const tr = useDisplayText();
+const english = useIntroEnglish();
 
 const props = defineProps<{ sceneActive: boolean }>();
 const emit = defineEmits<{ deviceChange: [scene: HTMLElement] }>();
@@ -103,31 +109,31 @@ defineExpose({ openAccessExample, openFeature });
 </script>
 
 <template>
-  <section id="preview" class="preview" aria-label="Curio 工作区交互预览">
+  <section id="preview" class="preview" :aria-label="tr('Curio 工作区交互预览')">
     <div ref="frame" class="frame" :class="{ handheld: phone }" data-scene="preview">
       <div class="toolbar">
         <span v-if="!phone" class="lights" aria-hidden="true" />
         <button
           class="motion"
-          :title="motion ? '关闭动画' : '开启动画'"
-          :aria-label="motion ? '关闭动画' : '开启动画'"
+          :title="motion ? tr('关闭动画') : tr('开启动画')"
+          :aria-label="motion ? tr('关闭动画') : tr('开启动画')"
           @click="toggleMotion"
         >
           <Pause v-if="motion" :size="15" />
           <Play v-else :size="15" />
-          <span>{{ motion ? '关闭动画' : '开启动画' }}</span>
+          <span>{{ motion ? tr('关闭动画') : tr('开启动画') }}</span>
         </button>
-        <div class="devices" role="group" aria-label="预览设备">
+        <div class="devices" role="group" :aria-label="tr('预览设备')">
           <button :aria-pressed="!phone" @click="phone = false">
-            <Monitor :size="16" />桌面端
+            <Monitor :size="16" />{{ tr('桌面端') }}
           </button>
           <button :aria-pressed="phone" @click="phone = true">
-            <Smartphone :size="16" />移动端
+            <Smartphone :size="16" />{{ tr('移动端') }}
           </button>
         </div>
-        <button class="reset" title="重置预览" aria-label="重置预览" @click="reset">
+        <button class="reset" :title="tr('重置预览')" :aria-label="tr('重置预览')" @click="reset">
           <RotateCcw :size="16" />
-          <span>重置预览</span>
+          <span>{{ tr('重置预览') }}</span>
         </button>
       </div>
 
@@ -164,7 +170,7 @@ defineExpose({ openAccessExample, openFeature });
           <DemoWorkspace
             v-if="touring"
             ref="tour"
-            :key="`${phone}-${restart}`"
+            :key="`${phone}-${restart}-${english}`"
             :mobile="phone"
             autoplay
           />

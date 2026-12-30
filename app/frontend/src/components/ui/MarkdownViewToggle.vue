@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { computed } from 'vue';
 import { CodeXml, Eye } from 'lucide-vue-next';
 import Button from './Button.vue';
+
+const tr = useDisplayText();
 
 const props = defineProps<{ preview: boolean; compact?: boolean; labeled?: boolean }>();
 const label = computed(() => (props.preview ? '查看源码' : '查看 Markdown 预览'));
@@ -18,8 +21,8 @@ const label = computed(() => (props.preview ? '查看源码' : '查看 Markdown 
           ? 'rounded-full'
           : 'size-9 rounded-full'
     "
-    :title="label"
-    :aria-label="label"
+    :title="tr(label)"
+    :aria-label="tr(label)"
   >
     <component
       :is="preview ? CodeXml : Eye"
@@ -27,6 +30,6 @@ const label = computed(() => (props.preview ? '查看源码' : '查看 Markdown 
       :stroke-width="1.8"
       aria-hidden="true"
     />
-    <span v-if="labeled">{{ preview ? '源码' : '预览' }}</span>
+    <span v-if="labeled">{{ preview ? tr('源码') : tr('预览') }}</span>
   </Button>
 </template>

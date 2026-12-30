@@ -1,9 +1,15 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+import { useIntroEnglish } from './language';
+
 import { Box, Check, ChevronRight, Cpu, Mic, MousePointer2, Plus, Text } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 import { demoHarness, harnesses } from './harnesses';
+
+const tr = useDisplayText();
+const english = useIntroEnglish();
 
 const current = demoHarness('codex');
 const model = current.models[0];
@@ -14,7 +20,7 @@ const model = current.models[0];
     data-scene
     class="stage mt-7 rounded-2xl border border-[var(--brand-preview-border)] text-sm leading-normal text-[var(--text-primary)]"
     role="img"
-    :aria-label="`提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型、思考强度和回答篇幅。`"
+    :aria-label="english ? `Hover to switch between ${harnesses.map(item => item.display_name).join(', ')} or choose a model, reasoning effort and response length.` : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型、思考强度和回答篇幅。`"
   >
     <div class="menus" inert>
       <div class="card">
@@ -48,7 +54,7 @@ const model = current.models[0];
                   option.value === 'default' && 'bg-[var(--bg-surface)] font-medium shadow-sm'
                 "
               >
-                {{ option.label }}
+                {{ tr(option.label) }}
               </span>
             </div>
           </div>
@@ -69,7 +75,7 @@ const model = current.models[0];
 
     <div class="composer mt-3 flex items-center gap-3 rounded-full px-4 py-2.5" aria-hidden="true">
       <Plus :size="19" />
-      <span class="min-w-0 flex-1 truncate text-[var(--text-muted)]">输入你的问题…</span>
+      <span class="min-w-0 flex-1 truncate text-[var(--text-muted)]">{{ tr('输入你的问题…') }}</span>
       <span class="flex h-8 items-center gap-1.5 rounded-full bg-[var(--border-default)] px-3">
         <HarnessIcon :harness="current.icon_key" :size="16" />
         {{ current.display_name }}

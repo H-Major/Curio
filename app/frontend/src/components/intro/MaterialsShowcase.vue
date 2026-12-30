@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { ArrowUp, Check, Download, Files, MousePointer2, Plus, Star } from 'lucide-vue-next';
 import AttachmentDropHint from '@/components/attachments/AttachmentDropHint.vue';
 import { checklistRequest } from './conversation';
 import DemoFileInfo from './DemoFileInfo.vue';
 import DemoMaterials from './DemoMaterials.vue';
+
+const tr = useDisplayText();
 
 const { attachments, files, prompt } = checklistRequest;
 const materials = [...attachments, ...files];
@@ -17,7 +21,7 @@ const materials = [...attachments, ...files];
         <span class="file-progress"><span class="progress" /></span>
         <Check :size="15" class="done text-[var(--status-success)]" />
       </div>
-      <p class="px-1 pt-1 pb-3 text-[13px]">{{ prompt }}</p>
+      <p class="px-1 pt-1 pb-3 text-[13px]">{{ tr(prompt) }}</p>
       <div class="flex items-center justify-between pl-1">
         <Plus :size="18" />
         <span
@@ -27,7 +31,7 @@ const materials = [...attachments, ...files];
           <MousePointer2 class="pointer" :size="22" />
         </span>
       </div>
-      <AttachmentDropHint class="drop" label="松开添加附件">
+      <AttachmentDropHint class="drop" :label="tr('松开添加附件')">
         <MousePointer2 class="pointer" :size="22" />
       </AttachmentDropHint>
     </div>
@@ -37,7 +41,7 @@ const materials = [...attachments, ...files];
           <span
             class="mr-auto flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
           >
-            <Files :size="17" />资料
+            <Files :size="17" />{{ tr('资料') }}
           </span>
         </template>
         <template #default="{ file }">

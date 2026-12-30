@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { PanelRight } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+
+const tr = useDisplayText();
 
 defineProps<{ open: boolean }>();
 defineEmits<{ toggle: [] }>();
@@ -11,8 +15,8 @@ defineEmits<{ toggle: [] }>();
     variant="ghost"
     size="iconSm"
     class="size-9 rounded-full aria-expanded:bg-[var(--bg-subtle)] aria-expanded:text-[var(--text-primary)]"
-    :title="open ? '收起右侧栏' : '展开右侧栏'"
-    :aria-label="open ? '收起右侧栏' : '展开右侧栏'"
+    :title="open ? tr('收起右侧栏') : tr('展开右侧栏')"
+    :aria-label="open ? tr('收起右侧栏') : tr('展开右侧栏')"
     :aria-expanded="open"
     @click="$emit('toggle')"
   >

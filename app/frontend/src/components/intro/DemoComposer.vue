@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { ArrowUp, Mic, Square, X } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -9,6 +11,8 @@ import RemainingRing from '@/components/workspace/RemainingRing.vue';
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 import type { ResponseVerbosity } from '@/types/api';
 import { demoHarness, demoHarnesses, harnessForModel } from './harnesses';
+
+const tr = useDisplayText();
 
 const props = withDefaults(
   defineProps<{
@@ -69,7 +73,7 @@ function stopVoiceTimers() {
 
 function startVoice() {
   if (recording.value) return finishVoice();
-  const sample = props.nextPrompt ?? '按回车也要等吗？';
+  const sample = tr(props.nextPrompt ?? '按回车也要等吗？');
   recording.value = true;
   voiceSeconds.value = 1;
   voiceTranscript.value = sample.slice(0, Math.max(4, Math.ceil(sample.length / 2)));
@@ -151,7 +155,7 @@ const optionProps = computed(() => ({
         class="px-2 pt-1 pb-2 text-xs text-[var(--accent-primary)]"
         role="status"
       >
-        发送时将自动新建分支并切换至 {{ harness.display_name }}
+        {{ tr('发送时将自动新建分支并切换至') }} {{ harness.display_name }}
       </p>
       <p
         v-else-if="showModel"
@@ -167,8 +171,8 @@ const optionProps = computed(() => ({
           variant="ghost"
           size="icon"
           class="size-9 rounded-full text-[var(--text-primary)]"
-          aria-label="取消录音"
-          title="取消录音"
+          :aria-label="tr('取消录音')"
+          :title="tr('取消录音')"
           @click="cancelVoice"
         >
           <X :size="22" :stroke-width="1.9" aria-hidden="true" />
@@ -177,24 +181,24 @@ const optionProps = computed(() => ({
           v-else
           v-model:open="toolsOpen"
           disabled
-          attach-hint="预览不支持上传附件"
+          :attach-hint="tr('预览不支持上传附件')"
           :materials-count="materialsCount"
           @open-materials="emit('openMaterials')"
         >
           <template #context>
             <span
               class="inline-flex items-center gap-2 tabular-nums"
-              :title="`模型上下文窗口 ${current.contextWindow} tokens，示例剩余容量 ${contextRemaining}%`"
+              :title="`${tr('模型上下文窗口')} ${current.contextWindow} tokens${tr('，示例剩余容量 ')}${contextRemaining}%`"
             >
-              <RemainingRing :percent="contextRemaining" label="上下文窗口剩余容量" />
-              {{ current.contextWindow }} · 剩余
+              <RemainingRing :percent="contextRemaining" :label="tr('上下文窗口剩余容量')" />
+              {{ current.contextWindow }} {{ tr('· 剩余') }}
               <span class="font-medium text-[var(--status-success)]">{{ contextRemaining }}%</span>
             </span>
           </template>
           <template #quota>
             <span class="inline-flex items-center gap-2 tabular-nums">
-              <RemainingRing :percent="harness.quota" label="额度余量" />
-              示例
+              <RemainingRing :percent="harness.quota" :label="tr('额度余量')" />
+              {{ tr('示例') }}
               <span class="font-medium text-[var(--status-success)]">{{ harness.quota }}%</span>
             </span>
           </template>
@@ -208,16 +212,16 @@ const optionProps = computed(() => ({
           :levels="voiceLevels"
           :slipping="false"
         />
-        <p v-else-if="prompt" class="prompt flex-1">{{ prompt }}</p>
+        <p v-else-if="prompt" class="prompt flex-1">{{ tr(prompt) }}</p>
         <button
           v-else
           data-tour="compose"
           class="flex-1 cursor-pointer truncate text-left text-[var(--text-muted)]"
           :class="{ 'text-sm': shortcut }"
-          :aria-label="shortcut ?? '填入示例追问'"
+          :aria-label="shortcut ?? tr('填入示例追问')"
           @click="emit('action')"
         >
-          {{ shortcut ?? '输入你的问题…' }}
+          {{ shortcut ?? tr('输入你的问题…') }}
         </button>
 
         <div class="ml-auto flex min-w-0 items-center gap-1.5">
@@ -234,8 +238,8 @@ const optionProps = computed(() => ({
             :variant="recording ? 'default' : 'ghost'"
             size="icon"
             class="size-9 rounded-full"
-            :aria-label="recording ? '完成语音输入' : '体验语音输入'"
-            :title="recording ? '完成语音输入' : '本地语音输入（预览模拟）'"
+            :aria-label="recording ? tr('完成语音输入') : tr('体验语音输入')"
+            :title="recording ? tr('完成语音输入') : tr('本地语音输入（预览模拟）')"
             @click="startVoice"
           >
             <Square v-if="recording" :size="14" fill="currentColor" aria-hidden="true" />
@@ -246,7 +250,7 @@ const optionProps = computed(() => ({
             data-tour="send"
             size="icon"
             class="size-9 rounded-full"
-            aria-label="发送示例问题"
+            :aria-label="tr('发送示例问题')"
             @click="emit('send')"
           >
             <ArrowUp :size="20" :stroke-width="2.5" aria-hidden="true" />

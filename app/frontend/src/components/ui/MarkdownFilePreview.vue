@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { setSourceVisible } from '@/engine/domHighlighter';
 import { ThrottledRenderController } from '@/engine/throttledRenderer';
 import type { MarkdownThemeId } from '@/lib/markdownTheme';
+
+const tr = useDisplayText();
 
 const props = defineProps<{
   active: boolean;
@@ -108,7 +111,7 @@ function toggleSource(event: MouseEvent) {
           ? 'flex-1 bg-[var(--bg-canvas)]'
           : 'flex-1 rounded-lg bg-[var(--bg-canvas)] p-3'
     "
-    aria-label="Markdown 预览"
+    :aria-label="tr('Markdown 预览')"
     role="region"
     tabindex="0"
     @change="changeTask"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { nextTick, ref, watch } from 'vue';
 import {
   ChevronRight,
@@ -16,6 +18,8 @@ import type { BranchNodeSummary } from '@/types/api';
 import DemoAnswerActions from './DemoAnswerActions.vue';
 import { demoHarness, harnessForModel } from './harnesses';
 import { explanation, search, type ExampleThread } from './conversation';
+
+const tr = useDisplayText();
 
 const props = defineProps<{
   thread: ExampleThread;
@@ -63,7 +67,7 @@ function branch() {
 }
 
 function switchLabel(fromId: string, model: string) {
-  return `已从 ${demoHarness(fromId).display_name} 切换至 ${harnessForModel(model).display_name}`;
+  return `${tr('已从')} ${demoHarness(fromId).display_name} ${tr('切换至')} ${harnessForModel(model).display_name}`;
 }
 </script>
 
@@ -78,10 +82,10 @@ function switchLabel(fromId: string, model: string) {
       <button
         v-if="thread.anchor"
         class="mb-2 block w-full cursor-pointer text-left hover:underline"
-        title="返回原文"
+        :title="tr('返回原文')"
         @click="emit('parent')"
       >
-        <SourceQuote :anchor="thread.anchor" />
+        <SourceQuote :anchor="{ ...thread.anchor, exact_text: tr(thread.anchor.exact_text) }" />
       </button>
       <div v-for="(turn, index) in thread.history" :key="index" :class="{ 'mt-5': index }">
         <div
@@ -94,57 +98,57 @@ function switchLabel(fromId: string, model: string) {
           <span class="min-w-0 break-words">{{ switchLabel(turn.switchedFrom, turn.model) }}</span>
           <span aria-hidden="true" class="h-px flex-1 bg-[var(--border-default)]" />
         </div>
-        <p class="question">{{ turn.prompt }}</p>
+        <p class="question">{{ tr(turn.prompt) }}</p>
         <div v-if="turn.attachments?.length" class="-mt-4 mb-6 flex flex-wrap justify-end gap-2">
           <button
             v-for="file in turn.attachments"
             :key="file.name"
             type="button"
             class="file-card cursor-pointer hover:border-[var(--accent-primary)]"
-            title="在右侧资料栏查看附件"
+            :title="tr('在右侧资料栏查看附件')"
             @click="emit('openMaterials')"
           >
-            <DemoFileInfo :file="file"> · 已附带</DemoFileInfo>
+            <DemoFileInfo :file="file"> {{ tr('· 已附带') }}</DemoFileInfo>
           </button>
         </div>
         <div class="curio-prose" @contextmenu="index === 0 && onContextMenu($event)">
           <p v-if="thread.node.id === search.id && index === 0 && !streaming">
             <template v-for="(part, i) in explanation" :key="i">
-              <template v-if="typeof part === 'string'">{{ part }}</template>
+              <template v-if="typeof part === 'string'">{{ tr(part) }}</template>
               <button
                 v-else-if="branches.some((node) => node.id === part.id)"
                 class="curio-anchor-mark"
-                :title="'打开分支：' + part.title"
+                :title="tr('打开分支：') + tr(part.title)"
                 @click="emit('openBranch', part.id)"
               >
-                {{ part.quote }}
+                {{ tr(part.quote) }}
               </button>
               <span
                 v-else
                 :data-tour-quote="part.id"
                 class="relative whitespace-nowrap"
                 :class="{ selecting: selection?.id === part.id }"
-                >{{ part.quote
+                >{{ tr(part.quote)
                 }}<span
                   v-if="selection?.id === part.id && selection.menu"
                   class="curio-selection-action tour-create"
                   aria-hidden="true"
-                  ><GitBranchPlus :size="15" :stroke-width="1.75" />新建分支</span
+                  ><GitBranchPlus :size="15" :stroke-width="1.75" />{{ tr('新建分支') }}</span
                 ></span
               >
             </template>
           </p>
           <p v-else :class="{ generating: streaming && index === thread.history.length - 1 }">
-            {{ turn.answer }}
+            {{ tr(turn.answer) }}
           </p>
           <template v-if="turn.guidance && guidanceState === 'guided' && !streaming">
             <div data-non-selectable="true" data-guidance-slot class="my-4 ml-auto w-fit max-w-[85%] sm:max-w-3/4">
               <div class="rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)]">
-                <div class="mb-1 text-xs font-medium text-[var(--accent-primary)]">引导</div>
-                <div>{{ turn.guidance.question }}</div>
+                <div class="mb-1 text-xs font-medium text-[var(--accent-primary)]">{{ tr('引导') }}</div>
+                <div>{{ tr(turn.guidance.question) }}</div>
               </div>
             </div>
-            <p>{{ turn.guidance.continuation }}</p>
+            <p>{{ tr(turn.guidance.continuation) }}</p>
           </template>
           <div v-if="turn.code && !streaming" class="curio-code-block">
             <div class="curio-code-header">JavaScript</div>
@@ -159,14 +163,14 @@ function switchLabel(fromId: string, model: string) {
               aria-hidden="true"
               class="shrink-0 text-[var(--run-details-icon)]"
             />
-            <span>已完成 4 步</span>
+            <span>{{ tr('已完成 4 步') }}</span>
             <span class="text-[11px] whitespace-nowrap text-[var(--text-muted)]">· 4.2s</span>
             <ChevronRight :size="14" aria-hidden="true" class="shrink-0 text-[var(--text-secondary)]" />
           </div>
           <div class="mt-1">
             <div class="inline-flex items-center gap-1.5 py-1 text-[var(--text-secondary)]">
               <FileCode2 :size="15" :stroke-width="1.75" aria-hidden="true" class="shrink-0" />
-              <span>改动文件（{{ turn.changedFiles.length }}）</span>
+              <span>{{ tr('改动文件（') }}{{ turn.changedFiles.length }}{{ tr('）') }}</span>
               <span class="font-mono text-[11px] text-[var(--status-success)]">
                 +{{ turn.changedFiles.reduce((sum, file) => sum + file.additions, 0) }}
               </span>
@@ -179,7 +183,7 @@ function switchLabel(fromId: string, model: string) {
                 <button
                   type="button"
                   class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-left font-mono text-[11px] transition-colors hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
-                  :title="`在右侧栏打开 ${file.path}`"
+                  :title="`${tr('在右侧栏打开')} ${file.path}`"
                   @click="emit('openFile', file.path)"
                 >
                   <span class="min-w-0 truncate">{{ file.path }}</span>
@@ -199,34 +203,34 @@ function switchLabel(fromId: string, model: string) {
             class="rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-sm text-[var(--text-primary)]"
             :class="{ 'opacity-70': guidanceState === 'withdrawn' }"
           >
-            {{ turn.guidance.question }}
+            {{ tr(turn.guidance.question) }}
           </div>
           <div class="flex flex-wrap items-center justify-end gap-2 text-xs text-[var(--text-muted)]">
             <template v-if="guidanceState === 'queued'">
-              <span>排队中</span>
+              <span>{{ tr('排队中') }}</span>
               <button
                 type="button"
                 class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-user-bubble)] hover:text-[var(--accent-primary)]"
                 @click="emit('guidanceAction', 'steer')"
               >
-                <Route :size="13" aria-hidden="true" />引导
+                <Route :size="13" aria-hidden="true" />{{ tr('引导') }}
               </button>
               <button
                 type="button"
                 class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-user-bubble)] hover:text-[var(--accent-primary)]"
                 @click="emit('guidanceAction', 'withdraw')"
               >
-                <CornerUpLeft :size="13" aria-hidden="true" />撤回
+                <CornerUpLeft :size="13" aria-hidden="true" />{{ tr('撤回') }}
               </button>
             </template>
             <template v-else>
-              <span>已撤回</span>
+              <span>{{ tr('已撤回') }}</span>
               <button
                 type="button"
                 class="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-user-bubble)] hover:text-[var(--accent-primary)]"
                 @click="emit('guidanceAction', 'restore')"
               >
-                放回排队
+                {{ tr('放回排队') }}
               </button>
             </template>
           </div>
@@ -237,18 +241,18 @@ function switchLabel(fromId: string, model: string) {
             :key="file.name + file.version"
             type="button"
             class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
-            title="在右侧资料栏查看此文件版本"
+            :title="tr('在右侧资料栏查看此文件版本')"
             @click="emit('openMaterials')"
           >
             <FileText :size="14" class="shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-            <span class="font-medium">{{ file.name }}</span>
+            <span class="font-medium">{{ tr(file.name) }}</span>
             <span class="text-[var(--text-muted)]">{{ file.version }} · {{ file.size }}</span>
           </button>
         </div>
         <DemoAnswerActions
           v-if="!readonly && (!streaming || index !== thread.history.length - 1)"
           :model="turn.model"
-          :text="[turn.answer, turn.code].filter(Boolean).join('\n\n')"
+          :text="[tr(turn.answer), turn.code].filter(Boolean).join('\n\n')"
           :can-branch="!thread.anchor && index === 0"
           @branch="branch"
         />

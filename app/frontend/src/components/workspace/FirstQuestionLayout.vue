@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import type { AnchorInput } from '@/types/api';
 import SourceQuote from './SourceQuote.vue';
+
+const tr = useDisplayText();
 
 const props = withDefaults(
   defineProps<{
@@ -43,7 +47,7 @@ function onPress(event: PointerEvent) {
           <h1
             class="first-question-heading text-center font-medium tracking-tight text-[var(--text-primary)]"
           >
-            我们从哪里开始？
+            {{ tr('我们从哪里开始？') }}
           </h1>
           <div
             v-if="$slots.action"

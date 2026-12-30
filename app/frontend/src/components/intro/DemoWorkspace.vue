@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed, nextTick, provide, ref, toRef, watch, type ComponentPublicInstance } from 'vue';
 import {
   ChevronDown,
@@ -42,6 +44,12 @@ import {
 import { demoHarnesses, harnessForModel } from './harnesses';
 import type { IntroFeature } from './FeatureShowcase.vue';
 import { usePreviewTour, useTourCursor, type TourSelection } from './previewTour';
+
+const tr = useDisplayText();
+
+function localizedNode(node: ExampleThread['node']) {
+  return { ...node, title: tr(node.title) };
+}
 
 const props = defineProps<{ mobile: boolean; autoplay?: boolean }>();
 const pinned = ref(true);
@@ -144,6 +152,8 @@ const path = computed(() => {
   return composing.value ? [root.value.node] : [root.value.node, current.value.node];
 });
 const branches = computed(() => children.value.map((item) => item.node));
+const headerPath = computed(() => path.value.map(localizedNode));
+const headerChildren = computed(() => ({ [root.value.node.id]: branches.value.map(localizedNode) }));
 const split = computed(() => child.value && dual.value && !props.mobile);
 const panes = computed(() => (split.value ? [root.value, current.value] : [current.value]));
 
@@ -370,7 +380,7 @@ if (props.autoplay) {
 
 function* streamAnswer(item: ExampleThread) {
   const turn = item.history.at(-1)!;
-  const full = turn.answer;
+  const full = tr(turn.answer);
   streaming.value = true;
   turn.answer = '';
   yield 360;
@@ -384,7 +394,7 @@ function* streamAnswer(item: ExampleThread) {
 
 function* ask() {
   yield* click('.pane:not(.parent) [data-tour="compose"]', 600, .75);
-  for (const char of current.value.remaining[0].prompt) {
+  for (const char of tr(current.value.remaining[0].prompt)) {
     typing.value += char;
     yield 95;
   }
@@ -486,7 +496,7 @@ function* tour() {
       v-if="sidebar"
       ref="drawerPanel"
       :data-sidebar-drawer="showDrawer ? '' : undefined"
-      aria-label="示例会话"
+      :aria-label="tr('示例会话')"
       :inert="panel || (mobile && !drawer) ? true : undefined"
     >
       <div
@@ -495,7 +505,7 @@ function* tour() {
         <BrandBadge />
         <button
           class="icon"
-          :aria-label="showDrawer ? '关闭侧栏' : '收起侧栏'"
+          :aria-label="showDrawer ? tr('关闭侧栏') : tr('收起侧栏')"
           @click="mobile ? (drawer = false) : (pinned = false)"
         >
           <component
@@ -511,7 +521,7 @@ function* tour() {
           :aria-pressed="standalone && composing && !child"
           @click="start(true)"
         >
-          <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />新聊天
+          <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />{{ tr('新聊天') }}
         </button>
         <div class="sidebar-row flex items-center font-medium text-[var(--text-secondary)]">
           <button
@@ -520,7 +530,7 @@ function* tour() {
             @click="showProjects = !showProjects"
           >
             <span class="inline-flex items-center gap-1">
-              项目
+              {{ tr('项目') }}
               <component
                 :is="showProjects ? ChevronDown : ChevronRight"
                 :size="16"
@@ -528,7 +538,7 @@ function* tour() {
               />
             </span>
           </button>
-          <button class="sidebar-action" aria-label="新建项目" @click="panel = 'project'">
+          <button class="sidebar-action" :aria-label="tr('新建项目')" @click="panel = 'project'">
             <Plus :size="18" />
           </button>
         </div>
@@ -557,11 +567,11 @@ function* tour() {
                     class="shrink-0"
                     aria-hidden="true"
                   />
-                  <SidebarTitle>{{ proj.title }}</SidebarTitle>
+                  <SidebarTitle>{{ tr(proj.title) }}</SidebarTitle>
                 </button>
                 <button
                   class="sidebar-action"
-                  :aria-label="'在' + proj.title + '中新建会话'"
+                  :aria-label="tr('在') + tr(proj.title) + tr('中新建会话')"
                   @click="start(false, proj.id)"
                 >
                   <Plus :size="17" />
@@ -576,7 +586,7 @@ function* tour() {
                   >
                     <div v-if="entry.isDraft" class="row active">
                       <span class="w-[18px] shrink-0" aria-hidden="true" />
-                      <span class="draft" />新建分支
+                      <span class="draft" />{{ tr('新建分支') }}
                     </div>
                     <button
                       v-else
@@ -587,7 +597,7 @@ function* tour() {
                       @click="select(entry.item, entry.tree)"
                     >
                       <span class="w-[18px] shrink-0" aria-hidden="true" />
-                      <SidebarTitle>{{ entry.item.node.title }}</SidebarTitle>
+                      <SidebarTitle>{{ tr(entry.item.node.title) }}</SidebarTitle>
                     </button>
                   </template>
                 </template>
@@ -603,14 +613,14 @@ function* tour() {
                         @click="select(tree.root, tree)"
                       >
                         <span class="w-[18px] shrink-0" aria-hidden="true" />
-                        <SidebarTitle>{{ tree.root.node.title }}</SidebarTitle>
+                        <SidebarTitle>{{ tr(tree.root.node.title) }}</SidebarTitle>
                       </button>
                       <button
                         v-if="
                           tree.children.length || (tree === conversation && composing && child)
                         "
                         class="mr-1 grid size-5 place-items-center text-[var(--text-muted)]"
-                        :aria-label="tree.expanded ? '折叠下级分支' : '展开下级分支'"
+                        :aria-label="tree.expanded ? tr('折叠下级分支') : tr('展开下级分支')"
                         :aria-expanded="tree.expanded"
                         @click="tree.expanded = !tree.expanded"
                       >
@@ -623,7 +633,7 @@ function* tour() {
                     </div>
                     <div v-if="tree.expanded" class="mt-0.5 space-y-0.5">
                       <div v-if="tree === conversation && composing && child" class="row branch active">
-                        <span class="draft"></span>新建分支
+                        <span class="draft"></span>{{ tr('新建分支') }}
                       </div>
                       <button
                         v-for="item in tree.children"
@@ -633,7 +643,7 @@ function* tour() {
                         @click="select(item, tree)"
                       >
                         <span class="dot" aria-hidden="true"></span>
-                        <SidebarTitle>{{ item.node.title }}</SidebarTitle>
+                        <SidebarTitle>{{ tr(item.node.title) }}</SidebarTitle>
                       </button>
                     </div>
                   </div>
@@ -645,7 +655,7 @@ function* tour() {
           <h3
             class="mt-2.5 flex h-9 items-center pl-1.5 font-medium text-[var(--text-secondary)]"
           >
-            聊天
+            {{ tr('聊天') }}
           </h3>
           <div class="space-y-0.5">
             <div v-for="tree in treesFor('chats')" :key="tree.root.node.id">
@@ -655,7 +665,7 @@ function* tour() {
                 :aria-pressed="tree.root === current"
                 @click="select(tree.root, tree)"
               >
-                <SidebarTitle>{{ tree.root.node.title }}</SidebarTitle>
+                <SidebarTitle>{{ tr(tree.root.node.title) }}</SidebarTitle>
               </button>
             </div>
           </div>
@@ -672,9 +682,9 @@ function* tour() {
     >
       <div class="flex min-w-0 flex-1 flex-col" :inert="(mobile && rightOpen) || undefined">
         <WorkspaceHeader
-          :title="composing && !child ? (standalone ? '新聊天' : currentProject?.title ?? '默认项目') : undefined"
-          :ancestor-path="path"
-          :children-map="{ [root.node.id]: branches }"
+          :title="composing && !child ? (standalone ? tr('新聊天') : tr(currentProject?.title ?? '默认项目')) : undefined"
+          :ancestor-path="headerPath"
+          :children-map="headerChildren"
           :is-mobile="mobile"
           :is-sidebar-collapsed="!pinned"
           :view-mode="dual ? 'dual' : 'single'"
@@ -702,7 +712,7 @@ function* tour() {
             :key="item.node.id"
             class="pane flex min-w-0 flex-1 flex-col overflow-hidden"
             :class="{ parent: item !== current }"
-            :aria-label="item !== current ? '上级对话面板' : '当前对话面板'"
+            :aria-label="item !== current ? tr('上级对话面板') : tr('当前对话面板')"
           >
             <DemoThread
               v-if="item.history.length"
@@ -758,7 +768,7 @@ function* tour() {
                   "
                   :next-prompt="item.remaining[0]?.prompt"
                   :shortcut="
-                    item.remaining.length ? undefined : item.anchor ? '回到原对话' : '从回答新建分支'
+                    item.remaining.length ? undefined : item.anchor ? tr('回到原对话') : tr('从回答新建分支')
                   "
                   @action="composerAction(item)"
                   @send="send(item)"
@@ -809,13 +819,13 @@ function* tour() {
         aria-labelledby="panel-title"
       >
         <div class="mb-2 flex items-center justify-between pl-2">
-          <h3 id="panel-title" class="font-medium">新建项目</h3>
-          <button ref="closePanel" class="icon" aria-label="关闭" @click="panel = undefined">
+          <h3 id="panel-title" class="font-medium">{{ tr('新建项目') }}</h3>
+          <button ref="closePanel" class="icon" :aria-label="tr('关闭')" @click="panel = undefined">
             <X :size="18" />
           </button>
         </div>
         <p class="px-2 pb-3 text-[var(--text-secondary)]">
-          在自己的电脑上部署 Curio，就能创建项目、选择本机工作目录。
+          {{ tr('在自己的电脑上部署 Curio，就能创建项目、选择本机工作目录。') }}
         </p>
         <DeploymentLink class="row active justify-center" />
       </section>

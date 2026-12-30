@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed, ref } from 'vue';
 import { ChevronRight, FileCode2 } from 'lucide-vue-next';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import type { TraceFileSummary } from '@/types/api';
+
+const tr = useDisplayText();
 
 const props = defineProps<{ files?: TraceFileSummary[] }>();
 const previewRows = 3;
@@ -26,7 +30,6 @@ const totals = computed(() => {
   }
   return { additions, deletions };
 });
-
 </script>
 
 <template>
@@ -40,7 +43,7 @@ const totals = computed(() => {
       @click="files.length > previewRows && (expanded = !expanded)"
     >
       <FileCode2 :size="15" :stroke-width="1.75" aria-hidden="true" class="shrink-0" />
-      <span>改动文件（{{ files.length }}）</span>
+      <span>{{ tr('改动文件（') }}{{ files.length }}{{ tr('）') }}</span>
       <span v-if="totals.additions > 0" class="font-mono text-[11px] text-[var(--status-success)]">+{{ totals.additions }}</span>
       <span v-if="totals.deletions > 0" class="font-mono text-[11px] text-[var(--status-danger)]">-{{ totals.deletions }}</span>
       <ChevronRight

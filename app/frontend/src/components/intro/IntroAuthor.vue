@@ -1,7 +1,13 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+import { useIntroEnglish } from './language';
+
 import { ArrowUpRight, Github } from 'lucide-vue-next';
 import { author, authorProfile } from '@/lib/projectLinks';
 import avatar from './author.jpg';
+
+const tr = useDisplayText();
+const english = useIntroEnglish();
 
 defineProps<{ signature?: boolean }>();
 </script>
@@ -12,9 +18,9 @@ defineProps<{ signature?: boolean }>();
       :href="authorProfile"
       target="_blank"
       rel="noopener noreferrer"
-      :aria-label="`${signature ? '开发者' : '作者'} ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
+      :aria-label="english ? `${signature ? 'Developer' : 'Author'} ${author.name} on GitHub @${author.login} (opens in a new window)` : `${signature ? '开发者' : '作者'} ${author.name} 的 GitHub 主页 @${author.login}（新窗口打开）`"
     >
-      <span v-if="signature" class="role" aria-hidden="true">开发者</span>
+      <span v-if="signature" class="role" aria-hidden="true">{{ tr('开发者') }}</span>
       <img :src="avatar" width="52" height="52" alt="" />
       <span class="name">{{ author.name }}</span>
       <span class="profile">
@@ -22,7 +28,7 @@ defineProps<{ signature?: boolean }>();
         <ArrowUpRight :size="14" aria-hidden="true" />
       </span>
     </a>
-    <p>南京航空航天大学 · 计算机科学与技术学院</p>
+    <p>{{ tr('南京航空航天大学 · 计算机科学与技术学院') }}</p>
   </address>
 </template>
 
@@ -110,6 +116,10 @@ a:hover .profile {
 .signature p {
   padding-top: 0.625rem;
   border-top: 1px solid var(--brand-panel-border);
+}
+.signature:lang(en) p {
+  white-space: normal;
+  text-wrap: balance;
 }
 @media (width >= 960px) {
   .signature p {

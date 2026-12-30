@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
+const tr = useDisplayText();
+
 defineProps<{ workDir?: string }>();
 
 const diffLines = [
@@ -18,12 +22,12 @@ const diffLines = [
       <span
         class="rounded bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent-primary)]"
       >
-        当前工作树
+        {{ tr('当前工作树') }}
       </span>
     </div>
     <p class="mt-1 truncate text-[11px] text-[var(--text-muted)]">{{ workDir }}</p>
   </div>
-  <p class="mb-1.5 font-medium text-[var(--text-secondary)]">已修改（2）</p>
+  <p class="mb-1.5 font-medium text-[var(--text-secondary)]">{{ tr('已修改（2）') }}</p>
   <ul class="mb-3 space-y-1">
     <li class="flex items-center justify-between rounded-md bg-[var(--bg-subtle)] px-2 py-1.5">
       <span class="truncate font-mono text-[11px]">src/search.ts</span>

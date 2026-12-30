@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { ArrowUpRight } from 'lucide-vue-next';
+
+const tr = useDisplayText();
 
 defineEmits<{ select: [phone: boolean] }>();
 const devices = [
@@ -99,7 +103,7 @@ const devices = [
       </div>
 
       <span class="inline-flex items-center gap-1">
-        体验{{ device.label }} <ArrowUpRight :size="14" aria-hidden="true" />
+        {{ tr('体验') }}{{ tr(device.label) }} <ArrowUpRight :size="14" aria-hidden="true" />
       </span>
     </a>
   </div>

@@ -1,5 +1,10 @@
 # Curio release notes
 
+## [Unreleased]
+
+- Switch between Chinese and English to the left of the GitHub button on the landing page. The browser remembers your choice.
+- On Linux and WSL2, the `curio` shortcut opens the running instance from a source installation using its current protocol and mode.
+
 ## [0.4.10] - 2026-12-30
 
 Upgrade self-hosted relays separately. Stop the service and back up its configuration and data first. Sites on r0003 retain accounts and login sessions. For older sites with anonymous access, read the [v0.4.9 upgrade notes](https://github.com/H-Major/Curio/releases/tag/v0.4.9) first.

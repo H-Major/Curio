@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { onMounted, ref, watch } from 'vue';
 import {
   ArrowLeft,
@@ -13,6 +15,8 @@ import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 import type { ResponseVerbosity } from '@/types/api';
 import { demoHarnesses, harnesses } from './harnesses';
+
+const tr = useDisplayText();
 
 const props = defineProps<{ mobile: boolean }>();
 const emit = defineEmits<{ back: [] }>();
@@ -64,7 +68,7 @@ function demoModelsFor(iconKey: string) {
 
 <template>
   <section
-    aria-label="设置"
+    :aria-label="tr('设置')"
     class="absolute inset-0 z-20 flex bg-[var(--bg-canvas)] text-sm"
     :class="{ 'flex-col': mobile }"
   >
@@ -74,9 +78,9 @@ function demoModelsFor(iconKey: string) {
       :class="mobile ? 'flex min-h-0 flex-1 flex-col' : 'w-[min(240px,30%)] border-r'"
     >
       <button ref="back" class="mb-2" @click="emit('back')">
-        <ArrowLeft :size="18" />返回对话
+        <ArrowLeft :size="18" />{{ tr('返回对话') }}
       </button>
-      <nav aria-label="设置分类" class="space-y-0.5 overflow-y-auto">
+      <nav :aria-label="tr('设置分类')" class="space-y-0.5 overflow-y-auto">
         <button
           v-for="item in pages"
           :key="item.id"
@@ -86,7 +90,7 @@ function demoModelsFor(iconKey: string) {
           @click="openPage(item)"
         >
           <component :is="item.icon" :size="18" aria-hidden="true" />
-          <span class="min-w-0 flex-1 text-left">{{ item.title }}</span>
+          <span class="min-w-0 flex-1 text-left">{{ tr(item.title) }}</span>
           <ChevronRight v-if="mobile" :size="16" class="text-[var(--text-muted)]" aria-hidden="true" />
         </button>
       </nav>
@@ -98,23 +102,23 @@ function demoModelsFor(iconKey: string) {
         class="flex shrink-0 items-center justify-between border-b border-[var(--border-default)] px-2 py-1"
       >
         <button @click="mobileMenu = true">
-          <ArrowLeft :size="18" />返回设置菜单
+          <ArrowLeft :size="18" />{{ tr('返回设置菜单') }}
         </button>
-        <button @click="emit('back')">返回对话</button>
+        <button @click="emit('back')">{{ tr('返回对话') }}</button>
       </header>
       <div class="min-w-0 flex-1 overflow-y-auto overscroll-contain">
         <div class="mx-auto max-w-2xl" :class="mobile ? 'p-5' : 'p-10'">
-          <h2 class="mb-6 border-b pb-4 text-xl font-semibold">{{ page.title }}</h2>
+          <h2 class="mb-6 border-b pb-4 text-xl font-semibold">{{ tr(page.title) }}</h2>
           <div v-if="page.id === 'account'" class="flex items-center gap-4">
             <KeyRound :size="24" aria-hidden="true" />
             <div>
-              <h3>已设密码</h3>
-              <p>本机 HTTP 免登录。开启 HTTPS 后使用本地访问密码。</p>
+              <h3>{{ tr('已设密码') }}</h3>
+              <p>{{ tr('本机 HTTP 免登录。开启 HTTPS 后使用本地访问密码。') }}</p>
             </div>
           </div>
 
           <template v-else-if="page.id === 'model'">
-            <h3 class="mb-3 font-medium">回答篇幅</h3>
+            <h3 class="mb-3 font-medium">{{ tr('回答篇幅') }}</h3>
             <div class="space-y-1">
               <button
                 v-for="option in RESPONSE_VERBOSITY_OPTIONS"
@@ -124,13 +128,13 @@ function demoModelsFor(iconKey: string) {
                 @click="verbosity = option.value"
               >
                 <span
-                  >{{ option.label }}<small class="block">{{ option.description }}</small></span
+                  >{{ tr(option.label) }}<small class="block">{{ tr(option.description) }}</small></span
                 >
                 <Check v-if="verbosity === option.value" class="ml-auto shrink-0" :size="17" />
               </button>
             </div>
 
-            <h3 class="mt-6 mb-3 border-t pt-5 font-medium">工具权限</h3>
+            <h3 class="mt-6 mb-3 border-t pt-5 font-medium">{{ tr('工具权限') }}</h3>
             <div class="space-y-1">
               <button
                 v-for="option in approvalOptions"
@@ -140,7 +144,7 @@ function demoModelsFor(iconKey: string) {
                 @click="approvalMode = option.value"
               >
                 <span
-                  >{{ option.label }}<small class="block">{{ option.description }}</small></span
+                  >{{ tr(option.label) }}<small class="block">{{ tr(option.description) }}</small></span
                 >
                 <Check v-if="approvalMode === option.value" class="ml-auto shrink-0" :size="17" />
               </button>
@@ -150,16 +154,16 @@ function demoModelsFor(iconKey: string) {
           <template v-else-if="page.id === 'input'">
             <div class="flex items-center justify-between gap-4 rounded-xl border p-4">
               <div>
-                <div class="font-medium">启用语音输入</div>
+                <div class="font-medium">{{ tr('启用语音输入') }}</div>
                 <p>
-                  在电脑上用 CPU 本地转文字，支持按住说话与实时预览。关闭后会隐藏输入框里的麦克风按钮。
+                  {{ tr('在电脑上用 CPU 本地转文字，支持按住说话与实时预览。关闭后会隐藏输入框里的麦克风按钮。') }}
                 </p>
               </div>
               <button
                 type="button"
                 role="switch"
                 :aria-checked="voiceEnabled"
-                aria-label="启用语音输入"
+                :aria-label="tr('启用语音输入')"
                 class="shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium"
                 :class="
                   voiceEnabled
@@ -168,7 +172,7 @@ function demoModelsFor(iconKey: string) {
                 "
                 @click="voiceEnabled = !voiceEnabled"
               >
-                {{ voiceEnabled ? '已开启' : '已关闭' }}
+                {{ voiceEnabled ? tr('已开启') : tr('已关闭') }}
               </button>
             </div>
           </template>
@@ -178,9 +182,9 @@ function demoModelsFor(iconKey: string) {
               <HarnessIcon :harness="item.icon_key" :size="20" class="mt-0.5 shrink-0" />
               <div>
                 {{ item.display_name }}
-                <p>{{ item.connection }}</p>
+                <p>{{ tr(item.connection) }}</p>
                 <p v-if="demoModelsFor(item.icon_key)">
-                  预览示例模型：{{
+                  {{ tr('预览示例模型：') }}{{
                     demoModelsFor(item.icon_key)!
                       .map((model) => model.label)
                       .join(' · ')

@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed } from 'vue';
+
+const tr = useDisplayText();
 
 const props = defineProps<{
   phase: 'idle' | 'starting' | 'recording' | 'finishing';
@@ -21,7 +25,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
     :class="slipping ? 'text-[var(--status-danger)]' : 'text-[var(--text-secondary)]'"
   >
     <span role="status" :class="phase === 'recording' ? 'sr-only' : 'truncate'">
-      {{ label }}
+      {{ tr(label) }}
     </span>
     <template v-if="phase === 'recording'">
       <div

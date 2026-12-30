@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { Settings } from 'lucide-vue-next';
+
+const tr = useDisplayText();
 
 defineProps<{ mobile: boolean }>();
 const emit = defineEmits<{ 'open-settings': [] }>();
@@ -13,6 +17,6 @@ const emit = defineEmits<{ 'open-settings': [] }>();
     @click="emit('open-settings')"
   >
     <Settings :size="18" :stroke-width="1.7" aria-hidden="true" class="shrink-0" />
-    设置
+    {{ tr('设置') }}
   </button>
 </template>

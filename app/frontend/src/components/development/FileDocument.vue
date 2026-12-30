@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+
 import { computed, ref } from 'vue';
 import { ChevronLeft, Download, FileCode2, FileText, RefreshCw, Save } from 'lucide-vue-next';
 import { downloadBlob } from '@/lib/utils';
@@ -7,6 +9,8 @@ import MarkdownViewToggle from '@/components/ui/MarkdownViewToggle.vue';
 import { isMarkdownFile, MarkdownFilePreview } from '@/components/ui/markdownFile';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import type { MarkdownThemeId } from '@/lib/markdownTheme';
+
+const tr = useDisplayText();
 
 const props = defineProps<{
   path: string;
@@ -31,7 +35,7 @@ function toggleView() {
   sourceOpened.value = true;
   preview.value = !preview.value;
 }
-const reloadLabel = computed(() => (props.demo ? '还原示例内容' : '重新读取'));
+const reloadLabel = computed(() => (props.demo ? tr('还原示例内容') : '重新读取'));
 const iconSize = props.demo ? 14 : 19;
 const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
 </script>
@@ -55,8 +59,8 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
         variant="ghost"
         size="iconSm"
         class="size-9 rounded-full @xl:hidden"
-        title="返回文件树"
-        aria-label="返回文件树"
+        :title="tr('返回文件树')"
+        :aria-label="tr('返回文件树')"
         @click="emit('back')"
       >
         <ChevronLeft :size="20" :stroke-width="1.75" aria-hidden="true" />
@@ -94,8 +98,8 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
         variant="ghost"
         size="iconSm"
         :class="iconClass"
-        title="下载当前内容"
-        aria-label="下载当前内容"
+        :title="tr('下载当前内容')"
+        :aria-label="tr('下载当前内容')"
         :disabled="busy"
         @click="download"
       >
@@ -121,8 +125,8 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
             ? `${iconClass} bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--anchor-tint-hover)] hover:text-[var(--accent-primary)]`
             : iconClass
         "
-        title="保存"
-        aria-label="保存"
+        :title="tr('保存')"
+        :aria-label="tr('保存')"
         :aria-busy="saving"
         :disabled="!dirty || busy || conflict"
         @click="emit('save')"
@@ -146,7 +150,7 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
       v-if="sourceOpened"
       v-show="!preview"
       v-model="draft"
-      :aria-label="demo ? '编辑 ' + path : path"
+      :aria-label="demo ? tr('编辑 ') + path : path"
       spellcheck="false"
       autocorrect="off"
       autocapitalize="off"
