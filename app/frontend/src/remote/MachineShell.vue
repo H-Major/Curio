@@ -329,7 +329,8 @@ onBeforeUnmount(end);
         :title="state?.name || '本机'"
         @click="activate('')"
       >
-        <Monitor :size="15" />本机
+        <Monitor :size="15" />
+        <span class="max-w-44 truncate">{{ state?.name ? `本机 · ${state.name}` : '本机' }}</span>
       </button>
       <div
         v-for="(t, i) in tabs"
@@ -347,14 +348,12 @@ onBeforeUnmount(end);
         @pointermove="end"
         @pointercancel="end"
       >
-        <button
-          type="button"
-          class="dot-trigger"
-          :aria-label="'连接详情 · ' + status(t.link)"
-          @click="manage(t)"
-        >
-          <span class="dot" :data-state="t.link?.state" />
-        </button>
+        <span
+          class="dot connection-status"
+          role="img"
+          :aria-label="status(t.link)"
+          :data-state="t.link?.state"
+        />
         <button
           type="button"
           role="tab"
@@ -656,7 +655,9 @@ onBeforeUnmount(end);
   background: var(--bg-canvas);
   box-shadow: 0 0 0 1px var(--border-default);
 }
-.dot-trigger,
+.connection-status {
+  margin-inline: 10px;
+}
 .tab-close,
 .add {
   width: 26px;
