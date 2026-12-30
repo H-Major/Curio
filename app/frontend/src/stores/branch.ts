@@ -686,8 +686,7 @@ function refreshOnDenied(error: ApiError) {
       !!switches.switching.value[id] ||
       !!historicalViewByBranch.value[id]?.is_historical ||
       versions.versionBusy(id) ||
-      !!useRunStore(pinia).knownDeletedBranchIds[id] ||
-      !!loadErrors.value[id],
+      !!useRunStore(pinia).knownDeletedBranchIds[id],
     async refresh(id) {
       const read = loadBranch(id, { setCurrent: false, silent: true, afterWrite: true });
       // A later subscription/terminal snapshot owns this branch. Let it settle
@@ -1475,8 +1474,8 @@ function refreshOnDenied(error: ApiError) {
     try {
       await readBranch(branchId, request, true);
     } catch {
-      // Errors are reported only on the affected pane. A subscription also
-      // observes the shared request directly, to hold back its event queue.
+      // Keep the previous snapshot visible. Subscription reads handle their
+      // own failures before processing queued events.
     }
   }
 
@@ -1732,7 +1731,6 @@ function refreshOnDenied(error: ApiError) {
         body.model !== (slot.target ?? combo(id)).model ||
         body.effort !== (slot.target ?? combo(id)).effort ||
         body.tip_version_id !== branchesById.value[id]?.current_tip_version_id ||
-        loadErrors.value[id] ||
         historicalViewByBranch.value[id]?.is_historical ||
         versions.versionBusy(id) ||
         slot !== questionDraftsByBranch.value[id]

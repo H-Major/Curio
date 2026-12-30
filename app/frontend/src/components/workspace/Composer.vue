@@ -650,7 +650,6 @@ const sendGate = computed(() =>
       ? !!props.child.conflict
       : (!!stopId.value && !canQueue.value) || stopping.value || !!branchStore.queueBusy[props.branchId] ||
         !!command.value ||
-        !!branchStore.loadErrors[props.branchId] ||
         branchStore.versionBusy(props.branchId),
     isPreparing: frozen.value,
     isModelBlocked: isModelBlocked.value,
@@ -800,8 +799,10 @@ async function handleSend() {
     await branchStore.submitQuestion(branchId);
   } catch (err) {
     if (props.branchId !== branchId) return;
-    const message = err instanceof Error ? err.message : '发送提问失败';
-    pushToast(message, { variant: 'danger' });
+    pushToast('发送失败', {
+      variant: 'danger',
+      description: err instanceof Error ? err.message : undefined,
+    });
   } finally {
     emit('submitting', branchId, false);
   }

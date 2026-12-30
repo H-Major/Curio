@@ -1,5 +1,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
+import { responseError } from '@/api/errors';
+import { clearToasts, useToasts } from '@/lib/toast';
 import { useBranchStore } from '@/stores';
 import type { VersionLookupResponse } from '@/types/api';
 import { branchId as id, seedTurns } from '../branchSyncFixture';
@@ -8,6 +10,50 @@ import { deferred, workspaceFixture } from '../workspaceFixture';
 const workspace = workspaceFixture(true);
 const question = '[data-testid="question-bubble"]';
 const scroll = '[data-message-scroll]';
+
+it('后台刷新失败时仍可发送，实际提交失败后保留草稿并允许重发', async () => {
+  try {
+    const { app, mock } = await workspace.open();
+    const store = useBranchStore();
+    const refreshError = responseError(503, { code: 'CODEX_UNREACHABLE' });
+    const sendError = responseError(409, { code: 'HISTORICAL_VERSION_READ_ONLY' });
+    const sync = vi.spyOn(mock.api, 'syncBranch')
+      .mockRejectedValueOnce(refreshError)
+      .mockRejectedValueOnce(refreshError);
+    const submit = vi.spyOn(mock.api, 'submitQuestion').mockRejectedValueOnce(sendError);
+    const input = app.get<HTMLTextAreaElement>('textarea');
+    const draft = '保留这条续问';
+    await input.setValue(draft);
+    await store.refreshBranchIfLoaded(id);
+    await flushPromises();
+
+    expect(store.loadErrors[id]).toBe(refreshError.message);
+    expect(app.find(question).exists()).toBe(true);
+    expect(app.text()).not.toContain(refreshError.message);
+    expect(useToasts().items).toHaveLength(0);
+    const send = app.get<HTMLButtonElement>('[data-testid="composer-send-button"]');
+    expect(send.element.disabled).toBe(false);
+    await send.trigger('click');
+    await flushPromises();
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(store.loadErrors[id]).toBe(refreshError.message);
+    expect(useToasts().items).toContainEqual(
+      expect.objectContaining({ title: '发送失败', description: sendError.message }),
+    );
+    expect(input.element.value).toBe(draft);
+    expect(send.element.disabled).toBe(false);
+    await send.trigger('click');
+    await flushPromises();
+
+    expect(submit.mock.calls.map(([, body]) => body.question)).toEqual([draft, draft]);
+    expect(input.element.value).toBe('');
+    expect(app.findAll(question).filter((bubble) => bubble.text().includes(draft))).toHaveLength(1);
+  } finally {
+    clearToasts();
+  }
+});
 
 it('LAT-14 opens a verified deep link without waiting for sibling rows', async () => {
   const gate = deferred<void>();

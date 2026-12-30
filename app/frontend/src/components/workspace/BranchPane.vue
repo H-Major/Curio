@@ -3,7 +3,7 @@ import { useNavigation } from '@/composables/workspaceNavigation';
 import OpeningFeedback from './OpeningFeedback.vue';
 import { computed, ref, watch } from 'vue';
 import { pushToast } from '@/lib/toast';
-import { useBranchStore, useRunStore } from '@/stores';
+import { useBranchStore } from '@/stores';
 import type { AnchorInput, AnchorRecord, ResponseVerbosity } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
@@ -43,14 +43,13 @@ const emit = defineEmits<{
 }>();
 
 const branchStore = useBranchStore();
-const runs = useRunStore();
 const composerRef = ref<InstanceType<typeof Composer> | null>(null);
 
 const branch = computed(() => branchStore.branchesById[props.branchId] ?? null);
 const navigation = useNavigation();
 const started = ref(performance.now());
 const readError = computed(
-  () => branchStore.loadErrors[props.branchId] || (!branch.value && props.loadError) || '',
+  () => branchStore.loadErrors[props.branchId] || props.loadError || '',
 );
 watch(
   () => props.branchId,
@@ -148,15 +147,6 @@ defineExpose({
     />
 
     <OpeningFeedback v-if="!branch" :started="started" :error="readError" @retry="retryLoad" />
-
-    <div
-      v-if="branch && readError && !runs.syncFailures[branchId] && !branchStore.commands[branchId]"
-      class="flex items-center justify-center gap-2 px-4 py-1 text-xs text-[var(--text-secondary)]"
-      role="status"
-    >
-      <span class="truncate">刷新对话失败，{{ readError }}</span>
-      <button type="button" class="shrink-0 underline" @click="retryLoad">重试</button>
-    </div>
 
     <!-- 对话流与悬浮于对话内容之上的输入区 -->
     <MessageList
