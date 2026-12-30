@@ -282,6 +282,7 @@ def test_tray_hide_restore_and_shutdown(launch, monkeypatch):
     client.window.destroy.assert_not_called()
     client.focus()
     client.window.show.assert_called_once()
+    assert "curio-activate" in client.window.run_js.call_args.args[0]
     assert not client.request_close()
     client.window.run_js.return_value = False
     client.native.confirm.return_value = False

@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/stores/auth';
 import { responseError } from '@/api/errors';
 import { touch } from '../touch';
 import { workspacePinia } from '../workspaceAccount';
@@ -405,4 +406,20 @@ it('SET-08 同址进入保留草稿参数，刷新后残留标记不能重开设
   expect(fresh.visible.value).toBe(false);
   expect(router.options.history.state.curioSettings).toBeFalsy();
   expect(router.currentRoute.value.fullPath).toBe(address);
+});
+
+it('CU-01 打开工作区、唤回窗口和进入设置均请求后台检查', async () => {
+  const auth = useAuthStore();
+  if (auth.view?.state !== 'authenticated') throw new Error('需要本机管理员');
+  auth.view.permissions.push('host.update');
+  const update = vi.spyOn(auth.client, 'clientUpdate').mockRejectedValue(new Error('offline'));
+  const { app } = await mountWorkspace();
+  const checks = () => update.mock.calls.filter(([path]) => path === '/check');
+  expect(checks()).toEqual([['/check', { automatic: true }]]);
+  document.dispatchEvent(new Event('curio-activate'));
+  expect(checks()).toHaveLength(2);
+  await app.get(entry).trigger('click');
+  await flushPromises();
+  expect(checks()).toHaveLength(3);
+  expect(body().find(page).exists()).toBe(true);
 });

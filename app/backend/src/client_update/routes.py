@@ -8,9 +8,12 @@ from pydantic import Field
 
 from contracts import Contract
 from db import Fault, require
-from identity.contracts import Empty
 
 Key = Annotated[str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")]
+
+
+class Check(Contract):
+    automatic: bool = False
 
 
 class Preferences(Contract):
@@ -53,9 +56,12 @@ def register(router, auth):
         return updater(req).preference(body.settings_revision, body.auto_download)
 
     @router.post("/client-update/check", status_code=202)
-    async def check(req: Request, body: Empty):
+    async def check(req: Request, body: Check):
         service = updater(req)
-        service.trigger()
+        if body.automatic:
+            service.check_automatically()
+        else:
+            service.trigger()
         return service.snapshot()
 
     @router.post("/client-update/download", status_code=202)

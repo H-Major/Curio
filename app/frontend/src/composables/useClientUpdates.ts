@@ -145,11 +145,14 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     if (data.actions.includes('claim_notice')) void claim();
   }
 
-  async function refresh() {
+  async function refresh(automatic = false) {
     if (!identity.value) return;
     const turn = epoch;
     try {
-      apply(await auth.client.clientUpdate<Snapshot>(), turn);
+      const data = automatic
+        ? await auth.client.clientUpdate<Snapshot>('/check', { automatic: true })
+        : await auth.client.clientUpdate<Snapshot>();
+      apply(data, turn);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404 && turn === epoch) state.value = undefined;
     }
@@ -309,17 +312,22 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     clearTimeout(expiry);
     clearTimeout(fallback);
   }
+  function checkAutomatically() {
+    return refresh(true);
+  }
   function visible() {
-    if (!document.hidden) void refresh();
+    if (!document.hidden) void checkAutomatically();
   }
   watch(
     identity,
     () => {
       reset();
       document.removeEventListener('visibilitychange', visible);
+      document.removeEventListener('curio-activate', checkAutomatically);
       if (identity.value) {
         document.addEventListener('visibilitychange', visible);
-        void refresh();
+        document.addEventListener('curio-activate', checkAutomatically);
+        void checkAutomatically();
       }
     },
     { immediate: true },
@@ -327,6 +335,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
   onScopeDispose(() => {
     reset();
     document.removeEventListener('visibilitychange', visible);
+    document.removeEventListener('curio-activate', checkAutomatically);
     removeEvents();
     removeState();
   });
@@ -344,6 +353,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     primary,
     confirm,
     cancel,
+    checkAutomatically,
     check: () => act('/check', {}),
     toggle: (on: boolean) =>
       act('', { auto_download: on, settings_revision: state.value?.settings_revision }),

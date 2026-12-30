@@ -20,7 +20,8 @@ from .releases import PACKAGES, GitHub, Limited
 from .state import ACTIVE, lock, operation_view, problem, read, write
 
 RETRY_ERRORS = (httpx.HTTPError, OSError, KeyError, ValueError, TypeError, Limited)
-PERIOD = 6 * 3600
+PERIOD = 3600
+REUSE_WINDOW = 10 * 60
 log = logging.getLogger(__name__)
 
 
@@ -198,6 +199,7 @@ class Updates(Handoff):
             self.leader = lock(self.folder / "scheduler.lock")
         try:
             self.restore()
+            self.check_automatically(startup=True)
             if self.op and self.op["status"] in {
                 "succeeded",
                 "cancelled",
@@ -434,6 +436,21 @@ class Updates(Handoff):
                 self.changed()
         return self.snapshot()
 
+    def check_automatically(self, *, startup=False):
+        if self.active_operation or self.checker:
+            return
+        now = time.time()
+        error = self.s["check_error"]
+        if error and self.s["next"] > now:
+            if error["code"] == "UPDATE_RATE_LIMITED":
+                return
+            if not startup and error["code"] == "UPDATE_NETWORK":
+                return
+        checked = self.s["checked"]
+        if not startup and checked is not None and 0 <= now - checked < REUSE_WINDOW:
+            return
+        self.trigger()
+
     def trigger(self):
         require(not self.active_operation, "STATE_CONFLICT")
         if not self.checker:
@@ -449,7 +466,7 @@ class Updates(Handoff):
             cached = self.s.get("etag") if self.s["result"] != "unknown" else None
             result = await self.source.latest(cached)
             if result and result[0] == "unknown":
-                self.s.update(next=time.time() + PERIOD, check_error=None)
+                self.s.update(next=time.time() + PERIOD, failures=0, check_error=None)
                 return
             if result:
                 self.select(*result)

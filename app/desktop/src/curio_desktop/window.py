@@ -51,6 +51,8 @@ class Client:
                 self.window.restore()
             self.window.show()
             self.hidden.clear()
+            with contextlib.suppress(Exception):
+                self.window.run_js("document.dispatchEvent(new Event('curio-activate'))")
 
     def external(self, url: str, clicked: bool):
         if not external(url) or not self.ready.is_set():

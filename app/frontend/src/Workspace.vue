@@ -114,7 +114,7 @@ const { isMobile, viewportWidth } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const drafts = provideSourceDrafts(() => projects.projects);
 defineExpose({hasEdits:()=>drafts.size>0});
-provideClientUpdates(() => drafts.size > 0);
+const clientUpdates = provideClientUpdates(() => drafts.size > 0);
 // The native window asks only at close time. Never expose store contents to the host.
 function checkDesktopClose(event: Event) {
   if (!document.documentElement.hasAttribute('data-curio-desktop')) return;
@@ -265,6 +265,7 @@ const settingsOpenedWhileLoading = ref(false);
 watch(settingsOpen, (open) => {
   settingsSession++;
   if (open) {
+    void clientUpdates.checkAutomatically();
     settingsOpenedWhileLoading.value = !SettingsModal.value;
     if (branches.activeSession?.action) branches.hideSession();
     settingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;

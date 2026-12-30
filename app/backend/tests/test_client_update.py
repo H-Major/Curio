@@ -1,5 +1,6 @@
 """AC-53. Exercise the HTTP boundary and release selection without contacting GitHub."""
 
+import time
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -109,7 +110,16 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
     async def published(self):
         return True
 
+    checks = []
+    now = time.time()
+    monkeypatch.setattr(
+        client_update, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic)
+    )
+
     async def latest(self, etag=None):
+        checks.append(now)
+        if len(checks) == 2:
+            raise httpx.ConnectError("offline")
         return "available", target, None
 
     async def chunks(self, candidate, start):
@@ -128,6 +138,14 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
     monkeypatch.setattr(
         client_update, "eligible", lambda session: (META, tmp_path / "app")
     )
+    # Simulate restarting with a recently checked installation on the old schedule.
+    restore = client_update.Updates.restore
+
+    def restart(service):
+        restore(service)
+        service.s.update(checked=now - 30, next=now + 6 * 3600)
+
+    monkeypatch.setattr(client_update.Updates, "restore", restart)
     monkeypatch.setattr(GitHub, "published", published)
     monkeypatch.setattr(GitHub, "latest", latest)
     monkeypatch.setattr(GitHub, "chunks", chunks)
@@ -151,6 +169,17 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
         denied(act("/check", "POST", {"url": "other"}), 422, "VALIDATION_ERROR")
         state = ok(act())
         assert state["phase"] == "ready" and state["auto_download"]
+        assert checks == [now]
+        assert state["next_check_at"] == client_update.stamp(now + 3600)
+        automatic = {"automatic": True}
+        now += 599
+        assert not ok(act("/check", "POST", automatic), 202)["checking"]
+        now += 1
+        assert ok(act("/check", "POST", automatic), 202)["checking"]
+        delayed = ok(act("/check", "POST", automatic), 202)
+        assert not delayed["checking"] and delayed["check_error"]["code"] == "UPDATE_NETWORK"
+        assert len(checks) == 2
+        assert ok(act("/check", "POST", {}), 202)["checking"]
         assert (
             ok(
                 act(
