@@ -320,7 +320,7 @@ function toggle(key: keyof Policy, value: boolean) {
         <fieldset>
           <legend>同账号的在线电脑</legend>
           <p v-if="!node.machines.value.length" class="hint">
-            在另一台电脑上登录同一中转账号，并开启「允许其他设备连接本机」。
+            在另一台电脑上登录同一中转账号。若已登录，请检查「允许其他设备连接本机」是否开启。
           </p>
           <button
             v-for="m in node.machines.value"

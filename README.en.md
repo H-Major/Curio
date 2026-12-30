@@ -126,7 +126,7 @@ All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local
 
 **Upgrading** requires re-registration for legacy anonymous relay accounts. Your local password and workspace are preserved. See the [upgrade notes](CHANGELOG.md).
 
-Select the computer icon in the upper left, then **添加连接** to open **设置 → 远程连接**. Confirm `https://relay.curio.net.cn` or choose a trusted [self-hosted relay](app/remote/deploy/README.md). Register with an invitation unless the relay has opened a limited number of places, then sign in with the same relay username and password on each device. Enable incoming access on the target computer and select it in the computer list or the web portal. A relay can read forwarded content. Pausing keeps your session. Signing out clears it. For source installs, [build the matching agent and relay](app/remote/README.md).
+Select the computer icon in the upper left, then **添加连接** to open **设置 → 远程连接**. Confirm `https://relay.curio.net.cn` or choose a trusted [self-hosted relay](app/remote/deploy/README.md). Register with an invitation unless the relay has opened a limited number of places, then sign in with the same relay username and password on each device. Signing in on a computer enables incoming connections from devices on the same account by default. Select the computer in the list or web portal. For outgoing connections only, turn off **允许其他设备连接本机**. A relay can read forwarded content. Pausing keeps your session. Signing out clears it. For source installs, [build the matching agent and relay](app/remote/README.md).
 
 ### Choose HTTP or HTTPS
 

@@ -156,7 +156,7 @@ async def register(device):
     state = await authenticate(
         device, "/remote/enroll", LOGIN | {"enrollment_id": uid()}
     )
-    assert not state.get("account")
+    assert not state.get("account") and not state["allow_inbound"]
     state = await authenticate(device)
     assert state["account"]["username"].lower() == LOGIN["username"].lower()
     assert LOGIN["password"] not in json.dumps(
@@ -185,7 +185,7 @@ async def test_pause_resume_logout(tmp_path, monkeypatch):
         manager = a.app.state.remote
         await configure(a, **target, enabled=True, policy={"lan": False})
         first = await register(a)
-        await configure(a, allow_inbound=True)
+        assert first["enabled"] and first["allow_inbound"]
         token = manager.private["material"]["token"]
         tls = ssl.create_default_context(cafile=tmp_path / "site/data/https.pem")
         async with httpx.AsyncClient(
@@ -247,10 +247,13 @@ async def test_link(tmp_path, monkeypatch):
             await configure(device, **target, enabled=True, policy={"lan": False})
         astate = await register(a)
         assert "token" not in astate["account"]
-        await authenticate(b)
-        astate = await configure(a, allow_inbound=True)
+        bstate = await authenticate(b)
+        assert bstate["enabled"] and bstate["allow_inbound"]
         async with asyncio.timeout(10):
-            while not (await b.get("/remote/machines"))["items"]:
+            while not (
+                (await b.get("/remote/machines"))["items"]
+                and (await a.get("/remote/machines"))["items"]
+            ):
                 await asyncio.sleep(0.15)
         vid = uid()
         link = await b.request(

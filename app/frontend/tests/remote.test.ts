@@ -372,7 +372,7 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   const state = ref({ origin: '', revision: 1, enabled: false, allow_inbound: false });
   const request = vi.fn(async (path: string, method: string, body: object) => {
     if (path === '/meta') return { password_login: true, auth_mode: 'invite_code' };
-    if (path === '/login') return { ...state.value, account: { username: 'Alice' } };
+    if (path === '/login') return { ...state.value, allow_inbound: true, account: { username: 'Alice' } };
     if (method === 'PATCH') return { ...state.value, ...body, revision: state.value.revision + 1 };
     throw new Error(path);
   });
@@ -421,6 +421,9 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
   expect(page.text()).toContain('Alice');
   expect(page.find('#relay-password').exists()).toBe(false);
   expect(page.get('input[aria-label="本机名称"]').attributes('placeholder')).toBeUndefined();
+  for (const label of ['启用远程连接', '允许其他设备连接本机']) {
+    expect(page.get(`[aria-label="${label}"]`).attributes('aria-checked')).toBe('true');
+  }
   await page.get('[aria-label="启用远程连接"]').trigger('click');
   await flushPromises();
   expect(page.text()).toContain('Alice');

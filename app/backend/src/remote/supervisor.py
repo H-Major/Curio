@@ -375,6 +375,12 @@ class Supervisor:
             for item in self.private.get("revocations", {}).get("items", [])
         )
 
+    def persist_receipt(self, operation, kind):
+        receipt = {"operation_id": operation, "revision": self.config.revision}
+        if kind == "login":
+            receipt["allow_inbound"] = self.config.allow_inbound
+        return receipt
+
     async def persist(self, agent, data):
         kind = data["kind"]
         operation = str(UUID(data["operation_id"]))
@@ -386,7 +392,7 @@ class Supervisor:
             require(agent is self.agent and self.config.enabled, "ACCESS_REVOKED", 403)
             if operation == self.private.get("operation_id"):
                 require(digest == self.private["digest"], "REVISION_CONFLICT")
-                return {"operation_id": operation, "revision": self.config.revision}
+                return self.persist_receipt(operation, kind)
             require(data["revision"] == self.config.revision, "REVISION_CONFLICT")
             current = self.private | {"operation_id": operation, "digest": digest}
             cfg = self.config
@@ -401,6 +407,7 @@ class Supervisor:
                     require(not self.account, "STATE_CONFLICT")
                     current["account"] = public_account(data["account"])
                     require(current["account"].get("username"), "LOGIN_INVALID", 401)
+                    cfg = cfg.model_copy(update={"allow_inbound": True})
                 else:
                     require(self.account, "LOGIN_INVALID", 401)
                     if data.get("account"):
@@ -433,7 +440,7 @@ class Supervisor:
                 asyncio.get_running_loop().call_later(
                     0.1, lambda: asyncio.create_task(agent.close())
                 )
-            return {"operation_id": operation, "revision": self.config.revision}
+            return self.persist_receipt(operation, kind)
 
     def check_link(self, link, epoch):
         if grant := self.inbound.get(link):

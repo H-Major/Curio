@@ -241,7 +241,7 @@ async function submit() {
         />
       </div>
       <p v-if="node" class="auth-note">
-        请确认服务器地址。登录后将在本机保持登录，允许其他设备连入需另行开启。
+        请确认服务器地址。本机会保持登录，并默认允许同一账号的其他设备连接。
       </p>
       <p v-if="notice" role="status" class="auth-notice">{{ notice }}</p>
       <p v-if="problem" role="alert" class="auth-error">{{ problem }}</p>

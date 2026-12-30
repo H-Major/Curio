@@ -188,6 +188,7 @@ func (a *agent) persist(kind string, changes, account M) error {
 	}
 	cfg["revision"] = res["revision"]
 	if kind == "login" {
+		cfg["allow_inbound"] = res["allow_inbound"] == true
 		a.apply(cfg)
 	} else {
 		a.mu.Lock()

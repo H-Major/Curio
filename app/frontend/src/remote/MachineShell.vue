@@ -411,7 +411,7 @@ onBeforeUnmount(end);
           ><ArrowRight class="ml-auto" :size="16" />
         </button>
         <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
-          {{ warning || '在另一台电脑上打开 Curio，登录同一账号并开启「允许其他设备连接本机」。' }}
+          {{ warning || '在另一台电脑上登录同一中转账号。若已登录，请检查「允许其他设备连接本机」是否开启。' }}
         </p>
         <p role="alert">{{ notice }}</p>
       </div>
