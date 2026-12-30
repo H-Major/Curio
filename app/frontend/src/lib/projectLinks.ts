@@ -1,3 +1,4 @@
+export const officialWebsite = 'https://chat.security.knight.cn/';
 export const author = { name: 'Glenn', login: 'H-Major' };
 export const authorProfile = `https://github.com/${author.login}`;
 export const repository = `${authorProfile}/Curio`;

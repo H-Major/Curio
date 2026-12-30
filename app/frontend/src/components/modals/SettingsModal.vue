@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isDesktopWindow } from '@/lib/desktopWindow';
+import { officialWebsite } from '@/lib/projectLinks';
 import {useControls} from '@/remote/controller'
 const remote=useControls()
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
@@ -486,6 +487,15 @@ async function handleConfirmRestore() {
       >
         <RefreshCw :size="17" :stroke-width="1.75" />检查更新
       </button>
+      <a
+        :href="officialWebsite"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="shrink-0 min-h-11"
+        :class="tabClass(false)"
+      >
+        <Globe :size="17" :stroke-width="1.75" />打开官网
+      </a>
     </template>
     <template #default="{ titleActions }">
         <div
