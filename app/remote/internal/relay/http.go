@@ -36,7 +36,9 @@ func readIntro(dataDir, name string) ([]byte, error) {
 	return root.ReadFile(name)
 }
 
-func static(w http.ResponseWriter, r *http.Request, dataDir string) {
+var introTitle = regexp.MustCompile(`<title>[^<]*</title>`)
+
+func static(w http.ResponseWriter, r *http.Request, dataDir, version string) {
 	p := r.URL.Path
 	if p == "/connect" || p == "/" {
 		p = "/index.html"
@@ -57,6 +59,9 @@ func static(w http.ResponseWriter, r *http.Request, dataDir string) {
 		if e != nil || len(b) == 0 {
 			b, e = ui.ReadFile("portal/index.html")
 		}
+		// Bind the title and all six links to one snapshot before computing the ETag.
+		title := `<title data-curio-release="` + version + `">Curio·v` + version + `</title>`
+		b = introTitle.ReplaceAllLiteral(b, []byte(title))
 	default:
 		b, e = ui.ReadFile("portal" + p)
 	}
@@ -97,7 +102,7 @@ func (h *Hub) Close() error {
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p, ok := strings.CutPrefix(r.URL.Path, "/relay/v1/")
 	if !ok {
-		static(w, r, h.s.Config().DataDir)
+		static(w, r, h.s.Config().DataDir, h.s.IntroVersion())
 		return
 	}
 	u, ok := site.SessionOf(r)

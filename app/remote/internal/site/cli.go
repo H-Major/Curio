@@ -218,6 +218,8 @@ func run(args []string, factory func(*Site) http.Handler, out io.Writer) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	stopReleases := s.startIntroReleases(ctx, c.DataDir)
+	defer stopReleases()
 	return errors.Join(s.serve(ctx, path, factory(s)), s.Close())
 }
 

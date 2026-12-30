@@ -8,7 +8,6 @@ export const deploymentGuide = `${repository}#快速开始`;
 // The published downloads can lag behind the running app version.
 export const downloadRelease = { version: '0.4.9', prerelease: false };
 
-export function releaseAsset(suffix: string): string {
-  const { version } = downloadRelease;
+export function releaseAsset(suffix: string, version: string): string {
   return `${repository}/releases/download/v${version}/Curio-${version}-${suffix}`;
 }

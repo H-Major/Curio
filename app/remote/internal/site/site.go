@@ -59,6 +59,7 @@ type Site struct {
 	ca         tls.Certificate
 	current    atomic.Pointer[environment]
 	draining   atomic.Bool
+	intro      atomic.Pointer[string]
 	ledger     *ledger
 	limits     limiter
 	plans      struct {

@@ -13,7 +13,9 @@
 
 ## 同步介绍页与下载信息
 
-每次发包时，Agent 主动同步[介绍页下载配置](../../app/frontend/src/lib/projectLinks.ts)与[介绍页](../../app/frontend/src/components/views/IntroductionPage.vue)的发布信息，同时更新[中文 README](../../README.md)和[英文 README](../../README.en.md)的下载区。发布版本、预发行标记、平台支持说明与该次 Release 一致。介绍页共用 `releaseAsset` 生成六条链接，核对版本标签和实际附件文件名。结束前检查公开 Release 与介绍页各平台入口指向同一版本。仓库部署的介绍页从包含这份配置的构建读取下载信息。
+每次发包时，Agent 主动同步[介绍页下载配置](../../app/frontend/src/lib/projectLinks.ts)与[介绍页](../../app/frontend/src/components/views/IntroductionPage.vue)的发布信息，同时更新[中文 README](../../README.md)和[英文 README](../../README.en.md)的下载区。发布版本、预发行标记、平台支持说明与该次 Release 一致。介绍页共用 `releaseAsset` 生成六条链接，核对版本标签和实际附件文件名。本机介绍页使用构建中的配置。
+
+中转站[自动读取正式版](../系统设计/专题设计/中转服务器.md#介绍页自动读取正式版)。常规发版无需运行脚本。正式版公开后，待站点刷新，核对网页标题、页眉和六条下载直链。发布预发行版时，中转站仍展示最新正式版。若变更安装包命名或平台，需一并调整站点附件检查和前端链接。
 
 经授权更新线上介绍页时，从已核对的发布提交或文案工作树运行 [独立发布脚本](../../scripts/update_intro.py)。只改文案也可使用。先确认目标站点已升级到支持独立发布的中转版本，SSH 主机与公网地址属于同一站点，本地已安装前端锁定依赖、Node 和 Python 3，远端 Linux 使用站点用户或 root。
 
@@ -21,7 +23,7 @@
 python3 scripts/update_intro.py SSH_ALIAS https://relay.example.org
 ```
 
-默认使用 `/var/lib/curio-relay/data`，其他路径追加 `--data-dir` 指定站点实际绝对路径。脚本检查支持标记，上传后比对公网首页。若结果不明，先核对公网与站点文件再决定是否重发。发布后抽查下载入口和 `/connect`。独立首页在中转升级后仍优先使用，回退及目录说明见[中转服务器](../系统设计/专题设计/中转服务器.md#介绍页独立发布)。
+默认使用 `/var/lib/curio-relay/data`，其他路径追加 `--data-dir` 指定站点实际绝对路径。脚本检查支持标记，上传后比对公网首页，允许站点按正式版替换标题。若结果不明，先核对公网与站点文件再决定是否重发。发布后抽查下载入口和 `/connect`。独立首页在中转升级后仍优先使用，回退及目录说明见[中转服务器](../系统设计/专题设计/中转服务器.md#介绍页独立发布)。
 
 ## 三端安装包发布
 

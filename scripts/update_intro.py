@@ -2,6 +2,7 @@
 """Build and publish only the Curio relay introduction page."""
 
 import argparse
+import re
 import secrets
 import shlex
 import subprocess
@@ -38,6 +39,17 @@ mv -Tf "$2/index.html" index.html
 """
 
 
+def matches_build(index: bytes, served: bytes) -> bool:
+    # Only the relay-rendered release title may differ from the uploaded HTML.
+    title = re.search(
+        r'<title data-curio-release="([0-9]+\.[0-9]+\.[0-9]+)">Curio·v\1</title>'.encode(),
+        served,
+    )
+    if title:
+        index = re.sub(rb"<title>[^<]*</title>", title.group(), index, count=1)
+    return served == index
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="SSH 主机别名或 user@host")
@@ -70,7 +82,7 @@ def main():
 
     print(f"已切换介绍页 {revision}，正在核对公网入口", flush=True)
     with urlopen(Request(url, headers=headers), timeout=20) as response:
-        if response.read() != index:
+        if not matches_build(index, response.read()):
             raise SystemExit("公网首页与构建结果不一致，请核对站点和反代缓存")
     print(f"介绍页已更新 {url}")
 

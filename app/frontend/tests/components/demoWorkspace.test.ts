@@ -287,6 +287,25 @@ it('预览自动播放时锁住工作区，关闭动画后双端共用手动进�
   }
 });
 
+it('中转站页眉和六个下载入口共用服务端确认的正式版', () => {
+  const title = document.createElement('title');
+  title.dataset.curioRelease = '8.1.10';
+  document.head.append(title);
+  const page = mount(IntroductionPage, { props: { portal: true } });
+  try {
+    expect(page.get('.masthead').text()).toContain('v8.1.10');
+    expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*正式版/);
+    const links = page.findAll('#download a');
+    expect(links).toHaveLength(6);
+    for (const link of links) {
+      expect(link.attributes('href')).toContain('/releases/download/v8.1.10/Curio-8.1.10-');
+    }
+  } finally {
+    page.unmount();
+    title.remove();
+  }
+});
+
 it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async () => {
   const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{portal?:boolean}>()
+const props = defineProps<{ portal?: boolean }>();
 import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
 import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
@@ -18,8 +18,17 @@ import HarnessShowcase from '@/components/intro/HarnessShowcase.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { APP_VERSION } from '@/lib/appVersion';
-import { downloadRelease, releaseAsset, repository } from '@/lib/projectLinks';
+import { downloadRelease as bundledRelease, releaseAsset, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
+
+const published = props.portal
+  ? document.querySelector<HTMLTitleElement>('title[data-curio-release]')?.dataset.curioRelease
+  : undefined;
+const downloadRelease = published && /^\d+\.\d+\.\d+$/.test(published)
+  ? { version: published, prerelease: false }
+  : bundledRelease;
+const headerVersion = props.portal ? `v${downloadRelease.version}` : APP_VERSION;
+const asset = (suffix: string) => releaseAsset(suffix, downloadRelease.version);
 
 const demo = inject(experienceKey, null);
 const header = ref<HTMLElement>();
@@ -75,24 +84,24 @@ const downloads: {
     icon: windows,
     architecture: 'x64',
     packages: [
-      { label: '.exe 安装版', href: releaseAsset('windows-x64-setup.exe'), recommended: true },
-      { label: 'ZIP 便携版', href: releaseAsset('windows-x64-portable.zip') },
+      { label: '.exe 安装版', href: asset('windows-x64-setup.exe'), recommended: true },
+      { label: 'ZIP 便携版', href: asset('windows-x64-portable.zip') },
     ],
   },
   {
     name: 'macOS',
     icon: apple,
     architecture: 'Apple 芯片 · macOS 14+',
-    packages: [{ label: '.dmg', href: releaseAsset('macos-arm64.dmg') }],
+    packages: [{ label: '.dmg', href: asset('macos-arm64.dmg') }],
   },
   {
     name: 'Linux',
     icon: linux,
     architecture: 'x86_64',
     packages: [
-      { label: '.deb', href: releaseAsset('linux-amd64.deb') },
-      { label: 'AppImage', href: releaseAsset('linux-x86_64.AppImage') },
-      { label: 'tar.gz', href: releaseAsset('linux-x86_64.tar.gz') },
+      { label: '.deb', href: asset('linux-amd64.deb') },
+      { label: 'AppImage', href: asset('linux-x86_64.AppImage') },
+      { label: 'tar.gz', href: asset('linux-x86_64.tar.gz') },
     ],
   },
 ];
@@ -165,7 +174,7 @@ const questions = [
         <a
           href="#overview"
           aria-label="Curio 首页"
-          :aria-description="APP_VERSION"
+          :aria-description="headerVersion"
           class="flex min-h-11 items-center gap-1.5 sm:gap-2"
         >
           <img
@@ -178,10 +187,10 @@ const questions = [
           <span class="flex items-baseline gap-1 sm:gap-1.5">
             <BrandBadge prominent class="max-[360px]:text-xl" />
             <span
-              v-if="APP_VERSION"
+              v-if="headerVersion"
               class="text-[11px] text-zinc-400 tabular-nums min-[380px]:text-xs sm:text-[13px]"
             >
-              {{ APP_VERSION }}
+              {{ headerVersion }}
             </span>
           </span>
         </a>

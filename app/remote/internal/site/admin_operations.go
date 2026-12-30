@@ -121,7 +121,7 @@ func (s *Site) mutate(source string, c command, revision int64) (any, error) {
 	})
 }
 
-func replaceConfig(path string, data []byte) error {
+func replaceFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".site-*.tmp")
 	if err != nil {
 		return err
@@ -161,11 +161,11 @@ func (s *Site) saveSettings(c command) error {
 	if err != nil {
 		return err
 	}
-	if err = replaceConfig(path, data); err != nil {
+	if err = replaceFile(path, data); err != nil {
 		return err
 	}
 	if err = s.configure(cfg); err != nil {
-		if e := replaceConfig(path, original); e != nil {
+		if e := replaceFile(path, original); e != nil {
 			return e
 		}
 		return err
