@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-30
+
+### Changed
+
+- The mobile sidebar and computer picker show connection status. New chat and Settings stay side by side at the bottom of the sidebar. Sidebar and header text is larger, the plus and Harness menus adapt to screen height, and quota labels are shorter.
+- Changing question options immediately saves the project or account defaults. Empty drafts also sync the selected destination.
+
+### Fixed
+
+- A single tap on the top-left menu now opens the mobile sidebar reliably.
+- If voice recognition stalls while finishing, Curio exits recognition and keeps any transcript segments it can insert.
+
 ## [0.4.11] - 2026-12-30
 
 Each time you sign in manually on an installed client, remote access and incoming connections from devices on the same account are enabled. You can disable incoming connections in Settings. Restarts and automatic session renewals preserve your choice. For self-hosted relays, stop the service and back it up before upgrading the portal and admin console separately from the client.

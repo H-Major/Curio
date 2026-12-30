@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.4.11" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="#近期更新"><img alt="版本 0.4.12" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -37,15 +37,15 @@
 
 Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 
-## 下载 Curio v0.4.11
+## 下载 Curio v0.4.12
 
-[v0.4.11 正式版](https://github.com/H-Major/Curio/releases/tag/v0.4.11)提供以下下载。升级前请停服备份实例数据。v0.4.11 桌面窗口可在「设置 → 检查更新」检查新版或关闭默认开启的自动下载，安装前会询问。本机浏览器从「设置 → 本地访问密码」查看更新。
+[v0.4.12 正式版](https://github.com/H-Major/Curio/releases/tag/v0.4.12)提供以下下载。升级前请停服备份实例数据。v0.4.12 桌面窗口可在「设置 → 检查更新」检查新版或关闭默认开启的自动下载，安装前会询问。本机浏览器从「设置 → 本地访问密码」查看更新。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |
-| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.11/Curio-0.4.11-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.11/Curio-0.4.11-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.11/Curio-0.4.11-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.11/Curio-0.4.11-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.11/Curio-0.4.11-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.11/Curio-0.4.11-linux-x86_64.tar.gz) |
+| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.12/Curio-0.4.12-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.12/Curio-0.4.12-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.12/Curio-0.4.12-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.4.12/Curio-0.4.12-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.12/Curio-0.4.12-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.4.12/Curio-0.4.12-linux-x86_64.tar.gz) |
 
 ## 功能特性
 
@@ -254,11 +254,11 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.4.12** | 2026-12-30 | 手机侧栏显示连接状态，新聊天和设置固定在底部。切换提问选项立即保存，语音收尾卡住时保留已识别内容。 |
 | **v0.4.11** | 2026-12-30 | 手机侧栏可切换电脑，连接就绪后再切换。登录后默认允许同账号设备连入，修复 macOS 程序坞启动。 |
 | **v0.4.10** | 2026-12-30 | 中转站可限额免邀请码注册。加快模型列表显示，安装更新时自动等待短请求结束。 |
 | **v0.4.9** | 2026-12-30 | 中转账号支持邀请码注册、用户名和密码登录。添加连接直达设置，暂停保留登录。本机 HTTPS 登录无需邮箱。 |
 | **v0.4.8** | 2026-12-30 | 修复清空重输时 Harness 和模型回退的问题。桌面端启动时检查更新，设置新增独立更新页。自建中转站新增 [Web 管理后台](app/remote/deploy/README.md#首次登录管理后台)，需单独升级。介绍页演示完整进入视野后播放一次。 |
-| **v0.4.7** | 2026-12-30 | 新增默认关闭的远程连接，可在多机标签间切换工作区，支持局域网直连和自建中转站。 |
 
 [完整更新记录与升级说明](CHANGELOG.md)
 
