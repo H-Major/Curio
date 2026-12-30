@@ -26,14 +26,12 @@ describe('Curio branding', () => {
   const frontendRoot = resolve(__dirname, '../..');
   const svg = readFileSync(resolve(frontendRoot, 'public/favicon.svg'), 'utf-8');
 
-  it('uses a fixed blue-purple gradient and white tree without theme color variables', () => {
+  it('uses a versioned, self-contained Curio icon without theme color variables', () => {
     const html = readFileSync(resolve(frontendRoot, 'index.html'), 'utf-8');
 
     const revision = createHash('sha256').update(svg).digest('hex').slice(0, 8);
     expect(html).toContain(`href="/favicon.svg?v=${revision}"`);
-    expect(svg).toContain('stop-color="#446AFF"');
-    expect(svg).toContain('stop-color="#985DFF"');
-    expect(svg).toContain('fill="#FFF"');
+    expect(svg).toMatch(/<image\b[^>]*href="data:image\/jpeg;base64,[A-Za-z0-9+/=]+"/);
     expect(svg).not.toMatch(/var\(--|currentColor/i);
   });
 

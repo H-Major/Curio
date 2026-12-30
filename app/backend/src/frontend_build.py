@@ -16,6 +16,7 @@ PUBLIC_ASSETS = {
     "apple-touch-icon.png": "image/png",
     "icon-192.png": "image/png",
     "icon-512.png": "image/png",
+    "icon-maskable-512.png": "image/png",
     "manifest.webmanifest": "application/manifest+json",
 }
 RECEIPT = "curio-build.json"

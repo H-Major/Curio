@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import secrets
+from urllib.parse import urljoin
 
 import pytest
 import uvicorn
@@ -173,7 +174,9 @@ def test_home_screen_assets(tmp_path):
     manifest = site.response("/manifest.webmanifest")
     assert manifest.media_type == "application/manifest+json"
     icons = json.loads(manifest.body)["icons"]
-    paths = ["/apple-touch-icon.png", *(icon["src"] for icon in icons)]
+    assert {icon.get("purpose", "any") for icon in icons} == {"any", "maskable"}
+    assert all(not icon["src"].startswith("/") for icon in icons)
+    paths = ["/apple-touch-icon.png", *(urljoin("/manifest.webmanifest", icon["src"]) for icon in icons)]
     for path in paths:
         assert site.response(path).media_type == "image/png"
     for path in [*paths, "/manifest.webmanifest"]:

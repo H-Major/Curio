@@ -274,5 +274,4 @@ class PackagingTests(unittest.TestCase):
 
         with Image.open(PACKAGING / "launcher/curio.png") as embedded:
             self.assertEqual((embedded.size, embedded.mode), ((32, 32), "RGBA"))
-            self.assertEqual(embedded.getpixel((0, 0))[3], 0)
-            self.assertEqual(embedded.getpixel((16, 16))[3], 255)
+            self.assertEqual(embedded.tobytes(), mod.rounded_icon(source, 32).tobytes())
