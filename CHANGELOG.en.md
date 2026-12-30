@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+Stop Curio and back up the entire instance before upgrading. On first launch, Curio assigns colors to existing projects and upgrades the personal library to store chat references and messages. For cross-device messaging, update all participating computers and your self-hosted relay.
+
+### Added
+
+- Reference one or more chats with **+** or `@` in the composer, or drag them from the sidebar. Filter by device, search by chat name, and use project names and colors to tell similar chats apart. You can review and revoke references.
+- The agent in your chat can send messages to referenced chats, and recipients can reply directly. Each chat keeps its own context, files, and tool permissions. The two chats can use different Harnesses and models.
+- An incoming message starts a turn in an idle chat. Active chats try to handle it through steering. Each source can start up to three turns in the same destination per rolling 60 seconds. Additional messages wait until the rate drops. Curio notifies the sender of confirmed failures.
+- Project folders get colors automatically. Pick a preset, choose a custom color, or shuffle the color in the project menu.
+
+### Changed
+
+- Updated the Curio icon on the web, mobile home screens, desktop packages, and relay sites.
+
+### Fixed
+
+- Fixed a permissions issue with temporary credentials that could prevent DeepSeek Harness from starting a regular chat.
+
 ## [0.4.13] - 2026-12-30
 
 Upgrade self-hosted relays separately to enable release notifications. Stop the service and back up your data first.
