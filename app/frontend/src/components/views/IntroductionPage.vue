@@ -25,6 +25,11 @@ import { experienceKey } from '@/lib/experience';
 const props = defineProps<{ portal?: boolean }>();
 const { tr, english, toggleLanguage } = provideIntroLanguage();
 
+// Only the public introduction site hosts its connection page on a separate origin.
+const connectHref = window.location.origin === 'https://chat.curio.net.cn'
+  ? 'https://relay.curio.net.cn/connect'
+  : '/connect';
+
 const published = props.portal
   ? document.querySelector<HTMLTitleElement>('title[data-curio-release]')?.dataset.curioRelease
   : undefined;
@@ -270,7 +275,7 @@ const questions = [
             {{ tr('立即体验Curio') }}
             <ArrowRight :size="19" aria-hidden="true" />
           </button>
-          <a v-else-if="portal" href="/connect" class="action primary">{{ tr('连接我的电脑') }} <ArrowRight :size="19" aria-hidden="true"/></a>
+          <a v-else-if="portal" :href="connectHref" class="action primary">{{ tr('连接我的电脑') }} <ArrowRight :size="19" aria-hidden="true"/></a>
           <a v-else href="#download" class="action primary">
             <Github :size="19" aria-hidden="true" />
             {{ tr('下载体验Curio') }}

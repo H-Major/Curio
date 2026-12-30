@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed a 404 when opening Connect to my computer on the official landing page. Self-hosted relays still use their own sign-in page.
 - The landing page opens in English unless you have a saved preference. Switch languages to the left of the GitHub button.
 - On Linux and WSL2, the `curio` shortcut opens the running instance from a source installation using its current protocol and mode.
 
