@@ -101,8 +101,13 @@ func (s *Site) restore(origin string) error {
 	if err := s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&applied); err != nil {
 		return err
 	}
-	if applied != version || version != 1 || !validID(s.SiteID) {
+	if applied != version || (version != 1 && version != 2) || !validID(s.SiteID) {
 		return errors.New("invalid site or schema version")
+	}
+	if version == 2 {
+		if _, err := s.owner(); err != nil {
+			return err
+		}
 	}
 	var check string
 	if err := s.db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil || check != "ok" {
@@ -147,6 +152,8 @@ func (s *Site) enroll(e enrollment, ip string) (string, bool, error) {
 	if !validID(e.ID) || !validSecret(e.Pass) || !validSecret(e.Recovery) || e.Recovery == e.Pass {
 		return "", false, errInvalid
 	}
+	s.management.changes.Lock()
+	defer s.management.changes.Unlock()
 	var account string
 	var created bool
 	err := transaction(s.db, func(tx *sql.Tx) error {
@@ -198,5 +205,8 @@ func (s *Site) enroll(e enrollment, ip string) (string, bool, error) {
 		created = true
 		return err
 	})
+	if created && err == nil {
+		s.management.revision++
+	}
 	return account, created, err
 }

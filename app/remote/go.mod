@@ -11,6 +11,7 @@ require (
 	github.com/quic-go/quic-go v0.67.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0
+	golang.org/x/term v0.48.0
 	modernc.org/sqlite v1.38.2
 )
 

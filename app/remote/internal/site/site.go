@@ -53,14 +53,15 @@ type environment struct {
 // Site is used by one serve process. Register callbacks once before serving.
 // Callbacks run without any SQL transaction or accounting lock held.
 type Site struct {
-	SiteID   string
-	db       *sql.DB
-	ca       tls.Certificate
-	current  atomic.Pointer[environment]
-	draining atomic.Bool
-	ledger   *ledger
-	limits   limiter
-	plans    struct {
+	management management
+	SiteID     string
+	db         *sql.DB
+	ca         tls.Certificate
+	current    atomic.Pointer[environment]
+	draining   atomic.Bool
+	ledger     *ledger
+	limits     limiter
+	plans      struct {
 		sync.Mutex
 		byAccount map[string]Plan
 	}

@@ -8,7 +8,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [后端 uv](app/backend/uv.lock) | 67 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [桌面 uv](app/desktop/uv.lock) | 21（含共用项） | [桌面客户端及打包工具](#桌面客户端及打包工具) |
 | [启动壳 Go](packaging/launcher/go.mod) | 2 | [安装包启动壳](#安装包启动壳) |
-| [远程连接 Go](app/remote/go.mod) | 21 | [远程连接与中转站](#远程连接与中转站) |
+| [远程连接 Go](app/remote/go.mod) | 22 | [远程连接与中转站](#远程连接与中转站) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
 统计日期为 2026-12-20，语音依赖更新于 2026-12-25。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
@@ -61,6 +61,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [golang.org/x/exp](https://pkg.go.dev/golang.org/x/exp@v0.0.0-20250620022241-b7579e27df2b) | 0.0.0-20250620022241-b7579e27df2b | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
 | [golang.org/x/net](https://pkg.go.dev/golang.org/x/net@v0.64.0) | 0.64.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys@v0.50.0) | 0.50.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+| [golang.org/x/term](https://pkg.go.dev/golang.org/x/term@v0.48.0) | 0.48.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
 | [golang.org/x/text](https://pkg.go.dev/golang.org/x/text@v0.44.0) | 0.44.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
 | [modernc.org/libc](https://pkg.go.dev/modernc.org/libc@v1.66.3) | 1.66.3 | The Libc Authors、The Go Authors、Rich Felker 等 | [BSD-3-Clause / MIT 与 musl、netdb 声明](license/go/modernc-libc.txt) |
 | [modernc.org/mathutil](https://pkg.go.dev/modernc.org/mathutil@v1.7.1) | 1.7.1 | The mathutil Authors | [BSD-3-Clause 与署名](license/go/modernc-mathutil.txt) |

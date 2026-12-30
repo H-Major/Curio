@@ -17,6 +17,7 @@ import (
 
 type command struct {
 	Op, ID, Batch, Plan, Note string
+	Password                  string `json:",omitempty"`
 	Count, MaxUses, Slots     int
 	Monthly, Rate             int64
 	TTL                       time.Duration
@@ -332,7 +333,7 @@ func (s *Site) control(listener net.Listener, path string) {
 		var response reply
 		if err = json.NewDecoder(io.LimitReader(c, 16<<10)).Decode(&req); err == nil {
 			var result any
-			result, err = s.admin(req, path)
+			result, err = s.localOperation(req, path)
 			if err == nil {
 				if result == nil {
 					result = map[string]bool{"ok": true}

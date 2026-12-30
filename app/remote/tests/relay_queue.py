@@ -4,6 +4,7 @@ Run with uv run --project app/backend --frozen python app/remote/tests/relay_que
 after building bin/curio-relay. No Curio instance, public port or live account needed.
 """
 
+import argparse
 import asyncio
 import json
 import os
@@ -48,7 +49,38 @@ async def receive(ws, event):
                 return msg["data"]
 
 
-async def exercise(origin, tls, stack):
+async def check_admin(origin, tls, claim):
+    async with httpx.AsyncClient(
+        base_url=origin + "/admin/api/",
+        verify=tls,
+        headers={"Origin": origin},
+        trust_env=False,
+    ) as admin:
+        result = await admin.post(
+            "register",
+            json={"Key": claim, "Name": "fixture", "Password": secrets.token_urlsafe(24)},
+        )
+        admin.headers["X-Curio-Admin"] = result.raise_for_status().json()["token"]
+
+        async def snapshot():
+            response = await admin.post("snapshot", json={"Section": "live"})
+            return response.raise_for_status().json()
+
+        before = await snapshot()
+        active = {item["ID"] for item in before["live"] if item["Kind"] == "active"}
+        assert len(active) == 3
+        command = {
+            "Revision": before["revision"],
+            "Command": {"Op": "disconnect", "ID": active.pop()},
+        }
+        (await admin.post("apply", json=command)).raise_for_status()
+        assert (await admin.post("apply", json=command)).status_code == 409
+        after = await snapshot()
+        assert {i["ID"] for i in after["live"] if i["Kind"] == "active"} == active
+        print("RA-10: disconnected one route, rejected stale action, kept peers")
+
+
+async def exercise(origin, tls, stack, claim=None):
     url = origin + "/relay/v1/"
     client = await stack.enter_async_context(
         httpx.AsyncClient(base_url=url, verify=tls, trust_env=False)
@@ -182,6 +214,11 @@ async def exercise(origin, tls, stack):
         3 * len(payload),
     ), state
 
+    if claim:
+        await check_admin(origin, tls, claim)
+        assert (await usage())["active"] == 2
+        return
+
     async def release(i):
         assert (await client.delete("links/" + links[i])).status_code == 204
 
@@ -209,7 +246,30 @@ async def exercise(origin, tls, stack):
     )
 
 
+def claim_key(exe, args):
+    # Use a controlling user's terminal without putting a key on stdout or argv.
+    import pty
+    import subprocess
+
+    master, slave = pty.openpty()
+    try:
+        subprocess.run(
+            [exe, "admin", "claim", *args],
+            stdin=slave,
+            stdout=slave,
+            timeout=10,
+            check=True,
+        )
+        return json.loads(os.read(master, 4096))["key"]
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
 async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--admin", action="store_true", help="RA-10 (POSIX)")
+    admin = parser.parse_args().admin
     exe = root / "bin" / ("curio-relay.exe" if os.name == "nt" else "curio-relay")
     with tempfile.TemporaryDirectory() as tmp:
         with socket.socket() as sock:
@@ -231,7 +291,9 @@ async def main():
         )
         assert await init.wait() == 0
         tls = ssl.create_default_context(cafile=Path(tmp) / "data" / "https.pem")
-        site = await asyncio.create_subprocess_exec(exe, "serve", *args)
+        site = await asyncio.create_subprocess_exec(
+            exe, "serve", *args, stdout=asyncio.subprocess.DEVNULL
+        )
         try:
             async with asyncio.timeout(6):
                 while True:
@@ -244,7 +306,7 @@ async def main():
                     except OSError:
                         await asyncio.sleep(0.05)
             async with AsyncExitStack() as stack:
-                await exercise(origin, tls, stack)
+                await exercise(origin, tls, stack, claim_key(exe, args) if admin else None)
         finally:
             if site.returncode is None:
                 site.terminate()

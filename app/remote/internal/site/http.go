@@ -303,6 +303,14 @@ func (s *Site) Handler(gateway http.Handler) http.Handler {
 			s.failure(w, errDenied)
 			return
 		}
+		if r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/") {
+			s.adminHTTP(w, r)
+			return
+		}
+		if len(r.Header.Values("X-Curio-Admin")) != 0 {
+			s.failure(w, errDenied)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
 			gateway.ServeHTTP(w, r)
 			return

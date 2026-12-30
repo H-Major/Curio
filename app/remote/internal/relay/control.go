@@ -35,7 +35,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 		if S(first, "type") != "hello" || !Compatible(Map(b["version"])) || uuid.Validate(S(b, "machine_id")) != nil {
 			return
 		}
-		n = &node{session: u, id: S(b, "machine_id"), presence: ID(), send: send, cancel: cancel}
+		n = &node{management: site.OnlineItem{ID: uuid.NewString(), Account: u.AccountID, Since: time.Now(), Kind: "node"}, session: u, id: S(b, "machine_id"), presence: ID(), send: send, cancel: cancel}
 		h.mu.Lock()
 		for _, p := range h.nodes {
 			if p.id == n.id && p.session.AccountID == u.AccountID && p.session.LoginID != u.LoginID {
@@ -88,7 +88,7 @@ func (h *Hub) socket(w http.ResponseWriter, r *http.Request, u site.Session, con
 			return
 		}
 		key := u.LoginID + id
-		v := &view{session: u, id: id, cancel: cancel, send: send}
+		v := &view{management: site.OnlineItem{ID: uuid.NewString(), Account: u.AccountID, Since: time.Now(), Kind: "web"}, session: u, id: id, cancel: cancel, send: send}
 		h.mu.Lock()
 		if old := h.views[key]; old != nil {
 			old.cancel()

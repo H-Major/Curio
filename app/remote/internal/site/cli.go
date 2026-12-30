@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/term"
 	"io"
 	"log"
 	"net"
@@ -24,6 +25,7 @@ import (
 const help = `Usage: curio-relay <command> [--config site.toml] [options]
   init --origin https://host[:port] [--listen host:port] [--data-dir dir]
        [--tls-mode acme|files|self_signed|proxy] [--auth-mode invite_code|static_token|none]
+  admin claim|reissue|reset (interactive terminal only)
   check | serve | reload | stats | cert fingerprint
   plan set --id NAME --slots N --monthly-bytes N --overage-bytes-per-second N
   invite issue [--plan NAME] [--max-uses N] [--count N] [--ttl 7d] [--batch name] [--note text]
@@ -41,7 +43,7 @@ func parse(args []string) (command, Config, string, error) {
 	c.Op = args[0]
 	args = args[1:]
 	switch c.Op {
-	case "cert", "invite", "account", "plan":
+	case "admin", "cert", "invite", "account", "plan":
 		if len(args) == 0 {
 			return c, cfg, path, errInvalid
 		}
@@ -95,7 +97,7 @@ func parse(args []string) (command, Config, string, error) {
 		fallthrough
 	case "account usage", "account ban", "account unban":
 		f.StringVar(&c.ID, "id", "", "")
-	case "check", "serve", "reload", "stats", "cert fingerprint":
+	case "admin claim", "admin reissue", "admin reset", "check", "serve", "reload", "stats", "cert fingerprint":
 	default:
 		return c, cfg, path, errInvalid
 	}
@@ -149,6 +151,28 @@ func run(args []string, factory func(*Site) http.Handler, out io.Writer) error {
 		return err
 	}
 	if op.Op != "serve" && op.Op != "check" {
+		if strings.HasPrefix(op.Op, "admin ") {
+			if out != os.Stdout || !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
+				return errDenied
+			}
+			if op.Op == "admin reset" {
+				read := func(label string) (string, error) {
+					fmt.Fprint(out, label)
+					b, err := term.ReadPassword(int(os.Stdin.Fd()))
+					fmt.Fprintln(out)
+					return string(b), err
+				}
+				first, err := read("New admin password (12+ characters, max 72 bytes): ")
+				if err != nil {
+					return err
+				}
+				confirm, err := read("Confirm password: ")
+				if err != nil || confirm != first || !goodPassword(first) {
+					return errInvalid
+				}
+				op.Password = first
+			}
+		}
 		payload, err := sendCommand(c.DataDir, op)
 		if err != nil {
 			return err
@@ -207,14 +231,18 @@ func (s *Site) serve(ctx context.Context, path string, relay http.Handler) error
 		return err
 	}
 	defer listener.Close()
-	adminDone := make(chan struct{})
-	go func() { defer close(adminDone); s.control(listener, path) }()
-	defer func() { listener.Close(); <-adminDone }()
+
 	tcp, err := net.Listen("tcp", env.Listen)
 	if err != nil {
 		return err
 	}
 	defer tcp.Close()
+	if err := s.startManagement(path, os.Stdout, term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))); err != nil {
+		return err
+	}
+	adminDone := make(chan struct{})
+	go func() { defer close(adminDone); s.control(listener, path) }()
+	defer func() { listener.Close(); <-adminDone }()
 	server := http.Server{
 		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10,
 		// The default HTTP error logger includes peer addresses.
@@ -266,6 +294,7 @@ func (s *Site) serve(ctx context.Context, path string, relay http.Handler) error
 			return err
 		case <-sweep.C:
 			s.cleanup()
+			s.cleanupManagement()
 		case <-ctx.Done():
 			s.draining.Store(true)
 			deadline := time.Now().Add(15 * time.Second)

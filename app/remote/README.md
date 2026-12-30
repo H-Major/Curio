@@ -29,6 +29,6 @@ uv run --python 3.12 --no-project python app/remote/build_remote.py all
 | [主机投影](../backend/src/remote/projection.py) | 先在 [route_access.py](../backend/src/route_access.py) 明确方法及访问范围，更新 [projection.json](protocol/projection.json)，重建代理、门户和兼容包。仅通过投影的业务请求才能交给主机 |
 | [node](internal/node)、[Python 私有入口](../backend/src/remote) | 站点登录与控制连接、LAN、授权代次、IPC、撤销与断线恢复。协议常量、分片和头字段见[接口](../../docs/系统设计/接口设计.md#远程连接与中转服务) |
 | [relay](internal/relay)、[quota](internal/quota) | 浏览器、控制和数据通道共享按账号调度。保留位和预备通道不计费，已转发载荷仅在发送成功后累计 |
-| [site](internal/site) | 站点登录、准入、授权、用量、TLS、CLI 和数据恢复。站点私有目录放在仓库外 |
+| [site](internal/site) | 站点登录、准入、授权、用量、TLS、[Web 管理后台](deploy/README.md#首次登录管理后台)、CLI 和数据恢复。站点私有目录放在仓库外 |
 
 按改动选择验证。Go 在此目录执行 ``go test ./internal/wire``、``go test ./internal/quota`` 或对应站点用例。构建后从仓库根目录运行 ``uv run --project app/backend --frozen python app/remote/tests/relay_queue.py`` 可单独复核真实站点六节点候位和计量。其他联调入口见 [后端](../backend/README.md) 和 [前端](../frontend/REMOTE.md)。[兼容样例](protocol/compat_fixture.py)生成独立测试代理和清单，仅供隔离的第二套页面和主机适配器联调，不能替换正式产物。

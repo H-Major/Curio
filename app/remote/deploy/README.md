@@ -1,5 +1,7 @@
 # 部署 Curio 中转站
 
+**升级已有站点**　先停服并备份配置和整个私有数据目录。新版首次 serve 自动将 r0001 升至 r0002，原账号、邀请码、站点身份和用量保留。切勿重新 init。旧二进制无法打开新库，回退须恢复匹配备份。
+
 站点是独立的 `curio-relay`。它内嵌正式门户，用自己的 SQLite 和直连签发密钥。每个数据目录只运行一个写进程。部署时保留 [AGPL 许可](../../../LICENSE.txt)、[第三方声明](../../../THIRD_PARTY_NOTICES.md)及对应材料。站点日常操作见[账号与运维](../internal/site/README.md)。
 
 ## 构建与首次启动
@@ -39,6 +41,19 @@ curio-relay serve --config /var/lib/curio-relay/site.toml
 ```
 
 只有受信的同机前置程序会**覆盖** X-Real-IP 时才填写 trusted-proxy。隧道代理在其他机器时使用加密回源，不将明文回环端口映射到公网。禁用业务路径的请求和响应缓冲、缓存、请求正文采样及 URI 日志。测试双向 WSS 和大文件慢传，核对上游的体积与空闲限制。第一阶段无需暴露 UDP 端口。
+
+## 首次登录管理后台
+
+1. `serve` 首次启动时生成 24 小时有效的一次性密钥。前台启动且输入输出均为交互终端时直接显示管理地址、密钥和 UTC 截止时间。妥善保管，避免共享屏幕、录屏和终端记录。托管或重定向启动只显示领取指引。
+2. 托管部署等服务启动后，在服务器交互终端任选**对应的一条**命令。普通部署在配置目录运行 `curio-relay admin claim`。使用下方 systemd 示例或 Docker Compose 示例时分别执行对应行。
+
+```sh
+sudo -u curio-relay /usr/local/bin/curio-relay admin claim --config /var/lib/curio-relay/site.toml
+docker compose -f app/remote/deploy/compose.yaml exec relay /usr/local/bin/curio-relay admin claim
+```
+
+3. 在浏览器打开站点的 `/admin`（例如 `https://relay.example.org/admin`），确认地址和证书，粘贴密钥，设置用户名与密码。创建后直接进入概览，点「生成邀请码」并复制给用户。日后用管理员用户名和密码登录。普通门户仍用 `/connect`。反代需转发 `/admin` 及其子路径并保留 Origin、Host 和自定义管理请求头，不记录请求头与正文。
+4. 密钥只能领取一次，重启不续期。未注册时遗失或过期，将上述命令的 `claim` 换为 `reissue`，直接获得新密钥。注册后如忘记密码，换为 `reset` 在终端按提示重设，会注销所有管理会话。不要把密钥或密码放在命令参数或 URL。以上操作均需运行中的服务及其系统账号，不支持输出重定向。
 
 ## 用 systemd 托管
 

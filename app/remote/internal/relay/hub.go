@@ -34,6 +34,7 @@ type account struct {
 	budget    quota.Scheduler
 }
 type node struct {
+	management   site.OnlineItem
 	session      site.Session
 	presence, id string
 	host         M
@@ -41,13 +42,15 @@ type node struct {
 	cancel       context.CancelFunc
 }
 type view struct {
-	session site.Session
-	id      string
-	send    chan M
-	cancel  context.CancelFunc
-	rev     int
+	management site.OnlineItem
+	session    site.Session
+	id         string
+	send       chan M
+	cancel     context.CancelFunc
+	rev        int
 }
 type route struct {
+	management                                    site.OnlineItem
 	h                                             *Hub
 	id, attempt, account, view, epoch, machine    string
 	source                                        site.Session
@@ -86,6 +89,7 @@ func New(s *site.Site) http.Handler {
 		return false
 	})
 	s.OnRevoke(h.revoke)
+	s.OnManagement(h.onlineItems, h.disconnect)
 	s.OnPause(func(id string) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -440,7 +444,7 @@ func (h *Hub) prepare(session site.Session, client *node, view string, d M) *rou
 		renderer = "host"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &route{h: h, id: id, account: session.AccountID, attempt: S(d, "attempt_id"), view: view, machine: target, epoch: epoch, host: host, client: client, source: session, ctx: ctx, cancel: cancel, renderer: renderer, state: "connecting", activated: client == nil, streams: map[uint32]*flow{}}
+	l := &route{management: site.OnlineItem{ID: uuid.NewString(), Account: session.AccountID, Since: time.Now()}, h: h, id: id, account: session.AccountID, attempt: S(d, "attempt_id"), view: view, machine: target, epoch: epoch, host: host, client: client, source: session, ctx: ctx, cancel: cancel, renderer: renderer, state: "connecting", activated: client == nil, streams: map[uint32]*flow{}}
 	h.links[id] = l
 	l.timeout()
 	offer := l.signal()
