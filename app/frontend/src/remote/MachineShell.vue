@@ -9,6 +9,7 @@ import {
   shallowRef,
   watch,
 } from 'vue';
+import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
 import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
 import { controlsKey, layerKey, type Controls } from './controller';
@@ -20,6 +21,7 @@ import { APP_VERSION } from '@/lib/appVersion';
 
 const props = defineProps<{ portal?: { base: string; login: Login } }>();
 const emit = defineEmits<{ exit: [] }>();
+const { isMobile } = useWorkspaceViewport();
 const {
   gate,
   tabs,
@@ -36,7 +38,7 @@ const {
   move,
   action,
   state,
-} = useMachines(props.portal, () => emit('exit'));
+} = useMachines(props.portal, () => emit('exit'), !isMobile.value);
 const overlay = document.createElement('div');
 const overlayHost = ref<HTMLElement>();
 const strip = ref<HTMLElement>();
@@ -53,25 +55,62 @@ const name = ref('');
 const dragging = shallowRef<Tab>();
 const extra = ref(false);
 const active = computed(() => tabs.find((t) => t.id === current.value));
-const bar = computed(() => tabs.length + (props.portal ? 0 : 1) > 1);
+const bar = computed(() => !isMobile.value && tabs.length + (props.portal ? 0 : 1) > 1);
 const offline = computed(() => active.value?.endpoint?.available.value === false);
+const pending = shallowRef<Tab>();
+const adding = ref(false);
+const candidates = computed(() =>
+  isMobile.value
+    ? machines.value.filter((m) => !tabs.some((t) => t.id === m.machine_id))
+    : machines.value,
+);
+watch(isMobile, dismiss);
+watch(
+  () => {
+    const tab = pending.value;
+    if (!tab) return;
+    if (!tabs.includes(tab)) return 'closed';
+    if (tab.endpoint?.available.value) return 'ready';
+    if (tab.error || tab.link?.state === 'incompatible' || tab.link?.state === 'offline')
+      return 'failed';
+  },
+  (result) => {
+    const tab = pending.value;
+    if (!tab || !result) return;
+    pending.value = undefined;
+    if (result === 'ready') switchTo(tab);
+    if (result === 'closed') notice.value = '无法连接到「' + tab.name + '」。';
+  },
+);
+function switchTo(tab: Tab) {
+  dismiss();
+  drawer.value?.();
+  activate(tab.id);
+}
+function selectTab(tab: Tab) {
+  if (tab === active.value || tab.endpoint) return switchTo(tab);
+  pending.value = tab;
+  if (tab.error || tab.link?.state === 'offline') void action(tab, 'reconnect');
+}
 function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) {
   if (picker.value) {
-    picker.value = undefined;
+    dismiss();
     return;
   }
+  adding.value = false;
   anchor.value = event.currentTarget as HTMLElement;
   drawer.value = closeDrawer;
   const box = anchor.value.getBoundingClientRect();
   picker.value = {
     top: Math.max(8, Math.min(box.bottom + 5, window.innerHeight - 160)),
-    left: Math.max(8, Math.min(box.left - 18, window.innerWidth - 286)),
+    left: isMobile.value ? 8 : Math.max(8, Math.min(box.left - 18, window.innerWidth - 286)),
   };
   notice.value = '';
   if (!props.portal && !gate.value) void node?.refresh().catch(() => {});
   nextTick(() => document.querySelector<HTMLElement>('.machine-menu button')?.focus());
 }
 function dismiss() {
+  pending.value = undefined;
   if (picker.value) anchor.value?.focus();
   detail.value = undefined;
   picker.value = undefined;
@@ -82,14 +121,19 @@ function configure() {
   settingsRequest.value = { page: 'public' };
 }
 function choose(machine?: Machine) {
-  dismiss();
-  drawer.value?.();
-  if (!machine) return activate('');
-  if (tabs.length === 5 && !tabs.some((t) => t.id === machine.machine_id)) {
+  if (machine && tabs.length === 5 && !tabs.some((t) => t.id === machine.machine_id)) {
     extra.value = true;
     setTimeout(() => (extra.value = false), 5500);
   }
-  open(machine);
+  // Keep the visible workspace until the new host has authorized its workspace.
+  if (machine && isMobile.value && picker.value) {
+    pending.value = open(machine, false);
+    return;
+  }
+  dismiss();
+  drawer.value?.();
+  if (machine) open(machine);
+  else activate('');
 }
 function manage(tab: Tab) {
   dismiss();
@@ -97,7 +141,12 @@ function manage(tab: Tab) {
   name.value = tab.name;
   detail.value = tab;
 }
-const controls: Controls = { node, picker: menu, name: () => '本机', settingsRequest };
+const controls: Controls = {
+  node,
+  picker: menu,
+  name: () => state.value?.name || '本机',
+  settingsRequest,
+};
 function target(tab: Tab): Controls {
   return {
     picker: menu,
@@ -411,7 +460,10 @@ onBeforeUnmount(end);
           ><ArrowRight class="ml-auto" :size="16" />
         </button>
         <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
-          {{ warning || '在另一台电脑上登录同一中转账号。若已登录，请检查「允许其他设备连接本机」是否开启。' }}
+          {{
+            warning ||
+            '在另一台电脑上登录同一中转账号。若已登录，请检查「允许其他设备连接本机」是否开启。'
+          }}
         </p>
         <p role="alert">{{ notice }}</p>
       </div>
@@ -457,7 +509,7 @@ onBeforeUnmount(end);
           <div class="flex gap-4">
             <button v-if="t.error || t.link?.state === 'offline'" @click="action(t, 'reconnect')">
               立即重试</button
-            ><button @click="close(t)">关闭标签</button>
+            ><button @click="close(t)">{{ isMobile ? '断开连接' : '关闭标签' }}</button>
           </div>
         </div>
         <div
@@ -486,7 +538,11 @@ onBeforeUnmount(end);
       <section
         v-if="picker"
         class="panel machine-menu fixed"
-        :style="{ left: picker.left + 'px', top: picker.top + 'px', '--menu-top': picker.top + 'px' }"
+        :style="{
+          left: picker.left + 'px',
+          top: picker.top + 'px',
+          '--menu-top': picker.top + 'px',
+        }"
         aria-label="切换电脑"
       >
         <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
@@ -495,22 +551,62 @@ onBeforeUnmount(end);
         <button v-if="!portal" class="pick" @click="choose()">
           <Monitor :size="16" />本机<Check v-if="!current" class="ml-auto" :size="16" />
         </button>
-        <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
-          <Monitor :size="16" /><span class="truncate">{{ m.name }}</span
-          ><small
-            >{{ platformName(m.platform) }}
-            {{
-              machines.filter((item) => item.name === m.name).length > 1
-                ? m.machine_id.slice(-5)
-                : ''
-            }}</small
-          ><Check v-if="current === m.machine_id" class="ml-auto" :size="16" />
-        </button>
-        <p v-if="gate && !machines.length" class="p-3 text-xs text-[var(--text-muted)]">
-          {{ warning || '暂无在线电脑' }}
-        </p>
+        <template v-if="isMobile">
+          <div v-for="t in tabs" :key="t.id" class="flex items-center">
+            <button class="pick min-w-0 flex-1" :aria-current="t === active" @click="selectTab(t)">
+              <Monitor class="shrink-0" :size="16" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ t.alias || t.name }}</span>
+                <small class="block text-[var(--text-secondary)]" role="status">
+                  {{
+                    t.error ||
+                    (t === pending && t.link?.state === 'ready' ? '正在打开工作区' : status(t.link))
+                  }}
+                  {{ t === active ? '' : activity(t) }}
+                </small>
+              </span>
+              <Check v-if="t === active" :size="16" />
+            </button>
+            <button
+              class="grid size-11 place-items-center"
+              :aria-label="'连接详情 ' + t.name"
+              @click="manage(t)"
+            >
+              <Ellipsis :size="17" />
+            </button>
+            <button
+              class="h-11 px-2 text-sm text-[var(--text-secondary)]"
+              :aria-label="'断开 ' + t.name"
+              @click="
+                close(t);
+                dismiss();
+              "
+            >
+              断开
+            </button>
+          </div>
+          <button v-if="portal" class="pick" :aria-expanded="adding" @click="adding = !adding">
+            <Plus :size="16" />添加连接
+          </button>
+        </template>
+        <template v-if="!portal || !isMobile || adding">
+          <button v-for="m in candidates" :key="m.machine_id" class="pick" @click="choose(m)">
+            <Monitor :size="16" /><span class="truncate">{{ m.name }}</span
+            ><small
+              >{{ platformName(m.platform) }}
+              {{
+                machines.filter((item) => item.name === m.name).length > 1
+                  ? m.machine_id.slice(-5)
+                  : ''
+              }}</small
+            ><Check v-if="current === m.machine_id" class="ml-auto" :size="16" />
+          </button>
+          <p v-if="gate && !candidates.length" class="p-3 text-xs text-[var(--text-muted)]">
+            {{ warning || (isMobile && tabs.length ? '暂无其他在线电脑' : '暂无在线电脑') }}
+          </p>
+        </template>
         <hr class="my-1 border-[var(--border-default)]" />
-        <template v-if="active"
+        <template v-if="active && !isMobile"
           ><button class="pick" @click="manage(active)">连接详情 · {{ active.name }}</button
           ><button
             class="pick"
@@ -691,15 +787,12 @@ onBeforeUnmount(end);
     opacity: 0;
   }
 }
-@media (max-width: 959px) {
-  .machine-shell.multi {
-    --machine-bar-height: calc(34px + env(safe-area-inset-top));
+@media (width < 960px) {
+  .panel.machine-menu {
+    width: min(360px, calc(100vw - 16px));
   }
-  .machine-strip {
-    padding-top: env(safe-area-inset-top);
-  }
-  .machine-unit {
-    border-radius: 18px;
+  .pick {
+    min-height: 44px;
   }
 }
 .panel {

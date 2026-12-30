@@ -54,7 +54,11 @@ export interface Tab {
   projection?: string;
 }
 
-export function useMachines(portal: { base: string; login: Login } | undefined, exit: () => void) {
+export function useMachines(
+  portal: { base: string; login: Login } | undefined,
+  exit: () => void,
+  autoEnterSingle = true,
+) {
   const auth = portal ? undefined : useAuthStore();
   const localActive = machineActive();
   const root = getActivePinia()!;
@@ -452,6 +456,7 @@ export function useMachines(portal: { base: string; login: Login } | undefined, 
       void start(tab);
     }
     if (focus) activate(tab.id);
+    return tab;
   }
   async function action(tab: Tab, action: 'probe' | 'reconnect') {
     if (tab.retry !== undefined) return offline(tab, true);
@@ -561,7 +566,7 @@ export function useMachines(portal: { base: string; login: Login } | undefined, 
       ? saved.ordered_machine_ids.filter((k) => typeof k === 'string' && /^[a-zA-Z0-9_-]+$/.test(k))
       : [];
     if (initial && !restored.includes(initial)) restored.push(initial);
-    if (portal && !saved && !initial && machines.value.length === 1)
+    if (portal && autoEnterSingle && !saved && !initial && machines.value.length === 1)
       restored.push(machines.value[0]!.machine_id);
     const restore = (id: string) =>
       open(

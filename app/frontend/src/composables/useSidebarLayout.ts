@@ -12,6 +12,17 @@ export const sidebarMax = 420;
 
 const key: InjectionKey<ReturnType<typeof createLayout>> = Symbol('sidebarLayout');
 
+export function useWorkspaceViewport() {
+  const viewportWidth = ref(typeof window === 'undefined' ? 960 : window.innerWidth);
+  const isMobile = computed(() => viewportWidth.value < 960);
+  const refresh = () => {
+    viewportWidth.value = window.innerWidth;
+  };
+  onMounted(() => window.addEventListener('resize', refresh));
+  onBeforeUnmount(() => window.removeEventListener('resize', refresh));
+  return { viewportWidth, isMobile };
+}
+
 function createLayout() {
   const device = useDevicePreferences();
   function storedWidth(key: string) {
@@ -21,8 +32,7 @@ function createLayout() {
   const isCollapsed = ref(device.preference(sidebarCollapsedKey) === 'true');
   const sidebarWidth = ref(clamp(storedWidth(sidebarWidthKey) ?? 260, sidebarMin, sidebarMax));
   const preferredRight = ref(storedWidth(rightSidebarWidthKey));
-  const viewportWidth = ref(typeof window === 'undefined' ? 960 : window.innerWidth);
-  const isMobile = computed(() => viewportWidth.value < 960);
+  const { viewportWidth, isMobile } = useWorkspaceViewport();
   // 只按常驻左栏的占位计算，不让临时预览或窗口变窄覆盖用户调过的宽度。
   const available = computed(
     () => viewportWidth.value - (isCollapsed.value ? 0 : sidebarWidth.value),
@@ -43,11 +53,6 @@ function createLayout() {
     const fade = Math.round(clamp(w * 0.04, 12, 32));
     return { width, fade, travel: width + fade };
   });
-  const refresh = () => {
-    viewportWidth.value = window.innerWidth;
-  };
-  onMounted(() => window.addEventListener('resize', refresh));
-  onBeforeUnmount(() => window.removeEventListener('resize', refresh));
   function resize(value: number, persist = false) {
     sidebarWidth.value = clamp(Math.round(value), sidebarMin, sidebarMax);
     if (persist) device.write(sidebarWidthKey, String(sidebarWidth.value));

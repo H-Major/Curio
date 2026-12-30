@@ -1,11 +1,7 @@
 <script setup lang="ts">
-import {Monitor} from 'lucide-vue-next'
-import {useControls} from '@/remote/controller'
-const remote=useControls()
-import { useLayer } from '@/remote/controller';
-const machineLayer=useLayer();
+import { useControls, useLayer } from '@/remote/controller';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
+import { ChevronDown, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useDrawerTransition } from '@/composables/useDrawerTransition';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -15,6 +11,8 @@ import { sidebarBlocked, useSidebarSwipe } from '@/composables/useSidebarSwipe';
 import BrandBadge from './BrandBadge.vue';
 import { sidebarCollapsedKey, useDevicePreferences } from '@/lib/devicePreferences';
 
+const remote = useControls();
+const machineLayer = useLayer();
 const device = useDevicePreferences();
 
 const props = withDefaults(
@@ -263,20 +261,22 @@ defineExpose({
           <div
             class="flex h-[var(--workspace-header-height)] shrink-0 items-center justify-between pr-2 pl-6"
           >
-            <BrandBadge />
             <button
               v-if="remote"
               type="button"
-              aria-label="切换电脑"
-              title="切换电脑"
-              class="mr-auto grid size-10 place-items-center"
+              :aria-label="'切换电脑，当前为' + remote.name()"
+              :title="remote.name()"
+              class="mr-auto flex h-11 min-w-0 items-center gap-2 rounded-lg pr-2 text-base font-medium hover:bg-[var(--bg-subtle)]"
               @click.stop="remote.picker($event, closeMobileDrawer)"
             >
-              <Monitor class="machine-picker-icon" :size="16" />
+              <Monitor class="shrink-0" :size="19" />
+              <span class="truncate">{{ remote.name() }}</span>
+              <ChevronDown class="shrink-0 text-[var(--text-secondary)]" :size="15" />
             </button>
+            <BrandBadge v-else />
             <button
               type="button"
-              class="inline-flex size-9 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              class="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               aria-label="关闭侧栏"
               @click="closeMobileDrawer"
             >

@@ -606,3 +606,130 @@ it('安装端注册按预填网址查询，换站后忽略旧响应并显示查�
     page.unmount();
   }
 });
+
+it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢复标签', async () => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { h, provide, defineComponent } = await import('vue');
+  const { controlsKey } = await import('@/remote/controller');
+  const { default: MachineShell } = await import('@/remote/MachineShell.vue');
+  const { default: AppShell } = await import('@/components/layout/AppShell.vue');
+  const { Gateway } = await import('@/remote/protocol');
+  vi.stubGlobal('innerWidth', 959);
+  const hosts = ['A', 'B'].map((machine_id) => ({
+    machine_id,
+    name: 'Host ' + machine_id,
+    platform: 'linux',
+  }));
+  let receive!: (name: string, data: unknown) => void;
+  vi.spyOn(Gateway.prototype, 'events').mockImplementation((handler) => {
+    receive = handler;
+    return {} as WebSocket;
+  });
+  const release = vi.spyOn(Gateway.prototype, 'release').mockResolvedValue(undefined);
+  const opened: string[] = [];
+  let ready!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  vi.spyOn(Gateway.prototype, 'call').mockImplementation(async function (
+    this: InstanceType<typeof Gateway>,
+    path,
+    _method,
+    body,
+  ) {
+    if (path === '/machines') return { items: hosts.slice(0, 1) };
+    if (path === '/links') {
+      const id = (body as { machine_id: string }).machine_id;
+      opened.push(id);
+      return { machine_id: id, link_id: id, view_id: this.view, state: 'ready' };
+    }
+    if (path.endsWith('/workspace')) {
+      if (path.includes('/B/')) await wait;
+      return { library_id: 'library', user: { id: 'owner' }, permissions: ['workspace'] };
+    }
+    throw Error(path);
+  });
+  const shell = mount(MachineShell, {
+    attachTo: document.body,
+    props: {
+      portal: {
+        base: '/relay/v1',
+        login: {
+          login_id: 'owner',
+          site_id: 'site',
+          relay_account_id: 'account',
+          username: 'owner',
+          expires_at: '2099-01-01T00:00:00Z',
+          csrf_token: 'csrf',
+          mode: 'none',
+        },
+      },
+    },
+    global: {
+      plugins: [createPinia()],
+      stubs: {
+        teleport: true,
+        WorkspaceHost: defineComponent({
+          props: ['controls'],
+          setup(props) {
+            provide(controlsKey, props.controls);
+            const open = ref(false);
+            return () => h(AppShell, {
+              mobileDrawerOpen: open.value,
+              'onUpdate:mobileDrawerOpen': (value: boolean) => (open.value = value),
+            });
+          },
+        }),
+      },
+    },
+  });
+  try {
+    await flushPromises();
+    expect(opened).toEqual([]);
+    await shell.get('button.pick').trigger('click');
+    await flushPromises();
+    receive('machine.upsert', hosts[1]);
+    const picker = (id: string) => shell.get('#machine-' + id + ' button[aria-label^="切换电脑"]');
+    async function drawer(id: string) {
+      shell.get('#machine-' + id).getComponent(AppShell).vm.expandSidebar();
+      await flushPromises();
+    }
+    await drawer('A');
+    expect(picker('A').text()).toBe('Host A');
+    await picker('A').trigger('click');
+    await shell.get('[aria-expanded="false"].pick').trigger('click');
+    await shell
+      .findAll('.machine-menu .pick')
+      .find((button) => button.text().includes('Host B'))!
+      .trigger('click');
+    await flushPromises();
+    expect(shell.get('#machine-A').isVisible()).toBe(true);
+    expect(shell.find('[role=tablist]').exists()).toBe(false);
+    ready();
+    await flushPromises();
+    expect(shell.get('#machine-B').isVisible()).toBe(true);
+    expect(shell.get('#machine-A').isVisible()).toBe(false);
+    vi.stubGlobal('innerWidth', 960);
+    window.dispatchEvent(new Event('resize'));
+    await flushPromises();
+    expect(shell.findAll('[role=tab]')).toHaveLength(2);
+    vi.stubGlobal('innerWidth', 390);
+    window.dispatchEvent(new Event('resize'));
+    await flushPromises();
+    await drawer('B');
+    await picker('B').trigger('click');
+    await shell.get('[aria-current="false"]').trigger('click');
+    expect(opened).toEqual(['A', 'B']);
+    await drawer('A');
+    await picker('A').trigger('click');
+    await shell.get('[aria-label="断开 Host B"]').trigger('click');
+    expect(release).toHaveBeenCalledWith('B');
+    expect(shell.get('#machine-A').isVisible()).toBe(true);
+    await picker('A').trigger('click');
+    await shell.get('[aria-label="断开 Host A"]').trigger('click');
+    expect(shell.get('h1').text()).toBe('我的在线电脑');
+  } finally {
+    shell.unmount();
+    vi.unstubAllGlobals();
+  }
+});
