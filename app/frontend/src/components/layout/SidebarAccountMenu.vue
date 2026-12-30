@@ -17,6 +17,6 @@ const emit = defineEmits<{ 'open-settings': [] }>();
     @click="emit('open-settings')"
   >
     <Settings :size="18" :stroke-width="1.7" aria-hidden="true" class="shrink-0" />
-    {{ tr('设置') }}
+    <span :class="{ 'sr-only': mobile }">{{ tr('设置') }}</span>
   </button>
 </template>

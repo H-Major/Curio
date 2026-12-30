@@ -661,8 +661,65 @@
 }
 
 @media (width < 960px) {
-  [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) {
+  [data-sidebar-drawer] .workspace-sidebar {
+    position: relative;
+    --sidebar-clearance: 72px;
+  }
+
+  /* 下载进度和同步重试在按钮上方另占一行。 */
+  .workspace-sidebar:has(.sidebar-panel > div > :not(.sidebar-settings)) {
+    --sidebar-clearance: 120px;
+  }
+
+  .workspace-sidebar .branch-tree {
+    padding-bottom: var(--sidebar-clearance);
+    scroll-padding-bottom: var(--sidebar-clearance);
+  }
+
+  .workspace-sidebar .sidebar-panel {
+    position: absolute;
+    inset: auto 20px 8px;
+    padding: 0 0 56px;
+    pointer-events: none;
+  }
+
+  .sidebar-panel > div {
+    justify-content: flex-end;
+    padding: 0;
+  }
+
+  .sidebar-panel > div > * {
+    pointer-events: auto;
+    background: var(--bg-surface);
+    border-radius: 999px;
+  }
+
+  .workspace-sidebar :is(.sidebar-new-chat, .sidebar-settings) {
+    position: absolute;
+    height: 48px;
+    border-radius: 999px;
+    box-shadow: 0 2px 10px rgb(0 0 0 / 16%);
     @apply text-lg;
+  }
+
+  .workspace-sidebar .sidebar-new-chat {
+    bottom: 8px;
+    left: 20px;
+    padding-inline: 18px;
+    background: var(--accent-primary);
+    color: var(--accent-primary-foreground);
+  }
+
+  .workspace-sidebar .sidebar-new-chat:active {
+    background: var(--accent-primary-hover);
+  }
+
+  .workspace-sidebar .sidebar-settings {
+    right: 0;
+    bottom: 0;
+    width: 48px;
+    justify-content: center;
+    padding: 0;
   }
 
   [data-sidebar-drawer] :is(.sidebar-new-chat, .sidebar-settings) > svg {

@@ -376,8 +376,8 @@ watch(
     transparent,
     rgb(0 0 0 / 80%) 8px,
     black 16px,
-    black calc(100% - 16px),
-    rgb(0 0 0 / 80%) calc(100% - 8px),
+    black calc(100% - var(--sidebar-clearance, 16px)),
+    rgb(0 0 0 / 80%) calc(100% - var(--sidebar-clearance, 16px) / 2),
     transparent
   );
 }

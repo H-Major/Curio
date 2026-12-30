@@ -22,7 +22,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col [--row-inset:13.5px]">
+  <div class="workspace-sidebar flex min-h-0 flex-1 flex-col [--row-inset:13.5px]">
     <TreeSelector
       :active-branch-id="activeBranchId"
       @create-tree="emit('create-tree', $event)"
@@ -33,7 +33,7 @@ const emit = defineEmits<{
 
     <div
       data-testid="sidebar-bottom-panel"
-      class="shrink-0 px-[var(--row-inset)] py-2"
+      class="sidebar-panel shrink-0 px-[var(--row-inset)] py-2"
     >
       <div data-testid="sidebar-settings-section" class="flex items-center pt-0.5">
         <SidebarAccountMenu
