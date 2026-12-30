@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -112,8 +113,13 @@ func (s *Site) failure(w http.ResponseWriter, err error) {
 	}
 	body := map[string]any{"code": code, "request_id": uuid.NewString()}
 	if status == 429 || status == 503 {
-		w.Header().Set("Retry-After", "6")
-		body["retry_after_ms"] = 6000
+		seconds := int64(6)
+		var backoff passwordRetryAfter
+		if errors.As(err, &backoff) {
+			seconds = int64((time.Duration(backoff) + time.Second - 1) / time.Second)
+		}
+		w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+		body["retry_after_ms"] = seconds * 1000
 	}
 	jsonResponse(w, status, body)
 }
@@ -195,7 +201,7 @@ func (s *Site) startSession(w http.ResponseWriter, r *http.Request, peer string)
 	if !s.limits.allow("auth", peer, 20, 20, s.now()) {
 		return nil, errLimited
 	}
-	u, token, target, err := s.signIn(req, existing)
+	u, token, target, err := s.signIn(req, existing, peer)
 	if err != nil {
 		return nil, err
 	}

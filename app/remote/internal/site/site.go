@@ -64,6 +64,7 @@ type Site struct {
 	onRelease  func(string)
 	ledger     *ledger
 	limits     limiter
+	passwords  passwordBackoff
 	plans      struct {
 		sync.Mutex
 		byAccount map[string]Plan

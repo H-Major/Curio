@@ -57,13 +57,22 @@ func checkPassword(password string, stored []byte) error {
 	return nil
 }
 
-func (s *Site) verifyPassword(req loginRequest) (string, error) {
-	if !validUsername(req.Username) || !validPassword(req.Password) {
+func (s *Site) verifyPassword(req loginRequest, peer string) (id string, err error) {
+	var username string
+	if validUsername(req.Username) {
+		// Match SQLite NOCASE for the ASCII username alphabet.
+		username = strings.ToLower(req.Username)
+	}
+	finish, err := s.passwords.begin(username, peer, s.now())
+	if err != nil {
+		return "", err
+	}
+	defer func() { finish(s.now(), err) }()
+	if username == "" || !validPassword(req.Password) {
 		return "", errLogin
 	}
-	var id string
 	var hash []byte
-	err := s.db.QueryRow("SELECT id,password_hash FROM accounts WHERE username=? AND status<>'banned'", req.Username).Scan(&id, &hash)
+	err = s.db.QueryRow("SELECT id,password_hash FROM accounts WHERE username=? AND status<>'banned'", username).Scan(&id, &hash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}

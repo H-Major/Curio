@@ -122,9 +122,9 @@ func TestEnrollmentRecoveryAndRevocation(t *testing.T) {
 	if len(listed) != 1 || listed[0]["used"] != 2 || listed[0]["code"] != nil {
 		t.Fatal("invitation accounting")
 	}
-	node, _, _, err := s.signIn(loginRequest{Username: a.Username, Password: a.Password, Client: "node"}, Session{})
+	node, _, _, err := s.signIn(loginRequest{Username: a.Username, Password: a.Password, Client: "node"}, Session{}, "127.0.0.1")
 	require(t, err)
-	other, _, _, err := s.signIn(loginRequest{Username: b.Username, Password: b.Password, Client: "node"}, Session{})
+	other, _, _, err := s.signIn(loginRequest{Username: b.Username, Password: b.Password, Client: "node"}, Session{}, "127.0.0.1")
 	require(t, err)
 	var revoked []string
 	s.OnRevoke(func(id string) { revoked = append(revoked, id) })
@@ -135,7 +135,7 @@ func TestEnrollmentRecoveryAndRevocation(t *testing.T) {
 	if _, err := s.Login(node.LoginID); err != errLogin {
 		t.Fatal("stale login")
 	}
-	if _, _, _, err := s.signIn(loginRequest{Username: a.Username, Password: a.Password, Client: "node"}, Session{}); err != errLogin {
+	if _, _, _, err := s.signIn(loginRequest{Username: a.Username, Password: a.Password, Client: "node"}, Session{}, "127.0.0.1"); err != errLogin {
 		t.Fatal("banned account signed in")
 	}
 	require(t, s.ban(id, false))
@@ -366,7 +366,7 @@ func TestSeparateStations(t *testing.T) {
 	}
 	_, _, err := a.enroll(e, "test")
 	require(t, err)
-	_, token, _, err := a.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node"}, Session{})
+	_, token, _, err := a.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node"}, Session{}, "127.0.0.1")
 	require(t, err)
 	r := httptest.NewRequest("GET", b.Config().Origin+prefix+"/session", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -417,11 +417,11 @@ func TestReloadAndRestart(t *testing.T) {
 	e.SiteToken = strings.TrimSpace(string(token))
 	id, _, err := s.enroll(e, "a")
 	require(t, err)
-	_, _, _, err = s.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node"}, Session{})
+	_, _, _, err = s.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node"}, Session{}, "127.0.0.1")
 	if err != errDenied {
 		t.Fatal("missing site token accepted")
 	}
-	login, _, _, err := s.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node", SiteToken: e.SiteToken}, Session{})
+	login, _, _, err := s.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node", SiteToken: e.SiteToken}, Session{}, "127.0.0.1")
 	require(t, err)
 	plan, err := s.Plan(id)
 	require(t, err)

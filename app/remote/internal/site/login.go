@@ -118,7 +118,7 @@ type loginRequest struct {
 	SiteToken  string `json:"site_token"`
 }
 
-func (s *Site) signIn(req loginRequest, existing Session) (Session, string, string, error) {
+func (s *Site) signIn(req loginRequest, existing Session, peer string) (Session, string, string, error) {
 	var passwordAccount string
 	switch req.Kind {
 	case "":
@@ -129,7 +129,7 @@ func (s *Site) signIn(req loginRequest, existing Session) (Session, string, stri
 			return Session{}, "", "", errDenied
 		}
 		var err error
-		passwordAccount, err = s.verifyPassword(req)
+		passwordAccount, err = s.verifyPassword(req, peer)
 		if err != nil {
 			return Session{}, "", "", err
 		}
