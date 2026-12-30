@@ -120,7 +120,7 @@ cd Curio
 
 Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实例时沿用其模式、端口和协议，未运行时后台启动生产模式。安装脚本不会覆盖已有命令。若 `~/.local/bin` 未加入 PATH，可直接运行 `./scripts/linux/open-curio.sh`。
 
-启动器默认打开 `http://localhost:8000/`，仅限本机访问，无需安装证书。若端口被占用，请以终端显示的地址为准。默认直接进入工作台。HTTPS 首页保留交互演示。
+启动器默认打开 `http://localhost:8000/app`，仅限本机访问，无需安装证书。若端口被占用，请以终端显示的地址为准。默认直接进入工作台。HTTPS 首页保留交互演示。
 
 ### 本机 Harness 接入
 
@@ -251,6 +251,8 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 **[桌面窗口](app/desktop/README.md)**　Windows x64 默认打开 WebView2 窗口，启动失败自动打开浏览器。Apple Silicon 上的 macOS 14 及以上双击安装版打开 WKWebView 窗口。macOS 源码版可用 `./scripts/macos/dev.sh --open desktop` 显式开窗。关闭窗口不停止后台服务。Windows 安装版点 × 隐藏到托盘，单击托盘图标恢复原窗口，右键菜单可退出 Curio。
 
 ## 近期更新
+
+未发布的[源码更新](CHANGELOG.md#未发布)包括设置页官网入口、中转注册提示改进和启动器直达工作区。
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |

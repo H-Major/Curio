@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Open the official website from Settings. The relay account form makes it easier to switch between sign-in and registration or go back. Changing servers during registration refreshes the invite code requirement.
+- The launcher opens the workspace directly in the browser. Fixed Windows certificate store detection for WSL system services.
+- Development startup now rebuilds the remote connection agent when its source changes.
 - The headline, buttons and developer card stay in place when you scroll back to the top of the landing page.
 - The relay landing page now shows download and remote access side by side. Sign-in and registration both link back to the homepage, and required invite codes have a red asterisk.
 - Fixed a 404 when opening Connect to my computer on the official landing page. Self-hosted relays still use their own sign-in page.

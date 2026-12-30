@@ -118,7 +118,7 @@ cd Curio
 
 For download mirrors in mainland China, replace the third line with `./scripts/linux/setup-cn.sh`.
 
-The launcher opens `http://localhost:8000/` by default. If the port is busy, use the address printed in the terminal. HTTP opens the workspace directly. The HTTPS landing page includes an interactive demo.
+The launcher opens `http://localhost:8000/app` by default. If the port is busy, use the address printed in the terminal. HTTP opens the workspace directly. The HTTPS landing page includes an interactive demo.
 
 All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local programs can be enabled without a passing compatibility report. Set it to `on` and restart to restore the previous acceptance checks.
 
