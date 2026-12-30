@@ -73,6 +73,7 @@
   /* 右上角开关的右边距、点击区和与相邻操作的间距。 */
   --right-toggle-space: calc(1rem + 2.25rem + 0.5rem);
   --workspace-top-inset: env(safe-area-inset-top, 0px);
+  --workspace-bottom-clearance: max(20px, env(safe-area-inset-bottom, 0px));
   --workspace-overlay-top: calc(var(--workspace-top-inset) + var(--workspace-header-height) + 12px);
   --composer-font-size: max(16px, var(--reading-font-size));
 
@@ -568,6 +569,16 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* iOS 主屏幕网页的百分比高度可能少算透明状态栏占用的高度。 */
+  @supports (-webkit-touch-callout: none) {
+    @media (display-mode: standalone) {
+      html {
+        --standalone-viewport-height: 100vh;
+        height: var(--standalone-viewport-height);
+      }
+    }
+  }
+
   /* 根元素覆盖挂到 body 的抽屉和浮层，保留双指缩放及组件各自的滑动方向。 */
   @media (width < 960px) {
     html {
@@ -639,7 +650,7 @@
 
 @media (width < 960px) {
   .composer-spacing {
-    padding-bottom: max(28px, calc(env(safe-area-inset-bottom, 0px) + 8px));
+    padding-bottom: var(--workspace-bottom-clearance);
   }
 }
 
@@ -691,7 +702,7 @@
 
   [data-sidebar-drawer] .workspace-sidebar {
     position: relative;
-    --sidebar-action-bottom: 16px;
+    --sidebar-action-bottom: var(--workspace-bottom-clearance);
     --sidebar-clearance: calc(var(--sidebar-action-bottom) + 64px);
   }
 

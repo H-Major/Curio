@@ -253,7 +253,7 @@ defineExpose({
         @touchstart.capture.passive="start"
       >
         <div
-          class="drawer-backdrop fixed inset-0 bg-[var(--overlay-backdrop)]"
+          class="drawer-backdrop absolute inset-0 bg-[var(--overlay-backdrop)]"
           aria-hidden="true"
           @click="closeMobileDrawer"
         />
@@ -318,6 +318,7 @@ defineExpose({
 
 <style scoped>
 .sidebar-drawer {
+  height: var(--standalone-viewport-height, auto);
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
@@ -338,7 +339,8 @@ defineExpose({
 
 @media (width < 960px) {
   .sidebar-drawer > aside {
-    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    /* 窄屏的底部按钮和列表已在工作区侧栏中计入安全区。 */
+    padding-bottom: 0;
   }
 }
 
