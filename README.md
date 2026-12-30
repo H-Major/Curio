@@ -19,6 +19,7 @@
   </p>
   <p>
     <a href="#快速开始">快速开始</a> ·
+    <a href="app/remote/deploy/README.md#quick-deploy"><strong>一键部署与更新中转站</strong></a> ·
     <a href="#功能特性">功能特性</a> ·
     <a href="#多端访问">多端访问</a> ·
     <a href="#常见问题">常见问题</a> ·
@@ -26,6 +27,13 @@
     <a href="#文档">文档</a>
   </p>
 </div>
+
+> **[一键部署与更新中转站](app/remote/deploy/README.md#quick-deploy)**　在源码根目录运行。首次按提示填写 SSH 地址、中转域名或公网 IP、登录和证书方式。更新使用当前代码，沿用原配置、管理员和账号。
+>
+> ```bash
+> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py  # 首次部署
+> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py --update  # 更新已有中转站
+> ```
 
 Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 

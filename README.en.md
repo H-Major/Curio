@@ -19,6 +19,7 @@
   </p>
   <p>
     <a href="#quick-start">Quick start</a> ·
+    <a href="app/remote/deploy/README.md#quick-deploy"><strong>Deploy or update a relay</strong></a> ·
     <a href="#features">Features</a> ·
     <a href="#access-from-other-devices">Other devices</a> ·
     <a href="#faq">FAQ</a> ·
@@ -26,6 +27,13 @@
     <a href="#documentation">Documentation</a>
   </p>
 </div>
+
+> **[Deploy or update a relay](app/remote/deploy/README.md#quick-deploy)**　Run from the source checkout. Enter your SSH destination, public domain or IP, login method and certificate choice. Updates use your current checkout and preserve the existing configuration and accounts.
+>
+> ```bash
+> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py  # Install
+> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py --update  # Update
+> ```
 
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 

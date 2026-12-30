@@ -4,6 +4,53 @@
 
 站点是独立的 `curio-relay`。它内嵌正式门户，用自己的 SQLite 和直连签发密钥。每个数据目录只运行一个写进程。部署时保留 [AGPL 许可](../../../LICENSE.txt)、[第三方声明](../../../THIRD_PARTY_NOTICES.md)及对应材料。站点日常操作见[账号与运维](../internal/site/README.md)。
 
+<a id="quick-deploy"></a>
+## 一键部署与更新
+
+在自己的电脑上打开 **Curio 源码根目录**。仅远端中转站需要公网地址，客户端可直接使用安装包。
+
+| 运行位置 | 准备 |
+| --- | --- |
+| 本机 Linux、WSL 或 macOS | uv 或 Python 3.12、Node 22、项目指定的 pnpm、Go 1.26+、OpenSSH。使用私人交互终端 |
+| 远端 Linux x86_64 / ARM64 | 推荐 Ubuntu 24.04 或 Debian 12。需要 SSH、root 或 sudo、Bash、systemd、Python 3.11+、tar、OpenSSL、iproute2、util-linux 和 diffutils。不需要 Docker 或 Nginx |
+| 网络 | 域名先解析至服务器。放行 SSH 管理来源、对外 HTTPS 端口（默认 TCP 443）。自动 IP 证书还需要 TCP 80。确保能访问证书服务。脚本不改 DNS、防火墙、安全组或 SSH 配置 |
+
+### 首次部署
+
+```bash
+uv run --no-project --python 3.12 python app/remote/deploy/deploy.py
+```
+
+有 Python 3.12 时也可直接用 `python3 app/remote/deploy/deploy.py`。按提示填写四项。
+
+1. SSH 地址，如 `ubuntu@server.example.org:2222`，也可用 SSH 配置别名。首次连接在可信的主机控制台核对指纹。
+2. 用户访问的中转站域名或公网 IP，例如 `relay.example.org`。不填路径，IPv6 用方括号。
+3. 登录方式选密码或密钥。密码、密钥口令由 OpenSSH 提示。使用自定义密钥时填写本机文件路径，回车可沿用 SSH 默认配置。私钥不上传。
+4. HTTPS 默认自动申请，先确认 [Let's Encrypt 条款](https://letsencrypt.org/repository/)。也可使用服务器已有的证书和密钥，或自签。
+
+| 证书 | 行为 |
+| --- | --- |
+| 域名自动 | 内置 ACME 在首次 HTTPS 握手时申请并续期，须让公网 TCP 443 直达中转进程，勿开启 CDN 代理 |
+| 公网 IP 自动 | [Certbot 短期证书](https://letsencrypt.org/2026/03/11/shorter-certs-certbot)，需让 TCP 80 可用于 HTTP-01。在 `/opt/curio-relay-acme` 创建独立环境，从 PyPI 安装 Certbot 5.4 以上的 5.x，缺少 venv 时用 APT 安装。每日两次检查续期并按需重载服务 |
+| 已有证书 | 输入远端 PEM 证书链和未加密私钥的绝对路径。复制到服务私有目录，更新后同步替换副本并 reload。客户端需信任签发机构 |
+| 自签 | 适合裸 IP。终端从 SSH 获取指纹并核对实际 HTTPS 证书。客户端先填写指纹，浏览器需独立信任该证书 |
+
+[本机脚本](deploy.py)自动识别架构、构建、上传程序与许可材料。[安装程序](install.sh)检查冲突并以独立用户初始化，安装 systemd 服务和开机启动。检查通过后按提示领取首次密钥，在 `/admin` 设置管理员密码并生成邀请码。普通用户在 `/connect` 注册登录。已有目录、账号或端口冲突会停止。若已启动但外部核对失败，先查网络和 `systemctl status curio-relay`，按[首次登录](#首次登录管理后台)继续，勿删除数据重装。
+
+### 更新中转程序
+
+```bash
+uv run --no-project --python 3.12 python app/remote/deploy/deploy.py --update
+# 已保存 SSH 别名和密钥时可直接指定
+uv run --no-project --python 3.12 python app/remote/deploy/deploy.py --update --ssh my-relay --auth key
+```
+
+只更新选定服务器，用当前工作区源码，不自动拉取 Git、不重新 init、不更换站点或证书。只改客户端时无需更新中转站。只更新已支持外置介绍页的站点首页可用 [update_intro.py](../../../scripts/update_intro.py)。
+
+- [更新程序](update.sh)要求正在运行的标准 systemd 单元，配置为 `/var/lib/curio-relay/site.toml`，数据为该目录下的 `data`。支持直连和已有反代。发现旧匿名账号库、定制单元或其他数据目录时停止，请按本文开头的升级说明处理。
+- 程序内容相同时只核对健康状态。变更时会短暂断连。停服后在 `/var/backups/curio.*` 备份程序和完整私有目录，离线检查通过才替换。启动后从服务器本地[验证](verify.py)站点身份、用户、管理页和连接入口。验证失败自动恢复旧版，原始失败目录保留在备份中。备份含敏感数据，仅限站点维护者访问。
+- 更新不验证外部 DNS 或入口代理。升级期间避免注册和管理写入。主机断电等中断无法保证自动回退，人工恢复时先停服，成对恢复备份中的 `state` 和 `curio-relay`，保留属主和权限。
+
 ## 构建与首次启动
 
 从仓库根目录执行。需要 Go 1.26 或更高版本、Node 22、项目指定的 pnpm、Python 3.12。只需站点时不必构建桌面代理。

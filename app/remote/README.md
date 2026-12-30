@@ -2,6 +2,10 @@
 
 [一期计划](../../docs/docs-for-agents/远程连接一期实施计划.md) · [验收记录](../../docs/技术验证/远程连接与中转服务验证方案.md) · [部署](deploy/README.md) · [站点运维](internal/site/README.md) · [多机前端](../frontend/REMOTE.md)
 
+## [一键部署与更新独立中转站](deploy/README.md#quick-deploy)
+
+运行 `python3 app/remote/deploy/deploy.py`，加 `--update` 更新现有标准站点。
+
 ## 本地构建
 
 以下命令从仓库根目录执行。需要 Go 1.26 以上、Node 22、项目指定的 pnpm 和 uv。安装包自行携带代理，使用安装包无需另装 Go。源码开发未使用远程功能时无需构建这些产物。
