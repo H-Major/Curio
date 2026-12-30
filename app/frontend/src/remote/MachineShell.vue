@@ -616,8 +616,11 @@ onBeforeUnmount(end);
   min-height: 0;
   min-width: 0;
 }
+.machine-shell.multi {
+  --machine-bar-height: 36px;
+}
 .machine-strip {
-  height: 36px;
+  height: var(--machine-bar-height);
   flex: none;
   display: flex;
   align-items: center;
@@ -688,8 +691,10 @@ onBeforeUnmount(end);
   }
 }
 @media (max-width: 959px) {
+  .machine-shell.multi {
+    --machine-bar-height: calc(34px + env(safe-area-inset-top));
+  }
   .machine-strip {
-    height: calc(34px + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
   }
   .machine-unit {
@@ -710,12 +715,6 @@ onBeforeUnmount(end);
 }
 .multi .frame {
   --workspace-top-inset: 0px;
-  --machine-bar-height: 36px;
-}
-@media (max-width: 959px) {
-  .multi .frame {
-    --machine-bar-height: calc(34px + env(safe-area-inset-top));
-  }
 }
 .machine-menu {
   width: min(270px, 95vw);

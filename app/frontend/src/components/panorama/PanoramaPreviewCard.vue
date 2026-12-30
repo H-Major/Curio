@@ -57,7 +57,7 @@ const nodeStatus = computed(() => {
   <aside
     data-testid="panorama-preview-card"
     aria-label="分支预览"
-    class="pointer-events-auto fixed right-4 bottom-16 z-[65] flex max-h-[min(520px,calc(100vh-140px))] w-[min(360px,calc(100vw-32px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]/96 shadow-[var(--shadow-modal)] backdrop-blur-md sm:top-16 sm:bottom-auto"
+    class="pointer-events-auto absolute right-4 bottom-16 z-[65] flex max-h-[min(520px,calc(100%-140px))] w-[min(360px,calc(100vw-32px))] flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)]/96 shadow-[var(--shadow-modal)] backdrop-blur-md sm:top-16 sm:bottom-auto"
     @mousedown.stop
     @wheel.stop
   >

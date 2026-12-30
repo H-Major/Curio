@@ -44,7 +44,7 @@ const cardStyle = computed(() => {
   );
   return {
     left: `${Math.round(left)}px`,
-    top: `${Math.round(top)}px`,
+    top: `max(${Math.round(top)}px, calc(var(--machine-bar-height, 0px) + ${PADDING}px))`,
   };
 });
 

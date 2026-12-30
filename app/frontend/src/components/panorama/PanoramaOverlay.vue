@@ -216,19 +216,18 @@ function isEdgeDimmed(edge: { parentId: string; childId: string }): boolean {
 
 function measureStage() {
   const el = stageRef.value;
-  if (el) {
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      stageWidth.value = rect.width;
-      stageHeight.value = rect.height;
-      return;
-    }
-  }
-  if (typeof window !== 'undefined') {
-    stageWidth.value = window.innerWidth;
-    stageHeight.value = window.innerHeight;
-  }
+  if (!el?.clientWidth || !el.clientHeight) return;
+  stageWidth.value = el.clientWidth;
+  stageHeight.value = el.clientHeight;
 }
+
+// 机器标签栏显隐会改变画布尺寸，窗口本身可能没有 resize。
+watch(stageRef, (stage, _, onCleanup) => {
+  if (!stage || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(measureStage);
+  observer.observe(stage);
+  onCleanup(() => observer.disconnect());
+});
 
 function persistTreeState() {
   if (!props.treeId) return;
@@ -704,7 +703,6 @@ watch(branches, (list, previous) => {
 });
 
 onMounted(() => {
-  window.addEventListener('resize', measureStage);
   window.addEventListener('mousemove', handleGlobalMouseMove);
   window.addEventListener('mouseup', handleGlobalMouseUp);
   window.addEventListener('keydown', handleGlobalKeydown);
@@ -714,7 +712,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopReconcileLoop();
   if (hoverFetchTimer !== null) clearTimeout(hoverFetchTimer);
-  window.removeEventListener('resize', measureStage);
   window.removeEventListener('mousemove', handleGlobalMouseMove);
   window.removeEventListener('mouseup', handleGlobalMouseUp);
   window.removeEventListener('keydown', handleGlobalKeydown);
@@ -730,11 +727,11 @@ onBeforeUnmount(() => {
         data-testid="panorama-overlay"
         role="region"
         aria-label="对话全景图"
-        class="fixed inset-0 z-50 flex flex-col overflow-hidden curio-panorama-grid text-[var(--text-primary)] select-none"
+        class="fixed inset-0 top-[var(--machine-bar-height,0px)] z-50 flex flex-col overflow-hidden curio-panorama-grid text-[var(--text-primary)] select-none"
       >
         <!-- 顶部悬浮栏：左对话标题与统计 / 中折叠式搜索框 / 右关闭返回按钮 -->
         <header
-          class="pointer-events-none fixed top-0 right-0 left-0 z-[65] flex items-center justify-between gap-3 px-4 py-3"
+          class="pointer-events-none absolute top-0 right-0 left-0 z-[65] flex items-center justify-between gap-3 px-4 py-3"
         >
           <!-- 左侧对话标题胶囊 -->
           <div
