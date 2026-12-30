@@ -533,6 +533,24 @@ export const useProjectStore = defineStore('project', () => {
       invalidate(change);
     }
   }
+  const savingColors = ref(new Set<string>());
+  async function setIconColor(project: Project, color: string) {
+    const { id, icon_color: previous } = project;
+    if (savingColors.value.has(id) || color === previous) return;
+    savingColors.value.add(id);
+    if (color !== 'random') project.icon_color = color;
+    try {
+      const result = await command({ kind: 'color_project', id, icon_color: color });
+      const current = projects.value.find((p) => p.id === id);
+      if (current && result.project && result.catalog_revision === revision.value)
+        current.icon_color = result.project.icon_color;
+    } catch (e) {
+      project.icon_color = previous;
+      if (!revoked) pushToast(message(e), { variant: 'danger' });
+    } finally {
+      savingColors.value.delete(id);
+    }
+  }
   async function undo(id: string) {
     if (undoing.value.has(id)) return;
     undoing.value.add(id);
@@ -633,6 +651,8 @@ export const useProjectStore = defineStore('project', () => {
     refresh,
     refreshArchive,
     command,
+    setIconColor,
+    savingColors,
     impact,
     undo,
     remember,

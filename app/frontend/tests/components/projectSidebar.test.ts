@@ -329,6 +329,7 @@ it('MP-13 archives, restores and moves through a hover menu listing even hidden 
   await app.get(actions).trigger('click');
   await menu('移至项目').trigger('mouseenter');
   expect(body.findAll('[aria-label="移至项目"] [role="menuitem"]')).toHaveLength(8);
+  expect(menu('默认项目').get<SVGElement>('.project-folder').element.style.getPropertyValue('--folder-light')).toMatch(/^#[0-9A-F]{6}$/);
   await menu('默认项目').trigger('click');
   await vi.waitFor(() => expect(projects.currentId).toBe('default'));
   expect(app.findAll(chatRows)).toHaveLength(0);
@@ -905,4 +906,53 @@ it('auto-reads actively viewed branch on completion unless tab is hidden or sett
     expect(markSpy).toHaveBeenCalledWith(root.id, 2);
     expect(app.find(`#branch-row-${root.id} [data-status-indicator]`).exists()).toBe(false);
   });
+});
+
+it('changes only the folder color, supports custom and random, and rolls back a failed save', async () => {
+  const { app, mock } = await workspace.open('/app');
+  const projects = useProjectStore();
+  const body = new DOMWrapper(document.body);
+  const row = app.get('[data-project-id="default"]');
+  const folder = () => row.get<SVGElement>('.project-folder').element.style;
+  const current = () => projects.projects.find((p) => p.id === 'default')!.icon_color;
+  const openPalette = async () => {
+    await row.get('[aria-haspopup="menu"]').trigger('click');
+    await body
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text() === '更改图标颜色')!
+      .trigger('click');
+    expect(body.findAll('[role="menuitemradio"]')).toHaveLength(12);
+  };
+  const saved = async () => {
+    await vi.waitFor(() => expect(projects.savingColors.size).toBe(0));
+    expect((await mock.api.listProjects()).projects[0].icon_color).toBe(current());
+  };
+
+  expect(current()).toMatch(/^#[0-9A-F]{6}$/);
+  await openPalette();
+  await body.get('[role="menuitemradio"][aria-label="宝蓝"]').trigger('click');
+  expect(current()).toBe('#4078E5');
+  await saved();
+  await openPalette();
+  expect(body.get('[aria-label="宝蓝"]').attributes('aria-checked')).toBe('true');
+  await body.get('input[aria-label="自定义颜色"]').setValue('#ffffff');
+  await saved();
+  expect(current()).toBe('#FFFFFF');
+  expect(folder().getPropertyValue('--folder-dark')).toBe('#FFFFFF');
+  expect(folder().getPropertyValue('--folder-light')).not.toBe('#FFFFFF');
+  await row.get('#project-default').trigger('click');
+  expect(folder().getPropertyValue('--folder-dark')).toBe('#FFFFFF');
+  await openPalette();
+  await body
+    .findAll('[role="menuitem"]')
+    .find((item) => item.text() === '随机换一个')!
+    .trigger('click');
+  await saved();
+  const random = current();
+  expect(random).not.toBe('#FFFFFF');
+  await openPalette();
+  vi.spyOn(mock.api, 'catalog').mockRejectedValueOnce(new Error('保存失败'));
+  await body.get('[role="menuitemradio"][aria-checked="false"]').trigger('click');
+  await saved();
+  expect(current()).toBe(random);
 });

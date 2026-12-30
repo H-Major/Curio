@@ -11,6 +11,7 @@ import {
   failure,
   getProject,
   getTree,
+  mockProjectColor,
   ordered,
   preview,
   project,
@@ -1915,12 +1916,26 @@ export class MockCurioServer {
         )
           failure('CATALOG_CONFLICT');
         let reused = false;
+        let unchangedColor = false;
         let t: TreeSummary | null = null,
           p: Project | null = null,
           op: CatalogOperation | null = null;
         const now = nowIso();
         const active = c.projects.filter((x) => x.state === 'active').map((x) => x.id);
         switch (action.kind) {
+          case 'color_project': {
+            p = getProject(s, action.id);
+            const color =
+              action.icon_color === 'random'
+                ? mockProjectColor(c.projects)
+                : action.icon_color.toUpperCase();
+            if (!/^#[0-9A-F]{6}$/.test(color)) failure('VALIDATION_ERROR');
+            if (color !== p.icon_color) {
+              p.icon_color = color;
+              p.updated_at = now;
+            } else unchangedColor = true;
+            break;
+          }
           case 'create_project':
           case 'rename_project': {
             const title = action.title.trim();
@@ -1934,7 +1949,7 @@ export class MockCurioServer {
             )
               failure('PROJECT_TITLE_TAKEN');
             if (action.kind === 'create_project') {
-              p = project(title);
+              p = project(title, generateUuid(), c.projects);
               if (action.working_directory)
                 p.development = {
                   id: generateUuid(),
@@ -2053,7 +2068,7 @@ export class MockCurioServer {
             c.ops.push(op);
           }
         }
-        if (!reused) {
+        if (!reused && !unchangedColor) {
           c.revision++;
           this.saveState();
           this.emitWsEvent({

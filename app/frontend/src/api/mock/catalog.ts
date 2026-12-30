@@ -40,11 +40,23 @@ export function failure(code: ApiErrorCode): never {
     },
   );
 }
-export function project(title: string, id = generateUuid()): Project {
+export function mockProjectColor(projects: Project[]) {
+  const used = new Set(projects.map((p) => p.icon_color));
+  // A random starting color with a fixed step also works with seeded mock randomness.
+  let rgb = Math.floor(Math.random() * 0x1000000);
+  let color: string;
+  do {
+    rgb = (rgb + 0x9e3779) & 0xffffff;
+    color = '#' + rgb.toString(16).padStart(6, '0').toUpperCase();
+  } while (used.has(color));
+  return color;
+}
+export function project(title: string, id = generateUuid(), projects: Project[] = []): Project {
   const now = new Date().toISOString();
   return {
     id,
     title,
+    icon_color: mockProjectColor(projects),
     state: 'active',
     archived_at: null,
     tree_count: 0,
@@ -73,6 +85,7 @@ export function directory(s: MockDbState) {
       legacy,
     };
   }
+  for (const p of s.catalog.projects) p.icon_color ??= mockProjectColor(s.catalog.projects);
   return s.catalog;
 }
 

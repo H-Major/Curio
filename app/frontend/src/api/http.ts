@@ -526,6 +526,8 @@ export class RealHttpClient implements CurioApiClient {
           title: action.title,
           ...(action.working_directory ? { working_directory: action.working_directory } : {}),
         });
+      case 'color_project':
+        return send('patch', '/projects/' + id, { icon_color: action.icon_color });
       case 'rename_project':
         return send('patch', '/projects/' + id, { title: action.title });
       case 'project_order':

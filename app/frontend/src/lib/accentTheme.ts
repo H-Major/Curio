@@ -152,6 +152,17 @@ function adjustForContrast(base: Hsl, bgHex: string, mode: 'light' | 'dark', min
   return { h: base.h, s: base.s, l };
 }
 
+/** Retain the chosen hue on the sidebar and on menu hover backgrounds. */
+export function folderColor(raw?: string) {
+  const hex = raw && normalizeHexColor(raw);
+  if (!hex) return;
+  const base = rgbToHsl(hexToRgb(hex));
+  return {
+    '--folder-light': rgbToHex(hslToRgb(adjustForContrast(base, '#EFEFEF', 'light', 3))),
+    '--folder-dark': rgbToHex(hslToRgb(adjustForContrast(base, '#303030', 'dark', 3))),
+  };
+}
+
 export function deriveCustomAccentTokens(
   rawHex: string,
   mode: 'light' | 'dark',

@@ -4,7 +4,6 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-
 from db import Query
 from project_export import connection
 
@@ -152,11 +151,15 @@ def _files(d: Query, root: Path):
 
 def _catalog(d: Query):
     ts = {"created_at": STAMP, "updated_at": STAMP}
+    color = {}
+    if d.value("SELECT 1 FROM pragma_table_info('projects') WHERE name='icon_color'"):
+        color["icon_color"] = "#007788"
     d.insert(
         "projects",
         id=sample_id("archive"),
         title="旧归档",
         title_key="旧归档",
+        **color,
         state="archived",
         position=1,
         archived_at=STAMP,

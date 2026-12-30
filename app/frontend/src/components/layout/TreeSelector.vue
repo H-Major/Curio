@@ -7,8 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
-  Folder,
-  FolderOpen,
+  Palette,
   FolderCode,
   Terminal,
   MoreHorizontal,
@@ -26,6 +25,8 @@ import { useNavigation } from '@/composables/workspaceNavigation';
 import type { BranchNodeSummary, Project } from '@/types/api';
 import SidebarListActions from './SidebarListActions.vue';
 import SidebarMenu from './SidebarMenu.vue';
+import ProjectFolder from './ProjectFolder.vue';
+import ProjectColorMenu from './ProjectColorMenu.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import BranchTree from './BranchTree.vue';
 
@@ -65,7 +66,7 @@ function projectUnread(p: Project): 'danger' | 'completed' | null {
   if ((p.unread_completed_count ?? 0) > 0) return 'completed';
   return null;
 }
-const menu = ref<{ id: string; x: number; y: number }>();
+const menu = ref<{ id: string; x: number; y: number; colors?: boolean }>();
 const target = computed(() => visible.value.find((p) => p.id === menu.value?.id));
 const viewport = ref<HTMLElement>();
 const scrolling = ref(false);
@@ -93,6 +94,10 @@ const newChatActive = computed(() =>
 function openMenu(project: Project, event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   menu.value = { id: project.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom };
+}
+function selectColor(color: string) {
+  if (target.value) void projects.setIconColor(target.value, color);
+  menu.value = undefined;
 }
 watch(target, (p) => {
   if (!p) menu.value = undefined;
@@ -234,18 +239,10 @@ watch(
             :aria-expanded="!!projects.sidebar.projects[p.id]?.open"
             @click="projects.toggleList(p.id)"
           >
-            <component
-              :is="
-                p.development
-                  ? FolderCode
-                  : projects.sidebar.projects[p.id]?.open
-                    ? FolderOpen
-                    : Folder
-              "
-              :size="18"
-              :stroke-width="1.7"
-              class="shrink-0"
-              aria-hidden="true"
+            <ProjectFolder
+              :project="p"
+              :open="projects.sidebar.projects[p.id]?.open"
+              :class="{ 'animate-pulse': projects.savingColors.has(p.id) }"
             />
             <SidebarTitle>{{ p.title }}</SidebarTitle>
             <span
@@ -315,7 +312,21 @@ watch(
     </div>
     <Teleport :to="machineLayer">
       <SidebarMenu
-        v-if="menu && target"
+        v-if="menu?.colors && target?.icon_color"
+        data-sidebar-region
+        :x="menu.x"
+        :y="menu.y"
+        class="text-sm"
+        @close="menu = undefined"
+      >
+        <ProjectColorMenu
+          :color="target.icon_color"
+          @back="menu.colors = false"
+          @select="selectColor"
+        />
+      </SidebarMenu>
+      <SidebarMenu
+        v-else-if="menu && target"
         :key="menu.id"
         data-sidebar-region
         :x="menu.x"
@@ -325,6 +336,16 @@ watch(
       >
         <button role="menuitem" @click="actions?.project('rename', target)">
           <Pencil :size="15" />重命名项目
+        </button>
+        <button
+          v-if="target.icon_color"
+          role="menuitem"
+          aria-haspopup="menu"
+          :disabled="projects.savingColors.has(target.id)"
+          @click.stop="menu.colors = true"
+          @keydown.right.prevent="menu.colors = true"
+        >
+          <Palette :size="15" />更改图标颜色<ChevronRight class="ml-auto" :size="14" />
         </button>
         <template
           v-if="identity.view?.state === 'authenticated' && identity.view.user.role === 'admin'"

@@ -148,7 +148,11 @@ class QuestionChoices(Contract):
     by_harness: dict[str, Combo]
 
 
+IconColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
 class Project(Contract):
+    icon_color: IconColor
     question_choices: QuestionChoices | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -284,6 +288,10 @@ class MoveTree(Contract):
 
 class ProjectTitle(Contract):
     title: str = Field(pattern=r"\S")
+
+
+class ProjectColor(Contract):
+    icon_color: IconColor | Literal["random"]
 
 
 class NewProject(ProjectTitle):

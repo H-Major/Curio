@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue';
-import { ChevronRight, Folder, FolderInput } from 'lucide-vue-next';
+import { ChevronRight, FolderInput } from 'lucide-vue-next';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { useProjectStore } from '@/stores';
 import type { TreeSummary } from '@/types/api';
+import ProjectFolder from './ProjectFolder.vue';
 import SidebarTitle from './SidebarTitle.vue';
 
 defineProps<{ chat: TreeSummary }>();
@@ -67,7 +68,7 @@ function leave(event: PointerEvent) {
         :title="project.title"
         @click="actions?.moveChat(chat, project.id)"
       >
-        <Folder :size="15" class="shrink-0" /><SidebarTitle>{{ project.title }}</SidebarTitle>
+        <ProjectFolder :project="project" :size="15" /><SidebarTitle>{{ project.title }}</SidebarTitle>
       </button>
     </div>
   </div>

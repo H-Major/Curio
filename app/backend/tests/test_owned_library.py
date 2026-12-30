@@ -56,7 +56,7 @@ def test_immutable_owner_even_with_replace_and_recursive_triggers_off(tmp_path):
     path = tmp_path / "learning.sqlite3"
     result = prepare_library(path, owner)
     assert result["source_version"] is None
-    assert result["schema_version"] == "0019"
+    assert result["schema_version"] == "0020"
     assert result["owner_id"] == owner
     assert prepare_library(path, owner)["library_id"] == result["library_id"]
     assert list(tmp_path.iterdir()) == [path]
@@ -224,3 +224,44 @@ def test_corrupt_or_aliased_library_cannot_be_claimed(tmp_path, damage):
         verify_owner(path, owner)
     with pytest.raises(Fault):
         prepare_library(path, uid(), restore=True)
+
+
+def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+
+    from chat_groups import GROUPS, ensure_group
+    from db import ROOT
+
+    owner = uid()
+    path = tmp_path / "old.sqlite3"
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes.update(path=path, owner_id=owner, staged=True)
+    command.upgrade(cfg, "0019")
+    seed(path)
+    with connection(path, write=True) as d:
+        for pid in GROUPS:
+            ensure_group(d, pid)
+        before = d.rows("SELECT * FROM projects ORDER BY position")
+    assert prepare_library(path, owner)["source_version"] == "0019"
+    with connection(path, write=True) as d:
+        rows = d.rows("SELECT * FROM projects ORDER BY position")
+        colors = {row["id"]: row.pop("icon_color") for row in rows}
+        assert rows == before
+        for pid in GROUPS:
+            assert colors.pop(pid) is None
+        assert len(set(colors.values())) == 2
+        assert all(c.startswith("#") and len(c) == 7 for c in colors.values())
+        colors[sample_id("archive")] = "#ABCDEF"
+        d.update("projects", sample_id("archive"), icon_color="#ABCDEF")
+    assert prepare_backup(path, owner)["schema_version"] == "0020"
+    prepare_library(path, owner, restore=True)
+    with connection(path) as d:
+        assert (
+            dict(
+                d.execute(
+                    "SELECT id,icon_color FROM projects WHERE icon_color IS NOT NULL"
+                ).all()
+            )
+            == colors
+        )

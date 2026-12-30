@@ -9,6 +9,7 @@ import contracts as c
 import drafts
 import lifecycle
 import project_choices
+import project_colors
 import records
 import sidebar_activity
 from chat_groups import (
@@ -111,7 +112,7 @@ def workspace_guard(path, method, library, *, owned=False):
 
 def projects(d, state, only=None):
     rows = d.rows(
-        """select p.id,p.title,p.state,p.archived_at,p.created_at,p.updated_at,
+        """select p.id,p.title,p.icon_color,p.state,p.archived_at,p.created_at,p.updated_at,
         count(distinct t.id) tree_count,count(b.id) branch_count,
         coalesce(sum(case when b.unread_kind='danger' then 1 else 0 end),0) unread_danger_count,
         coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) unread_completed_count
@@ -231,6 +232,7 @@ def project_title(d, pid, title):
             id=pid,
             title=title,
             title_key=key,
+            icon_color=project_colors.random_color(d),
             position=0,
             created_at=ts,
             updated_at=ts,
@@ -318,7 +320,7 @@ def create_tree(d, jobs, body):
 
 def response(d, jobs, kind, target, oid, replayed):
     p = t = None
-    if kind in ("create_project", "rename_project", "restore_project"):
+    if kind in ("create_project", "rename_project", "color_project", "restore_project"):
         p = next(iter(projects(d, "active", target)), None)
     if kind in ("create_tree", "rename_tree", "move_tree"):
         pid = d.value("select project_id from trees where id=?", target)
@@ -349,7 +351,9 @@ def execute(
 ):
     snap = records.snapshot(d)
     payload = body.model_dump(exclude_none=kind == "create_project") if body else {}
-    if kind in ("rename_project", "restore_project", "archive_project", "delete_project"):
+    if kind in (
+        "rename_project", "color_project", "restore_project", "archive_project", "delete_project"
+    ):
         require_project(target)
     if kind == "project_order":
         known = {row["id"] for row in d.rows("select id from projects")} - set(GROUPS)
@@ -391,6 +395,16 @@ def execute(
             if kind == "create_project" and payload.get("working_directory"):
                 require(resolved, "DIRECTORY_CHANGED")
                 bindings.save(d, target, resolved)
+        case "color_project":
+            active(d, target)
+            color = payload["icon_color"]
+            if color == "random":
+                color = project_colors.random_color(d)
+            else:
+                color = color.upper()
+            if d.get("projects", target)["icon_color"] != color:
+                d.update("projects", target, icon_color=color, updated_at=now())
+                d.catalog_changed([target])
         case "project_order":
             current = d.rows(
                 "select id from projects where state='active' and id not in (?,?) order by id",
@@ -633,10 +647,11 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
         return await write(key, "project_order", None, body, revision)
 
     @router.patch("/projects/{id}", response_model=c.CatalogResult)
-    async def rename_project(
-        id: str, body: c.ProjectTitle, key: Key, revision: Revision
+    async def update_project(
+        id: str, body: c.ProjectTitle | c.ProjectColor, key: Key, revision: Revision
     ):
-        return await write(key, "rename_project", id, body, revision)
+        kind = "color_project" if isinstance(body, c.ProjectColor) else "rename_project"
+        return await write(key, kind, id, body, revision)
 
     @router.post("/trees", status_code=201, response_model=c.CatalogResult)
     async def add_tree(body: c.CreateTreeRequest, key: Key, revision: Revision):

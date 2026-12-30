@@ -774,3 +774,59 @@ def test_blank_session_title_fallback_and_manual_override(ui, monkeypatch, outco
     saved = ui.get("trees")[0]
     assert saved["title"] == saved["root"]["title"] == expected[outcome]
     assert calls == [("fixed", None)]
+
+
+def test_project_colors_and_replay(ui):
+    first = ui.get("projects")["projects"][0]
+    h = headers(ui)
+    body = {"title": "颜色"}
+    p = (
+        ui.http.post("projects", headers=h, json=body)
+        .raise_for_status()
+        .json()["project"]
+    )
+    assert p["icon_color"] != first["icon_color"]
+    assert ui.http.post("projects", headers=h, json=body).json()["project"] == p
+    path = f"projects/{p['id']}"
+    for invalid in ("#123", "var(--accent)", "#fff00000", None):
+        assert (
+            ui.http.patch(
+                path, headers=headers(ui), json={"icon_color": invalid}
+            ).status_code
+            == 422
+        )
+    h = headers(ui)
+    with ui.socket() as ws:
+        changed = (
+            ui.http.patch(path, headers=h, json={"icon_color": "random"})
+            .raise_for_status()
+            .json()
+        )
+        event = ws.receive_json()
+        assert event["type"] == "catalog.changed" and event["project_ids"] == [p["id"]]
+    assert changed["project"]["icon_color"] not in (
+        first["icon_color"],
+        p["icon_color"],
+    )
+    replay = ui.http.patch(path, headers=h, json={"icon_color": "random"}).json()
+    assert replay["replayed"] and replay["project"] == changed["project"]
+    manual = {"icon_color": first["icon_color"].lower()}
+    saved = (
+        ui.http.patch(path, headers=headers(ui), json=manual).raise_for_status().json()
+    )
+    same = (
+        ui.http.patch(path, headers=headers(ui), json=manual).raise_for_status().json()
+    )
+    assert same["catalog_revision"] == saved["catalog_revision"]
+    renamed = ui.http.patch(path, headers=headers(ui), json={"title": "新名字"}).json()
+    assert renamed["project"]["icon_color"] == first["icon_color"]
+    archive(ui, p["id"])
+    assert (
+        ui.get("projects?state=archived")["projects"][0]["icon_color"]
+        == first["icon_color"]
+    )
+    assert ui.http.patch(path, headers=headers(ui), json=manual).status_code == 409
+    restored = (
+        ui.http.post(path + "/restore", headers=headers(ui)).raise_for_status().json()
+    )
+    assert restored["project"]["icon_color"] == first["icon_color"]

@@ -247,6 +247,8 @@ export interface WorkingDirectory {
 }
 
 export interface Project {
+  /** Missing on older remote hosts. */
+  icon_color?: string;
   question_choices?: {
     last_harness_id: string;
     by_harness: Record<string, ModelChoice>;
@@ -314,6 +316,7 @@ export interface CatalogResult extends CatalogSnapshot {
 }
 export type CatalogCommand =
   | { kind: 'create_project'; title: string; working_directory?: string }
+  | { kind: 'color_project'; id: string; icon_color: string }
   | { kind: 'rename_project'; id: string; title: string }
   | { kind: 'project_order'; ids: string[] }
   | { kind: 'move_tree'; id: string; from: string; to: string; revision: number }
