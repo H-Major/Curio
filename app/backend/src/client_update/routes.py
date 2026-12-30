@@ -80,7 +80,9 @@ def register(router, auth):
 
     @router.post("/client-update/prepare")
     async def prepare(req: Request, body: Target):
-        return updater(req).prepare(body.candidate_id, req.scope["curio.principal"])
+        return await updater(req).prepare(
+            body.candidate_id, req.scope["curio.principal"]
+        )
 
     @router.post("/client-update/prepare/cancel")
     async def cancel(req: Request, body: Cancel):

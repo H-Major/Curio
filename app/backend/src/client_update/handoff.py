@@ -21,8 +21,18 @@ from workspaces import paths
 
 from .state import ACTIVE, available, operation_view, problem, read, record_step, write
 
+REQUEST_WAIT_SECONDS = 10
+
 REASONS = {
-    "running": "还有任务在运行，请等任务完成后再安装。",
+    "running": "AI 正在生成回答，请等回答完成后再安装。",
+    "run_queued": "AI 回答正在排队，请等回答完成或取消后再安装。",
+    "cancelling": "正在取消 AI 回答，请稍后安装。",
+    "title": "正在生成对话标题，请稍后安装。",
+    "summary": "正在准备对话上下文，请稍后安装。",
+    "followup": "正在处理排队的追问，请稍后安装。",
+    "cleanup": "AI 会话正在收尾，请稍后安装。",
+    "reader": "AI 正在读取文件，请稍后安装。",
+    "request": "工作区请求仍未结束，请稍后再安装。",
     "queued": "还有排队的问题，请处理后再安装。",
     "approval": "还有审批待处理，请处理后再安装。",
     "transfer": "仍在传输文件，请等传输结束后再安装。",
@@ -34,10 +44,16 @@ REASONS = {
 }
 
 
+def run_reason(status):
+    return {"queued": "run_queued", "cancelling": "cancelling"}.get(status, "running")
+
+
 class Busy(Fault):
-    def __init__(self, reason):
+    def __init__(self, reason, branch_id=None):
         super().__init__("UPDATE_BUSY")
-        self.reason = reason
+        self.details = {"reasons": [reason]}
+        if branch_id:
+            self.details["branch_id"] = branch_id
         self.message = REASONS[reason]
 
 
@@ -57,10 +73,14 @@ def libraries(root, owners, *, preflight=False):
         with closing(
             sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=0.1)
         ) as db:
+            run = db.execute(
+                f"SELECT status FROM runs WHERE status IN {RUNNING} LIMIT 1"
+            ).fetchone()
+            if run:
+                raise Busy(run_reason(run[0]))
             for reason, sql in (
-                ("running", f"SELECT 1 FROM runs WHERE status IN {RUNNING}"),
                 ("queued", f"SELECT 1 FROM queue_items WHERE {PENDING}"),
-                ("running", "SELECT 1 FROM requests WHERE state='preparing'"),
+                ("summary", "SELECT 1 FROM requests WHERE state='preparing'"),
                 (
                     "transfer",
                     "SELECT 1 FROM draft_uploads WHERE state IN ('reserved','uploading')",
@@ -112,7 +132,9 @@ class Handoff:
         require(op and op["instance"] == str(self.data), "NOT_FOUND", 404)
         return operation_view(op)
 
-    def idle(self):
+    def check_activity(self, who):
+        """Reject actual work immediately, even if another workspace has HTTP traffic."""
+        pending = False
         registry = self.workspaces.registry
         if self.workspaces.tasks or registry.closing or registry.blocked:
             raise Busy("maintenance")
@@ -137,20 +159,45 @@ class Handoff:
             runtime = workspace.app.state.runtime
             if runtime.development.busy():
                 raise Busy("terminal")
-            if (
-                runtime.gateway.tasks.busy(runtime.jobs)
-                or runtime.jobs.broker.active_reader_count()
-                or any(r.template != "/usage/quota" for r in runtime.requests)
-            ):
-                raise Busy("running")
+            jobs = runtime.jobs
+            own = jobs.owner_id == who.user_id
+            if jobs.pending:
+                info, _ = next(iter(jobs.pending.values()))
+                raise Busy("approval", info["branch_id"] if own else None)
+            if jobs.jobs:
+                run = jobs.runs.get(next(iter(jobs.jobs)), {})
+                reason = run_reason(run.get("status", "running"))
+                raise Busy(reason, run.get("branch_id") if own else None)
+            if jobs.preparing:
+                raise Busy("summary")
+            if jobs.title_tasks:
+                raise Busy("title", next(iter(jobs.title_tasks)) if own else None)
+            if jobs.followups.busy:
+                raise Busy("followup")
+            if jobs.broker.active_reader_count():
+                raise Busy("reader")
+            if runtime.gateway.tasks.busy(jobs):
+                raise Busy("cleanup")
+            if any(r.template != "/usage/quota" for r in runtime.requests):
+                pending = True
+        return pending
+
+    async def idle(self, who):
+        deadline = time.monotonic() + REQUEST_WAIT_SECONDS
+        while self.check_activity(who):
+            if time.monotonic() >= deadline:
+                raise Busy("request")
+            await asyncio.sleep(0.05)
 
     def owners(self):
         return [row[0] for row in self.auth.db.execute("SELECT id FROM users")]
 
-    def prepare(self, key, who):
+    async def prepare(self, key, who):
+        self.match(key)
+        await self.idle(who)
+        self.auth.check_live(who)
         self.match(key)
         require(self.ready() and not self.checker, "STATE_CONFLICT")
-        self.idle()
         token, until = str(uuid4()), time.time() + 120
         self.confirmations = {
             k: v for k, v in self.confirmations.items() if v[2] > time.time()
@@ -184,7 +231,8 @@ class Handoff:
             "CONFIRMATION_EXPIRED",
         )
         require(self.ready() and not self.checker, "STATE_CONFLICT")
-        self.idle()
+        # Accept consent atomically. Drain ordinary requests during preparation.
+        self.check_activity(who)
         op = dict(
             **binding,
             operation_id=key,
@@ -292,7 +340,7 @@ class Handoff:
                     required_bytes=missing,
                 )
                 return
-            self.idle()
+            await self.idle(who)
             worker = await asyncio.to_thread(prepare_worker, self.folder, self.op)
             for _ in range(200):
                 if (dest / "waiting").exists():
@@ -303,8 +351,10 @@ class Handoff:
             else:
                 raise RuntimeError("handoff")
             await self.protect()
+            # Drain writes admitted before the guard before reading durable state.
+            await self.idle(who)
             await asyncio.to_thread(libraries, self.data, self.owners())
-            self.idle()
+            await self.idle(who)
             if self.peers() != set(self.acknowledgements):
                 raise Busy("unresponsive")
             require(
@@ -316,7 +366,7 @@ class Handoff:
             self.changed()
             self.session.request_shutdown()
         except Busy as exc:
-            self.fail(exc.code, exc.message, reasons=[exc.reason])
+            self.fail(exc.code, exc.message, **exc.details)
         except Exception:  # noqa: BLE001 - never stop a running copy on a failed handoff
             self.fail(
                 "UPDATE_UNAVAILABLE", "无法完成安装前检查，请确认网络和磁盘空间后重试。"

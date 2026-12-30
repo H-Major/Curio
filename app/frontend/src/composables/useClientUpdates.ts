@@ -21,7 +21,7 @@ import { pushToast } from '@/lib/toast';
 interface Problem {
   code: string;
   message: string;
-  details?: { required_bytes?: number };
+  details?: { required_bytes?: number; branch_id?: string };
 }
 interface Candidate {
   candidate_id: string;
@@ -116,6 +116,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     ),
   );
   const label = computed(() => {
+    if (pending.value === '/prepare') return '正在检查安装条件…';
     if (downloading.value) return '正在下载更新';
     switch (state.value?.phase) {
       case 'available':
@@ -128,6 +129,13 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
         return '';
     }
   });
+  function updateMessage(issue: Problem | ApiError) {
+    const id = issue.details?.branch_id;
+    if (issue.code !== 'UPDATE_BUSY' || typeof id !== 'string') return issue.message;
+    const title = useBranchStore(pinia).branchesById[id]?.title;
+    return title ? `「${title}」${issue.message}` : issue.message;
+  }
+
   function apply(data: Snapshot, turn: number) {
     if (turn !== epoch || !identity.value || data.revision < (state.value?.revision ?? 0)) return;
     if (target.value?.candidate_id !== data.candidate?.candidate_id || data.phase !== 'ready') {
@@ -137,7 +145,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     state.value = data;
     if (data.operation?.error && data.operation.operation_id !== lastFailure) {
       lastFailure = data.operation.operation_id;
-      if (data.error) pushToast(data.error.message, { variant: 'warning' });
+      if (data.error) pushToast(updateMessage(data.error), { variant: 'warning' });
     }
     clearTimeout(fallback);
     if (data.checking || ['preparing', 'downloading'].includes(data.phase))
@@ -222,7 +230,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
       }
     } catch (error) {
       if (turn !== epoch) return;
-      warning.value = error instanceof ApiError ? error.message : '操作未完成，请稍后重试。';
+      warning.value = error instanceof ApiError ? updateMessage(error) : '操作未完成，请稍后重试。';
       if (path === '/prepare' || path === '/install' || path === '/download')
         pushToast(warning.value, { variant: 'warning' });
       await refresh();

@@ -6,7 +6,7 @@ import { PackageCheck } from 'lucide-vue-next';
 import { updatesKey } from '@/composables/useClientUpdates';
 import Button from '@/components/ui/Button.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
-const { notice, consent, target, pending, restart, primary, confirm, cancel } = inject(updatesKey)!;
+const { notice, consent, target, pending, label, restart, primary, confirm, cancel } = inject(updatesKey)!;
 </script>
 <template>
   <Teleport :to="machineLayer">
@@ -29,8 +29,8 @@ const { notice, consent, target, pending, restart, primary, confirm, cancel } = 
           class="mr-2 text-xs text-[var(--text-secondary)] hover:underline"
           >查看更新内容</a
         >
-        <Button size="sm" variant="ghost" @click="notice = false">稍后</Button>
-        <Button size="sm" :disabled="!!pending" @click="primary">安装更新</Button>
+        <Button size="sm" variant="ghost" :disabled="!!pending" @click="notice = false">稍后</Button>
+        <Button size="sm" :disabled="!!pending" @click="primary">{{ label }}</Button>
       </div>
     </aside>
     <div

@@ -1,5 +1,6 @@
 """AC-53. Exercise the HTTP boundary and release selection without contacting GitHub."""
 
+import asyncio
 import time
 from types import SimpleNamespace
 from uuid import uuid4
@@ -14,7 +15,7 @@ import app_paths
 import client_update
 from client_update import GitHub, releases
 from client_update.formats import copy_extras, swap
-from client_update.handoff import Busy
+from client_update.handoff import Busy, Handoff
 from identity.security import token
 
 ROOT = "/admin/client-update"
@@ -208,12 +209,17 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
         )
         service = app.state.identity.updater
 
-        def busy():
-            raise Busy("unsaved")
+        def busy(who):
+            raise Busy("title", "branch")
 
         with monkeypatch.context() as m:
-            m.setattr(service, "idle", busy)
-            denied(act("/prepare", "POST", chosen), 409, "UPDATE_BUSY")
+            m.setattr(service, "check_activity", busy)
+            response = act("/prepare", "POST", chosen)
+            denied(response, 409, "UPDATE_BUSY")
+            assert response.json()["details"] == {
+                "reasons": ["title"],
+                "branch_id": "branch",
+            }
 
         def confirm():
             return chosen | {
@@ -249,3 +255,64 @@ def test_portable_extra_files_survive_and_rollback(tmp_path):
     assert (before / "notes").read_text() == "keep"
     swap(backup, before, after)
     assert (before / "curio-package.json").read_text() == "Curio"
+
+
+@pytest.mark.asyncio
+async def test_install_drains_requests_and_rechecks_tasks(tmp_path, monkeypatch):
+    service = Handoff()
+    service.folder = tmp_path
+    who = SimpleNamespace(user_id="owner")
+    jobs = SimpleNamespace(
+        owner_id=who.user_id,
+        pending={},
+        jobs={},
+        runs={},
+        preparing={},
+        title_tasks={},
+        followups=SimpleNamespace(busy=False),
+        broker=SimpleNamespace(active_reader_count=lambda: 0),
+    )
+    runtime = SimpleNamespace(
+        jobs=jobs,
+        development=SimpleNamespace(busy=lambda: False),
+        gateway=SimpleNamespace(tasks=SimpleNamespace(busy=lambda jobs: False)),
+        requests=[SimpleNamespace(template="/branches/{id}")],
+    )
+    future = asyncio.get_running_loop().create_future()
+    future.set_result(
+        SimpleNamespace(
+            restoring=False,
+            app=SimpleNamespace(state=SimpleNamespace(runtime=runtime)),
+            store=SimpleNamespace(
+                active_upload_count=lambda: 0,
+                leases=SimpleNamespace(active_total=lambda: 0),
+            ),
+        )
+    )
+    service.workspaces = SimpleNamespace(
+        tasks={},
+        registry=SimpleNamespace(
+            closing=False, blocked=False, slots={"one": SimpleNamespace(future=future)}
+        ),
+    )
+    wait = asyncio.create_task(service.idle(who))
+    await asyncio.sleep(0)
+    assert not wait.done()
+    runtime.requests.clear()
+    await wait
+
+    runtime.requests.append(SimpleNamespace(template="/settings"))
+    asyncio.get_running_loop().call_soon(jobs.title_tasks.update, {"branch": object()})
+    with pytest.raises(Busy) as failure:
+        await service.idle(who)
+    assert failure.value.details == {"reasons": ["title"], "branch_id": "branch"}
+    jobs.pending["run"] = ({"branch_id": "private"}, None)
+    with pytest.raises(Busy) as failure:
+        await service.idle(SimpleNamespace(user_id="other"))
+    assert failure.value.details == {"reasons": ["approval"]}
+    jobs.pending.clear()
+    jobs.title_tasks.clear()
+    monkeypatch.setattr("client_update.handoff.REQUEST_WAIT_SECONDS", 0)
+    with pytest.raises(Busy) as failure:
+        await service.idle(who)
+    assert failure.value.details == {"reasons": ["request"]}

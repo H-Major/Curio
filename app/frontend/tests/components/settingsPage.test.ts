@@ -1,4 +1,6 @@
 import { useAuthStore } from '@/stores/auth';
+import { rejection } from '@/api/auth';
+import { clearToasts, useToasts } from '@/lib/toast';
 import { responseError } from '@/api/errors';
 import { touch } from '../touch';
 import { workspacePinia } from '../workspaceAccount';
@@ -15,7 +17,7 @@ import SettingsModal from '@/components/modals/SettingsModal.vue';
 import { useSettingsNavigation } from '@/composables/useSettingsNavigation';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
-import { useProjectStore, useRunStore, useSettingsStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore } from '@/stores';
 import { useDevicePreferences, sidebarWidthKey } from '@/lib/devicePreferences';
 import { mockHarness } from '@/api/mock/accountHarness';
 
@@ -423,6 +425,39 @@ it('CU-01 打开工作区、唤回窗口和进入设置均请求后台检查', a
   await flushPromises();
   expect(checks()).toHaveLength(3);
   expect(body().find(page).exists()).toBe(true);
+});
+
+it('安装更新提示具体的任务和已加载的对话标题', async () => {
+  const auth = useAuthStore();
+  if (auth.view?.state !== 'authenticated') throw new Error('需要本机管理员');
+  auth.view.permissions.push('host.update');
+  const update = vi.spyOn(auth.client, 'clientUpdate').mockResolvedValue({
+    revision: 1,
+    phase: 'ready',
+    actions: ['prepare'],
+    candidate: { candidate_id: 'candidate', version: '1.0.0' },
+  });
+  const { app } = await mountWorkspace();
+  const title = useBranchStore().branchesById['b-root'].title;
+  update.mockRejectedValueOnce(
+    await rejection(
+      Response.json({
+        code: 'UPDATE_BUSY',
+        message: 'upstream',
+        details: { reasons: ['approval'], branch_id: 'b-root' },
+      }, { status: 409 }),
+    ),
+  );
+  try {
+    await app.get('button[aria-label="安装更新 v1.0.0"]').trigger('click');
+    await flushPromises();
+    const message = useToasts().items.at(-1)?.title;
+    expect(message).toContain(title);
+    expect(message).toContain('审批');
+    expect(message).not.toContain('upstream');
+  } finally {
+    clearToasts();
+  }
 });
 
 it('桌面端从浏览器入口下方进入独立更新页，进入和手动点击均检查', async () => {

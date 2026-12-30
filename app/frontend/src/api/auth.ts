@@ -164,15 +164,33 @@ export async function rejection(response: Response) {
   const known = typeof body?.code === 'string' && Object.hasOwn(DEFAULT_ERROR_MESSAGES, body.code);
   if (body?.code === 'UPDATE_BUSY') {
     const reasons: Record<string, string> = {
+      running: 'AI 正在生成回答，请等回答完成后再安装。',
+      run_queued: 'AI 回答正在排队，请等回答完成或取消后再安装。',
+      cancelling: '正在取消 AI 回答，请稍后安装。',
+      title: '正在生成对话标题，请稍后安装。',
+      summary: '正在准备对话上下文，请稍后安装。',
+      followup: '正在处理排队的追问，请稍后安装。',
+      cleanup: 'AI 会话正在收尾，请稍后安装。',
+      reader: 'AI 正在读取文件，请稍后安装。',
+      request: '工作区请求仍未结束，请稍后再安装。',
+      approval: '还有审批待处理，请处理后再安装。',
+      unsaved: '仍有未保存的内容或正在录音，请完成后再安装。',
+      unresponsive: '其他页面未响应，请确认已保存后关闭闲置页面。',
       queued: '还有排队的问题，请处理后再安装。',
       terminal: '请先关闭运行中的终端。',
       transfer: '文件还在传输，请稍后安装。',
       maintenance: '工作区正在维护，请稍后安装。',
       other_instance: '请先停止使用同一安装目录的其他实例。',
     };
+    const reason = body.details?.reasons?.[0];
+    const branch = body.details?.branch_id;
     return new ApiError(response.status, {
       code: 'UPDATE_BUSY',
-      message: reasons[body.details?.reasons?.[0]] || DEFAULT_ERROR_MESSAGES.UPDATE_BUSY,
+      message:
+        typeof reason === 'string' && Object.hasOwn(reasons, reason)
+          ? reasons[reason]
+          : DEFAULT_ERROR_MESSAGES.UPDATE_BUSY,
+      details: typeof branch === 'string' ? { branch_id: branch } : undefined,
       retryable: true,
     });
   }

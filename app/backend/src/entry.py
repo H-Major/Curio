@@ -220,7 +220,7 @@ def failure(scope: Scope, exc: Fault) -> JSONResponse:
     state = scope["app"].state
     payload = error(exc.code) or {}
     if exc.code == "UPDATE_BUSY":
-        payload["details"] = {"reasons": [exc.reason]}
+        payload["details"] = exc.details
         payload["message"] = exc.message
     if state.ready:
         state.identity.failure(scope, exc.code)
