@@ -195,7 +195,7 @@ def dispatch(run: Path, instance: str, port: int, mode: str, url: str, opening: 
                     f"桌面窗口不可用，请检查{checks}。已改用浏览器。",
                     file=sys.stderr,
                 )
-            url += "app"
+        url += "app"
         if sys.platform == "linux" and shutil.which("wslview"):
             subprocess.Popen(
                 ["wslview", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL

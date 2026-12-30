@@ -606,3 +606,15 @@ def test_nss_exact_identity_and_ssl_only(tmp_path, monkeypatch):
     material = b"fresh"
     assert not local_trust._nss("remove", b"fresh")
     assert "-D" in calls[-1] and calls[-1][-1] == calls[0][5]
+
+
+def test_wsl_systemd_detects_windows_without_shell_environment(monkeypatch):
+    monkeypatch.setattr(local_trust.sys, "platform", "linux")
+    monkeypatch.delenv("WSL_INTEROP", raising=False)
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    shell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    files = {shell}
+    monkeypatch.setattr(local_trust.Path, "is_file", lambda path: str(path) in files)
+    assert local_trust.windows_shell() is None
+    files.add("/proc/sys/fs/binfmt_misc/WSLInterop")
+    assert local_trust.windows_shell() == shell

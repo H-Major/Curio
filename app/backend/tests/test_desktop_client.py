@@ -122,7 +122,7 @@ def test_no_reopen_when_cancelled_or_stale(launch, monkeypatch):
     launcher.dispatch(*args, "desktop")
     browser.assert_called_once_with(launch.origin + "/app")
     launcher.dispatch(*args, "browser")
-    assert browser.call_args.args == (launch.origin + "/",)
+    assert browser.call_args.args == (launch.origin + "/app",)
     info = json.loads((launch.run / "runtime.json").read_bytes())
     info["https"] = not launch.https
     write_private(launch.run / "runtime.json", info)

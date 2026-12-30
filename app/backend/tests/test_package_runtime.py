@@ -249,7 +249,7 @@ def test_go_launcher_manages_real_service(package, tmp_path, unused_tcp_port):
                         count = 3 if via_settings else 1
                         while len(opened.read_text().splitlines()) < count and time.monotonic() < deadline:
                             time.sleep(0.05)
-                        assert opened.read_text().splitlines() == [base + "/"] * count
+                        assert opened.read_text().splitlines() == [base + "/app"] * count
                     assert (run / "launcher.log").read_text(encoding="utf-8", errors="replace").count(
                         "[launcher] 正在启动本机服务。"
                     ) == (2 if via_settings else 1)

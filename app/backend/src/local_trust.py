@@ -176,7 +176,10 @@ def windows_shell() -> str | None:
         system = Path(import_module("win32api").GetSystemDirectory())
         return str(system / "WindowsPowerShell/v1.0/powershell.exe")
     if sys.platform == "linux" and (
-        os.getenv("WSL_INTEROP") or os.getenv("WSL_DISTRO_NAME")
+        os.getenv("WSL_INTEROP")
+        or os.getenv("WSL_DISTRO_NAME")
+        # WSL systemd units can run Windows binaries without shell variables.
+        or Path("/proc/sys/fs/binfmt_misc/WSLInterop").is_file()
     ):
         system = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
         if Path(system).is_file():

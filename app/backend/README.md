@@ -53,7 +53,7 @@ uv --version
 
 Windows 和 macOS 的配置脚本另行准备[可选桌面环境与用户入口](../desktop/README.md)。生产、开发和复用服务均接受 `-Open`（PowerShell）或 `--open`。可选 `auto`（按验收结果）、`desktop`（显式开窗）、`browser`（浏览器）和 `none`（只运行服务）。后台参数独立生效，`CURIO_NO_OPEN=1` 优先。停服命令不接受打开参数。Linux、WSL2 保持原有自动打开行为。
 
-Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实例时沿用其模式、端口和协议，未运行时后台启动生产模式。安装脚本不会覆盖已有命令。若 `~/.local/bin` 未加入 PATH，可直接运行 `./scripts/linux/open-curio.sh`。
+Linux / WSL2 源码版运行 setup 后可用 `curio` 在浏览器直接进入工作区（`/app`）。已有实例时沿用其模式、端口和协议，未运行时后台启动生产模式。安装脚本不会覆盖已有命令。若 `~/.local/bin` 未加入 PATH，可直接运行 `./scripts/linux/open-curio.sh`。
 
 在服务电脑运行仓库根目录的 `./scripts/linux/dev.sh`、`./scripts/macos/dev.sh` 或 `.\scripts\windows\dev.ps1`，默认在本机免登录进入工作台。只在隔离环境验证本开发版，保留原站点外层认证。脚本默认使用 `registered`，旧参数 `codex` 仍解析为同一注册目录。离线联调可传 `--provider fake`，PowerShell 用 `-Provider fake`。
 
@@ -75,7 +75,7 @@ Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实
 
 | 环境 | 信任位置及依赖 |
 | --- | --- |
-| WSL2 | 通过 Windows PowerShell 将公开签发证书写入 Windows 当前用户的受信任根证书颁发机构。仅传公开证书，私钥保留在 WSL。需启用 Windows 互操作，使用 Windows 浏览器 |
+| WSL2 | 包括缺少 WSL 环境变量但已注册 WSLInterop 的 systemd 服务。通过 Windows PowerShell 将公开签发证书写入 Windows 当前用户的受信任根证书颁发机构。仅传公开证书，私钥保留在 WSL。需启用 Windows 互操作，使用 Windows 浏览器 |
 | Windows | 当前用户的 `CurrentUser\Root`，使用系统 Windows PowerShell。参见 [Chromium 的 Windows 信任库](https://chromium.googlesource.com/chromium/src/+/main/net/cert/internal/trust_store_win.cc) |
 | macOS | 使用 [Apple security 工具](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c)及当前用户登录钥匙串，按各自的本机站点名授权 SSL 策略 |
 | 原生 Linux | 使用 [Chromium 的用户 NSS 证书库](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/cert_management.md)。缺少 `certutil` 时，Debian/Ubuntu 的配置和启动脚本尝试使用已配置的系统软件源、索引摘要及 `dpkg-deb` 单独取出工具到仓库忽略的 `.local/nss`，不使用 sudo。离线、包不可用时请准备 `libnss3-tools` 或 `nss-tools` |

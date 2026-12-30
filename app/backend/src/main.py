@@ -179,7 +179,7 @@ def stop(run: Path, mode: str = "production"):
 def announce(
     port: int, mode: str = "production", tunnel: int | None = None, *, https: bool = False
 ):
-    url = local_origin(local_hostname(mode), port, https=https) + "/"
+    url = local_origin(local_hostname(mode), port, https=https) + "/app"
     detail = (
         "开发联调，前端热更新，后端空闲时重载，正在使用当前实例的真实数据"
         if mode == "development"
@@ -220,7 +220,7 @@ def open_client(
             desktop_launcher.dispatch(*args)
     except Exception:  # noqa: BLE001 - isolate optional native UI failures
         with contextlib.suppress(OSError):
-            print(f"请手动访问 {url}", file=sys.stderr)
+            print(f"请手动访问 {url}app", file=sys.stderr)
 
 
 def node_environment() -> dict[str, str]:
