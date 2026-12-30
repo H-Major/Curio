@@ -100,6 +100,19 @@ function setEnabled(enabled: boolean) {
     await save({ enabled });
   });
 }
+// Preview the draft endpoint without saving settings or sending account fields.
+async function previewRegistration() {
+  const target = endpoint();
+  if (!target.origin) return;
+  const current = machine!.value!;
+  const meta =
+    current.enabled && current.origin === target.origin && !target.pin
+      ? await node!.request<{ auth_mode: string }>('/meta')
+      : (await node!.request<{ meta: { auth_mode: string } }>('/probe', 'POST', target)).meta;
+  if (target.origin === origin.value.trim() && (target.pin ?? '') === pin.value.trim()) {
+    probedMode.value = meta.auth_mode;
+  }
+}
 function probe() {
   run('测试连接', async () => {
     const result = await node!.request<{
@@ -170,6 +183,7 @@ function toggle(key: keyof Policy, value: boolean) {
           :server="origin"
           :prepare="prepare"
           :mode="probedMode"
+          @register="previewRegistration().catch(() => {})"
           :disabled="!!busy"
         >
           <div class="auth-field">

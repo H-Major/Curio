@@ -12,7 +12,7 @@ const props = defineProps<{
   mode?: string;
   disabled?: boolean;
 }>();
-const emit = defineEmits<{ login: [login: Login] }>();
+const emit = defineEmits<{ login: [login: Login]; register: [] }>();
 type Meta = { password_login?: boolean; auth_mode: 'invite_code' | 'none' | 'static_token' };
 const meta = ref<Meta>();
 const registering = ref(false);
@@ -64,6 +64,14 @@ watch([username, password, invite, siteToken], () => {
 });
 function switchForm() {
   registering.value = !registering.value;
+  if (registering.value) {
+    if (props.node) {
+      meta.value = undefined;
+      emit('register');
+    } else {
+      void loadMode().catch(() => {});
+    }
+  }
   password.value = confirmation.value = invite.value = '';
   problem.value = notice.value = '';
 }
@@ -93,7 +101,13 @@ async function submit() {
     const state = await props.prepare?.();
     if (disposed) return;
     const headers = state ? { 'If-Match': '"' + state.revision + '"' } : undefined;
-    if (!meta.value || checkedRevision !== state?.revision || !meta.value.password_login) {
+    if (
+      reading ||
+      !meta.value ||
+      checkedRevision !== state?.revision ||
+      !meta.value.password_login ||
+      (registering.value && meta.value.auth_mode === 'invite_code' && !invite.value.trim())
+    ) {
       await loadMode();
       checkedRevision = state?.revision;
     }
@@ -143,9 +157,19 @@ async function submit() {
       error instanceof RemoteError &&
       error.code === 'ADMISSION_DENIED' &&
       registering.value &&
-      meta.value?.auth_mode === 'invite_code'
+      submitted
     ) {
-      problem.value = '邀请码无效、已过期或使用次数已用完。';
+      // The last place may have gone while the user was filling in the form.
+      const previous = meta.value?.auth_mode;
+      await loadMode().catch(() => {});
+      if (meta.value?.auth_mode === 'invite_code') {
+        problem.value =
+          previous === 'invite_code'
+            ? '邀请码无效、已过期或使用次数已用完。'
+            : '现在需要邀请码，请填写后注册。';
+      } else {
+        problem.value = reason(error);
+      }
     } else if (submitted && (!(error instanceof RemoteError) || error.status >= 500)) {
       problem.value = '暂时无法确认注册结果，请先尝试用刚填写的账号登录。';
     } else {
@@ -194,10 +218,7 @@ async function submit() {
         label="确认密码"
         autocomplete="new-password"
       />
-      <div
-        v-if="registering && (meta?.auth_mode || mode || 'invite_code') === 'invite_code'"
-        class="auth-field"
-      >
+      <div v-if="registering && (meta?.auth_mode || mode) === 'invite_code'" class="auth-field">
         <label for="relay-invite">邀请码</label>
         <input
           id="relay-invite"
@@ -205,7 +226,6 @@ async function submit() {
           class="auth-input"
           autocomplete="off"
           spellcheck="false"
-          :required="!!meta"
         />
       </div>
       <div v-if="(meta?.auth_mode || mode) === 'static_token'" class="auth-field">

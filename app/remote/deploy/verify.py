@@ -16,9 +16,9 @@ def identity(state, *, snapshot=False):
     db = sqlite3.connect((state / "data/relay.sqlite3").as_uri() + options, uri=True)
     try:
         version, site = db.execute("SELECT schema_version,site_id FROM site").fetchone()
-        if version != 3:
+        if version not in (3, 4):
             raise SystemExit(
-                "此版本要求 r0003。旧匿名站点升级会删除账号，请先按手动迁移说明处理。"
+                "此版本要求 r0003 或 r0004。旧匿名站点升级会删除账号，请先按手动迁移说明处理。"
             )
         owner = db.execute("SELECT username,password FROM administrator").fetchone()
         users = set(db.execute("SELECT id,username FROM accounts"))

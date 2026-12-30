@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -182,4 +183,111 @@ func TestAdminSharedOperations(t *testing.T) {
 			t.Fatal("monthly total")
 		}
 	}
+}
+
+func TestLimitedRegistration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "site.toml")
+	env, err := initialize(path, Config{TLSMode: "proxy", Origin: "https://relay.example.org", AuthMode: "invite_code"})
+	require(t, err)
+	s, err := open(env.Config)
+	require(t, err)
+	defer func() {
+		if s != nil {
+			require(t, s.Close())
+		}
+	}()
+	require(t, s.startManagement(path, io.Discard, false))
+	apply := func(op string, count int) error {
+		r := s.management.revision
+		_, err := s.apply(adminInput{Revision: &r, Command: command{Op: op, Count: count}})
+		return err
+	}
+	check := func(total, left int, mode string) {
+		t.Helper()
+		d, err := s.snapshot(adminInput{Section: "invites"})
+		require(t, err)
+		meta, err := s.meta()
+		require(t, err)
+		if d["registrationTotal"] != total || d["registrationLeft"] != left || meta["auth_mode"] != mode {
+			t.Fatalf("got %v/%v, mode %v", d["registrationLeft"], d["registrationTotal"], meta["auth_mode"])
+		}
+	}
+	check(0, 0, "invite_code")
+	for _, n := range []int{-1, 0} {
+		if apply("registration open", n) != errInvalid {
+			t.Fatal("missing or negative count accepted")
+		}
+	}
+	require(t, s.setPlan(command{ID: "custom", Slots: 1, Monthly: 100, Rate: 10}))
+	codes, err := s.issue(command{Count: 1, MaxUses: 1, Plan: "custom"})
+	require(t, err)
+	code := codes[0]["code"]
+	require(t, apply("registration open", 3))
+	opened := s.management.revision
+	if apply("registration open", 99) != errConflict {
+		t.Fatal("changed an active round")
+	}
+	old := randomEnrollment(code)
+	id, _, err := s.enroll(old, "legacy")
+	require(t, err)
+	old.Invite = ""
+	replay, created, err := s.enroll(old, "legacy")
+	require(t, err)
+	if replay != id || created {
+		t.Fatal("retry created another account")
+	}
+	var defaults int
+	require(t, s.db.QueryRow(`SELECT count(*) FROM accounts a JOIN enrollments e ON e.account_id=a.id
+		WHERE a.id=? AND plan_id='default' AND invite_id IS NULL`, id).Scan(&defaults))
+	if defaults != 1 {
+		t.Fatal("old form applied invitation")
+	}
+	dup := randomEnrollment("invalid")
+	dup.Username = old.Username
+	if _, _, err := s.enroll(dup, "legacy"); err != errUsernameTaken {
+		t.Fatal(err)
+	}
+	check(3, 2, "none")
+	_, _, err = s.enroll(randomEnrollment("invalid"), "legacy")
+	require(t, err)
+	check(3, 1, "none")
+	closeRound := adminInput{Revision: &opened, Command: command{Op: "registration close"}}
+	_, err = s.apply(closeRound)
+	require(t, err)
+	check(3, 0, "invite_code")
+	require(t, apply("registration open", 1))
+	if _, err := s.apply(closeRound); err != errConflict {
+		t.Fatal("stale close affected the new round")
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, _, err := s.enroll(randomEnrollment(""), "concurrent")
+			results <- err
+		}()
+	}
+	a, b := <-results, <-results
+	if !(a == nil && b == errDenied || b == nil && a == errDenied) {
+		t.Fatalf("last place: %v, %v", a, b)
+	}
+	check(1, 0, "invite_code")
+	_, _, err = s.enroll(randomEnrollment(code), "after")
+	require(t, err)
+	require(t, apply("registration open", 2))
+	_, _, err = s.enroll(randomEnrollment(""), "beforeRestart")
+	require(t, err)
+	require(t, s.Close())
+	s, err = open(env.Config)
+	require(t, err)
+	require(t, s.startManagement(path, io.Discard, false))
+	check(2, 1, "none")
+	cfg := s.Config()
+	cfg.AuthMode = "none"
+	require(t, s.configure(cfg))
+	if apply("registration open", 1) != errConflict {
+		t.Fatal("allowed a round outside invitation mode")
+	}
+	cfg.AuthMode = "invite_code"
+	require(t, s.configure(cfg))
+	check(2, 0, "invite_code")
 }

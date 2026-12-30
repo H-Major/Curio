@@ -20,14 +20,15 @@ import (
 var adminSchema string
 
 type management struct {
-	sync.Mutex            // Serializes management requests, including recovery and password changes.
-	changes    sync.Mutex // Held across revision check + mutation, also by enrollment.
-	revision   int64
-	path       string
-	sessions   map[string]adminSession
-	limits     limiter
-	live       func() []OnlineItem
-	disconnect func(string) error
+	sync.Mutex                // Serializes management requests, including recovery and password changes.
+	changes        sync.Mutex // Held across revision check + mutation, also by enrollment.
+	revision       int64
+	roundStartedAt int64 // First admin revision of this round. Sessions end on restart.
+	path           string
+	sessions       map[string]adminSession
+	limits         limiter
+	live           func() []OnlineItem
+	disconnect     func(string) error
 }
 type adminSession struct{ start, last time.Time }
 
@@ -101,6 +102,26 @@ func (s *Site) startManagement(path string, out io.Writer, interactive bool) err
 			return one(tx.Exec("UPDATE site SET schema_version=3 WHERE id=1 AND schema_version=2"))
 		})
 		if err != nil {
+			return err
+		}
+	}
+	if version < 4 {
+		err := transaction(s.db, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`ALTER TABLE site ADD COLUMN registration_total INTEGER NOT NULL DEFAULT 0 CHECK(registration_total>=0);
+				ALTER TABLE site ADD COLUMN registration_left INTEGER NOT NULL DEFAULT 0 CHECK(registration_left BETWEEN 0 AND registration_total);`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO schema_migrations VALUES(4,?)", s.now().Unix()); err != nil {
+				return err
+			}
+			return one(tx.Exec("UPDATE site SET schema_version=4 WHERE id=1 AND schema_version=3"))
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if s.Config().AuthMode != "invite_code" {
+		if _, err := s.db.Exec(closeRegistration); err != nil {
 			return err
 		}
 	}

@@ -29,6 +29,8 @@ const kinds = {
   waiting: "候位",
 };
 const actions = {
+  "registration open": "开启免邀请码注册",
+  "registration close": "关闭免邀请码注册",
   "invite issue": "生成邀请码",
   "invite revoke": "作废邀请码",
   "account plan": "调整个人配额",
@@ -185,7 +187,9 @@ export function render(section, d, f, page, history) {
           .toLowerCase()
           .includes(f.q.toLowerCase()),
       ));
-  let items, view;
+  let items,
+    view,
+    registration = "";
   switch (section) {
     case "overview":
       return overview(d, history);
@@ -238,6 +242,22 @@ export function render(section, d, f, page, history) {
         );
       break;
     case "invites":
+      if (d.mode === "invite_code") {
+        const open = d.registrationLeft > 0;
+        registration =
+          '<article class="listing">' +
+          row(
+            "限额免邀请码注册",
+            open ? "用完自动恢复邀请码注册" : "每次开启需设置名额",
+            open
+              ? `剩余 <b>${d.registrationLeft} / ${d.registrationTotal}</b> 人`
+              : "已关闭",
+            open
+              ? button("registration close", "关闭")
+              : button("registration open", "设置名额并开启"),
+          ) +
+          "</article>";
+      }
       items = d.invites;
       view = (i) =>
         row(
@@ -275,6 +295,7 @@ export function render(section, d, f, page, history) {
   }
   const start = ["users", "invites", "audit"].includes(section) ? 0 : page * 20;
   return (
+    registration +
     '<article class="listing">' +
     (items
       .slice(start, start + 20)
@@ -301,6 +322,25 @@ export function action(op, id, d, { modal, apply, navigate }) {
   if (op === "metric" || op === "connections")
     return navigate("live", { status: id });
   if (op === "accounts") return navigate("users");
+  if (op === "registration open") {
+    modal(
+      actions[op],
+      num("本轮开放名额（人）", "Count", "") +
+        "<p>任何人都可注册，统一使用默认套餐。开启后不能改名额，用完自动关闭。</p>",
+      "开启",
+      (f) => apply({ Op: op, Count: +f.Count }),
+    );
+    return;
+  }
+  if (op === "registration close") {
+    modal(
+      actions[op],
+      "<p>关闭后立即恢复邀请码注册，剩余名额不保留。</p>",
+      "关闭免邀请码注册",
+      () => apply({ Op: op }),
+    );
+    return;
+  }
   if (op === "issue") {
     modal(
       "生成邀请码",
@@ -479,7 +519,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
         },
         d.mode,
       ) +
-        "<p>开放注册允许任何人注册。站点令牌模式要求注册和重新登录时提供令牌。已有登录继续有效。</p>" +
+        "<p>开放注册不限制人数。切换准入模式会结束本轮免邀请码注册。站点令牌模式要求注册和重新登录时提供令牌。已有登录继续有效。</p>" +
         (!d.hasToken
           ? "<small>如需令牌模式，请先在服务器配置 token_file。</small>"
           : "") +

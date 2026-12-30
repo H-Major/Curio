@@ -1,6 +1,7 @@
 package site
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,8 @@ func (s *Site) audited(source string, c command, fn func() (any, error)) (any, e
 	}
 	summary := ""
 	switch c.Op {
+	case "registration open":
+		summary = fmt.Sprintf("%d 个名额", c.Count)
 	case "invite issue":
 		summary = fmt.Sprintf("%d × %d", c.Count, c.MaxUses)
 	case "invite revoke":
@@ -82,12 +85,30 @@ func (s *Site) mutate(source string, c command, revision int64) (any, error) {
 	m.changes.Lock()
 	defer m.changes.Unlock()
 	if source == "Web" && revision != m.revision {
-		return nil, errConflict
+		// Registrations advance the global revision. A busy round must still
+		// be closable, but a stale dialog may never close the next round.
+		if c.Op != "registration close" || revision < m.roundStartedAt || revision > m.revision {
+			return nil, errConflict
+		}
 	}
 	return s.audited(source, c, func() (any, error) {
 		var result any
 		var err error
 		switch c.Op {
+		case "registration open", "registration close":
+			if s.Config().AuthMode != "invite_code" {
+				return nil, errConflict
+			}
+			var left int
+			if c.Op == "registration open" {
+				err = s.db.QueryRow(`UPDATE site SET registration_total=?,registration_left=?
+					WHERE id=1 AND registration_left=0 RETURNING registration_left`, c.Count, c.Count).Scan(&left)
+			} else {
+				err = s.db.QueryRow(closeRegistration + " RETURNING registration_left").Scan(&left)
+			}
+			if err == sql.ErrNoRows {
+				return nil, errConflict
+			}
 		case "account restore":
 			var status string
 			if err := s.db.QueryRow("SELECT status FROM accounts WHERE id=?", c.ID).Scan(&status); err != nil || status != "relay_paused" {
@@ -116,6 +137,9 @@ func (s *Site) mutate(source string, c command, revision int64) (any, error) {
 		}
 		if err == nil {
 			m.revision++
+			if c.Op == "registration open" {
+				m.roundStartedAt = m.revision
+			}
 		}
 		return result, err
 	})
@@ -176,6 +200,14 @@ func (s *Site) saveSettings(c command) error {
 func (s *Site) apply(input adminInput) (any, error) {
 	c := input.Command
 	switch c.Op {
+	case "registration open":
+		if c.Count < 1 || int64(c.Count) > 1<<53-1 {
+			return nil, errInvalid
+		}
+	case "registration close":
+		if c.Count != 0 {
+			return nil, errInvalid
+		}
 	case "invite issue":
 		if c.Count > 1000 || c.TTL < 0 || c.TTL > 36500*24*time.Hour {
 			return nil, errInvalid

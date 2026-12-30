@@ -270,14 +270,24 @@ func (s *Site) private(w http.ResponseWriter, r *http.Request, path string, u Se
 	}
 }
 
-func (s *Site) meta() any {
+func (s *Site) meta() (map[string]any, error) {
+	mode := s.Config().AuthMode
+	if mode == "invite_code" {
+		_, left, err := s.registration()
+		if err != nil {
+			return nil, err
+		}
+		if left > 0 {
+			mode = "none"
+		}
+	}
 	health := "ready"
 	if s.draining.Load() {
 		health = "draining"
 	}
-	return map[string]any{"health": health, "password_login": true, "auth_mode": s.Config().AuthMode, "stun": []string{},
+	return map[string]any{"health": health, "password_login": true, "auth_mode": mode, "stun": []string{},
 		"version": map[string]any{"wire_major": 1, "wire_minor": 0, "api_protocol_major": 1, "api_protocol_minor": 0, "app_version": Version,
-			"features": []string{"portal_mount_v1", "projection_v1"}}}
+			"features": []string{"portal_mount_v1", "projection_v1"}}}, nil
 }
 
 // Strip an authenticated handoff prefix exactly once. The gateway cannot
@@ -323,7 +333,12 @@ func (s *Site) Handler(gateway http.Handler) http.Handler {
 		}
 		path := strings.TrimPrefix(r.URL.Path, prefix)
 		if r.Method == "GET" && path == "/meta" && r.URL.RawQuery == "" {
-			jsonResponse(w, 200, s.meta())
+			meta, err := s.meta()
+			if err != nil {
+				s.failure(w, err)
+				return
+			}
+			jsonResponse(w, 200, meta)
 			return
 		}
 		if s.draining.Load() {

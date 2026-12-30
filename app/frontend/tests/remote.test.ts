@@ -466,3 +466,62 @@ it('注册只兑换一次邀请码，随后用用户名和原样密码登录中�
     vi.unstubAllGlobals();
   }
 });
+
+it('限额开放时隐藏邀请码，耗尽后保留输入并恢复邀请码框', async () => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { default: RelayAccountForm } = await import('@/remote/RelayAccountForm.vue');
+  let mode = 'none';
+  const enrollments: object[] = [];
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    if (path.endsWith('/meta')) return Response.json({ password_login: true, auth_mode: mode });
+    enrollments.push(JSON.parse(String(init.body)));
+    mode = 'invite_code';
+    return Response.json({ code: 'ADMISSION_DENIED' }, { status: 403 });
+  });
+  const page = mount(RelayAccountForm);
+  try {
+    await page.get('fieldset > button[type=button]').trigger('click');
+    await flushPromises();
+    expect(page.find('#relay-invite').exists()).toBe(false);
+    await page.get('#relay-username').setValue('User');
+    await page.get('#relay-password').setValue('test password');
+    await page.get('#relay-confirm').setValue('test password');
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    expect(enrollments).toHaveLength(1);
+    expect(enrollments[0]).not.toHaveProperty('invite_code');
+    expect(page.find('#relay-invite').exists()).toBe(true);
+    expect(page.get<HTMLInputElement>('#relay-username').element.value).toBe('User');
+    expect(page.get<HTMLInputElement>('#relay-confirm').element.value).toBe('test password');
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('安装端切换注册时仅探测当前地址，不保存设置或发送表单', async () => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { controlsKey } = await import('@/remote/controller');
+  const { default: RemoteSettings } = await import('@/remote/RemoteSettings.vue');
+  const origin = 'https://custom.example';
+  const state = ref({ origin, revision: 1, enabled: false, allow_inbound: false });
+  let mode = 'none';
+  const request = vi.fn(async () => ({ meta: { auth_mode: mode } }));
+  const node = { state, request, refresh: vi.fn(async () => {}) };
+  const page = mount(RemoteSettings, { global: { provide: { [controlsKey]: { node } } } });
+  try {
+    await page.get('#relay-username').setValue('User');
+    const toggle = page.get('fieldset > button[type=button]');
+    await toggle.trigger('click');
+    await flushPromises();
+    expect(request.mock.calls).toEqual([['/probe', 'POST', { origin }]]);
+    expect(page.find('#relay-invite').exists()).toBe(false);
+    await toggle.trigger('click');
+    mode = 'invite_code';
+    await toggle.trigger('click');
+    await flushPromises();
+    expect(page.find('#relay-invite').exists()).toBe(true);
+  } finally {
+    page.unmount();
+  }
+});

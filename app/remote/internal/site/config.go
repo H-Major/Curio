@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net"
@@ -266,9 +267,18 @@ func (s *Site) configure(c Config) error {
 		return err
 	}
 	p := c.Plan
-	if _, err := s.db.Exec(`UPDATE plans SET relay_slots=?,monthly_bytes=?,overage_bytes_per_second=?,revision=revision+1
+	if err := transaction(s.db, func(tx *sql.Tx) error {
+		// First startup may precede r0004. startManagement handles that case.
+		if s.current.Load() != nil && c.AuthMode != "invite_code" {
+			if _, err := tx.Exec(closeRegistration); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`UPDATE plans SET relay_slots=?,monthly_bytes=?,overage_bytes_per_second=?,revision=revision+1
         WHERE id='default' AND (relay_slots<>? OR monthly_bytes<>? OR overage_bytes_per_second<>?)`,
-		p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond, p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond); err != nil {
+			p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond, p.Slots, p.MonthlyBytes, p.OverageBytesPerSecond)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.current.Store(env)

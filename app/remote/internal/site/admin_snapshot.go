@@ -107,6 +107,13 @@ func (s *Site) snapshot(in adminInput) (map[string]any, error) {
 	default:
 		return nil, errInvalid
 	}
+	if in.Section == "invites" && cfg.AuthMode == "invite_code" {
+		total, left, err := s.registration()
+		if err != nil {
+			return nil, err
+		}
+		data["registrationTotal"], data["registrationLeft"] = total, left
+	}
 	if in.Section == "settings" {
 		_, e := tokenHash(cfg.TokenFile)
 		data["hasToken"] = e == nil
