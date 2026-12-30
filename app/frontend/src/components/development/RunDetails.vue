@@ -134,17 +134,30 @@ async function fetchOnce(signal: AbortSignal, wait: boolean): Promise<boolean> {
   return false;
 }
 
+const NOT_FOUND_GRACE_MS = 10_000;
+
 async function refresh(signal: AbortSignal, singleShot = false) {
   error.value = undefined;
+  let missingDeadline: number | undefined;
   while (!signal.aborted) {
     try {
       const done = await fetchOnce(signal, !singleShot && (cursor > 0 || (traceVersion ?? 0) > 0));
+      missingDeadline = undefined;
       if (signal.aborted || done || singleShot) break;
       if (!cursor && !(traceVersion ?? 0)) {
         await new Promise((resolve) => setTimeout(resolve, 350));
       }
     } catch (e) {
       if (signal.aborted) return;
+      if (e instanceof ApiError && e.status === 404) {
+        const now = Date.now();
+        missingDeadline ??= now + NOT_FOUND_GRACE_MS;
+        const remaining = missingDeadline - now;
+        if (remaining > 0) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(1200, remaining)));
+          continue;
+        }
+      }
       if (!interruptedRead(e) && !(e instanceof ApiError && e.status === 429)) {
         reconnecting.value = false;
         error.value = problem(e);

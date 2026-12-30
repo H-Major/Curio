@@ -65,6 +65,34 @@ function mountEditor() {
   return { view, drafts };
 }
 
+it('DEV-12 hides transient run detail 404s and reports persistent ones after 10 seconds', async () => {
+  development.mockRejectedValue(responseError(404));
+  const view = mount(RunDetails, {
+    props: { run: 'demo' },
+    global: { plugins: [workspacePinia()] },
+  });
+  const toggle = view.get('button');
+  await toggle.trigger('click');
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(view.find('[role="alert"]').exists()).toBe(true);
+
+  await toggle.trigger('click');
+  development.mockRejectedValueOnce(responseError(404)).mockResolvedValue({
+    cursor: 1,
+    data: 'recovered',
+    questions: [],
+    done: true,
+  });
+  await toggle.trigger('click');
+  await flushPromises();
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(view.text()).toContain('recovered');
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+});
+
 it('DEV-12 shows the latest run output on each open and preserves upward scrolling', async ({
   onTestFinished,
 }) => {
