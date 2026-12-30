@@ -1,3 +1,5 @@
+import { getActivePinia } from 'pinia';
+import {endpointFor} from '@/remote/scope';
 import { useAuthStore } from '@/stores/auth';
 import type { SessionView } from '@/types/auth';
 
@@ -14,11 +16,11 @@ export function validId(id: unknown): id is string {
 }
 
 /** One short-lived binding per mounted account. Refresh keeps the same session ID. */
-export function bindDevice(current: () => SessionView | null) {
+export function bindDevice(current: () => SessionView | null, scope="") {
   const initial = current();
   let account = initial?.state === 'authenticated' ? { ...initial.user } : null;
   let session = initial?.state === 'authenticated' ? initial.session.id : null;
-  let prefix = account ? 'curio.account.' + encodeURIComponent(account.id) + '.' : '';
+  let prefix = account ? scope+'curio.account.' + encodeURIComponent(account.id) + '.' : '';
   let retired = false;
 
   function live() {
@@ -29,7 +31,7 @@ export function bindDevice(current: () => SessionView | null) {
     if (!account && now?.state === 'authenticated') {
       account = { ...now.user };
       session = now.session.id;
-      prefix = 'curio.account.' + encodeURIComponent(account.id) + '.';
+      prefix = scope+'curio.account.' + encodeURIComponent(account.id) + '.';
     }
     return (
       !!account &&
@@ -71,11 +73,12 @@ export function bindDevice(current: () => SessionView | null) {
 
 export type DevicePreferences = ReturnType<typeof bindDevice>;
 
-export function useDevicePreferences(): DevicePreferences {
-  const auth = useAuthStore();
+export function useDevicePreferences(pinia = getActivePinia()): DevicePreferences {
+  const auth = useAuthStore(pinia);
   let binding = devices.get(auth);
   if (!binding) {
-    binding = bindDevice(() => auth.view);
+    const target = endpointFor(pinia);
+    binding = bindDevice(() => auth.view,target ? 'curio.machine.'+JSON.stringify(target.namespace)+'.' : '');
     devices.set(auth, binding);
   }
   return binding;

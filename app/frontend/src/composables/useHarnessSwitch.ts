@@ -1,13 +1,8 @@
+import { getActivePinia } from 'pinia';
 import { ref, type Ref } from 'vue';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { getApiClient } from '@/api/transport';
-import {
-  pendingCommand,
-  readForCommand,
-  recoverSubmission,
-  recoverStop,
-  trackCommand,
-} from '@/lib/commandRecovery';
+import { useCommandRecovery } from '@/lib/commandRecovery';
 import { pushToast } from '@/lib/toast';
 import { useTreeStore } from '@/stores/tree';
 import { useRunStore } from '@/stores/run';
@@ -22,8 +17,8 @@ import type {
 // Unlike a manual child draft, the composer has no draft URL after a reload.
 const ticketSlot = 'harness-switch';
 
-export async function readPreparation(requestId: string) {
-  const state = await getApiClient().getRequest(requestId);
+export async function readPreparation(requestId: string, pinia=getActivePinia()) {
+  const state = await getApiClient(pinia).getRequest(requestId);
   if (
     state.request_id !== requestId ||
     !['ready', 'preparing', 'failed'].includes(state.status) ||
@@ -38,6 +33,12 @@ export function useHarnessSwitch(
   refresh: (id: string) => Promise<unknown>,
   live: () => boolean,
 ) {
+  const pinia=getActivePinia();
+  const {pendingCommand,
+  readForCommand,
+  recoverSubmission,
+  recoverStop,
+  trackCommand,} = useCommandRecovery(pinia);
   const switching = ref<Record<string, Partial<AsyncRequestStatus>>>({});
   const created = ref<{ parent: string; branchId: string; treeId: string; visit: number }>();
   const visit = ref(0);
@@ -59,13 +60,13 @@ export function useHarnessSwitch(
     const ticket = pendingCommand(id, ticketSlot);
     if (!prepare && !ticket && !locked) return;
     const start = visit.value;
-    const api = getApiClient();
-    const library = useProjectStore().libraryId;
+    const api = getApiClient(pinia);
+    const library = useProjectStore(pinia).libraryId;
     submitting.value[id] = 'sending';
     switching.value[id] = {};
     const state = switching.value[id]!;
     const current = () =>
-      live() && switching.value[id] === state && useProjectStore().libraryId === library;
+      live() && switching.value[id] === state && useProjectStore(pinia).libraryId === library;
     let forget: (() => void) | undefined;
     try {
       const body = !ticket && prepare ? await prepare() : undefined;
@@ -90,7 +91,7 @@ export function useHarnessSwitch(
       }
       if (!requestId) return;
       while (current()) {
-        const result = await readForCommand(() => readPreparation(requestId), current);
+        const result = await readForCommand(() => readPreparation(requestId, pinia), current);
         if (!current()) return;
         Object.assign(state, result);
         if (result.status === 'preparing') {
@@ -105,7 +106,7 @@ export function useHarnessSwitch(
         const branchId = result.branch_id!;
         const treeId = parent.tree_id;
         if (result.tree_id !== treeId || !result.run_id) throw new Error('分支归属异常');
-        const trees = useTreeStore();
+        const trees = useTreeStore(pinia);
         const tree = await readForCommand(() => trees.loadTree(treeId, true), current);
         if (!current()) return;
         const child = tree.branches.find((item) => item.id === branchId);
@@ -115,7 +116,7 @@ export function useHarnessSwitch(
           (body && child.harness_id !== body.harness_id)
         )
           throw new Error('新分支已变更，请从侧栏查看。');
-        void useRunStore()
+        void useRunStore(pinia)
           .registerNewRun(result.run_id)
           .catch(() => {});
         if ((body || ticket) && start === visit.value)
@@ -142,8 +143,8 @@ export function useHarnessSwitch(
     const current = () => switching.value[id] === state && live();
     try {
       await recoverStop(
-        () => getApiClient().cancelPreparation(request),
-        () => readPreparation(request),
+        () => getApiClient(pinia).cancelPreparation(request),
+        () => readPreparation(request, pinia),
         (r) => r.status === 'preparing' && r.can_cancel !== false,
         current,
       );

@@ -1,9 +1,10 @@
+import {getActivePinia} from 'pinia';
 import { onBeforeUnmount, onMounted } from 'vue';
 import { useBranchStore, useRunStore } from '@/stores';
 
 // Closing a client cannot cancel a run already accepted by the service.
-export function hasLocalWork() {
-  const branches = useBranchStore();
+export function hasLocalWork(pinia = getActivePinia()) {
+  const branches = useBranchStore(pinia);
   return Boolean(
     document.querySelector('[data-voice-active]') ||
     Object.values(branches.homeDrafts).some((draft) => draft.text) ||
@@ -21,11 +22,11 @@ export function hasLocalWork() {
   );
 }
 
-export function hasPendingWork() {
-  const branches = useBranchStore();
-  const runs = useRunStore();
+export function hasPendingWork(pinia = getActivePinia()) {
+  const branches = useBranchStore(pinia);
+  const runs = useRunStore(pinia);
   return Boolean(
-    hasLocalWork() ||
+    hasLocalWork(pinia) ||
     branches.activeSession ||
     Object.keys(runs.stopping).length ||
     [branches.currentBranchId, branches.secondaryBranchId].some(

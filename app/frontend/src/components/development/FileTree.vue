@@ -10,7 +10,8 @@ import {
   type GitTone,
   type GitTreeIndex,
 } from '@/engine/gitPanel';
-import { files, problem, type Listing } from '@/lib/development';
+import { useDevelopment,problem, type Listing} from '@/lib/development';
+const {files} = useDevelopment();
 import type { Project } from '@/types/api';
 
 const props = defineProps<{

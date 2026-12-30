@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { shallowReactive, watch, type Ref } from 'vue';
 import { getApiClient } from '@/api/transport';
 import { visibleRange } from '@/engine/branchSync';
@@ -16,6 +17,7 @@ export function useSwitchHistory(
   branches: Ref<Record<string, BranchDetail>>,
   denied: (id: string, e: unknown, targeted: boolean) => void,
 ) {
+  const pinia=getActivePinia();
   const history = shallowReactive<Record<string, History>>({});
   const positions = new Map<string, { question: string; offset: number; index: number }>();
   const pending = new Map<string, Promise<void>>();
@@ -31,7 +33,7 @@ export function useSwitchHistory(
     }
   }
 
-  const project = useProjectStore();
+  const project = useProjectStore(pinia);
   watch(
     () => project.libraryId,
     () => clear(),
@@ -107,7 +109,7 @@ export function useSwitchHistory(
     const current = () => history[id] === page && project.libraryId === library;
     const work = recoverRead(async () => {
       const generation = project.readGeneration();
-      const result = await getApiClient().getSwitchHistory(
+      const result = await getApiClient(pinia).getSwitchHistory(
         id,
         cursor ? { [direction]: cursor } : {},
       );

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { onBeforeUnmount, onMounted, watch, ref } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -92,7 +94,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <Transition name="curio-modal">
       <div
         v-if="open"

@@ -1,12 +1,13 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { useTreeStore } from '@/stores/tree';
 import { ApiError } from '@/lib/errorMessages';
-import { directoryKey, files, type WorktreeView } from '@/lib/development';
+import { useDevelopment,directoryKey, type WorktreeView} from '@/lib/development';
 import { canOpenFileInSidebar } from '@/engine/runDetails';
 import type { Project } from '@/types/api';
 
 // Owned by the window, never by the project catalog or the message composer.
 export function useWorktreeViews(project: Readonly<Ref<Project | undefined>>) {
+const {files} = useDevelopment();
   const conversations = useTreeStore();
   const trees = shallowRef<WorktreeView[]>([]);
   const selected = ref<string>();

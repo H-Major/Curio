@@ -1,3 +1,4 @@
+import {getActivePinia} from 'pinia';
 import { ref, type Ref } from 'vue';
 import { CHATS, listLimit, listState, pageSize, type SidebarList } from '@/engine/catalog';
 import { useDevicePreferences, validId } from '@/lib/devicePreferences';
@@ -16,11 +17,11 @@ export const sidebarLibraryKey = 'curio.sidebarLibrary';
 
 // This account-scoped pointer only helps select the initial page. The directory
 // response always determines the actual library and which preferences apply.
-export function initialSidebarHint() {
-  const device = useDevicePreferences();
+export function initialSidebarHint(pinia=getActivePinia()) {
+  const device = useDevicePreferences(pinia);
   const library = device.read(sidebarLibraryKey);
   if (!validId(library)) return 'flat,first';
-  const lists = useSidebarLists(ref(library));
+  const lists = useSidebarLists(ref(library),pinia);
   lists.restore();
   const mode = lists.treeMode.value ? 'tree' : 'flat';
   const { outer, projects } = lists.sidebar.value;
@@ -38,8 +39,8 @@ export function initialSidebarHint() {
   return [mode, ...opened].join(',');
 }
 
-export function useSidebarLists(library: Ref<string>) {
-  const device = useDevicePreferences();
+export function useSidebarLists(library: Ref<string>,pinia=getActivePinia()) {
+  const device = useDevicePreferences(pinia);
   const sidebar = ref(defaults());
   const treeMode = ref(false);
   const otherLimits: Record<string, number> = {};

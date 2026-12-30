@@ -1,3 +1,5 @@
+import { machineActive } from '@/remote/scope';
+import { getActivePinia } from 'pinia';
 import { interruptedRead, recoverRead } from '@/lib/readRecovery';
 import { shareReads } from '@/lib/inflight';
 import { useDevicePreferences } from '@/lib/devicePreferences';
@@ -91,14 +93,6 @@ export function needsModelRecovery(code: ApiErrorCode): boolean {
   ].includes(code);
 }
 
-function refreshOnDenied(error: ApiError) {
-  if (error.code === 'PERMISSION_DENIED') {
-    void useSettingsStore()
-      .refreshCapabilities()
-      .catch(() => {});
-  }
-}
-
 export interface ModelRecoveryBanner {
   branchId: string;
   code: ApiErrorCode;
@@ -111,7 +105,17 @@ function isDraftUnsupportedError(err: unknown): boolean {
 }
 
 export const useBranchStore = defineStore('branch', () => {
-  const device = useDevicePreferences();
+  const pinia=getActivePinia();
+  const activeMachine=machineActive(pinia);
+function refreshOnDenied(error: ApiError) {
+  if (error.code === 'PERMISSION_DENIED') {
+    void useSettingsStore(pinia)
+      .refreshCapabilities()
+      .catch(() => {});
+  }
+}
+
+  const device = useDevicePreferences(pinia);
   let lifetime = 0;
   function guard() {
     const epoch = lifetime;
@@ -211,7 +215,7 @@ export const useBranchStore = defineStore('branch', () => {
   function getQuestionVerbosity(branchId: string): ResponseVerbosity {
     const override = questionVerbosityByBranch.value[branchId];
     if (override) return override;
-    return useSettingsStore().globalSettings.response_verbosity;
+    return useSettingsStore(pinia).globalSettings.response_verbosity;
   }
 
   function setQuestionVerbosity(branchId: string, verbosity: ResponseVerbosity): void {
@@ -371,7 +375,7 @@ export const useBranchStore = defineStore('branch', () => {
   ): Promise<AttachmentContentResult> {
     const valid = guard();
     const epoch = scopeEpoch.get(branchId);
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     return recoverRead(
       () => api.getAttachmentContent(branchId, attachmentId, query, signal, download),
       () => !!signal && !signal.aborted && valid() && epoch === scopeEpoch.get(branchId),
@@ -384,13 +388,13 @@ export const useBranchStore = defineStore('branch', () => {
     const cached = previewsById.value[branchId];
     const treeId = detail?.tree_id ?? cached?.tree_id;
     if (!treeId) return null;
-    const revision = useTreeStore().treeDetailsById[treeId]?.revision ?? 0;
+    const revision = useTreeStore(pinia).treeDetailsById[treeId]?.revision ?? 0;
     if (
       detail &&
       detail.revision >= Math.max(revision, cached?.revision ?? 0) &&
       hasPreviewEnds(detail)
     ) {
-      return projectBranchPreview(detail, useRunStore().getActiveRunForBranch(branchId));
+      return projectBranchPreview(detail, useRunStore(pinia).getActiveRunForBranch(branchId));
     }
     return cached && cached.revision >= revision ? cached : null;
   }
@@ -414,11 +418,11 @@ export const useBranchStore = defineStore('branch', () => {
 
     previewLoadingById.value[branchId] = true;
     const epoch = scopeEpoch.get(branchId);
-    const req = getApiClient()
-      .getBranchPreview(branchId, !useProjectStore().branchSync)
+    const req = getApiClient(pinia)
+      .getBranchPreview(branchId, !useProjectStore(pinia).branchSync)
       .then((preview) => {
         if (!valid()) return null;
-        const treeStore = useTreeStore();
+        const treeStore = useTreeStore(pinia);
         if (
           epoch !== scopeEpoch.get(branchId) ||
           treeStore.getBranchById(branchId)?.tree_id !== preview.tree_id ||
@@ -442,8 +446,8 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function syncActiveSubscriptions(extraBranchIds: string[] = []) {
-    const runStore = useRunStore();
-    const treeStore = useTreeStore();
+    const runStore = useRunStore(pinia);
+    const treeStore = useTreeStore(pinia);
     const activeInTree = treeStore.getActiveBranchIdsInCurrentTree();
     const ids: string[] = [];
     if (currentBranchId.value) ids.push(currentBranchId.value);
@@ -469,7 +473,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function isActivelyViewed(branchId: string): boolean {
-    if (!branchId || !viewMounted.value || readingObscured.value) return false;
+    if (!activeMachine.value || !branchId || !viewMounted.value || readingObscured.value) return false;
     const isPrimary =
       currentBranchId.value === branchId &&
       !openings.activeSession.value &&
@@ -490,7 +494,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   function markBranchRead(branchId: string, eventVersion: number): void {
-    if (!device.live() || !branchId || eventVersion <= 0) return;
+    if (!activeMachine.value || !device.live() || !branchId || eventVersion <= 0) return;
     const prev = localReadVersion.value[branchId] ?? 0;
     if (eventVersion > prev) {
       localReadVersion.value[branchId] = eventVersion;
@@ -503,7 +507,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (detail && (detail.event_version ?? 0) <= eventVersion) {
       detail.unread = null;
     }
-    useTreeStore().clearLocalBranchUnread(branchId, eventVersion);
+    useTreeStore(pinia).clearLocalBranchUnread(branchId, eventVersion);
     void flushReadMark(branchId);
   }
 
@@ -514,7 +518,7 @@ export const useBranchStore = defineStore('branch', () => {
     inflightReadMarks.add(branchId);
     const epoch = scopeEpoch.get(branchId) ?? 0;
     try {
-      const res = await getApiClient().markBranchRead(branchId, target);
+      const res = await getApiClient(pinia).markBranchRead(branchId, target);
       if (!device.live() || (scopeEpoch.get(branchId) ?? 0) !== epoch) return;
       if (pendingReadMarks.get(branchId) === target) {
         pendingReadMarks.delete(branchId);
@@ -546,7 +550,7 @@ export const useBranchStore = defineStore('branch', () => {
 
   function syncVisibleReadState(): void {
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-    const treeStore = useTreeStore();
+    const treeStore = useTreeStore(pinia);
     const candidates = new Set<string>();
     if (
       currentBranchId.value &&
@@ -623,7 +627,7 @@ export const useBranchStore = defineStore('branch', () => {
     const key = buildMaterialsCacheKey(branchId, query);
     const detail = branchesById.value[branchId];
     const epoch = JSON.stringify([
-      lifetime, scopeEpoch.get(branchId), useProjectStore().readKey(),
+      lifetime, scopeEpoch.get(branchId), useProjectStore(pinia).readKey(),
       detail?.revision, detail?.current_tip_version_id, questionDraftsByBranch.value[branchId]?.draftRevision,
     ]);
     return materialReads(key, epoch, () => readMaterials(branchId, key, query));
@@ -637,7 +641,7 @@ export const useBranchStore = defineStore('branch', () => {
     materialsLoadingByKey.value[key] = true;
     try {
       const res = await recoverRead(
-        () => getApiClient().getBranchAttachments(branchId, query),
+        () => getApiClient(pinia).getBranchAttachments(branchId, query),
         () =>
           valid() &&
           materialsReqSeq.get(key) === seq &&
@@ -682,7 +686,7 @@ export const useBranchStore = defineStore('branch', () => {
       !!switches.switching.value[id] ||
       !!historicalViewByBranch.value[id]?.is_historical ||
       versions.versionBusy(id) ||
-      !!useRunStore().knownDeletedBranchIds[id] ||
+      !!useRunStore(pinia).knownDeletedBranchIds[id] ||
       !!loadErrors.value[id],
     async refresh(id) {
       const read = loadBranch(id, { setCurrent: false, silent: true, afterWrite: true });
@@ -726,7 +730,7 @@ export const useBranchStore = defineStore('branch', () => {
         !historicalViewByBranch.value[id]?.is_historical &&
         !hasNewInput(id);
       if (!canFollow()) return;
-      void useTreeStore()
+      void useTreeStore(pinia)
         .loadTree(treeId, true)
         .then((tree) => {
           if (canFollow() && tree.branches.some((x) => x.id === child && x.parent_branch_id === id))
@@ -758,7 +762,7 @@ export const useBranchStore = defineStore('branch', () => {
   async function cancelQueuePreparation(branch: string, request: string) {
     if (!device.live() || historicalViewByBranch.value[branch]?.is_historical) return;
     try {
-      await getApiClient().cancelPreparation(request);
+      await getApiClient(pinia).cancelPreparation(request);
     } finally {
       if (device.live()) await queue.refresh(branch);
     }
@@ -857,7 +861,7 @@ export const useBranchStore = defineStore('branch', () => {
       }
 
       // 阶段 1：PUT /drafts/{draft_id}/uploads/{upload_id} 预留名额
-      const reserved = await getApiClient().reserveDraftUpload(draft.draft_id, uploadId, {
+      const reserved = await getApiClient(pinia).reserveDraftUpload(draft.draft_id, uploadId, {
         name: file.name,
         size_bytes: file.size,
       });
@@ -867,7 +871,7 @@ export const useBranchStore = defineStore('branch', () => {
       // 预留请求返回前用户已点击取消：立刻补发 DELETE 释放占位
       if (cancelledUploadIds.has(uploadId)) {
         try {
-          const delRes = await getApiClient().deleteDraftUpload(draft.draft_id, uploadId);
+          const delRes = await getApiClient(pinia).deleteDraftUpload(draft.draft_id, uploadId);
           if (valid()) params.updateDraftRevision?.(delRes.draftRevision);
         } catch {
           // 忽略重复删除
@@ -891,7 +895,7 @@ export const useBranchStore = defineStore('branch', () => {
       itemAfterReserve.state = 'uploading';
       itemAfterReserve.progress = 0;
 
-      const uploaded = await getApiClient().uploadDraftContent(draft.draft_id, uploadId, file, {
+      const uploaded = await getApiClient(pinia).uploadDraftContent(draft.draft_id, uploadId, file, {
         signal: controller.signal,
         onProgress: (loaded, total) => {
           if (!valid()) return;
@@ -910,7 +914,7 @@ export const useBranchStore = defineStore('branch', () => {
 
       if (cancelledUploadIds.has(uploadId)) {
         try {
-          const delRes = await getApiClient().deleteDraftUpload(draft.draft_id, uploadId);
+          const delRes = await getApiClient(pinia).deleteDraftUpload(draft.draft_id, uploadId);
           if (valid()) params.updateDraftRevision?.(delRes.draftRevision);
         } catch {
           // 忽略
@@ -979,7 +983,7 @@ export const useBranchStore = defineStore('branch', () => {
     files: readonly File[],
   ): { acceptedCount: number; rejected: RejectedCandidateFile[] } {
     if (questionFilesLocked(branchId)) return { acceptedCount: 0, rejected: [] };
-    const settingsStore = useSettingsStore();
+    const settingsStore = useSettingsStore(pinia);
     const slot = ensureQuestionSlot(branchId);
     const live = () => questionDraftsByBranch.value[branchId] === slot;
     const activeCount = countActiveUploadSlots(slot.uploads);
@@ -1028,7 +1032,7 @@ export const useBranchStore = defineStore('branch', () => {
         getDraftId: () => (live() ? slot.draftId : null),
         syncServerDraftAfterAmbiguousError: async (draftId) => {
           try {
-            const fresh = await getApiClient().getDraft(draftId);
+            const fresh = await getApiClient(pinia).getDraft(draftId);
             draftSync.reconcile(slot, fresh);
           } catch {
             // 忽略对账失败，回落 failed
@@ -1069,7 +1073,7 @@ export const useBranchStore = defineStore('branch', () => {
       setDraftTarget(branchId);
     if (slot.draftId && target && target.state !== 'queued_local') {
       try {
-        const res = await getApiClient().deleteDraftUpload(slot.draftId, uploadId);
+        const res = await getApiClient(pinia).deleteDraftUpload(slot.draftId, uploadId);
         if (res.draftRevision !== null && res.draftRevision > slot.draftRevision) {
           slot.draftRevision = res.draftRevision;
         }
@@ -1151,7 +1155,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (!session || !children.live(session) || !children.editable(session) || session.conflict) {
       return { acceptedCount: 0, rejected: [] };
     }
-    const settingsStore = useSettingsStore();
+    const settingsStore = useSettingsStore(pinia);
     const activeCount = countActiveUploadSlots(session.uploads);
     const { accepted, rejected } = validateCandidateFiles(
       files,
@@ -1181,7 +1185,7 @@ export const useBranchStore = defineStore('branch', () => {
         // A revision header alone cannot prove another tab didn't edit text in between.
         getDraftId: () => session.draftId,
         syncServerDraftAfterAmbiguousError: async (draftId) => {
-          const draft = await getApiClient()
+          const draft = await getApiClient(pinia)
             .getDraft(draftId)
             .catch(() => null);
           const remote = draft?.uploads.find((u) => u.upload_id === uploadId);
@@ -1207,7 +1211,7 @@ export const useBranchStore = defineStore('branch', () => {
     await children.serialize(s, async () => {
       if (!s.draftId || target.state === 'queued_local') return;
       try {
-        await getApiClient().deleteDraftUpload(s.draftId, uploadId);
+        await getApiClient(pinia).deleteDraftUpload(s.draftId, uploadId);
         await children.verify(s, target.attachment?.attachment_id);
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return;
@@ -1257,7 +1261,7 @@ export const useBranchStore = defineStore('branch', () => {
   // At most one explicit destination can be waiting on its directory checks.
   // Its promises are private until the confirmed view consumes them once.
   function prepare(id: string, tree: string) {
-    const projects = useProjectStore();
+    const projects = useProjectStore(pinia);
     if (!projects.libraryId || !projects.branchSync || snapshots.has(id)) return;
     const controller = new AbortController();
     const page = pages.prepare(id, controller.signal);
@@ -1266,7 +1270,7 @@ export const useBranchStore = defineStore('branch', () => {
     const revision = slot?.draftRevision;
     const seq = snapshotSeq.get(id);
     const key = projects.readKey();
-    const drafts = getApiClient().listBranchDrafts(id, controller.signal);
+    const drafts = getApiClient(pinia).listBranchDrafts(id, controller.signal);
     void drafts.catch(() => {});
     return {
       id, tree, controller, page,
@@ -1288,7 +1292,7 @@ export const useBranchStore = defineStore('branch', () => {
   function readFailure(id: string, error: unknown, targeted: boolean) {
     if (!(error instanceof ApiError)) return;
     if (error.code === 'LIBRARY_CHANGED') {
-      reloadLibrary();
+      reloadLibrary(pinia);
       return;
     }
     if (targeted && error.code === 'NOT_FOUND') {
@@ -1300,8 +1304,8 @@ export const useBranchStore = defineStore('branch', () => {
       error.status === 403 ||
       ['NOT_FOUND', 'PENDING_DELETE', 'PROJECT_ARCHIVED'].includes(error.code)
     ) {
-      useProjectStore().invalidate();
-      useRunStore().markBranchesDeleted([id]);
+      useProjectStore(pinia).invalidate();
+      useRunStore(pinia).markBranchesDeleted([id]);
       removeDeletedBranches([id]);
     }
   }
@@ -1332,7 +1336,7 @@ export const useBranchStore = defineStore('branch', () => {
     inherited.seed(detail);
     branchesById.value[id] = detail;
     delete previewsById.value[id];
-    if (detail.active_run) useRunStore().applyRunSnapshot(detail.active_run);
+    if (detail.active_run) useRunStore(pinia).applyRunSnapshot(detail.active_run);
     queue.observe(id, detail);
     return detail;
   }
@@ -1344,7 +1348,7 @@ export const useBranchStore = defineStore('branch', () => {
     replace = false,
     tree?: string,
   ) {
-    const projects = useProjectStore();
+    const projects = useProjectStore(pinia);
     const key = projects.readKey();
     const pending = snapshots.get(branchId);
     const staged = !fresh && tree && destination?.id === branchId &&
@@ -1362,7 +1366,7 @@ export const useBranchStore = defineStore('branch', () => {
       ? pages.read(branchId, { mode: 'tail' }, {
           boundary: fresh, replace, tree, prepared: staged?.page,
         })
-      : (request ?? getApiClient().getBranch(branchId)).then(detail => ({ detail, draftsEmpty: false }));
+      : (request ?? getApiClient(pinia).getBranch(branchId)).then(detail => ({ detail, draftsEmpty: false }));
     const work = read
       .then(({ detail, draftsEmpty }) => {
         if (!valid() || projects.libraryId !== library || projects.branchSync !== incremental)
@@ -1403,14 +1407,14 @@ export const useBranchStore = defineStore('branch', () => {
   }
 
   async function syncSubscription(id: string, replace: boolean) {
-    const projects = useProjectStore();
+    const projects = useProjectStore(pinia);
     const library = projects.libraryId;
     const epoch = scopeEpoch.get(id);
     if (id === currentBranchId.value || id === secondaryBranchId.value) {
       return (await readBranch(id, undefined, true, replace)).active_run;
     }
     try {
-      const result = await getApiClient().getBranchActivity(id);
+      const result = await getApiClient(pinia).getBranchActivity(id);
       if (
         scopeEpoch.get(id) !== epoch ||
         !projects.branchSync ||
@@ -1435,7 +1439,7 @@ export const useBranchStore = defineStore('branch', () => {
   ): Promise<BranchDetail> {
     if (options.setCurrent ?? true) currentBranchId.value = branchId;
     if (!options.silent) loadingByBranch.value[branchId] = true;
-    const pending = !options.fresh && snapshots.get(branchId)?.key === useProjectStore().readKey();
+    const pending = !options.fresh && snapshots.get(branchId)?.key === useProjectStore(pinia).readKey();
     const detail = await readBranch(
       branchId,
       undefined,
@@ -1446,8 +1450,8 @@ export const useBranchStore = defineStore('branch', () => {
     if (branchesById.value[branchId]) {
       const added = syncActiveSubscriptions();
       // A live subscription acknowledgement will refresh usage independently.
-      if ((detail.harness_id) && !pending && (!added.includes(branchId) || useRunStore().wsState !== 'connected')) {
-        void useUsageStore().fetchBranchUsage(branchId, options.fresh || options.afterWrite);
+      if ((detail.harness_id) && !pending && (!added.includes(branchId) || useRunStore(pinia).wsState !== 'connected')) {
+        void useUsageStore(pinia).fetchBranchUsage(branchId, options.fresh || options.afterWrite);
       }
     }
     return detail;
@@ -1455,7 +1459,7 @@ export const useBranchStore = defineStore('branch', () => {
 
   async function refreshBranchIfLoaded(branchId: string, request?: Promise<BranchDetail>) {
     if (
-      useProjectStore().branchSync &&
+      useProjectStore(pinia).branchSync &&
       branchId !== currentBranchId.value &&
       branchId !== secondaryBranchId.value
     ) {
@@ -1486,7 +1490,7 @@ export const useBranchStore = defineStore('branch', () => {
 
   function combo(id: string) {
     const branch = branchesById.value[id],
-      settings = useSettingsStore();
+      settings = useSettingsStore(pinia);
     // The empty UI value represents a pending (null) root, never a registered ID.
     const harnessId = branch?.harness_id ?? '';
     // Legacy native requests remain replayable, but new turns need a Curio model.
@@ -1555,8 +1559,8 @@ export const useBranchStore = defineStore('branch', () => {
     if (!branch || submittingByBranch.value[id] === 'sending') return;
     const valid = guard();
     if (!valid()) return;
-    const saved = await getApiClient().savePreference(id, {
-      ...useProjectStore().developmentTarget(),
+    const saved = await getApiClient(pinia).savePreference(id, {
+      ...useProjectStore(pinia).developmentTarget(),
       ...(harnessId ? { harness_id: harnessId } : {}),
       model,
       effort,
@@ -1567,7 +1571,7 @@ export const useBranchStore = defineStore('branch', () => {
     if (current && (current.preference_revision ?? 0) < saved.preference_revision) {
       if (saved.harness_id && current.harness_id !== saved.harness_id) {
         current.harness_id = saved.harness_id;
-        const usage = useUsageStore();
+        const usage = useUsageStore(pinia);
         usage.removeBranchContext([id]);
         void usage.fetchBranchUsage(id);
       }
@@ -1581,7 +1585,7 @@ export const useBranchStore = defineStore('branch', () => {
   }
   function acceptQuestion(id: string, body: SubmitQuestionRequest) {
     if (body.harness_id)
-      useSettingsStore().refreshAfterQuestion(
+      useSettingsStore(pinia).refreshAfterQuestion(
         body.harness_id, body.model, body.effort, !body.tip_version_id,
       );
     const slot = questionDraftsByBranch.value[id];
@@ -1653,7 +1657,7 @@ export const useBranchStore = defineStore('branch', () => {
       slot.uploads.some((u) => u.state !== 'ready' || !u.attachment)
     )
       return;
-    const runs = useRunStore();
+    const runs = useRunStore(pinia);
     const active = runs.getActiveRunForBranch(id);
     if (
       runs.stoppingRun(id) ||
@@ -1664,9 +1668,9 @@ export const useBranchStore = defineStore('branch', () => {
     const queued = Boolean(active || queue.snapshots.value[id]?.items.length);
     if (active && queue.versions.value[id] === undefined) return;
     const choice = slot.target ?? combo(id);
-    useSettingsStore().validateQuestionChoice(choice);
+    useSettingsStore(pinia).validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
-      ...useProjectStore().developmentTarget(),
+      ...useProjectStore(pinia).developmentTarget(),
       question,
       tip_version_id: branch.current_tip_version_id,
       model: choice.model,
@@ -1695,7 +1699,7 @@ export const useBranchStore = defineStore('branch', () => {
         // PATCH already returns the saved revision. Admission checks that same
         // revision atomically. Recheck actual file readiness if files are in use.
         if (files.length || focus.length) {
-          const fresh = await getApiClient().getDraft(slot.draftId);
+          const fresh = await getApiClient(pinia).getDraft(slot.draftId);
           if (
             fresh.draft_revision !== slot.draftRevision ||
             fresh.question !== slot.question ||
@@ -1790,12 +1794,12 @@ export const useBranchStore = defineStore('branch', () => {
     const choice = override ?? combo(id);
     branchActionError.value[id] = null;
     await actions.regenerate(id, messageId, {
-      ...useProjectStore().developmentTarget(),
+      ...useProjectStore(pinia).developmentTarget(),
       answer_version_id: answerVersionId,
       model: choice.model,
       effort: choice.effort,
       response_verbosity:
-        override?.responseVerbosity ?? useSettingsStore().globalSettings.response_verbosity,
+        override?.responseVerbosity ?? useSettingsStore(pinia).globalSettings.response_verbosity,
     });
   }
   async function retryRun(id: string, runId: string) {
@@ -1805,7 +1809,7 @@ export const useBranchStore = defineStore('branch', () => {
 
   // ============================================================================
   async function flushTreeDrafts(treeId: string) {
-    const ids = useTreeStore().treeDetailsById[treeId]?.branches.map((b) => b.id) ?? [];
+    const ids = useTreeStore(pinia).treeDetailsById[treeId]?.branches.map((b) => b.id) ?? [];
     const [childrenSaved] = await Promise.all([
       children.flushForArchive(new Set(ids)),
       ...ids.map(flushQuestionDraftSync),

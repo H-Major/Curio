@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { useProjectStore } from './project';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
@@ -19,8 +20,9 @@ import type {
 import type { WsBranchUnreadEvent } from '@/types/ws';
 
 export const useTreeStore = defineStore('tree', () => {
-  const device = useDevicePreferences();
-  const directory = useProjectStore();
+  const pinia=getActivePinia();
+  const device = useDevicePreferences(pinia);
+  const directory = useProjectStore(pinia);
   const summaries = ref<Record<string, TreeSummary>>({});
   function rootsFor(pid: string) {
     return (directory.order[pid] ?? [])
@@ -225,7 +227,7 @@ export const useTreeStore = defineStore('tree', () => {
     isLoadingTree.value = true;
     async function read(): Promise<TreeDetail> {
       for (let attempt = 0; attempt < 4; attempt++) {
-        const detail = await getApiClient().getTree(treeId);
+        const detail = await getApiClient(pinia).getTree(treeId);
         if (epoch.get(treeId) !== requested) throw new Error('对话已关闭');
         // A newer refresh of the same live tree can satisfy a pending write's
         // readback. Only eviction closes the tree and invalidates its readers.
@@ -350,7 +352,7 @@ export const useTreeStore = defineStore('tree', () => {
     }
   }
   function legacyTitles(id: string) {
-    return getApiClient().legacyTitles(id);
+    return getApiClient(pinia).legacyTitles(id);
   }
   async function renameBranch(branchId: string, title: string, expected?: number): Promise<void> {
     const branch = getBranchById(branchId);
@@ -358,7 +360,7 @@ export const useTreeStore = defineStore('tree', () => {
     if (!treeId) return;
     const revision = expected ?? treeDetailsById.value[treeId]?.revision ?? 1;
     try {
-      await getApiClient().renameBranch(branchId, { title, revision });
+      await getApiClient(pinia).renameBranch(branchId, { title, revision });
       await loadTree(treeId, true);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'REVISION_CONFLICT') {
@@ -389,7 +391,7 @@ export const useTreeStore = defineStore('tree', () => {
     const deletedIds = [branchId, ...getDescendantIds(branchId)];
     const parentBranchId = branch.parent_branch_id;
     try {
-      await getApiClient().deleteBranch(branchId, revision);
+      await getApiClient(pinia).deleteBranch(branchId, revision);
       await loadTree(treeId, true);
       return { treeId, parentBranchId, deletedIds };
     } catch (err) {

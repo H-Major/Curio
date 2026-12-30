@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia';
+
 import {
   computed,
   defineAsyncComponent,
@@ -54,7 +56,8 @@ import type { WorkspaceReads } from '@/api/transport';
 
 const props = defineProps<{ takeReads?: () => WorkspaceReads | undefined }>();
 const router = useRouter();
-const auth = useAuthStore();
+const pinia = getActivePinia();
+const auth = useAuthStore(pinia);
 const admin = computed(
   () => auth.view?.state === 'authenticated' && auth.view.user.role === 'admin',
 );
@@ -78,7 +81,7 @@ async function chooseDirectory(path: string | null) {
     directoryError.value = undefined;
     try {
       const { bindDirectory } = await import('@/lib/development');
-      await bindDirectory(target, path);
+      await bindDirectory(target, path,pinia);
       if (editingProject.value?.id === target.id) editingProject.value = undefined;
     } catch (e) {
       const uncertain = interruptedRead(e);
@@ -110,6 +113,7 @@ const appShellRef = ref<InstanceType<typeof AppShell> | null>(null);
 const { isMobile, viewportWidth } = provideSidebarLayout();
 const mobileDrawerOpen = ref(false);
 const drafts = provideSourceDrafts(() => projects.projects);
+defineExpose({hasEdits:()=>drafts.size>0});
 provideClientUpdates(() => drafts.size > 0);
 // The native window asks only at close time. Never expose store contents to the host.
 function checkDesktopClose(event: Event) {
@@ -124,7 +128,7 @@ function checkDesktopClose(event: Event) {
         void branches.flushQuestionDraftSync(id);
     }
   }
-  if (drafts.size || hasLocalWork()) event.preventDefault();
+  if (drafts.size || hasLocalWork(pinia)) event.preventDefault();
 }
 document.addEventListener('curio-check-close', checkDesktopClose);
 onScopeDispose(() => document.removeEventListener('curio-check-close', checkDesktopClose));

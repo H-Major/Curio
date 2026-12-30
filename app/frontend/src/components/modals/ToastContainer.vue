@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-vue-next';
 import { dismissToast, useToasts } from '@/lib/toast';
 
@@ -6,7 +8,7 @@ const toasts = useToasts();
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <TransitionGroup
       name="curio-toast"
       tag="div"

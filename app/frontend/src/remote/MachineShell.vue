@@ -1,0 +1,746 @@
+<script setup lang="ts">
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
+import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
+import { controlsKey, layerKey, type Controls } from './controller';
+import { type Machine, type Login, type Link, idPath, reason } from './protocol';
+import { useMachines, type Tab } from './connection';
+import WorkspaceHost from './WorkspaceHost.vue';
+import { generateUuid } from '@/lib/utils';
+import { APP_VERSION } from '@/lib/appVersion';
+
+const props = defineProps<{ portal?: { base: string; login: Login } }>();
+const emit = defineEmits<{ exit: [] }>();
+const RemoteSettings = defineAsyncComponent(() => import('./RemoteSettings.vue'));
+const {
+  gate,
+  tabs,
+  usage,
+  activate,
+  current,
+  machines,
+  node,
+  open,
+  close,
+  warning,
+  stop,
+  rename,
+  move,
+  action,
+  state,
+} = useMachines(props.portal, () => emit('exit'));
+const overlay = document.createElement('div');
+const overlayHost = ref<HTMLElement>();
+const strip = ref<HTMLElement>();
+const picker = ref<{ top: number; left: number }>();
+const drawer = shallowRef<() => void>();
+const anchor = shallowRef<HTMLElement>();
+const detail = shallowRef<Tab>();
+const config = ref(false);
+const busy = ref(false);
+const notice = ref('');
+const alias = ref('');
+const name = ref('');
+const dragging = shallowRef<Tab>();
+const extra = ref(false);
+const active = computed(() => tabs.find((t) => t.id === current.value));
+const bar = computed(() => tabs.length + (props.portal ? 0 : 1) > 1);
+const offline = computed(() => active.value?.endpoint?.available.value === false);
+function menu(event: MouseEvent, closeDrawer?: () => void) {
+  if (picker.value) {
+    picker.value = undefined;
+    return;
+  }
+  anchor.value = event.currentTarget as HTMLElement;
+  drawer.value = closeDrawer;
+  const box = anchor.value.getBoundingClientRect();
+  picker.value = {
+    top: Math.min(box.bottom + 5, window.innerHeight - 160),
+    left: Math.max(8, Math.min(box.left - 18, window.innerWidth - 286)),
+  };
+  notice.value = '';
+  if (!props.portal && !gate.value) void node?.refresh().catch(() => {});
+  nextTick(() => document.querySelector<HTMLElement>('.machine-menu button')?.focus());
+}
+function dismiss() {
+  if (picker.value) anchor.value?.focus();
+  detail.value = undefined;
+  config.value = false;
+  picker.value = undefined;
+  notice.value = '';
+}
+function configure() {
+  dismiss();
+  drawer.value?.();
+  config.value = true;
+}
+function choose(machine?: Machine) {
+  dismiss();
+  drawer.value?.();
+  if (!machine) return activate('');
+  if (tabs.length === 5 && !tabs.some((t) => t.id === machine.machine_id)) {
+    extra.value = true;
+    setTimeout(() => (extra.value = false), 5500);
+  }
+  open(machine);
+}
+function manage(tab: Tab) {
+  dismiss();
+  alias.value = tab.alias ?? '';
+  name.value = tab.name;
+  detail.value = tab;
+}
+const controls: Controls = { node, picker: menu, name: () => '本机', configure };
+function target(tab: Tab): Controls {
+  return {
+    picker: menu,
+    name: () => tab.name,
+    manage: () => manage(tab),
+    offline: () => tab.link?.state === 'offline',
+  };
+}
+provide(controlsKey, controls);
+provide(layerKey, overlay);
+const modes = { relay: '加密中转', lan: '局域网直连', p2p: '公网直连' };
+const labels = {
+  connecting: '连接中',
+  reconnecting: '正在恢复',
+  waiting: '等待中转名额',
+  offline: '离线',
+  incompatible: '版本不兼容',
+  ready: '已连接',
+  closed: '已断开',
+};
+function status(link?: Link) {
+  if (!link) return '连接中';
+  if (link.state === 'ready' && link.mode)
+    return modes[link.mode] + (link.rtt_ms == null ? '' : ' · ' + Math.round(link.rtt_ms) + ' ms');
+  return (labels[link.state] ?? '连接中') + (link.position ? ' · 第 ' + link.position + ' 位' : '');
+}
+function activity(t: Tab) {
+  const a = t.activity.value;
+  return a?.pending_approval
+    ? '待审批'
+    : a?.generating
+      ? '生成中'
+      : a?.unread_failed
+        ? '未读失败'
+        : a?.unread_completed
+          ? '未读完成'
+          : '';
+}
+function drop(at: number) {
+  if (dragging.value) {
+    move(dragging.value, at);
+    dragging.value = undefined;
+  }
+}
+function key(e: KeyboardEvent) {
+  if (e.defaultPrevented || e.isComposing) return;
+  if (e.key === 'Escape' && (detail.value || picker.value || config.value)) {
+    e.preventDefault();
+    dismiss();
+    return;
+  }
+  if (!bar.value) return;
+  const items = props.portal ? tabs.map((t) => t.id) : ['', ...tabs.map((t) => t.id)];
+  const i = items.indexOf(current.value);
+  let at = -1;
+  if (document.documentElement.hasAttribute('data-curio-desktop') && (e.ctrlKey || e.metaKey)) {
+    if (/^[1-9]$/.test(e.key)) at = Number(e.key) - 1;
+    if (e.key === 'Tab') at = (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+  } else if (strip.value?.contains(e.target as Node)) {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const offset = e.key === 'ArrowRight' ? 1 : -1;
+      if (e.shiftKey && active.value) {
+        move(active.value, tabs.indexOf(active.value) + offset);
+        e.preventDefault();
+        return;
+      }
+      at = (i + offset + items.length) % items.length;
+    }
+    if (e.key === 'Home') at = 0;
+    if (e.key === 'End') at = items.length - 1;
+  }
+  if (at < 0 || at >= items.length) return;
+  e.preventDefault();
+  activate(items[at]!);
+  nextTick(() => strip.value?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
+}
+watch(current, () =>
+  nextTick(() =>
+    strip.value
+      ?.querySelector<HTMLElement>('[aria-selected=true]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
+  ),
+);
+watch(
+  () => tabs.length,
+  () => {
+    if (detail.value && !tabs.includes(detail.value)) dismiss();
+  },
+);
+onMounted(() => {
+  overlayHost.value?.append(overlay);
+  window.addEventListener('keydown', key);
+});
+onBeforeUnmount(() => {
+  overlay.remove();
+  window.removeEventListener('keydown', key);
+});
+async function exit() {
+  const g = gate.value;
+  if (!g || busy.value) return;
+  busy.value = true;
+  try {
+    await g.call('/session', 'DELETE');
+    stop(true);
+    emit('exit');
+  } catch (e) {
+    notice.value = reason(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function host(tab: Tab, op: 'rename' | 'disable_inbound' | 'logout' | 'shutdown') {
+  const link = tab.link,
+    info = tab.info,
+    g = gate.value;
+  if (!link || !info || !g || busy.value) return;
+  const title = {
+    rename: '改名',
+    disable_inbound: '关闭远程接入',
+    logout: '退出中转账号',
+    shutdown: '停止服务',
+  };
+  if (
+    op !== 'rename' &&
+    !window.confirm(
+      '确定在「' +
+        tab.name +
+        '」' +
+        title[op] +
+        '？这将立即断开连接。' +
+        (op === 'shutdown' ? '正在运行的任务也将停止。' : ''),
+    )
+  )
+    return;
+  busy.value = true;
+  try {
+    const path = '/links/' + idPath(link.link_id) + '/host';
+    const headers = { 'If-Match': '"' + info.management_revision + '"' };
+    if (op === 'rename') {
+      const update = await g.call<{ machine: Machine; management_revision: number }>(
+        path,
+        'PATCH',
+        { name: name.value.trim() },
+        headers,
+      );
+      if (tab.link?.link_id !== link.link_id || update.machine?.machine_id !== tab.id) return;
+      tab.info = { ...info, ...update };
+      tab.name = update.machine.name;
+    } else {
+      await g.call(
+        path + '/actions',
+        'POST',
+        { action: op, confirmed: true },
+        { ...headers, 'Idempotency-Key': generateUuid() },
+      );
+      close(tab, true);
+    }
+    dismiss();
+  } catch (e) {
+    notice.value = op === 'rename' ? reason(e) : '操作结果尚未确认，请先核对目标电脑状态。';
+  } finally {
+    busy.value = false;
+  }
+}
+async function browser(tab: Tab) {
+  if (!tab.link || !state.value) return;
+  const desktop = document.documentElement.hasAttribute('data-curio-desktop');
+  const page = desktop ? null : window.open('about:blank', '_blank');
+  if (page) page.opener = null;
+  try {
+    const data = await gate.value?.call<{ url: string }>(
+      '/links/' + idPath(tab.link.link_id) + '/browser',
+      'POST',
+      {},
+    );
+    if (!data || (!page && !desktop)) throw Error();
+    const url = new URL(data.url);
+    if (
+      url.protocol !== 'https:' ||
+      url.origin !== new URL(state.value.origin).origin ||
+      url.pathname !== '/connect' ||
+      url.search ||
+      url.username ||
+      url.password ||
+      !/^#handoff=[A-Za-z0-9_-]+$/.test(url.hash)
+    )
+      throw Error();
+    if (page) page.location.replace(url.href);
+    else {
+      const a = document.createElement('a');
+      a.rel = 'noopener noreferrer';
+      a.target = '_blank';
+      a.href = url.href;
+      // The desktop handoff only accepts the active, validated login destination.
+      a.hidden = true;
+      a.dataset.curioLogin = '';
+      document.body.prepend(a);
+      a.click();
+      window.setTimeout(() => a.remove(), 1500);
+    }
+  } catch {
+    page?.close();
+    tab.error = '无法打开浏览器，请检查站点、证书信任和弹窗权限。';
+  }
+}
+let longPress: number | undefined;
+function hold(e: PointerEvent, t: Tab) {
+  if (e.pointerType === 'touch')
+    longPress = window.setTimeout(() => {
+      if (tabs.includes(t)) manage(t);
+    }, 550);
+}
+function end() {
+  clearTimeout(longPress);
+}
+onBeforeUnmount(end);
+</script>
+<template>
+  <div class="machine-shell" :class="{ multi: bar }">
+    <nav v-if="bar" ref="strip" class="machine-strip" role="tablist" aria-label="机器标签">
+      <button
+        v-if="!portal"
+        type="button"
+        role="tab"
+        class="machine-tab"
+        :aria-selected="!current"
+        :tabindex="!current ? 0 : -1"
+        aria-controls="machine-local"
+        :title="state?.name || '本机'"
+        @click="activate('')"
+      >
+        <Monitor :size="15" />本机
+      </button>
+      <div
+        v-for="(t, i) in tabs"
+        :key="t.id"
+        class="machine-unit"
+        :class="{ selected: t === active }"
+        draggable="true"
+        @dragstart="dragging = t"
+        @dragend="dragging = undefined"
+        @dragover.prevent
+        @drop.prevent="drop(i)"
+        @contextmenu.prevent="manage(t)"
+        @pointerdown="hold($event, t)"
+        @pointerup="end"
+        @pointermove="end"
+        @pointercancel="end"
+      >
+        <button
+          type="button"
+          class="dot-trigger"
+          :aria-label="'连接详情 · ' + status(t.link)"
+          @click="manage(t)"
+        >
+          <span class="dot" :data-state="t.link?.state" />
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="t === active"
+          :tabindex="t === active ? 0 : -1"
+          :aria-controls="'machine-' + t.id"
+          :title="t.name + ' · ' + status(t.link)"
+          class="machine-tab"
+          @click="activate(t.id)"
+        >
+          <span class="max-w-44 truncate">{{ t.alias || t.name }}</span>
+          <span
+            v-if="t !== active && activity(t)"
+            class="dot"
+            :aria-label="activity(t)"
+            :title="activity(t)"
+            :data-activity="activity(t)"
+          />
+        </button>
+        <button class="tab-close" type="button" :aria-label="'关闭 ' + t.name" @click="close(t)">
+          <X :size="14" />
+        </button>
+      </div>
+      <button class="add" type="button" aria-label="添加电脑" @click="menu($event)">
+        <Plus :size="17" />
+      </button>
+    </nav>
+    <div
+      v-if="!portal"
+      v-show="!current"
+      id="machine-local"
+      ref="overlayHost"
+      class="frame"
+      :role="bar ? 'tabpanel' : undefined"
+      :inert="!!current"
+    >
+      <slot />
+    </div>
+    <section v-else-if="!tabs.length" class="frame grid place-content-center">
+      <div
+        class="w-[min(90vw,420px)] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-sidebar)] p-5 shadow-sm"
+      >
+        <div class="mb-4 flex items-center justify-between">
+          <h1 class="text-lg font-semibold">我的在线电脑</h1>
+          <button class="flex items-center gap-1 text-xs" @click="exit">
+            <LogOut :size="14" />退出远程
+          </button>
+        </div>
+        <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
+          <Monitor :size="17" />{{ m.name }}<small>{{ m.platform }}</small
+          ><ArrowRight class="ml-auto" :size="16" />
+        </button>
+        <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
+          {{ warning || '在另一台电脑上打开 Curio，登录同一账号并开启允许远程连接。' }}
+        </p>
+        <p role="alert">{{ notice }}</p>
+      </div>
+    </section>
+    <template v-if="gate">
+      <section
+        v-for="t in tabs"
+        v-show="t === active"
+        :id="'machine-' + t.id"
+        :key="t.id"
+        class="frame relative"
+        :role="bar ? 'tabpanel' : undefined"
+        :inert="t !== active"
+      >
+        <WorkspaceHost
+          v-if="t.endpoint"
+          :key="t.generation"
+          :tab="t"
+          :gateway="gate"
+          :controls="target(t)"
+        />
+        <div
+          v-else
+          class="grid h-full place-content-center justify-items-center gap-4 px-4 text-center text-sm"
+        >
+          <button class="flex items-center gap-2 text-lg font-semibold" @click="menu($event)">
+            <Monitor :size="18" />{{ t.alias || t.name }} <Ellipsis :size="16" />
+          </button>
+          <p v-if="t.link?.state === 'waiting'">
+            中转连接已满，有空位后自动连接。{{ status(t.link) }}
+          </p>
+          <template v-else-if="t.link?.state === 'incompatible'">
+            <p>
+              当前版本 {{ APP_VERSION }} 与远端
+              {{ t.link.peer_version?.app_version }} 不兼容，请升级 Curio。
+            </p>
+            <button v-if="!portal" class="underline" @click="browser(t)">
+              在浏览器中打开远程页面
+            </button>
+          </template>
+          <p v-else-if="!t.error">{{ status(t.link) }}</p>
+          <p v-if="t.error" role="alert">{{ t.error }}</p>
+          <div class="flex gap-4">
+            <button v-if="t.error || t.link?.state === 'offline'" @click="action(t, 'reconnect')">
+              立即重试</button
+            ><button @click="close(t)">关闭标签</button>
+          </div>
+        </div>
+        <div
+          v-if="offline && t.endpoint"
+          class="pointer-events-none absolute inset-x-0 bottom-24 z-30 text-center text-sm"
+        >
+          <span class="rounded-lg bg-[var(--bg-sidebar)] px-3 py-2"
+            >{{ t.name }} 当前离线，上线后将自动重连</span
+          >
+        </div>
+      </section>
+    </template>
+    <div
+      v-if="extra"
+      role="status"
+      class="fixed top-12 left-1/2 z-[220] -translate-x-1/2 rounded-lg bg-[var(--bg-sidebar)] px-4 py-2 text-sm shadow-lg"
+    >
+      连接较多，内存和网络用量可能增加。
+    </div>
+    <div
+      v-if="picker || detail || config"
+      class="fixed inset-0 z-[230]"
+      :class="{ 'bg-[var(--overlay-backdrop)]': !picker }"
+      @click.self="dismiss"
+    >
+      <section
+        v-if="picker"
+        class="panel machine-menu fixed"
+        :style="{ left: picker.left + 'px', top: picker.top + 'px' }"
+        aria-label="切换电脑"
+      >
+        <button v-if="!portal" class="pick" @click="choose()">
+          <Monitor :size="16" />本机<Check v-if="!current" class="ml-auto" :size="16" />
+        </button>
+        <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
+          <Monitor :size="16" /><span class="truncate">{{ m.name }}</span
+          ><small
+            >{{ m.platform }}
+            {{
+              machines.filter((item) => item.name === m.name).length > 1
+                ? m.machine_id.slice(-5)
+                : ''
+            }}</small
+          ><Check v-if="current === m.machine_id" class="ml-auto" :size="16" />
+        </button>
+        <p v-if="gate && !machines.length" class="p-3 text-xs text-[var(--text-muted)]">
+          {{ warning || '暂无在线电脑' }}
+        </p>
+        <hr class="my-1 border-[var(--border-default)]" />
+        <template v-if="active"
+          ><button class="pick" @click="manage(active)">连接详情 · {{ active.name }}</button
+          ><button
+            class="pick"
+            @click="
+              close(active);
+              dismiss();
+            "
+          >
+            关闭连接
+          </button></template
+        >
+        <button v-if="!portal" class="pick" @click="configure">
+          {{ gate ? '远程连接' : state?.enabled ? '登录已有账号' : '启用远程连接' }}
+        </button>
+        <button v-else class="pick" @click="exit">退出远程</button>
+        <p role="alert">{{ notice }}</p>
+      </section>
+      <section v-else-if="config" class="panel sheet" role="dialog" aria-label="远程连接">
+        <button class="float-right p-2" aria-label="关闭" @click="dismiss"><X :size="16" /></button>
+        <RemoteSettings @navigate="dismiss" />
+      </section>
+      <section v-else-if="detail" class="panel sheet space-y-3" role="dialog" aria-label="连接详情">
+        <button class="float-right p-1" aria-label="关闭" @click="dismiss"><X :size="16" /></button>
+        <h3 class="font-medium">远端电脑 · {{ detail.name }}</h3>
+        <p>{{ status(detail.link) }}</p>
+        <form
+          class="flex items-center gap-2"
+          @submit.prevent="
+            rename(detail, alias);
+            dismiss();
+          "
+        >
+          <input
+            v-model="alias"
+            class="field"
+            maxlength="64"
+            placeholder="此设备上的别名"
+            aria-label="此设备上的别名"
+          /><button>重命名</button>
+        </form>
+        <form
+          v-if="detail.info?.permissions.includes('remote.rename')"
+          class="flex items-center gap-2"
+          @submit.prevent="host(detail, 'rename')"
+        >
+          <input
+            v-model="name"
+            maxlength="64"
+            required
+            class="field"
+            aria-label="目标主机名"
+          /><button>修改主机名</button>
+        </form>
+        <button
+          v-if="!portal && detail.link?.mode === 'relay'"
+          class="pick"
+          @click="action(detail, 'probe')"
+        >
+          立即尝试直连
+        </button>
+        <button class="pick" @click="action(detail, 'reconnect')">重新连接</button>
+        <button
+          v-if="detail.info?.permissions.includes('remote.disable_inbound')"
+          class="pick"
+          @click="host(detail, 'disable_inbound')"
+        >
+          关闭目标机接入
+        </button>
+        <button
+          v-if="detail.info?.permissions.includes('remote.logout')"
+          class="pick"
+          @click="host(detail, 'logout')"
+        >
+          退出目标中转账号
+        </button>
+        <button
+          v-if="detail.info?.permissions.includes('remote.shutdown')"
+          class="pick text-[var(--status-danger)]"
+          @click="host(detail, 'shutdown')"
+        >
+          停止目标服务
+        </button>
+        <button
+          class="pick"
+          @click="
+            close(detail);
+            dismiss();
+          "
+        >
+          关闭连接
+        </button>
+        <p v-if="usage">{{ usage.active }} / {{ usage.slots }} 条中转连接</p>
+        <p role="alert">{{ notice }}</p>
+      </section>
+    </div>
+  </div>
+</template>
+<style scoped>
+.machine-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+.frame {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.machine-strip {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-sidebar);
+  z-index: 160;
+}
+.machine-strip button,
+.machine-unit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 28px;
+  gap: 6px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.machine-strip [role='tab']:first-child {
+  padding-inline: 12px;
+}
+.machine-unit:hover,
+.machine-strip [role='tab']:first-child:hover,
+.pick:hover,
+.pick:focus-visible {
+  background: var(--bg-subtle);
+}
+.selected,
+.machine-strip [role='tab']:first-child[aria-selected='true'] {
+  background: var(--bg-canvas);
+  box-shadow: 0 0 0 1px var(--border-default);
+}
+.dot-trigger,
+.tab-close,
+.add {
+  width: 26px;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--status-warning);
+}
+.dot[data-state='ready'],
+.dot[data-activity='未读完成'] {
+  background: var(--status-success);
+}
+.dot[data-state='offline'] {
+  background: var(--text-muted);
+}
+.dot[data-activity='未读失败'] {
+  background: var(--status-danger);
+}
+.dot[data-activity='生成中'] {
+  background: var(--accent);
+}
+@media (hover: hover) {
+  .machine-unit:not(:hover, :focus-within, .selected) .tab-close {
+    opacity: 0;
+  }
+}
+@media (max-width: 959px) {
+  .machine-strip {
+    height: calc(34px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+  .machine-unit {
+    border-radius: 18px;
+  }
+}
+.panel {
+  font-size: 14px;
+  padding: 8px;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  box-shadow: 0 12px 44px rgb(0 0 0 / 0.14);
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 75dvh;
+}
+.multi .frame {
+  --workspace-top-inset: 0px;
+  --machine-bar-height: 36px;
+}
+@media (max-width: 959px) {
+  .multi .frame {
+    --machine-bar-height: calc(34px + env(safe-area-inset-top));
+  }
+}
+.machine-menu {
+  width: min(270px, 95vw);
+}
+.sheet {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, 95vw);
+  padding: 20px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px;
+  border-radius: 8px;
+  text-align: left;
+}
+.field {
+  min-width: 0;
+  flex: 1;
+  padding: 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+}
+</style>

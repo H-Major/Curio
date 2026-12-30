@@ -16,7 +16,7 @@ import {
 } from '@/lib/publicDomains';
 import { copyToClipboard } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
-import { workspacePath } from '@/router';
+import { workspacePath } from '@/router/routes';
 
 const admin = useAuthStore().client.admin;
 const localOnly = localHttpOnly();

@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
 import { getApiClient } from '@/api/transport';
@@ -39,7 +40,8 @@ export function useBranchSync(bindings: {
   failed: (id: string, error: unknown, targeted: boolean) => void;
   clearHistory: (id?: string) => void;
 }) {
-  const projects = useProjectStore();
+  const pinia=getActivePinia();
+  const projects = useProjectStore(pinia);
   const channels = new Map<string, Channel>();
   const reading = ref<Record<string, string>>({});
 
@@ -81,7 +83,7 @@ export function useBranchSync(bindings: {
     const base = channel?.baseline?.token;
     const at = anchor(id);
     const intent: BranchRead = at ? { mode: 'locate', at } : { mode: 'tail' };
-    const response = getApiClient().syncBranch(id, intent, base, signal);
+    const response = getApiClient(pinia).syncBranch(id, intent, base, signal);
     // The user may leave before a consumer exists.
     void response.catch(() => {});
     return { base, at, response };
@@ -120,7 +122,7 @@ export function useBranchSync(bindings: {
         const response = await (candidate && candidate.base === base?.token &&
           (intent.mode === 'tail' ? !candidate.at : intent.mode === 'locate' && intent.at === candidate.at)
           ? candidate.response
-          : getApiClient().syncBranch(id, intent, base?.token));
+          : getApiClient(pinia).syncBranch(id, intent, base?.token));
         if (!valid()) stale();
         try {
           const merged = mergeBranch(base, response, intent, library, id);

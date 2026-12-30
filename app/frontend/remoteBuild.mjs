@@ -1,0 +1,102 @@
+import process from 'node:process';
+// Both targets are production-only. The station serves the portal, and each
+// installed host carries the matching relative-URL, mountable workspace.
+import { build } from 'vite';
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { resolve, extname } from 'node:path';
+import vue from '@vitejs/plugin-vue';
+import tailwind from '@tailwindcss/vite';
+import { pageShell } from './pageShell.mjs';
+
+const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const target = process.argv[2];
+if (!['mount', 'portal'].includes(target)) throw new Error('未知构建目标');
+const mount = target === 'mount';
+const outDir = mount ? 'portal-mount' : 'portal-dist';
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const mime = {
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+};
+const projection = mount
+  ? JSON.parse(readFileSync('../remote/protocol/projection.json', 'utf8'))
+  : undefined;
+const projectionId = mount ? sha256(readFileSync('../remote/protocol/projection.json')) : undefined;
+await build({
+  configFile: false,
+  mode: 'production',
+  base: mount ? './' : '/',
+  publicDir: mount ? false : 'public',
+  resolve: { alias: { '/favicon.svg': resolve('public/favicon.svg'), '@': resolve('src') } },
+  define: { __APP_VERSION__: JSON.stringify(version), __RUN_MODE__: JSON.stringify('production') },
+  plugins: [
+    vue(),
+    tailwind(),
+    pageShell(version),
+    {
+      name: 'curio-portal',
+      transformIndexHtml: {
+        order: 'pre',
+        handler: (html) =>
+          html
+            .replace('/src/main.ts', '/src/remote/portal.ts')
+            .replace('<head>', '<head><meta name="referrer" content="no-referrer">'),
+      },
+      writeBundle(options, bundle) {
+        if (!mount) return;
+        const entry = Object.values(bundle).find(
+          (item) => item.type === 'chunk' && item.isEntry,
+        )?.fileName;
+        const assets = Object.keys(bundle)
+          .sort()
+          .map((path) => {
+            if (!/^assets\/[a-zA-Z0-9_.-]+$/.test(path)) throw new Error('兼容包资源路径不合法');
+            return {
+              path,
+              mime: mime[extname(path)] ?? 'application/octet-stream',
+              size: statSync(resolve(outDir, path)).size,
+            };
+          });
+        const styles = assets.filter((a) => a.mime === 'text/css').map((a) => a.path);
+        if (!entry || !styles.length || !projection.api_protocol_major)
+          throw new Error('兼容包不完整');
+        const manifest = {
+          mount: 1,
+          projection_id: projectionId,
+          api_protocol_major: projection.api_protocol_major,
+          entry,
+          styles,
+          assets,
+        };
+        writeFileSync(
+          resolve(outDir, 'manifest.json'),
+          JSON.stringify({ ...manifest, build_id: sha256(JSON.stringify(manifest)) }),
+        );
+      },
+    },
+  ],
+  build: {
+    outDir,
+    emptyOutDir: true,
+    sourcemap: false,
+    cssCodeSplit: !mount,
+    target: 'es2022',
+    rollupOptions: mount
+      ? {
+          input: resolve('src/remote/compatibility.ts'),
+          preserveEntrySignatures: 'strict',
+          output: {
+            entryFileNames: 'assets/mount-[hash].js',
+            format: 'es',
+            experimentalMinChunkSize: 60000,
+          },
+        }
+      : { output: { experimentalMinChunkSize: 60000 } },
+  },
+});

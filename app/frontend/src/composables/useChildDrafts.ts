@@ -1,5 +1,6 @@
+import { getActivePinia } from 'pinia';
 import { readPreparation } from './useHarnessSwitch';
-import { pendingCommand, readForCommand, recoverSubmission, recoverStop, trackCommand } from '@/lib/commandRecovery';
+import { useCommandRecovery } from '@/lib/commandRecovery';
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, reactive, ref } from 'vue';
 import { ApiError } from '@/api/errors';
@@ -89,6 +90,8 @@ export function useChildDrafts(deps: {
   release: (id: string) => void;
   onActivate: () => void;
 }) {
+  const pinia=getActivePinia();
+  const {pendingCommand, readForCommand, recoverSubmission, recoverStop, trackCommand} = useCommandRecovery(pinia);
   // A session's identity is stable across navigation, async saves and draft ID allocation.
   const sessions = reactive(new Map<string, ChildSession>());
   const childSession = ref<ChildSession | null>(null);
@@ -110,8 +113,8 @@ export function useChildDrafts(deps: {
 
   const sharedIndex = shareReads<boolean>();
   function loadChildIndex(treeId: string) {
-    const trees = useTreeStore();
-    const directory = useProjectStore();
+    const trees = useTreeStore(pinia);
+    const directory = useProjectStore(pinia);
     const pid = trees.summaries[treeId]?.project_id;
     const library = directory.libraryId;
     const epoch = directory.rowEpoch[pid] ?? 0;
@@ -122,7 +125,7 @@ export function useChildDrafts(deps: {
         trees.summaries[treeId]?.project_id === pid && directory.order[pid]?.includes(treeId) &&
         (directory.rowEpoch[pid] ?? 0) === epoch;
       const rows = await recoverRead(
-        () => getApiClient().listChildDrafts(treeId),
+        () => getApiClient(pinia).listChildDrafts(treeId),
         () => !!current() && trees.isExpanded(trees.summaries[treeId].root_branch_id),
       ).catch(() => null);
       if (!current()) return true;
@@ -197,7 +200,7 @@ export function useChildDrafts(deps: {
       question: d.question,
       harnessId: d.harness_id ?? s.harnessId,
       model: d.model ?? s.model,
-      effort: d.model ? (d.effort ?? (!useSettingsStore().accountCapabilities && d.harness_id === 'opencode' ? 'default' : null)) : s.effort,
+      effort: d.model ? (d.effort ?? (!useSettingsStore(pinia).accountCapabilities && d.harness_id === 'opencode' ? 'default' : null)) : s.effort,
       focusAttachmentIds: [...d.focus_attachment_ids],
       uploads: d.uploads.map((u) =>
         mapServerUploadToClient(
@@ -246,7 +249,7 @@ export function useChildDrafts(deps: {
     let draft: DraftRecord | undefined;
     if (pending) {
       const key = buildChildDraftScopeKey(parentId, pending.anchor);
-      draft = (await getApiClient().listBranchDrafts(parentId)).find(
+      draft = (await getApiClient(pinia).listBranchDrafts(parentId)).find(
         (d) =>
           d.kind === 'child' && d.anchor && buildChildDraftScopeKey(parentId, d.anchor) === key,
       );
@@ -260,7 +263,7 @@ export function useChildDrafts(deps: {
       const draftId = s?.draftId ?? id;
       if (draftId.startsWith('new-')) return null;
       try {
-        draft = await getApiClient().getDraft(draftId);
+        draft = await getApiClient(pinia).getDraft(draftId);
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 404)) throw e;
       }
@@ -288,7 +291,7 @@ export function useChildDrafts(deps: {
       draftId: null,
       draftRevision: 0,
       question: '',
-      responseVerbosity: useSettingsStore().globalSettings.response_verbosity,
+      responseVerbosity: useSettingsStore(pinia).globalSettings.response_verbosity,
       focusAttachmentIds: [],
       uploads: [],
       isStale: false,
@@ -345,7 +348,7 @@ export function useChildDrafts(deps: {
       setTimeout(async () => {
         uploadChecks.delete(s);
         try {
-          const d = await getApiClient().getDraft(s.draftId!);
+          const d = await getApiClient(pinia).getDraft(s.draftId!);
           if (childSession.value !== s) return;
           for (const item of pending) {
             const remote = d.uploads.find((u) => item.uploadId === u.upload_id);
@@ -378,13 +381,13 @@ export function useChildDrafts(deps: {
     for (const up of s.uploads) deps.release(up.uploadId);
     if (childSession.value === s) childSession.value = null;
     if (s.draftId) {
-      const treeId = useTreeStore().getBranchById(s.parentBranchId)?.tree_id;
+      const treeId = useTreeStore(pinia).getBranchById(s.parentBranchId)?.tree_id;
       if (treeId) generations.set(treeId, ++generation);
       for (const [tree, rows] of Object.entries(index.value)) {
         index.value[tree] = rows.filter((d) => d.draft_id !== s.draftId);
       }
-      if (treeId && useTreeStore().summaries[treeId]?.root_branch_id === s.parentBranchId)
-        useProjectStore().noteDraftRoot(treeId, childRows(s.parentBranchId, treeId).length > 0);
+      if (treeId && useTreeStore(pinia).summaries[treeId]?.root_branch_id === s.parentBranchId)
+        useProjectStore(pinia).noteDraftRoot(treeId, childRows(s.parentBranchId, treeId).length > 0);
     }
   }
 
@@ -433,7 +436,7 @@ export function useChildDrafts(deps: {
 
   // Upload operations advance the revision too. Only reconcile changes to known local uploads.
   async function verify(s: ChildSession, removedAttachment?: string) {
-    const d = await getApiClient().getDraft(s.draftId!);
+    const d = await getApiClient(pinia).getDraft(s.draftId!);
     const previous = saved.get(s);
     const prior =
       previous && removedAttachment
@@ -475,7 +478,7 @@ export function useChildDrafts(deps: {
       )
         return;
       if (!s.draftId) {
-        const created = await getApiClient().createBranchDraft(s.parentBranchId, {
+        const created = await getApiClient(pinia).createBranchDraft(s.parentBranchId, {
           kind: 'child',
           anchor: s.anchor,
         });
@@ -490,12 +493,12 @@ export function useChildDrafts(deps: {
       if (!live(s)) return;
       let updated: DraftRecord;
       try {
-        updated = await getApiClient().patchDraft(s.draftId, patch, s.draftRevision);
+        updated = await getApiClient(pinia).patchDraft(s.draftId, patch, s.draftRevision);
       } catch (e) {
         if (!(e instanceof ApiError && e.code === 'DRAFT_CONFLICT')) throw e;
         await verify(s);
         if (!live(s)) return;
-        updated = await getApiClient().patchDraft(s.draftId, patch, s.draftRevision);
+        updated = await getApiClient(pinia).patchDraft(s.draftId, patch, s.draftRevision);
       }
       saved.set(s, updated);
       s.draftRevision = updated.draft_revision;
@@ -528,7 +531,7 @@ export function useChildDrafts(deps: {
   }
 
   function setChildHarness(id: string) {
-    const settings = useSettingsStore();
+    const settings = useSettingsStore(pinia);
     if (settings.availableHarnessIds.includes(id) && id !== childSession.value?.harnessId)
       updateChild({ harnessId: id, ...settings.newSessionCombo(id) });
   }
@@ -559,7 +562,7 @@ export function useChildDrafts(deps: {
       if (s.draftId) {
         try {
           if (s.uploads.length) await verify(s);
-          await getApiClient().deleteDraft(s.draftId, s.draftRevision);
+          await getApiClient(pinia).deleteDraft(s.draftId, s.draftRevision);
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
         }
@@ -577,7 +580,7 @@ export function useChildDrafts(deps: {
     const s = childSession.value;
     if (!s?.draftId) return;
     try {
-      const d = await getApiClient().getDraft(s.draftId);
+      const d = await getApiClient(pinia).getDraft(s.draftId);
       if (s !== childSession.value) return;
       hydrate(s, d);
       s.idempotencyKey = createIdempotencyKey('child');
@@ -599,7 +602,7 @@ export function useChildDrafts(deps: {
       try {
         while (live(s) && s.requestId === requestId) {
           const result = await readForCommand(
-            () => readPreparation(requestId),
+            () => readPreparation(requestId, pinia),
             () => live(s) && s.requestId === requestId,
           );
           if (!live(s) || s.requestId !== requestId) return null;
@@ -610,8 +613,8 @@ export function useChildDrafts(deps: {
             continue;
           }
           if (result.status === 'ready' && result.branch_id) {
-            useSettingsStore().refreshAfterQuestion(s.harnessId, s.model, s.effort);
-            const trees = useTreeStore();
+            useSettingsStore(pinia).refreshAfterQuestion(s.harnessId, s.model, s.effort);
+            const trees = useTreeStore(pinia);
             const treeId = result.tree_id ?? trees.getBranchById(s.parentBranchId)!.tree_id;
             await readForCommand(() => trees.loadTree(treeId), () => live(s) && s.requestId === requestId);
             if (!live(s) || s.requestId !== requestId) return null;
@@ -622,7 +625,7 @@ export function useChildDrafts(deps: {
             void loadChildIndex(treeId);
             void deps.refresh(s.parentBranchId);
             if (result.run_id)
-              void useRunStore()
+              void useRunStore(pinia)
                 .registerNewRun(result.run_id)
                 .catch(() => {});
             return created;
@@ -670,7 +673,7 @@ export function useChildDrafts(deps: {
       const receipt = await recoverSubmission<CreateChildBranchAccepted>({
         ...ticket, branch: parent, draft, current,
       });
-      const result = await readForCommand(() => readPreparation(receipt.request_id), current);
+      const result = await readForCommand(() => readPreparation(receipt.request_id, pinia), current);
       if (current() && result.status === 'ready') return result.branch_id;
     } catch (error) {
       if (current() && !(error instanceof ApiError && error.code === 'OPERATION_CLOSED')) throw error;
@@ -693,16 +696,16 @@ export function useChildDrafts(deps: {
     s.error = null;
     s.stageMessage = '正在整理历史对话并创建分支…';
     if (s.requestId) return poll(s);
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const key = s.idempotencyKey;
-    const projects = useProjectStore();
+    const projects = useProjectStore(pinia);
     const library = projects.libraryId;
     const target = projects.developmentTarget();
     const current = () => live(s) && s.idempotencyKey === key && projects.libraryId === library;
     try {
       let submit: (() => Promise<CreateChildBranchAccepted>) | undefined;
       if (!restoring) {
-        useSettingsStore().validateQuestionChoice(s);
+        useSettingsStore(pinia).validateQuestionChoice(s);
         await flushChildDraftSync(s);
         if (!live(s) || s.syncError || !s.draftId || s.hasUnsyncedText) {
           s.status = 'failed';
@@ -713,7 +716,7 @@ export function useChildDrafts(deps: {
           s.status = 'failed';
           return null;
         }
-        const trees = useTreeStore();
+        const trees = useTreeStore(pinia);
         const tree = trees.treeDetailsById[trees.getBranchById(s.parentBranchId)!.tree_id];
         if (!current()) return null;
         const body: CreateChildBranchRequest = {
@@ -755,7 +758,7 @@ export function useChildDrafts(deps: {
       if (s.error.code === 'DRAFT_CONFLICT' || s.conflict) report(s, e);
       if (s !== childSession.value) pushToast(s.error.message, { variant: 'warning' });
       if (s.error.code === 'REVISION_CONFLICT') {
-        const trees = useTreeStore();
+        const trees = useTreeStore(pinia);
         const tree = trees.getBranchById(s.parentBranchId);
         if (tree) await trees.loadTree(tree.tree_id).catch(() => {});
       }
@@ -768,13 +771,13 @@ export function useChildDrafts(deps: {
     const s = childSession.value;
     const id = s?.requestId;
     if (!s || !id || cancelling.has(id)) return;
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const current = () => live(s) && s.requestId === id;
     cancelling.add(id);
     try {
       await recoverStop(
         () => api.cancelPreparation(id),
-        () => readPreparation(id),
+        () => readPreparation(id, pinia),
         (result) => result.request_id === id && result.status === 'preparing' && result.can_cancel !== false,
         current,
       );

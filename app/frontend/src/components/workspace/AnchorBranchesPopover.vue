@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ArrowUpRight, GitBranch } from 'lucide-vue-next';
 import { computeFloatingCardPosition } from '@/lib/floatingPosition';
@@ -72,7 +74,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="machineLayer">
     <Transition name="curio-popover" appear>
       <div
         ref="popoverRef"

@@ -1,4 +1,6 @@
-import { wakeCommandReads } from '@/lib/commandRecovery';
+import { machineActive, endpointFor } from '@/remote/scope';
+import { getActivePinia } from 'pinia';
+import { useCommandRecovery } from '@/lib/commandRecovery';
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import {
@@ -22,12 +24,16 @@ import type { ChildSession } from './useChildDrafts';
 import type { WorkspaceReads } from '@/api/transport';
 
 export function useWorkspace(closePanorama: () => void, takeReads?: () => WorkspaceReads | undefined) {
-  const auth = useAuthStore();
-  const device = useDevicePreferences();
+  const pinia=getActivePinia();
+  const {wakeCommandReads} = useCommandRecovery(pinia);
+  const auth = useAuthStore(pinia);
+  const activeMachine=machineActive(pinia);
+  const endpoint=endpointFor(pinia);
+  const device = useDevicePreferences(pinia);
   const router = useRouter(),
-    projects = useProjectStore(),
-    trees = useTreeStore(),
-    branches = useBranchStore();
+    projects = useProjectStore(pinia),
+    trees = useTreeStore(pinia),
+    branches = useBranchStore(pinia);
   watch(
     router.currentRoute,
     () => {
@@ -49,9 +55,9 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
       void router.push(branchPath(result.treeId, result.branchId));
     },
   );
-  const runs = useRunStore(),
-    usage = useUsageStore(),
-    settings = useSettingsStore();
+  const runs = useRunStore(pinia),
+    usage = useUsageStore(pinia),
+    settings = useSettingsStore(pinia);
   const settingsPage = useSettingsNavigation(router);
   let pendingArchive = false;
   const confirmed = shallowRef<RouteLocationNormalizedLoaded>();
@@ -82,7 +88,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     if (router.currentRoute.value.name === 'home') void sync(true, projects.isCurrent('active'));
     else void navigation.go({ name: 'home' });
   }
-  const canRead = () => !auth.masked && device.live();
+  const canRead = () => activeMachine.value && (endpoint?.available.value??true) && !auth.masked && device.live();
   watch(
     () => canRead() && !!projects.libraryId && projects.voiceHint?.downloading,
     (downloading) => {
@@ -525,7 +531,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
   }
 
   function schedule() {
-    if (!ready || disposed || revoked.value) return;
+    if (!canRead() || !ready || disposed || revoked.value) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (running) {
@@ -556,7 +562,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
   // A manual retry must supersede a stuck foreground read. Visibility and WS
   // notifications still coalesce normally and never reset a navigation timer.
   function retryRecovery() {
-    if (!ready || disposed || revoked.value) return;
+    if (!canRead() || !ready || disposed || revoked.value) return;
     clearTimeout(timer);
     replay = false;
     inconsistentReads = 0;
@@ -587,6 +593,16 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     branches.syncVisibleReadState();
     schedule();
   }
+  watch(activeMachine, (active) => {
+    if (!ready || disposed || revoked.value) return;
+    if (!active) {
+      foreground=true;
+      runs.syncSubscriptions([]);
+    } else {
+      branches.syncActiveSubscriptions();
+      branches.syncVisibleReadState();
+    }
+  },{flush:'sync'});
   let refreshAfterCheck = false;
   watch(
     () => auth.failed,
@@ -726,8 +742,8 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     document.addEventListener('visibilitychange', visible);
     window.addEventListener('pagehide', suspend);
     window.addEventListener('pageshow', resume);
-    window.addEventListener(accessDenied, clearWorkspace);
-    window.addEventListener(libraryChanged, clearWorkspace);
+    if(!endpoint) window.addEventListener(accessDenied, clearWorkspace);
+    if(!endpoint) window.addEventListener(libraryChanged, clearWorkspace);
     const initial = takeReads?.();
     loadSettings(initial);
     void start(initial);

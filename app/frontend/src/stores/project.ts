@@ -1,3 +1,4 @@
+import { getActivePinia } from 'pinia';
 import { recoverRead } from '@/lib/readRecovery';
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
@@ -36,7 +37,8 @@ interface Memory {
   recent: Record<string, Position>;
 }
 export const useProjectStore = defineStore('project', () => {
-  const device = useDevicePreferences();
+  const pinia=getActivePinia();
+  const device = useDevicePreferences(pinia);
   const projects = ref<Project[]>([]),
     archived = ref<Project[]>([]);
   const archivedChats = ref<ArchivedChat[]>([]);
@@ -93,7 +95,7 @@ export const useProjectStore = defineStore('project', () => {
     if (tid && tid !== chatDraftId.value) {
       if (lists.treeMode.value) rank = (order.value[pid]?.indexOf(tid) ?? -1) + 1;
       else {
-        const id = item ?? useTreeStore().summaries[tid]?.root_branch_id;
+        const id = item ?? useTreeStore(pinia).summaries[tid]?.root_branch_id;
         if (id) {
           rank =
             (flatPages.value[pid]?.rows.findIndex((r) => (r.draft_id ?? r.branch_id) === id) ??
@@ -230,12 +232,12 @@ export const useProjectStore = defineStore('project', () => {
     if (!s.library_id || !Number.isFinite(s.catalog_revision))
       throw new Error('数据加载异常，请重新加载');
     if (libraryId.value && libraryId.value !== s.library_id) {
-      reloadLibrary();
+      reloadLibrary(pinia);
       throw new Error('数据已更新，正在重新加载');
     }
     if (!libraryId.value) {
       libraryId.value = s.library_id;
-      getApiClient().setLibrary(libraryId.value);
+      getApiClient(pinia).setLibrary(libraryId.value);
       device.write(sidebarLibraryKey, libraryId.value);
       Object.assign(memory, parseMemory(device.read(storage())));
       lists.restore();
@@ -271,7 +273,7 @@ export const useProjectStore = defineStore('project', () => {
       const epoch = readEpoch;
       const opening = !!initial && state === 'active' && !libraryId.value;
       const data = await (early?.directory ??
-        getApiClient().listProjects(state, opening ? initialSidebarHint() : undefined));
+        getApiClient(pinia).listProjects(state, opening ? initialSidebarHint(pinia) : undefined));
       if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (epoch !== readEpoch || seq < (loaded.get(state) ?? 0)) return;
       check(data);
@@ -349,13 +351,13 @@ export const useProjectStore = defineStore('project', () => {
     return !limit || (!target && !!page && page.rows.length >= Math.min(limit, page.total));
   }
   async function readRows(pid: string): Promise<TreeSummary[]> {
-    const tree = useTreeStore();
+    const tree = useTreeStore(pinia);
     for (let attempt = 0; attempt < 4; attempt++) {
       const seq = ++requestSeq;
       const epoch = readEpoch;
       const stamp = rowEpoch.value[pid] ?? 0;
       const { limit, target, key } = pageRequest(pid);
-      const api = getApiClient();
+      const api = getApiClient(pinia);
       const data = limit ? await api.listTrees(pid, limit, target) : await api.listTrees(pid);
       if (revoked || !device.live()) throw new Error('当前访问已失效');
       if (seq < (loaded.get(pid) ?? 0)) return tree.rootsFor(pid);
@@ -376,7 +378,7 @@ export const useProjectStore = defineStore('project', () => {
     target?: string,
     partial = false,
   ) {
-    const tree = useTreeStore();
+    const tree = useTreeStore(pinia);
     // Keep the blank root addressable by navigation and draft sync. It
     // never consumes a visible slot or changes the rank of a published chat.
     const rows = data.chat_draft ? [...data.trees, data.chat_draft] : data.trees;
@@ -444,14 +446,14 @@ export const useProjectStore = defineStore('project', () => {
   ) {
     if (revoked) return;
     if (version && libraryId.value && version.library_id !== libraryId.value) {
-      reloadLibrary();
+      reloadLibrary(pinia);
       return;
     }
     if (version) {
       const v = version.catalog_revision;
       const affected = new Set(version.project_ids);
       for (const tid of version.tree_ids ?? []) {
-        const pid = useTreeStore().summaries[tid]?.project_id;
+        const pid = useTreeStore(pinia).summaries[tid]?.project_id;
         if (pid) affected.add(pid);
       }
       // HTTP and WS may announce the same commit. A gap invalidates all cached
@@ -481,7 +483,7 @@ export const useProjectStore = defineStore('project', () => {
   ) {
     if (revoked || !device.live()) throw new Error('当前访问已失效');
     restartReads();
-    const api = getApiClient();
+    const api = getApiClient(pinia);
     const conditions = replay ?? {
       revision: version,
       key: createIdempotencyKey('catalog'),
@@ -525,7 +527,7 @@ export const useProjectStore = defineStore('project', () => {
       }
       return res;
     } catch (e) {
-      if (!revoked && e instanceof ApiError && e.code === 'LIBRARY_CHANGED') reloadLibrary();
+      if (!revoked && e instanceof ApiError && e.code === 'LIBRARY_CHANGED') reloadLibrary(pinia);
       throw e;
     } finally {
       invalidate(change);
@@ -543,12 +545,12 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
   async function impact(kind: ImpactKind, id: string) {
-    const view = await getApiClient().impact(kind, id);
+    const view = await getApiClient(pinia).impact(kind, id);
     check(view);
     return view;
   }
   async function exportProject(id: string) {
-    const data = await getApiClient().exportProject(id);
+    const data = await getApiClient(pinia).exportProject(id);
     if (revoked || !device.live()) throw new DOMException('导出已失效', 'AbortError');
     if (
       data.kind !== 'project' ||

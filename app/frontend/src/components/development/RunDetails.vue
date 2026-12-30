@@ -18,14 +18,8 @@ import {
   ShieldAlert,
   SquareTerminal,
 } from 'lucide-vue-next';
-import {
-  request,
-  problem,
-  type Events,
-  type Question,
-  type Notice,
-  type TraceSnapshot,
-} from '@/lib/development';
+import { useDevelopment,problem, type Events, type Question, type Notice, type TraceSnapshot} from '@/lib/development';
+const {request} = useDevelopment();
 import type { TraceFileSummary, VisibleRunStatus } from '@/types/api';
 import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';

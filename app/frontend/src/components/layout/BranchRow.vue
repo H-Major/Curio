@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { ref, watch } from 'vue';
 import { MoreHorizontal } from 'lucide-vue-next';
 import { vNodeMenu } from '@/composables/nodeMenu';
@@ -51,7 +53,7 @@ watch(() => props.node?.id, closeContextMenu);
     >
       <MoreHorizontal :size="17" />
     </button>
-    <Teleport to="body">
+    <Teleport :to="machineLayer">
       <NodeMenu
         v-if="node && contextMenuPos"
         :key="contextMenuPos.x + '-' + contextMenuPos.y"

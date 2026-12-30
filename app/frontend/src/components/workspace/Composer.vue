@@ -88,7 +88,7 @@ const isSubmitting = computed(() => submission.value === 'sending');
 const composing = ref(false);
 const identity = useAuthStore();
 const waitingForSettings = computed(() => !settingsStore.isInitialized);
-const blocked = computed(() => identity.masked || waitingForSettings.value);
+const blocked = computed(() => identity.masked || waitingForSettings.value || identity.client.endpoint?.available.value===false);
 const isApproving = ref(false);
 const toolsOpen = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);

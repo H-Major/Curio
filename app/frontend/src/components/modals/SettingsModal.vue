@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useControls} from '@/remote/controller'
+const remote=useControls()
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -91,6 +93,7 @@ const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local'
 const DemoSettings = defineAsyncComponent(() => import('@/components/settings/DemoSettings.vue'));
 const AuditPanel = defineAsyncComponent(() => import('@/components/settings/AuditPanel.vue'));
 const AcceptanceSettings = defineAsyncComponent(() => import('@/components/settings/AcceptanceSettings.vue'));
+const RemoteSettings = defineAsyncComponent(()=>import('@/remote/RemoteSettings.vue'));
 const PublicAccess = defineAsyncComponent(() => import('@/components/settings/PublicAccess.vue'));
 
 const allItems = [
@@ -100,7 +103,7 @@ const allItems = [
   { id: 'input', label: '输入与语音', icon: Keyboard },
   { id: 'account', label: '我的账号', icon: CircleUserRound },
   { id: 'demo', label: '体验模式', icon: Users },
-  { id: 'public', label: '远程访问', icon: Globe },
+  { id: 'public', label: remote?'远程连接':'远程访问', icon: Globe },
   { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
   { id: 'data', label: '备份与恢复', icon: Database },
   { id: 'audit', label: '登录与操作记录', icon: ListChecks },
@@ -114,10 +117,10 @@ function visible(id: NavId) {
   if (demo.value && previewTabs.includes(id)) return true;
   const can = viewer.value?.permissions;
   switch (id) {
-    case 'account': return !!viewer.value;
+    case 'account': return !!viewer.value && !remote?.manage;
     case 'demo': return admin.value && can?.includes('demo.manage');
     case 'audit': return admin.value && can?.includes('audit.read');
-    case 'public': return localAdmin.value;
+    case 'public': return localAdmin.value || !!remote?.manage;
     case 'harness': return harnessTabs.value.length > 0;
     case 'acceptance': return admin.value && can?.includes('harness.manage') && acceptanceTabs.value.length > 0;
     default: return true;
@@ -410,6 +413,7 @@ async function handleConfirmRestore() {
     @reveal="revealNav()"
   >
     <template #navigation>
+      <p v-if="remote" class="truncate px-3 py-2 text-xs text-[var(--text-muted)]">{{remote.manage?'远端电脑 · ':''}}{{remote.name()}}</p>
       <!-- 左侧分组导航 -->
       <nav
         ref="navigation"
@@ -485,7 +489,15 @@ async function handleConfirmRestore() {
           </p>
           <AcceptanceSettings v-model="acceptanceChoice" :tabs="acceptanceTabs" />
         </section>
-        <PublicAccess v-if="activeTab === 'public' && localAdmin" />
+        <template v-if="activeTab==='public' && remote">
+          <RemoteSettings @navigate="emit('update:open',false)"/>
+          <details v-if="localAdmin" class="mt-6 text-sm">
+            <summary class="mb-4 cursor-pointer">单机自建 HTTPS 域名与内网穿透</summary>
+            <PublicAccess />
+          </details>
+        </template>
+        <PublicAccess v-else-if="activeTab === 'public' && localAdmin" />
+        <p v-if="activeTab==='appearance' && remote?.manage" class="mb-4 text-sm text-[var(--text-secondary)]">外观设置应用于当前设备。</p>
         <!-- 1. 外观与阅读 -->
         <section v-if="activeTab === 'appearance'">
           <SettingRow label="主题模式">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useLayer } from '@/remote/controller';
+const machineLayer=useLayer();
 import { computed, nextTick, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
@@ -125,7 +127,7 @@ watch(
 </script>
 
 <template>
-  <Teleport to="body" :disabled="inline">
+  <Teleport :to="machineLayer" :disabled="inline">
     <div
       v-if="revealed || moving"
       ref="layer"

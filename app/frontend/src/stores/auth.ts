@@ -1,3 +1,5 @@
+import { getActivePinia } from 'pinia';
+import { endpointFor } from '@/remote/scope';
 import { hasInjectionContext, inject, type InjectionKey } from 'vue';
 import type { IdentityFetch } from '@/api/auth';
 import { defineStore } from 'pinia';
@@ -16,6 +18,8 @@ function aborted(error: unknown) {
 }
 
 export const useAuthStore = defineStore('auth', () => {
+  const pinia = getActivePinia();
+  const endpoint = endpointFor(pinia);
   const view = shallowRef<SessionView | null>(null);
   const failed = ref(false);
   const masked = ref(true);
@@ -57,7 +61,7 @@ export const useAuthStore = defineStore('auth', () => {
         (next.state === 'authenticated' && next.user.id !== previous.user.id)
       ) {
         invalidate();
-        revokeWorkspace(accessDenied);
+        revokeWorkspace(accessDenied,pinia);
         return;
       }
       // Keep the same private subtree mounted behind the mask while renewing.
@@ -68,6 +72,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function unknown() {
+    if(endpoint) return;
     if (closed) return;
     generation++;
     masked.value = true;
@@ -88,10 +93,15 @@ export const useAuthStore = defineStore('auth', () => {
         canRenew: () => !hidden && !document.hidden && !closed && !exiting && !logoutPending.value,
         activity: () => ready() && Boolean(foreground?.eventPhase),
         unknown,
-        renew: () => verify(true),
+        renew: () => endpoint ? endpoint.renew() : verify(true),
       },
+      endpoint,
     ),
   );
+  if (endpoint) {
+    view.value = endpoint.session;
+    masked.value = false;
+  }
 
   // Only an ordinary visibility change can resume a still-valid session.
   // Device changes, renewal and history restoration keep the blocking check.
@@ -130,6 +140,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function check() {
+    if(endpoint) return endpoint.renew();
     return verify();
   }
 
@@ -147,6 +158,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
+    if(endpoint) return endpoint.revoke();
     if (exiting || closed) return;
     generation++;
     masked.value = true;

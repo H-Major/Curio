@@ -1,3 +1,4 @@
+import { checkedBase, type MachineEndpoint } from '@/remote/scope';
 import type {
   Authenticated,
   SessionView,
@@ -214,7 +215,13 @@ export class IdentityClient {
     private readonly send: IdentityFetch = (path, init) => fetch(path, init),
     private readonly changed?: (view: SessionView | null, reason: Change) => void,
     private readonly browser?: BrowserSession,
-  ) {}
+    readonly endpoint?: MachineEndpoint,
+  ) {
+    if(endpoint) {
+      checkedBase(endpoint.base);
+      this.current = endpoint.session;
+    }
+  }
 
   get view() {
     return this.current;
@@ -322,10 +329,16 @@ export class IdentityClient {
   ): Promise<T> {
     const epoch = this.lifetime;
     const activity = this.browser?.activity();
+    const target=this.endpoint?.base;
     const run = async (retry: boolean): Promise<T> => {
-      if (epoch !== this.lifetime || (this.browser && !this.browser.ready())) stale();
+      if (epoch !== this.lifetime || target!==this.endpoint?.base || (this.browser && !this.browser.ready())) stale();
       const view = this.authenticated();
       const headers = new Headers({ 'X-Session-Id': view.session.id });
+      if (this.endpoint) {
+        if (!this.endpoint.available.value) throw error('NETWORK_ERROR', 0);
+        headers.set('X-Curio-View', this.endpoint.view);
+        headers.set('X-Library-Id', this.endpoint.library);
+      }
       if (method !== 'GET') headers.set('X-CSRF-Token', view.csrf_token);
       if (activity && !retry) headers.set('X-Curio-Activity', '1');
       try {
@@ -333,10 +346,10 @@ export class IdentityClient {
         const result = await (__RUN_MODE__ === 'development' && method !== 'GET'
           ? trackWrite(pending, managedCommand)
           : pending);
-        if (epoch !== this.lifetime) stale();
+        if (epoch !== this.lifetime || target!==this.endpoint?.base) stale();
         return result;
       } catch (reason) {
-        if (epoch !== this.lifetime) stale();
+        if (epoch !== this.lifetime || target!==this.endpoint?.base) stale();
         if (reason instanceof ApiError) {
           if (reason.code === 'SESSION_INVALID') this.clear();
           else if (!retry && reason.code === 'ACCESS_EXPIRED' && this.browser) {
@@ -404,7 +417,7 @@ export class IdentityClient {
     const timeout = setTimeout(cancel, requestTimeout(path, method));
     epoch.signal.addEventListener('abort', cancel, { once: true });
     try {
-      const response = await this.send('/api/v1' + path, {
+      const response = await this.send((this.endpoint?.base ?? '/api/v1') + path, {
         method,
         headers,
         cache: 'no-store',
@@ -463,6 +476,7 @@ export class IdentityClient {
   }
 
   check(): Promise<SessionView> {
+    if(this.endpoint) return this.endpoint.renew().then(() => this.authenticated());
     if (this.checking) return this.checking;
     const previous = this.current;
     const read = async () => {
