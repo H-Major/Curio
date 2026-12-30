@@ -312,7 +312,7 @@ export function useSessionOpening(
       ) {
         throw new Error('原有草稿刚有更新，请重新刷新');
       }
-      sync.merge(slot, saved, false);
+      sync.merge(slot, saved, 'replace');
       finish(item);
     } catch {
       if (!retained(item)) return;
