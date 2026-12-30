@@ -219,7 +219,7 @@ it('SW-02 从已离线的工具直接发送，自动分支保留来源和分隔�
   const store = useBranchStore();
   const submit = vi.spyOn(mock.api, 'createChildBranch');
   const before = app.findAll(question).map((q) => q.text());
-  await app.get('textarea').setValue('从这里继续');
+  const input = app.get('textarea');
   await app.get('[data-testid="composer-harness"]').trigger('click');
   await flushPromises();
   document.querySelector<HTMLButtonElement>('[data-testid="harness-picker-trigger"]')!.click();
@@ -227,6 +227,21 @@ it('SW-02 从已离线的工具直接发送，自动分支保留来源和分隔�
   document.querySelector<HTMLButtonElement>('[data-testid="harness-option-codex"]')!.click();
   await flushPromises();
   expect(store.getQuestionDraft('b-root').target?.harnessId).toBe('codex');
+  const choice = store.getQuestionDraft(id).target;
+  await input.trigger('compositionstart');
+  await input.setValue('ni');
+  await input.setValue('');
+  await input.setValue('你');
+  await input.trigger('compositionend');
+  await store.flushQuestionDraftSync(id);
+  expect(store.getQuestionDraft(id).target).toEqual(choice);
+
+  await input.setValue('  ');
+  await store.flushQuestionDraftSync(id);
+  await store.loadBranchDrafts(id, true);
+  expect((await mock.api.getDraft(store.getQuestionDraft(id).draftId!)).harness_id).toBeNull();
+  expect(store.getQuestionDraft(id).target).toEqual(choice);
+  await input.setValue('从这里继续');
   expect(store.combo('b-root').harnessId).toBe('opencode');
   expect(submit).not.toHaveBeenCalled();
   await app.get('[data-testid="composer-send-button"]').trigger('click');

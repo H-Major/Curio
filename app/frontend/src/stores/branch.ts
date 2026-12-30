@@ -30,6 +30,7 @@ import {
   buildMaterialsCacheKey,
   countActiveUploadSlots,
   createEmptyQuestionDraftSlot,
+  hasQuestionContent,
   mapServerUploadToClient,
 } from '@/lib/attachmentHelpers';
 import { projectBranchPreview } from '@/lib/branchPreview';
@@ -235,8 +236,6 @@ function refreshOnDenied(error: ApiError) {
     slot.question = text;
     draftByBranch.value[branchId] = text;
     if (changed) {
-      if (!text.trim() && !slot.uploads.length && !slot.focusAttachmentIds.length)
-        slot.target = undefined;
       slot.hasUnsyncedText = true;
       if (slot.conflict === undefined) slot.syncError = null;
       if (branchActionError.value[branchId]) {
@@ -1069,8 +1068,10 @@ function refreshOnDenied(error: ApiError) {
       );
     }
 
-    if (!slot.question.trim() && !slot.uploads.length && !slot.focusAttachmentIds.length && slot.target)
-      setDraftTarget(branchId);
+    if (!hasQuestionContent(slot) && (slot.target || slot.savedTarget)) {
+      slot.hasUnsyncedText = true;
+      scheduleQuestionDraftPatch(branchId);
+    }
     if (slot.draftId && target && target.state !== 'queued_local') {
       try {
         const res = await getApiClient(pinia).deleteDraftUpload(slot.draftId, uploadId);
@@ -1107,8 +1108,6 @@ function refreshOnDenied(error: ApiError) {
     } else {
       slot.focusAttachmentIds = [...slot.focusAttachmentIds, attachmentId];
     }
-    if (!slot.question.trim() && !slot.uploads.length && !slot.focusAttachmentIds.length)
-      slot.target = undefined;
     slot.hasUnsyncedFocus = true;
     scheduleQuestionDraftPatch(branchId, true);
     return !exists;
@@ -1628,13 +1627,14 @@ function refreshOnDenied(error: ApiError) {
     }
   }
 
-  function setDraftTarget(id:string, target?: QuestionDraftSlot['target']) {
+  function setDraftTarget(id: string, target?: QuestionDraftSlot['target']) {
     if (!device.live() || submittingByBranch.value[id] === 'sending') return;
     const slot = ensureQuestionSlot(id);
     slot.target = target;
-    slot.hasUnsyncedText = true;
     clearModelRecoveryBanner(id);
     branchActionError.value[id] = null;
+    if (!hasQuestionContent(slot) && !slot.savedTarget) return;
+    slot.hasUnsyncedText = true;
     scheduleQuestionDraftPatch(id);
   }
 

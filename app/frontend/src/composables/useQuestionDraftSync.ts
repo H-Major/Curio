@@ -5,7 +5,9 @@ import { ApiError } from '@/api/errors';
 import { interruptedRead, recoverRead } from '@/lib/readRecovery';
 import {
   createEmptyQuestionDraftSlot,
+  hasQuestionContent,
   mergeServerDraftIntoSlot,
+  type DraftMergeMode,
   type DraftTarget,
   type QuestionDraftSlot,
 } from '@/lib/attachmentHelpers';
@@ -26,6 +28,9 @@ function matches(remote: DraftRecord, question: string, focus: string[], target?
     (!target || (remote.model === target.model && remote.effort === target.effort)) &&
     JSON.stringify(remote.focus_attachment_ids) === JSON.stringify(focus)
   );
+}
+function targetForSave(slot: QuestionDraftSlot) {
+  return hasQuestionContent(slot) ? slot.target : undefined;
 }
 function dirty(slot: QuestionDraftSlot) {
   return slot.hasUnsyncedText || slot.hasUnsyncedFocus;
@@ -72,14 +77,14 @@ export function useQuestionDraftSync(
       : '原有草稿已被发送或删除，本页输入已保留。';
     clearTimeout(timers.get(slot.branchId));
   }
-  function merge(slot: QuestionDraftSlot, remote: DraftRecord, keepLocal = true) {
+  function merge(slot: QuestionDraftSlot, remote: DraftRecord, mode: DraftMergeMode = 'refresh') {
     if (!current(slot)) return;
-    Object.assign(slot, mergeServerDraftIntoSlot(slot, remote, keepLocal));
+    Object.assign(slot, mergeServerDraftIntoSlot(slot, remote, mode));
     text.value[slot.branchId] = slot.question;
   }
   function acknowledge(slot: QuestionDraftSlot, remote: DraftRecord, edit: number) {
     const newer = slot.edit !== edit;
-    merge(slot, remote, newer);
+    merge(slot, remote, newer ? 'refresh' : 'acknowledge');
     if (!newer) slot.dirtySince = undefined;
     slot.syncError = null;
   }
@@ -100,9 +105,9 @@ export function useQuestionDraftSync(
       ) {
         if (
           slot.draftId === remote.draft_id &&
-          matches(remote, slot.question, slot.focusAttachmentIds, slot.target)
+          matches(remote, slot.question, slot.focusAttachmentIds, targetForSave(slot))
         ) {
-          merge(slot, remote, false);
+          merge(slot, remote, 'acknowledge');
           slot.dirtySince = undefined;
           slot.syncError = null;
         } else conflict(slot, remote);
@@ -125,7 +130,7 @@ export function useQuestionDraftSync(
     const target = slot.target;
     slot.conflict = undefined;
     slot.syncError = null;
-    if (remote) merge(slot, remote, false);
+    if (remote) merge(slot, remote, 'replace');
     else {
       slots.value[id] = createEmptyQuestionDraftSlot(id);
       text.value[id] = '';
@@ -268,14 +273,9 @@ export function useQuestionDraftSync(
     const slot = slotFor(id);
     slot.edit++;
     if (slot.conflict !== undefined || frozen(id)) return;
-    if (
-      !slot.draftId &&
-      !creates.has(id) &&
-      !slot.question.trim() &&
-      !slot.uploads.length &&
-      !slot.focusAttachmentIds.length
-    ) {
+    if (!slot.draftId && !creates.has(id) && !hasQuestionContent(slot)) {
       slot.hasUnsyncedText = false;
+      slot.hasUnsyncedFocus = false;
       slot.dirtySince = undefined;
       return;
     }
@@ -300,7 +300,7 @@ export function useQuestionDraftSync(
       await ensureQuestionServerDraft(id);
       if (!current(slot) || !slot.draftId || slot.conflict !== undefined) return;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const target = slot.target;
+        const target = targetForSave(slot);
         const patch = {
           ...(target || slot.savedTarget
             ? {

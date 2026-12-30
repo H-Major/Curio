@@ -12,6 +12,7 @@
 
 | 现象与适用范围 | 怎样复现和辨别 | 修复位置和证据 |
 | --- | --- | --- |
+| 发送框改选 Harness 后，打字时按钮回退 | 在已有对话切换工具，输入后清空，等保存完成再输入。查看普通稿的 `target` 是否在空值输入或回执到达时丢失，空稿的 `savedTarget` 允许为空 | [草稿同步规则](../../../../docs/系统设计/专题设计/切换Harness自动分支.md#2-草稿与提交)与[输入、回执和附件用例](../../../../docs/docs-for-agents/开发日志/2026-12-30-09-发送框保留模型选择.md) |
 | OpenCode 目录可选，普通聊天报鉴权或协议错误 | 核对模型的 function_tools、CLI 实际请求路径和 session/prompt 的 provider 错误类型。对照同一模型的原生 CLI 与受控上游，确认推理是否发出 | [受管路由](../../../../app/backend/src/isolation/opencode/network.py)和[错误分类](../../../../app/backend/src/opencode/client.py)。无函数工具模型可能走 Chat Completions。见[复验](../../../../docs/docs-for-agents/开发日志/2026-12-29-12-独立聊天删除与问答恢复.md) |
 | Windows 切换到已启用的 Codex 后提示暂不可用，设置显示「正在检查本机程序」，模型和菜单项消失 | 对齐 AppX 的 `MovePackageOperation`、`HARNESS_UNAVAILABLE` 与第二次 `program.automatic`。将同一商店包的旧路径放入内存选择，调用 `Programs.verify`，观察是否触发 `PROGRAM_CHANGED`。额度读取也会触发复核 | [自动来源迁移](installation.md#桌面端内置-cli)与[Windows 重放](../../../../docs/docs-for-agents/开发日志/2026-12-28-43-Windows切换Codex.md)。区分同包移盘、版本升级和手选路径失效 |
 | Harness 设置的连接区长时间显示骨架屏 | 延迟 `native/refresh` 和能力读取，分别重开面板、重新加载网页。检查 `GET /connection/{harness_id}/native` 是否已返回上次的列表，并核对后台结果变化后更新 | [设置回访](authentication.md#接入后逐项核查)与[连接组件用例](../../../../app/frontend/tests/components/personalConnections.test.ts) |

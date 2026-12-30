@@ -286,14 +286,17 @@ it('LAT-07 ignores a late save and stops automatic overwrite on a remote text ch
   const store = useBranchStore();
   const mock = workspace.mock;
   const id = 'b-root';
+  mock.state.branches[id].harness_id = 'opencode';
   await store.loadBranch(id);
+  const choice = { harnessId: 'codex', model: 'gpt-6-luna', effort: 'low' };
+  store.setDraftTarget(id, choice);
   store.setDraft(id, '原文');
   await store.flushQuestionDraftSync(id);
   const slot = store.getQuestionDraft(id);
   const hold = deferred<DraftRecord>();
   const original = mock.api.patchDraft;
   const save = vi.spyOn(mock.api, 'patchDraft').mockReturnValueOnce(hold.promise);
-  store.setDraft(id, '中间稿');
+  store.setDraft(id, '');
   const work = store.flushQuestionDraftSync(id);
   await flushPromises();
   const since = slot.dirtySince;
@@ -303,6 +306,7 @@ it('LAT-07 ignores a late save and stops automatic overwrite on a remote text ch
   await work;
   expect(slot.hasUnsyncedText).toBe(true);
   expect(slot.question).toBe('继续编辑');
+  expect(slot.target).toEqual(choice);
   const remote = await original(slot.draftId!, { question: '新稿' }, slot.draftRevision);
   await store.flushQuestionDraftSync(id);
   await nextTick();
@@ -313,6 +317,7 @@ it('LAT-07 ignores a late save and stops automatic overwrite on a remote text ch
   expect((await mock.api.getDraft(remote.draft_id)).question).toBe('新稿');
   store.resolveDraftConflict(id, false);
   expect(slot.question).toBe('新稿');
+  expect(slot.target).toBeUndefined();
   expect(slot.dirtySince).toBeUndefined();
 });
 

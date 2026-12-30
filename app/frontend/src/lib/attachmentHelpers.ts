@@ -91,7 +91,9 @@ export function draftTarget(d: DraftRecord): DraftTarget | undefined {
 }
 
 export interface QuestionDraftSlot {
+  /** 当前面板的下一问选择，允许空稿预选。 */
   target?: DraftTarget;
+  /** 服务端确认的组合，用于对账和清除已保存的目标。 */
   savedTarget?: DraftTarget;
   branchId: string;
   draftId: string | null;
@@ -102,7 +104,7 @@ export interface QuestionDraftSlot {
   updatedAt: string | null;
   preparingRequestId: string | null;
   isStale: boolean;
-  /** 是否存在尚未确认写入服务端的本地文本修改 */
+  /** 正文或需随草稿同步的目标是否尚未确认写入服务端 */
   hasUnsyncedText: boolean;
   /** 是否存在尚未确认写入服务端的星标变更 */
   hasUnsyncedFocus: boolean;
@@ -199,10 +201,16 @@ export function mapServerUploadToClient(
   };
 }
 
+export function hasQuestionContent(slot: QuestionDraftSlot): boolean {
+  return !!(slot.question.trim() || slot.uploads.length || slot.focusAttachmentIds.length);
+}
+
+export type DraftMergeMode = 'refresh' | 'acknowledge' | 'replace';
+
 export function mergeServerDraftIntoSlot(
   slot: QuestionDraftSlot,
   serverDraft: DraftRecord,
-  preserveUnsyncedText: boolean,
+  mode: DraftMergeMode,
 ): QuestionDraftSlot {
   // 防止迟到旧版本响应覆盖新状态
   if (slot.draftId === serverDraft.draft_id && serverDraft.draft_revision < slot.draftRevision) {
@@ -226,26 +234,40 @@ export function mergeServerDraftIntoSlot(
     }
   }
 
-  return {
+  const preserveEdits = mode === 'refresh';
+  const savedTarget = draftTarget(serverDraft);
+  const next: QuestionDraftSlot = {
     ...slot,
     draftId: serverDraft.draft_id,
     draftRevision: serverDraft.draft_revision,
-    question: preserveUnsyncedText && slot.hasUnsyncedText ? slot.question : serverDraft.question,
+    question: preserveEdits && slot.hasUnsyncedText ? slot.question : serverDraft.question,
     focusAttachmentIds:
-      preserveUnsyncedText && slot.hasUnsyncedFocus
+      preserveEdits && slot.hasUnsyncedFocus
         ? [...slot.focusAttachmentIds]
         : [...serverDraft.focus_attachment_ids],
     uploads: mergedUploads,
-    target: preserveUnsyncedText && slot.hasUnsyncedText ? slot.target : draftTarget(serverDraft),
-    savedTarget: draftTarget(serverDraft),
+    target: savedTarget,
+    savedTarget,
     savedQuestion: serverDraft.question,
     savedFocus: [...serverDraft.focus_attachment_ids],
     updatedAt: serverDraft.updated_at,
     preparingRequestId: serverDraft.preparing_request_id,
     isStale: serverDraft.is_stale,
-    hasUnsyncedText: preserveUnsyncedText ? slot.hasUnsyncedText : false,
-    hasUnsyncedFocus: preserveUnsyncedText ? slot.hasUnsyncedFocus : false,
+    hasUnsyncedText: preserveEdits ? slot.hasUnsyncedText : false,
+    hasUnsyncedFocus: preserveEdits ? slot.hasUnsyncedFocus : false,
   };
+
+  // 空稿回执不含本地预选。接受冲突版本或载入另一份草稿时仍以服务端为准。
+  const keepPreselection =
+    mode === 'refresh' &&
+    slot.draftId === next.draftId &&
+    !savedTarget &&
+    !hasQuestionContent(slot) &&
+    !hasQuestionContent(next);
+  if (mode === 'acknowledge' || next.hasUnsyncedText || next.hasUnsyncedFocus || keepPreselection) {
+    next.target = slot.target;
+  }
+  return next;
 }
 
 export function countActiveUploadSlots(uploads: readonly ClientUploadItem[]): number {

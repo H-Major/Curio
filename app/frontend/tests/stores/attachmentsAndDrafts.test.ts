@@ -49,6 +49,37 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     setTransportForTest(null);
   });
 
+  it('SW-07 移除最后一个星标或附件只清除服务端空稿的目标', async () => {
+    const store = useBranchStore();
+    const id = 'b-root';
+    mock.state.branches[id].harness_id = 'opencode';
+    await store.loadBranch(id);
+    const choice = { harnessId: 'codex', model: 'gpt-6-luna', effort: 'low' };
+    store.setDraftTarget(id, choice);
+    const draft = store.getQuestionDraft(id);
+    expect(draft.draftId).toBeNull();
+
+    const file = (await mock.api.getBranchAttachments(id)).items[0].attachment_id;
+    store.toggleQuestionFocusAttachment(id, file);
+    await store.flushQuestionDraftSync(id);
+    const saved = () => mock.api.getDraft(draft.draftId!);
+    expect((await saved()).harness_id).toBe('codex');
+    store.toggleQuestionFocusAttachment(id, file);
+    await store.flushQuestionDraftSync(id);
+    expect((await saved()).harness_id).toBeNull();
+    expect(draft.target).toEqual(choice);
+
+    store.enqueueQuestionFiles(id, [makeMockFile('note.txt', 6)]);
+    await waitUntil(() => draft.uploads[0]?.state === 'ready');
+    expect((await saved()).harness_id).toBe('codex');
+    await store.removeQuestionUpload(id, draft.uploads[0].uploadId);
+    await store.flushQuestionDraftSync(id);
+    expect((await saved()).harness_id).toBeNull();
+    expect(draft.target).toEqual(choice);
+    store.setDraftTarget(id);
+    expect(draft.target).toBeUndefined();
+  });
+
   it('does not bump the draft revision twice when submitting and blurring together', async () => {
     const store = useBranchStore();
     const branch = (await useTreeStore().createTree('发送资料', 'codex')).root_branch.id;
