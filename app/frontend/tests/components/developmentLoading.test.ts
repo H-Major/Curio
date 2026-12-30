@@ -65,6 +65,25 @@ function mountEditor() {
   return { view, drafts };
 }
 
+it.each([
+  responseError(404),
+  responseError(503, { code: 'CODEX_UNREACHABLE' }),
+])('DEV-12 recovers collapsed run details after $code without opening', async (failure) => {
+  development.mockRejectedValue(failure);
+  const view = mount(RunDetails, {
+    props: { run: 'demo', status: 'running' },
+    global: { plugins: [workspacePinia()] },
+  });
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(view.get('[role="alert"]').text()).toContain(failure.message);
+  development.mockResolvedValue({ cursor: 1, data: 'recovered', questions: [], done: true });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  expect(view.text()).toContain('recovered');
+});
+
 it('DEV-12 hides transient run detail 404s and reports persistent ones after 10 seconds', async () => {
   development.mockRejectedValue(responseError(404));
   const view = mount(RunDetails, {

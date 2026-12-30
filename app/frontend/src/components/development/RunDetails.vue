@@ -53,7 +53,9 @@ const openGroups = ref<Record<string, boolean>>({});
 const loaded = ref(false);
 const text = ref('');
 const snapshot = ref<TraceSnapshot | null>(null);
-const error = ref<Notice>();
+const readError = ref<Notice>();
+const replyError = ref<Notice>();
+const error = computed(() => replyError.value ?? readError.value);
 const reconnecting = ref(false);
 const copiedAll = ref(false);
 
@@ -116,7 +118,7 @@ async function fetchOnce(signal: AbortSignal, wait: boolean): Promise<boolean> {
   questions.value = page.questions;
   if (unconfirmed && !page.questions.some((item) => item.id === unconfirmed)) {
     unconfirmed = '';
-    error.value = undefined;
+    replyError.value = undefined;
   }
   if (page.lost) text.value = '[仅显示最近的输出]\n';
   if (page.data) text.value = (text.value + page.data).slice(-1024 * 1024);
@@ -134,33 +136,43 @@ async function fetchOnce(signal: AbortSignal, wait: boolean): Promise<boolean> {
   return false;
 }
 
-const NOT_FOUND_GRACE_MS = 10_000;
+const READ_GRACE_MS = 10_000;
 
 async function refresh(signal: AbortSignal, singleShot = false) {
-  error.value = undefined;
-  let missingDeadline: number | undefined;
+  replyError.value = undefined;
+  readError.value = undefined;
+  let retryDelay = 5000;
+  let retryDeadline: number | undefined;
   while (!signal.aborted) {
     try {
       const done = await fetchOnce(signal, !singleShot && (cursor > 0 || (traceVersion ?? 0) > 0));
-      missingDeadline = undefined;
-      if (signal.aborted || done || singleShot) break;
+      if (signal.aborted) return;
+      readError.value = undefined;
+      retryDelay = 5000;
+      retryDeadline = undefined;
+      if (done || singleShot) break;
       if (!cursor && !(traceVersion ?? 0)) {
         await new Promise((resolve) => setTimeout(resolve, 350));
       }
     } catch (e) {
       if (signal.aborted) return;
-      if (e instanceof ApiError && e.status === 404) {
+      if (e instanceof ApiError && (e.status === 404 || e.code === 'CODEX_UNREACHABLE')) {
         const now = Date.now();
-        missingDeadline ??= now + NOT_FOUND_GRACE_MS;
-        const remaining = missingDeadline - now;
+        retryDeadline ??= now + READ_GRACE_MS;
+        const remaining = retryDeadline - now;
         if (remaining > 0) {
           await new Promise((resolve) => setTimeout(resolve, Math.min(1200, remaining)));
-          continue;
+        } else {
+          reconnecting.value = false;
+          readError.value = problem(e);
+          await new Promise((resolve) => setTimeout(resolve, retryDelay));
+          retryDelay = Math.min(retryDelay * 2, 60_000);
         }
+        continue;
       }
       if (!interruptedRead(e) && !(e instanceof ApiError && e.status === 429)) {
         reconnecting.value = false;
-        error.value = problem(e);
+        readError.value = problem(e);
         break;
       }
       reconnecting.value = true;
@@ -176,7 +188,8 @@ watch(
     const justFinished = !!prev?.[0] && !active;
     if (!active && !isOpen) {
       questions.value = [];
-      error.value = undefined;
+      replyError.value = undefined;
+      readError.value = undefined;
       // 任务刚结束时补读一次终态摘要，避免收起头停留在“正在运行…”。
       if ((justFinished || seenActive) && !loaded.value) {
         const controller = new AbortController();
@@ -196,7 +209,7 @@ watch(
 async function respond(q: Question, value: string) {
   if (pending.value) return;
   pending.value = q.id;
-  error.value = undefined;
+  replyError.value = undefined;
   unconfirmed = '';
   try {
     await request(path + '/reply', { request_id: q.id, value });
@@ -206,7 +219,7 @@ async function respond(q: Question, value: string) {
       if (!questions.value.some((item) => item.id === q.id)) return;
       unconfirmed = q.id;
     }
-    error.value = problem(e, '尚未确认回复结果，请核对当前请求。');
+    replyError.value = problem(e, '尚未确认回复结果，请核对当前请求。');
   } finally {
     pending.value = '';
   }
