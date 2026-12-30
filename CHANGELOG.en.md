@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-30
+
+Each time you sign in manually on an installed client, remote access and incoming connections from devices on the same account are enabled. You can disable incoming connections in Settings. Restarts and automatic session renewals preserve your choice. For self-hosted relays, stop the service and back it up before upgrading the portal and admin console separately from the client.
+
+### Changed
+
+- Relay administrators can view and edit quotas in GB and Mbps. Existing limits stay the same.
+- The local tab shows the computer name. The device picker uses consistent OS names and shows only the username for the account. Clicking the local status dot no longer opens a pop-up.
+- Fixed the overview layout when the machine tab bar appears or disappears and restored launching the installed app directly from the macOS Dock.
+
 - Open the official website from Settings. The relay account form makes it easier to switch between sign-in and registration or go back. Changing servers during registration refreshes the invite code requirement.
 - The launcher opens the workspace directly in the browser. Fixed Windows certificate store detection for WSL system services.
 - Development startup now rebuilds the remote connection agent when its source changes.
