@@ -25,6 +25,7 @@ export function useMessagePages(
   historical: Ref<boolean>,
   locating: Ref<boolean>,
   unpin: () => void,
+  following: () => boolean,
 ) {
   const store = useBranchStore();
   const turns = computed(() => visibleRange(branch(), store.reading[branch().id]));
@@ -71,6 +72,7 @@ export function useMessagePages(
     (first, previous) => {
       const container = el.value;
       if (
+        following() ||
         !previous ||
         !first ||
         !container ||
@@ -137,7 +139,7 @@ export function useMessagePages(
     () => inherited.value?.items[0]?.question_version_id,
     () => {
       const container = el.value;
-      if (!container || historical.value || locating.value || !inherited.value) return;
+      if (!container || following() || historical.value || locating.value || !inherited.value) return;
       pin = firstVisible(container);
       armed = undefined;
       void nextTick(adjust);
@@ -151,6 +153,7 @@ export function useMessagePages(
       if (
         !result ||
         result.parent !== branch().id ||
+        following() ||
         !container ||
         historical.value ||
         (!after.value && container.scrollHeight - container.scrollTop - container.clientHeight <= 1)

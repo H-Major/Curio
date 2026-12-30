@@ -293,7 +293,7 @@ it('生成中手动离底后，回答末尾被遮住才显示三点，恢复可�
   expect(pane.find(button).exists()).toBe(true);
 });
 
-it('consumes a parent jump once and preserves the reading position when sending off the bottom', async () => {
+it('consumes a parent jump once and follows a new question even when sent off the bottom', async () => {
   const store = useBranchStore();
   store.jumpHighlightTarget = { branchId: branch.id, versionId: 'v', anchor, timestamp: 1 };
   const { pane, el, layout, scroll, send } = await openPane();
@@ -306,8 +306,10 @@ it('consumes a parent jump once and preserves the reading position when sending 
   expect(pane.get(button).attributes('aria-label')).toBe('回到底部');
   expect(pane.get(button).find('.curio-status-pulse').exists()).toBe(false);
   await send();
+  expect(el.scrollTop).toBe(1100);
   await layout(2100);
-  expect(el.scrollTop).toBe(900);
+  expect(el.scrollTop).toBe(1700);
+  await scroll(900);
   expect(pane.get(button).findAll('.curio-status-pulse')).toHaveLength(3);
   await complete();
   await layout(2400);
@@ -387,6 +389,82 @@ it('follows actual height changes, pauses on manual scroll and resumes on click'
   expect(jump).not.toHaveBeenCalled();
 });
 
+it('returns from an earlier disconnected page on submit without loading the gap', async () => {
+  const { el, pane, layout } = await openPane();
+  const store = useBranchStore();
+  const detail = store.branchesById[branch.id];
+  detail.total_turns = 100;
+  detail.turns[0].position = 5;
+  detail.turns.push({
+    ...detail.turns[0],
+    position: 100,
+    question_message_id: 'tail',
+    question_version_id: 'tail-version',
+    question_text: '最新一问',
+  });
+  store.reading[branch.id] = 'qv';
+  await nextTick();
+  expect(el.textContent).not.toContain('最新一问');
+  pane.getComponent(Composer).vm.$emit('submitting', branch.id, true);
+  await flushPromises();
+  expect(el.textContent).toContain('最新一问');
+  expect(detail.turns).toHaveLength(2);
+  await layout(1850);
+  expect(el.scrollTop).toBe(1450);
+});
+
+it('resumes only after scrolling back to the bottom, including during submission', async () => {
+  const { pane, el, scroll, layout } = await openPane();
+  const composer = pane.getComponent(Composer);
+  composer.vm.$emit('submitting', branch.id, true);
+  await scroll(950);
+  await layout(1600);
+  expect(el.scrollTop).toBe(950);
+  await scroll(1199.5);
+  await layout(1720);
+  expect(el.scrollTop).toBe(1320);
+  await addTurn();
+  composer.vm.$emit('submitting', branch.id, false);
+  await scroll(1200);
+  await layout(1600); // 排版收缩到原位置，未手动回底。
+  await layout(1920);
+  expect(el.scrollTop).toBe(1200);
+  await scroll(1520);
+  await layout(2100);
+  expect(el.scrollTop).toBe(1700);
+});
+
+it('animates toward a moving bottom and yields before the pending user scroll event', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('no-preference'),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const { el, send, scroll, layout } = await openPane();
+  await scroll(500);
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  try {
+    await send();
+    vi.advanceTimersByTime(32);
+    expect(el.scrollTop).toBeGreaterThan(500);
+    expect(el.scrollTop).toBeLessThan(1100);
+    await layout(2000);
+    vi.advanceTimersByTime(500);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(1599);
+    await layout(2900);
+    vi.advanceTimersByTime(32);
+    el.scrollTop = 1200;
+    vi.advanceTimersByTime(500);
+    expect(el.scrollTop).toBe(1200);
+    await scroll(2500);
+    await layout(3300);
+    vi.advanceTimersByTime(500);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(2899);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('respects scroll before the send response, including a pending scroll event', async () => {
   const { pane, el, layout, send } = await openPane();
   const pending = send();
@@ -406,12 +484,12 @@ it('follows a final batch arriving before the next resize notification only whil
   expect(el.scrollTop).toBe(2280);
 });
 
-it('accepts a click during submission and releases the position if submission fails', async () => {
+it('starts following before the send response and releases the position if submission fails', async () => {
   const { el, pane, layout, scroll } = await openPane();
   await scroll(500);
   const composer = pane.getComponent(Composer);
   composer.vm.$emit('submitting', branch.id, true);
-  await pane.get(button).trigger('click');
+  expect(el.scrollTop).toBe(1100);
   await layout(1750);
   expect(el.scrollTop).toBe(1350);
   composer.vm.$emit('submitting', branch.id, false);

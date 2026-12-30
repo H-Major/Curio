@@ -31,6 +31,7 @@ import {
   groupSteps,
   selectLiveRows,
 } from '@/engine/runDetails';
+import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
@@ -70,6 +71,11 @@ const answers = ref<Record<string, string>>({});
 const pending = ref('');
 const path = 'runs/' + encodeURIComponent(props.run);
 const output = ref<HTMLElement>();
+const detailsBody = useRunDetailsMotion(() => {
+  if (!open.value) return 'preview';
+  if (snapshot.value) return expandedTall.value ? 'tall' : 'panel';
+  return text.value || loaded.value ? 'text' : 'loading';
+});
 
 const canJump = computed(() => !!rightSidebar?.project.value);
 const summaryInfo = computed(() =>
@@ -311,6 +317,8 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       />
     </button>
 
+    <div ref="detailsBody" class="overflow-clip">
+      <div class="flow-root">
     <!-- 运行中自动露出 3～4 行紧凑实时流，结束后自动收起 -->
     <div
       v-if="liveRows.length"
@@ -400,7 +408,6 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
     </div>
 
     <!-- L1 结构化详情面板 -->
-    <Transition name="curio-fade">
       <div
         v-if="open && snapshot"
         data-testid="run-details-panel"
@@ -673,7 +680,6 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         </template>
       </div>
     </div>
-    </Transition>
 
     <!-- 纯文本回退视图（兼容无 snapshot 的历史/模拟接口） -->
     <pre
@@ -682,6 +688,8 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       class="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-md)] bg-[var(--bg-canvas)] p-3 font-mono leading-relaxed"
       >{{ text || '没有可用的执行记录' }}</pre
     >
+      </div>
+    </div>
 
     <!-- 就地原生权限 / 补充输入卡片（与 ApprovalCard 统一视觉语言，始终独立常显） -->
     <div
