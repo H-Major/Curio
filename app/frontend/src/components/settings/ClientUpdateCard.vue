@@ -1,19 +1,35 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue';
+import { computed, inject, watch } from 'vue';
 import { ArrowUpRight, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Switch from '@/components/ui/Switch.vue';
 import { updatesKey } from '@/composables/useClientUpdates';
 import { formatDateTime } from '@/lib/utils';
 
+const props = defineProps<{ standalone?: boolean; visible?: boolean }>();
 const updates = inject(updatesKey, null);
 const current = computed(() => updates?.state.value);
+const checking = computed(() => current.value?.checking || updates?.pending.value === '/check');
+const canCheck = computed(
+  () =>
+    !updates?.pending.value &&
+    !checking.value &&
+    (!current.value || current.value.actions.includes('check')),
+);
+// 窄窗返回菜单会保留详情组件，仅在重新进入时检查，不随快照变化重复触发。
+watch(
+  () => props.standalone && props.visible,
+  (entered) => {
+    if (entered && canCheck.value) void updates?.check();
+  },
+  { immediate: true },
+);
 const mb = (amount: number) => (amount / 1024 / 1024).toFixed(1) + ' MB';
 const feedback = computed(() => {
   const s = current.value;
-  if (!s || !updates) return '';
+  if (!updates) return '';
   if (updates.warning.value) return updates.warning.value;
-  if (s.checking) return '正在检查正式版…';
+  if (checking.value || !s) return '正在检查正式版…';
   if (s.error)
     return (
       s.error.message +
@@ -40,36 +56,26 @@ const feedback = computed(() => {
 </script>
 <template>
   <section
-    v-if="updates && current"
+    v-if="updates && (current || standalone)"
     class="space-y-4 rounded-[var(--radius-lg)] border border-[var(--border-default)] p-4 text-sm"
     aria-label="客户端更新"
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 class="font-medium">客户端更新</h3>
-        <p class="mt-1 text-xs text-[var(--text-secondary)]">
+        <h3 v-if="!standalone" class="font-medium">客户端更新</h3>
+        <p v-if="current" class="mt-1 text-xs text-[var(--text-secondary)]">
           当前版本 v{{ current.current_version
           }}<template v-if="current.last_checked_at">
             · 上次检查 {{ formatDateTime(current.last_checked_at) }}</template
           >
         </p>
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        :disabled="
-          current.checking || !!updates.pending.value || !current.actions.includes('check')
-        "
-        @click="updates.check"
-      >
-        <RefreshCw
-          :size="14"
-          :class="{ 'animate-spin': current.checking || updates.pending.value === '/check' }"
-        />
-        {{ current.checking || updates.pending.value === '/check' ? '检查中…' : '检查更新' }}
+      <Button variant="outline" size="sm" :disabled="!canCheck" @click="updates.check">
+        <RefreshCw :size="14" :class="{ 'animate-spin': checking }" />
+        {{ checking ? '检查中…' : '检查更新' }}
       </Button>
     </div>
-    <div class="flex items-center justify-between gap-3">
+    <div v-if="current" class="flex items-center justify-between gap-3">
       <div>
         <p>自动下载更新</p>
         <p class="mt-1 text-xs text-[var(--text-secondary)]">
@@ -84,20 +90,20 @@ const feedback = computed(() => {
       />
     </div>
     <div
-      v-if="feedback || current.candidate"
+      v-if="feedback || current?.candidate"
       class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] pt-3"
     >
       <div class="min-w-0 flex-1 text-xs text-[var(--text-secondary)]">
         <p role="status">{{ feedback }}</p>
         <progress
-          v-if="updates.downloading.value"
+          v-if="current && updates.downloading.value"
           :value="updates.percent.value"
           max="100"
           aria-label="安装包下载进度"
           class="mt-2 block h-1.5 w-full accent-[var(--accent-primary)]"
         />
         <a
-          v-if="current.candidate"
+          v-if="current?.candidate"
           :href="current.candidate.release_url"
           target="_blank"
           rel="noopener noreferrer"

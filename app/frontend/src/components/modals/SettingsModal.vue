@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDesktopWindow } from '@/lib/desktopWindow';
 import {useControls} from '@/remote/controller'
 const remote=useControls()
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
@@ -13,6 +14,7 @@ import { CHATS } from '@/engine/catalog';
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
+  RefreshCw,
   ClipboardCheck,
   CircleUserRound,
   Users,
@@ -38,6 +40,7 @@ import type { SettingsTarget } from '@/composables/useSettingsNavigation';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import AccountHarnessPanel from '@/components/settings/AccountHarnessPanel.vue';
 import PreferenceConflict from '@/components/settings/PreferenceConflict.vue';
+import ClientUpdateCard from '@/components/settings/ClientUpdateCard.vue';
 import MyAccount from '@/components/settings/MyAccount.vue';
 import SettingsLayout from '@/components/settings/SettingsLayout.vue';
 import SettingRow from '@/components/settings/SettingRow.vue';
@@ -83,6 +86,11 @@ const emit = defineEmits<{
 
 const auth = useAuthStore();
 const viewer = computed(() => auth.view?.state === 'authenticated' ? auth.view : undefined);
+const desktop = isDesktopWindow();
+const canUpdate = computed(() =>
+  viewer.value?.entry === 'local' && viewer.value.permissions.includes('host.update'),
+);
+const updatePage = computed(() => desktop && canUpdate.value);
 const admin = computed(() => viewer.value?.user.role === 'admin');
 const demo = computed(
   () => viewer.value?.user.role === 'demo' && viewer.value.permissions.includes('demo.preview'),
@@ -136,7 +144,7 @@ const harnessTabs = computed(() => (settingsStore.accountCapabilities?.harnesses
   label: h.display_name,
   icon: h.icon_key,
 })));
-type SettingsTab = Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
+type SettingsTab = 'updates' | Exclude<NavId, 'harness'> | (typeof harnessTabs.value)[number]['id'];
 const acceptanceTabs = computed(() => harnessTabs.value.filter(tab => tab.harnessId !== 'fake'));
 const acceptanceChoice = ref<string>();
 
@@ -161,7 +169,9 @@ const currentNav = computed(() => {
 });
 const navigation = ref<HTMLElement>();
 const pageTitle = computed(
-  () => activeHarnessTab.value?.label ?? navItems.value.find((item) => item.id === activeTab.value)?.label,
+  () => activeTab.value === 'updates'
+    ? (updatePage.value ? '客户端更新' : undefined)
+    : activeHarnessTab.value?.label ?? navItems.value.find((item) => item.id === activeTab.value)?.label,
 );
 const selectedHarness = computed(() => {
   const tab = activeHarnessTab.value;
@@ -461,6 +471,18 @@ async function handleConfirmRestore() {
         </div>
       </nav>
     </template>
+    <template #footer>
+      <button
+        v-if="updatePage"
+        type="button"
+        class="shrink-0 min-h-11"
+        :class="tabClass(currentNav === 'updates')"
+        :aria-current="currentNav === 'updates' ? 'page' : undefined"
+        @click="chooseCategory('updates')"
+      >
+        <RefreshCw :size="17" :stroke-width="1.75" />检查更新
+      </button>
+    </template>
     <template #default="{ titleActions }">
         <div
           v-if="savePhase === 'slow' || savePhase === 'long'"
@@ -477,7 +499,16 @@ async function handleConfirmRestore() {
           :tab="activeTab"
           :harness="selectedHarness"
         />
-        <MyAccount v-if="!demo && viewer && activeTab === 'account'" :view="viewer" />
+        <MyAccount v-if="!demo && viewer && activeTab === 'account'" :view="viewer">
+          <template #updates>
+            <ClientUpdateCard v-if="!desktop && canUpdate" />
+          </template>
+        </MyAccount>
+        <ClientUpdateCard
+          v-if="updatePage && activeTab === 'updates'"
+          standalone
+          :visible="detailVisible"
+        />
         <DemoSettings
           v-if="admin && activeTab === 'demo' && visible('demo')"
           @network="chooseCategory('public')"

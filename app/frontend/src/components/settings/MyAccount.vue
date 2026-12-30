@@ -14,7 +14,6 @@ import {
 import { formatDateTime } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
 import type { Authenticated, DeviceSession } from '@/types/auth';
-import ClientUpdateCard from './ClientUpdateCard.vue';
 import AccountActions from './AccountActions.vue';
 import { useAccountActions } from './accountActions';
 
@@ -265,7 +264,7 @@ function revoke(device: DeviceSession) {
         >
       </div>
     </template>
-    <ClientUpdateCard v-if="view.permissions.includes('host.update')" />
+    <slot name="updates" />
     <section v-if="view.permissions.includes('host.shutdown')" class="record">
       <div>
         <h3 class="font-medium">本机服务</h3>

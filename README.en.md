@@ -31,7 +31,7 @@ Curio brings the leading AI coding tools (harnesses) on your computer together i
 
 ## Download Curio v0.4.8
 
-Download the [v0.4.8 stable release](https://github.com/H-Major/Curio/releases/tag/v0.4.8) below. Stop Curio and back up your instance before upgrading. Desktop releases from v0.4.6 onward let you check for updates or disable automatic downloads in your account settings. If you use an earlier version, install this release manually. Installation always requires confirmation.
+Download the [v0.4.8 stable release](https://github.com/H-Major/Curio/releases/tag/v0.4.8) below. Stop Curio and back up your instance before upgrading. Desktop releases from v0.4.6 through v0.4.8 let you check for updates or disable automatic downloads in your account settings. If you use an earlier version, install this release manually. Installation always requires confirmation.
 
 | Platform | Recommended | Other formats |
 | --- | --- | --- |

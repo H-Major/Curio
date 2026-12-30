@@ -423,3 +423,46 @@ it('CU-01 打开工作区、唤回窗口和进入设置均请求后台检查', a
   expect(checks()).toHaveLength(3);
   expect(body().find(page).exists()).toBe(true);
 });
+
+it('桌面端从浏览器入口下方进入独立更新页，进入和手动点击均检查', async () => {
+  const auth = useAuthStore();
+  if (auth.view?.state !== 'authenticated') throw new Error('需要本机管理员');
+  auth.view.permissions.push('host.update');
+  const update = vi
+    .spyOn(auth.client, 'clientUpdate')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({
+      revision: 1,
+      phase: 'idle',
+      actions: ['check'],
+      current_version: '1.0.0',
+      auto_download: true,
+      checking: false,
+      check_result: 'current',
+    });
+  document.documentElement.setAttribute('data-curio-desktop', '');
+  try {
+    await openFromApp();
+    await button('我的账号').trigger('click');
+    await flushPromises();
+    expect(body().find('[aria-label="客户端更新"]').exists()).toBe(false);
+    const item = body().get('a[href="/app#curio-open-browser"] + button');
+    expect(item.text()).toBe('检查更新');
+    update.mockClear();
+    await item.trigger('click');
+    await flushPromises();
+    expect(update.mock.calls).toEqual([['/check', {}]]);
+    const card = body().get('section[aria-label="客户端更新"]');
+    expect(card.text()).toContain('自动下载更新');
+    await card.get('button').trigger('click');
+    await flushPromises();
+    expect(update).toHaveBeenCalledTimes(2);
+    await button('我的账号').trigger('click');
+    await item.trigger('click');
+    await flushPromises();
+    expect(update).toHaveBeenCalledTimes(3);
+  } finally {
+    document.documentElement.removeAttribute('data-curio-desktop');
+  }
+});

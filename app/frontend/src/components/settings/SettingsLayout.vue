@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDesktopWindow } from '@/lib/desktopWindow';
 import { useLayer } from '@/remote/controller';
 const machineLayer=useLayer();
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -16,7 +17,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ back: []; menu: []; reveal: [] }>();
 const { sidebarWidth, isMobile, viewportWidth, resize } = useSidebarLayout();
-const desktop = document.documentElement.hasAttribute('data-curio-desktop');
+const desktop = isDesktopWindow();
 const root = ref<HTMLElement>();
 const sidebar = ref<HTMLElement>();
 const menuButton = ref<HTMLButtonElement>();
@@ -154,6 +155,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
           >
             <ExternalLink :size="17" :stroke-width="1.75" />在浏览器中打开
           </a>
+          <slot name="footer" />
           <SidebarResizer v-if="!isMobile" :width="sidebarWidth" @resize="resize" />
         </aside>
         <div
