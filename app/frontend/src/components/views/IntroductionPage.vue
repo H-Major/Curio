@@ -26,7 +26,7 @@ const props = defineProps<{ portal?: boolean }>();
 const { tr, english, toggleLanguage } = provideIntroLanguage();
 
 // Only the public introduction site hosts its connection page on a separate origin.
-const connectHref = window.location.origin === 'https://chat.curio.net.cn'
+const connectHref = window.location.hostname === 'chat.curio.net.cn'
   ? 'https://relay.curio.net.cn/connect'
   : '/connect';
 

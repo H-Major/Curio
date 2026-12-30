@@ -1,3 +1,4 @@
+/// <reference types="vitest/jsdom" />
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import DemoWorkspace from '@/components/intro/DemoWorkspace.vue';
@@ -287,6 +288,30 @@ it('预览自动播放时锁住工作区，关闭动画后双端共用手动进�
   }
 });
 
+it.each([
+  ['https://chat.curio.net.cn/', 'https://relay.curio.net.cn/connect'],
+  ['http://chat.curio.net.cn:8080/', 'https://relay.curio.net.cn/connect'],
+  ['https://self-hosted.example:8443/', '/connect'],
+  ['https://chat.curio.net.cn.example/', '/connect'],
+])('介绍页按域名选择连接入口，切换语言不改变目标 %s', async (url, expected) => {
+  const original = location.href;
+  jsdom.reconfigure({ url });
+  try {
+    const page = mount(IntroductionPage, { props: { portal: true } });
+    try {
+      const target = () => page.get('.hero a.primary').attributes('href');
+      expect(target()).toBe(expected);
+      await page.get('header button').trigger('click');
+      expect(target()).toBe(expected);
+    } finally {
+      page.unmount();
+      localStorage.removeItem('curio.intro.language');
+    }
+  } finally {
+    jsdom.reconfigure({ url: original });
+  }
+});
+
 it('中转站页眉和六个下载入口共用服务端确认的正式版，切换语言保留链接和展开状态', async () => {
   const title = document.createElement('title');
   title.dataset.curioRelease = '8.1.10';
@@ -310,7 +335,6 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
     expect(page.attributes('lang')).toBe('zh-CN');
     expect(page.get('#download .subtitle').text()).toContain('正式版');
     expect(page.findAll('#download a').map(link => link.attributes('href'))).toEqual(targets);
-    expect(page.get('a[href="/connect"]').exists()).toBe(true);
     expect(page.get('details').element).toBe(faq);
     expect(faq.open).toBe(true);
     await toggle.trigger('click');
