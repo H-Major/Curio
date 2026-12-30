@@ -46,9 +46,12 @@ def mac_bundle(stage, app, version):
     shutil.copy2(resources / "Curio.icns", desktop / "Resources/Curio.icns")
     # Keep the native window's bundle identity while using the outer app's Python libraries.
     libraries = f"../../../../Resources/python/lib/python{sys.version_info.major}.{sys.version_info.minor}"
-    (desktop / "MacOS/Curio._pth").write_text(
+    (desktop / "Resources/Curio._pth").write_text(
         f"{libraries}\n{libraries}/lib-dynload\n{libraries}/site-packages\n", encoding="utf-8"
     )
+    # Python looks beside its executable. Keep the regular file in Resources
+    # so codesign does not treat the configuration as nested executable code.
+    (desktop / "MacOS/Curio._pth").symlink_to("../Resources/Curio._pth")
     info.pop("LSUIElement")
     info["CFBundleIdentifier"] = "org.curiotree.desktop.window"
     (desktop / "Info.plist").write_bytes(plistlib.dumps(info))

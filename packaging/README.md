@@ -43,7 +43,7 @@ uv run --python 3.12 packaging/build.py
 | Windows | `WINDOWS_SIGN_CERT_BASE64`（PFX 的 Base64）、`WINDOWS_SIGN_CERT_PASSWORD`。可另设 `WINDOWS_SIGN_TIMESTAMP_URL`，缺省使用 DigiCert RFC 3161 时间戳服务。 |
 | macOS | `APPLE_CERT_BASE64`（Developer ID Application P12 的 Base64）、`APPLE_CERT_PASSWORD`、`APPLE_SIGN_IDENTITY`、`APPLE_NOTARY_KEY_BASE64`（App Store Connect API P8 的 Base64）、`APPLE_NOTARY_KEY_ID`、`APPLE_NOTARY_ISSUER_ID`。 |
 
-每端必需项全空时分别生成未签名 Windows 包或 ad-hoc macOS 包。部分填写会中止该端，完整填写会自动签名复验，macOS 另进行公证与票据装订。macOS ARM64 的原生问答和本地开发项目均已开放。公证状态单独标注，未公证的应用首次打开时可能被系统阻止。正式签名保留内置 Node 的上游签名，避免改变受审摘要。
+每端必需项全空时分别生成未签名 Windows 包或 ad-hoc macOS 包。部分填写会中止该端，完整填写会自动签名复验，macOS 另进行公证与票据装订。macOS ARM64 的原生问答和本地开发项目均已开放。公证状态单独标注，未公证的应用首次打开时可能被系统阻止。正式签名保留内置 Node 的上游签名，避免改变受审摘要。桌面窗口的 Python 路径配置保存在应用资源目录，可执行文件旁保留符号链接。
 
 ### 配置 macOS 发布签名
 
