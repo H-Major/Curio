@@ -565,3 +565,28 @@ it('VO-03 登录设备变化停止录音，另一面板不能同时占用麦克�
   expect(transcribe).not.toHaveBeenCalled();
   expect(view.find(mic).exists()).toBe(false);
 });
+
+it('VO-03 收尾无进展保留前文，迟到结果不再写入', async () => {
+  const { input, button, transcribe, view } = start();
+  const pending = deferred<{ text: string }>();
+  vi.useFakeTimers();
+  try {
+    await button.trigger('click');
+    await flushPromises();
+    sentence();
+    await flushPromises();
+    transcribe.mockReturnValueOnce(pending.promise);
+    frame(new Int16Array(800).fill(4000));
+    await button.trigger('click');
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(view.find('[data-voice-active]').exists()).toBe(false);
+    expect(transcribe.mock.calls[1]![1].aborted).toBe(true);
+    pending.resolve({ text: '迟到' });
+    await flushPromises();
+    expect(input.element.value).toBe('句子。');
+  } finally {
+    vi.useRealTimers();
+    clearToasts();
+  }
+});

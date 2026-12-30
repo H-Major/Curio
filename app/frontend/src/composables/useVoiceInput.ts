@@ -170,6 +170,18 @@ export function useVoiceInput(input: Input) {
     let result = '';
     let failure = '';
     let queue = Promise.resolve();
+    let deadline: number | undefined;
+    signal.addEventListener('abort', () => clearTimeout(deadline), { once: true });
+    function progress() {
+      if (signal.aborted || phase.value !== 'finishing') return;
+      clearTimeout(deadline);
+      deadline = window.setTimeout(() => {
+        failure = '语音识别超时，请检查连接后重新录音。';
+        if (!result || auth.masked || device.aborted || input.composing.value || blocked.value)
+          return fail(failure);
+        insert(false);
+      }, 45_000);
+    }
     // Local transcription is stateless. Retry only the unfinished segment,
     // never a conversation send, and never under a replacement device session.
     async function transcribe(audio: ArrayBuffer) {
@@ -191,6 +203,22 @@ export function useVoiceInput(input: Input) {
         }
       }
     }
+    function insert(send: boolean) {
+      const current = input.draft.value;
+      const at = current === original ? cursor : current.length;
+      const before = join(current.slice(0, at), result);
+      const updated = before + current.slice(at);
+      input.draft.value = updated;
+      const submit = send && !failure && !device.aborted &&
+        !signal.aborted && input.draft.value === updated;
+      reset();
+      if (submit) input.send();
+      if (failure) pushToast('仅保留已识别的部分。' + failure, { variant: 'warning' });
+      void nextTick(() => {
+        if (input.field() === field) field.setSelectionRange(before.length, before.length);
+      });
+    }
+
     const enqueue = (audio: ArrayBuffer) => {
       queue = queue.then(async () => {
         if (signal.aborted || failure) return;
@@ -199,6 +227,7 @@ export function useVoiceInput(input: Input) {
           if (signal.aborted) return;
           result = join(result, text.trim());
           transcript.value = result;
+          progress();
         } catch (error) {
           if (signal.aborted) return;
           failure = explain(error, true);
@@ -228,6 +257,7 @@ export function useVoiceInput(input: Input) {
           clearInterval(timer);
           await end();
           if (signal.aborted) return;
+          progress();
           segments.flush();
           await queue;
           if (signal.aborted) return;
@@ -239,18 +269,7 @@ export function useVoiceInput(input: Input) {
           }
           if (input.composing.value || auth.masked) await whenReady(true);
           if (signal.aborted || blocked.value) return;
-          const current = input.draft.value;
-          const at = current === original ? cursor : current.length;
-          const before = join(current.slice(0, at), result);
-          const updated = before + current.slice(at);
-          input.draft.value = updated;
-          const submit = send && !failure && !device.aborted && current === releasedDraft &&
-            !signal.aborted && input.draft.value === updated;
-          reset();
-          if (submit) input.send();
-          if (failure) pushToast('仅保留已识别的部分。' + failure, { variant: 'warning' });
-          await nextTick();
-          if (input.field() === field) field.setSelectionRange(before.length, before.length);
+          insert(send && input.draft.value === releasedDraft);
         };
       })
       .catch((error) => fail(explain(error)));
