@@ -1,0 +1,31 @@
+[Unit]
+Description=Curio relay station
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=curio-relay
+Group=curio-relay
+WorkingDirectory=/var/lib/curio-relay
+StateDirectory=curio-relay
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/curio-relay serve --config /var/lib/curio-relay/site.toml
+ExecReload=/usr/local/bin/curio-relay reload --config /var/lib/curio-relay/site.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=25s
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

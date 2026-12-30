@@ -1,0 +1,18 @@
+# Only a local TLS terminator may supply the real client IP.
+public_origin = "https://relay.example.org"
+data_dir = "/var/lib/curio-relay/data"
+listen = "127.0.0.1:9080"
+tls_mode = "proxy"
+trusted_proxy = "127.0.0.1"
+auth_mode = "invite_code"
+region = "default"
+stun = []
+
+[plan]
+relay_slots = 3
+monthly_bytes = 10000000000
+overage_bytes_per_second = 524288
+
+[scheduler]
+interactive_weight = 4
+file_weight = 1

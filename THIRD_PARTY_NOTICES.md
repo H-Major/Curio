@@ -8,6 +8,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [后端 uv](app/backend/uv.lock) | 67 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [桌面 uv](app/desktop/uv.lock) | 21（含共用项） | [桌面客户端及打包工具](#桌面客户端及打包工具) |
 | [启动壳 Go](packaging/launcher/go.mod) | 2 | [安装包启动壳](#安装包启动壳) |
+| [远程连接 Go](app/remote/go.mod) | 21 | [远程连接与中转站](#远程连接与中转站) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
 统计日期为 2026-12-20，语音依赖更新于 2026-12-25。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
@@ -37,6 +38,34 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [Go 运行时及标准库](https://github.com/golang/go) | 1.23+（M2 验证用 1.25.7） | The Go Authors | [BSD-3-Clause](license/go/go.txt) · [PATENTS](license/go/go-patents.txt) |
 | [godbus/dbus](https://github.com/godbus/dbus/tree/v5.2.2) | 5.2.2 | Georg Reinke、Google | [BSD-2-Clause](license/go/godbus-dbus.txt) |
 | [golang.org/x/sys](https://github.com/golang/sys/tree/v0.35.0) | 0.35.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+
+## 远程连接与中转站
+
+2026-12-30 · 按 [Go 模块](app/remote/go.mod) 的直接依赖和间接依赖列出，涵盖各平台的代理与独立站点。运行时及标准库沿用[启动壳的 Go 许可](#安装包启动壳)。本表仅使用 quic-go 的代码，未打包上游品牌资产。
+
+| 组件与来源 | 版本 | 版权摘要或署名 | 许可全文与附带声明 |
+| --- | --- | --- | --- |
+| [github.com/Microsoft/go-winio](https://pkg.go.dev/github.com/Microsoft/go-winio@v0.6.2) | 0.6.2 | Microsoft | [MIT](license/go/microsoft-go-winio.txt) |
+| [github.com/cenkalti/backoff](https://pkg.go.dev/github.com/cenkalti/backoff@v2.2.1+incompatible) | 2.2.1+incompatible | Cenk Altı | [MIT](license/go/cenkalti-backoff.txt) |
+| [github.com/coder/websocket](https://pkg.go.dev/github.com/coder/websocket@v1.8.17) | 1.8.17 | Coder | [ISC](license/go/coder-websocket.txt) |
+| [github.com/dustin/go-humanize](https://pkg.go.dev/github.com/dustin/go-humanize@v1.0.1) | 1.0.1 | Dustin Sallings | [MIT](license/go/dustin-go-humanize.txt) |
+| [github.com/google/uuid](https://pkg.go.dev/github.com/google/uuid@v1.6.0) | 1.6.0 | Google Inc. | [BSD-3-Clause](license/go/google-uuid.txt) |
+| [github.com/grandcat/zeroconf](https://pkg.go.dev/github.com/grandcat/zeroconf@v1.0.0) | 1.0.0 | Stefan Smarzly、Oleksandr Lobunets | [MIT](license/go/grandcat-zeroconf.txt) |
+| [github.com/mattn/go-isatty](https://pkg.go.dev/github.com/mattn/go-isatty@v0.0.20) | 0.0.20 | Yasuhiro MATSUMOTO | [MIT](license/go/mattn-go-isatty.txt) |
+| [github.com/miekg/dns](https://pkg.go.dev/github.com/miekg/dns@v1.1.27) | 1.1.27 | The Go Authors、Miek Gieben、CloudFlare | [BSD-3-Clause 与署名](license/go/miekg-dns.txt) |
+| [github.com/ncruces/go-strftime](https://pkg.go.dev/github.com/ncruces/go-strftime@v0.1.9) | 0.1.9 | Nuno Cruces | [MIT](license/go/ncruces-go-strftime.txt) |
+| [github.com/pelletier/go-toml/v2](https://pkg.go.dev/github.com/pelletier/go-toml/v2@v2.2.4) | 2.2.4 | Thomas Pelletier | [MIT](license/go/pelletier-go-toml-v2.txt) |
+| [github.com/quic-go/quic-go](https://pkg.go.dev/github.com/quic-go/quic-go@v0.67.0) | 0.67.0 | the quic-go authors、Google, Inc. | [MIT](license/go/quic-go-quic-go.txt) |
+| [github.com/remyoudompheng/bigfft](https://pkg.go.dev/github.com/remyoudompheng/bigfft@v0.0.0-20230129092748-24d4a6f8daec) | 0.0.0-20230129092748-24d4a6f8daec | The Go Authors | [BSD-3-Clause](license/go/remyoudompheng-bigfft.txt) |
+| [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto@v0.60.0) | 0.60.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+| [golang.org/x/exp](https://pkg.go.dev/golang.org/x/exp@v0.0.0-20250620022241-b7579e27df2b) | 0.0.0-20250620022241-b7579e27df2b | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net@v0.64.0) | 0.64.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys@v0.50.0) | 0.50.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+| [golang.org/x/text](https://pkg.go.dev/golang.org/x/text@v0.44.0) | 0.44.0 | The Go Authors | [BSD-3-Clause](license/go/golang-x-sys.txt) · [PATENTS](license/go/golang-x-sys-patents.txt) |
+| [modernc.org/libc](https://pkg.go.dev/modernc.org/libc@v1.66.3) | 1.66.3 | The Libc Authors、The Go Authors、Rich Felker 等 | [BSD-3-Clause / MIT 与 musl、netdb 声明](license/go/modernc-libc.txt) |
+| [modernc.org/mathutil](https://pkg.go.dev/modernc.org/mathutil@v1.7.1) | 1.7.1 | The mathutil Authors | [BSD-3-Clause 与署名](license/go/modernc-mathutil.txt) |
+| [modernc.org/memory](https://pkg.go.dev/modernc.org/memory@v1.11.0) | 1.11.0 | The Memory Authors、The Go Authors、Evan Shaw | [BSD-3-Clause 与署名](license/go/modernc-memory.txt) |
+| [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite@v1.38.2) | 1.38.2 | The Sqlite Authors | [BSD-3-Clause 与 SQLite 公有领域声明](license/go/modernc-sqlite.txt) |
 
 ## 安装包内嵌运行时
 
