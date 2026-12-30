@@ -799,6 +799,53 @@ def changed_files_by_run(d, run_ids):
     }
 
 
+def pending_inputs(d, branch, tip):
+    """Only the last attempt of each ordinary question at this exact tip counts."""
+    return d.rows(
+        """SELECT r.id run_id, r.question_version_id, v.message_id question_message_id,
+                  r.branch_id
+           FROM runs r JOIN message_versions v ON v.id=r.question_version_id
+           JOIN messages m ON m.id=v.message_id
+           WHERE r.branch_id=? AND r.previous_tip IS ? AND r.target IS NULL
+             AND m.branch_id=r.branch_id AND m.role='user'
+             AND m.predecessor_version_id IS r.previous_tip
+             AND r.cancelled_by_user=1
+             AND NOT EXISTS (SELECT 1 FROM runs newer
+                 WHERE newer.question_version_id=r.question_version_id AND newer.rowid>r.rowid)
+           ORDER BY r.rowid""",
+        branch,
+        tip,
+    )
+
+
+def cancelled_inputs(d, branch):
+    """Read only the input references frozen on the original submission."""
+    # Avoid scanning request snapshots on branches with no user cancellations.
+    if not d.value(
+        "SELECT 1 FROM runs WHERE branch_id=? AND cancelled_by_user=1 LIMIT 1", branch
+    ):
+        return {}
+    result = {}
+    for row in d.rows(
+        """SELECT next.question_version_id destination, r.question_version_id,
+                  v.message_id question_message_id, r.branch_id
+           FROM runs next JOIN requests req ON req.result_id=next.id
+           JOIN json_each(req.execution_json, '$.cancelled_inputs') ref
+           JOIN runs r ON r.id=ref.value
+           JOIN message_versions v ON v.id=r.question_version_id
+           JOIN messages m ON m.id=v.message_id
+           WHERE next.branch_id=? AND req.parent_id=next.branch_id AND r.branch_id=next.branch_id
+             AND r.rowid<next.rowid AND r.previous_tip IS next.previous_tip
+             AND r.target IS NULL AND r.cancelled_by_user=1
+             AND m.branch_id=r.branch_id AND m.role='user'
+             AND m.predecessor_version_id IS r.previous_tip
+           ORDER BY r.rowid""",
+        branch,
+    ):
+        result.setdefault(row.pop("destination"), []).append(row)
+    return result
+
+
 class PathView:
     """Only predecessor links define the current path. Other attempts remain readable."""
 
@@ -865,6 +912,16 @@ class PathView:
                 self.quote,
             )
 
+    @cached_property
+    def cancelled(self):
+        return cancelled_inputs(self.d, self.b["id"])
+
+    def prior_inputs(self, q):
+        return [
+            "此前用户提问（回答已取消）：" + self.versions[item["question_version_id"]]["body"]
+            for item in self.cancelled.get(q, [])
+        ]
+
     def _pairs(self, tip):
         if not tip:
             return []
@@ -884,6 +941,7 @@ class PathView:
                 "INVALID_ANCHOR",
                 422,
             )
+            turns.extend(self.prior_inputs(q))
             turns.append(
                 pair(
                     followups.joined(

@@ -951,3 +951,25 @@ def test_rich_selection_restart_and_child_drafts(tmp_path):
             assert draft.raise_for_status().json()["anchor"]["exact_text"] == quote
             child = create_child(ui, a)
             assert ui.branch(child)["source"]["anchor"]["exact_text"] == quote
+
+
+def test_cancel_first_question_then_continue_and_retry(ui):
+    branch = ui.root()
+    ui.agent.delay = 0.08
+    with ui.socket() as ws:
+        subscribe(ws, branch)
+        first = ui.submit(branch, "原始任务")
+        while (event := ws.receive_json())["type"] != "run.delta":
+            pass
+        route = "runs/" + first["run_id"]
+        ui.post(route + "/cancel", {"displayed_seq": 0}, 200)
+        assert ui.wait(route)["visible_status"] == "cancelled"
+    ui.agent.delay = 0
+    second = ui.ask(branch, "补充条件")
+    prompt = ui.agent.calls[-1][-1]
+    assert "原始任务" in prompt and event["delta"] not in prompt
+    route = "runs/" + second["run_id"]
+    ui.post(route + "/cancel", {"displayed_seq": 0}, 200)
+    retry = ui.post(route + "/retry")
+    assert ui.wait("runs/" + retry["run_id"])["status"] == "completed"
+    assert ui.agent.calls[-1][-1] == prompt

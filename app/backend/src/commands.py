@@ -25,6 +25,7 @@ from records import (
     bump,
     error,
     mark_tree_used,
+    pending_inputs,
     question,
     rename,
     run_row,
@@ -444,6 +445,8 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
+    if op == "questions" and (inputs := pending_inputs(d, b, p.tip)):
+        execution["cancelled_inputs"] = [item["run_id"] for item in inputs]
     choice = {"model": combo[0], "effort": combo[1]}
     if development:
         if combo[0] != bindings.DEFAULT:
@@ -792,6 +795,9 @@ def plan(
     notes = followups.guidance(d, [r["id"]]).get(r["id"], [])
     q = dict(p.versions[qv])
     q["body"] = followups.joined(q["body"], notes)
+    # The previous successful native session has never seen these user inputs.
+    if prior := p.prior_inputs(qv):
+        q["body"] = "\n\n".join([*prior, "当前用户提问：" + q["body"]])
     previous = q["predecessor_version_id"]
 
     mats_resp, internal = drafts.compute_materials(d, b, run_id=r["id"])

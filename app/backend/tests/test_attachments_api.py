@@ -401,3 +401,35 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
             p.unlink()
         assert ui.http.get(f"branches/{branch_a}/attachments/{py_id}/content").status_code == 410
         assert ui.http.get(f"branches/{branch_b}/attachments/{py_id}/content").status_code == 404
+
+
+def test_cancelled_inputs_follow_next_question_only(tmp_path):
+    with ClientHelper(tmp_path) as ui:
+        _, branch = ui.create_root()
+        base = ui.ask(branch, "起点")
+        url = f"branches/{branch}"
+        draft = ui.post(f"{url}/drafts", {"kind": "question", "anchor": None}, 201)
+        did = draft["draft_id"]
+        upload, rev = ui.upload_file(did, "screen.png", make_png_bytes())
+        aid = upload["attachment"]["attachment_id"]
+        original = ui.agent.response
+        ui.agent.response = "应当排除的取消回答"
+        task = ui.post(
+            f"{url}/questions",
+            dict(**COMBO, question="放大菜单字号", tip_version_id=base["answer_version_id"],
+                 draft_id=did, draft_revision=rev, attachment_ids=[aid], focus_attachment_ids=[]),
+        )
+        route = "runs/" + task["run_id"]
+        done = ui.wait(route)
+        ui.agent.response = original
+        assert ui.post(route + "/cancel", {"displayed_seq": 0}, 200)["visible_status"] == "cancelled"
+        assert ui.get(url + "/attachments")["items"][0]["attachment_id"] == aid
+        assert ui.get(url + "/attachments?fork_version_id=" + base["answer_version_id"])["items"] == []
+        resumed = ui.ask(branch, "请继续任务")
+        prompt = ui.agent.calls[-1][-1]
+        assert prompt.count("放大菜单字号") == 1 and aid in prompt
+        assert prompt.index("放大菜单字号") < prompt.index("请继续任务")
+        assert done["text"] not in prompt
+        ui.fork(resumed, "后续分支")
+        prompt = ui.agent.calls[-1][-1]
+        assert prompt.count("放大菜单字号") == 1 and aid in prompt

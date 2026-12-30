@@ -19,9 +19,11 @@ from records import (
     anchor_input,
     attachment_dto,
     batch_question_files,
+    cancelled_inputs,
     cleanup_orphans,
     error,
     mark_tree_used,
+    pending_inputs,
     require_tree,
     visible,
 )
@@ -265,7 +267,11 @@ def _collect_question_chain(
         }
         for r in rows
     ]
-    return ancestor_chain + local_chain
+    prior = cancelled_inputs(d, branch_id)
+    for item in local_chain:
+        ancestor_chain.extend(prior.get(item["question_version_id"], []))
+        ancestor_chain.append(item)
+    return ancestor_chain
 
 
 def _question_version_for_tip(
@@ -363,6 +369,12 @@ def compute_materials(
         tip_out = b["active_tip_id"]
 
     chain = _collect_question_chain(d, branch_id, target_qv)
+    if target_qv and tip_out != target_qv:
+        chain[-1]["answer_id"] = tip_out
+    if version_id is None and fork_version_id is None and (
+        draft_id is None or draft["kind"] == "question"
+    ):
+        chain.extend(pending_inputs(d, branch_id, b["active_tip_id"]))
     if not chain:
         return (
             {
@@ -387,8 +399,6 @@ def compute_materials(
             WHERE qa.question_version_id IN ({placeholders})""",
         *[item["question_version_id"] for item in chain],
     )
-    if target_qv and tip_out != target_qv:
-        chain[-1]["answer_id"] = tip_out
     answers = [q["answer_id"] for q in chain if q.get("answer_id")]
     if answers or run_id:
         rows.extend(

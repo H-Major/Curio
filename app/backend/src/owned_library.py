@@ -235,6 +235,10 @@ def _execution(raw: str) -> str:
             result[key] = TypeAdapter(str | None).validate_python(
                 saved[key], strict=True
             )
+    if "cancelled_inputs" in saved:
+        result["cancelled_inputs"] = TypeAdapter(list[str]).validate_python(
+            saved["cancelled_inputs"], strict=True
+        )
     if "combo" in saved:
         model, effort, search = saved["combo"]
         require(
