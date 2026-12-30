@@ -24,10 +24,11 @@ export function normalizeErrorCode(rawCode: unknown, status?: number): ApiErrorC
 /** Never flow upstream text, echoed payloads or stack traces into the workspace. */
 export function responseError(status: number, body?: unknown, retryAfter?: unknown) {
   const data = body as Partial<ApiErrorPayload> | null;
+  // Relays and reverse proxies can return 5xx codes outside the API contract.
   const code =
     status === 0
       ? 'NETWORK_ERROR'
-      : status >= 500 && !data?.code
+      : status >= 500 && (typeof data?.code !== 'string' || !KNOWN_CODES.has(data.code))
         ? 'SERVICE_UNAVAILABLE'
         : normalizeErrorCode(data?.code, status);
   const seconds = Number(retryAfter);

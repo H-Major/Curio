@@ -112,6 +112,26 @@ it('DEV-12 hides transient run detail 404s and reports persistent ones after 10 
   expect(view.find('[role="alert"]').exists()).toBe(false);
 });
 
+it('continues a collapsed execution trace after an intermediate gateway timeout', async () => {
+  development
+    .mockResolvedValueOnce({ cursor: 3, version: 2, data: 'one', questions: [], done: false })
+    .mockRejectedValueOnce(responseError(504, { code: 'UPSTREAM_TIMEOUT' }))
+    .mockResolvedValueOnce({ cursor: 6, data: 'two', questions: [], done: true });
+  const view = mount(RunDetails, {
+    props: { run: 'demo', status: 'running' },
+    global: { plugins: [workspacePinia()] },
+  });
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(development).toHaveBeenLastCalledWith(
+    '/development/runs/demo/events',
+    { cursor: 3, wait: true, trace_version: 2 },
+    expect.any(AbortSignal),
+  );
+  expect(development).toHaveBeenCalledTimes(3);
+  expect(view.text()).toContain('onetwo');
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+});
+
 it('DEV-12 shows the latest run output on each open and preserves upward scrolling', async ({
   onTestFinished,
 }) => {

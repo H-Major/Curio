@@ -1,6 +1,7 @@
 import { defineComponent, h, nextTick } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
+import { responseError } from '@/api/errors';
 import { useRunStore } from '@/stores';
 import MessageBubble from '@/components/workspace/MessageBubble.vue';
 import { deferred, workspaceFixture } from '../workspaceFixture';
@@ -61,13 +62,9 @@ it('LAT-05 replays deltas and completion received while the first task snapshot 
 
 const branch_id = 'b-root',
   run_id = 'latency-run';
-async function stream() {
-  const mock = fixture.mock;
-  const runs = useRunStore();
-  runs.initWs();
-  runs.syncSubscriptions([branch_id]);
-  await flushPromises();
-  const run: RunSnapshot = {
+
+function runningSnapshot(): RunSnapshot {
+  return {
     run_id,
     branch_id,
     message_id: 'q',
@@ -83,6 +80,59 @@ async function stream() {
     effort: null,
     updated_at: 'now',
   };
+}
+
+it.each(['gateway failure', 'older snapshot'])(
+  'recovers the final reply after a gap and %s',
+  async (failure) => {
+    const mock = fixture.mock;
+    const runs = useRunStore();
+    runs.initWs();
+    runs.syncSubscriptions([branch_id]);
+    await flushPromises();
+    const run = runningSnapshot();
+    runs.applyRunSnapshot(run);
+    const refresh = vi.fn();
+    runs.setBranchRefreshHook(refresh);
+    const get = vi.spyOn(mock.api, 'getRun');
+    if (failure === 'older snapshot') get.mockResolvedValueOnce(run);
+    else get.mockRejectedValueOnce(responseError(503, { code: 'HOST_UNAVAILABLE' }));
+    get.mockResolvedValueOnce({
+      ...run,
+      seq: 14,
+      text: 'ABC',
+      status: 'completed',
+      visible_status: 'completed',
+    });
+    vi.useFakeTimers();
+    mock.emitRawWsEvent({ type: 'run.delta', run_id, branch_id, seq: 13, delta: 'C' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs.getActiveRunForBranch(branch_id)?.text).toBe('A');
+    mock.emitRawWsEvent({
+      type: 'run.status',
+      run_id,
+      branch_id,
+      seq: 14,
+      status: 'completed',
+      visible_status: 'completed',
+    });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(runs.runsById[run_id]).toMatchObject({ text: 'ABC', visible_status: 'completed' });
+    expect(runs.getActiveRunForBranch(branch_id)).toBeNull();
+    expect(runs.syncingBranches.has(branch_id)).toBe(false);
+    expect(runs.syncFailures[branch_id]).toBeUndefined();
+    expect(refresh).toHaveBeenCalledWith(branch_id);
+  },
+);
+
+async function stream() {
+  const mock = fixture.mock;
+  const runs = useRunStore();
+  runs.initWs();
+  runs.syncSubscriptions([branch_id]);
+  await flushPromises();
+  const run = runningSnapshot();
   runs.applyRunSnapshot(run);
   vi.useFakeTimers();
   const component = defineComponent(

@@ -4,7 +4,7 @@ import { setActivePinia } from 'pinia';
 import { flushPromises } from '@vue/test-utils';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
-import { ApiError } from '@/api/errors';
+import { ApiError, responseError } from '@/api/errors';
 import { RealHttpClient } from '@/api/http';
 import { useBranchStore, useProjectStore, useRunStore, useTreeStore } from '@/stores';
 import type { BranchSyncResponse, VersionLookupResponse } from '@/types/api';
@@ -31,6 +31,7 @@ afterEach(() => {
   useProjectStore().dispose();
   mock.clearAllTimers();
   setTransportForTest(null);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -131,6 +132,25 @@ it('retries a stalled incremental subscription without accepting its late snapsh
   wait.resolve(original);
   await first;
   expect(store.branchesById[id].title).toBe('重试后的新标题');
+  expect(runs.syncingBranches.has(id)).toBe(false);
+  expect(runs.syncFailures[id]).toBeUndefined();
+});
+
+it('automatically calibrates subscriptions after a transient directory failure on reconnect', async () => {
+  const runs = useRunStore();
+  const store = useBranchStore();
+  await store.loadBranch(id);
+  runs.initWs();
+  await flushPromises();
+  const sync = vi.spyOn(mock.api, 'syncBranch');
+  vi.spyOn(mock.api, 'listProjects').mockRejectedValueOnce(responseError(0));
+  vi.useFakeTimers();
+  mock.simulateDisconnectAndReconnect(50);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(runs.syncingBranches.has(id)).toBe(true);
+  expect(sync).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(sync).toHaveBeenCalledTimes(1);
   expect(runs.syncingBranches.has(id)).toBe(false);
   expect(runs.syncFailures[id]).toBeUndefined();
 });

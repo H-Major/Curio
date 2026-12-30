@@ -21,6 +21,8 @@ export type BranchRefreshHook = (
   request?: Promise<BranchDetail>,
 ) => Promise<void> | void;
 
+const missingRunEvents = new Error('回答内容有缺失');
+
 export const useRunStore = defineStore('run', () => {
   const pinia=getActivePinia();
   const activeMachine=machineActive(pinia);
@@ -71,7 +73,7 @@ export const useRunStore = defineStore('run', () => {
   const syncingBranches = ref(new Set<string>());
   const syncFailures = ref<Record<string, string>>({});
   let connection = 0;
-  let reconnectDirectory: Promise<boolean> | undefined;
+  let reconnectDirectory: Promise<void> | undefined;
   let lifetime = 0;
   let lastReset = 0;
   const removedAt = new Map<string, number>();
@@ -202,7 +204,7 @@ export const useRunStore = defineStore('run', () => {
     }
     if (!existing || event.seq > existing.seq + 1) {
       clearStream(event.run_id);
-      void resyncRunSnapshot(event.run_id, event);
+      void resyncRunSnapshot(event.run_id, event).catch(() => {});
       return;
     }
 
@@ -305,7 +307,8 @@ export const useRunStore = defineStore('run', () => {
     const current = () => resyncingRuns.get(runId)?.events === events;
     const work = snapshotFor(runId)
       .then((snapshot) => {
-        if (!current() || knownDeletedBranchIds.value[snapshot.branch_id]) return false;
+        if (!current() || !device.live() || knownDeletedBranchIds.value[snapshot.branch_id])
+          return false;
         if (snapshot.run_id !== runId || (trigger && snapshot.branch_id !== trigger.branch_id)) {
           throw new Error('回答状态不一致');
         }
@@ -314,7 +317,7 @@ export const useRunStore = defineStore('run', () => {
         // GET may describe the server at the start of a long round trip. Keep
         // subsequent events, including a terminal status with no later delta.
         const latest = runsById.value[runId];
-        if (trigger && trigger.seq > latest.seq + 1) throw new Error('回答内容有缺失');
+        if (trigger && trigger.seq > latest.seq + 1) throw missingRunEvents;
         resyncingRuns.delete(runId);
         for (const event of events) applyOrderedTaskEvent(event);
         if (
@@ -325,13 +328,14 @@ export const useRunStore = defineStore('run', () => {
         }
         return true;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         const id = trigger?.branch_id;
-        if (current() && id && subscribedBranchSet.has(id)) {
-          syncFailures.value[id] = '回答同步失败';
+        if (current() && id && subscribedBranchSet.has(id) && !bufferedEventsByBranch.has(id)) {
+          // Wait for a fresh snapshot before accepting later events.
           syncingBranches.value.add(id);
+          recoverBranchSync(id, error);
         }
-        return false;
+        throw error;
       })
       .finally(() => {
         if (current()) resyncingRuns.delete(runId);
@@ -344,6 +348,15 @@ export const useRunStore = defineStore('run', () => {
   const recovery = readRecovery(() => {
     for (const id of [...delayed]) void syncBranchAfterSubscribed(id, true);
   });
+
+  function recoverBranchSync(id: string, error: unknown) {
+    if (error === missingRunEvents || interruptedRead(error)) {
+      delayed.add(id);
+      recovery.schedule();
+    } else {
+      syncFailures.value[id] = error instanceof Error ? error.message : '同步失败';
+    }
+  }
 
   function clearBranchSync(id: string) {
     delayed.delete(id);
@@ -383,8 +396,7 @@ export const useRunStore = defineStore('run', () => {
     if (useBranchStore(pinia).branchesById[branchId]?.harness_id !== null)
       void useUsageStore(pinia).fetchBranchUsage(branchId, replace);
     try {
-      if (reconnectDirectory && !(await reconnectDirectory))
-        throw new Error('项目列表加载失败，请重试');
+      if (reconnectDirectory) await reconnectDirectory;
       if (!current()) return;
       let active: RunSnapshot | null;
       if (useProjectStore(pinia).branchSync) {
@@ -413,12 +425,7 @@ export const useRunStore = defineStore('run', () => {
       if (!current()) return;
       // Keep this branch unsynchronised. Retry always starts with a fresh snapshot.
       bufferedEventsByBranch.delete(branchId);
-      if (interruptedRead(err)) {
-        delayed.add(branchId);
-        recovery.schedule();
-      } else {
-        syncFailures.value[branchId] = err instanceof Error ? err.message : '同步失败';
-      }
+      recoverBranchSync(branchId, err);
     }
   }
 
@@ -582,14 +589,12 @@ export const useRunStore = defineStore('run', () => {
             .catch(() => {});
           const projects = useProjectStore(pinia);
           projects.invalidate();
-          const negotiated = projects.refresh().then(
-            () => true,
-            () => false,
-          );
+          const negotiated = projects.refresh();
           reconnectDirectory = negotiated;
-          void negotiated.then(() => {
+          const clearNegotiation = () => {
             if (reconnectDirectory === negotiated) reconnectDirectory = undefined;
-          });
+          };
+          void negotiated.then(clearNegotiation, clearNegotiation);
         }
         wsState.value = next;
       });
