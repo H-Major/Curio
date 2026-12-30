@@ -8,6 +8,7 @@ import { guardIdentity } from '@/router/identity';
 import { localHttpOnly } from '@/lib/publicDomains';
 import { APP_VERSION } from '@/lib/appVersion';
 import { installButtonPress } from '@/lib/buttonPress';
+import { installKeyboardViewport } from '@/lib/keyboardViewport';
 
 import { experience, experienceKey } from './lib/experience';
 import type { Authenticated } from '@/types/auth';
@@ -86,6 +87,7 @@ function mountWorkspace(view?: Authenticated) {
 }
 
 installButtonPress();
+installKeyboardViewport();
 
 if (location.pathname === '/' && !localHttpOnly()) introduction();
 else if (__RUN_MODE__ === 'mock')

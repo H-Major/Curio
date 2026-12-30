@@ -1,10 +1,12 @@
 import { createApp, defineAsyncComponent } from 'vue';
 import { createPinia } from 'pinia';
 import { installButtonPress } from '@/lib/buttonPress';
+import { installKeyboardViewport } from '@/lib/keyboardViewport';
 import '@/style.css';
 
 installButtonPress();
 const connecting = location.pathname === '/connect';
+if (connecting) installKeyboardViewport();
 const handoff = connecting
   ? (new URLSearchParams(location.hash.slice(1)).get('handoff') ?? undefined)
   : undefined;

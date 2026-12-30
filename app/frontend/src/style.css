@@ -579,6 +579,21 @@
     }
   }
 
+  #app {
+    height: var(--keyboard-viewport-height, 100%);
+  }
+
+  #app[data-keyboard-viewport] {
+    position: fixed;
+    inset: var(--keyboard-viewport-top) 0 auto;
+  }
+
+  @media (any-pointer: coarse) and (prefers-reduced-motion: no-preference) {
+    #app {
+      transition: height 140ms var(--ease-standard);
+    }
+  }
+
   /* 根元素覆盖挂到 body 的抽屉和浮层，保留双指缩放及组件各自的滑动方向。 */
   @media (width < 960px) {
     html {
@@ -638,6 +653,10 @@
 }
 
 /* 横屏键盘上方空间很小时，给首问的模型信息和操作行留出位置。 */
+#app[data-keyboard-viewport='short'] {
+  --composer-text-limit: 2lh;
+}
+
 @media (width < 960px) and (height < 340px) {
   .workspace-shell .first-question-layout {
     --composer-text-limit: 2lh;
