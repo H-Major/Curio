@@ -108,7 +108,7 @@ class AgentProvider(ABC):
             422,
         )
 
-    def input_copies(self, model, ticket):
+    def input_copies(self, model, ticket) -> bool:
         return False
 
     def supports_search(self, model: str | None) -> bool:

@@ -406,6 +406,15 @@ class Developer:
                     )
                 )
                 mcp.append(background)
+                from session_messaging.bridge import bridge as session_bridge
+
+                folder = Path(root) / "sessions"
+                folder.mkdir(mode=0o700)
+                mcp.append(
+                    await stack.enter_async_context(
+                        session_bridge(host.backend(), folder, ticket, launch.delegated)
+                    )
+                )
                 workspace = answer_files.current.get()
                 if workspace and workspace.base:
                     if launch.delegated:

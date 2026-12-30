@@ -80,7 +80,7 @@ def check(d, project_id, expected):
 def snapshot(d, node, data, operation, item):
     """Pin work to the admitted target. Moving a tree never retargets an old command."""
     pid = d.value("SELECT project_id FROM trees WHERE id=?", node["tree_id"])
-    if data.get("_queue"):
+    if data.get("_mail") or data.get("_queue"):
         from workspaces.tasks import current_ticket
 
         ticket = current_ticket.get()

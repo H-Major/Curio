@@ -19,6 +19,133 @@ from remote.wire import Frame, Kind, Version
 PROTOCOL = Path(__file__).resolve().parents[2] / "remote/protocol"
 
 
+async def exercise_session_channel(a, b, branch):
+    from session_messaging import store
+    from workspaces.tasks import Grant
+
+    _, sender = await b.tree()
+    async with asyncio.timeout(6):
+        while not a.jobs.network.peers or not b.jobs.network.peers:
+            await asyncio.sleep(0.05)
+    remote = a.library + ":" + branch
+    assert remote in {r["address"] for r in await b.get("/branches")}
+    run = await b.request(
+        "POST",
+        f"/branches/{sender}/questions",
+        {
+            "harness_id": "fake",
+            "references": [remote],
+            "question": "联系对方",
+            "tip_version_id": None,
+            **b.combo,
+        },
+        headers={"idempotency-key": uid()},
+        status=202,
+    )
+    await b.wait_jobs()
+
+    async def deliver(origin, dest, source, target, rid, content):
+        network = origin.jobs.network
+        actor = next(iter(network.peers)).actor
+        reference = (await origin.get(f"/branches/{source}/references"))[0]
+        grant = Grant(
+            actor.user_id,
+            origin.library,
+            actor.role,
+            actor.site.entry,
+            actor.task_epoch,
+            actor.access_epoch,
+        )
+        msg = await origin.jobs.db.call(
+            store.send,
+            source,
+            rid,
+            grant,
+            {"to": reference["reference"], "content": content},
+            network,
+        )
+        origin.jobs.mail.wake()
+        async with asyncio.timeout(8):
+            while True:
+                state = await origin.jobs.db.read(
+                    lambda d: d.get("session_mail", msg["id"])["state"]
+                )
+                result = await dest.jobs.db.read(
+                    lambda d: d.value(
+                        "SELECT r.id FROM session_mail m JOIN runs r ON r.question_version_id=m.question_id WHERE m.branch_id=? AND m.state='started'",
+                        target,
+                    )
+                )
+                if state == "sent" and result:
+                    return result
+                await asyncio.sleep(0.05)
+
+    peer = next(iter(b.jobs.network.peers))
+    assert await peer.needed()
+    saved = peer.request
+    attempts = []
+
+    async def lose_confirmation(**params):
+        result = await saved(**params)
+        if params["operation"] == "deliver":
+            attempts.append(params["message"]["id"])
+            if len(attempts) == 1:
+                raise TimeoutError
+        return result
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(peer, "request", lose_confirmation)
+        reply = await deliver(b, a, sender, branch, run["run_id"], "ping")
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert (
+        await a.jobs.db.read(
+            lambda d: d.value(
+                "SELECT count(*) FROM session_mail WHERE branch_id=? AND state='started'",
+                branch,
+            )
+        )
+        == 1
+    )
+    await a.wait_jobs()
+    answer = await deliver(a, b, branch, sender, reply, "pong")
+    await b.wait_jobs()
+
+    def revoked(d):
+        ref = store.held(d, sender, b.jobs.network)[0]["reference"]
+        grant = Grant(b.id, b.library, "admin", "local", peer.actor.task_epoch, 0)
+        msg = store.send(
+            d,
+            sender,
+            answer,
+            grant,
+            {"to": ref, "content": "cancel before delivery"},
+            b.jobs.network,
+        )
+        d.execute("DELETE FROM session_refs WHERE id=?", ref)
+        return msg["id"]
+
+    key = await b.jobs.db.call(revoked)
+    b.jobs.mail.wake()
+    async with asyncio.timeout(6):
+        while not await b.jobs.db.read(
+            lambda d: d.value(
+                "SELECT 1 FROM session_mail WHERE state='started' AND branch_id=? AND json_extract(envelope,'$.failure')=1",
+                sender,
+            )
+        ):
+            await asyncio.sleep(0.05)
+    assert (
+        await b.jobs.db.read(lambda d: d.get("session_mail", key)["state"]) == "failed"
+    )
+    assert (
+        await a.jobs.db.read(
+            lambda d: d.value("SELECT decision FROM session_receipts WHERE id=?", key)
+        )
+        == "rejected"
+    )
+    await b.wait_jobs()
+
+
 async def test_remote_contract():
     assert manifest() == (PROTOCOL / "projection.json").read_bytes()
     for sample in json.loads((PROTOCOL / "frames.json").read_bytes()):
@@ -303,6 +430,7 @@ async def test_link(tmp_path, monkeypatch):
             route + f"/branches/{branch}/sync?mode=tail", headers=headers
         )
         assert sync["library_id"] == a.library
+        await exercise_session_channel(a, b, branch)
         updated = await b.request(
             "PATCH",
             path + "/host",
@@ -310,6 +438,14 @@ async def test_link(tmp_path, monkeypatch):
             headers=view | {"if-match": f'"{info["management_revision"]}"'},
         )
         assert updated["machine"]["name"] == "renamed"
+        await b.request("DELETE", path, headers=view, status=204)
+        # A separate host-to-host channel can survive the browser connection.
+        candidates = await b.request(
+            "POST",
+            "/branches",
+            {"peers": [{"machine": astate["machine_id"], "library": a.library}]},
+        )
+        assert any(t["address"] == a.library + ":" + branch for t in candidates)
         await configure(a, allow_inbound=False)
         assert not a.app.state.remote.inbound
         assert (await a.get("/projects"))["library_id"] == a.library

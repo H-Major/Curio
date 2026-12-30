@@ -703,7 +703,7 @@ class Provider(AgentProvider):
         # Session bookkeeping, title and compression read this repeatedly.
         # Only the targets admitted to this ticket can be relevant here.
         ticket = current_ticket.get()
-        if ticket:
+        if ticket and ticket.targets:
             selectors = dict.fromkeys(
                 t.model for t in ticket.targets if t.harness_id == self.harness_id
             )

@@ -152,6 +152,9 @@ declare(WORKSPACE, Permission(Audience.OWNER, remote=True), "GET /backups")
 declare(
     WORKSPACE,
     Permission(Audience.OWNER, library=True, remote=True),
+    "GET|POST /branches",
+    "GET /branches/{id}/references",
+    "DELETE /branches/{id}/references/{reference}",
     "POST /usage/quota",
     "POST /backups",
     "POST /backups/{id}/restore",

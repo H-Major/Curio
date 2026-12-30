@@ -88,6 +88,8 @@ export interface MockTreeRecord {
 }
 
 export interface MockDbState {
+  references?: Record<string, string[]>;
+  sharedSessions?: Record<string, string[]>;
   queues?: import('./questionQueue').Queues;
   openCodeEfforts?: Record<string, string[]>;
   catalog?: import('./catalog').MockCatalog;

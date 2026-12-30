@@ -38,7 +38,13 @@ RESPONSE_HEADERS = frozenset(
         "etag",
     ]
 )
-FEATURES = ["machine_activity_v1", "projection_v1", "portal_mount_v1"]
+MAIL_PATH = "/api/v1/branches/session-channel"
+FEATURES = [
+    "session_channel_v1",
+    "machine_activity_v1",
+    "projection_v1",
+    "portal_mount_v1",
+]
 
 
 def operation(method: str, template: str):
@@ -87,7 +93,9 @@ def manifest() -> bytes:
             "api_protocol_major": 1,
             "api_protocol_minor": 0,
             "features": FEATURES,
-            "operations": [operation(*key) for key in sorted(PROJECTED)],
+            "operations": [
+                operation(*key) for key in sorted([*PROJECTED, ("WS", MAIL_PATH)])
+            ],
         },
         sort_keys=True,
         separators=(",", ":"),

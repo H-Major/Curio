@@ -12,6 +12,7 @@ from uuid import UUID
 
 from db import Fault, file_io, require, uid
 from identity.common import Principal, Revocation, revision, stamp
+from session_messaging.network import ChannelGrant, Peer
 
 from .agent import Agent, version
 from .host import Grant, Host, active_owner, bundle, expiry
@@ -40,7 +41,7 @@ def public_account(data):
 
 @dataclass
 class Outbound:
-    actor: Principal
+    actor: Principal | ChannelGrant
     view: str
     machine: str
     epoch: int = 0
@@ -48,6 +49,8 @@ class Outbound:
     mode: str = ""
     index: int = 1
     peer: str = ""
+    channel: asyncio.Task | None = None
+    messaging: Peer | None = None
 
 
 class Supervisor:
@@ -57,7 +60,7 @@ class Supervisor:
         self.shutdown = shutdown
         self.storage = Storage(self.auth.cfg.data)
         self.config = Config()
-        self.private = {}
+        self.private: dict = {}
         self.agent: Agent | None = None
         self.host_epoch = uid()
         self.inbound: dict[str, Grant] = {}
@@ -92,7 +95,16 @@ class Supervisor:
 
             agent.spawn(notify())
 
+    def check_outbound(self, out):
+        if isinstance(out.actor, ChannelGrant):
+            out.actor.check(self)
+        else:
+            self.auth.check_live(out.actor)
+
     def library_changed(self, owner):
+        for link, out in list(self.outbound.items()):
+            if out.actor.user_id == owner:
+                self.end_link(link, out.host, "LIBRARY_CHANGED")
         for grant in tuple(self.inbound.values()):
             if grant.actor.user_id == owner:
                 self.end_link(grant.link, grant.host, "LIBRARY_CHANGED")
@@ -101,7 +113,9 @@ class Supervisor:
         self.host.gateway.revoke(event)
         if event.session_id or event.user_id:
             for link, out in list(self.outbound.items()):
-                if not self.auth.live(out.actor):
+                try:
+                    self.check_outbound(out)
+                except Fault:
                     self.end_link(link, out.host, "SESSION_REVOKED")
             for grant in list(self.inbound.values()):
                 if not self.auth.live(grant.actor):
@@ -325,6 +339,7 @@ class Supervisor:
             )
             changed_site = (cfg.origin, cfg.pin) != (old.origin, old.pin)
             require(not old.owner_id or old.owner_id == owner, "ACCESS_REVOKED", 403)
+            token = None
             if changed_site:
                 token = self.private.get("material", {}).get("token")
                 cfg.machine_id = uid()
@@ -450,7 +465,7 @@ class Supervisor:
             out = self.outbound.get(link)
             if not out or out.epoch != epoch:
                 raise Fault("LINK_GONE", 410)
-            self.auth.check_live(out.actor)
+            self.check_outbound(out)
 
     async def handle(self, agent, kind, data):
         require(
@@ -518,7 +533,7 @@ class Supervisor:
                 or data["direction"] != "outbound"
             ):
                 raise Fault("LINK_GONE", 410)
-            self.auth.check_live(out.actor)
+            self.check_outbound(out)
             out.host, out.epoch, out.mode, out.peer = (
                 data["host_epoch"],
                 data["path_epoch"],

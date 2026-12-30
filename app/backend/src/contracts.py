@@ -401,7 +401,39 @@ class Material(Attachment):
     source_question_version_id: str
 
 
+class SessionDevice(Contract):
+    library: str
+    machine: str
+
+
+class ConnectedDevices(Contract):
+    peers: list[SessionDevice] = Field(max_length=32)
+
+
+class SessionCandidate(Contract):
+    machine: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    address: str
+    name: str
+    device: str
+    project: str
+    project_id: str
+    tree_id: str
+    icon_color: str | None
+    updated_at: str
+    reference: str | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class SessionMessage(Contract):
+    direction: Literal["shared", "sent", "received", "failure"]
+    name: str
+    content: str
+    references: list[str]
+
+
 class QuestionFiles(Contract):
+    session_message: SessionMessage | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     question_version_id: str
     attachments: list[Attachment]
     focus_attachment_ids: list[str]
@@ -473,6 +505,9 @@ class ItemFiles(Contract):
 
 
 class Guidance(Contract):
+    session_message: SessionMessage | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     item_id: str
     ordinal: int
     question: str
@@ -514,6 +549,9 @@ class TraceFileSummary(Contract):
 
 
 class MessageDisplay(Contract):
+    sent_messages: list[SessionMessage] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     changed_files: list[TraceFileSummary] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
@@ -793,6 +831,9 @@ class _DraftTupleMixin(Contract):
 
 
 class CreateChildBranchRequest(_DraftTupleMixin):
+    references: list[str] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda v: not v
+    )
     origin: Literal["harness_switch"] | None = None
     development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
@@ -825,6 +866,9 @@ class AsyncRequestStatus(Contract):
 
 
 class SubmitQuestionRequest(_DraftTupleMixin):
+    references: list[str] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda v: not v
+    )
     development_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None = None
     question: str = Field(pattern=r"\S")
@@ -874,6 +918,9 @@ QueueOperation = Literal[
 
 
 class QueueAdd(_DraftTupleMixin):
+    references: list[str] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda v: not v
+    )
     development_id: str | None = None
     question: str = Field(pattern=r"\S")
     tip_version_id: str | None

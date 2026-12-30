@@ -67,6 +67,9 @@ class Runtime:
             broker=broker,
             tool_env=tools,
         )
+        from session_messaging.network import Network
+
+        self.jobs.network = Network(self.jobs, handle.library_id, gateway.remote)
         self.jobs.history = History(gateway.auth.store, handle.owner, handle.library_id)
         self.development = Development()
         self.jobs.development = self.development
@@ -86,7 +89,8 @@ class Runtime:
 
     def busy(self):
         return bool(
-            self.gateway.tasks.busy(self.jobs)
+            self.jobs.mail.pending
+            or self.gateway.tasks.busy(self.jobs)
             or self.gateway.connections.in_use(self.handle.owner)
             or self.jobs.broker.active_reader_count()
             or self.development.busy()
@@ -127,6 +131,7 @@ class Runtime:
                 asyncio.create_task(lifecycle.worker(self.jobs, self.wake)),
                 asyncio.create_task(self.jobs.flush()),
                 asyncio.create_task(self.expire_uploads()),
+                asyncio.create_task(self.jobs.mail.worker(), context=Context()),
             ]
             yield
         finally:
@@ -135,6 +140,7 @@ class Runtime:
             await self.usage.close()
             await asyncio.gather(*workers, return_exceptions=True)
             try:
+                await self.jobs.network.close()
                 await self.development.close()
                 await self.jobs.stop()
                 await gateway.tasks.drain(self.jobs)
@@ -196,11 +202,16 @@ class Runtime:
                         self.index.invalidate()
                         self.gateway.realtime.close_library(handle.owner)
                         self.gateway.remote_library_changed(handle.owner)
+                        await self.jobs.network.close()
                         await self.development.close()
                         await jobs.stop()
                         self.gateway.connections.refresh.reset(handle.owner, stamp)
                         handle.library_id = stamp
-                        jobs.history = History(self.gateway.auth.store, handle.owner, stamp)
+                        jobs.network.library = stamp
+                        jobs.mail.wake()
+                        jobs.history = History(
+                            self.gateway.auth.store, handle.owner, stamp
+                        )
                         self.wake.set()
                     # Even a failed staging attempt drained the previous watcher.
                     self.usage = UsageWatch(self)

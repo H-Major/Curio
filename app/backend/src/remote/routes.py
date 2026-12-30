@@ -150,6 +150,18 @@ async def control(owner: Supervisor, req: Request):
                 # Let a racing Go registration proceed on the next event-loop tick.
                 owner.opening.pop(view).set()
         if 200 <= status < 300:
+            if (
+                link
+                and path.endswith("/workspace")
+                and "session_channel_v1" in info.get("features", [])
+            ):
+                from session_messaging.network import connect
+
+                out = link_owner(owner, link, view, actor)
+                if out.epoch and not out.channel:
+                    out.channel = agent.spawn(
+                        connect(owner, agent, link, out, info["library_id"])
+                    )
             if path in ("/login", "/enroll"):
                 return JSONResponse(owner.state())
             if path == "/links":
@@ -347,8 +359,15 @@ async def events(owner, ws, view, actor):
                     with suppress(Exception):
                         await agent.request("DELETE", "/events", view_id=view)
                     for link, out in list(owner.outbound.items()):
-                        if out.view == view and out.actor == actor:
-                            owner.disconnect(link)
+                        if out.view != view or out.actor != actor:
+                            continue
+                        try:
+                            if out.messaging and await out.messaging.needed():
+                                continue
+                        except (Fault, TimeoutError, ConnectionError):
+                            pass
+                        if view not in owner.events and owner.outbound.get(link) is out:
+                            owner.end_link(link, out.host, "LINK_GONE")
 
             asyncio.get_running_loop().call_later(
                 30, lambda: asyncio.create_task(expire())

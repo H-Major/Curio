@@ -74,9 +74,14 @@ export function buildAttachmentDto(state: MockDbState, attachmentId: string): At
 }
 
 export function buildQuestionFilesDto(state: MockDbState, questionVersionId: string): QuestionFiles {
+  const references = state.sharedSessions?.[questionVersionId];
+  const shared = references?.length
+    ? {session_message: {direction:'shared' as const, name:'',content:'', references}}
+    : {};
   const binding = state.question_files_by_qv[questionVersionId];
   if (!binding) {
     return {
+      ...shared,
       question_version_id: questionVersionId,
       attachments: [],
       focus_attachment_ids: [],
@@ -88,6 +93,7 @@ export function buildQuestionFilesDto(state: MockDbState, questionVersionId: str
     if (dto) attachments.push(dto);
   }
   return {
+    ...shared,
     question_version_id: questionVersionId,
     attachments,
     focus_attachment_ids: [...binding.focus_attachment_ids],

@@ -5,7 +5,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import answer_files
 import commands as cmd
@@ -33,6 +33,9 @@ from records import batch_question_files, error, remove, subtree, visible
 from sessions import Sessions, bind
 from workspaces.tasks import STORAGE_FAILURE, TaskAuthority, current_ticket
 
+if TYPE_CHECKING:
+    from session_messaging.network import Network
+
 logger = logging.getLogger(__name__)
 
 
@@ -43,6 +46,7 @@ class Scheduler:
     until the terminal transaction commits and hands reads back to SQLite.
     """
 
+    network: "Network"
     history: History | None = None
     development: Any = None
     demo: Any = None
@@ -85,6 +89,9 @@ class Scheduler:
         from question_queue.service import Followups
 
         self.followups = Followups(self)
+        from session_messaging.dispatch import Mailbox
+
+        self.mail = Mailbox(self)
 
     def callback_allowed(self):
         ticket = current_ticket.get()
@@ -95,6 +102,12 @@ class Scheduler:
             ticket.jobs is not self or not ticket.valid()
         ):
             return
+        if self.mail.pending and event["type"] in (
+            "queue.changed",
+            "run.status",
+            "catalog.changed",
+        ):
+            self.mail.wake()
         if self.deliver:
             self.deliver(event)
 
@@ -368,6 +381,7 @@ class Scheduler:
         if development or (
             ticket
             and ticket.jobs is self
+            and ticket.targets
             and ticket.targets[0].development
             and ticket.targets[0].harness_id == h
         ):
@@ -717,6 +731,8 @@ class Scheduler:
             self.tickets.pop(i, None)
             if not self.stopping:
                 self.followups.wake(r["branch_id"])
+                if self.mail.pending:
+                    self.mail.wake()
 
         handle.add_done_callback(release, context=Context())
         self.jobs[i] = handle

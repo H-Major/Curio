@@ -199,6 +199,7 @@ class Workspaces:
             "SELECT id FROM users WHERE state='active' AND (role='admin' OR is_demo=1)"
         ).fetchall()
         registered = {}
+        self.inbox = set()
         for item in current:
             owner = item[0]
             if not self.auth.db.execute(
@@ -207,7 +208,9 @@ class Workspaces:
             ).fetchone():
                 continue
             try:
-                registered[owner] = await recover_registered(self.auth, owner)
+                registered[owner] = await recover_registered(
+                    self.auth, owner, inbox=self.inbox
+                )
             except Exception:  # noqa: BLE001 - quarantine only the damaged workspace.
                 self.registry.blocked.add(owner)
                 with self.auth.store.transaction() as db:

@@ -95,6 +95,12 @@ def build(
             workspaces.admin_ready = automatic.start
             await automatic.start(registered)
             await remote.start()
+            for user in workspaces.inbox:
+                if auth.db.execute(
+                    "SELECT 1 FROM users WHERE id=? AND role='admin' AND is_demo=0 AND state='active'",
+                    (user,),
+                ).fetchone():
+                    await workspaces.registry.resume_mail(user)
             yield
         finally:
             app.state.ready = False
@@ -192,5 +198,6 @@ def build(
     router.prefix, router.responses = prefix, responses
     remote = Supervisor(app, request_shutdown)
     app.state.remote = remote
+    gateway.remote = remote
     remote_routes.register(router, remote)
     return app

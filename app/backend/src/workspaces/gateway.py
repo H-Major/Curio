@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
     from identity.common import Principal, Revocation
     from identity.core import Identity
+    from remote.supervisor import Supervisor
     from speech.models import ModelStatus
 
     from .registry import Registry, Workspace
@@ -246,6 +247,8 @@ class Transfer:
 
 
 class Gateway:
+    remote: Supervisor
+
     def __init__(
         self,
         auth: Identity,

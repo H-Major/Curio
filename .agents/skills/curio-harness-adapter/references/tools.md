@@ -4,7 +4,8 @@
 
 | 资源 | 交付与证据 | 反例 |
 | --- | --- | --- |
-| 附件 `attachments` | 通过 [ReaderBroker](../../../../app/backend/src/reader_broker.py) 给本轮授权资料签发短期令牌。使用 `turn.servers(plan)` 或映射对应 MCP 协议，`turn.read_receipt()` 核对真实交付 | 装载了工具、模型说读过、出现文件名都不足以证明读取。明确声明可用于附加原生图片块。无声明也能走授权副本或读取器。用[原生问答样本](../../../../app/backend/tests/test_personal_chat.py)核对无 MCP 时子进程确实可读输入，受管会话不能借用不可见路径 |
+| 附件 `attachments` | 通过 [ReaderBroker](../../../../app/backend/src/reader_broker.py) 给本轮授权资料签发短期令牌。使用 `turn.servers(plan)` 或映射对应 MCP 协议，`turn.read_receipt()` 核对真实交付 | 装载了工具、模型说读过、出现文件名都不足以证明读取。明确声明可用于附加原生图片块。无声明也能走授权副本或读取器。用[原生问答样本](../../../../app/backend/tests/test_personal_chat.py)核对没有附件 MCP 时子进程确实可读输入，受管会话不能借用不可见路径 |
+| [跨会话交流](../../../../docs/系统设计/专题设计/跨会话交流.md) | 管理员普通聊天和开发项目通过 [bridge](../../../../app/backend/src/session_messaging/bridge.py) 向原生 ACP 提供 `curio-sessions`。新建和恢复都传本轮端点。用[应用验证](../../../../docs/技术验证/跨会话交流验证方案.md#应用接入验证)分别核对调用者、工具入参、目标库接收决定及任务数 | 不用模型参数指定发送者。无附件不代表 MCP 列表为空，工具受理或中转成功不证明对方已保存。后台新轮仍须核对接收方的任务代次、模型目录和存储额度 |
 | 搜索 `search` | 按本轮开关、批准、固定服务和具体查询绑定。`Forward.receipt` 核对有效响应，`delivered` 对应实际交付，再记录 `turn.delivered("search")` | 工具可见、收到拒绝、另一请求的成功结果均不足。自定义连接需单独声明 `custom_search` 并具备受控出口 |
 | 同轮读搜 `combined` | [Turn.delivered](../../../../app/backend/src/isolation/turn.py) 只在同一轮取得两种证据后记录组合。工具诊断与真实回答分别报告 | 两个单项测试各成功一次不能合并。附件不可用时保留普通问答，明确要求读附件的请求不可悄悄丢弃资料 |
 | 计算与分派 `execution / delegation` | 体验调用用 [operations.attach / Channel](../../../../app/backend/src/isolation/operations.py) 和[独立计算环境](../../../../app/backend/src/isolation/compute.py)。父子共享限制、撤权和取消，子任务只取授权子集 | 不能将服务端分派约束推断为原生 Shell 的系统权限边界 |

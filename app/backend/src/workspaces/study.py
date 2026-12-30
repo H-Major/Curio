@@ -67,6 +67,36 @@ async def fail_upload(db, draft_id, upload_id, code):
 def register(router, jobs):
     db, store = jobs.db, jobs.store
 
+    from session_messaging import store as links
+
+    @router.post("/branches", response_model=list[c.SessionCandidate])
+    async def connected_sessions(body: c.ConnectedDevices):
+        await jobs.network.join(body.peers)
+        rows = await db.read(links.candidates)
+        rows.extend(
+            await jobs.network.candidates({peer.library for peer in body.peers})
+        )
+        return rows
+
+    @router.get("/branches", response_model=list[c.SessionCandidate])
+    async def candidates():
+        rows = await db.read(links.candidates)
+        if jobs.network:
+            rows.extend(await jobs.network.candidates())
+        return rows
+
+    @router.get("/branches/{id}/references", response_model=list[c.SessionCandidate])
+    async def references(id: str):
+        return await db.read(links.held, id, jobs.network)
+
+    @router.delete("/branches/{id}/references/{reference}", status_code=204)
+    async def revoke_reference(id: str, reference: str):
+        def remove(d):
+            d.execute("DELETE FROM session_refs WHERE holder=? AND id=?", id, reference)
+
+        await db.call(remove)
+        return Response(status_code=204)
+
     @router.patch("/branches/{id}/preferences", response_model=c.NodePreference)
     async def preference(id: str, body: c.NodePreference):
         def update(d):

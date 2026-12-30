@@ -33,6 +33,7 @@ from records import (
     version,
     visible,
 )
+from session_messaging import store as links
 from sessions import bind
 from titles import source
 
@@ -335,8 +336,13 @@ def admit(d, scheduler, op, i, data, key):
     )
     node = d.get("branches", b)
     item = data.get("_queue")
+    mail = data.get("_mail")
+    network = getattr(scheduler, "network", None)
+    if data.get("references"):
+        data["_targets"] = links.selected(d, None if op=="children" else b, data["references"], network)
     if (
         not item
+        and not mail
         and (op != "children" or data.get("origin"))
         and followups.pending(d, b)
     ):
@@ -434,7 +440,7 @@ def admit(d, scheduler, op, i, data, key):
     p = PathView(d, b)
     req = uid()
     first_root = op == "questions" and node["parent_id"] is None and not p.versions
-    name_root = first_root and node["title"] in ("新建对话", "新建会话")
+    name_root = not mail and first_root and node["title"] in ("新建对话", "新建会话")
     title = prefs["title_config"]
     if not name_root and (op != "children" or data.get("title", "").strip()):
         title = None
@@ -445,7 +451,7 @@ def admit(d, scheduler, op, i, data, key):
         "title": title,
         "summary": None,
     }
-    if op == "questions" and (inputs := pending_inputs(d, b, p.tip)):
+    if not mail and op == "questions" and (inputs := pending_inputs(d, b, p.tip)):
         execution["cancelled_inputs"] = [item["run_id"] for item in inputs]
     choice = {"model": combo[0], "effort": combo[1]}
     if development:
@@ -604,12 +610,16 @@ def admit(d, scheduler, op, i, data, key):
             )
             require(not draft["harness_id"], "HARNESS_MISMATCH", 422)
         rebuild([], p.quote, data["question"], budget)
-        if choice:
+        if choice and not mail:
             project_choices.remember(d, node["tree_id"], owner, choice, choice_time)
-        if not development and (
-            not queued
-            or prefs["harness_preferences"].get(owner, {}).get("default")
-            == previous_default
+        if (
+            not development
+            and not mail
+            and (
+                not queued
+                or prefs["harness_preferences"].get(owner, {}).get("default")
+                == previous_default
+            )
         ):
             remember_question(d, prefs, owner, choice, first_root=first_root)
         if name_root:
@@ -618,6 +628,9 @@ def admit(d, scheduler, op, i, data, key):
             label = fallback_title(data["question"])
             rename(d, "trees", tree["id"], label, tree["revision"])
         q = question(d, b, data["question"], p.tip)
+        links.attach(d, b, q, data.get("_targets"))
+        if mail:
+            d.update("session_mail", mail, question_id=q, state="started")
         if dtuple is not None:
             draft_id, _, att_ids, focus_ids = dtuple
             drafts.bind_and_consume_draft(
@@ -713,6 +726,10 @@ def commit_child(d, req, b, data, combo, summary, sid, *, background=None):
         admitted_at=request["created_at"],
     )
     q = question(d, child, data["question"], None)
+    anchor_time = p.versions[data["anchor"]["message_version_id"]]["created_at"]
+    for target in links.held(d, b, None, until=anchor_time):
+        links.grant(d, child, target)
+    links.attach(d, child, q, data.get("_targets"))
     if dtuple is not None:
         draft_id, _, att_ids, focus_ids = dtuple
         drafts.bind_and_consume_draft(
@@ -794,7 +811,7 @@ def plan(
     qv = r["question_version_id"]
     notes = followups.guidance(d, [r["id"]]).get(r["id"], [])
     q = dict(p.versions[qv])
-    q["body"] = followups.joined(q["body"], notes)
+    q["body"] = followups.joined(links.question_prompt(d, qv, q["body"]), notes)
     # The previous successful native session has never seen these user inputs.
     if prior := p.prior_inputs(qv):
         q["body"] = "\n\n".join([*prior, "当前用户提问：" + q["body"]])

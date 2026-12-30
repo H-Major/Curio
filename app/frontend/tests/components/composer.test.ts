@@ -266,7 +266,7 @@ it('AC-26 提交失败后可切换，固定强度只接受原来的默认档', a
   expect(branches.combo(branchId)).toMatchObject({ model: 'fixed', effort: null });
 });
 
-it('桌面加号菜单仅保留文件操作与用量圆环，保留原布局、多行选区和真实余量', async () => {
+it('桌面加号菜单提供文件、会话与用量圆环，保留原布局、多行选区和真实余量', async () => {
   mock.state.question_files_by_qv = {};
   await useBranchStore().loadBranchAttachments(branchId);
   const view = open();
@@ -789,4 +789,37 @@ it('AC-48 引导消息显示在当时已生成的回复内容之后，后续回�
   expect(proses.length).toBeGreaterThanOrEqual(2);
   expect(slot!.compareDocumentPosition(proses[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(proses[1].textContent?.trim().length).toBeGreaterThan(0);
+});
+
+it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引用', async () => {
+  const view = open();
+  const input = view.get('textarea');
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const mention = () => input.element.dispatchEvent(
+    new InputEvent('beforeinput', { data: '@', inputType: 'insertText', bubbles: true, cancelable: true }),
+  );
+  await input.setValue('me');
+  expect(mention()).toBe(true);
+  await input.setValue('');
+  expect(mention()).toBe(false);
+  await flushPromises();
+  const dialog = new DOMWrapper(document.body).get('[role="dialog"]');
+  const search = dialog.get('input');
+  await search.setValue('寄存器');
+  expect(dialog.text()).toContain('寄存器分配基础');
+  await search.trigger('keydown', { key: 'Enter', isComposing: true });
+  expect(view.text()).not.toContain('寄存器分配基础');
+  await search.trigger('keydown', { key: 'Enter' });
+  await search.trigger('keydown', { key: 'Enter' });
+  expect(view.findAll('[aria-label="移除 寄存器分配基础"]')).toHaveLength(1);
+  await search.setValue('图着色');
+  await search.trigger('keydown', { key: 'Enter' });
+  expect(submit).not.toHaveBeenCalled();
+  expect(input.element.value).toBe('');
+  await dialog.trigger('keydown', { key: 'Escape' });
+  await view.get(send).trigger('click');
+  await flushPromises();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(submit.mock.calls[0][1].references).toHaveLength(2);
+  expect(view.text()).not.toContain('寄存器分配基础');
 });

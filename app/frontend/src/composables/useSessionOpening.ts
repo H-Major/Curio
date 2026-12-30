@@ -23,6 +23,8 @@ export interface HomeDraft {
 }
 
 interface HomeAction {
+  source?: string;
+  references?: import('@/types/api').SessionCandidate[];
   choice: HomeChoice;
   verbosity: ResponseVerbosity;
   files?: readonly File[];

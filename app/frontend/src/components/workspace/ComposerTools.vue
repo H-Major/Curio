@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useDisplayText } from '@/lib/displayText';
 
-import { Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
+import { MessagesSquare, List, Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 const tr = useDisplayText();
@@ -14,11 +14,13 @@ withDefaults(
     triggerDisabled?: boolean;
     attachHint: string;
     materialsCount?: number;
+    sessions?: boolean;
+    manageSessions?: boolean;
     showQuota?: boolean;
   }>(),
-  { showQuota: true },
+  { showQuota: true, label: undefined, materialsCount: undefined },
 );
-const emit = defineEmits<{ attach: []; 'open-materials': [] }>();
+const emit = defineEmits<{ sessions: [manage: boolean]; attach: []; 'open-materials': [] }>();
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 transition-colors enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -95,6 +97,28 @@ function openMaterials() {
               aria-hidden="true"
             />
             {{ tr('会话文件·') }}{{ materialsCount }}
+          </button>
+          <button
+            v-if="sessions"
+            type="button"
+            :class="actionClass"
+            @click="
+              open = false;
+              emit('sessions', false);
+            "
+          >
+            <MessagesSquare :size="18" :stroke-width="1.75" />引用会话
+          </button>
+          <button
+            v-if="manageSessions"
+            type="button"
+            :class="actionClass"
+            @click="
+              open = false;
+              emit('sessions', true);
+            "
+          >
+            <List :size="18" :stroke-width="1.75" />已引用的会话
           </button>
           <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
           <div class="reading">

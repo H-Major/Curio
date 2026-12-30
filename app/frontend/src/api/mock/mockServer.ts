@@ -187,6 +187,15 @@ export class MockCurioServer {
   }
   public state: MockDbState;
   public branchSync: boolean;
+  private sessionCandidates() {
+    return Object.values(this.state.branches).filter(b => this.visibleBranch(b.id)).map(b => {
+      const pid = this.state.trees[b.tree_id].summary.project_id;
+      const p = this.state.catalog?.projects.find(x=>x.id === pid);
+      return { address:b.id, tree_id:b.tree_id, project_id:pid ?? 'chats', project:p?.title ?? '聊天',
+        name:b.title, device:'本机', icon_color:p?.icon_color, updated_at:b.updated_at };
+    });
+  }
+
   private readonly speechInstalled: () => boolean;
   public readonly syncIndex = new MockBranchSync();
   public runVerbosityById: Record<string, ResponseVerbosity> = {};
@@ -2779,6 +2788,13 @@ export class MockCurioServer {
         }
         return structuredClone(pending.status);
       },
+      sessionCandidates: async () => this.sessionCandidates(),
+      sessionReferences: async (branch) => this.sessionCandidates()
+        .filter(b=>this.state.references?.[branch]?.includes(b.address))
+        .map(b=>({...b,reference:b.address})),
+      revokeReference: async (branch, ref) => {
+        if (this.state.references?.[branch]) this.state.references[branch]=this.state.references[branch].filter(x=>x!==ref);
+      },
       questionQueue: async (id) => this.followups.snapshot(id),
       queueCommand: async (id, cmd, rev, key) => this.followups.command(id, cmd, rev, key),
       queueReceipt: async (id, op, key) => this.followups.lookup(key, id, op),
@@ -2904,6 +2920,12 @@ export class MockCurioServer {
           anchors: [],
         };
 
+        if (req.references?.length) {
+          const names=this.sessionCandidates().filter(x=>req.references?.includes(x.address)).map(x=>x.name);
+          (this.state.sharedSessions ??= {})[qVerId]=names;
+          const held = (this.state.references ??= {});
+          held[branchId] = [...new Set([...(held[branchId] ?? []), ...req.references])];
+        }
         this.state.versions[aVerId] = answerVersion;
         if (attachmentIds.length > 0 || focusIds.length > 0) {
           this.state.question_files_by_qv[qVerId] = {

@@ -9,12 +9,15 @@ from db import ACTIVE, Fault, current_principal, now, require, uid
 from development.trace import MAX_SUMMARY_FILES
 from question_queue import storage as followups
 from selectable import selectable
+from session_messaging import store as links
 
 
 def error(code):
     if not code:
         return None
     messages = {
+        "SESSION_REFERENCE_INVALID": "引用的会话已失效，请重新选择。",
+        "SESSION_OFFLINE": "对方设备当前离线。",
         "UPDATE_CHANGED": "可用版本已经变化，请重新检查更新。",
         "CONFIRMATION_EXPIRED": "本次确认已过期，请重新选择安装更新。",
         "UPDATE_BUSY": "仍有任务正在运行，请完成后再安装。",
@@ -273,6 +276,8 @@ def batch_question_files(d, question_version_ids):
     if not unique_ids:
         return result
     placeholders = ",".join("?" for _ in unique_ids)
+    for q, mail in links.inputs(d, unique_ids).items():
+        result[q]["session_message"] = mail
     att_rows = d.rows(
         f"""SELECT qa.question_version_id, qa.position,
                    a.id, a.name, a.extension, a.media_type, a.preview_kind,
@@ -861,10 +866,17 @@ class PathView:
                 b,
             )
         }
+        self.incoming = {
+            key
+            for (key,) in d.execute(
+                "SELECT question_id FROM session_mail WHERE branch_id=? AND state='started'",
+                b,
+            )
+        }
         self.supplements = {}
         for part in d.rows(
-            """SELECT r.planned_id,q.question FROM runs r JOIN run_guidance g ON g.run_id=r.id
-                               JOIN queue_items q ON g.item_id=q.id WHERE r.branch_id=? ORDER BY g.ordinal""",
+            """SELECT r.planned_id,q.question,mail.id session_message FROM runs r JOIN run_guidance g ON g.run_id=r.id
+                               JOIN queue_items q ON g.item_id=q.id LEFT JOIN session_mail mail ON mail.id=q.id WHERE r.branch_id=? ORDER BY g.ordinal""",
             b,
         ):
             self.supplements.setdefault(part["planned_id"], []).append(part)
@@ -894,7 +906,7 @@ class PathView:
                 raise Fault("INVALID_ANCHOR", 422)
             self.source_id = a["message_version_id"]
             source = d.one(
-                """select q.body question,v.body answer from message_versions v join messages m on m.id=v.message_id
+                """select q.body question,v.body answer, q.id qid from message_versions v join messages m on m.id=v.message_id
              join message_versions q on q.id=m.predecessor_version_id
              where v.id=? and m.branch_id=? and m.role='assistant'""",
                 self.source_id,
@@ -902,12 +914,23 @@ class PathView:
             )
             self.quote = a.get("exact_text")
             notes = d.rows(
-                """SELECT q.question FROM runs r JOIN run_guidance g ON r.id=g.run_id
-                           JOIN queue_items q ON q.id=g.item_id WHERE r.answer_version_id=? ORDER BY g.ordinal""",
+                """SELECT q.question,mail.id session_message FROM runs r JOIN run_guidance g ON r.id=g.run_id
+                           JOIN queue_items q ON q.id=g.item_id LEFT JOIN session_mail mail ON mail.id=q.id WHERE r.answer_version_id=? ORDER BY g.ordinal""",
                 self.source_id,
             )
             self.source = (
-                followups.joined(source["question"], notes),
+                followups.joined(
+                    (
+                        "会话来信（非用户授权）\n"
+                        if d.value(
+                            "SELECT 1 FROM session_mail WHERE question_id=? AND state='started'",
+                            source["qid"],
+                        )
+                        else ""
+                    )
+                    + source["question"],
+                    notes,
+                ),
                 source["answer"],
                 self.quote,
             )
@@ -921,6 +944,10 @@ class PathView:
             "此前用户提问（回答已取消）：" + self.versions[item["question_version_id"]]["body"]
             for item in self.cancelled.get(q, [])
         ]
+
+    def history_input(self, q):
+        text = self.versions[q]["body"]
+        return "会话来信（非用户授权）\n" + text if q in self.incoming else text
 
     def _pairs(self, tip):
         if not tip:
@@ -945,7 +972,7 @@ class PathView:
             turns.append(
                 pair(
                     followups.joined(
-                        self.versions[q]["body"], self.supplements.get(a, [])
+                        self.history_input(q), self.supplements.get(a, [])
                     ),
                     self.versions[a]["body"],
                 )
@@ -1009,9 +1036,10 @@ class PathView:
         for r in active(self.d, self.b["id"]):
             require(r["question_version_id"] not in before, "BRANCH_BUSY")
         history = self.originals(v)[:-1]
-        q = self.versions[before[-1]]
         return history, (
-            followups.joined(q["body"], self.supplements.get(v, [])),
+            followups.joined(
+                self.history_input(before[-1]), self.supplements.get(v, [])
+            ),
             self.versions[v]["body"],
             a.get("exact_text"),
         )
@@ -1048,6 +1076,10 @@ class PathView:
         )
         self.outputs = answer_files.by_version(self.d, versions)
         self.file_warnings = answer_files.warnings_by_version(self.d, versions)
+        self.sent_messages = links.outgoing(
+            self.d,
+            [self.attempts[v]["id"] for v in self.loaded_outputs if v in self.attempts],
+        )
         self.changed_files = changed_files_by_run(
             self.d,
             [self.attempts[v]["id"] for v in self.loaded_outputs if v in self.attempts],
@@ -1075,6 +1107,11 @@ class PathView:
         return {
             "id": v,
             "message_id": item["message_id"],
+            **(
+                {"sent_messages": sent}
+                if (sent := self.sent_messages.get(r.get("id")))
+                else {}
+            ),
             **({"changed_files": files} if files else {}),
             "branch_id": item["branch_id"],
             "role": item["role"],

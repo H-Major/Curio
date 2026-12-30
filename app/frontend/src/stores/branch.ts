@@ -108,6 +108,7 @@ function isDraftUnsupportedError(err: unknown): boolean {
 export const useBranchStore = defineStore('branch', () => {
   const pinia=getActivePinia();
   const activeMachine=machineActive(pinia);
+  const referenceDrafts = ref<Record<string, import('@/types/api').SessionCandidate[]>>({});
 function refreshOnDenied(error: ApiError) {
   if (error.code === 'PERMISSION_DENIED') {
     void useSettingsStore(pinia)
@@ -1540,6 +1541,10 @@ function refreshOnDenied(error: ApiError) {
         if (!matches()) throw new Error('模型设置刚有变动，请重新确认。');
       },
       complete(id, action) {
+        if (action.references?.length) {
+          referenceDrafts.value[id] = action.references;
+          delete referenceDrafts.value[action.source!];
+        }
         setQuestionVerbosity(id, action.verbosity);
         if (action.files) {
           const { rejected } = enqueueQuestionFiles(id, action.files);
@@ -1591,6 +1596,7 @@ function refreshOnDenied(error: ApiError) {
     if (!slot || slot.draftId !== (body.draft_id ?? null)) return;
     for (const up of slot.uploads) releaseUpload(up.uploadId);
     draftSync.reset(id);
+    delete referenceDrafts.value[id];
     questionDraftsByBranch.value[id] = createEmptyQuestionDraftSlot(id);
     draftByBranch.value[id] = '';
     draftSync.draftReads.value[id] = { status: 'ready', started: performance.now() };
@@ -1648,7 +1654,8 @@ function refreshOnDenied(error: ApiError) {
     )
       return;
     const slot = ensureQuestionSlot(id);
-    const question = slot.question.trim();
+    const references = referenceDrafts.value[id]?.map((r) => r.address);
+    const question = slot.question.trim() || (references?.length ? '引用会话' : '');
     if (
       !question ||
       slot.conflict !== undefined ||
@@ -1669,6 +1676,7 @@ function refreshOnDenied(error: ApiError) {
     const choice = slot.target ?? combo(id);
     useSettingsStore(pinia).validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
+      ...(references?.length ? { references } : {}),
       ...useProjectStore(pinia).developmentTarget(),
       question,
       tip_version_id: branch.current_tip_version_id,
@@ -1689,7 +1697,7 @@ function refreshOnDenied(error: ApiError) {
         slot.conflict !== undefined ||
         slot.hasUnsyncedText ||
         slot.hasUnsyncedFocus ||
-        slot.question.trim() !== question ||
+        (slot.question.trim() || (references?.length ? '引用会话' : '')) !== question ||
         draftSync.draftReads.value[id]?.status === 'failed'
       ) {
         throw new Error(slot.syncError || '草稿内容尚未同步，请检查后再发送');
@@ -1847,6 +1855,7 @@ function refreshOnDenied(error: ApiError) {
         }
       }
       draftSync.reset(id);
+      delete referenceDrafts.value[id];
       delete branchesById.value[id];
       delete previewsById.value[id];
       delete previewLoadingById.value[id];
@@ -1881,6 +1890,7 @@ function refreshOnDenied(error: ApiError) {
   }
 
   function resetAll(): void {
+    referenceDrafts.value = {};
     discardNavigation();
     lifetime++;
     for (const id of snapshotSeq.keys()) {
@@ -1944,6 +1954,7 @@ function refreshOnDenied(error: ApiError) {
   }
 
   return {
+    referenceDrafts,
     branchesById,
     previewsById,
     previewLoadingById,

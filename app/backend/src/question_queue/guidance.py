@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from contextlib import ExitStack
 
@@ -13,6 +14,7 @@ from acp_proxy.steering import METHOD
 from context import format_materials_block
 from db import Fault, now, require
 from reader_broker import AuthorizedBlob
+from session_messaging import store as links
 
 from . import storage
 
@@ -88,6 +90,25 @@ def prepare(d, window, b, item, rid):
         ocr_ready=bool(files.get("ocr_ready")),
     )
     text = row["question"]
+    if raw := d.value("SELECT envelope FROM session_mail WHERE id=?", item):
+        text = links.prompt(json.loads(raw), text)
+    elif refs := json.loads(row["choice_json"]).get("references"):
+        text = links.prompt(
+            {
+                "references": [
+                    dict(
+                        x,
+                        reference=d.value(
+                            "SELECT id FROM session_refs WHERE holder=? AND address=?",
+                            b,
+                            x["address"],
+                        ),
+                    )
+                    for x in refs
+                ]
+            },
+            text,
+        )
     if text.lstrip().startswith("/"):
         text = "用户输入（按原文处理）\n" + text
     if block:
@@ -105,7 +126,15 @@ def settle(d, b, item, request, rid, outcome, answer_offset=0):
         rid,
     ):
         return
+    mail = d.value("SELECT id FROM session_mail WHERE id=? AND state='steering'", item)
+    if mail and outcome == "not_sent":
+        d.execute("DELETE FROM queue_items WHERE id=?", item)
+        d.update("session_mail", item, state="inbox", attempt=rid)
+        storage.changed(d, b)
+        return
     if outcome in ("accepted", "observed"):
+        if mail:
+            d.update("session_mail", item, state="guided")
         d.update("queue_items", item, state="guided", updated_at=now())
         ordinal = d.value("SELECT count(*)+1 FROM run_guidance WHERE run_id=?", rid)
         prev = d.value(
@@ -244,3 +273,4 @@ async def deliver(queue, b, item, request, rid, window):
         finally:
             queue.deliveries.pop(rid, None)
             window.status()
+            jobs.mail.wake()

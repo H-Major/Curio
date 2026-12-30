@@ -32,6 +32,7 @@ type Created = { treeId: string; branchId: string; runId: string | null };
 
 export interface ChildSession extends Combo {
   key: string;
+  references?: import('@/types/api').SessionCandidate[];
   parentBranchId: string;
   anchor: AnchorInput;
   draftId: string | null;
@@ -522,7 +523,7 @@ export function useChildDrafts(deps: {
       );
   }
 
-  function updateChild(patch: Partial<Combo & { question: string }>) {
+  function updateChild(patch: Partial<Combo & { question: string; references: ChildSession['references'] }>) {
     const s = childSession.value;
     if (!s || !editable(s)) return;
     if (Object.entries(patch).every(([k, v]) => s[k as keyof ChildSession] === v)) return;
@@ -725,6 +726,7 @@ export function useChildDrafts(deps: {
           harness_id: s.harnessId,
           anchor: { ...s.anchor },
           question: s.question.trim(),
+          ...(s.references?.length ? { references: s.references.map((r) => r.address) } : {}),
           model: s.model,
           effort: s.effort,
           response_verbosity: s.responseVerbosity,

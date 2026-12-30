@@ -14,6 +14,7 @@ import { AlertTriangle, FileText, Globe, RotateCcw } from 'lucide-vue-next';
 import AnswerDownload from '@/components/attachments/AnswerDownload.vue';
 import AttachmentTypeIcon from '@/components/attachments/AttachmentTypeIcon.vue';
 import { formatFileSize } from '@/engine/attachmentRules';
+import SessionNote from './SessionNote.vue';
 import FollowupBubble from './FollowupBubble.vue';
 import MessageAttachmentStrip from '@/components/attachments/MessageAttachmentStrip.vue';
 import Alert from '@/components/ui/Alert.vue';
@@ -797,7 +798,12 @@ function handleSelectionCheck() {
   >
     <!-- 用户提问气泡（紧凑偏右）+ 本轮新增附件卡片 -->
     <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end sm:max-w-3/4">
+      <SessionNote v-if="effectiveQuestionFiles?.session_message" :message="effectiveQuestionFiles.session_message" />
       <div
+        v-if="
+          !effectiveQuestionFiles?.session_message ||
+          (effectiveQuestionFiles.session_message.direction === 'shared' && questionText !== '引用会话')
+        "
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
         class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
@@ -815,6 +821,7 @@ function handleSelectionCheck() {
       />
     </div>
 
+    <SessionNote v-for="(msg, i) in version?.sent_messages" :key="i" :message="msg" />
     <FollowupBubble
       v-for="note in leadingGuidance"
       :key="note.item_id"

@@ -345,6 +345,15 @@ for line in sys.stdin:
         send(id=q["id"],result={"protocolVersion":1})
     elif method=="session/new":
         assert q["params"]["cwd"]==os.getcwd()
+        servers={s["name"]:s for s in q["params"]["mcpServers"]}
+        assert "curio-jobs" in servers
+        messaging=servers["curio-sessions"]
+        import subprocess
+        query={"id":1,"method":"tools/call","params":{"name":"list_references","arguments":{}}}
+        result=subprocess.check_output([messaging["command"],*messaging["args"]],
+            env={**os.environ,**{p["name"]:p["value"] for p in messaging["env"]}},
+            input=(json.dumps(query)+"\n").encode(),timeout=3)
+        assert json.loads(result)["result"]["content"][0]["text"]=="[]"
         send(id=q["id"],result={"sessionId":"test","configOptions":[{"id":"model","currentValue":"chosen"}]})
     elif method=="session/prompt":
         turn=q["id"]

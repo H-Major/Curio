@@ -20,7 +20,13 @@ from records import error
 from route_access import PROJECTED, SYSTEM, resolve
 from workspaces.realtime import activity_snapshot
 
-from .projection import FEATURES, REQUEST_HEADERS, RESPONSE_HEADERS, projection_id
+from .projection import (
+    FEATURES,
+    MAIL_PATH,
+    REQUEST_HEADERS,
+    RESPONSE_HEADERS,
+    projection_id,
+)
 from .wire import Kind, Stream, encode
 
 
@@ -208,6 +214,16 @@ class Host:
             ):
                 raise Fault("UPDATE_UNAVAILABLE", 503)
             kind = request["kind"]
+            if kind == "ws" and request.get("path") == MAIL_PATH:
+                from session_messaging.network import serve
+
+                require(
+                    request.get("method") == "WS"
+                    and request.get("headers", {}).get("x-library-id") == grant.library,
+                    "LIBRARY_CHANGED",
+                )
+                await stream.headers(101)
+                return await serve(self.agent, grant.actor, stream)
             if kind == "workspace":
                 require(not await stream.object(), "INVALID_FRAME", 422)
                 return await self.workspace(grant, stream)

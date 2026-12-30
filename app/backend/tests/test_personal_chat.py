@@ -147,7 +147,7 @@ async def test_demo_cannot_enter_personal_program():
 
 
 @pytest.mark.skipif(
-    sys.platform not in ("linux", "win32"), reason="Linux or Windows ACP fixture"
+    sys.platform not in ("linux", "win32", "darwin"), reason="Native ACP fixture"
 )
 @pytest.mark.parametrize("mode,allowed", [("auto", True), ("manual", False)])
 async def test_ordinary_chat_approval_and_files(monkeypatch, tmp_path, mode, allowed):
@@ -192,7 +192,7 @@ for line in sys.stdin:
     elif method=="session/new":
         assert Path(q["params"]["cwd"]).resolve()==Path.cwd()
         assert (Path.cwd()/"outputs").is_dir()
-        assert q["params"]["mcpServers"]==[]
+        assert [s["name"] for s in q["params"]["mcpServers"]]==["curio-sessions"]
         assert next((Path.cwd().parent/"inputs").glob("*/image.png")).read_bytes()==b"fixture"
         send(id=q["id"],result={"sessionId":"session","configOptions":[{"id":"model","currentValue":"ct-custom/fixture"},{"id":"mode","currentValue":"plan"}]})
     elif method=="session/prompt":

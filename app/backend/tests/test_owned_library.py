@@ -56,7 +56,7 @@ def test_immutable_owner_even_with_replace_and_recursive_triggers_off(tmp_path):
     path = tmp_path / "learning.sqlite3"
     result = prepare_library(path, owner)
     assert result["source_version"] is None
-    assert result["schema_version"] == "0020"
+    assert result["schema_version"] == "0021"
     assert result["owner_id"] == owner
     assert prepare_library(path, owner)["library_id"] == result["library_id"]
     assert list(tmp_path.iterdir()) == [path]
@@ -254,7 +254,7 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
         assert all(c.startswith("#") and len(c) == 7 for c in colors.values())
         colors[sample_id("archive")] = "#ABCDEF"
         d.update("projects", sample_id("archive"), icon_color="#ABCDEF")
-    assert prepare_backup(path, owner)["schema_version"] == "0020"
+    assert prepare_backup(path, owner)["schema_version"] == "0021"
     prepare_library(path, owner, restore=True)
     with connection(path) as d:
         assert (

@@ -464,7 +464,27 @@ export interface PendingApproval {
   expires_at: string;
 }
 
+export interface SessionCandidate {
+  address: string;
+  reference?: string;
+  name: string;
+  project: string;
+  project_id: string;
+  icon_color?: string | null;
+  device: string;
+  tree_id: string;
+  updated_at: string;
+}
+
+export interface SessionMessage {
+  direction: 'received' | 'sent' | 'shared' | 'failure';
+  name: string;
+  content: string;
+  references: string[];
+}
+
 export interface Guidance {
+  session_message?: SessionMessage;
   item_id: string;
   ordinal: number;
   question: string;
@@ -568,6 +588,7 @@ export interface TraceFileSummary {
 }
 
 export interface MessageVersionDetail {
+  sent_messages?: SessionMessage[];
   changed_files?: TraceFileSummary[];
   guidance?: Guidance[];
   answer_files?: Attachment[];
@@ -762,6 +783,7 @@ export interface VersionLookupResponse {
 }
 
 export interface CreateChildBranchRequest {
+  references?: string[];
   origin?: 'harness_switch';
   development_id?: string;
   harness_id?: string;
@@ -803,6 +825,7 @@ export interface AsyncRequestStatus {
 }
 
 export interface SubmitQuestionRequest {
+  references?: string[];
   development_id?: string;
   harness_id?: string;
   question: string;
@@ -952,6 +975,7 @@ export interface Attachment {
 }
 
 export interface QuestionFiles {
+  session_message?: SessionMessage;
   question_version_id: string;
   attachments: Attachment[];
   focus_attachment_ids: string[];

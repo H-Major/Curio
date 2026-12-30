@@ -17,6 +17,7 @@ from harness_plugins.preferences import approval_mode
 from identity.common import is_remote
 from identity.security import RateLimit
 from maintenance import preferences
+from session_messaging import store as links
 from workspaces.tasks import Grant, Target, Ticket, current_ticket
 
 from . import storage
@@ -348,6 +349,7 @@ class Followups:
         ):
             raise RateLimit()
         choice = {
+            "references": links.selected(d, b, data.get("references"), jobs.network),
             "harness_id": h,
             "model": model,
             "effort": data["effort"],
@@ -456,6 +458,8 @@ class Followups:
                         "GUIDANCE_UNAVAILABLE",
                     )
                     assert run
+                    for ref in json.loads(row["choice_json"]).get("references", []):
+                        links.grant(d, b, ref)
                     fields["target_run_id"] = run["id"]
                     d.update(
                         "queue_items",
@@ -603,7 +607,9 @@ class Followups:
                     "development_id",
                 )
             }
-            data.update(question=row["question"], _queue=item)
+            data.update(
+                question=row["question"], _queue=item, _targets=choice.get("references")
+            )
             if op == "children":
                 require(node["active_tip_id"], "INVALID_ANCHOR")
                 data.update(

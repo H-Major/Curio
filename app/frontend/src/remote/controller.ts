@@ -5,6 +5,9 @@ export type ConnectionLight =
   '已连接' | '连接中' | '正在恢复' | '等待中转名额' | '连接失败' | '版本不兼容' | '离线' | '未连接';
 
 export interface Controls {
+  projectColor?: (library: string, project: string) => string | undefined;
+  connected?: () => { library: string; machine: string }[];
+  jump?: (library: string, tree: string, branch: string) => boolean;
   watchConnection?: (update: (value: ConnectionLight) => void) => () => void;
   close?: () => void;
   picker: (event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) => void;

@@ -22,6 +22,8 @@
 
 ## 运行中引导
 
+跨会话交流的[收件任务](../../../../app/backend/src/session_messaging/dispatch.py)复用同一引导窗口。复现“重启后有来信却不唤醒”时，关闭所有网页请求再测。只有设备提交时才有的容量记录会在空闲后释放，后台调度需要独立的 `Capacity.message`，不能跳过存储上限。核对[重启与去重用例](../../../../app/backend/tests/test_session_messaging.py)。
+
 [AC-48 实施设计](../../../../docs/系统设计/专题设计/提问排队与引导.md#引导协议) · [四款实测与范围](../../../../docs/技术验证/提问排队与引导验证方案.md#应用接入验证)。[Followups](../../../../app/backend/src/question_queue/service.py) 负责持久队列，[投递入口](../../../../app/backend/src/question_queue/guidance.py)只向当前任务的 [Window](../../../../app/backend/src/acp_proxy/steering.py) 发送一条增量。接入新程序时保留单个正文任务。按握手能力或适配器明确支持的协议选择引导方式，没有可用通道时只开放排队。
 
 - 核对握手**顶层** `_meta.steering.supported` 和具体版本的空闲回执。Codex 与 OpenCode 可共享扩展，接收回执不能单独证明模型读到了消息。OpenCode 开发项目要核对[当前原生会话的新用户输入和后续回答](../../../../app/backend/src/harness_plugins/opencode/delivery.py)。受管出口只有精确匹配待投递的文本及图片才消费一次。

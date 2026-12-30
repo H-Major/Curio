@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { AlertTriangle, LoaderCircle, Mic, Square, X } from 'lucide-vue-next';
+import { AlertTriangle, LoaderCircle, MessagesSquare, Mic, Square, X } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
@@ -41,6 +41,8 @@ import type { Attachment } from '@/types/api';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
+import SessionPicker from './SessionPicker.vue';
+import type { SessionCandidate } from '@/types/api';
 import ComposerTools from './ComposerTools.vue';
 import UsageBar from './UsageBar.vue';
 
@@ -521,7 +523,38 @@ const hasAttachmentsOrFocus = computed(
   () => draftSlot.value.uploads.length > 0 || draftSlot.value.focusAttachmentIds.length > 0,
 );
 
-const hasQuestion = computed(() => !!draft.value.trim());
+const picker = ref<InstanceType<typeof SessionPicker>>();
+const referenceKey = computed(() =>
+  props.homeProjectId ? 'home:' + props.homeProjectId : props.branchId,
+);
+const references = computed<SessionCandidate[]>({
+  get: () =>
+    props.child ? (props.child.references ?? []) : (branchStore.referenceDrafts[referenceKey.value] ?? []),
+  set: (rows) => {
+    if (props.child) branchStore.updateChild({ references: rows });
+    else branchStore.referenceDrafts[referenceKey.value] = rows;
+  },
+});
+const hasQuestion = computed(() => !!draft.value.trim() || !!references.value.length);
+function onMention(e: InputEvent) {
+  const field = e.target;
+  if (
+    !picker.value || e.isComposing || e.data !== '@' || e.inputType !== 'insertText' ||
+    !(field instanceof HTMLTextAreaElement) || filesLocked.value || isSubmitting.value
+  ) return;
+  if (/[a-z0-9._%+-]$/i.test(field.value.slice(0, field.selectionStart))) return;
+  e.preventDefault();
+  picker.value.show();
+}
+const draggingSession = ref(false);
+function onDrag(event: DragEvent) {
+  if (picker.value && event.dataTransfer?.types.includes('application/x-curio-session')) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    draggingSession.value = true;
+  }
+}
+
 const stopping = computed(
   () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value),
 );
@@ -606,7 +639,7 @@ const hasMissingFocus = computed(() =>
 
 const sendGate = computed(() =>
   evaluateSendGate({
-    question: draft.value,
+    question: draft.value.trim() || (references.value.length ? '引用会话' : ''),
     uploads: draftSlot.value.uploads.map((u) => ({
       state: u.state,
       availability: u.attachment?.availability,
@@ -638,6 +671,8 @@ function openFromHome(files?: readonly File[]) {
   void branchStore.beginSession(props.homeProjectId, harnessId, false, {
     choice: { harnessId, model, effort },
     verbosity: verbosity.value,
+    references: references.value,
+    source: referenceKey.value,
     files,
   });
 }
@@ -752,6 +787,8 @@ async function handleSend() {
     }
     return;
   }
+  if (references.value.length && !draft.value.trim() && (props.child || canQueue.value || question.value?.target))
+    draft.value = '引用会话';
   if (home.value) return openFromHome();
   const branchId = props.branchId;
   if (props.child) {
@@ -1050,7 +1087,17 @@ defineExpose({
           @focusin="activateComposer"
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
+          @beforeinput="onMention"
+          @dragover="onDrag"
+          @dragleave="draggingSession = false"
+          @drop="draggingSession = false; picker?.drop($event)"
         >
+          <div
+            v-if="draggingSession"
+            class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] border border-dashed border-[var(--accent-primary)] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
+          >
+            <MessagesSquare :size="18" />松开引用会话
+          </div>
           <p
             v-if="sendHint"
             role="status"
@@ -1129,6 +1176,16 @@ defineExpose({
               @click="handleCancelRun"
             >{{ stopping ? '正在停止生成' : '停止生成' }}</Button>
           </div>
+          <SessionPicker
+            v-if="!demo"
+            :key="child?.key ?? referenceKey"
+            ref="picker"
+            v-model="references"
+            :branch="child ? '' : branchId"
+            :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
+            :disabled="filesLocked || isSubmitting"
+            @close="focusInput"
+          />
           <ComposerLayout :text="draft">
             <ComposerWriting
               ref="textareaRef"
@@ -1178,6 +1235,9 @@ defineExpose({
                 :attach-hint="attachHint"
                 :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
                 :show-quota="hasQuota"
+                :sessions="!demo && !filesLocked && !isSubmitting"
+                :manage-sessions="!demo && !child && !!branchId && !isSubmitting"
+                @sessions="picker?.show($event)"
                 @attach="handleOpenFilePicker"
                 @open-materials="emit('open-materials')"
               >

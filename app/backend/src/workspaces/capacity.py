@@ -244,6 +244,19 @@ class Capacity:
             if not counts[owner]:
                 del counts[owner]
 
+    @asynccontextmanager
+    async def message(self, workspace: Workspace):
+        """Background delivery may run without any overlapping device request."""
+        owner = workspace.owner
+        ledger = self._ledgers.setdefault(owner, Ledger())
+        await ledger.measure(workspace)
+        amount = JSON_LIMIT + SQL_MARGIN
+        self._reserve(workspace.cfg.data, owner, amount, ledger)
+        try:
+            yield
+        finally:
+            self._release(owner, amount, ledger)
+
     def output(self, cfg: Settings) -> OutputBudget:
         owner = cfg.owner_id
         if owner is None or cfg.data.name != owner:

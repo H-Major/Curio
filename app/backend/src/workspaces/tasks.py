@@ -366,8 +366,8 @@ class TaskAuthority:
             who.access_epoch,
         )
 
-    def claim(self, jobs, d, key, *, origin=None, permit=None):
-        grant = self.grant(jobs, d) if permit is None else permit.grant
+    def claim(self, jobs, d, key, *, origin=None, permit=None, incoming=None):
+        grant = incoming or (self.grant(jobs, d) if permit is None else permit.grant)
         who = db.current_principal.get()
         req = d.one("SELECT id,execution_json FROM requests WHERE key=?", key)
         data = json.loads(req["execution_json"])
@@ -447,7 +447,12 @@ class TaskAuthority:
                 ]
             else:
                 snapshots = [asdict(x) for x in targets]
-            ticket.approval_mode = permit.approval if permit else approval_mode(d, who)
+            if incoming:
+                require(incoming.role == "admin", "PERMISSION_DENIED", 403)
+                ticket.check()
+            ticket.approval_mode = (
+                permit.approval if permit else approval_mode(d, incoming or who)
+            )
             data.update(
                 asdict(grant), targets=snapshots, approval_mode=ticket.approval_mode
             )
@@ -566,7 +571,7 @@ class Ticket:
         self.title: Ticket | None = None
         self.output = (
             jobs.broker.capacity.output(jobs.cfg)
-            if targets[0].purpose == "answer" and not ephemeral
+            if not ephemeral and targets[0].purpose == "answer"
             else None
         )
         self.revoked = False

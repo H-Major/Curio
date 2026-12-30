@@ -44,6 +44,7 @@ import type {
   CancelRunRequest,
   CreateChildBranchAccepted,
   CreateChildBranchRequest,
+  SessionCandidate,
   ChildDraftSummary,
   CreateDraftRequest,
   DraftRecord,
@@ -125,6 +126,9 @@ export interface CurioApiClient {
     req: import('@/types/api').NodePreference,
   ): Promise<import('@/types/api').NodePreference>;
   cancelPreparation(id: string): Promise<AsyncRequestStatus>;
+  sessionCandidates(peers?: { library: string; machine: string }[]): Promise<SessionCandidate[]>;
+  sessionReferences(branch: string): Promise<SessionCandidate[]>;
+  revokeReference(branch: string, reference: string): Promise<void>;
   getBranch(branchId: string): Promise<BranchDetail>;
   getSwitchHistory(id: string, params?: {before?: string; after?: string; at?: string}): Promise<import('@/types/api').SwitchPage>;
   syncBranch(branchId: string, read: BranchRead, base?: string, signal?: AbortSignal): Promise<BranchSyncResponse>;
@@ -584,6 +588,22 @@ export class RealHttpClient implements CurioApiClient {
   }
   getSwitchHistory(id: string, params = {}): Promise<import('@/types/api').SwitchPage> {
     return this.request(() => this.http.get(`/branches/${encodeURIComponent(id)}/switch-history`, {params}));
+  }
+
+  sessionCandidates(peers?: { library: string; machine: string }[]): Promise<SessionCandidate[]> {
+    return this.request(() =>
+      peers?.length ? this.http.post('/branches', { peers }) : this.http.get('/branches'),
+    );
+  }
+
+  sessionReferences(branch: string): Promise<SessionCandidate[]> {
+    return this.request(() => this.http.get(`/branches/${encodeURIComponent(branch)}/references`));
+  }
+
+  revokeReference(branch: string, reference: string): Promise<void> {
+    return this.request(() =>
+      this.http.delete(`/branches/${encodeURIComponent(branch)}/references/${encodeURIComponent(reference)}`),
+    );
   }
 
   getBranch(branchId: string): Promise<BranchDetail> {

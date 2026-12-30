@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from itsdangerous import BadData, URLSafeSerializer
 from starlette.datastructures import Headers
@@ -23,6 +24,9 @@ from tunnel_config import TUNNEL_PORT_FILE
 from .common import Principal, Revocation, audit, policy, stamp
 from .security import Limiter, Passwords, digest, token
 from .storage import SystemStore
+
+if TYPE_CHECKING:
+    from client_update import Updates
 
 ACCESS = "__Host-ct-access"
 REFRESH = "__Host-ct-refresh"
@@ -139,7 +143,7 @@ class Identity:
     ):
         self.cfg = cfg
         self.shutdown_enabled = shutdown_enabled
-        self.updater = None
+        self.updater: Updates | None = None
         self.remote_until: Callable[[Principal], float] = lambda _: 0.0
         self.store = SystemStore(cfg.data)
         self.clock = clock

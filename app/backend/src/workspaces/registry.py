@@ -50,7 +50,7 @@ def cleanup_exports(root: Path):
         item.unlink()
 
 
-async def recover_registered(auth: Identity, owner: str):
+async def recover_registered(auth: Identity, owner: str, *, inbox=None):
     """Cold-start work is never allowed to initialize or probe an adapter."""
     cfg = settings(auth, owner)
     await asyncio.to_thread(paths.check_tree, cfg.data)
@@ -63,6 +63,12 @@ async def recover_registered(auth: Identity, owner: str):
     try:
         await db.read(lifecycle.validate)
         await db.call(recover)
+        if inbox is not None and await db.read(
+            lambda d: d.value(
+                "SELECT 1 FROM session_mail WHERE task_epoch>=0 AND state IN ('inbox','notice','outbox') LIMIT 1"
+            )
+        ):
+            inbox.add(owner)
         await lifecycle.sweep(SimpleNamespace(gate=asyncio.Lock(), db=db, store=store))
         await store.startup_sweep(db)
         await asyncio.to_thread(cleanup_exports, cfg.data)
@@ -134,6 +140,21 @@ class Registry:
         self.blocked: set[str] = set()
         self.assemble: Callable[[Workspace], Awaitable[None]] | None = None
         self.stopping = False
+
+    async def resume_mail(self, owner: str):
+        # Only called for the active administrator discovered by the cold-start scan.
+        if (
+            owner not in self.slots
+            and owner not in self.blocked
+            and len(self.slots) < self.capacity
+        ):
+            slot = Slot(asyncio.create_task(self._open(owner)))
+            self.slots[owner] = slot
+            try:
+                await slot.future
+            except Exception:
+                self.slots.pop(owner, None)
+                raise
 
     async def _open(self, owner: str) -> Workspace:
         cfg = settings(self.auth, owner)

@@ -158,6 +158,11 @@ function selectNode() {
   if (hasChildren.value && (isActive.value || !expanded.value)) toggleExpand();
   if (!isActive.value) emit('select', props.node.id);
 }
+function dragSession(event: DragEvent) {
+  if (!event.dataTransfer) return;
+  event.dataTransfer.effectAllowed = 'copy';
+  event.dataTransfer.setData('application/x-curio-session', JSON.stringify([projects.libraryId, props.node.id]));
+}
 </script>
 
 <template>
@@ -190,8 +195,10 @@ function selectNode() {
       <button
         type="button"
         class="flex min-w-[72px] flex-1 items-center gap-2 text-left [contain:inline-size]"
+        draggable="true"
         :aria-current="isActive ? 'page' : undefined"
         :aria-expanded="chat && hasChildren ? expanded : undefined"
+        @dragstart="dragSession"
       >
         <!-- 根会话留出文件夹列，名称与项目名对齐。 -->
         <span v-if="!depth && !chat" class="w-[18px] shrink-0" aria-hidden="true" />

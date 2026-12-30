@@ -19,6 +19,8 @@ import { type Machine, type Login, type Link, idPath, reason } from './protocol'
 import { useMachines, type Tab } from './connection';
 import WorkspaceHost from './WorkspaceHost.vue';
 import { generateUuid } from '@/lib/utils';
+import { useRouter } from 'vue-router';
+import { useProjectStore } from '@/stores/project';
 import { APP_VERSION } from '@/lib/appVersion';
 
 const props = defineProps<{ portal?: { base: string; login: Login } }>();
@@ -142,7 +144,40 @@ function manage(tab: Tab) {
   name.value = tab.name;
   detail.value = tab;
 }
+const router = props.portal ? undefined : useRouter();
+const localProjects = props.portal ? undefined : useProjectStore();
+function jump(library: string, treeId: string, branchId: string) {
+  if (localProjects?.libraryId === library) {
+    activate('');
+    void router?.push({ name: 'branch', params: { treeId, branchId } });
+    return true;
+  }
+  const dest = tabs.find((t) => t.endpoint?.library === library && t.endpoint.available.value);
+  if (!dest?.handle?.jump) return false;
+  switchTo(dest);
+  dest.handle.jump(treeId, branchId);
+  return true;
+}
+function projectColor(library: string, project: string) {
+  if (localProjects?.libraryId === library)
+    return localProjects.projects.find((p) => p.id === project)?.icon_color ?? undefined;
+  return tabs.find((t) => t.endpoint?.library === library)?.handle?.projectColor?.(project);
+}
+function connected() {
+  const devices = tabs.flatMap((t) =>
+    t.endpoint?.available.value && t.info?.features?.includes('session_channel_v1')
+      ? [{ machine: t.id, library: t.endpoint.library }]
+      : [],
+  );
+  if (localProjects?.libraryId && state.value?.machine_id) {
+    devices.push({ library: localProjects.libraryId, machine: state.value.machine_id });
+  }
+  return devices;
+}
 const controls: Controls = {
+  connected,
+  projectColor,
+  jump,
   node,
   picker: menu,
   name: () => state.value?.name || '本机',
@@ -151,6 +186,9 @@ const controls: Controls = {
 function target(tab: Tab): Controls {
   return {
     picker: menu,
+    jump,
+    connected,
+    projectColor,
     watchConnection: (update) => watch(() => light(tab), update, { immediate: true }),
     close: () => close(tab),
     name: () => tab.name,

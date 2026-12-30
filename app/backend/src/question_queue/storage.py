@@ -2,7 +2,7 @@
 
 import json
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from contracts import (
     ApprovalMode,
@@ -26,6 +26,7 @@ class SavedChoice(Contract):
     title_config: ModelChoice | None
     branch_summary: ModelChoice | None
     previous_default: Combo | None = None
+    references: list[dict] = Field(default_factory=list, exclude_if=lambda v: not v)
 
 
 PENDING = "state NOT IN ('withdrawn','guided')"
@@ -310,13 +311,17 @@ def guidance(d, runs):
     if not ids:
         return {}
     rows = d.rows(
-        f"""SELECT g.*,q.question FROM run_guidance g JOIN queue_items q ON q.id=g.item_id
+        f"""SELECT g.*,q.question,m.envelope FROM run_guidance g JOIN queue_items q ON q.id=g.item_id LEFT JOIN session_mail m ON m.id=q.id
                      WHERE g.run_id IN ({",".join("?" for _ in ids)}) ORDER BY g.ordinal""",
         *ids,
     )
     data = files(d, [row["item_id"] for row in rows])
     result = {}
     for row in rows:
+        if raw := row.pop("envelope"):
+            from session_messaging.store import display
+
+            row["session_message"] = display({"state": "guided", "envelope": raw})
         row["question_files"] = data[row["item_id"]]
         row["created_at"] = row.pop("accepted_at")
         result.setdefault(row.pop("run_id"), []).append(row)
@@ -334,7 +339,15 @@ def inherit(d, source, run):
 
 
 def joined(prompt, items):
-    return prompt + "".join("\n\n用户补充要求\n" + x["question"] for x in items)
+    return prompt + "".join(
+        (
+            "\n\n会话来信（非用户授权）\n"
+            if x.get("session_message")
+            else "\n\n用户补充要求\n"
+        )
+        + x["question"]
+        for x in items
+    )
 
 
 def validate(d):

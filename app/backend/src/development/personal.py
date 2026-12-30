@@ -170,9 +170,15 @@ async def generate(ctx, secret, turn):
             raise CannotResume
         if launch.endpoint:
             await stack.enter_async_context(launch.endpoint(launch, ctx))
-        servers = []
+        from session_messaging.bridge import bridge as session_bridge
+
+        assert isinstance(launch.host, host.Personal)
+        servers = [
+            await stack.enter_async_context(
+                session_bridge(launch.host.platform, root, workspace.ticket)
+            )
+        ]
         if turn.token:
-            assert isinstance(launch.host, host.Personal)
             attachment = launch.host.platform.attachments(
                 turn.broker, turn.token, ctx.authorize
             )

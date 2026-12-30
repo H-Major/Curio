@@ -654,6 +654,8 @@ export function useMachines(
   function pageHidden(event: PageTransitionEvent) {
     if (event.persisted || !gate.value) return;
     const g = gate.value;
+    // Installed clients release unneeded links in the view expiry handler.
+    if (!portal) return;
     for (const t of tabs)
       if (t.link?.link_id)
         void fetch(g.base + '/links/' + idPath(t.link.link_id), {

@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { routes } from '@/router/routes';
 import { attachMachine, type MachineEndpoint } from './scope';
 import { controlsKey, layerKey, type Controls } from './controller';
+import { useProjectStore } from '@/stores/project';
 import { useAuthStore } from '@/stores/auth';
 import { startWorkspaceReads, getWsClient } from '@/api/transport';
 import { hasLocalWork } from '@/composables/useLauncherUpdates';
@@ -14,6 +15,8 @@ export interface MountOptions {
   controls: Controls;
 }
 export interface Handle {
+  projectColor?: (project: string) => string | undefined;
+  jump?: (treeId: string, branchId: string) => void;
   setActive: (active: boolean) => void;
   available?: (ready: boolean) => void;
   dirty?: () => boolean;
@@ -69,6 +72,14 @@ export async function mount(
     const vm = app.mount(content) as unknown as { hasEdits?: () => boolean };
     mounted = true;
     return {
+      projectColor(project) {
+        return (
+          useProjectStore(pinia).projects.find((p) => p.id === project)?.icon_color ?? undefined
+        );
+      },
+      jump(treeId, branchId) {
+        void router.push({ name: 'branch', params: { treeId, branchId } });
+      },
       setActive(active) {
         endpoint.active.value = active;
       },

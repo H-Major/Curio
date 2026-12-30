@@ -21,12 +21,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0020"
-LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019")
+VERSION = "0021"
+LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0021": "482ce6ea2163b3e93f627a7cb9ab6f040b6356de2665f04a10228fe594235e11",
     "0020": "394737a1f426eb24c25d1765aaae019a58370201a4987932d9e0a96e17bf55ed",
     "0019": "0a39a98743bc67607587d342662d04ee4d26b14eb075a3076282796048d24343",
     "0018": "5772372d588b9e437d0230c629c373a795ac21f48a2711fe962568e6fe813b77",
@@ -38,6 +39,7 @@ _SCHEMAS = {
 }
 
 _INVALID = ("INVALID_BACKUP", 422)
+_MAIL_TABLES = {"session_mail", "session_refs", "session_receipts"}
 _QUEUE_TABLES = {"queue_items", "queue_files", "run_guidance", "queue_receipts"}
 _TABLES = frozenset(
     [
@@ -267,21 +269,30 @@ def _digest(
         )
     }
     version = d.value("SELECT version_num FROM alembic_version")
-    has_queue = version in ("0017", "0018", "0019", VERSION)
+    has_queue = version in ("0017", "0018", "0019", "0020", VERSION)
     require(
-        tables == _TABLES | {"alembic_version"} | (_QUEUE_TABLES if has_queue else set()),
+        tables
+        == _TABLES
+        | {"alembic_version"}
+        | (_QUEUE_TABLES if has_queue else set())
+        | (_MAIL_TABLES if version == VERSION else set()),
         *_INVALID,
     )
     colors = None
-    if version in LEGACY:
+    if version in LEGACY and version != "0020":
         colors = project_colors.colors_0020(
             pid for (pid,) in d.execute("SELECT id FROM projects ORDER BY position")
         )
     summary = {}
-    for table in sorted(_TABLES | _QUEUE_TABLES):
+    for table in sorted(_TABLES | _QUEUE_TABLES | _MAIL_TABLES):
         digest = sha256()
         count = 0
-        if not has_queue and table in _QUEUE_TABLES:
+        if (
+            table in _MAIL_TABLES
+            and version != VERSION
+            or not has_queue
+            and table in _QUEUE_TABLES
+        ):
             pass
         elif table == "settings":
             digest.update(
@@ -298,6 +309,8 @@ def _digest(
             mutable = set() if live else _MUTABLE.get(table, set())
             for row in d.execute(f"SELECT * FROM {table} ORDER BY rowid").mappings():
                 value = {k: v for k, v in row.items() if k not in mutable}
+                if snapshot and table == "session_mail":
+                    value.pop("task_epoch", None)
                 if table == "projects" and colors is not None:
                     value["icon_color"] = colors.get(value["id"])
                 if table == "anchors":
@@ -343,7 +356,7 @@ def _validate(d: Query):
     )
     lifecycle.validate(d)
     version = d.value("SELECT version_num FROM alembic_version")
-    if version == VERSION:
+    if version in ("0020", VERSION):
         from chat_groups import GROUPS
 
         require(
@@ -353,11 +366,11 @@ def _validate(d: Query):
             ),
             *_INVALID,
         )
-    if version in ("0017", "0018", "0019", VERSION):
+    if version in ("0017", "0018", "0019", "0020", VERSION):
         from question_queue.storage import validate
 
         validate(d)
-    if version in ("0015", "0016", "0017", "0018", "0019", VERSION):
+    if version in ("0015", "0016", "0017", "0018", "0019", "0020", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id
@@ -406,6 +419,7 @@ def _clean(d: Query, *, restore: bool, snapshot: bool):
     ):
         d.update("requests", rid, execution_json=_execution(raw))
     if snapshot:
+        d.execute("UPDATE session_mail SET task_epoch=-1")
         d.execute(
             "UPDATE catalog_operations SET state='superseded' WHERE state='open' AND kind='archive_project'"
         )
