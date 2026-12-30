@@ -89,13 +89,32 @@ func (s *Site) refreshIntro(ctx context.Context, client *http.Client, path strin
 	if err != nil || json.Unmarshal(data, &release) != nil {
 		return
 	}
-	version := release.completeVersion()
-	if version == "" || version == s.IntroVersion() {
-		return
+	if version := release.completeVersion(); version != "" {
+		_ = s.storeIntro(path, version)
 	}
-	if replaceFile(path, []byte(version)) == nil {
+}
+
+// The poll may have started before a push. Serialize the comparison and both
+// writes so that delayed responses cannot roll the page back, even on restart.
+func (s *Site) storeIntro(path, version string) error {
+	s.introMu.Lock()
+	defer s.introMu.Unlock()
+	current := strings.Split(s.IntroVersion(), ".")
+	for i, part := range strings.Split(version, ".") {
+		a, b := strings.TrimLeft(part, "0"), strings.TrimLeft(current[i], "0")
+		if a == b {
+			continue
+		}
+		if len(a) < len(b) || (len(a) == len(b) && a < b) {
+			return nil
+		}
+		if err := replaceFile(path, []byte(version)); err != nil {
+			return err
+		}
 		s.intro.Store(&version)
+		break
 	}
+	return nil
 }
 
 func (s *Site) startIntroReleases(parent context.Context, dir string) func() {

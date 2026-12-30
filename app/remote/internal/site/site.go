@@ -60,6 +60,7 @@ type Site struct {
 	current    atomic.Pointer[environment]
 	draining   atomic.Bool
 	intro      atomic.Pointer[string]
+	introMu    sync.Mutex
 	ledger     *ledger
 	limits     limiter
 	plans      struct {

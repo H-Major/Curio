@@ -2,12 +2,19 @@ package site
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type releaseTransport struct {
@@ -74,4 +81,51 @@ func TestIntroReleaseCache(t *testing.T) {
 		t.Fatal("last complete release lost after restart")
 	}
 	check(200, next, "1.0.2")
+}
+
+func TestIntroPush(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	s := &Site{now: func() time.Time { return now }}
+	handler := s.Handler(http.NotFoundHandler())
+	key := []byte(strings.Repeat("x", 32))
+	keyPath := filepath.Join(dir, "intro-push.key")
+	post := func(origin, release string, signedBy []byte, age time.Duration, want int) {
+		t.Helper()
+		s.current.Store(&environment{Config: Config{Origin: origin, DataDir: dir}})
+		body := fmt.Sprintf(`{"sent_at":%d,"release":%s}`, now.Add(-age).Unix(), release)
+		r := httptest.NewRequest(http.MethodPost, origin+"/api/release/update", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		mac := hmac.New(sha256.New, signedBy)
+		mac.Write([]byte(body))
+		r.Header.Set("X-Curio-Release-Signature", hex.EncodeToString(mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("got HTTP %d, want %d", w.Code, want)
+		}
+	}
+	release := releaseFixture(t, "1.0.10", 6)
+	initial := s.IntroVersion()
+	post(defaultRelayOrigin, release, key, 0, 404)
+	require(t, os.WriteFile(keyPath, []byte(hex.EncodeToString(key)+"\n"), 0600))
+	post("https://other.example", release, key, 0, 404)
+	post(defaultRelayOrigin, release, []byte("wrong"), 0, 403)
+	post(defaultRelayOrigin, release, key, 6*time.Minute, 400)
+	post(defaultRelayOrigin, releaseFixture(t, "1.0.10", 5), key, 0, 422)
+	if s.IntroVersion() != initial {
+		t.Fatal("rejected push changed release")
+	}
+	post(defaultRelayOrigin, release, key, 0, 204)
+	post(defaultRelayOrigin, release, key, 0, 204)
+	post(defaultRelayOrigin, releaseFixture(t, "1.0.9", 6), key, 0, 204)
+
+	path := filepath.Join(dir, "intro-release")
+	client := &http.Client{Transport: &releaseTransport{body: releaseFixture(t, "1.0.9", 6), code: 200}}
+	s.refreshIntro(t.Context(), client, path)
+	data, err := os.ReadFile(path)
+	require(t, err)
+	if string(data) != "1.0.10" || s.IntroVersion() != "1.0.10" {
+		t.Fatal("late poll or push overwrote the new release")
+	}
 }

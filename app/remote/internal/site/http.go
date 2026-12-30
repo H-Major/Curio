@@ -303,6 +303,10 @@ func (s *Site) Handler(gateway http.Handler) http.Handler {
 			s.failure(w, errDenied)
 			return
 		}
+		if r.URL.Path == "/api/release/update" {
+			s.pushIntro(w, r, env)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
 			gateway.ServeHTTP(w, r)
 			return

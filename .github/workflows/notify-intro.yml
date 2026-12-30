@@ -1,0 +1,85 @@
+name: Notify default relay
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      CURIO_INTRO_PUSH_KEY:
+        required: false
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'H-Major/Curio' &&
+      (github.event_name != 'release' || !github.event.release.prerelease)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      # No checkout or release-provided code runs with the signing key.
+      - name: Send public Latest metadata to the relay
+        env:
+          EXPECTED_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          PUSH_KEY: ${{ secrets.CURIO_INTRO_PUSH_KEY }}
+        shell: python
+        run: |
+          import hmac
+          import http.client
+          import json
+          import os
+          import time
+
+          try:
+              key = bytes.fromhex(os.environ.get("PUSH_KEY", "").strip())
+          except ValueError:
+              key = b""
+          if len(key) != 32:
+              print("::warning::CURIO_INTRO_PUSH_KEY missing or invalid. Relay polling remains enabled.")
+              raise SystemExit(0)
+
+          def send():
+              api = http.client.HTTPSConnection("api.github.com", timeout=12)
+              try:
+                  api.request("GET", "/repos/H-Major/Curio/releases/latest",
+                              headers={"User-Agent": "Curio-Release"})
+                  response = api.getresponse()
+                  if response.status != 200:
+                      return False
+                  release = json.load(response)
+              finally:
+                  api.close()
+              tag = os.environ.get("EXPECTED_TAG")
+              if (tag and release["tag_name"] != tag) or release["draft"] or release["prerelease"]:
+                  return False
+              summary = {k: release[k] for k in ("tag_name", "draft", "prerelease", "published_at")}
+              fields = ("name", "size", "state", "browser_download_url")
+              summary["assets"] = [{k: a[k] for k in fields} for a in release["assets"]]
+              body = json.dumps({"sent_at": int(time.time()), "release": summary}).encode()
+              relay = http.client.HTTPSConnection("relay.curio.net.cn", timeout=12)
+              try:
+                  relay.request("POST", "/api/release/update", body, {
+                      "Content-Type": "application/json",
+                      "X-Curio-Release-Signature": hmac.digest(key, body, "sha256").hex(),
+                  })
+                  status = relay.getresponse().status
+                  print(f"Relay response: HTTP {status}")
+                  return status == 204
+              finally:
+                  relay.close()
+
+          for delay in (0, 5, 15):
+              time.sleep(delay)
+              try:
+                  if send():
+                      break
+              except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+                  pass
+          else:
+              print("::warning::Release notification unsuccessful. Check relay polling or rerun Notify default relay.")

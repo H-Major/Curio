@@ -391,3 +391,16 @@ jobs:
           release_url=$(uv run --python 3.12 python -B packaging/github_release.py \
             --version "$VERSION" --commit "$(git rev-parse HEAD)" --source dist/release "${args[@]}")
           printf '\n[Open GitHub Release](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+
+  # Publishing with GITHUB_TOKEN does not start a release-event workflow.
+  notify-intro:
+    needs: [build-frontend, publish-release]
+    if: >-
+      github.repository == 'H-Major/Curio' && github.event_name == 'workflow_dispatch' &&
+      !inputs.dry_run && !inputs.draft && !inputs.prerelease
+    permissions: {}
+    uses: ./.github/workflows/notify-intro.yml
+    with:
+      tag: ${{ needs.build-frontend.outputs.tag }}
+    secrets:
+      CURIO_INTRO_PUSH_KEY: ${{ secrets.CURIO_INTRO_PUSH_KEY }}
