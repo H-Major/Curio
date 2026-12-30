@@ -512,13 +512,10 @@ const questions = [
 }
 @media (width >= 960px) {
   .overview:lang(en) .title-group {
-    max-width: calc(100vw - 550px);
+    max-width: max(20rem, calc(100vw - 46rem));
   }
   .overview:lang(en) .intro-copy {
     margin-top: 4.5rem;
-  }
-  .overview:lang(en) .signature {
-    width: 17rem;
   }
 }
 @media (width < 480px) {

@@ -319,7 +319,11 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
   const page = mount(IntroductionPage, { props: { portal: true } });
   try {
     expect(page.attributes('lang')).toBe('en');
-    expect(page.get('.hero address p').text()).toBe('NUAA·CCST');
+    const affiliation = [
+      'College of Computer Science and Technology',
+      'Nanjing University of Aeronautics and Astronautics',
+    ].join('\n');
+    expect(page.findAll('address p').map((line) => line.text())).toEqual([affiliation, affiliation]);
     expect(page.get('.masthead').text()).toContain('v8.1.10');
     expect(page.get('#download .subtitle').text()).toMatch(/v8\.1\.10\s*Stable/);
     const links = page.findAll('#download a');

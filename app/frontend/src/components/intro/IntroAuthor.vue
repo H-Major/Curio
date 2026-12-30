@@ -117,9 +117,18 @@ a:hover .profile {
   padding-top: 0.625rem;
   border-top: 1px solid var(--brand-panel-border);
 }
-.signature:lang(en) p {
-  white-space: normal;
-  text-wrap: balance;
+.author:lang(en) {
+  container-type: inline-size;
+}
+.author.signature:lang(en) {
+  width: 22rem;
+}
+.author:lang(en) p {
+  white-space: pre-line;
+  text-align: center;
+  font-family: Arial, sans-serif;
+  font-size: clamp(0.6875rem, 4.35cqi, 0.875rem);
+  line-height: 1.6;
 }
 @media (width >= 960px) {
   .signature p {
