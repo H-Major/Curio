@@ -16,7 +16,7 @@ import {
   ArchiveRestore,
   RefreshCw,
   ClipboardCheck,
-  CircleUserRound,
+  KeyRound,
   Users,
   ListChecks,
   Check,
@@ -109,7 +109,7 @@ const allItems = [
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
   { id: 'input', label: '输入与语音', icon: Keyboard },
-  { id: 'account', label: '我的账号', icon: CircleUserRound },
+  { id: 'account', label: '本地访问密码', icon: KeyRound },
   { id: 'demo', label: '体验模式', icon: Users },
   { id: 'public', label: remote?'远程连接':'远程访问', icon: Globe },
   { id: 'archive', label: '已归档内容', icon: ArchiveRestore },
@@ -277,8 +277,12 @@ watch(
       if (props.startArchived) activeTab.value = 'archive';
       else if (props.connectionTarget) {
         const target = props.connectionTarget;
-        const selected = typeof target === 'string' ? target :
-          harnessTabs.value.find(tab => tab.harnessId === target.harness)?.id;
+        const selected =
+          typeof target === 'string'
+            ? target
+            : 'page' in target
+              ? target.page
+              : harnessTabs.value.find(tab => tab.harnessId === target.harness)?.id;
         activeTab.value = selected && (navItems.value.some(item => item.id === selected) ||
           harnessTabs.value.some(item => item.id === selected)) ? selected : 'appearance';
         if (viewer.value && activeHarnessTab.value) sectionTarget.value = 'connection';
@@ -516,7 +520,7 @@ async function handleConfirmRestore() {
         <AuditPanel v-if="!demo && activeTab === 'audit' && visible('audit')" />
         <section v-if="!demo && activeTab === 'acceptance' && visible('acceptance')" class="space-y-4">
           <p class="text-sm text-[var(--text-secondary)]">
-            这里供管理员测试和发布新版本。日常安装、登录和使用模型无需执行验收。
+            这里供开发者测试和发布新版本。日常安装、登录和使用模型无需执行验收。
           </p>
           <AcceptanceSettings v-model="acceptanceChoice" :tabs="acceptanceTabs" />
         </section>

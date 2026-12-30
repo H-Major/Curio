@@ -14,8 +14,8 @@ import (
 )
 
 type Session struct {
-	AccountID, LoginID, Client, ContextID, CSRF string
-	ExpiresAt                                   time.Time
+	AccountID, LoginID, Client, ContextID, CSRF, Username string
+	ExpiresAt                                             time.Time
 }
 
 type Plan struct {

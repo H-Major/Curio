@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   computed,
-  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -20,7 +19,6 @@ import { APP_VERSION } from '@/lib/appVersion';
 
 const props = defineProps<{ portal?: { base: string; login: Login } }>();
 const emit = defineEmits<{ exit: [] }>();
-const RemoteSettings = defineAsyncComponent(() => import('./RemoteSettings.vue'));
 const {
   gate,
   tabs,
@@ -45,7 +43,8 @@ const picker = ref<{ top: number; left: number }>();
 const drawer = shallowRef<() => void>();
 const anchor = shallowRef<HTMLElement>();
 const detail = shallowRef<Tab>();
-const config = ref(false);
+const settingsRequest = shallowRef<{ page: 'public' }>();
+const username = computed(() => state.value?.account?.username ?? props.portal?.login.username);
 const busy = ref(false);
 const notice = ref('');
 const alias = ref('');
@@ -64,7 +63,7 @@ function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void
   drawer.value = closeDrawer;
   const box = anchor.value.getBoundingClientRect();
   picker.value = {
-    top: Math.min(box.bottom + 5, window.innerHeight - 160),
+    top: Math.max(8, Math.min(box.bottom + 5, window.innerHeight - 160)),
     left: Math.max(8, Math.min(box.left - 18, window.innerWidth - 286)),
   };
   notice.value = '';
@@ -74,14 +73,12 @@ function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void
 function dismiss() {
   if (picker.value) anchor.value?.focus();
   detail.value = undefined;
-  config.value = false;
   picker.value = undefined;
   notice.value = '';
 }
 function configure() {
-  dismiss();
-  drawer.value?.();
-  config.value = true;
+  choose();
+  settingsRequest.value = { page: 'public' };
 }
 function choose(machine?: Machine) {
   dismiss();
@@ -99,7 +96,7 @@ function manage(tab: Tab) {
   name.value = tab.name;
   detail.value = tab;
 }
-const controls: Controls = { node, picker: menu, name: () => '本机', configure };
+const controls: Controls = { node, picker: menu, name: () => '本机', settingsRequest };
 function target(tab: Tab): Controls {
   return {
     picker: menu,
@@ -147,7 +144,7 @@ function drop(at: number) {
 }
 function key(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing) return;
-  if (e.key === 'Escape' && (detail.value || picker.value || config.value)) {
+  if (e.key === 'Escape' && (detail.value || picker.value)) {
     e.preventDefault();
     dismiss();
     return;
@@ -406,12 +403,15 @@ onBeforeUnmount(end);
             <LogOut :size="14" />退出远程
           </button>
         </div>
+        <p v-if="username" class="mb-2 break-all text-sm text-[var(--text-secondary)]">
+          中转账号 · {{ username }}
+        </p>
         <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
           <Monitor :size="17" />{{ m.name }}<small>{{ m.platform }}</small
           ><ArrowRight class="ml-auto" :size="16" />
         </button>
         <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
-          {{ warning || '在另一台电脑上打开 Curio，登录同一账号并开启允许远程连接。' }}
+          {{ warning || '在另一台电脑上打开 Curio，登录同一账号并开启「允许其他设备连接本机」。' }}
         </p>
         <p role="alert">{{ notice }}</p>
       </div>
@@ -478,7 +478,7 @@ onBeforeUnmount(end);
       连接较多，内存和网络用量可能增加。
     </div>
     <div
-      v-if="picker || detail || config"
+      v-if="picker || detail"
       class="fixed inset-0 z-[230]"
       :class="{ 'bg-[var(--overlay-backdrop)]': !picker }"
       @click.self="dismiss"
@@ -486,9 +486,12 @@ onBeforeUnmount(end);
       <section
         v-if="picker"
         class="panel machine-menu fixed"
-        :style="{ left: picker.left + 'px', top: picker.top + 'px' }"
+        :style="{ left: picker.left + 'px', top: picker.top + 'px', '--menu-top': picker.top + 'px' }"
         aria-label="切换电脑"
       >
+        <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
+          中转账号 · {{ username }}
+        </p>
         <button v-if="!portal" class="pick" @click="choose()">
           <Monitor :size="16" />本机<Check v-if="!current" class="ml-auto" :size="16" />
         </button>
@@ -520,14 +523,10 @@ onBeforeUnmount(end);
           </button></template
         >
         <button v-if="!portal" class="pick" @click="configure">
-          {{ gate ? '远程连接' : state?.enabled ? '登录已有账号' : '启用远程连接' }}
+          <Plus :size="16" aria-hidden="true" />添加连接
         </button>
         <button v-else class="pick" @click="exit">退出远程</button>
         <p role="alert">{{ notice }}</p>
-      </section>
-      <section v-else-if="config" class="panel sheet" role="dialog" aria-label="远程连接">
-        <button class="float-right p-2" aria-label="关闭" @click="dismiss"><X :size="16" /></button>
-        <RemoteSettings @navigate="dismiss" />
       </section>
       <section v-else-if="detail" class="panel sheet space-y-3" role="dialog" aria-label="连接详情">
         <button class="float-right p-1" aria-label="关闭" @click="dismiss"><X :size="16" /></button>
@@ -719,6 +718,7 @@ onBeforeUnmount(end);
 }
 .machine-menu {
   width: min(270px, 95vw);
+  max-height: min(75dvh, calc(100dvh - var(--menu-top) - 8px));
 }
 .sheet {
   position: absolute;

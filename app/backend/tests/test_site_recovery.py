@@ -946,10 +946,31 @@ def test_active_credential_requires_its_reservation(tmp_path, monkeypatch):
 
 
 def test_restore_removes_ordinary_data_only_from_pending_copy(tmp_path, monkeypatch):
+    from alembic import command
+    from alembic.config import Config
     from test_personal_upgrade import old_site
 
+    import owned_library
+    from db import MIGRATION_LOCK
+
+    # s0006 was released before personal library 0019. Use its real schema
+    # rather than combining the old system DB with a current workspace.
+    def prepare_previous(path, owner):
+        cfg = Config(str(ROOT / "alembic.ini"))
+        cfg.attributes.update(path=path, owner_id=owner, staged=True)
+        with MIGRATION_LOCK:
+            command.upgrade(cfg, "0018")
+        return {
+            "schema_version": "0018",
+            "library_id": verify_owner(path, owner, allow_legacy=True),
+        }
+
     op = Drill(tmp_path, monkeypatch)
-    owner, demo, ordinary = old_site(op.state, ("active", "pending_delete", "disabled"))
+    with monkeypatch.context() as patch:
+        patch.setattr(owned_library, "prepare_library", prepare_previous)
+        owner, demo, ordinary = old_site(
+            op.state, ("active", "pending_delete", "disabled")
+        )
     assert op.backup() == 1
     before = op.bundle.read_bytes()
     op.recover(verify=True)
@@ -959,7 +980,7 @@ def test_restore_removes_ordinary_data_only_from_pending_copy(tmp_path, monkeypa
     with SystemStore(op.recovered).snapshot() as store:
         assert (
             store.db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0007"
+            == "s0008"
         )
         assert {r[0] for r in store.db.execute("SELECT id FROM users")} == {owner, demo}
         assert {
@@ -971,7 +992,9 @@ def test_restore_removes_ordinary_data_only_from_pending_copy(tmp_path, monkeypa
         ).fetchone()
     assert {p.name for p in (op.recovered / "users").iterdir()} == {owner, demo}
     for user in ordinary:
-        assert verify_owner(op.state / "users" / user / "learning.sqlite3", user)
+        assert verify_owner(
+            op.state / "users" / user / "learning.sqlite3", user, allow_legacy=True
+        )
 
 
 def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
@@ -1023,7 +1046,7 @@ def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
     with SystemStore(op.recovered).snapshot() as store:
         assert (
             store.db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0007"
+            == "s0008"
         )
         assert (
             store.db.execute("SELECT COUNT(*) FROM harness_policy").fetchone()[0] == 3
@@ -1042,7 +1065,7 @@ def test_hp03_restore_stopped_s0002_before_first_upgrade(tmp_path, monkeypatch):
             app.state.identity.db.execute(
                 "SELECT version_num FROM alembic_version"
             ).fetchone()[0]
-            == "s0007"
+            == "s0008"
         )
         with closing(sqlite3.connect(restored)) as db:
             assert (

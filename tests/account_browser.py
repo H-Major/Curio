@@ -94,7 +94,7 @@ async def two_tabs(ui, page):
     await page.context.set_offline(False)
     await expect(field).to_be_visible()
     await expect(field).to_have_value("不应丢失的输入")
-    await settings(tab, "我的账号")
+    await settings(tab, "本地访问密码")
     await button(tab, "退出 Curio").click()
     await confirm(tab, "退出 Curio")
     await asyncio.gather(signed_out(page), signed_out(tab))
@@ -114,7 +114,7 @@ async def exercise(ui):
         if path.startswith("/api/")
     )
     print("MU-01 local claim, guest allowlist passed", flush=True)
-    await authenticate(admin, ui.email, ui.password)
+    await authenticate(admin, ui.password)
     await settings(admin, "体验模式")
     await expect(admin.get_by_role("switch", name="体验模式")).not_to_be_checked()
     await expect(admin.get_by_text("用户管理", exact=True)).to_have_count(0)
@@ -133,8 +133,8 @@ async def exercise(ui):
         await expect(a.get_by_role("link", name="注册")).to_have_count(0)
         await no_spill(a)
     await button(a, "忘记密码").click()
-    await expect(a.locator("#admin-reset-help")).to_contain_text("停止服务")
-    await authenticate(a, ui.email, ui.password, remember=False)
+    await expect(a.locator("#local-reset-help")).to_contain_text("停止服务")
+    await authenticate(a, ui.password, remember=False)
     cookies = await a.context.cookies()
     assert cookies and all(
         c["httpOnly"]
@@ -143,8 +143,8 @@ async def exercise(ui):
         and c["expires"] == -1
         for c in cookies
     )
-    await settings(a, "我的账号")
-    await a.get_by_text(ui.email, exact=True).wait_for()
+    await settings(a, "本地访问密码")
+    await a.get_by_role("heading", name="登录设备").wait_for()
     await select(a, "Fake")
     personal = a.get_by_role("switch", name="启用 Fake")
     await expect(personal).to_be_checked()
@@ -171,7 +171,7 @@ async def exercise(ui):
     await b.goto(private_path)
     await signed_out(b)
     assert alpha not in await b.locator("body").inner_text()
-    await authenticate(b, ui.email, ui.password)
+    await authenticate(b, ui.password)
     await b.get_by_text(alpha, exact=True).first.wait_for()
     assert b.url == private_path
     print("PW-14 shared history and private deep link passed", flush=True)
@@ -179,7 +179,7 @@ async def exercise(ui):
     print(
         "MU-05 concurrent refresh, offline editing and paired exit passed", flush=True
     )
-    await authenticate(tab, ui.email, ui.password)
+    await authenticate(tab, ui.password)
     await home(a)
     assert not await a.evaluate(
         "(tokens)=>tokens.some(s => [localStorage,sessionStorage].some(store => JSON.stringify(store).includes(s)))",
@@ -187,7 +187,7 @@ async def exercise(ui):
     )
     await admin.reload()
     await home(admin)
-    await settings(admin, "我的账号")
+    await settings(admin, "本地访问密码")
     await button(admin, "退出全部设备").click()
     await confirm(admin, "退出全部设备")
     await asyncio.gather(*(signed_out(page) for page in (tab, a, b, admin)))

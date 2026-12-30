@@ -260,7 +260,7 @@ async def open_remote(ui, page):
         await remote.evaluate("fetch('/__dev/@vite/client').then(r=>r.status)") == 404
     )
     await remote.evaluate("window.kept = true")
-    await authenticate(remote, ui.email, ui.password)
+    await authenticate(remote, ui.password)
     await home(remote)
     assert await remote.evaluate("window.kept")
     assert not any(p.startswith("/__dev/src/") for p in requests)
@@ -294,7 +294,7 @@ async def exercise(ui):
     async with ui.start("development") as first:
         try:
             await setup(ui, page)
-            await authenticate(page, ui.email, ui.password)
+            await authenticate(page, ui.password)
             await home(page)
         finally:
             if blocked:
@@ -387,7 +387,7 @@ async def exercise(ui):
         )
         await remote.context.close()
         await page.goto(ui.prod + "/app")
-        await authenticate(page, ui.email, ui.password)
+        await authenticate(page, ui.password)
         await page.goto(ui.prod + path)
         await page.get_by_text(text, exact=True).first.wait_for()
         assert db == identity(ui.data)

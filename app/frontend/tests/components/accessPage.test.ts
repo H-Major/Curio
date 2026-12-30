@@ -7,7 +7,7 @@ import App from '@/App.vue';
 import { routes } from '@/router';
 import { guardIdentity, safeTarget } from '@/router/identity';
 import { useAuthStore } from '@/stores/auth';
-import { emailError, passwordError, confirmationError } from '@/lib/authForms';
+import { passwordError, confirmationError } from '@/lib/authForms';
 
 const anon = {
   state: 'anonymous',
@@ -15,9 +15,8 @@ const anon = {
   csrf_token: crypto.randomUUID(),
   user_access_enabled: false,
 };
-const addr = 'learner@example.invalid';
 const random = () => crypto.randomUUID();
-const title = { setup: '设置登录账号' };
+const title = { setup: '设置本地访问密码' };
 
 enableAutoUnmount(afterEach);
 beforeEach(() => {
@@ -62,24 +61,11 @@ async function fixture(
   return { page, router, fill, calls, send };
 }
 
-it('checks ASCII mailbox syntax and uses Unicode code points after NFC without trimming passwords', () => {
-  expect(emailError(' A+B@Example.invalid ')).toBe('');
-  for (const value of [
-    '.a@a.example',
-    'me@example',
-    'a..b@host.example',
-    '用户名@example.org',
-    'é@a.b',
-    'u@a.1',
-    'a@@a.b',
-    'x'.repeat(65) + '@a.org',
-  ])
-    expect(emailError(value)).not.toBe('');
+it('uses Unicode code points after NFC without trimming passwords', () => {
   expect(passwordError('🌳'.repeat(7))).not.toBe('');
   expect(passwordError('🌳'.repeat(7) + ' ')).toBe('');
   expect(passwordError('🌳'.repeat(128))).toBe('');
   expect(passwordError('🌳'.repeat(129))).not.toBe('');
-  expect(passwordError(addr.toUpperCase(), addr)).not.toBe('');
   expect(confirmationError('e\u0301', 'é')).toBe('');
   expect(confirmationError(' x', 'x')).not.toBe('');
 });
@@ -106,19 +92,19 @@ it('only carries owned route shapes, never an arbitrary return destination', () 
   });
 });
 
-it('offers setup only at the unclaimed local entry and finishes without login', async () => {
+it('offers password setup only at the unconfigured local entry and finishes without login', async () => {
   const { page, fill, router, calls } = await fixture('/register?redirect=bad', { local: true });
   expect(router.currentRoute.value.fullPath).toBe('/setup');
   expect(page.get('h1').text()).toBe(title.setup);
+  expect(page.find('input[type=email]').exists()).toBe(false);
   const password = random();
-  await fill('email', addr);
   await fill('password', password);
   await fill('password-confirm', password);
   await page.get('form').trigger('submit');
   await flushPromises();
   expect(calls).toHaveLength(1);
   expect(router.currentRoute.value.fullPath).toBe('/login');
-  expect(page.text()).toContain('账号已设置好');
+  expect(page.text()).toContain('本地访问密码已设置');
   expect((page.get('#password').element as HTMLInputElement).value).toBe('');
   expect(page.html()).not.toContain(password);
 });
@@ -129,24 +115,23 @@ it('keeps local setup off public routes and does not leak anonymous failure deta
     post: async () => Response.json({ code: 'LOGIN_FAILED', message: secret }, { status: 401 }),
   });
   expect(router.currentRoute.value.path).toBe('/login');
-  expect(page.text()).not.toContain('初始化');
+  expect(page.text()).not.toMatch(/初始化|邮箱|管理员/);
   const remember = page.get<HTMLInputElement>('input[type=checkbox]');
   expect(remember.element.checked).toBe(true);
   expect(page.text()).toContain('90 天');
   await remember.setValue(false);
   expect(page.text()).toContain('30 分钟');
-  await fill('email', addr);
   await fill('password', secret);
   await page.get('form').trigger('submit');
   await flushPromises();
-  expect(JSON.parse(String(calls[0].body)).remember).toBe(false);
-  expect(page.get('[role=alert]').text()).toContain('邮箱或密码错误');
+  expect(JSON.parse(String(calls[0].body))).toEqual({ password: secret, remember: false });
+  expect(page.get('[role=alert]').text()).toContain('本地访问密码错误');
   expect(page.get('[role=alert]').text()).not.toContain(secret);
   expect(document.activeElement).toBe(page.get('[role=alert]').element);
 });
 
 it.each(['register', 'recover'])(
-  'drops obsolete %s links and shows only offline administrator help',
+  'drops obsolete %s links and shows only local password reset help',
   async (path) => {
     const { page, router, calls } = await fixture('/' + path + '?code=retired#private');
     expect(router.currentRoute.value.fullPath).toBe('/login');
@@ -155,13 +140,13 @@ it.each(['register', 'recover'])(
     expect(
       page.find('#invite-code, #recovery-code, a[href="/register"], a[href="/recover"]').exists(),
     ).toBe(false);
-    const button = page.get('[aria-controls="admin-reset-help"]');
+    const button = page.get('[aria-controls="local-reset-help"]');
     await button.trigger('click');
-    expect(page.get('#admin-reset-help').isVisible()).toBe(true);
-    expect(page.get('#admin-reset-help').text()).toContain('停止服务');
-    expect(page.get('#admin-reset-help a').attributes('href')).toContain('#离线重置唯一管理员密码');
+    expect(page.get('#local-reset-help').isVisible()).toBe(true);
+    expect(page.get('#local-reset-help').text()).toContain('停止服务');
+    expect(page.get('#local-reset-help a').attributes('href')).toContain('#离线重置本地访问密码');
     await button.trigger('click');
-    expect(page.get('#admin-reset-help').isVisible()).toBe(false);
+    expect(page.get('#local-reset-help').isVisible()).toBe(false);
     expect(calls).toHaveLength(0);
   },
 );
@@ -170,7 +155,7 @@ it('validates locally, focuses the first invalid field, and exposes one secret a
   const { page, calls, fill } = await fixture('/setup', { local: true });
   await page.get('form').trigger('submit');
   expect(calls).toHaveLength(0);
-  expect(document.activeElement).toBe(page.get('#email').element);
+  expect(document.activeElement).toBe(page.get('#password').element);
   const p = random();
   await fill('password', p);
   await fill('password-confirm', p + 'x');
@@ -199,13 +184,12 @@ it('handles 202 once without retaining the password', async () => {
       }),
   });
   const password = random();
-  await fill('email', addr.toUpperCase());
   await fill('password', password);
   await fill('password-confirm', password);
   await page.get('form').trigger('submit');
   await page.get('form').trigger('submit');
   expect(calls).toHaveLength(1);
-  expect(JSON.parse(String(calls[0].body)).email).toBe(addr);
+  expect(JSON.parse(String(calls[0].body))).toEqual({ password, password_confirm: password });
   release(Response.json({ state: 'provisioning' }, { status: 202 }));
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/login');
@@ -223,7 +207,6 @@ it('clears secrets after unknown setup and never replays its POST', async () => 
     },
   });
   const p = random();
-  await fill('email', addr);
   await fill('password', p);
   await fill('password-confirm', p);
   await page.get('form').trigger('submit');
@@ -242,7 +225,6 @@ it('preserves the server retry delay for rate limited attempts', async () => {
     post: async () =>
       Response.json({ code: 'RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': '45' } }),
   });
-  await fill('email', addr);
   await fill('password', random());
   await page.get('form').trigger('submit');
   await flushPromises();

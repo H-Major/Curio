@@ -84,18 +84,18 @@ async def prepare(ui, edge):
     assert (await edge.probe("/", basic=True))[0] == 403
     admin = await page(ui, public=False)
     await admin.goto(ui.base + "/app")
-    await admin.locator("#email").wait_for()
+    await admin.locator("#password").wait_for()
     denied = await request(admin, "/projects", 401)
     assert denied["code"] == "SESSION_INVALID"
     await setup(ui, admin)
-    await authenticate(admin, ui.email, ui.password)
+    await authenticate(admin, ui.password)
     await settings(admin, "远程访问")
     await open_site(admin)
     await gated(edge)
     before = edge.challenges
     public = await page(ui, http_credentials=edge.credentials)
     await public.goto(REMOTE + "/app")
-    await authenticate(public, ui.email, ui.password)
+    await authenticate(public, ui.password)
     assert edge.challenges > before and edge.upgrades
     await public.context.close()
     print("Protected edge, local setup, HTTPS and WSS passed", flush=True)
@@ -191,23 +191,29 @@ async def anonymous(ui, edge):
     }
     denied = await request(guest, "/projects", 401, headers=headers)
     assert denied["code"] == "SESSION_INVALID"
-    # A single synthetic identity hits the real service's documented threshold.
+    await guest.context.close()
+    print("App-only shell, anonymous HTTP and WSS rejection passed", flush=True)
+
+
+async def login_limit(ui, edge):
+    # Failed logins share one owner budget. Check it after the last real login.
+    guest = await page(ui, http_credentials=edge.credentials)
+    await guest.goto(REMOTE + "/app")
+    await signed_out(guest)
+    view = await request(guest, "/auth/session")
     headers = {"X-CSRF-Token": view["csrf_token"]}
-    wrong = {"email": "unused@example.invalid", "password": token(), "remember": False}
+    wrong = {"password": token(), "remember": False}
     for _ in range(5):
         failed = await request(guest, "/auth/login", 401, headers=headers, body=wrong)
         assert failed["code"] == "LOGIN_FAILED"
     await request(guest, "/auth/login", 429, headers=headers, body=wrong)
     await guest.context.close()
-    print(
-        "App-only shell, anonymous HTTP and WSS rejection, entry and rate limits passed",
-        flush=True,
-    )
+    print("Password login rate limit passed", flush=True)
 
 
-async def proofs(browser, email):
+async def proofs(browser):
     view = await request(browser, "/auth/session")
-    assert view["entry"] == "public" and view["user"]["email"] == email
+    assert view["entry"] == "public" and view["user"]["email"] == ""
     cookies = await browser.context.cookies()
     demo = view["user"]["role"] == "demo"
     expected = {"__Host-ct-access", "__Host-ct-refresh"}
@@ -284,13 +290,13 @@ async def workspace(ui, width, *, demo_link=None):
     tab.on("websocket", observe)
     if demo_link:
         await visit(tab, demo_link)
-        headers, replay = await proofs(tab, "")
+        headers, replay = await proofs(tab)
         denied = await request(tab, "/admin/policy", 403, headers=headers)
         assert denied["code"] == "PERMISSION_DENIED"
     else:
         await tab.goto(REMOTE + "/app")
-        await authenticate(tab, ui.email, ui.password)
-        headers, replay = await proofs(tab, ui.email)
+        await authenticate(tab, ui.password)
+        headers, replay = await proofs(tab)
     denied = await request(tab, "/auth/reauth", 403, headers=headers, body={})
     assert denied["code"] == "CSRF_INVALID"
     marker = "private-" + uid()
@@ -311,8 +317,8 @@ async def workspace(ui, width, *, demo_link=None):
 async def access(ui, admin, edge):
     manager = await page(ui)
     await manager.goto(REMOTE + "/app")
-    await authenticate(manager, ui.email, ui.password)
-    management, _ = await proofs(manager, ui.email)
+    await authenticate(manager, ui.password)
+    management, _ = await proofs(manager)
     await request(manager, "/admin/policy", headers=management)
     await request(
         manager,
@@ -363,7 +369,7 @@ async def access(ui, admin, edge):
     connection = await opened.value
     await home(a.tab)
     await a.tab.get_by_text(a.marker, exact=True).first.wait_for()
-    assert (await proofs(a.tab, ""))[0] == a.headers
+    assert (await proofs(a.tab))[0] == a.headers
     assert not connection.is_closed()
     await switch(admin, "体验模式", "关闭体验模式", False)
     await a.tab.wait_for_url(REMOTE + "/")
@@ -373,7 +379,7 @@ async def access(ui, admin, edge):
     assert (await edge.probe(API + "/projects", headers=a.replay))[0] == 401
     status, _ = await edge.probe(API + "/ws", headers=[*websocket_headers(), *a.replay])
     assert status == 403
-    assert (await proofs(b.tab, ui.email))[0] == b.headers
+    assert (await proofs(b.tab))[0] == b.headers
     assert not b.closed.is_set()
     print(
         "Session continuity, immediate revocation and stale cookie denial passed",
@@ -402,7 +408,6 @@ async def audit(ui, admin, b):
     document = json.dumps(events)
     for secret in (
         b.marker,
-        ui.email,
         ui.password,
         local["csrf_token"],
         local["session"]["id"],
@@ -433,11 +438,12 @@ async def rollback(ui, admin, edge, b):
     assert (await edge.probe(API + "/projects", headers=b.replay, basic=True))[0] == 401
     fresh = await page(ui, http_credentials=edge.credentials)
     await fresh.goto(b.path)
-    await authenticate(fresh, ui.email, ui.password)
+    await authenticate(fresh, ui.password)
     await fresh.get_by_text(b.marker, exact=True).first.wait_for()
-    restored, replay = await proofs(fresh, ui.email)
+    restored, replay = await proofs(fresh)
     assert restored["X-Library-Id"] == b.headers["X-Library-Id"]
     assert restored["X-Session-Id"] != b.headers["X-Session-Id"]
+    await login_limit(ui, edge)
     await switch(admin, "允许远程访问", "关闭远程访问", False)
     assert (await edge.probe(API + "/projects", headers=replay, basic=True))[0] == 403
     await fresh.context.close()
@@ -454,7 +460,6 @@ async def main():
         raise RuntimeError("Python assertions must be enabled.")
     async with laboratory() as (ui, edge), asyncio.timeout(120):
         ui.failures = []
-        ui.email = "manager@example.invalid"
         print("Loopback laboratory, Chromium", ui.browser.version, flush=True)
         admin = await prepare(ui, edge)
         await edge.protect(False)

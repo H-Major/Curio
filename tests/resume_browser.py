@@ -122,7 +122,7 @@ async def main():
         async with ui.mount(47183) as running:
             page = await ui.page()
             await setup(ui, page)
-            await authenticate(page, ui.email, ui.password)
+            await authenticate(page, ui.password)
             text = "RESUME-" + uid()
             private = await private_question(page, text)
             await lost_demo_update(page)

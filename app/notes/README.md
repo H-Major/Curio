@@ -31,6 +31,6 @@ bash app/notes/deploy.sh
 
 [安装脚本](install.sh) 用 Nginx 和 Certbot webroot 申请四域名证书，启用 certbot.timer 和续期重载。HTTP 验证路径见 [http.conf](http.conf)，HTTPS 由 [prepare.py](prepare.py) 合并 [站点配置](nginx.conf) 和 [中转模板](../remote/deploy/nginx.example.conf)。中转仅监听 127.0.0.1:9080，使用邀请码，systemd 自启。脚本末尾从本机检查公网入口。
 
-首次上线后在私人交互终端运行脚本输出的 admin claim 命令。按[首次建号说明](../remote/deploy/README.md#首次登录管理后台)在 https://relay.curio.net.cn/admin 设置管理员，生成自用单次邀请码。不要分享密钥。两端的远程连接设置填 https://relay.curio.net.cn ，登录同一账号，目标电脑允许连入。另一个网络用 /connect 选机验证双向操作。
+首次上线后在私人交互终端运行脚本输出的 admin claim 命令。按[首次建号说明](../remote/deploy/README.md#首次登录管理后台)在 https://relay.curio.net.cn/admin 设置管理员，生成自用单次邀请码。不要分享密钥。两端在远程连接设置中确认 https://relay.curio.net.cn 。首次用邀请码注册用户名和密码，两端登录同一中转账号，目标电脑允许连入。另一个网络用 /connect 选机验证双向操作。
 
-再次执行会重启中转并短暂断开连接，保留 /var/lib/curio-relay 下的数据与身份。替换不同二进制前会停服并在 /var/backups 下留存旧程序和数据，备份含私密数据。证书申请失败先核对四条 DNS 和外网 80 可达性，修复后重跑。服务异常检查 sudo nginx -t 和 sudo systemctl status curio-relay，升级恢复须停服并成对恢复旧程序和数据。
+再次执行会重启中转并短暂断开连接。**从旧匿名账号版本升级到 r0003 将清空旧普通用户、用量和会话**。站点身份、管理员和邀请码已用次数保留。旧用户需重新注册，已用完的邀请码需另发。替换不同二进制前会停服并在 /var/backups 下留存旧程序和数据，备份含私密数据。证书申请失败先核对四条 DNS 和外网 80 可达性，修复后重跑。服务异常检查 sudo nginx -t 和 sudo systemctl status curio-relay，升级恢复须停服并成对恢复旧程序和数据。

@@ -81,7 +81,7 @@ beforeEach(() => {
     entry: 'local',
     csrf_token: crypto.randomUUID(),
     user_access_enabled: false,
-    user: { id: crypto.randomUUID(), role: 'admin', email: 'owner@example.invalid' },
+    user: { id: crypto.randomUUID(), role: 'admin', email: '' },
     permissions: ['workspace'],
     session: {
       id: crypto.randomUUID(),

@@ -1,4 +1,4 @@
-"""Anonymous enrollment and login, session rotation, password and device actions."""
+"""Local password setup, login, session rotation and device actions."""
 
 import hmac
 import json
@@ -23,16 +23,16 @@ from .core import (
     device,
     idle,
 )
-from .security import digest, new_password, normalize_email, token
+from .security import digest, new_password, token
 
 
-def create_owner(auth: Identity, db, now, email="", key="", password_hash="!"):
-    # Empty email cannot be normalized as a login. "!" is a disabled hash.
+def create_owner(auth: Identity, db, now, password_hash="!"):
+    # "!" is the unset password sentinel used by HTTP-only instances.
     target = uid()
     db.execute(
         """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at)
-           VALUES(?,?,?,?,'admin','provisioning',?,?)""",
-        (target, email, key, password_hash, now, now),
+           VALUES(?,'','',?,'admin','provisioning',?,?)""",
+        (target, password_hash, now, now),
     )
     # Freeze the personal defaults at enrollment, not when a delayed
     # provisioning job retries after a policy change.
@@ -74,9 +74,10 @@ async def local_session(auth: Identity, req: Request, response: Response):
     return auth.set_session(scope, response, *session)
 
 
-async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Response):
-    email, key = normalize_email(body.email)
-    password = new_password(key, body.password, body.password_confirm)
+async def enroll(
+    auth: Identity, scope: Scope, body: dto.PasswordPair, response: Response
+):
+    password = new_password(body.password, body.password_confirm)
     require(auth.registration_needed, "SETUP_FAILED", 422)
     password_hash = await auth.passwords.hash(password)
     async with auth.write(scope) as (db, now):
@@ -84,13 +85,13 @@ async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Respon
         owner = db.execute("SELECT id,state FROM users WHERE role='admin'").fetchone()
         if owner is None:
             require(auth.cfg.https, "PERMISSION_DENIED", 403)
-            target = create_owner(auth, db, now, email, key, password_hash)
+            target = create_owner(auth, db, now, password_hash)
         else:
             target = owner["id"]
             db.execute(
-                """UPDATE users SET email=?,email_key=?,password_hash=?,password_changed_at=?,
+                """UPDATE users SET password_hash=?,password_changed_at=?,
                    revision=revision+1 WHERE id=?""",
-                (email, key, password_hash, now, target),
+                (password_hash, now, target),
             )
         audit(db, scope, now, "setup", target=target)
     if owner and owner["state"] == "active":
@@ -102,13 +103,6 @@ async def enroll(auth: Identity, scope: Scope, body: dto.Setup, response: Respon
         return {"state": "active"}
     response.status_code = 202
     return {"state": "provisioning"}
-
-
-def login_key(email: str) -> str:
-    try:
-        return normalize_email(email)[1]
-    except Fault:
-        return "invalid"
 
 
 def login_permitted(row: sqlite3.Row | None) -> bool:
@@ -152,18 +146,19 @@ def new_session(db, now, req, row, epoch, remember):
 
 async def sign_in(auth: Identity, req: Request, response: Response, body: dto.Login):
     scope = req.scope
-    key = login_key(body.email)
-    with auth.limits.attempt(key):
-        before = auth.db.execute(
-            "SELECT * FROM users WHERE email_key=?", (key,)
-        ).fetchone()
+    require(auth.cfg.https, "PERMISSION_DENIED", 403)
+    with auth.limits.attempt("owner"):
+        before = auth.db.execute("SELECT * FROM users WHERE role='admin'").fetchone()
         valid, upgraded = await auth.passwords.verify(
-            before["password_hash"] if before else None, body.password
+            before["password_hash"]
+            if before and before["password_hash"] != "!"
+            else None,
+            body.password,
         )
         async with auth.write(scope) as (db, now):
             anon = auth.check_anonymous(scope)
             config = policy(db)
-            row = db.execute("SELECT * FROM users WHERE email_key=?", (key,)).fetchone()
+            row = db.execute("SELECT * FROM users WHERE role='admin'").fetchone()
             if not (
                 valid
                 and before
@@ -253,10 +248,10 @@ async def apply_password(
     who: Principal = scope["curio.principal"]
     before = user(auth.db, who.user_id)
     replacement = isinstance(body, dto.ChangePassword)
-    with auth.limits.attempt(before["email_key"]):
+    with auth.limits.attempt("owner"):
         upgrade = None
         require(who.role == "admin", "PERMISSION_DENIED", 403)
-        require(before["email_key"], "PERMISSION_DENIED", 403)
+        require(before["password_hash"] != "!", "PERMISSION_DENIED", 403)
         if replacement and not auth.cfg.https:
             valid, _ = await auth.passwords.verify(
                 before["password_hash"], body.current_password or ""
@@ -270,7 +265,6 @@ async def apply_password(
         if replacement:
             upgrade = await auth.passwords.hash(
                 new_password(
-                    before["email_key"],
                     body.password,
                     body.password_confirm,
                 )
@@ -319,7 +313,7 @@ def register(router: APIRouter, auth: Identity) -> None:
     @router.post(
         "/setup", status_code=201, response_model=dto.Accepted, responses=creation
     )
-    async def setup(req: Request, response: Response, body: dto.Setup):
+    async def setup(req: Request, response: Response, body: dto.PasswordPair):
         require(auth.cfg.https, "PERMISSION_DENIED", 403)
         with auth.limits.attempt(None):
             return await enroll(auth, req.scope, body, response)
@@ -331,7 +325,7 @@ def register(router: APIRouter, auth: Identity) -> None:
         return await local_session(auth, req, response)
 
     @router.post("/local/register", status_code=201, response_model=dto.Accepted)
-    async def register_local(req: Request, response: Response, body: dto.Setup):
+    async def register_local(req: Request, response: Response, body: dto.PasswordPair):
         require(not auth.cfg.https, "PERMISSION_DENIED", 403)
         with auth.limits.attempt(None):
             return await enroll(auth, req.scope, body, response)

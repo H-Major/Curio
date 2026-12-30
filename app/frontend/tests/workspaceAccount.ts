@@ -12,7 +12,7 @@ export function workspacePinia() {
     user: {
       id: 'fff01111-0000-4000-8000-000000000001',
       role: 'admin',
-      email: 'demo@example.invalid',
+      email: '',
     },
     permissions: [
       'workspace',

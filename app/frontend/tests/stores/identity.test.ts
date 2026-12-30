@@ -9,7 +9,7 @@ function pair(value = crypto.randomUUID()) {
   return { password: value, password_confirm: value };
 }
 const pwd = pair();
-const adminLogin = { email: adminEmail, password: pwd.password, remember: true };
+const adminLogin = { password: pwd.password, remember: true };
 
 function deferred<T>() {
   let resolve!: (result: T) => void;
@@ -96,10 +96,10 @@ describe('identity request contract', () => {
     await expect(client.personalPage('../settings')).rejects.toThrow('标识无效');
   });
 
-  it('normalizes enrollment, whitelists fields and sends headers only to the same site', async () => {
+  it('omits legacy email and role, whitelists fields and sends headers only to the same site', async () => {
     const { client, send, actor, anon } = await instance();
     await client.sessions();
-    await client.admin.setHarness('opencode', 1, true);
+    await client.admin.setHarness('opencode', 1, false);
     const [session, setup, , login, devices, policy] = send.mock.calls;
     expect(send.mock.calls.map(([path]) => path)).toEqual([
       '/api/v1/auth/session',
@@ -126,10 +126,8 @@ describe('identity request contract', () => {
     }
     expect(new Headers(session[1].headers).has('X-Session-Id')).toBe(false);
     expect(new Headers(setup[1].headers).get('X-CSRF-Token')).toBe(anon.csrf_token);
-    expect(JSON.parse(String(setup[1].body))).toEqual({
-      email: adminEmail,
-      ...pwd,
-    });
+    expect(JSON.parse(String(setup[1].body))).toEqual(pwd);
+    expect(JSON.parse(String(login[1].body))).toEqual(adminLogin);
     expect(new Headers(login[1].headers).has('X-Session-Id')).toBe(false);
     expect(new Headers(devices[1].headers).get('X-Session-Id')).toBe(actor.session.id);
     expect(new Headers(policy[1].headers).get('X-CSRF-Token')).toBe(actor.csrf_token);
@@ -148,7 +146,7 @@ describe('identity request contract', () => {
     const client = new IdentityClient(send);
     await client.check();
     send.mockResolvedValueOnce(Response.json({ state: 'provisioning' }, { status: 202 }));
-    const input = { ...pwd, email: adminEmail };
+    const input = pwd;
     await expect(client.setup(input)).resolves.toEqual({ state: 'provisioning' });
     expect(client.view?.state).toBe('anonymous');
     send.mockRejectedValueOnce(new Error('sensitive request trace'));

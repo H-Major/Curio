@@ -71,6 +71,24 @@ async def test_disabled(tmp_path):
         assert owner.app.state.remote.agent is None
 
 
+async def test_obsolete_relay_material_is_cleared(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with accounts(tmp_path / "host") as (device,):
+        origin = "https://example.invalid"
+        await configure(device, origin=origin)
+        manager = device.app.state.remote
+        for old in (
+            {"account": {"login_id": uid()}, "material": {"pass": uid()}},
+            {"pending": {"invite_code": uid()}},
+        ):
+            await manager.commit(manager.config, old)
+            await manager.start()
+            state, private = manager.storage.load()
+            assert not private and not state.secret_ref
+            assert state.origin == origin and not state.allow_inbound
+            assert not manager.account and manager.agent is None
+
+
 @asynccontextmanager
 async def relay(root):
     root.mkdir(mode=0o700)
@@ -123,11 +141,95 @@ async def serve(root, port):
         await server.wait()
 
 
+LOGIN = {"username": "Test_User", "password": "test password 你好"}
+
+
+async def authenticate(device, path="/remote/login", body=LOGIN):
+    state = await device.get("/remote/state")
+    return await device.request(
+        "POST", path, body, headers={"if-match": f'"{state["revision"]}"'}
+    )
+
+
+async def register(device):
+    assert (await device.get("/remote/meta"))["password_login"]
+    state = await authenticate(
+        device, "/remote/enroll", LOGIN | {"enrollment_id": uid()}
+    )
+    assert not state.get("account")
+    state = await authenticate(device)
+    assert state["account"]["username"].lower() == LOGIN["username"].lower()
+    assert LOGIN["password"] not in json.dumps(
+        device.app.state.remote.private, ensure_ascii=False
+    )
+    return state
+
+
 async def configure(device, **kwargs):
     state = await device.get("/remote/state")
     return await device.request(
         "PATCH", "/remote/state", kwargs, headers={"if-match": f'"{state["revision"]}"'}
     )
+
+
+@pytest.mark.skipif(
+    not os.getenv("CURIO_TEST_RELAY"), reason="requires isolated Go binaries"
+)
+async def test_pause_resume_logout(tmp_path, monkeypatch):
+    import ssl
+
+    import httpx
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
+    async with relay(tmp_path / "site") as target, accounts(tmp_path / "host") as (a,):
+        manager = a.app.state.remote
+        await configure(a, **target, enabled=True, policy={"lan": False})
+        first = await register(a)
+        await configure(a, allow_inbound=True)
+        token = manager.private["material"]["token"]
+        tls = ssl.create_default_context(cafile=tmp_path / "site/data/https.pem")
+        async with httpx.AsyncClient(
+            verify=tls,
+            base_url=target["origin"] + "/relay/v1/",
+            trust_env=False,
+        ) as client:
+
+            async def check_session(bearer, expected):
+                response = await client.get(
+                    "session", headers={"authorization": f"Bearer {bearer}"}
+                )
+                assert response.status_code == expected
+
+            paused = await configure(a, enabled=False)
+            assert not paused["allow_inbound"] and paused["status"] == "disabled"
+            assert manager.agent is None
+            await a.get("/remote/meta", status=403)
+            assert manager.agent is None
+            await check_session(token, 200)
+            # Reload from the encrypted store as on startup.
+            manager.private = {}
+            await manager.start()
+            assert manager.agent is None and not manager.config.enabled
+            assert manager.account["username"] == LOGIN["username"]
+            resumed = await configure(a, enabled=True)
+            assert resumed["account"]["login_id"] == first["account"]["login_id"]
+            assert resumed["machine_id"] == first["machine_id"]
+            assert not resumed["allow_inbound"]
+            assert (await a.get("/remote/sessions"))["items"]
+
+            await configure(a, enabled=False)
+            await a.request("DELETE", "/remote/session", status=204)
+            assert not manager.storage.load()[1]
+            assert manager.agent is None and manager.status == "disabled"
+            await check_session(token, 401)
+
+            await configure(a, enabled=True)
+            await authenticate(a)
+            token = manager.private["material"]["token"]
+            await configure(a, enabled=False)
+            changed = await configure(a, origin="https://example.invalid")
+            assert "account" not in changed and manager.agent is None
+            await check_session(token, 401)
 
 
 @pytest.mark.skipif(
@@ -143,12 +245,9 @@ async def test_link(tmp_path, monkeypatch):
             probe = await device.request("POST", "/remote/probe", target)
             assert probe["meta"]["health"] == "ready"
             await configure(device, **target, enabled=True, policy={"lan": False})
-        astate = await a.request("POST", "/remote/enroll")
+        astate = await register(a)
         assert "token" not in astate["account"]
-        copy = await a.request("POST", "/remote/credentials/copy", {"kind": "pass"})
-        await b.request(
-            "POST", "/remote/login", {"kind": "pass", "credential": copy["value"]}
-        )
+        await authenticate(b)
         astate = await configure(a, allow_inbound=True)
         async with asyncio.timeout(10):
             while not (await b.get("/remote/machines"))["items"]:
@@ -227,10 +326,7 @@ async def test_portal(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "keys"))
     async with relay(tmp_path / "site") as target, accounts(tmp_path / "host") as (a,):
         await configure(a, **target, enabled=True, policy={"lan": False})
-        await a.request("POST", "/remote/enroll")
-        copy = await a.request(
-            "POST", "/remote/credentials/copy", {"kind": "browser_code"}
-        )
+        await register(a)
         state = await configure(a, allow_inbound=True)
         origin = target["origin"]
         tls = ssl.create_default_context(cafile=tmp_path / "site/data/https.pem")
@@ -244,11 +340,7 @@ async def test_portal(tmp_path, monkeypatch):
                 (
                     await client.post(
                         "sessions",
-                        json={
-                            "kind": "browser_code",
-                            "credential": copy["value"],
-                            "client": "web",
-                        },
+                        json=LOGIN | {"client": "web"},
                     )
                 )
                 .raise_for_status()
@@ -501,20 +593,14 @@ async def test_offline_lan(tmp_path, monkeypatch):
         async with relay(tmp_path / "site") as target:
             for device in (a, b):
                 await configure(device, **target, enabled=True)
-            await a.request("POST", "/remote/enroll")
-            copy = await a.request("POST", "/remote/credentials/copy", {"kind": "pass"})
-            await b.request(
-                "POST", "/remote/login", {"kind": "pass", "credential": copy["value"]}
-            )
+            await register(a)
+            await authenticate(b)
             async with asyncio.timeout(8):
                 for d in (a, b):
                     while not d.app.state.remote.private.get("material", {}).get(
                         "direct_leaf"
                     ):
                         await asyncio.sleep(0.1)
-            code = await a.request(
-                "POST", "/remote/credentials/copy", {"kind": "browser_code"}
-            )
             revoked = b.app.state.remote.account["login_id"]
             for d in (a, b):
                 await d.app.state.remote.detach()
@@ -564,11 +650,7 @@ async def test_offline_lan(tmp_path, monkeypatch):
                 (
                     await web.post(
                         "sessions",
-                        json={
-                            "kind": "browser_code",
-                            "credential": code["value"],
-                            "client": "web",
-                        },
+                        json=LOGIN | {"client": "web"},
                     )
                 )
                 .raise_for_status()
@@ -615,11 +697,8 @@ async def test_long_upload(tmp_path, monkeypatch):
     ):
         for device in (a, b):
             await configure(device, **target, enabled=True, policy={"lan": False})
-        await a.request("POST", "/remote/enroll")
-        copy = await a.request("POST", "/remote/credentials/copy", {"kind": "pass"})
-        await b.request(
-            "POST", "/remote/login", {"kind": "pass", "credential": copy["value"]}
-        )
+        await register(a)
+        await authenticate(b)
         state = await configure(a, allow_inbound=True)
         async with asyncio.timeout(10):
             while not (await b.get("/remote/machines"))["items"]:

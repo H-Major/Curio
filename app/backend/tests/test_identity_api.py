@@ -35,8 +35,8 @@ class Clock:
         return self.value
 
 
-def cred(email, password, **other):
-    return {"email": email, "password": password, "password_confirm": password, **other}
+def cred(password, **other):
+    return {"password": password, "password_confirm": password, **other}
 
 
 def ok(response, status=200):
@@ -94,7 +94,7 @@ def test_local_setup_and_single_claim(tmp_path, caplog):
                 bootstrap(c),
                 "POST",
                 "/auth/setup",
-                cred(ADMIN, password, **fields),
+                cred(password, **fields),
             )
 
         clock.value += 600
@@ -143,7 +143,7 @@ def test_pending_provisioning_does_not_release_another_claim(tmp_path):
     password = secrets.token_urlsafe()
     with browser(app) as c:
         anon = bootstrap(c)
-        body = cred(ADMIN, password)
+        body = cred(password)
         accepted = call(c, anon, "POST", "/auth/setup", body)
         assert ok(accepted, 202) == {"state": "provisioning"}
         denied(call(c, anon, "POST", "/auth/setup", body), 422, "SETUP_FAILED")
@@ -153,7 +153,7 @@ def test_pending_provisioning_does_not_release_another_claim(tmp_path):
                 anon,
                 "POST",
                 "/auth/login",
-                {"email": ADMIN, "password": password, "remember": True},
+                {"password": password, "remember": True},
             ),
             401,
             "LOGIN_FAILED",
@@ -176,7 +176,7 @@ def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
         anon,
         "POST",
         "/auth/login",
-        {"email": ADMIN, "password": admin.password, "remember": remember},
+        {"password": admin.password, "remember": remember},
     )
     view = ok(response)
     assert set(c.cookies) == {ACCESS, REFRESH}
@@ -200,7 +200,7 @@ def test_session_deadlines_activity_cookies_and_reauth(admin, remember):
             anon,
             "POST",
             "/auth/login",
-            {"email": ADMIN, "password": admin.password, "remember": True},
+            {"password": admin.password, "remember": True},
         ),
         403,
         "CSRF_INVALID",
@@ -376,15 +376,16 @@ def test_audit_scoped_cursor_and_payload_redaction(admin):
 @pytest.mark.parametrize("register_in_settings", [True, False])
 def test_local_auto_registration_across_protocols(tmp_path, register_in_settings):
     password = secrets.token_urlsafe()
-    body = cred(ADMIN, password)
+    body = cred(password)
     with browser(application(tmp_path, https=False), base="http://localhost:8000") as c:
         anon = bootstrap(c)
         assert anon["local_auto"] and not anon["setup_required"]
         view = ok(call(c, anon, "POST", "/auth/local"))
-        assert view["user"]["email"] == ""
+        assert view["user"]["email"] == "" and view["setup_required"]
         library = ok(call(c, view, "GET", "/projects"))["library_id"]
         if register_in_settings:
             ok(call(c, view, "POST", "/auth/local/register", body), 201)
+            assert not bootstrap(c)["setup_required"]
             denied(
                 call(c, view, "POST", "/auth/local/register", body), 422, "SETUP_FAILED"
             )
@@ -442,7 +443,19 @@ def test_switch_protocol_preserves_instance_but_keeps_http_local(tmp_path):
         assert client.get("/", headers={"host": "192.168.1.5:8000"}).status_code == 403
         csp = client.get("/").headers["content-security-policy"]
         assert "ws://localhost:8000" in csp and "wss://" not in csp
-        view = login(client, ADMIN, password)
+        anon = bootstrap(client)
+        denied(
+            call(
+                client,
+                anon,
+                "POST",
+                "/auth/login",
+                {"password": password, "remember": True},
+            ),
+            403,
+            "PERMISSION_DENIED",
+        )
+        view = ok(call(client, anon, "POST", "/auth/local"))
         assert view["user"] == owner["user"]
         assert ok(call(client, view, "GET", "/projects"))["library_id"] == library
         current = ok(call(client, view, "GET", network))
@@ -575,7 +588,6 @@ def test_identity_limiter_strict_fields_and_header_integrity(admin):
     view = bootstrap(c)
     path = "/auth/login"
     fields = {
-        "email": "unknown@example.org",
         "password": secrets.token_urlsafe(),
         "remember": True,
     }
@@ -622,7 +634,7 @@ def test_identity_limiter_strict_fields_and_header_integrity(admin):
     admin.clock.value += 30
     denied(call(c, view, "POST", path, fields), 401, "LOGIN_FAILED")
     assert int(call(c, view, "POST", path, fields).headers["retry-after"]) == 60
-    assert fields["email"] not in json.dumps(admin.get("/admin/audit"))
+    assert fields["password"] not in json.dumps(admin.get("/admin/audit"))
     for _ in range(120):
         admin.app.state.identity.limits.request(admin.view["user"]["id"], "write")
     denied(admin.api("POST", "/auth/reauth"), 429, "RATE_LIMITED")

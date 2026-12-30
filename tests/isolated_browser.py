@@ -103,10 +103,10 @@ async def exercise(ui, program, secret, *, edge=None):
     with patch.object(egress, "exchange", upstream):
         admin = await browser(1280)
         await setup(ui, admin)
-        await authenticate(admin, ui.email, ui.password)
+        await authenticate(admin, ui.password)
         mobile = await browser(360)
         await mobile.goto(ui.base + "/app")
-        await authenticate(mobile, ui.email, ui.password)
+        await authenticate(mobile, ui.password)
         await settings(admin, "OpenCode")
         switch = admin.get_by_role("switch", name="启用 OpenCode", exact=True)
         await expect(button(admin, "检查更新")).to_have_count(0)
@@ -153,7 +153,7 @@ async def exercise(ui, program, secret, *, edge=None):
             assert status == 401 and b"www-authenticate" not in headers
         desk = await browser(1280, base=device_base)
         await desk.goto(device_base + "/app")
-        await authenticate(desk, ui.email, ui.password)
+        await authenticate(desk, ui.password)
         await settings(desk, "OpenCode")
         await ready(desk)
         await expect(panel(desk)).to_contain_text("独立连接")
@@ -185,7 +185,7 @@ async def exercise(ui, program, secret, *, edge=None):
         # the program must retire the pending answer for both without reload.
         observer = await browser(390, base=device_base)
         await observer.goto(desk.url)
-        await authenticate(observer, ui.email, ui.password)
+        await authenticate(observer, ui.password)
         await expect(
             observer.get_by_text("结果account-private-answer", exact=True).first
         ).to_be_visible()

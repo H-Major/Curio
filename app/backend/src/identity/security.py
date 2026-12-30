@@ -23,30 +23,8 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 from db import Fault, require
 
-_LOCAL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]{1,64}")
-_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 # 32 bytes produce 43 unpadded characters. The two low bits must be zero.
 _SECRET = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
-
-
-def normalize_email(raw: str) -> tuple[str, str]:
-    email = raw.strip()
-    local, _, domain = email.partition("@")
-    labels = domain.split(".")
-    require(
-        email.isascii()
-        and len(email) <= 254
-        and _LOCAL.fullmatch(local)
-        and not local.startswith(".")
-        and not local.endswith(".")
-        and ".." not in local
-        and len(labels) >= 2
-        and all(_LABEL.fullmatch(label) for label in labels)
-        and not labels[-1].isdigit(),
-        "VALIDATION_ERROR",
-        422,
-    )
-    return email, email.lower()
 
 
 @lru_cache(maxsize=1)
@@ -89,13 +67,12 @@ def _blocked(value: str) -> bool:
     return False
 
 
-def new_password(email_key: str, password: str, confirm: str) -> str:
+def new_password(password: str, confirm: str) -> str:
     value = unicodedata.normalize("NFC", password)
     require(
         8 <= len(value) <= 128
         and value == unicodedata.normalize("NFC", confirm)
         and not re.search(r"[\ud800-\udfff]", value)
-        and value.casefold() != email_key
         and not _blocked(value),
         "VALIDATION_ERROR",
         422,
@@ -240,15 +217,15 @@ class Limiter:
         self._take(kind, user_id, limit, seconds)
 
     @contextmanager
-    def attempt(self, email_key: str | None):
+    def attempt(self, subject: str | None):
         now = self._clock()
-        seconds = 600 if email_key is None else 900
-        window = self._window("failure", email_key or "", seconds, now)
+        seconds = 600 if subject is None else 900
+        window = self._window("failure", subject or "", seconds, now)
         failed = len(window.times)
         # Reserve attempts before awaiting Argon2, so parallel requests cannot
         # exceed the threshold. During backoff allow only one new trial.
         if failed >= 5:
-            if email_key is None:
+            if subject is None:
                 raise RateLimit(window.times[0] + seconds - now)
             delay = min(900, 30 * 2 ** min(5, failed - 5))
             if now < window.times[-1] + delay:

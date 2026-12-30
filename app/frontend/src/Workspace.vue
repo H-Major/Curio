@@ -48,6 +48,7 @@ import { bindingKey, hasDrafts, provideSourceDrafts } from '@/composables/useSou
 import { hasLocalWork } from '@/composables/useLauncherUpdates';
 import { provideSidebarLayout } from '@/composables/useSidebarLayout';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
+import { useControls } from '@/remote/controller';
 import { openConnectionKey } from '@/composables/useConnectionSettings';
 import { useWorkspace } from '@/composables/useWorkspace';
 import type { Notice } from '@/lib/development';
@@ -151,6 +152,12 @@ const {
 }, props.takeReads);
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
+const settingsRequest = useControls()?.settingsRequest;
+if (settingsRequest) {
+  watch(settingsRequest, (target) => {
+    if (target) void settingsPage.open(target);
+  });
+}
 const rightSidebar = provideRightSidebar(
   isMobile,
   () => {

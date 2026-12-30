@@ -55,7 +55,7 @@ def domain_digest(domains) -> bytes:
 
 
 _SESSION = """
-SELECT s.*,CASE WHEN u.is_demo THEN '' ELSE u.email END AS email,u.email_key,
+SELECT s.*,
        CASE WHEN u.is_demo THEN 'demo' ELSE u.role END AS role,u.task_epoch,u.state,u.auth_epoch AS current_auth,
        p.demo_enabled,p.demo_epoch
 FROM web_sessions s JOIN users u ON u.id=s.user_id CROSS JOIN system_policy p
@@ -223,7 +223,7 @@ class Identity:
     def registration_needed(self) -> bool:
         return (
             self.db.execute(
-                "SELECT 1 FROM users WHERE role='admin' AND email_key<>''"
+                "SELECT 1 FROM users WHERE role='admin' AND password_hash<>'!'"
             ).fetchone()
             is None
         )
@@ -401,6 +401,8 @@ class Identity:
                 csrf_token=self.anonymous.dumps(["csrf", raw]),
             )
         who = authenticated(row, site)
+        if site.entry == "local" and not self.cfg.https:
+            result["setup_required"] = self.registration_needed
         permissions = who.permissions
         if self.shutdown_enabled and "host.manage" in permissions:
             permissions.append("host.shutdown")
@@ -411,7 +413,7 @@ class Identity:
             result,
             state="authenticated",
             csrf_token=self.device_csrf(site, who.session_id),
-            user={"id": who.user_id, "email": row["email"], "role": who.role},
+            user={"id": who.user_id, "email": "", "role": who.role},
             session={
                 "id": who.session_id,
                 "remember": bool(row["remember"]),

@@ -101,10 +101,10 @@ func (s *Site) restore(origin string) error {
 	if err := s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&applied); err != nil {
 		return err
 	}
-	if applied != version || (version != 1 && version != 2) || !validID(s.SiteID) {
+	if applied != version || (version < 1 || version > 3) || !validID(s.SiteID) {
 		return errors.New("invalid site or schema version")
 	}
-	if version == 2 {
+	if version >= 2 {
 		if _, err := s.owner(); err != nil {
 			return err
 		}
@@ -124,52 +124,81 @@ type enrollment struct {
 	ID        string `json:"enrollment_id"`
 	Invite    string `json:"invite_code"`
 	SiteToken string `json:"site_token"`
-	Pass      string `json:"pass"`
-	Recovery  string `json:"recovery"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
 }
 
 func (e enrollment) sum() []byte {
-	return digest("enrollment", e.ID, e.Invite, e.SiteToken, e.Pass, e.Recovery)
+	return digest("enrollment", e.ID, e.Invite, e.SiteToken, e.Username)
 }
 
 var (
-	errInvalid  = errors.New("invalid request")
-	errDenied   = errors.New("admission denied")
-	errLogin    = errors.New("invalid login")
-	errConflict = errors.New("revision conflict")
-	errExpired  = errors.New("expired code")
-	errLimited  = errors.New("too many requests")
-	errBusy     = errors.New("busy")
+	errInvalid       = errors.New("invalid request")
+	errDenied        = errors.New("admission denied")
+	errLogin         = errors.New("invalid login")
+	errConflict      = errors.New("revision conflict")
+	errUsernameTaken = errors.New("username taken")
+	errExpired       = errors.New("expired code")
+	errLimited       = errors.New("too many requests")
+	errBusy          = errors.New("busy")
 )
 
 func (e *environment) admitted(token string) bool {
 	return e.AuthMode != "static_token" || subtle.ConstantTimeCompare(e.tokenDigest, digest("site", token)) == 1
 }
 
+func (s *Site) lookupEnrollment(e enrollment, ip string) (string, error) {
+	// A replay still proves the original password; never persist a fast
+	// digest of the password for idempotency.
+	var account string
+	var previous, stored []byte
+	err := s.db.QueryRow(`SELECT e.request_digest,e.account_id,a.password_hash FROM enrollments e
+        JOIN accounts a ON a.id=e.account_id WHERE enrollment_id=?`, e.ID).Scan(&previous, &account, &stored)
+	if err == nil {
+		if subtle.ConstantTimeCompare(previous, e.sum()) != 1 {
+			return "", errConflict
+		}
+		if !s.limits.allow("retry", ip, 10, 5, s.now()) {
+			return "", errLimited
+		}
+		if err := checkPassword(e.Password, stored); err != nil {
+			if err == errLogin {
+				return "", errConflict
+			}
+			return "", err
+		}
+		return account, nil
+	}
+	return "", err
+}
+
 // The admission limit is charged after lookup of the idempotency key, before
 // the invitation is checked. A lost acknowledgement never costs a second use.
 func (s *Site) enroll(e enrollment, ip string) (string, bool, error) {
-	if !validID(e.ID) || !validSecret(e.Pass) || !validSecret(e.Recovery) || e.Recovery == e.Pass {
+	if !validID(e.ID) || !validUsername(e.Username) || !validPassword(e.Password) {
 		return "", false, errInvalid
 	}
+	if id, err := s.lookupEnrollment(e, ip); !errors.Is(err, sql.ErrNoRows) {
+		return id, false, err
+	}
+	if !s.limits.allow("enroll", ip, 10, 5, s.now()) {
+		return "", false, errLimited
+	}
+	if !s.current.Load().admitted(e.SiteToken) {
+		return "", false, errDenied
+	}
+	hash, err := hashPassword(e.Password, nil)
+	if err != nil {
+		return "", false, err
+	}
 	s.management.changes.Lock()
-	defer s.management.changes.Unlock()
 	var account string
-	var created bool
-	err := transaction(s.db, func(tx *sql.Tx) error {
-		var prev []byte
-		err := tx.QueryRow("SELECT request_digest,account_id FROM enrollments WHERE enrollment_id=?", e.ID).Scan(&prev, &account)
-		if err == nil {
-			if subtle.ConstantTimeCompare(prev, e.sum()) != 1 {
-				return errConflict
-			}
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
+	err = transaction(s.db, func(tx *sql.Tx) error {
+		// Another request may have completed while we hashed.
+		if err := tx.QueryRow("SELECT account_id FROM enrollments WHERE enrollment_id=?", e.ID).Scan(&account); err == nil {
+			return errConflict
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
-		}
-		if !s.limits.allow("enroll", ip, 10, 5, s.now()) {
-			return errLimited
 		}
 		if !s.SettlementReady() {
 			return errBusy
@@ -193,20 +222,26 @@ func (s *Site) enroll(e enrollment, ip string) (string, bool, error) {
 			}
 		}
 		account = uuid.NewString()
-		if _, err := tx.Exec("INSERT INTO accounts(id,discovery_tag,plan_id,status,created_at) VALUES(?,?,?,'active',?)", account, secret(16), plan, now); err != nil {
+		result, err := tx.Exec(`INSERT INTO accounts(id,discovery_tag,plan_id,status,created_at,username,password_hash)
+            VALUES(?,?,?,'active',?,?,?) ON CONFLICT(username) DO NOTHING`, account, secret(16), plan, now, e.Username, hash)
+		if err != nil {
 			return err
 		}
-		for kind, v := range map[string]string{"pass": e.Pass, "recovery": e.Recovery} {
-			if _, err := tx.Exec("INSERT INTO credentials VALUES(?,?,?,?,?,NULL)", uuid.NewString(), account, kind, digest(kind, v), now); err != nil {
-				return err
-			}
+		if n, err := result.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return errUsernameTaken
 		}
 		_, err = tx.Exec("INSERT INTO enrollments VALUES(?,?,?,?,?)", e.ID, invite, account, e.sum(), now)
-		created = true
 		return err
 	})
-	if created && err == nil {
+	if err == nil {
 		s.management.revision++
 	}
-	return account, created, err
+	s.management.changes.Unlock()
+	if err == errConflict {
+		id, err := s.lookupEnrollment(e, ip)
+		return id, false, err
+	}
+	return account, err == nil, err
 }

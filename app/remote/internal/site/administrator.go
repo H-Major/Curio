@@ -53,6 +53,9 @@ func (s *Site) owner() (owner, error) {
 
 func (s *Site) keyFile() string { return filepath.Join(s.Config().DataDir, "admin.pending") }
 
+//go:embed password_schema.sql
+var passwordSchema string
+
 func (s *Site) startManagement(path string, out io.Writer, interactive bool) error {
 	m := &s.management
 	m.path = path
@@ -84,6 +87,20 @@ func (s *Site) startManagement(path string, out io.Writer, interactive bool) err
 		})
 		if err != nil {
 			os.Remove(s.keyFile())
+			return err
+		}
+	}
+	if version < 3 {
+		err := transaction(s.db, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(passwordSchema); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO schema_migrations VALUES(3,?)", s.now().Unix()); err != nil {
+				return err
+			}
+			return one(tx.Exec("UPDATE site SET schema_version=3 WHERE id=1 AND schema_version=2"))
+		})
+		if err != nil {
 			return err
 		}
 	}

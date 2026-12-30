@@ -9,7 +9,6 @@ from harness_plugins.registry import BUILTINS
 
 Entry = Literal["local", "public"]
 Secret = Annotated[str, Field(repr=False, max_length=2048)]
-Email = Annotated[str, Field(max_length=512, repr=False)]
 
 
 class Empty(Contract):
@@ -23,10 +22,6 @@ class Stopping(Contract):
 class PasswordPair(Contract):
     password: Secret
     password_confirm: Secret
-
-
-class Setup(PasswordPair):
-    email: Email
 
 
 class ChangePassword(PasswordPair):
@@ -43,7 +38,6 @@ class Verify(Contract):
 
 
 class Login(Verify):
-    email: Email
     remember: bool
 
 

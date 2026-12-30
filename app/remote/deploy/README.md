@@ -1,6 +1,6 @@
 # 部署 Curio 中转站
 
-**升级已有站点**　先停服并备份配置和整个私有数据目录。新版首次 serve 自动将 r0001 升至 r0002，原账号、邀请码、站点身份和用量保留。切勿重新 init。旧二进制无法打开新库，回退须恢复匹配备份。
+**升级已有站点**　先停服并备份配置和整个私有数据目录。新版首次 `serve` 自动升级至 r0003，**清空旧匿名普通账号、登录、凭据、用量和个人套餐**。保留站点身份、管理员、审计、共享套餐、邀请码和已用次数。用户需升级客户端后重新注册，已耗尽的邀请码需另发。仅 `check` 不执行迁移。切勿重新 init。旧二进制无法打开新库，回退须恢复匹配备份。
 
 站点是独立的 `curio-relay`。它内嵌正式门户，用自己的 SQLite 和直连签发密钥。每个数据目录只运行一个写进程。部署时保留 [AGPL 许可](../../../LICENSE.txt)、[第三方声明](../../../THIRD_PARTY_NOTICES.md)及对应材料。站点日常操作见[账号与运维](../internal/site/README.md)。
 
@@ -17,7 +17,7 @@ python app/remote/build_remote.py site
 
 ### 方案一　公网域名或 IP
 
-将示例地址换成实际地址。域名先指向服务器，对外提供 TCP 443，由站点使用 ACME 的 TLS-ALPN 验证与续期。[公网配置](public.example.toml)供核对生成结果，首次使用必须执行 init 生成站点身份。默认要求邀请码开户。
+将示例地址换成实际地址。域名先指向服务器，对外提供 TCP 443，由站点使用 ACME 的 TLS-ALPN 验证与续期。[公网配置](public.example.toml)供核对生成结果，首次使用必须执行 init 生成站点身份。默认要求邀请码注册。
 
 ```sh
 curio-relay init --config /var/lib/curio-relay/site.toml --origin https://relay.example.org
@@ -52,7 +52,7 @@ sudo -u curio-relay /usr/local/bin/curio-relay admin claim --config /var/lib/cur
 docker compose -f app/remote/deploy/compose.yaml exec relay /usr/local/bin/curio-relay admin claim
 ```
 
-3. 在浏览器打开站点的 `/admin`（例如 `https://relay.example.org/admin`），确认地址和证书，粘贴密钥，设置用户名与密码。创建后直接进入概览，点「生成邀请码」并复制给用户。日后用管理员用户名和密码登录。普通门户仍用 `/connect`。反代需转发 `/admin` 及其子路径并保留 Origin、Host 和自定义管理请求头，不记录请求头与正文。
+3. 在浏览器打开站点的 `/admin`（例如 `https://relay.example.org/admin`），确认地址和证书，粘贴密钥，设置用户名与密码。创建后直接进入概览，点「生成邀请码」并复制给用户。日后用管理员用户名和密码登录。普通用户在安装端或 `/connect` 凭邀请码设置独立用户名和密码，注册成功后再登录。反代需转发 `/admin` 及其子路径并保留 Origin、Host 和自定义管理请求头，不记录请求头与正文。
 4. 密钥只能领取一次，重启不续期。未注册时遗失或过期，将上述命令的 `claim` 换为 `reissue`，直接获得新密钥。注册后如忘记密码，换为 `reset` 在终端按提示重设，会注销所有管理会话。不要把密钥或密码放在命令参数或 URL。以上操作均需运行中的服务及其系统账号，不支持输出重定向。
 
 ## 用 systemd 托管
@@ -86,4 +86,4 @@ docker compose -f app/remote/deploy/compose.yaml exec relay /usr/local/bin/curio
 
 ## 上线核对
 
-访问 `/relay/v1/meta` 检查 ready、准入模式和空 STUN 列表。浏览器打开 `/connect`，在已安装电脑上用同站点开户并开启接入。用同账号的另一个客户端或门户连接，核对列表、任务与上传，确认关接入会清理原连接。不同环境的证据见[站点验收记录](../internal/site/README.md#验收记录)。
+访问 `/relay/v1/meta` 检查 ready、`password_login: true`、准入模式和空 STUN 列表。在 `/connect` 或安装端注册，确认成功后回到登录页并保留用户名。用用户名和密码在已安装电脑上登录并开启接入。用同账号的另一个客户端或门户连接，核对列表、任务与上传，确认关接入会清理原连接。不同环境的证据见[站点验收记录](../internal/site/README.md#验收记录)。

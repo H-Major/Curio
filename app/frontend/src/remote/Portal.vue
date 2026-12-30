@@ -2,31 +2,32 @@
 import { ref, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { R, exchange, idPath, reason, RemoteError, type Login } from './protocol';
 import MachineShell from './MachineShell.vue';
-import { ArrowRight, Monitor } from 'lucide-vue-next';
+import RelayAccountForm from './RelayAccountForm.vue';
+import { Monitor } from 'lucide-vue-next';
 import { APP_VERSION } from '@/lib/appVersion';
 
 const props = defineProps<{ handoff?: string }>();
 const portal = shallowRef<{ login: Login; base: string }>();
-const kind = ref('pass');
-const credential = ref('');
-const siteToken = ref('');
-const tokenRequired = ref(false);
 const busy = ref(true);
 const message = ref('');
 const contextKey = 'curio.relay.context.v1';
 let timer: number | undefined;
-function clear() {
-  clearTimeout(timer);
-  portal.value = undefined;
+function forgetContext() {
   try {
     sessionStorage.removeItem(contextKey);
   } catch {
     /* private mode */
   }
 }
+function clear() {
+  clearTimeout(timer);
+  portal.value = undefined;
+  forgetContext();
+}
 function adopt(login: Login, base = R) {
   if (!login?.login_id || !login.csrf_token || !login.site_id || !login.relay_account_id)
     throw new Error();
+  if (!login.context_id && base === R) forgetContext();
   if (login.context_id) {
     base = R + '/contexts/' + idPath(login.context_id);
     try {
@@ -35,6 +36,7 @@ function adopt(login: Login, base = R) {
       /* Current view only. */
     }
   }
+  message.value = '';
   portal.value = { base, login };
   clearTimeout(timer);
   const until = Date.parse(login.expires_at) - Date.now() - 30 * 86400000;
@@ -62,26 +64,6 @@ async function renew() {
     if (current !== portal.value) return;
     if (e instanceof RemoteError && e.status === 401) clear();
     else timer = window.setTimeout(renew, 60000);
-  }
-}
-async function login() {
-  if (!credential.value.trim() || busy.value) return;
-  busy.value = true;
-  message.value = '';
-  try {
-    const result = await exchange<Login>(R, '/sessions', undefined, 'POST', {
-      kind: kind.value,
-      credential: credential.value.trim(),
-      client: 'web',
-      ...(tokenRequired.value && kind.value !== 'browser_code' && { site_token: siteToken.value }),
-    });
-    adopt(result);
-    siteToken.value = '';
-    credential.value = '';
-  } catch (e) {
-    message.value = reason(e);
-  } finally {
-    busy.value = false;
   }
 }
 async function boot() {
@@ -117,9 +99,6 @@ async function boot() {
 }
 onMounted(() => {
   document.getElementById('startup')?.remove();
-  void exchange<{ auth_mode: string }>(R, '/meta')
-    .then((meta) => (tokenRequired.value = meta.auth_mode === 'static_token'))
-    .catch(() => {});
   void boot();
 });
 onBeforeUnmount(() => clearTimeout(timer));
@@ -128,9 +107,9 @@ onBeforeUnmount(() => clearTimeout(timer));
   <MachineShell v-if="portal" :portal="portal" @exit="clear" />
   <main
     v-else
-    class="flex min-h-full items-center justify-center bg-[var(--bg-sidebar)] p-6 text-[var(--text-primary)]"
+    class="flex h-full flex-col items-center overflow-y-auto bg-[var(--bg-sidebar)] p-6 text-[var(--text-primary)]"
   >
-    <form class="flex w-full max-w-sm flex-col gap-4" @submit.prevent="login">
+    <div class="my-auto flex w-full max-w-sm flex-col gap-4">
       <a href="/" class="mb-3 flex items-center gap-2 text-xl font-semibold"
         ><img src="/favicon.svg" alt="" class="size-7" />Curio
         <span class="text-xs font-normal text-[var(--text-muted)]">{{ APP_VERSION }}</span></a
@@ -139,49 +118,11 @@ onBeforeUnmount(() => clearTimeout(timer));
         <Monitor aria-hidden="true" />连接我的电脑
       </h1>
       <p class="text-sm leading-6 text-[var(--text-secondary)]">
-        在电脑的「设置 → 远程连接」中开户或登录，开启允许连接，再复制登录凭据。
+        在目标电脑的「设置 → 远程连接」里登录同一中转账号，并开启「允许其他设备连接本机」。
       </p>
-      <select v-model="kind" class="field" aria-label="登录方式">
-        <option value="pass">个人通行证</option>
-        <option value="recovery">恢复码</option>
-        <option value="browser_code">浏览器登录码</option>
-      </select>
-      <input
-        v-model="credential"
-        type="password"
-        class="field"
-        autocomplete="off"
-        placeholder="粘贴登录凭据"
-        aria-label="登录凭据"
-        required
-      />
-      <input
-        v-if="tokenRequired && kind !== 'browser_code'"
-        v-model="siteToken"
-        type="password"
-        class="field"
-        autocomplete="off"
-        placeholder="站点访问令牌"
-        aria-label="站点访问令牌"
-        required
-      />
-      <p v-if="message" role="alert" class="text-sm text-[var(--status-danger)]">{{ message }}</p>
-      <button
-        type="submit"
-        :disabled="busy"
-        class="flex items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] p-3 font-medium text-[var(--bg-canvas)] disabled:opacity-50"
-      >
-        {{ busy ? '正在连接…' : '登录' }}<ArrowRight :size="17" />
-      </button>
-    </form>
+      <p v-if="message" role="alert" class="auth-error">{{ message }}</p>
+      <p v-if="busy" role="status" class="auth-note">正在恢复登录…</p>
+      <RelayAccountForm v-else @login="adopt" />
+    </div>
   </main>
 </template>
-<style scoped>
-.field {
-  width: 100%;
-  padding: 0.7rem;
-  border-radius: 10px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-default);
-}
-</style>

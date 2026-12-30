@@ -131,6 +131,7 @@ it('rebinds only the same machine and library after a lost link and retires late
     login_id: 'owner',
     site_id: 'site',
     relay_account_id: 'account',
+    username: 'Test_User',
     expires_at: '2099-01-01T00:00:00Z',
     csrf_token: 'csrf',
     mode: 'none',
@@ -232,7 +233,14 @@ it('rejects cross-machine bundle substitution and refreshes a missing manifest o
   const g = new Gateway(
     '/relay/v1',
     { id: 'a', csrf: 'csrf', expires: '' },
-    { site_id: 's', login_id: 'l', relay_account_id: 'a', mode: 'none', expires_at: '' },
+    {
+      site_id: 's',
+      login_id: 'l',
+      relay_account_id: 'a',
+      username: 'Test_User',
+      mode: 'none',
+      expires_at: '',
+    },
     [],
   );
   const calls = vi.spyOn(g, 'call').mockRejectedValue(new RemoteError(404, ''));
@@ -356,13 +364,27 @@ it('waits for gateway auth before resolving the bridge socket, delivering frames
   }
 });
 
-it('远程连接预填默认站点，保留自建地址与编辑中的草稿，启用时才提交', async () => {
-  const { mount } = await import('@vue/test-utils');
+it('远程连接预填默认站点，保留草稿并在登录时绑定所选站点', async () => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
   const { controlsKey } = await import('@/remote/controller');
   const { default: RemoteSettings } = await import('@/remote/RemoteSettings.vue');
-  const state = ref({ origin: '', revision: 1, enabled: false });
-  const request = vi.fn(async () => state.value);
-  const node = { state, request, refresh: vi.fn(async () => {}), replace: vi.fn() };
+  const state = ref({ origin: '', revision: 1, enabled: false, allow_inbound: false });
+  const request = vi.fn(async (path: string, method: string, body: object) => {
+    if (path === '/meta') return { password_login: true, auth_mode: 'invite_code' };
+    if (path === '/login') return { ...state.value, account: { username: 'Alice' } };
+    if (method === 'PATCH') return { ...state.value, ...body, revision: state.value.revision + 1 };
+    throw new Error(path);
+  });
+  const node = {
+    state,
+    request,
+    refresh: vi.fn(async () => {}),
+    machines: ref([]),
+    usage: ref(),
+    replace: (value: typeof state.value) => {
+      state.value = value;
+    },
+  };
   const page = mount(RemoteSettings, { global: { provide: { [controlsKey]: { node } } } });
   const field = page.get<HTMLInputElement>('input[type=url]');
   const official = 'https://relay.curio.net.cn';
@@ -376,11 +398,71 @@ it('远程连接预填默认站点，保留自建地址与编辑中的草稿，�
   state.value = { ...state.value, revision: 2 };
   await page.vm.$nextTick();
   expect(field.element.value).toBe('');
-  await field.setValue(official);
+  const origin = 'https://other.example';
+  await page.get('#relay-password').setValue('not for the other server');
+  await field.setValue(origin);
+  expect(page.get<HTMLInputElement>('#relay-password').element.value).toBe('');
+  await page.get('#relay-username').setValue('Alice');
+  await page.get('#relay-password').setValue('test password');
   expect(request).not.toHaveBeenCalled();
-  await page.get('button.filled').trigger('click');
-  expect(request).toHaveBeenCalledWith(
-    '/state', 'PATCH', { origin: official, enabled: true }, { 'If-Match': '"2"' },
-  );
+  await page.get('form').trigger('submit');
+  await flushPromises();
+  expect(request.mock.calls).toEqual([
+    ['/state', 'PATCH', { origin, enabled: true }, { 'If-Match': '"2"' }],
+    ['/meta'],
+    ['/login', 'POST', { username: 'Alice', password: 'test password' }, { 'If-Match': '"3"' }],
+  ]);
+  expect(page.text()).toContain('Alice');
+  expect(page.find('#relay-password').exists()).toBe(false);
+  await page.get('[aria-label="启用远程连接"]').trigger('click');
+  await flushPromises();
+  expect(page.text()).toContain('Alice');
+  expect(page.find('[aria-label="允许其他设备连接本机"]').exists()).toBe(false);
   page.unmount();
+});
+
+it('注册只兑换一次邀请码，随后用用户名和原样密码登录中转站', async () => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { default: RelayAccountForm } = await import('@/remote/RelayAccountForm.vue');
+  const calls: { path: string; body: Record<string, string> }[] = [];
+  const fetch = vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/meta'))
+      return Response.json({ password_login: true, auth_mode: 'invite_code' });
+    calls.push({ path, body: JSON.parse(String(init.body)) });
+    return Response.json({ relay_account_id: 'account' }, { status: 201 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  const page = mount(RelayAccountForm);
+  try {
+    await flushPromises();
+    expect(page.find('#relay-invite').exists()).toBe(false);
+    await page.get('fieldset > button[type=button]').trigger('click');
+    const password = ' ' + '字'.repeat(126) + ' ';
+    await page.get('#relay-username').setValue('User_1');
+    await page.get('#relay-password').setValue(password);
+    await page.get('#relay-confirm').setValue(password);
+    await page.get('#relay-invite').setValue('invite');
+    await page.get('form').trigger('submit');
+    expect(calls).toHaveLength(0);
+    await page.get('#relay-username').setValue('Test_User');
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    const account = { username: 'Test_User', password };
+    expect(calls).toEqual([
+      {
+        path: '/relay/v1/accounts',
+        body: { ...account, invite_code: 'invite', enrollment_id: expect.any(String) },
+      },
+    ]);
+    expect(page.find('#relay-invite').exists()).toBe(false);
+    expect(page.get<HTMLInputElement>('#relay-password').element.value).toBe('');
+    await page.get('#relay-password').setValue(password);
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    expect(calls[1]).toEqual({ path: '/relay/v1/sessions', body: { ...account, client: 'web' } });
+    expect(page.emitted('login')).toHaveLength(1);
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
 });

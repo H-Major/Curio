@@ -25,7 +25,7 @@ def _change(
         result = db.execute(
             """UPDATE users SET password_hash=?,password_changed_at=?,
                revision=revision+1
-               WHERE id=? AND role='admin' AND state='active' AND email_key<>'' AND revision=?""",
+               WHERE id=? AND role='admin' AND state='active' AND password_hash<>'!' AND revision=?""",
             (password_hash, now, account["id"], account["revision"]),
         )
         require(result.rowcount == 1, "STATE_CONFLICT")
@@ -83,16 +83,10 @@ def reset_admin(root: Path):
     existing(root)
     with SystemStore(root).maintenance() as store:
         account = store.db.execute(
-            "SELECT id,email_key,revision FROM users WHERE role='admin' AND state='active' AND email_key<>''"
+            "SELECT id,revision FROM users WHERE role='admin' AND state='active' AND password_hash<>'!'"
         ).fetchone()
         require(account is not None, "ADMIN_UNAVAILABLE")
-        prefix = account["email_key"][:1]
-        if (
-            input(
-                f"重置管理员 {prefix}***@*** 的密码并撤销所有设备和任务？输入 RESET 确认："
-            )
-            != "RESET"
-        ):
+        if input("重置本地访问密码并撤销所有设备和任务？输入 RESET 确认：") != "RESET":
             print("已取消。")
             return
         request_id = uid()
@@ -100,7 +94,6 @@ def reset_admin(root: Path):
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 value = new_password(
-                    account["email_key"],
                     getpass.getpass("新密码（8～128 个字符）："),
                     getpass.getpass("再次输入新密码："),
                 )
@@ -118,7 +111,7 @@ def reset_admin(root: Path):
                     result="failed",
                 )
             raise
-        print("管理员密码已更改，旧会话已撤销。请启动服务并重新登录。")
+        print("本地访问密码已更改，旧会话已撤销。请启动服务并重新登录。")
 
 
 def main() -> int:

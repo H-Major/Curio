@@ -38,6 +38,7 @@ export type Usage = {
   revision: number;
 };
 export type Account = {
+  username: string;
   site_id: string;
   relay_account_id: string;
   login_id: string;
@@ -105,7 +106,9 @@ export function idPath(id: string) {
   return id;
 }
 const messages: Record<string, string> = {
-  LOGIN_INVALID: '登录凭据无效，请核对后重试。',
+  LOGIN_INVALID: '登录已失效，请重新登录。',
+  USERNAME_TAKEN: '用户名已被使用，请换一个。',
+  WIRE_INCOMPATIBLE: '请升级本机的远程连接组件。',
   SESSION_REVOKED: '此登录已结束。',
   ADMISSION_DENIED: '站点未允许接入，请核对凭据。',
   RELAY_SUSPENDED: '本站已暂停中转。',
@@ -113,7 +116,7 @@ const messages: Record<string, string> = {
   ACCESS_REVOKED: '此连接已结束。',
   HOST_UNAVAILABLE: '目标电脑暂时离线。',
   LINK_GONE: '此连接已结束。',
-  CODE_EXPIRED: '登录码已失效，请重新生成。',
+  CODE_EXPIRED: '跳转链接已失效，请直接登录。',
   REVISION_CONFLICT: '设置已更新，请核对后再操作。',
   PROJECTION_INCOMPATIBLE: '目标页面暂不兼容，请升级 Curio。',
   RATE_LIMITED: '操作频繁，请稍候。',

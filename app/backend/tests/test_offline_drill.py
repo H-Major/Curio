@@ -248,9 +248,7 @@ async def test_offline_admin_reset_excludes_live_service_and_revokes_frozen_work
         AsyncExitStack() as stack,
     ):
         operator.record(old, new, different)
-        result = await owner.send(
-            "/auth/setup", dict(email=ADMIN, **pair(old))
-        )
+        result = await owner.send("/auth/setup", pair(old))
         assert result.status_code == 201
         for device in (owner, tablet):
             assert (await device.login(ADMIN, old)).status_code == 200
@@ -365,9 +363,7 @@ async def test_offline_cli_rotation_retirement_loss_and_verified_recovery(operat
     async with site(operator.base, *harnesses, members=0) as (_, actor):
         for h in harnesses:
             secret = token()
-            operator.record(
-                secret, actor.view["user"]["email"], *actor.client.cookies.values()
-            )
+            operator.record(secret, *actor.client.cookies.values())
             result = await actor.request(
                 "POST", add(h), key_body(h, secret), headers=condition(2)
             )

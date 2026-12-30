@@ -11,7 +11,6 @@ import ProgramPanel from '@/components/settings/ProgramPanel.vue';
 import AcceptanceSettings from '@/components/settings/AcceptanceSettings.vue';
 
 const password = crypto.randomUUID();
-const email = 'admin@example.invalid';
 const action_id = 'a'.repeat(64);
 const target = { versions: { opencode: '2.0.1' }, action_id, reversible: false, download_size: 0 };
 const listing = {
@@ -42,9 +41,9 @@ async function fixture(
   const server = new MockIdentityServer();
   const admin = new IdentityClient(server.browser());
   await admin.check();
-  await admin.setup({ email, password, password_confirm: password });
+  await admin.setup({ password, password_confirm: password });
   await admin.check();
-  await admin.login({ email, password, remember: true });
+  await admin.login({ password, remember: true });
   if (entry === 'public') {
     await admin.admin.domains({ previous: [], domains: ['site.example.invalid'] });
     await admin.admin.setNetwork(1, true);
@@ -75,7 +74,7 @@ async function fixture(
   });
   const auth = useAuthStore();
   await auth.check();
-  await auth.client.login({ email, password, remember: true });
+  await auth.client.login({ password, remember: true });
   useSettingsStore().accountCapabilities = { harnesses: [mockHarness(panel)] };
   const options = { attachTo: document.body, global: { plugins: [getActivePinia()!] } };
   if (acceptance)

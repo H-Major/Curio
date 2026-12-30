@@ -393,7 +393,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                 assert (await upstream.get("/auth/session")).status_code == 403
                 view = (await c.get("/auth/session")).json()
                 headers = {"origin": local_origin, "x-csrf-token": view["csrf_token"]}
-                creds = {"email": "admin@example.org", "password": password}
+                creds = {"password": password}
                 response = await c.post(
                     "/auth/setup",
                     json={

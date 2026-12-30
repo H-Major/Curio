@@ -1,6 +1,6 @@
 # Curio 后端
 
-> [账号版](../../docs/系统设计/专题设计/多用户管理与身份认证系统.md)是唯一正式入口。本机和公网都使用同一套账号，个人使用只需[初始化管理员](#初始化账号实例)。保持外部认证。
+> [个人工作台](../../docs/系统设计/专题设计/个人AI工作台.md)在可信电脑上通过 HTTP 直接使用。启用 HTTPS 后用[本地访问密码](#认领与会话)登录，无需邮箱。保留原有外部认证。
 
 ## 一键配置环境
 
@@ -16,13 +16,13 @@
 
 普通及 `-cn` 配置脚本都运行 [prepare_harnesses.py](src/prepare_harnesses.py)，按注册目录逐个离线检查内置签名、有效期、应用兼容范围、撤销记录和组合资格。无已签清单时单独报告。此步不访问实例、不探测本机程序、不自动安装。校验失败仍可启动，请先核对时钟和安装来源。复查可在后端目录执行 `uv run --frozen python src/prepare_harnesses.py`。此结果不能证明本机已具备运行条件。
 
-Linux 和 WSL2 x86_64 的[验收与签发](../../scripts/harness/验收服务.md#首次部署)复用当前后端环境。新实例首次启动时初始化系统库。旧实例须停服保全整机副本再迁移至 s0007。
+Linux 和 WSL2 x86_64 的[验收与签发](../../scripts/harness/验收服务.md#首次部署)复用当前后端环境。新实例首次启动时初始化系统库。旧实例须停服保全整机副本再迁移至 s0008。
 
 [AC-46 自动接入](../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md)在正式服务账号就绪后后台运行。Linux 与 WSL2 x86_64 的 Codex 和 npm 版 DeepSeek Harness 共用经复核的 Node 22.22.2。按需下载已审核的 codex-acp，未验证组合在本机验收。管理员自动复用有效来源，含可能明文传输密钥的 HTTP 服务。测试提供者不扫描主机。
 
 ### 安装包后端入口
 
-[三端打包 M1](../../docs/系统设计/专题设计/三端打包发布方案.md#3-m1-后端与桌面去仓库化改造详细规格) 使用只读安装目录的 `curio-package.json`、预构建前端与两套数据库迁移。安装包以生产模式运行。可通过 `--data` 或 `CURIO_DATA` 指定实例，默认使用平台应用数据目录。[实例内的可选 launch.env](../../docs/系统设计/专题设计/三端打包发布方案.md#24-curio_datalaunchenv-配置契约d7) 支持端口、HTTPS 和出站代理等白名单配置。进程环境优先。本机管理员从「设置 → 我的账号」停止服务。
+[三端打包 M1](../../docs/系统设计/专题设计/三端打包发布方案.md#3-m1-后端与桌面去仓库化改造详细规格) 使用只读安装目录的 `curio-package.json`、预构建前端与两套数据库迁移。安装包以生产模式运行。可通过 `--data` 或 `CURIO_DATA` 指定实例，默认使用平台应用数据目录。[实例内的可选 launch.env](../../docs/系统设计/专题设计/三端打包发布方案.md#24-curio_datalaunchenv-配置契约d7) 支持端口、HTTPS 和出站代理等白名单配置。进程环境优先。在本机「设置 → 本地访问密码」可停止服务。
 
 [M2 启动壳](../../packaging/launcher/) 以前台子进程托管 `src/main.py`，使用单独的启动壳锁，并复用 Python 服务锁及 `runtime.json` / `stop.json`。壳内停服、`Curio --stop` 和设置页停服使用同一代次协议。`--managed-generation` 与 `--attach-generation` 只供安装包内部调用；后者只打开指定代次的既有服务。源码脚本仍按原来的方式启动和停服。
 
@@ -112,7 +112,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 
 在仓库根目录运行 `./scripts/linux/dev.sh --mode development`，停止用 `./scripts/linux/stop.sh --mode development`。macOS 用 `scripts/macos` 下的同名脚本，Windows 用 `dev.ps1 -Mode development` 和 `stop.ps1 -Mode development`。不带模式的命令和双击入口均为生产。后台开关同上。参见[三端命令](../../README.md#开发联调与演示)。
 
-按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIO_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。进入开发站用原账号登录，无需重复认领。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
+按[三种运行模式设计](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)，开发联调与生产运行共用 `CURIO_DATA`、同一套系统库和个人工作区、程序及凭据主密钥。一个实例只允许一个后端持库，切换时先停后启。HTTPS 开发站沿用原本地访问密码。开发期间可选用下方的专用隧道。FastAPI 只将前端资源与热更新转给 Vite。验收见 [RM-01～12](../../docs/技术验证/运行模式验证方案.md)。
 
 - 本机浏览器默认打开 `http://curio-dev.localhost:8100/`，开启 HTTPS 时打开 `https://curio-dev.localhost:8100/`，开发窗口打开同站 `/app`。可调整 `CURIO_DEV_PORT`，端口被占用时提示换端口。手动证书变量为 `CURIO_DEV_TLS_CERT`、`CURIO_DEV_TLS_KEY` 和可选的 `CURIO_DEV_TLS_CA`，SAN 仅含开发主机名。需要自动管理时，请取消设置这三个变量。探针可用 `uv run --frozen python src/smoke.py --mode development`。
 - [开发监护](src/development_supervisor.py)通过私有管道启动内部 Vite 和单个[后端进程](src/development_worker.py)。后端自动重载只看 `src/**/*.py` 的内容。出现语法错误时旧服务继续运行，导入失败时修复并保存后再试。修改迁移文件时暂停重载，按升级流程停服核对。修改配置、依赖、证书或启动脚本后需完整重启。
@@ -124,7 +124,7 @@ export CURIO_TLS_CA=/absolute/path/to/issuer.pem
 1. 保留原实例的 `CURIO_DATA` 绝对路径和主密钥设置。先停当前服务。两种模式都要显式启用 HTTPS 和专用端口。首次配置可在 Linux / WSL2 的同一终端执行下方示例。使用自定义实例时将第一行换成实际路径。
 2. 受保护的同机隧道或局域网 HTTPS 反向代理指向 `http://127.0.0.1:8001`。浏览器侧域名提供 HTTPS 和 WSS，保留原始 Host、Origin、Cookie 和 WebSocket 子协议。业务 `/api/v1/ws` 与构建通知 `/__dev/hmr` 都需要升级。保留服务端缓存头与 ETag，不要强制缓存 API 或 HTML。继续使用外部认证。不要映射 8000、8100、5173 或内部 Vite 端口。
    - 仅局域网使用时，在内网 DNS 将独立域名指向代理的局域网地址。代理仅在局域网接口接收 HTTPS，使用客户端信任的域名证书并限制来源网段。将原始 Host 和 Origin 保留到专用回环上游。该入口按远程权限处理，仍需下一步的域名登记和开关。本机自动证书不覆盖该域名。
-3. 在本机开发站用管理员账号进入「设置 → 公网访问」，核对精确域名并开启公网访问。手机打开原 HTTPS 域名。登录后直接进入工作区并接收构建通知，仍无本机管理权限。同域已有会话会重新校验。
+3. 在本机开发站进入「设置 → 公网访问」，核对精确域名并开启公网访问。手机打开原 HTTPS 域名。登录后直接进入工作区并接收构建通知，仍无本机管理权限。同域已有会话会重新校验。
 4. 开发与生产切换时刷新旧标签页。要恢复仅本机联调，可在「设置 → 公网访问」点击「关闭隧道」或停止开发服务、取消导出 `CURIO_TUNNEL_PORT` 再启动。若需立即撤销所有公网会话，在本机关闭公网开关或关闭隧道。环境变量 `CURIO_TUNNEL_PORT` 优先于设置页保存的 `tunnel-port.json`；设置页保存后须重启服务生效。
 
 ```bash
@@ -156,15 +156,15 @@ uv run --frozen pytest -q tests/launcher_smoke.py
 
 ## 认领与会话
 
-默认 HTTP 仅适用于可信的个人电脑。能访问回环端口的本机用户和程序均可取得管理员会话，已注册也一样。共享电脑应启用 HTTPS。禁止转发本机入口。
+默认 HTTP 仅适用于可信的个人电脑。能访问回环端口的本机用户和程序均可直接使用工作区，即使已设置密码也是如此。共享电脑应启用 HTTPS。禁止转发本机入口。
 
-本机 HTTP 通过 `POST /auth/local` 自动建立唯一管理员和工作区。「设置 → 我的账号」可选注册。启用 HTTPS 后，未注册时先在本机注册，之后按原方式登录。两条注册路径都保留已有管理员 ID。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
+本机 HTTP 通过 `POST /auth/local` 自动建立工作区和会话。可在「设置 → 本地访问密码」提前设密。启用 HTTPS 后，未设密时先在本机设置，公网入口禁止初始化。登录只提交密码与记住登录的选择。升级到 [s0008](system_migrations/versions/local_password.py) 时清空原所有者的邮箱与匹配键，保留密码哈希、身份 ID、工作区及现有会话。未设密码的实例仍保持未设。认领后禁止删除 `.identity.lock`、`.identity.secret` 或 `system.sqlite3` 重置实例。身份文件不一致时停服恢复成套副本。
 
-[登录与设备](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。仅唯一管理员可使用密码登录。公网入口默认关闭，在本机核对域名与专用入口后单独开启。已注册后改密提交两次新密码，HTTP 还需当前密码，成功后撤销管理员所有设备会话。无法登录时由本机所有者离线恢复。
+[登录与设备](../../docs/系统设计/接口设计.md#91-登录与设备)使用站点绑定的 HttpOnly Cookie。本地访问密码只用于此实例的 HTTPS 登录，独立于中转站账号。公网入口默认关闭，在本机核对域名与专用入口后单独开启。改密提交两次新密码，HTTP 还需当前密码，成功后撤销所有者的全部设备会话。无法登录时由本机所有者离线恢复。
 
 [体验模式](../../docs/系统设计/专题设计/个人AI工作台.md#体验用户的权限)默认关闭，仅面向完全可信的熟人。管理员先选定可用的 Harness 和模型，开启后在有效公网域名下复制链接。访客经原有外层认证和同源准备、点击兑换后，共用一个体验工作区。链接和准备凭证须保密。关闭或轮换立即撤销体验会话与任务。体验使用本机程序，系统提示词不能强制限制其系统权限。回归见 [test_demo.py](tests/test_demo.py)。
 
-HTTPS 首次注册通常返回 201，工作区尚在准备或遇到可接续故障返回 202，等待原任务继续。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
+HTTPS 首次设置本地访问密码通常返回 201，工作区尚在准备或遇到可接续故障返回 202，等待原任务继续。用 `uv run --frozen pytest -q tests/test_identity_api.py tests/test_identity_races.py tests/test_entry.py tests/test_listeners.py` 回归入口及认证链路。
 
 ## 每人工作区与实时授权
 
@@ -179,7 +179,9 @@ uv run --frozen pytest -q tests/test_workspace_gateway.py tests/test_workspace_t
 uv run --frozen python src/schema.py
 ```
 
-## 离线重置唯一管理员密码
+<a id="离线重置唯一管理员密码"></a>
+
+## 离线重置本地访问密码
 
 保留外部认证，正常停止服务。在服务电脑交互终端使用实例文件所有者账号，确认 `CURIO_DATA` 指向目标实例且已有完整系统库、身份秘密及认领记录。在 `app/backend/` 运行以下命令。
 
@@ -187,7 +189,7 @@ uv run --frozen python src/schema.py
 uv run --frozen python src/manage_identity.py reset-admin
 ```
 
-[维护命令](src/manage_identity.py)取得与服务相同的排他锁，显示脱敏目标。核对后输入 `RESET`，再按提示输入两次新密码。不要通过命令行参数、环境变量、重定向或管道传密码。服务占用、目标异常、身份文件不全或终端无法隐藏输入时拒绝操作。管理员密码、授权代次、会话撤销和成功审计同事务提交。重新启动后验证旧设备失效、新密码可登录，核对 `admin.offline_reset` 审计。
+[维护命令](src/manage_identity.py)取得与服务相同的排他锁，仅允许重置已设置的本地访问密码。核对实例后输入 `RESET`，再按提示输入两次新密码。不要通过命令行参数、环境变量、重定向或管道传密码。服务占用、目标异常、身份文件不全或终端无法隐藏输入时拒绝操作。本地访问密码、授权代次、会话撤销和成功审计同事务提交。重新启动后验证旧设备失效、新密码可登录，核对 `admin.offline_reset` 审计。
 
 新密码和重复密码均按 NFC 规范化，保留空格，长度为 8～128 个 Unicode 码点。[校验组件](src/identity/security.py)内置常见弱口令检查，支持由运维额外提供本机已泄露密码清单。将 `CURIO_PASSWORD_BLOCKLIST` 指向仓库外受控只读文件，每行一个 NFC 后 UTF-8 的 SHA-256 十六进制摘要，文件至多 16 MiB。在线服务和离线维护使用同一配置，文件异常时拒绝设置新密码。不得将清单、真实密码或运行数据写入仓库。账号实际保存独立随机盐的 Argon2id 哈希。运行 `uv run --frozen pytest -q tests/test_identity_security.py` 复测。
 
@@ -225,7 +227,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 
 [实施计划](../../docs/docs-for-agents/远程连接一期实施计划.md) · [代理与主机授权](../../docs/系统设计/后端架构设计.md#远程连接与中转服务) · [协议](../../docs/系统设计/接口设计.md#代理私有管道)
 
-- 在本机管理员的「远程连接」中先启用站点并开户或登录。单独开启允许连入后才发布本机。停用、退出和关入站分别按作用范围回收。默认关闭时不启动后台代理，测试地址仅运行一个短命进程。旧单机公网域名和转发端口相互独立。
+- 在本机「远程连接」中确认站点地址，提交注册或登录时自动启用。默认站点用邀请码注册，再用用户名与密码登录。单独开启允许连入后才发布本机。停用保留加密登录并断开连接，退出清除登录。默认关闭时不启动后台代理，测试地址仅运行一个短命进程。旧单机公网域名和转发端口相互独立。
 - [代理管理](src/remote/supervisor.py)从源码目录的 `app/remote/bin/curio-link[.exe]` 或安装目录的 `runtime/remote/curio-link[.exe]` 拉起子进程。仅源码模式可用 `CURIO_LINK_PATH` 指定开发二进制绝对路径。凭据只经继承的管道交付。实例 `remote.json` 保存非敏感配置和私密记录引用，密文在平台用户配置目录的 Curio/remote 下。勿将此引用与密钥复制到新实例。
 - [本机入口](src/remote/routes.py)仅对已认证本机管理员开放。入站业务经[私有 ASGI 分派](src/remote/host.py)进入目标工作区。修改 [route_access.py](src/route_access.py) 的远程标注或参数后，用 [schema.py](src/schema.py) 在临时目录导出 `projection.json`，复核方法、参数、请求头和能力，更新 [Go 共用清单](../remote/protocol/projection.json)后重新构建代理、站点与兼容包。新增路由默认不开放。
 - 在本目录用 `uv run --frozen pytest -q tests/test_remote.py::test_remote_contract` 检查共享样例。联调先构建 Go 程序，设置 `CURIO_TEST_RELAY` 和 `CURIO_LINK_PATH` 为站点与代理的绝对路径，选跑 `test_link` 或 `test_portal`。测试使用临时数据和回环站点。显式设置 `CURIO_TEST_LAN=1` 才运行需要组播的 `test_offline_lan`。显式设置 `CURIO_TEST_LONG_UPLOAD=1` 才运行超过 300 秒的 `test_long_upload`。自动化只验证受控链路，物理网络和平台结果另见[分期验收](../../docs/技术验证/远程连接与中转服务验证方案.md#分期记录)。
@@ -244,7 +246,7 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 - [chat_groups.py](src/chat_groups.py) 在个人库内按需创建独立聊天及归档分组。`GET /api/v1/trees?project_id=chats` 单列未发首问 `chat_draft`，首问受理后才进入 `trees`。归档、恢复和移入项目沿用整树移动命令。分组随个人库备份恢复，不出现在项目列表和导出中。见[独立聊天接口](../../docs/系统设计/接口设计.md#独立聊天)。
 - [records.py](src/records.py) 在有效写入事务内分别置顶项目与树。沿用已有位置与目录事件。根列表用 [drafts.py](src/drafts.py) 批量查询根下子草稿提示，不返回草稿正文。旧版手动排序仅支持[历史成功回执重放](../../docs/系统设计/接口设计.md#手动排序兼容)。
 - [catalog.py](src/catalog.py) 处理归属、排序和移动。[lifecycle.py](src/lifecycle.py) 管理范围确认、归档、5 秒撤销和到期清理。待删内容清完或撤销前暂缓整库备份与恢复。[project_export.py](src/project_export.py) 从一致快照生成项目 JSON v4，替代单树导出。恢复使用整库备份。
-- 个人工作台使用[系统库 s0007](system_migrations/versions/personal.py) 和 [个人库 0019](migrations/versions/default_response_verbosity.py)。管理员和体验工作区分别保存库代次、附件及缓存，体验仅能使用已授权的模型。项目导出仍为 JSON v4。带归属的个人备份沿用 bundle_v2，写 0019，读 0013～0019。拒绝单用户库和无归属附件包，不支持放入用户目录认领。
+- 个人工作台使用[系统库 s0008](system_migrations/versions/local_password.py) 和 [个人库 0019](migrations/versions/default_response_verbosity.py)。管理员和体验工作区分别保存库代次、附件及缓存，体验仅能使用已授权的模型。项目导出仍为 JSON v4。带归属的个人备份沿用 bundle_v2，写 0019，读 0013～0019。拒绝单用户库和无归属附件包，不支持放入用户目录认领。
 - 使用临时目录运行 [test_catalog.py](tests/test_catalog.py) 与 [test_backup_v2.py](tests/test_backup_v2.py)。已有库不要直接降级或用作测试夹具。
 
 [切换 Harness 自动分支](../../docs/系统设计/专题设计/切换Harness自动分支.md)在 0015 标记自动派生的回答锚点，已有手动分支保持原展示。[会话未读游标](../../docs/系统设计/数据库设计.md#会话未读游标)在 0016 记录各分支终态未读与已读序号，旧库迁移默认已读。[提问排队与引导](../../docs/系统设计/专题设计/提问排队与引导.md)在 0017 保存队列、操作回执及按回答归属的补充，在 0018 补充记录引导接收时的回答正文偏移 `answer_offset`。重启或恢复后保留待发内容并暂停，已知失败可重试，送达未知的条目不得重新外发。0019 允许回答篇幅为 `default`，发送时省略篇幅指令。保留已保存的偏好和历史任务值。
@@ -259,11 +261,11 @@ Codex 提示无法通过代理连接时，检查后端所在环境能否访问�
 
 ### 初始化账号实例
 
-全新实例在本机创建唯一管理员。已有账号实例请先阅读[升级清理说明](../../docs/系统设计/数据库设计.md#个人工作台迁移)。启动器不接收单用户库，原目录和无归属备份请单独保存，另选空目录初始化。不要把旧库复制到账号目录。管理员认领和体验区初始化共用工作区创建流程。
+全新实例在本机初始化个人工作区。已有账号实例请先阅读[升级清理说明](../../docs/系统设计/数据库设计.md#个人工作台迁移)。启动器不接收单用户库，原目录和无归属备份请单独保存，另选空目录初始化。不要把旧库复制到账号目录。个人工作区和体验区初始化共用工作区创建流程。
 
 ### 账号版整机恢复
 
-[整机操作手册](src/site_recovery/README.md)适用于已认领的 s0007 与个人库 0013～0019、s0005～s0006 与个人库 0015～0018、s0003～s0006 与个人库 0014，也兼容原 s0002 与 0013 的完整组合。**升级前保全停服副本。首次升级与旧整机恢复会直接清除普通账号及其受管数据，撤销原体验链接与会话。** 前后端同步更新。首次启动自动迁移，旧程序须配套回退离线副本。分别保管加密归档、解密文件、凭据主密钥和独立登记簿。登记会锁住原实例。先核验，再决定原机复服或新目录恢复。两者互斥，重新运行过的实例须重新停服备份。无最新有效登记不得凭旧副本重新上线。
+[整机操作手册](src/site_recovery/README.md)适用于已认领的 s0007～s0008 与个人库 0013～0019、s0005～s0006 与个人库 0015～0018、s0003～s0006 与个人库 0014，也兼容原 s0002 与 0013 的完整组合。**升级前保全停服副本。从 s0006 或更早版本升级或恢复时会直接清除普通账号及其受管数据，撤销原体验链接与会话。** 前后端同步更新。首次启动自动迁移，旧程序须配套回退离线副本。分别保管加密归档、解密文件、凭据主密钥和独立登记簿。登记会锁住原实例。先核验，再决定原机复服或新目录恢复。两者互斥，重新运行过的实例须重新停服备份。无最新有效登记不得凭旧副本重新上线。
 
 在 `app/backend` 用临时数据复测。原生终端、真实链路、物理设备及提供方授权仍须按[放行条件](../../docs/技术验证/多用户管理与身份认证系统验证方案.md#取消-basic-auth-前的检查)逐项验证。
 
@@ -291,7 +293,7 @@ uv run --no-sync bwrap --unshare-net --bind / / --dev /dev --proc /proc --die-wi
   -- .venv/bin/python -m pytest -q -rs tests/test_codex_native.py
 ```
 
-在已启动的隔离实例上执行 `uv run --frozen python src/smoke.py --port 8000`，按相同的 `CURIO_HTTPS` 设置检查本机探针、匿名业务和实时连接拒绝。账号及工作区接通后可显式加 `--prompt`，使用预先配置好问答服务的专用测试账号。确认后会创建真实对话并可能消耗模型额度。
+在已启动的隔离实例上执行 `uv run --frozen python src/smoke.py --port 8000`，按相同的 `CURIO_HTTPS` 设置检查本机探针、匿名业务和实时连接拒绝。在已配置问答服务的专用测试实例上可显式加 `--prompt`。HTTP 自动打开工作区，HTTPS 交互输入本地访问密码。确认后会创建真实对话并可能消耗模型额度。
 
 ## 流式回答验收
 

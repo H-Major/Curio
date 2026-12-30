@@ -3,7 +3,7 @@ export const defaultTunnelPort = 8001;
 
 // The standalone Mock simulates remote settings without exposing a real listener.
 export function localHttpOnly() {
-  return __RUN_MODE__ !== 'mock' && location.protocol === 'http:';
+  return __RUN_MODE__ !== 'mock' && globalThis.location?.protocol === 'http:';
 }
 
 // Keep in sync with PublicDomains.validate_domains on the backend.

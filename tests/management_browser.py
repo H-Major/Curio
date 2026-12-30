@@ -89,7 +89,7 @@ async def public_access(ui, page):
     paths = []
     remote.on("request", lambda req: paths.append(urlsplit(req.url).path))
     await remote.goto("https://" + PUBLIC + "/app")
-    await authenticate(remote, ui.email, ui.password)
+    await authenticate(remote, ui.password)
     ui.clock.offset += 301
     await settings(remote, "安全")
     await expect(remote.get_by_role("switch", name="沙箱")).to_have_count(0)
@@ -140,7 +140,7 @@ async def personal_backup(page):
 
 
 async def password_and_logout(ui, page):
-    await select(page, "我的账号")
+    await select(page, "本地访问密码")
     await button(page, "修改密码").click()
     new = token()
     await expect(page.locator("#account-password-0")).to_have_count(0)
@@ -149,8 +149,8 @@ async def password_and_logout(ui, page):
     await button(page, "保存新密码").click()
     await confirm(page, "确认修改密码")
     await page.wait_for_url(ui.base + "/login")
-    await authenticate(page, ui.email, new)
-    await settings(page, "我的账号")
+    await authenticate(page, new)
+    await settings(page, "本地访问密码")
     await button(page, "退出 Curio").click()
     await confirm(page, "退出 Curio")
     await page.wait_for_url(ui.base + "/login")
@@ -165,7 +165,7 @@ async def main():
         # the server too once the second administrator session is established.
         ui.clock.offset = -301
         await setup(ui, page)
-        await authenticate(page, ui.email, ui.password)
+        await authenticate(page, ui.password)
         await sharing(page)
         print("PW-05 trusted experience controls passed", flush=True)
         await endpoints(page)

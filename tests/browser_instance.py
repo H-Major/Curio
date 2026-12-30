@@ -136,7 +136,6 @@ class Instance:
         self.tmp = tmp
         self.clock = Clock()
         self.password = token()
-        self.email = "admin@example.org"
         self.base = ""
 
     async def page(self, width=1280, height=900, **options):
@@ -207,8 +206,7 @@ def button(page, name):
     return page.get_by_role("button", name=name, exact=True)
 
 
-async def authenticate(page, email, password, remember=True):
-    await page.locator("#email").fill(email)
+async def authenticate(page, password, remember=True):
     await page.locator("#password").fill(password)
     await page.get_by_role("checkbox", name="保持登录").set_checked(remember)
     accepted = asyncio.Event()
@@ -235,9 +233,8 @@ async def authenticate(page, email, password, remember=True):
 
 async def setup(ui, page):
     await page.goto(ui.base + "/app")
-    await page.locator("#email").fill(ui.email)
     await page.locator("#password").fill(ui.password)
     await page.locator("#password-confirm").fill(ui.password)
-    await button(page, "设置登录账号").click()
+    await button(page, "设置本地访问密码").click()
     await page.wait_for_url(ui.base + "/login")
-    await page.get_by_text("账号已设置好，请登录。").wait_for()
+    await page.get_by_text("本地访问密码已设置，请登录。").wait_for()

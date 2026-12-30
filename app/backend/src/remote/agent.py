@@ -89,6 +89,7 @@ class Agent:
         )
         require(
             status == 200
+            and response.get("password_login") is True
             and response["instance_nonce"] == nonce
             and response["agent_generation"] == self.generation["agent_generation"]
             and response["version"]["wire_major"] == 1,

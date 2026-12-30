@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import { ArrowRight, Copy } from 'lucide-vue-next';
+import { ArrowRight } from 'lucide-vue-next';
+import Switch from '@/components/ui/Switch.vue';
+import SettingRow from '@/components/settings/SettingRow.vue';
+import RelayAccountForm from './RelayAccountForm.vue';
 import { useControls } from './controller';
 import { idPath, reason, type NodeState, type Policy } from './protocol';
 const emit = defineEmits<{ navigate: [] }>();
@@ -11,11 +14,12 @@ const defaultOrigin = 'https://relay.curio.net.cn';
 const origin = ref('');
 const pin = ref('');
 const label = ref('');
-const mode = ref('invite_code');
-const credential = ref('');
-const kind = ref('pass');
-const token = ref('');
 const message = ref('');
+const probedMode = ref('');
+watch([origin, pin], () => {
+  probedMode.value = '';
+  message.value = '';
+});
 const busy = ref('');
 const sessions = ref<
   { login_id: string; client: string; current: boolean; last_active_at: string }[]
@@ -32,8 +36,6 @@ function removeSession(id: string) {
     sessions.value = sessions.value.filter((s) => s.login_id !== id);
   });
 }
-const copied = ref('');
-const issued = ref('');
 const keys: Record<keyof Policy, string> = {
   lan: '优先局域网直连',
   p2p: '允许公网 P2P 穿透',
@@ -45,21 +47,18 @@ if (machine)
     machine,
     (s, previous) => {
       if (!s) return;
-      if (!s.account) sessions.value = [];
+      if (!s.account || !s.enabled) sessions.value = [];
       if (!previous || (previous.origin || defaultOrigin) === origin.value) {
         origin.value = s.origin || defaultOrigin;
       }
       if (!previous || previous.name === label.value) label.value = s.name;
-      mode.value = s.account?.mode ?? mode.value;
     },
     { immediate: true },
   );
-function run(name: string, fn: () => Promise<void>) {
+function run(name: string, fn: () => Promise<unknown>) {
   if (busy.value) return;
   busy.value = name;
   message.value = '';
-  issued.value = '';
-  copied.value = '';
   void fn()
     .catch(async (e) => {
       message.value = reason(e);
@@ -74,29 +73,31 @@ onMounted(() => {
   }
 });
 async function save(data: Partial<NodeState> & { pin?: string }) {
-  if (!machine?.value || !node) return;
+  if (!machine?.value || !node) throw new Error();
   const result = await node.request<NodeState>('/state', 'PATCH', data, {
     'If-Match': '"' + machine.value.revision + '"',
   });
   if (data.origin) origin.value = result.origin;
   node.replace(result);
-  pin.value = '';
+  return result;
 }
-function address(enable: boolean) {
-  if (
-    machine?.value?.account &&
-    (!enable || origin.value.trim() !== machine.value.origin || pin.value.trim()) &&
-    !window.confirm('继续将退出当前中转账号并断开所有远程连接。确定继续？')
-  )
-    return;
-  run('保存设置', async () => {
-    await save({
-      ...(origin.value.trim() !== machine?.value?.origin || pin.value.trim()
-        ? { origin: origin.value.trim(), ...(pin.value && { pin: pin.value.trim() }) }
-        : {}),
-      enabled: enable,
-    });
-    message.value = '设置已保存';
+function endpoint() {
+  return {
+    origin: origin.value.trim(),
+    ...(pin.value.trim() && { pin: pin.value.trim() }),
+  };
+}
+async function prepare() {
+  const current = machine!.value!;
+  const changed = origin.value.trim() !== current.origin || pin.value.trim();
+  if (!changed && current.enabled) return current;
+  const result = await save({ ...(changed && endpoint()), enabled: true });
+  pin.value = '';
+  return result;
+}
+function setEnabled(enabled: boolean) {
+  run('更新设置', async () => {
+    await save({ enabled });
   });
 }
 function probe() {
@@ -105,22 +106,20 @@ function probe() {
       meta: { auth_mode: string };
       rtt_ms: number;
       stun_status: string;
-    }>('/probe', 'POST', {
-      origin: origin.value.trim(),
-      ...(pin.value && { pin: pin.value.trim() }),
-    });
-    mode.value = result.meta.auth_mode;
+    }>('/probe', 'POST', endpoint());
+    const mode = result.meta.auth_mode;
+    probedMode.value = mode;
     const auth = (
-      { invite_code: '邀请码开户', none: '免准入', static_token: '站点令牌' } as Record<
+      { invite_code: '邀请码注册', none: '免准入', static_token: '站点令牌' } as Record<
         string,
         string
       >
-    )[mode.value];
+    )[mode];
     message.value =
       '连接正常 · ' +
       Math.round(result.rtt_ms) +
       ' ms · ' +
-      (auth ?? mode.value) +
+      (auth ?? mode) +
       ' · STUN ' +
       (result.stun_status === 'available'
         ? '可用'
@@ -129,35 +128,8 @@ function probe() {
           : '未启用');
   });
 }
-function login() {
-  const enroll = kind.value === 'enroll';
-  run(enroll ? '开户' : '登录', async () => {
-    const body = enroll
-      ? { ...(mode.value === 'invite_code' ? { invite_code: credential.value.trim() } : {}) }
-      : { kind: kind.value, credential: credential.value.trim() };
-    const next = await node!.request<NodeState>(enroll ? '/enroll' : '/login', 'POST', {
-      ...body,
-      ...(token.value && { site_token: token.value.trim() }),
-    });
-    credential.value = token.value = '';
-    node!.replace(next);
-  });
-}
-function copy(value: string) {
-  run('生成登录凭据', async () => {
-    const result = await node!.request<{ value: string }>('/credentials/copy', 'POST', {
-      kind: value,
-    });
-    try {
-      await navigator.clipboard.writeText(result.value);
-      copied.value = '已复制到剪贴板';
-    } catch {
-      issued.value = result.value;
-    }
-  });
-}
 function logout() {
-  if (!window.confirm('退出当前账号并断开本机的全部远程连接？')) return;
+  if (machine?.value?.enabled && !window.confirm('退出中转账号并断开本机的全部远程连接？')) return;
   run('退出', async () => {
     await node!.request('/session', 'DELETE');
     await node!.refresh();
@@ -170,7 +142,9 @@ function disconnect(id: string) {
   });
 }
 function toggle(key: keyof Policy, value: boolean) {
-  run('保存设置', () => save({ policy: { ...machine!.value!.policy, [key]: value } }));
+  run('保存设置', async () => {
+    await save({ policy: { ...machine!.value!.policy, [key]: value } });
+  });
 }
 </script>
 <template>
@@ -189,185 +163,179 @@ function toggle(key: keyof Policy, value: boolean) {
       重新读取
     </button>
     <template v-if="node && machine">
-      <fieldset v-if="machine.account" :disabled="!!busy">
-        <legend>允许其他设备连接这台电脑</legend>
-        <label class="flex items-center gap-2"
-          ><input
-            type="checkbox"
-            :checked="machine.allow_inbound"
-            @change="run('保存设置', () => save({ allow_inbound: !machine!.allow_inbound }))"
-          />允许远程连接</label
+      <div v-if="!machine.account" class="max-w-md space-y-4">
+        <p class="hint">在要连接的电脑和当前设备上，使用同一台中转服务器和同一个中转账号。</p>
+        <RelayAccountForm
+          :node="node"
+          :server="origin"
+          :prepare="prepare"
+          :mode="probedMode"
+          :disabled="!!busy"
         >
-        <form class="flex gap-2" @submit.prevent="run('改名', () => save({ name: label.trim() }))">
-          <input
-            v-model="label"
-            class="field"
-            aria-label="本机名称"
-            placeholder="本机名称"
-            maxlength="64"
-            required
-          />
-          <button class="outline-btn">改名</button>
-        </form>
-        <p v-if="machine.allow_inbound" class="hint">
-          {{
-            machine.status === 'ready' || machine.status === 'online' ? '已就绪' : '正在准备连接'
-          }}
-        </p>
-        <div v-for="item in machine.inbound" :key="item.link_id" class="flex items-center gap-2">
-          <span>{{ item.name }} · {{ item.mode }} · {{ item.last_active_at }}</span
-          ><button class="outline-btn" @click="disconnect(item.link_id)">断开</button>
-        </div>
-      </fieldset>
-      <fieldset v-if="machine.account">
-        <legend>同账号的在线电脑</legend>
-        <p v-if="!node.machines.value.length" class="hint">
-          在另一台电脑上登录同一账号并允许远程连接。
-        </p>
-        <button
-          v-for="m in node.machines.value"
-          :key="m.machine_id"
-          class="flex w-full items-center gap-2"
-          @click="
-            node.open(m);
-            emit('navigate');
-          "
-        >
-          {{ m.name }} · {{ m.platform }}<ArrowRight :size="15" />
-        </button>
-      </fieldset>
-      <fieldset :disabled="!!busy">
-        <legend>中转服务器</legend>
-        <input
-          v-model="origin"
-          class="field"
-          type="url"
-          :placeholder="defaultOrigin"
-          aria-label="中转服务器网址"
-        />
-        <details>
-          <summary>裸 IP 证书指纹（可选）</summary>
-          <input
-            v-model="pin"
-            class="field"
-            :placeholder="machine.has_pin ? '已配置证书指纹' : 'SHA-256 指纹'"
-            aria-label="证书指纹"
-          />
-        </details>
-        <div class="flex flex-wrap gap-2">
-          <button class="outline-btn" :disabled="!origin.trim()" @click="probe">测试连接</button>
-          <button class="outline-btn" :disabled="!origin.trim()" @click="address(machine.enabled)">
-            保存并应用
-          </button>
-          <button
-            v-if="!machine.enabled"
-            class="filled"
-            :disabled="!origin.trim()"
-            @click="address(true)"
-          >
-            启用
-          </button>
-          <button v-else class="outline-btn" @click="address(false)">停用</button>
-        </div>
-        <p v-if="!machine.enabled" class="hint">
-          启用前不会自动连接站点。请使用受信任的中转服务器。
-        </p>
-      </fieldset>
-      <fieldset v-if="machine.enabled && !machine.account" :disabled="!!busy">
-        <legend>中转账号</legend>
-        <form class="flex flex-col gap-2" @submit.prevent="login">
-          <select v-model="kind" class="field" aria-label="登录方式" @change="credential = ''">
-            <option value="pass">登录已有账号</option>
-            <option value="recovery">使用恢复码</option>
-            <option value="enroll">
-              {{ mode === 'invite_code' ? '用邀请码开户' : '开通账号' }}
-            </option>
-          </select>
-          <input
-            v-if="kind !== 'enroll' || mode === 'invite_code'"
-            v-model="credential"
-            class="field"
-            type="password"
-            required
-            :placeholder="
-              kind === 'pass' ? '个人通行证' : kind === 'recovery' ? '恢复码' : '邀请码'
-            "
-            autocomplete="off"
-          />
-          <input
-            v-if="mode === 'static_token'"
-            v-model="token"
-            class="field"
-            type="password"
-            placeholder="站点访问令牌"
-            autocomplete="off"
-            required
-          />
-          <button class="filled">{{ kind === 'enroll' ? '开户' : '登录' }}</button>
-        </form>
-      </fieldset>
-      <fieldset v-if="machine.account" :disabled="!!busy">
-        <legend>复制远程登录凭据</legend>
-        <template v-if="node.usage.value">
-          <p>
-            中转连接 {{ node.usage.value.active }} / {{ node.usage.value.slots }} · 本月中转流量
-            {{ (node.usage.value.used_bytes / 1e9).toFixed(2) }} /
-            {{ node.usage.value.monthly_bytes / 1e9 }} GB
-          </p>
-          <p v-if="node.usage.value.overage" class="hint">
-            本月中转流量已用完，文件会继续传输，聊天和操作优先。
-          </p>
-          <p
-            v-else-if="node.usage.value.used_bytes >= 0.8 * node.usage.value.monthly_bytes"
-            class="hint"
-          >
-            本月中转流量已使用 80% 以上。
-          </p>
-        </template>
-        <div class="flex flex-wrap gap-2">
-          <button class="outline-btn" @click="copy('pass')"><Copy :size="14" />个人通行证</button>
-          <button class="outline-btn" @click="copy('recovery')"><Copy :size="14" />恢复码</button>
-          <button class="outline-btn" @click="copy('browser_code')">
-            <Copy :size="14" />浏览器登录码
-          </button>
-        </div>
-        <p v-if="copied" role="status">{{ copied }}</p>
-        <input
-          v-if="issued"
-          class="field"
-          :value="issued"
-          readonly
-          aria-label="登录凭据"
-          @focus="($event.target as HTMLInputElement).select()"
-          @blur="issued = ''"
-        />
-        <button class="outline-btn" @click="listSessions">查看在线会话</button>
+          <div class="auth-field">
+            <label for="relay-origin">中转服务器网址</label>
+            <input
+              id="relay-origin"
+              v-model="origin"
+              class="auth-input"
+              type="url"
+              required
+              autocomplete="url"
+              spellcheck="false"
+              :placeholder="defaultOrigin"
+              aria-label="中转服务器网址"
+            />
+            <details class="hint">
+              <summary>服务器选项</summary>
+              <input
+                v-model="pin"
+                class="field my-2"
+                :placeholder="
+                  machine.has_pin && machine.origin === origin
+                    ? '已配置证书指纹'
+                    : '裸 IP 证书 SHA-256 指纹（可选）'
+                "
+                aria-label="证书指纹"
+              />
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="outline-btn" :disabled="!origin.trim()" @click="probe">
+                  测试连接
+                </button>
+                <button
+                  type="button"
+                  class="outline-btn"
+                  @click="
+                    origin = defaultOrigin;
+                    pin = '';
+                  "
+                >
+                  恢复默认网址
+                </button>
+              </div>
+            </details>
+          </div>
+        </RelayAccountForm>
+      </div>
+      <div v-else>
         <div
-          v-for="s in sessions"
-          :key="s.login_id"
-          class="flex items-center justify-between gap-2"
+          class="flex items-center justify-between gap-3 border-b border-[var(--border-default)] pb-4"
         >
-          <span
-            >{{ s.client === 'web' ? '浏览器' : '已安装客户端' }} ·
-            {{ new Date(s.last_active_at).toLocaleString() }}</span
-          >
-          <span v-if="s.current">当前登录</span>
-          <button v-else class="outline-btn" @click="removeSession(s.login_id)">退出会话</button>
+          <div class="min-w-0">
+            <p class="truncate font-medium">{{ machine.account.username }}</p>
+            <p class="hint break-all">{{ machine.origin }}</p>
+          </div>
+          <button class="outline-btn" :disabled="!!busy" @click="logout">退出登录</button>
         </div>
-        <button class="outline-btn" @click="logout">退出账号</button>
-      </fieldset>
-      <details v-if="machine.policy">
-        <summary>连接策略</summary>
-        <label v-for="(title, k) in keys" :key="k" class="mt-2 flex gap-2">
-          <input
-            type="checkbox"
-            :disabled="!!busy || k === 'p2p' || k === 'auto_upgrade'"
-            :checked="machine.policy[k]"
-            @change="toggle(k, !machine.policy[k])"
+        <SettingRow label="启用远程连接" description="关闭后断开所有连接并保留登录状态。">
+          <Switch
+            :model-value="machine.enabled"
+            :disabled="!!busy"
+            aria-label="启用远程连接"
+            @update:model-value="setEnabled"
           />
-          {{ title }}{{ k === 'p2p' || k === 'auto_upgrade' ? '（当前版本暂不支持）' : '' }}
-        </label>
-      </details>
+        </SettingRow>
+        <SettingRow
+          v-if="machine.enabled"
+          label="允许其他设备连接本机"
+          description="同一中转账号下的设备可以访问这台电脑的工作区。"
+        >
+          <Switch
+            :model-value="machine.allow_inbound"
+            :disabled="!!busy"
+            aria-label="允许其他设备连接本机"
+            @update:model-value="(value) => run('保存设置', () => save({ allow_inbound: value }))"
+          />
+        </SettingRow>
+      </div>
+      <template v-if="machine.account && machine.enabled">
+        <fieldset :disabled="!!busy">
+          <legend>本机名称</legend>
+          <form
+            class="flex gap-2"
+            @submit.prevent="run('改名', () => save({ name: label.trim() }))"
+          >
+            <input
+              v-model="label"
+              class="field"
+              aria-label="本机名称"
+              placeholder="本机名称"
+              maxlength="64"
+              required
+            />
+            <button class="outline-btn">改名</button>
+          </form>
+          <p v-if="machine.allow_inbound" class="hint">
+            {{
+              machine.status === 'ready' || machine.status === 'online' ? '已就绪' : '正在准备连接'
+            }}
+          </p>
+          <div v-for="item in machine.inbound" :key="item.link_id" class="flex items-center gap-2">
+            <span>{{ item.name }} · {{ item.mode }} · {{ item.last_active_at }}</span
+            ><button class="outline-btn" @click="disconnect(item.link_id)">断开</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>同账号的在线电脑</legend>
+          <p v-if="!node.machines.value.length" class="hint">
+            在另一台电脑上登录同一中转账号，并开启「允许其他设备连接本机」。
+          </p>
+          <button
+            v-for="m in node.machines.value"
+            :key="m.machine_id"
+            class="flex w-full items-center gap-2"
+            @click="
+              node.open(m);
+              emit('navigate');
+            "
+          >
+            {{ m.name }} · {{ m.platform }}<ArrowRight :size="15" />
+          </button>
+        </fieldset>
+        <fieldset :disabled="!!busy">
+          <legend>用量与登录设备</legend>
+          <template v-if="node.usage.value">
+            <p>
+              中转连接 {{ node.usage.value.active }} / {{ node.usage.value.slots }} · 本月中转流量
+              {{ (node.usage.value.used_bytes / 1e9).toFixed(2) }} /
+              {{ node.usage.value.monthly_bytes / 1e9 }} GB
+            </p>
+            <p v-if="node.usage.value.overage" class="hint">
+              本月中转流量已用完，文件会继续传输，聊天和操作优先。
+            </p>
+            <p
+              v-else-if="node.usage.value.used_bytes >= 0.8 * node.usage.value.monthly_bytes"
+              class="hint"
+            >
+              本月中转流量已使用 80% 以上。
+            </p>
+          </template>
+          <button class="outline-btn" @click="listSessions">查看在线会话</button>
+          <div
+            v-for="s in sessions"
+            :key="s.login_id"
+            class="flex items-center justify-between gap-2"
+          >
+            <span
+              >{{ s.client === 'web' ? '浏览器' : '已安装客户端' }} ·
+              {{ new Date(s.last_active_at).toLocaleString() }}</span
+            >
+            <span v-if="s.current">当前登录</span>
+            <button v-else class="outline-btn" @click="removeSession(s.login_id)">退出会话</button>
+          </div>
+        </fieldset>
+        <details v-if="machine.policy">
+          <summary>连接策略</summary>
+          <label v-for="(title, k) in keys" :key="k" class="mt-2 flex gap-2">
+            <input
+              type="checkbox"
+              :disabled="!!busy || k === 'p2p' || k === 'auto_upgrade'"
+              :checked="machine.policy[k]"
+              @change="toggle(k, !machine.policy[k])"
+            />
+            {{ title }}{{ k === 'p2p' || k === 'auto_upgrade' ? '（当前版本暂不支持）' : '' }}
+          </label>
+        </details>
+      </template>
     </template>
     <p v-if="busy || message" role="status">{{ busy ? busy + '中…' : message }}</p>
   </section>
@@ -392,8 +360,7 @@ summary {
   line-height: 1.6;
 }
 .field,
-.outline-btn,
-.filled {
+.outline-btn {
   min-width: 0;
   border: 1px solid var(--border-default);
   border-radius: 9px;
@@ -412,10 +379,6 @@ summary {
 }
 .outline-btn:hover {
   background: var(--bg-subtle);
-}
-.filled {
-  color: var(--bg-canvas);
-  background: var(--text-primary);
 }
 button:disabled,
 fieldset:disabled {

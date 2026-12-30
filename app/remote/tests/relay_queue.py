@@ -8,13 +8,13 @@ import argparse
 import asyncio
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import ssl
 import struct
 import tempfile
 from contextlib import AsyncExitStack
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
@@ -85,13 +85,12 @@ async def exercise(origin, tls, stack, claim=None):
     client = await stack.enter_async_context(
         httpx.AsyncClient(base_url=url, verify=tls, trust_env=False)
     )
-    credential = secrets.token_urlsafe(32)
+    account = {"username": "Queue_Test", "password": secrets.token_urlsafe(32)}
     result = await client.post(
         "accounts",
         json={
             "enrollment_id": uid(),
-            "pass": credential,
-            "recovery": secrets.token_urlsafe(32),
+            **account,
         },
     )
     result.raise_for_status()
@@ -118,7 +117,7 @@ async def exercise(origin, tls, stack, claim=None):
             (
                 await client.post(
                     "sessions",
-                    json={"kind": "pass", "client": "node", "credential": credential},
+                    json={**account, "client": "node"},
                 )
             )
             .raise_for_status()
@@ -149,7 +148,7 @@ async def exercise(origin, tls, stack, claim=None):
         (
             await client.post(
                 "sessions",
-                json={"kind": "pass", "client": "web", "credential": credential},
+                json={**account, "client": "web"},
             )
         )
         .raise_for_status()

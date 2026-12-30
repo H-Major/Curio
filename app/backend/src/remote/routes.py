@@ -82,11 +82,12 @@ async def control(owner: Supervisor, req: Request):
                 )
             )
         require(
-            owner.config.enabled and actor.user_id == owner.config.owner_id,
+            actor.user_id == owner.config.owner_id,
             "INBOUND_DISABLED",
             403,
         )
         if path == "/session" and req.method == "DELETE":
+            require(owner.config.enabled or owner.account, "INBOUND_DISABLED", 403)
             await owner.revoke_login()
             return Response(status_code=204)
         agent = await owner.ensure()
@@ -110,22 +111,21 @@ async def control(owner: Supervisor, req: Request):
             return Forward(owner, management=True)
         if path in ("/login", "/enroll"):
             require(not owner.account, "STATE_CONFLICT")
-            if path == "/enroll":
-                require(
-                    body.keys() <= {"invite_code", "site_token"},
-                    "VALIDATION_ERROR",
-                    422,
-                )
-            else:
-                require(
-                    body.keys() <= {"kind", "credential", "site_token"}
-                    and body.get("kind") in ("pass", "recovery"),
-                    "VALIDATION_ERROR",
-                    422,
-                )
-        if path == "/credentials/copy":
+            # Don't forward a password to a different site after a concurrent settings change.
             require(
-                body.get("kind") in ("pass", "recovery", "browser_code"),
+                revision(req.headers.get("if-match")) == owner.config.revision,
+                "REVISION_CONFLICT",
+            )
+            fields = {"username", "password", "site_token"}
+            if path == "/enroll":
+                fields.update({"invite_code", "enrollment_id"})
+            require(
+                isinstance(body, dict)
+                and body.keys() <= fields
+                and all(isinstance(v, str) for v in body.values())
+                and body.get("username")
+                and body.get("password")
+                and (path != "/enroll" or body.get("enrollment_id")),
                 "VALIDATION_ERROR",
                 422,
             )

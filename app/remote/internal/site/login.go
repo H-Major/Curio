@@ -22,10 +22,10 @@ const (
 func (s *Site) lookup(field string, value any) (Session, error) {
 	var u Session
 	var expires int64
-	err := s.db.QueryRow(`SELECT l.id,l.account_id,l.client,l.expires_at,coalesce(l.context_id,'')
+	err := s.db.QueryRow(`SELECT a.username,l.id,l.account_id,l.client,l.expires_at,coalesce(l.context_id,'')
         FROM logins l JOIN accounts a ON l.account_id=a.id
         WHERE a.status<>'banned' AND l.revoked_at IS NULL AND l.expires_at>? AND `+field+"=?", s.now().Unix(), value).
-		Scan(&u.LoginID, &u.AccountID, &u.Client, &expires, &u.ContextID)
+		Scan(&u.Username, &u.LoginID, &u.AccountID, &u.Client, &expires, &u.ContextID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, errLogin
 	}
@@ -110,6 +110,8 @@ func (s *Site) authenticate(r *http.Request) (Session, error) {
 }
 
 type loginRequest struct {
+	Username   string `json:"username"`
+	Password   string `json:"password"`
 	Kind       string `json:"kind"`
 	Credential string `json:"credential"`
 	Client     string `json:"client"`
@@ -117,22 +119,38 @@ type loginRequest struct {
 }
 
 func (s *Site) signIn(req loginRequest, existing Session) (Session, string, string, error) {
-	if !validSecret(req.Credential) {
-		return Session{}, "", "", errLogin
+	var passwordAccount string
+	switch req.Kind {
+	case "":
+		if req.Credential != "" {
+			return Session{}, "", "", errInvalid
+		}
+		if !s.current.Load().admitted(req.SiteToken) {
+			return Session{}, "", "", errDenied
+		}
+		var err error
+		passwordAccount, err = s.verifyPassword(req)
+		if err != nil {
+			return Session{}, "", "", err
+		}
+	case "browser_code":
+		if req.Client != "web" || !validSecret(req.Credential) || req.Username != "" || req.Password != "" {
+			return Session{}, "", "", errDenied
+		}
+	default:
+		return Session{}, "", "", errInvalid
 	}
 	now := s.now().UTC().Truncate(time.Second)
 	next := Session{LoginID: uuid.NewString(), Client: req.Client, ExpiresAt: now.Add(lifetime)}
 	token := secret(32)
 	var target sql.NullString
 	err := transaction(s.db, func(tx *sql.Tx) error {
-		var cred sql.NullString
 		switch req.Kind {
-		case "pass", "recovery":
+		case "":
 			if !s.current.Load().admitted(req.SiteToken) {
 				return errDenied
 			}
-			err := tx.QueryRow(`SELECT c.id,c.account_id FROM credentials c JOIN accounts a ON c.account_id=a.id
-                WHERE c.kind=? AND c.digest=? AND c.revoked_at IS NULL AND a.status<>'banned'`, req.Kind, digest(req.Kind, req.Credential)).Scan(&cred, &next.AccountID)
+			err := tx.QueryRow("SELECT id,username FROM accounts WHERE id=? AND status<>'banned'", passwordAccount).Scan(&next.AccountID, &next.Username)
 			if errors.Is(err, sql.ErrNoRows) {
 				return errLogin
 			}
@@ -140,14 +158,11 @@ func (s *Site) signIn(req loginRequest, existing Session) (Session, string, stri
 				return err
 			}
 		case "browser_code":
-			if req.Client != "web" {
-				return errDenied
-			}
 			hash := digest("browser", req.Credential)
-			err := tx.QueryRow(`SELECT l.account_id,c.target_machine_id FROM browser_codes c
+			err := tx.QueryRow(`SELECT a.username,l.account_id,c.target_machine_id FROM browser_codes c
                 JOIN logins l ON c.login_id=l.id JOIN accounts a ON l.account_id=a.id
-                WHERE c.digest=? AND c.consumed_at IS NULL AND c.expires_at>?
-                AND l.revoked_at IS NULL AND l.expires_at>? AND a.status<>'banned'`, hash, now.Unix(), now.Unix()).Scan(&next.AccountID, &target)
+                WHERE c.digest=? AND c.target_machine_id IS NOT NULL AND c.consumed_at IS NULL AND c.expires_at>?
+                AND l.revoked_at IS NULL AND l.expires_at>? AND a.status<>'banned'`, hash, now.Unix(), now.Unix()).Scan(&next.Username, &next.AccountID, &target)
 			if errors.Is(err, sql.ErrNoRows) {
 				return errExpired
 			}
@@ -178,7 +193,7 @@ func (s *Site) signIn(req loginRequest, existing Session) (Session, string, stri
 		if req.Client == "web" {
 			next.CSRF = csrf(token)
 		}
-		_, err := tx.Exec(`INSERT INTO logins VALUES(?,?,?,?,?,?,?,?,NULL)`, next.LoginID, next.AccountID, digest("token", next.ContextID, token), req.Client, ctx, cred, now.Unix(), next.ExpiresAt.Unix())
+		_, err := tx.Exec(`INSERT INTO logins VALUES(?,?,?,?,?,?,?,NULL)`, next.LoginID, next.AccountID, digest("token", next.ContextID, token), req.Client, ctx, now.Unix(), next.ExpiresAt.Unix())
 		return err
 	})
 	return next, token, target.String, err
@@ -219,7 +234,7 @@ func (s *Site) loginResult(u Session, token, target string) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
-	result := map[string]any{"site_id": s.SiteID, "relay_account_id": u.AccountID, "login_id": u.LoginID,
+	result := map[string]any{"username": u.Username, "site_id": s.SiteID, "relay_account_id": u.AccountID, "login_id": u.LoginID,
 		"mode": s.Config().AuthMode, "expires_at": u.ExpiresAt, "usage": usage}
 	if u.Client == "web" {
 		result["csrf_token"] = u.CSRF
@@ -236,31 +251,17 @@ func (s *Site) loginResult(u Session, token, target string) (map[string]any, err
 }
 
 func (s *Site) browserCode(u Session, target string) (map[string]any, error) {
-	ttl := 5 * time.Minute
-	if target != "" {
-		if !validID(target) {
-			return nil, errInvalid
-		}
-		ttl = time.Minute
+	if !validID(target) {
+		return nil, errInvalid
 	}
+	ttl := time.Minute
 	token := secret(32)
 	now := s.now().UTC().Truncate(time.Second)
 	until := now.Add(ttl)
 	err := one(s.db.Exec(`INSERT INTO browser_codes
-        SELECT ?,id,nullif(?,''),?,NULL FROM logins WHERE id=? AND expires_at>? AND revoked_at IS NULL`,
+        SELECT ?,id,?,?,NULL FROM logins WHERE id=? AND expires_at>? AND revoked_at IS NULL`,
 		digest("browser", token), target, until.Unix(), u.LoginID, now.Unix()))
 	return map[string]any{"code": token, "expires_at": until}, err
-}
-
-func (s *Site) credential(u Session, kind, token string) (map[string]any, error) {
-	if (kind != "pass" && kind != "recovery") || !validSecret(token) {
-		return nil, errInvalid
-	}
-	id := uuid.NewString()
-	now := s.now().Unix()
-	err := one(s.db.Exec(`INSERT INTO credentials
-        SELECT ?,account_id,?,?,?,NULL FROM logins WHERE id=? AND expires_at>? AND revoked_at IS NULL`, id, kind, digest(kind, token), now, u.LoginID, now))
-	return map[string]any{"credential_id": id}, err
 }
 
 func (s *Site) sessions(u Session) (map[string]any, error) {

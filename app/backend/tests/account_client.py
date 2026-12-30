@@ -84,13 +84,13 @@ def call(client, view, method, path, body=None, *, version=None, **headers):
     return client.request(method, API + path, headers=base | headers, json=body)
 
 
-def login(client, email, password, remember=True):
+def login(client, _email, password, remember=True):
     result = call(
         client,
         bootstrap(client),
         "POST",
         "/auth/login",
-        {"email": email, "password": password, "remember": remember},
+        {"password": password, "remember": remember},
     )
     assert result.status_code == 200, result.text
     return result.json()
@@ -103,7 +103,6 @@ def initialize(client, password, email="admin@example.org"):
         "POST",
         "/auth/setup",
         {
-            "email": email,
             "password": password,
             "password_confirm": password,
         },

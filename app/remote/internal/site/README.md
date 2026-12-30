@@ -2,6 +2,12 @@
 
 AC-51 一期站点模块。构建、部署和第一次启动见[部署说明](../../deploy/README.md)。站点只管理本站账号、登录、准入和统计。目标主机负责最终业务授权。
 
+## 用户注册与升级
+
+- 站点首次 `serve` 升至 r0003。**升级会清空旧普通账号、旧凭据、登录、用量及账号专属套餐**，不迁移匿名账号。保留站点身份、管理员、管理审计、共享套餐、邀请码和已兑换次数。旧用户按站点当前要求重新注册，已耗尽的邀请码不能复用。升级前停服并完整备份，回退时恢复对应版本的数据。仅 `check` 不执行此升级。
+- 安装端和网页可用用户名和密码注册、登录。`invite_code` 模式注册需邀请码，注册成功才扣次数。用户名限 3～32 位英文字母和下划线，至少一个字母，忽略大小写并保留原拼写。密码为 8～128 个 Unicode 码点，保留空格。服务器以随机盐和 Argon2id 保存校验值，管理页可按用户名搜索账号，不能查看密码。
+- `GET /relay/v1/meta` 返回 `password_login: true`。先 `POST /accounts` 注册，再 `POST /sessions` 登录，二者均以 `/relay/v1` 为前缀。账号凭据不再使用通行证、恢复码或手动网页码。仅从安装端切至指定电脑的兼容网页时签发一次性跳转凭据，一分钟内有效。
+
 ## 管理入口
 
 站点 `/admin` 与 `/connect` 身份独立。首次注册和恢复见[部署步骤](../../deploy/README.md#首次登录管理后台)。每站一个管理员。管理页刷新、关闭、服务重启、空闲 30 分钟或登录满 12 小时需重新登录。修改密码或本机重设使全部管理登录失效。
@@ -21,7 +27,7 @@ curio-relay stats
 curio-relay reload
 ```
 
-- 签发时返回仅展示一次的 JSON 数组，每项含邀请码 ID 和原码。列表只含管理字段。单个邀请码每次成功兑换都创建独立账号。账户 ID 取本站登录结果的 `relay_account_id`。可用 `invite revoke --id "$INVITE_ID"` 或 `invite revoke --batch pilot` 停止继续兑换。加 `--suspend-issued` 才暂停关联账号的中转和清退网页会话，保留有效 LAN 身份。
+- 签发时返回仅展示一次的 JSON 数组，每项含邀请码 ID 和原码。列表只含管理字段。单个邀请码每次注册成功都创建独立账号。账户 ID 取本站登录结果的 `relay_account_id`。可用 `invite revoke --id "$INVITE_ID"` 或 `invite revoke --batch pilot` 停止继续兑换。加 `--suspend-issued` 才暂停关联账号的中转和清退网页会话，保留有效 LAN 身份。
 - `account ban --id "$ACCOUNT_ID"` 撤销该账号的全部登录。解封用 `account unban --id "$ACCOUNT_ID"`，原登录保持失效。默认档由配置管理，共享档名称为小写字母开头的 1～32 位字母、数字、短横或下划线。单账号调整使用独立档位。stats 输出聚合值。
 - init 默认 `--auth-mode invite_code`。选择 `static_token` 时，可用 `--token-file` 指定已有私密文件，否则生成 `data/site.token`。令牌不经命令行传入。使用 `none` 仍须按个人账号登录。修改准入模式、权重、默认档位或本地证书后 reload。调整监听、存储位置、区域或 TLS 模式需重启，origin 变更必须显式迁移。
 - 自签 HTTPS 使用 ECDSA P-256。直连 CA、Ed25519 证明和站点 HTTPS 证书独立。离线端只能核对已知撤销和证明期限。恢复联网后从账号撤销修订补齐。转发、流量和选路规则详见[中转服务器设计](../../../../docs/系统设计/专题设计/中转服务器.md)。
@@ -31,7 +37,7 @@ curio-relay reload
 | 入口 | 职责 |
 | --- | --- |
 | [site.go](site.go)、[http.go](http.go) | 认证后向网关交付会话上下文。清除外层 Cookie 和 bearer。网页 WS 首帧仍由网关核对 |
-| [store.go](store.go)、[schema.sql](schema.sql)、[login.go](login.go) | SQLite 单连接、原子兑换、会话与撤销。回调在数据库事务之外执行 |
+| [store.go](store.go)、[schema.sql](schema.sql)、[login.go](login.go)、[password.go](password.go)、[r0003](password_schema.sql) | SQLite 单连接、原子兑换、会话与撤销。回调在数据库事务之外执行 |
 | [usage.go](usage.go) | 逐帧累加，按 1 秒或 1 MiB 结算。批次号和游标同事务，结算故障阻止新准入 |
 | [config.go](config.go)、[certs.go](certs.go) | 配置与站点身份、TLS 证书、节点证明和站点私密目录检查 |
 | [cli.go](cli.go)、[admin.go](admin.go) | 生命周期、管理命令、邀请、封禁和档位调整 |

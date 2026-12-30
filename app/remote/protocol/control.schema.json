@@ -31,7 +31,7 @@
     },
     {
       "if": {"properties":{"type":{"const":"ipc.persist"}}},
-      "then": {"properties":{"data":{"required":["revision","operation_id","kind","changes"],"properties":{"kind":{"enum":["pending","login","credential","certificate","renew","revocations","logout"]}}}}}
+      "then": {"properties":{"data":{"required":["revision","operation_id","kind","changes"],"properties":{"kind":{"enum":["login","certificate","renew","revocations","logout"]}}}}}
     },
     {
       "if": {"properties":{"type":{"enum":["prepare","offer","accept","projection.get","projection.part","relay.ready","waiting","admit","activate","release"]}}},

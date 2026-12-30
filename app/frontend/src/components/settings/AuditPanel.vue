@@ -19,7 +19,7 @@ const labels: Record<string, string> = {
   'demo.group.disable': '关闭体验 Harness',
   'demo.select': '开放体验模型',
   'demo.unselect': '撤销体验模型',
-  setup: '设置登录账号',
+  setup: '设置本地访问密码',
   'local.init': '初始化本机工作区',
   'local.session': '本机免密打开',
   login: '登录',
@@ -57,7 +57,7 @@ const labels: Record<string, string> = {
 </script>
 <template>
   <AccountActions :actions="actions">
-    <template #intro>记录最近的登录、账号和关键设置变更（最新的在最前）。为保护隐私，只记录操作编号，不保存对话内容。</template>
+    <template #intro>记录最近的登录、密码和关键设置变更（最新的在最前）。为保护隐私，只记录操作编号，不保存对话内容。</template>
     <p v-if="!page.items.length" class="meta">暂无记录</p>
     <ul>
       <li v-for="item in page.items" :key="item.id" class="record">

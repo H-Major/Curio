@@ -85,7 +85,7 @@ it('keeps the canvas while automatically recovering a failed route import', asyn
   const signedIn = {
     ...anonymous,
     state: 'authenticated',
-    user: { id: 'a', role: 'admin', email: 'a@example.invalid' },
+    user: { id: 'a', role: 'admin', email: '' },
     permissions: ['workspace'],
     session: {
       id: 'device',

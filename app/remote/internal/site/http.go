@@ -100,6 +100,8 @@ func (s *Site) failure(w http.ResponseWriter, err error) {
 		status, code = 403, "ADMISSION_DENIED"
 	case errors.Is(err, errLogin):
 		status, code = 401, "LOGIN_INVALID"
+	case errors.Is(err, errUsernameTaken):
+		status, code = 409, "USERNAME_TAKEN"
 	case errors.Is(err, errConflict):
 		status, code = 409, "REVISION_CONFLICT"
 	case errors.Is(err, errExpired):
@@ -190,11 +192,11 @@ func (s *Site) startSession(w http.ResponseWriter, r *http.Request, peer string)
 	default:
 		return nil, errInvalid
 	}
+	if !s.limits.allow("auth", peer, 20, 20, s.now()) {
+		return nil, errLimited
+	}
 	u, token, target, err := s.signIn(req, existing)
 	if err != nil {
-		if !s.limits.allow("auth", peer, 20, 20, s.now()) {
-			return nil, errLimited
-		}
 		return nil, err
 	}
 	if u.Client == "web" && token != "" {
@@ -253,16 +255,6 @@ func (s *Site) private(w http.ResponseWriter, r *http.Request, path string, u Se
 		}
 		v, err := s.browserCode(u, data.Target)
 		return 201, v, err
-	case "/credentials":
-		var data struct {
-			Kind       string `json:"kind"`
-			Credential string `json:"credential"`
-		}
-		if err := decode(r, &data); err != nil {
-			return 0, nil, err
-		}
-		v, err := s.credential(u, data.Kind, data.Credential)
-		return 201, v, err
 	case "/direct-certificates":
 		var data struct {
 			Machine string `json:"machine_id"`
@@ -283,7 +275,7 @@ func (s *Site) meta() any {
 	if s.draining.Load() {
 		health = "draining"
 	}
-	return map[string]any{"health": health, "auth_mode": s.Config().AuthMode, "stun": []string{},
+	return map[string]any{"health": health, "password_login": true, "auth_mode": s.Config().AuthMode, "stun": []string{},
 		"version": map[string]any{"wire_major": 1, "wire_minor": 0, "api_protocol_major": 1, "api_protocol_minor": 0, "app_version": Version,
 			"features": []string{"portal_mount_v1", "projection_v1"}}}
 }
@@ -368,7 +360,7 @@ func (s *Site) Handler(gateway http.Handler) http.Handler {
 		var err error
 		switch {
 		case path == "/accounts" && r.Method == "POST" && r.PathValue("context") == "":
-			if !nativeLoginAllowed(r) {
+			if !nativeLoginAllowed(r) && !webLoginAllowed(r, env.Origin) {
 				s.failure(w, errDenied)
 				return
 			}

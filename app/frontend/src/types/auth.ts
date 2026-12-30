@@ -42,12 +42,10 @@ export interface NewPassword {
 }
 
 export interface LoginRequest {
-  email: string;
   password: string;
   remember: boolean;
 }
 
-export type SetupRequest = NewPassword & { email: string };
 export type PasswordRequest = NewPassword & { current_password?: string };
 export interface AccountResult {
   state: 'active' | 'provisioning';

@@ -47,23 +47,19 @@ def probe(client: httpx.Client, site: str, context: ssl.SSLContext | None):
 def prompt(client: httpx.Client, site: str, context: ssl.SSLContext | None):
     if (
         not sys.stdin.isatty()
-        or input("会在测试账号创建对话并可能产生费用，输入 RUN 继续 ") != "RUN"
+        or input("会在测试实例创建对话并可能产生费用，输入 RUN 继续 ") != "RUN"
     ):
         return
     session = client.get("auth/session").raise_for_status().json()
     client.headers["X-CSRF-Token"] = session["csrf_token"]
-    view = (
-        client.post(
+    if context is None:
+        login = client.post("auth/local", json={})
+    else:
+        login = client.post(
             "auth/login",
-            json={
-                "email": getpass("测试邮箱 "),
-                "password": getpass("密码 "),
-                "remember": False,
-            },
+            json={"password": getpass("本地访问密码 "), "remember": False},
         )
-        .raise_for_status()
-        .json()
-    )
+    view = login.raise_for_status().json()
     client.headers.update(
         {"X-CSRF-Token": view["csrf_token"], "X-Session-Id": view["session"]["id"]}
     )
@@ -71,10 +67,10 @@ def prompt(client: httpx.Client, site: str, context: ssl.SSLContext | None):
         client.headers["X-Harness-Contract"] = "2"
         settings = client.get("settings").raise_for_status().json()
         if not settings["first_use_confirmed"]:
-            raise RuntimeError("请先用测试账号在工作台确认模型选择。")
+            raise RuntimeError("请先用测试实例在工作台确认模型选择。")
         harness = settings["last_root_harness_id"] or input("测试 Harness ID ").strip()
         if not harness:
-            raise RuntimeError("请选择测试账号已配置的 Harness。")
+            raise RuntimeError("请选择测试实例已配置的 Harness。")
         catalog = client.get("projects").raise_for_status().json()
         client.headers["X-Library-Id"] = catalog["library_id"]
         branch = (
@@ -161,7 +157,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--prompt",
         action="store_true",
-        help="Use a dedicated test account for one real prompt",
+        help="Use a dedicated test instance for one real prompt",
     )
     args = parser.parse_args()
     try:

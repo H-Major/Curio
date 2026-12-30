@@ -214,7 +214,7 @@ async def measured(seed_path, dist, sync, gzip):
 async def cold_page(ui):
     page = await ui.page(1360, 850)
     await page.goto(ui.base + "/login")
-    await authenticate(page, ui.email, ui.password)
+    await authenticate(page, ui.password)
     context = page.context
     # Keep real HTTP-only cookies, discard only the warmed HTTP cache.
     # The next page starts cold and reloads normally with caching enabled.

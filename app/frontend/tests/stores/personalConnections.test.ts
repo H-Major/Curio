@@ -25,7 +25,7 @@ it('只给本机发起的网页登录放行完整的官方 Codex 请求', () => 
     expect(officialURL('codex', wrong, true)).toBeNull();
 });
 
-const login = { email: 'owner@example.invalid', password: crypto.randomUUID(), remember: true };
+const login = { password: crypto.randomUUID(), remember: true };
 it.each(['LOGIN_BUSY', 'LOGIN_EXPIRED', 'CONNECTION_BUSY', 'CAPACITY_EXCEEDED'])(
   '%s 是明确的拒绝，不展示上游原文或请求材料',
   async (code) => {
@@ -45,7 +45,6 @@ async function setup(h: Adapter) {
   const client = new IdentityClient(send);
   await client.check();
   await client.setup({
-    email: login.email,
     password: login.password,
     password_confirm: login.password,
   });

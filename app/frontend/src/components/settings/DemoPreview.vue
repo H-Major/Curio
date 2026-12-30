@@ -79,7 +79,7 @@ const rows: Record<
           ><LogOut :size="15" />退出 Curio</Button
         >
       </SettingRow>
-      <SettingRow label="账号安全" description="管理登录密码和设备。">
+      <SettingRow label="本地访问密码" description="管理 HTTPS 登录和设备。">
         <div class="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled><KeyRound :size="15" />修改密码</Button>
           <Button size="sm" variant="outline" disabled>退出全部设备</Button>

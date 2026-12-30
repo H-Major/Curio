@@ -74,13 +74,12 @@ afterEach(() => {
 async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   const server = new MockIdentityServer();
   const owner = new IdentityClient(server.browser());
-  const email = 'owner@example.invalid';
   const password = crypto.randomUUID();
   const pair = { password, password_confirm: password };
   await owner.check();
-  await owner.setup({ email, ...pair });
+  await owner.setup(pair);
   await owner.check();
-  await owner.login({ email, password, remember: true });
+  await owner.login({ password, remember: true });
   const policy = await owner.admin.policy();
   if (entry === 'public') {
     await owner.admin.domains({ previous: [], domains: ['chat.example.org'] });
@@ -90,7 +89,7 @@ async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   vi.stubGlobal('fetch', send);
   const auth = useAuthStore();
   await auth.check();
-  await auth.client.login({ email, password, remember: true });
+  await auth.client.login({ password, remember: true });
   const page = await auth.client.personalPage(harnessId);
   expect(page.enabled).toBe(true);
   const settings = useSettingsStore();

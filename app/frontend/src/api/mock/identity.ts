@@ -1,4 +1,4 @@
-import { emailError, passwordError, passwordMinimum } from '@/lib/authForms';
+import { passwordError, passwordMinimum } from '@/lib/authForms';
 import { mockAdminDemo } from './experience';
 import { mockHarnessIds } from './accountHarness';
 import type { IdentityFetch } from '../auth';
@@ -80,8 +80,8 @@ export class MockIdentityServer {
     private readonly adminId = id(),
   ) {}
 
-  private createOwner(email: string) {
-    const user = { id: this.adminId, email, role: 'admin' as const };
+  private createOwner() {
+    const user = { id: this.adminId, email: '', role: 'admin' as const };
     this.administrator = user;
     this.personal.set(
       user.id,
@@ -111,9 +111,9 @@ export class MockIdentityServer {
       csrf_token: session?.csrf ?? csrf,
       user_access_enabled: false,
       ...(localAuto
-        ? { setup_required: false, local_auto: true as const }
+        ? { setup_required: !!session && !this.password, local_auto: true as const }
         : entry === 'local'
-          ? { setup_required: !this.administrator?.email }
+          ? { setup_required: !this.password }
           : {}),
     };
     if (!session) return { ...base, state: 'anonymous' };
@@ -185,14 +185,11 @@ export class MockIdentityServer {
       if (!session) {
         if (method !== 'POST') return denied('SESSION_INVALID', 401);
         const auto = route === '/auth/local';
-        if (auto && !localAuto) return denied();
+        if ((auto && !localAuto) || (localAuto && route === '/auth/login')) return denied();
         if (auto || route === '/auth/login') {
-          if (auto && !this.administrator) this.createOwner('');
+          if (auto && !this.administrator) this.createOwner();
           const user = this.administrator;
-          if (
-            !user ||
-            (!auto && (!user.email || user.email !== payload.email || this.password !== pwd))
-          )
+          if (!user || (!auto && (!this.password || this.password !== pwd)))
             return denied('LOGIN_FAILED', 401);
           const remember = auto || payload.remember;
           sessionId = id();
@@ -225,13 +222,11 @@ export class MockIdentityServer {
         if (
           !pwd ||
           payload.password !== payload.password_confirm ||
-          passwordError(payload.password, payload.email)
+          passwordError(payload.password)
         )
           return denied('VALIDATION_ERROR', 422);
-        if (entry !== 'local' || localAuto || this.administrator?.email)
-          return denied('SETUP_FAILED', 422);
-        const newUser = this.administrator ?? this.createOwner(payload.email);
-        newUser.email = payload.email;
+        if (entry !== 'local' || localAuto || this.password) return denied('SETUP_FAILED', 422);
+        const newUser = this.administrator ?? this.createOwner();
         this.password = pwd;
         this.record('setup', null, newUser.id);
         return ok({ state: 'active' }, 201);
@@ -256,15 +251,13 @@ export class MockIdentityServer {
       }
       if (view().state !== 'authenticated') return denied('ACCESS_EXPIRED', 401);
       if (route === '/auth/local/register' && method === 'POST') {
-        if (!localAuto || owner.email) return denied('SETUP_FAILED', 422);
+        if (!localAuto || this.password) return denied('SETUP_FAILED', 422);
         if (
           !pwd ||
-          emailError(payload.email) ||
-          passwordError(payload.password, payload.email) ||
+          passwordError(payload.password) ||
           payload.password !== payload.password_confirm
         )
           return denied('VALIDATION_ERROR', 422);
-        owner.email = payload.email;
         this.password = pwd;
         return ok({ state: 'active' }, 201);
       }
@@ -400,7 +393,7 @@ export class MockIdentityServer {
       if (route === '/auth/password' && method === 'POST') {
         if (
           localAuto &&
-          (!owner.email ||
+          (!this.password ||
             !payload.current_password ||
             (await fixtureTag(payload.current_password)) !== this.password)
         )

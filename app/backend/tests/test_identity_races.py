@@ -54,9 +54,9 @@ class Device:
         assert response.status_code == 200
         return response.json()
 
-    async def login(self, email, password):
+    async def login(self, _email, password):
         response = await self.send(
-            "/auth/login", {"email": email, "password": password, "remember": True}
+            "/auth/login", {"password": password, "remember": True}
         )
         if response.status_code == 200:
             self.view = response.json()
@@ -165,9 +165,7 @@ async def devices(app, count, *, public=False):
 
 async def initialize(owner, password=None):
     password = password or token()
-    claimed = await owner.send(
-        "/auth/setup", dict(email=ADMIN, **pair(password))
-    )
+    claimed = await owner.send("/auth/setup", pair(password))
     assert claimed.status_code == 201
     assert (await owner.login(ADMIN, password)).status_code == 200
 
@@ -200,9 +198,10 @@ def simultaneous_hashes(auth, monkeypatch, parties):
     monkeypatch.setattr(auth.passwords, "hash", staged)
 
 
-async def test_concurrent_setup_has_one_winner_even_after_restart(tmp_path, monkeypatch):
+async def test_concurrent_setup_has_one_winner_even_after_restart(
+    tmp_path, monkeypatch
+):
     app = application(tmp_path)
-    emails = [ADMIN, MEMBER]
     passwords = [token(), token()]
     async with app.router.lifespan_context(app), devices(app, 2) as contenders:
         with monkeypatch.context() as patch:
@@ -211,7 +210,7 @@ async def test_concurrent_setup_has_one_winner_even_after_restart(tmp_path, monk
                 *(
                     device.send(
                         "/auth/setup",
-                        dict(email=emails[i], **pair(passwords[i])),
+                        pair(passwords[i]),
                     )
                     for i, device in enumerate(contenders)
                 )
@@ -220,9 +219,9 @@ async def test_concurrent_setup_has_one_winner_even_after_restart(tmp_path, monk
         winner = 0 if replies[0].status_code == 201 else 1
         assert replies[1 - winner].json()["code"] == "SETUP_FAILED"
     async with app.router.lifespan_context(app), devices(app, 1) as (owner,):
-        assert (await owner.login(emails[winner], passwords[winner])).status_code == 200
+        assert (await owner.login(ADMIN, passwords[winner])).status_code == 200
         assert owner.view["user"]["role"] == "admin"
-        assert owner.view["user"]["email"] == emails[winner]
+        assert owner.view["user"]["email"] == ""
         assert (
             app.state.identity.db.execute("SELECT count(*) FROM users").fetchone()[0]
             == 1

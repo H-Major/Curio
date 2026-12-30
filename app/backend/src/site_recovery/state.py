@@ -102,8 +102,8 @@ def verify_reservations(root: Path):
 def validate(store: SystemStore):
     root, db = store.root, store.db
     schema = db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    check(schema in ("s0002", "s0003", "s0004", "s0005", "s0006", "s0007"))
-    if schema in ("s0005", "s0006", "s0007"):
+    check(schema in ("s0002", "s0003", "s0004", "s0005", "s0006", "s0007", "s0008"))
+    if schema in ("s0005", "s0006", "s0007", "s0008"):
         check(
             not db.execute(
                 "SELECT 1 FROM demo_models m JOIN users u ON u.id=m.owner_id WHERE u.role!='admin'"
@@ -116,9 +116,9 @@ def validate(store: SystemStore):
             ).fetchone()
         )
     versions = {"0013"} if schema == "s0002" else {"0014"}
-    if schema in ("s0005", "s0006", "s0007"):
+    if schema in ("s0005", "s0006", "s0007", "s0008"):
         versions.update({"0015", "0016", "0017", "0018"})
-    if schema == "s0007":
+    if schema in ("s0007", "s0008"):
         versions.update({"0013", owned_library.VERSION})
         check(
             not db.execute(

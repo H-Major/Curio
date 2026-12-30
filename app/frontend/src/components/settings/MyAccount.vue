@@ -5,7 +5,6 @@ import PasswordField from '@/components/auth/PasswordField.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import {
-  emailError,
   authMessage,
   passwordHint,
   passwordError,
@@ -23,8 +22,7 @@ const sessions = ref<DeviceSession[]>([]);
 const sessionError = ref('');
 const stopping = ref(false);
 const form = ref(false);
-const registering = computed(() => !!props.view.local_auto && !props.view.user.email);
-const email = ref('');
+const settingPassword = computed(() => !!props.view.local_auto && !!props.view.setup_required);
 const current = ref('');
 const password = ref('');
 const confirm = ref('');
@@ -46,20 +44,16 @@ const warning = computed(() =>
     : '修改后所有设备都需要重新登录，正在生成的回答也会停止。',
 );
 function clear() {
-  email.value = current.value = password.value = confirm.value = '';
+  current.value = password.value = confirm.value = '';
   errors.value = [];
   form.value = false;
 }
 onScopeDispose(clear);
-watch(registering, clear);
+watch(settingPassword, clear);
 async function change() {
   errors.value = [
-    registering.value
-      ? emailError(email.value)
-      : props.view.local_auto && !current.value
-        ? '请输入当前密码。'
-        : '',
-    passwordError(password.value, registering.value ? email.value : props.view.user.email),
+    props.view.local_auto && !settingPassword.value && !current.value ? '请输入当前密码。' : '',
+    passwordError(password.value),
     confirmationError(password.value, confirm.value),
   ];
   const first = errors.value.findIndex(Boolean);
@@ -68,10 +62,9 @@ async function change() {
     document.getElementById('account-password-' + first)?.focus();
     return;
   }
-  if (registering.value) {
+  if (settingPassword.value) {
     await actions.run(async () => {
-      await auth.client.registerLocal({
-        email: email.value,
+      await auth.client.setLocalPassword({
         password: password.value,
         password_confirm: confirm.value,
       });
@@ -81,7 +74,7 @@ async function change() {
   }
   await actions.ask({
     title: '确认修改密码',
-    target: props.view.user.email,
+    target: '本地访问密码',
     description: warning.value,
     cancel: clear,
     async submit() {
@@ -100,7 +93,7 @@ async function change() {
 function logout(all: boolean) {
   void actions.ask({
     title: all ? '退出全部设备' : '退出 Curio',
-    target: props.view.user.email,
+    target: all ? '全部设备' : '当前设备',
     description: all
       ? '所有设备都会退出登录，正在生成的回答也会停止。'
       : '只退出当前设备。正在生成的回答会继续完成。',
@@ -136,23 +129,22 @@ function revoke(device: DeviceSession) {
 <template>
   <AccountActions :actions="actions">
     <template #intro>
-      <template v-if="view.local_auto"
-        >本机直接免密打开（远程访问时需设密码）。设好邮箱和密码后，本机仍可直接打开；开启 HTTPS 或远程访问时才需要登录。与他人共用电脑建议开启 HTTPS。</template
-      >
-      <template v-else
-        >Curio 账号与各个 Harness 的连接相互独立，退出 Curio 不会断开你配置的 AI 账号或 API
-        Key。</template
-      >
+      <template v-if="view.local_auto">
+        本机 HTTP 免登录。可提前设置密码，开启 HTTPS 后使用。
+      </template>
+      <template v-else>
+        通过 HTTPS 访问工作区时使用此密码。退出 Curio 不会断开已配置的 AI 服务。
+      </template>
     </template>
     <div class="record">
       <div>
-        <h3 class="font-medium">{{ view.user.email || '本机账号' }}</h3>
+        <h3 class="font-medium">本地访问密码</h3>
         <p class="meta">
           <template v-if="view.local_auto"
-            >{{ registering ? '未设密码' : '已设密码' }} · 本机直接免密打开</template
+            >{{ settingPassword ? '未设密码' : '已设密码' }} · 本机直接免密打开</template
           >
           <template v-else
-            >本机账号 · {{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}</template
+            >{{ view.session.remember ? '保持登录' : '关闭浏览器后需重新登录' }}</template
           >
         </p>
       </div>
@@ -162,7 +154,7 @@ function revoke(device: DeviceSession) {
           :disabled="actions.busy"
           :aria-expanded="form"
           @click="form ? clear() : (form = true)"
-          ><KeyRound :size="15" />{{ registering ? '设置登录密码' : '修改密码' }}</Button
+          ><KeyRound :size="15" />{{ settingPassword ? '设置密码' : '修改密码' }}</Button
         >
         <Button
           v-if="!view.local_auto"
@@ -174,36 +166,8 @@ function revoke(device: DeviceSession) {
       </div>
     </div>
     <form v-if="form" method="post" novalidate class="max-w-md space-y-4" @submit.prevent="change">
-      <div v-if="registering" class="auth-field">
-        <label for="account-password-0">邮箱</label>
-        <input
-          id="account-password-0"
-          v-model="email"
-          class="auth-input"
-          type="email"
-          autocomplete="username"
-          autocapitalize="none"
-          spellcheck="false"
-          required
-          :aria-invalid="!!errors[0]"
-          :aria-describedby="errors[0] ? 'account-email-error' : undefined"
-        />
-        <p v-if="errors[0]" id="account-email-error" role="alert" class="auth-error">
-          {{ errors[0] }}
-        </p>
-      </div>
-      <input
-        v-else
-        type="text"
-        class="sr-only"
-        tabindex="-1"
-        readonly
-        autocomplete="username"
-        :value="view.user.email"
-        aria-label="登录邮箱"
-      />
       <PasswordField
-        v-if="view.local_auto && !registering"
+        v-if="view.local_auto && !settingPassword"
         id="account-password-0"
         v-model="current"
         label="当前密码"
@@ -213,22 +177,22 @@ function revoke(device: DeviceSession) {
       <PasswordField
         id="account-password-1"
         v-model="password"
-        :label="registering ? '密码' : '新密码'"
+        :label="settingPassword ? '密码' : '新密码'"
         autocomplete="new-password"
         :error="errors[1]"
-        :hint="passwordHint(registering ? 'setup' : 'change')"
+        :hint="passwordHint(settingPassword ? 'setup' : 'change')"
       />
       <PasswordField
         id="account-password-2"
         v-model="confirm"
-        :label="registering ? '确认密码' : '确认新密码'"
+        :label="settingPassword ? '确认密码' : '确认新密码'"
         autocomplete="new-password"
         :error="errors[2]"
       />
-      <p v-if="!registering" class="meta">{{ warning }}</p>
+      <p v-if="!settingPassword" class="meta">{{ warning }}</p>
       <div class="controls">
         <Button type="submit" :disabled="actions.busy">{{
-          registering ? '保存账号和密码' : '保存新密码'
+          settingPassword ? '保存密码' : '保存新密码'
         }}</Button>
         <Button variant="outline" :disabled="actions.busy" @click="clear">取消</Button>
       </div>

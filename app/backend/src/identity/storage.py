@@ -26,7 +26,7 @@ _PERMISSIONS = "身份目录和文件须由服务账号独占，请检查所有�
 # Frozen on-disk seal prefixes for existing identity stores.
 _FIRST = b"CurioTree:s0001:"
 _PROGRAMS = b"CurioTree:s0002:"
-_CURRENT = b"CurioTree:s0007:"
+_CURRENT = b"CurioTree:s0008:"
 _SEALS = {
     "s0001": _FIRST,
     "s0002": _PROGRAMS,
@@ -34,7 +34,8 @@ _SEALS = {
     "s0004": b"CurioTree:s0004:",
     "s0005": b"CurioTree:s0005:",
     "s0006": b"CurioTree:s0006:",
-    "s0007": _CURRENT,
+    "s0007": b"CurioTree:s0007:",
+    "s0008": _CURRENT,
 }
 _LEN = len(_CURRENT) + 32
 _COMMITTED = b"!"

@@ -10,7 +10,7 @@ AC-50 · v0.4.0 · 2026-12-27 · **已接入，按平台与证据范围验收**
 
 | 位置 | 当前入口 | 维护要求 |
 | --- | --- | --- |
-| [管理员策略](../../../app/backend/src/identity/policy.py)、[体验登录](../../../app/backend/src/identity/demo.py) | [系统库 s0007](../../../app/backend/system_migrations/versions/personal.py) 仅保留管理员、共享体验及必要的迁移中间态 | [会话](../../../app/backend/src/identity/core.py)与[任务](../../../app/backend/src/workspaces/tasks.py)在签发、执行和交付时核对身份、来源和授权 |
+| [管理员策略](../../../app/backend/src/identity/policy.py)、[体验登录](../../../app/backend/src/identity/demo.py) | [系统库 s0008](../../../app/backend/system_migrations/versions/local_password.py) 保留所有者、共享体验及必要的迁移中间态，清空本地登录邮箱 | [会话](../../../app/backend/src/identity/core.py)与[任务](../../../app/backend/src/workspaces/tasks.py)在签发、执行和交付时核对身份、来源和授权 |
 | [工作区](../../../app/backend/src/workspaces/gateway.py)、[问答](../../../app/backend/src/workspaces/provider.py) | 普通聊天的执行权限、身份、用途和授权决定是否加载管理员个人工具 | 体验任务单独冻结模型和授权版本，在[模型系统字段](../../../app/backend/src/harness_plugins/experience.py)附加指令 |
 | [驱动](../../../app/backend/src/isolation/driver.py)、[自动接入](../../../app/backend/src/account_programs/automatic.py) | 服务启动后复核本机程序与依赖，签发及运行检查使用执行 ABI 2 | 旧格式字段继续读写，旧资格不直接用于本机原生进程 |
 | [开发项目](../../../app/backend/src/development/provider.py)、[普通聊天](../../../app/backend/src/development/personal.py) | 共用原生 ACP、插件工厂和审批，分别核对绑定目录及回答版本目录 | 仅授权的管理员正文加载个人配置。四款入口及局限见[接入表](全会话原生执行.md#当前实现与限制) |
@@ -35,10 +35,10 @@ AC-50 · v0.4.0 · 2026-12-27 · **已接入，按平台与证据范围验收**
 
 ### 身份和客户端
 
-[AC-51 目标设计](远程连接与中转服务.md#入口和身份)将为已激活的本机所有者增加显式授权的独立远程入口，沿用[主机授权](../后端架构设计.md#主机授权)。站点登录、邀请码与主机账号分离。下文未注册时的公网限制继续用于原 HTTPS 域名入口。
+[AC-51 远程连接](远程连接与中转服务.md#入口和身份)为已激活的本机所有者提供独立远程入口，沿用[主机授权](../后端架构设计.md#主机授权)。中转站使用独立的用户名和密码。下文未设本地访问密码时的公网限制只适用于原 HTTPS 域名入口。
 
-- [本机免登录](../../产品设计/个人AI工作台PRD.md#本机免登录与按需注册)将工作区初始化与登录凭据分开。[账号服务](../../../app/backend/src/identity/accounts.py)只允许 HTTP 回环入口自动建立管理员会话。复用原初始化任务，激活后才发会话。HTTP 的注册请求必须携带本机管理员会话，HTTPS 在本机匿名注册。两者均不能覆盖已绑定邮箱。未注册时禁止公网访问和离线改密。
-- 保留 HTTPS 管理员登录、设备撤销、离线恢复、站点限制、外部认证及防伪校验。管理员的 Curio 身份不改变系统账号权限。
+- [本地访问密码](../../产品设计/个人AI工作台PRD.md#本机免登录与本地访问密码)将工作区初始化与密码设置分开。[身份服务](../../../app/backend/src/identity/accounts.py)只允许 HTTP 回环入口自动建立所有者会话。复用原初始化任务，激活后才发会话。HTTP 提前设密必须携带本机所有者会话，HTTPS 首次设密必须在本机通过匿名防伪校验。两者都在密码哈希计算前和提交事务中核对尚未设密，禁止覆盖已有密码。
+- 无所有者时或其 `password_hash='!'` 时视为尚未设密。此时禁止公网访问和离线改密。HTTPS 登录从唯一所有者记录核对密码，登录和验密共享该实例的所有者失败计数。保留设备撤销、离线恢复、站点限制、外部认证及防伪校验。身份仍绑定原 ID 和角色，响应 `user.email` 固定为空串。
 - 在[路由登记](../../../app/backend/src/route_access.py)、[会话认证](../../../app/backend/src/identity/core.py)、[任务与队列](../../../app/backend/src/workspaces/tasks.py)、[实时事件](../../../app/backend/src/workspaces/realtime.py)和文件传输中使用同一套授权规则。禁用普通注册、邀请码、账号恢复和重新开放入口。旧会话、后台刷新、已排队请求和旧客户端同样检查。
 - 同步 [Schema](../../../app/backend/src/schema.py)、客户端类型、Mock、首页、登录页与设置。更新前后端时，旧页面的普通授权写入必须失效，提示更新页面。新旧接口无法确认权限时不启动任务。短时断网保留现有阅读位置和输入，身份确认变化后清除旧内容。
 - 业务数据仍按账号和库版本授权。远程使用[打包资源](../../产品设计/远程访问延迟反馈PRD.md#首屏与资源加载)，保持[对话按需读取](../../产品设计/对话流量优化PRD.md)。桌面关窗与后端任务生命周期保持独立。
@@ -127,7 +127,9 @@ AC-50 · v0.4.0 · 2026-12-27 · **已接入，按平台与证据范围验收**
 
 ## 旧实例和备份
 
-**Q4 直接清除普通用户及其受管数据。** [s0007](../../../app/backend/system_migrations/versions/personal.py) 接续 s0006，个人库版本见[现行约束](../数据库设计.md#回答篇幅)。新实例、旧实例和整机恢复均按[数据库设计](../数据库设计.md#个人工作台迁移)核对。只有首次升级或整机恢复关闭原体验入口，普通重启保留后来创建的链接。
+**Q4 直接清除普通用户及其受管数据。** [s0007](../../../app/backend/system_migrations/versions/personal.py) 接续 s0006，个人库版本见[现行约束](../数据库设计.md#回答篇幅)。新实例、旧实例和整机恢复均按[数据库设计](../数据库设计.md#个人工作台迁移)核对。只有迁经 s0007 或整机恢复才关闭原体验入口，普通重启保留后来创建的链接。
+
+[s0008](../../../app/backend/system_migrations/versions/local_password.py) 接续 s0007，仅清空 `role=admin` 的 `email` 和 `email_key`，保留密码哈希、工作区归属、会话及授权代次。旧列继续供独立体验身份使用。按系统库标记链写入新版标记，防止旧版误将空邮箱视为可重新初始化。升级前保全停服副本，回退需配套旧程序和原副本。
 
 ### 识别和清理范围
 

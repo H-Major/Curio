@@ -1,8 +1,8 @@
 # Curio 前端
 
-[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。Windows 和 macOS 桌面窗口在设置侧栏底部提供「在浏览器中打开」，网页版隐藏。官方发行包的本机管理员可在该入口下方进入「检查更新」。独立页和本机浏览器账号页复用 [ClientUpdateCard](src/components/settings/ClientUpdateCard.vue)，仅独立页进入时主动检查。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
+[PyWebView 桌面入口](../desktop/README.md)复用 `/app` 和现有身份守卫。`App.vue` 通过 `data-curio-page` 区分已挂载和可用，原生窗口在挂载后显示，避免隐藏状态暂停账号核验。`Workspace.vue` 处理 `curio-check-close` 事件，检查未保存内容。Windows 和 macOS 桌面窗口在设置侧栏底部提供「在浏览器中打开」，网页版隐藏。官方发行包的本机管理员可在该入口下方进入「检查更新」。独立页和本机浏览器的「本地访问密码」页复用 [ClientUpdateCard](src/components/settings/ClientUpdateCard.vue)，仅独立页进入时主动检查。`data-curio-desktop` 仅影响交互，不参与鉴权。外部授权仍通过当前连接面板校验链接。见[平台交互边界](../../docs/系统设计/专题设计/PyWebView桌面客户端.md#页面与系统交互)。
 
-> [个人 AI 工作台](../../docs/产品设计/个人AI工作台PRD.md)保留唯一管理员与共享体验用户。两类工作区各自保存对话和草稿。公网访问仍使用配置好的站点认证。
+> [个人 AI 工作台](../../docs/产品设计/个人AI工作台PRD.md)内部保留唯一所有者身份与共享体验用户。两类工作区各自保存对话和草稿。公网访问仍使用配置好的站点认证。
 
 基于 Vue 3（Composition API + `<script setup>`）+ TypeScript + Pinia + Vue Router + Tailwind CSS v4 + `shadcn-vue` + Lucide + Vite 构建。
 
@@ -12,7 +12,7 @@
 
 ## 远程连接
 
-[多机工作区、门户、兼容包与浏览器验证](REMOTE.md)记录 AC-51 一期三个构建入口、通信归属及实测范围。
+[多机工作区、门户、兼容包与浏览器验证](REMOTE.md)记录 AC-51 一期三个构建入口、通信归属及实测范围。安装端从「切换电脑 → 添加连接」直接进入本机远程连接设置。安装端与网页门户使用同一[中转账号表单](src/remote/RelayAccountForm.vue)，用户名和密码仅用于中转站，与本地访问密码互相独立。
 
 ## 快速启动
 
@@ -23,7 +23,7 @@ pnpm install
 
 ### 1. Mock 模式启动（无需后端，模拟 HTTP 与 WS）
 
-开发服务只监听回环，使用模拟管理员和个人工作台。使用独立浏览器配置，避免把真实资料或密钥输入 Mock。
+开发服务只监听回环，使用模拟身份和个人工作台。使用独立浏览器配置，避免把真实资料或密钥输入 Mock。
 
 ```bash
 pnpm dev
@@ -43,7 +43,7 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-介绍页、登录与管理员认领页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
+介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
 访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
 
@@ -63,7 +63,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 3. 真实后端热更新联调
 
-从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。默认访问 `http://curio-dev.localhost:8100/`，设置 `CURIO_HTTPS=on` 后用同一主机的 HTTPS 地址。手机访问还需[显式配置专用隧道](../backend/README.md#开发模式公网联调)并登记 HTTPS 域名。切换协议或运行模式时[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)。同一实例保留账号、对话、文件和设置，站点变化后可能需要重新登录。
+从仓库根目录按[三端命令](../../README.md#开发联调与演示)启动。Linux 示例为 `./scripts/linux/dev.sh --mode development`。默认访问 `http://curio-dev.localhost:8100/`，设置 `CURIO_HTTPS=on` 后用同一主机的 HTTPS 地址。手机访问还需[显式配置专用隧道](../backend/README.md#开发模式公网联调)并登记 HTTPS 域名。切换协议或运行模式时[先停后启](../../docs/系统设计/专题设计/三种运行模式.md#切换模式)。同一实例保留本地访问密码、对话、文件和设置，站点变化后可能需要重新登录。
 
 [模式配置](vite.config.ts)只允许[内部入口](development.mjs)启动真实联调。本机 Vue 和样式由 Vite 原位热更新，业务与 HMR 连接都跟随页面协议。Vite 仅监听随机回环端口，两个模式均核验本次启动密钥。HTTPS 模式额外核验临时服务证书。公网从[内存构建](developmentAccess.mjs)按需加载分块，复用带指纹的文件。登录后通过同源 `/__dev/hmr` 接收构建版本，新版本就绪时[等待登录、输入和同步](src/lib/developmentReload.ts)再刷新。结果未确认的写入请先核对。配置、依赖或环境改动需完整重启。
 
@@ -71,7 +71,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 浏览器设备偏好
 
-按登录账号保存，工作区位置再按库代次区分。停止读取和导入旧共享键。
+按内部用户 ID 保存，工作区位置再按库代次区分。停止读取和导入旧共享键。
 
 ### 认证与管理客户端
 
@@ -81,7 +81,7 @@ Mock 模式内置丰富演示与验证场景：
 
 ### 登录、设置和跨页恢复
 
-[身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。[账号页](src/components/auth/AccessPage.vue)只用于管理员登录和本机首次认领。旧的注册和找回链接按当前身份进入登录、认领或工作区，丢弃附带参数。登录页的「忘记密码」展开[管理员离线重置指引](../backend/README.md#离线重置唯一管理员密码)。HTTP 可在「我的账号」注册，注册后仍免登录，改密须校验原密码。HTTPS 改密只填两次新密码。管理写入结果不明时先核对状态，避免重复写入。
+[身份路由](src/router/identity.ts)仅保留合法的项目、分支和草稿目标。[本地访问页](src/components/auth/AccessPage.vue)只用于 HTTPS 密码登录和首次在本机设置密码，不需要邮箱。旧的注册和找回链接按当前身份进入登录、设密或工作区，丢弃附带参数。登录页的「忘记密码」展开[离线重置指引](../backend/README.md#离线重置本地访问密码)。本机 HTTP 保持免登录，已认证会话的 `setup_required` 为真时可在「本地访问密码」提前设密。HTTP 改密须校验原密码。HTTPS 改密只填两次新密码。管理写入结果不明时先核对状态，避免重复写入。
 
 [工具权限](src/components/settings/ApprovalSettings.vue)沿用已保存的手动选择，缺省、新建体验会话及恢复默认时使用自动审批。首次进入和首问无需选择。主动从手动改回自动时确认，下一次发送生效。管理员跨设备沿用，体验用户仅限当前登录。
 
@@ -129,7 +129,7 @@ done
 
 ## 安全设置
 
-[自定义服务](src/components/settings/connections/ConnectionEditor.vue)随连接直接保存地址。[公网访问](src/components/settings/PublicAccess.vue)保留站点配置。只有本机管理员能修改。管理员在[我的账号](src/components/settings/MyAccount.vue)查看本人会话和退出设备。设置导航按[服务端权限](src/components/modals/SettingsModal.vue)筛选。体验区不提供绑定目录、主机文件管理、Git 或终端。敏感设置仅展示脱敏预览，所有操作仍由后端鉴权。
+[自定义服务](src/components/settings/connections/ConnectionEditor.vue)随连接直接保存地址。[公网访问](src/components/settings/PublicAccess.vue)保留站点配置。只有本机管理员能修改。HTTPS 登录后在[本地访问密码](src/components/settings/MyAccount.vue)查看本人会话和退出设备。设置导航按[服务端权限](src/components/modals/SettingsModal.vue)筛选。体验区不提供绑定目录、主机文件管理、Git 或终端。敏感设置仅展示脱敏预览，所有操作仍由后端鉴权。
 
 保存前校验对象修订，冲突后重读。[会话](src/types/auth.ts)只兼容读取固定为 `false` 的 `user_access_enabled`。安全日志保留对旧版事件的解释。工作台不读取沙箱状态，不加载成员管理或相关组件。
 

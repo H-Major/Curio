@@ -33,7 +33,7 @@ def test_initial_policy_and_lock_across_restart(store):
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert (
-        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0007"
+        db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "s0008"
     )
     assert "projects" not in {
         row[0] for row in db.execute("SELECT name FROM sqlite_schema")
@@ -444,7 +444,7 @@ def test_upgrade_site_programs_keeps_identity_across_interruptions(
         db = store.db
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "s0007"
+            == "s0008"
         )
         assert not db.execute(
             "SELECT 1 FROM harness_policy WHERE program_state IS NOT NULL"

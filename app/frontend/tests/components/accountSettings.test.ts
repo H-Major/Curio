@@ -13,9 +13,8 @@ import { useSettingsStore } from '@/stores/settings';
 import type { SettingsTarget } from '@/composables/useSettingsNavigation';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
 
-const email = 'admin@example.invalid';
 const pwd = crypto.randomUUID();
-const login = { email, password: pwd, remember: true };
+const login = { password: pwd, remember: true };
 const pair = { password: pwd, password_confirm: pwd };
 const body = () => new DOMWrapper(document.body);
 const page = () => body().get('[data-testid="settings-page"]');
@@ -52,7 +51,7 @@ async function fixture(entry: 'local' | 'public' = 'local') {
   const server = new MockIdentityServer(() => t);
   const admin = new IdentityClient(server.browser());
   await admin.check();
-  await admin.setup({ email, ...pair });
+  await admin.setup(pair);
   await admin.check();
   await admin.login(login);
   if (entry === 'public') {
@@ -103,9 +102,9 @@ it('体验区只能看到脱敏预览，不能读取真实站点设置', async (
       page().get('[role="switch"][aria-label="体验模式"]').attributes('disabled'),
     ).toBeDefined(),
   );
-  await click('我的账号');
+  await click('本地访问密码');
   expect(page().text()).toContain('体验用户');
-  expect(page().text()).not.toContain(email);
+  expect(page().text()).not.toContain('邮箱');
   expect(page().findAll('button').some((b) => b.text() === '安全')).toBe(false);
   expect(send).not.toHaveBeenCalled();
 });
@@ -244,6 +243,7 @@ it('恢复批量任务时可以切换程序，迟到的队列只更新进度', a
   expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 });
 it('本机设置按常用顺序展示分类并可查看操作记录', async () => {
+  vi.stubGlobal('__RUN_MODE__', 'development');
   await fixture();
   useSettingsStore().accountCapabilities = { harnesses: [mockHarness('codex')] };
   await show();
@@ -253,7 +253,7 @@ it('本机设置按常用顺序展示分类并可查看操作记录', async () =
     '模型与搜索',
     'Harness 设置',
     '输入与语音',
-    '我的账号',
+    '本地访问密码',
     '体验模式',
     '远程访问',
     '已归档内容',
@@ -263,7 +263,7 @@ it('本机设置按常用顺序展示分类并可查看操作记录', async () =
   ]);
   await click('登录与操作记录');
   await vi.waitFor(() => expect(page().text()).toContain('操作者'));
-  expect(page().text()).not.toContain(email);
+  expect(page().text()).not.toContain('邮箱');
 });
 
 it('手机独立体验入口读取授权，取消不写，修订冲突后不重发', async () => {
@@ -372,7 +372,7 @@ it('本机管理员登记精确域名、开关公网和配置隧道端口', asyn
   await confirm('关闭转发端口');
   await vi.waitFor(async () => expect((await admin.admin.tunnelPort()).saved_port).toBe(null));
 });
-it('HTTP 免登录进入工作台，在设置注册并沿用本机会话', async () => {
+it('HTTP 免登录，在设置中设好本地访问密码，HTTPS 用同一密码访问原工作区', async () => {
   const server = new MockIdentityServer();
   vi.stubGlobal('fetch', server.browser('local', true));
   const auth = useAuthStore();
@@ -381,12 +381,16 @@ it('HTTP 免登录进入工作台，在设置注册并沿用本机会话', async
   const session = auth.view.session.id;
   await show('account');
   expect(page().text()).not.toContain('退出 Curio');
-  await click('设置登录密码');
-  await page().get('input[type=email]').setValue(email);
+  const id = auth.view.user.id;
+  await click('设置密码');
+  expect(page().find('input[type=email]').exists()).toBe(false);
   for (const input of page().findAll('input[type=password]')) await input.setValue(pwd);
   await page().get('form').trigger('submit');
-  await vi.waitFor(() => expect(page().text()).toContain(email));
+  await vi.waitFor(() => expect(page().text()).toContain('已设密码'));
   expect(auth.view.session.id).toBe(session);
+  const https = new IdentityClient(server.browser());
+  expect((await https.check()).setup_required).toBe(false);
+  expect((await https.login(login)).user.id).toBe(id);
   await click('修改密码');
   expect(page().find('input[autocomplete=current-password]').exists()).toBe(true);
 });

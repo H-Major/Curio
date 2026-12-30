@@ -3,11 +3,12 @@ import { responseError } from '@/api/errors';
 import { touch } from '../touch';
 import { workspacePinia } from '../workspaceAccount';
 import { nextTick } from 'vue';
-import { setActivePinia } from 'pinia';
+import { getActivePinia, setActivePinia } from 'pinia';
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from '@/Workspace.vue';
+import MachineShell from '@/remote/MachineShell.vue';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
@@ -444,7 +445,7 @@ it('桌面端从浏览器入口下方进入独立更新页，进入和手动点�
   document.documentElement.setAttribute('data-curio-desktop', '');
   try {
     await openFromApp();
-    await button('我的账号').trigger('click');
+    await button('本地访问密码').trigger('click');
     await flushPromises();
     expect(body().find('[aria-label="客户端更新"]').exists()).toBe(false);
     const item = body().get('a[href="/app#curio-open-browser"] + button');
@@ -458,11 +459,60 @@ it('桌面端从浏览器入口下方进入独立更新页，进入和手动点�
     await card.get('button').trigger('click');
     await flushPromises();
     expect(update).toHaveBeenCalledTimes(2);
-    await button('我的账号').trigger('click');
+    await button('本地访问密码').trigger('click');
     await item.trigger('click');
     await flushPromises();
     expect(update).toHaveBeenCalledTimes(3);
   } finally {
     document.documentElement.removeAttribute('data-curio-desktop');
   }
+});
+
+it.each([false, true])('切换电脑的添加连接打开本机远程连接设置（已登录 %s）', async (signedIn) => {
+  const machine = { machine_id: 'second', name: '另一台电脑', platform: 'linux' };
+  const state = {
+    enabled: signedIn,
+    allow_inbound: false,
+    name: '本机',
+    origin: 'https://relay.example.org',
+    account: signedIn
+      ? { username: 'Test_User', site_id: 'site', relay_account_id: 'user', login_id: 'session' }
+      : undefined,
+  };
+  vi.stubGlobal('WebSocket', class { close = vi.fn(); });
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/state')) return Response.json(state);
+    if (url.endsWith('/machines')) return Response.json({ items: [machine] });
+    return Response.json({}, { status: 503 });
+  });
+  const router = createTestRouter();
+  await router.push(path);
+  const shell = mount(MachineShell, {
+    attachTo: document.body,
+    slots: { default: App },
+    global: { plugins: [getActivePinia()!, router] },
+  });
+  await vi.waitFor(() => expect(shell.find('article').exists()).toBe(true));
+  await shell.get('button[aria-label="切换电脑"]').trigger('click');
+  const choices = () => shell.findAll('section[aria-label="切换电脑"] button');
+  if (signedIn) {
+    expect(shell.get('section[aria-label="切换电脑"]').text()).toContain('Test_User');
+    await choices().find((b) => b.text().includes(machine.name))!.trigger('click');
+    expect(shell.get('[role=tab][aria-selected=true]').text()).toContain(machine.name);
+    await shell.get('[aria-label="添加电脑"]').trigger('click');
+  }
+  const add = choices().at(-1)!;
+  expect(add.text()).toBe('添加连接');
+  await add.trigger('click');
+  const field = signedIn ? '[aria-label="启用远程连接"]' : 'input[aria-label="中转服务器网址"]';
+  await vi.waitFor(() => expect(body().find(`${page} ${field}`).exists()).toBe(true));
+  expect(body().get(page + ' h2').text()).toBe('远程连接');
+  if (signedIn) {
+    expect(shell.get('[role=tab][aria-selected=true]').text()).toBe('本机');
+    expect(shell.findAll('[role=tab]')).toHaveLength(2);
+  }
+  router.back();
+  await flushPromises();
+  expect(body().find(page).exists()).toBe(false);
+  expect(router.currentRoute.value.fullPath).toBe(path);
 });

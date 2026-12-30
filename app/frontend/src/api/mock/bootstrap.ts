@@ -17,16 +17,14 @@ export async function startMock() {
   const pinia = createPinia();
   const app = createApp(App).provide(identityFetch, server.browser()).use(pinia);
   const auth = useAuthStore(pinia);
-  const email = 'demo@example.invalid';
   const password = crypto.randomUUID();
   await auth.check();
   await auth.client.setup({
-    email,
     password,
     password_confirm: password,
   });
   await auth.check();
-  await auth.client.login({ email, password, remember: false });
+  await auth.client.login({ password, remember: false });
   setTransportForTest(new MockCurioServer({ persist: true, speechInstalled: () => server.speechInstalled }));
   guardIdentity(router, auth);
   app.use(router).mount('#root');

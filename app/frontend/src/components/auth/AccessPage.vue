@@ -5,13 +5,12 @@ import BrandWave from '@/components/intro/BrandWave.vue';
 import BrandBadge from '@/components/layout/BrandBadge.vue';
 import Button from '@/components/ui/Button.vue';
 import { APP_VERSION } from '@/lib/appVersion';
-import { adminRecoveryGuide, deploymentGuide } from '@/lib/projectLinks';
+import { localRecoveryGuide, deploymentGuide } from '@/lib/projectLinks';
 import { useAuthStore } from '@/stores/auth';
 import {
   authMessage,
   authFailure,
   confirmationError,
-  emailError,
   passwordError,
   passwordHint,
 } from '@/lib/authForms';
@@ -26,15 +25,14 @@ const emit = defineEmits<{
 const auth = useAuthStore();
 const login = computed(() => props.page === 'login');
 const setup = computed(() => props.page === 'setup');
-const titles = { setup: '设置登录账号', login: '登录' };
+const titles = { setup: '设置本地访问密码', login: '登录' };
 const resetHelp = ref(false);
-const email = ref('');
 const password = ref('');
 const confirmation = ref('');
 const remember = ref(true);
 const busy = ref(false);
 const problem = ref('');
-const faults = reactive({ email: '', password: '', confirm: '' });
+const faults = reactive({ password: '', confirm: '' });
 const form = ref<HTMLFormElement>();
 const failed = ref<HTMLElement>();
 let disposed = false;
@@ -45,18 +43,16 @@ function clearSecrets() {
 onBeforeUnmount(() => {
   disposed = true;
   clearSecrets();
-  email.value = '';
 });
 function compare() {
   faults.confirm = confirmationError(password.value, confirmation.value);
 }
 function validate() {
-  faults.email = emailError(email.value);
   faults.password = login.value
     ? password.value
       ? ''
       : '请输入密码。'
-    : passwordError(password.value, email.value);
+    : passwordError(password.value);
   if (!login.value) compare();
   return !Object.values(faults).some(Boolean);
 }
@@ -76,19 +72,18 @@ async function submit() {
   }
   busy.value = true;
   try {
-    const details = { email: email.value.trim().toLowerCase(), password: password.value };
     if (login.value) {
       emit('submitting', true);
-      await auth.client.login({ ...details, remember: remember.value });
+      await auth.client.login({ password: password.value, remember: remember.value });
       clearSecrets();
       return;
     }
-    const pair = { ...details, password_confirm: confirmation.value };
+    const pair = { password: password.value, password_confirm: confirmation.value };
     const result = await auth.client.setup(pair);
     const message =
       result.state === 'provisioning'
-        ? '账号已设置好，正在准备你的工作区，请稍候再登录。'
-        : '账号已设置好，请登录。';
+        ? '本地访问密码已设置，正在准备你的工作区，请稍候再登录。'
+        : '本地访问密码已设置，请登录。';
     clearSecrets();
     if (!disposed) emit('complete', message);
   } catch (err) {
@@ -107,7 +102,7 @@ async function submit() {
     }
     emit('submitting', false);
     if (issue.invalid && !login.value) {
-      faults.password = '请检查邮箱和密码，避免使用过于简单或常见的密码。';
+      faults.password = '请检查密码，避免使用过于简单或常见的密码。';
     } else {
       if (issue.uncertain) clearSecrets();
       problem.value = authMessage(err, uncertainMessage());
@@ -152,11 +147,11 @@ async function submit() {
       <div class="access-heading">
         <img src="/favicon.svg" alt="" width="48" height="48" />
         <h1 id="access-title">{{ login ? '欢迎回来' : titles.setup }}</h1>
-        <p v-if="login">登录 Curio，继续你的对话</p>
+        <p v-if="login">输入本地访问密码，继续你的对话</p>
       </div>
       <p v-if="notice" role="status" class="auth-notice mt-3">{{ notice }}</p>
       <p v-if="setup" class="auth-note mt-2">
-        请在本机设置登录邮箱和密码，已有工作区将保留。
+        请在运行 Curio 的电脑上设置密码，已有工作区将保留。
       </p>
       <form
         ref="form"
@@ -168,28 +163,6 @@ async function submit() {
         @keydown.enter="keydown"
       >
         <fieldset class="grid min-w-0 gap-4" :disabled="busy">
-          <div class="auth-field">
-            <label for="email">邮箱</label>
-            <input
-              id="email"
-              v-model="email"
-              type="email"
-              placeholder="name@example.com"
-              name="email"
-              autocomplete="username"
-              inputmode="email"
-              autocapitalize="none"
-              spellcheck="false"
-              class="auth-input"
-              required
-              :aria-invalid="!!faults.email"
-              :aria-describedby="faults.email ? 'email-error' : undefined"
-              @input="faults.email = ''"
-            />
-            <p v-if="faults.email" id="email-error" role="alert" class="auth-error">
-              {{ faults.email }}
-            </p>
-          </div>
           <PasswordField
             id="password"
             v-model="password"
@@ -230,16 +203,16 @@ async function submit() {
                 type="button"
                 class="reset-link"
                 :aria-expanded="resetHelp"
-                aria-controls="admin-reset-help"
+                aria-controls="local-reset-help"
                 @click="resetHelp = !resetHelp"
               >
                 忘记密码
               </button>
             </div>
-            <p v-show="resetHelp" id="admin-reset-help" class="auth-note mb-2">
+            <p v-show="resetHelp" id="local-reset-help" class="auth-note mb-2">
               请在运行 Curio 的电脑上停止服务，再按
               <a
-                :href="adminRecoveryGuide"
+                :href="localRecoveryGuide"
                 class="underline"
                 target="_blank"
                 rel="noopener noreferrer"

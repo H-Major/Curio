@@ -116,7 +116,7 @@ All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local
 
 ### Connect your computers
 
-This development branch includes [remote connections](app/remote/README.md). For source installs, build the agent first. In **设置 → 远程连接**, use the prefilled `https://relay.curio.net.cn` (invitation required to register) or enter a trusted [self-hosted relay](app/remote/deploy/README.md), enable it, sign in and allow incoming connections on the target computer. Sign in to the same account from another installation or use the relay website. A relay can read the content it forwards. This feature is off by default and independent of the single-host listener.
+Select the computer icon in the upper left, then **添加连接** to open **设置 → 远程连接**. Confirm `https://relay.curio.net.cn` or choose a trusted [self-hosted relay](app/remote/deploy/README.md). Register with an invitation on the default relay, then sign in with the same relay username and password on each device. Enable incoming access on the target computer and select it in the computer list or the web portal. A relay can read forwarded content. Pausing keeps your session. Signing out clears it. For source installs, [build the matching agent and relay](app/remote/README.md).
 
 ### Choose HTTP or HTTPS
 
@@ -126,9 +126,9 @@ The legacy single-host option requires an explicitly configured [dedicated liste
 
 ### 2. Open the workspace
 
-Local HTTP requires no registration or sign-in. You can register the administrator under **设置 → 我的账号**. With HTTPS enabled, open `/app` and sign in. If you have not registered yet, set an email and password on the host first. Both modes use the same workspace.
+Local HTTP opens the workspace directly. You can set a local access password in **设置 → 本地访问密码**. HTTPS requires that password at `/app`. Set it on the host if needed. Upgrading clears the local login email and preserves your password and workspace. The relay has its own username and password.
 
-> **Use HTTPS on shared computers.** Switching back to HTTP restores passwordless access even for registered accounts. Other users and programs that can reach the loopback port can obtain administrator access, including file and terminal access. Never forward this port.
+> **Use HTTPS on shared computers.** Switching back to HTTP restores passwordless access even if a password is set. Other users and programs that can reach the loopback port can obtain administrator access, including file and terminal access. Never forward this port.
 
 Once discovery finishes, confirm your Harness, model and reasoning effort to open a new chat. Bookmark /app to return to the workspace.
 
@@ -171,7 +171,7 @@ Manage updates and version rollbacks on each harness’s settings page. Curio di
    ```
 
 2. Point the tunnel to the [dedicated endpoint](docs/系统设计/专题设计/多用户管理与身份认证系统.md#独立入口) at `http://127.0.0.1:8001`, preserving the original `Host` and `Origin` headers with HTTPS and WebSocket (WSS) support. Keep Access authentication enabled when using Cloudflare Tunnel.
-3. On the host, open **设置 → 公网访问** as administrator, add your domain, and enable public access. Open the domain on your phone and sign in.
+3. On the host, open **设置 → 公网访问** to add your domain and enable public access. Open the domain on your phone and sign in.
 
 ### Share a demo link with people you fully trust
 

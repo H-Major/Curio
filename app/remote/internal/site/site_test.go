@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func require(t *testing.T, err error) {
@@ -49,6 +50,7 @@ func fixture(t *testing.T, mode string) (*Site, string) {
 	require(t, err)
 	s, err := open(c)
 	require(t, err)
+	require(t, s.startManagement(path, io.Discard, false))
 	t.Cleanup(func() {
 		if s != nil {
 			require(t, s.Close())
@@ -58,7 +60,12 @@ func fixture(t *testing.T, mode string) (*Site, string) {
 }
 
 func randomEnrollment(invite string) enrollment {
-	return enrollment{ID: uuid.NewString(), Invite: invite, Pass: secret(32), Recovery: secret(32)}
+	id := uuid.New()
+	name := []byte("user_")
+	for _, b := range id {
+		name = append(name, 'a'+b%26)
+	}
+	return enrollment{ID: id.String(), Invite: invite, Username: string(name), Password: secret(32)}
 }
 
 func TestEnrollmentRecoveryAndRevocation(t *testing.T) {
@@ -98,7 +105,7 @@ func TestEnrollmentRecoveryAndRevocation(t *testing.T) {
 		t.Fatal("shared account")
 	}
 	altered := a
-	altered.Pass = secret(32)
+	altered.Password = secret(32)
 	if _, _, err := s.enroll(altered, "same"); err != errConflict {
 		t.Fatal("accepted mismatch")
 	}
@@ -115,9 +122,9 @@ func TestEnrollmentRecoveryAndRevocation(t *testing.T) {
 	if len(listed) != 1 || listed[0]["used"] != 2 || listed[0]["code"] != nil {
 		t.Fatal("invitation accounting")
 	}
-	node, _, _, err := s.signIn(loginRequest{"pass", a.Pass, "node", ""}, Session{})
+	node, _, _, err := s.signIn(loginRequest{Username: a.Username, Password: a.Password, Client: "node"}, Session{})
 	require(t, err)
-	other, _, _, err := s.signIn(loginRequest{"recovery", b.Recovery, "node", ""}, Session{})
+	other, _, _, err := s.signIn(loginRequest{Username: b.Username, Password: b.Password, Client: "node"}, Session{})
 	require(t, err)
 	var revoked []string
 	s.OnRevoke(func(id string) { revoked = append(revoked, id) })
@@ -128,7 +135,7 @@ func TestEnrollmentRecoveryAndRevocation(t *testing.T) {
 	if _, err := s.Login(node.LoginID); err != errLogin {
 		t.Fatal("stale login")
 	}
-	if _, _, _, err := s.signIn(loginRequest{"pass", a.Pass, "node", ""}, Session{}); err != errLogin {
+	if _, _, _, err := s.signIn(loginRequest{Username: a.Username, Password: a.Password, Client: "node"}, Session{}); err != errLogin {
 		t.Fatal("banned account signed in")
 	}
 	require(t, s.ban(id, false))
@@ -260,7 +267,7 @@ func TestHTTPSLifecycle(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	meta := node.call("/meta", "GET", nil, 200)
-	if meta["health"] != "ready" {
+	if meta["health"] != "ready" || meta["password_login"] != true {
 		t.Fatal(meta)
 	}
 	var cli bytes.Buffer
@@ -268,13 +275,26 @@ func TestHTTPSLifecycle(t *testing.T) {
 	var codes []map[string]string
 	require(t, json.Unmarshal(cli.Bytes(), &codes))
 	ea, eb := randomEnrollment(codes[0]["code"]), randomEnrollment(codes[0]["code"])
+	jar, _ := cookiejar.New(nil)
+	web := client{T: t, base: node.base, http: &http.Client{Transport: tr, Jar: jar, Timeout: 3 * time.Second}}
+	eb.Username = "Test_User"
+	eb.Password = strings.Repeat("中", 128)
+	node.call("/accounts", "POST", map[string]string{"enrollment_id": uuid.NewString(), "invite_code": ea.Invite}, 422)
 	uid := node.call("/accounts", "POST", ea, 201)["relay_account_id"]
 	node.call("/accounts", "POST", ea, 200)
-	uid2 := node.call("/accounts", "POST", eb, 201)["relay_account_id"]
+	dup := randomEnrollment(ea.Invite)
+	dup.Username = strings.ToUpper(ea.Username)
+	if web.call("/accounts", "POST", dup, 409)["code"] != "USERNAME_TAKEN" {
+		t.Fatal("duplicate name accepted")
+	}
+	uid2 := web.call("/accounts", "POST", eb, 201)["relay_account_id"]
+	web.call("/session", "GET", nil, 401)
+	web.call("/sessions", "POST", loginRequest{Client: "web", Username: eb.Username, Password: strings.Repeat("中", 127) + "a"}, 401)
+	web.call("/sessions", "POST", loginRequest{Client: "web", Kind: "pass", Credential: secret(32)}, 422)
 	if uid == uid2 {
 		t.Fatal("duplicate account")
 	}
-	a := node.call("/sessions", "POST", loginRequest{"pass", ea.Pass, "node", ""}, 201)
+	a := node.call("/sessions", "POST", loginRequest{Username: ea.Username, Password: ea.Password, Client: "node"}, 201)
 	node.bearer = a["token"].(string)
 	machine := uuid.NewString()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
@@ -300,20 +320,21 @@ func TestHTTPSLifecycle(t *testing.T) {
 	if len(leaf.URIs) != 1 || leaf.URIs[0].String() != want || len(leaf.DNSNames) != 1 {
 		t.Fatal("bad identity")
 	}
+	node.call("/browser-codes", "POST", struct{}{}, 422)
 	code := node.call("/browser-codes", "POST", map[string]string{"target_machine_id": machine}, 201)
-	jar, _ := cookiejar.New(nil)
-	web := client{T: t, base: node.base, http: &http.Client{Transport: tr, Jar: jar, Timeout: 3 * time.Second}}
-	b := web.call("/sessions", "POST", loginRequest{"pass", eb.Pass, "web", ""}, 201)
+	b := web.call("/sessions", "POST", loginRequest{Username: strings.ToLower(eb.Username), Password: eb.Password, Client: "web"}, 201)
 	if b["token"] != nil {
 		t.Fatal("token exposed")
 	}
 	web.call("/session/renew", "POST", struct{}{}, 403)
 	web.id = b["login_id"].(string)
 	web.csrf = b["csrf_token"].(string)
-	web.call("/session/renew", "POST", struct{}{}, 200)
+	if web.call("/session/renew", "POST", struct{}{}, 200)["username"] != eb.Username || web.call("/session", "GET", nil, 200)["username"] != eb.Username || a["username"] != ea.Username || b["username"] != eb.Username {
+		t.Fatal("missing original username")
+	}
 	web.call("/bundles/build/assets/entry.js?retry=1", "GET", nil, 200)
 	web.call("/bundles/build/assets/entry.js?retry=2", "GET", nil, 422)
-	useCode := loginRequest{"browser_code", code["code"].(string), "web", ""}
+	useCode := loginRequest{Kind: "browser_code", Credential: code["code"].(string), Client: "web"}
 	handoff := web.call("/sessions", "POST", useCode, 201)
 	web.call("/sessions", "POST", useCode, 410)
 	if handoff["target_machine_id"] != machine || handoff["relay_account_id"] != uid {
@@ -345,7 +366,7 @@ func TestSeparateStations(t *testing.T) {
 	}
 	_, _, err := a.enroll(e, "test")
 	require(t, err)
-	_, token, _, err := a.signIn(loginRequest{"pass", e.Pass, "node", ""}, Session{})
+	_, token, _, err := a.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node"}, Session{})
 	require(t, err)
 	r := httptest.NewRequest("GET", b.Config().Origin+prefix+"/session", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -386,6 +407,7 @@ func TestReloadAndRestart(t *testing.T) {
 	require(t, err)
 	s, err := open(cfg)
 	require(t, err)
+	require(t, s.startManagement(path, io.Discard, false))
 	t.Cleanup(func() {
 		if s != nil {
 			require(t, s.Close())
@@ -395,11 +417,11 @@ func TestReloadAndRestart(t *testing.T) {
 	e.SiteToken = strings.TrimSpace(string(token))
 	id, _, err := s.enroll(e, "a")
 	require(t, err)
-	_, _, _, err = s.signIn(loginRequest{"pass", e.Pass, "node", ""}, Session{})
+	_, _, _, err = s.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node"}, Session{})
 	if err != errDenied {
 		t.Fatal("missing site token accepted")
 	}
-	login, _, _, err := s.signIn(loginRequest{"pass", e.Pass, "node", e.SiteToken}, Session{})
+	login, _, _, err := s.signIn(loginRequest{Username: e.Username, Password: e.Password, Client: "node", SiteToken: e.SiteToken}, Session{})
 	require(t, err)
 	plan, err := s.Plan(id)
 	require(t, err)
@@ -447,5 +469,65 @@ func TestReloadAndRestart(t *testing.T) {
 	require(t, err)
 	if a != (amount{9, 7}) {
 		t.Fatal("accounting not durable")
+	}
+}
+
+func TestNamedAccountRules(t *testing.T) {
+	for _, name := range []string{"ab", "___", "a_1", "a-b", "a b", " abc", "中文名", strings.Repeat("a", 33)} {
+		if validUsername(name) {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	if !validUsername("_A_") || !validUsername(strings.Repeat("a", 32)) || validPassword("1234567") || !validPassword("12345678") || validPassword(strings.Repeat("界", 129)) {
+		t.Fatal("username or password bounds")
+	}
+}
+
+func TestAnonymousAccountUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "site.toml")
+	env, err := initialize(path, Config{TLSMode: "proxy", Origin: "https://relay.example.org", AuthMode: "invite_code"})
+	require(t, err)
+	s, err := open(env.Config)
+	require(t, err)
+	defer s.Close()
+	siteID := s.SiteID
+	_, err = s.db.Exec(adminSchema)
+	require(t, err)
+	hash, err := bcrypt.GenerateFromPassword([]byte(secret(20)), bcrypt.DefaultCost)
+	require(t, err)
+	_, err = s.db.Exec("INSERT INTO administrator VALUES(1,'owner',?,NULL,0,1)", hash)
+	require(t, err)
+	_, err = s.db.Exec(`
+        INSERT INTO schema_migrations VALUES(2,1234);
+        UPDATE site SET schema_version=2;
+        INSERT INTO accounts(id,discovery_tag,plan_id,status,created_at) VALUES('old','tag','default','active',0);
+        INSERT INTO invites(id,digest,batch,plan_id,max_uses,used,created_at) VALUES('invite',x'01','','default',2,1,0);
+        INSERT INTO enrollments VALUES('old','invite','old',x'01',0);
+        INSERT INTO credentials VALUES('pass','old','pass',x'02',0,NULL);
+        INSERT INTO logins VALUES('old','old',x'03','node',NULL,'pass',0,1,NULL);
+        INSERT INTO browser_codes VALUES(x'01','old',NULL,1,NULL);
+        INSERT INTO usage_month VALUES('old','2026-12',1,1,1,1);`)
+	require(t, err)
+	require(t, s.restore(env.Origin))
+	require(t, s.startManagement(path, io.Discard, false))
+	require(t, s.restore(env.Origin))
+	owner, err := s.owner()
+	require(t, err)
+	var used, rows int
+	require(t, s.db.QueryRow(`SELECT used,(SELECT count(*) FROM accounts) FROM invites WHERE id='invite'`).Scan(&used, &rows))
+	if s.SiteID != siteID || owner.Name != "owner" || rows != 0 || used != 1 {
+		t.Fatal("upgrade must clear only anonymous user records")
+	}
+	list, err := s.issue(command{Plan: "default", Count: 1, MaxUses: 1})
+	require(t, err)
+	name := randomEnrollment(list[0]["code"])
+	_, _, err = s.enroll(name, "local")
+	require(t, err)
+	require(t, s.startManagement(path, io.Discard, false))
+	result, err := s.snapshot(adminInput{Section: "users", Q: strings.ToUpper(name.Username)})
+	require(t, err)
+	users := result["users"].([]map[string]any)
+	if len(users) != 1 || users[0]["username"] != name.Username || users[0]["password_hash"] != nil {
+		t.Fatal("admin account lookup")
 	}
 }

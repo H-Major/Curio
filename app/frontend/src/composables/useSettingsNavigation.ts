@@ -5,7 +5,7 @@ import type { ConnectionTarget } from './useConnectionSettings';
 
 export const settingsVisibleKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('settingsVisible');
 
-export type SettingsTarget = ConnectionTarget | 'account' | 'demo';
+export type SettingsTarget = ConnectionTarget | 'account' | 'demo' | { page: 'public' };
 type Target = SettingsTarget | 'archive';
 
 // 一次打开只占一个同地址的历史项。分类、凭据和未提交的表单不进入历史。

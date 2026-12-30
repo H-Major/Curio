@@ -20,77 +20,42 @@ from identity.security import (
     RateLimit,
     digest,
     new_password,
-    normalize_email,
     token,
 )
 
 
-def test_normalization_limits_and_aliases():
-    assert normalize_email("  A.e+1@Sub.Example.TEST\n") == (
-        "A.e+1@Sub.Example.TEST",
-        "a.e+1@sub.example.test",
-    )
-    longest = "u" * 64 + "@" + "a" * 63 + "." + "b" * 63 + "." + "c" * 61
-    assert len(longest) == 254
-    assert normalize_email(longest) == (longest, longest)
-    for invalid in (
-        longest + "x",
-        "",
-        "a",
-        "@example.test",
-        ".a@example.test",
-        "a.@example.test",
-        "a..b@example.test",
-        "a@a@a.test",
-        "a b@example.test",
-        "a@.test",
-        "a@a-.test",
-        "a@-b.test",
-        "a@" + "x" * 64 + ".test",
-        "a@a_b.test",
-        "a@a.test.",
-        "名@example.test",
-        "u" * 65 + "@example.test",
-    ):
-        with pytest.raises(Fault) as exc:
-            normalize_email(invalid)
-        assert (exc.value.code, exc.value.status) == ("VALIDATION_ERROR", 422)
-
-
 def test_nfc_password_bounds_and_offline_list(tmp_path, monkeypatch):
-    email = "client+test@example.test"
     monkeypatch.delenv("CURIO_PASSWORD_BLOCKLIST", raising=False)
     short = "🧩ü" * 3 + "x"
     with pytest.raises(Fault):
-        new_password(email, short, short)
+        new_password(short, short)
     for count in [8, 128]:
         raw = "🧩" * (count - 3) + " e\u0301 "
         normalized = "🧩" * (count - 3) + " é "
-        assert new_password(email, raw, normalized) == normalized
+        assert new_password(raw, normalized) == normalized
     for invalid in [
         "🧩ü" * 3,
         "😁z" * 64 + "!",
-        email.upper(),
         "Password12345678",
         "123456789012345",
         " " * 30,
     ]:
         with pytest.raises(Fault) as exc:
-            new_password(email, invalid, invalid)
+            new_password(invalid, invalid)
         assert (exc.value.code, exc.value.status) == ("VALIDATION_ERROR", 422)
     with pytest.raises(Fault):
-        new_password(email, "a" * 14 + "b", "a" * 14 + "B")
+        new_password("a" * 14 + "b", "a" * 14 + "B")
     path = tmp_path / "blocklist"
     sample = token()
     path.write_text(hashlib.sha256(sample.encode()).hexdigest() + "\n")
     monkeypatch.setenv("CURIO_PASSWORD_BLOCKLIST", str(path))
     with pytest.raises(Fault) as invalid:
-        new_password(email, sample, sample)
+        new_password(sample, sample)
     assert invalid.value.code == "VALIDATION_ERROR"
-    assert new_password(email, sample + " ", sample + " ") == sample + " "
+    assert new_password(sample + " ", sample + " ") == sample + " "
     path.write_text("invalid")
     with pytest.raises(Fault) as unavailable:
-        new_password(email, sample, sample)
+        new_password(sample, sample)
     assert unavailable.value.status == 503
 
 
@@ -106,7 +71,7 @@ def test_secret_shapes_are_canonical_and_purpose_bound():
 
 async def test_password_hash_and_unknown_verify():
     value = " e\u0301" + token()
-    normalized = new_password("a@example.test", value, value)
+    normalized = new_password(value, value)
     with closing(Passwords()) as pool:
         phc = await pool.hash(normalized)
         assert await pool.hash(normalized) != phc
@@ -261,7 +226,7 @@ def _seed(root):
 
     with closing(SystemStore(root).open()) as store, store.transaction() as db:
         for role in ("admin", "user"):
-            email = role + "@example.test"
+            email = "" if role == "admin" else role + "@example.test"
             db.execute(
                 """INSERT INTO users(id,email,email_key,password_hash,role,state,created_at,password_changed_at,is_demo)
                     VALUES(?,?,?,'old',?,'active',1,1,?)""",

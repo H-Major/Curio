@@ -147,11 +147,11 @@ const questions = [
     : [
         {
           title: '在手机上还要重新配置吗？',
-          answer: '不用。在手机浏览器打开同一站点，登录原账号即可。',
+          answer: '不用。先在电脑上允许其他设备连入，再用手机浏览器登录同一中转账号，选择这台电脑。',
         },
         {
           title: '怎么开始使用 Curio？',
-          answer: '在自己的电脑上装好 Curio 后，本机可直接免密打开；开启 HTTPS 远程访问时，首次使用前在电脑上设一个登录密码即可。',
+          answer: '在自己的电脑上装好 Curio 后，本机可直接免密打开；开启 HTTPS 远程访问时，首次使用前在电脑上设置本地访问密码即可。',
         },
       ]),
 ];
@@ -322,7 +322,7 @@ const questions = [
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
         <p class="mt-5 text-center text-sm text-zinc-400">
-          在电脑的「设置 → 远程连接」中启用中转服务。默认站点需邀请码开户，也可使用自建站点。
+          在「设置 → 远程连接」中登录同一中转站。默认站点需邀请码注册，也可使用自建站点。
         </p>
       </section>
 

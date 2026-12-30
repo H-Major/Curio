@@ -1,6 +1,6 @@
 [
   {"case":"bootstrap","steps":["parent:ipc.hello","node:ipc.response","parent:ipc.configure","node:ipc.response"],"deadline_hello_ms":5000},
-  {"case":"enrollment","steps":["parent:ipc.request","node:ipc.persist(pending)","parent:ipc.response","node:accounts","site:201","node:sessions","site:201","node:ipc.persist(login)","parent:ipc.response","node:ipc.response"]},
+  {"case":"enrollment","steps":["parent:ipc.request(enroll)","node:accounts","site:201","node:ipc.response","parent:ipc.request(login)","node:sessions","site:201","node:ipc.persist(login)","parent:ipc.response","node:ipc.response"]},
   {"case":"reuse-enrollment","steps":["node:accounts","site:committed","disconnect","node:accounts(same enrollment_id and material)","site:200"],"charged_uses":1},
   {"case":"stale-generation","steps":["parent:ipc.stop","EOF","parent:ipc.hello(new generation)","old-node:ipc.persist"],"result":"reject"},
   {"case":"premature-open","steps":["node:ipc.register","node:OPEN"],"result":"no dispatch before parent confirms grant"},

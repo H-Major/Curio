@@ -20,7 +20,7 @@ const labels = {
   pending: "待核对",
   invite_code: "邀请码",
   static_token: "站点令牌",
-  none: "开放开户",
+  none: "开放注册",
 };
 const kinds = {
   node: "在线电脑",
@@ -113,7 +113,7 @@ export function toolbar(section) {
   const query = (label) => field(label, "q", "", "search");
   if (section === "users")
     return (
-      query("账号、套餐、邀请码 ID 或批次") +
+      query("用户名、账号 ID、套餐、邀请码 ID 或批次") +
       select("状态", "status", {
         "": "全部",
         active: "正常",
@@ -219,7 +219,7 @@ export function render(section, d, f, page, history) {
       items = d.users;
       view = (a) =>
         row(
-          a.id,
+          a.username,
           planName(a.plan_id) + " · " + bytes(a.used) + " 已用",
           pill(a.status),
           button("user", "详情", a.id),
@@ -344,7 +344,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
       modal(
         batch ? "作废整个批次" : "作废邀请码",
         detail(batch ? "批次" : "ID", batch ? i.batch : id) +
-          `<p>将停止 ${size} 个码的后续兑换。已开户账号默认可继续使用。</p>` +
+          `<p>将停止 ${size} 个码的后续兑换。已注册的账号默认可继续使用。</p>` +
           (affected
             ? `<label class="check"><input type="checkbox" name="pause">同时暂停 ${affected} 个账号的中转并清退网页会话，保留有效直连</label>`
             : ""),
@@ -363,12 +363,13 @@ export function action(op, id, d, { modal, apply, navigate }) {
   }
   if (op === "user") {
     const a = d.users.find((x) => x.id === id),
-      p = { ...a, id: a.plan_id };
+      p = { ...a, id: a.plan_id },
+      identity = detail("用户名", a.username) + detail("账号 ID", id);
     modal(
       "账号详情",
-      detail("账号", id) +
+      identity +
         detail("状态", labels[a.status]) +
-        detail("开户", date(a.created_at)) +
+        detail("注册", date(a.created_at)) +
         detail("邀请码", a.invite_id || "无") +
         detail("批次", a.batch || "无") +
         detail("套餐", planName(p.id)) +
@@ -387,14 +388,14 @@ export function action(op, id, d, { modal, apply, navigate }) {
         ),
     );
     secondary("调整配额", () =>
-      modal("独立配额", detail("账号", id) + planFields(p), "保存", (f) =>
+      modal("独立配额", identity + planFields(p), "保存", (f) =>
         apply({ Op: "account plan", ID: id, ...planData(f) }),
       ),
     );
     secondary("指定套餐", () =>
       modal(
         "使用共享套餐",
-        detail("账号", id) +
+        identity +
           select("套餐", "Plan", planOptions(d), p.id) +
           "<p>此账号将跟随共享套餐变化，已用量保留。</p>",
         "应用",
@@ -405,7 +406,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
       const op = "account " + cmd;
       modal(
         actions[op],
-        detail("账号", id) + "<p>" + text + "</p>",
+        identity + "<p>" + text + "</p>",
         "确认" + actions[op],
         () => apply({ Op: op, ID: id }),
       );
@@ -478,7 +479,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
         },
         d.mode,
       ) +
-        "<p>开放开户允许任何人注册。站点令牌模式要求开户和重新登录时提供令牌。已有登录继续有效。</p>" +
+        "<p>开放注册允许任何人注册。站点令牌模式要求注册和重新登录时提供令牌。已有登录继续有效。</p>" +
         (!d.hasToken
           ? "<small>如需令牌模式，请先在服务器配置 token_file。</small>"
           : "") +

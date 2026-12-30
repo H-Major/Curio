@@ -30,7 +30,7 @@ def start(client, password):
         bootstrap(client),
         "POST",
         "/auth/setup",
-        cred(ADMIN, password),
+        cred(password),
     )
 
 

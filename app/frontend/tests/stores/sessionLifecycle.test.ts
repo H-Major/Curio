@@ -36,7 +36,7 @@ async function fixture() {
   stops.push(auth.start());
   await Promise.all([auth.check(), auth.check()]);
   expect(send).toHaveBeenCalledTimes(1);
-  const login = { email: 'm@example.invalid', password: crypto.randomUUID(), remember: true };
+  const login = { password: crypto.randomUUID(), remember: true };
   await auth.client.setup({
     ...login,
     password_confirm: login.password,

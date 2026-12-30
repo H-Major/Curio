@@ -66,7 +66,7 @@ async def main():
                 ),
             )
         await setup(ui, admin)
-        await authenticate(admin, ui.email, ui.password)
+        await authenticate(admin, ui.password)
         link = await share(admin)
         print("DEMO admin configured", flush=True)
         await visit(a, link, refresh=True)
@@ -123,7 +123,7 @@ async def main():
         await settings(b, "模型与搜索")
         await expect(b.get_by_role("radio", name="自动审批")).to_be_checked()
         print("DEMO per-session manual and default approval", flush=True)
-        await select(b, "我的账号")
+        await select(b, "本地访问密码")
         await expect(button(b, "修改密码")).to_be_disabled()
         await select(b, "体验模式")
         await expect(button(b, "复制体验链接")).to_be_disabled()

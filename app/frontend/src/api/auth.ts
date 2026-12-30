@@ -9,7 +9,6 @@ import type {
   NewPassword,
   PasswordRequest,
   Permission,
-  SetupRequest,
 } from '@/types/auth';
 import type { ApiErrorCode, PersonalPage } from '@/types/api';
 import { ApiError, DEFAULT_ERROR_MESSAGES } from './errors';
@@ -29,7 +28,9 @@ function isSessionView(value: SessionView): boolean {
     !value ||
     !text(value.csrf_token) ||
     (value.local_auto !== undefined &&
-      (value.local_auto !== true || value.entry !== 'local' || value.setup_required)) ||
+      (value.local_auto !== true ||
+        value.entry !== 'local' ||
+        (value.state === 'anonymous' && value.setup_required))) ||
     value.user_access_enabled !== false ||
     !(value.entry === 'local'
       ? typeof value.setup_required === 'boolean'
@@ -45,12 +46,12 @@ function isSessionView(value: SessionView): boolean {
   return (
     value.state === 'authenticated' &&
     text(user?.id) &&
+    user.email === '' &&
     (user.role === 'demo'
-      ? user.email === '' && value.entry === 'public' && session?.remember === false
-      : user.role === 'admin' &&
-        (text(user.email) || (value.local_auto === true && user.email === ''))) &&
-    !value.setup_required &&
-    typeof session.remember === 'boolean' &&
+      ? value.entry === 'public' && session?.remember === false
+      : user.role === 'admin') &&
+    (!value.setup_required || value.local_auto === true) &&
+    typeof session?.remember === 'boolean' &&
     [
       session.access_expires_at,
       session.idle_expires_at,
@@ -197,10 +198,6 @@ function passwordBody({ password, password_confirm }: NewPassword) {
     password: password.normalize('NFC'),
     password_confirm: password_confirm.normalize('NFC'),
   };
-}
-
-function email(value: string) {
-  return value.trim().toLowerCase();
 }
 
 /** One client per browser tab. Authentication material and pending work live only in memory. */
@@ -589,34 +586,34 @@ export class IdentityClient {
     this.publish(next, 'login');
   }
 
-  async setup(input: SetupRequest) {
+  async setup(input: NewPassword) {
     this.anonymous();
     if (this.current?.entry !== 'local' || !this.current.setup_required)
       throw error('PERMISSION_DENIED', 403);
     return this.request<AccountResult>('/auth/setup', {
       method: 'POST',
       status: 201,
-      body: { email: email(input.email), ...passwordBody(input) },
+      body: passwordBody(input),
     });
   }
 
-  async registerLocal(input: SetupRequest) {
+  async setLocalPassword(input: NewPassword) {
     const view = this.authenticated();
-    if (!view.local_auto || view.user.email) throw error('PERMISSION_DENIED', 403);
+    if (!view.local_auto || !view.setup_required) throw error('PERMISSION_DENIED', 403);
     await this.request<AccountResult>('/auth/local/register', {
       method: 'POST',
       status: 201,
-      body: { email: email(input.email), ...passwordBody(input) },
+      body: passwordBody(input),
     });
-    // An earlier background read may still contain the unregistered profile.
+    // An earlier background read may still report a missing password.
     if (this.checking) await this.checking;
     await this.check();
   }
 
-  async login({ email: raw, password, remember }: LoginRequest) {
+  async login({ password, remember }: LoginRequest) {
     this.anonymous();
     return this.exclusive(() =>
-      this.establish('login', { email: email(raw), password: password.normalize('NFC'), remember }),
+      this.establish('login', { password: password.normalize('NFC'), remember }),
     );
   }
 

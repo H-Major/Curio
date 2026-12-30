@@ -190,7 +190,7 @@ async def exercise(ui, pw):
     marker = "mobile-" + uid()
     async with restart(ui), phone(pw, ui) as first:
         await first.goto(ui.base + "/app")
-        await authenticate(first, ui.email, ui.password, remember=True)
+        await authenticate(first, ui.password, remember=True)
         original = await credentials(first, True)
         private = await private_question(first, marker)
     print(
@@ -213,7 +213,7 @@ async def exercise(ui, pw):
     async with restart(ui), phone(pw, ui) as fourth:
         assert await credentials(fourth, True) == rotated
         assert await reopen(fourth, private, marker, "authenticated", False) == sid
-        await settings(fourth, "我的账号")
+        await settings(fourth, "本地访问密码")
         await button(fourth, "退出 Curio").click()
         await confirm(fourth, "退出 Curio")
         await signed_out(fourth)
@@ -222,7 +222,7 @@ async def exercise(ui, pw):
     async with restart(ui), phone(pw, ui) as fifth:
         await credentials(fifth, None)
         await reopen(fifth, private, marker, "anonymous", False)
-        await authenticate(fifth, ui.email, ui.password, remember=False)
+        await authenticate(fifth, ui.password, remember=False)
         await fifth.get_by_text(marker, exact=True).first.wait_for()
         await credentials(fifth, False)
     print(

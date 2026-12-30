@@ -77,10 +77,10 @@ const invitePage = `WITH codes AS (
  WHERE (?='' OR status=?) AND instr(lower(id||' '||batch),lower(?))>0
  ORDER BY created_at DESC,seq DESC LIMIT 21 OFFSET ?`
 
-const accountPage = `SELECT a.id,a.status,a.plan_id,a.created_at,e.invite_id,i.batch,
+const accountPage = `SELECT a.id,a.username,a.status,a.plan_id,a.created_at,e.invite_id,i.batch,
  p.relay_slots AS slots,p.monthly_bytes AS monthly,p.overage_bytes_per_second AS rate
  FROM accounts a JOIN plans p ON p.id=a.plan_id LEFT JOIN enrollments e ON a.id=e.account_id LEFT JOIN invites i ON e.invite_id=i.id
- WHERE (?='' OR a.status=?) AND instr(lower(a.id||' '||a.plan_id||' '||coalesce(i.id,'')||' '||coalesce(i.batch,'')),lower(?))>0
+ WHERE (?='' OR a.status=?) AND instr(lower(a.username||' '||a.id||' '||a.plan_id||' '||coalesce(i.id,'')||' '||coalesce(i.batch,'')),lower(?))>0
  AND (?='' OR i.id=?) ORDER BY a.created_at DESC,a.id LIMIT 21 OFFSET ?`
 
 func (s *Site) snapshot(in adminInput) (map[string]any, error) {

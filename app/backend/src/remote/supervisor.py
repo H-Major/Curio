@@ -19,7 +19,15 @@ from .projection import projection_id
 from .storage import Config, Storage
 from .wire import encode
 
-_ACCOUNT = ("site_id", "relay_account_id", "login_id", "expires_at", "mode", "usage")
+_ACCOUNT = (
+    "site_id",
+    "relay_account_id",
+    "login_id",
+    "expires_at",
+    "mode",
+    "usage",
+    "username",
+)
 
 
 def public_account(data):
@@ -137,6 +145,11 @@ class Supervisor:
             self.config, self.private = await asyncio.to_thread(self.storage.load)
             if self.config.owner_id:
                 active_owner(self.auth, self.config.owner_id)
+            # Anonymous relay sessions and incomplete redemptions cannot be upgraded.
+            if "pending" in self.private or (
+                self.account and not self.account.get("username")
+            ):
+                await self.logout()
             if self.private:
                 if self.account:
                     public_account(self.account)
@@ -173,7 +186,7 @@ class Supervisor:
                 {
                     k: v
                     for k, v in self.private.items()
-                    if k in {"account", "material", "pending", "revocations"}
+                    if k in {"account", "material", "revocations"}
                 }
             )
         with suppress(OSError, ValueError, KeyError, Fault):
@@ -211,13 +224,41 @@ class Supervisor:
             self.agent.drop_link(link)
 
     async def revoke_login(self):
-        agent = self.agent
+        cfg, token = self.config, self.private.get("material", {}).get("token")
         await self.logout()
-        if agent:
+        await self.finish_logout(cfg, token)
+
+    async def finish_logout(self, cfg, token):
+        # Local access is already revoked. A paused account has no running
+        # agent, so send only its original site and bearer to a short-lived
+        # client. Never bring the control connection or LAN discovery back up.
+        agent = self.agent
+        try:
+            if not token:
+                return
             with suppress(Fault, OSError, TimeoutError):
                 async with asyncio.timeout(2):
-                    await agent.request("DELETE", "/session")
-        await self.detach()
+                    if agent and not agent.closing:
+                        await agent.request("DELETE", "/session")
+                    else:
+                        agent = Agent(self)
+                        await agent.start()
+                        await agent.call(
+                            "ipc.configure",
+                            {
+                                "enabled": False,
+                                "origin": cfg.origin,
+                                "pin": cfg.pin,
+                                "material": {"token": token},
+                                "projection_id": projection_id(),
+                                "version": version(),
+                            },
+                        )
+                        await agent.request("DELETE", "/session")
+        finally:
+            if agent and agent is not self.agent:
+                await agent.close()
+            await self.detach()
 
     def reset(self):
         self.host_epoch = uid()
@@ -282,29 +323,31 @@ class Supervisor:
             cfg = Config.model_validate(
                 old.model_dump() | changes | {"owner_id": owner}
             )
-            reset = (cfg.origin, cfg.pin) != (old.origin, old.pin) or not cfg.enabled
-            if reset:
+            changed_site = (cfg.origin, cfg.pin) != (old.origin, old.pin)
+            require(not old.owner_id or old.owner_id == owner, "ACCESS_REVOKED", 403)
+            if changed_site:
+                token = self.private.get("material", {}).get("token")
                 cfg.machine_id = uid()
+            if changed_site or not cfg.enabled:
                 cfg.allow_inbound = False
             if changes.get("allow_inbound"):
                 require(
-                    not reset
+                    not changed_site
+                    and cfg.enabled
                     and old.enabled
                     and self.account
                     and self.auth.clock() < expiry(self.account["expires_at"]),
                     "LOGIN_INVALID",
                     401,
                 )
-            if reset or old.allow_inbound != cfg.allow_inbound:
+            if changed_site or old.allow_inbound != cfg.allow_inbound:
                 self.host_epoch = uid()
                 for link in list(self.inbound):
                     self.disconnect(link)
-            await self.commit(cfg, {} if reset else None)
-        if reset:
-            if self.agent and old.enabled:
-                with suppress(Fault, OSError, TimeoutError):
-                    async with asyncio.timeout(2):
-                        await self.agent.request("DELETE", "/session")
+            await self.commit(cfg, {} if changed_site else None)
+        if changed_site:
+            await self.finish_logout(old, token)
+        elif not cfg.enabled:
             await self.detach()
         if cfg.enabled:
             if self.agent:
@@ -324,7 +367,7 @@ class Supervisor:
                 {},
             )
         self.reset()
-        self.status = "enabled"
+        self.status = "enabled" if self.config.enabled else "disabled"
 
     def revoked(self, login):
         return login in self.denied or any(
@@ -353,17 +396,11 @@ class Supervisor:
                 cfg = cfg.model_copy(
                     update={"allow_inbound": False, "machine_id": uid()}
                 )
-            elif kind == "pending":
-                require(not self.account, "STATE_CONFLICT")
-                if changes:
-                    current["pending"] = changes
-                else:
-                    current.pop("pending", None)
-            elif kind in {"login", "credential", "certificate", "renew"}:
+            elif kind in {"login", "certificate", "renew"}:
                 if kind == "login":
                     require(not self.account, "STATE_CONFLICT")
                     current["account"] = public_account(data["account"])
-                    current.pop("pending", None)
+                    require(current["account"].get("username"), "LOGIN_INVALID", 401)
                 else:
                     require(self.account, "LOGIN_INVALID", 401)
                     if data.get("account"):

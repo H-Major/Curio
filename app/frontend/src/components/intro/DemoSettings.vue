@@ -4,7 +4,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
-  CircleUserRound,
+  KeyRound,
   Cpu,
   Keyboard,
   PlugZap,
@@ -21,7 +21,7 @@ const approvalMode = defineModel<'auto' | 'manual'>('approvalMode', { default: '
 const voiceEnabled = defineModel<boolean>('voiceEnabled', { default: true });
 
 const pages = [
-  { id: 'account', title: '我的账号', icon: CircleUserRound },
+  { id: 'account', title: '本地访问密码', icon: KeyRound },
   { id: 'model', title: '模型与搜索', icon: Cpu },
   { id: 'input', title: '输入与语音', icon: Keyboard },
   { id: 'harness', title: 'Harness 设置', icon: PlugZap },
@@ -106,13 +106,10 @@ function demoModelsFor(iconKey: string) {
         <div class="mx-auto max-w-2xl" :class="mobile ? 'p-5' : 'p-10'">
           <h2 class="mb-6 border-b pb-4 text-xl font-semibold">{{ page.title }}</h2>
           <div v-if="page.id === 'account'" class="flex items-center gap-4">
-            <span
-              class="grid size-12 place-items-center rounded-full bg-[var(--accent-primary)] text-lg text-[var(--accent-primary-foreground)]"
-              >D</span
-            >
+            <KeyRound :size="24" aria-hidden="true" />
             <div>
-              demo@example.com
-              <p>演示账号 · 正式工作区支持跨设备同步连接、偏好与对话</p>
+              <h3>已设密码</h3>
+              <p>本机 HTTP 免登录。开启 HTTPS 后使用本地访问密码。</p>
             </div>
           </div>
 

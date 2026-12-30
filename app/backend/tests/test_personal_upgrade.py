@@ -1,5 +1,6 @@
 """PW-01–04. Work only on disposable historical sites and their copies."""
 
+import asyncio
 import os
 import sqlite3
 from contextlib import closing
@@ -267,3 +268,46 @@ def test_mismatch_refuses_before_any_home_is_erased(tmp_path, damage):
         assert (root / "users" / who / SOURCE).exists()
     assert marker.read_text() == "outside"
     assert verify_owner(root / "users" / owner / SOURCE, owner)
+
+
+def test_existing_owner_keeps_password_and_workspace_without_email(tmp_path):
+    from account_client import application, bootstrap, browser, call, login
+    from test_identity_api import ADMIN, denied, ok
+
+    from identity.security import Passwords, token
+
+    root = tmp_path / "state"
+    root.mkdir(mode=0o700)
+    site = install_prior_site(root, claimed=False, version="s0007")
+    owner, password = uid(), token()
+    with closing(Passwords()) as passwords:
+        encoded = asyncio.run(passwords.hash(password))
+    with closing(sqlite3.connect(site)) as db, db:
+        add_user(db, owner)
+        db.execute("UPDATE users SET password_hash=?", (encoded,))
+    with (root / ".identity.lock").open("ab") as marker:
+        marker.write(sha256(owner.encode()).digest())
+    home = build_home(root, owner)
+    library = verify_owner(home / "learning.sqlite3", owner)
+    app = application(tmp_path)
+    with browser(app) as client:
+        anon = bootstrap(client)
+        assert not anon["setup_required"]
+        row = app.state.identity.db.execute(
+            "SELECT id,email,email_key,password_hash FROM users WHERE role='admin'"
+        ).fetchone()
+        assert tuple(row) == (owner, "", "", encoded)
+        denied(
+            call(
+                client,
+                anon,
+                "POST",
+                "/auth/setup",
+                {"password": password, "password_confirm": password},
+            ),
+            422,
+            "SETUP_FAILED",
+        )
+        view = login(client, ADMIN, password)
+        assert view["user"]["id"] == owner and not view["user"]["email"]
+        assert ok(call(client, view, "GET", "/projects"))["library_id"] == library

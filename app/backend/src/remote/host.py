@@ -173,7 +173,7 @@ class Host:
 
     async def workspace(self, grant, stream):
         actor = grant.actor
-        row = active_owner(self.auth, actor.user_id)
+        active_owner(self.auth, actor.user_id)
         async with self.gateway.registry.lease(actor) as handle:
             require(handle.library_id == grant.library, "LIBRARY_CHANGED")
             activity = await activity_snapshot(handle.app.state.runtime.jobs.realtime)
@@ -189,7 +189,7 @@ class Host:
                 "library_id": grant.library,
                 "user": {
                     "id": actor.user_id,
-                    "email": row["email"],
+                    "email": "",
                     "role": actor.role,
                 },
                 "permissions": perms,

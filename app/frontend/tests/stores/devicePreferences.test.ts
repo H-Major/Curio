@@ -29,7 +29,7 @@ function account(role: 'admin' | 'demo' = 'admin'): Authenticated {
     entry: role === 'demo' ? 'public' : 'local',
     user_access_enabled: false,
     csrf_token: id(),
-    user: { id: id(), role, email: role === 'demo' ? '' : 'test@example.invalid' },
+    user: { id: id(), role, email: '' },
     permissions: role === 'demo' ? ['workspace','demo.preview'] : ['workspace'],
     session: {
       id: id(),

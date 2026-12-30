@@ -1,0 +1,238 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { generateUuid } from '@/lib/utils';
+import PasswordField from '@/components/auth/PasswordField.vue';
+import type { Controls } from './controller';
+import { R, exchange, reason, RemoteError, type Login, type NodeState } from './protocol';
+
+const props = defineProps<{
+  node?: Controls['node'];
+  prepare?: () => Promise<NodeState>;
+  server?: string;
+  mode?: string;
+  disabled?: boolean;
+}>();
+const emit = defineEmits<{ login: [login: Login] }>();
+type Meta = { password_login?: boolean; auth_mode: 'invite_code' | 'none' | 'static_token' };
+const meta = ref<Meta>();
+const registering = ref(false);
+const username = ref('');
+const password = ref('');
+const confirmation = ref('');
+const invite = ref('');
+const siteToken = ref('');
+const busy = ref(false);
+const problem = ref('');
+const notice = ref('');
+let registrationId = generateUuid();
+let reading: Promise<void> | undefined;
+let checkedRevision: number | undefined;
+let disposed = false;
+onBeforeUnmount(() => {
+  disposed = true;
+});
+
+function loadMode() {
+  if (!reading) {
+    const lookup = props.node ? props.node.request<Meta>('/meta') : exchange<Meta>(R, '/meta');
+    reading = lookup
+      .then((value) => {
+        meta.value = value;
+      })
+      .finally(() => {
+        reading = undefined;
+      });
+  }
+  return reading;
+}
+onMounted(() => {
+  if (!props.node) void loadMode().catch(() => {});
+});
+watch(
+  () => props.server,
+  () => {
+    if (busy.value) return;
+    meta.value = undefined;
+    password.value = confirmation.value = invite.value = siteToken.value = '';
+    notice.value = problem.value = '';
+  },
+);
+
+// An ambiguous result may be retried explicitly with the same id, never automatically.
+watch([username, password, invite, siteToken], () => {
+  registrationId = generateUuid();
+});
+function switchForm() {
+  registering.value = !registering.value;
+  password.value = confirmation.value = invite.value = '';
+  problem.value = notice.value = '';
+}
+
+async function submit() {
+  if (props.disabled || busy.value) return;
+  problem.value = notice.value = '';
+  const name = username.value.trim();
+  if (!/^[A-Za-z_]{3,32}$/.test(name) || !/[A-Za-z]/.test(name)) {
+    problem.value = '用户名需为 3～32 个英文字母或下划线，至少包含一个字母。';
+    return;
+  }
+  const length = Array.from(password.value).length;
+  if (length < 8 || length > 128) {
+    problem.value = '密码需为 8～128 个字符。';
+    return;
+  }
+  if (registering.value && password.value !== confirmation.value) {
+    problem.value = '两次输入的密码不一致。';
+    return;
+  }
+  busy.value = true;
+  const node = props.node;
+  let submitted = false;
+  try {
+    // Resolve the selected server first. Bind the credential request to that exact revision.
+    const state = await props.prepare?.();
+    if (disposed) return;
+    const headers = state ? { 'If-Match': '"' + state.revision + '"' } : undefined;
+    if (!meta.value || checkedRevision !== state?.revision || !meta.value.password_login) {
+      await loadMode();
+      checkedRevision = state?.revision;
+    }
+    if (disposed) return;
+    if (!meta.value?.password_login) {
+      problem.value = '中转站尚未支持用户名和密码，请联系站点管理者升级。';
+      return;
+    }
+    const mode = meta.value.auth_mode;
+    if (mode === 'static_token' && !siteToken.value.trim()) {
+      problem.value = '请输入站点访问令牌。';
+      return;
+    }
+    const account = {
+      username: name,
+      password: password.value,
+      ...(mode === 'static_token' && { site_token: siteToken.value.trim() }),
+    };
+    if (registering.value) {
+      if (mode === 'invite_code' && !invite.value.trim()) {
+        problem.value = '请输入邀请码。';
+        return;
+      }
+      const body = {
+        ...account,
+        enrollment_id: registrationId,
+        ...(mode === 'invite_code' && { invite_code: invite.value.trim() }),
+      };
+      submitted = true;
+      if (node) await node.request('/enroll', 'POST', body, headers);
+      else await exchange(R, '/accounts', undefined, 'POST', body);
+      switchForm();
+      username.value = name;
+      notice.value = '注册成功，请输入密码登录。';
+    } else if (node) {
+      node.replace(await node.request<NodeState>('/login', 'POST', account, headers));
+    } else {
+      emit(
+        'login',
+        await exchange<Login>(R, '/sessions', undefined, 'POST', { ...account, client: 'web' }),
+      );
+    }
+  } catch (error) {
+    if (error instanceof RemoteError && error.code === 'LOGIN_INVALID') {
+      problem.value = '用户名或密码有误。';
+    } else if (
+      error instanceof RemoteError &&
+      error.code === 'ADMISSION_DENIED' &&
+      registering.value &&
+      meta.value?.auth_mode === 'invite_code'
+    ) {
+      problem.value = '邀请码无效、已过期或使用次数已用完。';
+    } else if (submitted && (!(error instanceof RemoteError) || error.status >= 500)) {
+      problem.value = '暂时无法确认注册结果，请先尝试用刚填写的账号登录。';
+    } else {
+      problem.value = reason(error);
+    }
+    if (node) void node.refresh().catch(() => {});
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <fieldset class="flex min-w-0 flex-col gap-3" :disabled="busy || disabled">
+      <slot />
+      <div class="auth-field">
+        <label for="relay-username">用户名</label>
+        <input
+          id="relay-username"
+          v-model="username"
+          class="auth-input"
+          name="username"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+          :aria-describedby="registering ? 'relay-name-hint' : undefined"
+        />
+        <p v-if="registering" id="relay-name-hint" class="auth-note">
+          3～32 个英文字母或下划线，至少一个字母，不区分大小写。
+        </p>
+      </div>
+      <PasswordField
+        id="relay-password"
+        :key="String(registering)"
+        v-model="password"
+        label="密码"
+        :autocomplete="registering ? 'new-password' : 'current-password'"
+        :hint="registering ? '8～128 个字符' : undefined"
+      />
+      <PasswordField
+        v-if="registering"
+        id="relay-confirm"
+        v-model="confirmation"
+        label="确认密码"
+        autocomplete="new-password"
+      />
+      <div
+        v-if="registering && (meta?.auth_mode || mode || 'invite_code') === 'invite_code'"
+        class="auth-field"
+      >
+        <label for="relay-invite">邀请码</label>
+        <input
+          id="relay-invite"
+          v-model="invite"
+          class="auth-input"
+          autocomplete="off"
+          spellcheck="false"
+          :required="!!meta"
+        />
+      </div>
+      <div v-if="(meta?.auth_mode || mode) === 'static_token'" class="auth-field">
+        <label for="relay-token">站点访问令牌</label>
+        <input
+          id="relay-token"
+          v-model="siteToken"
+          type="password"
+          class="auth-input"
+          autocomplete="off"
+          required
+        />
+      </div>
+      <p v-if="node" class="auth-note">
+        请确认服务器地址。登录后将在本机保持登录，允许其他设备连入需另行开启。
+      </p>
+      <p v-if="notice" role="status" class="auth-notice">{{ notice }}</p>
+      <p v-if="problem" role="alert" class="auth-error">{{ problem }}</p>
+      <button
+        type="submit"
+        class="rounded-xl bg-[var(--text-primary)] p-3 text-sm font-medium text-[var(--bg-canvas)] disabled:opacity-60"
+      >
+        {{ registering ? (busy ? '正在注册…' : '注册') : busy ? '正在登录…' : '登录' }}
+      </button>
+      <button type="button" class="self-center p-1 text-sm hover:underline" @click="switchForm">
+        {{ registering ? '已有账号？登录' : '没有账号？注册' }}
+      </button>
+    </fieldset>
+  </form>
+</template>

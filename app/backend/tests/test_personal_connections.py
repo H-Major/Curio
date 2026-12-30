@@ -1405,9 +1405,7 @@ async def signed_in_devices(tmp_path, *, demo=False):
         ) as client,
     ):
         password = token()
-        setup = await owner.send(
-            "/auth/setup", dict(email=ADMIN, **pair(password))
-        )
+        setup = await owner.send("/auth/setup", pair(password))
         assert setup.status_code == 201
         assert (await owner.login(ADMIN, password)).status_code == 200
         await another_device(owner, other)
