@@ -665,6 +665,18 @@
 }
 
 @media (width < 960px) {
+  .workspace-navigation span.sidebar-heading,
+  .workspace-navigation .sidebar-heading > :is(button, span) {
+    font-size: 15px;
+  }
+
+  @media (width >= 40rem) {
+    .workspace-navigation span.sidebar-heading,
+    .workspace-navigation .sidebar-heading > [aria-current='page'] {
+      font-size: 17px;
+    }
+  }
+
   [data-sidebar-drawer] .brand-name {
     font-size: 23px;
   }

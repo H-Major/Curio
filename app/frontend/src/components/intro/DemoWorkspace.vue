@@ -954,7 +954,7 @@ button:not(:disabled) {
   gap: 0;
 }
 .mobile :deep(.sidebar-heading > :is(button, span)) {
-  font-size: 14px;
+  font-size: 15px;
   padding-inline: 0;
 }
 .mobile :deep(.first-question-heading) {
