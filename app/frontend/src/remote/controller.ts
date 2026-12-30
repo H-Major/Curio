@@ -1,7 +1,11 @@
 import { inject, type InjectionKey, type Ref } from 'vue';
 import type { Machine, NodeState, Gateway, Usage } from './protocol';
 
+export type ConnectionLight =
+  '已连接' | '连接中' | '正在恢复' | '等待中转名额' | '连接失败' | '版本不兼容' | '离线' | '未连接';
+
 export interface Controls {
+  watchConnection?: (update: (value: ConnectionLight) => void) => () => void;
   close?: () => void;
   picker: (event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) => void;
   offline?: () => boolean;

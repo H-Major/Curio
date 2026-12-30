@@ -626,6 +626,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     return {} as WebSocket;
   });
   const release = vi.spyOn(Gateway.prototype, 'release').mockResolvedValue(undefined);
+  let view = '';
   const opened: string[] = [];
   let ready!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -640,6 +641,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     if (path === '/machines') return { items: hosts.slice(0, 1) };
     if (path === '/links') {
       const id = (body as { machine_id: string }).machine_id;
+      view = this.view;
       opened.push(id);
       return { machine_id: id, link_id: id, view_id: this.view, state: 'ready' };
     }
@@ -696,14 +698,17 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     }
     await drawer('A');
     expect(picker('A').text()).toBe('Host A');
+    expect(picker('A').attributes('aria-label')).toContain('已连接');
     await picker('A').trigger('click');
     await shell.get('[aria-expanded="false"].pick').trigger('click');
+    expect(shell.get('.machine-menu [aria-label="未连接"]').exists()).toBe(true);
     await shell
       .findAll('.machine-menu .pick')
       .find((button) => button.text().includes('Host B'))!
       .trigger('click');
     await flushPromises();
     expect(shell.get('#machine-A').isVisible()).toBe(true);
+    expect(shell.get('.machine-menu [aria-label="连接中"]').exists()).toBe(true);
     expect(shell.find('[role=tablist]').exists()).toBe(false);
     ready();
     await flushPromises();
@@ -726,6 +731,16 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     expect(release).toHaveBeenCalledWith('B');
     expect(shell.get('#machine-A').isVisible()).toBe(true);
     await picker('A').trigger('click');
+    for (const [state, label] of [
+      ['reconnecting', '正在恢复'],
+      ['offline', '离线'],
+      ['incompatible', '版本不兼容'],
+    ]) {
+      receive('link.changed', { machine_id: 'A', link_id: 'A', view_id: view, state });
+      await flushPromises();
+      expect(picker('A').attributes('aria-label')).toContain(label);
+      expect(shell.get('.machine-menu [aria-current="true"] [role=img]').attributes('aria-label')).toBe(label);
+    }
     await shell.get('[aria-label="断开 Host A"]').trigger('click');
     expect(shell.get('h1').text()).toBe('我的在线电脑');
   } finally {

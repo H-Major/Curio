@@ -39,6 +39,7 @@ export interface Tab {
   name: string;
   alias?: string;
   link?: Link;
+  recovering?: boolean;
   info?: Info;
   endpoint?: MachineEndpoint;
   handle?: Handle;
@@ -249,6 +250,8 @@ export function useMachines(
       close(tab, true);
       return;
     }
+    // Keep the reported recovery phase for display while offline() schedules retries.
+    tab.recovering = link.state === 'reconnecting';
     tab.link = link;
     if (link.state === 'offline' || link.state === 'reconnecting') offline(tab);
     else if (link.state === 'ready') {

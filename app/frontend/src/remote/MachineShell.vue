@@ -12,7 +12,8 @@ import {
 import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
 import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
-import { controlsKey, layerKey, type Controls } from './controller';
+import ConnectionDot from './ConnectionDot.vue';
+import { type ConnectionLight, controlsKey, layerKey, type Controls } from './controller';
 import { type Machine, type Login, type Link, idPath, reason } from './protocol';
 import { useMachines, type Tab } from './connection';
 import WorkspaceHost from './WorkspaceHost.vue';
@@ -150,6 +151,7 @@ const controls: Controls = {
 function target(tab: Tab): Controls {
   return {
     picker: menu,
+    watchConnection: (update) => watch(() => light(tab), update, { immediate: true }),
     close: () => close(tab),
     name: () => tab.name,
     manage: () => manage(tab),
@@ -167,7 +169,16 @@ const labels = {
   incompatible: '版本不兼容',
   ready: '已连接',
   closed: '已断开',
-};
+} as const;
+function light(tab: Tab): ConnectionLight {
+  if (tab.error) return '连接失败';
+  const phase = tab.link?.state;
+  if (!phase) return '连接中';
+  if (phase === 'closed') return '未连接';
+  if (phase === 'offline' && tab.recovering) return '正在恢复';
+  if (phase === 'ready' && !tab.endpoint?.available.value) return '连接中';
+  return labels[phase];
+}
 function status(link?: Link) {
   if (!link) return '连接中';
   if (link.state === 'ready' && link.mode)
@@ -549,17 +560,20 @@ onBeforeUnmount(end);
           {{ username }}
         </p>
         <button v-if="!portal" class="pick" @click="choose()">
+          <ConnectionDot v-if="isMobile" state="已连接" />
           <Monitor :size="16" />本机<Check v-if="!current" class="ml-auto" :size="16" />
         </button>
         <template v-if="isMobile">
           <div v-for="t in tabs" :key="t.id" class="flex items-center">
             <button class="pick min-w-0 flex-1" :aria-current="t === active" @click="selectTab(t)">
+              <ConnectionDot :state="light(t)" />
               <Monitor class="shrink-0" :size="16" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate">{{ t.alias || t.name }}</span>
                 <small class="block text-[var(--text-secondary)]" role="status">
                   {{
                     t.error ||
+                    (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
                     (t === pending && t.link?.state === 'ready' ? '正在打开工作区' : status(t.link))
                   }}
                   {{ t === active ? '' : activity(t) }}
@@ -591,7 +605,8 @@ onBeforeUnmount(end);
         </template>
         <template v-if="!portal || !isMobile || adding">
           <button v-for="m in candidates" :key="m.machine_id" class="pick" @click="choose(m)">
-            <Monitor :size="16" /><span class="truncate">{{ m.name }}</span
+            <ConnectionDot v-if="isMobile" state="未连接" />
+            <Monitor class="shrink-0" :size="16" /><span class="truncate">{{ m.name }}</span
             ><small
               >{{ platformName(m.platform) }}
               {{

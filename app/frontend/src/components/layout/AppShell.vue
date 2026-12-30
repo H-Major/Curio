@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useControls, useLayer } from '@/remote/controller';
+import ConnectionDot from '@/remote/ConnectionDot.vue';
+import { type ConnectionLight, useControls, useLayer } from '@/remote/controller';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ChevronDown, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -12,6 +13,10 @@ import BrandBadge from './BrandBadge.vue';
 import { sidebarCollapsedKey, useDevicePreferences } from '@/lib/devicePreferences';
 
 const remote = useControls();
+// The shell and workspace may run different Vue runtimes.
+const connection = ref<ConnectionLight | undefined>(remote?.node ? '已连接' : undefined);
+const stopConnection = remote?.watchConnection?.((value) => (connection.value = value));
+onBeforeUnmount(() => stopConnection?.());
 const machineLayer = useLayer();
 const device = useDevicePreferences();
 
@@ -264,11 +269,12 @@ defineExpose({
             <button
               v-if="remote"
               type="button"
-              :aria-label="'切换电脑，当前为' + remote.name()"
+              :aria-label="'切换电脑，当前为' + remote.name() + (connection ? '，' + connection : '')"
               :title="remote.name()"
               class="mr-auto flex h-11 min-w-0 items-center gap-2 rounded-lg pr-2 text-base font-medium hover:bg-[var(--bg-subtle)]"
               @click.stop="remote.picker($event, closeMobileDrawer)"
             >
+              <ConnectionDot v-if="connection" :state="connection" />
               <Monitor class="shrink-0" :size="19" />
               <span class="truncate">{{ remote.name() }}</span>
               <ChevronDown class="shrink-0 text-[var(--text-secondary)]" :size="15" />
