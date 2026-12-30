@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>我的代码学习笔记</title>
+  <link rel="stylesheet" href="notes.css">
+</head>
+<body id="top">
+  <header>
+    <span><b>&lt;/&gt;</b> 我的代码学习笔记</span>
+    <a href="#notes">笔记目录 ↓</a>
+  </header>
+  <main>
+    <section>
+      <div>
+        <small>CURIO / DEV NOTES</small>
+        <h1>写代码，<br>也记下为什么<span>。</span></h1>
+        <p>我在做一个叫 Curio 的个人 AI 工作台。<br>这里记下开发中遇到的问题和解法。</p>
+      </div>
+      <img src="desk.svg" width="320" height="240" alt="">
+    </section>
+    <h2 id="notes">开发笔记</h2>
+    <details>
+      <summary><small>01</small><strong>只问了一句话，为什么传了 223 KB？</strong><em>网络请求</em></summary>
+      <article>
+        <p>做 Curio 的长对话页面时，我在本地测了一次很短的问答。分支详情约 103 KB，整个过程却传了约 223 KB。把请求按时间排好，能看到两次分支详情读取，一次在问题被接收后，一次在回答结束后。</p>
+        <p>两次核对都有用。第一次能确认问题已经落库，第二次能拿到最终回答。多余的是两次都捎上了前面几十轮没变的正文。</p>
+        <h3>用一百轮对话推一遍</h3>
+        <p>打开页面先读第 81 到 100 轮。往上翻才取更早的部分。接着追问时，页面保留已经确认的内容，只同步变化。这里按问题数轮次，给第 100 个问题重新生成三次回答，它仍然是第 100 轮。</p>
+        <p>这也改变了我检查性能的方式。现在我会在浏览器的网络面板里搜索一段很早的回答，看看它有没有在一次短追问里反复出现。只盯着单个请求耗时，很容易漏掉这类重复传输。</p>
+      </article>
+    </details>
+    <details>
+      <summary><small>02</small><strong>点开旧回答，再去取它的正文</strong><em>交互设计</em></summary>
+      <article>
+        <p>同一个问题可以有好几个版本的回答。阅读时，我通常只看当前这一版，偶尔想比较两段代码，才会切回旧版。于是版本选择器有两种很不同的数据需求。列出有哪些版本只需要少量信息，真正阅读才需要整篇正文。</p>
+        <h3>如果连续点了两次呢？</h3>
+        <p>假设先点第二版，紧接着点第一版。第一版先返回，半秒后第二版才到。如果每个请求完成时都直接更新页面，选择器就会指着第一版，下面却写着第二版的内容。</p>
+        <p>我把这条规则记成了一行伪代码。请求发出时记住本次选择，写回前再核对一次。</p>
+        <pre><code>if (requestId !== latestSelection) return</code></pre>
+        <p>实际还得看账号、分支和问题是否仍然匹配。已读的正文只留在当前页面内存里，刷新后重新读取。这样既能来回对照，也不用把对话存进浏览器的长期缓存。</p>
+      </article>
+    </details>
+    <details>
+      <summary><small>03</small><strong>从一张网页到一条 WebSocket 连接</strong><em>网络通信</em></summary>
+      <article>
+        <p>给 Curio 做跨设备访问时，有两件事需要分开验收。浏览器能加载页面，说明普通 HTTP 请求走通了。电脑上的变化能及时出现在另一台设备上，还得看长连接。</p>
+        <h3>跟着一次握手走</h3>
+        <p>浏览器发出升级请求，前面的反向代理接收它，再向后端建立另一段连接。升级相关的请求头只对当前这一段生效，所以在 Curio 的 Nginx 配置里，能看到这几行。</p>
+        <pre><code>proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $curio_upgrade;</code></pre>
+        <p>最后一行的变量由外层的 <code>map</code> 定义。有升级请求时取 <code>upgrade</code>，普通请求则取 <code>close</code>。这也是为什么单独复制最后一行，配置检查会报变量未定义。</p>
+        <p>我的检查顺序是先看握手有没有返回 101，再看两个方向有没有消息，最后让连接空闲一段时间，回来做一次操作。三个步骤分别检查升级、收发和超时。</p>
+      </article>
+    </details>
+    <details>
+      <summary><small>04</small><strong>一个输入框，怎样兼顾手机和电脑？</strong><em>前端布局</em></summary>
+      <article>
+        <p>在电脑上写问题，输入框旁边放模型选择和发送按钮很自然。把窗口收窄，长一点的模型名称就会挤占输入空间。我给自己留了一道检查题，先写半句话、选好模型，再把窗口从宽拖到窄，刚才的操作还能接着做吗？</p>
+        <h3>把草稿留在同一个地方</h3>
+        <p>在 Curio 里，草稿、当前选择和发送动作由不同尺寸的页面共用。只有宽度不够时，先让工具栏换行。真的需要不同触摸操作时，再单独调整选择器。这是我用来理解弹性布局的简化例子。</p>
+        <pre><code>.tools { display: flex; flex-wrap: wrap; }
+.choice { min-width: 0; }</code></pre>
+        <p>第二行很容易漏。弹性项目默认的最小宽度可能由内容决定，长单词就会把容器撑开。允许它缩小以后，还需要决定里面的文字怎样换行或截断。最后我会用键盘走一遍，确认视觉上的下一项也能顺手聚焦。</p>
+      </article>
+    </details>
+  </main>
+  <footer><a href="#top">回到顶部 ↑</a><!-- filing --></footer>
+</body>
+</html>
