@@ -185,7 +185,7 @@ watch(
         :aria-expanded="outer.open"
         @click="projects.toggleList()"
       >
-        <span>项目</span>
+        <span class="text-[var(--text-muted)]">项目</span>
         <component :is="outer.open ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
         <span
           v-if="outerUnread"
@@ -300,7 +300,7 @@ watch(
         <h2
           id="chats-heading"
           tabindex="-1"
-          class="flex h-9 items-center pl-1.5 font-medium text-[var(--text-secondary)]"
+          class="flex h-9 items-center pl-1.5 font-medium text-[var(--text-muted)]"
         >
           聊天
         </h2>
