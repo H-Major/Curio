@@ -1,0 +1,40 @@
+:root { --ink:#1e304a; --blue:#255ac4; --rule:#d7dcd9; color:var(--ink); background:#fbfaf5; }
+body { max-width:940px; margin:auto; padding:0 6%; font:16px/1.8 system-ui,"PingFang SC","Microsoft YaHei",sans-serif; }
+header,header span,section,summary { display:flex; align-items:center; gap:16px; }
+header,section { justify-content:space-between; }
+header { padding:22px 0; border-bottom:1px solid var(--rule); font-weight:650; }
+b { background:var(--blue); color:white; padding:6px; border-radius:8px; font:700 17px monospace; transform:rotate(-6deg); }
+a { color:var(--blue); text-decoration:none; font-size:14px; }
+a:hover { text-decoration:underline; }
+section { padding:50px 0; }
+small,em { font:600 14px/1.5 monospace; color:var(--blue); }
+section small { letter-spacing:.12em; }
+h1 { margin:15px 0; letter-spacing:-.04em; font-size:clamp(34px,5.4vw,58px); line-height:1.22; }
+h1 span { color:#ee7638; }
+section p { margin:0; color:#596476; }
+img { width:39%; height:auto; }
+h2 { font-size:20px; border-bottom:2px solid; padding-bottom:12px; margin:0; }
+details { border-bottom:1px solid var(--rule); }
+summary { cursor:pointer; list-style:none; padding:23px 0; }
+summary::-webkit-details-marker { display:none; }
+summary::after { content:"+"; font:22px monospace; color:var(--blue); }
+details[open] summary::after { content:"−"; }
+summary:hover strong,details[open] strong { color:var(--blue); }
+strong { flex:1; font-size:18px; }
+em { font:14px system-ui; color:#596476; margin-right:12px; }
+article { max-width:42em; margin:0 auto 34px; line-height:2; }
+article p:first-child { margin-top:0; }
+h3 { font-size:17px; margin-bottom:0; }
+pre { overflow:auto; padding:15px; background:#eaf0fa; border-radius:6px; }
+footer { text-align:center; padding:35px 0; }
+footer a { display:block; margin:4px; }
+@media (max-width:720px) {
+  section { position:relative; padding:36px 0; }
+  img { position:absolute; width:31%; right:-3%; top:46px; }
+  h1 { font-size:8vw; }
+  section p { font-size:14px; }
+  header span,summary { gap:9px; }
+  strong,header { font-size:15px; }
+  em { display:none; }
+  summary { padding:18px 0; }
+}
