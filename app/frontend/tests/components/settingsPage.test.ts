@@ -216,6 +216,22 @@ it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图
   expect(button('Codex').attributes('aria-current')).toBe('page');
 });
 
+it('手机菜单单指轻触无需合成 click，滑动不打开侧栏', async () => {
+  vi.stubGlobal('innerWidth', 402);
+  const { app } = await mountWorkspace();
+  const trigger = app.get('[data-sidebar-trigger]');
+  const point = { identifier: 1, clientX: 26, clientY: 88 };
+  const start = () => trigger.trigger('touchstart', { touches: [point] });
+  const end = () => trigger.trigger('touchend', { touches: [], changedTouches: [point] });
+  await start();
+  await trigger.trigger('touchmove', { changedTouches: [{ ...point, clientX: 65 }] });
+  await end();
+  expect(body().find('[data-sidebar-drawer]').exists()).toBe(false);
+  await start();
+  await end();
+  expect(body().find('[data-sidebar-drawer]').exists()).toBe(true);
+});
+
 it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持关闭', async () => {
   vi.stubGlobal('innerWidth', 390);
   const { app } = await mountWorkspace();
