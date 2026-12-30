@@ -23,8 +23,12 @@ for name in ("index.html", "notes.css", "desk.svg"):
     (site / name).write_text(content, encoding="utf-8")
 
 relay = (ROOT.parent / "remote/deploy/nginx.example.conf").read_text(encoding="utf-8")
-if relay.count("relay.example.org") != 1:
+if relay.count("relay.example.org") != 1 or relay.count("    location / {") != 1:
     parser.error("请核对中转站 Nginx 模板")
 config = (ROOT / "nginx.conf").read_text(encoding="utf-8")
+relay = relay.replace(
+    "    location / {",
+    "    location = / { return 302 https://relay.curio.net.cn/connect; }\n    location / {",
+)
 config += "\n" + relay.replace("relay.example.org", "relay.curio.net.cn")
 (out / "curio.conf").write_text(config, encoding="utf-8")
