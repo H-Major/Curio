@@ -57,7 +57,7 @@ function openMaterials() {
         hide-when-detached
         :aria-label="label ?? tr('文件与用量')"
         data-testid="composer-tools"
-        class="composer-options-popover group/popover relative z-50 w-72 max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"
@@ -72,7 +72,12 @@ function openMaterials() {
             :class="actionClass"
             @click="attach"
           >
-            <Paperclip :size="20" :stroke-width="1.75" aria-hidden="true" />
+            <Paperclip
+              class="max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
             {{ tr('添加文件') }}
           </button>
           <button
@@ -83,17 +88,32 @@ function openMaterials() {
             :title="`查看会话文件，共 ${materialsCount} 份可用`"
             @click="openMaterials"
           >
-            <Files :size="20" :stroke-width="1.75" aria-hidden="true" />
+            <Files
+              class="max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
             {{ tr('会话文件·') }}{{ materialsCount }}
           </button>
           <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
           <div class="reading">
-            <Layers :size="20" :stroke-width="1.75" aria-hidden="true" />
+            <Layers
+              class="max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
             {{ tr('上下文') }}
             <div class="ml-auto text-xs"><slot name="context">—</slot></div>
           </div>
           <div v-if="showQuota && $slots.quota" class="reading">
-            <Gauge :size="20" :stroke-width="1.75" aria-hidden="true" />
+            <Gauge
+              class="max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
             {{ tr('额度余量') }}
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
           </div>
