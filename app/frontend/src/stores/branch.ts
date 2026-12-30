@@ -1633,9 +1633,8 @@ function refreshOnDenied(error: ApiError) {
     slot.target = target;
     clearModelRecoveryBanner(id);
     branchActionError.value[id] = null;
-    if (!hasQuestionContent(slot) && !slot.savedTarget) return;
     slot.hasUnsyncedText = true;
-    scheduleQuestionDraftPatch(id);
+    scheduleQuestionDraftPatch(id, true);
   }
 
   async function submitQuestion(id: string): Promise<void> {

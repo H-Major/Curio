@@ -3,7 +3,10 @@
 from fastapi import Request
 
 import contracts as c
+import project_choices
+from chat_groups import GROUPS
 from db import Fault, current_principal, now, remote_request, require
+from development import bindings
 from harness_plugins import preferences as settings_v2
 from harness_plugins.contracts import Features
 from harness_plugins.registry import BUILTINS
@@ -280,6 +283,36 @@ def register(router, runtime):
         def update(d):
             current = preferences(d)
             require(current["settings_revision"] == expected, "REVISION_CONFLICT")
+            if selection := data.pop("composer_choice", None):
+                require(not data, "VALIDATION_ERROR", 422)
+                pid = selection.pop("project_id")
+                h = selection.pop("harness_id")
+                require(h in jobs.providers, "VALIDATION_ERROR", 422)
+                choice = selection if selection["model"] else None
+                development = False
+                if pid not in GROUPS:
+                    d.get("projects", pid)
+                    development = bool(bindings.read(d, pid))
+                if choice:
+                    provider = jobs.resolve(h, development=development)
+                    jobs.check_visible(provider, current, choice["model"])
+                    provider.validate(choice["model"], choice["effort"])
+                    managed = provider.managed if development else provider
+                    if bindings.is_native(choice["model"]) or (
+                        hasattr(managed, "resolve")
+                        and managed.resolve(choice["model"])[1].get("catalog_status")
+                        == "unconfirmed"
+                    ):
+                        choice = None
+                project_choices.remember_project(d, pid, h, choice, now())
+                if development:
+                    return view(d, current)
+                patch = (
+                    {"harness_preferences": {h: {"default": choice}}} if choice else {}
+                )
+                updated = settings_v2.merge(jobs, current, patch)
+                updated.update(last_root_harness_id=h, last_root_combo=choice)
+                return view(d, preferences(d, updated))
             updated = settings_v2.merge(jobs, current, data)
             if mode and mode != settings_v2.approval_mode(d, who):
                 auth = runtime.gateway.auth

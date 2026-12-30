@@ -128,9 +128,16 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
     async patchPersonalSettings(patch: PersonalPatch, revision: number) {
       if (settings.settings_revision !== revision)
         throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '已更改', retryable: false });
-      const { confirm_selection, harness_preferences, ...common } = patch;
+      const { confirm_selection, harness_preferences, composer_choice, ...common } = patch;
       const next = structuredClone(settings);
       Object.assign(next, common);
+      if (composer_choice) {
+        const { harness_id, model, effort } = composer_choice;
+        next.last_root_harness_id = harness_id;
+        next.last_root_combo = model ? { model, effort } : null;
+        if (model && next.harness_preferences[harness_id])
+          next.harness_preferences[harness_id].default = { model, effort };
+      }
       if (confirm_selection) {
         const { harness_id, model, effort } = confirm_selection;
         const choice = harness_preferences?.[harness_id]?.default;

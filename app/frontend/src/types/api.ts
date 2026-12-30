@@ -901,6 +901,7 @@ export interface AccountSettings {
 export type PersonalPatch = Partial<Pick<AccountSettings,
   'approval_mode' | 'voice_input' | 'search_enabled' | 'response_verbosity' | 'title_config' | 'branch_summary' | 'configuration_model'>> & {
     harness_preferences?: Record<string, Partial<AccountPreference>>;
+    composer_choice?: { project_id: string; harness_id: string; model: string | null; effort: string | null };
     confirm_selection?: ModelChoice & { harness_id: string };
   };
 export interface HarnessFeatures {

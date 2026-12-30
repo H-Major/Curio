@@ -1017,7 +1017,15 @@ class PersonalSettingsV2(Contract):
     configuration_model: ModelChoice | None = None
 
 
+class ComposerChoice(Contract):
+    project_id: str
+    harness_id: str
+    model: str | None
+    effort: str | None
+
+
 class PersonalPatchV2(Contract):
+    composer_choice: ComposerChoice | None = None
     approval_mode: ApprovalMode = "auto"
     voice_input: bool | None = None
     search_enabled: bool = True

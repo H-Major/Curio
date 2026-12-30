@@ -380,17 +380,24 @@ const mismatch = computed(() =>
       !currentCap.value.efforts.some((e) => e.value === selected.value.effort)
     : !!currentCap.value && selected.value.effort !== null,
 );
+function rememberChoice(choice: { harnessId: string; model: string | null; effort: string | null }) {
+  void settingsStore.rememberChoice(choice, props.homeProjectId).catch((err) => {
+    if (err?.name !== 'AbortError') pushToast('未能保存默认提问选项', { variant: 'danger' });
+  });
+}
 async function selectHarness(id: string) {
   if (id === saved.value.harnessId || saving.value || isSubmitting.value) return;
   if (choosingHarness.value && id === original.value.harnessId) {
     choosingHarness.value = undefined;
     pendingModel.value = null;
+    rememberChoice(original.value);
     return;
   }
   const branchId = props.branchId;
   const scope = choiceScope;
   if (!firstQuestion.value && id === branchStore.combo(branchId).harnessId) {
     branchStore.setDraftTarget(branchId);
+    rememberChoice(branchStore.combo(branchId));
     pendingModel.value = null;
     return;
   }
@@ -408,6 +415,7 @@ async function selectHarness(id: string) {
       else if (props.child) branchStore.updateChild(empty);
       else if (!firstQuestion.value) branchStore.setDraftTarget(branchId, empty);
       else choosingHarness.value = id;
+      rememberChoice(empty);
       pendingModel.value = null;
       return;
     }
@@ -416,6 +424,7 @@ async function selectHarness(id: string) {
     else if (!firstQuestion.value) branchStore.setDraftTarget(branchId, {harnessId:id,model,effort});
     else await branchStore.saveCombo(branchId, model, effort, id);
     if (scope === choiceScope) {
+      rememberChoice({ harnessId: id, model, effort });
       choosingHarness.value = undefined;
       pendingModel.value = null;
     }
@@ -429,6 +438,7 @@ async function selectHarness(id: string) {
 async function selectCombo(model: string | null, effort: string | null) {
   if (!model) return false;
   if (saving.value) return false;
+  const scope = choiceScope;
   const id = saved.value.harnessId;
   const cap = settingsStore.modelsFor(id).find((m) => m.id === model);
   if (!cap?.available) return false;
@@ -444,6 +454,8 @@ async function selectCombo(model: string | null, effort: string | null) {
     else if (question.value?.target) branchStore.setDraftTarget(props.branchId, {harnessId:id,...selection});
     else
       await branchStore.saveCombo(props.branchId, model, selection.effort, choosingHarness.value);
+    if (scope !== choiceScope) return true;
+    rememberChoice({ harnessId: id, ...selection });
     choosingHarness.value = undefined;
     pendingModel.value = null;
     return true;

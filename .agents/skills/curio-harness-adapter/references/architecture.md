@@ -1,5 +1,7 @@
 # 声明与扩展边界
 
+输入框改选统一走 Composer → settings.rememberChoice → PATCH /settings 的 `composer_choice`。项目与账号范围见[默认组合](../../../../docs/产品设计/Harness平级插件架构PRD.md#各-harness-的默认组合)。空输入框跨工具目标另走 useQuestionDraftSync，回归看 SW-07 和 test_composer_selection_without_question。
+
 ## 从最接近的组合出发
 
 > [AC-41 统一 ACP 入口](../../../../docs/系统设计/专题设计/ACP协议代理.md)已接入。先核对[能力范围与证据](../../../../docs/系统设计/专题设计/ACP协议代理.md#当前实现与限制)。区分业务层的统一客户端、代理向上声明的能力、原生程序实际支持的操作。优先转发，缺项在代理内部补齐，使用协商过的 ACP 扩展。新能力不在业务层直连厂商 API。只有正式接口不足时才可用[当前版本已验证的内部接口](../../../../docs/系统设计/专题设计/ACP协议代理.md#内部接口的版本验证)补齐精确 Fork，不能将普通问答通过当作接口已验。
