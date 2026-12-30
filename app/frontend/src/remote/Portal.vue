@@ -119,7 +119,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         </a>
         <a
           :href="home"
-          class="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         >
           <ArrowLeft :size="16" aria-hidden="true" />返回官网
         </a>

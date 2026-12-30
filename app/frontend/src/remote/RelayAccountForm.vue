@@ -249,12 +249,14 @@ async function submit() {
       <p v-if="problem" role="alert" class="auth-error">{{ problem }}</p>
       <button
         type="submit"
-        class="rounded-xl bg-[var(--text-primary)] p-3 text-sm font-medium text-[var(--bg-canvas)] disabled:opacity-60"
+        class="mt-3 min-h-10 w-36 max-w-full self-center rounded-lg bg-[var(--text-primary)] px-4 py-2 text-sm font-medium text-[var(--bg-canvas)] disabled:opacity-60"
       >
         {{ registering ? (busy ? '正在注册…' : '注册') : busy ? '正在登录…' : '登录' }}
       </button>
-      <button type="button" class="self-center p-1 text-sm hover:underline" @click="switchForm">
-        {{ registering ? '已有账号？登录' : '没有账号？注册' }}
+      <button type="button" class="min-h-11 self-center px-2 text-sm" @click="switchForm">
+        {{ registering ? '已有账号？' : '没有账号？' }}<span class="underline underline-offset-4">{{
+          registering ? '登录' : '注册'
+        }}</span>
       </button>
     </fieldset>
   </form>
