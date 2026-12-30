@@ -22,7 +22,35 @@ TOOL = {
 }
 
 
-def mcp(log):
+LIST_TOOL = {
+    "name": "list_references",
+    "description": "List the current conversation's existing references. Use the returned ref as send_message.to. Read only.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+
+
+def tool_result(params, reference_file):
+    name = params.get("name")
+    args = params.get("arguments", {})
+    # Each lookup fixture is scoped to one synthetic sender. Re-read for revocation.
+    refs = (
+        json.loads(reference_file.read_text()) if reference_file is not None else None
+    )
+    if name == "list_references" and refs is not None and args == {}:
+        text = json.dumps(refs, ensure_ascii=False)
+    elif name == "send_message" and (
+        refs is None or any(r["ref"] == args.get("to") for r in refs)
+    ):
+        text = "accepted locally"
+    else:
+        return {
+            "isError": True,
+            "content": [{"type": "text", "text": "Unknown tool or invalid reference"}],
+        }
+    return {"content": [{"type": "text", "text": text}]}
+
+
+def mcp(log, reference_file=None):
     for line in sys.stdin:
         packet = json.loads(line)
         if "id" not in packet:
@@ -36,12 +64,14 @@ def mcp(log):
                     "serverInfo": {"name": "curio-probe", "version": "1"},
                 }
             case "tools/list":
-                result = {"tools": [TOOL]}
+                result = {
+                    "tools": [TOOL, LIST_TOOL] if reference_file is not None else [TOOL]
+                }
             case "tools/call":
                 # Record only the synthetic local fixture, before replying.
                 with log.open("a") as out:
                     print(json.dumps(params), file=out)
-                result = {"content": [{"type": "text", "text": "accepted locally"}]}
+                result = tool_result(params, reference_file)
             case _:
                 result = {}
         print(
@@ -238,7 +268,7 @@ async def main(home):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--stdio"]:
-        mcp(Path(sys.argv[2]))
+        mcp(Path(sys.argv[2]), Path(sys.argv[3]) if len(sys.argv) == 4 else None)
     else:
         with tempfile.TemporaryDirectory() as folder:
             asyncio.run(main(Path(folder).resolve()))
