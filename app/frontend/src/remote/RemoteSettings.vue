@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
+import { platformName } from '@/lib/platformName';
 import { ArrowRight } from 'lucide-vue-next';
 import Switch from '@/components/ui/Switch.vue';
 import InfoTooltip from '@/components/ui/InfoTooltip.vue';
@@ -330,7 +331,7 @@ function toggle(key: keyof Policy, value: boolean) {
               emit('navigate');
             "
           >
-            {{ m.name }} · {{ m.platform }}<ArrowRight :size="15" />
+            {{ m.name }} · {{ platformName(m.platform) }}<ArrowRight :size="15" />
           </button>
         </fieldset>
         <fieldset :disabled="!!busy">

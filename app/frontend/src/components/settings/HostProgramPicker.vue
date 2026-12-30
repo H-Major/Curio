@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import { platformName } from '@/lib/platformName';
 import type { HostProgram } from '@/composables/usePrograms';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -19,16 +20,8 @@ const emit = defineEmits<{
   pin: [field: PathField, clear?: boolean];
   detachBoth: [];
 }>();
-const platformNames: Record<string, string> = {
-  linux: 'Linux',
-  wsl2: 'Linux (WSL2)',
-  darwin: 'macOS',
-  macos: 'macOS',
-  win32: 'Windows',
-  windows: 'Windows',
-};
 const prefix = useId();
-const platformLabel = computed(() => platformNames[props.host.platform] ?? props.host.platform);
+const platformLabel = computed(() => platformName(props.host.platform));
 const candidates = computed(() =>
   props.host.candidates.flatMap((item) => {
     const field = props.fields.find((f) => f.key === item.component);

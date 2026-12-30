@@ -9,6 +9,7 @@ import {
   shallowRef,
   watch,
 } from 'vue';
+import { platformName } from '@/lib/platformName';
 import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
 import { controlsKey, layerKey, type Controls } from './controller';
 import { type Machine, type Login, type Link, idPath, reason } from './protocol';
@@ -403,10 +404,10 @@ onBeforeUnmount(end);
           </button>
         </div>
         <p v-if="username" class="mb-2 break-all text-sm text-[var(--text-secondary)]">
-          中转账号 · {{ username }}
+          {{ username }}
         </p>
         <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
-          <Monitor :size="17" />{{ m.name }}<small>{{ m.platform }}</small
+          <Monitor :size="17" />{{ m.name }}<small>{{ platformName(m.platform) }}</small
           ><ArrowRight class="ml-auto" :size="16" />
         </button>
         <p v-if="!machines.length" class="text-sm leading-6 text-[var(--text-secondary)]">
@@ -489,7 +490,7 @@ onBeforeUnmount(end);
         aria-label="切换电脑"
       >
         <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
-          中转账号 · {{ username }}
+          {{ username }}
         </p>
         <button v-if="!portal" class="pick" @click="choose()">
           <Monitor :size="16" />本机<Check v-if="!current" class="ml-auto" :size="16" />
@@ -497,7 +498,7 @@ onBeforeUnmount(end);
         <button v-for="m in machines" :key="m.machine_id" class="pick" @click="choose(m)">
           <Monitor :size="16" /><span class="truncate">{{ m.name }}</span
           ><small
-            >{{ m.platform }}
+            >{{ platformName(m.platform) }}
             {{
               machines.filter((item) => item.name === m.name).length > 1
                 ? m.machine_id.slice(-5)

@@ -513,7 +513,7 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   const state = {
     enabled: signedIn,
     allow_inbound: false,
-    name: '本机',
+    name: '工作电脑',
     origin: 'https://relay.example.org',
     account: signedIn
       ? { username: 'Test_User', site_id: 'site', relay_account_id: 'user', login_id: 'session' }
@@ -536,7 +536,9 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   await shell.get('button[aria-label="切换电脑"]').trigger('click');
   const choices = () => shell.findAll('section[aria-label="切换电脑"] button');
   if (signedIn) {
-    expect(shell.get('section[aria-label="切换电脑"]').text()).toContain('Test_User');
+    const menu = shell.get('section[aria-label="切换电脑"]');
+    expect(menu.get('p').text()).toBe('Test_User');
+    expect(menu.get('small').text()).toBe('Linux');
     await choices().find((b) => b.text().includes(machine.name))!.trigger('click');
     expect(shell.get('[role=tab][aria-selected=true]').text()).toContain(machine.name);
     await shell.get('[aria-label="添加电脑"]').trigger('click');
@@ -548,7 +550,7 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   await vi.waitFor(() => expect(body().find(`${page} ${field}`).exists()).toBe(true));
   expect(body().get(page + ' h2').text()).toBe('远程连接');
   if (signedIn) {
-    expect(shell.get('[role=tab][aria-selected=true]').text()).toBe('本机');
+    expect(shell.get('[role=tab][aria-selected=true]').text()).toBe(`本机 · ${state.name}`);
     expect(shell.findAll('[role=tab]')).toHaveLength(2);
   }
   router.back();
