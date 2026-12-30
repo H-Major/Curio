@@ -248,7 +248,7 @@ const questions = [
     </header>
 
     <main>
-      <section class="hero text-center" data-scene="hero" aria-labelledby="intro-title">
+      <section class="hero text-center" aria-labelledby="intro-title">
         <IntroSky />
         <div class="headline">
           <div class="title-group">
@@ -804,7 +804,7 @@ footer {
   :global(html:has(#overview)) {
     scroll-behavior: smooth;
   }
-  .hero[data-playing] :where(.kicker, h1, .signature, .intro-copy, .primary, .portal-actions .guide, .deploy-hint) {
+  .hero :where(.kicker, h1, .signature, .intro-copy, .primary, .portal-actions .guide, .deploy-hint) {
     animation: arrive 0.8s var(--ease-standard) backwards;
   }
   .hero h1 {

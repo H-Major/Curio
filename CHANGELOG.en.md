@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The headline, buttons and developer card stay in place when you scroll back to the top of the landing page.
 - The relay landing page now shows download and remote access side by side. Sign-in and registration both link back to the homepage, and required invite codes have a red asterisk.
 - Fixed a 404 when opening Connect to my computer on the official landing page. Self-hosted relays still use their own sign-in page.
 - The landing page opens in English unless you have a saved preference. Switch languages to the left of the GitHub button.
