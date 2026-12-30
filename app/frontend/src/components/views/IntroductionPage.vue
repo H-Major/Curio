@@ -331,7 +331,7 @@ const questions = [
         </p>
         <AccessPreview @select="preview?.openAccessExample($event)" />
         <p class="mt-5 text-center text-sm text-zinc-400">
-          在「设置 → 远程连接」中登录同一中转站。默认站点需邀请码注册，也可使用自建站点。
+          在「设置 → 远程连接」中登录同一中转站。默认凭邀请码注册，站点限额开放时免填。也可使用自建站点。
         </p>
       </section>
 

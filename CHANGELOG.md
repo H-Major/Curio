@@ -6,11 +6,21 @@
 
 ## [未发布]
 
+## [0.4.10] - 2026-12-30
+
+自建中转站需单独升级。升级前停服备份配置和数据。r0003 站点保留账号与登录，更早的匿名站点请先阅读 [v0.4.9 升级说明](https://github.com/H-Major/Curio/releases/tag/v0.4.9)。
+
 ### 新增
 
-- 中转站管理员可在「邀请码」页限额开放免邀请码注册。成功注册才扣名额，耗尽自动恢复邀请码注册。r0003 升至 r0004 只新增两个名额字段，保留已有账号与登录。
+- 中转站管理员可在「邀请码」页限额开放免邀请码注册。成功注册才扣名额，耗尽自动恢复邀请码注册。开放期间忽略旧表单提交的邀请码，统一使用默认套餐。
 - 中转站介绍页可单独发布。中转服务每十分钟检查 GitHub 最新正式版，六个安装包齐备后同步版本与下载链接。检查失败时继续使用已确认版本。
-- 从源码[一键部署和更新独立中转站](app/remote/deploy/README.md#quick-deploy)，支持 SSH 密码或密钥。更新前自动备份，启动检查失败时回退。
+- 从源码[一键部署和更新独立中转站](https://github.com/H-Major/Curio/blob/v0.4.10/app/remote/deploy/README.md#quick-deploy)，支持 SSH 密码或密钥。更新前自动备份，启动检查失败时回退。
+
+### 改进
+
+- 打开设置或切换连接时先显示已保存的模型列表，后台定期更新。模型详情保留原生 ID、档位和已知上下文窗口。
+- 发送图片、文件和搜索请求时按当前 Harness 的实际能力处理，减少模型目录信息不全造成的误拦截。
+- 安装更新时自动等待短请求结束。有任务仍在运行或等待审批时，提示需要处理的任务。
 
 ## [0.4.9] - 2026-12-30
 
@@ -730,7 +740,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/v0.4.9...main
+[未发布]: https://github.com/H-Major/Curio/compare/v0.4.10...main
+[0.4.10]: https://github.com/H-Major/Curio/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/H-Major/Curio/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/H-Major/Curio/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/H-Major/Curio/compare/v0.4.6...v0.4.7
