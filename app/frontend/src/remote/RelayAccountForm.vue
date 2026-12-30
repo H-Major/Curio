@@ -12,7 +12,7 @@ const props = defineProps<{
   mode?: string;
   disabled?: boolean;
 }>();
-const emit = defineEmits<{ login: [login: Login]; register: [] }>();
+const emit = defineEmits<{ login: [login: Login]; register: [active: boolean] }>();
 type Meta = { password_login?: boolean; auth_mode: 'invite_code' | 'none' | 'static_token' };
 const meta = ref<Meta>();
 const registering = ref(false);
@@ -64,13 +64,11 @@ watch([username, password, invite, siteToken], () => {
 });
 function switchForm() {
   registering.value = !registering.value;
-  if (registering.value) {
-    if (props.node) {
-      meta.value = undefined;
-      emit('register');
-    } else {
-      void loadMode().catch(() => {});
-    }
+  if (props.node) {
+    meta.value = undefined;
+    emit('register', registering.value);
+  } else if (registering.value) {
+    void loadMode().catch(() => {});
   }
   password.value = confirmation.value = invite.value = '';
   problem.value = notice.value = '';

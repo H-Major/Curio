@@ -16,10 +16,19 @@ const pin = ref('');
 const label = ref('');
 const message = ref('');
 const probedMode = ref('');
-watch([origin, pin], () => {
-  probedMode.value = '';
-  message.value = '';
-});
+const registering = ref(false);
+const previewStatus = ref('');
+let previewId = 0;
+watch(
+  [origin, pin],
+  () => {
+    previewId++;
+    previewStatus.value = '';
+    probedMode.value = '';
+    message.value = '';
+  },
+  { flush: 'sync' },
+);
 const busy = ref('');
 const sessions = ref<
   { login_id: string; client: string; current: boolean; last_active_at: string }[]
@@ -88,6 +97,8 @@ function endpoint() {
   };
 }
 async function prepare() {
+  previewId++;
+  previewStatus.value = '';
   const current = machine!.value!;
   const changed = origin.value.trim() !== current.origin || pin.value.trim();
   if (!changed && current.enabled) return current;
@@ -101,20 +112,30 @@ function setEnabled(enabled: boolean) {
   });
 }
 // Preview the draft endpoint without saving settings or sending account fields.
+watch(registering, previewRegistration);
 async function previewRegistration() {
+  const id = ++previewId;
+  previewStatus.value = '';
   const target = endpoint();
-  if (!target.origin) return;
+  if (!registering.value || !target.origin) return;
   const current = machine!.value!;
-  const meta =
-    current.enabled && current.origin === target.origin && !target.pin
-      ? await node!.request<{ auth_mode: string }>('/meta')
-      : (await node!.request<{ meta: { auth_mode: string } }>('/probe', 'POST', target)).meta;
-  if (target.origin === origin.value.trim() && (target.pin ?? '') === pin.value.trim()) {
+  previewStatus.value = '正在查询注册要求…';
+  try {
+    const meta =
+      current.enabled && current.origin === target.origin && !target.pin
+        ? await node!.request<{ auth_mode: string }>('/meta')
+        : (await node!.request<{ meta: { auth_mode: string } }>('/probe', 'POST', target)).meta;
+    if (id !== previewId) return;
     probedMode.value = meta.auth_mode;
+    previewStatus.value = '';
+  } catch (error) {
+    if (id === previewId) previewStatus.value = '未能查询注册要求。' + reason(error);
   }
 }
 function probe() {
   run('测试连接', async () => {
+    previewId++;
+    previewStatus.value = '';
     const result = await node!.request<{
       meta: { auth_mode: string };
       rtt_ms: number;
@@ -162,9 +183,7 @@ function toggle(key: keyof Policy, value: boolean) {
 </script>
 <template>
   <section class="remote-settings space-y-4 text-sm">
-    <h2 class="text-base font-semibold">
-      {{ node ? '远程连接' : '远端电脑 · ' + controls.name() }}
-    </h2>
+    <h2 v-if="!node" class="text-base font-semibold">远端电脑 · {{ controls.name() }}</h2>
     <button v-if="!node" class="outline-btn" @click="controls.manage">
       目标电脑信息与连接管理
     </button>
@@ -183,7 +202,7 @@ function toggle(key: keyof Policy, value: boolean) {
           :server="origin"
           :prepare="prepare"
           :mode="probedMode"
-          @register="previewRegistration().catch(() => {})"
+          @register="registering = $event"
           :disabled="!!busy"
         >
           <div class="auth-field">
@@ -191,6 +210,7 @@ function toggle(key: keyof Policy, value: boolean) {
             <input
               id="relay-origin"
               v-model="origin"
+              @change="previewRegistration()"
               class="auth-input"
               type="url"
               required
@@ -203,6 +223,7 @@ function toggle(key: keyof Policy, value: boolean) {
               <summary>服务器选项</summary>
               <input
                 v-model="pin"
+                @change="previewRegistration()"
                 class="field my-2"
                 :placeholder="
                   machine.has_pin && machine.origin === origin
@@ -221,6 +242,7 @@ function toggle(key: keyof Policy, value: boolean) {
                   @click="
                     origin = defaultOrigin;
                     pin = '';
+                    previewRegistration();
                   "
                 >
                   恢复默认网址
@@ -228,6 +250,7 @@ function toggle(key: keyof Policy, value: boolean) {
               </div>
             </details>
           </div>
+          <p v-if="previewStatus" role="status" class="auth-note">{{ previewStatus }}</p>
         </RelayAccountForm>
       </div>
       <div v-else>

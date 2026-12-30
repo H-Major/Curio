@@ -556,3 +556,44 @@ it('安装端切换注册时仅探测当前地址，不保存设置或发送表�
     page.unmount();
   }
 });
+
+it('安装端注册按预填网址查询，换站后忽略旧响应并显示查询故障', async () => {
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { controlsKey } = await import('@/remote/controller');
+  const { RemoteError } = await import('@/remote/protocol');
+  const { default: RemoteSettings } = await import('@/remote/RemoteSettings.vue');
+  const state = ref({ origin: '', revision: 1, enabled: false });
+  let finish!: (value: unknown) => void;
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ meta: { auth_mode: 'invite_code' } })
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValueOnce({ meta: { auth_mode: 'none' } })
+    .mockRejectedValueOnce(new RemoteError(426, 'WIRE_INCOMPATIBLE'));
+  const node = { state, request, refresh: vi.fn(async () => {}) };
+  const page = mount(RemoteSettings, { global: { provide: { [controlsKey]: { node } } } });
+  try {
+    expect(page.find('h2').exists()).toBe(false);
+    const toggle = page.get('fieldset > button[type=button]');
+    await toggle.trigger('click');
+    await flushPromises();
+    expect(request.mock.calls).toEqual([
+      ['/probe', 'POST', { origin: 'https://relay.curio.net.cn' }],
+    ]);
+    expect(page.get('#relay-invite').attributes('aria-required')).toBe('true');
+    const field = page.get('#relay-origin');
+    await field.setValue('https://slow.example');
+    await field.setValue('https://open.example');
+    await flushPromises();
+    finish({ meta: { auth_mode: 'invite_code' } });
+    await flushPromises();
+    expect(page.find('#relay-invite').exists()).toBe(false);
+    await field.setValue('https://other.example');
+    await flushPromises();
+    expect(page.get('[role=status]').text()).toContain('升级');
+    await toggle.trigger('click');
+    expect(page.find('[role=status]').exists()).toBe(false);
+  } finally {
+    page.unmount();
+  }
+});
