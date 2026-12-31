@@ -908,7 +908,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     });
     await flushPromises();
     const status = () => wrapper.get('[role="status"]');
-    expect(status().text()).toBe('回复中');
+    expect(status().text()).toBe('正在思考');
     expect(status().classes()).not.toContain('curio-status-pulse');
     expect(status().get('[aria-hidden="true"]').classes()).toContain('curio-status-pulse');
     const run = wrapper.props('activeRun')!;
@@ -918,7 +918,7 @@ describe('sidebar minimum width and floating tooltip', () => {
     await wrapper.setProps({ activeRun: { ...run, tool_activity: 'attachment' } });
     expect(status().text()).toBe('读取附件中');
     await wrapper.setProps({ activeRun: { ...run, tool_activity: null } });
-    expect(status().text()).toBe('回复中');
+    expect(status().text()).toBe('正在思考');
     await wrapper.setProps({
       activeRun: { ...run, visible_status: 'queued', tool_activity: 'search' },
     });

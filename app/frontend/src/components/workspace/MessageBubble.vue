@@ -193,7 +193,7 @@ const runningLabel = computed(() => {
   if (effectiveStatus.value === 'cancelling') return '取消中';
   if (runningActivity.value === 'search') return '网页搜索中';
   if (runningActivity.value === 'attachment') return '读取附件中';
-  return '回复中';
+  return '正在思考';
 });
 
 const effectiveError = computed(() => shownRun.value?.error ?? props.version?.error ?? null);
