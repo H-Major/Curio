@@ -126,7 +126,6 @@ a:hover .profile {
 .author:lang(en) p {
   white-space: pre-line;
   text-align: center;
-  font-family: Arial, sans-serif;
   font-size: clamp(0.6875rem, 4.35cqi, 0.875rem);
   line-height: 1.6;
 }

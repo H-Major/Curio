@@ -5,7 +5,6 @@ import { computed, ref, watch } from 'vue';
 import {
   ArrowRight,
   ArrowUp,
-  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -22,8 +21,6 @@ import {
   FolderTree,
   GitBranch,
   GitBranchPlus,
-  List,
-  ListTree,
   Mic,
   Plus,
   Pointer,
@@ -42,21 +39,8 @@ import ComposerDirectoryButton from '@/components/workspace/ComposerDirectoryBut
 import VoiceInputStatus from '@/components/workspace/VoiceInputStatus.vue';
 import DemoGitPanel from './DemoGitPanel.vue';
 import MaterialsShowcase from './MaterialsShowcase.vue';
-import PanoramaIcon from '@/components/workspace/PanoramaIcon.vue';
 
 const tr = useDisplayText();
-
-export type IntroFeature =
-  | 'directory'
-  | 'files'
-  | 'terminal'
-  | 'guidance'
-  | 'git'
-  | 'materials'
-  | 'voice'
-  | 'panorama'
-  | 'tabs';
-defineEmits<{ tryFeature: [feature: IntroFeature] }>();
 
 const initialMarkdown = computed(() => `# search-ui
 
@@ -121,17 +105,6 @@ const editorLines = [
   { n: 13, text: '}' },
 ];
 
-const tabExamples = [
-  { title: '搜索优化', depth: 0, time: '09:00', expanded: true },
-  { title: '防抖与节流', depth: 1, time: '09:12', expanded: true },
-  { title: '拼音组词', depth: 2, time: '09:52', active: true },
-  { title: '鼠标粘贴', depth: 2, time: '09:32' },
-  { title: '等待时间', depth: 2, time: '09:24', expanded: true },
-  { title: '回车搜索', depth: 3, time: '09:46' },
-  { title: '请求竞态', depth: 1, time: '09:18', expanded: false },
-];
-const recentTabs = [...tabExamples].sort((a, b) => b.time.localeCompare(a.time));
-
 const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 </script>
 
@@ -140,7 +113,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     <!-- 1. 文件系统 / 文本编辑器与可交互 Markdown -->
     <article
       id="feature-editor"
-      class="showcase-row branches"
+      class="showcase-row editor-showcase"
       aria-labelledby="feature-editor-title"
     >
       <div class="col-span-full">
@@ -152,10 +125,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('在文件树里按颜色找到改动，直接编辑源码，或在 Markdown 预览里勾选任务、切换源码。按 Ctrl/⌘ + S 保存到项目目录。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'files')">
-          {{ tr('在预览中体验文件编辑器') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
 
       <div class="editor-subpanel">
@@ -245,11 +214,11 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           class="showcase-panel markdown-stage flex flex-1 flex-col"
           data-scene
           :class="{ 'demo-tasks': !markdownManual }"
-          @pointerdown.capture="markdownManual = true"
-          @focusin="markdownManual = true"
           data-markdown-theme-swatch="kanagawa"
           role="region"
           :aria-label="tr('可交互 Markdown 演示')"
+          @pointerdown.capture="markdownManual = true"
+          @focusin="markdownManual = true"
         >
           <FileDocument
             :model-value="markdownDraft"
@@ -277,10 +246,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('开多个终端同时跑服务、做测试。长任务放到后台，换到手机也能接着看输出。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'terminal')">
-          {{ tr('在预览中体验终端') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
 
       <div data-scene class="showcase-panel" aria-hidden="true">
@@ -364,10 +329,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('回答还没结束就能继续发送。点「引导」立刻调整方向，已接收的引导留在当时的回复段落之后，其余问题继续排队。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'guidance')">
-          {{ tr('在预览中体验排队与引导') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
 
       <div data-scene class="showcase-panel guidance-stage" aria-hidden="true">
@@ -435,177 +396,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
       </div>
     </article>
 
-    <!-- 4. 分支全景图与会话排列 -->
-    <article id="feature-branches" class="showcase-row branches" aria-labelledby="branches-title">
-      <div class="col-span-full">
-        <h3 id="branches-title" class="eyebrow">
-          <PanoramaIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
-          {{ tr('分支全景图与会话选项卡组织') }}
-        </h3>
-        <p class="leading-relaxed text-zinc-300">
-          {{ tr('在全景图里预览分支，双击进入对话。也可以在侧栏按最近使用时间或分支层级找回会话。') }}
-        </p>
-      </div>
-
-      <div id="feature-panorama" class="branch-view">
-        <h4 class="text-xl font-semibold tracking-tight text-white">
-          {{ tr('整棵分支树的脉络，一张图看全') }}
-        </h4>
-        <div
-          data-scene
-          class="showcase-panel panorama-stage curio-panorama-grid"
-          aria-hidden="true"
-        >
-          <div class="mb-4 flex items-center justify-between gap-2">
-            <div
-              class="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs shadow-[var(--shadow-popover)]"
-            >
-              <PanoramaIcon class="h-3.5 w-4 shrink-0 text-[var(--accent-primary)]" />
-              <span class="truncate font-semibold text-[var(--text-primary)]">{{ tr('搜索优化') }}</span>
-              <span class="shrink-0 text-[var(--text-muted)]">{{ tr('9 个分支') }}</span>
-            </div>
-            <span
-              class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-            >
-              <X :size="13" />
-            </span>
-          </div>
-
-          <div class="pb-1">
-            <div class="panorama-tree">
-              <div class="panorama-col">
-                <div class="panorama-node ancestor" style="top: 66px">
-                  <span class="truncate">{{ tr('搜索优化') }}</span>
-                </div>
-              </div>
-
-              <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
-                <path
-                  d="M0 82 C18 82 18 38 36 38"
-                  stroke="var(--accent-primary)"
-                  stroke-width="1.8"
-                  fill="none"
-                  vector-effect="non-scaling-stroke"
-                />
-                <path
-                  d="M0 82 C18 82 18 104 36 104"
-                  stroke="var(--border-strong)"
-                  stroke-width="1.4"
-                  fill="none"
-                  vector-effect="non-scaling-stroke"
-                />
-                <path
-                  d="M0 82 C18 82 18 148 36 148"
-                  stroke="var(--border-strong)"
-                  stroke-width="1.4"
-                  fill="none"
-                  vector-effect="non-scaling-stroke"
-                />
-              </svg>
-
-              <div class="panorama-col">
-                <div class="panorama-node ancestor" style="top: 22px">
-                  <span class="truncate">{{ tr('防抖与节流') }}</span>
-                </div>
-                <div class="panorama-node" style="top: 88px">
-                  <span class="truncate">{{ tr('等待时间') }}</span>
-                </div>
-                <div class="panorama-node" style="top: 132px">
-                  <span class="truncate">{{ tr('请求竞态') }}</span>
-                  <span class="panorama-count">+2</span>
-                </div>
-              </div>
-
-              <svg viewBox="0 0 36 164" preserveAspectRatio="none" class="h-[164px] w-full">
-                <path
-                  d="M0 38 C18 38 18 16 36 16"
-                  stroke="var(--accent-primary)"
-                  stroke-width="1.8"
-                  fill="none"
-                  vector-effect="non-scaling-stroke"
-                />
-                <path
-                  d="M0 38 C18 38 18 60 36 60"
-                  stroke="var(--border-strong)"
-                  stroke-width="1.4"
-                  fill="none"
-                  vector-effect="non-scaling-stroke"
-                />
-                <path
-                  d="M0 104 C18 104 18 104 36 104"
-                  stroke="var(--border-strong)"
-                  stroke-width="1.4"
-                  fill="none"
-                  vector-effect="non-scaling-stroke"
-                />
-              </svg>
-
-              <div class="panorama-col">
-                <div class="panorama-node active" style="top: 0px">
-                  <span class="truncate">{{ tr('拼音组词') }}</span>
-                </div>
-                <div class="panorama-node" style="top: 44px">
-                  <span class="truncate">{{ tr('鼠标粘贴') }}</span>
-                </div>
-                <div class="panorama-node" style="top: 88px">
-                  <span class="truncate">{{ tr('回车搜索') }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <a href="#preview" class="try-link" @click="$emit('tryFeature', 'panorama')">
-          {{ tr('在预览中体验全景图') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-
-      <div id="feature-tabs" class="branch-view">
-        <h4 class="text-xl font-semibold tracking-tight text-white">{{ tr('在平铺和树形排列间切换') }}</h4>
-        <div data-scene class="showcase-panel tabs-stage" aria-hidden="true">
-          <div class="tabs-column">
-            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium">
-              <ListTree :size="14" class="text-[var(--accent-primary)]" />
-              {{ tr('树形排列') }}
-            </div>
-            <div
-              v-for="(tab, index) in tabExamples"
-              :key="tab.title"
-              class="tab-row"
-              :class="{ active: tab.active }"
-              :style="{ '--depth': tab.depth, '--step': index }"
-            >
-              <ChevronDown v-if="tab.expanded" :size="12" />
-              <ChevronRight v-else-if="tab.expanded === false" :size="12" />
-              <span v-else class="tab-dot" />
-              <span class="truncate">{{ tr(tab.title) }}</span>
-            </div>
-          </div>
-
-          <div class="tabs-column">
-            <div class="mb-2 flex items-center gap-1.5 text-xs font-medium">
-              <List :size="14" />
-              {{ tr('平铺列表') }}
-            </div>
-            <div
-              v-for="(tab, index) in recentTabs"
-              :key="tab.title"
-              class="tab-row"
-              :class="{ active: tab.active }"
-              :style="{ '--step': index }"
-            >
-              <span class="min-w-0 flex-1 truncate">{{ tr(tab.title) }}</span>
-              <span class="font-mono text-[10px] text-[var(--text-muted)]">{{ tab.time }}</span>
-            </div>
-          </div>
-        </div>
-        <a href="#preview" class="try-link" @click="$emit('tryFeature', 'tabs')">
-          {{ tr('在预览中切换树形排列') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
-      </div>
-    </article>
-
     <!-- 4. 本地语音输入 -->
     <article id="feature-voice" class="showcase-row" aria-labelledby="feature-voice-title">
       <div class="showcase-copy">
@@ -617,10 +407,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('在你的电脑上用 CPU 本地转文字，无需显卡，每次最长两分钟。松手填入文字，上滑取消，右滑松手直接发送。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'voice')">
-          {{ tr('在预览中体验语音输入') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
 
       <div data-scene class="showcase-panel voice-stage" aria-hidden="true">
@@ -691,10 +477,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('选好工作目录，Agent 就能使用本机的开发环境，无需上传或复制仓库。绑定后，输入框上方显示项目与目录名，点一下直达开发工具，改动文件独立展示。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
-          {{ tr('在预览中查看开发项目') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
 
       <div data-scene class="showcase-panel directory-stage" aria-hidden="true">
@@ -808,10 +590,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('展开「执行详情」查看命令，在下方查看改动文件。需要你做选择时，直接在回答下方点选。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'directory')">
-          {{ tr('在预览中查看开发项目') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
 
       <div data-scene class="showcase-panel qa-stage" aria-hidden="true">
@@ -922,10 +700,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
         <p class="feature-description">
           {{ tr('为不同分支创建独立工作树，随时切换。点开改过的文件，逐行对比代码增删。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'git')">
-          {{ tr('在预览中查看 Git 差异') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
       <div data-scene class="showcase-panel git-stage p-3 text-xs sm:p-5" aria-hidden="true">
         <DemoGitPanel work-dir="~/projects/search-ui" />
@@ -945,10 +719,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
           {{ tr('拖入文档或粘贴截图，随问题一起发送。在') }}<span class="whitespace-nowrap">{{ tr('「资料」') }}</span
           >{{ tr('里找到附件和回答生成的文件，加上星标，下一问就会优先参考。') }}
         </p>
-        <a href="#preview" class="try-link mt-4" @click="$emit('tryFeature', 'materials')">
-          {{ tr('在预览中查看会话资料') }}
-          <ArrowUpRight :size="15" aria-hidden="true" />
-        </a>
       </div>
       <MaterialsShowcase class="showcase-panel" />
     </article>
@@ -979,7 +749,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   margin-block: auto;
 }
 .wide,
-.branches {
+.editor-showcase {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1007,17 +777,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   font-size: 0.9375rem;
   line-height: 1.75;
   color: var(--brand-note);
-}
-.try-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--brand-link);
-}
-.try-link:hover {
-  text-decoration: underline;
 }
 .showcase-panel {
   min-width: 0;
@@ -1238,113 +997,13 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   padding: 0.875rem 0.875rem 0.75rem;
   box-shadow: var(--shadow-composer);
 }
-.branches {
+.editor-showcase {
   row-gap: 2rem;
-}
-.branch-view {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-.panorama-stage {
-  display: grid;
-  align-content: center;
-  flex: 1;
-  padding: 1rem;
-}
-.panorama-tree {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr);
-  align-items: start;
-  padding-block: 0.25rem;
-}
-.panorama-col {
-  position: relative;
-  height: 164px;
-}
-.panorama-node {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 0.55rem;
-  border-radius: 10px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-bubble);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-.panorama-node.ancestor {
-  border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-default));
-}
-.panorama-node.active {
-  border-color: var(--accent-primary);
-  box-shadow:
-    0 0 0 3px var(--accent-primary-soft),
-    var(--shadow-popover);
-}
-.panorama-count {
-  position: absolute;
-  right: -8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-canvas);
-  padding: 0 0.3rem;
-  font-size: 0.6rem;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.tabs-stage {
-  padding: 1rem;
-  background: var(--bg-canvas);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-.tabs-column {
-  min-width: 0;
-  border-radius: 12px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-sidebar);
-  padding: 0.75rem;
-}
-.tab-row {
-  display: flex;
-  min-height: 27px;
-  align-items: center;
-  gap: 0.35rem;
-  border-radius: 7px;
-  padding-right: 0.45rem;
-  padding-left: calc(0.4rem + var(--depth, 0) * 0.9rem);
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-}
-.tab-row.active {
-  color: var(--text-primary);
-  background: var(--accent-primary-soft);
-  font-weight: 500;
-}
-.tab-dot {
-  width: 5px;
-  height: 5px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-muted) 65%, transparent);
-}
-.active .tab-dot {
-  background: var(--accent-primary);
 }
 @media (width < 960px) {
   .showcase-list,
   .wide,
-  .branches {
+  .editor-showcase {
     grid-template-columns: minmax(0, 1fr);
   }
   .showcase-list {
@@ -1357,17 +1016,11 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
     gap: 1.5rem;
   }
   .showcase-copy,
-  .branches > .col-span-full {
+  .editor-showcase > .col-span-full {
     padding-inline: 0.5rem;
   }
   .feature-description {
     font-size: 0.875rem;
-  }
-  .branch-view {
-    padding-bottom: 1rem;
-  }
-  .branch-view h4 {
-    font-size: 1rem;
   }
   .panel-tab {
     gap: 0.15rem;
@@ -1376,26 +1029,6 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
   }
 }
 @media (max-width: 480px) {
-  .panorama-stage,
-  .tabs-stage {
-    padding: 0.5rem;
-  }
-  .panorama-tree {
-    grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
-  }
-  .panorama-node {
-    padding: 0 0.25rem;
-  }
-  .tabs-stage {
-    gap: 0.5rem;
-  }
-  .tabs-column {
-    padding: 0.5rem 0.25rem;
-  }
-  .tab-row {
-    gap: 0.25rem;
-    padding-left: calc(0.25rem + var(--depth, 0) * 0.65rem);
-  }
   .editor-grid {
     grid-template-columns: 1fr;
   }

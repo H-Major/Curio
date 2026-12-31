@@ -78,7 +78,6 @@ onBeforeUnmount(() => {
   visibility?.disconnect();
 });
 
-const preview = ref<InstanceType<typeof WorkspacePreview>>();
 const downloads: {
   name: string;
   icon: string;
@@ -111,21 +110,7 @@ const downloads: {
     ],
   },
 ];
-const capabilities = [
-  {
-    title: '分支对话与无缝切换',
-    description: '选中回答里的文字就能开分支。换一款 Harness 追问，还能并排对照两份回答。',
-  },
-  {
-    title: '独立工作目录与版本化文件',
-    description: '普通对话在独立目录里处理文件。回到旧回答，仍能下载当时的版本。',
-  },
-];
 const questions = [
-  {
-    title: '怎么开分支或中途切换 Harness？',
-    answer: '选中文字后点「新建分支」。换一款 Harness 发送追问，Curio 会自动开分支。',
-  },
   {
     title: 'Curio 怎样调用与管理 Harness？',
     answer: '在「设置 → Harness 设置」里安装或连接本机程序。提问时，在输入框里选择要用的 Harness。',
@@ -205,7 +190,7 @@ const questions = [
           :aria-label="tr('页内导航')"
         >
           <a href="#overview">{{ tr('产品介绍') }}</a>
-          <a href="#preview">{{ tr('交互预览') }}</a>
+          <a href="#preview">{{ tr('演示') }}</a>
           <a href="#harnesses">Harness</a>
           <a href="#capabilities">{{ tr('核心能力') }}</a>
           <a href="#access">{{ tr('多端访问') }}</a>
@@ -292,11 +277,7 @@ const questions = [
         </div>
       </section>
 
-      <WorkspacePreview
-        ref="preview"
-        :scene-active="previewActive"
-        @device-change="sceneMotion?.reobserve($event)"
-      />
+      <WorkspacePreview :scene-active="previewActive" />
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
@@ -329,29 +310,20 @@ const questions = [
           </h2>
         </div>
 
-        <FeatureShowcase @try-feature="preview?.openFeature($event)" />
+        <FeatureShowcase />
 
-        <div class="highlights">
-          <ul class="grid gap-x-12 gap-y-6 sm:grid-cols-2">
-            <li
-              v-for="item in capabilities"
-              :key="item.title"
-              class="border-t border-white/15 pt-6"
-            >
-              <h3 class="mb-2.5 text-lg font-semibold text-white">{{ tr(item.title) }}</h3>
-              <p class="text-sm text-zinc-300">{{ tr(item.description) }}</p>
-            </li>
-          </ul>
+        <div class="highlights border-t border-white/15 pt-6">
+          <h3 class="mb-2.5 text-lg font-semibold text-white">{{ tr('独立工作目录与版本化文件') }}</h3>
+          <p class="text-sm text-zinc-300">{{ tr('普通对话在独立目录里处理文件。回到旧回答，仍能下载当时的版本。') }}</p>
         </div>
       </section>
 
       <section id="access" class="reading" aria-labelledby="access-title">
         <h2 id="access-title" class="section-title">{{ tr('多端访问') }}</h2>
         <p class="subtitle">
-          {{ tr('电脑上对照原文和分支，手机上接着问。') }}<br />
           {{ demo ? tr('打开同一条体验链接即可继续。') : tr('登录同一账号，对话自动同步。') }}
         </p>
-        <AccessPreview @select="preview?.openAccessExample($event)" />
+        <AccessPreview />
         <p class="mt-5 text-center text-sm text-zinc-400">
           {{ tr('在「设置 → 远程连接」中登录同一中转站。默认凭邀请码注册，站点限额开放时免填。也可使用自建站点。') }}
         </p>
@@ -465,6 +437,7 @@ const questions = [
 
 <style scoped>
 .overview {
+  font-family: 'PingFang SC', system-ui, -apple-system, 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   position: relative;
   isolation: isolate;
   background: var(--brand-canvas);

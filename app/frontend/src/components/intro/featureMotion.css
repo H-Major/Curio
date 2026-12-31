@@ -104,9 +104,7 @@
   [data-playing] .directory-workspace,
   [data-playing] .run-log > div,
   [data-playing] .run-choice,
-  .git-stage[data-playing] :deep(.diff-line),
-  [data-playing] .panorama-col,
-  [data-playing] .tab-row {
+  .git-stage[data-playing] :deep(.diff-line) {
     animation: show-step 0.5s var(--ease-standard) calc(0.35s + var(--step, 0) * 0.22s) backwards;
   }
   [data-playing] .run-log > div:nth-child(2) {
@@ -125,19 +123,6 @@
     --step: 7;
   }
 
-  [data-playing] .panorama-tree path {
-    stroke-dasharray: 110;
-    animation: branch 0.65s 0.55s backwards;
-  }
-  [data-playing] .panorama-col:nth-child(3) {
-    --step: 3;
-  }
-  [data-playing] .panorama-tree svg:nth-child(4) path {
-    animation-delay: 1.2s;
-  }
-  [data-playing] .panorama-col:last-child {
-    --step: 6;
-  }
 }
 @keyframes show-step {
   from {
@@ -338,10 +323,5 @@
   100% {
     opacity: 1;
     clip-path: inset(0);
-  }
-}
-@keyframes branch {
-  from {
-    stroke-dashoffset: 110;
   }
 }

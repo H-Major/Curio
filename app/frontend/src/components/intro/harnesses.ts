@@ -35,17 +35,11 @@ function model(label: string, contextWindow: string, defaultEffort: Level, level
   };
 }
 
-// Sample once per conversation or quota pool, never on each menu render.
-export function demoPercent() {
-  return 80 + Math.floor(Math.random() * 11);
-}
-
 // Codex ACP T15 exposes Ultra on both models and Persistent only on Astra.
 const codexLevels: Level[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const demoHarnesses = [
   {
     ...codex,
-    quota: demoPercent(),
     models: [
       model('GPT-6.3 Astra', '1.05M', 'medium', [...codexLevels, 'persistent']),
       model('GPT-6.2 Sol', '1.05M', 'medium', codexLevels),
@@ -53,7 +47,6 @@ export const demoHarnesses = [
   },
   {
     ...opencode,
-    quota: demoPercent(),
     models: [
       model('DeepSeek V4.1 Flash', '1M', 'default', ['default', 'low', 'high', 'max']),
       model('Claude Opus 5.5', '1M', 'default', [
@@ -70,8 +63,4 @@ export const demoHarnesses = [
 
 export function demoHarness(id: string) {
   return demoHarnesses.find((item) => item.icon_key === id)!;
-}
-
-export function harnessForModel(model: string) {
-  return demoHarnesses.find((item) => item.models.some((m) => m.id === model))!;
 }

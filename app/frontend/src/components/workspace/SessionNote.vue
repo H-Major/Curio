@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
 import { ref } from 'vue';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, MessagesSquare } from 'lucide-vue-next';
 import type { SessionMessage } from '@/types/api';
 defineProps<{ message: SessionMessage }>();
+const tr = useDisplayText();
 const expanded = ref(false);
 const label = { shared: '引用', sent: '发给', received: '来自', failure: '发送失败' };
 </script>
@@ -25,7 +27,7 @@ const label = { shared: '引用', sent: '发给', received: '来自', failure: '
         :size="15"
         class="text-[var(--accent-primary)]"
       />
-      {{ label[message.direction] }} {{ message.name || message.references.join('、') }}
+      {{ tr(label[message.direction]) }} {{ message.name || message.references.join('、') }}
       <ChevronDown v-if="message.content" :size="14" :class="{ 'rotate-180': expanded }" />
     </span>
     <span
@@ -35,7 +37,7 @@ const label = { shared: '引用', sent: '发给', received: '来自', failure: '
       >{{ message.content }}</span
     >
     <span v-if="expanded && message.content && message.references.length" class="text-xs"
-      >附带 {{ message.references.join('、') }}</span
+      >{{ tr('附带') }} {{ message.references.join('、') }}</span
     >
   </button>
 </template>

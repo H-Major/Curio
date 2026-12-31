@@ -1,153 +1,47 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { MousePointer2 } from 'lucide-vue-next';
 import { useDisplayText } from '@/lib/displayText';
-import { useIntroEnglish } from './language';
-
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Monitor, Pause, Play, RotateCcw, Smartphone } from 'lucide-vue-next';
+import ModelIcon from '../ui/ModelIcon.vue';
+import { backend } from './conversation';
 import DemoWorkspace from './DemoWorkspace.vue';
-import type { IntroFeature } from './FeatureShowcase.vue';
-
-const tr = useDisplayText();
-const english = useIntroEnglish();
+import { usePreviewTour } from './previewTour';
 
 const props = defineProps<{ sceneActive: boolean }>();
-const emit = defineEmits<{ deviceChange: [scene: HTMLElement] }>();
-
-const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-const reduced = ref(preference?.matches ?? false);
-const automatic = ref(true);
-const motion = computed(() => automatic.value && !reduced.value);
-function syncPreference(event: MediaQueryListEvent) {
-  reduced.value = event.matches;
-  if (reduced.value) {
-    hasManualSession = true;
-    clearTarget();
-  }
-}
-const phone = ref(false);
-const frame = ref<HTMLElement>();
-const screen = ref<HTMLElement>();
-const desktopZoom = ref(1);
-let observer: ResizeObserver | undefined;
-
-// 设备选择决定布局。宿主页较窄时，按比例缩放完整的桌面预览。
-onMounted(() => {
-  preference?.addEventListener?.('change', syncPreference);
-  if (!screen.value || typeof ResizeObserver === 'undefined') return;
-  observer = new ResizeObserver(([entry]) => {
-    desktopZoom.value = Math.min(1, entry.contentRect.width / 960);
-  });
-  observer.observe(screen.value);
-});
-onBeforeUnmount(() => {
-  preference?.removeEventListener?.('change', syncPreference);
-  observer?.disconnect();
-});
-
-const revision = ref(0);
-const restart = ref(0);
-const tour = ref<InstanceType<typeof DemoWorkspace>>();
-const workspace = ref<InstanceType<typeof DemoWorkspace>>();
-const showingTarget = ref(false);
-const touring = computed(() => motion.value && props.sceneActive && !showingTarget.value);
-watch(
-  phone,
-  () => {
-    if (frame.value && !showingTarget.value) emit('deviceChange', frame.value);
-  },
-  { flush: 'post' },
-);
-watch(
+const tr = useDisplayText();
+const stage = ref<HTMLElement>();
+const { scene, target, pressing, touching, position, place } = usePreviewTour(
+  stage,
   () => props.sceneActive,
-  (active) => {
-    if (!active) clearTarget();
-  },
 );
-let hasManualSession = reduced.value;
-
-async function toggleMotion() {
-  // On first takeover open the scene on screen, then prefer the visitor's own progress.
-  const target = !hasManualSession && tour.value?.tourTarget();
-  automatic.value = !automatic.value;
-  clearTarget();
-  hasManualSession = true;
-  if (!target) return;
-  await nextTick();
-  if (target === 'parent') workspace.value?.openParent();
-  else if (target === 'delay') workspace.value?.openAccessExample(false);
-  else workspace.value?.openFeature(target);
-}
-function clearTarget() {
-  showingTarget.value = false;
-}
-function reset() {
-  clearTarget();
-  if (touring.value) restart.value++;
-  else revision.value++;
-}
-
-// Keep a requested example on screen until the visitor moves away or resets it.
-async function showTarget() {
-  hasManualSession = true;
-  showingTarget.value = true;
-  await nextTick();
-  return workspace.value;
-}
-function takeOver() {
-  hasManualSession = true;
-  automatic.value = false;
-  clearTarget();
-}
-async function openAccessExample(mobile: boolean) {
-  phone.value = mobile;
-  (await showTarget())?.openAccessExample(mobile);
-}
-async function openFeature(feature: IntroFeature) {
-  (await showTarget())?.openFeature(feature);
-}
-defineExpose({ openAccessExample, openFeature });
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+  if (!stage.value || typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      const mobile = target.classList.contains('handset');
+      const screen = target.firstElementChild as HTMLElement;
+      screen.style.zoom = String(contentRect.width / (mobile ? 390 : 1024));
+    }
+    place();
+  });
+  for (const screen of stage.value.querySelectorAll('.device')) observer.observe(screen);
+});
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <section id="preview" class="preview" :aria-label="tr('Curio 工作区交互预览')">
-    <div ref="frame" class="frame" :class="{ handheld: phone }" data-scene="preview">
-      <div class="toolbar">
-        <span v-if="!phone" class="lights" aria-hidden="true" />
-        <button
-          class="motion"
-          :title="motion ? tr('关闭动画') : tr('开启动画')"
-          :aria-label="motion ? tr('关闭动画') : tr('开启动画')"
-          @click="toggleMotion"
-        >
-          <Pause v-if="motion" :size="15" />
-          <Play v-else :size="15" />
-          <span>{{ motion ? tr('关闭动画') : tr('开启动画') }}</span>
-        </button>
-        <div class="devices" role="group" :aria-label="tr('预览设备')">
-          <button :aria-pressed="!phone" @click="phone = false">
-            <Monitor :size="16" />{{ tr('桌面端') }}
-          </button>
-          <button :aria-pressed="phone" @click="phone = true">
-            <Smartphone :size="16" />{{ tr('移动端') }}
-          </button>
+  <section id="preview" role="img" :aria-label="tr('前端与后端 Agent 跨设备联调搜索接口')">
+    <div ref="stage" data-scene="preview" class="stage" inert>
+      <div class="device computer">
+        <div class="display">
+          <DemoWorkspace :scene="scene" />
         </div>
-        <button class="reset" :title="tr('重置预览')" :aria-label="tr('重置预览')" @click="reset">
-          <RotateCcw :size="16" />
-          <span>{{ tr('重置预览') }}</span>
-        </button>
       </div>
-
-      <div ref="screen" class="screen" :class="{ phone }">
-        <div
-          class="display"
-          :inert="touring || undefined"
-          :style="{ zoom: phone ? 0.75 : desktopZoom }"
-          @pointerdown.capture="takeOver"
-          @focusin="takeOver"
-        >
-          <div v-if="phone" class="status" aria-hidden="true">
-            <span>9:41</span>
-            <span class="island" />
+      <div class="device handset">
+        <div class="display">
+          <div class="status">
+            <span>9:41</span><span class="island" />
             <svg viewBox="0 0 78 16" fill="currentColor">
               <rect
                 v-for="i in 4"
@@ -155,224 +49,175 @@ defineExpose({ openAccessExample, openFeature });
                 :x="(i - 1) * 5.5"
                 :y="12 - i * 2.5"
                 width="4"
-                :height="2 + i * 2.5"
-                rx="1.1"
+                :height="4 + i * 2.5"
+                rx="1"
               />
               <path
-                d="M26 5a14 14 0 0 1 19 0l-2.1 2.2a11 11 0 0 0-14.8 0z
-                M29.5 8.6a9 9 0 0 1 12 0l-2.1 2.2a6 6 0 0 0-7.8 0z
-                M33 12.2a3.8 3.8 0 0 1 5 0l-2.5 2.7z"
+                d="M26 5a14 14 0 0 1 19 0l-2.1 2.2a11 11 0 0 0-14.8 0z M29.5 8.6a9 9 0 0 1 12 0l-2.1 2.2a6 6 0 0 0-7.8 0z M33 12.2a4 4 0 0 1 5 0l-2.5 2.7z"
               />
-              <rect x="50.5" y="1.5" width="24.5" height="13" rx="4.3" />
-              <path d="M76.4 5.5a2.8 2.8 0 0 1 0 5Z" opacity=".6" />
+              <rect x="51" y="2" width="24" height="12" rx="4" />
             </svg>
           </div>
-          <DemoWorkspace
-            v-if="touring"
-            ref="tour"
-            :key="`${phone}-${restart}-${english}`"
-            :mobile="phone"
-            autoplay
-          />
-          <KeepAlive :key="revision">
-            <DemoWorkspace v-if="!touring" ref="workspace" :mobile="phone" />
-          </KeepAlive>
+          <DemoWorkspace :scene="scene" mobile />
+          <div class="home" />
         </div>
       </div>
+      <span
+        v-if="target"
+        class="pointer"
+        :style="position"
+        :class="{ pressing, touching, dragging: scene.dragging }"
+      >
+        <span v-if="scene.dragging" class="drag-label"
+          ><ModelIcon :model="backend.model" :size="16" />{{ tr(backend.title) }}</span
+        >
+        <MousePointer2 v-if="!touching" :size="25" class="fill-white stroke-black drop-shadow-md" />
+      </span>
     </div>
   </section>
 </template>
 
 <style scoped>
-.preview {
-  --width: min(1060px, 92%);
-  position: relative;
-}
-.frame {
-  width: var(--width);
-  margin-inline: auto;
-}
-.frame:not(.handheld) {
-  border-radius: 20px;
-  border: 1px solid var(--brand-screen-border);
-  box-shadow: var(--brand-screen-shadow);
-  overflow: hidden;
-}
-.toolbar,
-.devices,
-.toolbar button {
-  display: flex;
-  justify-content: center;
+.stage {
+  width: min(1200px, 94%, max(760px, calc(207svh - 235px)));
+  margin: auto;
+  display: grid;
+  grid-template-columns: 76% 22.5%;
+  justify-content: space-between;
   align-items: center;
-}
-.toolbar {
   position: relative;
-  height: 52px;
-  background: var(--brand-toolbar);
-  border-bottom: 1px solid var(--brand-panel-border);
+  pointer-events: none;
+  user-select: none;
 }
-.handheld .toolbar {
-  max-width: 420px;
-  margin: 0 auto 1.5rem;
-  border: none;
-  background: transparent;
+.device {
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  min-width: 0;
 }
-.lights {
-  position: absolute;
-  left: 36px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--brand-window-light);
-  box-shadow: var(--brand-window-lights);
-}
-.toolbar button {
-  gap: 0.375rem;
-  color: var(--brand-device-label);
-  cursor: pointer;
-  transition:
-    color 0.18s,
-    background-color 0.18s;
-}
-.toolbar button:is(:hover, [aria-pressed='true']) {
-  color: white;
-}
-.motion,
-.reset {
-  position: absolute;
-  height: 38px;
-  min-width: 38px;
-  border-radius: 20px;
-  font-size: 0.8125rem;
-  padding-inline: 0.65rem;
-  right: 8px;
-}
-.motion {
-  left: 82px;
-  right: auto;
-}
-.handheld .motion {
-  left: 0;
-}
-.handheld :is(.motion, .reset) span {
-  display: none;
-}
-.motion:hover,
-.reset:hover {
-  background: var(--brand-device-border);
-}
-.devices {
-  border-radius: 999px;
-  padding: 3px;
-  background: var(--brand-device-switch);
-  border: 1px solid var(--brand-device-border);
-}
-.devices button {
-  min-height: 29px;
-  padding-inline: 0.875rem;
-  font-size: 0.8125rem;
-  border-radius: inherit;
-}
-.devices button[aria-pressed='true'] {
-  background: var(--brand-device-selected);
-}
-.screen,
 .display {
   display: flex;
   flex-direction: column;
+  height: 100%;
 }
-.screen {
-  aspect-ratio: 1024 / 600;
-  margin: auto;
-  background: var(--bg-canvas);
-  overflow: hidden;
+.computer {
+  aspect-ratio: 1.62;
+  border-radius: 18px;
+  border: 1px solid var(--brand-screen-border);
+  box-shadow: var(--brand-screen-shadow);
 }
-.display {
-  min-height: 0;
-  flex: 1;
-}
-.display[inert] {
-  pointer-events: none;
-}
-/* iPhone 16 Pro body proportions, with a 402-point portrait workspace. */
-.phone {
-  width: min(314px, 94%);
+.handset {
   aspect-ratio: 71.5 / 149.6;
-  border: 7px solid var(--brand-phone-frame);
-  border-radius: 48px;
+  border: clamp(4px, 0.48vw, 7px) solid var(--brand-phone-frame);
+  border-radius: 15% / 7.2%;
   box-shadow: var(--brand-phone-shadow);
 }
 .status {
   display: grid;
-  grid-template-columns: 1fr 24% 1fr;
+  grid-template-columns: 1fr 26% 1fr;
   align-items: center;
   justify-items: center;
-  height: 62px;
+  height: 56px;
   flex-shrink: 0;
-  color: white;
-  font:
-    600 17px/1 -apple-system,
-    BlinkMacSystemFont,
-    Arial,
-    sans-serif;
-  letter-spacing: -0.025em;
-}
-.status > span:first-child {
-  margin-left: 8%;
+  font-size: 17px;
+  font-weight: 600;
 }
 .status svg {
-  width: min(78px, 62%);
-  margin-right: 6%;
+  width: 72px;
 }
 .island {
-  display: flex;
-  align-items: center;
-  justify-content: end;
   width: 100%;
-  height: 36px;
-  padding-right: 10px;
+  height: 32px;
   border-radius: 999px;
   background: black;
 }
-.island::after {
-  content: '';
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--brand-camera);
-}
-.phone::after {
-  content: '';
+.home {
   width: 34%;
   height: 4px;
-  margin: 0 auto 7px;
+  margin: 8px auto;
   border-radius: 10px;
   background: white;
 }
-@media (prefers-reduced-motion: reduce) {
-  .toolbar .motion {
-    display: none;
+.pointer {
+  position: absolute;
+  translate: -4px -4px;
+  transition:
+    left 0.44s ease-in-out,
+    top 0.44s ease-in-out,
+    scale 0.16s;
+}
+.dragging {
+  transition:
+    left 1.3s cubic-bezier(0.22, 0.65, 0.3, 1),
+    top 1.3s cubic-bezier(0.58, 0.08, 0.45, 1);
+  filter: drop-shadow(0 5px 12px #10244380);
+}
+.drag-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  animation: lift 0.26s ease-out both;
+  position: absolute;
+  bottom: 4px;
+  left: 5px;
+  white-space: nowrap;
+  font-size: clamp(12px, 1.1vw, 15px);
+  color: var(--text-primary);
+  padding: 12px 22px;
+  background: linear-gradient(105deg, #416b9ade, #344c71d9);
+  mask:
+    linear-gradient(to right, transparent, black 18px, black calc(100% - 18px), transparent),
+    linear-gradient(transparent, black 10px, black calc(100% - 10px), transparent);
+  mask-composite: intersect;
+}
+@keyframes lift {
+  from {
+    opacity: 0;
+    transform: translate(-12px, 8px) scale(0.86);
+  }
+  to {
+    transform: rotate(-3deg);
   }
 }
-@media (width < 700px) {
-  .devices button {
-    min-height: 36px;
-    padding-inline: 0.65rem;
+.touching {
+  width: 22px;
+  height: 22px;
+  translate: -50% -50%;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: #ffffff40;
+  opacity: 0;
+  transition:
+    opacity 0.16s,
+    scale 0.16s;
+}
+.pressing {
+  scale: 0.78;
+  opacity: 1;
+}
+.pressing::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border: 2px solid #ffffffaa;
+  border-radius: 50%;
+}
+@media (width < 820px) {
+  .stage {
+    width: min(94%, 510px, max(236px, calc((100svh - 132px) / 1.83)));
+    grid-template-columns: 100%;
+    gap: 14px;
   }
-  .lights,
-  .toolbar :is(.motion, .reset) span {
-    display: none;
+  .computer {
+    border-radius: 10px;
   }
-  .motion {
-    left: 0;
+  .handset {
+    width: 57%;
+    justify-self: center;
   }
-  .reset {
-    right: 0;
-  }
-  .toolbar .motion,
-  .toolbar .reset {
-    width: 44px;
-    height: 44px;
+  .pointer:not(.touching) {
+    scale: 0.8;
+    transform-origin: top left;
   }
 }
 </style>

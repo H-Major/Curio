@@ -58,11 +58,6 @@ export function observeSceneMotion(
   preference?.addEventListener?.('change', syncPreference);
   return {
     setTopInset,
-    reobserve(scene: Element) {
-      reset(scene);
-      observer?.unobserve(scene);
-      observer?.observe(scene);
-    },
     disconnect() {
       observer?.disconnect();
       observer = undefined;

@@ -47,17 +47,15 @@ Mock 模式内置丰富演示与验证场景：
 
 中转介绍页首屏左侧下载，右侧远程连接。登录页的「返回官网」与品牌链接共用 [portalLinks](src/lib/projectLinks.ts) 返回对应首页。改动后核对[官方和自建站往返路径](../../docs/系统设计/专题设计/中转服务器.md#介绍页独立发布)。
 
-介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。预览内「新建项目」和页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
+介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
-访问 `/` 查看[深色介绍页](src/components/views/IntroductionPage.vue)，所有设备默认展示网页端，可切换到移动端预览。手动体验时[设备切换](src/components/intro/WorkspacePreview.vue)保留当前对话和各栏的草稿。自动播放时切换设备从父对话重新演示。网页端在窄屏按比例缩放，移动端固定单栏，隐藏单双栏切换。两个预览和「多端访问」共用[搜索框示例](src/components/intro/conversation.ts)。新增预设追问时按顺序追加到对应主题的 `turns`，同步核对已显示轮数、分支引文和手机示意的下一问。
+访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)共用[时间线](src/components/intro/previewTour.ts)与[示例数据](src/components/intro/conversation.ts)。桌面拖动会话引用，手机从抽屉切换设备。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
 
-[星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。[功能演示](src/components/intro/featureMotion.css)与工作区预览由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。预览工具栏的开关不控制这些区域。语音图每轮用 7 秒演示长按转写、发送和回复。录音栏复用 [VoiceInputStatus](src/components/workspace/VoiceInputStatus.vue)，通过 `timer` 插槽用 CSS 同步模拟计时，松手后隐藏取消图标和计时。Markdown 勾选动效只改变外观，按下或聚焦后停止，不改草稿。
+[星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。[功能演示](src/components/intro/featureMotion.css)与工作区预览由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。语音图每轮用 7 秒演示长按转写、发送和回复。录音栏复用 [VoiceInputStatus](src/components/workspace/VoiceInputStatus.vue)，通过 `timer` 插槽用 CSS 同步模拟计时，松手后隐藏取消图标和计时。Markdown 勾选动效只改变外观，按下或聚焦后停止，不改草稿。
 
-预览默认运行[自动演示](src/components/intro/previewTour.ts)。点「关闭动画」后可手动操作，系统开启减少动态效果时直接进入手动预览。扩展示例时复用 [DemoWorkspace](src/components/intro/DemoWorkspace.vue) 的操作和会话数据，从无子节点的父对话开始划词建分支，避免改动手动草稿。将模拟光标目标标在实际控件上，移动前先等目标渲染。首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
+首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的四列图标和名称共用 [Harness 列表](src/components/intro/harnesses.ts)，与交互预览中的两款示例分开。[核心能力](src/components/intro/FeatureShowcase.vue)与右侧栏复用 [Git 示例](src/components/intro/DemoGitPanel.vue)、[FileDocument](src/components/development/FileDocument.vue)（文件系统卡片右侧直接展示可勾选任务、可切源码与预览内保存的 `README.md`）、[ChangedFiles](src/components/development/ChangedFiles.vue) 与 [ComposerDirectoryButton](src/components/workspace/ComposerDirectoryButton.vue)（在本机目录中工作卡片展示选目录与绑定后的工作态），并新增「排队与引导」卡片。[上传文件与资料图示](src/components/intro/MaterialsShowcase.vue)和两端预览共用 `checklistRequest` 与[示例资料列表](src/components/intro/DemoMaterials.vue)。示例提问的 `attachments` 表示上传的附件，`files` 表示回答生成的文件。示例中仅生成文件带 `version`，据此按「AI 生成」「本次添加」分组计数。预览只展示示例，不接收真实文件。工作区和图示共用[文件图标](src/components/attachments/AttachmentGlyph.vue)、[拖放提示](src/components/attachments/AttachmentDropHint.vue)与 `style.css` 的文件卡片、主题色进度条。星标沿用 `focus_attachment_ids`，作用于当前提问。新增可跳转的预览入口时同步更新 `IntroFeature` 与 [openFeature](src/components/intro/DemoWorkspace.vue)（已支持 `guidance`，且在开发项目对话里支持点击改动文件直达右侧 `文件系统` 对应文件）。
-
-网页端和移动端均直接点左侧栏底部的「设置」，打开预览内独立页面。[示例输入框](src/components/intro/DemoComposer.vue)复用工作区提问菜单，可选 Harness、模型、思考强度和回答篇幅。强度滑块与四档篇幅（默认、简洁、均衡、详尽）各占一行，回答篇幅与设置页同步，重置预览后恢复默认。回答下方的省略号可查看示例详情。[全景图](src/components/intro/DemoPanorama.vue)用可点击的卡片展示示例树，顶栏和[双端示意图](src/components/intro/AccessPreview.vue)共享工作区的对话树图标。所有选项仅供演示，不依赖账号或 Mock。直接访问 `/app` 进入应用。Mock 自动登录演示管理员。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的四列图标和名称共用 [Harness 列表](src/components/intro/harnesses.ts)。[核心能力](src/components/intro/FeatureShowcase.vue)中的 Markdown 卡片独立复用 `FileDocument`，支持勾选任务、切换源码和在预览内保存。上传与资料图示使用示例附件和带版本号的回答文件，不接收真实文件。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 

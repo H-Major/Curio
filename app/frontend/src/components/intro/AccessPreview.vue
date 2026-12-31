@@ -1,27 +1,11 @@
-<script setup lang="ts">
-import { useDisplayText } from '@/lib/displayText';
-
-import { ArrowUpRight } from 'lucide-vue-next';
-
-const tr = useDisplayText();
-
-defineEmits<{ select: [phone: boolean] }>();
-const devices = [
-  { label: '电脑端', phone: false },
-  { label: '手机端', phone: true },
-];
-</script>
-
 <template>
   <div class="screens mt-9" data-scene>
-    <a
-      v-for="device in devices"
-      :key="device.label"
-      href="#preview"
-      class="group grid min-w-0 justify-items-center gap-3.5 text-sm text-zinc-400 transition-colors hover:text-white"
-      @click="$emit('select', device.phone)"
+    <div
+      v-for="phone in [false, true]"
+      :key="String(phone)"
+      class="grid min-w-0 justify-items-center"
     >
-      <div v-if="!device.phone" class="screen desktop" aria-hidden="true">
+      <div v-if="!phone" class="screen desktop" aria-hidden="true">
         <div class="rail">
           <span class="brand" />
           <div class="rail-items">
@@ -43,32 +27,14 @@ const devices = [
           </div>
 
           <div class="panes">
-            <div class="pane source">
-              <span class="bubble w-1/2" />
-              <div class="lines">
-                <span class="line w-11/12" />
-                <div class="anchor-row">
-                  <span class="seg seg-start" />
-                  <span class="seg seg-anchor" />
-                  <span class="seg seg-end" />
-                </div>
-              </div>
-              <div class="composer">
-                <span class="composer-dot" />
-                <span class="send muted" />
-              </div>
-            </div>
-
             <div class="pane">
-              <div class="quote">
-                <span class="quote-tick" />
-                <span class="quote-bar" />
-              </div>
+              <span class="device-name">MacBook Pro</span>
               <span class="bubble w-3/5" />
               <div class="lines">
                 <span class="line w-11/12" />
                 <span class="line w-3/4" />
               </div>
+              <span class="result">GET /api/search?q=curio · 200 OK</span>
               <div class="composer">
                 <span class="composer-dot" />
                 <span class="send" />
@@ -85,15 +51,13 @@ const devices = [
           <span class="crumb current" />
         </div>
         <div class="phone-body">
-          <div class="quote">
-            <span class="quote-tick" />
-            <span class="quote-bar" />
-          </div>
+          <span class="device-name">MacBook Pro</span>
           <span class="bubble w-4/5" />
           <div class="lines">
             <span class="line w-full" />
-            <span class="line w-4/5" />
+            <span class="line w-3/4" />
           </div>
+          <span class="result">200 OK</span>
           <div class="composer compact">
             <span class="composer-dot" />
             <span class="send" />
@@ -101,11 +65,7 @@ const devices = [
         </div>
         <span class="home" />
       </div>
-
-      <span class="inline-flex items-center gap-1">
-        {{ tr('体验') }}{{ tr(device.label) }} <ArrowUpRight :size="14" aria-hidden="true" />
-      </span>
-    </a>
+    </div>
   </div>
 </template>
 
@@ -124,19 +84,12 @@ const devices = [
   overflow: hidden;
   background: var(--bg-canvas);
   box-shadow: var(--brand-preview-shadow);
-  transition:
-    border-color 180ms,
-    transform 180ms;
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-playing] .seg-anchor,
-  [data-playing] .quote,
+  [data-playing] .result,
   [data-playing] .line {
     transform-origin: left;
     animation: sync 0.6s var(--ease-standard) var(--delay, 0s) backwards;
-  }
-  .pane + .pane {
-    --delay: 0.55s;
   }
   .phone-body {
     --delay: 1.15s;
@@ -148,16 +101,10 @@ const devices = [
     opacity: 0.25;
   }
 }
-.group:hover .screen {
-  transform: translateY(-2px);
-}
 .desktop {
   aspect-ratio: 16 / 10;
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--border-default) 90%, transparent);
-}
-.group:hover .desktop {
-  border-color: var(--border-strong);
 }
 .rail {
   display: flex;
@@ -263,30 +210,24 @@ const devices = [
   gap: 12px;
   padding: 20px 16px 14px;
 }
-.source {
-  background: color-mix(in srgb, var(--bg-sidebar) 38%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--border-default) 55%, transparent);
-}
-.quote {
-  align-self: flex-end;
+.device-name,
+.result {
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   gap: 5px;
-  width: 46%;
+  font-size: clamp(9px, 1.6vw, 12px);
+  color: var(--text-primary);
 }
-.quote-tick {
-  width: 2px;
-  height: 10px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: var(--accent-primary);
-}
-.quote-bar {
-  flex: 1;
+.device-name::before {
+  content: '';
+  width: 6px;
   height: 6px;
-  border-radius: 999px;
-  background: var(--accent-primary-soft);
+  border-radius: 50%;
+  background: var(--status-success);
+}
+.result {
+  color: var(--status-success);
+  font-family: var(--font-mono);
 }
 .bubble {
   align-self: flex-end;
@@ -307,41 +248,6 @@ const devices = [
   flex-shrink: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-secondary) 24%, transparent);
-}
-.anchor-row {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  width: 82%;
-}
-.seg {
-  display: block;
-  height: 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-secondary) 24%, transparent);
-}
-.seg-start {
-  width: 24%;
-}
-.seg-anchor {
-  position: relative;
-  width: 38%;
-  border-radius: 3px;
-  background: var(--accent-primary-soft);
-}
-.seg-anchor::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -3px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--accent-primary);
-}
-.seg-end {
-  flex: 1;
 }
 .composer {
   margin-top: auto;
@@ -389,9 +295,6 @@ const devices = [
   border: 4px solid var(--brand-preview-frame);
   outline: 1.5px solid color-mix(in srgb, var(--border-strong) 85%, transparent);
 }
-.group:hover .phone {
-  outline-color: var(--text-secondary);
-}
 .island {
   width: 32%;
   height: 10px;
@@ -423,9 +326,6 @@ const devices = [
   gap: 11px;
   padding: 16px 11px 10px;
 }
-.phone .quote {
-  width: 58%;
-}
 .home {
   width: 34%;
   height: 3px;
@@ -440,9 +340,9 @@ const devices = [
     gap: 14px;
   }
   .desktop {
+    min-height: 200px;
     aspect-ratio: 4 / 3;
   }
-  .source,
   .crumb:not(.current) {
     display: none;
   }
