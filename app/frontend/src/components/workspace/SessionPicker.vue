@@ -6,12 +6,12 @@ import {
   Check,
   ChevronDown,
   Layers,
-  MessagesSquare,
   Monitor,
   Search,
   X,
   Unlink,
 } from 'lucide-vue-next';
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { getApiClient } from '@/api/transport';
 import { useProjectStore } from '@/stores/project';
 import { useControls, useLayer } from '@/remote/controller';
@@ -178,7 +178,6 @@ defineExpose({ show, drop });
         @close-auto-focus.prevent
       >
         <div class="mb-1 flex items-center gap-2 px-2 py-1 text-xs text-[var(--text-secondary)]">
-          <MessagesSquare :size="16" class="shrink-0 text-[var(--accent-primary)]" />
           <span class="truncate">{{ manage ? `已引用的会话 · ${title}` : '跨会话交流' }}</span>
           <button
             type="button"
@@ -282,6 +281,7 @@ defineExpose({ show, drop });
               :aria-pressed="manage ? undefined : chosen.has(r.address)"
               @click="choose(r)"
             >
+              <ModelIcon :model="r.model" :size="15" />
               <span class="min-w-0 flex-1 truncate font-medium">{{ r.name }}</span>
               <small class="max-w-[22%] truncate text-xs text-[var(--text-secondary)]">{{
                 r.project
@@ -323,7 +323,7 @@ defineExpose({ show, drop });
       class="tinted inline-flex max-w-full items-center gap-1.5 rounded-full pl-2.5 text-xs text-[var(--text-primary)]"
       :style="color(r)"
     >
-      <MessagesSquare :size="14" class="shrink-0" />
+      <ModelIcon :model="r.model" :size="14" />
       <span class="truncate"
         >{{ r.name
         }}{{

@@ -711,6 +711,7 @@ onBeforeUnmount(() => {
             :question-message-id="outgoing.messageId || ''"
             :question-version-id="outgoing.receipt?.question_version_id"
             :question-text="outgoing.text || ''"
+            :pending-session-message="outgoing.sessionMessage"
             question-created-at=""
             :version="null"
             :compact="compact"

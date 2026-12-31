@@ -5,12 +5,15 @@ import { getApiClient } from '@/api/transport';
 import { createIdempotencyKey } from '@/api/idempotency';
 import { useCommandRecovery } from '@/lib/commandRecovery';
 import { useDevicePreferences } from '@/lib/devicePreferences';
+import { sharedSessionMessage } from '@/lib/sessionMessages';
 import { useProjectStore } from '@/stores/project';
 import { useRunStore } from '@/stores/run';
 import type {
   BranchDetail,
   RegenerateAccepted,
   RegenerateMessageRequest,
+  SessionLabel,
+  SessionMessage,
   SubmitQuestionAccepted,
   SubmitQuestionRequest,
 } from '@/types/api';
@@ -28,6 +31,7 @@ export interface BranchCommand {
   key: string;
   messageId?: string;
   text?: string;
+  sessionMessage?: SessionMessage;
   originalCount: number;
   stage: 'saving' | 'sending' | 'accepted';
   receipt?: Receipt;
@@ -233,9 +237,15 @@ export function useBranchCommands(bindings: Bindings) {
     void send(commands.value[id]);
   }
 
-  async function question(id: string, text: string, prepare: () => Promise<SubmitQuestionRequest>) {
+  async function question(
+    id: string,
+    text: string,
+    prepare: () => Promise<SubmitQuestionRequest>,
+    selectedSessions: SessionLabel[] = [],
+  ) {
     const c = begin(id, 'question', text);
     if (!c) return;
+    c.sessionMessage = sharedSessionMessage(selectedSessions);
     try {
       const body = await prepare();
       await send(c, { kind: 'question', body });

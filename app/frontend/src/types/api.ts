@@ -470,10 +470,14 @@ export interface PendingApproval {
   expires_at: string;
 }
 
-export interface SessionCandidate {
+export interface SessionLabel {
+  name: string;
+  model?: { native_id: string; label?: string } | null;
+}
+
+export interface SessionCandidate extends SessionLabel {
   address: string;
   reference?: string;
-  name: string;
   project: string;
   project_id: string;
   icon_color?: string | null;
@@ -482,11 +486,11 @@ export interface SessionCandidate {
   updated_at: string;
 }
 
-export interface SessionMessage {
+export interface SessionMessage extends SessionLabel {
   direction: 'received' | 'sent' | 'shared' | 'failure';
-  name: string;
   content: string;
   references: string[];
+  reference_sessions?: SessionLabel[];
 }
 
 export interface Guidance {

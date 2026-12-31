@@ -80,6 +80,7 @@ import type {
   RestoreBackupResponse,
   RetryRunAccepted,
   RunSnapshot,
+  SessionCandidate,
   SubmitQuestionAccepted,
   SubmitQuestionRequest,
   TreeDetail,
@@ -187,13 +188,28 @@ export class MockCurioServer {
   }
   public state: MockDbState;
   public branchSync: boolean;
-  private sessionCandidates() {
-    return Object.values(this.state.branches).filter(b => this.visibleBranch(b.id)).map(b => {
-      const pid = this.state.trees[b.tree_id].summary.project_id;
-      const p = this.state.catalog?.projects.find(x=>x.id === pid);
-      return { address:b.id, tree_id:b.tree_id, project_id:pid ?? 'chats', project:p?.title ?? '聊天',
-        name:b.title, device:'本机', icon_color:p?.icon_color, updated_at:b.updated_at };
-    });
+  private sessionCandidates(): SessionCandidate[] {
+    const state = this.state;
+    return Object.values(state.branches)
+      .filter((branch) => this.visibleBranch(branch.id))
+      .map((branch) => {
+        const projectId = state.trees[branch.tree_id].summary.project_id ?? CHATS;
+        const project = state.catalog?.projects.find((row) => row.id === projectId);
+        const node = buildBranchNodeSummary(branch, state.runs, state.anchors, state.drafts);
+        const model = state.capabilities.models.find((row) => row.id === node.sidebar_model);
+        const nativeId = model?.native_id ?? node.sidebar_model;
+        return {
+          address: branch.id,
+          tree_id: branch.tree_id,
+          project_id: projectId,
+          project: project?.title ?? '聊天',
+          name: branch.title,
+          device: '本机',
+          icon_color: project?.icon_color,
+          updated_at: branch.updated_at,
+          model: nativeId ? { native_id: nativeId, label: model?.label } : null,
+        };
+      });
   }
 
   private readonly speechInstalled: () => boolean;
@@ -2927,8 +2943,11 @@ export class MockCurioServer {
         };
 
         if (req.references?.length) {
-          const names=this.sessionCandidates().filter(x=>req.references?.includes(x.address)).map(x=>x.name);
-          (this.state.sharedSessions ??= {})[qVerId]=names;
+          const selected = new Set(req.references);
+          const sessions = this.sessionCandidates()
+            .filter((row) => selected.has(row.address))
+            .map(({ name, model }) => ({ name, model }));
+          (this.state.sharedSessions ??= {})[qVerId] = sessions;
           const held = (this.state.references ??= {});
           held[branchId] = [...new Set([...(held[branchId] ?? []), ...req.references])];
         }

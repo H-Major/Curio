@@ -43,6 +43,28 @@ def test_remote_chat_candidate_without_project_color(color):
     assert remote["icon_color"] is None
 
 
+async def test_session_delivery_omits_model_metadata_for_older_peers(monkeypatch):
+    from session_messaging.network import Peer
+
+    peer = Peer(None, None, None, None)
+    model = {"native_id": "gpt-6-luna"}
+    party = {"name": "会话", "model": model}
+    msg = {"source": party, "target": party, "references": [party]}
+    packets = []
+
+    async def write(packet):
+        packets.append(packet["message"])
+        peer.requests[packet["request"]].set_result("accepted")
+
+    monkeypatch.setattr(peer, "write", write)
+    await peer.request(operation="deliver", message=msg)
+    peer.model_metadata = True
+    await peer.request(operation="deliver", message=msg)
+    legacy = {"name": "会话"}
+    assert packets == [{"source": legacy, "target": legacy, "references": [legacy]}, msg]
+    assert msg["source"]["model"] == model
+
+
 async def exercise_session_channel(a, b, branch, sender):
     from session_messaging import store
     from workspaces.tasks import Grant

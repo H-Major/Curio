@@ -18,6 +18,7 @@ import DemoSidebar from './DemoSidebar.vue';
 import ModelIcon from '../ui/ModelIcon.vue';
 import SessionNote from '../workspace/SessionNote.vue';
 import { useDisplayText } from '@/lib/displayText';
+import { sharedSessionMessage } from '@/lib/sessionMessages';
 import { frontend, backend, exchange } from './conversation';
 import { activity, type Scene } from './previewTour';
 import DemoRightSidebar from './DemoRightSidebar.vue';
@@ -26,14 +27,21 @@ const props = defineProps<{ scene: Scene; mobile?: boolean }>();
 const tr = useDisplayText();
 const linux = computed(() => props.mobile && props.scene.linux);
 const topic = computed(() => (linux.value ? backend : frontend));
+const backendLabel = computed(() => ({
+  name: tr(backend.title) + ' · Linux',
+  model: { native_id: backend.model },
+}));
+const sharedSession = computed(() => sharedSessionMessage([backendLabel.value]));
 
 const messages = ref<HTMLElement>();
 const notes = computed(() => {
   if (!props.scene.sent) return [];
-  const name = linux.value ? tr(frontend.title) + ' · MacBook Pro' : tr(backend.title) + ' · Linux';
+  const peer = linux.value
+    ? { name: tr(frontend.title) + ' · MacBook Pro', model: { native_id: frontend.model } }
+    : backendLabel.value;
   return exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
     direction: (i === 0) !== linux.value ? ('sent' as const) : ('received' as const),
-    name,
+    ...peer,
     content: tr(text),
     references: [],
   }));
@@ -77,7 +85,10 @@ watch(
           <div class="row mt-2 mb-4 text-[var(--text-muted)]">
             <Copy :size="15" /><Ellipsis :size="17" />
           </div>
-          <p v-if="scene.sent && !linux" class="question">{{ tr(frontend.followUp) }}</p>
+          <div v-if="scene.sent && !linux" class="question">
+            <SessionNote v-if="sharedSession" :message="sharedSession" class="mb-1" />
+            <p>{{ tr(frontend.followUp) }}</p>
+          </div>
           <SessionNote v-for="note in notes" :key="note.direction" :message="note" />
           <p v-if="scene.result && !linux" class="mt-3">{{ scene.result }}</p>
         </div>
@@ -97,7 +108,7 @@ watch(
               v-if="!mobile && scene.reference"
               class="reference mb-2 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-primary-soft)] px-2 py-1 text-xs text-[var(--accent-primary)]"
             >
-              <MessagesSquare :size="15" />{{ tr(backend.title) }} · Linux
+              <ModelIcon :model="backendLabel.model" :size="15" />{{ backendLabel.name }}
             </span>
             <div class="row px-1 py-1">
               <MessagesSquare :size="19" class="shrink-0" />

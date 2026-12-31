@@ -415,10 +415,19 @@ class ConnectedDevices(Contract):
     peers: list[SessionDevice] = Field(max_length=32)
 
 
-class SessionCandidate(Contract):
+class SessionModel(Contract):
+    native_id: str = Field(max_length=256)
+    label: str | None = Field(default=None, max_length=256, exclude_if=lambda v: v is None)
+
+
+class SessionLabel(Contract):
+    name: str
+    model: SessionModel | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class SessionCandidate(SessionLabel):
     machine: str | None = Field(default=None, exclude_if=lambda v: v is None)
     address: str
-    name: str
     device: str
     project: str
     project_id: str
@@ -429,11 +438,13 @@ class SessionCandidate(Contract):
     reference: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-class SessionMessage(Contract):
+class SessionMessage(SessionLabel):
     direction: Literal["shared", "sent", "received", "failure"]
-    name: str
     content: str
     references: list[str]
+    reference_sessions: list[SessionLabel] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
 
 
 class QuestionFiles(Contract):

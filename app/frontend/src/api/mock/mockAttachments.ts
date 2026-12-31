@@ -1,5 +1,6 @@
 import { ApiError } from '@/api/errors';
 import { buildChildDraftScopeKey, extractFileExtension } from '@/engine/attachmentRules';
+import { sharedSessionMessage } from '@/lib/sessionMessages';
 import type {
   Attachment,
   AttachmentContextQuery,
@@ -75,9 +76,10 @@ export function buildAttachmentDto(state: MockDbState, attachmentId: string): At
 
 export function buildQuestionFilesDto(state: MockDbState, questionVersionId: string): QuestionFiles {
   const references = state.sharedSessions?.[questionVersionId];
-  const shared = references?.length
-    ? {session_message: {direction:'shared' as const, name:'',content:'', references}}
-    : {};
+  const message = sharedSessionMessage(
+    references?.map((item) => (typeof item === 'string' ? { name: item } : item)) ?? [],
+  );
+  const shared = message ? { session_message: message } : {};
   const binding = state.question_files_by_qv[questionVersionId];
   if (!binding) {
     return {

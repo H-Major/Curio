@@ -17,6 +17,10 @@ from . import store
 log = logging.getLogger(__name__)
 
 
+def legacy_candidate(candidate):
+    return {key: value for key, value in candidate.items() if key != "model"}
+
+
 @dataclass(frozen=True)
 class ChannelGrant:
     """A background route has no browser identity or ordinary HTTP dispatch rights."""
@@ -57,6 +61,7 @@ class Peer:
         self.catalog = None
         self.name = ""
         self.machine = ""
+        self.model_metadata = False
 
     async def write(self, data):
         async with self.writer:
@@ -66,6 +71,14 @@ class Peer:
             )
 
     async def request(self, **data):
+        if data.get("operation") == "deliver" and not self.model_metadata:
+            msg = data["message"]
+            data["message"] = dict(
+                msg,
+                source=legacy_candidate(msg["source"]),
+                target=legacy_candidate(msg["target"]),
+                references=[legacy_candidate(t) for t in msg["references"]],
+            )
         key = uid()
         self.requests[key] = future = asyncio.get_running_loop().create_future()
         try:
@@ -82,12 +95,14 @@ class Peer:
                 "library": net.library,
                 "name": name,
                 "machine": net.owner.config.machine_id,
+                "model_metadata": True,
             }
         )
         async with asyncio.timeout(10):
             hello = json.loads(await self.stream.text())
         self.remote = hello["library"]
         self.machine = hello["machine"]
+        self.model_metadata = hello.get("model_metadata") is True
         require(canonical_id(self.machine), "INVALID_FRAME")
         self.name = str(hello["name"])[:64]
         require(
@@ -112,7 +127,9 @@ class Peer:
                 if packet["operation"] == "in_use":
                     result = await self.in_use()
                 elif packet["operation"] == "catalog":
-                    result = await net.jobs.db.read(store.candidates)
+                    result = await net.jobs.db.read(store.candidates, net.jobs.providers)
+                    if not self.model_metadata:
+                        result = [legacy_candidate(row) for row in result]
                 else:
                     require(packet["operation"] == "deliver", "INVALID_FRAME")
                     async with net.jobs.mail.capacity():

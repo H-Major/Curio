@@ -820,6 +820,11 @@ it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引�
   await search.trigger('keydown', { key: 'Enter' });
   await search.trigger('keydown', { key: 'Enter' });
   expect(view.findAll('[aria-label="移除 寄存器分配基础"]')).toHaveLength(1);
+  expect(
+    view.get('[aria-label="移除 寄存器分配基础"]').element.parentElement?.querySelector(
+      '[data-model-icon="chatgpt"]',
+    ),
+  ).toBeTruthy();
   await search.setValue('图着色');
   await search.trigger('keydown', { key: 'Enter' });
   expect(submit).not.toHaveBeenCalled();
@@ -830,4 +835,20 @@ it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引�
   expect(submit).toHaveBeenCalledOnce();
   expect(submit.mock.calls[0][1].references).toHaveLength(2);
   expect(view.text()).not.toContain('寄存器分配基础');
+  const branch = await mock.api.getBranch(branchId);
+  const turn = branch.turns.at(-1)!;
+  const bubble = mount(MessageBubble, {
+    props: {
+      branchId,
+      questionMessageId: turn.question_message_id,
+      questionCreatedAt: turn.question_created_at,
+      questionText: turn.question_text,
+      questionFiles: turn.question_files,
+      version: null,
+    },
+  });
+  const label = bubble.get('[data-session-note="shared"]');
+  expect(label.text()).toContain('寄存器分配基础');
+  expect(label.findAll('[data-model-icon]')).toHaveLength(2);
+  expect(bubble.text()).not.toContain('引用');
 });

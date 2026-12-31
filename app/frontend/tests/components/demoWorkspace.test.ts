@@ -17,6 +17,9 @@ it('单栏动画同步展示两台设备上的消息往返和测试结果，离�
     expect(preview.get('[data-scene]').attributes('inert')).toBeDefined();
     expect(preview.findAll('.pane')).toHaveLength(2);
     expect(desktop().text()).toContain(frontend.result);
+    expect(desktop().get('[data-session-note="sent"]').find('[data-model-icon="chatgpt"]').exists()).toBe(true);
+    expect(desktop().get('[data-session-note="received"]').text()).toContain('来自');
+    expect(phone().get('[data-session-note="received"]').find('[data-model-icon="gemini"]').exists()).toBe(true);
     const icons = desktop()
       .findAll('aside [data-model-icon]')
       .map((icon) => icon.attributes('data-model-icon'));

@@ -72,7 +72,7 @@ def register(router, jobs):
     @router.post("/branches", response_model=list[c.SessionCandidate])
     async def connected_sessions(body: c.ConnectedDevices):
         await jobs.network.join(body.peers)
-        rows = await db.read(links.candidates)
+        rows = await db.read(links.candidates, jobs.providers)
         rows.extend(
             await jobs.network.candidates({peer.library for peer in body.peers})
         )
@@ -80,7 +80,7 @@ def register(router, jobs):
 
     @router.get("/branches", response_model=list[c.SessionCandidate])
     async def candidates():
-        rows = await db.read(links.candidates)
+        rows = await db.read(links.candidates, jobs.providers)
         if jobs.network:
             rows.extend(await jobs.network.candidates())
         return rows

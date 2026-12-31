@@ -42,7 +42,18 @@ def tool(ui, run, name, **args):
 
 def test_send_reply_and_revoke(ui):
     a, b, c = ui.root(), ui.root(), ui.root()
-    assert {a, b, c} <= {r["address"] for r in ui.get("branches")}
+    ui.http.patch(
+        f"branches/{b}/preferences",
+        json=dict(
+            harness_id="fake",
+            model="fixed",
+            effort=None,
+            preference_revision=ui.branch(b)["preference_revision"],
+        ),
+    ).raise_for_status()
+    rows = {row["address"]: row for row in ui.get("branches")}
+    assert {a, b, c} <= rows.keys()
+    assert rows[b]["model"] == {"native_id": "fixed"}
     ui.agent.delay = 0.15
     first = share(ui, a, [b, c])
     refs = json.loads(tool(ui, first, "list_references"))
@@ -64,7 +75,9 @@ def test_send_reply_and_revoke(ui):
         references=[refs[1]["reference"]],
     )
     turn = wait_for(lambda: ui.branch(b)["turns"])[0]
-    assert turn["question_files"]["session_message"]["direction"] == "received"
+    incoming = turn["question_files"]["session_message"]
+    assert incoming["direction"] == "received"
+    assert incoming["model"] == {"native_id": COMBO["model"]}
     assert ui.get(f"branches/{b}/drafts")[0]["question"] == "保留草稿"
     reply = turn["answer_versions"][0]
     targets = ui.get(f"branches/{b}/references")
@@ -76,9 +89,15 @@ def test_send_reply_and_revoke(ui):
         tool(ui, reply, "send_message", to=targets[1]["reference"], content="撤销")
     assert ui.wait("runs/" + first["run_id"])["status"] == "completed"
     assert ui.wait("runs/" + reply["run_id"])["status"] == "completed"
-    original = ui.branch(a)["turns"][0]["answer_versions"][0]
+    first_turn = ui.branch(a)["turns"][0]
+    shared = first_turn["question_files"]["session_message"]
+    assert shared["reference_sessions"][0]["model"] == {"native_id": "fixed"}
+    original = first_turn["answer_versions"][0]
     assert original["sent_messages"][0]["content"] == "一\n二\n三\n四"
-    assert original["guidance"][0]["session_message"]["content"] == "收到"
+    assert original["sent_messages"][0]["model"] == {"native_id": "fixed"}
+    response = original["guidance"][0]["session_message"]
+    assert response["content"] == "收到"
+    assert response["model"] == {"native_id": "fixed"}
     assert len(ui.branch(a)["turns"]) == 1
 
 

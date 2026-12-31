@@ -43,6 +43,7 @@ import type {
   ResponseVerbosity,
   RunSnapshot,
   SelectionAnchorRecord,
+  SessionMessage,
 } from '@/types/api';
 import AnswerActions from './AnswerActions.vue';
 import AnswerBranchMenu from './AnswerBranchMenu.vue';
@@ -57,6 +58,7 @@ const props = withDefaults(
     questionText: string;
     questionCreatedAt: string;
     questionFiles?: QuestionFiles | null;
+    pendingSessionMessage?: SessionMessage;
     version: MessageVersionDetail | null;
     allVersions?: AnswerIndex[];
     canRegenerate?: boolean;
@@ -144,6 +146,14 @@ const effectiveQuestionFiles = computed<QuestionFiles | null>(() => {
   if (props.activeRun?.question_files) return props.activeRun.question_files;
   return props.questionFiles ?? null;
 });
+const questionNote = computed(
+  () => effectiveQuestionFiles.value?.session_message ?? props.pendingSessionMessage,
+);
+const showsQuestionText = computed(
+  () =>
+    !questionNote.value ||
+    (questionNote.value.direction === 'shared' && props.questionText !== '引用会话'),
+);
 
 const effectiveQuestionVersionId = computed<string | null>(
   () =>
@@ -795,18 +805,20 @@ function handleSelectionCheck() {
   >
     <!-- 用户提问气泡（紧凑偏右）+ 本轮新增附件卡片 -->
     <div ref="questionBubbleRef" class="ml-auto flex w-max max-w-[85%] flex-col items-end sm:max-w-3/4">
-      <SessionNote v-if="effectiveQuestionFiles?.session_message" :message="effectiveQuestionFiles.session_message" />
+      <SessionNote
+        v-if="questionNote && !showsQuestionText"
+        :message="questionNote"
+        :class="{ 'mb-2': questionNote.direction === 'shared' }"
+      />
       <div
-        v-if="
-          !effectiveQuestionFiles?.session_message ||
-          (effectiveQuestionFiles.session_message.direction === 'shared' && questionText !== '引用会话')
-        "
+        v-if="showsQuestionText"
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
         class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
         :class="{ 'ring-2 ring-[var(--accent-primary)]/60': questionFlashing }"
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >
+        <SessionNote v-if="questionNote" :message="questionNote" class="mb-1" />
         <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
       </div>
 

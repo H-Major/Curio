@@ -1656,8 +1656,9 @@ function refreshOnDenied(error: ApiError) {
     )
       return;
     const slot = ensureQuestionSlot(id);
-    const references = referenceDrafts.value[id]?.map((r) => r.address);
-    const question = slot.question.trim() || (references?.length ? '引用会话' : '');
+    const selectedSessions = referenceDrafts.value[id] ?? [];
+    const references = selectedSessions.map((r) => r.address);
+    const question = slot.question.trim() || (references.length ? '引用会话' : '');
     if (
       !question ||
       slot.conflict !== undefined ||
@@ -1679,7 +1680,7 @@ function refreshOnDenied(error: ApiError) {
     const choice = slot.target ?? combo(id);
     useSettingsStore(pinia).validateQuestionChoice(choice);
     const body: SubmitQuestionRequest = {
-      ...(references?.length ? { references } : {}),
+      ...(references.length ? { references } : {}),
       ...useProjectStore(pinia).developmentTarget(),
       question,
       tip_version_id: branch.current_tip_version_id,
@@ -1700,7 +1701,7 @@ function refreshOnDenied(error: ApiError) {
         slot.conflict !== undefined ||
         slot.hasUnsyncedText ||
         slot.hasUnsyncedFocus ||
-        (slot.question.trim() || (references?.length ? '引用会话' : '')) !== question ||
+        (slot.question.trim() || (references.length ? '引用会话' : '')) !== question ||
         draftSync.draftReads.value[id]?.status === 'failed'
       ) {
         throw new Error(slot.syncError || '草稿内容尚未同步，请检查后再发送');
@@ -1769,7 +1770,7 @@ function refreshOnDenied(error: ApiError) {
       }
       return;
     }
-    if (!slot.target) return actions.question(id, question, prepare);
+    if (!slot.target) return actions.question(id, question, prepare, selectedSessions);
     const tip = branch.current_tip_version_id;
     if (!tip) throw new Error('当前对话还没有已完成的回答。可重新发送原问题或新建聊天。');
     const revision = branch.revision;

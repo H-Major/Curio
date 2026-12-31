@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { AlertTriangle, LoaderCircle, MessagesSquare, Mic, Square, X } from 'lucide-vue-next';
+import { AlertTriangle, LoaderCircle, Mic, Square, X } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
@@ -1117,7 +1117,7 @@ defineExpose({
             v-if="draggingSession"
             class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
           >
-            <MessagesSquare :size="18" />松开引用会话
+            松开引用会话
           </div>
           <p
             v-if="sendHint"

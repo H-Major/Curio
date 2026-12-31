@@ -2,35 +2,67 @@
 
 import json
 import time
+from functools import cache
 
 from db import Fault, canonical_id, current_principal, now, require, uid
+from personal_credentials import VaultError
 
 INVALID = "SESSION_REFERENCE_INVALID"
 OFFLINE = "SESSION_OFFLINE"
 
 CATALOG = """SELECT b.id address, b.title name, p.title project, p.icon_color,
-   b.tree_id, p.id project_id, b.updated_at, '本机' device
+   b.tree_id, p.id project_id, b.updated_at, '本机' device,
+   coalesce(q.harness_id,b.harness_id) model_harness,
+   case when q.harness_id is not null then q.model else b.next_model end model_key
    FROM branches b JOIN trees t ON t.id=b.tree_id JOIN projects p ON p.id=t.project_id
+   LEFT JOIN drafts q ON q.branch_id=b.id AND q.kind='question'
    WHERE t.state='active' AND p.state='active' AND b.harness_id IS NOT NULL"""
 
 
-def candidates(d):
+def with_models(rows, providers):
+    @cache
+    def identify(harness, key):
+        provider = providers.get(harness) if providers else None
+        bind = getattr(provider, "bind", None)
+        if bind is None:
+            return {"native_id": key[:256]}
+        try:
+            native = bind(key).native
+        except (Fault, VaultError):
+            return None
+        model = {"native_id": native.id[:256]}
+        if native.label:
+            model["label"] = native.label[:256]
+        return model
+
+    for row in rows:
+        harness, key = row.pop("model_harness"), row.pop("model_key")
+        if key and (model := identify(harness, key)):
+            row["model"] = model
+    return rows
+
+
+def candidates(d, providers=None):
     from chat_groups import draft_id
 
-    return d.rows(
-        CATALOG + " AND t.id IS NOT ? ORDER BY b.updated_at DESC", draft_id(d)
+    return with_models(
+        d.rows(CATALOG + " AND t.id IS NOT ? ORDER BY b.updated_at DESC", draft_id(d)),
+        providers,
     )
 
 
-def local(d, branch):
+def local(d, branch, providers=None, *, run=None):
     rows = d.rows(CATALOG + " AND b.id=?", branch)
     require(rows, INVALID)
-    return rows[0]
+    if run:
+        current = d.get("runs", run)
+        rows[0].update(model_harness=current["harness_id"], model_key=current["model"])
+    return with_models(rows, providers)[0]
 
 
 def resolve(d, address, network, cached=None):
     if canonical_id(address):
-        return local(d, address)
+        return local(d, address, network.jobs.providers if network else None)
     if network is None and cached:
         return cached
     if network:
@@ -135,13 +167,16 @@ def outgoing(d, runs):
 
 def display(row):
     msg = json.loads(row["envelope"])
+    references = [
+        {"name": target["name"], "model": target.get("model")}
+        for target in msg["references"]
+    ]
+    details = {
+        "references": [target["name"] for target in references],
+        "reference_sessions": references,
+    }
     if row["state"] == "shared":
-        return {
-            "direction": "shared",
-            "name": "",
-            "content": "",
-            "references": [x["name"] for x in msg["references"]],
-        }
+        return dict(details, direction="shared", name="", content="")
     sent = row["state"] in ("sent", "outbox", "failed")
     party = msg["target" if sent else "source"]
     return {
@@ -151,8 +186,9 @@ def display(row):
         if msg.get("failure")
         else "received",
         "name": party["name"],
+        "model": party.get("model"),
         "content": msg["content"],
-        "references": [x["name"] for x in msg["references"]],
+        **details,
     }
 
 
@@ -227,7 +263,7 @@ def send(d, branch, run, grant, args, network):
         and all(canonical_id(x) for x in refs),
         INVALID,
     )
-    source = local(d, branch)
+    source = local(d, branch, network.jobs.providers if network else None, run=run)
     choices = {t["reference"]: t for t in held(d, branch, network)}
     require(to in choices and all(i in choices for i in refs), INVALID)
     target = choices[to]
