@@ -143,6 +143,12 @@ def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
     if not _RESOURCE.fullmatch(path):
         return None
     if query:
+        if (
+            path.startswith("/__dev/src/assets/icons/models/")
+            and path.endswith(".svg")
+            and query == b"import&url&no-inline"
+        ):
+            return path + "?" + query.decode("ascii")
         fields = query.split(b"&")
         vue_style = (
             path.endswith(".css") and b"vue" in fields and b"type=style" in fields
