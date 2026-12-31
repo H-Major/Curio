@@ -5,6 +5,9 @@ import { playSteps, useTourPointer } from './tour';
 import { frontend, pagination, requests, routeCheck } from './conversation';
 
 const stepMs = 1500;
+const routeCheckMs = 2500;
+export const fileOpenMs = 580;
+const filePointerMs = 790;
 
 export function initialScene() {
   return {
@@ -91,8 +94,7 @@ export function usePreviewTour(
 
   function* checkRoute() {
     const frame = scene.value;
-    // Fit the route lookup and both pending/result pairs into one step.
-    const interval = stepMs / (1 + 2 * requests.length);
+    const interval = routeCheckMs / (1 + 2 * requests.length);
     frame.check = tr(routeCheck);
     yield interval;
     while (frame.requestCount < requests.length) {
@@ -159,11 +161,11 @@ export function usePreviewTour(
     yield stepMs;
     yield* click('tools');
     frame.files = true;
-    yield 430;
-    yield* click('test');
+    yield fileOpenMs + 150;
+    yield* click('test', false, filePointerMs);
     frame.testFile = true;
     yield 470;
-    yield* click('close');
+    yield* click('close', false, filePointerMs);
     frame.files = false;
     pointer.target = '';
   }

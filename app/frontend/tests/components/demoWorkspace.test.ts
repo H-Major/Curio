@@ -53,7 +53,7 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
       await until(() => feed().get('.requests').text().includes('200'));
       expect(sent().exists()).toBe(false);
       await until(() => sent().exists());
-      expect(Date.now() - opened).toBe(1500);
+      expect(Date.now() - opened).toBe(2500);
       expect(sent().text()).toContain(exchange[1]);
       await vi.advanceTimersByTimeAsync(1400);
       expect(sent().text()).toContain(exchange[1]);

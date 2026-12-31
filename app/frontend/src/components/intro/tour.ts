@@ -1,10 +1,13 @@
 import { onBeforeUnmount, onMounted, reactive, type Ref } from 'vue';
 
+const defaultTravelMs = 440;
+
 export function useTourPointer(stage: Ref<HTMLElement | undefined>) {
   const pointer = reactive({
     target: '',
     pressing: false,
     touching: false,
+    travelMs: defaultTravelMs,
     position: { left: '65%', top: '70%' },
   });
 
@@ -27,15 +30,16 @@ export function useTourPointer(stage: Ref<HTMLElement | undefined>) {
     };
   }
 
-  function move(name: string, phone = false) {
+  function move(name: string, phone = false, travelMs = defaultTravelMs) {
+    pointer.travelMs = travelMs;
     pointer.touching = phone;
     pointer.target = name;
     place();
   }
 
-  function* click(name: string, phone = false) {
-    move(name, phone);
-    yield pointer.touching ? 180 : 480;
+  function* click(name: string, phone = false, travelMs = defaultTravelMs) {
+    move(name, phone, travelMs);
+    yield phone ? 180 : travelMs + 40;
     pointer.pressing = true;
     yield 180;
     pointer.pressing = false;

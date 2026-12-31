@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { FileCode2, FolderOpen, X } from 'lucide-vue-next';
 import { useDisplayText } from '@/lib/displayText';
+import { fileOpenMs } from './previewTour';
 defineProps<{ testFile: boolean }>();
 const tr = useDisplayText();
 const tabs = { files: '文件系统', terminal: '终端', git: 'Git' };
 </script>
 
 <template>
-  <aside class="tools w-[340px] shrink-0 bg-[var(--bg-sidebar)] p-3 text-sm">
+  <aside
+    class="tools w-[340px] shrink-0 bg-[var(--bg-sidebar)] p-3 text-sm"
+    :style="{ '--open-duration': fileOpenMs + 'ms' }"
+  >
     <div class="mb-4 flex items-center gap-1">
       <span
         v-for="(label, key) in tabs"
@@ -71,7 +75,7 @@ const tabs = { files: '文件系统', terminal: '终端', git: 'Git' };
 }
 @media (prefers-reduced-motion: no-preference) {
   .tools {
-    animation: open-tools 0.28s ease-out;
+    animation: open-tools var(--open-duration) ease-in-out;
   }
 }
 @keyframes open-tools {

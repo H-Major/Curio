@@ -13,7 +13,7 @@ const tr = useDisplayText();
   <span
     v-if="pointer.target"
     class="pointer"
-    :style="pointer.position"
+    :style="{ ...pointer.position, '--travel': pointer.travelMs + 'ms' }"
     :class="{ pressing: pointer.pressing, touching: pointer.touching, dragging }"
   >
     <span v-if="dragging" class="drag-label" :style="apiProject.color">
@@ -34,8 +34,8 @@ const tr = useDisplayText();
   z-index: 4;
   translate: -4px -4px;
   transition:
-    left 0.44s ease-in-out,
-    top 0.44s ease-in-out,
+    left var(--travel) ease-in-out,
+    top var(--travel) ease-in-out,
     scale 0.16s;
 }
 .dragging {

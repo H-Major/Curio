@@ -311,8 +311,11 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   word-break: normal;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .answer,
   .requests .row,
+  .requests .row > span {
+    animation: arrive 0.46s ease-out;
+  }
+  .answer,
   .feed > :deep(button),
   .question {
     animation: arrive 0.28s ease-out;
