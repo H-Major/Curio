@@ -1089,7 +1089,7 @@ defineExpose({
         >
           <div
             v-if="draggingSession"
-            class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] border border-dashed border-[var(--accent-primary)] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
+            class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
           >
             <MessagesSquare :size="18" />松开引用会话
           </div>
