@@ -766,12 +766,12 @@ h1 {
 .intro-questions ul {
   display: grid;
   gap: 0.375rem;
-  color: #dcd3c8;
+  color: #e5ddd3;
   font-family: 'Curio Questions', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 .intro-invitation {
   margin-top: 0.75rem;
-  color: var(--brand-hero-copy);
+  color: color-mix(in srgb, var(--brand-hero-copy) 78%, white);
   font-family: 'Curio Invitation', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-weight: 500;
 }
