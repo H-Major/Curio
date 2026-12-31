@@ -2,12 +2,18 @@
 
 ## [Unreleased]
 
+Stop Curio and back up your instance before upgrading. The personal database migrates automatically and preserves existing chats. Upgrade the client, backend and any self-hosted relay together to use the new execution timeline protocol.
+
 ### Changed
 
+- Instance owners can use native Harness tools in regular chats. A new chat gets its own working directory when no directory is selected.
+- Tool steps, permission requests and progress images appear in order within the answer. Independent background tasks can be viewed and stopped individually in the sidebar.
 - The desktop and mobile website demos now show switching from Codex to OpenCode. The mobile landing page also has an updated opening layout and section divider.
 
 ### Fixed
 
+- Fixed missing source context and history summaries in the first message of a new branch. Long-history summarization and in-turn compaction respect the input budget.
+- Fixed progress image thumbnails failing to recover after reconnecting and execution records going missing during long turns.
 - Corrected workspace and drawer height when Curio is opened from the iOS Home Screen, while preserving the top safe area.
 
 ## [0.5.3] - 2026-12-31
