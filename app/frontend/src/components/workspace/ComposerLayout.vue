@@ -27,7 +27,7 @@ watch(lineProbe, (el, _, cleanup) => {
     />
     <slot />
     <div class="composer-footer">
-      <div class="composer-left flex items-center gap-1">
+      <div class="composer-left flex items-center gap-0.5">
         <slot name="tools" />
       </div>
       <div v-if="$slots.recording" class="composer-recording pointer-events-none min-w-0 flex-1">
