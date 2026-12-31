@@ -228,7 +228,7 @@ const optionProps = computed(() => ({
           {{ shortcut ?? tr('输入你的问题…') }}
         </button>
 
-        <div class="ml-auto flex min-w-0 items-center gap-1.5">
+        <div class="ml-auto flex min-w-0 items-center gap-1">
           <ComposerOptionsMenu
             v-if="!recording"
             v-bind="optionProps"
