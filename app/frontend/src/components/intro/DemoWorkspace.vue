@@ -579,7 +579,7 @@ function* tour() {
                 </button>
               </div>
 
-              <div v-if="projectOpen[proj.id]" class="space-y-0.5 [--project-indent:26px]">
+              <div v-if="projectOpen[proj.id]" class="project-sessions space-y-0.5">
                 <template v-if="!treeMode">
                   <template
                     v-for="entry in flatItemsFor(proj.id)"
