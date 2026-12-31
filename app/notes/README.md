@@ -27,7 +27,7 @@ bash app/notes/deploy.sh
 
 ### 安装与使用
 
-[部署脚本](deploy.sh) 按服务器架构[构建](build.py)独立门户及中转程序。介绍页只改临时副本，去掉作者资料，和笔记页都挂上输入的网站号。升级共享介绍页时核对适配位置。只传运行包和许可材料。
+[部署脚本](deploy.sh) 按服务器架构[构建](build.py)独立门户及中转程序。介绍页只改 [共享内容](../frontend/src/components/intro/shared/IntroContent.vue) 的临时副本，跨域连接复用 [官网分域规则](../frontend/src/lib/projectLinks.ts)，去掉作者资料，和笔记页都挂上输入的网站号。升级共享介绍页时核对适配位置。只传运行包和许可材料。
 
 [安装脚本](install.sh) 用 Nginx 和 Certbot webroot 申请四域名证书，启用 certbot.timer 和续期重载。HTTP 验证路径见 [http.conf](http.conf)，HTTPS 由 [prepare.py](prepare.py) 合并 [站点配置](nginx.conf) 和 [中转模板](../remote/deploy/nginx.example.conf)。中转仅监听 127.0.0.1:9080，使用邀请码，systemd 自启。脚本末尾从本机检查公网入口。
 

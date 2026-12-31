@@ -107,9 +107,9 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | DeepSeek Harness | [DeepSeek 官方源码](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) · [官网 Harness 标签图标](https://deepseek.com/harness/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |
 | [五款 Harness 单色图标](app/frontend/src/assets/icons/harness/mono) | [LobeHub Icons 1.107.0](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.107.0) 的 Codex、OpenCode、Antigravity、[CodeBuddy](https://lobehub.com/icons/codebuddy) 和 DeepSeek 原始 SVG | [MIT](license/assets/lobehub-icons.txt) |
 
-[介绍页页眉](app/frontend/src/components/views/IntroductionPage.vue)使用 GitHub, Inc. 的[白色 Invertocat](app/frontend/src/components/intro/github-invertocat-white.svg)链接至项目仓库。原始 SVG 来自 [GitHub 官方品牌包](https://brand.github.com/GitHub_Logos.zip)中的 `GitHub_Invertocat_White.svg`，见 [GitHub 标志使用指南](https://brand.github.com/foundations/logo)。
+[介绍页页眉](app/frontend/src/components/intro/shared/IntroContent.vue)使用 GitHub, Inc. 的[白色 Invertocat](app/frontend/src/components/intro/github-invertocat-white.svg)链接至项目仓库。原始 SVG 来自 [GitHub 官方品牌包](https://brand.github.com/GitHub_Logos.zip)中的 `GitHub_Invertocat_White.svg`，见 [GitHub 标志使用指南](https://brand.github.com/foundations/logo)。
 
-[介绍页部署区](app/frontend/src/components/views/IntroductionPage.vue)使用 [Simple Icons 11.15.0](https://github.com/simple-icons/simple-icons/tree/11.15.0/icons) 的 Linux、Windows 11 与 Apple 图标，见 [CC0-1.0](license/assets/simple-icons.txt) 和 [图标使用说明](https://github.com/simple-icons/simple-icons/blob/11.15.0/DISCLAIMER.md)。
+[介绍页下载区](app/frontend/src/components/intro/shared/content.ts)使用 [Simple Icons 11.15.0](https://github.com/simple-icons/simple-icons/tree/11.15.0/icons) 的 Linux、Windows 11 与 Apple 图标，见 [CC0-1.0](license/assets/simple-icons.txt) 和 [图标使用说明](https://github.com/simple-icons/simple-icons/blob/11.15.0/DISCLAIMER.md)。
 
 图标的单色改绘和再分发权限仍需按品牌方规则核实。仓库未收录独立的品牌授权书。
 

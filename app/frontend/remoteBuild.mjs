@@ -42,6 +42,32 @@ await build({
     vue(),
     tailwind(),
     pageShell(version),
+    intro && {
+      name: 'curio-intro-preload',
+      // Start the matching layout alongside the entry, before Vue runs.
+      transformIndexHtml(_, { bundle }) {
+        const tags = [];
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'chunk' || !chunk.isDynamicEntry) continue;
+          const media = { MobileIntro: '(width < 640px)', DesktopIntro: '(width >= 640px)' }[chunk.name];
+          if (!media) continue;
+          const files = [chunk.fileName, ...chunk.viteMetadata.importedCss];
+          for (const file of files) {
+            tags.push({
+              tag: 'link',
+              attrs: {
+                rel: 'preload',
+                as: file.endsWith('.css') ? 'style' : 'script',
+                crossorigin: true,
+                media,
+                href: `/intro/${introId}/${file}`,
+              },
+            });
+          }
+        }
+        return tags;
+      },
+    },
     {
       name: 'curio-portal',
       transformIndexHtml: {

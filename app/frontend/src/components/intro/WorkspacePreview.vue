@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { Monitor, Smartphone } from 'lucide-vue-next';
+import PreviewSwitch from './shared/PreviewSwitch.vue';
 import { useDisplayText } from '@/lib/displayText';
 import DemoPointer from './DemoPointer.vue';
 import PhoneStatus from './PhoneStatus.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
 import { drawerSlideMs, usePreviewTour } from './previewTour';
 
-const props = defineProps<{ sceneActive: boolean }>();
+const props = defineProps<{ sceneActive: boolean; controlsAbove?: boolean }>();
 const tr = useDisplayText();
-const mobile = ref(window.matchMedia?.('(width < 640px)').matches ?? false);
+const mobile = defineModel<boolean>('mobile', { default: false });
 const stage = ref<HTMLElement>();
 const device = ref<HTMLElement>();
 const zoom = ref(1);
@@ -31,8 +31,13 @@ onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <section id="preview" aria-labelledby="preview-title">
-    <slot />
+  <section
+    id="preview"
+    :aria-labelledby="controlsAbove ? undefined : 'preview-title'"
+    :aria-label="controlsAbove ? tr('实机预览') : undefined"
+  >
+    <PreviewSwitch v-if="controlsAbove" v-model="mobile" />
+    <slot v-else />
     <div
       ref="stage"
       data-scene="preview"
@@ -60,49 +65,13 @@ onBeforeUnmount(() => observer?.disconnect());
       </div>
       <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
     </div>
-    <div class="device-switch" role="group" :aria-label="tr('预览设备')">
-      <button type="button" :aria-pressed="!mobile" @click="mobile = false">
-        <Monitor :size="16" />{{ tr('桌面端') }}
-      </button>
-      <button type="button" :aria-pressed="mobile" @click="mobile = true">
-        <Smartphone :size="16" />{{ tr('移动端') }}
-      </button>
-    </div>
+    <PreviewSwitch v-if="!controlsAbove" v-model="mobile" class="mt-6" />
   </section>
 </template>
 
 <style scoped>
-.device-switch {
-  display: flex;
-  width: fit-content;
-  margin: 24px auto 0;
-  gap: 2px;
-  background: var(--brand-device-switch);
-  border: 1px solid var(--brand-device-border);
-  border-radius: 999px;
-  padding: 4px;
-}
-.device-switch button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  min-width: 104px;
-  border-radius: inherit;
-  cursor: pointer;
-  color: var(--brand-device-label);
-  font-size: 14px;
-  transition:
-    background-color 180ms,
-    color 180ms;
-}
-.device-switch button:hover {
-  color: white;
-}
-.device-switch button[aria-pressed='true'] {
-  color: white;
-  background: var(--brand-device-selected);
+.device-switch + .stage {
+  margin-top: 24px;
 }
 .stage {
   width: min(1080px, 92%, max(480px, calc((100svh - 158px) * 1.62)));

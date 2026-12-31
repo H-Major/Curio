@@ -23,11 +23,9 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
     for name in ("internal", "cmd", "protocol"):
         shutil.copytree(root.parent / "remote" / name, remote / name)
 
-    page = front / "src/components/views/IntroductionPage.vue"
+    page = front / "src/components/intro/shared/IntroContent.vue"
     source = page.read_text()
     changes = {
-        'href="/connect"': 'href="https://relay.curio.net.cn/connect"',
-        "连接我的电脑": "远程连接",
         "import IntroAuthor from '@/components/intro/IntroAuthor.vue';": "",
         "<IntroAuthor signature />": "",
         '<IntroAuthor class="mt-16 px-3" />': (

@@ -1,0 +1,146 @@
+import apple from '@/components/intro/apple.svg';
+import linux from '@/components/intro/linux.svg';
+import windows from '@/components/intro/windows11.svg';
+import DeviceShowcase from '@/components/intro/DeviceShowcase.vue';
+import AgentShowcase from '@/components/intro/AgentShowcase.vue';
+import ToolsShowcase from '@/components/intro/ToolsShowcase.vue';
+import { APP_VERSION } from '@/lib/appVersion';
+import { downloadRelease as bundledRelease, releaseAsset } from '@/lib/projectLinks';
+import modelIconSources from '@/assets/icons/models/sources.json';
+import type { ModelIconKey } from '@/lib/modelIconRules';
+
+// Lead with the requested series, then prioritize flagship capability and adoption.
+const featuredModels: ModelIconKey[] = [
+  'chatgpt', 'gemini', 'deepseek', 'meta', 'kimi', 'minimax', 'zhipu', 'qwen',
+  'hunyuan', 'ling', 'grok', 'doubao', 'mimo', 'mistral', 'gemma', 'stepfun',
+  'cohere', 'nvidia', 'nova', 'longcat', 'wenxin', 'spark', 'perplexity',
+];
+export const modelIcons: ModelIconKey[] = [
+  ...featuredModels,
+  ...(Object.keys(modelIconSources) as ModelIconKey[]).filter(
+    (key) => key !== 'default' && key !== 'claude' && !featuredModels.includes(key),
+  ),
+  'claude',
+];
+
+export const highlights = [
+  {
+    id: 'devices',
+    title: '多端互联',
+    subtitle: '通过 Curio 官方中转服务器，用手机或电脑远程访问工作区。',
+    description: '电脑从全部设备切到 Mac 和 Linux，手机在侧栏里独立切换设备。',
+    component: DeviceShowcase,
+  },
+  {
+    id: 'agents',
+    title: '多 Agent 跨设备协作',
+    subtitle: '帮 Agent 互留「联系方式」，剩下的就让它们自己聊。',
+    description: '前端询问分页参数，后端联系已引用的文档 Agent 核对后回信，前端接入分页。',
+    component: AgentShowcase,
+  },
+  {
+    id: 'tools',
+    title: '远程查看文件、运行命令',
+    subtitle: 'Curio 内置文件管理器、编辑器、终端和 Git 工具，从手机、平板或电脑都能远程查看文件、修改代码、运行命令。',
+    description: '在右侧栏查看源码、运行测试、核对 Git 差异，并查看上传的资料。',
+    component: ToolsShowcase,
+  },
+];
+
+export function introRelease(portal: boolean) {
+  const published = portal
+    ? document.querySelector<HTMLTitleElement>('title[data-curio-release]')?.dataset.curioRelease
+    : undefined;
+  const downloadRelease = published && /^\d+\.\d+\.\d+$/.test(published)
+    ? { version: published, prerelease: false }
+    : bundledRelease;
+  const headerVersion = portal ? `v${downloadRelease.version}` : APP_VERSION;
+  const asset = (suffix: string) => releaseAsset(suffix, downloadRelease.version);
+
+  const downloads: {
+    name: string;
+    icon: string;
+    architecture: string;
+    packages: { label: string; href: string; recommended?: boolean }[];
+  }[] = [
+    {
+      name: 'Windows',
+      icon: windows,
+      architecture: 'x64',
+      packages: [
+        { label: '.exe 安装版', href: asset('windows-x64-setup.exe'), recommended: true },
+        { label: 'ZIP 便携版', href: asset('windows-x64-portable.zip') },
+      ],
+    },
+    {
+      name: 'macOS',
+      icon: apple,
+      architecture: 'Apple 芯片 · macOS 14+',
+      packages: [{ label: '.dmg', href: asset('macos-arm64.dmg') }],
+    },
+    {
+      name: 'Linux',
+      icon: linux,
+      architecture: 'x86_64',
+      packages: [
+        { label: '.deb', href: asset('linux-amd64.deb') },
+        { label: 'AppImage', href: asset('linux-x86_64.AppImage') },
+        { label: 'tar.gz', href: asset('linux-x86_64.tar.gz') },
+      ],
+    },
+  ];
+  return { headerVersion, downloadRelease, downloads };
+}
+
+export const introQuestions = (demo: boolean) => demo
+  ? [
+      {
+        title: '如何开始体验？',
+        answer: '点首屏「立即体验Curio」，使用分享者开放的模型。',
+      },
+      {
+        title: '体验内容会和谁共享？',
+        answer: '所有体验者都能查看、编辑和删除共享工作区的草稿、附件和对话。',
+      },
+      {
+        title: '如何换设备继续？',
+        answer: '在新设备上打开同一条链接，点首屏「立即体验Curio」。',
+      },
+    ]
+  : [
+      {
+        title: '五款 Harness 都要安装吗？',
+        answer:
+          '不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具。如果输入框里还没有可用模型，打开「设置 → Harness 设置」，选一款工具安装并连接。',
+      },
+      {
+        title: '订阅 ChatGPT 还要 API Key 吗？',
+        answer:
+          '如果订阅包含 Codex，就不用另配 API Key。在「设置 → Harness 设置 → Codex」里点「添加连接」，选择「登录 Codex」，按提示用 ChatGPT 账号授权。',
+      },
+      {
+        title: '我有 API Key，怎么接入想用的模型？',
+        answer:
+          '模型需要通过支持它的 Harness 接入 Curio。在「设置 → Harness 设置」选择支持该模型的 Harness，点「添加连接」，选择对应的服务商或 API Key 选项，填入密钥并保存。连接成功后，在对话输入框选择模型。例如，OpenAI API Key 可以通过 Codex 接入。',
+      },
+      {
+        title: '怎么用手机接着电脑上的任务？',
+        answer:
+          '在电脑上打开「设置 → 远程连接」，登录中转账号并允许其他设备连接。保持电脑在线并运行 Curio。用手机浏览器打开官网，点「远程连接」，登录同一账号后选中这台电脑。',
+      },
+      {
+        title: '怎样让两个 Agent 一起做任务？',
+        answer:
+          '把另一个会话拖进输入框，或输入 @ 选择会话，再写下要协作的内容。例如，让前端 Agent 向后端确认接口参数。引用只允许发消息，不会开放对方的聊天记录或文件。',
+      },
+      {
+        title: '用手机发出的命令在哪里执行？',
+        answer:
+          '命令在项目所在的电脑上执行。打开绑定了工作目录的开发项目，在右侧栏的「终端」里运行测试，再到「Git」查看改动。手机上不用安装开发工具。',
+      },
+      {
+        title: '对话和文件保存在哪里？',
+        answer:
+          '对话、草稿和附件默认保存在运行 Curio 的电脑上。提问时，所选模型服务会收到问题、相关上下文和用到的文件内容。通过中转站连接时，中转站也能读取转发的内容。',
+      },
+    ];

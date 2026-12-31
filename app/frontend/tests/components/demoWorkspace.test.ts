@@ -114,6 +114,7 @@ it.each([
   try {
     const page = mount(IntroductionPage, { props: { portal: true } });
     try {
+      await vi.dynamicImportSettled();
       const targets = () => page.findAll('.hero a.action').map((link) => link.attributes('href'));
       expect(targets()).toEqual(['#download', expected]);
       await page.get('header button').trigger('click');
@@ -134,6 +135,7 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
   localStorage.setItem('curio.intro.language', 'en');
   const page = mount(IntroductionPage, { props: { portal: true } });
   try {
+    await vi.dynamicImportSettled();
     expect(page.attributes('lang')).toBe('en');
     const affiliation = [
       'College of Computer Science and Technology',
@@ -174,6 +176,7 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
   const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);
   try {
+    await vi.dynamicImportSettled();
     expect(normal.attributes('lang')).toBe('zh-CN');
     expect(normal.get('.masthead .action[href="#download"]').text()).toBe('下载');
     expect(normal.find('header a[href="/app"]').exists()).toBe(false);
@@ -222,21 +225,22 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     }
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
     expect(menu.text()).toContain('High');
-    expect(normal.findAll('#faq details')).toHaveLength(6);
+    expect(normal.findAll('#faq details')).toHaveLength(7);
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
+      'preview',
       'devices',
       'agents',
       'tools',
       'harnesses',
-      'preview',
       'download',
+      'models',
       'faq',
     ]);
     expect(normal.findAll('header nav a').map((link) => link.attributes('href'))).toEqual([
       '#overview',
-      '#harnesses',
       '#preview',
+      '#harnesses',
       '#download',
       '#faq',
     ]);
@@ -253,6 +257,7 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     },
   });
   try {
+    await vi.dynamicImportSettled();
     expect(demo.get('.masthead .action[href="#download"]').text()).toBe('下载');
     expect(demo.findAll('.masthead button').map((button) => button.text())).toEqual(['EN']);
     expect(demo.get('footer a[href="#download"]').text()).toBe('下载体验Curio');
@@ -266,5 +271,51 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     expect(demo.text()).not.toContain('登录 / 注册');
   } finally {
     demo.unmount();
+  }
+});
+
+it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置且保留阅读状态', async () => {
+  const viewport = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal('matchMedia', (query: string) =>
+    query === '(width < 640px)' ? viewport : new EventTarget(),
+  );
+  const page = mount(IntroductionPage, { props: { portal: true } });
+  try {
+    await vi.dynamicImportSettled();
+    const checkPhone = () => {
+      expect(page.find('.intro-copy + .portal-actions').exists()).toBe(true);
+      expect(page.findAll('.intro-questions li')).toHaveLength(3);
+      expect(page.find('.intro-invitation').exists()).toBe(true);
+      expect(page.find('#harnesses + #preview > h2').exists()).toBe(true);
+      expect(page.find('#preview .stage + .device-switch').exists()).toBe(true);
+      expect(page.find('#harnesses .mobile-options').exists()).toBe(true);
+    };
+    checkPhone();
+    expect(page.find('#preview .handset').exists()).toBe(true);
+    await page.get('#preview .device-switch button').trigger('click');
+    await page.get('.language-switch').trigger('click');
+    const faq = page.get<HTMLDetailsElement>('#faq details');
+    faq.element.open = true;
+    await faq.trigger('toggle');
+    for (const mobile of [false, true]) {
+      viewport.matches = mobile;
+      viewport.dispatchEvent(new Event('change'));
+      await vi.dynamicImportSettled();
+      expect(page.attributes('lang')).toBe('en');
+      expect(page.get<HTMLDetailsElement>('#faq details').element.open).toBe(true);
+      expect(page.find('#preview .computer').exists()).toBe(true);
+      if (mobile) checkPhone();
+      else {
+        expect(page.find('.title-group + .portal-actions + .intro-copy').exists()).toBe(true);
+        expect(page.find('.intro-questions, #preview h2').exists()).toBe(false);
+        expect(page.find('.hero + #preview + #devices').exists()).toBe(true);
+        expect(page.find('#preview .device-switch + .stage').exists()).toBe(true);
+        expect(page.find('#harnesses .menus').exists()).toBe(true);
+      }
+    }
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+    localStorage.removeItem('curio.intro.language');
   }
 });
