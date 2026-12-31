@@ -420,12 +420,13 @@ class SessionModel(Contract):
     label: str | None = Field(default=None, max_length=256, exclude_if=lambda v: v is None)
 
 
-class SessionLabel(Contract):
+class SessionIdentity(Contract):
     name: str
     model: SessionModel | None = Field(default=None, exclude_if=lambda v: v is None)
+    directory_name: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-class SessionCandidate(SessionLabel):
+class SessionCandidate(SessionIdentity):
     machine: str | None = Field(default=None, exclude_if=lambda v: v is None)
     address: str
     device: str
@@ -436,6 +437,12 @@ class SessionCandidate(SessionLabel):
     icon_color: str | None = None
     updated_at: str
     reference: str | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class SessionLabel(SessionIdentity):
+    project: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    icon_color: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    remote_device: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class SessionMessage(SessionLabel):

@@ -474,6 +474,10 @@ export interface PendingApproval {
 export interface SessionLabel {
   name: string;
   model?: { native_id: string; label?: string } | null;
+  project?: string;
+  icon_color?: string | null;
+  directory_name?: string;
+  remote_device?: string;
 }
 
 export interface SessionCandidate extends SessionLabel {
@@ -481,7 +485,6 @@ export interface SessionCandidate extends SessionLabel {
   reference?: string;
   project: string;
   project_id: string;
-  icon_color?: string | null;
   device: string;
   tree_id: string;
   updated_at: string;

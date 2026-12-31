@@ -851,4 +851,39 @@ it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引�
   expect(label.text()).toContain('寄存器分配基础');
   expect(label.findAll('[data-model-icon]')).toHaveLength(2);
   expect(bubble.text()).not.toContain('引用');
+  expect(label.text()).not.toContain('本机');
+  const project = turn.question_files!.session_message!.reference_sessions![0].project!;
+  expect(label.text()).not.toContain(project);
+  await label.trigger('click');
+  expect(label.text()).toContain(project);
+  expect(label.text()).not.toContain('本机');
+  await label.trigger('click');
+  expect(label.text()).not.toContain(project);
+  const remote = {
+    name: '场地与摊位',
+    project: '周末市集',
+    remote_device: 'Mac mini',
+    directory_name: 'market-map',
+    icon_color: '#8057DE',
+  };
+  await bubble.setProps({
+    questionFiles: {
+      ...turn.question_files!,
+      session_message: {
+        ...remote,
+        direction: 'received',
+        content: '一\n二\n三\n四\n五',
+        references: [],
+      },
+    },
+  });
+  const received = bubble.get('[data-session-note="received"]');
+  const compact = received.get('[data-model-icon]').element.parentElement!;
+  expect(compact.textContent).toContain(remote.remote_device);
+  expect(compact.textContent).toContain(remote.name);
+  expect(received.text()).not.toContain(remote.project);
+  await received.trigger('click');
+  expect(received.text()).toContain(remote.project);
+  expect(received.text()).toContain(remote.directory_name);
+  expect(received.text().split(remote.remote_device)).toHaveLength(2);
 });

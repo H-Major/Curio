@@ -17,10 +17,6 @@ from . import store
 log = logging.getLogger(__name__)
 
 
-def legacy_candidate(candidate):
-    return {key: value for key, value in candidate.items() if key != "model"}
-
-
 @dataclass(frozen=True)
 class ChannelGrant:
     """A background route has no browser identity or ordinary HTTP dispatch rights."""
@@ -62,6 +58,16 @@ class Peer:
         self.name = ""
         self.machine = ""
         self.model_metadata = False
+        self.directory_names = False
+
+    def candidate_for_peer(self, candidate):
+        # Older peers validate candidate fields strictly, including forwarded refs.
+        result = candidate.copy()
+        if not self.model_metadata:
+            result.pop("model", None)
+        if not self.directory_names:
+            result.pop("directory_name", None)
+        return result
 
     async def write(self, data):
         async with self.writer:
@@ -71,13 +77,13 @@ class Peer:
             )
 
     async def request(self, **data):
-        if data.get("operation") == "deliver" and not self.model_metadata:
+        if data.get("operation") == "deliver":
             msg = data["message"]
             data["message"] = dict(
                 msg,
-                source=legacy_candidate(msg["source"]),
-                target=legacy_candidate(msg["target"]),
-                references=[legacy_candidate(t) for t in msg["references"]],
+                source=self.candidate_for_peer(msg["source"]),
+                target=self.candidate_for_peer(msg["target"]),
+                references=[self.candidate_for_peer(t) for t in msg["references"]],
             )
         key = uid()
         self.requests[key] = future = asyncio.get_running_loop().create_future()
@@ -96,6 +102,7 @@ class Peer:
                 "name": name,
                 "machine": net.owner.config.machine_id,
                 "model_metadata": True,
+                "directory_names": True,
             }
         )
         async with asyncio.timeout(10):
@@ -103,6 +110,7 @@ class Peer:
         self.remote = hello["library"]
         self.machine = hello["machine"]
         self.model_metadata = hello.get("model_metadata") is True
+        self.directory_names = hello.get("directory_names") is True
         require(canonical_id(self.machine), "INVALID_FRAME")
         self.name = str(hello["name"])[:64]
         require(
@@ -128,8 +136,7 @@ class Peer:
                     result = await self.in_use()
                 elif packet["operation"] == "catalog":
                     result = await net.jobs.db.read(store.candidates, net.jobs.providers)
-                    if not self.model_metadata:
-                        result = [legacy_candidate(row) for row in result]
+                    result = [self.candidate_for_peer(row) for row in result]
                 else:
                     require(packet["operation"] == "deliver", "INVALID_FRAME")
                     async with net.jobs.mail.capacity():

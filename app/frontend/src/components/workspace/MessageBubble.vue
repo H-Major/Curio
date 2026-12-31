@@ -814,12 +814,21 @@ function handleSelectionCheck() {
         v-if="showsQuestionText"
         data-testid="question-bubble"
         :data-question-flashing="String(questionFlashing)"
-        class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
-        :class="{ 'ring-2 ring-[var(--accent-primary)]/60': questionFlashing }"
+        class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
+        :class="{
+          'px-4 py-2.5': !questionNote,
+          'ring-2 ring-[var(--accent-primary)]/60': questionFlashing,
+        }"
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >
-        <SessionNote v-if="questionNote" :message="questionNote" class="mb-1" />
-        <div class="whitespace-pre-wrap break-words">{{ questionText }}</div>
+        <SessionNote
+          v-if="questionNote"
+          :message="questionNote"
+          class="w-full rounded-[inherit] px-4 py-2.5 select-text"
+        >
+          <span class="mt-1 block whitespace-pre-wrap break-words">{{ questionText }}</span>
+        </SessionNote>
+        <div v-else class="whitespace-pre-wrap break-words">{{ questionText }}</div>
       </div>
 
       <MessageAttachmentStrip

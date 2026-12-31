@@ -43,7 +43,9 @@ const linux = computed(() =>
 const story = props.paging ? pagination : { frontend, backend, exchange };
 const topic = computed(() => (linux.value ? story.backend : story.frontend));
 const backendLabel = computed(() => ({
-  name: tr(backend.title) + ' · Linux',
+  name: tr(backend.title),
+  remote_device: 'Linux',
+  project: apiProject.name,
   model: { native_id: backend.model },
 }));
 const sharedSession = computed(() => sharedSessionMessage([backendLabel.value]));
@@ -52,7 +54,12 @@ const messages = ref<HTMLElement>();
 const notes = computed(() => {
   if (!props.scene.sent) return [];
   const peer = linux.value
-    ? { name: tr(frontend.title) + ' · MacBook Pro', model: { native_id: frontend.model } }
+    ? {
+        name: tr(frontend.title),
+        remote_device: 'MacBook Pro',
+        project: uiProject.name,
+        model: { native_id: frontend.model },
+      }
     : backendLabel.value;
   const reply = props.scene.replied ? tr(story.exchange[1]) : props.scene.replyDraft;
   const contents = [tr(story.exchange[0])];
@@ -171,8 +178,8 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
               :style="apiProject.color"
               class="reference mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs"
             >
-              <ModelIcon :model="backendLabel.model" :size="14" />{{ backendLabel.name
-              }}<X :size="13" />
+              <ModelIcon :model="backendLabel.model" :size="14" />{{ backendLabel.name }}
+              <Monitor :size="13" />{{ backendLabel.remote_device }}<X :size="13" />
             </span>
             <span
               v-if="!mobile && scene.hovering"
@@ -261,6 +268,10 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   padding: 0;
   background: none;
   border: 0;
+}
+.feed :deep(.session-tag .identity) {
+  padding: 0;
+  background: none;
 }
 .feed :deep([data-session-note='received'] > span:first-child) {
   margin-left: auto;

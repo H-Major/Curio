@@ -44,12 +44,12 @@ def test_send_reply_and_revoke(ui):
     a, b, c = ui.root(), ui.root(), ui.root()
     ui.http.patch(
         f"branches/{b}/preferences",
-        json=dict(
-            harness_id="fake",
-            model="fixed",
-            effort=None,
-            preference_revision=ui.branch(b)["preference_revision"],
-        ),
+        json={
+            "harness_id": "fake",
+            "model": "fixed",
+            "effort": None,
+            "preference_revision": ui.branch(b)["preference_revision"],
+        },
     ).raise_for_status()
     rows = {row["address"]: row for row in ui.get("branches")}
     assert {a, b, c} <= rows.keys()
@@ -78,6 +78,10 @@ def test_send_reply_and_revoke(ui):
     incoming = turn["question_files"]["session_message"]
     assert incoming["direction"] == "received"
     assert incoming["model"] == {"native_id": COMBO["model"]}
+    assert incoming["project"] == rows[a]["project"]
+    assert incoming["icon_color"] == rows[a]["icon_color"]
+    assert "remote_device" not in incoming
+    assert incoming["reference_sessions"][0]["project"] == rows[c]["project"]
     assert ui.get(f"branches/{b}/drafts")[0]["question"] == "保留草稿"
     reply = turn["answer_versions"][0]
     targets = ui.get(f"branches/{b}/references")
@@ -92,12 +96,15 @@ def test_send_reply_and_revoke(ui):
     first_turn = ui.branch(a)["turns"][0]
     shared = first_turn["question_files"]["session_message"]
     assert shared["reference_sessions"][0]["model"] == {"native_id": "fixed"}
+    assert shared["reference_sessions"][0]["icon_color"] == rows[b]["icon_color"]
     original = first_turn["answer_versions"][0]
     assert original["sent_messages"][0]["content"] == "一\n二\n三\n四"
     assert original["sent_messages"][0]["model"] == {"native_id": "fixed"}
+    assert original["sent_messages"][0]["project"] == rows[b]["project"]
     response = original["guidance"][0]["session_message"]
     assert response["content"] == "收到"
     assert response["model"] == {"native_id": "fixed"}
+    assert response["project"] == rows[b]["project"]
     assert len(ui.branch(a)["turns"]) == 1
 
 

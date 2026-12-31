@@ -330,11 +330,18 @@ defineExpose({ show, drop });
           selected.some((t) => t.address !== r.address && t.name === r.name)
             ? ' · ' + r.project
             : ''
-        }}{{ deviceOf(r) !== 'local' ? ' · ' + r.device : '' }}</span
+        }}</span
       >
+      <span
+        v-if="deviceOf(r) !== 'local'"
+        class="inline-flex min-w-0 max-w-[45%] items-center gap-1 text-[var(--text-secondary)]"
+      >
+        <Monitor :size="13" class="shrink-0" aria-hidden="true" />
+        <bdi class="truncate">{{ r.device }}</bdi>
+      </span>
       <button
         type="button"
-        class="grid size-[26px] place-items-center rounded-full hover:bg-[var(--bg-subtle)]"
+        class="grid size-[26px] shrink-0 place-items-center rounded-full hover:bg-[var(--bg-subtle)]"
         :disabled="disabled"
         :aria-label="'移除 ' + r.name"
         @click="selected = selected.filter((t) => t.address !== r.address)"

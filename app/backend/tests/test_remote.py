@@ -24,6 +24,7 @@ def test_remote_chat_candidate_without_project_color(color):
     from contracts import SessionCandidate
     from db import now
     from session_messaging.network import Peer
+    from session_messaging.store import display_label
 
     peer = Peer(None, None, None, None)
     peer.remote, peer.machine, peer.name = uid(), uid(), "工作站"
@@ -41,6 +42,8 @@ def test_remote_chat_candidate_without_project_color(color):
     assert SessionCandidate.model_validate(remote).icon_color is None
     # Older receivers require the field even for standalone chats.
     assert remote["icon_color"] is None
+    assert display_label(remote)["remote_device"] == peer.name
+    assert "remote_device" not in display_label(chat)
 
 
 async def test_session_delivery_omits_model_metadata_for_older_peers(monkeypatch):
@@ -48,7 +51,7 @@ async def test_session_delivery_omits_model_metadata_for_older_peers(monkeypatch
 
     peer = Peer(None, None, None, None)
     model = {"native_id": "gpt-6-luna"}
-    party = {"name": "会话", "model": model}
+    party = {"name": "会话", "model": model, "directory_name": "market-map"}
     msg = {"source": party, "target": party, "references": [party]}
     packets = []
 
@@ -60,8 +63,15 @@ async def test_session_delivery_omits_model_metadata_for_older_peers(monkeypatch
     await peer.request(operation="deliver", message=msg)
     peer.model_metadata = True
     await peer.request(operation="deliver", message=msg)
+    peer.directory_names = True
+    await peer.request(operation="deliver", message=msg)
     legacy = {"name": "会话"}
-    assert packets == [{"source": legacy, "target": legacy, "references": [legacy]}, msg]
+    with_model = dict(legacy, model=model)
+    assert packets == [
+        {"source": legacy, "target": legacy, "references": [legacy]},
+        {"source": with_model, "target": with_model, "references": [with_model]},
+        msg,
+    ]
     assert msg["source"]["model"] == model
 
 

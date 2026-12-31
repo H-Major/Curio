@@ -43,6 +43,7 @@ import {
   sliceByCodePoints,
 } from '@/engine/textModel';
 import { projectBranchPreview } from '@/lib/branchPreview';
+import { sessionLabel } from '@/lib/sessionMessages';
 import { generateUuid } from '@/lib/utils';
 import type {
   AnchorInput,
@@ -203,6 +204,7 @@ export class MockCurioServer {
           tree_id: branch.tree_id,
           project_id: projectId,
           project: project?.title ?? '聊天',
+          directory_name: project?.development?.path.split(/[\\/]/).filter(Boolean).at(-1),
           name: branch.title,
           device: '本机',
           icon_color: project?.icon_color,
@@ -2946,7 +2948,7 @@ export class MockCurioServer {
           const selected = new Set(req.references);
           const sessions = this.sessionCandidates()
             .filter((row) => selected.has(row.address))
-            .map(({ name, model }) => ({ name, model }));
+            .map(sessionLabel);
           (this.state.sharedSessions ??= {})[qVerId] = sessions;
           const held = (this.state.references ??= {});
           held[branchId] = [...new Set([...(held[branchId] ?? []), ...req.references])];

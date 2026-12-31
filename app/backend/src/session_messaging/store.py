@@ -3,6 +3,7 @@
 import json
 import time
 from functools import cache
+from pathlib import Path
 
 from db import Fault, canonical_id, current_principal, now, require, uid
 from personal_credentials import VaultError
@@ -11,11 +12,13 @@ INVALID = "SESSION_REFERENCE_INVALID"
 OFFLINE = "SESSION_OFFLINE"
 
 CATALOG = """SELECT b.id address, b.title name, p.title project, p.icon_color,
+   json_extract(s.value_json, '$.path') directory_path,
    b.tree_id, p.id project_id, b.updated_at, '本机' device,
    coalesce(q.harness_id,b.harness_id) model_harness,
    case when q.harness_id is not null then q.model else b.next_model end model_key
    FROM branches b JOIN trees t ON t.id=b.tree_id JOIN projects p ON p.id=t.project_id
    LEFT JOIN drafts q ON q.branch_id=b.id AND q.kind='question'
+   LEFT JOIN settings s ON s.key='development:' || p.id
    WHERE t.state='active' AND p.state='active' AND b.harness_id IS NOT NULL"""
 
 
@@ -36,6 +39,9 @@ def with_models(rows, providers):
         return model
 
     for row in rows:
+        path = row.pop("directory_path")
+        if path and (name := Path(path).name):
+            row["directory_name"] = name
         harness, key = row.pop("model_harness"), row.pop("model_key")
         if key and (model := identify(harness, key)):
             row["model"] = model
@@ -165,12 +171,21 @@ def outgoing(d, runs):
     return result
 
 
+def display_label(party):
+    label = {
+        key: party[key]
+        for key in ("name", "model", "project", "icon_color", "directory_name")
+        if party.get(key) is not None
+    }
+    # The envelope stores addresses relative to the receiving workspace.
+    if ":" in party.get("address", ""):
+        label["remote_device"] = party.get("device")
+    return label
+
+
 def display(row):
     msg = json.loads(row["envelope"])
-    references = [
-        {"name": target["name"], "model": target.get("model")}
-        for target in msg["references"]
-    ]
+    references = [display_label(target) for target in msg["references"]]
     details = {
         "references": [target["name"] for target in references],
         "reference_sessions": references,
@@ -185,8 +200,7 @@ def display(row):
         else "failure"
         if msg.get("failure")
         else "received",
-        "name": party["name"],
-        "model": party.get("model"),
+        **display_label(party),
         "content": msg["content"],
         **details,
     }
