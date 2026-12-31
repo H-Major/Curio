@@ -18,6 +18,7 @@ import {
 import StatusLight from '@/remote/StatusLight.vue';
 import DemoSidebar from './DemoSidebar.vue';
 import ModelIcon from '../ui/ModelIcon.vue';
+import ComposerContext from '../workspace/ComposerContext.vue';
 import SessionNote from '../workspace/SessionNote.vue';
 import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
@@ -40,6 +41,7 @@ const host = computed(() => (props.mobile && props.scene.filtered ? 'Linux' : pr
 const linux = computed(() =>
   props.host === undefined ? props.scene.linux : props.host === 'Linux',
 );
+const project = computed(() => (linux.value ? apiProject : uiProject));
 const story = props.paging ? pagination : { frontend, backend, exchange };
 const topic = computed(() => (linux.value ? story.backend : story.frontend));
 function sessionLabel(chat: { title: string; model: string }, project: typeof apiProject) {
@@ -156,10 +158,12 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
           <p v-if="scene.result && !linux" class="answer mt-3">{{ scene.result }}</p>
         </div>
         <div class="mx-4 mb-3 shrink-0">
-          <div class="row mb-2 text-xs text-[var(--text-secondary)]">
-            <FolderCode :size="14" />{{ linux ? apiProject.name : uiProject.name }}
-            <span v-if="!host" class="ml-auto">{{ linux ? 'Linux' : 'MacBook Pro' }}</span>
-          </div>
+          <ComposerContext class="mb-2" :device-name="host ? undefined : project.host">
+            <span class="flex max-w-full items-center gap-1.5">
+              <FolderCode :size="14" class="shrink-0" aria-hidden="true" />
+              <bdi class="truncate">{{ project.name }}</bdi>
+            </span>
+          </ComposerContext>
           <div data-tour="drop" class="composer-surface relative @container">
             <span
               v-if="!mobile && scene.reference"

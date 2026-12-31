@@ -165,37 +165,39 @@ defineExpose({ focus });
                 >
               </div>
             </div>
-            <ComposerDirectory disabled class="col-span-full" />
-            <div class="composer-surface @container min-w-0 max-sm:order-last">
-              <ComposerLayout :text="text">
-                <ComposerWriting
-                  ref="input"
-                  v-model="text"
-                  :readonly="!!item.action || item.state === 'appending' || !!item.append"
-                  @keydown="keydown"
-                  @compositionstart="item.composing = true"
-                  @compositionend="composed"
-                  @input="remember"
-                  @select="remember"
-                  @keyup="remember"
-                  @pointerup="remember"
-                />
-                <template #tools>
-                  <ComposerTools trigger-disabled disabled attach-hint="等待会话就绪" />
-                </template>
-                <template #actions>
-                  <ComposerOptions
-                    v-bind="choice"
-                    :can-change-harness="false"
-                    :saving="false"
-                    disabled
+            <div class="min-w-0 max-sm:order-last">
+              <ComposerDirectory disabled class="mb-2" />
+              <div class="composer-surface @container">
+                <ComposerLayout :text="text">
+                  <ComposerWriting
+                    ref="input"
+                    v-model="text"
+                    :readonly="!!item.action || item.state === 'appending' || !!item.append"
+                    @keydown="keydown"
+                    @compositionstart="item.composing = true"
+                    @compositionend="composed"
+                    @input="remember"
+                    @select="remember"
+                    @keyup="remember"
+                    @pointerup="remember"
                   />
-                  <Button v-if="settings.voiceEnabled" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
-                    <Mic :size="20" aria-hidden="true" />
-                  </Button>
-                  <ComposerSendButton v-if="text.trim() || item.action" :busy="sending" disabled />
-                </template>
-              </ComposerLayout>
+                  <template #tools>
+                    <ComposerTools trigger-disabled disabled attach-hint="等待会话就绪" />
+                  </template>
+                  <template #actions>
+                    <ComposerOptions
+                      v-bind="choice"
+                      :can-change-harness="false"
+                      :saving="false"
+                      disabled
+                    />
+                    <Button v-if="settings.voiceEnabled" variant="ghost" size="icon" class="size-9 rounded-full" disabled aria-label="开始语音输入">
+                      <Mic :size="20" aria-hidden="true" />
+                    </Button>
+                    <ComposerSendButton v-if="text.trim() || item.action" :busy="sending" disabled />
+                  </template>
+                </ComposerLayout>
+              </div>
             </div>
             <div
               v-if="source && comparing"

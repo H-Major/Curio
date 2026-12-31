@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useControls } from '@/remote/controller';
 import { useRightSidebar } from '@/composables/useRightSidebar';
+import ComposerContext from './ComposerContext.vue';
 import ComposerDirectoryButton from './ComposerDirectoryButton.vue';
 
 defineProps<{ disabled?: boolean }>();
@@ -9,9 +10,9 @@ const sidebar = useRightSidebar();
 </script>
 
 <template>
-  <div
+  <ComposerContext
     v-if="remote?.directory?.enabled.value || sidebar?.project.value?.development"
-    class="flex w-full min-w-0 flex-wrap-reverse items-center gap-x-2 gap-y-1"
+    :device-name="remote?.directory?.enabled.value ? remote.name() : undefined"
   >
     <ComposerDirectoryButton
       v-if="sidebar?.project.value?.development"
@@ -20,11 +21,5 @@ const sidebar = useRightSidebar();
       :disabled="disabled"
       @click="sidebar.showProjectFiles()"
     />
-    <span
-      v-if="remote?.directory?.enabled.value"
-      class="ml-auto max-w-full truncate px-1 text-xs text-[var(--text-secondary)]"
-      :title="remote.name()"
-      >{{ remote.name() }}</span
-    >
-  </div>
+  </ComposerContext>
 </template>

@@ -922,7 +922,6 @@ defineExpose({
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"
       style="max-width: var(--reading-max-width)"
     >
-      <ComposerDirectory />
       <!-- 1. 工具审批卡片 -->
       <div v-if="pendingApproval" class="pointer-events-auto">
         <ApprovalCard
@@ -1098,10 +1097,11 @@ defineExpose({
         <span v-else-if="voice.release === 'send'" class="font-semibold text-[var(--accent-primary)]">松开发送</span>
         <template v-else>松手填入 · ↑ 取消 · → 发送</template>
       </p>
+      <ComposerDirectory class="mb-2" />
       <AttachmentDropZone
         :disabled="filesLocked || !filesEnabled"
         :test-id="`composer-drop-zone-${paneRole}`"
-        class="rounded-[28px]"
+        class="rounded-[var(--composer-radius)]"
         @files-dropped="handleIncomingFiles"
       >
         <div
