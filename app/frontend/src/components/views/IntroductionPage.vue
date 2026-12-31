@@ -181,6 +181,11 @@ const questions = demo
           '如果订阅包含 Codex，就不用另配 API Key。在「设置 → Harness 设置 → Codex」里点「添加连接」，选择「登录 Codex」，按提示用 ChatGPT 账号授权。',
       },
       {
+        title: '我有 API Key，怎么接入想用的模型？',
+        answer:
+          '模型需要通过支持它的 Harness 接入 Curio。在「设置 → Harness 设置」选择支持该模型的 Harness，点「添加连接」，选择对应的服务商或 API Key 选项，填入密钥并保存。连接成功后，在对话输入框选择模型。例如，OpenAI API Key 可以通过 Codex 接入。',
+      },
+      {
         title: '怎么用手机接着电脑上的任务？',
         answer:
           '在电脑上打开「设置 → 远程连接」，登录中转账号并允许其他设备连接。保持电脑在线并运行 Curio。用手机浏览器打开官网，点「远程连接」，登录同一账号后选中这台电脑。',

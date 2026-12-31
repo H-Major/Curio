@@ -78,6 +78,8 @@
   "不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具。如果输入框里还没有可用模型，打开「设置 → Harness 设置」，选一款工具安装并连接。": "One is enough. Curio looks for AI tools already installed on your computer. If the chat box shows no available models, open Settings → Harness settings to install and connect a tool.",
   "订阅 ChatGPT 还要 API Key 吗？": "Do I need an API key if I already subscribe to ChatGPT?",
   "如果订阅包含 Codex，就不用另配 API Key。在「设置 → Harness 设置 → Codex」里点「添加连接」，选择「登录 Codex」，按提示用 ChatGPT 账号授权。": "If your ChatGPT plan includes Codex, you can use it without an API key. Go to Settings → Harness settings → Codex, select Add connection, then Sign in to Codex. Follow the prompts to authorize your ChatGPT account.",
+  "我有 API Key，怎么接入想用的模型？": "How do I connect a model with my API key?",
+  "模型需要通过支持它的 Harness 接入 Curio。在「设置 → Harness 设置」选择支持该模型的 Harness，点「添加连接」，选择对应的服务商或 API Key 选项，填入密钥并保存。连接成功后，在对话输入框选择模型。例如，OpenAI API Key 可以通过 Codex 接入。": "Models connect to Curio through a Harness that supports them. Go to Settings → Harness settings, select a Harness that supports your model, then select Add connection. Choose the provider or API key option, enter your key, and save. Once connected, select the model in the chat composer. For example, you can use an OpenAI API key with Codex.",
   "怎么用手机接着电脑上的任务？": "How do I continue a task on my phone?",
   "在电脑上打开「设置 → 远程连接」，登录中转账号并允许其他设备连接。保持电脑在线并运行 Curio。用手机浏览器打开官网，点「远程连接」，登录同一账号后选中这台电脑。": "On your computer, sign in to the relay under Settings → Remote access and allow other devices to connect. Keep the computer online and Curio running. On your phone, open the Curio website, tap Remote access, sign in with the same account and select your computer.",
   "怎样让两个 Agent 一起做任务？": "How can two agents work together?",
