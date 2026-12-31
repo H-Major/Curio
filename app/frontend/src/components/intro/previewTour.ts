@@ -5,6 +5,8 @@ import { playSteps, useTourPointer } from './tour';
 import { frontend, pagination, requests, routeCheck } from './conversation';
 
 const stepMs = 1500;
+export const drawerSlideMs = 480;
+const drawerStepMs = 520;
 const routeCheckMs = 2500;
 export const fileOpenMs = 580;
 const filePointerMs = 790;
@@ -19,6 +21,7 @@ export function initialScene() {
     acknowledgment: '',
     sent: false,
     drawer: false,
+    closingDrawer: false,
     menu: false,
     filtered: false,
     linux: false,
@@ -63,7 +66,7 @@ export function usePreviewTour(
   function* tap(target: string) {
     move(target, true);
     pointer.pressing = true;
-    yield 165;
+    yield 240;
     pointer.pressing = false;
   }
 
@@ -74,22 +77,28 @@ export function usePreviewTour(
       // Let the drawer and menu settle before measuring the next tap target.
       yield* tap('drawer');
       frame.drawer = true;
-      yield 280;
+      yield drawerStepMs;
       yield* tap('picker');
       frame.menu = true;
-      yield 280;
+      yield drawerStepMs;
       yield* tap(toBackend ? 'linux' : 'all');
       frame.filtered = toBackend;
       frame.menu = false;
-      yield 280;
+      yield drawerStepMs;
       yield* tap(target);
-      frame.drawer = false;
     } else {
       yield* click(target);
     }
     pointer.target = '';
     frame.linux = toBackend;
     if (toBackend) frame.read = true;
+    if (mobile) {
+      // Reveal the destination behind the drawer before starting its message timeline.
+      frame.closingDrawer = true;
+      yield drawerSlideMs;
+      frame.drawer = false;
+      frame.closingDrawer = false;
+    }
   }
 
   function* checkRoute() {

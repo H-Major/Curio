@@ -5,7 +5,7 @@ import { useDisplayText } from '@/lib/displayText';
 import DemoPointer from './DemoPointer.vue';
 import PhoneStatus from './PhoneStatus.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
-import { usePreviewTour } from './previewTour';
+import { drawerSlideMs, usePreviewTour } from './previewTour';
 
 const props = defineProps<{ sceneActive: boolean }>();
 const tr = useDisplayText();
@@ -45,6 +45,7 @@ onBeforeUnmount(() => observer?.disconnect());
       data-scene="preview"
       class="stage"
       :class="{ phone: mobile }"
+      :style="{ '--drawer-slide': drawerSlideMs + 'ms' }"
       role="img"
       :aria-label="
         mobile
@@ -105,6 +106,7 @@ onBeforeUnmount(() => observer?.disconnect());
   user-select: none;
 }
 .phone {
+  --drawer-reveal: 320ms;
   width: min(340px, 84%, max(200px, calc((100svh - 158px) * 0.478)));
 }
 .device {

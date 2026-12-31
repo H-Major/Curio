@@ -45,7 +45,14 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
       if (!mobile) await until(() => preview.find('.drag-label').exists());
       await until(() => sent().exists());
       expect(sent().text()).toContain(exchange[0]);
-      if (mobile) await until(() => phone().find('.device-menu').exists());
+      async function watchDrawer() {
+        await until(() => preview.find('.pointer').exists());
+        const start = Date.now();
+        await until(() => phone().find('.device-menu').exists());
+        await until(() => !phone().find('.drawer').exists());
+        expect(Date.now() - start).toBe(3000);
+      }
+      if (mobile) await watchDrawer();
       await until(() => feed().text().includes(backend.question));
       expect(received().text()).toContain(exchange[0]);
       expect(received().get('.identity').text()).toContain('MacBook Pro');
@@ -65,7 +72,7 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
       expect(preview.find('.pointer').exists()).toBe(false);
       await vi.advanceTimersByTimeAsync(100);
       expect(preview.find('.pointer').exists()).toBe(true);
-      if (mobile) await until(() => phone().find('.device-menu').exists());
+      if (mobile) await watchDrawer();
       await until(() => feed().text().includes(frontend.question));
       expect(received().text()).toContain(exchange[1]);
       expect(device().get('.composer-surface').text()).toContain('Medium');

@@ -30,7 +30,7 @@ const tr = useDisplayText();
 </script>
 
 <template>
-  <aside class="rail" :class="{ drawer: mobile }">
+  <aside class="rail" :class="{ drawer: mobile, closing: scene.closingDrawer }">
     <div class="row h-12 shrink-0 justify-between px-1.5">
       <template v-if="mobile">
         <span class="row font-medium" data-tour="picker">
@@ -193,16 +193,25 @@ const tr = useDisplayText();
 }
 @media (prefers-reduced-motion: no-preference) {
   .drawer {
-    animation: slide-in 0.24s ease-out;
+    animation: slide-in var(--drawer-slide, 240ms) ease-out;
+  }
+  .drawer.closing {
+    animation: slide-out var(--drawer-slide, 240ms) ease-in-out forwards;
   }
   .projects,
   .device-menu {
-    animation: reveal 0.16s ease-out;
+    animation: reveal var(--drawer-reveal, 160ms) ease-out;
   }
 }
 @keyframes slide-in {
   from {
     transform: translateX(-100%);
+  }
+}
+@keyframes slide-out {
+  to {
+    transform: translateX(-100%);
+    box-shadow: 0 0 0 transparent;
   }
 }
 @keyframes reveal {
