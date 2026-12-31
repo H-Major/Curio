@@ -255,12 +255,13 @@ const questions = [
             <p class="kicker"><Sparkles :size="14" aria-hidden="true" />{{ tr('开源个人 AI 工作台') }}</p>
             <h1 id="intro-title">
               <span class="wordmark">Curio</span>
-              <span class="tagline">{{ tr('直接调用主流 Harness') }}</span>
+              <span class="tagline">{{ tr('让你的 AI Agent 彼此连接') }}</span>
             </h1>
           </div>
           <p class="intro-copy">
-            {{ tr('随时开分支，换个 Harness 接着问。') }}<br />
-            {{ tr('支持桌面端与浏览器，编辑文件、跑命令、随时引导对话。') }}
+            {{ tr('同时调用多款主流 Harness，') }}<br />
+            {{ tr('桌面端与移动端无缝互联。') }}<br />
+            {{ tr('让你的 Agent 跨会话、跨设备直接交流。') }}
           </p>
           <button
             v-if="demo"
@@ -514,6 +515,9 @@ const questions = [
   margin-inline-start: 0.22em;
 }
 @media (width >= 960px) {
+  .overview:lang(en) .hero {
+    --hero-tagline-size: clamp(1.625rem, calc((100vw - 46rem) / 12), min(3vw, 2.625rem));
+  }
   .overview:lang(en) .title-group {
     max-width: max(20rem, calc(100vw - 46rem));
   }
@@ -835,6 +839,9 @@ footer {
   .intro-copy {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);
   }
+  .intro-copy:lang(en) {
+    font-size: clamp(0.75rem, 3.65vw, 1rem);
+  }
   .deploy-hint {
     font-size: 0.75rem;
   }
@@ -861,8 +868,11 @@ footer {
     padding-inline: 0.5rem;
     font-size: 0.75rem;
   }
+  .hero {
+    padding-inline: 0.375rem;
+  }
   .hero h1 {
-    font-size: 1.4375rem;
+    font-size: min(6.75vw, 1.4375rem);
   }
 }
 @media (height < 760px) {
