@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useLayer } from '@/remote/controller';
 const machineLayer=useLayer();
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { GitBranchPlus } from 'lucide-vue-next';
 import { isPointInSelection } from '@/engine/selection';
 import type { SelectionDraft } from '@/stores/branch';
@@ -16,6 +16,12 @@ const emit = defineEmits<{
 }>();
 
 const popoverRef = ref<HTMLElement | null>(null);
+let checkedRange: Range | undefined;
+
+watch(() => props.selection, () => {
+  const selection = window.getSelection();
+  checkedRange = selection?.rangeCount === 1 ? selection.getRangeAt(0).cloneRange() : undefined;
+}, { immediate: true });
 
 // 选区正上方弹出；靠近视口顶部 (< 96px) 时自动翻转至下方
 const positionStyle = computed(() => {
@@ -46,8 +52,15 @@ function onPointerDown(event: MouseEvent) {
 }
 
 function onSelectionChange() {
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) {
+  const selection = window.getSelection();
+  const range = selection?.rangeCount === 1 ? selection.getRangeAt(0) : undefined;
+  if (
+    !range || range.collapsed || !checkedRange ||
+    range.startContainer !== checkedRange.startContainer ||
+    range.endContainer !== checkedRange.endContainer ||
+    range.startOffset !== checkedRange.startOffset ||
+    range.endOffset !== checkedRange.endOffset
+  ) {
     emit('dismiss');
   }
 }

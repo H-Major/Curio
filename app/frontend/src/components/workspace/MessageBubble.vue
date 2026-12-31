@@ -748,7 +748,7 @@ function handleContentClick(event: MouseEvent) {
 function handleSelectionCheck() {
   if (!canBranchFromAnswer.value || !contentEl.value || !props.version) return;
   const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+  if (!sel || sel.rangeCount !== 1 || sel.isCollapsed) return;
 
   const range = sel.getRangeAt(0);
   // 忽略不在当前回答容器内的选区，或完全落在引导气泡内的普通复制选区
@@ -769,9 +769,6 @@ function handleSelectionCheck() {
   const extracted = extractAnchorFromRange(range, contentEl.value, props.version.id);
   if (!extracted.valid) {
     branchStore.clearActiveSelection();
-    if (extracted.reason === 'non_selectable' || extracted.reason === 'cross_message') {
-      pushToast(extracted.message, { variant: 'warning', durationMs: 2600 });
-    }
     return;
   }
 

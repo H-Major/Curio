@@ -2,7 +2,7 @@ import { workspacePinia } from '../workspaceAccount';
 import App from '@/Workspace.vue';
 import * as transitions from '@/lib/layerTransition';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { setActivePinia } from 'pinia';
+import { getActivePinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { MockCurioServer } from '@/api/mock/mockServer';
@@ -213,6 +213,77 @@ it('keeps native actions on links, selected text, history and non-completed mess
     expect(wrapper.find(action).exists()).toBe(false);
   }
   expect(wrapper.emitted('branch-source')).toHaveLength(1);
+});
+
+it('shows a selection branch action only for a valid range and silently dismisses an invalid selection', async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{
+      name: 'branch',
+      path: '/trees/:treeId/branches/:branchId',
+      component: BranchWorkspaceView,
+      props: true,
+    }],
+  });
+  await router.push({ name: 'branch', params: { treeId: 'tree-recursion', branchId: 'b-root' } });
+  const wrapper = mount(App, {
+    attachTo: document.body,
+    global: { plugins: [getActivePinia()!, router] },
+  });
+  const prose = '[data-testid="answer-bubble"] .curio-prose';
+  const first = '[data-version-id="v-root-a1"] ' + prose;
+  const second = '[data-version-id="v-root-a2-v2"] ' + prose;
+  await vi.waitFor(() => expect(wrapper.get(second).find('p').exists()).toBe(true));
+  const firstText = () => wrapper.get(first).get('p').element.firstChild!;
+  const secondText = () => wrapper.get(second).get('p').element.firstChild!;
+  const selection = window.getSelection()!;
+  const branchAction = () => document.querySelector<HTMLButtonElement>('[data-testid="selection-popover"] button');
+  const notifications = () => document.querySelectorAll('.curio-toasts [aria-label="关闭通知"]').length;
+  const initialNotifications = notifications();
+
+  function selectTo(endNode: Node) {
+    const range = document.createRange();
+    range.setStart(firstText(), 0);
+    range.setEnd(endNode, 3);
+    // jsdom does not implement range geometry.
+    Object.assign(range, { getBoundingClientRect: () => new DOMRect(120, 200, 40, 20) });
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  async function release(target: Element) {
+    target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    await flushPromises();
+  }
+
+  selectTo(secondText());
+  await release(wrapper.get(second).element);
+  expect(branchAction()).toBeNull();
+  expect(notifications()).toBe(initialNotifications);
+  expect(selection.toString()).toContain(firstText().textContent!);
+
+  selectTo(firstText());
+  await release(wrapper.get(first).element);
+  expect(branchAction()?.textContent).toContain('新建分支');
+
+  const changed = new Promise<void>((resolve) => {
+    document.addEventListener('selectionchange', () => resolve(), { once: true });
+  });
+  selection.extend(secondText(), 3);
+  await changed;
+  await flushPromises();
+  expect(branchAction()).toBeNull();
+  expect(notifications()).toBe(initialNotifications);
+
+  selectTo(firstText());
+  const quote = selection.toString();
+  await release(wrapper.get(first).element);
+  expect(branchAction()?.textContent).toContain('新建分支');
+  branchAction()!.click();
+  await vi.waitFor(() =>
+    expect(childPane()?.querySelector('[data-testid="source-quote-content"]')?.textContent)
+      .toBe(quote),
+  );
 });
 
 it('never treats an answer anchor as a text highlight, overlap badge or failed selection', () => {

@@ -24,7 +24,6 @@ export type SelectionExtractionResult =
   | {
       valid: false;
       reason: SelectionRejectReason;
-      message: string;
     };
 
 const CONTEXT_WINDOW_CODE_POINTS = 16;
@@ -182,22 +181,14 @@ export function extractAnchorFromRange(
   messageVersionId: string,
 ): SelectionExtractionResult {
   if (range.collapsed) {
-    return {
-      valid: false,
-      reason: 'empty',
-      message: '请先选中要提问的文字。',
-    };
+    return { valid: false, reason: 'empty' };
   }
 
   if (
     !isDescendantOrSelf(range.startContainer, root) ||
     !isDescendantOrSelf(range.endContainer, root)
   ) {
-    return {
-      valid: false,
-      reason: 'cross_message',
-      message: '不能跨两条消息选择，请在单条已完成的回答里选中文字。',
-    };
+    return { valid: false, reason: 'cross_message' };
   }
 
   const elementOf = (node: Node) => node.nodeType === 1 ? node as Element : node.parentElement;
@@ -206,18 +197,14 @@ export function extractAnchorFromRange(
   const crossesRegion = region !== elementOf(range.endContainer)?.closest(REGION_SELECTOR) ||
     (!region && Array.from(root.querySelectorAll(REGION_SELECTOR)).some(el => range.intersectsNode(el)));
   if (crossesRegion || rangeIntersectsNonSelectable(range, root)) {
-    return {
-      valid: false,
-      reason: 'non_selectable',
-      message: '请在同一段正文、代码块、公式或图表内选择，避开按钮和角标。',
-    };
+    return { valid: false, reason: 'non_selectable' };
   }
 
   // Visual glyphs can be reordered or duplicated. Partial selection uses source view.
   const visual = start?.closest('.curio-visual');
   if (visual && visual.contains(range.endContainer)) {
     const source = region?.querySelector('.curio-source');
-    if (!source) return { valid: false, reason: 'unmappable', message: '未找到源码。' };
+    if (!source) return { valid: false, reason: 'unmappable' };
     range = root.ownerDocument.createRange();
     range.selectNodeContents(source);
   }
@@ -237,20 +224,12 @@ export function extractAnchorFromRange(
   );
 
   if (startOffset === null || endOffset === null || endOffset <= startOffset) {
-    return {
-      valid: false,
-      reason: 'unmappable',
-      message: '无法识别选中的文字，请重新选择。',
-    };
+    return { valid: false, reason: 'unmappable' };
   }
 
   const exactText = sliceByCodePoints(model.normalizedText, startOffset, endOffset);
   if (exactText.trim().length === 0) {
-    return {
-      valid: false,
-      reason: 'empty',
-      message: '选中的内容都是空白，请重新选择。',
-    };
+    return { valid: false, reason: 'empty' };
   }
 
   const prefix = sliceByCodePoints(
