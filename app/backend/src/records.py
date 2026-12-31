@@ -313,6 +313,7 @@ def cleanup_orphans(d):
         WHERE upload_id IS NULL
         AND id NOT IN (SELECT f.value FROM settings s, json_each(s.value_json,'$.out') f WHERE s.key GLOB 'answer-files:*'
           UNION SELECT f.value FROM settings s, json_each(s.value_json,'$.work') f WHERE s.key GLOB 'answer-files:*')
+        AND NOT EXISTS (SELECT 1 FROM timeline_media m WHERE m.original_id=attachments.id OR m.thumb_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM queue_files q WHERE q.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_attachments qa WHERE qa.attachment_id=attachments.id)
         AND NOT EXISTS (SELECT 1 FROM question_focus qf WHERE qf.attachment_id=attachments.id)
@@ -813,10 +814,10 @@ def changed_files_by_run(d, run_ids):
     return {
         run_id: json.loads(raw)[:MAX_SUMMARY_FILES]
         for run_id, raw in d.execute(
-            """SELECT result_id, json_extract(execution_json, '$.development.summary.files')
+            """SELECT result_id, coalesce(json_extract(execution_json,'$.timeline_summary.files'), json_extract(execution_json, '$.development.summary.files'))
             FROM requests
             WHERE result_id IN (SELECT value FROM json_each(?))
-                AND json_array_length(execution_json, '$.development.summary.files') > 0""",
+                AND coalesce(json_array_length(execution_json,'$.timeline_summary.files'),json_array_length(execution_json, '$.development.summary.files')) > 0""",
             json.dumps(run_ids),
         )
     }
@@ -1102,6 +1103,31 @@ class PathView:
             self.d,
             [self.attempts[v]["id"] for v in self.loaded_outputs if v in self.attempts],
         )
+        self.execution_info = {}
+        actor = current_principal.get()
+        if actor and actor.role == "admin":
+            selected = [
+                self.attempts[v]["id"]
+                for v in self.loaded_outputs
+                if v in self.attempts
+            ]
+            for key, execution, summary in self.d.execute(
+                """SELECT r.id,e.id,json_extract(q.execution_json,'$.development.summary')
+                FROM runs r JOIN requests q ON q.result_id=r.id LEFT JOIN timeline_executions e ON e.run_id=r.id
+                WHERE r.id IN (SELECT value FROM json_each(?))""",
+                json.dumps(selected),
+            ):
+                if execution:
+                    self.execution_info[key] = {"execution_id": execution}
+                elif summary:
+                    saved = json.loads(summary)
+                    self.execution_info[key] = {
+                        "execution_summary": {
+                            k: saved[k]
+                            for k in ("total_steps", "duration_ms")
+                            if type(saved.get(k)) is int
+                        }
+                    }
         self.changed_files = changed_files_by_run(
             self.d,
             [self.attempts[v]["id"] for v in self.loaded_outputs if v in self.attempts],
@@ -1134,6 +1160,7 @@ class PathView:
                 if (sent := self.sent_messages.get(r.get("id")))
                 else {}
             ),
+            **self.execution_info.get(r.get("id"), {}),
             **({"changed_files": files} if files else {}),
             "branch_id": item["branch_id"],
             "role": item["role"],

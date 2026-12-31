@@ -6,6 +6,7 @@ import json
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
+from dataclasses import field as data_field
 from itertools import islice
 from typing import Annotated, Literal
 
@@ -36,6 +37,7 @@ class Baseline:
     scope: Scope
     fields: dict[str, bytes]
     rows: dict[str, dict[str, bytes]]
+    timelines: dict[str, tuple[str, int]] = data_field(default_factory=dict)
 
 
 class Index:
@@ -351,6 +353,10 @@ def register(router, jobs, index: Index):
             data = project(d, jobs, scope, old, mode, at)
             # Drafts may change without advancing the conversation token.
             hint = followups.meta(d, id)
+            if isinstance(data, tuple):
+                from timeline.routes import branch_data
+
+                hint.update(branch_data(d, id, data[1], jobs, old))
             if mode in ("tail", "locate"):
                 hint["drafts_empty"] = not d.value(
                     "select 1 from drafts where branch_id=? limit 1", id
@@ -369,7 +375,9 @@ def register(router, jobs, index: Index):
             "base": base,
             "target": target,
         }
-        if not changes:
+        for ref in hint.get("timelines", ()):
+            item.timelines[ref["execution_id"]] = (ref["epoch"], ref["cursor"])
+        if not changes and old and old.timelines == item.timelines:
             return dict(**envelope, kind="same", token=base)
         token = uid()
         if generation == index.generation:

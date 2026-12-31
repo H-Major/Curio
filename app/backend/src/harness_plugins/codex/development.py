@@ -1,5 +1,6 @@
 """Keep the native project's tools, instructions and approval policy."""
 
+import asyncio
 import json
 import shutil
 from pathlib import Path
@@ -53,7 +54,14 @@ def prepare(plan):
     plan.command = [str(adapter)]
     if program and program.node and Path(adapter).suffix in (".js", ".mjs", ".cjs"):
         plan.command.insert(0, str(program.node))
+    full = getattr(plan, "approval_mode", None) == "auto"
+    if full:
+        plan.env["INITIAL_AGENT_MODE"] = "agent-full-access"
     if not plan.binding:
+        if full:
+            plan.env["CODEX_CONFIG"] = json.dumps(
+                {"approval_policy": "never", "sandbox_mode": "danger-full-access"}
+            )
         native = Path(plan.env.get("CODEX_HOME", str(Path.home() / ".codex")))
         plan.identity_files = [native / "auth.json", native / "config.toml", binary]
         return
@@ -73,7 +81,12 @@ def prepare(plan):
         "model_provider": "openai",
     }
     chat = getattr(plan, "chat", None)
-    if chat:
+    if full:
+        cfg.update(approval_policy="never", sandbox_mode="danger-full-access")
+        if chat:
+            plan.chat_mode = ChatMode(catalog="read-only", expected="agent-full-access")
+            cfg["web_search"] = "live" if chat.search else "disabled"
+    elif chat:
         cfg["web_search"] = "live" if chat.search else "disabled"
         cfg["approval_policy"] = "on-request"
         cfg["sandbox_mode"] = "workspace-write"
@@ -119,6 +132,21 @@ def prepare(plan):
         )
         plan.env["CURIO_SELECTED_KEY"] = plan.secret["OPENAI_API_KEY"]
     plan.env["CODEX_CONFIG"] = json.dumps(cfg)
+    # Select the transport before submission. Unknown builds use their
+    # paired ACP adapter. Neither path may resend after a turn was submitted.
+    if (
+        full
+        and getattr(chat, "owner_native", False)
+        and getattr(program, "version", None) in {"0.180.0"}
+        and not plan.delegated
+    ):
+        from .server import AppServer
+
+        plan.channel = AppServer
+        plan.command = [binary, "app-server", "--listen", "stdio://"]
+        plan.persistent_thread = bool(
+            home and item.purpose == "oauth" and chat and not chat.private
+        )
 
 
 def temporary_profile(plan):
@@ -152,6 +180,29 @@ def temporary_profile(plan):
 
 
 class Terminals(Delivery):
+    # ACP cannot list terminal handles. An orphan after end_turn has no
+    # proven delivery obligation. Give late exit receipts one bounded window.
+    grace = 12
+
+    def normalize(self, update):
+        receipt = (update.get("_meta") or {}).get("terminal_exit")
+        if (
+            isinstance(receipt, dict)
+            and type(code := receipt.get("exit_code")) is int
+            and update.get("status") not in ("failed", "cancelled")
+        ):
+            return dict(update, status="failed" if code else "completed")
+        return update
+
+    async def wait(self, context):
+        try:
+            async with asyncio.timeout(self.grace):
+                await super().wait(context)
+        except TimeoutError:
+            context.check()
+            for key in tuple(self.pending):
+                self.finish(key)
+
     def observe(self, update):
         key = update.get("toolCallId")
         if not key:
@@ -163,7 +214,9 @@ class Terminals(Delivery):
             self.start(key)
         result = meta.get("terminal_exit")
         status = update.get("status")
-        if result is not None or status in ("completed", "failed", "cancelled"):
+        if (
+            isinstance(result, dict) and type(result.get("exit_code")) is int
+        ) or status in ("completed", "failed", "cancelled"):
             # A failure observed before the reply can still be handled by the agent.
             failed = status in ("failed", "cancelled") or (
                 result is not None and result.get("exit_code") != 0
@@ -205,8 +258,10 @@ class CodexTraceAdapter:
 
         if isinstance(meta.get("terminal_exit"), dict):
             code = meta["terminal_exit"].get("exit_code")
-            if isinstance(code, int):
+            if type(code) is int:
                 patch["exit_code"] = code
+                if update.get("status") not in ("failed", "cancelled"):
+                    patch["status"] = "failed" if code else "completed"
                 if code != 0 and update.get("status") in (None, "completed"):
                     patch["status"] = "failed"
 

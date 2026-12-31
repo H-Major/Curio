@@ -496,6 +496,8 @@ class TraceCollector:
     def _apply_custom_patch(self, patch: dict[str, Any]) -> None:
         if "plan" in patch:
             self.set_plan(patch["plan"])
+        for key in patch.get("resolved", ()):
+            self.clear_notice(key)
         if notice := patch.get("notice"):
             self.add_notice(
                 notice["text"],
@@ -503,6 +505,12 @@ class TraceCollector:
                 code=notice.get("code"),
                 key=notice.get("key"),
             )
+
+    def clear_notice(self, key):
+        for notice in list(self.notices):
+            if notice["id"] == key:
+                self.notices.remove(notice)
+                self._bump()
 
     def _elapsed_ms(self) -> int:
         return max(0, int((time.monotonic() - self.started) * 1000))
@@ -519,6 +527,7 @@ class TraceCollector:
         if not isinstance(cid, str) or not cid:
             return
         existing = self._by_id.get(cid)
+        previous = existing.copy() if existing else None
         patch: dict[str, Any] = {}
         if self.adapter and hasattr(self.adapter, "normalize_tool"):
             custom = self.adapter.normalize_tool(update, existing, self.cwd)
@@ -643,7 +652,9 @@ class TraceCollector:
                 step["exit_code"] = raw_out["exit_code"]
 
         next_status = patch.get("status") or update.get("status")
-        if next_status in VALID_STATUSES:
+        if next_status in VALID_STATUSES and (
+            step["status"] not in TERMINAL_STATUSES or next_status == "failed"
+        ):
             step["status"] = next_status
         if step["exit_code"] is not None and step["exit_code"] != 0 and step["status"] == "completed":
             step["status"] = "failed"
@@ -654,12 +665,21 @@ class TraceCollector:
         if step["locations"] and step["title"] in (step["tool"], "read", "edit", "write", "read_file", "edit_file", "write_file"):
             step["title"] = step["locations"][0]["path"]
 
+        if previous == step:
+            return
         step["seq"] = self.version + 1
         self._bump()
 
     def finish(self) -> None:
         if self.duration_ms is None:
             self.duration_ms = self._elapsed_ms()
+            for step in self.steps:
+                if step["status"] not in TERMINAL_STATUSES:
+                    step["status"] = "unconfirmed"
+                    step["duration_ms"] = max(
+                        0, self.duration_ms - step["started_at_ms"]
+                    )
+            self.notices = [n for n in self.notices if n.get("code") != "DELIVERY_WAIT"]
             self.meta["duration_ms"] = self.duration_ms
             self._bump()
 

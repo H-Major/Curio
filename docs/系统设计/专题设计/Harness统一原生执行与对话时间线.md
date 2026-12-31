@@ -1,6 +1,6 @@
 # Harness 统一原生执行与对话时间线重构设计
 
-AC-58 · 2026-12-31 · **设计稿，尚未实施** · Curio 基线 `a4617cf0` · [产品决定与界面示例](../../产品设计/Harness统一原生执行与对话时间线PRD.md) · [复现与验收](../../技术验证/Harness统一原生执行与对话时间线验证方案.md) · [接续记录](../../docs-for-agents/开发日志/2026-12-31-77-统一原生执行与对话时间线.md)
+AC-58 · 2026-12-31 · **首版实现与后续验收** · Curio 基线 `a4617cf0` · [产品决定与界面示例](../../产品设计/Harness统一原生执行与对话时间线PRD.md) · [复现与验收](../../技术验证/Harness统一原生执行与对话时间线验证方案.md) · [接续记录](../../docs-for-agents/开发日志/2026-12-31-77-统一原生执行与对话时间线.md)
 
 **目标**　实例所有者点击「新聊天」就能用完整原生工具，阅读文字时看见期间发生的命令、编辑和图片。主回答完成即可继续发送。后台服务有自己的状态和停止入口，不能把回答一直挂在「执行中」。
 
@@ -8,7 +8,7 @@ AC-58 · 2026-12-31 · **设计稿，尚未实施** · Curio 基线 `a4617cf0` �
 
 ## 四份实施文档
 
-以下文档把概要细化到可独立提交的任务。以 `eac43ede` 为补充设计基线，均待实施。字段名、端点、时限和存储参数以相应分册为准。
+以下文档把概要细化到可独立提交的任务。以 `eac43ede` 为补充设计基线，实施进度与保留限制见下节。字段名、端点、时限和存储参数以相应分册为准。
 
 | 从哪里开始 | 解决的问题 | 关键入口 |
 | --- | --- | --- |
@@ -16,6 +16,19 @@ AC-58 · 2026-12-31 · **设计稿，尚未实施** · Curio 基线 `a4617cf0` �
 | [生命周期状态机](Harness执行生命周期状态机.md) | 什么时候结束，哪些任务还要等，谁来回收进程 | [结束裁决](Harness执行生命周期状态机.md#结束裁决) · [期限](Harness执行生命周期状态机.md#等待期限) · [异常恢复](Harness执行生命周期状态机.md#会话回收与异常恢复) |
 | [数据库与迁移](Harness时间线数据库与迁移.md) | 如何持久化、读旧回答、还原备份和回收图片 | [八表与索引](Harness时间线数据库与迁移.md#表结构) · [图片存取](Harness时间线数据库与迁移.md#图片存取) · [回退](Harness时间线数据库与迁移.md#迁移备份与回退) |
 | [P0～P5 开发清单](../../docs-for-agents/Harness统一原生执行开发清单.md) | 每次提交改哪里、先做什么、怎样算完成 | [公共层](../../docs-for-agents/Harness统一原生执行开发清单.md#p1-状态与事件) · [五款插件](../../docs-for-agents/Harness统一原生执行开发清单.md#p2-五款插件) · [逐项验收](../../docs-for-agents/Harness统一原生执行开发清单.md#p5-分项验收) |
+
+## 实施状态
+
+当前分支要求客户端、后端及中转协议清单一起更新。所有者主回答只发送一份正文流，取消时间线能力协商、双路正文和原末尾详情轮询。历史库、原生 ACP 版本和旧客户端是不同的兼容边界。原有对话、成品和摘要保留。
+
+| 环节 | 代码与边界 |
+| --- | --- |
+| 受理与分派 | [任务票据](../../../app/backend/src/workspaces/tasks.py)固定身份和连接，[执行上下文](../../../app/backend/src/timeline/runtime.py)分配目录、执行及用途。新回答以 Run ID 为执行 ID。辅助调用有独立 ID 和计时，压缩沿用已占用的槽。原生指定模型、委托账号和连接诊断保留各自启动与校验逻辑 |
+| 程序 | [连接分派](../../../app/backend/src/workspaces/provider.py)选择插件的原生 ACP 或 SDK。Codex 已核对的 0.180.0 账号通道使用 [App Server](../../../app/backend/src/harness_plugins/codex/server.py)。其他组合保留配对 ACP，绝不在已投递后换路。WorkBuddy 按实际 SDK 事件接入 |
+| 时序 | [归并器](../../../app/backend/src/timeline/reducer.py)固定位置，[写入器](../../../app/backend/src/timeline/store.py)提交正文区间和修订。[接口](../../../app/backend/src/timeline/routes.py)处理补读、应答、原图、停止和取消。仅由 Curio 接管的终端可跨轮独立控制，其他原生进程仍按次回收。未知退出不标为成功 |
+| 目录 | 自动工作目录为实例数据根的 `workdirs/<owner_id>/<library_id>/<workspace_id>`，单独放置以允许工程内出现链接和套接字。每次请求的输入副本、交付目录另行分配。恢复从可用的回答版本重建，未经核实的外部工程不随库迁移或清理。退役的自动目录暂保留在原机 |
+| 客户端 | [订阅与补读](../../../app/frontend/src/stores/timeline.ts)和[归并](../../../app/frontend/src/engine/timeline.ts)供各端复用。按 Markdown 安全边界插入[行内块](../../../app/frontend/src/components/development/TimelineBlock.vue)。[辅助操作](../../../app/frontend/src/components/development/AuxiliaryTasks.vue)单独显示 |
+| 证据 | [分项验证](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#逐款验收记录)区分程序回放、模拟 SDK 和浏览器。后文为设计目标，未实测的外部行为不能据此推定已通过 |
 
 ## 执行与显示流程
 
@@ -47,11 +60,13 @@ flowchart TD
 
 ## 当前问题与切入点
 
+以下为改造前的基线。历史实现详见 `251b7643`，现行入口见[实施状态](#实施状态)。
+
 | 基线行为 | 造成的现象 | 需要替换的职责 |
 | --- | --- | --- |
 | [调度器](../../../app/backend/src/scheduler.py) 用 `run.delta/replace/status` 传正文和状态，[Trace](../../../app/backend/src/development/sessions.py) 另走 HTTP 长轮询 | 两条流无共同展示顺序。`done` 表示记录关闭且本页读到末尾，文件收集和回答事务仍可能未完成 | 正文与操作共用一份有序记录，大输出单独读取 |
 | [TraceCollector](../../../app/backend/src/development/trace.py) 按调用更新，`step.seq` 会变化，思考和计划各自汇总，只保留最近 200 步 | 无法从最后一次更新时间恢复首次出现位置，长轮次早期统计也会丢失 | 分离首次位置、内容修订与全轮统计 |
-| [MessageBubble](../../../app/frontend/src/components/workspace/MessageBubble.vue) 固定在正文后挂载 [RunDetails](../../../app/frontend/src/components/development/RunDetails.vue) | 即使有实时更新也集中在底部。耗时取自后端 `duration_ms`，步骤动画另看 `step.status` | 由同一状态生成时间线、汇总与输入状态 |
+| [MessageBubble](../../../app/frontend/src/components/workspace/MessageBubble.vue) 固定在正文后挂载 [RunDetails](../../../app/frontend/src/components/development/TimelineBlock.vue) | 即使有实时更新也集中在底部。耗时取自后端 `duration_ms`，步骤动画另看 `step.status` | 由同一状态生成时间线、汇总与输入状态 |
 | [Conversation.update / receive / deliver](../../../app/backend/src/development/acp.py) 分别维护 `active`、`delivery.pending` 和 trace | 有命令漏报结束时，可能暂停空闲计时或在 `end_turn` 后继续等。记录关闭也可能残留旋转步骤 | 插件报告事实，公共层按依赖决定等待和收尾 |
 | [个人聊天](../../../app/backend/src/development/personal.py) 不传项目 trace，[受管转发](../../../app/backend/src/acp_proxy/managed.py) 只转发部分事件，[SDK 桥](../../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs) 主动限制工具 | 同一 Harness 在不同入口显示和权限不同 | 所有生成任务走同一原生执行入口，保留独立身份验证与管理操作 |
 | [工具内容解析](../../../app/backend/src/development/trace.py) 提取文本和 Diff，[回答文件](../../../app/backend/src/answer_files.py) 主要在结束时收集 | 工具看过的图、截图和中途生成图没有可用的过程引用 | 收到可信图片事件时即保存或引用，交付清单仍在最终核验后发布 |
@@ -181,10 +196,10 @@ flowchart TD
 
 ### 实时与恢复
 
-**建议在原 WebSocket 上协商新投影。** 复用 [auth.ok 和 subscribe](../接口设计.md#4-实时协议)，新增可选能力 `timeline_v1`。不建立第二条常驻连接。会话由设备、账号、库代次和分支授权限定。
+**同一个 WebSocket 订阅。** [身份校验与订阅](../接口设计.md#4-实时协议)沿用现有分支范围，不需要额外协商字段。
 
 1. 支持的客户端接收同一执行的有序变更批次，包含 `execution_id, epoch, from_cursor, to_cursor, changes`。正文、工具、引导、审批和终态都在该投影里。正文相关变更保留原有 `run.seq` 供停止、快照与已显示位置核对。每次只消费一种投影，禁止再拼一次旧正文。
-2. 不支持的客户端仍收原 `run.delta/replace/status` 等事件并按需打开旧详情。纯展示事件不递增旧 `run.seq`，避免假缺片。新旧投影来自一次写入，回执不能互相重复触发。同步更新 [Schema](../../../app/backend/src/contracts.py)、[实时网关](../../../app/backend/src/workspaces/realtime.py)、[前端类型](../../../app/frontend/src/types/api.ts)、[Store](../../../app/frontend/src/stores/run.ts) 和 [Mock](../../../app/frontend/src/api/mock/mockServer.ts)。
+2. 所有者正文只从批次和快照还原。保留 `run.status`、引导和分支事件承担状态和元数据同步。仅工具变化不递增 `run.seq`。
 3. 首次加载随当前展示版本携带轻量内容块和一致的正文检查点。重连按 `epoch + cursor` 接续。已应用批次丢弃，缺片先缓冲并只读补齐。记录压缩、代次变化或游标超前时换用同一身份的一致快照。先恢复正文和可操作状态，长详情按需补读。旧分支、旧设备与旧身份的回包不得覆盖当前视图。
 4. [运行快照](../../../app/backend/src/scheduler.py)与时间线在同一检查点持久化，不能用旧正文配新游标。崩溃恢复时仅重建已确认内容。终态缺失按原任务核实，无法核实时保留中断结果，禁发第二次问题。终态到达时前端立即停止前台动画，无需等详情读完。
 5. 活动对话仅推送变更项，合并短文本增量。命令长输出、Diff、原图和旧版详情通过授权接口按需读取。屏幕外的会话仅更新必要状态。沿用[对话按需读取](对话流量优化.md)与现有弱网恢复，不把业务响应持久缓存到浏览器。
@@ -211,7 +226,7 @@ flowchart TD
 
 ### 前端拆分
 
-- 将 [RunDetails](../../../app/frontend/src/components/development/RunDetails.vue) 的数据读取和回复交互移到任务级状态管理。[MessageBubble](../../../app/frontend/src/components/workspace/MessageBubble.vue) 遍历有序条目。复用 [步骤组件](../../../app/frontend/src/components/development/RunDetailsStep.vue)、[分组与 Diff](../../../app/frontend/src/engine/runDetails.ts)、[改动文件](../../../app/frontend/src/components/development/ChangedFiles.vue) 和附件预览。卡片展开状态按稳定 ID 保存。全局进度不依赖组件挂载或折叠。
+- [时间线组件](../../../app/frontend/src/components/development/TimelineBlock.vue)按执行和内容块 ID 展示工具、计划、后台任务、表单和过程图。详情按需展开。
 - 扩展[引导分段](../../../app/frontend/src/engine/markdown.ts)和[选区模型](../../../app/frontend/src/engine/textModel.ts)。相同位置按事件顺序排列。插入点落在代码围栏、表格、公式等未完成结构内时，先显示活动，待安全块边界确定再就位。工具和交互标为不可选，跨不可选区域沿用原规则。复制和分支仍按同一回答版本。
 - 由同一状态驱动输入框、侧栏、未读、步骤动画与计时。按[产品交互](../../产品设计/Harness统一原生执行与对话时间线PRD.md#一轮回答如何展示)处理聚合、图片占位和暂停跟随。窄屏只改变布局与操作方式。
 
@@ -220,7 +235,7 @@ flowchart TD
 - 先增加可选记录和读路径，再在一次受理时固定写入版本。进行中的旧任务沿原实现收尾，断线或版本升级不切换执行器。可用同一组合成事件比较投影，不向模型双发。回退只影响尚未受理的新任务。
 - 旧数据保留 `requests.execution_json.development.summary` 与原有成品。旧版缺少内容块时读原摘要，无依据不生成历史顺序。自动目录首次续问时按选中版本初始化，已有真实路径先核实目录身份，不直接修改或删除用户目录。
 - 本次确认的完整原生权限适用于所有者切换后的新任务，包含标题和摘要。保留旧手动审批记录供回退和历史核对，旧任务仍按受理时的权限执行。避免把单次许可写入 Harness 的全局配置，其他身份与其他实例的授权不变。
-- 备份与恢复区分 Curio 自有文件和外部目录。只回收已无引用且无活跃任务的自有副本。旧客户端不识别的交互由现有兼容入口提供，无法表达时明确提示到支持的客户端处理，不能自动选择表单答案。
+- 备份恢复只接管已验证的自有文件。回退要还原匹配版本的升级前备份，同时更换前后端和中转协议。
 
 ## 实施顺序
 
@@ -228,11 +243,11 @@ flowchart TD
 
 | 阶段 | 改动与退出依据 |
 | --- | --- |
-| P0　记录基线并统一入口 | 固化五款样本与故障序列。拆分目标、用途和目录，统一启动、权限与交互。优先消除无独立期限的等待。保留老客户端读取。HT-01～03、HT-06 |
+| P0　记录基线并统一入口 | 固化五款样本与故障序列。拆分目标、用途和目录，统一启动、权限与交互。优先消除无独立期限的等待。保留历史数据读取。HT-01～03、HT-06 |
 | P1　轮次与事件 | 实现时间线、检查点、终态事务和独立后台任务跟踪，接入新旧投影。验证顺序、去重、活动期限与漏回执。HT-04～09 |
 | P2　五款插件 | 按上表逐款接入。各自验证原生权限、有效终态、自动续答、引导和回收。受限组合单列，不能以任意一款代表其他四款。HT-10～14 |
 | P3　界面与过程图 | 接入交错呈现、图片、Diff、任务计划、交互与子 Agent。验证流式阅读、选区和移动端。HT-15～17 |
-| P4　复用与迁移 | 核实原生恢复、工作文件版本、跨机重连、新旧客户端、备份与撤权，切换候选版本。HT-18～20 |
+| P4　复用与迁移 | 核实原生恢复、工作文件版本、跨机重连、新版多端、备份与撤权，切换候选版本。HT-18～20 |
 | P5　分项验收 | 汇总[五款验收表](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#逐款验收记录)，分别标注合成事件、真实程序、真实模型、平台和未验范围。以相应用户流程实际通过为交付依据 |
 
 执行各阶段时同步更新实际生效的[接口](../接口设计.md#4-实时协议)、[数据库](../数据库设计.md#1-存储约定)、[前端](../前端架构设计.md#5-实时同步与余量展示)、[后端](../后端架构设计.md#3-调度及状态)和 [UI 规范](../UI设计规范.md#管理员开发项目)，保留旧版本证据。

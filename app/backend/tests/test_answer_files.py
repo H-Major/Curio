@@ -61,6 +61,11 @@ def test_delivery_and_private_fork(tmp_path, monkeypatch):
         steps = []
 
         async def generate(*args, **kwargs):
+            from timeline import runtime
+
+            e = runtime.current.get()
+            if e:
+                await runtime.directory(e)
             ws = answer_files.current.get()
             assert ws
             if not ws.base:

@@ -1,4 +1,4 @@
-"""Unbound administrator answers share the ACP transport, never project privileges."""
+"""Native account-backed ACP for answers, titles and summaries."""
 
 from __future__ import annotations
 
@@ -41,11 +41,23 @@ def capability(call):
 
 
 class PersonalConversation(Conversation):
-    """Ordinary chat uses the scheduler for approval, without a project trace."""
+    """Keep the selected native model, connection and agent bound to one invocation."""
 
     def __init__(self, launch, directory, check):
         self.turn = turn = launch.chat
-        super().__init__(launch, directory, check, None, turn.delta, turn.usage)
+        from timeline.runtime import current, trace_for
+
+        execution = current.get()
+        trace = trace_for(execution) if execution else None
+        super().__init__(
+            launch,
+            directory,
+            check,
+            trace,
+            turn.delta,
+            turn.usage,
+            replace=turn.replace,
+        )
         self.activity = ToolActivity()
         self.used_tools = False
         self.agent = turn.model.agent
@@ -76,7 +88,8 @@ class PersonalConversation(Conversation):
 
     async def answer(self, key, method, data):
         if (
-            method != "session/request_permission"
+            self.trace
+            or method != "session/request_permission"
             or not self.sid
             or data.get("sessionId") != self.sid
         ):
@@ -128,23 +141,53 @@ async def generate(ctx, secret, turn):
     check_turn(ctx, turn)
     workspace = answer_files.current.get()
     spec = BUILTINS.require(ctx.harness_id)
+    from timeline.runtime import current, trace_for
+
+    execution = current.get()
+    if execution:
+        ticket = execution.ticket
+        directory = execution.directory
+        require(
+            turn.owner_native
+            and turn.approval_mode == "auto"
+            and turn.target in ticket.targets
+            and directory,
+            "PERMISSION_DENIED",
+            403,
+        )
+        if turn.target.development:
+            require(not host.backend().delegated_account(), "DEVELOPMENT_ACCOUNT", 503)
+    else:
+        # Standalone program verification still supplies its own scratch workspace.
+        require(
+            workspace
+            and workspace.base
+            and workspace.private
+            and not turn.private
+            and turn.target.purpose == "answer"
+            and not turn.target.development
+            and turn.approval_mode in ("manual", "auto"),
+            "PERMISSION_DENIED",
+            403,
+        )
+        assert workspace
+        ticket = workspace.ticket
+        directory = {
+            "path": str(workspace.work),
+            "identity": worker.identity(workspace.work),
+        }
     require(
-        workspace
-        and workspace.base
-        and workspace.private
-        and workspace.ticket.grant.role == "admin"
-        and workspace.ticket.grant.user_id == ctx.owner
-        and workspace.ticket.targets[0] == turn.target
-        and turn.target.purpose == "answer"
+        ticket.grant.role == "admin"
+        and ticket.grant.user_id == ctx.owner
+        and turn.target in ticket.targets
         and turn.target.execution
-        and not (turn.target.development or turn.private or experience.enabled(turn))
-        and turn.approval_mode in ("manual", "auto")
+        and not experience.enabled(turn)
         and ctx.connection
         and spec.development,
         "PERMISSION_DENIED",
         403,
     )
-    assert workspace and spec.development and ctx.connection
+    assert spec.development and ctx.connection and directory
     binding = Binding(
         ctx.connection,
         turn.model,
@@ -159,45 +202,77 @@ async def generate(ctx, secret, turn):
         launch.approval_mode = turn.approval_mode
         await asyncio.to_thread(spec.development(), launch)
         ctx.authorize()
-        directory = {
-            "path": str(workspace.work),
-            "identity": worker.identity(workspace.work),
-        }
         checkpoint = launch.checkpoint
         if checkpoint:
             await checkpoint.prepare(ctx, turn, directory["path"])
-        elif turn.native and turn.native.source:
+        elif not launch.channel and turn.native and turn.native.source:
             raise CannotResume
         if launch.endpoint:
             await stack.enter_async_context(launch.endpoint(launch, ctx))
         from session_messaging.bridge import bridge as session_bridge
 
         assert isinstance(launch.host, host.Personal)
-        servers = [
-            await stack.enter_async_context(
-                session_bridge(launch.host.platform, root, workspace.ticket)
+        servers = []
+        trace = None
+        if not turn.private:
+            servers.append(
+                await stack.enter_async_context(
+                    session_bridge(launch.host.platform, root, ticket)
+                )
             )
-        ]
+        if execution:
+            from .background import bridge
+
+            trace = trace_for(execution)
+            trace.configure(
+                harness=spec.display_name,
+                cwd=directory["path"],
+                adapter=launch.trace_adapter,
+            )
+            servers.append(
+                await stack.enter_async_context(
+                    bridge(
+                        ticket.jobs.development,
+                        trace,
+                        execution.id,
+                        directory,
+                        root,
+                        ctx.authorize,
+                    )
+                )
+            )
         if turn.token:
             attachment = launch.host.platform.attachments(
                 turn.broker, turn.token, ctx.authorize
             )
             servers.append(await stack.enter_async_context(attachment))
-        workspace.native_inputs = True
-        await workspace.stage_inputs()
+        prompt = turn.prompt
+        if not turn.private:
+            require(workspace and workspace.base, "PERMISSION_DENIED", 403)
+            assert workspace
+            workspace.native_inputs = True
+            await workspace.stage_inputs()
+            prompt += (
+                f"\n\n【本轮工作环境】在当前工作目录完成任务。授权输入副本位于 {workspace.inputs}/<附件ID>/<文件名>。"
+                f"需要交付时将成品复制到本轮专用目录 {workspace.out}/ 顶层，用 [下载](outputs/文件名) 引用。不要暴露临时路径。"
+            )
         ctx.authorize()
-        prompt = (
-            turn.prompt
-            + "\n\n【本轮工作环境】在当前工作目录内完成任务。工作文件按回答版本保存。"
-            "授权输入副本位于 ../inputs/<附件ID>/<文件名>，原件只读。"
-            "需要交付时把成品放在 outputs/ 顶层，用 [下载](outputs/文件名) 引用。"
-            "不要在回复中暴露临时路径。"
-        )
-        client = PersonalConversation(launch, directory, ctx.authorize)
+        if launch.channel:
+            client = launch.channel(
+                launch,
+                directory,
+                ctx.authorize,
+                trace,
+                turn.delta,
+                turn.usage,
+                turn.replace,
+            )
+        else:
+            client = PersonalConversation(launch, directory, ctx.authorize)
         await client.send(
             prompt, turn.effort, servers, images=turn.images, attempt=turn.native
         )
         ctx.authorize()
         turn.read_receipt()
-        if checkpoint and not client.used_tools:
+        if checkpoint and not client.used_tools and not turn.private:
             await checkpoint.save(client, turn)

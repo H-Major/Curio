@@ -1,6 +1,7 @@
 """Correlate Code Mode and shell receipts with native background results."""
 
 import asyncio
+import re
 from pathlib import Path
 
 import httpx
@@ -19,12 +20,36 @@ class Jobs(Delivery):
         self.received = {}
         self.new_message = asyncio.Event()
         self.claimed = set()
+        self.child_calls = {}
+
+    def child(self, update):
+        key = update.get("toolCallId")
+        if key and update.get("name") in ("task", "delegate_task", "subagent"):
+            self.child_calls.setdefault(key, None)
+        if key not in self.child_calls:
+            return None
+        output = update.get("rawOutput")
+        meta = output.get("metadata") if isinstance(output, dict) else None
+        if isinstance(meta, dict) and (
+            sid := meta.get("sessionId") or meta.get("sessionID")
+        ):
+            self.child_calls[key] = sid
+        if sid := self.child_calls[key]:
+            state = update.get("status")
+            return (
+                sid,
+                key,
+                "子任务",
+                state if state in ("completed", "failed", "cancelled") else "running",
+            )
+        return None
 
     def observe(self, update):
         if update.get("sessionUpdate") == "agent_message_chunk":
             key = update.get("messageId")
             block = update.get("content") or {}
             if key and block.get("type") == "text":
+                key = re.sub(r":text:\d+$", "", key)
                 if key not in self.received:
                     self.new_message.set()
                 self.received[key] = self.received.get(key, 0) + len(block["text"])
@@ -58,9 +83,12 @@ class Jobs(Delivery):
             finally:
                 for task in tasks:
                     task.cancel()
-        async with session_api(
-            self.launch, context.directory, context.session, context.check
-        ) as (api, path), api.stream("GET", path + "/message") as response:
+        async with (
+            session_api(
+                self.launch, context.directory, context.session, context.check
+            ) as (api, path),
+            api.stream("GET", path + "/message") as response,
+        ):
             response.raise_for_status()
             rows = await read(response, 16 * 1024**2)
         context.check()

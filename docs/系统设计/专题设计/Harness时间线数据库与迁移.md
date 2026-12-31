@@ -1,15 +1,15 @@
 # Harness 时间线数据库与迁移
 
-AC-58 · v1 设计 · **未创建迁移，未改动任何个人库** · [总览](Harness统一原生执行与对话时间线.md) · [公共协议](Harness公共事件协议.md) · [状态机](Harness执行生命周期状态机.md) · [实施任务](../../docs-for-agents/Harness统一原生执行开发清单.md)
+AC-58 · v1 · **已实现 0022，使用临时库验证** · [总览](Harness统一原生执行与对话时间线.md) · [公共协议](Harness公共事件协议.md) · [状态机](Harness执行生命周期状态机.md) · [实施任务](../../docs-for-agents/Harness统一原生执行开发清单.md)
 
-基线 `eac43ede` 的个人库头为 [0021](../../../app/backend/migrations/versions/session_messaging.py)，[允许的旧版](../../../app/backend/src/owned_library.py) 为 0013～0020。本方案在个人库增加八张表，暂按 `0022 ← 0021` 说明。编码时重新确认唯一 Alembic head，若已被占用按真实后继编号落地。站点账号库版本保持不变。
+当前个人库为 [0022](../../../app/backend/migrations/versions/timeline.py)，接续 [0021](../../../app/backend/migrations/versions/session_messaging.py)。[版本校验](../../../app/backend/src/owned_library.py)接受 0013～0021 的本人历史库。站点账号库版本保持不变。
 
 ## 数据归属
 
 - [runs](../../../app/backend/migrations/versions/initial.py) 继续拥有主回答状态、`seq`、`partial_text` 和 `planned_id`。成功后在原事务创建 `message_versions.body`、关联 `answer_version_id`。未成功时不伪造消息版本。标题、分支摘要和压缩只建执行记录，不建虚构回答。
 - 工作区记录只定位来源。自动目录由执行主机按本库目录、工作区 ID 和受控子目录拼出。指定项目用[已有绑定](../../../app/backend/src/development/bindings.py)复核。目录改绑时创建新记录并保留旧归属。客户端不能提交任意路径替换旧目录。
 - 快照是执行头、内容块和对应扩展行的当前值。增量表只承担短期重连。删除增量不影响历史顺序。额外大对象走现有 `attachments → attachment_blobs`，避免第二套文件存储或引用计数。
-- 所有 `TEXT` 标识均在写入层核对[公共事件类型](Harness公共事件协议.md#一次写入的标识)。时间统一用带 UTC 时区的文本，耗时为整数毫秒。下列 SQL 是设计原型。外键开启，沿用现有 rowid 表与 `trusted_schema=OFF`。JSON 在应用层做严格 Schema 校验，迁移时逐表检查数据不变量。
+- 所有 `TEXT` 标识均在写入层核对[公共事件类型](Harness公共事件协议.md#一次写入的标识)。时间统一用带 UTC 时区的文本，耗时为整数毫秒。下列 SQL 对应首版迁移。外键开启，沿用现有 rowid 表与 `trusted_schema=OFF`。JSON 在应用层做严格 Schema 校验，迁移时逐表检查数据不变量。
 
 ## 表结构
 
@@ -144,7 +144,7 @@ CREATE TABLE timeline_interactions (
 CREATE INDEX timeline_requests_due ON timeline_interactions(state, expires_at);
 ```
 
-- `position` 严格递增分配，已有项不重排，父项必须存在且在子项之前。`body_json` 对应[内容块](Harness公共事件协议.md#内容块)的轻量展示字段。作业、交互和媒体的可变状态只存在各自表，内容块仅留标签等未在扩展表表示的字段。每次改变扩展行都在同一事务提升内容块修订，检查类别与对应行一一匹配。
+- `position` 严格递增分配，已有项不重排，父项必须存在且在子项之前。`body_json` 对应[内容块](Harness公共事件协议.md#内容块)的轻量展示字段。扩展表用于索引、状态核实及资源引用。内容块保留同事务生成的展示投影。每次改变扩展行都在同一事务提升内容块修订，检查类别与对应行一一匹配。
 - 根回答文本段只存 `channel/closed` 和原始 Markdown 的半开区间 `[start_cp, end_cp)`，查询时从对应检查点切片。按位置拼接必须精确等于整份原文。修正旧段时同事务移动后续区间，未改变的展示正文不必重发。其他可见文字用有界正文，辅助任务只持久化允许展示的摘要和结果引用。引导复用 `run_guidance`，不能将实时投影当作执行凭据。
 - `source_key` 只保存不可用于调用的关联标识。进程句柄、原生授权、完整命令输出、Diff、私密推理、表单答案和登录资料不能落入本组表。作业 `checking` 记录此前角色和核对期限。交互可答字段留在原生调用的内存上下文，丢失上下文时将记录置 withdrawn。
 
@@ -239,7 +239,7 @@ CREATE INDEX timeline_media_thumb ON timeline_media(thumb_id);
 
 | 步骤 | 修改入口和验证依据 |
 | --- | --- |
-| 1　确定版本 | 在[个人库迁移目录](../../../app/backend/migrations/versions/)新增一个后继版本，创建表和索引，旧表不重写。把原头加入 LEGACY，保留原结构指纹。新指纹从空库按完整迁移链生成，包含索引和触发器，不手填未验证值 |
+| 1　确定版本 | 个人库使用 `0022 ← 0021`，升级在私有副本进行，八张表均从空表开始，保留历史答案 |
 | 2　校验源库 | [owned_library](../../../app/backend/src/owned_library.py) 同步更新 `VERSION/LEGACY/_SCHEMAS`、表集合、`_validate/_digest/_clean` 和恢复规则。将「版本等于最新」换成按已知版本集合判断。0017 起含队列，0018 起引导有偏移，0020 起保留项目颜色，0021 起包含三张跨会话表，只有新版本才含时间线。保留 0013 专用设置转换 |
 | 3　暂存升级 | [workspaces/upgrade.py](../../../app/backend/src/workspaces/upgrade.py) 在受控副本完成迁移。旧版时间线按空集合参与前后语义对比，不回填历史事件。不改变旧问题、锚点、会话来源、已发送序号和成品引用。核对结构指纹、所有权、外键、完整性和投影摘要，全部通过后才原子启用 |
 | 4　读取旧数据 | 无时间线时读取 `requests.execution_json.development.summary`、原始正文及原有 `settings['answer-files:' + version_id]` 的 out、work、warnings。历史不推断工具位置。首次续问按指定版本初始化自动工作区，按请求去重。真实项目只核实绑定。原任务正在执行时不得切换运行器 |

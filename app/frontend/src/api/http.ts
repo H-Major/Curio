@@ -104,6 +104,13 @@ export interface CurioApiClient {
   questionQueue(id: string): Promise<QueueSnapshot>;
   queueCommand(id: string, cmd: QueueCommand, revision: number, key: string): Promise<QueueReceipt>;
   queueReceipt(id: string, operation: QueueReceipt['operation'], key: string): Promise<QueueResult>;
+  execution?<T>(id: string, path: string, data?: object, signal?: AbortSignal): Promise<T>;
+  executionMedia?(
+    id: string,
+    media: string,
+    variant: 'thumb' | 'original',
+    signal?: AbortSignal,
+  ): Promise<Blob>;
   development<T>(path: string, data: object, signal?: AbortSignal): Promise<T>;
   getPersonalSettings(): Promise<AccountSettings>;
   patchPersonalSettings(req: PersonalPatch, revision: number): Promise<AccountSettings>;
@@ -423,6 +430,33 @@ export class RealHttpClient implements CurioApiClient {
     } catch (err) {
       throw requestError(err);
     }
+  }
+
+  execution<T>(id: string, path: string, data?: object, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(() =>
+      this.http.request({
+        method: data ? 'POST' : 'GET',
+        url: '/executions/' + encodeURIComponent(id) + '/' + path,
+        data,
+        signal,
+      }),
+    );
+  }
+
+  executionMedia(id: string, media: string, variant: 'thumb' | 'original', signal?: AbortSignal) {
+    return this.download(
+      '/executions/' +
+        encodeURIComponent(id) +
+        '/media/' +
+        encodeURIComponent(media) +
+        '?variant=' +
+        variant,
+      async (response, type) => {
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) throw responseError(415);
+        return response.blob();
+      },
+      signal,
+    );
   }
 
   development<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {

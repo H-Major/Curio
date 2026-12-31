@@ -21,12 +21,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0021"
-LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020")
+VERSION = "0022"
+LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0022": "6c7009714523f2e7d0a4c933dff67f31f247687c7a6d5c0735e370577c780c15",
     "0021": "482ce6ea2163b3e93f627a7cb9ab6f040b6356de2665f04a10228fe594235e11",
     "0020": "394737a1f426eb24c25d1765aaae019a58370201a4987932d9e0a96e17bf55ed",
     "0019": "0a39a98743bc67607587d342662d04ee4d26b14eb075a3076282796048d24343",
@@ -39,6 +40,16 @@ _SCHEMAS = {
 }
 
 _INVALID = ("INVALID_BACKUP", 422)
+_TIMELINE = {
+    "timeline_interactions",
+    "timeline_batches",
+    "timeline_receipts",
+    "timeline_media",
+    "timeline_executions",
+    "timeline_items",
+    "timeline_jobs",
+    "timeline_workspaces",
+}
 _MAIL_TABLES = {"session_mail", "session_refs", "session_receipts"}
 _QUEUE_TABLES = {"queue_items", "queue_files", "run_guidance", "queue_receipts"}
 _TABLES = frozenset(
@@ -234,6 +245,12 @@ def _execution(raw: str) -> str:
             result["development"]["native_model"] = TypeAdapter(str).validate_python(
                 target["native_model"], strict=True
             )
+    from contracts import TraceFileSummary
+
+    summary = saved.get("timeline_summary") or (target or {}).get("summary")
+    if isinstance(summary, dict) and summary.get("files"):
+        files = TypeAdapter(list[TraceFileSummary]).validate_python(summary["files"])
+        result["timeline_summary"] = {"files": [f.model_dump() for f in files]}
     for key in ("harness_id", "connection_id"):
         if key in saved:
             result[key] = TypeAdapter(str | None).validate_python(
@@ -269,27 +286,31 @@ def _digest(
         )
     }
     version = d.value("SELECT version_num FROM alembic_version")
-    has_queue = version in ("0017", "0018", "0019", "0020", VERSION)
+    has_mail = version in ("0021", VERSION)
+    has_queue = version in ("0017", "0018", "0019", "0020", "0021", VERSION)
     require(
         tables
         == _TABLES
         | {"alembic_version"}
         | (_QUEUE_TABLES if has_queue else set())
-        | (_MAIL_TABLES if version == VERSION else set()),
+        | (_MAIL_TABLES if has_mail else set())
+        | (_TIMELINE if version == VERSION else set()),
         *_INVALID,
     )
     colors = None
-    if version in LEGACY and version != "0020":
+    if version in LEGACY and version not in ("0020", "0021"):
         colors = project_colors.colors_0020(
             pid for (pid,) in d.execute("SELECT id FROM projects ORDER BY position")
         )
     summary = {}
-    for table in sorted(_TABLES | _QUEUE_TABLES | _MAIL_TABLES):
+    for table in sorted(_TABLES | _QUEUE_TABLES | _MAIL_TABLES | _TIMELINE):
         digest = sha256()
         count = 0
         if (
-            table in _MAIL_TABLES
+            table in _TIMELINE
             and version != VERSION
+            or table in _MAIL_TABLES
+            and not has_mail
             or not has_queue
             and table in _QUEUE_TABLES
         ):
@@ -356,7 +377,11 @@ def _validate(d: Query):
     )
     lifecycle.validate(d)
     version = d.value("SELECT version_num FROM alembic_version")
-    if version in ("0020", VERSION):
+    if version == VERSION:
+        from timeline import store
+
+        store.validate(d)
+    if version in ("0020", "0021", VERSION):
         from chat_groups import GROUPS
 
         require(
@@ -366,11 +391,11 @@ def _validate(d: Query):
             ),
             *_INVALID,
         )
-    if version in ("0017", "0018", "0019", "0020", VERSION):
+    if version in ("0017", "0018", "0019", "0020", "0021", VERSION):
         from question_queue.storage import validate
 
         validate(d)
-    if version in ("0015", "0016", "0017", "0018", "0019", "0020", VERSION):
+    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id
@@ -463,6 +488,15 @@ def _prepare(
     snapshot = restore or backup
     live = source in LEGACY and not snapshot
     canonical = conversion = None
+    if source == VERSION and snapshot:
+        # Settle live-only resources on the private copy before comparing the
+        # two durable projections. No runtime, credentials or programs exist here.
+        from commands import recover
+
+        with connection(path, write=True) as copy:
+            copy.execute("PRAGMA trusted_schema=OFF")
+            _validate(copy)
+            recover(copy)
     with connection(path) as d:
         d.execute("PRAGMA trusted_schema=OFF")
         _validate(d)
@@ -501,6 +535,20 @@ def _prepare(
             _digest(d, snapshot=snapshot, restore=restore, live=live) == before,
             *_INVALID,
         )
+        if restore:
+            # The verified snapshot remains readable, but remote cursors and
+            # on-disk directory identities are never transferable capabilities.
+            d.execute("DELETE FROM timeline_batches")
+            d.execute("UPDATE timeline_workspaces SET is_current=0")
+            for (key,) in d.execute("SELECT id FROM timeline_executions").fetchall():
+                d.update(
+                    "timeline_executions",
+                    key,
+                    epoch=uid(),
+                    replay_floor=d.value(
+                        "SELECT cursor FROM timeline_executions WHERE id=?", key
+                    ),
+                )
     # Erase obsolete values in free pages. The stage must stand on its own
     # before it is hashed or renamed without SQLite side files.
     with closing(sqlite3.connect(path, isolation_level=None)) as db:

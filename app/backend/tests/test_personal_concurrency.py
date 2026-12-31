@@ -376,3 +376,83 @@ async def test_empty_public_site_revocation_preserves_local_grants(tmp_path):
         assert flow in service.flows and service.summaries == summaries
         driver.resume.set()
         await settled(actor, "codex", flow, "complete")
+
+
+async def test_owner_timeline_workspace_and_title(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from timeline import runtime
+
+    async with go_connection(monkeypatch, tmp_path) as scenario:
+        _, actor, _, gateway, driver, _, _, _, first, model, _ = scenario
+        await actor.patch_settings(
+            {"title_config": {"harness_id": "opencode", "model": model, "effort": None}}
+        )
+        other = await actor.request(
+            "POST",
+            "/trees",
+            {
+                "title": "新建对话",
+                "harness_id": "opencode",
+                "project_id": actor.project,
+            },
+            status=201,
+            headers={
+                "idempotency-key": uid(),
+                "x-catalog-revision": str(
+                    (await actor.get("/projects"))["catalog_revision"]
+                ),
+            },
+        )
+        branch = other["root_branch"]["id"]
+        seen = []
+
+        async def ready(ctx, secret):
+            ctx.authorize()
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            e = runtime.current.get()
+            await runtime.before_prompt()
+            assert e and e.directory
+            cwd = Path(e.directory["path"])
+            seen.append(
+                (e.branch, e.purpose, turn.owner_native, turn.approval_mode, cwd)
+            )
+            trace = runtime.trace_for(e)
+            trace.observe_update(
+                {
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "read",
+                    "title": "阅读",
+                    "kind": "read",
+                    "status": "completed",
+                }
+            )
+            (cwd / (e.purpose + ".txt")).write_text("sample")
+            turn.delta("生成标题" if turn.private else "回答")
+
+        monkeypatch.setattr(driver, "rotate", ready, raising=False)
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        for b in [first, branch]:
+            run = await submit(actor, b, model)
+            await actor.wait_jobs()
+            assert (await actor.get("/runs/" + run["run_id"]))["status"] == "completed"
+        assert len(seen) == 3, seen
+        assert all(auto and mode == "auto" for _, _, auto, mode, _ in seen)
+        dirs = {b: cwd for b, _, _, _, cwd in seen}
+        assert dirs[first] != dirs[branch]
+        assert (dirs[branch] / "title.txt").read_text() == "sample"
+        page = await actor.get(f"/branches/{branch}/sync")
+        assert {t["head"]["purpose"] for t in page["timelines"]} == {"title", "answer"}
+        workspace = page["auto_workspace"]
+        result = await actor.request(
+            "POST",
+            "/development/files",
+            {
+                "action": "list",
+                "project_id": actor.project,
+                "development_id": workspace["id"],
+            },
+        )
+        assert "answer.txt" in [r["name"] for r in result["entries"]]

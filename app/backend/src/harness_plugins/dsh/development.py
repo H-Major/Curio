@@ -25,6 +25,9 @@ def prepare(plan):
     path = Path(plan.write(plugin.name, plugin.read_bytes())).as_uri()
     patch[0]["insert"].append({"id": "curio-steering", "name": path})
     plan.inbox_steering = True
+    from dsh_cli.client import Stream
+
+    plan.stream_factory = Stream
     if getattr(plan, "chat", None):
         home = Path(plan.env.get("DSH_HOME") or Path.home() / ".dsh")
         plan.inherit(
@@ -84,13 +87,21 @@ def prepare(plan):
 
 
 class Jobs(Delivery):
+    def __init__(self):
+        super().__init__()
+        self.results = {}
+
     def observe(self, update):
         if update.get("sessionUpdate") != "cn.curio/delivery":
             return
         if key := update.get("started"):
             self.start(key)
+            if key in self.results:
+                self.finish(key, failed=self.results[key])
         for result in update.get("results", ()):
-            self.finish(result["id"], failed=result["failed"])
+            key = result["id"]
+            self.results.setdefault(key, result["failed"])
+            self.finish(key, failed=self.results[key])
 
 
 _DSH_KINDS = {
@@ -115,13 +126,14 @@ class DshTraceAdapter:
     """Project DSH tool kinds, locations, diffs, todo plans, and exit codes when ACP omits them."""
 
     def __init__(self):
+        self._resolved = set()
         self._inputs: dict[str, dict] = {}
         self._tools: dict[str, str] = {}
 
     def observe_custom(self, update, cwd):
         if update.get("sessionUpdate") != "cn.curio/delivery":
             return None
-        if job := update.get("started"):
+        if (job := update.get("started")) and job not in self._resolved:
             return {
                 "notice": {
                     "key": f"dsh-job-{job}",
@@ -131,6 +143,8 @@ class DshTraceAdapter:
                 }
             }
         results = update.get("results") or ()
+        self._resolved.update(r["id"] for r in results)
+        resolved = [f"dsh-job-{r['id']}" for r in results if not r.get("failed")]
         failed = [r["id"] for r in results if r.get("failed")]
         if failed:
             return {
@@ -139,9 +153,10 @@ class DshTraceAdapter:
                     "level": "error",
                     "code": "DELIVERY_FAILED",
                     "text": f"后台作业执行失败（{', '.join(failed)}）",
-                }
+                },
+                "resolved": resolved + [f"dsh-job-{k}" for k in failed[1:]],
             }
-        return None
+        return {"resolved": resolved}
 
     def normalize_tool(self, update, existing, cwd):
         import re

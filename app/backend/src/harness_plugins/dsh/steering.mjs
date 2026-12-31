@@ -41,6 +41,17 @@ export function apply(ctx) {
     buffer = lines.pop()
     for (const line of lines) receive(line)
   }
+  ctx.on('agent/assistant-stream', ({agent, frame}) => {
+    if (!root || root !== agent) return
+    const update = {sessionUpdate:'cn.curio/preview', id:frame.attemptId, event:frame.type}
+    if (frame.type === 'chunk') {
+      if (frame.chunk.type !== 'text-delta') return
+      Object.assign(update, {event:'delta',index:frame.index,text:frame.chunk.text})
+    } else if (frame.type === 'end') {
+      update.committed = frame.outcome.kind === 'committed' && frame.outcome.eventType === 'assistant/message'
+    } else if (frame.type !== 'start') return
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:root.id,update}})+'\n')
+  })
   ctx.on('agent/inbox/claimed', ({agent, message, turn}) => {
     if (!root) {
       root = agent

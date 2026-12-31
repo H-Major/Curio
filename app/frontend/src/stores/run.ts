@@ -1,3 +1,4 @@
+import { useTimelineStore } from './timeline';
 import { machineActive } from '@/remote/scope';
 import { getActivePinia } from 'pinia';
 import { useCommandRecovery } from '@/lib/commandRecovery';
@@ -81,6 +82,48 @@ export const useRunStore = defineStore('run', () => {
   const bufferedEventsByBranch = new Map<string, WsTaskEvent[]>();
   const resyncingRuns = new Map<string, { events: WsTaskEvent[]; work: Promise<boolean> }>();
   const readRun = shareReads<RunSnapshot>();
+  useTimelineStore(pinia).listen((view) => {
+    const { run_id: id, run_seq: seq, branch_id: branch, phase } = view.head;
+    if (
+      !id ||
+      seq === null ||
+      !device.live() ||
+      !subscribedBranchSet.has(branch) ||
+      knownDeletedBranchIds.value[branch]
+    )
+      return;
+    const run = runsById.value[id];
+    if (
+      !run ||
+      run.branch_id !== branch ||
+      !isUnfinishedStatus(run.visible_status) ||
+      stopping.value[id]
+    )
+      return;
+    // The final run.status owns the last sequence and carries the version and error metadata.
+    const through = phase === 'ended' || phase === 'cancelling' ? seq - 1 : seq;
+    if (through <= run.seq) return;
+    let text = view.before ? run.text : '';
+    for (const item of view.items) {
+      if (item.kind !== 'text' || item.agent_id || item.body.channel !== 'assistant') continue;
+      if (view.before && item.range) {
+        const prior = Array.from(text);
+        if (item.range.start_cp > prior.length) {
+          void resyncRunSnapshot(id).catch(() => {});
+          return;
+        }
+        text = prior.slice(0, item.range.start_cp).join('') + item.body.text;
+      } else text += item.body.text;
+    }
+    if (text === run.text) return;
+    const stream = streams.get(id);
+    if (stream && text.startsWith(run.text)) {
+      if (stream.edges.length >= 96) stream.edges.shift();
+      stream.edges.push({ seq: through, end: text.length });
+    } else clearStream(id);
+    runsById.value[id] = { ...run, text, seq: through, updated_at: new Date().toISOString() };
+  });
+
   function snapshotFor(id: string) {
     const epoch = lifetime;
     return readRun(id, connection + '/' + epoch, async () => {
@@ -439,6 +482,12 @@ export const useRunStore = defineStore('run', () => {
 
   function handleWsEvent(event: WsServerEvent): void {
     if (!device.live()) return;
+    if (event.type === 'timeline.batch' || event.type === 'timeline.invalidate') {
+      const branch = event.type === 'timeline.batch' ? event.head.branch_id : event.branch_id;
+      if (subscribedBranchSet.has(branch) && !knownDeletedBranchIds.value[branch])
+        useTimelineStore(pinia).ingest(event);
+      return;
+    }
     const treeStore = useTreeStore(pinia);
     const usageStore = useUsageStore(pinia);
 
@@ -759,6 +808,7 @@ export const useRunStore = defineStore('run', () => {
       knownDeletedBranchIds.value[id] = true;
       clearBranchSync(id);
       subscribedBranchSet.delete(id);
+      useTimelineStore(pinia).drop(id);
       delete activeRunIdByBranch.value[id];
     }
     for (const [id, pending] of resyncingRuns) {
@@ -783,6 +833,7 @@ export const useRunStore = defineStore('run', () => {
     machineActivity.value = undefined;
     removedAt.clear();
     lastReset = ++lifetime;
+    useTimelineStore(pinia).reset();
     runsById.value = {};
     activeRunIdByBranch.value = {};
     displayedSeqByRunId.value = {};

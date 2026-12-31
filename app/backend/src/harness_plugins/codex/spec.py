@@ -80,12 +80,6 @@ def development():
     return prepare
 
 
-def requires_managed_chat(profile):
-    from isolation.codex.authorization import requires_managed_native_chat
-
-    return requires_managed_native_chat(profile)
-
-
 def local_sources():
     from personal_connections.local_sources import codex
 
@@ -136,7 +130,6 @@ SPEC = HarnessSpec(
     key_profile=KeyProfile("codex", "openai", lambda key: {"OPENAI_API_KEY": key}),
     browser_login=BROWSER,
     development=development,
-    requires_managed_chat=requires_managed_chat,
     demo_system=True,
     local_sources=local_sources,
     resources=frozenset(

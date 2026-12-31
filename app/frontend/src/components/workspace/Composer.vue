@@ -40,6 +40,7 @@ import type { ChildSession } from '@/composables/useChildDrafts';
 import type { HomeDraft } from '@/composables/useSessionOpening';
 import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue';
 import type { Attachment } from '@/types/api';
+import AuxiliaryTasks from '@/components/development/AuxiliaryTasks.vue';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -916,6 +917,7 @@ defineExpose({
       class="mx-auto max-h-[30dvh] w-full space-y-2 overflow-y-auto pb-2 empty:hidden"
       style="max-width: var(--reading-max-width)"
     >
+      <AuxiliaryTasks v-if="branchId && !child" :branch="branchId" />
       <!-- 1. 工具审批卡片 -->
       <div v-if="pendingApproval" class="pointer-events-auto">
         <ApprovalCard

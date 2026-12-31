@@ -10,6 +10,7 @@ from contextvars import Context
 
 from db import Fault, now, require, uid
 from harness_plugins import activity
+from timeline.reducer import Execution
 
 from . import host
 from .trace import TraceCollector
@@ -67,8 +68,10 @@ class Trace(Stream):
     def __init__(self, project_id):
         super().__init__()
         self.project_id = project_id
+        self.execution: Execution | None = None
         self.questions = {}
-        self.question_revision = 0
+        self.approval_timeout = 30
+        self.form_timeout = 300
         self.collector = TraceCollector()
 
     def configure(self, *, harness=None, cwd=None, adapter=None):
@@ -86,8 +89,15 @@ class Trace(Stream):
     def observe_update(self, update):
         before = self.collector.version
         self.collector.observe_update(update)
+        if self.execution:
+            self.execution.observe(update, self.collector)
         if self.collector.version != before:
+            activity.progress("trace")
             self.wake()
+
+    def clear_notice(self, key):
+        self.collector.clear_notice(key)
+        self.wake()
 
     def add_notice(self, text, *, level="info", code=None, key=None):
         before = self.collector.version
@@ -105,33 +115,16 @@ class Trace(Stream):
         return self.collector.persistent_summary()
 
     def finish(self):
+        if self.closed:
+            return
         self.collector.finish()
+        if self.execution:
+            for step in self.collector.steps:
+                self.execution.tool(step)
         self.closed = True
         for _, future in self.questions.values():
             future.cancel()
         self.wake()
-
-    @property
-    def version(self):
-        # An approval can arrive between polls without another tool or text event.
-        return self.collector.version + self.question_revision
-
-    async def read_events(self, cursor, wait, trace_version=None):
-        unchanged_trace = trace_version == self.version
-        if wait and cursor == self.cursor and unchanged_trace and not self.closed:
-            with suppress(TimeoutError):
-                await asyncio.wait_for(self.changed.wait(), 12)
-        page = await self.read(cursor, False)
-        version = self.version
-        include_snapshot = trace_version is None or version != trace_version
-        return {
-            **page,
-            "version": version,
-            "snapshot": self.collector.snapshot(active=not self.closed) if include_snapshot else None,
-            "questions": [
-                item for item, future in self.questions.values() if not future.done()
-            ],
-        }
 
     async def ask(
         self,
@@ -142,6 +135,7 @@ class Trace(Stream):
         detail=None,
         command=None,
         warning=None,
+        fields=None,
     ):
         key = uid()
         question = {
@@ -153,17 +147,67 @@ class Trace(Stream):
             "command": command,
             "warning": warning,
         }
+        if fields:
+            question["fields"] = fields
         answer = asyncio.get_running_loop().create_future()
         self.questions[key] = (question, answer)
-        self.question_revision += 1
+        timeout = self.form_timeout if text or fields else self.approval_timeout
+        result = "withdrawn"
+        if self.execution:
+            self.execution.ask(
+                question,
+                timeout,
+                "form" if fields else "question" if text else "permission",
+            )
         self.wake()
         try:
-            with activity.waiting():
-                return await answer
+            async with asyncio.timeout(timeout):
+                with activity.waiting():
+                    value = await answer
+                    result = "answered"
+                    return value
+        except TimeoutError:
+            result = "expired"
+            return None
         finally:
+            if self.execution:
+                self.execution.resolve(key, result)
             self.questions.pop(key, None)
-            self.question_revision += 1
             self.wake()
+
+    def validate_answers(self, key, answers):
+        question = self.questions[key][0]
+        fields = question.get("fields")
+        if fields:
+            require(set(answers) <= {f["id"] for f in fields}, "VALIDATION_ERROR", 422)
+            for field in fields:
+                value = answers.get(field["id"])
+                if not value:
+                    require(not field["required"], "VALIDATION_ERROR", 422)
+                    continue
+                choices = {o["id"] for o in field["choices"]}
+                if field["kind"] == "multiple":
+                    require(
+                        isinstance(value, list) and set(value) <= choices,
+                        "VALIDATION_ERROR",
+                        422,
+                    )
+                else:
+                    require(
+                        isinstance(value, str) and (not choices or value in choices),
+                        "VALIDATION_ERROR",
+                        422,
+                    )
+            return answers
+        value = answers.get("value")
+        require(
+            set(answers) == {"value"}
+            and isinstance(value, str)
+            and (question["text"] or value in {o["id"] for o in question["options"]}),
+            "VALIDATION_ERROR",
+            422,
+        )
+        return value
 
     def reply(self, key, value):
         entry = self.questions.get(key)
@@ -171,7 +215,11 @@ class Trace(Stream):
             raise Fault("REQUEST_RESOLVED")
         question, future = entry
         require(
-            question["text"] or value in {o["id"] for o in question["options"]},
+            (
+                isinstance(value, dict)
+                if question.get("fields")
+                else question["text"] or value in {o["id"] for o in question["options"]}
+            ),
             "VALIDATION_ERROR",
             422,
         )
@@ -188,6 +236,7 @@ class Terminal(Stream):
         self.run_id = run_id
         self.created = now()
         self.exit_code = None
+        self.stopping = False
         self.input_lock = asyncio.Lock()
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self.device: host.Terminal
@@ -229,6 +278,7 @@ class Terminal(Stream):
 
     async def stop(self):
         if not self.closed:
+            self.stopping = True
             await self.device.stop()
             await asyncio.shield(self.monitor)
 

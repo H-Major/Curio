@@ -603,6 +603,8 @@ export interface TraceFileSummary {
 
 export interface MessageVersionDetail {
   sent_messages?: SessionMessage[];
+  execution_id?: string;
+  execution_summary?: { total_steps?: number; duration_ms?: number };
   changed_files?: TraceFileSummary[];
   guidance?: Guidance[];
   answer_files?: Attachment[];
@@ -741,6 +743,9 @@ export interface BranchActivityResponse extends QueueMeta {
 }
 
 export type BranchSyncResponse = QueueMeta & {
+  auto_workspace?: WorkingDirectory & { project_id: string };
+  timelines?: import('./timeline').Ref[];
+  timeline_snapshots?: import('./timeline').Snapshot[];
   drafts_empty?: boolean | null;
   library_id: string;
   branch_id: string;
@@ -748,10 +753,10 @@ export type BranchSyncResponse = QueueMeta & {
   token: string;
   target: BranchTarget | null;
 } & (
-  | { kind: 'reset'; changes: BranchChanges }
-  | { kind: 'delta'; changes: Partial<BranchChanges> }
-  | { kind: 'same' }
-);
+    | { kind: 'reset'; changes: BranchChanges }
+    | { kind: 'delta'; changes: Partial<BranchChanges> }
+    | { kind: 'same' }
+  );
 
 export interface Excerpt {
   text: string;

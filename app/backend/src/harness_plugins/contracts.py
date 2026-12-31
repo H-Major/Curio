@@ -153,6 +153,7 @@ class HarnessSpec:
     local_sources: Callable | None = None
     native_sources: Callable | None = None
     development: Callable | None = None
+    native_sdk: Callable | None = None
     # The plugin inserts Curio’s demo instructions in a system channel.
     demo_system: bool = False
     local_intranet: bool = False
@@ -170,9 +171,6 @@ class HarnessSpec:
             "delegation",
         ]
     ] = frozenset()
-    # Some native profiles need the managed ACP route for ordinary answers.
-    requires_managed_chat: Callable[[object], bool] | None = None
-
     @property
     def icon_key(self):
         return self.id

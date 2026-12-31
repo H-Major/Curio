@@ -63,6 +63,9 @@ async def recover_registered(auth: Identity, owner: str, *, inbox=None):
     try:
         await db.read(lifecycle.validate)
         await db.call(recover)
+        from timeline.runtime import expire
+
+        await db.call(expire)
         if inbox is not None and await db.read(
             lambda d: d.value(
                 "SELECT 1 FROM session_mail WHERE task_epoch>=0 AND state IN ('inbox','notice','outbox') LIMIT 1"

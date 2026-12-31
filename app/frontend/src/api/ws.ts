@@ -114,6 +114,8 @@ export class RealWsClient implements CurioWsClient {
         return;
       }
       if (parsed.type !== 'branch.unread' && 'branch_id' in parsed && !this.desiredBranches.has(parsed.branch_id)) return;
+      if (parsed.type === 'timeline.batch' && !this.desiredBranches.has(parsed.head?.branch_id))
+        return;
       if (parsed.type === 'subscribed') {
         if (!Array.isArray(parsed.branch_ids)) return this.disconnect();
         parsed.branch_ids = parsed.branch_ids.filter((id) => this.desiredBranches.has(id));

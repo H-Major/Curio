@@ -98,6 +98,9 @@ class Runtime:
         )
 
     async def expire_uploads(self):
+        from timeline.runtime import expire
+
+        ticks = 0
         while True:
             await asyncio.sleep(30)
             if not self.jobs.stopping:
@@ -107,6 +110,11 @@ class Runtime:
                         self.handle.cfg.upload_timeout,
                         self.active_uploads,
                     )
+                    ticks += 1
+                    if ticks >= 120:
+                        ticks = 0
+                        if await self.handle.db.call(expire):
+                            await self.jobs.store.gc_pending_blobs(self.handle.db)
 
     @asynccontextmanager
     async def open(self):

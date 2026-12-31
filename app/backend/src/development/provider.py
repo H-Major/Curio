@@ -55,7 +55,11 @@ def binary(runtime, spec):
 
 
 def version(runtime, spec):
-    require(spec and spec.development and not runtime.demo, "HARNESS_UNAVAILABLE", 503)
+    require(
+        spec and (spec.development or spec.native_sdk) and not runtime.demo,
+        "HARNESS_UNAVAILABLE",
+        503,
+    )
     row = runtime.gateway.auth.db.execute(
         "SELECT enabled,revision FROM harness_policy WHERE harness_id=?", (spec.id,)
     ).fetchone()
@@ -71,7 +75,7 @@ def version(runtime, spec):
 
 def available(runtime, spec):
     who = current_principal.get()
-    if not who or who.role != "admin" or not spec.development:
+    if not who or who.role != "admin" or not (spec.development or spec.native_sdk):
         return False
     try:
         version(runtime, spec)
@@ -82,6 +86,7 @@ def available(runtime, spec):
 
 def native_target(provider, model, directory):
     h = provider.harness_id
+    require(BUILTINS.require(h).development, "MODEL_UNAVAILABLE", 422)
     revision, personal, fingerprint = version(provider.runtime, BUILTINS.require(h))
     return Target(
         "answer",
@@ -134,6 +139,9 @@ class Launch:
         self.endpoint: Callable[..., AbstractAsyncContextManager] | None = None
         self.delivery: Delivery | None = None
         self.trace_adapter = None
+        self.channel = None
+        self.stream_factory = None
+        self.persistent_thread = False
         self.identity_files = []
         self.internal_fork = None
         self.steer_with_prompt = False
@@ -206,7 +214,7 @@ class Launch:
 
 
 class Developer:
-    """Only constructed for an admitted project question. Auxiliary calls remain managed."""
+    """Bound directory facade. Account-backed calls share the owner dispatcher."""
 
     rebuild_on_session_error = False
     unavailable_code = "DEVELOPMENT_UNAVAILABLE"
@@ -216,7 +224,11 @@ class Developer:
         self.harness_id = provider.harness_id
         require(BUILTINS.get(self.harness_id), "HARNESS_UNAVAILABLE", 503)
         self.plugin = BUILTINS.require(self.harness_id)
-        require(self.plugin.development, "HARNESS_UNAVAILABLE", 503)
+        require(
+            self.plugin.development or self.plugin.native_sdk,
+            "HARNESS_UNAVAILABLE",
+            503,
+        )
         self.runtime = provider.runtime
 
     @property
@@ -225,6 +237,7 @@ class Developer:
 
     def validate(self, model, effort):
         if is_native(model):
+            require(self.plugin.development, "MODEL_UNAVAILABLE", 422)
             require(0 < len(model) <= 4096 and effort is None, "MODEL_UNAVAILABLE", 422)
             version(self.runtime, self.plugin)
         else:
@@ -332,10 +345,30 @@ class Developer:
             403,
         )
         assert entry and frozen.development and ticket.run
+        if not is_native(model) and not host.backend().delegated_account():
+            return await p.generate(
+                sid,
+                model,
+                effort,
+                prompt,
+                delta,
+                usage,
+                approve,
+                images=images,
+                activity=activity,
+                replace=replace,
+            )
         entry.consumed = True
         directory = json.loads(frozen.development)
         hub = self.runtime.development
-        trace = hub.trace(ticket.run, directory["project_id"])
+        from timeline.runtime import current, trace_for
+
+        execution = current.get()
+        trace = (
+            trace_for(execution)
+            if execution
+            else hub.trace(ticket.run, directory["project_id"])
+        )
         owner = asyncio.current_task()
 
         def check():
@@ -432,7 +465,9 @@ class Developer:
                         "本地绝对路径、file://、仅文件名的链接都不能下载。"
                         "复制失败时说明原因。不要输出临时路径或复制无关文件。"
                     )
-                client = Conversation(launch, directory, check, trace, delta, usage)
+                client = Conversation(
+                    launch, directory, check, trace, delta, usage, replace=replace
+                )
                 try:
                     await client.send(
                         prompt, effort, mcp, images=images, attempt=ticket.native

@@ -21,7 +21,30 @@ async function read() {
   return JSON.parse(line.value);
 }
 
-let harness, client, sessionId;
+let harness, client, sessionId, ownerTurn=false, generating=false;
+const pending=new Map();
+async function interact(kind,data) {
+  if (!ownerTurn || !generating || !sessionId || (data.sessionId && data.sessionId!==sessionId)) return null;
+  const id=randomUUID();
+  const result=new Promise(resolve=>pending.set(id,resolve));
+  send('interaction',{kind,id,data});
+  return result;
+}
+async function controls(){
+  try {
+    while (true) {
+      const message=await read();
+      if(message.type==='cancel'){ await client.session.cancel({sessionId}); return; }
+      if(message.type==='reply' && pending.has(message.id)){
+        pending.get(message.id)(message.value);
+        pending.delete(message.id);
+      }
+    }
+  } finally {
+    for (const resolve of pending.values()) resolve(null);
+    pending.clear();
+  }
+}
 let failure = 'HARNESS_UNAVAILABLE';
 async function identity() {
   const file = process.env.CODEBUDDY_AUTH_FILE_PATH;
@@ -49,12 +72,23 @@ async function generate(req) {
   let finish;
   const terminal = new Promise(resolve => { finish = resolve; });
   let failed = false;
-  client.on('session/update', ({ sessionId: sid, update: u }) => {
-    if (sid !== sessionId) return;
+  const requestKey='codebuddy.ai/requestId';
+  const early=[];
+  let admitted=false,root;
+  function observe(u){
+    if (root && u._meta?.[requestKey] && u._meta[requestKey]!==root) return;
     switch (u.sessionUpdate) {
       case 'agent_message_chunk':
       case 'agent_message':
         send('message', { id: u.messageId, full: u.sessionUpdate === 'agent_message', text: textOf(u) });
+        if (ownerTurn && (Array.isArray(u.content)?u.content:[u.content]).some(b=>b?.type==='image'))
+          send('update',{update:{...u,sessionUpdate:'agent_message_chunk'}});
+        break;
+      case 'tool_call':
+      case 'tool_call_update':
+      case 'plan':
+      case 'plan_update':
+        if(ownerTurn) send('update',{update:u});
         break;
       case 'usage_update':
         send('usage', { used: u.used, size: u.size });
@@ -69,31 +103,43 @@ async function generate(req) {
         if (u.state === 'idle' && u.stopReason) finish(u);
         break;
     }
+  }
+  client.on('session/update', ({ sessionId: sid, update: u })=>{
+    if(sid!==sessionId)return;
+    if(!admitted){
+      if(early.length>=1024){failed=true;finish({error:true});return;}
+      early.push(u);
+    } else observe(u);
   });
   failure = 'UNCONFIRMED_COMPLETION';
+  generating=true;
   const accepted = client.session.prompt({
     sessionId, idempotencyKey: randomUUID(), prompt: req.prompt,
   });
   // Read cancellation concurrently, even while the SDK is acknowledging the request.
-  void read().then(async message => {
-    if (message.type === 'cancel') await client.session.cancel({ sessionId });
-  }).catch(() => {});
+  void controls().catch(()=>{});
   const ack = await accepted;
   if (!ack.messageId) throw new Error();
+  admitted=true; root=ack._meta?.[requestKey];
+  for(const u of early) observe(u);
+  early.length=0;
   const end = await terminal;
+  generating=false;
   const key = 'codebuddy.ai/requestId';
   if (failed || end.error || (ack._meta?.[key] && end._meta?.[key] !== ack._meta[key])) throw new Error();
   send('end', { reason: end.stopReason });
 }
 
 async function run() {
-  const { product, servers, inspect } = await read();
+  const { product, servers, inspect, cwd, native } = await read();
+  ownerTurn=!inspect && native===true && typeof cwd==='string';
   harness = await createHarness({
     host: { ideName: 'WorkBuddy Code CN', ideType: 'CodeBuddyIDE', ideVersion: ide.genieVersion },
     productConfig: product, configDir: join(homedir(), '.codebuddy'),
     strictMcpConfig: true, settingSources: [],
     hooks(on) {
       on('tool.call', async (_, call, next) => {
+        if (ownerTurn && generating) return next(call);
         if (servers.length && call.tool === 'mcp__curio-attachments__read_attachment') return next(call);
         return { deny: 'This tool is not available in this conversation.' };
       });
@@ -103,15 +149,21 @@ async function run() {
     clientInfo: { name: 'Curio', version: '1' }, account: { mode: 'managed' },
     capabilities: { elicitation: { form: {}, url: {} } },
   });
-  client.on('elicitation/create', async () => ({ action: 'cancel' }));
-  client.on('session/request_permission', async () => ({ outcome: { outcome: 'cancelled' } }));
+  client.on('elicitation/create', async data => {
+    const answer=await interact('form',data);
+    return answer ? {action:'accept',content:answer} : {action:'cancel'};
+  });
+  client.on('session/request_permission', async data => {
+    const optionId=await interact('permission',data);
+    return {outcome:optionId?{outcome:'selected',optionId}:{outcome:'cancelled'}};
+  });
   await client.connect(harness);
   failure = 'LOGIN_REQUIRED';
   if (!(await client.auth.status()).authenticated) throw new Error();
   const owner = await identity();
   failure = 'CATALOG_UNAVAILABLE';
   let state = await client.session.new({
-    cwd: process.cwd(), mcpServers: servers, _meta: { 'codebuddy.ai/strictMcpConfig': true },
+    cwd: ownerTurn ? cwd : process.cwd(), mcpServers: servers, _meta: { 'codebuddy.ai/strictMcpConfig': true },
   });
   sessionId = state.sessionId;
   const current = await client.product.read();

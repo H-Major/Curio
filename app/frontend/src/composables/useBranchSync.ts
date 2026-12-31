@@ -1,3 +1,4 @@
+import { useTimelineStore } from '@/stores/timeline';
 import { getActivePinia } from 'pinia';
 import { ref, watch } from 'vue';
 import { ApiError } from '@/api/errors';
@@ -147,6 +148,7 @@ export function useBranchSync(bindings: {
             throw new InvalidBranchSync();
           return {
             next,
+            response,
             target: response.target,
             reset: response.kind === 'reset',
             draftsEmpty: response.drafts_empty === true,
@@ -204,6 +206,11 @@ export function useBranchSync(bindings: {
         }
         if (!valid() || owner.baseline !== initial) stale();
         const { next, target } = result;
+        const timelines = useTimelineStore(pinia);
+        timelines.hydrate(result.response.timelines, result.response.timeline_snapshots);
+        if (result.response.auto_workspace)
+          timelines.workspaces[id] = result.response.auto_workspace;
+        else delete timelines.workspaces[id];
         if (q && q === reading.value[id] && !next.rows.has(q)) {
           // Never turn a passive refresh into a switch to a historical path.
           const position = initial?.rows.get(q)?.position;

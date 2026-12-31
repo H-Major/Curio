@@ -126,8 +126,9 @@ def prepare(plan):
         plan.checkpoint = Checkpoint(plan)
         plan.env.pop("OPENCODE_AUTH_CONTENT", None)
         plan.env["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
-        plan.env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
-        plan.env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
+        if not getattr(chat, "owner_native", False):
+            plan.env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+            plan.env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
         plan.env["XDG_DATA_HOME"] = str(plan.root)
     if chat and item.base_url:
         from .personal_endpoint import connect

@@ -29,9 +29,11 @@ const props = defineProps<{
   step: TraceStep;
   canJump?: boolean;
   nested?: boolean;
+  lazy?: boolean;
 }>();
 
 const emit = defineEmits<{
+  expand: [open: boolean];
   'open-file': [path: string];
   'open-terminal': [];
 }>();
@@ -42,6 +44,7 @@ let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 const hasDetail = computed(
   () =>
+    props.lazy ||
     !!props.step.command ||
     !!props.step.output.trim() ||
     props.step.diffs.length > 0 ||
@@ -114,7 +117,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         :class="hasDetail ? 'cursor-pointer' : 'cursor-default'"
         :aria-expanded="hasDetail ? expanded : undefined"
         :disabled="!hasDetail"
-        @click="hasDetail && (expanded = !expanded)"
+        @click="hasDetail && emit('expand',expanded = !expanded)"
       >
         <ChevronRight
           v-if="hasDetail"
@@ -175,6 +178,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       </button>
 
       <div class="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums">
+        <span v-if="['cancelled','interrupted','unconfirmed'].includes(step.status)" class="text-[var(--text-muted)]">{{step.status==='cancelled'?'已取消':step.status==='interrupted'?'已中断':'结果未确认'}}</span>
         <span v-if="step.additions > 0" class="font-mono text-[var(--status-success)]"
           >+{{ step.additions }}</span
         >

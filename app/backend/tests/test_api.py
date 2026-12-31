@@ -432,6 +432,7 @@ def test_approval_change_notifies_other_pages_and_reconnect_keeps_request(ui):
     ui.cfg.approval_timeout = 3
     ui.agent.approval = True
     run = ui.submit(ui.root(), "Q")["run_id"]
+    pending = None
     for _ in range(100):
         pending = ui.get("runs/" + run)["pending_approval"]
         if pending:
@@ -445,6 +446,14 @@ def test_approval_change_notifies_other_pages_and_reconnect_keeps_request(ui):
     assert ui.wait("runs/" + run)["status"] == "completed"
 
 
+def append_text(event):
+    if event["type"] != "timeline.batch":
+        return ""
+    return "".join(
+        c["body"]["append"] for c in event["changes"] if c["type"] == "text.delta"
+    )
+
+
 def test_websocket_snapshot_and_quota(ui):
     a, b = ui.root(), ui.root()
     ui.agent.delay = 0.05
@@ -452,25 +461,34 @@ def test_websocket_snapshot_and_quota(ui):
         subscribe(ws, a)
         i = ui.submit(a, "Q")["run_id"]
         initial = False
-        while (event := ws.receive_json())["type"] != "run.delta":
+        while not (text := append_text(event := ws.receive_json())):
             if event["type"] == "usage.updated" and event["context"]["initial"]:
                 assert event["context"]["remaining_percent"] is None
                 initial = True
         assert initial
-        assert ui.get("runs/" + i)["text"].startswith(event["delta"])
+        assert ui.get("runs/" + i)["text"].startswith(text)
     with ui.socket() as ws:
         subscribe(ws, a)
-        snap = ui.get("runs/" + i)
-        seq, text = snap["seq"], snap["text"]
-        while snap["status"] == "running":
+        snap = ui.get("executions/" + i + "/timeline")
+        cursor = snap["cursor"]
+        text = "".join(c["body"]["text"] for c in snap["items"] if c["kind"] == "text")
+        while snap["head"]["status"] == "running":
             event = ws.receive_json()
-            if "run_id" not in event or event["seq"] <= seq:
+            if (
+                event["type"] != "timeline.batch"
+                or event["execution_id"] != i
+                or event["to_cursor"] <= cursor
+            ):
                 continue
-            assert event["seq"] == seq + 1
-            seq += 1
-            if event["type"] == "run.status":
+            assert event["from_cursor"] == cursor
+            cursor += 1
+            text += append_text(event)
+            for change in event["changes"]:
+                if change["type"] == "text.closed":
+                    assert change["body"]["text"].startswith(text)
+                    text = change["body"]["text"]
+            if event["head"]["phase"] == "ended":
                 break
-            text += event["delta"]
         assert text == ui.agent.response == ui.get("runs/" + i)["text"]
     x, y = [ui.get(f"branches/{branch}/usage") for branch in (a, b)]
     assert (
@@ -687,9 +705,9 @@ def test_stream_matches_displayed_bubble(ui, mode):
         text = ""
         while len(text) < 8:
             event = ws.receive_json()
-            if event["type"] != "run.delta":
+            if not append_text(event):
                 continue
-            text += event["delta"]
+            text += append_text(event)
             detail = ui.branch(b)
             turn = detail["turns"][0]
             assert detail["current_tip_version_id"] == before
@@ -981,13 +999,13 @@ def test_cancel_first_question_then_continue_and_retry(ui):
     with ui.socket() as ws:
         subscribe(ws, branch)
         first = ui.submit(branch, "原始任务")
-        while (event := ws.receive_json())["type"] != "run.delta":
+        while not append_text(event := ws.receive_json()):
             pass
         route = "runs/" + first["run_id"]
         ui.post(route + "/cancel", {"displayed_seq": 0}, 200)
         cancelled = ui.wait(route)
         assert cancelled["visible_status"] == "cancelled"
-        assert cancelled["text"].startswith(event["delta"])
+        assert cancelled["text"].startswith(append_text(event))
     ui.agent.delay = 0
     second = ui.ask(branch, "补充条件")
     prompt = ui.agent.calls[-1][-1]

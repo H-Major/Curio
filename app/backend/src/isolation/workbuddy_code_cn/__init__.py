@@ -160,7 +160,36 @@ async def session(
     try:
         with ctx.bootstrap():
             proc = await sandbox.start(plan)
-        await send(proc, product=product, servers=servers, inspect=turn is None)
+        from development.worker import identity as directory_identity
+        from timeline.runtime import current
+
+        e = current.get() if turn and turn.owner_native else None
+        cwd = None
+        if e and turn:
+            require(
+                e.ticket.grant.role == "admin"
+                and ctx.owner == e.ticket.grant.user_id
+                and turn.target in e.ticket.targets
+                and not getattr(turn.target, "demo_versions", None)
+                and e.harness == ctx.harness_id
+                and e.directory,
+                "PERMISSION_DENIED",
+                403,
+            )
+            e.ticket.check()
+            assert e.directory
+            cwd = e.directory["path"]
+            require(
+                directory_identity(cwd) == e.directory["identity"], "DIRECTORY_CHANGED"
+            )
+        await send(
+            proc,
+            product=product,
+            servers=servers,
+            inspect=turn is None,
+            native=bool(e),
+            cwd=cwd,
+        )
         ready = await receive(proc, ctx)
         require(ready.get("type") == "ready" and ready.get("identity"), PROTOCOL, 503)
         identity = ready["identity"]
@@ -231,12 +260,12 @@ async def generate(ctx, secret, turn):
         await send(proc, type="select", model=model.id, effort=turn.effort)
         receipt = await receive(proc, ctx)
         require(receipt.get("type") == "selected", PROTOCOL, 503)
-        current = agent.options(receipt["options"])
-        agent.confirm(model.agent, agent.identity(ctx.program, current))
-        require(current["model"]["currentValue"] == model.id, "MODEL_UNAVAILABLE", 503)
+        selected = agent.options(receipt["options"])
+        agent.confirm(model.agent, agent.identity(ctx.program, selected))
+        require(selected["model"]["currentValue"] == model.id, "MODEL_UNAVAILABLE", 503)
         if turn.effort is not None:
             require(
-                current.get("thought_level", {}).get("currentValue") == turn.effort,
+                selected.get("thought_level", {}).get("currentValue") == turn.effort,
                 "UNSUPPORTED_EFFORT",
                 503,
             )
@@ -245,24 +274,81 @@ async def generate(ctx, secret, turn):
             blocks.append(
                 {"type": "image", "mimeType": img["mime_type"], "data": img["data"]}
             )
+        import answer_files
+        from timeline.runtime import before_prompt, current, trace_for
+
+        e = current.get() if turn.owner_native else None
+        trace = trace_for(e) if e else None
+        if e:
+            workspace = answer_files.current.get()
+            if workspace and not turn.private:
+                await workspace.stage_inputs()
+                blocks[0]["text"] += (
+                    f"\n授权输入副本位于 {workspace.inputs}/<附件ID>/<文件名>。"
+                    f"将成品复制到 {workspace.out}/ 顶层，用 [下载](outputs/文件名) 引用。"
+                )
+            await before_prompt()
         ctx.authorize()
         activity.generating()
         await send(proc, type="prompt", prompt=blocks)
         messages = Messages(turn)
-        while True:
-            event = await receive(proc, ctx)
-            match event.get("type"):
-                case "message":
-                    messages.apply(event)
-                case "progress":
-                    activity.progress()
-                case "usage":
-                    used, size = event.get("used"), event.get("size")
-                    if type(used) is int and type(size) is int and 0 <= used <= size:
-                        turn.usage(used, size)
-                case "end":
-                    finish_reason(event.get("reason"))
-                    turn.read_receipt()
-                    return
-                case _:
-                    raise Fault(PROTOCOL, 503)
+        tasks = set()
+        try:
+            while True:
+                event = await receive(proc, ctx)
+                match event.get("type"):
+                    case "message":
+                        if e:
+                            e.message(event.get("id"))
+                        messages.apply(event)
+                    case "update" if trace:
+                        trace.observe_update(event["update"])
+                    case "interaction" if trace:
+                        tasks.add(
+                            asyncio.create_task(interact(ctx, proc, trace, event))
+                        )
+                    case "progress":
+                        activity.progress()
+                    case "usage":
+                        used, size = event.get("used"), event.get("size")
+                        if (
+                            type(used) is int
+                            and type(size) is int
+                            and 0 <= used <= size
+                        ):
+                            turn.usage(used, size)
+                    case "end":
+                        finish_reason(event.get("reason"))
+                        turn.read_receipt()
+                        return
+                    case _:
+                        raise Fault(PROTOCOL, 503)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def interact(ctx, proc, trace, event):
+    from harness_plugins.permissions import option_id
+    from timeline.interactions import form
+
+    data = event["data"]
+    result = None
+    if event["kind"] == "permission":
+        options = data.get("options", [])
+        result = option_id(options, "allow_once")
+        if not result:
+            choices = [
+                {"id": o["optionId"], "label": o.get("name") or o["optionId"]}
+                for o in options
+                if o.get("optionId")
+            ]
+            if choices:
+                result = await trace.ask(
+                    (data.get("toolCall") or {}).get("title") or "工具需要授权", choices
+                )
+    elif event["kind"] == "form":
+        result = await form(trace, data)
+    ctx.authorize()
+    await send(proc, type="reply", id=event["id"], value=result)

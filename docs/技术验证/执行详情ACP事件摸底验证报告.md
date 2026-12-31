@@ -2,7 +2,7 @@
 
 2026-12-26 · 基线 `3fcd452` · AC-40 / 开发项目原生路径 · **纯只读摸底，未修改业务代码**
 
-关联目标：优化「执行详情」（[RunDetails.vue](../../app/frontend/src/components/development/RunDetails.vue)）内容与样式前，核实四款 Harness（Codex、OpenCode、Antigravity、DeepSeek Harness）在开发项目 ACP v1 通道下实际发出的 `session/update` 与 `session/request_permission` 载荷形态，并结合官方协议资料确定**公共层与插件适配层的准确边界**。
+关联目标：历史执行详情摸底，当前入口见「时间线」（[TimelineBlock.vue](../../app/frontend/src/components/development/TimelineBlock.vue)）内容与样式前，核实四款 Harness（Codex、OpenCode、Antigravity、DeepSeek Harness）在开发项目 ACP v1 通道下实际发出的 `session/update` 与 `session/request_permission` 载荷形态，并结合官方协议资料确定**公共层与插件适配层的准确边界**。
 
 已确认的四项产品取舍：
 

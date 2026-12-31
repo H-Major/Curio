@@ -359,7 +359,13 @@ class Workspace:
         self.private = private
         self.make()
         self.ticket.check()
-        if private:
+        from timeline.reducer import current as execution
+
+        e = execution.get()
+        if private and e and e.directory:
+            self.work = Path(e.directory["path"])
+            self.native_inputs = True
+        if private and (not e or not e.directory or e.restore_work):
 
             def lookup(d):
                 versions = path(d, r["branch_id"], r["question_version_id"])
@@ -385,6 +391,11 @@ class Workspace:
                         422,
                     )
                 target = self.work / rel
+                require(
+                    not any(is_link(p) for p in (target, *target.parents))
+                    and not target.exists(),
+                    "DIRECTORY_CHANGED",
+                )
                 if os.name == "nt":
                     require(not target.exists(), "INVALID_BACKUP", 422)
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -519,6 +530,9 @@ class Workspace:
                         )
                         self.warnings.append(f"{name} · {reason}")
                     continue
+                from harness_plugins import activity
+
+                activity.progress("file")
                 self.objects.setdefault(sha, (tmp, size))
                 self.items.append((item, sha))
                 self.manifest[field].append(item["id"])

@@ -6,7 +6,6 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import replace as replace_target
-from functools import partial
 from typing import cast
 
 import db
@@ -89,26 +88,22 @@ class Session:
     consumed: bool = False
 
 
-def use_personal_tools(ticket, entry, spec, connection=None):
-    """Only the current administrator's real answer may load user extensions."""
-    return not entry.private and personal_answer(ticket, entry.target, spec, connection)
-
-
-def admin_chat_answer(ticket, target, spec):
+def use_personal_tools(ticket, entry, spec):
+    """One admission gate for owner generation. Inspection never receives tools."""
+    target = entry.target
     return bool(
         ticket.grant.role == "admin"
-        and ticket.run
-        and target.purpose == "answer"
-        and spec.development
-        and target.execution
+        and not ticket.ephemeral
+        and target in ticket.targets
         and not target.demo_versions
-        and not target.development
-    )
-
-
-def personal_answer(ticket, target, spec, connection):
-    return admin_chat_answer(ticket, target, spec) and (
-        spec.requires_managed_chat is None or not spec.requires_managed_chat(connection)
+        and target.execution
+        and (spec.development or spec.native_sdk)
+        and (
+            target.purpose == "answer"
+            and ticket.run
+            or entry.private
+            and target.purpose in ("title", "summary")
+        )
     )
 
 
@@ -363,6 +358,9 @@ class Provider(AgentProvider):
             # composer keep its draft without treating delivery as uncertain.
             require(self.catalog_usable(binding), "CATALOG_UNAVAILABLE", 409)
         tools = role == "answer"
+        native_owner = not self.demo and bool(
+            self.spec.development or self.spec.native_sdk
+        )
         grants = self.access(binding)
         require(not search or (tools and grants.search), "SEARCH_UNAVAILABLE", 503)
         if frozen:
@@ -389,7 +387,8 @@ class Provider(AgentProvider):
             vision=tools and binding.verified and m.vision,
             agent=m.agent,
             policy_version=POLICY_VERSION,
-            execution=tools and grants.execution and (not frozen or frozen.execution),
+            execution=(native_owner or tools and grants.execution)
+            and (not frozen or frozen.execution),
             delegation=tools
             and grants.delegation
             and (not frozen or frozen.delegation),
@@ -495,7 +494,10 @@ class Provider(AgentProvider):
         )
 
     def input_copies(self, model, ticket):
-        return personal_answer(ticket, ticket.targets[0], self.spec, self.bind(model).item)
+        target = ticket.targets[0]
+        return target.model == model and use_personal_tools(
+            ticket, Session(target, False, None), self.spec
+        )
 
     def supports_search(self, model):
         if not model:
@@ -743,8 +745,7 @@ class Provider(AgentProvider):
             if t.harness_id == self.harness_id and t.model == model
         ]
         if private:
-            # In-turn context compression uses the current answer model with
-            # all tools removed. Branch summaries and titles bind separately.
+            # In-turn compression borrows the answer selection and its existing slot.
             chosen = next(
                 (t for t in candidates if t.purpose in ("title", "summary")), None
             )
@@ -931,6 +932,12 @@ class Provider(AgentProvider):
                 ctx.authorize()
                 return granted
 
+        from timeline.reducer import current
+
+        owner_native = use_personal_tools(ticket, entry, self.spec)
+        if owner_native and not entry.private:
+            execution = current.get()
+            require(execution and execution.ticket is ticket, DENIED, 403)
         turn = Turn(
             binding.native,
             effort,
@@ -952,21 +959,15 @@ class Provider(AgentProvider):
             if self.demo
             else frozen,
             private=entry.private,
-            personal=use_personal_tools(ticket, entry, self.spec, item),
-            approval_mode=ticket.approval_mode
+            owner_native=owner_native,
+            personal=owner_native,
+            approval_mode="auto"
+            if owner_native
+            else ticket.approval_mode
             if not entry.private and ticket.run
             else None,
             native=ticket.native if not entry.private and ticket.run else None,
         )
-        # Managed admin chat uses the runtime MCP endpoint instead of personal stdio.
-        if (
-            not entry.private
-            and not turn.personal
-            and admin_chat_answer(ticket, frozen, self.spec)
-        ):
-            from session_messaging.bridge import tool_response
-
-            turn.messaging = partial(tool_response, ticket)
         order = next(self.directory.sequence)
         key, _ = self.facts(binding)
         try:
@@ -978,7 +979,13 @@ class Provider(AgentProvider):
                     self.vault, ctx, ticket.request_id
                 )
             ctx = self.directory.context(ctx, binding.endpoint_revision)
-            await self.gateway.driver.generate(ctx, secret, turn)
+            if entry.private and owner_native:
+                from timeline.runtime import auxiliary
+
+                async with auxiliary(ticket, frozen):
+                    await self.gateway.driver.generate(ctx, secret, turn)
+            else:
+                await self.gateway.driver.generate(ctx, secret, turn)
             ctx.authorize()
             if not self.demo and not entry.private:
                 self.directory.observe(

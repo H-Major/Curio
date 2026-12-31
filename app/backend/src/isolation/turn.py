@@ -40,7 +40,8 @@ class Turn:
     native: Any = None
     steering: Any = None
     feedback: Feedback = field(default_factory=Feedback)
-    # Only set by Provider for a real, unbound administrator answer.
+    # Only set for a ticket-bound owner invocation, never connection inspection.
+    owner_native: bool = False
     personal: bool = False
     # Only the provider can bind an administrator answer to a messaging callback.
     messaging: Any = None

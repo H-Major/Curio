@@ -149,6 +149,12 @@ export function createClient(){
     if(configOptions[1].currentValue!=='b'||configOptions[2].currentValue!=='high') throw Error();
     console.log('ignored SDK diagnostic');
     respond('first');
+    if(prompt[0].text==='tool'){
+      const choice=await callbacks['session/request_permission']({sessionId:'one',toolCall:{title:'Read'},options:[{kind:'allow_once',optionId:'once'}]});
+      if(choice.outcome.optionId!=='once')throw Error();
+      emit({sessionUpdate:'tool_call',toolCallId:'a',kind:'read',title:'Read',status:'in_progress'});
+      emit({sessionUpdate:'tool_call_update',toolCallId:'a',status:'completed'});
+    }
     if(prompt[0].text!=='wait')setTimeout(()=>{
       respond('first second',true);
       emit({sessionUpdate:'state_update',state:'idle',stopReason:prompt[0].text==='fail'?'error':'end_turn'});
@@ -207,6 +213,44 @@ async def test_managed_roundtrip(tmp_path, monkeypatch):
     turn = Turn(m, "high", False, "go", delta, lambda *_: None, None)
     await managed.generate(ctx, None, turn)
     assert output == ["first", " second"]
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from development.sessions import Development
+    from development.worker import identity
+    from timeline.reducer import Execution, current
+
+    ticket = SimpleNamespace(
+        run=uid(),
+        request_id=uid(),
+        targets=(turn.target,),
+        grant=SimpleNamespace(role="admin", user_id=owner),
+        check=ctx.authorize,
+        jobs=SimpleNamespace(
+            development=Development(),
+            cfg=SimpleNamespace(approval_timeout=2),
+            flush_ticket=AsyncMock(),
+        ),
+    )
+    active = Execution(ticket, uid(), ID)
+    active.directory = {
+        "project_id": uid(),
+        "identity": identity(tmp_path),
+        "path": str(tmp_path),
+    }
+    token = current.set(active)
+    try:
+        async with asyncio.timeout(8):
+            await driver.generate(
+                ctx,
+                None,
+                replace(turn, owner_native=True, prompt="tool", delta=active.append),
+            )
+        assert active.text == "first second"
+        assert active.items["tool", "a"]["body"]["state"] == "completed"
+        assert not active.questions
+    finally:
+        current.reset(token)
     with pytest.raises(Fault, match="UNCONFIRMED_COMPLETION"):
         await managed.generate(ctx, None, replace(turn, prompt="fail"))
     started.clear()

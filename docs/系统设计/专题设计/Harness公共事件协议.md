@@ -1,8 +1,8 @@
 # Harness 公共事件协议
 
-AC-58 · v1 设计 · **待实现** · [重构总览](Harness统一原生执行与对话时间线.md) · [状态机](Harness执行生命周期状态机.md) · [存储](Harness时间线数据库与迁移.md) · [任务清单](../../docs-for-agents/Harness统一原生执行开发清单.md)
+AC-58 · v1 · **已接入** · [重构总览](Harness统一原生执行与对话时间线.md) · [状态机](Harness执行生命周期状态机.md) · [存储](Harness时间线数据库与迁移.md) · [任务清单](../../docs-for-agents/Harness统一原生执行开发清单.md)
 
-面向五款插件、调度器、桌面与移动端。协议定义 Curio 对外发布的**已确认展示状态**。原生通知在执行设备归一化，先确定调用归属、权限与依赖，再通过同一次写入生成时间线、兼容事件和检查点。下列字段名为拟实施的 JSON wire 名称，沿用[现有严格 Schema](../../../app/backend/src/contracts.py)。未经协商的现有连接继续用[原实时协议](../接口设计.md#4-实时协议)。
+面向五款插件、调度器、桌面与移动端。服务端只发布已提交状态。实现以[服务端模型](../../../app/backend/src/timeline/contracts.py)、[浏览器类型](../../../app/frontend/src/types/timeline.ts)和[读写接口](../../../app/backend/src/timeline/routes.py)为准。正文进度和执行游标各有用途。
 
 ## 一次写入的标识
 
@@ -216,7 +216,7 @@ type Change =
 }
 ```
 
-下一批确认文字并结束主回答。`text.closed` 的正文已经显示，应用后仍只有一段。序号 8 用于旧客户端同步回答终态，游标 10 用于新客户端恢复整份时间线。
+下一批确认文字并结束主回答。`text.closed` 覆盖原段，显示内容不重复。序号 8 标识回答状态，游标 10 标识执行提交。
 
 ```json
 {
@@ -258,11 +258,13 @@ type Change =
 
 ## 协商、快照与补读
 
+本版没有时间线协商字段。下述握手只确认身份和订阅。
+
 ### 订阅顺序
 
-1. 沿用 `/api/v1/ws` 的身份校验。服务端在 `auth.ok` 可选声明 `timeline_v1: 1`，客户端仅在收到后于首个 `subscribe` 回传同值，服务端在 `subscribed` 确认。该连接固定一种模式，重连重新协商。已有 `question_queue` 独立协商，分支目录、未读和队列事件继续按原协议处理。
+1. 沿用 `/api/v1/ws` 的身份校验和分支订阅，统一使用 `v: 1` 批次。所有者任务不再另发 `run.delta/replace`，也没有版本开关。主任务状态、已接受引导、问题附件及其他分支元数据沿用原通道。
 2. [网关](../../../app/backend/src/workspaces/realtime.py)先建立分支订阅和订阅代次，再确认订阅。客户端先缓冲后续到达批次，再按[分支同步](../../../app/backend/src/branch_sync.py)读取同一检查点的当前执行和已展示回答。未加载的历史无需全扫。快照读取期间继续缓冲，应用后仅消费较新的连续批次。
-3. 新客户端在分支读取时附 `X-Curio-Timeline: 1`，服务端仅对声明支持的读取增加可选 `timelines: Ref[]` 和 `timeline_snapshots: Snapshot[]`。列出当前执行、仍有后台任务的执行及本页回答对应的执行，内联可容纳的轻量快照。分支比较标记包含执行代次与水位，纯工具变化也不能误报内容相同。旧记录无 Ref 时仍读原正文和末尾摘要。已切换的新执行只在协商成功的连接投递 v1。未迁移的执行继续投递原事件，按 `run_id` 互斥，不能叠加。标题与摘要没有对应的旧正文事件。
+3. 分支比较响应直接带 `timelines: Ref[]` 和 `timeline_snapshots: Snapshot[]`，还可带当前分支的 `auto_workspace`。只覆盖本页回答、当前执行和未结后台作业。令牌包含代次和水位，未变项目不重传快照。快照总额最多 512 KiB，超出部分按执行补读。没有时间线的旧回答显示原正文及可用摘要。
 4. 主机发布时核对访问身份、执行票据、订阅代次与持久化检查点。保留单帧 16 KiB、队列 512 项与 4 MiB 字节上限，以 UTF-8 实际编码计量。短增量在写入前合并，不能跨语义边界。单批过大则同一事务写入重置标记并只推 `timeline.invalidate`，禁止截断 JSON 或拆开原子终态。慢端超过队列上限沿用 1013 及自动恢复，不阻塞生产者。
 
 ### 读取接口
@@ -309,7 +311,7 @@ type Reply = { operation_id: Id, answers: Record<string, string | string[]> }
 | `GET /executions/{id}/timeline` | 不带参数取 Snapshot。成对传 `epoch, after` 请求 Delta，`after` 为本地已应用的最后游标。每页最多 64 批、未压缩 512 KiB，按提交边界分页。`through` 为本页最后游标，空集等于 `after`。`head_cursor` 为这次读取时服务端水位。`through < head_cursor` 时立即继续 |
 | 同一路由的快照回退 | 代次变化、游标超前、缺少保留批次、跨重置标记均返回 Snapshot。首屏按位置从尾部取 64 项，另附当前未决交互、前台依赖、独立任务及必要父项，按 ID 去重后升序。`before` 是连续尾窗最小位置，已经到头时为 null |
 | `GET /executions/{id}/timeline?epoch=…&before=…` | 只查 `position < before` 的前 64 条旧项，返回 Page。各页取同一读事务的头和项，返回游标仅用于校验，不推进实时水位。先补齐实时流到该页游标再合并，不用较旧修订覆盖更新项 |
-| `GET /executions/{id}/items/{item}/detail` | `revision: Nat` 对应详情版本，`offset: Nat` 默认为 0。返回 `{revision: Nat, text: string, next: Nat 或 null, truncated: boolean, diffs: TraceDiff[]}`，偏移为 Unicode 码点，复用[现有 Diff 结构](../../../app/backend/src/development/routes.py)。失效时从新版本起点读取，过期返回 410，保留轻量项 |
+| `GET /executions/{id}/items/{item}/detail` | `revision: Nat` 对应详情版本，`offset: Nat` 默认为 0。返回 `{revision: Nat, command: string 或 null, text: string, next: Nat 或 null, truncated: boolean, diffs: TraceDiff[]}`，偏移为 Unicode 码点，复用[现有 Diff 结构](../../../app/backend/src/development/routes.py)。失效时从新版本起点读取，过期返回 410，保留轻量项 |
 | `GET /executions/{id}/media/{media_id}?variant=thumb` | `variant` 取 `thumb` 或 `original`，返回位图字节。只读当前授权且归属匹配的资源，禁止持久缓存。资源生命周期见[图片存取](Harness时间线数据库与迁移.md#图片存取) |
 | `GET /executions/{id}/interactions/{interaction_id}` | 返回 InteractionDetail。仅向有权应答的会话交付当前选项。文本输入的 choices 为空数组 |
 | `POST /executions/{id}/interactions/{interaction_id}/reply` | 请求 Reply，按已登记字段和选项原值校验。确认后返回 `{interaction_id: Id, state: InteractionBody["state"]}`。同操作重取原结果，另一设备的冲突回复返回 `409 REQUEST_RESOLVED`。回执未知只查询，不重发原生决定 |

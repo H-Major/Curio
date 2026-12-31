@@ -129,6 +129,13 @@ def remember_model(d, run):
         return
     snapshot = json.loads(row["execution_json"])
     if not isinstance(snapshot.get("development"), dict):
+        if summary:
+            snapshot["timeline_summary"] = summary
+            d.update(
+                "requests",
+                row["id"],
+                execution_json=json.dumps(snapshot, ensure_ascii=False),
+            )
         return
     if name:
         snapshot["development"]["native_model"] = name

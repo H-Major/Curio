@@ -700,11 +700,25 @@ async def test_portal(tmp_path, monkeypatch):
                 pieces = []
                 while True:
                     e = json.loads(await ws.recv())
-                    if e.get("run_id") != sent["run_id"]:
-                        continue
-                    if e["type"] == "run.delta":
-                        pieces.append(e["delta"])
-                    elif e["type"] == "run.status" and e["status"] == "completed":
+                    if (
+                        e["type"] == "timeline.batch"
+                        and e["execution_id"] == sent["run_id"]
+                    ):
+                        for change in e["changes"]:
+                            if change["type"] == "text.delta":
+                                pieces.append(change["body"]["append"])
+                            if change["type"] == "text.closed":
+                                assert change["body"]["text"].startswith(
+                                    "".join(pieces)
+                                )
+                                pieces.append(
+                                    change["body"]["text"][len("".join(pieces)) :]
+                                )
+                    elif (
+                        e.get("run_id") == sent["run_id"]
+                        and e["type"] == "run.status"
+                        and e["status"] == "completed"
+                    ):
                         break
                 run = (
                     (await client.get(path + "/runs/" + sent["run_id"]))

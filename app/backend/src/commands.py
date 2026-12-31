@@ -35,6 +35,7 @@ from records import (
 )
 from session_messaging import store as links
 from sessions import bind
+from timeline import store as timeline_store
 from titles import source
 
 MAX_NATIVE_IMAGES_PER_TURN = 4
@@ -45,9 +46,10 @@ def recover(d):
     followups.recover(d)
     ts = now()
     d.execute(
-        f"update runs set status='interrupted',seq=seq+1,updated_at=? where status in {ACTIVE}",
+        f"update runs set status=case when cancelled_by_user then 'cancelled' else 'interrupted' end,seq=seq+1,updated_at=? where status in {ACTIVE}",
         ts,
     )
+    timeline_store.recover(d)
     # Unlock drafts tied to unfinished preparing requests
     locked = d.rows(
         """select dr.id from drafts dr join requests r on r.id=dr.preparing_request_id
@@ -967,6 +969,7 @@ def revoke_job(d, request_id, snapshot, library_id, seq):
             "update sessions set state='stale' where branch_id=(select branch_id from runs where id=?) and state='active'",
             run_id,
         )
+        timeline_store.recover(d, run_id)
         return d.one("select id,branch_id,seq from runs where id=?", run_id)
 
 
@@ -1011,6 +1014,7 @@ def finish(d, r):
             )
         },
     )
+    timeline_store.checkpoint(d, r)
     followups.finish(d, r)
     vis = visible(r)
     unread_kind = (
@@ -1080,6 +1084,7 @@ def late_cancel(d, rid, seq):
         d.update("runs", rid, cancelled_by_user=1, seq=r["seq"] + 1, updated_at=now())
         drafts.prune_question_draft_focus(d, b)
         updated = run_row(d, rid)
+        timeline_store.visibility(d, updated)
         d.emit(
             unread_event(
                 d,

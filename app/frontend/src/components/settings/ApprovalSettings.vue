@@ -40,6 +40,12 @@ async function save(mode: ApprovalMode) {
 
 <template>
   <SettingRow
+v-if="!demo" label="原生工具权限" wide
+    description="对话、自动命名和摘要均可使用所选 Harness 的原生工具，包括读写文件和执行命令。长期授权和需要填写的问题仍由你决定。">
+    <span class="text-sm text-[var(--text-secondary)]">已开放</span>
+  </SettingRow>
+  <SettingRow
+v-else
     label="工具权限"
     wide
     :description="

@@ -322,7 +322,7 @@ class Capacity:
         control = (
             method == "POST"
             and (
-                parts[0] == "development"
+                parts[0] in ("development", "executions")
                 or parts
                 == ["usage", "quota"]  # read-only, with the selection in the body
                 or (parts[0] in ("requests", "runs") and parts[2:] == ["cancel"])

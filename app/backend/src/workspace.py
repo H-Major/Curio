@@ -115,6 +115,9 @@ def register(router, jobs, runtime):
         router, jobs, runtime.index if runtime else branch_sync.Index()
     )
     study.register(router, jobs)
+    from timeline import routes as timeline
+
+    timeline.register(router, runtime)
     development.register(router, runtime)
     personal.register(router, runtime)
     demo.register(router, runtime)

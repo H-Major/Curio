@@ -38,6 +38,10 @@ async def bridge(hub, trace, run_id, directory, root, check, delegated=None):
                     )
                 )
                 check()
+                if execution := getattr(trace, "execution", None):
+                    from timeline.runtime import watch_job
+
+                    await watch_job(execution, job)
                 trace.add_background(args["command"])
                 trace.write("\n后台运行 · " + args["command"] + "\n")
                 writer.write(job.id.encode())

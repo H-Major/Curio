@@ -1,19 +1,17 @@
 """Administrator workspace routes. Command IDs never name a process outside this library."""
 
 import asyncio
-import json
 from typing import Literal
 
 from pydantic import Field
 
 import catalog
 from chat_groups import require_project
-from contracts import Contract, TraceFileSummary, WorkingDirectory
+from contracts import Contract, WorkingDirectory
 from db import finish_io, require
 from workspaces.authorization import request_check
 
 from . import bindings, host
-from .trace import expired_snapshot
 
 
 class Browse(Contract):
@@ -76,17 +74,11 @@ class TerminalRequest(Size):
 class Cursor(Contract):
     cursor: int = Field(default=0, ge=0)
     wait: bool = False
-    trace_version: int | None = Field(default=None, ge=0)
 
 
 class Communication(Cursor, Size):
     action: Literal["read", "input", "resize", "stop"]
     text: str = Field(default="", max_length=262144)
-
-
-class Reply(Contract):
-    request_id: str
-    value: str
 
 
 class Entry(Contract):
@@ -210,120 +202,34 @@ class TerminalPage(Page):
     exit_code: int | None
 
 
-class Option(Contract):
-    id: str
-    label: str
-    kind: str | None = None
+def target(d, body, jobs=None):
+    if jobs and body.development_id:
+        from timeline.runtime import auto_path, device
 
-
-class Interaction(Contract):
-    id: str
-    title: str
-    options: list[Option]
-    text: bool
-    detail: str | None = None
-    command: str | None = None
-    warning: str | None = None
-
-
-class TraceLocation(Contract):
-    path: str
-    line: int | None = None
-
-
-class TraceDiff(Contract):
-    path: str
-    additions: int
-    deletions: int
-    created: bool = False
-    truncated: bool = False
-    old_text: str | None = None
-    new_text: str | None = None
-    patch: str | None = None
-
-
-class TraceMeta(Contract):
-    harness: str = ""
-    path: str = ""
-    directory: str = ""
-    model: str | None = None
-    duration_ms: int | None = None
-
-
-class TraceSummary(Contract):
-    harness: str | None = None
-    directory: str | None = None
-    model: str | None = None
-    duration_ms: int | None = None
-    total_steps: int = 0
-    completed_steps: int = 0
-    failed_steps: int = 0
-    running_steps: int = 0
-    read_count: int = 0
-    edit_count: int = 0
-    execute_count: int = 0
-    other_count: int = 0
-    additions: int = 0
-    deletions: int = 0
-    files: list[TraceFileSummary] = Field(default_factory=list)
-    has_thought: bool = False
-    plan_total: int = 0
-    plan_completed: int = 0
-    active_label: str | None = None
-
-
-class TraceStep(Contract):
-    id: str
-    kind: str
-    tool: str = ""
-    title: str
-    subtitle: str | None = None
-    status: str
-    locations: list[TraceLocation] = Field(default_factory=list)
-    exit_code: int | None = None
-    is_daemon: bool = False
-    diffs: list[TraceDiff] = Field(default_factory=list)
-    additions: int = 0
-    deletions: int = 0
-    output: str = ""
-    output_truncated: bool = False
-    command: str | None = None
-    started_at_ms: int = 0
-    duration_ms: int | None = None
-    seq: int = 0
-
-
-class TracePlanItem(Contract):
-    content: str
-    status: str
-    priority: str | None = None
-
-
-class TraceNotice(Contract):
-    id: str
-    level: str
-    code: str | None = None
-    text: str
-
-
-class TraceSnapshot(Contract):
-    meta: TraceMeta
-    summary: TraceSummary
-    steps: list[TraceStep] = Field(default_factory=list)
-    plan: list[TracePlanItem] = Field(default_factory=list)
-    thought: str = ""
-    thought_truncated: bool = False
-    notices: list[TraceNotice] = Field(default_factory=list)
-    expired: bool = False
-
-
-class Events(Page):
-    questions: list[Interaction]
-    version: int = 0
-    snapshot: TraceSnapshot | None = None
-
-
-def target(d, body):
+        match = d.rows(
+            """SELECT w.* FROM timeline_workspaces w JOIN branches b ON b.id=w.branch_id
+            JOIN trees t ON t.id=b.tree_id JOIN projects p ON p.id=t.project_id
+            WHERE w.id=? AND w.device_id=?
+            AND t.project_id=? AND t.state='active' AND p.state='active'
+            AND w.is_current=1 AND w.origin='auto'""",
+            body.development_id,
+            device(jobs),
+            body.project_id,
+        )
+        if match:
+            w = match[0]
+            require(
+                not bindings.read(d, body.project_id) and w["directory_identity"],
+                "DIRECTORY_CHANGED",
+            )
+            path = auto_path(jobs, jobs.network.library, w["id"], create=False)
+            return {
+                "project_id": body.project_id,
+                "id": w["id"],
+                "path": str(path),
+                "identity": w["directory_identity"],
+                "environment": "Curio",
+            }
     require_project(body.project_id)
     catalog.active(d, body.project_id)
     current = bindings.check(d, body.project_id, body.development_id)
@@ -386,7 +292,7 @@ def register(router, runtime):
     )
     async def files(body: FileOperation):
         bindings.admin()
-        directory = await runtime.handle.db.read(target, body)
+        directory = await runtime.handle.db.read(target, body, runtime.jobs)
         if body.action == "switch" and not body.view_id:
             require(
                 not any(
@@ -420,7 +326,7 @@ def register(router, runtime):
         bindings.admin()
         if body.action == "start":
             require(body.key, "VALIDATION_ERROR", 422)
-            directory = await runtime.handle.db.read(target, body)
+            directory = await runtime.handle.db.read(target, body, runtime.jobs)
             view = None
             if body.view_id:
                 view = await host.call(
@@ -430,7 +336,7 @@ def register(router, runtime):
             else:
                 await host.call("check", directory=directory)
             require(
-                await runtime.handle.db.read(target, body) == directory,
+                await runtime.handle.db.read(target, body, runtime.jobs) == directory,
                 "DIRECTORY_CHANGED",
             )
             if view:
@@ -452,6 +358,10 @@ def register(router, runtime):
             term.summary()
             for term in runtime.development.terminals.values()
             if term.project_id == body.project_id
+            and (
+                not body.development_id
+                or term.directory.get("id") == body.development_id
+            )
         ]
 
     @router.post(
@@ -474,55 +384,3 @@ def register(router, runtime):
                 body.rows,
             )
         return term.summary()
-
-    @router.post("/development/runs/{id}/events", response_model=Events)
-    async def events(id: str, body: Cursor):
-        bindings.admin()
-        trace = runtime.development.traces.get(id)
-        if not trace:
-            if id in runtime.jobs.runs:
-                return {
-                    "data": "",
-                    "cursor": 0,
-                    "done": False,
-                    "questions": [],
-                    "version": 0,
-                    "snapshot": None,
-                }
-            raw = await runtime.handle.db.read(
-                lambda d: d.value(
-                    "SELECT execution_json FROM requests WHERE result_id=?", id
-                )
-            )
-            saved = json.loads(raw or "{}").get("development")
-            if isinstance(saved, dict) and (
-                saved.get("path") or saved.get("native_model") or saved.get("summary")
-            ):
-                text = " · ".join(
-                    filter(None, [saved.get("path"), saved.get("native_model")])
-                )
-                return {
-                    "data": text,
-                    "cursor": len(text),
-                    "done": True,
-                    "questions": [],
-                    "version": 1,
-                    "snapshot": expired_snapshot(saved),
-                }
-            return {
-                "data": "",
-                "cursor": 0,
-                "done": True,
-                "questions": [],
-                "version": 0,
-                "snapshot": None,
-            }
-        return await trace.read_events(body.cursor, body.wait, body.trace_version)
-
-    @router.post("/development/runs/{id}/reply", response_model=dict[str, bool])
-    async def reply(id: str, body: Reply):
-        bindings.admin()
-        trace = runtime.development.traces.get(id)
-        require(trace and runtime.jobs.live(id), "REQUEST_RESOLVED")
-        trace.reply(body.request_id, body.value)
-        return {"ok": True}

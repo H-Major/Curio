@@ -237,33 +237,36 @@ for line in sys.stdin:
         assert (workspace.out / "file.txt").is_file() is allowed
 
 
-def test_personal_tools_only_for_executable_admin_answer():
-    from workspaces.provider import admin_chat_answer
-
+@pytest.mark.parametrize("h", BUILTINS.ids)
+@pytest.mark.parametrize(
+    "purpose,private",
+    [("answer", False), ("answer", True), ("summary", True), ("title", True)],
+)
+def test_frozen_owner_grants_apply_to_all_generation(h, purpose, private):
     _, _, turn, workspace, _ = scenario("codex", SimpleNamespace(fingerprint="same"))
     ticket = workspace.ticket
-    ticket.run = uid()
-    spec = BUILTINS.require("codex")
-    entry = SimpleNamespace(target=turn.target, private=False)
-    assert use_personal_tools(ticket, entry, spec)
-    assert admin_chat_answer(ticket, entry.target, spec)
-    for override in (
-        {"purpose": "summary"},
-        {"purpose": "title"},
-        {"execution": False},
-        {"development": True},
-        {"demo_versions": (1, 1)},
-    ):
-        entry.target = replace(turn.target, **override)
+    ticket.ephemeral = False
+    ticket.run = uid() if purpose == "answer" else None
+    spec = BUILTINS.require(h)
+    for binding in (None, "project"):
+        target = replace(
+            turn.target, purpose=purpose, harness_id=h, development=binding
+        )
+        ticket.targets = (target,)
+        entry = SimpleNamespace(target=target, private=private)
+        assert use_personal_tools(ticket, entry, spec)
+        for override in ({"execution": False}, {"demo_versions": (1, 1)}):
+            entry.target = replace(target, **override)
+            ticket.targets = (entry.target,)
+            assert not use_personal_tools(ticket, entry, spec)
+        entry.target = target
+        ticket.targets = (target,)
+        ticket.ephemeral = True
         assert not use_personal_tools(ticket, entry, spec)
-        assert not admin_chat_answer(ticket, entry.target, spec)
-    entry.target = turn.target
-    entry.private = True
-    assert not use_personal_tools(ticket, entry, spec)
-    entry.private = False
-    ticket.grant.role = "demo"
-    assert not admin_chat_answer(ticket, entry.target, spec)
-    assert not use_personal_tools(ticket, entry, spec)
+        ticket.ephemeral = False
+        ticket.grant.role = "demo"
+        assert not use_personal_tools(ticket, entry, spec)
+        ticket.grant.role = "admin"
 
 
 def test_quoted_experience_text_does_not_supply_a_system_instruction():

@@ -1,5 +1,6 @@
 import { computed, inject, provide, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
+import { useTimelineStore } from '@/stores/timeline';
 import { useAuthStore } from '@/stores/auth';
 import { useWorktreeViews } from './useWorktreeViews';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
@@ -22,6 +23,7 @@ function createSidebar(
   const projects = useProjectStore();
   const branches = useBranchStore();
   const auth = useAuthStore();
+  const timelines = useTimelineStore();
   const active = ref<RightTab>('materials');
   const drawer = ref(false);
   const expanded = ref(false);
@@ -31,7 +33,22 @@ function createSidebar(
     if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
     const id = branches.activeSession?.project ?? projects.currentId;
     const item = projects.projects.find((p) => p.id === id);
-    return item?.development && item.state === 'active' ? item : undefined;
+    if (item?.development && item.state === 'active') return item;
+    const folder = timelines.workspaces[branches.currentBranchId ?? ''];
+    if (!folder || (item && item.id !== folder.project_id)) return;
+    return {
+      ...(item ?? {
+        id: folder.project_id,
+        title: '对话工作目录',
+        state: 'active' as const,
+        archived_at: null,
+        created_at: '',
+        updated_at: '',
+        tree_count: 1,
+        branch_count: 1,
+      }),
+      development: folder,
+    };
   });
   const worktrees = useWorktreeViews(project);
   const showToggle = computed(
@@ -96,7 +113,8 @@ function createSidebar(
     () => project.value?.development?.id,
     (binding) => {
       pendingFile.value = null;
-      active.value = binding ? 'git' : 'materials';
+      active.value =
+        binding && project.value?.development?.environment !== 'Curio' ? 'git' : 'materials';
     },
     { immediate: true },
   );

@@ -31,6 +31,9 @@ from model_settings import summary_effort
 from reader_broker import AuthorizedBlob, ReaderBroker
 from records import batch_question_files, error, remove, subtree, visible
 from sessions import Sessions, bind
+from timeline import runtime as timeline
+from timeline import store as timeline_store
+from timeline.reducer import current as current_execution
 from workspaces.tasks import STORAGE_FAILURE, TaskAuthority, current_ticket
 
 if TYPE_CHECKING:
@@ -74,6 +77,8 @@ class Scheduler:
         self.runs = {}
         self.jobs = {}
         self.title_tasks = {}
+        self.workspace_lock = asyncio.Lock()
+        self.auxiliaries = {}
         self.title_slots = {h: asyncio.Semaphore(1) for h in self.providers}
         self.preparing = {}
         self.pending = {}
@@ -255,7 +260,11 @@ class Scheduler:
         if text:
             clock.progress()
         r["partial_text"] += text
-        self.emit(dict(type="run.delta", delta=text, **self.tick(r)))
+        if execution := r.get("_timeline"):
+            execution.append(text)
+        position = self.tick(r)
+        if not execution:
+            self.emit(dict(type="run.delta", delta=text, **position))
 
     def replace_text(self, r, text):
         if (
@@ -269,7 +278,11 @@ class Scheduler:
         self.charge(r, text, replace=True)
         clock.progress()
         r["partial_text"] = text
-        self.emit(dict(type="run.replace", text=text, **self.tick(r)))
+        if execution := r.get("_timeline"):
+            execution.replace(text)
+        position = self.tick(r)
+        if not execution:
+            self.emit(dict(type="run.replace", text=text, **position))
 
     async def approve(self, r, capability="search", persistent=False):
         i, b = r["id"], r["branch_id"]
@@ -667,6 +680,7 @@ class Scheduler:
                 result = cmd.commit_child(
                     d, req, b, data, combo, summary, sid, background=background
                 )
+                timeline.admit(d, ticket, result[0]["id"])
                 cmd.check_child_prompt(
                     d, result[0], provider, self.budget(combo[0], provider), child
                 )
@@ -724,6 +738,7 @@ class Scheduler:
             raise Fault("PERMISSION_DENIED", 403)
         self.runs[i] = r
         ticket.ready(r)
+        timeline.attach(r, ticket)
         self.tickets[i] = ticket
         handle = ticket.start(self.execute(r))
 
@@ -778,6 +793,12 @@ class Scheduler:
             await asyncio.sleep(self.cfg.flush_interval)
             for ticket in tuple(self.tickets.values()):
                 await self.flush_ticket(ticket)
+            for execution in list(self.auxiliaries.values()):
+                if execution.changed and execution.ticket.valid():
+                    try:
+                        await timeline.flush(execution)
+                    except (Fault, *STORAGE_FAILURE):
+                        execution.ticket.revoke()
 
     async def flush_ticket(self, ticket):
         # Still check authorization on every tick, including during slow local
@@ -785,7 +806,14 @@ class Scheduler:
         if not ticket.valid():
             return
         row = self.runs.get(ticket.run)
-        if not row or row["status"] != "running" or row["seq"] == ticket.checkpoint.seq:
+        if (
+            not row
+            or row["status"] != "running"
+            or (
+                row["seq"] == ticket.checkpoint.seq
+                and not (row.get("_timeline") and row["_timeline"].changed)
+            )
+        ):
             return
         token = task_check.set(ticket.check)
         try:
@@ -810,6 +838,12 @@ class Scheduler:
             and self.tickets.get(ticket.run) is ticket
         ):
             sequence = row["seq"]
+            execution = row.get("_timeline")
+            if sequence == ticket.checkpoint.seq and not (
+                execution and execution.changed
+            ):
+                return
+            snapshot = execution.freeze(row) if execution else None
             d.execute(
                 """update runs set seq=?,partial_text=?,updated_at=?
                    where id=? and status='running' and seq<?""",
@@ -819,6 +853,7 @@ class Scheduler:
                 ticket.run,
                 sequence,
             )
+            timeline_store.checkpoint(d, row, snapshot)
             return sequence
 
     async def _load_native_images(
@@ -1130,7 +1165,7 @@ class Scheduler:
                 **(
                     {"replace": lambda text: self.replace_text(r, text)}
                     if (spec := BUILTINS.get(provider.harness_id))
-                    and spec.features.replace_text
+                    and (spec.features.replace_text or r.get("_timeline"))
                     else {}
                 ),
             )
@@ -1155,8 +1190,13 @@ class Scheduler:
             self.broker.revoke_run(r["id"])
 
     async def execute(self, r):
-        async with answer_files.Workspace(self, current_ticket.get()) as workspace:
-            await self._execute(r, workspace)
+        e = r.get("_timeline")
+        token = current_execution.set(e)
+        try:
+            async with answer_files.Workspace(self, current_ticket.get()) as workspace:
+                await self._execute(r, workspace)
+        finally:
+            current_execution.reset(token)
 
     async def _execute(self, r, workspace):
         i, b = r["id"], r["branch_id"]
@@ -1173,13 +1213,25 @@ class Scheduler:
                         return
                     r["status"] = "running"
                     self.tick(r)
-                    await self.db.transact(
-                        lambda d: d.update("runs", i, status="running", seq=r["seq"])
-                    )
+                    execution = r.get("_timeline")
+                    if execution:
+                        execution.move("starting")
+
+                    def start(d):
+                        d.update("runs", i, status="running", seq=r["seq"])
+                        timeline_store.checkpoint(d, r)
+
+                    await self.db.transact(start)
                     self.status(r)
                 async with clock.watch(clock.IDLE, "RUN_IDLE_TIMEOUT") as run:
+                    if execution and r["harness_id"] != "fake":
+                        await timeline.directory(execution)
                     await self.prompt(r)
-                    await workspace.collect(r)
+                    await timeline.drain(execution)
+                    async with clock.watch(
+                        clock.IO_IDLE, "DELIVERY_FAILED", dependent=True
+                    ):
+                        await workspace.collect(r)
         except asyncio.CancelledError:
             status = "cancelled"
         except Exception as exc:  # noqa: BLE001 - sanitize errors at the job boundary
@@ -1212,6 +1264,13 @@ class Scheduler:
         finally:
             self.broker.revoke_run(i)
         r["finishing"] = True
+        if execution := r.get("_timeline"):
+            if execution.trace and not execution.trace.closed:
+                execution.trace.finish()
+            for task in execution.media.values():
+                if not task.done():
+                    task.cancel()
+            await timeline.drain(execution)
         async with self.db.lock:
             if i not in self.runs or self.stopping:
                 return
@@ -1223,6 +1282,8 @@ class Scheduler:
             elif r.get("output_exhausted"):
                 status = "failed"
                 r["error_code"] = "STORAGE_LIMIT"
+            if execution and execution.trace:
+                r["development_summary"] = execution.trace.persistent_summary()
             final: dict = dict(r, status=status)
             final["remaining_percent"] = (
                 sessions.context.get(b, {}).get("remaining_percent")
@@ -1230,7 +1291,19 @@ class Scheduler:
                 else None
             )
             self.tick(final)
-            await self.db.transact(cmd.finish, final)
+            try:
+                await self.db.transact(cmd.finish, final)
+            except STORAGE_FAILURE:
+                # Check the same run under the scheduler lock. Only the SQLite
+                # write may be retried. Never call the provider a second time.
+                def settle(d):
+                    saved = d.get("runs", i)
+                    if saved["status"] in ("queued", "running", "cancelling"):
+                        cmd.finish(d, final)
+                    else:
+                        final.update(saved)
+
+                await self.db.transact(settle)
             if ticket := self.tickets.get(i):
                 if (
                     status == "completed"
@@ -1315,6 +1388,8 @@ class Scheduler:
                         partial_text=r["partial_text"],
                         updated_at=r["updated_at"],
                     )
+
+                    timeline_store.checkpoint(d, r)
 
                 await self.db.transact(cancel_run)
                 if ticket := self.tickets.get(i):

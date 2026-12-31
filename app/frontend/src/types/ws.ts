@@ -145,6 +145,8 @@ export interface WsSidebarUsedEvent {
 }
 
 export type WsServerEvent =
+  | import('./timeline').Batch
+  | import('./timeline').Invalidate
   | ({ type: 'machine.activity'; library_id: string } & import('@/remote/scope').Activity)
   | WsSidebarUsedEvent
   | { type: 'client_update.capability_changed' }

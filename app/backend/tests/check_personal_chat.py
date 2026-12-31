@@ -134,7 +134,8 @@ async def test_real_demo_system(h, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("h", ["opencode", "codex", "dsh", "antigravity"])
-async def test_real_personal_chat(h, tmp_path, monkeypatch):
+@pytest.mark.parametrize("timeline", [False, True], ids=["profile", "timeline"])
+async def test_real_personal_chat(h, tmp_path, monkeypatch, timeline):
     calls = []
 
     class Model(BaseHTTPRequestHandler):
@@ -186,6 +187,54 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch):
         )
         async with workspace:
             workspace.make()
+            if timeline:
+                from unittest.mock import AsyncMock
+
+                from development.sessions import Development
+                from development.worker import identity
+                from timeline.reducer import Execution, current
+
+                if h == "codex":
+                    program.version = os.getenv("CURIO_TEST_CODEX_VERSION", "test")
+                ticket = workspace.ticket
+                ticket.run = ticket.request_id = uid()
+                ticket.jobs = SimpleNamespace(
+                    development=Development(),
+                    cfg=SimpleNamespace(approval_timeout=30),
+                    flush_ticket=AsyncMock(),
+                )
+                e = Execution(ticket, uid(), h)
+                e.directory = {
+                    "path": str(workspace.work),
+                    "identity": identity(workspace.work),
+                    "project_id": uid(),
+                }
+                token = current.set(e)
+                try:
+                    turn.owner_native = True
+                    turn.delta = lambda text: (e.append(text), stream.append(text))
+                    turn.replace = lambda text: (
+                        e.replace(text),
+                        stream.__setitem__(slice(None), [text]),
+                    )
+                    async with asyncio.timeout(34):
+                        await driver.generate(ctx, secret, turn)
+                    # agy also generates a title. Only the actual question
+                    # has the native tools, the two upstream purposes are distinct.
+                    questions = [
+                        b
+                        for b in calls
+                        if "conversation title generator"
+                        not in str(b.get("systemInstruction"))
+                    ]
+                    assert "OK" in e.text and len(questions) == 1 and e.trace
+                    assert len(calls) == 1 or (h == "antigravity" and len(calls) == 2)
+                    assert not any(
+                        experience.INSTRUCTIONS in str(body) for body in calls
+                    )
+                    return
+                finally:
+                    current.reset(token)
             async with asyncio.timeout(34):
                 await driver.generate(ctx, secret, turn)
             assert "OK" in "".join(stream)

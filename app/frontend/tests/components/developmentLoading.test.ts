@@ -7,7 +7,7 @@ import { provideSourceDrafts } from '@/composables/useSourceDrafts';
 import DirectoryPicker from '@/components/development/DirectoryPicker.vue';
 import SourceEditor from '@/components/development/SourceEditor.vue';
 import GitPanel from '@/components/development/GitPanel.vue';
-import RunDetails from '@/components/development/RunDetails.vue';
+import ChangedFiles from '@/components/development/ChangedFiles.vue';
 import RunDetailsStep from '@/components/development/RunDetailsStep.vue';
 import { buildGitTreeIndex, resolveGitTreeEntry } from '@/engine/gitPanel';
 import {
@@ -62,121 +62,6 @@ function mountEditor() {
   );
   return { view, drafts };
 }
-
-it.each([
-  responseError(404),
-  responseError(503, { code: 'CODEX_UNREACHABLE' }),
-])('DEV-12 recovers collapsed run details after $code without opening', async (failure) => {
-  development.mockRejectedValue(failure);
-  const view = mount(RunDetails, {
-    props: { run: 'demo', status: 'running' },
-    global: { plugins: [workspacePinia()] },
-  });
-  await vi.advanceTimersByTimeAsync(9999);
-  expect(view.find('[role="alert"]').exists()).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(view.get('[role="alert"]').text()).toContain(failure.message);
-  development.mockResolvedValue({ cursor: 1, data: 'recovered', questions: [], done: true });
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(view.find('[role="alert"]').exists()).toBe(false);
-  expect(view.text()).not.toContain('recovered');
-  await view.get('button').trigger('click');
-  expect(view.get('pre').text()).toBe('recovered');
-});
-
-it('DEV-12 hides transient run detail 404s and reports persistent ones after 10 seconds', async () => {
-  development.mockRejectedValue(responseError(404));
-  const view = mount(RunDetails, {
-    props: { run: 'demo' },
-    global: { plugins: [workspacePinia()] },
-  });
-  const toggle = view.get('button');
-  await toggle.trigger('click');
-  await vi.advanceTimersByTimeAsync(9999);
-  expect(view.find('[role="alert"]').exists()).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(view.find('[role="alert"]').exists()).toBe(true);
-
-  await toggle.trigger('click');
-  development.mockRejectedValueOnce(responseError(404)).mockResolvedValue({
-    cursor: 1,
-    data: 'recovered',
-    questions: [],
-    done: true,
-  });
-  await toggle.trigger('click');
-  await flushPromises();
-  expect(view.find('[role="alert"]').exists()).toBe(false);
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(view.text()).toContain('recovered');
-  expect(view.find('[role="alert"]').exists()).toBe(false);
-});
-
-it('continues a collapsed execution trace after an intermediate gateway timeout', async () => {
-  development
-    .mockResolvedValueOnce({ cursor: 3, version: 2, data: 'one', questions: [], done: false })
-    .mockRejectedValueOnce(responseError(504, { code: 'UPSTREAM_TIMEOUT' }))
-    .mockResolvedValueOnce({ cursor: 6, data: 'two', questions: [], done: true });
-  const view = mount(RunDetails, {
-    props: { run: 'demo', status: 'running' },
-    global: { plugins: [workspacePinia()] },
-  });
-  await vi.advanceTimersByTimeAsync(1200);
-  expect(development).toHaveBeenLastCalledWith(
-    '/development/runs/demo/events',
-    { cursor: 3, wait: true, trace_version: 2 },
-    expect.any(AbortSignal),
-  );
-  expect(development).toHaveBeenCalledTimes(3);
-  expect(view.text()).not.toContain('onetwo');
-  await view.get('button').trigger('click');
-  expect(view.get('pre').text()).toBe('onetwo');
-  expect(view.find('[role="alert"]').exists()).toBe(false);
-});
-
-it('DEV-12 shows the latest run output on each open and preserves upward scrolling', async ({
-  onTestFinished,
-}) => {
-  const height = vi
-    .spyOn(Element.prototype, 'scrollHeight', 'get')
-    .mockImplementation(function (this: Element) {
-      return (this.textContent?.length ?? 0) * 20;
-    });
-  onTestFinished(() => height.mockRestore());
-  let finish!: (page: unknown) => void;
-  development.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const view = mount(RunDetails, { props: { run: 'demo' } });
-  const button = view.get('button');
-  const icon = button.get('svg');
-  expect(icon.find('rect').exists()).toBe(true);
-  expect(icon.attributes('fill')).toBe('none');
-  expect(icon.classes()).toContain('text-[var(--run-details-icon)]');
-  expect(button.classes()).toContain('text-[var(--text-secondary)]');
-  const toggle = () => button.trigger('click');
-  const output = () => view.get('pre').element;
-  await toggle();
-  expect(button.classes()).toContain('text-[var(--text-primary)]');
-  finish({ data: 'first', cursor: 5, questions: [], done: false });
-  await flushPromises();
-  expect(output().scrollTop).toBe(output().scrollHeight);
-  finish({ data: 'next', cursor: 9, questions: [], done: false });
-  await flushPromises();
-  expect(output().scrollTop).toBe(output().scrollHeight);
-  output().scrollTop = 10;
-  finish({ data: 'last', cursor: 13, questions: [], done: true });
-  await flushPromises();
-  expect(output().scrollTop).toBe(10);
-  await toggle();
-  await toggle();
-  await flushPromises();
-  expect(output().textContent).toContain('last');
-  expect(output().scrollTop).toBe(output().scrollHeight);
-});
 
 it('DEV-12 keeps the directory visible through transient failures and reports a confirmed path error', async () => {
   development
@@ -798,268 +683,6 @@ it.each([false, true])('DEV-12 preserves expanded=%s when a running step fails',
   expect(view.text().includes('boom error')).toBe(expanded);
 });
 
-it('DEV-12 keeps active details collapsed by default and supports structured details and expired summaries', async () => {
-  const initialSnapshot = {
-    meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
-    summary: {
-      harness: 'Codex',
-      directory: 'work',
-      model: 'gpt-5',
-      duration_ms: 100,
-      total_steps: 0,
-      completed_steps: 0,
-      failed_steps: 0,
-      running_steps: 0,
-      read_count: 0,
-      edit_count: 0,
-      execute_count: 0,
-      other_count: 0,
-      additions: 0,
-      deletions: 0,
-      files: [],
-      has_thought: false,
-      plan_total: 0,
-      plan_completed: 0,
-      active_label: null,
-    },
-    steps: [],
-    plan: [],
-    thought: '',
-    notices: [],
-    expired: false,
-  };
-  const runningSnapshot = {
-    ...initialSnapshot,
-    summary: {
-      ...initialSnapshot.summary,
-      duration_ms: 1500,
-      total_steps: 3,
-      completed_steps: 2,
-      running_steps: 1,
-      read_count: 2,
-      execute_count: 1,
-      has_thought: true,
-      plan_total: 2,
-      plan_completed: 1,
-      active_label: '正在运行 pnpm test',
-    },
-    steps: [
-      { id: 'r1', kind: 'read', title: 'src/a.ts', status: 'completed', locations: [{ path: 'src/a.ts' }], diffs: [], additions: 0, deletions: 0, output: 'const a = 1;' },
-      { id: 'r2', kind: 'search', title: 'searchTerm', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '1 match' },
-      { id: 'c1', kind: 'execute', title: 'pnpm test', command: 'pnpm test', status: 'in_progress', locations: [], diffs: [], additions: 0, deletions: 0, output: 'running tests\n' },
-    ],
-    plan: [
-      { content: 'Inspect files', status: 'completed' },
-      { content: 'Run tests', status: 'in_progress' },
-    ],
-    thought: 'Need to check race condition first.',
-  };
-  const finishedSnapshot = {
-    ...runningSnapshot,
-    summary: {
-      ...runningSnapshot.summary,
-      duration_ms: 4200,
-      total_steps: 4,
-      completed_steps: 3,
-      failed_steps: 1,
-      running_steps: 0,
-      edit_count: 1,
-      additions: 3,
-      deletions: 1,
-      files: [{ path: 'src/a.ts', additions: 3, deletions: 1 }],
-      active_label: null,
-    },
-    steps: [
-      runningSnapshot.steps[0],
-      runningSnapshot.steps[1],
-      {
-        id: 'e1',
-        kind: 'edit',
-        title: 'src/a.ts',
-        status: 'completed',
-        locations: [{ path: 'src/a.ts' }],
-        diffs: [{ path: 'src/a.ts', additions: 3, deletions: 1, old_text: 'old\n', new_text: 'new1\nnew2\nnew3\n' }],
-        additions: 3,
-        deletions: 1,
-        output: '',
-      },
-      {
-        id: 'c1',
-        kind: 'execute',
-        title: 'pnpm test',
-        command: 'pnpm test',
-        status: 'failed',
-        exit_code: 7,
-        locations: [],
-        diffs: [],
-        additions: 0,
-        deletions: 0,
-        output: 'boom error\n',
-        duration_ms: 1200,
-      },
-    ],
-  };
-
-  let receiveSteps!: (page: unknown) => void;
-  let finishRun!: (page: unknown) => void;
-  development
-    .mockResolvedValueOnce({
-      data: '',
-      cursor: 0,
-      done: false,
-      lost: false,
-      version: 1,
-      snapshot: initialSnapshot,
-      questions: [],
-    })
-    .mockImplementationOnce(() => new Promise((resolve) => {
-      receiveSteps = resolve;
-    }))
-    .mockImplementation(() => new Promise((resolve) => {
-      finishRun = resolve;
-    }));
-
-  const view = mount(RunDetails, { props: { run: 'structured-1', status: 'queued' } });
-  const heading = () => view.get('[data-testid="run-details-heading"]');
-  const activity = () => view.find('[data-testid="run-details-activity"]');
-  const terminalIcon = () => heading().get('svg');
-  expect(heading().text()).toBe('执行详情');
-  expect(activity().exists()).toBe(false);
-  expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
-  await view.setProps({ status: 'running' });
-  await flushPromises();
-  expect(terminalIcon().classes()).toContain('curio-status-pulse');
-  expect(heading().text()).toBe('执行详情');
-  expect(activity().exists()).toBe(false);
-
-  receiveSteps({
-    data: '',
-    cursor: 0,
-    done: false,
-    lost: false,
-    version: 2,
-    snapshot: runningSnapshot,
-    questions: [
-      {
-        id: 'q1',
-        title: '允许执行命令',
-        command: 'pnpm test',
-        detail: '{"cwd":"/work"}',
-        warning: '选择始终允许后，Harness 可能记住该授权。',
-        text: false,
-        options: [
-          { id: 'allow', label: '允许', kind: 'allow_once' },
-          { id: 'deny', label: '拒绝', kind: 'reject_once' },
-        ],
-      },
-    ],
-  });
-  await flushPromises();
-  expect(view.get('button').attributes('aria-expanded')).toBe('false');
-  expect(view.text()).not.toContain('src/a.ts');
-  expect(view.text()).not.toContain('running tests');
-  expect(heading().text()).toMatch(/执行详情\s*· 3 步 · 1.5s/);
-  expect(activity().exists()).toBe(false);
-  expect(view.get('[data-testid="run-details-question"]').text()).toContain('pnpm test');
-  expect(view.get('[data-testid="run-details-question"]').text()).toContain('选择始终允许');
-
-  await heading().trigger('click');
-  const runningPanel = view.get('[data-testid="run-details-panel"]');
-  expect(activity().text()).toBe('正在运行 pnpm test');
-  await runningPanel.get('[title="pnpm test"]').trigger('click');
-  expect(runningPanel.text()).toContain('running tests');
-  await activity().trigger('click');
-  expect(activity().exists()).toBe(false);
-  expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
-  expect(view.text()).not.toContain('running tests');
-
-  finishRun({
-    data: '',
-    cursor: 0,
-    done: true,
-    lost: false,
-    version: 5,
-    snapshot: finishedSnapshot,
-    questions: [],
-  });
-  await flushPromises();
-  await view.setProps({ status: 'completed' });
-  await flushPromises();
-  expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
-  expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
-  expect(heading().text()).toMatch(/执行详情\s*· 4 步 · 4.2s/);
-  expect(activity().exists()).toBe(false);
-  expect(view.get('[data-testid="changed-files"]').text()).toContain('src/a.ts');
-
-  // Failed commands show their exit code but keep output collapsed until clicked.
-  await view.get('button').trigger('click');
-  await flushPromises();
-  expect(activity().text()).toBe('命令 pnpm test');
-  expect(view.get('[data-testid="run-details-plan"]').text()).toContain('Inspect files');
-  const thought = view.get('[data-testid="run-details-thought"]');
-  expect(thought.text()).not.toContain('Need to check race condition first.');
-  await thought.get('button').trigger('click');
-  expect(thought.text()).toContain('Need to check race condition first.');
-  expect(view.get('[data-testid="run-details-read-group"]').text()).toContain('已探索：读取 1 项 · 搜索 1 次');
-  expect(view.text()).toContain('退出 7');
-  expect(view.text()).not.toContain('boom error');
-  const command = view.get('[title="pnpm test"]');
-  await command.trigger('click');
-  expect(view.text()).toContain('boom error');
-  await command.trigger('click');
-  expect(view.text()).not.toContain('boom error');
-  expect(view.get('[data-testid="run-details-panel"]').find('[data-testid="changed-files"]').exists()).toBe(false);
-
-  // Expired historical snapshot renders structured summary instead of raw log
-  development.mockReset();
-  development.mockResolvedValueOnce({
-    data: '/work · gpt-5',
-    cursor: 13,
-    done: true,
-    lost: false,
-    version: 1,
-    questions: [],
-    snapshot: {
-      meta: { harness: 'OpenCode', path: '/work', directory: 'work', model: 'gpt-5', duration_ms: 3100 },
-      summary: {
-        harness: 'OpenCode',
-        directory: 'work',
-        model: 'gpt-5',
-        duration_ms: 3100,
-        total_steps: 3,
-        completed_steps: 3,
-        failed_steps: 0,
-        running_steps: 0,
-        read_count: 1,
-        edit_count: 1,
-        execute_count: 1,
-        other_count: 0,
-        additions: 5,
-        deletions: 2,
-        files: [{ path: 'src/main.ts', additions: 5, deletions: 2 }],
-        has_thought: false,
-        plan_total: 0,
-        plan_completed: 0,
-      },
-      steps: [],
-      plan: [],
-      thought: '',
-      notices: [],
-      expired: true,
-    },
-  });
-  const expiredView = mount(RunDetails, { props: { run: 'old-1' } });
-  expect(development).not.toHaveBeenCalled();
-  const historicalActivity = () => expiredView.find('[data-testid="run-details-activity"]');
-  expect(historicalActivity().exists()).toBe(false);
-  await expiredView.get('button').trigger('click');
-  await flushPromises();
-  expect(expiredView.get('[data-testid="run-details-heading"]').text()).toMatch(/执行详情\s*· 3 步 · 3.1s/);
-  expect(historicalActivity().text()).toBe('已保留执行摘要');
-  expect(expiredView.text()).toContain('详细命令输出已过期');
-  expect(expiredView.get('[data-testid="changed-files"]').text()).toContain('src/main.ts');
-});
-
 it('DEV-12 expands the historical changed files independently and opens a file in the right sidebar', async () => {
   const pinia = workspacePinia();
   const { useProjectStore } = await import('@/stores/project');
@@ -1074,12 +697,12 @@ it('DEV-12 expands the historical changed files independently and opens a file i
 
   let sidebarRef!: ReturnType<typeof provideRightSidebar>;
   const Wrapper = {
-    components: { RunDetails },
+    components: { ChangedFiles },
     setup() {
       sidebarRef = provideRightSidebar(ref(false));
       return { files };
     },
-    template: '<RunDetails run="jump-1" :saved-files="files" />',
+    template: '<ChangedFiles :files="files" />',
   };
   const view = mount(Wrapper, { global: { plugins: [pinia] } });
   const changed = view.get('[data-testid="changed-files"]');
@@ -1116,14 +739,14 @@ it('AC-52 follows external worktrees, keeps drafts separate and falls back only 
   });
   let sidebar!: ReturnType<typeof provideRightSidebar>;
   const wrapper = mount({
-    components: { Workbench, RunDetails },
+    components: { Workbench, ChangedFiles },
     setup() {
       sidebar = provideRightSidebar(ref(false));
       provideSourceDrafts(() => [project]);
       const files = [{ path: '/other/same.py', additions: 1, deletions: 0 }];
       return { project, files };
     },
-    template: '<Workbench :project="project" active="files" /><RunDetails run="r" :saved-files="files" />',
+    template: '<Workbench :project="project" active="files" /><ChangedFiles :files="files" />',
   }, { global: { plugins: [pinia] } });
   await flushPromises();
   views = [a, b];

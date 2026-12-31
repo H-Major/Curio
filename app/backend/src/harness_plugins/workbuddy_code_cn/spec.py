@@ -66,5 +66,6 @@ SPEC = HarnessSpec(
     login_path="",
     login_kind="",
     login_provider="",
-    resources=frozenset({"attachments"}),
+    native_sdk=driver,
+    resources=frozenset({"attachments", "execution"}),
 )

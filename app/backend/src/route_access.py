@@ -410,14 +410,19 @@ declare(
 declare(
     WORKSPACE,
     Permission(Audience.ADMIN, library=True, remote=True),
+    "GET /executions/{id}/timeline",
+    "GET /executions/{id}/items/{item}/detail",
+    "GET /executions/{id}/media/{media_id}",
+    "GET /executions/{id}/interactions/{interaction_id}",
+    "POST /executions/{id}/interactions/{interaction_id}/reply",
+    "POST /executions/{id}/jobs/{job_id}/stop",
+    "POST /executions/{id}/cancel",
     "POST /development/directories",
     "POST /development/directories/list",
     "PUT /projects/{id}/working-directory",
     "POST /development/files",
     "POST /development/terminals",
     "POST /development/terminals/{id}/io",
-    "POST /development/runs/{id}/events",
-    "POST /development/runs/{id}/reply",
 )
 
 # Only explicitly projected methods may cross the private relay boundary.

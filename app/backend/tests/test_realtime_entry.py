@@ -132,17 +132,31 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
             assert submit.status_code == 202, submit.text
             run_id = submit.json()["run_id"]
             pieces = []
+            cursor = 0
             seq = 0
             while True:
                 event = ws.receive_json()
+                if (
+                    event["type"] == "timeline.batch"
+                    and event["execution_id"] == run_id
+                ):
+                    assert event["from_cursor"] == cursor
+                    cursor = event["to_cursor"]
+                    for change in event["changes"]:
+                        if change["type"] == "text.delta":
+                            pieces.append(change["body"]["append"])
+                        if change["type"] == "text.closed":
+                            assert change["body"]["text"].startswith("".join(pieces))
+                            pieces.append(
+                                change["body"]["text"][len("".join(pieces)) :]
+                            )
                 if "run_id" not in event:
                     continue
                 assert event["run_id"] == run_id and event["branch_id"] == branch
                 assert seq < event["seq"]
                 seq = event["seq"]
-                if event["type"] == "run.delta":
-                    pieces.append(event["delta"])
-                elif event["type"] == "run.status" and event["status"] not in (
+                assert event["type"] not in ("run.delta", "run.replace")
+                if event["type"] == "run.status" and event["status"] not in (
                     "queued",
                     "running",
                 ):
@@ -153,7 +167,15 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
                 .raise_for_status()
                 .json()
             )
-            assert len(pieces) > 1 and "".join(pieces) == snapshot["text"]
+            assert pieces and "".join(pieces) == snapshot["text"]
+            timeline = (
+                call(client, view, "GET", f"/executions/{run_id}/timeline", **headers)
+                .raise_for_status()
+                .json()
+            )
+            assert timeline["cursor"] == cursor and timeline["head"]["phase"] == "ended"
+            assert timeline["items"][0]["body"]["text"] == snapshot["text"]
+            assert not timeline["head"]["ticking"]
             assert snapshot["status"] == "completed"
             assert snapshot["answer_version_id"] == event["completed_version_id"]
             assert snapshot["message_id"] != snapshot["answer_version_id"]

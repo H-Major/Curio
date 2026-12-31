@@ -196,6 +196,11 @@ class _Device:
         branch = (
             None if event.get("type") == "branch.unread" else event.get("branch_id")
         )
+        timeline_event = event.get("type") in ("timeline.batch", "timeline.invalidate")
+        if timeline_event:
+            branch = event.get("head", {}).get("branch_id", branch)
+            if not branch or self.who.role != "admin":
+                return
         if branch is not None and branch not in self.ids:
             return
         if event.get("library_id", self.library) != self.library:
@@ -235,8 +240,12 @@ class _Device:
                 and self.runtime.remote_usage
             ):
                 event = self.runtime.remote_usage(event)
-            body = c.server_events.validate_python(event).model_dump_json(
-                exclude_unset=True
+            from timeline.contracts import frames
+
+            body = (
+                (frames if timeline_event else c.server_events)
+                .validate_python(event)
+                .model_dump_json(exclude_unset=True)
             )
         except (TypeError, ValueError):
             # Never send unvalidated task data or leak validation details.
@@ -308,7 +317,7 @@ class _Device:
                 )
                 text = c.WsSubscribedEvent(
                     type="subscribed", branch_ids=visible
-                ).model_dump_json()
+                ).model_dump_json(exclude_none=True)
             await self.ws.send_text(text)
         self.stop(1012)
 

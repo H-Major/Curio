@@ -264,6 +264,16 @@ async def deliver(queue, b, item, request, rid, window):
                 queue.forget(item)
                 if row and row["status"] == "running":
                     row["guidance"] = notes
+                    if e := row.get("_timeline"):
+                        e.put(
+                            "guidance",
+                            item,
+                            {
+                                "queue_item_id": item,
+                                "answer_offset": notes[-1]["answer_offset"],
+                                "delivery": outcome,
+                            },
+                        )
                     jobs.emit(
                         dict(type="run.guidance", guidance=notes[-1], **jobs.tick(row))
                     )

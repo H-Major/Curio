@@ -39,6 +39,8 @@ RACE_WINDOW = 5
 DEMO_COOKIE = "__Host-ct-demo"
 
 _CONTROL = {
+    ("POST", "/api/v1/executions/{id}/interactions/{interaction_id}/reply"),
+    ("POST", "/api/v1/executions/{id}/jobs/{job_id}/stop"),
     ("PATCH", "/api/v1/admin/demo"),
     ("POST", "/api/v1/admin/demo/rotate"),
     ("PATCH", "/api/v1/admin/demo/harnesses/{h}"),
@@ -509,7 +511,7 @@ class Identity:
             if template
             in {
                 "/api/v1/development/terminals/{id}/io",
-                "/api/v1/development/runs/{id}/events",
+                "/api/v1/executions/{id}/timeline",
             }
             else "control"
             if control

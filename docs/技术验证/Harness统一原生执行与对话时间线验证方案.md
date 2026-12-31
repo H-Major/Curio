@@ -2,7 +2,7 @@
 
 AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行与对话时间线PRD.md) · [重构设计](../系统设计/专题设计/Harness统一原生执行与对话时间线.md) · [任务记录](../docs-for-agents/开发日志/2026-12-31-77-统一原生执行与对话时间线.md)
 
-**状态**　下列基线回放验证的是旧实现可出现的现象。HT-01～20 是拟议的重构验收条件，均待实施。日常按[改动范围选测](../../AGENTS.md#按改动验证)，本表不要求每次提交全量运行。
+**状态**　已完成首版实现及部分验收。基线回放描述改造前的行为。2026-12-31 在 Linux 上核对四款真实程序与受控上游、一款模拟 SDK，以及 Chromium 两个视口。详细范围见[逐款记录](#逐款验收记录)。
 
 ## 基线回放
 
@@ -44,7 +44,7 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 | HT-16 | 在代码块、表格、数学公式和含表情的回答中插入工具与引导 | Markdown 完整，复制正文、划词分支、原文回跳和再回答一致。跨工具选区仍按不可选规则处理 |
 | HT-17 | 桌面、窄屏和手机上翻时，有迟到图片、大段输出和失败步骤 | 不抢滚动位置，手动开合保留。首屏无大输出和原图，弱网自动补读，无整页刷新和额外模型探测 |
 | HT-18 | A2 生成文件，A3 修改，从 A2 分支。分别使用自动目录、真实项目和切换 Harness | 自动目录取 A2，真实项目沿用当前磁盘。原生位置另核实，交付副本各自可取。已受理任务不改投新设备 |
-| HT-19 | 新旧客户端并存，事件乱序、游标过期、主机重启和撤权 | 同一检查点恢复正文、顺序、终态和交互。旧端无虚假缺片。重启无法证明存活时停止旧计时，旧会话不能越权 |
+| HT-19 | 新版多端并发、乱序、过期游标、主机重启与撤权 | 同一检查点恢复正文、顺序、终态和交互。失联不重开任务，过期设备不能写入。前后端和中转同时升级 |
 | HT-20 | 旧摘要、旧手动偏好、备份恢复、清理、回退和陌生插件 | 旧回答能读，旧目录未误删，外部工作树不回滚。回退不重发任务。新增只提供标准事件的插件无需改调度器和页面品牌列表 |
 
 ## 逐款验收记录
@@ -53,12 +53,21 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 
 | Harness | 两类目录与同权自动任务 | 文字、工具、图片和交互 | 异步交付、停止与恢复 | 重构后证据 |
 | --- | --- | --- | --- | --- |
-| Codex | 待验 | 待验 | HT-10 待验 | 区分 App Server、ACP 和本机订阅 |
-| OpenCode | 待验 | 待验 | HT-11 待验 | 区分消息分段与不同连接 |
-| Antigravity | 待验 | 待验 | HT-12 待验 | 区分订阅与 Key、普通命令与守护任务 |
-| DeepSeek Harness | 待验 | 待验 | HT-13 待验 | 标注启动形态、ACP 版本和 Cordis 事件 |
-| WorkBuddy Code CN | 待验 | 待验 | HT-14 待验 | 记录 IDE 与内置 SDK 版本，不能用 CLI 代替 |
+| Codex | 0.180.0，个人连接，临时目录 | App Server 权限、模型、目录回读及一次正文请求通过。ACP 的 C1、C2 合成回放通过 | 后台终端清单与真实订阅分支待验 | [受控上游](../../app/backend/tests/check_personal_chat.py) · [单独退出回执](../../app/backend/tests/test_async_delivery.py) |
+| OpenCode | 2.6.7，个人连接，临时目录 | 实程序正文通过。2.7.0 分段、同名子会话隔离为合成样本 | 模拟 ACP 子进程与本地查询验证延迟交付、答复认领及成品版本 | [程序](../../app/backend/tests/check_personal_chat.py) · [交互与交付](../../app/backend/tests/test_development.py) |
+| Antigravity | 1.6.3，临时目录 | 实程序回答成功。上游分别收到原生标题请求和主请求 | 守护标记与并发引导按合成事件验证。真实长任务待验 | [程序与请求分类](../../app/backend/tests/check_personal_chat.py) · [引导](../../app/backend/tests/test_async_delivery.py) |
+| DeepSeek Harness | 0.3.0-rc.3，临时目录 | 实程序 ACP + Cordis 正文通过 | 作业乱序、成功清提示、失败和预览修正按回放核对。真实长作业待验 | [程序](../../app/backend/tests/check_personal_chat.py) · [预览修正](../../app/backend/tests/test_dsh.py) |
+| WorkBuddy Code CN | 本机未发现 Linux 版安装 | Node 加载模拟 CN SDK，先通知后受理、一次授权、工具结束、整包修正通过 | 模拟取消、业务错误与换号拒绝通过。真实 SDK 表单和图片待验 | [桥接回放](../../app/backend/tests/test_workbuddy_code_cn.py) |
 
-优先扩展[异步交付](../../app/backend/tests/test_async_delivery.py)、[执行记录](../../app/backend/tests/test_development_trace.py)、[SDK 桥](../../app/backend/tests/test_workbuddy_code_cn.py)、[实时同步](../../app/frontend/tests/stores/protocolAndStores.test.ts)、[详情组件](../../app/frontend/tests/components/developmentLoading.test.ts)和[回答分支](../../app/frontend/tests/components/answerBranches.test.ts)用例。
+优先扩展[异步交付](../../app/backend/tests/test_async_delivery.py)、[执行记录](../../app/backend/tests/test_development_trace.py)、[SDK 桥](../../app/backend/tests/test_workbuddy_code_cn.py)、[实时同步](../../app/frontend/tests/stores/protocolAndStores.test.ts)、[行内时间线](../../app/frontend/tests/components/timeline.test.ts)和[回答分支](../../app/frontend/tests/components/answerBranches.test.ts)用例。
 
 故障记录保留执行 ID、事件类别与相对顺序、最后有效进度、主请求终态、未决依赖数量及原因、收尾时间、最后已应用游标和额外请求次数。区分合成事件、真实程序配受控上游、真实模型决策、浏览器与真实网络。用合成材料，避免记录登录信息、私人对话、完整命令输出或用户文件。
+
+### 公共层与浏览器证据
+
+- [调度与 SQLite](../../app/backend/tests/test_timeline.py)核对单份正文、Emoji 码点、工具修订、图片原图与缩略图、跨执行读取拒绝、过期清理、备份恢复换代、超大批次、残留后台状态及计时。模拟最终写入回滚与已提交后丢回执，两种情况均只向上游提交一次。新库和 [0021 暂存升级](../../app/backend/tests/test_owned_library.py)使用临时数据库。
+- [五款权限组合](../../app/backend/tests/test_personal_chat.py)按插件与主回答、标题、摘要、轮内压缩共 20 种组合验证票据，覆盖自动和指定目录、无执行权、非所有者和连接检查。这是授权单测，不能代替实际调用。
+- [所有者入口](../../app/backend/tests/test_personal_concurrency.py)使用本地模拟连接，在两个独立工作区写入标记，核对命名任务来源、权限和文件侧栏入口。[版本派生](../../app/backend/tests/test_answer_files.py)验证从选定版本分支与交付物恢复。[实时入口](../../app/backend/tests/test_realtime_entry.py)检查进度、终态、回读及单路发布。
+- [前端回放](../../app/frontend/tests/components/timeline.test.ts)核对游标 8、10、10、9，重复与过时代次、组边界、单独失败、正文选区、按需读取。[回答分支](../../app/frontend/tests/components/answerBranches.test.ts)及[分支同步](../../app/frontend/tests/stores/branchSync.test.ts)保留原有交互。
+- 在临时 HTTPS 页面用 Chromium 挂载实际回答组件，输入合成的正文、四个步骤和过程图。分别查看[桌面 900 px](Harness时间线/桌面.png)与[窄屏 390 px](Harness时间线/窄屏.png)。验证正文之间分组与图片位置、点击原图、Esc 返回和展开命令输出。可视宽度与滚动宽度分别为 700/700、390/390 像素。截图使用模拟数据。
+- 验证限制包括真实模型自主调用、完整的子 Agent 会话回放、真实客户端跨机弱网、物理手机、Windows、macOS 和发布包。未部署公网中转。升级时部署与新[投影清单](../../app/remote/protocol/projection.json)匹配的中转，刷新所有客户端。回退使用 `251b7643` 对应的前后端及升级前备份，禁止直接向旧程序交付 0022 库。

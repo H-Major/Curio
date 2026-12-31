@@ -573,6 +573,10 @@ class TraceFileSummary(Contract):
 
 
 class MessageDisplay(Contract):
+    execution_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    execution_summary: dict[str, int] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     sent_messages: list[SessionMessage] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
@@ -753,6 +757,11 @@ class BranchActivityResponse(QueueMeta):
 
 
 class BranchSyncEnvelope(QueueMeta):
+    auto_workspace: dict | None = Field(default=None, exclude_if=lambda v: v is None)
+    timelines: list[dict] | None = Field(default=None, exclude_if=lambda v: v is None)
+    timeline_snapshots: list[dict] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     library_id: str
     branch_id: str
     base: str | None

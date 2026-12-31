@@ -17,8 +17,6 @@ from harness_plugins.registry import BUILTINS
 from isolation import proxy
 from isolation.platforms.native import processes
 from isolation.proxy import _system_proxy
-from personal_connections import native_sources
-from personal_credentials import Profile
 from workspaces.provider import use_personal_tools
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="native macOS")
@@ -37,12 +35,9 @@ def test_macos_host_subscriptions_choose_their_chat_route(h):
         ),
     )
     spec = BUILTINS.require(h)
-    profile = Profile(alias="test", provider="google", kind="google", purpose="oauth")
-    native = native_sources.Candidate(profile, None, "host-agy", host_login=True)
-    assert use_personal_tools(ticket, entry, spec, native.connection("owner", h)) == (
-        h == "antigravity"
-    )
-    assert use_personal_tools(ticket, entry, spec, profile)
+    ticket.targets = (entry.target,)
+    ticket.ephemeral = False
+    assert use_personal_tools(ticket, entry, spec)
 
 
 def test_group_shutdown_signals_once_after_success(monkeypatch):
@@ -117,6 +112,7 @@ def test_signed_cli_layout_survives_capture_and_runner_transfer(tmp_path, monkey
     data = local_copy.description(program, machine)
     destinations = local_copy.paths(folder, data)
     for role, _, path in local_copy.entries(program):
+        assert path is not None
         inventory.copied(path, destinations[role], role in {"cli", "runtime"})
     restored = local_copy.restore(folder, data, machine)
     assert restored.artifact_digest == pin.digest and checked[-1] == restored.executable

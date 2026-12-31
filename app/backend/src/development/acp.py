@@ -15,6 +15,8 @@ from harness_plugins import activity
 from harness_plugins.delivery import Context
 from harness_plugins.permissions import option_id
 from harness_plugins.protocol import completed, finish_reason
+from timeline import runtime as timeline
+from timeline.reducer import current as current_execution
 
 from . import host
 from .trace import extract_command, strip_shell_wrapper
@@ -44,18 +46,21 @@ def block_text(block):
 
 
 class Conversation:
-    def __init__(self, launch, directory, check, trace, delta, usage):
+    def __init__(self, launch, directory, check, trace, delta, usage, *, replace=None):
         self.launch = launch
         self.host = getattr(launch, "host", host)
         self.directory = directory
         self.check = check
         self.trace = trace
+        self.execution = current_execution.get()
         if self.trace and hasattr(self.trace, "configure"):
             self.trace.configure(
                 cwd=directory.get("path"),
                 adapter=getattr(launch, "trace_adapter", None),
             )
         self.seen_tools = set()
+        factory = getattr(launch, "stream_factory", None)
+        self.stream = factory(delta, replace) if factory and delta and replace else None
         self.delta = delta
         self.usage = usage
         self.sid = None
@@ -80,13 +85,10 @@ class Conversation:
         self.answered = False
         self.generating = False
         self.delivery = getattr(launch, "delivery", None)
-        self.prompt_key = None
+        self.prompt_keys = set()
         self.steering = None
         self.last_message = None
         self.model = None
-        self.active = set()
-        self.tools = {}
-        self.waiting = None
 
     async def write(self, **packet):
         assert self.proc.stdin
@@ -125,7 +127,10 @@ class Conversation:
             raw = data.get("options", [])
             self.check()
             selection = None
-            if self.launch.approval_mode == "auto":
+            if self.launch.approval_mode == "auto" and not any(
+                field in data or field in call
+                for field in ("questions", "form", "schema")
+            ):
                 selection = option_id(raw, "allow_once")
             if not selection:
                 options = [
@@ -153,11 +158,34 @@ class Conversation:
                     command=command,
                     warning=warning,
                 )
-            result = {"outcome": {"outcome": "selected", "optionId": selection}}
+            result = {
+                "outcome": (
+                    {"outcome": "selected", "optionId": selection}
+                    if selection
+                    else {"outcome": "cancelled"}
+                )
+            }
+        elif method in (
+            "elicitation/create",
+            "session/request_input",
+            "session/request_user_input",
+        ) and ("requestedSchema" in data or "schema" in data):
+            from timeline.interactions import form
+
+            value = await form(self.trace, data)
+            result = (
+                {"action": "accept", "content": value}
+                if value
+                else {"action": "cancel"}
+            )
         elif method in ("session/request_input", "session/request_user_input"):
             value = await self.trace.ask(
                 data.get("prompt") or data.get("question") or "输入", [], text=True
             )
+            if value is None:
+                return await self.write(
+                    id=key, error={"code": -32800, "message": "Expired"}
+                )
             result = {"text": value}
         else:
             return await self.write(
@@ -168,36 +196,64 @@ class Conversation:
 
     def update(self, change):
         kind = change.get("sessionUpdate")
+        if kind == "cn.curio/preview":
+            if self.stream:
+                self.stream.event(change)
+            return
         if kind == "cn.curio/steer":
             if self.steering:
                 self.steering.dsh_result(change)
             return
         if self.delivery:
+            change = self.delivery.normalize(change)
             self.delivery.observe(change)
+            if (
+                self.execution
+                and self.delivery.after_prompt
+                and not hasattr(self.delivery, "grace")
+            ):
+                self.execution.waiting(self.delivery.pending, self.delivery.failed)
         if kind == "agent_message_chunk":
+            if self.execution:
+                self.execution.message(change.get("messageId"))
+                timeline.media.capture(self.execution, change)
             message = block_text(change.get("content"))
             if message:
                 identifier = change.get("messageId")
                 if (
                     self.answered
-                    and identifier
-                    and self.last_message
-                    and identifier != self.last_message
+                    and (
+                        identifier
+                        and self.last_message
+                        and identifier != self.last_message
+                        or self.execution
+                        and self.execution.text
+                        and self.execution.segment is None
+                    )
                     and not message.startswith("\n")
                 ):
-                    self.delta("\n\n")
+                    message = "\n\n" + message
                 self.last_message = identifier
-                self.delta(message)
-                if not self.generating:
-                    activity.progress()
+                if self.stream:
+                    self.stream.committed += message
+                    if self.stream.attempt is None:
+                        self.stream.correct(self.stream.committed)
+                else:
+                    self.delta(message)
+                activity.progress("text")
                 self.answered |= bool(message.strip())
         elif kind in ("tool_call", "tool_call_update"):
-            if self.trace and hasattr(self.trace, "observe_update"):
-                self.trace.observe_update(change)
             cid = change.get("toolCallId")
+            if self.trace and hasattr(self.trace, "observe_update"):
+                collector = getattr(self.trace, "collector", None)
+                prior = collector.version if collector else None
+                self.trace.observe_update(change)
+                child = getattr(self.delivery, "child", None)
+                if child and self.execution and (info := child(change)):
+                    self.execution.child(*info)
+                if collector and self.delivery and prior != collector.version:
+                    self.delivery.progressed(cid)
             status = change.get("status")
-            tool = change.get("kind") or self.tools.get(cid)
-            self.tools[cid] = tool
             title = change.get("title", "")
             summary = " · ".join(str(v) for v in (title, status) if v)
             if self.trace and summary and (cid, summary) not in self.seen_tools:
@@ -207,15 +263,6 @@ class Conversation:
                 for block in change.get("content") or ():
                     if text := block_text(block):
                         self.trace.write(text + "\n")
-            if status in ("completed", "failed", "cancelled"):
-                self.active.discard(cid)
-            elif tool == "execute" and status == "in_progress":
-                self.active.add(cid)
-            if self.active and not self.waiting and self.generating:
-                self.waiting = activity.waiting()
-                self.waiting.__enter__()
-            elif not self.active:
-                self.resume()
         elif kind == "usage_update":
             used, size = change.get("used"), change.get("size")
             if type(used) is int and type(size) is int and size > 0:
@@ -224,11 +271,6 @@ class Conversation:
             self.show_model(change)
         elif self.trace and hasattr(self.trace, "observe_update"):
             self.trace.observe_update(change)
-
-    def resume(self):
-        if self.waiting:
-            self.waiting.__exit__(None, None, None)
-            self.waiting = None
 
     def show_model(self, data):
         for o in data.get("configOptions", []):
@@ -250,9 +292,10 @@ class Conversation:
                 result = self.responses.get(key)
                 if result and not result.done():
                     # The reader can drain multiple lines before send() resumes.
-                    if key == self.prompt_key:
+                    if key in self.prompt_keys:
+                        self.prompt_keys.remove(key)
+                    if not self.prompt_keys and self.generating:
                         self.generating = False
-                        self.resume()
                         reply = packet.get("result")
                         if self.delivery and isinstance(reply, dict):
                             self.delivery.after_prompt = completed(
@@ -279,8 +322,10 @@ class Conversation:
                 ):
                     self.record.observe(data["update"])
                     self.update(data["update"])
-                    if self.generating:
-                        activity.progress()
+                elif self.accepting() and self.execution:
+                    self.execution.observe_child(
+                        data.get("sessionId"), data.get("update", {})
+                    )
         raise Fault("DEVELOPMENT_EXITED", 503)
 
     def replied(self, task):
@@ -296,7 +341,7 @@ class Conversation:
     async def exchange(self, packet):
         key = packet["id"]
         if packet["method"] == "session/prompt":
-            self.prompt_key = key
+            self.prompt_keys.add(key)
         self.responses[key] = result = asyncio.get_running_loop().create_future()
         try:
             await self.write(**packet)
@@ -307,6 +352,7 @@ class Conversation:
                 self.reader.result()
             return result.result()
         finally:
+            self.prompt_keys.discard(key)
             self.responses.pop(key, None)
 
     def accepting(self):
@@ -319,6 +365,10 @@ class Conversation:
         if not delivery:
             return
         if delivery.pending:
+            if self.execution:
+                self.execution.move("settling")
+                if not hasattr(delivery, "grace"):
+                    self.execution.waiting(delivery.pending)
             if self.trace:
                 if hasattr(self.trace, "add_notice"):
                     self.trace.add_notice(
@@ -331,15 +381,22 @@ class Conversation:
             context = Context(self.sid, self.directory, self.check)
             waiter = asyncio.create_task(delivery.wait(context))
             try:
-                await asyncio.wait(
-                    [waiter, self.reader], return_when=asyncio.FIRST_COMPLETED
-                )
+                while not waiter.done() and not self.reader.done():
+                    await asyncio.wait(
+                        [waiter, self.reader],
+                        timeout=delivery.remaining(),
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
                 self.check()
                 if not waiter.done():
                     self.reader.result()
                 waiter.result()
+                if self.execution:
+                    self.execution.waiting(delivery.pending, delivery.failed)
                 require(not delivery.pending, "UNCONFIRMED_COMPLETION", 503)
             finally:
+                if self.trace and hasattr(self.trace, "clear_notice"):
+                    self.trace.clear_notice("delivery")
                 delivery.after_prompt = False
                 waiter.cancel()
                 await asyncio.gather(waiter, return_exceptions=True)
@@ -484,7 +541,6 @@ class Conversation:
         except (OSError, ValueError, KeyError, TypeError, EOFError, Unsupported) as exc:
             raise Fault("DEVELOPMENT_PROTOCOL", 503) from exc
         finally:
-            self.resume()
             if (
                 not self.finished
                 and self.sid
@@ -611,6 +667,7 @@ class Conversation:
             blocks = await self.prompt_blocks(prompt, images, result)
             if self.launch.check_connection:
                 await asyncio.to_thread(self.launch.check_connection)
+            await timeline.before_prompt()
             self.record.live(source)
             self.record.chunk("user", prompt)
             if attempt:
@@ -626,6 +683,8 @@ class Conversation:
                 self.generating = False
             finish_reason(result.get("stopReason"))
             await self.deliver()
+            if self.stream:
+                self.stream.finish()
             self.finished = True
             require(
                 self.answered or answer_files.awaiting_files(), "EMPTY_RESPONSE", 503

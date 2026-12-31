@@ -48,7 +48,14 @@ import type {
 import AnswerActions from './AnswerActions.vue';
 import AnswerBranchMenu from './AnswerBranchMenu.vue';
 
-const RunDetails = defineAsyncComponent(() => import('@/components/development/RunDetails.vue'));
+import { useTimelineStore } from '@/stores/timeline';
+import { blocks } from '@/engine/timeline';
+import { formatDuration } from '@/engine/runDetails';
+import ChangedFiles from '@/components/development/ChangedFiles.vue';
+const TimelineBlock = defineAsyncComponent(
+  () => import('@/components/development/TimelineBlock.vue'),
+);
+const timelines = useTimelineStore();
 const props = withDefaults(
   defineProps<{
     branchId: string;
@@ -71,6 +78,7 @@ const props = withDefaults(
   }>(),
   {
     delivery: undefined,
+    pendingSessionMessage: undefined,
     questionVersionId: null,
     questionFiles: null,
     allVersions: () => [],
@@ -136,9 +144,45 @@ const inlineGuidance = computed(() =>
     ? guidance.value.filter((note) => (note.answer_offset ?? 0) > 0)
     : [],
 );
-const inlineGuidanceKey = computed(() =>
-  inlineGuidance.value.map((note) => `${note.item_id}:${note.answer_offset ?? 0}`).join(','),
+const executionId = computed(() => shownRun.value?.run_id ?? props.version?.run_id ?? '');
+const timeline = computed(() => timelines.views[executionId.value]);
+watch(
+  () => props.version?.execution_id,
+  (id) => {
+    if (id && props.isHistoricalMode && !timelines.views[id]) void timelines.sync(id);
+  },
+  { immediate: true },
 );
+const timelineBlocks = computed(() => blocks(timeline.value));
+const inlineSlots = computed(() =>
+  [
+    ...inlineGuidance.value.map((note) => ({
+      id: note.item_id,
+      offset: note.answer_offset ?? 0,
+      note,
+      block: null,
+    })),
+    ...timelineBlocks.value.map((block) => ({
+      id: block.id,
+      offset: block.answer_offset,
+      note: null,
+      block,
+    })),
+  ].sort((a, b) => a.offset - b.offset),
+);
+const inlineGuidanceKey = computed(() =>
+  inlineSlots.value.map((slot) => slot.id + ':' + slot.offset).join(','),
+);
+const stepCount = computed(
+  () => timeline.value?.items.filter((i) => i.kind === 'tool').length ?? 0,
+);
+const timer = ref(0);
+const elapsed = computed(() =>
+  formatDuration(
+    (timeline.value?.head.duration_ms ?? 0) + (isStreamingRun.value ? timer.value : 0),
+  ),
+);
+
 let flashClearTimer: ReturnType<typeof setTimeout> | null = null;
 let questionFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -190,6 +234,17 @@ const savedChangedFiles = computed(() =>
     ? props.version?.changed_files
     : undefined,
 );
+watch(
+  [() => timeline.value?.head, isStreamingRun],
+  ([h], _, cleanup) => {
+    timer.value = 0;
+    if (!h?.ticking || !isStreamingRun.value) return;
+    const start = performance.now();
+    const interval = setInterval(() => (timer.value = performance.now() - start), 1000);
+    cleanup(() => clearInterval(interval));
+  },
+  { immediate: true },
+);
 const effectiveRawText = computed(() => shownRun.value?.text ?? props.version?.raw_text ?? '');
 const effectiveStatus = computed(
   () => shownRun.value?.visible_status ?? props.version?.status ?? 'completed',
@@ -201,8 +256,14 @@ const runningActivity = computed(() =>
 const runningLabel = computed(() => {
   if (effectiveStatus.value === 'queued') return '排队中';
   if (effectiveStatus.value === 'cancelling') return '取消中';
+  if (timeline.value?.head.phase === 'waiting_user') return '等待答复';
+  if (timeline.value?.head.phase === 'settling') return '正在核实任务结果';
+  if (timeline.value?.head.phase === 'collecting') return '正在整理交付文件';
+  if (timeline.value?.head.phase === 'ended') return '正在同步回答';
   if (runningActivity.value === 'search') return '网页搜索中';
   if (runningActivity.value === 'attachment') return '读取附件中';
+  if (timeline.value?.items.some((i) => i.kind === 'tool' && i.body.state === 'in_progress'))
+    return '执行中';
   return '正在思考';
 });
 
@@ -423,8 +484,8 @@ function triggerRender(immediate = false) {
       theme: settingsStore.resolvedTheme,
       markdownTheme: settingsStore.localPrefs.markdownTheme,
       streaming: isStreamingRun.value,
-      splitOffsets: inlineGuidance.value.length
-        ? inlineGuidance.value.map((note) => note.answer_offset ?? 0)
+      splitOffsets: inlineSlots.value.length
+        ? inlineSlots.value.map((slot) => slot.offset)
         : undefined,
     },
     run
@@ -948,9 +1009,10 @@ function handleSelectionCheck() {
         </div>
       </Alert>
 
+      <button v-if="timeline?.before" type="button" class="mb-2 text-xs text-[var(--accent-primary)]" @click="timelines.sync(executionId,false,true)">展开更早的执行步骤</button>
       <!-- 正文渲染区域 -->
       <div
-        v-if="inlineGuidance.length === 0"
+        v-if="inlineSlots.length === 0"
         ref="contentEl"
         class="curio-prose"
         :class="canBranchFromAnswer ? 'select-text' : ''"
@@ -967,16 +1029,18 @@ function handleSelectionCheck() {
         @mouseup.left="handleSelectionCheck"
         @keyup="handleSelectionCheck"
       >
-        <template v-for="(note, idx) in inlineGuidance" :key="note.item_id">
+        <template v-for="(slot, idx) in inlineSlots" :key="slot.id">
           <div
             v-if="(renderedSegments[idx] ?? (idx === 0 ? renderedHtml : '')).trim()"
             class="curio-prose"
             v-html="renderedSegments[idx] ?? (idx === 0 ? renderedHtml : '')"
           />
-          <div data-non-selectable="true" data-guidance-slot class="my-4 first:mt-0 last:mb-0">
+          <div data-non-selectable="true" data-guidance-slot :class="slot.note?'my-4':'my-1.5'">
+            <TimelineBlock v-if="slot.block" :run="executionId" :items="slot.block.items" :ended="!isStreamingRun || timeline?.head.phase==='ended'" />
             <FollowupBubble
-              :flashing="flashingGuidance === note.item_id"
-              :item="note"
+v-if="slot.note"
+              :flashing="flashingGuidance === slot.note.item_id"
+              :item="slot.note"
               :branch-id="branchId"
               :run-id="shownRun?.run_id ?? version?.run_id"
               :compact="compact"
@@ -985,9 +1049,9 @@ function handleSelectionCheck() {
           </div>
         </template>
         <div
-          v-if="(renderedSegments[inlineGuidance.length] ?? '').trim()"
+          v-if="(renderedSegments[inlineSlots.length] ?? '').trim()"
           class="curio-prose"
-          v-html="renderedSegments[inlineGuidance.length]"
+          v-html="renderedSegments[inlineSlots.length]"
         />
       </div>
 
@@ -1027,19 +1091,16 @@ v-for="(warning, index) in version.file_warnings" :key="index"
       </Alert>
     </div>
 
-    <!-- 执行详情和改动文件位于回答正文下方、操作图标上方 -->
-    <RunDetails
-      v-if="
-        (settingsStore.development ||
-          savedChangedFiles?.length ||
-          (activeRun?.model || version?.model) === '@native') &&
-        (activeRun?.run_id || version?.run_id)
-      "
-      :key="activeRun?.run_id || version?.run_id || ''"
-      :run="activeRun?.run_id || version?.run_id || ''"
-      :status="activeRun?.visible_status"
-      :saved-files="savedChangedFiles"
-    />
+    <div v-if="timeline && (stepCount || timelineBlocks.length)" class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]" data-non-selectable="true">
+      <span>{{timeline.head.phase==='waiting_user'?'等待答复':timeline.head.phase==='settling'?'等待交付':isStreamingRun && timeline.head.ticking?'执行中':timeline.head.visible_status==='completed'?'执行完成':'执行结束'}}</span>
+      <span v-if="stepCount">· {{stepCount}} 步</span>
+      <span class="tabular-nums">· {{elapsed}}</span>
+      <span v-if="timeline.head.background_count">· 后台运行 {{timeline.head.background_count}} 项</span>
+    </div>
+    <div v-else-if="version?.execution_summary?.total_steps" class="mt-2 text-xs text-[var(--text-muted)]">
+      执行摘要 · {{version.execution_summary.total_steps}} 步 {{formatDuration(version.execution_summary.duration_ms)}}
+    </div>
+    <ChangedFiles v-if="savedChangedFiles?.length" :files="savedChangedFiles" />
 
     <!-- 图标靠左，下一问按自身宽度靠右，放不下时整块下移。末轮图标保留在滚动内容内。 -->
     <AnswerActions

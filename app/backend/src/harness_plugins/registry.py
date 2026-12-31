@@ -60,6 +60,7 @@ class Registry:
                 or spec.contract_version != 1
                 or not spec.display_name.strip()
                 or not callable(spec.driver)
+                or (spec.native_sdk is not None and not callable(spec.native_sdk))
                 or not callable(spec.selection)
                 or (spec.program.probe is not None and not callable(spec.program.probe))
                 or (

@@ -47,6 +47,9 @@ if TYPE_CHECKING:
     from .registry import Registry, Workspace
 
 _QUERY = {
+    "/executions/{id}/timeline": {"epoch", "after", "before"},
+    "/executions/{id}/items/{item}/detail": {"revision", "offset"},
+    "/executions/{id}/media/{media_id}": {"variant"},
     "/capabilities": {"first_use"},
     **{"/connection/" + h: {"login_id"} for h in HARNESSES},
     "/projects": {"state"},

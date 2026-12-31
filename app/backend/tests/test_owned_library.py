@@ -56,7 +56,7 @@ def test_immutable_owner_even_with_replace_and_recursive_triggers_off(tmp_path):
     path = tmp_path / "learning.sqlite3"
     result = prepare_library(path, owner)
     assert result["source_version"] is None
-    assert result["schema_version"] == "0021"
+    assert result["schema_version"] == "0022"
     assert result["owner_id"] == owner
     assert prepare_library(path, owner)["library_id"] == result["library_id"]
     assert list(tmp_path.iterdir()) == [path]
@@ -254,7 +254,7 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
         assert all(c.startswith("#") and len(c) == 7 for c in colors.values())
         colors[sample_id("archive")] = "#ABCDEF"
         d.update("projects", sample_id("archive"), icon_color="#ABCDEF")
-    assert prepare_backup(path, owner)["schema_version"] == "0021"
+    assert prepare_backup(path, owner)["schema_version"] == "0022"
     prepare_library(path, owner, restore=True)
     with connection(path) as d:
         assert (
@@ -265,3 +265,32 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
             )
             == colors
         )
+
+
+def test_0021_preserves_mail_queue_and_account_on_staged_upgrade(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+
+    from db import ROOT
+
+    owner = uid()
+    path = tmp_path / "old.sqlite3"
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.attributes.update(path=path, owner_id=owner, staged=True)
+    command.upgrade(cfg, "0021")
+    with connection(path, write=True) as d:
+        library = d.value("SELECT library_id FROM catalog_state")
+        d.insert(
+            "session_receipts",
+            source="local",
+            id=uid(),
+            target="known",
+            decision="accepted",
+        )
+    report = prepare_library(path, owner)
+    assert report["source_version"] == "0021" and report["schema_version"] == "0022"
+    with connection(path) as d:
+        assert d.value("SELECT library_id FROM catalog_state") == library
+        assert d.value("SELECT decision FROM session_receipts") == "accepted"
+        assert d.value("SELECT count(*) FROM timeline_executions") == 0
+        assert d.value("SELECT count(*) FROM queue_items") == 0

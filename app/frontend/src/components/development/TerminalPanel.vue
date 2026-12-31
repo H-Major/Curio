@@ -139,7 +139,15 @@ async function list() {
   error.value = undefined;
   try {
     const result = await read((signal) =>
-      request<Program[]>('terminals', { action: 'list', project_id: props.project.id }, signal),
+      request<Program[]>(
+        'terminals',
+        {
+          action: 'list',
+          project_id: props.project.id,
+          development_id: props.project.development?.id,
+        },
+        signal,
+      ),
     );
     if (!result) return;
     jobs.value = result;

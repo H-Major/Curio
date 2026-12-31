@@ -574,16 +574,23 @@ async def test_native_question_and_approval(tmp_path, monkeypatch):
         run = receipt["run_id"]
         async with asyncio.timeout(6):
             while True:
-                progress = await admin.request(
-                    "POST", f"/development/runs/{run}/events", {}
-                )
-                if progress["questions"]:
+                progress = await admin.get(f"/executions/{run}/timeline")
+                questions = [i for i in progress["items"] if i["kind"] == "interaction"]
+                if questions:
                     break
-                assert not progress["done"], await admin.get("/runs/" + run)
+                assert progress["head"]["phase"] != "ended", await admin.get(
+                    "/runs/" + run
+                )
                 await asyncio.sleep(0.05)
-        reply = {"request_id": progress["questions"][0]["id"], "value": "yes"}
-        await admin.request("POST", f"/development/runs/{run}/reply", reply)
-        await admin.request("POST", f"/development/runs/{run}/reply", reply, status=409)
+        interaction = questions[0]["body"]["interaction_id"]
+        url = f"/executions/{run}/interactions/{interaction}"
+        assert (await admin.get(url))["can_reply"]
+        reply = {"operation_id": uid(), "answers": {"value": "yes"}}
+        decision = await admin.request("POST", url + "/reply", reply)
+        assert decision == await admin.request("POST", url + "/reply", reply)
+        await admin.request(
+            "POST", url + "/reply", dict(reply, operation_id=uid()), status=409
+        )
         await asyncio.wait_for(waiting.wait(), 3)
         assert (await admin.get("/runs/" + run))["status"] == "running"
         (root / "release").touch()

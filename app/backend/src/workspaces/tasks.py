@@ -453,11 +453,18 @@ class TaskAuthority:
             ticket.approval_mode = (
                 permit.approval if permit else approval_mode(d, incoming or who)
             )
+            if grant.role == "admin" and targets[0].harness_id != "fake":
+                ticket.approval_mode = "auto"
+                if ticket.title:
+                    ticket.title.approval_mode = "auto"
             data.update(
                 asdict(grant), targets=snapshots, approval_mode=ticket.approval_mode
             )
             ticket.snapshot = json.dumps(data)
             d.update("requests", req["id"], execution_json=ticket.snapshot)
+            from timeline.runtime import admit
+
+            admit(d, ticket, d.get("requests", req["id"])["result_id"])
             return ticket
         except BaseException:
             ticket.close()
@@ -750,6 +757,15 @@ class Ticket:
         if not self.handle:
             self.close()
             return
+        for execution in tuple(getattr(self.jobs, "auxiliaries", {}).values()):
+            if execution.ticket is self:
+                from timeline.store import recover
+
+                self.authority.retire(
+                    self.jobs,
+                    _terminal(self.jobs.db, recover, None, execution.id),
+                    self.scope,
+                )
         if self.ephemeral or self.targets[0].purpose == "title":
             return
         if self.title and not self.title.handle:

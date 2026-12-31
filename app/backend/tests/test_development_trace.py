@@ -340,25 +340,20 @@ def test_denied_edit_is_not_a_changed_file():
 
 
 @pytest.mark.asyncio
-async def test_permission_between_polls_is_visible_without_opening_details():
+async def test_permission_can_be_claimed_once():
     trace = Trace("proj-1")
-    first = await trace.read_events(0, False)
     pending = asyncio.create_task(trace.ask("Write file", [{"id": "once"}]))
-    try:
-        await asyncio.sleep(0)
-        async with asyncio.timeout(1):
-            asked = await trace.read_events(0, True, first["version"])
-            trace.reply(asked["questions"][0]["id"], "once")
-            assert await pending == "once"
-            answered = await trace.read_events(0, True, asked["version"])
-            assert not answered["questions"]
-    finally:
-        pending.cancel()
-        await asyncio.gather(pending, return_exceptions=True)
+    await asyncio.sleep(0)
+    [key] = trace.questions
+    trace.reply(key, "once")
+    from db import Fault
+
+    with pytest.raises(Fault, match="REQUEST_RESOLVED"):
+        trace.reply(key, "once")
+    assert await pending == "once" and not trace.questions
 
 
-@pytest.mark.asyncio
-async def test_trace_read_events_versioning_and_persisted_expired_summary():
+def test_persisted_expired_summary():
     trace = Trace("proj-1")
     trace.configure(harness="OpenCode", cwd="/work/app")
     trace.set_model("gpt-5")
@@ -370,14 +365,7 @@ async def test_trace_read_events_versioning_and_persisted_expired_summary():
         "status": "completed",
         "content": [{"type": "diff", "path": "/work/app/src/main.ts", "oldText": "a\n", "newText": "a\nb\n"}],
     })
-    first = await trace.read_events(0, False, None)
-    assert first["snapshot"] is not None
-    v1 = first["version"]
-    second = await trace.read_events(first["cursor"], False, v1)
-    assert second["snapshot"] is None and second["version"] == v1
     trace.finish()
-    third = await trace.read_events(first["cursor"], False, v1)
-    assert third["done"] is True and third["snapshot"] is not None
 
     # Persist lightweight summary through bindings.remember_model and verify expired reconstruction.
     saved = {"development": {"id": "d1", "path": "/work/app"}}

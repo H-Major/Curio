@@ -2,7 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -14,6 +14,7 @@ from development.acp import Conversation
 from development.sessions import Trace
 from harness_plugins.antigravity.development import Commands, prepare
 from harness_plugins.codex.development import Terminals
+from harness_plugins.delivery import Context
 from harness_plugins.dsh.development import Jobs as DshJobs
 from harness_plugins.opencode.delivery import Jobs as OpenCodeJobs
 
@@ -45,7 +46,7 @@ async def test_antigravity_steers_active_session_across_versions(version, manage
                 return SimpleNamespace(stop_reason="end_turn")
 
             send = AsyncMock(return_value={"stopReason": "end_turn"})
-            client = AntigravityClient(SimpleNamespace(), version)
+            client = AntigravityClient(Mock(native_program=None), version)
             client.conn = SimpleNamespace(
                 prompt=prompt, _conn=SimpleNamespace(send_request=send)
             )
@@ -230,3 +231,105 @@ def test_partial_delivery_keeps_valid_files_and_warns():
     workspace.expected_outputs["other"] = "image/"
     workspace.check_delivery()
     assert workspace.warnings and workspace.manifest["out"] == ["image"]
+
+
+async def test_late_terminal_and_daemon_do_not_disable_idle():
+    from harness_plugins import activity
+    from harness_plugins.antigravity.development import AntigravityTraceAdapter
+    from harness_plugins.codex.development import CodexTraceAdapter
+
+    for delivery, adapter, tool in [
+        (Terminals(), CodexTraceAdapter(), {"name": "exec_command"}),
+        (
+            Commands(),
+            AntigravityTraceAdapter(),
+            {"name": "run_command", "rawInput": {"IsDaemon": True}},
+        ),
+    ]:
+        trace = Trace("project")
+        client = Conversation(
+            SimpleNamespace(delivery=delivery, trace_adapter=adapter),
+            {},
+            lambda: None,
+            trace,
+            None,
+            None,
+        )
+        client.generating = True
+        async with activity.watch(30, "RUN_IDLE_TIMEOUT") as run:
+            packet = dict(
+                tool,
+                sessionUpdate="tool_call",
+                toolCallId="one",
+                kind="execute",
+                status="in_progress",
+            )
+            client.update(packet)
+            deadline = run.timer.when()
+            client.update(packet)
+            assert deadline and run.timer.when() == deadline and not run.waiters
+            if isinstance(delivery, Terminals):
+                client.update(
+                    {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": "one",
+                        "_meta": {"terminal_exit": {"exit_code": 0}},
+                    }
+                )
+                assert trace.collector.steps[0]["status"] == "completed"
+                client.update(dict(packet, toolCallId="orphan"))
+                delivery.grace = 0
+                await delivery.wait(Context("test",{},lambda: None))
+            assert not delivery.pending
+            trace.finish()
+            assert all(s["duration_ms"] is not None for s in trace.collector.steps)
+            assert trace.collector.steps[-1]["status"] == "unconfirmed"
+
+
+async def test_expiring_question_releases_parent():
+    from harness_plugins import activity
+
+    trace = Trace("p")
+    trace.form_timeout = 0
+    async with activity.watch(1, "RUN_IDLE_TIMEOUT") as run:
+        assert await trace.ask("input", [], text=True) is None
+        assert not run.waiters and not trace.questions and run.timer.when()
+
+
+def test_split_opencode_message_and_dsh_receipt():
+    from harness_plugins.dsh.development import DshTraceAdapter
+
+    jobs = OpenCodeJobs(None)
+    jobs.start("job")
+    rows = [
+        {"type": "idle", "outcome": "succeeded"},
+        {
+            "type": "assistant",
+            "id": "msg_1",
+            "content": [{"type": "text", "text": "AB"}],
+        },
+        {"type": "synthetic", "metadata": {"jobID": "job", "state": "completed"}},
+    ]
+    for part, text in enumerate("AB", start=1):
+        jobs.observe(
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "messageId": f"msg_1:text:{part}",
+                "content": {"type": "text", "text": text},
+            }
+        )
+        jobs.reconcile(rows)
+        assert bool(jobs.pending) == (part == 1)
+
+    trace = Trace("p")
+    trace.configure(adapter=DshTraceAdapter())
+    jobs = DshJobs()
+    for event in (
+        {"started": "a"},
+        {"results": [{"id": "a", "failed": False}, {"id": "b", "failed": False}]},
+        {"started": "b"},
+    ):
+        update = dict(event, sessionUpdate="cn.curio/delivery")
+        trace.observe_update(update)
+        jobs.observe(update)
+    assert not trace.collector.notices and not jobs.pending
