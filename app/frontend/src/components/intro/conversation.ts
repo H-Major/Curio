@@ -36,7 +36,12 @@ export const exchange = [
   '把 keyword 换成 q 就可以了。我试过了，接口返回 200。',
 ];
 
+const deepseek = 'DeepSeek V4.1 Flash';
+const documentation = { title: '整理接口文档', model: deepseek };
+
 export const pagination = {
+  documentation,
+  review: ['文档里下一页的参数也改了吗？', '改好了，用 cursor 传 next_cursor。'],
   frontend: {
     ...frontend,
     question: '搜索页加个「加载更多」。',
@@ -46,8 +51,8 @@ export const pagination = {
   },
   backend: {
     ...backend,
-    question: '给搜索接口加上分页。',
-    answer: '分页已上线，每页返回 20 条结果。',
+    question: '加上分页，和文档确认一下。',
+    answer: '分页已上线。',
   },
   exchange: [
     '下一页用 page 还是 cursor？',
@@ -55,7 +60,6 @@ export const pagination = {
   ],
 };
 
-const deepseek = 'DeepSeek V4.1 Flash';
 export const projects = [
   {
     ...uiProject,
@@ -70,7 +74,7 @@ export const projects = [
     sessions: [
       backend,
       { title: '索引性能优化', model: backend.model },
-      { title: '整理接口文档', model: deepseek },
+      documentation,
     ],
   },
   {

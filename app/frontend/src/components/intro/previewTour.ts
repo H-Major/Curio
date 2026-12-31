@@ -20,6 +20,9 @@ export function initialScene() {
     asked: false,
     acknowledgment: '',
     sent: false,
+    selectingChat: false,
+    reviewSent: false,
+    reviewReceived: false,
     drawer: false,
     closingDrawer: false,
     menu: false,
@@ -73,6 +76,14 @@ export function usePreviewTour(
   function* switchChat(toBackend: boolean, mobile: boolean) {
     const frame = scene.value;
     const target = toBackend ? 'source' : 'client';
+    // Only the narrow Agent showcase pans away from the session list.
+    const slideMs = mode() === 'paging' && stage.value
+      ? Number(getComputedStyle(stage.value).getPropertyValue('--rail-slide-ms'))
+      : 0;
+    if (slideMs) {
+      frame.selectingChat = true;
+      yield slideMs + 100;
+    }
     if (mobile) {
       // Let the drawer and menu settle before measuring the next tap target.
       yield* tap('drawer');
@@ -92,6 +103,11 @@ export function usePreviewTour(
     pointer.target = '';
     frame.linux = toBackend;
     if (toBackend) frame.read = true;
+    if (slideMs) {
+      yield 300;
+      frame.selectingChat = false;
+      yield slideMs;
+    }
     if (mobile) {
       // Reveal the destination behind the drawer before starting its message timeline.
       frame.closingDrawer = true;
@@ -157,8 +173,13 @@ export function usePreviewTour(
     frame.sent = true;
     yield paging ? 1250 : stepMs;
     yield* switchChat(true, mobile);
-    if (paging) yield 2800;
-    else yield* checkRoute();
+    if (paging) {
+      yield 1700;
+      frame.reviewSent = true;
+      yield 2100;
+      frame.reviewReceived = true;
+      yield 2200;
+    } else yield* checkRoute();
     frame.replied = true;
     yield paging ? 3100 : stepMs;
     yield* switchChat(false, mobile);

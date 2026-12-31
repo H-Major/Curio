@@ -57,7 +57,7 @@ Mock 模式内置丰富演示与验证场景：
 
 [提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。标题下的列表在窄屏排为上三下二，宽屏保持五列。列表下的连接方式和适配进展按同一字号连续排列。桌面左侧轮换 Harness 菜单和五款 Codex 模型，右侧保留提问选项。[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。
 
-首屏下方的三句短问是静态双语文案。随后的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。每段特写在标题下显示简短说明，通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。工作区演示和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏复用单栏预览的工具插槽，[文件树和编辑器](src/components/intro/DemoSource.vue)按可用宽度并排或平移。
+首屏下方的三句短问是静态双语文案。随后的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。跨设备收发特写通过 [paging 演示步骤](src/components/intro/previewTour.ts)展示后端与文档会话的往来，窄屏按侧栏滑动时长等待目标就位再点击。每段特写在标题下显示简短说明，通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。工作区演示和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏复用单栏预览的工具插槽，[文件树和编辑器](src/components/intro/DemoSource.vue)按可用宽度并排或平移。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 

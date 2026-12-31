@@ -16,7 +16,7 @@ const { scene, pointer } = usePreviewTour(
 <template>
   <div ref="stage" class="exchange">
     <div class="screen-crop">
-      <div class="computer" :class="{ follow: scene.dragging || scene.reference || scene.asked }">
+      <div class="computer" :class="{ follow: !scene.selectingChat && (scene.dragging || scene.reference || scene.asked) }">
         <DemoWorkspace :scene="scene" paging />
       </div>
     </div>
@@ -104,8 +104,11 @@ const { scene, pointer } = usePreviewTour(
     padding-inline: 8px;
   }
   @media (prefers-reduced-motion: no-preference) {
+    .exchange {
+      --rail-slide-ms: 340;
+    }
     .computer :deep(.rail) {
-      transition: margin-left 340ms var(--ease-standard);
+      transition: margin-left calc(var(--rail-slide-ms) * 1ms) var(--ease-standard);
     }
   }
   .follow :deep(.rail) {

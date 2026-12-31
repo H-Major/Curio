@@ -71,7 +71,7 @@ const highlights = [
     id: 'agents',
     title: 'Agent 跨设备协作',
     subtitle: '帮 Agent 互留「联系方式」，剩下的就让它们自己聊。',
-    description: '拖入 Linux 上的后端会话，Mac 上的前端 Agent 发出提问，收到回复后接入分页。',
+    description: '前端询问分页参数，后端联系已引用的文档 Agent 核对后回信，前端接入分页。',
     component: AgentShowcase,
   },
   {

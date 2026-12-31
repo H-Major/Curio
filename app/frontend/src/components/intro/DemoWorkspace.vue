@@ -22,6 +22,7 @@ import ComposerContext from '../workspace/ComposerContext.vue';
 import SessionNote from '../workspace/SessionNote.vue';
 import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
+import type { SessionLabel, SessionMessage } from '@/types/api';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
 import {
   frontend,
@@ -56,16 +57,27 @@ function sessionLabel(chat: { title: string; model: string }, project: typeof ap
 const backendLabel = computed(() => sessionLabel(story.backend, apiProject));
 const sharedSession = computed(() => sharedSessionMessage([backendLabel.value]));
 
+const docsLabel = computed(() => ({
+  ...sessionLabel(pagination.documentation, apiProject),
+  remote_device: undefined,
+}));
+const docsReference = computed(() =>
+  props.paging && linux.value ? sharedSessionMessage([docsLabel.value]) : undefined,
+);
 const messages = ref<HTMLElement>();
 const notes = computed(() => {
   if (!props.scene.sent) return [];
   const peer = linux.value ? sessionLabel(story.frontend, uiProject) : backendLabel.value;
-  return story.exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
-    direction: (i === 0) !== linux.value ? ('sent' as const) : ('received' as const),
-    ...peer,
-    content: tr(text),
-    references: [],
-  }));
+  const note = (label: SessionLabel, direction: 'sent' | 'received', text: string): SessionMessage =>
+    ({ ...label, direction, content: tr(text), references: [] });
+  const [question, reply] = story.exchange;
+  const items = [note(peer, linux.value ? 'received' : 'sent', question)];
+  if (props.paging && linux.value) {
+    if (props.scene.reviewSent) items.push(note(docsLabel.value, 'sent', pagination.review[0]));
+    if (props.scene.reviewReceived) items.push(note(docsLabel.value, 'received', pagination.review[1]));
+  }
+  if (props.scene.replied) items.push(note(peer, linux.value ? 'sent' : 'received', reply));
+  return items;
 });
 function showLatest() {
   const feed = messages.value;
@@ -111,7 +123,10 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
           class="feed min-h-0 flex-1 overflow-hidden px-5 pt-3 pb-2 leading-relaxed"
         >
           <template v-if="!paging || !scene.asked || linux">
-            <p class="question">{{ tr(topic.question) }}</p>
+            <SessionNote v-if="docsReference" :message="docsReference" class="question">
+              <span class="mt-1 block">{{ tr(topic.question) }}</span>
+            </SessionNote>
+            <p v-else class="question">{{ tr(topic.question) }}</p>
             <p>{{ tr(topic.answer) }}</p>
             <div class="row mt-2 mb-4 text-[var(--text-muted)]">
               <Copy :size="15" /><Ellipsis :size="17" />
@@ -125,7 +140,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
             </SessionNote>
             <p v-if="scene.acknowledgment" class="answer">{{ scene.acknowledgment }}</p>
           </template>
-          <template v-for="note in notes" :key="note.direction">
+          <template v-for="note in notes" :key="note.name + note.direction">
             <SessionNote :message="note" />
             <template v-if="linux && note.direction === 'received' && scene.check">
               <p class="my-3">{{ scene.check }}</p>
