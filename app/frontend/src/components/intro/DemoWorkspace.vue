@@ -42,25 +42,22 @@ const linux = computed(() =>
 );
 const story = props.paging ? pagination : { frontend, backend, exchange };
 const topic = computed(() => (linux.value ? story.backend : story.frontend));
-const backendLabel = computed(() => ({
-  name: tr(backend.title),
-  remote_device: 'Linux',
-  project: apiProject.name,
-  model: { native_id: backend.model },
-}));
+function sessionLabel(chat: { title: string; model: string }, project: typeof apiProject) {
+  return {
+    name: tr(chat.title),
+    remote_device: project.host,
+    project: project.name,
+    icon_color: project.icon_color,
+    model: { native_id: chat.model },
+  };
+}
+const backendLabel = computed(() => sessionLabel(story.backend, apiProject));
 const sharedSession = computed(() => sharedSessionMessage([backendLabel.value]));
 
 const messages = ref<HTMLElement>();
 const notes = computed(() => {
   if (!props.scene.sent) return [];
-  const peer = linux.value
-    ? {
-        name: tr(frontend.title),
-        remote_device: 'MacBook Pro',
-        project: uiProject.name,
-        model: { native_id: frontend.model },
-      }
-    : backendLabel.value;
+  const peer = linux.value ? sessionLabel(story.frontend, uiProject) : backendLabel.value;
   return story.exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
     direction: (i === 0) !== linux.value ? ('sent' as const) : ('received' as const),
     ...peer,
@@ -119,17 +116,15 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
             </div>
           </template>
           <template v-if="scene.asked && !linux">
-            <SessionNote
-              v-if="sharedSession"
-              :message="sharedSession"
-              :style="apiProject.color"
-              class="ml-auto mb-1.5 w-fit"
-            />
-            <p class="question">{{ tr(story.frontend.followUp) }}</p>
+            <SessionNote v-if="sharedSession" :message="sharedSession" class="question">
+              <span class="mt-1 block whitespace-pre-wrap break-words">{{
+                tr(story.frontend.followUp)
+              }}</span>
+            </SessionNote>
             <p v-if="scene.acknowledgment" class="answer">{{ scene.acknowledgment }}</p>
           </template>
           <template v-for="note in notes" :key="note.direction">
-            <SessionNote :message="note" :style="linux ? uiProject.color : apiProject.color" />
+            <SessionNote :message="note" />
             <template v-if="linux && note.direction === 'received' && scene.check">
               <p class="my-3">{{ scene.check }}</p>
               <div v-if="scene.requestCount" class="requests">
@@ -165,18 +160,18 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
             <FolderCode :size="14" />{{ linux ? apiProject.name : uiProject.name }}
             <span v-if="!host" class="ml-auto">{{ linux ? 'Linux' : 'MacBook Pro' }}</span>
           </div>
-          <div
-            data-tour="drop"
-            class="composer-surface relative @container"
-            :class="{ dropping: !mobile && scene.hovering }"
-          >
+          <div data-tour="drop" class="composer-surface relative @container">
             <span
               v-if="!mobile && scene.reference"
               :style="apiProject.color"
-              class="reference mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs"
+              class="reference mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full pl-2.5 text-xs text-[var(--text-primary)]"
             >
-              <ModelIcon :model="backendLabel.model" :size="14" />{{ backendLabel.name }}
-              <Monitor :size="13" />{{ backendLabel.remote_device }}<X :size="13" />
+              <ModelIcon :model="backendLabel.model" :size="14" />
+              <span class="truncate">{{ backendLabel.name }}</span>
+              <span class="inline-flex shrink-0 items-center gap-1 text-[var(--text-secondary)]">
+                <Monitor :size="13" />{{ backendLabel.remote_device }}
+              </span>
+              <span class="grid size-[26px] shrink-0 place-items-center"><X :size="15" /></span>
             </span>
             <span
               v-if="!mobile && scene.hovering"
@@ -244,34 +239,11 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   background: var(--bg-canvas);
   box-shadow: 0 0 0 1px var(--border-default);
 }
-.reference,
-.feed :deep([data-session-note]) {
-  --project-fill: color-mix(in srgb, var(--folder-light) 10%, var(--bg-surface));
+.reference {
+  background: color-mix(in srgb, var(--folder-light) 10%, var(--bg-surface));
 }
-.dark .reference,
-.dark .feed :deep([data-session-note]) {
-  --project-fill: color-mix(in srgb, var(--folder-dark) 16%, var(--bg-surface));
-}
-.reference,
-.feed :deep([data-session-note='shared'] > span),
-.feed :deep(.session-note > span:first-child) {
-  width: fit-content;
-  max-width: 100%;
-  border-radius: 10px;
-  padding: 6px 10px;
-  background: var(--project-fill);
-}
-.feed :deep(.session-note) {
-  padding: 0;
-  background: none;
-  border: 0;
-}
-.feed :deep(.session-tag .identity) {
-  padding: 0;
-  background: none;
-}
-.feed :deep([data-session-note='received'] > span:first-child) {
-  margin-left: auto;
+.dark .reference {
+  background: color-mix(in srgb, var(--folder-dark) 16%, var(--bg-surface));
 }
 @container (width < 455px) {
   .compose-row:has(.draft) {
@@ -284,9 +256,6 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   .draft + span {
     margin-left: auto;
   }
-}
-.dropping {
-  box-shadow: 0 0 0 1px var(--accent-primary);
 }
 .question {
   margin: 0 0 16px auto;
@@ -306,9 +275,6 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
 }
 .feed {
   overflow-wrap: anywhere;
-}
-.feed :deep(.break-all) {
-  word-break: normal;
 }
 @media (prefers-reduced-motion: no-preference) {
   .requests .row,

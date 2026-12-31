@@ -1,7 +1,11 @@
 import { folderColor } from '@/lib/accentTheme';
 
-export const uiProject = { name: 'search-ui', color: folderColor('#74baff') };
-export const apiProject = { name: 'search-api', color: folderColor('#43d6aa') };
+function project(name: string, host: string, icon_color: string) {
+  return { name, host, icon_color, color: folderColor(icon_color) };
+}
+
+export const uiProject = project('search-ui', 'MacBook Pro', '#74baff');
+export const apiProject = project('search-api', 'Linux', '#43d6aa');
 
 export const frontend = {
   title: '前端 · 搜索页',
@@ -55,7 +59,6 @@ const deepseek = 'DeepSeek V4.1 Flash';
 export const projects = [
   {
     ...uiProject,
-    host: 'MacBook Pro',
     sessions: [
       frontend,
       { title: '搜索框测试清单', model: deepseek },
@@ -64,7 +67,6 @@ export const projects = [
   },
   {
     ...apiProject,
-    host: 'Linux',
     sessions: [
       backend,
       { title: '索引性能优化', model: backend.model },
@@ -72,9 +74,7 @@ export const projects = [
     ],
   },
   {
-    name: 'design-system',
-    color: folderColor('#c39aff'),
-    host: 'MacBook Pro',
+    ...project('design-system', 'MacBook Pro', '#c39aff'),
     sessions: [
       { title: '暗色主题配色', model: frontend.model },
       { title: '组件评审', model: 'Claude Opus 5.5' },

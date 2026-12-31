@@ -29,7 +29,7 @@ const { scene, pointer } = usePreviewTour(
   margin-inline: 7%;
 }
 .computer {
-  height: clamp(450px, 100svh - 108px, 532px);
+  height: clamp(450px, 100svh - 108px, 600px);
   display: flex;
   overflow: hidden;
   border: 1px solid var(--brand-screen-border);
@@ -71,9 +71,6 @@ const { scene, pointer } = usePreviewTour(
   }
 }
 @container (width < 650px) {
-  .computer {
-    height: clamp(450px, 100svh - 108px, 495px);
-  }
   .computer :deep(.workspace) {
     zoom: 0.9;
   }

@@ -18,6 +18,10 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
     const devices = preview.findAll('.device-switch button');
     expect(devices[0].attributes('aria-pressed')).toBe('true');
     expect(desktop().text()).toContain(frontend.result);
+    const shared = desktop().get('[data-session-note="shared"]');
+    expect(shared.text()).toContain(frontend.followUp);
+    expect(shared.get('.identity').text()).toContain('Linux');
+    expect(shared.attributes('aria-expanded')).toBe('false');
     expect(desktop().get('[data-session-note="sent"]').find('[data-model-icon="chatgpt"]').exists()).toBe(true);
     expect(desktop().get('[data-session-note="received"]').text()).toContain('来自');
     const icons = desktop()
@@ -44,6 +48,7 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
       if (mobile) await until(() => phone().find('.device-menu').exists());
       await until(() => feed().text().includes(backend.question));
       expect(received().text()).toContain(exchange[0]);
+      expect(received().get('.identity').text()).toContain('MacBook Pro');
       expect(received().find('[data-model-icon="gemini"]').exists()).toBe(true);
       expect(device().get('.composer-surface').text()).toContain('High');
       const opened = Date.now();
