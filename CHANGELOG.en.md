@@ -2,8 +2,24 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
+Stop Curio and back up your instance before upgrading. If you host a relay, stop it, back it up and upgrade it separately for the new multi-device workspace and registration flow. Create new accounts in the client under Settings → Remote connection. Existing accounts can still sign in on the web.
+
+### Added
+
+- All devices brings together projects and chats from connected computers. Switch computers using desktop tabs or the mobile sidebar. Indicators next to device names show connections, active replies and unread results.
+- Curio can detect and use your WorkBuddy Code CN account after you install and sign in to the Chinese desktop IDE on the same operating system.
+
+### Changed
+
+- Drag a chat from the sidebar into the conversation to reference it. The drag preview uses the project color. References and incoming and outgoing messages show the corresponding model icon.
+- The model list, composer and sidebar share model icons. On desktop and mobile, select the model name to expand the options panel upward. It collapses after selection. Response length is now in the plus menu.
+- Collapsed execution details show a two-line summary. The website now demonstrates device switching, cross-device agent collaboration, files and terminal commands.
+
 ### Fixed
 
+- The Windows taskbar and tray both show Curio. The branch action stays hidden for text selections that cannot start a branch.
 - On macOS, reopening Curio during an update now waits for the updater to finish so a second launch cannot interrupt installation. Staging and backup directories no longer use the `.app` extension to prevent macOS from mistaking them for installed apps.
 
 ## [0.5.1] - 2026-12-31
