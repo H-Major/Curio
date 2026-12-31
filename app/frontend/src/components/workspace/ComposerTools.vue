@@ -63,7 +63,7 @@ function openMaterials() {
     aria-haspopup="dialog"
     @click="openSessions(false)"
   >
-    <MessagesSquare :size="19" :stroke-width="1.75" aria-hidden="true" />
+    <MessagesSquare :size="20" :stroke-width="1.75" aria-hidden="true" />
   </button>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger as-child>
@@ -75,7 +75,7 @@ function openMaterials() {
         :title="label ?? tr('输入工具')"
         :class="triggerClass"
       >
-        <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
+        <Plus :size="23" :stroke-width="1.9" aria-hidden="true" />
       </button>
     </PopoverTrigger>
     <PopoverPortal>

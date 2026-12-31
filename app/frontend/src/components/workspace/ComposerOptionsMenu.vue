@@ -108,8 +108,8 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
   }
 
   .harness-trigger:not(:where([data-composer-preview] *)) > svg {
-    width: calc(var(--spacing) * 5);
-    height: calc(var(--spacing) * 5);
+    width: 21px;
+    height: 21px;
   }
 
   .harness-trigger[data-icon-pressed]:enabled {

@@ -15,7 +15,7 @@ defineProps<{ busy: boolean; disabled: boolean; queued?: boolean }>();
     :aria-busy="busy"
     :aria-label="busy ? '提交中' : queued ? '排队发送' : '发送问题'"
   >
-    <PulseDots v-if="busy" />
-    <ArrowUp v-else :size="20" :stroke-width="2.5" aria-hidden="true" />
+    <PulseDots v-if="busy" class="[&>span]:size-[5px]" />
+    <ArrowUp v-else :size="21" :stroke-width="2.5" aria-hidden="true" />
   </Button>
 </template>

@@ -1174,7 +1174,9 @@ defineExpose({
               :disabled="stopping || !canStop"
               :aria-busy="stopping"
               @click="handleCancelRun"
-            >{{ stopping ? '正在停止生成' : '停止生成' }}</Button>
+            >
+              <span class="scale-[1.08333]">{{ stopping ? '正在停止生成' : '停止生成' }}</span>
+            </Button>
           </div>
           <SessionPicker
             v-if="!demo"
@@ -1226,7 +1228,7 @@ defineExpose({
                 title="取消录音"
                 @click="voice.cancel"
               >
-                <X :size="22" :stroke-width="1.9" aria-hidden="true" />
+                <X :size="23" :stroke-width="1.9" aria-hidden="true" />
               </Button>
               <ComposerTools
                 v-else
@@ -1290,9 +1292,9 @@ defineExpose({
                 @contextmenu.prevent
                 @click="voice.phase !== 'starting' && voice.click($event)"
               >
-                <Mic v-if="!voice.active" :size="19" aria-hidden="true" />
-                <Square v-else-if="voice.phase === 'recording'" :size="14" fill="currentColor" aria-hidden="true" />
-                <LoaderCircle v-else :size="17" class="motion-safe:animate-spin" aria-hidden="true" />
+                <Mic v-if="!voice.active" :size="20" aria-hidden="true" />
+                <Square v-else-if="voice.phase === 'recording'" :size="15" fill="currentColor" aria-hidden="true" />
+                <LoaderCircle v-else :size="18" class="motion-safe:animate-spin" aria-hidden="true" />
               </Button>
               <Button
                 v-if="stopId && !voice.active"
@@ -1307,11 +1309,11 @@ defineExpose({
               >
                 <LoaderCircle
                   v-if="stopping"
-                  :size="17"
+                  :size="18"
                   aria-hidden="true"
                   class="motion-safe:animate-spin"
                 />
-                <Square v-else :size="14" fill="currentColor" aria-hidden="true" />
+                <Square v-else :size="15" fill="currentColor" aria-hidden="true" />
               </Button>
               <ComposerSendButton
                 v-if="!voice.active && (!stopId || canQueue) && (hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild)"

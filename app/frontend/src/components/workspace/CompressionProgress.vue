@@ -30,7 +30,7 @@ defineEmits<{ cancel: [] }>();
       ></div>
     </div>
     <button :disabled="readonly" type="button" class="enabled:cursor-pointer enabled:hover:underline disabled:opacity-50" @click="$emit('cancel')">
-      取消整理
+      <span class="inline-block scale-[1.08333]">取消整理</span>
     </button>
   </div>
 </template>

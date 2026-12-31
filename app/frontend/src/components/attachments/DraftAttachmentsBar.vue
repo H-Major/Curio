@@ -131,7 +131,7 @@ const inheritedFocusItems = computed(() => {
           :aria-label="`取消 ${mat.name} 的星标`"
           @click="emit('toggle-focus', mat.attachment_id)"
         >
-          <X :size="10" :stroke-width="2.2" />
+          <X :size="11" :stroke-width="2.2" />
         </button>
       </span>
     </div>

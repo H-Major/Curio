@@ -230,7 +230,7 @@ function handleReselectChange(event: Event) {
         :aria-label="focused ? `取消 ${name} 的星标` : `将 ${name} 设为星标`"
         @click="emit('toggle-focus')"
       >
-        <Star :size="12" :stroke-width="1.8" :class="focused ? 'fill-current' : ''" />
+        <Star :size="13" :stroke-width="1.8" :class="focused ? 'fill-current' : ''" />
       </button>
 
       <template v-if="isFailed && !disabled">
@@ -238,23 +238,23 @@ function handleReselectChange(event: Event) {
           v-if="hasLocalFile"
           type="button"
           data-testid="attachment-retry"
-          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-1 text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-[3.5px] text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           :aria-label="`重试上传 ${name}`"
           @click="emit('retry')"
         >
-          <RotateCcw :size="11" :stroke-width="1.8" />
-          重试
+          <RotateCcw :size="12" :stroke-width="1.8" />
+          <span class="scale-110">重试</span>
         </button>
         <button
           v-else
           type="button"
           data-testid="attachment-reselect"
-          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-1 text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-[3.5px] text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           :aria-label="`重新选择替换 ${name}`"
           @click="handleReselectClick"
         >
-          <FolderOpen :size="11" :stroke-width="1.8" />
-          重新选择
+          <FolderOpen :size="12" :stroke-width="1.8" />
+          <span class="scale-110">重新选择</span>
         </button>
         <input
           ref="reselectInputRef"
@@ -273,7 +273,7 @@ function handleReselectChange(event: Event) {
         :aria-label="`移除 ${name}`"
         @click="emit('remove')"
       >
-        <X :size="12" :stroke-width="1.9" />
+        <X :size="13" :stroke-width="1.9" />
       </button>
     </div>
   </div>

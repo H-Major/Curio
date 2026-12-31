@@ -178,7 +178,7 @@ const optionProps = computed(() => ({
           :title="tr('取消录音')"
           @click="cancelVoice"
         >
-          <X :size="22" :stroke-width="1.9" aria-hidden="true" />
+          <X :size="23" :stroke-width="1.9" aria-hidden="true" />
         </Button>
         <ComposerTools
           v-else
@@ -245,8 +245,8 @@ const optionProps = computed(() => ({
             :title="recording ? tr('完成语音输入') : tr('本地语音输入（预览模拟）')"
             @click="startVoice"
           >
-            <Square v-if="recording" :size="14" fill="currentColor" aria-hidden="true" />
-            <Mic v-else :size="19" aria-hidden="true" />
+            <Square v-if="recording" :size="15" fill="currentColor" aria-hidden="true" />
+            <Mic v-else :size="20" aria-hidden="true" />
           </Button>
           <Button
             v-if="prompt && !recording"
@@ -256,7 +256,7 @@ const optionProps = computed(() => ({
             :aria-label="tr('发送示例问题')"
             @click="emit('send')"
           >
-            <ArrowUp :size="20" :stroke-width="2.5" aria-hidden="true" />
+            <ArrowUp :size="21" :stroke-width="2.5" aria-hidden="true" />
           </Button>
         </div>
       </div>
@@ -281,8 +281,8 @@ const optionProps = computed(() => ({
 }
 
 .is-mobile :deep(.harness-trigger > svg) {
-  width: calc(var(--spacing) * 5);
-  height: calc(var(--spacing) * 5);
+  width: 21px;
+  height: 21px;
 }
 
 .is-mobile :deep(.harness-trigger[aria-expanded='true']) {

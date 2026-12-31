@@ -337,12 +337,12 @@ defineExpose({ show, drop });
       >
       <button
         type="button"
-        class="rounded-full p-1.5 hover:bg-[var(--bg-subtle)]"
+        class="grid size-[26px] place-items-center rounded-full hover:bg-[var(--bg-subtle)]"
         :disabled="disabled"
         :aria-label="'移除 ' + r.name"
         @click="selected = selected.filter((t) => t.address !== r.address)"
       >
-        <X :size="14" />
+        <X :size="15" />
       </button>
     </span>
   </div>
