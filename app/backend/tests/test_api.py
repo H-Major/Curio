@@ -398,7 +398,8 @@ def test_residual_retry(ui, reason):
 
 def test_limits_and_summary_failure(ui):
     a = ui.root()
-    ui.ask(a, "A1")
+    # The prior turn must actually exceed the remaining raw history budget.
+    ui.ask(a, "Earlier context " * 65)
     a2 = ui.ask(a, "A2")
     ui.agent.summary_failure = True
     ui.app.state.jobs.cfg.budget = 400

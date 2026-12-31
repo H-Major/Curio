@@ -10,6 +10,7 @@ import { applyBatch, blocks } from '@/engine/timeline';
 import type { Batch, Head, Snapshot, Item, ToolBody } from '@/types/timeline';
 import MessageBubble from '@/components/workspace/MessageBubble.vue';
 import TimelineBlock from '@/components/development/TimelineBlock.vue';
+import TimelineImage from '@/components/development/TimelineImage.vue';
 
 let mock: MockCurioServer;
 enableAutoUnmount(afterEach);
@@ -201,4 +202,47 @@ it('renders a step between two selectable paragraphs and loads details only on e
       .map((v) => v.text())
       .join(''),
   ).toBe('甲🔥乙');
+});
+
+it('recovers a process thumbnail when the first read is interrupted during reconnect', async () => {
+  vi.useFakeTimers();
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException('Interrupted', 'AbortError'))
+    .mockResolvedValueOnce(new Blob(['picture'], { type: 'image/png' }));
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = vi.fn().mockReturnValue('blob:preview');
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  mock.api.executionMedia = read;
+  const wrapper = mount(TimelineImage, {
+    props: {
+      run: 'run',
+      image: {
+        media_id: 'preview',
+        origin: 'tool',
+        slot: 0,
+        state: 'available',
+        mime: 'image/png',
+        width: 30,
+        height: 30,
+        bytes: 7,
+        has_thumbnail: true,
+      },
+    },
+  });
+  try {
+    await flushPromises();
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('img').attributes('src')).toBe('blob:preview');
+  } finally {
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

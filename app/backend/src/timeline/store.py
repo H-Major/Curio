@@ -466,7 +466,8 @@ def snapshot(d, row, before=None):
         page.extend(
             d.rows(
                 """SELECT * FROM timeline_items WHERE execution_id=? AND position<? AND
-            (item_id IN (SELECT item_id FROM timeline_interactions WHERE execution_id=? AND state='open')
+            ((kind='tool' AND json_extract(body_json,'$.state') IN ('pending','in_progress'))
+            OR item_id IN (SELECT item_id FROM timeline_interactions WHERE execution_id=? AND state='open')
             OR item_id IN (SELECT item_id FROM timeline_jobs WHERE execution_id=? AND ended_at IS NULL))""",
                 key,
                 more,

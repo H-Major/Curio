@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue';
 import { getApiClient } from '@/api/transport';
+import { recoverRead } from '@/lib/readRecovery';
 import type { ImageBody } from '@/types/timeline';
 import { Image, X, ZoomIn } from 'lucide-vue-next';
 const props = defineProps<{ run: string; image: ImageBody }>();
@@ -39,16 +40,21 @@ watch(
   () => props.image,
   (image, _, cleanup) => {
     failed.value = false;
-    const c = new AbortController();
-    if (image.state === 'available' && image.has_thumbnail)
-      void api
-        .executionMedia?.(props.run, image.media_id, 'thumb', c.signal)
+    const controller = new AbortController();
+    const run = props.run;
+    const current = () => !controller.signal.aborted;
+    if (image.state === 'available' && image.has_thumbnail && api.executionMedia) {
+      void recoverRead(
+        () => api.executionMedia!(run, image.media_id, 'thumb', controller.signal),
+        current,
+      )
         .then((blob) => {
-          if (!c.signal.aborted) thumbnail.value = URL.createObjectURL(blob);
+          if (current()) thumbnail.value = URL.createObjectURL(blob);
         })
         .catch(() => {});
+    }
     cleanup(() => {
-      c.abort();
+      controller.abort();
       if (thumbnail.value) URL.revokeObjectURL(thumbnail.value);
       thumbnail.value = '';
     });

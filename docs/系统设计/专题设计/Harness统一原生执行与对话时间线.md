@@ -25,10 +25,10 @@ AC-58 · 2026-12-31 · **首版实现与后续验收** · Curio 基线 `a4617cf0
 | --- | --- |
 | 受理与分派 | [任务票据](../../../app/backend/src/workspaces/tasks.py)固定身份和连接，[执行上下文](../../../app/backend/src/timeline/runtime.py)分配目录、执行及用途。新回答以 Run ID 为执行 ID。辅助调用有独立 ID 和计时，压缩沿用已占用的槽。原生指定模型、委托账号和连接诊断保留各自启动与校验逻辑 |
 | 程序 | [连接分派](../../../app/backend/src/workspaces/provider.py)选择插件的原生 ACP 或 SDK。Codex 已核对的 0.180.0 账号通道使用 [App Server](../../../app/backend/src/harness_plugins/codex/server.py)。其他组合保留配对 ACP，绝不在已投递后换路。WorkBuddy 按实际 SDK 事件接入 |
-| 时序 | [归并器](../../../app/backend/src/timeline/reducer.py)固定位置，[写入器](../../../app/backend/src/timeline/store.py)提交正文区间和修订。[接口](../../../app/backend/src/timeline/routes.py)处理补读、应答、原图、停止和取消。仅由 Curio 接管的终端可跨轮独立控制，其他原生进程仍按次回收。未知退出不标为成功 |
+| 时序 | [归并器](../../../app/backend/src/timeline/reducer.py)固定位置，[写入器](../../../app/backend/src/timeline/store.py)提交正文区间和修订。[接口](../../../app/backend/src/timeline/routes.py)处理补读、应答、原图、停止和取消。仅由 Curio 接管的终端可跨轮独立控制，其他原生进程仍按次回收。未知退出不标为成功。活动工具保留开始状态与首次位置，完成后可以随历史分页 |
 | 目录 | 自动工作目录为实例数据根的 `workdirs/<owner_id>/<library_id>/<workspace_id>`，单独放置以允许工程内出现链接和套接字。每次请求的输入副本、交付目录另行分配。恢复从可用的回答版本重建，未经核实的外部工程不随库迁移或清理。退役的自动目录暂保留在原机 |
-| 客户端 | [订阅与补读](../../../app/frontend/src/stores/timeline.ts)和[归并](../../../app/frontend/src/engine/timeline.ts)供各端复用。按 Markdown 安全边界插入[行内块](../../../app/frontend/src/components/development/TimelineBlock.vue)。[辅助操作](../../../app/frontend/src/components/development/AuxiliaryTasks.vue)单独显示 |
-| 证据 | [分项验证](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#逐款验收记录)区分程序回放、模拟 SDK 和浏览器。后文为设计目标，未实测的外部行为不能据此推定已通过 |
+| 客户端 | [订阅与补读](../../../app/frontend/src/stores/timeline.ts)和[归并](../../../app/frontend/src/engine/timeline.ts)供各端复用。[过程缩略图](../../../app/frontend/src/components/development/TimelineImage.vue)在读请求短时中断后补取当前预览。按 Markdown 安全边界插入[行内块](../../../app/frontend/src/components/development/TimelineBlock.vue)。[辅助操作](../../../app/frontend/src/components/development/AuxiliaryTasks.vue)单独显示 |
+| 证据 | [补验](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#真实模型与断线补验)覆盖四款真实模型的工具调用、Codex 原生读图和独立终端、断线恢复及本地中转。后文的未实测场景按验收矩阵追踪 |
 
 ## 执行与显示流程
 

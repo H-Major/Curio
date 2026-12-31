@@ -315,18 +315,20 @@ def checked_result(result: Result, profile: Profile, login: bool = False):
             503,
         )
     if profile.kind == "custom" and profile.provider in {"ct-custom", "curio"}:
-        # Discovery may reorder the list. Don't silently lose a migrated model,
-        # change the primary model, or accept an unrequested addition.
         expected = [custom_name(m) for m in profile.models]
         by_name = {custom_name(m): m for m in result.models or []}
+        # A native program may only expose part of its current host configuration.
+        # Keep the confirmed choices in configuration order. Explicit Curio manifests
+        # still require the complete list when saved or revalidated.
         require(
             result.models
-            and len(by_name) == len(result.models) == len(expected)
-            and set(expected) == by_name.keys(),
+            and len(by_name) == len(result.models)
+            and by_name.keys() <= set(expected)
+            and (isinstance(profile, NativeConnection) or len(by_name) == len(expected)),
             "MODEL_UNAVAILABLE",
             503,
         )
-        result = replace(result, models=[by_name[name] for name in expected])
+        result = replace(result, models=[by_name[name] for name in expected if name in by_name])
     # A raw address, provider account identifier or upstream message is not a display name.
     label = result.masked_identity
     if not label or not re.fullmatch(

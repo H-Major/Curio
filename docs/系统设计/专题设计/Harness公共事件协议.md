@@ -309,10 +309,10 @@ type Reply = { operation_id: Id, answers: Record<string, string | string[]> }
 | 路由 | 参数与返回 |
 | --- | --- |
 | `GET /executions/{id}/timeline` | 不带参数取 Snapshot。成对传 `epoch, after` 请求 Delta，`after` 为本地已应用的最后游标。每页最多 64 批、未压缩 512 KiB，按提交边界分页。`through` 为本页最后游标，空集等于 `after`。`head_cursor` 为这次读取时服务端水位。`through < head_cursor` 时立即继续 |
-| 同一路由的快照回退 | 代次变化、游标超前、缺少保留批次、跨重置标记均返回 Snapshot。首屏按位置从尾部取 64 项，另附当前未决交互、前台依赖、独立任务及必要父项，按 ID 去重后升序。`before` 是连续尾窗最小位置，已经到头时为 null |
+| 同一路由的快照回退 | 代次变化、游标超前、缺少保留批次、跨重置标记均返回 Snapshot。首屏按位置从尾部取 64 项，另附当前未结束工具、未决交互、前台依赖、独立任务及必要父项，按 ID 去重后升序。`before` 是连续尾窗最小位置，已经到头时为 null |
 | `GET /executions/{id}/timeline?epoch=…&before=…` | 只查 `position < before` 的前 64 条旧项，返回 Page。各页取同一读事务的头和项，返回游标仅用于校验，不推进实时水位。先补齐实时流到该页游标再合并，不用较旧修订覆盖更新项 |
 | `GET /executions/{id}/items/{item}/detail` | `revision: Nat` 对应详情版本，`offset: Nat` 默认为 0。返回 `{revision: Nat, command: string 或 null, text: string, next: Nat 或 null, truncated: boolean, diffs: TraceDiff[]}`，偏移为 Unicode 码点，复用[现有 Diff 结构](../../../app/backend/src/development/routes.py)。失效时从新版本起点读取，过期返回 410，保留轻量项 |
-| `GET /executions/{id}/media/{media_id}?variant=thumb` | `variant` 取 `thumb` 或 `original`，返回位图字节。只读当前授权且归属匹配的资源，禁止持久缓存。资源生命周期见[图片存取](Harness时间线数据库与迁移.md#图片存取) |
+| `GET /executions/{id}/media/{media_id}?variant=thumb` | `variant` 取 `thumb` 或 `original`，返回位图字节。只读当前授权且归属匹配的资源，禁止持久缓存。缩略图短时读取失败时沿用只读恢复，结束过期目标的读取。资源生命周期见[图片存取](Harness时间线数据库与迁移.md#图片存取) |
 | `GET /executions/{id}/interactions/{interaction_id}` | 返回 InteractionDetail。仅向有权应答的会话交付当前选项。文本输入的 choices 为空数组 |
 | `POST /executions/{id}/interactions/{interaction_id}/reply` | 请求 Reply，按已登记字段和选项原值校验。确认后返回 `{interaction_id: Id, state: InteractionBody["state"]}`。同操作重取原结果，另一设备的冲突回复返回 `409 REQUEST_RESOLVED`。回执未知只查询，不重发原生决定 |
 | `POST /executions/{id}/jobs/{job_id}/stop` | 请求 `{operation_id: Id}`。仅对当前执行可控的独立后台任务生效，返回 `JobBody`。主回答沿用 `POST /runs/{id}/cancel`，辅助任务按 `POST /executions/{id}/cancel` 传同一操作 ID 并返回 Ref |

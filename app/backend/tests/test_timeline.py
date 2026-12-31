@@ -204,6 +204,72 @@ def test_child_session_same_call_id_does_not_change_root():
     assert not e.text
 
 
+def test_paged_timeline_preserves_an_early_running_command(ui, monkeypatch):
+    from timeline import store
+
+    active_page = None
+
+    async def stream(prompt, delta, usage, sid, approve):
+        nonlocal active_page
+        e = runtime.current.get()
+        assert e
+        await runtime.directory(e)
+        trace = runtime.trace_for(e)
+        await runtime.before_prompt()
+        trace.observe_update(
+            {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "first",
+                "kind": "execute",
+                "title": "First command",
+                "status": "in_progress",
+            }
+        )
+        for index in range(205):
+            trace.observe_update(
+                {
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": str(index),
+                    "kind": "read",
+                    "status": "completed",
+                }
+            )
+        await runtime.flush(e)
+        active_page = await e.ticket.jobs.db.read(
+            lambda d: store.snapshot(d, d.get("timeline_executions", e.id))
+        )
+        trace.observe_update(
+            {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "first",
+                "status": "completed",
+                "rawOutput": {"exit_code": 0},
+            }
+        )
+        delta("Done")
+
+    monkeypatch.setattr(ui.agent, "stream", stream)
+    run = ui.ask(ui.root(), "paginate")["run_id"]
+    assert active_page and active_page["before"] is not None
+    assert active_page["items"][0]["body"]["state"] == "in_progress"
+    assert active_page["items"][0]["body"]["label"] == "First command"
+    path = f"executions/{run}/timeline"
+    page = ui.get(path)
+    items = page["items"]
+    while page["before"] is not None:
+        page = ui.get(f"{path}?epoch={page['epoch']}&before={page['before']}")
+        items = page["items"] + items
+
+    assert len(items) == len({i["item_id"] for i in items}) == 207
+    first = items[0]["body"]
+    assert {k: first[k] for k in ("label", "kind", "state", "exit_code")} == {
+        "label": "First command",
+        "kind": "execute",
+        "state": "completed",
+        "exit_code": 0,
+    }
+
+
 def test_clock_pauses_and_ends_only_once(monkeypatch):
     from timeline import lifecycle
 

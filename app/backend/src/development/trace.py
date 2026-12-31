@@ -519,8 +519,13 @@ class TraceCollector:
         self._by_id[step["id"]] = step
         self.steps.append(step)
         if len(self.steps) > MAX_STEPS:
-            dropped = self.steps.pop(0)
-            self._by_id.pop(dropped["id"], None)
+            # An early command can remain active while many short reads finish.
+            # Keep its state and metadata until its exit update can merge.
+            for index, prior in enumerate(self.steps[:-1]):
+                if prior["status"] in TERMINAL_STATUSES:
+                    del self.steps[index]
+                    self._by_id.pop(prior["id"], None)
+                    break
 
     def _observe_tool(self, update: dict[str, Any]) -> None:
         cid = update.get("toolCallId")

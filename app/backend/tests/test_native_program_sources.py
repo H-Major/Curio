@@ -255,3 +255,29 @@ def test_console_switch_and_same_account_renewal(local):
         db.execute("update credential set active=1-active")
         second = snapshot()
         assert second.connection_id != initial.connection_id
+
+
+def test_native_custom_catalog_keeps_confirmed_models_in_host_order():
+    from db import Fault
+    from personal_connections.driver import Result
+    from personal_connections.native_sources import Candidate
+    from personal_connections.profiles import checked_result
+    from personal_credentials import Model, Profile
+
+    profile = Profile(
+        alias="Synthetic provider",
+        kind="custom",
+        provider="curio",
+        purpose="api_key",
+        base_url="https://models.example.org",
+        protocol="openai_chat",
+        models=[Model(id=name) for name in ("first", "unlisted", "third")],
+    )
+    native = Candidate(profile, token(), "fixture").connection("owner", "dsh")
+    partial = Result(models=[Model(id="third"), Model(id="first")])
+    result = checked_result(partial, native)
+    assert [row.id for row in result.models or []] == ["first", "third"]
+    with pytest.raises(Fault, match="MODEL_UNAVAILABLE"):
+        checked_result(partial, profile)
+    with pytest.raises(Fault, match="MODEL_UNAVAILABLE"):
+        checked_result(Result(models=[Model(id="first"), Model(id="unknown")]), native)
