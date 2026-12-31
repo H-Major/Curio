@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+Stop Curio and back up your instance before upgrading. Stop and back up self-hosted relays before updating them separately to enable backoff after failed member sign-ins.
+
+### Changed
+
+- Returning to the bottom scrolls smoothly and continues following streaming replies. Collapsed execution details show the heading and status.
+- On phones, the Harness selector is larger, and sidebar and menu heights leave less blank space at the bottom.
+
+### Fixed
+
+- The chat composer and the landing page demo composer remain visible when the mobile keyboard opens.
+- Remote replies and execution details sync automatically when the connection recovers. Drafts can still be sent when a background refresh fails. Follow-up messages can use the current path after new messages are appended. If an existing reply is replaced, the view refreshes and retains the draft.
+- Follow-up messages after a cancellation retain the partial reply, the original instructions, and attachments.
+- Fixed a conversation list error when referencing a standalone chat with no project color on another device.
+
+### Security
+
+- The relay backs off after failed member sign-ins in the browser and installed client, tracking failures by account and source address.
+
 ## [0.5.0] - 2026-12-31
 
 Stop Curio and back up the entire instance before upgrading. On first launch, Curio assigns colors to existing projects and upgrades the personal library to store chat references and messages. For cross-device messaging, update all participating computers and your self-hosted relay.
