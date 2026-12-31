@@ -2,7 +2,7 @@
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
-  <p>直连多款主流 Harness，思路随时分叉。<br />在电脑上写代码跑测试，在手机上看进度、开口接着问。</p>
+  <p>让你的 AI Agent 彼此连接。</p>
   <p>
     <a href="#近期更新"><img alt="版本 0.5.2" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
@@ -18,6 +18,11 @@
     <b>简体中文</b> · <a href="README.en.md">English</a>
   </p>
   <p>
+    <a href="#download">下载 Curio</a> ·
+    <a href="https://chat.curio.net.cn/#preview">实机预览</a> ·
+    <a href="https://relay.curio.net.cn/connect">远程连接</a>
+  </p>
+  <p>
     <a href="#快速开始">快速开始</a> ·
     <a href="#功能特性">功能特性</a> ·
     <a href="#多端访问">多端访问</a> ·
@@ -27,7 +32,39 @@
   </p>
 </div>
 
-Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity**、**DeepSeek Harness** 与 **WorkBuddy Code CN**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
+同时用几款 Harness，得在不同窗口来回切？几台电脑都在跑任务，得挨个查进度？多个 Agent 一起干活，还得你替它们传话？
+
+Curio 运行在你自己的电脑上。你可以在同一个工作台调用多款 Harness，在手机上接着处理电脑上的任务，也能让不同会话里的 Agent 直接交流。
+
+## 功能特性
+
+### 多端互联
+
+在电脑上启动任务，出门后用手机浏览器看进度、审批操作或接着追问。手机侧栏可以查看「全部设备」的项目和聊天，也可以切换到指定电脑。
+
+保持电脑在线并运行 Curio，在「设置 → 远程连接」[登录中转账号](#连接自己的其他电脑)并允许其他设备连接。然后在手机上打开[远程连接](https://relay.curio.net.cn/connect)，登录同一账号并选中电脑。
+
+### 多 Agent 跨设备协作
+
+在输入框键入 `@` 选择要引用的会话，桌面端也可以从侧栏拖入会话。发送引用后，当前 Agent 就能给对方发消息，即使两个会话分别在不同的已连接电脑上。引用仅授予发送消息的权限。
+
+例如，让前端 Agent 向后端确认分页参数，等后端回复后继续接入接口。
+
+### 远程查看文件、运行命令
+
+打开绑定了本地目录的开发项目，在手机、平板或电脑上都能通过右侧栏浏览文件、编辑代码、运行测试和核对 Git 差异。命令在项目所在的电脑上执行。换台设备后，可以继续查看后台终端的输出。
+
+### 一个工作区，多款 Harness
+
+Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity**、**DeepSeek Harness** 和 **WorkBuddy Code CN**。按各 Harness 支持的方式连接已有订阅账号或 API Key，接入一款就能开始。提问时点输入框旁的模型名，就能选用已连接的账号和模型。
+
+### 分支对话、语音输入与资料
+
+- **从回答另开一条分支。** 划选文本就能沿用原语境继续追问。桌面端可以并排查看原对话和分支，或打开全景图查看会话关系。
+- **按住说话。** 在设置中下载语音模型后，电脑和手机都可以按住听写，由运行 Curio 的电脑转写。
+- **带着资料提问。** 上传文档和截图，可以结合联网搜索生成报告。生成的文件随对应回答保存，回到旧回答就能下载当时的版本。
+
+<a id="download"></a>
 
 ## 下载 Curio v0.5.2
 
@@ -38,40 +75,6 @@ Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作�
 | Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-windows-x64-portable.zip) |
 | macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-macos-arm64.dmg) | |
 | Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-x86_64.tar.gz) |
-
-## 功能特性
-
-### 主流 Harness，直接上场。
-
-不必为不同模型反复切换客户端。Curio 直接驱动你电脑上的多款主流 AI 工具（Harness），把它们统一带进同一个工作台。
-
-- **五款 Harness。** 原生接入 **Codex**、**OpenCode**、**Antigravity**、**DeepSeek Harness** 与 **WorkBuddy Code CN**。支持直接复用本机程序，部分工具可一键安装。
-- **订阅与密钥，物尽其用。** 直接沿用你已有的 ChatGPT、Google、DeepSeek、OpenCode 订阅或官方与自定义 API Key，告别重复付费与繁琐配置。
-- **同屏混用，无缝接力。** 对话中途随时切换不同 Harness，同一问题轻松听取多位高手的不同解法；每个项目自动记住你偏好的工具与模型。
-- **多个订阅账号同时用。** 按任务选用已连接的账号，省去来回切换登录。
-
-### 换台设备，继续同一个任务。
-
-Curio 在你的电脑上运行。手机、平板或另一台电脑可以通过官方中转站连接，继续查看任务和补充要求。移动端与桌面端共用核心操作，分别适配触控和键鼠。
-
-### 代码、终端与 Git，同屏就位。
-
-绑定本地代码仓库，AI 就能直接动用你电脑上的完整工具链——读源码、改文件、跑测试，一站直达。
-
-- **每一步，清清楚楚。** 回答下方实时呈现执行计划、命令输出与彩色代码差异，点击文件名直达源码；需要你拍板时，在对话中一键审批。
-- **顺手改，立刻见效。** 文件树按 Git 状态直观着色，源码随点随改，Markdown 支持预览并直接勾选任务。
-- **后台跑，换端也能看。** 多终端并行工作，耗时服务与测试留在后台运行。合上电脑，换台设备依然能实时查看输出。
-- **放手试，不怕弄乱。** 内置逐行 Git 差异与提交历史。想并行验证两套改法？建一个 Git 工作树，各跑各的。
-
-### 开口就问，成稿带走。
-
-- **按住说话，本机转写。** 在设置中下载一次语音模型，即可在电脑或手机上按住听写。转写全程运行在部署机本地，隐私不离机。
-- **拖入资料，联网成稿。** 拖进文档、贴上截图，让 AI 在同一轮回答中结合附件与联网搜索，直出完整结论。
-- **每个版本，各留其档。** AI 生成的报告与文件随回答版本独立保存。即便后续反复改写同名文件，依然能回到旧回答，下载当时的那一版。
-
-### 会话组织
-
-划选回答或切换 Harness 续问时，可以从原语境另开分支。桌面端可并排对照原文与分支，侧栏可切换平铺与树形排列，分支全景图可查看会话关系。
 
 ## 快速开始
 

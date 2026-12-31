@@ -2,7 +2,7 @@
   <img src="app/frontend/public/favicon.svg" alt="Curio" width="88" height="88" />
   <h1>Curio</h1>
   <p><strong>An open-source, self-hosted personal AI workspace.</strong></p>
-  <p>Run top AI harnesses directly. Branch any thought.<br />Write code and run tests at your desk. Check progress and speak your follow-up from your phone.</p>
+  <p>Connect your AI agents.</p>
   <p>
     <a href="CHANGELOG.md"><img alt="Version 0.5.2" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
@@ -18,6 +18,11 @@
     <a href="README.md">简体中文</a> · <b>English</b>
   </p>
   <p>
+    <a href="#download">Download Curio</a> ·
+    <a href="https://chat.curio.net.cn/#preview">Workspace preview</a> ·
+    <a href="https://relay.curio.net.cn/connect">Remote access</a>
+  </p>
+  <p>
     <a href="#quick-start">Quick start</a> ·
     <a href="#features">Features</a> ·
     <a href="#access-from-other-devices">Other devices</a> ·
@@ -27,7 +32,39 @@
   </p>
 </div>
 
-Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, **DeepSeek Harness**, and **WorkBuddy Code CN** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
+Switching windows to use different harnesses? Checking jobs one computer at a time? Relaying messages between agents?
+
+Run Curio on your own computer. Use multiple harnesses in one workspace, pick up tasks on your phone, and let agents in separate chats talk to each other.
+
+## Features
+
+### Connect your devices
+
+Start a task at your desk, then check progress, approve actions, or send a follow-up from your phone’s browser. In the mobile sidebar, view projects and chats from all connected computers or switch to one device.
+
+Keep Curio running and your computer online. On the computer, [sign in to the relay](#connect-your-computers) under **Settings → Remote access** (设置 → 远程连接) and allow other devices to connect. On your phone, open [Remote access](https://relay.curio.net.cn/connect), sign in with the same relay account, and select your computer.
+
+### Let agents collaborate across devices
+
+Type `@` in the message box to reference another chat. On desktop, you can also drag a chat from the sidebar. Once you send the reference, the agent can message the other chat, even if it runs on another connected computer. A reference only grants permission to send messages.
+
+For example, ask your frontend agent to confirm the pagination parameters with the backend agent, then wire up the API once it gets a reply.
+
+### Browse files and run commands remotely
+
+Open a development project linked to a local directory. From the right sidebar on a phone, tablet, or computer, browse files, edit code, run tests, and review Git diffs. Commands run on the computer that hosts the project. You can switch devices and keep watching the output from background terminals.
+
+### One workspace, multiple harnesses
+
+Curio detects local installations of **Codex**, **OpenCode**, **Antigravity**, **DeepSeek Harness**, and **WorkBuddy Code CN**. Connect an existing subscription or API key through a supported harness. One harness is enough to get started. Tap or click the model name by the message box to choose a connected account and model.
+
+### Chat branches, voice input, and attachments
+
+- **Branch from a reply.** Highlight text to explore a follow-up from the same context. On desktop, compare the original chat and its branch side by side, or open the conversation map.
+- **Hold to speak.** Download the speech model in Settings to dictate on desktop or mobile. The computer running Curio handles transcription.
+- **Use your files in a conversation.** Attach documents and screenshots and combine them with web search to write a report. Generated files stay with the reply that created them, so you can return to an earlier reply to download that version.
+
+<a id="download"></a>
 
 ## Download Curio v0.5.2
 
@@ -38,40 +75,6 @@ Download the [v0.5.2 stable release](https://github.com/H-Major/Curio/releases/t
 | Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-windows-x64-portable.zip) |
 | macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-macos-arm64.dmg) | |
 | Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-x86_64.tar.gz) |
-
-## Features
-
-### Leading harnesses. Ready out of the box.
-
-Stop juggling separate clients for every model. Curio drives multiple mainstream AI tools (harnesses) on your computer directly, all inside one workspace.
-
-- **Five integrated harnesses.** Run **Codex**, **OpenCode**, **Antigravity**, **DeepSeek Harness**, and **WorkBuddy Code CN**. Reuse installed programs or install supported tools in one click.
-- **Bring your own subscriptions and keys.** Connect your existing ChatGPT, Google, DeepSeek, or OpenCode subscriptions alongside official or custom API keys—no duplicate billing, no wrapper lock-in.
-- **Mix, match, and hand off seamlessly.** Switch harnesses mid-conversation to get a second opinion on the same problem. Each project remembers your preferred harness and model automatically.
-- **Use multiple subscription accounts at once.** Choose a connected account for each task without signing out and back in.
-
-### Switch devices and pick up where you left off.
-
-Curio runs on your computer. Connect from a phone, tablet, or another computer through the official relay to check progress and add instructions. The same core actions are available on mobile and desktop, with controls adapted for touch or keyboard and mouse.
-
-### Code, terminals, and Git. All in one view.
-
-Point Curio at a local repository and put your machine’s full toolchain to work—reading source files, making edits, and running tests right inside the conversation.
-
-- **Complete transparency.** Live plans, command output, and color-coded diffs appear right below each reply. Click any filename to jump straight to the source, and approve tool actions in place.
-- **Edit on the spot.** Files are color-coded by Git status—edit source code directly or check off tasks in Markdown preview.
-- **Terminals that stay with you.** Run servers and long tests across multiple background terminals. Close the tab, pick up another device, and watch the output keep streaming.
-- **Room to experiment.** Inspect line-by-line Git diffs and commit history without switching windows. Want to test two approaches at once? Spin up a Git worktree and run them in parallel.
-
-### Speak your mind. Keep every draft.
-
-- **Hold to speak. Transcribe locally.** Download the speech model once in Settings to dictate on desktop or mobile. Transcription runs right on your host machine—your voice never leaves your hardware.
-- **Attach files. Search the web.** Drop in documents or paste screenshots, and let the AI combine your material with live web search in a single turn.
-- **Every version, preserved.** Files generated by the AI stay tied to the reply that created them. Revise a report under the same filename as many times as you like—earlier drafts remain one click away.
-
-### Conversation organization
-
-Highlight a reply or follow up with a different harness to start a branch from the original context. On desktop, compare the original and branch side by side, switch between flat and tree lists, or open the overview to see how conversations are related.
 
 ## Quick start
 
