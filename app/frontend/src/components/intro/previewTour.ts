@@ -62,9 +62,11 @@ export function usePreviewTour(
 
   function* type(key: 'draft' | 'acknowledgment' | 'result', text: string, speed = 1) {
     const interval = Math.min(85, 1400 / text.length) / speed;
-    for (const char of text) {
+    const chars = [...text];
+    const waitAfterTyping = mode() !== 'desktop';
+    for (const [index, char] of chars.entries()) {
       scene.value[key] += char;
-      yield interval;
+      if (waitAfterTyping || index < chars.length - 1) yield interval;
     }
   }
 
@@ -136,29 +138,33 @@ export function usePreviewTour(
   function* compose(followUp: string, paging: boolean) {
     const frame = scene.value;
     const dragSpeed = paging ? 2 : desktopPreviewSpeed;
-    yield 1250;
+    const dropTravelMs = 1300 / dragSpeed;
+    const hoverAfterMs = 930 / dragSpeed;
+    if (paging) yield 1250;
     move('source');
-    yield 650;
+    if (paging) yield 650;
     pointer.pressing = true;
     yield 180;
     frame.dragging = true;
     pointer.pressing = false;
-    yield 360 / dragSpeed;
-    move('drop', false, 1300 / dragSpeed);
-    yield 930 / dragSpeed;
+    if (paging) yield 360 / dragSpeed;
+    move('drop', false, dropTravelMs);
+    yield hoverAfterMs;
     frame.hovering = true;
-    yield 620 / dragSpeed;
+    yield paging ? 620 / dragSpeed : dropTravelMs - hoverAfterMs;
     frame.dragging = false;
     frame.hovering = false;
     frame.reference = true;
-    pointer.target = '';
-    yield 950;
+    if (paging) {
+      pointer.target = '';
+      yield 950;
+    }
     yield* type('draft', tr(followUp), paging ? 1 : desktopPreviewSpeed);
-    yield 380;
+    if (paging) yield 380;
     yield* click('send');
     frame.reference = false;
     frame.draft = '';
-    pointer.target = '';
+    if (paging) pointer.target = '';
   }
 
   function* play(view: 'desktop' | 'mobile' | 'paging') {
@@ -168,13 +174,13 @@ export function usePreviewTour(
     const task = paging ? pagination.frontend : frontend;
     if (!mobile) yield* compose(task.followUp, paging);
     frame.asked = true;
-    yield paging ? 650 : stepMs;
+    if (view !== 'desktop') yield paging ? 650 : stepMs;
     const acknowledgment = tr('好的，我来确认一下。');
     if (paging) yield* type('acknowledgment', acknowledgment);
     else frame.acknowledgment = acknowledgment;
-    yield paging ? 1600 : stepMs;
+    if (view !== 'desktop') yield paging ? 1600 : stepMs;
     frame.sent = true;
-    yield paging ? 1250 : stepMs;
+    if (view !== 'desktop') yield paging ? 1250 : stepMs;
     yield* switchChat(true, mobile);
     if (paging) {
       yield 1700;
@@ -224,7 +230,7 @@ export function usePreviewTour(
       }
       cleanup(playSteps(play(view)));
     },
-    { immediate: true },
+    { immediate: true, flush: 'post' },
   );
 
   return { scene, pointer, place };

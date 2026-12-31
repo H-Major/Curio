@@ -28,7 +28,7 @@ main :deep(.portal-actions + .intro-copy) {
   main:lang(en) :deep(.title-group) {
     max-width: max(20rem, calc(100vw - 46rem));
   }
-  main:lang(en) :deep(.title-group + :is(.intro-copy, .portal-actions)) {
+  main:lang(en) :deep(.title-group + .intro-copy) {
     margin-top: 4.5rem;
   }
   main :deep(.hero) {
@@ -55,6 +55,12 @@ main :deep(.portal-actions + .intro-copy) {
     margin-inline: auto;
     max-width: calc(100% - 1rem);
     transform: translateY(50%);
+  }
+}
+@media (960px <= width < 1200px) {
+  main:lang(en) :deep(.headline > .signature) {
+    bottom: 0;
+    transform: none;
   }
 }
 @media (width >= 640px) {

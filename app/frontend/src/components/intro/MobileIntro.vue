@@ -89,6 +89,16 @@ main > :deep(#preview) {
   main :deep(.deploy-hint) {
     font-size: 0.75rem;
   }
+  main :deep(.hero .signature:lang(en)) {
+    width: fit-content;
+    container-type: normal;
+  }
+  main :deep(.hero .signature > a) {
+    margin-bottom: 0;
+  }
+  main :deep(.hero .signature > p) {
+    display: none;
+  }
   main :deep(.subtitle) {
     font-size: 0.9375rem;
   }
