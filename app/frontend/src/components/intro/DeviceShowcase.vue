@@ -155,7 +155,7 @@ watch(
     zoom: 0.82;
   }
   .computer :deep(.hosts) {
-    padding-inline: 4px;
+    padding-inline: 20px 4px;
     gap: 2px;
   }
   .computer :deep(.hosts > span) {

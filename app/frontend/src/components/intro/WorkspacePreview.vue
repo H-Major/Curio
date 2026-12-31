@@ -32,14 +32,6 @@ onBeforeUnmount(() => observer?.disconnect());
 
 <template>
   <section id="preview" :aria-label="tr('前端与后端 Agent 跨设备联调搜索接口')">
-    <div class="device-switch" role="group" :aria-label="tr('预览设备')">
-      <button type="button" :aria-pressed="!mobile" @click="mobile = false">
-        <Monitor :size="16" />{{ tr('桌面端') }}
-      </button>
-      <button type="button" :aria-pressed="mobile" @click="mobile = true">
-        <Smartphone :size="16" />{{ tr('移动端') }}
-      </button>
-    </div>
     <div
       ref="stage"
       data-scene="preview"
@@ -62,6 +54,14 @@ onBeforeUnmount(() => observer?.disconnect());
       </div>
       <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
     </div>
+    <div class="device-switch" role="group" :aria-label="tr('预览设备')">
+      <button type="button" :aria-pressed="!mobile" @click="mobile = false">
+        <Monitor :size="16" />{{ tr('桌面端') }}
+      </button>
+      <button type="button" :aria-pressed="mobile" @click="mobile = true">
+        <Smartphone :size="16" />{{ tr('移动端') }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -69,7 +69,7 @@ onBeforeUnmount(() => observer?.disconnect());
 .device-switch {
   display: flex;
   width: fit-content;
-  margin: 0 auto 24px;
+  margin: 24px auto 0;
   gap: 2px;
   background: var(--brand-device-switch);
   border: 1px solid var(--brand-device-border);
