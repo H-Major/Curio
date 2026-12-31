@@ -94,7 +94,7 @@ describe('ComposerOptions', () => {
     }
   });
 
-  it('桌面悬浮触发右侧独立卡片且不抢焦点、不偏移主菜单，移出延迟关闭，窄屏保持点击切页', async () => {
+  it('桌面悬浮图标与模型名展开侧栏，穿过模型名保留列表，窄屏点击切页', async () => {
     vi.useFakeTimers();
     const settings = useSettingsStore();
     const wrapper = mount(ComposerOptions, {
@@ -120,6 +120,7 @@ describe('ComposerOptions', () => {
       const harnessTrigger = menu.get('[data-field="harness"]');
       const modelTrigger = menu.get('[data-field="model"]');
 
+      expect(harnessTrigger.getComponent(HarnessIcon).props('harness')).toBe('codex');
       (harnessTrigger.element as HTMLButtonElement).focus();
       await harnessTrigger.trigger('mouseenter');
       const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
@@ -133,14 +134,19 @@ describe('ComposerOptions', () => {
       expect(harnessHeader.text()).toBe('Harness');
       expect(harnessHeader.find('svg').exists()).toBe(true);
 
-      // 移入右侧子卡片期间保持展开
+      // 从图标到右侧列表，经过模型名时保留 Harness 选项。
       await harnessTrigger.trigger('mouseleave');
+      await modelTrigger.trigger('mouseenter');
+      vi.advanceTimersByTime(80);
+      await modelTrigger.trigger('mouseleave');
       await subpanel.trigger('mouseenter');
       vi.advanceTimersByTime(200);
       await flushPromises();
       expect(menu.find('[data-testid="composer-options-subpanel"]').exists()).toBe(true);
 
-      // 切换悬浮到模型行时即时切换内容
+      expect(harnessHeader.text()).toBe('Harness');
+
+      // 从列表回到模型名时切换内容
       await modelTrigger.trigger('mouseenter');
       const modelHeader = menu.get('[data-testid="options-subpanel-header"]');
       expect(modelHeader.text()).toBe('模型');
@@ -177,6 +183,10 @@ describe('ComposerOptions', () => {
           settings.registered.get(id)?.icon_key,
         );
       }
+      await menu.get('.back').trigger('click');
+      await menu.get('[data-field="model"]').trigger('click');
+      expect(menu.find('[data-testid="composer-options-main"]').exists()).toBe(false);
+      expect(menu.get('.back').text()).toContain('模型');
     } finally {
       wrapper.unmount();
     }
@@ -294,7 +304,12 @@ describe('ComposerOptions', () => {
       const slider = wrapper.get<HTMLInputElement>('input[type="range"]');
       expect(slider.element.value).toBe('0');
       expect(slider.attributes('aria-valuetext')).toBe('模型默认');
-      await slider.setValue('1');
+      slider.element.value = '1';
+      await slider.trigger('input');
+      expect(wrapper.get('.effort').text()).toContain('关闭');
+      expect(wrapper.get('.handle').text()).toBe('');
+      expect(wrapper.emitted('select')).toBeUndefined();
+      await slider.trigger('change');
       await wrapper.setProps({ effort: 'None' });
       expect(slider.element.value).toBe('1');
       expect(slider.attributes('aria-valuetext')).toBe('关闭');

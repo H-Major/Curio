@@ -67,12 +67,13 @@ const EDGE_PADDING = 12;
 const subpanelSide = ref<'right' | 'left'>('right');
 const subpanelMaxWidth = ref<number | null>(null);
 const subpanelOrigin = ref('left bottom');
-let closeTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingField: Field | null = null;
+let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
-function clearCloseTimer() {
-  if (closeTimer === undefined) return;
-  clearTimeout(closeTimer);
-  closeTimer = undefined;
+function clearHoverTimer() {
+  if (hoverTimer === undefined) return;
+  clearTimeout(hoverTimer);
+  hoverTimer = undefined;
 }
 
 function isHoverDisabled() {
@@ -133,14 +134,14 @@ function handleResize() {
 
 onMounted(() => window.addEventListener('resize', handleResize));
 onBeforeUnmount(() => {
-  clearCloseTimer();
+  clearHoverTimer();
   window.removeEventListener('resize', handleResize);
 });
 
 watch(
   () => props.mobile,
   () => {
-    clearCloseTimer();
+    clearHoverTimer();
     updateSubpanelPlacement();
   },
 );
@@ -192,7 +193,7 @@ const choiceGroups = computed(() => {
 });
 
 async function navigate(to: Field | null, previous: Picker | null = page.value, focus = true) {
-  clearCloseTimer();
+  clearHoverTimer();
   if (to === null) pinned.value = false;
   else updateSubpanelPlacement(to);
   page.value = to;
@@ -207,23 +208,42 @@ async function navigate(to: Field | null, previous: Picker | null = page.value, 
   control?.scrollIntoView?.({ block: 'nearest' });
 }
 
+function scheduleHover(field: Field | null) {
+  clearHoverTimer();
+  pendingField = field;
+  hoverTimer = setTimeout(() => {
+    pinned.value = false;
+    void navigate(field, page.value, false);
+  }, 150);
+}
+
 function hoverField(event: MouseEvent, key: Field) {
   if (isHoverDisabled() || event.buttons || props.disabled || fields.value[key].disabled) return;
-  clearCloseTimer();
+  // 横穿另一入口去侧边列表时，停下才切换。
+  const acrossPath = key === 'model' ? subpanelSide.value === 'right' : subpanelSide.value === 'left';
+  if (page.value && page.value !== key && acrossPath && (hoverTimer || pinned.value)) {
+    scheduleHover(key);
+    return;
+  }
+  clearHoverTimer();
   pinned.value = false;
   if (page.value !== key) void navigate(key, key, false);
 }
 
+function keepListReachable(event: MouseEvent) {
+  if (!hoverTimer) return;
+  const towardList = subpanelSide.value === 'right' ? event.movementX > 0 : event.movementX < 0;
+  if (towardList) scheduleHover(pendingField);
+}
+
 function scheduleSubpanelClose() {
+  clearHoverTimer();
   if (isHoverDisabled() || pinned.value || !page.value) return;
-  clearCloseTimer();
-  closeTimer = setTimeout(() => {
-    if (!pinned.value) page.value = null;
-  }, 150);
+  scheduleHover(null);
 }
 
 function clickField(event: MouseEvent, key: Field) {
-  clearCloseTimer();
+  clearHoverTimer();
   if (props.mobile) {
     void navigate(page.value === key ? null : key);
     return;
@@ -238,7 +258,7 @@ function clickField(event: MouseEvent, key: Field) {
 }
 
 function openPinned(key: Field) {
-  clearCloseTimer();
+  clearHoverTimer();
   pinned.value = true;
   void navigate(key, key, true);
 }
@@ -249,7 +269,7 @@ function escape(event: Event) {
   void navigate(null);
 }
 function openPicker(field: Picker) {
-  clearCloseTimer();
+  clearHoverTimer();
   const to = field === 'effort' || fields.value[field].disabled ? null : field;
   pinned.value = to !== null;
   void navigate(to, field);
@@ -264,60 +284,52 @@ defineExpose({ openPicker, escape });
     data-testid="composer-options-main"
     class="w-full overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
   >
-    <div ref="panel" class="options overflow-y-auto overscroll-contain">
-      <button
-        v-for="(field, key) in fields"
-        :key="key"
-        type="button"
-        :data-field="key"
-        :data-testid="`${key}-picker-trigger`"
-        :disabled="disabled || field.disabled"
-        :aria-expanded="mobile ? undefined : page === key"
-        @mouseenter="hoverField($event, key)"
-        @mouseleave="scheduleSubpanelClose"
-        @keydown.right="!mobile && openPinned(key)"
-        @click="clickField($event, key)"
+    <div
+      ref="panel"
+      class="options overflow-y-auto overscroll-contain"
+      @mousemove="keepListReachable"
+    >
+      <ComposerEffort
+        :model="current"
+        :effort="effort"
+        :disabled="disabled"
+        :saving="saving"
+        @select="emit('update:effort', $event)"
       >
-        <HarnessIcon
-          v-if="key === 'harness' && initialized && harnessId"
-          :harness="harnessIconKey(harnessId)"
-          class="max-[960px]:size-[19px]"
-          :size="17"
-        />
-        <component
-          :is="field.icon"
-          v-else
-          class="max-[960px]:size-[19px]"
-          :size="17"
-          :stroke-width="1.7"
-          aria-hidden="true"
-        />
-        <span class="sr-only">{{ tr(field.label) }}</span>
-        <span class="min-w-0 flex-1 truncate text-left" :title="field.value">{{ field.value }}</span>
-        <LockKeyhole
-          v-if="key === 'harness' && !canChangeHarness"
-          class="max-[960px]:size-[16px]"
-          :size="14"
-          :aria-label="tr('当前对话已锁定 Harness')"
-        />
-        <ChevronRight
-          v-else
-          :size="15"
-          class="max-[960px]:size-[17px] text-[var(--text-muted)]"
-          aria-hidden="true"
-        />
-      </button>
-      <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-      <div class="px-2.5 pb-1">
-        <ComposerEffort
-          :key="current?.id"
-          :model="current"
-          :effort="effort"
-          :disabled="disabled"
-          :saving="saving"
-          @select="emit('update:effort', $event)"
-        />
-      </div>
+        <template v-for="(field, key) in fields" :key="key" #[key]>
+          <button
+            type="button"
+            class="picker"
+            :data-field="key"
+            :data-testid="`${key}-picker-trigger`"
+            :disabled="disabled || field.disabled"
+            :aria-expanded="mobile ? undefined : page === key"
+            :title="field.value"
+            @mouseenter="hoverField($event, key)"
+            @mouseleave="scheduleSubpanelClose"
+            @keydown.right="!mobile && openPinned(key)"
+            @click="clickField($event, key)"
+          >
+            <span class="sr-only">{{ tr(field.label) }}</span>
+            <template v-if="key === 'harness'">
+              <HarnessIcon
+                v-if="initialized && harnessId"
+                :harness="harnessIconKey(harnessId)"
+                :size="32"
+              />
+              <Box v-else :size="30" :stroke-width="1.7" aria-hidden="true" />
+              <span class="sr-only">{{ field.value }}</span>
+              <LockKeyhole
+                v-if="!canChangeHarness"
+                class="absolute right-0 bottom-0"
+                :size="14"
+                :aria-label="tr('当前对话已锁定 Harness')"
+              />
+            </template>
+            <span v-else class="truncate">{{ field.value }}</span>
+          </button>
+        </template>
+      </ComposerEffort>
     </div>
   </div>
   <Transition :name="mobile ? '' : 'subpanel-pop'" :css="!mobile">
@@ -335,7 +347,7 @@ defineExpose({ openPicker, escape });
               subpanelSide === 'left' ? 'right-[calc(100%+0.5rem)]' : 'left-[calc(100%+0.5rem)]',
             ]
       "
-      @mouseenter="clearCloseTimer"
+      @mouseenter="clearHoverTimer"
       @mouseleave="scheduleSubpanelClose"
     >
       <div
@@ -493,12 +505,32 @@ defineExpose({ openPicker, escape });
   text-align: left;
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
+.picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  border-radius: var(--radius-md);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.picker[data-field='harness'] {
+  position: relative;
+  grid-row: span 2;
+}
+.picker[data-field='model'] {
+  padding-inline: 0.5rem;
+  min-height: 1.75rem;
+  color: var(--text-secondary);
+}
+@media (width < 960px) {
+  .picker[data-field='model'] {
+    min-height: 2.25rem;
+  }
+}
 .options button:enabled {
   cursor: pointer;
 }
-:is(.options, .choice-group) > button[aria-expanded='true'],
-:is(.options, .choice-group) > button:enabled:hover,
-:is(.options, .choice-group) > button:focus-visible {
+:is(.picker, .back, .choice-group > button):is([aria-expanded='true'], :enabled:hover, :focus-visible) {
   background: var(--bg-subtle);
 }
 .options button:disabled {

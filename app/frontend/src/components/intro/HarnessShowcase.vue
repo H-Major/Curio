@@ -2,7 +2,7 @@
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 
-import { Box, Check, ChevronRight, Cpu, Mic, MousePointer2, Plus } from 'lucide-vue-next';
+import { Box, Check, Mic, MousePointer2, Plus } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { demoHarness, harnesses } from './harnesses';
@@ -23,24 +23,21 @@ const model = current.models[0];
   >
     <div class="menus" inert>
       <div class="card">
-        <div class="row relative rounded-[10px] bg-[var(--bg-subtle)]">
-          <HarnessIcon :harness="current.icon_key" :size="17" />
-          {{ current.display_name }}
-          <MousePointer2
-            class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
-            :size="23"
-            :stroke-width="1.5"
-          />
-          <ChevronRight class="ml-auto" :size="15" />
-        </div>
-        <div class="row">
-          <Cpu :size="17" />
-          {{ model.label }}
-          <ChevronRight class="ml-auto" :size="15" />
-        </div>
-        <div class="controls">
-          <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false" />
-        </div>
+        <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false">
+          <template #harness>
+            <div class="relative row-span-2 grid place-items-center rounded-[10px] bg-[var(--bg-subtle)]">
+              <HarnessIcon :harness="current.icon_key" :size="32" />
+              <MousePointer2
+                class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
+                :size="23"
+                :stroke-width="1.5"
+              />
+            </div>
+          </template>
+          <template #model>
+            <div class="truncate px-2 text-center leading-7 text-[var(--text-secondary)]">{{ model.label }}</div>
+          </template>
+        </ComposerEffort>
       </div>
 
       <div class="card">
@@ -74,7 +71,7 @@ const model = current.models[0];
 }
 .menus {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 0.5rem;
   max-width: 32.5rem;
@@ -106,15 +103,10 @@ const model = current.models[0];
 .row svg {
   flex-shrink: 0;
 }
-.controls,
 ul {
   border-top: 1px solid var(--border-default);
   margin-top: 0.25rem;
   padding-top: 0.25rem;
-}
-.controls {
-  padding-inline: 0.625rem;
-  padding-bottom: 0.25rem;
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-playing] .pointer {
@@ -127,10 +119,10 @@ ul {
 }
 @keyframes point {
   from {
-    transform: translate(18px, 220px);
+    transform: translate(132px, 132px);
   }
   35% {
-    transform: translate(-12px, 90px);
+    transform: translate(115px, 108px);
   }
   64% {
     transform: translate(0, 0) scale(0.85);
@@ -147,12 +139,10 @@ ul {
     padding: 0.25rem;
     font-size: 0.75rem;
   }
-  .row,
-  .controls {
+  .row {
     padding-inline: 0.25rem;
   }
   .row,
-  .controls > div,
   .composer {
     gap: 0.375rem;
   }

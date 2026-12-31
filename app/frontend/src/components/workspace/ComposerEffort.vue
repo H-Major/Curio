@@ -2,7 +2,6 @@
 import { useDisplayText } from '@/lib/displayText';
 
 import { computed, nextTick, ref, watch } from 'vue';
-import { Brain } from 'lucide-vue-next';
 import { sortEfforts } from '@/lib/effortOrder';
 import type { ModelCapability } from '@/types/api';
 
@@ -23,6 +22,10 @@ const preview = ref<number>();
 const selected = computed(() =>
   levels.value.findIndex((level) => level.value === (props.effort ?? props.model?.default_effort)),
 );
+const invalid = computed(() => props.effort !== null && selected.value < 0);
+const useList = computed(
+  () => last.value > 10 || levels.value.some((level) => level.label.length > 16),
+);
 const index = computed(() => preview.value ?? selected.value);
 const label = computed(() => {
   if (!props.model) return '请先选择模型';
@@ -38,9 +41,9 @@ const shortLabel = computed(() => tr(label.value).replace(/（[a-z]+）$/i, ''))
 
 // Drag locally. Keep the chosen stop visible until the branch confirms or rejects the change.
 watch(
-  () => props.saving,
-  (saving) => {
-    if (!saving) preview.value = undefined;
+  [() => props.model?.id, () => props.saving],
+  ([id, saving], [previousId]) => {
+    if (id !== previousId || !saving) preview.value = undefined;
   },
 );
 
@@ -59,45 +62,49 @@ function position(event: Event) {
 </script>
 
 <template>
-  <div
-    v-if="model?.supports_effort || effort !== null"
-    class="flex h-[2.625rem] items-center gap-2.5"
-    role="group"
-    :aria-label="tr('思考强度')"
-  >
-    <Brain
-      class="max-[960px]:size-[19px] shrink-0"
-      :size="17"
-      :stroke-width="1.7"
-      aria-hidden="true"
-    />
-    <button
-      v-if="effort !== null && selected < 0"
-      type="button"
-      :disabled="saving || disabled"
-      class="min-w-0 flex-1 truncate rounded-md px-1 text-sm"
-      @click="emit('select', null)"
-    >
-      {{ tr('档位已失效，使用模型默认') }}
-    </button>
-    <select
-      v-else-if="last > 10 || levels.some((o) => o.label.length > 16)"
-      :aria-label="tr('思考强度')"
-      data-field="effort"
-      class="curio-select h-8 min-w-0 flex-1 pl-2 text-sm"
-      :disabled="saving || disabled"
-      :value="selected"
-      @change="choose(Number(($event.target as HTMLSelectElement).value))"
-    >
-      <option v-if="selected < 0" disabled :value="-1">{{ tr(label) }}</option>
-      <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ tr(level.label) }}</option>
-    </select>
-    <div
-      v-else-if="last > 0"
-      class="slider"
-      :style="{ '--position': progress * 100 + '%' }"
-      :title="tr(label)"
-    >
+  <div class="summary">
+    <slot name="harness" />
+    <div class="effort flex min-w-0 items-center justify-center px-2 text-center font-medium">
+      <button
+        v-if="invalid"
+        data-field="effort"
+        type="button"
+        :disabled="saving || disabled"
+        class="truncate rounded-md text-sm text-[var(--accent-primary)]"
+        @click="emit('select', null)"
+      >
+        {{ tr('档位已失效，使用模型默认') }}
+      </button>
+      <select
+        v-else-if="useList"
+        :aria-label="tr('思考强度')"
+        data-field="effort"
+        class="curio-select h-8 w-full min-w-0 text-center text-sm"
+        :disabled="saving || disabled"
+        :value="selected"
+        @change="choose(Number(($event.target as HTMLSelectElement).value))"
+      >
+        <option v-if="selected < 0" disabled :value="-1">{{ tr(label) }}</option>
+        <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ tr(level.label) }}</option>
+      </select>
+      <button
+        v-else-if="last === 0 && selected < 0"
+        type="button"
+        data-field="effort"
+        class="truncate rounded-md text-[var(--accent-primary)]"
+        :disabled="disabled || saving"
+        @click="choose(0)"
+      >
+        {{ tr('选择') }} {{ tr(levels[0].label) }}
+      </button>
+      <span v-else class="truncate" :title="tr(label)">
+        <span class="sr-only">{{ tr('思考强度') }}</span>{{ shortLabel }}
+      </span>
+    </div>
+    <slot name="model" />
+  </div>
+  <div v-if="last > 0 && !useList && !invalid" class="flex h-[2.625rem] items-center px-1.5">
+    <div class="slider" :style="{ '--position': progress * 100 + '%' }" :title="tr(label)">
       <div class="scale" aria-hidden="true">
         <span
           v-for="tick in ticks"
@@ -106,9 +113,7 @@ function position(event: Event) {
           :class="{ filled: tick < progress }"
         />
       </div>
-      <div class="handle" :class="{ pending: index < 0 }" aria-hidden="true">
-        <span class="truncate">{{ shortLabel }}</span>
-      </div>
+      <div class="handle" aria-hidden="true" />
       <input
         type="range"
         data-field="effort"
@@ -126,29 +131,23 @@ function position(event: Event) {
         @pointercancel="preview = undefined"
       />
     </div>
-    <button
-      v-else-if="last === 0 && selected < 0"
-      type="button"
-      data-field="effort"
-      class="truncate rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs"
-      :disabled="disabled || saving"
-      @click="choose(0)"
-    >
-      {{ tr('选择') }} {{ tr(levels[0].label) }}
-    </button>
-    <span
-      v-else
-      class="truncate text-[13px] max-[960px]:text-[15px] text-[var(--text-secondary)]"
-      :title="tr(label)"
-    >
-      {{ shortLabel }}
-    </span>
   </div>
 </template>
 
 <style scoped>
+.summary {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 0.375rem;
+  margin-bottom: 0.125rem;
+}
+.effort {
+  grid-area: 1 / 2;
+  min-height: 1.625rem;
+}
 .slider {
-  --handle-width: calc((100% - 4px) / 3);
+  --handle-width: 32px;
   --track: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
   position: relative;
   flex: 1;
@@ -177,20 +176,11 @@ function position(event: Event) {
   left: clamp(2px, var(--position), 100% - 2px);
   transform: translateX(calc(-1 * var(--position)));
   width: var(--handle-width);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-inline: 5px;
   border-radius: inherit;
-  background: var(--bg-surface);
+  background: var(--switch-thumb);
   box-shadow:
     0 1px 4px rgb(0 0 0 / 16%),
     0 0 0 2px var(--track);
-  font-size: 13px;
-  font-weight: 500;
-}
-.handle.pending {
-  color: var(--text-muted);
 }
 .slider:has(input:focus-visible) {
   outline: 2px solid var(--accent-primary);

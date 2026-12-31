@@ -402,7 +402,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'DeepSeek Harness',
     ]);
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
-    expect(menu.text()).toContain('详尽');
+    expect(menu.text()).toContain('高');
     expect(normal.find('#feature-demo').exists()).toBe(false);
     expect(normal.text()).toContain('在本机目录中工作');
     expect(normal.get('#feature-directory').text()).toContain('search-ui·search-ui');
