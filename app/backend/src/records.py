@@ -833,7 +833,7 @@ def cancelled_inputs(d, branch):
         return {}
     result = {}
     for row in d.rows(
-        """SELECT next.question_version_id destination, r.question_version_id,
+        """SELECT next.question_version_id destination, r.planned_id, r.question_version_id,
                   v.message_id question_message_id, r.branch_id
            FROM runs next JOIN requests req ON req.result_id=next.id
            JOIN json_each(req.execution_json, '$.cancelled_inputs') ref
@@ -940,11 +940,15 @@ class PathView:
     def cancelled(self):
         return cancelled_inputs(self.d, self.b["id"])
 
-    def prior_inputs(self, q):
-        return [
-            "此前用户提问（回答已取消）：" + self.versions[item["question_version_id"]]["body"]
-            for item in self.cancelled.get(q, [])
-        ]
+    def prior_turns(self, q):
+        turns = []
+        for item in self.cancelled.get(q, []):
+            question = self.versions[item["question_version_id"]]["body"]
+            turn = f"此前用户提问（回答已取消）：{question}"
+            if answer := self.attempts[item["planned_id"]]["partial_text"]:
+                turn += f"\n此前助手回答（已取消，可能不完整）：{answer}"
+            turns.append(turn)
+        return turns
 
     def history_input(self, q):
         text = self.versions[q]["body"]
@@ -969,7 +973,7 @@ class PathView:
                 "INVALID_ANCHOR",
                 422,
             )
-            turns.extend(self.prior_inputs(q))
+            turns.extend(self.prior_turns(q))
             turns.append(
                 pair(
                     followups.joined(

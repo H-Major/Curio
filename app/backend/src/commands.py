@@ -815,11 +815,11 @@ def plan(
     p = PathView(d, b)
     qv = r["question_version_id"]
     notes = followups.guidance(d, [r["id"]]).get(r["id"], [])
-    q = dict(p.versions[qv])
-    q["body"] = followups.joined(links.question_prompt(d, qv, q["body"]), notes)
-    # The previous successful native session has never seen these user inputs.
-    if prior := p.prior_inputs(qv):
-        q["body"] = "\n\n".join([*prior, "当前用户提问：" + q["body"]])
+    q = p.versions[qv]
+    question = followups.joined(links.question_prompt(d, qv, q["body"]), notes)
+    prior = p.prior_turns(qv)
+    if prior:
+        question = "当前用户提问：" + question
     previous = q["predecessor_version_id"]
 
     mats_resp, internal = drafts.compute_materials(d, b, run_id=r["id"])
@@ -882,43 +882,45 @@ def plan(
     )
 
     history, tail = [], ""
-    if native:
-        if not native.allows(auth_sig):
+    if native or sid:
+        if native and not native.allows(auth_sig):
             raise CannotResume
-        if not previous and p.source:
-            parts = [f"划词片段\n{p.quote}"] if p.quote else []
-            if materials_block:
-                parts.append(materials_block)
-            prompt = "\n\n".join([*parts, "本次提问\n" + q["body"]])
+        parts = [materials_block] if materials_block else []
+        if native and not previous and p.source:
+            if p.quote:
+                parts.insert(0, f"划词片段\n{p.quote}")
+            parts.append("本次提问\n" + "\n\n".join([*prior, question]))
         else:
-            prompt = (
-                f"{materials_block}\n\n{q['body']}" if materials_block else q["body"]
-            )
+            parts.extend([*prior, question])
+        prompt = "\n\n".join(parts)
     elif not previous and p.source:
         prompt = first(
-            p.b["summary"], p.source, q["body"], materials_block, raw=p.inherited_raw()
+            p.b["summary"],
+            p.source,
+            "\n\n".join([*prior, question]),
+            materials_block,
+            raw=p.inherited_raw(),
         )
-    elif sid:
-        prompt = f"{materials_block}\n\n{q['body']}" if materials_block else q["body"]
     else:
-        history = p.history(previous)
-        tail = rebuild([], p.quote, q["body"], budget, materials_block)
+        history = [*p.history(previous), *prior]
+        tail = rebuild([], p.quote, question, budget, materials_block)
         prompt = "\n\n".join([*history, tail])
 
     effective_verbosity = r["response_verbosity"]
     budget -= 2048 * len(native_image_ids)
     prompt = with_response_verbosity(prompt, effective_verbosity)
-    if native:
-        if len(prompt.encode()) + native.size > budget:
+    if native or sid:
+        if len(prompt.encode()) + (native.size if native else 0) > budget:
             raise CannotResume
-    elif not sid and len(prompt.encode()) > budget:
+    elif len(prompt.encode()) > budget:
         if not previous and p.source:
             # An earlier native summary can disappear after the creation
             # transaction. Rebuild on the admitted model, retaining the anchor.
             history = p.inherited_raw()
             if p.b["summary"]:
                 history.insert(0, p.b["summary"])
-            tail = first("", p.source, q["body"], materials_block)
+            history.extend(prior)
+            tail = first("", p.source, question, materials_block)
         required = with_response_verbosity(tail, effective_verbosity)
         room = budget - len(required.encode()) - 2
         require(room > 0 and history, "INPUT_TOO_LONG", 422)

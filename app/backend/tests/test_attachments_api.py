@@ -403,7 +403,7 @@ def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp
         assert ui.http.get(f"branches/{branch_b}/attachments/{py_id}/content").status_code == 404
 
 
-def test_cancelled_inputs_follow_next_question_only(tmp_path):
+def test_cancelled_turn_follows_next_question_and_its_descendants(tmp_path):
     with ClientHelper(tmp_path) as ui:
         _, branch = ui.create_root()
         base = ui.ask(branch, "起点")
@@ -413,7 +413,7 @@ def test_cancelled_inputs_follow_next_question_only(tmp_path):
         upload, rev = ui.upload_file(did, "screen.png", make_png_bytes())
         aid = upload["attachment"]["attachment_id"]
         original = ui.agent.response
-        ui.agent.response = "应当排除的取消回答"
+        ui.agent.response = "已生成的菜单字号建议"
         task = ui.post(
             f"{url}/questions",
             dict(**COMBO, question="放大菜单字号", tip_version_id=base["answer_version_id"],
@@ -428,8 +428,16 @@ def test_cancelled_inputs_follow_next_question_only(tmp_path):
         resumed = ui.ask(branch, "请继续任务")
         prompt = ui.agent.calls[-1][-1]
         assert prompt.count("放大菜单字号") == 1 and aid in prompt
-        assert prompt.index("放大菜单字号") < prompt.index("请继续任务")
-        assert done["text"] not in prompt
+        assert prompt.count(done["text"]) == 1
+        assert (
+            prompt.index("放大菜单字号")
+            < prompt.index(done["text"])
+            < prompt.index("请继续任务")
+        )
         ui.fork(resumed, "后续分支")
         prompt = ui.agent.calls[-1][-1]
         assert prompt.count("放大菜单字号") == 1 and aid in prompt
+        assert prompt.count(done["text"]) == 1
+        ui.fork(base, "较早分支")
+        prompt = ui.agent.calls[-1][-1]
+        assert all(text not in prompt for text in ("放大菜单字号", done["text"], aid))

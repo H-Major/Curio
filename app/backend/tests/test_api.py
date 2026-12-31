@@ -985,13 +985,35 @@ def test_cancel_first_question_then_continue_and_retry(ui):
             pass
         route = "runs/" + first["run_id"]
         ui.post(route + "/cancel", {"displayed_seq": 0}, 200)
-        assert ui.wait(route)["visible_status"] == "cancelled"
+        cancelled = ui.wait(route)
+        assert cancelled["visible_status"] == "cancelled"
+        assert cancelled["text"].startswith(event["delta"])
     ui.agent.delay = 0
     second = ui.ask(branch, "补充条件")
     prompt = ui.agent.calls[-1][-1]
-    assert "原始任务" in prompt and event["delta"] not in prompt
+    question_at = prompt.index("原始任务")
+    answer_at = prompt.index(cancelled["text"])
+    assert question_at < answer_at < prompt.index("补充条件")
+    assert prompt.count(cancelled["text"]) == 1
     route = "runs/" + second["run_id"]
     ui.post(route + "/cancel", {"displayed_seq": 0}, 200)
     retry = ui.post(route + "/retry")
     assert ui.wait("runs/" + retry["run_id"])["status"] == "completed"
     assert ui.agent.calls[-1][-1] == prompt
+
+
+def test_long_cancelled_reply_uses_history_budget(tmp_path):
+    with Browser(tmp_path, budget=512) as ui:
+        branch = ui.root()
+        original = ui.agent.response
+        ui.agent.delay = 0
+        ui.agent.response = "长回复待续" * 60
+        first = ui.ask(branch, "原始任务")
+        route = "runs/" + first["run_id"]
+        ui.post(route + "/cancel", {"displayed_seq": 0}, 200)
+        ui.agent.response = original
+        ui.ask(branch, "请继续任务")
+        assert "长回复待续" in "\n".join(ui.agent.summaries)
+        prompt = ui.agent.calls[-1][-1]
+        assert "摘要：" in prompt and "请继续任务" in prompt
+        assert len(prompt.encode()) <= 512
