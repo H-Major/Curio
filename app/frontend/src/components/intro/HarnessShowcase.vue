@@ -2,7 +2,7 @@
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 
-import { Box, Check, Mic, MousePointer2, Plus } from 'lucide-vue-next';
+import { Box, Check, ChevronRight, Mic, MousePointer2, Plus } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { demoHarness, harnesses } from './harnesses';
@@ -35,7 +35,10 @@ const model = current.models[0];
             </div>
           </template>
           <template #model>
-            <div class="truncate px-2 text-center leading-7 text-[var(--text-secondary)]">{{ model.label }}</div>
+            <div class="relative truncate px-5.5 text-center leading-7 text-[var(--text-secondary)]">
+              {{ model.label }}
+              <ChevronRight class="absolute top-1/2 right-1 -translate-y-1/2" :size="15" />
+            </div>
           </template>
         </ComposerEffort>
       </div>
@@ -71,16 +74,23 @@ const model = current.models[0];
 }
 .menus {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 4.1875rem minmax(0, 1fr);
   align-items: end;
-  gap: 0.5rem;
-  max-width: 32.5rem;
+  max-width: 20.1875rem;
   margin-left: auto;
+}
+.menus > .card:first-child {
+  grid-area: 1 / 1 / 2 / -1;
+  max-width: 16rem;
+}
+.menus > .card + .card {
+  grid-area: 1 / 2;
+  z-index: 1;
 }
 @media (min-width: 600px) {
   .composer {
     /* Keep the open menu aligned with the right edge of the Harness button. */
-    width: calc(100% - 16.5rem + 3rem);
+    width: calc(100% - 1.1875rem);
   }
 }
 .card,

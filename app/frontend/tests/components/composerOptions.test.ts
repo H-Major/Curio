@@ -94,7 +94,7 @@ describe('ComposerOptions', () => {
     }
   });
 
-  it('桌面悬浮图标与模型名展开侧栏，穿过模型名保留列表，窄屏点击切页', async () => {
+  it('桌面悬停图标展开 Harness，点击模型名展开模型列表，窄屏点击切页', async () => {
     vi.useFakeTimers();
     const settings = useSettingsStore();
     const wrapper = mount(ComposerOptions, {
@@ -134,11 +134,8 @@ describe('ComposerOptions', () => {
       expect(harnessHeader.text()).toBe('Harness');
       expect(harnessHeader.find('svg').exists()).toBe(true);
 
-      // 从图标到右侧列表，经过模型名时保留 Harness 选项。
+      // 从图标移入紧邻的列表。
       await harnessTrigger.trigger('mouseleave');
-      await modelTrigger.trigger('mouseenter');
-      vi.advanceTimersByTime(80);
-      await modelTrigger.trigger('mouseleave');
       await subpanel.trigger('mouseenter');
       vi.advanceTimersByTime(200);
       await flushPromises();
@@ -146,14 +143,19 @@ describe('ComposerOptions', () => {
 
       expect(harnessHeader.text()).toBe('Harness');
 
-      // 从列表回到模型名时切换内容
+      await subpanel.trigger('mouseleave');
+      vi.advanceTimersByTime(200);
       await modelTrigger.trigger('mouseenter');
+      await modelTrigger.trigger('mousemove');
+      vi.advanceTimersByTime(200);
+      await flushPromises();
+      expect(menu.find('[data-testid="composer-options-subpanel"]').exists()).toBe(false);
+      await modelTrigger.trigger('click');
       const modelHeader = menu.get('[data-testid="options-subpanel-header"]');
       expect(modelHeader.text()).toBe('模型');
       expect(modelHeader.find('svg').exists()).toBe(true);
 
-      // 点击已悬浮打开的行不会误关（转为固定），再点一次才收起
-      await modelTrigger.trigger('click');
+      // 点击展开的模型列表保持打开，再点收起。
       await modelTrigger.trigger('mouseleave');
       vi.advanceTimersByTime(200);
       await flushPromises();
@@ -213,6 +215,9 @@ describe('ComposerOptions', () => {
       this: HTMLElement,
     ) {
       if (this.getAttribute('data-testid') === 'composer-options') return mockRect as DOMRect;
+      if (this.getAttribute('data-field') === 'harness') {
+        return new DOMRect(mockRect.left + 7, mockRect.top + 7, 52, 54);
+      }
       if (this.getAttribute('data-field') === 'model') {
         return {
           x: mockRect.left + 6,
@@ -247,7 +252,13 @@ describe('ComposerOptions', () => {
       await wrapper.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
-      await menu.get('[data-field="model"]').trigger('mouseenter');
+      const icon = menu.get('[data-field="harness"]');
+      await icon.trigger('mouseenter');
+      // 主菜单右侧不足 180px，图标右侧仍能容纳完整列表。
+      expect(menu.get('[data-testid="composer-options-subpanel"]').attributes('data-side')).toBe('right');
+      wrapper.vm.escape(new Event('keydown'));
+      await flushPromises();
+      await menu.get('[data-field="model"]').trigger('click');
       const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
       expect(subpanel.attributes('data-side')).toBe('left');
       expect((subpanel.element as HTMLElement).style.transformOrigin).toBe('right calc(100% - 123px)');

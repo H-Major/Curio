@@ -67,6 +67,7 @@ const EDGE_PADDING = 12;
 const subpanelSide = ref<'right' | 'left'>('right');
 const subpanelMaxWidth = ref<number | null>(null);
 const subpanelOrigin = ref('left bottom');
+const subpanelOffset = ref('100%');
 let pendingField: Field | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -81,6 +82,7 @@ function isHoverDisabled() {
 }
 
 function updateSubpanelPlacement(targetField: Field | null = page.value) {
+  subpanelOffset.value = '100%';
   if (props.mobile) {
     subpanelSide.value = 'right';
     subpanelMaxWidth.value = null;
@@ -95,8 +97,13 @@ function updateSubpanelPlacement(targetField: Field | null = page.value) {
     subpanelOrigin.value = 'left bottom';
     return;
   }
-  const spaceRight = window.innerWidth - rect.right - EDGE_PADDING - SUBPANEL_GAP;
-  const spaceLeft = rect.left - EDGE_PADDING - SUBPANEL_GAP;
+  const trigger = targetField
+    ? panel.value?.querySelector<HTMLElement>(`[data-field="${targetField}"]`)
+    : null;
+  const triggerRect = trigger?.getBoundingClientRect();
+  const anchor = targetField === 'harness' && triggerRect?.width ? triggerRect : rect;
+  const spaceRight = window.innerWidth - anchor.right - EDGE_PADDING - SUBPANEL_GAP;
+  const spaceLeft = anchor.left - EDGE_PADDING - SUBPANEL_GAP;
   if (spaceRight >= SUBPANEL_WIDTH) {
     subpanelSide.value = 'right';
     subpanelMaxWidth.value = null;
@@ -111,11 +118,12 @@ function updateSubpanelPlacement(targetField: Field | null = page.value) {
     subpanelSide.value = 'right';
     subpanelMaxWidth.value = Math.max(160, Math.floor(spaceRight));
   }
+  if (anchor !== rect) {
+    // 开合时主卡片带缩放，按卡片比例换算成定位容器内的距离。
+    const offset = subpanelSide.value === 'right' ? anchor.right - rect.left : rect.right - anchor.left;
+    subpanelOffset.value = `${(offset / rect.width) * 100}%`;
+  }
   const edgeX = subpanelSide.value === 'left' ? 'right' : 'left';
-  const trigger = targetField
-    ? panel.value?.querySelector<HTMLElement>(`[data-field="${targetField}"]`)
-    : null;
-  const triggerRect = trigger?.getBoundingClientRect();
   if (rect.height > 0 && triggerRect && triggerRect.height > 0) {
     const centerY = triggerRect.top + triggerRect.height / 2;
     if (host?.getAttribute('data-side') === 'bottom') {
@@ -144,11 +152,16 @@ watch(
     clearHoverTimer();
     updateSubpanelPlacement();
   },
+  { flush: 'post' },
 );
 
 const subpanelStyle = computed(() => {
   if (props.mobile) return undefined;
-  const style: Record<string, string> = { transformOrigin: subpanelOrigin.value };
+  const edge = subpanelSide.value === 'right' ? 'left' : 'right';
+  const style: Record<string, string> = {
+    transformOrigin: subpanelOrigin.value,
+    [edge]: `calc(${subpanelOffset.value} + ${SUBPANEL_GAP}px)`,
+  };
   if (subpanelMaxWidth.value !== null) {
     style.width = `${subpanelMaxWidth.value}px`;
     style.maxWidth = `${subpanelMaxWidth.value}px`;
@@ -217,17 +230,18 @@ function scheduleHover(field: Field | null) {
   }, 150);
 }
 
-function hoverField(event: MouseEvent, key: Field) {
-  if (isHoverDisabled() || event.buttons || props.disabled || fields.value[key].disabled) return;
-  // 横穿另一入口去侧边列表时，停下才切换。
-  const acrossPath = key === 'model' ? subpanelSide.value === 'right' : subpanelSide.value === 'left';
-  if (page.value && page.value !== key && acrossPath && (hoverTimer || pinned.value)) {
-    scheduleHover(key);
+function hoverHarness(event: MouseEvent) {
+  if (isHoverDisabled() || event.buttons || props.disabled || fields.value.harness.disabled) return;
+  // 模型列表避让至左侧时，允许鼠标经过图标移入列表。
+  if (page.value === 'model' && subpanelSide.value === 'left') {
+    scheduleHover('harness');
     return;
   }
   clearHoverTimer();
-  pinned.value = false;
-  if (page.value !== key) void navigate(key, key, false);
+  if (page.value !== 'harness') {
+    pinned.value = false;
+    void navigate('harness', 'harness', false);
+  }
 }
 
 function keepListReachable(event: MouseEvent) {
@@ -305,8 +319,8 @@ defineExpose({ openPicker, escape });
             :disabled="disabled || field.disabled"
             :aria-expanded="mobile ? undefined : page === key"
             :title="field.value"
-            @mouseenter="hoverField($event, key)"
-            @mouseleave="scheduleSubpanelClose"
+            @mouseenter="key === 'harness' && hoverHarness($event)"
+            @mouseleave="key === 'harness' && scheduleSubpanelClose()"
             @keydown.right="!mobile && openPinned(key)"
             @click="clickField($event, key)"
           >
@@ -326,7 +340,15 @@ defineExpose({ openPicker, escape });
                 :aria-label="tr('当前对话已锁定 Harness')"
               />
             </template>
-            <span v-else class="truncate">{{ field.value }}</span>
+            <template v-else>
+              <span class="truncate">{{ field.value }}</span>
+              <ChevronRight
+                v-if="!field.disabled"
+                class="absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
+                :size="15"
+                aria-hidden="true"
+              />
+            </template>
           </button>
         </template>
       </ComposerEffort>
@@ -342,10 +364,7 @@ defineExpose({ openPicker, escape });
       :class="
         mobile
           ? 'w-full overflow-hidden'
-          : [
-              'subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0',
-              subpanelSide === 'left' ? 'right-[calc(100%+0.5rem)]' : 'left-[calc(100%+0.5rem)]',
-            ]
+          : 'subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0'
       "
       @mouseenter="clearHoverTimer"
       @mouseleave="scheduleSubpanelClose"
@@ -518,7 +537,8 @@ defineExpose({ openPicker, escape });
   grid-row: span 2;
 }
 .picker[data-field='model'] {
-  padding-inline: 0.5rem;
+  position: relative;
+  padding-inline: 1.375rem;
   min-height: 1.75rem;
   color: var(--text-secondary);
 }

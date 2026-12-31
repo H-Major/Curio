@@ -34,8 +34,16 @@ const label = computed(() => {
   return levels.value[index.value]?.label ?? (props.effort ? '请重选' : '模型默认');
 });
 
-// Decorative ticks stay evenly spaced regardless of the number of model options.
-const ticks = Array.from({ length: 25 }, (_, i) => i / 24);
+// 每两档之间等分刻度，整体密度接近原来的 24 等分。
+const marks = computed(() => {
+  if (last.value < 1 || useList.value) return [];
+  const divisions = Math.round(24 / last.value);
+  const total = last.value * divisions;
+  return Array.from({ length: total + 1 }, (_, i) => ({
+    position: i / total,
+    stop: i % divisions === 0,
+  }));
+});
 const progress = computed(() => (last.value > 0 ? Math.max(index.value, 0) / last.value : 0));
 const shortLabel = computed(() => tr(label.value).replace(/（[a-z]+）$/i, ''));
 
@@ -107,13 +115,16 @@ function position(event: Event) {
     <div class="slider" :style="{ '--position': progress * 100 + '%' }" :title="tr(label)">
       <div class="scale" aria-hidden="true">
         <span
-          v-for="tick in ticks"
-          :key="tick"
-          :style="{ height: 5 + 12 * tick + 'px' }"
-          :class="{ filled: tick < progress }"
+          v-for="mark in marks"
+          :key="mark.position"
+          :class="[mark.stop ? 'stop' : 'tick', { filled: mark.position < progress }]"
+          :style="{
+            left: mark.position * 100 + '%',
+            height: (mark.stop ? 4 + 6 * mark.position : 5 + 12 * mark.position) + 'px',
+          }"
         />
+        <div class="handle" />
       </div>
-      <div class="handle" aria-hidden="true" />
       <input
         type="range"
         data-field="effort"
@@ -157,27 +168,33 @@ function position(event: Event) {
 }
 .scale {
   position: absolute;
-  inset: 0 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  /* 滑块、档位圆点和原生 range 共用同一段可移动距离。 */
+  inset: 0 calc(2px + var(--handle-width) / 2);
 }
-.scale span {
+.scale > * {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.tick {
   width: 2px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--text-primary) 23%, transparent);
+}
+.stop {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--text-muted);
 }
 .scale .filled {
   background: var(--accent-primary);
 }
 .handle {
-  position: absolute;
-  inset-block: 2px;
-  left: clamp(2px, var(--position), 100% - 2px);
-  transform: translateX(calc(-1 * var(--position)));
+  left: var(--position);
   width: var(--handle-width);
-  border-radius: inherit;
-  background: var(--switch-thumb);
+  height: var(--handle-width);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--switch-thumb) 90%, var(--bg-surface));
   box-shadow:
     0 1px 4px rgb(0 0 0 / 16%),
     0 0 0 2px var(--track);
@@ -198,7 +215,6 @@ function position(event: Event) {
   .handle {
     transition:
       left 140ms var(--ease-standard),
-      transform 140ms var(--ease-standard),
       box-shadow 140ms;
   }
   .scale span {
@@ -208,8 +224,8 @@ function position(event: Event) {
 /* The native range owns pointer, touch and keyboard interaction. */
 input {
   position: absolute;
-  inset: -3px 0;
-  width: 100%;
+  inset: -3px 2px;
+  width: calc(100% - 4px);
   height: 42px;
   appearance: none;
   opacity: 0;
