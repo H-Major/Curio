@@ -2,8 +2,6 @@
 
 本项目需要完全由Coding Agent开发，所以一切的文档编写、程序架构等（包括但不限于这些部分）都要符合利于Coding Agent开发的原则。
 
-为 Curio 新增 Harness、扩展认证、修复兼容性或处理 Harness 版本验收时，优先使用 [`$curio-harness-adapter`](.agents/skills/curio-harness-adapter/SKILL.md)。未自动加载时直接阅读该文件。收尾时将新的公共入口、可复用的经验和验证依据更新到对应专题。
-
 # 个人使用与存储原则
 
 Curio 面向由同一所有者使用和管理的个人实例。保存在实例内的日常业务数据和展示状态可采用普通数据库结构，连接别名等界面内容可以原样保存，无需因同机使用额外脱敏或引入多租户隔离。凭据、远程访问和其他身份的资源仍按各自的授权范围处理。见[个人 AI 工作台](docs/产品设计/个人AI工作台PRD.md#个人数据存储)。
@@ -101,7 +99,6 @@ Agent 启动或重启开发服务（`--mode development`）时，默认启用 HT
 
 ```text
 Curio/
-├── .agents/skills/ # 随仓库维护的开发技能
 ├── .github/       # GitHub 工作流与协作模板
 ├── app/           # 应用源码
 │   ├── backend/   # 电脑端后端
