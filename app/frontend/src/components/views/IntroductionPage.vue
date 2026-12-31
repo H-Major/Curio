@@ -1005,6 +1005,13 @@ footer {
   .subtitle {
     font-size: 0.9375rem;
   }
+  /* Let the copy use the transparent top of the Agent demo. */
+  #agents .section-title,
+  #agents .subtitle {
+    position: relative;
+    top: 30px;
+    z-index: 1;
+  }
   .header-download {
     padding-inline: 0.625rem;
   }
