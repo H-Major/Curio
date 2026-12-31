@@ -50,7 +50,7 @@ func TestCLIAndPackage(t *testing.T) {
 	exe := filepath.Join(root, "Curio")
 	put(t, exe, []byte("launcher"))
 	marker := filepath.Join(root, markerName)
-	meta := packageMeta{1, "1.2.3", "linux-x64", "archive", "2026-12-27T00:00:00Z", "3.12.16", strings.Repeat("a", 64)}
+	meta := packageMeta{"github-release", 1, "1.2.3", "linux-x64", "archive", "2026-12-27T00:00:00Z", "3.12.16", strings.Repeat("a", 64)}
 	raw, _ := json.Marshal(meta)
 	put(t, marker, raw)
 	got, packageInfo, err := packageRoot(exe, "", false)
@@ -205,5 +205,32 @@ func TestLogRotationAndCrashDiagnostic(t *testing.T) {
 		if got := tail.diagnostic(); got != want {
 			t.Errorf("diagnostic %q, want %q", got, want)
 		}
+	}
+}
+
+func TestMacUpdateLaunch(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("DMG only")
+	}
+	t.Setenv("CURIO_UPDATE_RESUME", "")
+	i := instance{run: canonicalTemp(t)}
+	guard, err := i.lock("update.lock", true)
+	if err != nil || guard == nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	if err := i.launch("", options{opening: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(i.run, "launcher.lock")); !os.IsNotExist(err) {
+		t.Fatal("ordinary launch entered during update")
+	}
+	t.Setenv("CURIO_UPDATE_RESUME", "operation")
+	// A malformed launcher lock must be inspected by the updater's own child.
+	if err := os.Mkdir(filepath.Join(i.run, "launcher.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.launch("", options{opening: "none"}); !errors.Is(err, errControl) {
+		t.Fatalf("resume did not reach launcher lock: %v", err)
 	}
 }

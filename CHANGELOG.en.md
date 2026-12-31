@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, reopening Curio during an update now waits for the updater to finish so a second launch cannot interrupt installation. Staging and backup directories no longer use the `.app` extension to prevent macOS from mistaking them for installed apps.
+
 ## [0.5.1] - 2026-12-31
 
 Stop Curio and back up your instance before upgrading. Stop and back up self-hosted relays before updating them separately to enable backoff after failed member sign-ins.

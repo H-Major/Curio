@@ -45,6 +45,37 @@ func (b backend) command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 func (i instance) launch(executable string, opts options) error {
+	// Never take launcher.lock while the updater is verifying shutdown.
+	// A pending Finder request may only wake the restarted service.
+	if runtime.GOOS == "darwin" && os.Getenv("CURIO_UPDATE_RESUME") == "" {
+		updating, err := i.locked("update.lock")
+		if err != nil {
+			return errControl
+		}
+		if updating {
+			if opts.opening == "none" || os.Getenv("CURIO_NO_OPEN") == "1" {
+				return nil
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			for updating {
+				select {
+				case <-ctx.Done():
+					return errState
+				case <-time.After(pollInterval):
+				}
+				updating, err = i.locked("update.lock")
+				if err != nil {
+					return errControl
+				}
+			}
+			state, err := i.ready()
+			if err != nil {
+				return publicStateError(err)
+			}
+			return i.wake(ctx, state, opts.opening, false, nil)
+		}
+	}
 	outer, err := i.lock("launcher.lock", true)
 	if err != nil {
 		return errControl
