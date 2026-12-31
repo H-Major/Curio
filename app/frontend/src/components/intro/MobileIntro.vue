@@ -38,12 +38,51 @@ const tr = useDisplayText();
   font-display: swap;
 }
 .intro-questions {
+  --divider-width: 7.8em;
+  position: relative;
   width: min(740px, 90%);
   margin: 0 auto;
   line-height: 1.75;
   font-size: clamp(1.0625rem, 4.4vw, 1.4375rem);
   text-align: center;
   text-wrap: balance;
+}
+.intro-questions:lang(en) {
+  --divider-width: clamp(14.25rem, 69vw, 19rem);
+}
+.intro-questions::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(100% + var(--section-gap) / 2);
+  inset-inline: 0;
+  width: min(var(--divider-width), 100%);
+  height: 5px;
+  margin-inline: auto;
+  translate: 0 -50%;
+  background: linear-gradient(90deg, transparent, var(--brand-link) 23%, #cccbff 70%, transparent);
+  opacity: 0.62;
+  clip-path: polygon(
+    0 73%,
+    7% 57%,
+    16% 43%,
+    26% 35%,
+    37% 38%,
+    46% 26%,
+    55% 17%,
+    66% 23%,
+    77% 33%,
+    88% 44%,
+    100% 55%,
+    88% 64%,
+    77% 63%,
+    66% 58%,
+    55% 68%,
+    46% 79%,
+    37% 72%,
+    26% 66%,
+    16% 69%,
+    7% 73%
+  );
 }
 .intro-questions ul {
   display: grid;
