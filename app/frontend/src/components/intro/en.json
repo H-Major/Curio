@@ -57,6 +57,8 @@
   "搜索测试用例.xlsx": "Search tests.xlsx",
   "分页测试报告.md": "Pagination report.md",
   "下载 Curio": "Download Curio",
+  "支持的模型": "Supported models",
+  "模型需要通过支持它的 Harness 接入 Curio。": "Models connect to Curio through a Harness that supports them.",
   "预发布": "Prerelease",
   "正式版": "Stable",
   "安装包由 GitHub 分发，国内下载可能较慢。如有需要，可尝试使用代理。": "GitHub hosts the downloads. If downloads are slow in mainland China, try a proxy.",

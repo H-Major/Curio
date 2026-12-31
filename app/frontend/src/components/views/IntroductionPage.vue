@@ -22,6 +22,23 @@ import DeploymentLink from '@/components/intro/DeploymentLink.vue';
 import { APP_VERSION } from '@/lib/appVersion';
 import { downloadRelease as bundledRelease, portalLinks, releaseAsset, repository } from '@/lib/projectLinks';
 import { experienceKey } from '@/lib/experience';
+import modelIconSources from '@/assets/icons/models/sources.json';
+import { modelIconAsset } from '@/lib/modelIcon';
+import type { ModelIconKey } from '@/lib/modelIconRules';
+
+// Lead with the requested series, then prioritize flagship capability and adoption.
+const featuredModels: ModelIconKey[] = [
+  'chatgpt', 'gemini', 'deepseek', 'meta', 'kimi', 'minimax', 'zhipu', 'qwen',
+  'hunyuan', 'ling', 'grok', 'doubao', 'mimo', 'mistral', 'gemma', 'stepfun',
+  'cohere', 'nvidia', 'nova', 'longcat', 'wenxin', 'spark', 'perplexity',
+];
+const modelIcons: ModelIconKey[] = [
+  ...featuredModels,
+  ...(Object.keys(modelIconSources) as ModelIconKey[]).filter(
+    (key) => key !== 'default' && key !== 'claude' && !featuredModels.includes(key),
+  ),
+  'claude',
+];
 
 const props = defineProps<{ portal?: boolean }>();
 const { tr, english, toggleLanguage } = provideIntroLanguage();
@@ -405,6 +422,23 @@ const questions = demo
             <strong class="md:sr-only">macOS&#x3000;</strong>{{ tr('打开 DMG，将 Curio 拖入') }}<strong>{{ tr('「应用程序」') }}</strong>{{ tr('文件夹，然后从那里启动。') }}
           </p>
         </div>
+      </section>
+
+      <section id="models" class="reading" aria-labelledby="models-title">
+        <h2 id="models-title" class="section-title">{{ tr('支持的模型') }}</h2>
+        <ul class="model-icons" role="list">
+          <li v-for="model in modelIcons" :key="model">
+            <img
+              :src="modelIconAsset(model, 'dark')"
+              :alt="model"
+              width="32"
+              height="32"
+              loading="lazy"
+              decoding="async"
+            />
+          </li>
+        </ul>
+        <p class="subtitle text-sm">{{ tr('模型需要通过支持它的 Harness 接入 Curio。') }}</p>
       </section>
 
       <section id="faq" class="reading" aria-labelledby="faq-title">
@@ -822,6 +856,20 @@ main > #preview {
 #download strong {
   color: var(--color-zinc-200);
   font-weight: 500;
+}
+.model-icons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(0.875rem, 2.8vw, 1.5rem);
+  margin-top: 1.75rem;
+}
+.model-icons img {
+  display: block;
+  width: clamp(1.5rem, 5vw, 2rem);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 .download-option {
   position: relative;
