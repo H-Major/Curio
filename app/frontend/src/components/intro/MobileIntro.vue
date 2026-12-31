@@ -57,9 +57,6 @@ const tr = useDisplayText();
   font-family: 'Curio Invitation', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-weight: 500;
 }
-.intro-questions + :deep(.highlight) {
-  margin-top: calc(var(--section-gap) / 2);
-}
 main > :deep(#preview) {
   margin-top: var(--section-gap);
 }
@@ -78,8 +75,7 @@ main > :deep(#preview) {
     background: var(--brand-toolbar);
   }
   main :deep(.hero) {
-    --signature-gap: 1.5rem;
-    padding-block: clamp(1rem, 3.4svh, 2rem) var(--signature-gap);
+    padding-block: clamp(1rem, 3.4svh, 2rem) 1rem;
   }
   main :deep(.intro-copy) {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);
@@ -91,18 +87,6 @@ main > :deep(#preview) {
     font-size: 0.75rem;
   }
   main :deep(.hero .signature) {
-    margin-top: var(--signature-gap);
-    padding-inline: 1.375rem;
-  }
-  main :deep(.hero .signature:lang(en)) {
-    width: fit-content;
-    container-type: normal;
-  }
-  main :deep(.hero .signature > a) {
-    column-gap: 0.875rem;
-    margin-bottom: 0;
-  }
-  main :deep(.hero .signature > p) {
     display: none;
   }
   main :deep(.subtitle) {

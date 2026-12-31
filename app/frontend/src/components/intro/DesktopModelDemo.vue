@@ -1,52 +1,33 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import { Box, Check, ChevronsUpDown, MousePointer2 } from 'lucide-vue-next';
-import { playSteps } from './tour';
+import { computed } from 'vue';
+import { Box, Check, ChevronsUpDown } from 'lucide-vue-next';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { demoHarness, harnesses } from './harnesses';
 
-const props = defineProps<{ playing: boolean }>();
-const current = demoHarness('codex');
-const model = current.models[0];
-const showingModels = ref(false);
-
-function* desktopTour() {
-  yield 2850;
-  showingModels.value = true;
-  yield 3500;
-  showingModels.value = false;
-}
-
-watch(
-  () => props.playing,
-  (playing, _, cleanup) => {
-    showingModels.value = false;
-    if (playing) cleanup(playSteps(desktopTour()));
-  },
-  { immediate: true },
-);
+const props = defineProps<{
+  harness: ReturnType<typeof demoHarness>;
+  page: 'model' | 'harness' | null;
+}>();
+const model = computed(() => props.harness.models[0]);
 </script>
 
 <template>
-  <div class="menus" :class="{ choosing: showingModels }" inert>
+  <div class="menus" inert>
     <div class="card">
       <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false">
         <template #harness>
           <div
+            data-tour="harness-picker-trigger"
             class="trigger relative row-span-2 grid place-items-center rounded-[10px] bg-[var(--bg-subtle)]"
           >
-            <HarnessIcon :harness="current.icon_key" :size="32" />
-            <MousePointer2
-              class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
-              :size="23"
-              :stroke-width="1.5"
-            />
+            <HarnessIcon :harness="harness.icon_key" :size="32" />
           </div>
         </template>
         <template #model>
           <div
+            data-tour="model-picker-trigger"
             class="model relative truncate px-5.5 text-center leading-7 text-[var(--text-secondary)]"
           >
             {{ model.label }}
@@ -56,13 +37,13 @@ watch(
       </ComposerEffort>
     </div>
 
-    <div class="card">
-      <template v-if="showingModels">
+    <div v-if="page" :key="page" class="card list">
+      <template v-if="page === 'model'">
         <div class="row font-medium">
-          <HarnessIcon :harness="current.icon_key" :size="17" />Codex
+          <HarnessIcon :harness="harness.icon_key" :size="17" />{{ harness.display_name }}
         </div>
         <ul>
-          <li v-for="item in current.models" :key="item.id" class="row">
+          <li v-for="item in harness.models" :key="item.id" class="row">
             <ModelIcon :model="item" :size="17" />{{ item.label }}
             <Check v-if="item.id === model.id" class="ml-auto" :size="17" />
           </li>
@@ -71,10 +52,10 @@ watch(
       <template v-else>
         <div class="row font-medium"><Box :size="17" />Harness</div>
         <ul>
-          <li v-for="item in harnesses" :key="item.icon_key" class="row">
+          <li v-for="item in harnesses" :key="item.icon_key" :data-tour="'harness-option-' + item.icon_key" class="row">
             <HarnessIcon :harness="item.icon_key" :size="17" />
             {{ item.display_name }}
-            <Check v-if="item.icon_key === current.icon_key" class="ml-auto" :size="17" />
+            <Check v-if="item.icon_key === harness.icon_key" class="ml-auto" :size="17" />
           </li>
         </ul>
       </template>
@@ -88,6 +69,7 @@ watch(
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
   align-items: end;
+  min-height: 17.25rem;
   max-width: 32.75rem;
   margin-left: auto;
 }
@@ -122,32 +104,9 @@ ul {
   padding-top: 0.25rem;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pointer {
-    transition: translate 320ms var(--ease-standard);
-  }
-  .choosing .pointer {
-    translate: 6rem 0;
-  }
-  .card + .card ul {
-    animation: menu 240ms var(--ease-standard);
-  }
-  [data-playing] .pointer {
-    animation: point 1.25s var(--ease-standard) backwards;
-  }
-  [data-playing] .card + .card {
+  [data-playing] .list {
     transform-origin: right bottom;
-    animation: menu 0.48s 0.64s var(--ease-standard) backwards;
-  }
-}
-@keyframes point {
-  from {
-    transform: translate(min(132px, 24cqi), 132px);
-  }
-  35% {
-    transform: translate(min(115px, 21cqi), 108px);
-  }
-  64% {
-    transform: translate(0, 0) scale(0.85);
+    animation: menu 240ms var(--ease-standard);
   }
 }
 @keyframes menu {

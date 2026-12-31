@@ -2,7 +2,11 @@ import { onBeforeUnmount, onMounted, reactive, type Ref } from 'vue';
 
 const defaultTravelMs = 440;
 
-export function useTourPointer(stage: Ref<HTMLElement | undefined>) {
+export function useTourPointer(
+  stage: Ref<HTMLElement | undefined>,
+  locate = (root: HTMLElement, target: string, phone: boolean) =>
+    root.querySelector((phone ? '.handset' : '.computer') + ' [data-tour="' + target + '"]'),
+) {
   const pointer = reactive({
     target: '',
     pressing: false,
@@ -14,8 +18,7 @@ export function useTourPointer(stage: Ref<HTMLElement | undefined>) {
   function place() {
     const root = stage.value;
     if (!root || !pointer.target) return;
-    const device = pointer.touching ? '.handset' : '.computer';
-    const element = root.querySelector(device + ' [data-tour="' + pointer.target + '"]');
+    const element = locate(root, pointer.target, pointer.touching);
     if (!element) return;
     const bounds = root.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
