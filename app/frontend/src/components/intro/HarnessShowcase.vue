@@ -1,40 +1,76 @@
 <script setup lang="ts">
-import { ref, type Component } from 'vue';
+import { computed, ref, watch, type Component } from 'vue';
 import { Mic, Plus } from 'lucide-vue-next';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
-import { useIntroEnglish } from './language';
+import DemoPointer from './DemoPointer.vue';
+import { demoHarness } from './harnesses';
+import { playSteps, useTourPointer } from './tour';
 
-import { demoHarness, harnesses } from './harnesses';
-
-defineProps<{ playing: boolean; modelDemo: Component; phone: boolean }>();
+const props = defineProps<{ playing: boolean; modelDemo: Component; phone: boolean }>();
 const tr = useDisplayText();
-const english = useIntroEnglish();
+const stage = ref<HTMLElement>();
+const harness = ref(demoHarness('codex'));
+const model = computed(() => harness.value.models[0]);
+const page = ref<'model' | 'harness' | null>(null);
+const { pointer, move, click } = useTourPointer(stage, (root, target) =>
+  root.querySelector(`[data-tour="${target}"], [data-testid="${target}"]`),
+);
 
-const model = demoHarness('codex').models[0];
-const menu = ref<{ model?: typeof model }>();
+function* play(phone: boolean) {
+  yield 650;
+  yield* click('model-picker-trigger', phone);
+  page.value = 'model';
+  yield 2200;
+
+  if (phone) {
+    yield* click('model-option-' + model.value.id, true);
+    page.value = null;
+    yield 550;
+    yield* click('harness-picker-trigger', true);
+  } else {
+    move('harness-picker-trigger');
+    yield pointer.travelMs;
+  }
+  page.value = 'harness';
+  yield 1150;
+  yield* click('harness-option-opencode', phone);
+  harness.value = demoHarness('opencode');
+  page.value = null;
+  yield 1050;
+
+  yield* click('model-picker-trigger', phone);
+  page.value = 'model';
+}
+
+watch(
+  [() => props.playing, () => props.phone],
+  ([playing, phone], _, cleanup) => {
+    harness.value = demoHarness('codex');
+    page.value = null;
+    pointer.target = '';
+    pointer.pressing = false;
+    if (playing) cleanup(playSteps(play(phone)));
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <figure
+    ref="stage"
     data-scene="harnesses"
     class="stage mt-7 rounded-2xl border border-[var(--brand-preview-border)] text-sm leading-normal text-[var(--text-primary)]"
     role="img"
-    :aria-label="
-      phone
-        ? tr('点按模型名或 Harness 图标展开列表，选择后返回提问选项。')
-        : english
-          ? `Hover to switch between ${harnesses.map((item) => item.display_name).join(', ')} or choose a model and reasoning effort.`
-          : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型和思考强度。`
-    "
+    :aria-label="tr('展开 Codex 模型列表，切换到 OpenCode，再展开 OpenCode 模型列表。')"
   >
     <component
       :is="modelDemo"
-      ref="menu"
-      :key="phone ? String(playing) : 'desktop'"
-      :playing="playing"
+      :harness="harness"
+      :page="playing ? page : phone ? null : 'harness'"
     />
+    <DemoPointer :pointer="pointer" aria-hidden="true" />
 
     <div class="composer mt-3 flex items-center gap-3 rounded-full px-4 py-2.5" aria-hidden="true">
       <Plus :size="19" />
@@ -42,7 +78,7 @@ const menu = ref<{ model?: typeof model }>();
         tr('输入你的问题…')
       }}</span>
       <span class="flex h-8 items-center gap-1.5 rounded-full bg-[var(--border-default)] px-3">
-        <ModelIcon :model="menu?.model ?? model" />
+        <ModelIcon :model="model" />
         {{ effortLabel('high') }}
       </span>
       <Mic :size="18" />
@@ -52,6 +88,7 @@ const menu = ref<{ model?: typeof model }>();
 
 <style scoped>
 .stage {
+  position: relative;
   container-type: inline-size;
   background: var(--brand-haze), var(--brand-panel);
   padding: clamp(1rem, 5vw, 2.5rem) clamp(0.5rem, 3vw, 1.5rem);

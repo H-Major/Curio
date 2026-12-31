@@ -109,7 +109,7 @@
   "回答详情": "Answer details",
   "详情": "Details",
   "模型": "Model",
-  "点按模型名或 Harness 图标展开列表，选择后返回提问选项。": "Tap the model name or Harness icon to expand the list. Select a model to return to message options.",
+  "展开 Codex 模型列表，切换到 OpenCode，再展开 OpenCode 模型列表。": "Open the Codex model list, switch to OpenCode, then open the OpenCode model list.",
   "请手动复制": "Please copy manually",
   "取消录音": "Cancel recording",
   "额度余量": "Quota remaining",

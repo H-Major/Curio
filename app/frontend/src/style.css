@@ -576,7 +576,8 @@
   @supports (-webkit-touch-callout: none) {
     @media (display-mode: standalone) {
       html {
-        --standalone-viewport-height: 100vh;
+        --device-top-inset: env(safe-area-inset-top, 0px);
+        --standalone-viewport-height: max(100%, 100vh, var(--standalone-window-height, 0px));
         height: var(--standalone-viewport-height);
       }
     }
