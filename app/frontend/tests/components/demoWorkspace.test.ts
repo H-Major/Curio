@@ -25,6 +25,8 @@ it('单栏动画同步展示两台设备上的消息往返和测试结果，离�
       .map((icon) => icon.attributes('data-model-icon'));
     expect(icons).toEqual(expect.arrayContaining(['gemini', 'chatgpt', 'deepseek']));
     expect(phone().text()).toContain(backend.title);
+    expect(desktop().get('.composer-surface').text()).toContain('Medium');
+    expect(phone().get('.composer-surface').text()).toContain('High');
     await preview.setProps({ sceneActive: true });
     expect(phone().text()).toContain(frontend.question);
     const seen = new Set<string>();

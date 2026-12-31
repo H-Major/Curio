@@ -21,13 +21,19 @@ const model = current.models[0];
     data-scene
     class="stage mt-7 rounded-2xl border border-[var(--brand-preview-border)] text-sm leading-normal text-[var(--text-primary)]"
     role="img"
-    :aria-label="english ? `Hover to switch between ${harnesses.map(item => item.display_name).join(', ')} or choose a model and reasoning effort.` : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型和思考强度。`"
+    :aria-label="
+      english
+        ? `Hover to switch between ${harnesses.map((item) => item.display_name).join(', ')} or choose a model and reasoning effort.`
+        : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型和思考强度。`
+    "
   >
     <div class="menus" inert>
       <div class="card">
         <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false">
           <template #harness>
-            <div class="relative row-span-2 grid place-items-center rounded-[10px] bg-[var(--bg-subtle)]">
+            <div
+              class="trigger relative row-span-2 grid place-items-center rounded-[10px] bg-[var(--bg-subtle)]"
+            >
               <HarnessIcon monochrome :harness="current.icon_key" :size="32" />
               <MousePointer2
                 class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
@@ -37,7 +43,9 @@ const model = current.models[0];
             </div>
           </template>
           <template #model>
-            <div class="relative truncate px-5.5 text-center leading-7 text-[var(--text-secondary)]">
+            <div
+              class="model relative truncate px-5.5 text-center leading-7 text-[var(--text-secondary)]"
+            >
               {{ model.label }}
               <ChevronsUpDown class="absolute top-1/2 right-1 -translate-y-1/2" :size="15" />
             </div>
@@ -59,7 +67,9 @@ const model = current.models[0];
 
     <div class="composer mt-3 flex items-center gap-3 rounded-full px-4 py-2.5" aria-hidden="true">
       <Plus :size="19" />
-      <span class="min-w-0 flex-1 truncate text-[var(--text-muted)]">{{ tr('输入你的问题…') }}</span>
+      <span class="min-w-0 flex-1 truncate text-[var(--text-muted)]">{{
+        tr('输入你的问题…')
+      }}</span>
       <span class="flex h-8 items-center gap-1.5 rounded-full bg-[var(--border-default)] px-3">
         <ModelIcon :model="model" />
         {{ effortLabel('high') }}
@@ -71,29 +81,23 @@ const model = current.models[0];
 
 <style scoped>
 .stage {
+  container-type: inline-size;
   background: var(--brand-haze), var(--brand-panel);
   padding: clamp(1rem, 5vw, 2.5rem) clamp(0.5rem, 3vw, 1.5rem);
 }
 .menus {
   display: grid;
-  grid-template-columns: 4.1875rem minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
   align-items: end;
-  max-width: 20.1875rem;
+  max-width: 32.75rem;
   margin-left: auto;
 }
 .menus > .card:first-child {
-  grid-area: 1 / 1 / 2 / -1;
-  max-width: 16rem;
+  grid-area: 1 / 2;
 }
 .menus > .card + .card {
-  grid-area: 1 / 2;
-  z-index: 1;
-}
-@media (min-width: 600px) {
-  .composer {
-    /* Keep the open menu aligned with the right edge of the Harness button. */
-    width: calc(100% - 1.1875rem);
-  }
+  grid-area: 1 / 1;
 }
 .card,
 .composer {
@@ -125,16 +129,16 @@ ul {
     animation: point 1.25s var(--ease-standard) backwards;
   }
   [data-playing] .card + .card {
-    transform-origin: left bottom;
+    transform-origin: right bottom;
     animation: menu 0.48s 0.64s var(--ease-standard) backwards;
   }
 }
 @keyframes point {
   from {
-    transform: translate(132px, 132px);
+    transform: translate(min(132px, 24cqi), 132px);
   }
   35% {
-    transform: translate(115px, 108px);
+    transform: translate(min(115px, 21cqi), 108px);
   }
   64% {
     transform: translate(0, 0) scale(0.85);
@@ -142,11 +146,14 @@ ul {
 }
 @keyframes menu {
   from {
-    opacity: 0.4;
-    transform: scale(0.96) translateX(-10px);
+    opacity: 0;
+    transform: scale(0.96) translateX(6px);
   }
 }
-@media (max-width: 540px) {
+@container (width < 30rem) {
+  .menus {
+    gap: 0.5rem;
+  }
   .card {
     padding: 0.25rem;
     font-size: 0.75rem;
@@ -161,6 +168,31 @@ ul {
   .composer {
     padding-inline: 0.625rem;
     font-size: 0.75rem;
+  }
+}
+@container (width < 26rem) {
+  .menus {
+    grid-template-columns: 1.1fr 1fr;
+  }
+  .card :deep(.summary) {
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+  .trigger {
+    grid-row: 1;
+    min-height: 2.5rem;
+  }
+  .model {
+    grid-column: 1 / -1;
+    padding-inline: 0 1rem;
+  }
+  .model svg {
+    right: 0;
+  }
+  .row {
+    min-height: 2.25rem;
+    padding-block: 0.25rem;
+    line-height: 1.25;
   }
 }
 </style>

@@ -19,6 +19,7 @@ export const checklistRequest = {
 export const frontend = {
   title: '前端 · 搜索页',
   model: 'Gemini Pro',
+  effort: 'medium',
   question: '帮我联调搜索页，输入关键词后一直报错。',
   answer: 'GET /api/search?keyword=curio 返回 400。需要确认后端的参数名。',
   followUp: '问一下后端 Agent，改好后跑测试。',
@@ -28,6 +29,7 @@ export const frontend = {
 export const backend = {
   title: '后端 · 搜索接口',
   model: 'GPT-6.3 Astra',
+  effort: 'high',
   question: '启动搜索服务，准备和前端联调。',
   answer: '服务已启动，GET /api/search 可以联调了。',
 };

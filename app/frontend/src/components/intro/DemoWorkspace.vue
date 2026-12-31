@@ -12,11 +12,13 @@ import {
   Monitor,
   PanelRight,
   Plus,
+  X,
 } from 'lucide-vue-next';
 import StatusLight from '@/remote/StatusLight.vue';
 import DemoSidebar from './DemoSidebar.vue';
 import ModelIcon from '../ui/ModelIcon.vue';
 import SessionNote from '../workspace/SessionNote.vue';
+import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
 import { frontend, backend, exchange } from './conversation';
@@ -106,9 +108,10 @@ watch(
           >
             <span
               v-if="!mobile && scene.reference"
-              class="reference mb-2 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-primary-soft)] px-2 py-1 text-xs text-[var(--accent-primary)]"
+              class="reference mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs"
             >
-              <ModelIcon :model="backendLabel.model" :size="15" />{{ backendLabel.name }}
+              <ModelIcon :model="backendLabel.model" :size="14" />{{ backendLabel.name
+              }}<X :size="13" />
             </span>
             <div class="row px-1 py-1">
               <MessagesSquare :size="19" class="shrink-0" />
@@ -117,8 +120,13 @@ watch(
               <span v-else class="flex-1 truncate text-[var(--text-muted)]">{{
                 tr('输入你的问题…')
               }}</span>
-              <ModelIcon :model="topic.model" :size="18" />
-              <span v-if="linux" class="text-xs">High</span>
+              <span
+                class="flex shrink-0 items-center rounded-full text-sm text-[var(--text-muted)]"
+                :class="mobile ? 'h-9 gap-1 px-1' : 'h-8 gap-1.5 bg-[var(--bg-subtle)] px-3'"
+              >
+                <ModelIcon :model="topic.model" :size="mobile ? 19 : 16" />
+                {{ effortLabel(topic.effort) }}
+              </span>
               <ArrowUp
                 v-if="!mobile && scene.draft"
                 data-tour="send"
@@ -161,20 +169,11 @@ watch(
   background: var(--bg-canvas);
   box-shadow: 0 0 0 1px var(--border-default);
 }
-.dropping {
-  box-shadow:
-    0 0 0 2px var(--accent-primary),
-    0 0 24px var(--accent-primary-soft);
-  transition: box-shadow 0.24s;
-}
 .reference {
-  animation: land 0.38s cubic-bezier(0.2, 0.86, 0.34, 1.3);
+  background: color-mix(in srgb, var(--text-muted) 16%, var(--bg-surface));
 }
-@keyframes land {
-  from {
-    opacity: 0.5;
-    transform: translate(38px, -10px) scale(1.12);
-  }
+.dropping {
+  box-shadow: 0 0 0 1px var(--accent-primary);
 }
 .question {
   margin: 0 0 16px auto;

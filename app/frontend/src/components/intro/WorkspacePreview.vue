@@ -68,9 +68,10 @@ onBeforeUnmount(() => observer?.disconnect());
         :style="position"
         :class="{ pressing, touching, dragging: scene.dragging }"
       >
-        <span v-if="scene.dragging" class="drag-label"
-          ><ModelIcon :model="backend.model" :size="16" />{{ tr(backend.title) }}</span
-        >
+        <span v-if="scene.dragging" class="drag-label">
+          <ModelIcon :model="backend.model" :size="17" />
+          <span class="truncate">{{ tr(backend.title) }}</span>
+        </span>
         <MousePointer2 v-if="!touching" :size="25" class="fill-white stroke-black drop-shadow-md" />
       </span>
     </div>
@@ -150,34 +151,33 @@ onBeforeUnmount(() => observer?.disconnect());
   transition:
     left 1.3s cubic-bezier(0.22, 0.65, 0.3, 1),
     top 1.3s cubic-bezier(0.58, 0.08, 0.45, 1);
-  filter: drop-shadow(0 5px 12px #10244380);
 }
+/* Match the untinted session ghost in BranchTreeNode and its 8 px drag hotspot. */
 .drag-label {
+  position: absolute;
+  left: -4px;
+  top: 4px;
+  translate: 0 -50%;
+  width: max-content;
   display: flex;
   align-items: center;
-  gap: 7px;
-  animation: lift 0.26s ease-out both;
-  position: absolute;
-  bottom: 4px;
-  left: 5px;
-  white-space: nowrap;
-  font-size: clamp(12px, 1.1vw, 15px);
-  color: var(--text-primary);
-  padding: 12px 22px;
-  background: linear-gradient(105deg, #416b9ade, #344c71d9);
+  gap: 8px;
+  max-width: min(20rem, 80vw);
+  padding: 10px 18px;
+  border-radius: 16px;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--text-muted) 35%, var(--bg-surface) 50%),
+    color-mix(in srgb, var(--text-muted) 15%, var(--bg-surface) 55%)
+  );
   mask:
     linear-gradient(to right, transparent, black 18px, black calc(100% - 18px), transparent),
     linear-gradient(transparent, black 10px, black calc(100% - 10px), transparent);
   mask-composite: intersect;
-}
-@keyframes lift {
-  from {
-    opacity: 0;
-    transform: translate(-12px, 8px) scale(0.86);
-  }
-  to {
-    transform: rotate(-3deg);
-  }
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
 }
 .touching {
   width: 22px;
