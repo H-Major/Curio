@@ -16,6 +16,7 @@ import BranchSummarySettings from '@/components/modals/BranchSummarySettings.vue
 import { choices } from '@/components/settings/connections/choices';
 import { useSettingsStore, useBranchStore, useTreeStore, useProjectStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
+import { supportsMethod } from '@/lib/personal';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { clearToasts, useToasts } from '@/lib/toast';
 import { deferred } from '../workspaceFixture';
@@ -106,7 +107,7 @@ afterEach(() => {
 });
 
 describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
-  it('按声明装配统一设置页，无管理权限时不进入管理区，只有自定义服务读取批准端点', async () => {
+  it('按声明装配设置页，当前连接无需额外读取旧端点或管理接口', async () => {
     const { rows } = await setup([id]);
     const { features } = rows[0];
     const { client } = useAuthStore();
@@ -122,14 +123,13 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
       props: { harnessId: id },
     });
     await flushPromises();
-    expect(panel.findAll('[data-section]').map((s) => s.attributes('data-section'))).toEqual(
-      features.group_by === 'provider'
-        ? ['connection', 'providers', 'models']
-        : ['connection', 'models'],
-    );
-    expect(panel.text()).toContain('添加连接');
+    expect(panel.findAll('[data-section]').map((s) => s.attributes('data-section'))).toEqual([
+      'connection', 'models',
+    ]);
+    const add = panel.findAll('button').some((button) => button.text() === '添加连接');
+    expect(add).toBe(features.methods.length > 0);
     expect(panel.text()).not.toMatch(/安装与版本|全局管理|全局启用|检测本机程序/);
-    expect(endpoints).toHaveBeenCalledTimes(features.custom_endpoint ? 1 : 0);
+    expect(endpoints).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
   it('独立注册，无默认时只预选工具，停用后不借用别的组合', async () => {
@@ -169,7 +169,9 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     for (const picker of [mount(AuxiliaryModelSettings), mount(BranchSummarySettings)]) {
       await picker.get('[data-testid="model-picker-trigger"]').trigger('click');
       expect(picker.get('[data-testid="model-option-choice-2"]').text()).not.toContain('隐藏');
-      expect(picker.get('[data-testid="model-option-choice-3"]').text()).toContain('连接 3');
+      const option = picker.get('[data-testid="model-option-choice-3"]');
+      expect(option.text()).toBe('同名模型');
+      expect(option.element.closest('[role="group"]')?.getAttribute('aria-label')).toBe('连接 3');
     }
     rows[0].models.push({
       ...rows[0].models[0],
@@ -192,16 +194,19 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     ).rejects.toMatchObject({ code: 'MODEL_VISIBILITY_CONFLICT' });
     expect(settings.modelsFor(id)).toHaveLength(11);
   });
-  it('个人首次确认只提交一次，不写默认，冲突重读且不自动覆盖', async () => {
+  it('个人首次确认只提交一次并保存默认，冲突重读且不自动覆盖', async () => {
     const { settings, api, patch } = await setup([id]);
     await settings.confirmChoice(id, 'choice-1', null);
     await settings.confirmChoice(id, 'choice-2', null);
     expect(patch).toHaveBeenCalledTimes(1);
     expect(patch).toHaveBeenCalledWith(
-      { confirm_selection: { harness_id: id, model: 'choice-1', effort: null } },
+      {
+        confirm_selection: { harness_id: id, model: 'choice-1', effort: null },
+        harness_preferences: { [id]: { default: { model: 'choice-1', effort: null } } },
+      },
       1,
     );
-    expect(settings.defaultsFor(id).model).toBeNull();
+    expect(settings.defaultsFor(id)).toEqual({ model: 'choice-1', effort: null });
     api.settings.settings_revision++;
     api.settings.search_enabled = false;
     await expect(settings.savePreferences({ response_verbosity: 'detailed' })).rejects.toThrow(
@@ -212,31 +217,29 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     expect(settings.globalSettings.response_verbosity).toBe('default');
     expect(settings.accountSettings?.settings_revision).toBe(api.settings.settings_revision);
   });
-  it('首次确认可调档提交 default，固定档仅接受 null，隐藏与离线均阻止新问题', async () => {
+  it('首次确认保留 default 原值，隐藏或停用的模型从可选项移除', async () => {
     const { rows, settings, patch } = await setup([id]);
     const choice = { harnessId: id, model: 'choice-1', effort: 'default' };
-    expect(() => settings.validateQuestionChoice({ ...choice, effort: null })).not.toThrow();
     rows[0].models[1].supports_effort = true;
     rows[0].models[1].efforts = [{ value: 'default', label: '默认' }];
     await settings.refreshCapabilities();
     await settings.confirmChoice(id, choice.model, choice.effort);
     expect(patch).toHaveBeenCalledWith(
-      { confirm_selection: { harness_id: id, model: choice.model, effort: 'default' } },
+      {
+        confirm_selection: { harness_id: id, model: choice.model, effort: 'default' },
+        harness_preferences: { [id]: { default: { model: choice.model, effort: 'default' } } },
+      },
       1,
     );
-    expect(() => settings.validateQuestionChoice(choice)).not.toThrow();
-    expect(() => settings.validateQuestionChoice({ ...choice, model: 'choice-0' })).toThrow(
-      '不可用',
-    );
+    expect(settings.defaultsFor(id)).toEqual({ model: choice.model, effort: 'default' });
+    expect(settings.modelsFor(id).find((model) => model.id === 'choice-0')?.efforts).toEqual([]);
     await settings.savePreferences({
-      harness_preferences: { [id]: { hidden_models: [choice.model] } },
+      harness_preferences: { [id]: { default: null, hidden_models: [choice.model] } },
     });
-    expect(() => settings.validateQuestionChoice(choice)).toThrow('不可用');
-    rows[0].global_enabled = false;
+    expect(settings.modelsFor(id).map((model) => model.id)).not.toContain(choice.model);
+    rows[0].personal_enabled = false;
     await settings.refreshCapabilities();
-    expect(() =>
-      settings.validateQuestionChoice({ ...choice, model: 'choice-0', effort: null }),
-    ).toThrow('不可用');
+    expect(settings.modelsFor(id)).toEqual([]);
   });
   it('只展示授权且声明的表单，未知动作不出现', () => {
     const { features } = plugin(id);
@@ -246,7 +249,9 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
       login_supported: true,
       providers: { one: '供应商' },
     };
-    expect(choices(id, page, undefined, features)).not.toHaveLength(0);
+    const offered = choices(id, page, undefined, features);
+    expect(offered.length > 0).toBe(features.methods.length > 0);
+    expect(offered.every((item) => supportsMethod(features, item.kind))).toBe(true);
     expect(choices(id, page, undefined, { ...features, methods: ['unknown'] })).toEqual([]);
     expect(
       choices(id, { ...page, key_supported: false, login_supported: false }, undefined, features),
@@ -336,7 +341,8 @@ it('HP-05 首页刷新后可直接沿用上次首问组合，隐藏后不改投�
     },
   });
   await view.get('[data-testid=composer-send-button]').trigger('click');
-  expect(open).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open.mock.calls[1][3]?.choice).toEqual({ harnessId: fifth, ...combo });
 });
 it('HP-05 首页切换 Harness 恢复各自的模型与强度，清空后不再预选旧首问组合', async () => {
   const { api, rows, settings } = await setup([fifth, 'codex'], fifth);
@@ -478,7 +484,7 @@ it('AC-37 · 新插件分批取回当前和辅助选择，未确认模型只能�
   await settings.init();
   await flushPromises();
   expect(settings.modelsFor(fifth, 'title').some((m) => m.id === 'opaque-110')).toBe(true);
-  expect(settings.newSessionCombo(fifth).model).toBeNull();
+  expect(settings.newSessionCombo(fifth)).toEqual({ model: 'opaque-108', effort: null });
   expect(settings.modelsFor(fifth).find((m) => m.id === 'opaque-108')?.label).toContain('未确认');
   const first = settings.harness(fifth)!;
   expect(first.models.length).toBeLessThan(120);

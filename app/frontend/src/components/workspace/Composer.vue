@@ -91,7 +91,7 @@ const isSubmitting = computed(() => submission.value === 'sending');
 const composing = ref(false);
 const identity = useAuthStore();
 const waitingForSettings = computed(() => !settingsStore.isInitialized);
-const blocked = computed(() => identity.masked || waitingForSettings.value || identity.client.endpoint?.available.value===false);
+const accessBlocked = computed(() => identity.masked || identity.client.endpoint?.available.value === false);
 const isApproving = ref(false);
 const toolsOpen = ref(false);
 const composerBoxRef = ref<HTMLElement | null>(null);
@@ -263,6 +263,7 @@ const pendingCatalog = computed(() => {
 const showSetup = computed(
   () =>
     settingsStore.isInitialized &&
+    !saved.value.model &&
     firstQuestion.value &&
     !pendingCatalog.value &&
     !settingsStore.askableHarnessIds.length,
@@ -271,6 +272,7 @@ const repairTarget = computed(() => {
   const id = saved.value.harnessId;
   return id &&
     settingsStore.isInitialized &&
+    !saved.value.model &&
     !activeRun.value &&
     !pendingCatalog.value &&
     !settingsStore.askableHarnessIds.includes(id)
@@ -351,7 +353,6 @@ const recoveryModel = computed(() => {
   if (model === selected.value.model && effort === selected.value.effort) return;
   return availableChoice(saved.value.harnessId, model, effort);
 });
-const resolving = ref(false);
 const lookupFailed = ref(false);
 const connectionCheck = ref<symbol>();
 function discardConnectionCheck() {
@@ -385,11 +386,9 @@ watch(
     });
     const pending = settingsStore.resolveModels(saved.value.harnessId, selected.value.model);
     lookupFailed.value = false;
-    resolving.value = !!pending;
     void pending?.then((ok) => {
       if (!active) return;
       lookupFailed.value = !ok;
-      resolving.value = false;
     });
   },
   { immediate: true },
@@ -496,7 +495,7 @@ async function selectCombo(model: string | null, effort: string | null) {
 }
 const uploadExtensions = computed(() => caps.value?.files?.enabled ? caps.value.files.extensions : []);
 const needsTarget = computed(() => (firstQuestion.value || !!question.value?.target) &&
-  (!saved.value.harnessId || !selected.value.model || mismatch.value || unavailable.value));
+  (!saved.value.harnessId || !saved.value.model || !!pendingModel.value));
 const filesEnabled = computed(() => !needsTarget.value && uploadExtensions.value.length > 0);
 const repairReason = computed(() => {
   if (demo.value) return '请联系分享者检查开放的模型，或在其他可用的 Harness 中开始新对话。';
@@ -523,7 +522,7 @@ const optionProps = computed(() => ({
   effort: displayedChoice.value.effort,
   needsEffort: !!pendingModel.value && !savingChoice.value,
   disabled: frozen.value || isSubmitting.value,
-  verifying: identity.masked,
+  verifying: accessBlocked.value || waitingForSettings.value,
   saving: saving.value,
 }));
 const options = ref<InstanceType<typeof ComposerOptions>>();
@@ -535,7 +534,8 @@ async function chooseTarget(forceHarness = false) {
   options.value?.openPicker(field);
 }
 const filesLocked = computed(() =>
-  blocked.value || (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
+  accessBlocked.value || waitingForSettings.value ||
+  (!home.value && (props.child ? frozen.value : branchStore.questionFilesLocked(props.branchId))),
 );
 const acceptAttr = computed(() => buildAcceptAttribute(uploadExtensions.value));
 const attachHint = computed(() => {
@@ -599,11 +599,7 @@ const modelError = computed(() => {
   const banner = branchStore.modelRecoveryBanner;
   return banner?.branchId === props.branchId ? banner : null;
 });
-const showModelRecovery = computed(() => {
-  if (!settingsStore.isInitialized || showSetup.value || repairTarget.value) return false;
-  if (connectionCheck.value) return true;
-  return !!modelError.value || (!pendingCatalog.value && !resolving.value && unavailable.value);
-});
+const showModelRecovery = computed(() => !!modelError.value || !!connectionCheck.value);
 
 watch(
   [() => props.branchId, () => props.child?.key, firstQuestion, () => props.homeProjectId],
@@ -644,12 +640,10 @@ function finishEditing() {
 
 const isModelBlocked = computed(
   () =>
-    showSetup.value ||
-    !!repairTarget.value ||
-    mismatch.value ||
+    !saved.value.harnessId ||
+    !saved.value.model ||
     saving.value ||
-    unavailable.value ||
-    !selected.value.model,
+    !!pendingModel.value,
 );
 
 const hasMissingFocus = computed(() =>
@@ -681,7 +675,7 @@ const sendGate = computed(() =>
 );
 
 const sendHint = computed(() => {
-  if (blocked.value) return '';
+  if (accessBlocked.value) return '';
   if (activeRun.value || command.value || frozen.value || props.child?.conflict) return '';
   if (sendGate.value.reasonCode === 'MODEL_BLOCKED') return '';
   return sendGate.value.message;
@@ -700,7 +694,7 @@ function openFromHome(files?: readonly File[]) {
 }
 
 function handleIncomingFiles(files: readonly File[]) {
-  if (blocked.value) return;
+  if (accessBlocked.value || waitingForSettings.value) return;
   if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) {
     pushToast('暂时无法添加附件，请先选好模型或等待发送完成。', { variant: 'warning' });
@@ -719,7 +713,7 @@ function handleIncomingFiles(files: readonly File[]) {
 }
 
 function handleOpenFilePicker() {
-  if (blocked.value) return;
+  if (accessBlocked.value || waitingForSettings.value) return;
   if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) return;
   emit('activate-pane');
@@ -798,7 +792,7 @@ function handlePreviewDraftAttachment(payload: {
 }
 
 async function handleSend() {
-  if (voice.active || composing.value || blocked.value || (activeRun.value && !canQueue.value) || stopping.value || command.value || isSubmitting.value || needsDraftRetry.value)
+  if (voice.active || composing.value || accessBlocked.value || (activeRun.value && !canQueue.value) || stopping.value || command.value || isSubmitting.value || needsDraftRetry.value)
     return;
   if (needsTarget.value) return void chooseTarget();
   if (!sendGate.value.allowed) {
@@ -878,7 +872,7 @@ async function handleRetryConnection() {
         branchStore.clearModelRecoveryBanner(props.branchId);
       pushToast('连接正常', { variant: 'success' });
     } else {
-      pushToast(res?.connection_message || '当前所选模型仍不可用，请检查 Harness 设置', {
+      pushToast(res?.connection_message || '暂时无法确认所选模型可用，请检查 Harness 设置。', {
         variant: 'danger',
       });
     }
@@ -1339,7 +1333,7 @@ defineExpose({
               <ComposerSendButton
                 v-if="!voice.active && (!stopId || canQueue) && (hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild)"
                 :queued="canQueue || !!branchStore.questionQueues[branchId]?.items.length"
-                :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion)) || needsDraftRetry || blocked || composing || saving"
+                :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion && !waitingForSettings)) || needsDraftRetry || accessBlocked || composing || saving"
                 :busy="isSubmitting || preparingChild"
                 :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? (canQueue ? '排队发送' : '发送问题'))"
                 @click="handleSend"

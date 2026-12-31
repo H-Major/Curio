@@ -706,7 +706,7 @@ export function useChildDrafts(deps: {
     try {
       let submit: (() => Promise<CreateChildBranchAccepted>) | undefined;
       if (!restoring) {
-        useSettingsStore(pinia).validateQuestionChoice(s);
+        useSettingsStore(pinia).requireQuestionSelection(s);
         await flushChildDraftSync(s);
         if (!live(s) || s.syncError || !s.draftId || s.hasUnsyncedText) {
           s.status = 'failed';

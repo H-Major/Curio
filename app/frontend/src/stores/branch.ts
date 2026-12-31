@@ -110,6 +110,15 @@ export const useBranchStore = defineStore('branch', () => {
   const pinia=getActivePinia();
   const activeMachine=machineActive(pinia);
   const referenceDrafts = ref<Record<string, import('@/types/api').SessionCandidate[]>>({});
+  function sessionCandidates(peers?: { library: string; machine: string }[]) {
+    return getApiClient(pinia).sessionCandidates(peers);
+  }
+  function sessionReferences(id: string) {
+    return getApiClient(pinia).sessionReferences(id);
+  }
+  function revokeReference(id: string, reference: string) {
+    return getApiClient(pinia).revokeReference(id, reference);
+  }
 function refreshOnDenied(error: ApiError) {
   if (error.code === 'PERMISSION_DENIED') {
     void useSettingsStore(pinia)
@@ -1678,7 +1687,7 @@ function refreshOnDenied(error: ApiError) {
     const requiresCurrentTip = queued || Boolean(slot.target);
     if (active && queue.versions.value[id] === undefined) return;
     const choice = slot.target ?? combo(id);
-    useSettingsStore(pinia).validateQuestionChoice(choice);
+    useSettingsStore(pinia).requireQuestionSelection(choice);
     const body: SubmitQuestionRequest = {
       ...(references.length ? { references } : {}),
       ...useProjectStore(pinia).developmentTarget(),
@@ -1962,6 +1971,9 @@ function refreshOnDenied(error: ApiError) {
 
   return {
     referenceDrafts,
+    sessionCandidates,
+    sessionReferences,
+    revokeReference,
     branchesById,
     previewsById,
     previewLoadingById,

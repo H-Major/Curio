@@ -435,7 +435,7 @@ it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改�
   await custom.setValue('None');
   await custom.trigger('keydown.enter');
   const choices = editor.findAll('button[aria-pressed]').map((button) => button.text());
-  expect(choices.slice(1)).toEqual(['None', 'LOW', 'high']);
+  expect(choices.slice(1)).toEqual(['None', 'Low', 'High']);
   await click('保存');
   expect(panel.props('editEfforts')).toHaveBeenCalledWith('two', ['default', 'high', 'LOW', 'None']);
   expect(panel.text()).not.toContain('设为默认');
@@ -460,13 +460,13 @@ it('顶部默认模型区分同名来源，选中隐藏项后恢复显示，改�
   expect(panel.text()).not.toContain('改思考强度');
   const effort = panel.get('[aria-label="默认思考强度"]');
   await effort.trigger('click');
-  expect(panel.findAll('[role="menuitem"]').map((o) => o.text())).toEqual(['自动', '低', '高']);
-  await click('高');
+  expect(panel.findAll('[role="menuitem"]').map((o) => o.text())).toEqual(['Default', 'Low', 'High']);
+  await click('High');
   await flushPromises();
   expect(patch).toHaveBeenLastCalledWith({
     harness_preferences: { opencode: { default: { model: 'two', effort: 'high' } } },
   });
-  expect(effort.text()).toContain('高');
+  expect(effort.text()).toContain('High');
   await picker.trigger('click');
   await panel.get('[data-testid="model-option-one"]').trigger('click');
   await flushPromises();

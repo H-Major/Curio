@@ -126,6 +126,7 @@ it('BQ-06 响应丢失后按原键自动核实，创建期间切走不抢回选�
 
 it('BQ-06 取消准备解锁原稿，不重复提交，失败后可修改再发', async () => {
   const settings = useSettingsStore();
+  const initialDefault = settings.defaultsFor('codex');
   const original = store.combo(parent);
   const a = await openChild(parent, source());
   const choice = { model: 'gpt-5.4', effort: 'high' };
@@ -143,7 +144,7 @@ it('BQ-06 取消准备解锁原稿，不重复提交，失败后可修改再发'
   expect(await pending).toBeNull();
   expect(a.error?.code).toBe('SUMMARY_CANCELLED');
   expect(a.question).toBe('准备中');
-  expect(settings.accountSettings?.harness_preferences.codex.default).toBeNull();
+  expect(settings.accountSettings?.harness_preferences.codex.default).toEqual(initialDefault);
   store.updateChild({ question: '重试' });
   expect((await store.submitChild())?.branchId).toBeTruthy();
   expect(settings.newSessionCombo('codex')).toEqual(choice);

@@ -73,7 +73,7 @@ export function useAccountActions(
   async function read(operation: Read, background = false) {
     if (auth.masked) {
       resume = true;
-      return;
+      return false;
     }
     const revision = ++readRevision;
     const latest = () => revision === readRevision && live();
@@ -82,22 +82,24 @@ export function useAccountActions(
     if (!background) foregroundBusy.value = true;
     try {
       await operation(current);
-      if (!latest()) return;
+      if (!latest()) return false;
       if (!current()) {
         resume = true;
-        return;
+        return false;
       }
       recovery.reset();
       ready.value = true;
+      return true;
     } catch (err) {
-      if (!latest()) return;
+      if (!latest()) return false;
       if (auth.masked || interruptedRead(err)) {
         if (auth.masked) resume = true;
         else recovery.schedule();
-        return;
+        return false;
       }
       ready.value = false;
       message.value = [message.value, '读取失败。', failure(err)].join(' ');
+      return false;
     } finally {
       if (revision === readRevision) {
         backgroundReading.value = false;
@@ -154,8 +156,9 @@ export function useAccountActions(
     try {
       await action.submit();
       pending.value = undefined;
-      if (live() && action.reloadAfterSubmit !== false) await read(load);
-      if (live() && ready.value && action.successMessage)
+      if (!live()) return;
+      const reloaded = action.reloadAfterSubmit === false ? ready.value : await read(load);
+      if (reloaded && live() && !auth.masked && action.successMessage)
         pushToast(action.successMessage, { variant: 'success' });
     } catch (err) {
       cancel();

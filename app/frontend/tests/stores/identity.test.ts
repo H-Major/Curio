@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IdentityClient, type IdentityFetch } from '@/api/auth';
 import { MockIdentityServer } from '@/api/mock/identity';
 
@@ -43,6 +43,11 @@ async function instance() {
   const actor = await client.login(adminLogin);
   return { server, browser, client, send, actor, advance, anon };
 }
+
+beforeEach(() => {
+  // These race fixtures run without Web Locks unless a test provides a lock implementation.
+  vi.stubGlobal('navigator', {});
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -307,7 +307,11 @@ it('LAT-07 ignores a late save and stops automatic overwrite on a remote text ch
   expect(slot.hasUnsyncedText).toBe(true);
   expect(slot.question).toBe('继续编辑');
   expect(slot.target).toEqual(choice);
-  const remote = await original(slot.draftId!, { question: '新稿' }, slot.draftRevision);
+  const remote = await original(
+    slot.draftId!,
+    { question: '新稿', harness_id: null, model: null, effort: null },
+    slot.draftRevision,
+  );
   await store.flushQuestionDraftSync(id);
   await nextTick();
   expect(slot.conflict?.question).toBe('新稿');

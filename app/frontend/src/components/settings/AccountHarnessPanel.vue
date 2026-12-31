@@ -52,7 +52,7 @@ const program = shallowRef<InstanceType<typeof ProgramPanel>>();
 const connections = usePersonalConnectionSnapshot(id);
 const page = computed(() => connections.snapshot.value?.page);
 const endpoints = computed(() => connections.snapshot.value?.endpoints ?? noEndpoints);
-async function loadPage(current: () => boolean, refreshCapabilities = true, opening = false) {
+async function loadPage(current: () => boolean, refreshModels = true, opening = false) {
   const loaded = await connections.read(current, async () => {
     const signal = auth.client.signal;
     const personal = await auth.client.personalPage(id);
@@ -65,12 +65,11 @@ async function loadPage(current: () => boolean, refreshCapabilities = true, open
       : noEndpoints;
     return { page: personal, endpoints: addresses };
   }, { opening });
-  if (loaded && current() && refreshCapabilities && !opening)
-    void settings.refreshCapabilities().catch(() => {});
+  if (loaded && current() && refreshModels && !opening) await settings.refreshCapabilities();
 }
 const actions = useAccountActions(loadPage, !!page.value, {
   backgroundReads: true,
-  onOpen: (current) => loadPage(current, true, true),
+  onOpen: (current) => loadPage(current, false, true),
   invalidate: connections.invalidate,
 });
 function refresh() {

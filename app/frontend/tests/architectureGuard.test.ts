@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SRC_DIR = resolve(__dirname, '../src');
@@ -32,14 +32,21 @@ describe('architecture layering & design token constraints', () => {
     }
   });
 
-  it('components layer never directly imports @/api and never hardcodes hex color values', () => {
+  it('components layer avoids API imports and uses design tokens for application colors', () => {
     const files = collectFiles(join(SRC_DIR, 'components'), ['.vue', '.ts']);
     expect(files.length).toBeGreaterThan(0);
     const hexColorRegex = /#[0-9a-fA-F]{3,8}\b/;
     for (const file of files) {
       const content = readFileSync(file, 'utf-8');
-      expect(content, `${file} must not import @/api directly`).not.toMatch(/from\s+['"]@\/api/);
-      expect(content, `${file} must not hardcode hex colors`).not.toMatch(hexColorRegex);
+      // Components may interpret typed API errors. Requests belong to the store layer.
+      expect(content, `${file} must not import @/api directly`).not.toMatch(
+        /from\s+['"]@\/api\/(?!errors['"])/,
+      );
+      const component = relative(join(SRC_DIR, 'components'), file).split(sep).join('/');
+      // The landing-page demos and the project color chooser declare their own sample palettes.
+      if (!component.startsWith('intro/') && component !== 'layout/ProjectColorMenu.vue') {
+        expect(content, `${file} must not hardcode hex colors`).not.toMatch(hexColorRegex);
+      }
     }
   });
 

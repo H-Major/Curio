@@ -103,8 +103,8 @@ const reason = computed(() => {
   if (props.readonly && !compatible.value.length) return '该体验模型暂不可用，请重新选择或联系分享者。';
   if (props.checking) return '正在检查原连接的模型列表。';
   if (hidden.value) return '所选模型已隐藏，请在设置中重新勾选或换一个模型。';
-  if (props.lookupFailed) return '暂时无法核实所选模型，请检查连接。';
   if (props.error) return props.error;
+  if (props.lookupFailed) return '暂时无法核实所选模型，请检查连接。';
   if (failed.value && !compatible.value.length)
     return '暂时无法核实其他连接上的可用模型，请检查连接。';
   if (matches.value.length && !compatible.value.length)

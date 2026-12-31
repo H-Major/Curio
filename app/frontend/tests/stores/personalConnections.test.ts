@@ -99,7 +99,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
       expect(headers.get('X-Session-Id')).toBe(view.session.id);
       expect(headers.get('X-CSRF-Token')).toBe(init.method === 'GET' ? null : view.csrf_token);
     }
-    expect(new Headers(send.mock.calls[0][1].headers).get('If-Match')).toBe('"2"');
+    expect(new Headers(send.mock.calls[0][1].headers).get('If-Match')).toBe(JSON.stringify(String(page.revision)));
     expect(new Headers(send.mock.lastCall![1].headers).get('If-Match')).toBe('"1"');
     expect(send.mock.lastCall![1].method).toBe(h === 'codex' ? 'POST' : 'DELETE');
   },

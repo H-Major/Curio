@@ -179,6 +179,8 @@ describe('工作区导航和审批', () => {
     const mock = new MockCurioServer({ persist: false });
     const create = vi.spyOn(mock.api, 'catalog');
     setTransportForTest({ api: mock.api, ws: mock.ws });
+    await useSettingsStore().init();
+    await useSettingsStore().confirmChoice('codex', 'gpt-6-luna', 'low');
     const component = { template: '<div />' };
     const router = createRouter({
       history: createMemoryHistory(),
@@ -237,12 +239,13 @@ describe('工作区导航和审批', () => {
     trees.activate(older.id);
     const wrapper = mount(TreeSelector, { props: { activeBranchId: older.root_branch_id } });
     try {
+      await flushPromises();
       const pane = wrapper.get('.branch-tree').element;
       const row = wrapper.get('#branch-row-' + older.root_branch_id).element;
       pane.scrollTop = 420;
       pane.getBoundingClientRect = () => new DOMRect(0, 80, 260, 400);
       row.getBoundingClientRect = () => {
-        const first = !row.parentElement?.previousElementSibling;
+        const first = pane.querySelector('[id^="branch-row-"]') === row;
         return new DOMRect(0, first ? -340 : visible ? 360 : 500, 240, 36);
       };
       const branches = useBranchStore();
@@ -294,7 +297,7 @@ describe('工作区导航和审批', () => {
       await flushPromises();
       const push = vi.spyOn(router, 'push');
       await row('b-raft-root').get('[aria-label="展开下级分支"]').trigger('click');
-      expect(row('b-root').find('[draggable]').exists()).toBe(false);
+      expect(row('b-root').find('[draggable="true"]').exists()).toBe(true);
       await row('b-root').trigger('contextmenu');
       const menu = document.querySelector('[data-testid="panorama-context-menu"]');
       expect(menu?.textContent).toContain('移动到项目');
@@ -651,8 +654,8 @@ describe('sidebar minimum width and floating tooltip', () => {
     expect(toggle.classes()).toContain('size-9');
     expect(wrapper.get(send).classes()).toContain('size-9');
     expect(wrapper.get(send).classes()).toContain('bg-[var(--accent-primary)]');
-    expect(toggle.classes()).toContain('text-[var(--accent-primary)]');
-    expect(toggle.classes()).toContain('aria-expanded:bg-[var(--accent-primary-soft)]');
+    expect(toggle.classes()).toContain('text-[var(--text-primary)]');
+    expect(toggle.classes()).toContain('aria-expanded:bg-[var(--bg-subtle)]');
     await toggle.trigger('click');
     await flushPromises();
     const tools = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');

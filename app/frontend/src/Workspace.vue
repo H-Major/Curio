@@ -185,7 +185,7 @@ watch(mobileDrawerOpen, (open) => {
 // An empty scan can be dismissed for this workspace without persisting a fake choice.
 const deferredFirstChoice = ref(false);
 const showFirstUse = computed(
-  () => settings.isInitialized && settings.needsFirstUseConfirmation && !deferredFirstChoice.value,
+  () => !!settings.accountSettings && settings.needsFirstUseConfirmation && !deferredFirstChoice.value,
 );
 watch(
   showFirstUse,
@@ -242,6 +242,16 @@ watch(
 );
 const activeTreeId = computed(() => trees.currentTreeId);
 const activeBranchId = computed(() => String(confirmed.value?.params.branchId ?? '') || null);
+const settingsRetryNeeded = computed(() => {
+  if (!settingsError.value) return false;
+  if (confirmedChild.value) return !confirmedChild.value.model;
+  const id = activeBranchId.value;
+  if (id) return !(branches.questionDraftsByBranch[id]?.target ?? branches.combo(id)).model;
+  const project = projects.currentId;
+  const choice = branches.homeDrafts[project]?.choice;
+  const harness = settings.sessionHarness(project);
+  return !(choice?.model ?? (harness && settings.newSessionCombo(harness, project).model));
+});
 const busy = ref(false),
   legacy = ref(''),
   nameError = ref(''),
@@ -762,12 +772,16 @@ function selectNode(id: string) {
 <template>
   <template v-if="!revoked">
     <ClientUpdatePrompt v-if="confirmed && !showFirstUse" />
-    <main v-if="!settings.isInitialized" class="grid h-full place-items-center">
+    <FirstUsePage
+      v-if="showFirstUse && settings.isInitialized"
+      @enter="deferredFirstChoice = true"
+    />
+    <main v-else-if="showFirstUse" class="grid h-full place-items-center">
       <Button v-if="settingsError" variant="outline" @click="loadSettings()">
         {{ settingsError }}，重试
       </Button>
+      <p v-else role="status" class="text-sm text-[var(--text-secondary)]">正在加载可用模型…</p>
     </main>
-    <FirstUsePage v-else-if="showFirstUse" @enter="deferredFirstChoice = true" />
     <AppShell
       v-else
       ref="appShellRef"
@@ -788,6 +802,9 @@ function selectNode(id: string) {
         </Sidebar>
       </template>
       <template #main>
+        <Button v-if="settingsRetryNeeded" variant="outline" class="m-2 self-center" @click="loadSettings()">
+          {{ settingsError }}，重试
+        </Button>
         <div
           class="relative min-h-0 flex-1"
           :inert="(isMobile && rightSidebar.open.value) || !!editingProject"

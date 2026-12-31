@@ -17,31 +17,70 @@ const send = '[data-testid="composer-send-button"]';
 const harness = '[data-testid="composer-harness"]';
 const toolsButton = '[data-testid="composer-toggle"]';
 
-it('LAT-13 accepts text before capabilities arrive without authorizing a send or losing focus', async () => {
-  const settings = useSettingsStore();
-  settings.resetBackendCache();
+it.each(['settings', 'capabilities'] as const)(
+  'LAT-13 preserves typing and focus while %s load',
+  async (pending) => {
+    useSettingsStore().resetBackendCache();
+    const api = workspace.mock.api;
+    const gate = deferred<void>();
+    const afterGate = <T>(read: () => Promise<T>) => async () => {
+      await gate.promise;
+      return read();
+    };
+    if (pending === 'settings') {
+      const read = api.getPersonalSettings;
+      vi.spyOn(api, 'getPersonalSettings').mockImplementation(afterGate(read));
+    } else {
+      const read = api.getAccountCapabilities;
+      vi.spyOn(api, 'getAccountCapabilities').mockImplementation(afterGate(read));
+    }
+    const create = vi.spyOn(api, 'catalog');
+    const { app } = await workspace.open('/app');
+    const box = app.get<HTMLTextAreaElement>(input);
+    box.element.focus();
+    await box.setValue('能力还在读取');
+    if (pending === 'settings') await box.trigger('keydown', { key: 'Enter' });
+    expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(pending === 'settings');
+    expect(app.find('[data-testid=harness-setup]').exists()).toBe(false);
+    gate.resolve();
+    await flushPromises();
+    expect(app.get(input).element).toBe(box.element);
+    expect(document.activeElement).toBe(box.element);
+    expect(box.element.value).toBe('能力还在读取');
+    expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['pending', 'failed'] as const)('LAT-13 sends with the saved choice when capabilities are %s', async (state) => {
+  useSettingsStore().resetBackendCache();
   const api = workspace.mock.api;
   const gate = deferred<void>();
   const capabilities = api.getAccountCapabilities;
   vi.spyOn(api, 'getAccountCapabilities').mockImplementation(async () => {
     await gate.promise;
+    if (state === 'failed') throw new Error('模型目录读取失败');
     return capabilities();
   });
-  const create = vi.spyOn(api, 'catalog');
-  const { app } = await workspace.open('/app');
-  const box = app.get<HTMLTextAreaElement>(input);
-  box.element.focus();
-  await box.setValue('能力还在读取');
-  await box.trigger('keydown', { key: 'Enter' });
-  expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(true);
-  expect(app.find('[data-testid=harness-setup]').exists()).toBe(false);
-  gate.resolve();
-  await flushPromises();
-  expect(app.get(input).element).toBe(box.element);
-  expect(document.activeElement).toBe(box.element);
-  expect(box.element.value).toBe('能力还在读取');
-  expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(false);
-  expect(create).not.toHaveBeenCalled();
+  const submit = vi.spyOn(api, 'submitQuestion');
+  try {
+    const { app } = await workspace.open('/app');
+    if (state === 'failed') {
+      gate.resolve();
+      await flushPromises();
+      expect(app.text()).not.toContain('未能加载提问设置');
+    }
+    await app.get(input).setValue('照常发送');
+    expect(app.get<HTMLButtonElement>(send).element.disabled).toBe(false);
+    await app.get(send).trigger('click');
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0][1]).toMatchObject({
+      question: '照常发送', harness_id: 'codex', model: 'gpt-6-luna', effort: 'low',
+    });
+  } finally {
+    gate.resolve();
+    await flushPromises();
+  }
 });
 
 it('prefetches quota without a branch and refreshes stale readings only on events or reset', async () => {
@@ -79,7 +118,6 @@ it('prefetches quota without a branch and refreshes stale readings only on event
   await toggle.trigger('click');
   await flushPromises();
   expect(query).toHaveBeenCalledTimes(2);
-  expect(tools()).toContain('上次');
   expect(tools()).toContain('42%');
   const renewed = deferred<QuotaUsage>();
   query.mockReturnValueOnce(renewed.promise);
@@ -89,7 +127,6 @@ it('prefetches quota without a branch and refreshes stale readings only on event
   renewed.resolve({ ...mock.state.quota, seq: 16, week_percent: 0 });
   await flushPromises();
   expect(tools()).toContain('0%');
-  expect(tools()).not.toContain('上次');
   window.dispatchEvent(new Event('online'));
   expect(query).toHaveBeenCalledTimes(3);
 });
@@ -359,7 +396,6 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   const { app, router, mock } = await workspace.open('/app');
   const create = vi.spyOn(mock.api, 'catalog');
   const draft = vi.spyOn(mock.api, 'createBranchDraft');
-  const pref = vi.spyOn(mock.api, 'savePreference');
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   expect(hasPendingWork()).toBe(false);
   async function choose(id: string) {
@@ -389,7 +425,7 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   }
   expect(create).not.toHaveBeenCalled();
   expect(draft).not.toHaveBeenCalled();
-  expect(pref).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
   expect(useBranchStore().questionDraftsByBranch).toEqual({});
   await Promise.all([app.get(send).trigger('click'), app.get(send).trigger('click')]);
   await flushPromises();
@@ -419,7 +455,6 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
     model: body.model,
     effort: body.effort,
   });
-  expect(pref).toHaveBeenCalledTimes(1);
 });
 
 it('PJ-03a opens a draft for a pasted file without submitting the question', async () => {

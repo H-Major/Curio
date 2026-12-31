@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build as viteBuild } from 'vite';
@@ -56,7 +56,7 @@ function build(_, dir) {
   );
 }
 beforeEach(() => {
-  sandbox = mkdtempSync(join(tmpdir(), 'curio-bundle-'));
+  sandbox = mkdtempSync(join(realpathSync(tmpdir()), 'curio-bundle-'));
   root = join(sandbox, 'frontend');
   for (const name of inputs) put(root, name, 'fixture');
   put(root, 'package.json', '{}');

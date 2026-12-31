@@ -93,7 +93,7 @@ it('详情显示回答时的组合，切换到只读旧版会收起浮层并保�
   const dialog = () => document.querySelector('[role="dialog"][aria-label="回答详情"]');
   await vi.waitFor(() => expect(dialog()?.textContent).toContain('saved-model'));
   expect(lookup).toHaveBeenCalledWith(version.harness_id, version.model);
-  expect(dialog()?.textContent).toContain('low');
+  expect(dialog()?.textContent).toContain('Low');
   expect(dialog()?.textContent).toContain('v2');
   expect(details.attributes('aria-expanded')).toBe('true');
   expect(view.get('[aria-label="下一版本"]').attributes('disabled')).toBeDefined();

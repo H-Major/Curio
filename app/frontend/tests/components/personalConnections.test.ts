@@ -600,10 +600,15 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
   const { revision } = await auth.client.personalPage('codex');
   await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
   await openPanel();
-  vi.mocked(useSettingsStore().refreshCapabilities).mockRejectedValueOnce(new Error());
+  const refresh = vi.mocked(useSettingsStore().refreshCapabilities);
+  const models = deferred<Awaited<ReturnType<typeof refresh>>>();
+  refresh.mockReturnValueOnce(models.promise);
   send.mockClear();
   await click('检查连接');
   await confirm('检查连接');
+  expect(useToasts().items).toHaveLength(0);
+  models.reject(new Error());
+  await flushPromises();
   expect(panel().text()).toContain('读取失败');
   expect(useToasts().items).toHaveLength(0);
   await click('刷新');

@@ -106,6 +106,9 @@ it('AC-26 旧连接失效，按原强度切换另一连接的同一模型，不�
   const view = open();
   await view.get('textarea').setValue('继续之前的问题');
   await flushPromises();
+  expect(view.find('[role="alert"]').exists()).toBe(false);
+  await view.get(send).trigger('click');
+  await flushPromises();
   const alert = view.get('[role="alert"]');
   expect(alert.text()).not.toContain('被拒绝');
   const options = alert.findAll('button').filter((button) => button.text().includes(row.label));
@@ -122,19 +125,13 @@ it('AC-26 旧连接失效，按原强度切换另一连接的同一模型，不�
   expect(branches.combo(branchId)).toEqual({ harnessId: 'codex', model: '连接乙', effort: 'high' });
   expect(view.find('[role="alert"]').exists()).toBe(false);
   expect(view.get('textarea').element.value).toBe('继续之前的问题');
-  expect(submit).not.toHaveBeenCalled();
+  expect(submit).toHaveBeenCalledOnce();
 });
 
 it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', async () => {
   const branches = useBranchStore();
   await branches.loadBranch('b-root');
   branches.branchesById[branchId].next_model = 'gone';
-  branches.modelRecoveryBanner = {
-    branchId: 'b-root',
-    code: 'UNSUPPORTED_EFFORT',
-    message: '请调整强度',
-    source: 'composer',
-  };
   const pending = deferred<void>();
   const query = vi.spyOn(mock.api, 'queryModels').mockImplementationOnce(async () => {
     await pending.promise;
@@ -150,6 +147,10 @@ it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', a
     };
   });
   const view = open();
+  branches.modelRecoveryBanner = {
+    branchId, code: 'MODEL_UNAVAILABLE', message: '旧模型无法使用', source: 'composer',
+  };
+  await flushPromises();
   expect(query).toHaveBeenCalledWith('codex', expect.objectContaining({ recover: 'gone' }));
   expect(view.text()).not.toContain('请调整强度');
   const check = deferred<void>();
@@ -160,6 +161,9 @@ it('AC-26 换对话后丢弃旧连接的迟到候选，不串用错误提示', a
     .find((button) => button.text() === '检查连接')!
     .trigger('click');
   await view.setProps({ branchId: 'b-root' });
+  branches.modelRecoveryBanner = {
+    branchId: 'b-root', code: 'UNSUPPORTED_EFFORT', message: '请调整强度', source: 'composer',
+  };
   check.resolve();
   pending.resolve();
   await flushPromises();
@@ -224,6 +228,10 @@ it('AC-26 后台超时不预警，发送失败才可复检，恢复时保留草�
   expect(branches.combo(branchId).model).toBe(row.id);
   expect(view.get('textarea').element.value).toBe('保留问题');
   expect(submit).toHaveBeenCalledTimes(1);
+  await view.get('textarea').setValue('保留问题，修改后发送');
+  await view.get(send).trigger('click');
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1][1]).toMatchObject({ question: '保留问题，修改后发送', model: row.id });
 });
 
 it('AC-26 提交失败后可切换，固定强度只接受原来的默认档', async () => {
@@ -289,7 +297,7 @@ it('桌面加号菜单提供文件、会话与用量圆环，保留原布局、�
   expect(menu.text()).toContain('额度余量');
   expect(menu.text()).toContain('42%');
   expect(menu.get('svg[role="progressbar"]').attributes('aria-valuenow')).toBe('42');
-  await menu.get('button').trigger('click');
+  await menu.get('[data-testid="composer-attach-button"]').trigger('click');
   expect(picker).toHaveBeenCalledOnce();
   expect(button.attributes('aria-expanded')).toBe('false');
 
@@ -394,8 +402,8 @@ it('生成时可为下一问改选模型，保留草稿与本轮模型', async (
   await flushPromises();
   expect(useBranchStore().combo(branchId).model).toBe('codex-mini-fast');
   expect(model).not.toBe('codex-mini-fast');
-  expect(runs.getActiveRunForBranch(branchId)).toMatchObject({ run_id, model });
-  expect(useSettingsStore().accountSettings?.harness_preferences.codex.default).toEqual({ model, effort });
+  expect(runs.getActiveRunForBranch(branchId)).toMatchObject({ run_id, model, effort });
+  expect(useSettingsStore().accountSettings?.harness_preferences.codex.default?.model).toBe('codex-mini-fast');
   expect(input.element.value).toBe('下一问');
 });
 
@@ -626,16 +634,17 @@ it('AC-26 改用默认模型点选即生效，保留草稿且不发送', async (
   const submit = vi.spyOn(mock.api, 'submitQuestion');
   const view = open();
   await view.get('textarea').setValue('保留草稿');
+  await view.get(send).trigger('click');
   await flushPromises();
   const button = view.get('[role="alert"]').findAll('button').find((b) => b.text().includes('改用默认模型'))!;
   await button.trigger('click');
   await flushPromises();
   expect(branches.combo(branchId)).toMatchObject({ model: target.id, effort: null });
   expect(view.get('textarea').element.value).toBe('保留草稿');
-  expect(submit).not.toHaveBeenCalled();
+  expect(submit).toHaveBeenCalledOnce();
 });
 
-it.each(['refreshing', 'stale'] as const)('目录 %s 时直接发送原选择，不主动复检或重复提交', async (state) => {
+it.each(['refreshing', 'stale', 'failed'] as const)('目录 %s 时直接发送原选择，不主动复检或重复提交', async (state) => {
   const settings = useSettingsStore();
   const entry = settings.registered.get('codex')!;
   const original = entry.models;
@@ -651,10 +660,10 @@ it.each(['refreshing', 'stale'] as const)('目录 %s 时直接发送原选择，
   expect(view.find('[data-testid="harness-setup"]').exists()).toBe(false);
   expect(view.text()).not.toContain('重新登录');
   Object.assign(entry, {
-    available: true,
+    available: state !== 'failed',
     catalog_state: state,
-    reason: null,
-    models: original,
+    reason: state === 'failed' ? 'CATALOG_UNAVAILABLE' : null,
+    models: state === 'failed' ? [] : original,
   });
   for (const model of entry.models) model.catalog_state = state;
   await flushPromises();

@@ -754,6 +754,7 @@ it('shows green/red unread dots on tabs and collapsed containers, and clears on 
   const { app, mock } = await workspace.open();
   const markSpy = vi.spyOn(mock.api, 'markBranchRead');
   const pid = await add('未读项目');
+  await useProjectStore().refresh();
   const { root_branch: root } = await useTreeStore().openSession(pid, 'codex');
   await useProjectStore().refresh();
   await vi.waitFor(() => expect(app.find(`#project-${pid}`).exists()).toBe(true));
@@ -869,6 +870,7 @@ it('auto-reads actively viewed branch on completion unless tab is hidden or sett
   const { app, mock } = await workspace.open();
   const markSpy = vi.spyOn(mock.api, 'markBranchRead');
   const pid = await add('前台已读');
+  await useProjectStore().refresh();
   const { root_branch: root } = await useTreeStore().openSession(pid, 'codex');
   await useProjectStore().refresh();
   await vi.waitFor(() => expect(app.find(`#project-${pid}`).exists()).toBe(true));

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { getActivePinia } from 'pinia';
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui';
 import {
   Check,
@@ -12,7 +11,7 @@ import {
   Unlink,
 } from 'lucide-vue-next';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
-import { getApiClient } from '@/api/transport';
+import { useBranchStore } from '@/stores/branch';
 import { useProjectStore } from '@/stores/project';
 import { useControls, useLayer } from '@/remote/controller';
 import { folderColor } from '@/lib/accentTheme';
@@ -23,7 +22,7 @@ import type { SessionCandidate as Candidate } from '@/types/api';
 const props = defineProps<{ branch: string; title: string; disabled: boolean }>();
 const selected = defineModel<Candidate[]>({ required: true });
 const emit = defineEmits<{ close: [] }>();
-const pinia = getActivePinia();
+const branches = useBranchStore();
 const layer = useLayer();
 const controls = useControls();
 const projects = useProjectStore();
@@ -81,9 +80,8 @@ function show(managing = false) {
   options.value = [];
   pending.value = true;
   const seq = ++sequence;
-  const api = getApiClient(pinia);
   void (
-    managing ? api.sessionReferences(props.branch) : api.sessionCandidates(controls?.connected?.())
+    managing ? branches.sessionReferences(props.branch) : branches.sessionCandidates(controls?.connected?.())
   )
     .then((rows) => {
       if (seq === sequence) options.value = rows;
@@ -119,7 +117,7 @@ function choose(r: Candidate) {
 async function revoke(r: Candidate) {
   if (!r.reference) return;
   try {
-    await getApiClient(pinia).revokeReference(props.branch, r.reference);
+    await branches.revokeReference(props.branch, r.reference);
     options.value = options.value.filter((t) => t.reference !== r.reference);
   } catch {
     pushToast('解除引用失败，请重试。', { variant: 'danger' });
@@ -142,7 +140,7 @@ async function drop(value: string) {
   try {
     const [library, id] = JSON.parse(value);
     if (library !== projects.libraryId || id === branch) return;
-    const row = (await getApiClient(pinia).sessionCandidates()).find((r) => r.address === id);
+    const row = (await branches.sessionCandidates()).find((r) => r.address === id);
     if (token === sequence && branch === props.branch && row && !manage.value) choose(row);
   } catch {
     pushToast('未能添加会话，请重试。', { variant: 'warning' });

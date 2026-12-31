@@ -34,7 +34,6 @@ async function fixture(
   entry: 'local' | 'public',
   panel: string,
   readiness = 'ready',
-  onReady?: (value: boolean) => void,
   intercept?: (path: string, method: string) => Response | undefined,
   acceptance = false,
 ) {
@@ -82,7 +81,7 @@ async function fixture(
       ...options,
       props: { tabs: [{ harnessId: panel, label: panel, icon: panel }] },
     });
-  else mount(ProgramPanel, { ...options, props: { harnessId: panel, onReady } });
+  else mount(ProgramPanel, { ...options, props: { harnessId: panel } });
   await flushPromises();
   return calls;
 }
@@ -132,7 +131,7 @@ it.each([
   ['更新版本', 'update', 'versions/update'],
   ['退回上一版', 'rollback', 'versions/rollback'],
 ])('远端管理员确认「%s」后才向运行 Curio 的电脑提交操作', async (label, field, operation) => {
-  const calls = await fixture('public', 'opencode', 'ready', undefined, (url) => {
+  const calls = await fixture('public', 'opencode', 'ready', (url) => {
     if (!url.includes('/versions')) return;
     return Response.json({
       ...listing,
@@ -168,7 +167,7 @@ it.each([
   expect(sent()[0].body).toEqual(field === 'install' ? {} : { action_id });
 });
 it('已有程序显示管理方式，取消使用只清空原路径', async () => {
-  const calls = await fixture('local', 'opencode', 'ready', undefined, (url) => {
+  const calls = await fixture('local', 'opencode', 'ready', (url) => {
     if (url.includes('/admin/'))
       return Response.json({ ...host, desktop: true, path: '/opt/example/opencode-cli' });
     if (url.includes('/versions'))
@@ -221,19 +220,19 @@ it('远程缺少可信的运行时须提示本机准备且不探测主机', asyn
 it.each([
   ['ready', 'Curio 自动管理'],
   ['unqualified', '兼容'],
-  ['not_selected', '请先安装或选择程序'],
+  ['not_selected', '请选择或安装程序'],
   ['unavailable', '暂时无法运行此程序'],
-])('全局开关服从程序资格与运行状态 %s', async (status, message) => {
-  const onReady = vi.fn();
-  await fixture('local', 'opencode', status, onReady);
+])('程序面板显示资格与运行状态 %s，不隐式更改设置', async (status, message) => {
+  const calls = await fixture('local', 'opencode', status);
   expect(doc().text()).toContain(message);
-  expect(onReady).toHaveBeenLastCalledWith(status === 'ready');
+  expect(calls.every(({ method }) => method === 'GET' || method === 'POST')).toBe(true);
+  expect(calls.filter(({ method }) => method === 'POST').every(({ path }) => path.endsWith('/versions/check'))).toBe(true);
 });
 
 it('程序选择结果不明时只读跟进维护状态，恢复后对照主机快照，不重复提交', async () => {
   let stage = 'initial';
   const path = '/opt/sample/bin/agy';
-  const calls = await fixture('local', 'antigravity', 'not_selected', undefined, (url, method) => {
+  const calls = await fixture('local', 'antigravity', 'not_selected', (url, method) => {
     if (method === 'PATCH') {
       stage = 'busy';
       throw new TypeError('connection lost');
@@ -281,7 +280,7 @@ it('程序选择结果不明时只读跟进维护状态，恢复后对照主机�
 it.each([...mockHarnessIds, 'test-extra'])(
   'HP-09 %s 无审核包说明原因，仍可检测并选择已有程序',
   async (id) => {
-    const calls = await fixture('local', id, 'not_selected', undefined, (url) => {
+    const calls = await fixture('local', id, 'not_selected', (url) => {
       if (!url.includes('/versions')) return;
       return Response.json({
         ...listing,
@@ -294,8 +293,13 @@ it.each([...mockHarnessIds, 'test-extra'])(
         install_reason: 'no_approved_package',
       });
     });
-    expect(doc().text()).toContain('当前系统暂无现成的安装包');
-    expect(doc().text()).toContain('组件甲');
+    if (id === 'workbuddy-code-cn') {
+      expect(doc().text()).toContain('安装并登录 WorkBuddy Code CN');
+      expect(doc().text()).toContain('可直接选择桌面安装目录');
+    } else {
+      expect(doc().text()).toContain('当前系统暂无现成的安装包');
+      expect(doc().text()).toContain('组件甲');
+    }
     expect(doc().text()).toContain('未安装');
     expect(doc().text()).not.toContain('检查更新');
     await click('选择已有程序');
@@ -308,7 +312,7 @@ it.each([...mockHarnessIds, 'test-extra'])(
 it.each([...mockHarnessIds, 'test-extra'])(
   'HP-04a %s 首次安装和已有程序并列，打开路径不会安装或检测',
   async (id) => {
-    const calls = await fixture('local', id, 'not_selected', undefined, (url) => {
+    const calls = await fixture('local', id, 'not_selected', (url) => {
       if (!url.includes('/versions')) return;
       return Response.json({
         ...listing,
@@ -338,7 +342,7 @@ it.each([...mockHarnessIds, 'test-extra'])(
 it.each(['missing', 'managed'])(
   'HP-04a 运行时就绪但 CLI 为 %s，缺少 ACP 时只提示补齐',
   async (source) => {
-    await fixture('local', 'codex', 'not_selected', undefined, (url) => {
+    await fixture('local', 'codex', 'not_selected', (url) => {
       if (!url.includes('/versions')) return;
       return Response.json({
         ...listing,
@@ -367,7 +371,7 @@ it.each(['missing', 'managed'])(
 );
 
 it('HP-04a 远程的已有程序不需要主机版本号即可收起，仍可手动查版本', async () => {
-  const calls = await fixture('public', 'dsh', 'ready', undefined, (url) => {
+  const calls = await fixture('public', 'dsh', 'ready', (url) => {
     if (!url.includes('/versions')) return;
     return Response.json({
       ...listing,
@@ -393,7 +397,7 @@ it('HP-04a 远程的已有程序不需要主机版本号即可收起，仍可手
 
 it('HP-04a 安装中保留进度，完成后自动收起维护并允许启用，不会重新发起安装', async () => {
   let stage = 'idle';
-  const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
+  const calls = await fixture('local', 'opencode', 'not_selected', (url) => {
     if (url.endsWith('/install')) stage = 'downloading';
     if (!url.includes('/versions')) return;
     const complete = stage === 'completed';
@@ -432,7 +436,7 @@ it('HP-04a 安装中保留进度，完成后自动收起维护并允许启用，
 });
 
 it('HP-04a 管理已有程序时，收起再打开保留未提交路径，检测无候选给出下一步', async () => {
-  const calls = await fixture('local', 'opencode', 'ready', undefined, (url) => {
+  const calls = await fixture('local', 'opencode', 'ready', (url) => {
     if (url.includes('/versions'))
       return Response.json({
         ...listing,
@@ -456,7 +460,7 @@ it('HP-04a 管理已有程序时，收起再打开保留未提交路径，检测
 });
 
 it('首次安装失败时保留原因，不提示操作缺失的更新按钮', async () => {
-  await fixture('local', 'antigravity', 'not_selected', undefined, (url) => {
+  await fixture('local', 'antigravity', 'not_selected', (url) => {
     if (!url.includes('/versions')) return;
     return Response.json({
       ...listing,
@@ -478,7 +482,7 @@ it('首次安装失败时保留原因，不提示操作缺失的更新按钮', a
 });
 
 it('AC-46 自动接入失败后只需点一次推荐安装，使用后端核对的操作 ID', async () => {
-  const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
+  const calls = await fixture('local', 'opencode', 'not_selected', (url) => {
     if (url.includes('/versions'))
       return Response.json({
         ...listing,
@@ -495,7 +499,7 @@ it('AC-46 自动接入失败后只需点一次推荐安装，使用后端核对�
 });
 
 it('程序失效时可直接换用推荐版，不会先卸载或发送本机路径', async () => {
-  const calls = await fixture('local', 'opencode', 'not_selected', undefined, (url) => {
+  const calls = await fixture('local', 'opencode', 'not_selected', (url) => {
     if (url.includes('/versions'))
       return Response.json({
         ...listing,
@@ -518,7 +522,7 @@ it('程序失效时可直接换用推荐版，不会先卸载或发送本机路�
 
 it('旧版未启用的本机程序可直接重新检测，不查询验收任务或读取本机账号', async () => {
   const path = '/opt/bin/agy';
-  const calls = await fixture('public', 'antigravity', 'unqualified', undefined, (url) => {
+  const calls = await fixture('public', 'antigravity', 'unqualified', (url) => {
     if (url.includes('/versions'))
       return Response.json({
         ...listing,
@@ -548,7 +552,6 @@ it('已发布的报告长期有效，管理员确认不兼容时可停用该组�
     'local',
     'opencode',
     'ready',
-    undefined,
     (url) => {
       if (url.includes('/versions'))
         return Response.json({
@@ -623,7 +626,6 @@ it('公网管理员点击验收才创建任务，缺环境时不自动批准或�
     'public',
     'opencode',
     'unqualified',
-    undefined,
     (url) => {
       if (url.includes('/versions'))
         return Response.json({
@@ -714,7 +716,6 @@ it('缺少目标版本时可手动更新再检测，仅明确同意后请求下�
     'public',
     'opencode',
     'ready',
-    undefined,
     (path) => {
       if (path.includes('/versions'))
         return Response.json({ ...listing, qualification: { reason: 'ready', sources: [] } });
@@ -787,7 +788,6 @@ it('按适配器声明生成组件控件，单独查新版，联合验收只提�
     'public',
     'codex',
     'ready',
-    undefined,
     (path) => {
       if (path.endsWith('/versions'))
         return Response.json({

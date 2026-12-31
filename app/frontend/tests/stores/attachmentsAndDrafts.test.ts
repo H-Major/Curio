@@ -158,6 +158,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     // 模拟浏览器刷新：新建 Pinia 实例，重新加载分支与草稿
     useRunStore().disposeWs();
     setActivePinia(workspacePinia());
+    setTransportForTest(mock);
     await useSettingsStore().init();
     const freshBranchStore = useBranchStore();
     await freshBranchStore.loadBranch(rootId);
@@ -474,6 +475,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
 
     const saved = (await mock.api.listBranchDrafts(rootId))[0];
     setActivePinia(workspacePinia());
+    setTransportForTest(mock);
     const restored = useBranchStore();
     mock.state.drafts[saved.draft_id].preparing_request_id = 'req-resume-test';
     restored.activateChild(await restored.resolveChild(rootId, saved.draft_id));
@@ -538,6 +540,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     useRunStore().disposeWs();
     useProjectStore().dispose();
     setActivePinia(workspacePinia());
+    setTransportForTest(mock);
     await useProjectStore().refresh();
     settingsStore = useSettingsStore();
     await settingsStore.init();

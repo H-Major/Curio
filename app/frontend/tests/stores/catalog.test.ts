@@ -101,6 +101,7 @@ it('imports the legacy root once and restores simultaneous nested choices', asyn
   device.write(`curio.expanded.${library}.${a.id}`, JSON.stringify({ 'b-tco': false }));
   async function reload() {
     setActivePinia(workspacePinia());
+    setTransportForTest(mock);
     const tree = useTreeStore();
     await tree.fetchTrees();
     await tree.loadTree(a.id);

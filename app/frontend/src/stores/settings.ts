@@ -486,10 +486,10 @@ export const useSettingsStore = defineStore('settings', () => {
     return pid === undefined ? store.current : store.projects.find((p) => p.id === pid);
   }
   function sessionHarness(pid?: string) {
-    if (!isInitialized.value) return null;
     const project = targetProject(pid);
     const last = project?.question_choices?.last_harness_id ?? globalSettings.value.last_root_harness_id;
     if (last) return last;
+    if (!isInitialized.value) return null;
     const choices = askableFor(!!project?.development);
     // Older accounts could confirm a default in settings before opening a chat.
     const remembered = choices.filter(
@@ -612,11 +612,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const choice = accountSettings.value?.harness_preferences[id]?.default;
     if (choice) return choice;
     const last = globalSettings.value;
-    const caps = harness(id);
     if (id && id === last.last_root_harness_id && last.last_root_combo) {
-      const option = caps?.models.find((m) => m.id === last.last_root_combo?.model);
-      if (option?.catalog_status === 'unconfirmed' || (!option && caps?.catalog && !caps.catalog.complete))
-        return { model: null, effort: null };
       return last.last_root_combo;
     }
     return defaultsFor(id);
@@ -627,19 +623,12 @@ export const useSettingsStore = defineStore('settings', () => {
     const caps = harness(id);
     return pref ?? { model: caps?.default_model ?? null, effort: caps?.default_effort ?? null };
   }
-  function validateQuestionChoice({
-    harnessId,
-    model,
-    effort,
-  }: {
+  function requireQuestionSelection({ harnessId, model }: {
     harnessId: string;
     model: string | null;
-    effort: string | null;
   }) {
     if (!harnessId) throw new Error('请先选择 Harness。');
-    const option = modelsFor(harnessId).find((item) => item.id === model);
-    if (!option || (effort !== null && !option.efforts.some((e) => e.value === effort)))
-      throw new Error('模型或思考强度不可用，请重新选择。');
+    if (!model) throw new Error('请先选择模型。');
   }
   function modelsFor(
     id?: string | null,
@@ -672,14 +661,18 @@ export const useSettingsStore = defineStore('settings', () => {
     const version = ++initVersion;
     const epoch = lifetime;
     const revision = ++refreshRevision;
-    const [settings, caps] = await Promise.all([
-      initial?.settings ?? api.getPersonalSettings(),
+    const personal = (initial?.settings ?? api.getPersonalSettings()).then((data) => {
+      if (version !== initVersion || !current()) return;
+      valid(epoch);
+      adopt(data);
+    });
+    const [, caps] = await Promise.all([
+      personal,
       initial?.capabilities ?? api.getAccountCapabilities(),
     ]);
     if (version !== initVersion || !current()) return;
     valid(epoch);
     if (revision === refreshRevision || !accountCapabilities.value) setCapabilities(caps);
-    adopt(settings);
     isInitialized.value = true;
   }
 
@@ -991,7 +984,7 @@ export const useSettingsStore = defineStore('settings', () => {
     queryModels,
     resolveModels,
     requestSidebarModel,
-    validateQuestionChoice,
+    requireQuestionSelection,
     filesCapability,
     needsFirstUseConfirmation,
     applyLocalPrefsToDom,

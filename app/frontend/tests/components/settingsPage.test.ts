@@ -196,7 +196,7 @@ it('PA-01 只有主动切回自动审批才确认，取消保留手动，重置�
   expect(mock.state.settings.approval_mode).toBe('auto');
 });
 
-it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图标', async () => {
+it('SET-09 导航名称前显示品牌图标，动态项使用通用图标', async () => {
   useSettingsStore().accountCapabilities = {harnesses:['codex','opencode','antigravity','dsh','custom'].map(mockHarness)};
   const dialog = mount(SettingsModal, { global:{stubs:{AccountHarnessPanel:true}}, props: { open: true } });
   await flushPromises();
@@ -207,12 +207,13 @@ it('SET-09 导航名称前显示各自的单色图标，动态项使用通用图
   expect(dialog.findAllComponents(HarnessIcon).map((icon) => icon.props('harness'))).toEqual([
     'codex', 'opencode', 'antigravity', 'dsh','custom',
   ]);
-  for (const tab of tabs.findAll('button')) {
-    const icon = tab.get('svg:first-child');
+  for (const tab of tabs.findAll('button').slice(0, 4)) {
+    const icon = tab.get('.harness-icon:first-child');
     expect(icon.attributes('aria-hidden')).toBe('true');
-    expect(icon.attributes('width')).toBe('17');
+    expect(icon.findAll('img').map((image) => image.attributes('alt'))).toEqual(['', '']);
   }
-  await button('Codex').get('svg').trigger('click');
+  expect(button('custom').get('svg:first-child').attributes('aria-hidden')).toBe('true');
+  await button('Codex').get('.harness-icon').trigger('click');
   expect(button('Codex').attributes('aria-current')).toBe('page');
 });
 

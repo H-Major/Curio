@@ -120,6 +120,7 @@ it('VO-02 仅管理员能操作共享模型，个人开关可独立保存和恢�
   settings.resetBackendCache();
   await settings.init();
   settings.speechModel = ready;
+  await flushPromises();
   expect(settings.voiceEnabled).toBe(false);
   await view.get('[role=switch]').trigger('click');
   await flushPromises();

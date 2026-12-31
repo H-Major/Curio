@@ -15,6 +15,8 @@
 
 ### Fixed
 
+- Returning users can start typing in a new chat immediately and send with their saved model while the model list loads or is temporarily unreachable. If submission is rejected, the draft stays available to edit or resend.
+- Manual connection checks report success after the model list refreshes. If the refresh fails, users can reload the status.
 - Execution details show step counts and elapsed time once execution data is available. The second line appears when there is an action or summary to show.
 - Fixed model icon loading on the local development page. The remote connection agent's protocol definition now matches the backend and is checked at development startup and during packaging.
 
