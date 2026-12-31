@@ -10,10 +10,11 @@ import { CHATS } from '@/engine/catalog';
 import ChildDraftRow from './ChildDraftRow.vue';
 import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
+import SessionHarnessIcon from './SessionHarnessIcon.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { SESSION_DRAG_TYPE } from '@/composables/useAttachmentDrop';
 import { useSidebarRead } from '@/composables/useSidebarRead';
-import { useBranchStore, useTreeStore, useProjectStore } from '@/stores';
+import { useBranchStore, useTreeStore, useProjectStore, useSettingsStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
 const props = defineProps<{
@@ -34,6 +35,10 @@ const navigation = useNavigation();
 const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
+const settings = useSettingsStore(owner?.source.pinia);
+const harness = computed(() =>
+  props.node.harness_id ? settings.registered.get(props.node.harness_id) : undefined,
+);
 const chat = computed(
   () => !props.depth && treeStore.summaries[props.node.tree_id]?.project_id === CHATS,
 );
@@ -220,20 +225,7 @@ function dragSession(event: DragEvent) {
       @rename="emit('rename', $event)"
       @delete="emit('delete', $event)"
     >
-      <span
-        v-if="depth && !hasChildren"
-        class="mr-0.5 inline-flex size-5 shrink-0 items-center justify-center"
-        aria-hidden="true"
-      >
-        <span
-          class="inline-block h-[5px] w-[5px] rounded-full transition-colors duration-150"
-          :class="
-            isActive
-              ? 'bg-[var(--text-secondary)]/80'
-              : 'bg-[var(--text-muted)]/60 group-hover:bg-[var(--text-secondary)]/75'
-          "
-        />
-      </span>
+      <span v-if="depth && !hasChildren" class="mr-0.5 w-5 shrink-0" aria-hidden="true" />
 
       <!-- 标题不参与整行的最小宽度计算，只有层级缩进过深时才横向滚动。 -->
       <button
@@ -244,8 +236,10 @@ function dragSession(event: DragEvent) {
         :aria-expanded="chat && hasChildren ? expanded : undefined"
         @dragstart="dragSession"
       >
-        <!-- 根会话留出文件夹列，名称与项目名对齐。 -->
-        <span v-if="!depth && !chat" class="w-[18px] shrink-0" aria-hidden="true" />
+        <SessionHarnessIcon :harness="harness?.icon_key ?? node.harness_id" />
+        <span v-if="node.harness_id" class="sr-only">
+          {{ harness?.display_name ?? node.harness_id }} ·
+        </span>
         <DeviceTitle
           v-if="deviceChat"
           :title="node.title"

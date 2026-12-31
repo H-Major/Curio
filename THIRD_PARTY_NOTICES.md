@@ -95,14 +95,14 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 ## 品牌图标
 
-[HarnessIcon.vue](app/frontend/src/components/modals/HarnessIcon.vue) 使用单色图形标识接入的产品。下列代码仓库许可证仅供核对项目来源，不代表品牌方授权使用商标，也不表示合作或背书。
+[HarnessIcon.vue](app/frontend/src/components/modals/HarnessIcon.vue) 使用单色图形标识接入的产品。[侧栏会话图标](app/frontend/src/components/layout/SessionHarnessIcon.vue)沿用 Codex 标识，并使用 OpenCode 的官方深浅版本、Antigravity 全彩标志及保留官方品牌蓝和白色内纹的 DeepSeek Harness 图标。下列代码仓库许可证仅供核对项目来源，不代表品牌方授权使用商标，也不表示合作或背书。
 
 | 标识 | 来源或权利方 | 核对依据 |
 | --- | --- | --- |
 | Codex 使用 ChatGPT 漩涡标志 | [OpenAI 官方 ChatGPT 标签图标](https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon.6a33781f61.svg) | [品牌指南](https://openai.com/brand/) · [Codex 软件许可证与 NOTICE](license/npm/openai--codex.txt) |
 | OpenCode | [OpenCode](https://opencode.ai/brand) | [代码仓库](https://github.com/anomalyco/opencode) · [MIT](license/assets/opencode.txt) |
-| Antigravity | [Google 官方图标](https://antigravity.google/favicon.svg) | [Google 品牌指南](https://about.google/brand-resource-center/guidance/) |
-| DeepSeek Harness | [DeepSeek 官方图标](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |
+| Antigravity | [Google 官方图标](https://antigravity.google/favicon.svg) · [全彩素材](https://antigravity.google/press/) | [Google 品牌指南](https://about.google/brand-resource-center/guidance/) |
+| DeepSeek Harness | [DeepSeek 官方源码](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) · [官网 Harness 标签图标](https://deepseek.com/harness/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |
 
 [介绍页页眉](app/frontend/src/components/views/IntroductionPage.vue)使用 GitHub, Inc. 的[白色 Invertocat](app/frontend/src/components/intro/github-invertocat-white.svg)链接至项目仓库。原始 SVG 来自 [GitHub 官方品牌包](https://brand.github.com/GitHub_Logos.zip)中的 `GitHub_Invertocat_White.svg`，见 [GitHub 标志使用指南](https://brand.github.com/foundations/logo)。
 
