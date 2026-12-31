@@ -135,11 +135,8 @@ function navigate(e: KeyboardEvent) {
   cursor.value = (cursor.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
   list.value?.children[cursor.value]?.scrollIntoView?.({ block: 'nearest' });
 }
-async function drop(event: DragEvent) {
-  const value = event.dataTransfer?.getData('application/x-curio-session');
-  if (!value || props.disabled) return;
-  event.preventDefault();
-  event.stopPropagation();
+async function drop(value: string) {
+  if (props.disabled) return;
   const branch = props.branch;
   const token = sequence;
   try {

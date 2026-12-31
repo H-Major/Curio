@@ -34,6 +34,37 @@ export function useAttachmentDrop(
   disabled: () => boolean,
   receive: (files: File[]) => void,
 ) {
+  return usePaneDrop(zone, disabled, hasFiles, (event) => {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length) receive(files);
+  });
+}
+
+export const SESSION_DRAG_TYPE = 'application/x-curio-session';
+
+export function useSessionDrop(
+  zone: Ref<HTMLElement | null>,
+  disabled: () => boolean,
+  receive: (value: string) => void,
+) {
+  return usePaneDrop(
+    zone,
+    disabled,
+    (event) => !!event.dataTransfer?.types.includes(SESSION_DRAG_TYPE) && !hasFiles(event),
+    (event) => {
+      const value = event.dataTransfer?.getData(SESSION_DRAG_TYPE);
+      if (value) receive(value);
+    },
+  );
+}
+
+// 由发送框定位所属问答面板，正文、留白和输入区共用同一落点。
+function usePaneDrop(
+  zone: Ref<HTMLElement | null | undefined>,
+  disabled: () => boolean,
+  matches: (event: DragEvent) => boolean,
+  receive: (event: DragEvent) => void,
+) {
   const hovering = ref(false);
   let pane: HTMLElement | undefined;
   let lastTarget: EventTarget | null = null;
@@ -51,7 +82,7 @@ export function useAttachmentDrop(
   }
 
   function hover(event: DragEvent) {
-    if (!hasFiles(event)) return;
+    if (!matches(event)) return;
     event.preventDefault();
     if (!allowed(event)) return clear();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -71,12 +102,10 @@ export function useAttachmentDrop(
 
   function drop(event: DragEvent) {
     clear();
-    if (!hasFiles(event)) return;
+    if (!matches(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!allowed(event)) return;
-    const files = Array.from(event.dataTransfer?.files ?? []);
-    if (files.length) receive(files);
+    if (allowed(event)) receive(event);
   }
 
   watch(disabled, clear);
@@ -94,7 +123,7 @@ export function useAttachmentDrop(
     listeners.abort();
   });
 
-  // 系统文件拖出窗口或在其他元素松手时，原目标不一定收到 dragleave。
+  // 拖出窗口或在其他元素松手时，原目标不一定收到 dragleave。
   watch(hovering, (active, _, onCleanup) => {
     if (!active) return;
     const end = new AbortController();

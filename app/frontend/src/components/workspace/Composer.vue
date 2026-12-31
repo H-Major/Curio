@@ -7,6 +7,7 @@ import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
 import ComposerDirectory from './ComposerDirectory.vue';
 import ComposerSendButton from './ComposerSendButton.vue';
+import { useSessionDrop } from '@/composables/useAttachmentDrop';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ComposerLayout from './ComposerLayout.vue';
@@ -545,14 +546,11 @@ function onMention(e: InputEvent) {
   e.preventDefault();
   picker.value.show();
 }
-const draggingSession = ref(false);
-function onDrag(event: DragEvent) {
-  if (picker.value && event.dataTransfer?.types.includes('application/x-curio-session')) {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
-    draggingSession.value = true;
-  }
-}
+const draggingSession = useSessionDrop(
+  composerBoxRef,
+  () => !picker.value || filesLocked.value || isSubmitting.value,
+  (value) => picker.value?.drop(value),
+);
 
 const stopping = computed(
   () => activeRun.value?.visible_status === 'cancelling' || (!!stop.value),
@@ -1088,9 +1086,6 @@ defineExpose({
           @focusout="handleBoxFocusOut"
           @paste="handlePaste"
           @beforeinput="onMention"
-          @dragover="onDrag"
-          @dragleave="draggingSession = false"
-          @drop="draggingSession = false; picker?.drop($event)"
         >
           <div
             v-if="draggingSession"

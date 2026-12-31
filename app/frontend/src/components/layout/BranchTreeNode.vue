@@ -5,11 +5,13 @@ import DeviceTitle from './DeviceTitle.vue';
 import { computed } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
+import { folderColor } from '@/lib/accentTheme';
 import { CHATS } from '@/engine/catalog';
 import ChildDraftRow from './ChildDraftRow.vue';
 import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
+import { SESSION_DRAG_TYPE } from '@/composables/useAttachmentDrop';
 import { useSidebarRead } from '@/composables/useSidebarRead';
 import { useBranchStore, useTreeStore, useProjectStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
@@ -186,10 +188,23 @@ function selectNode() {
 function dragSession(event: DragEvent) {
   if (!event.dataTransfer) return;
   event.dataTransfer.effectAllowed = 'copy';
-  event.dataTransfer.setData(
-    'application/x-curio-session',
-    JSON.stringify([projects.libraryId, props.node.id]),
-  );
+  event.dataTransfer.setData(SESSION_DRAG_TYPE, JSON.stringify([projects.libraryId, props.node.id]));
+  if (!event.dataTransfer.setDragImage) return;
+
+  const projectId = treeStore.summaries[props.node.tree_id]?.project_id;
+  const project = projects.projects.find((p) => p.id === projectId);
+  const preview = document.createElement('span');
+  preview.className = 'session-drag-preview';
+  preview.setAttribute('aria-hidden', 'true');
+  preview.textContent = props.node.title;
+  const colors = folderColor(project?.icon_color);
+  if (colors) {
+    for (const [name, value] of Object.entries(colors)) preview.style.setProperty(name, value);
+  }
+  // 浏览器在 dragstart 结束时截取预览，下一帧即可移除临时元素。
+  document.body.append(preview);
+  requestAnimationFrame(() => preview.remove());
+  event.dataTransfer.setDragImage(preview, 8, preview.offsetHeight / 2);
 }
 </script>
 
@@ -320,6 +335,29 @@ function dragSession(event: DragEvent) {
 </template>
 
 <style scoped>
+:global(.session-drag-preview) {
+  --tint: var(--folder-light, var(--text-muted));
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  max-width: min(20rem, 80vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 14px;
+  border: 1px dashed color-mix(in srgb, var(--tint) 85%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tint) 22%, var(--bg-surface) 64%);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+:global(.dark .session-drag-preview) {
+  --tint: var(--folder-dark, var(--text-muted));
+}
+
 .sidebar-spinner {
   background: conic-gradient(color-mix(in srgb, currentColor 25%, transparent), currentColor);
   mask-image: radial-gradient(closest-side, transparent 65%, black 80% 90%, transparent);

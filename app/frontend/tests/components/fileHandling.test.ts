@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
-import { useBranchStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 
 function makeMockFile(name: string, content: string, type = 'text/plain'): File {
   return new File([content], name, { type });
@@ -138,7 +138,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     }
   });
 
-  it('isolates dual-layer left/right drop zones, drafts, and materials drawer without merging permissions (FE-FP-01/12)', async () => {
+  it('isolates dual-layer left/right drop zones, drafts, and materials drawer without merging permissions (FE-FP-01/12, MSG-25)', async () => {
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
@@ -163,6 +163,32 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     const leftBody = wrapper.get('[data-testid="branch-pane-parent"] [data-message-scroll]');
     const rightBody = wrapper.get('[data-testid="branch-pane-current"] [data-message-scroll]');
     const hint = '[data-testid="drop-zone-overlay"]';
+    // 拖动会话跨栏时不触发上传，取消不读候选，松手只修改落点一侧。
+    const candidates = vi.spyOn(mock.api, 'sessionCandidates');
+    const session = {
+      dataTransfer: {
+        types: ['application/x-curio-session'],
+        getData: () => JSON.stringify([useProjectStore().libraryId, rootBranch.id]),
+      },
+    };
+    await rightBody.trigger('dragover', session);
+    expect(rightDrop.text()).toContain('松开引用会话');
+    expect(wrapper.find(hint).exists()).toBe(false);
+    window.dispatchEvent(new Event('dragend'));
+    await flushPromises();
+    expect(rightDrop.text()).not.toContain('松开引用会话');
+    expect(candidates).not.toHaveBeenCalled();
+
+    await leftBody.trigger('dragenter', session);
+    await rightBody.trigger('dragover', session);
+    expect(leftDrop.text()).not.toContain('松开引用会话');
+    await rightBody.trigger('drop', session);
+    await flushPromises();
+    expect(candidates).toHaveBeenCalledOnce();
+    expect(branchStore.referenceDrafts[rootBranch.id] ?? []).toEqual([]);
+    const remove = `[aria-label="移除 ${rootBranch.title}"]`;
+    await rightDrop.get(remove).trigger('click');
+
     const dragging = { dataTransfer: { files: [], types: ['Files'] } };
     await leftBody.trigger('dragenter', dragging);
     expect(leftDrop.find(hint).exists()).toBe(true);

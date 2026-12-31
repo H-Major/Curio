@@ -154,7 +154,7 @@ pnpm build       # 生产构建（输出至 dist/）
 
 [独立聊天](../../docs/产品设计/多项目左侧栏PRD.md#独立聊天)从侧栏「新聊天」进入，桌面在顶部，窄屏在「设置」正上方。[会话打开流程](src/composables/useSessionOpening.ts)复用未发首问，目录中的 `chat_draft` 只用于定位和继续输入。首问受理后选中对应聊天。项目组下方始终保留「聊天」，按 10 条独立展开。[移至项目](src/components/layout/ChatProjectMenu.vue)列出全部未归档项目。归档前保存已编辑草稿，在「设置 → 已归档项目和聊天」中可恢复。详见[前端状态与导航](../../docs/系统设计/前端架构设计.md#独立聊天)。
 
-[文件拖放](src/composables/useAttachmentDrop.ts)按对话面板接收。含发送框的视图在包住正文和输入区的共同祖先上标记 `data-attachment-pane`，将左右侧栏和分隔条留在外部。窗口级拦截只阻止浏览器打开文件。新视图复用 `Composer` 的上传流程。
+[文件与会话拖放](src/composables/useAttachmentDrop.ts)按对话面板接收。含发送框的视图在包住正文和输入区的共同祖先上标记 `data-attachment-pane`，将左右侧栏和分隔条留在外部。窗口级拦截只阻止浏览器打开文件。新视图复用 `Composer` 的附件上传和会话引用流程。
 
 [工作区触摸手势](../../docs/产品设计/移动端适配PRD.md)由 [useSidebarSwipe](src/composables/useSidebarSwipe.ts) 和 [AppShell](src/components/layout/AppShell.vue) 处理。单指从正文或首问留白右滑打开左侧栏，在项目、会话、行尾按钮或遮罩上左滑收起。宽屏点按固定，滑出仅临时覆盖。[useSidebarLayout](src/composables/useSidebarLayout.ts) 按窗口宽度计算抽屉宽度、右缘渐隐和总行程。抽屉[导航正文](src/style.css)默认为 16 px，窄屏底部「新聊天」和「设置」使用 18 px 文字和 20 px 图标，独立于首问标题，侧滑聚焦容器，Tab 导航保留按钮轮廓。调整方向判定时请同时核对[正文翻页](src/composables/useMessagePages.ts)。
 
