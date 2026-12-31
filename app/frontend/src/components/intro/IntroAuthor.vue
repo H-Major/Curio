@@ -121,12 +121,12 @@ a:hover .profile {
   container-type: inline-size;
 }
 .author.signature:lang(en) {
-  width: 22rem;
+  width: 24rem;
 }
 .author:lang(en) p {
   white-space: pre-line;
   text-align: center;
-  font-size: clamp(0.6875rem, 4.35cqi, 0.875rem);
+  font-size: clamp(0.6875rem, 3.65cqi, 0.875rem);
   line-height: 1.6;
 }
 @media (width >= 960px) {
