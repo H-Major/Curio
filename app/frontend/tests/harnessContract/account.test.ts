@@ -263,7 +263,7 @@ it('HP-01/05 待选时文字不丢、发送和附件都定位选择器，不新�
     attachTo: document.body,
     props: { branchId: '', homeProjectId: 'home' },
   });
-  expect(view.get('[data-testid=composer-harness]').text()).toBe('请选择 Harness');
+  expect(view.get('[data-testid=composer-harness]').text()).toBe('请选择模型');
   await view.get('textarea').setValue('未发出的问题');
   await view.get('[data-testid=composer-send-button]').trigger('click');
   await flushPromises();

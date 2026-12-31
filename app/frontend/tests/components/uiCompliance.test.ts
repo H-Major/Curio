@@ -1007,14 +1007,16 @@ describe('sidebar minimum width and floating tooltip', () => {
         context: { seq: 9, remaining_percent: 18 },
         quota: { pool_id: mock.state.quota.pool_id, seq: 16, five_hour_percent: 64, week_percent: 0 },
       });
-      const before = settingsStore.defaultsFor('codex').model;
+      const next = settingsStore.registered.get('codex')!.models.find((m) => m.id === 'gpt-5.4')!;
+      next.native_id = 'provider/claude-opus-5';
       const composer = mount(Composer, { props: { branchId: root.root_branch_id } });
       const capsule = composer.get('[data-testid="composer-box"]');
       const label = capsule.get('[data-testid="composer-harness"]');
-      expect(label.text()).toBe('Codex');
+      expect(label.text()).toBe('Low');
+      expect(label.find('[data-model-icon="chatgpt"]').exists()).toBe(true);
       expect(label.classes()).toContain('text-[var(--text-muted)]');
       const actions = capsule.get('[data-testid="composer-right-actions"]');
-      expect(actions.text()).toBe('Codex');
+      expect(actions.text()).toBe('Low');
       expect(actions.find('[role="progressbar"]').exists()).toBe(false);
       await capsule.get('[data-testid="composer-toggle"]').trigger('click');
       const box = composer.get('[data-testid="composer-box"]');
@@ -1032,9 +1034,13 @@ describe('sidebar minimum width and floating tooltip', () => {
       await options.get('[data-testid="model-picker-trigger"]').trigger('click');
       await options.get('[data-testid="model-option-gpt-5.4"]').trigger('click');
       await flushPromises();
+      expect(label.text()).toBe('选强度');
+      expect(label.find('[data-model-icon="claude"]').exists()).toBe(true);
       await options.get('input[type="range"]').setValue('1');
       await flushPromises();
-      expect(settingsStore.defaultsFor('codex').model).toBe(before);
+      expect(settingsStore.defaultsFor('codex').model).toBe('gpt-5.4');
+      expect(label.text()).toBe('Medium');
+      expect(label.find('[data-model-icon="claude"]').exists()).toBe(true);
       expect((await mock.api.getBranch(root.root_branch_id)).next_model).toBe('gpt-5.4');
       composer.unmount();
       const settingsButton = bottomPanel.get('button.sidebar-settings');
@@ -1113,7 +1119,7 @@ describe('sidebar minimum width and floating tooltip', () => {
       await flushPromises();
       const childOptionsRow = childPaneWrapper.get('[data-testid="composer-box"]');
       const harness = childOptionsRow.get('[data-testid="composer-harness"]');
-      expect(harness.text()).toBe('Codex');
+      expect(harness.text()).toBe('Low');
       const key = branchStore.childSession!.idempotencyKey;
       await harness.trigger('click');
       await flushPromises();

@@ -107,18 +107,21 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
     const slider = () => menu.get('input[type="range"]');
     expect(slider().attributes('max')).toBe('6');
     await slider().setValue('6');
-    expect(slider().attributes('aria-valuetext')).toContain('persistent');
+    expect(slider().attributes('aria-valuetext')).toBe('Persistent');
     await choose('model', ['GPT-6.3 Astra', 'GPT-6.2 Sol']);
-    expect(slider().attributes('aria-valuetext')).toContain('medium');
+    expect(slider().attributes('aria-valuetext')).toBe('Medium');
     expect(slider().attributes('max')).toBe('5');
     await slider().setValue('5');
-    expect(slider().attributes('aria-valuetext')).toContain('ultra');
+    expect(slider().attributes('aria-valuetext')).toBe('Ultra');
     await choose('harness', ['Codex', 'OpenCode']);
     expect(slider().attributes('max')).toBe('3');
+    expect(trigger.find('[data-model-icon="deepseek"]').exists()).toBe(true);
     await choose('model', ['DeepSeek V4.1 Flash', 'Claude Opus 5.5']);
+    expect(trigger.find('[data-model-icon="claude"]').exists()).toBe(true);
     expect(slider().attributes('max')).toBe('5');
     await slider().setValue('4');
-    expect(slider().attributes('aria-valuetext')).toContain('xhigh');
+    expect(slider().attributes('aria-valuetext')).toBe('XHigh');
+    expect(trigger.text()).toBe('XHigh');
     await trigger.trigger('click');
     await tools.trigger('click');
     const toolsMenu = body.get('[data-testid="composer-tools"]');
@@ -163,7 +166,7 @@ it('支持平铺与树形切换、桌面加号菜单、切换 Harness 分隔线�
     expect(toolsMenu.findAll('svg[role="progressbar"]')).toHaveLength(2);
     await currentPane().get('[data-testid="composer-toggle"]').trigger('click');
 
-    // 通过 Harness 按钮浮层向右展开 Harness 列表并切换至 OpenCode
+    // 通过提问选项展开 Harness 列表并切换至 OpenCode
     await currentPane().get('[data-testid="composer-harness"]').trigger('click');
     await flushPromises();
     const optionsMenu = body.get('[data-testid="composer-options"]');
@@ -402,7 +405,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'DeepSeek Harness',
     ]);
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
-    expect(menu.text()).toContain('高');
+    expect(menu.text()).toContain('High');
     expect(normal.find('#feature-demo').exists()).toBe(false);
     expect(normal.text()).toContain('在本机目录中工作');
     expect(normal.get('#feature-directory').text()).toContain('search-ui·search-ui');

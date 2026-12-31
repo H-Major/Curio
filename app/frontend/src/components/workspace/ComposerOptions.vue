@@ -11,6 +11,7 @@ const props = defineProps<{
   canChangeHarness: boolean;
   model: string | null;
   effort: string | null;
+  needsEffort?: boolean;
   disabled: boolean;
   verifying?: boolean;
   saving: boolean;

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { effortLabel } from '@/lib/effortOrder';
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { computed, ref, watch } from 'vue';
 import { AlertTriangle, RefreshCw } from 'lucide-vue-next';
 import Alert from '@/components/ui/Alert.vue';
@@ -146,9 +148,10 @@ function switchConnection(id: string) {
         :disabled="disabled"
         @click="switchConnection(target.id)"
       >
+        <ModelIcon :model="target" />
         切换到 {{ connectionName(target.connection_label, target.connection_id) }} ·
         {{ target.label }} ·
-        {{ target.efforts.find((e) => e.value === choice.effort)?.label ?? '默认思考强度' }}
+        {{ effortLabel(target.efforts.find((e) => e.value === choice.effort) ?? choice.effort) }}
       </Button>
     </div>
     <div class="flex flex-wrap items-center gap-2 pl-6">

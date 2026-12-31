@@ -116,6 +116,8 @@ UnreadKind = Literal["completed", "danger"]
 
 
 class BranchNodeSummary(Contract):
+    sidebar_model: str | None = None
+    draft_harness_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None
     id: str
     tree_id: str

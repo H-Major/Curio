@@ -25,6 +25,7 @@ import {
   type ActiveAttachmentPreview,
   type ActiveAttachmentViewer,
   type ClientUploadItem,
+  type DraftTarget,
   type QuestionDraftSlot,
   type QuestionHighlightTarget,
   buildMaterialsCacheKey,
@@ -147,6 +148,7 @@ function refreshOnDenied(error: ApiError) {
   // 文本草稿兼容视图与结构化草稿槽（普通草稿按 branchId 严格隔离，双层左右天然独立）
   const draftByBranch = ref<Record<string, string>>({});
   const questionDraftsByBranch = ref<Record<string, QuestionDraftSlot>>({});
+  const composerSelections = ref<Record<string, DraftTarget>>({});
   const questionVerbosityByBranch = ref<Record<string, ResponseVerbosity>>({});
 
   // 授权资料清单按 `${branchId}|${mode}|${contextId}` 隔离缓存
@@ -1865,6 +1867,7 @@ function refreshOnDenied(error: ApiError) {
       actions.remove(id);
       delete draftByBranch.value[id];
       delete questionDraftsByBranch.value[id];
+      delete composerSelections.value[id];
       delete questionVerbosityByBranch.value[id];
       delete scrollTopByBranch.value[id];
       delete historicalViewByBranch.value[id];
@@ -1933,6 +1936,7 @@ function refreshOnDenied(error: ApiError) {
     queueFollow.clear();
     draftByBranch.value = {};
     questionDraftsByBranch.value = {};
+    composerSelections.value = {};
     questionVerbosityByBranch.value = {};
     materialsByKey.value = {};
     materialsLoadingByKey.value = {};
@@ -1981,6 +1985,7 @@ function refreshOnDenied(error: ApiError) {
     isLoadingBranch,
     draftByBranch,
     questionDraftsByBranch,
+    composerSelections,
     materialsByKey,
     materialsLoadingByKey,
     activeComposerPane,

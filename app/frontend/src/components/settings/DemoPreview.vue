@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { computed } from 'vue';
 import { KeyRound, LockKeyhole, LogOut } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
@@ -14,11 +15,11 @@ const auth = useAuthStore();
 const settings = useSettingsStore();
 const program = computed(() => settings.registered.get(props.harness ?? ''));
 const modelGroups = computed(() => {
-  const groups = new Map<string, { id: string; name: string }[]>();
+  const groups = new Map<string, { id: string; name: string; native_id?: string | null }[]>();
   for (const model of program.value?.models ?? []) {
     const name = model.connection_label || program.value!.display_name;
     const items = groups.get(name) ?? [];
-    items.push({ id: model.id, name: modelName(model) });
+    items.push({ id: model.id, name: modelName(model), native_id: model.native_id });
     groups.set(name, items);
   }
   return groups;
@@ -119,7 +120,8 @@ const rows: Record<
       <div v-for="[provider, models] in modelGroups" :key="provider" role="group" :aria-label="provider">
         <h4 class="text-xs text-[var(--text-secondary)]">{{ provider }}</h4>
         <label v-for="model in models" :key="model.id" class="flex items-center gap-2 break-all">
-          <input disabled checked type="checkbox" />{{ model.name }}
+          <input disabled checked type="checkbox" />
+          <ModelIcon :model="{ native_id: model.native_id, label: model.name }" />{{ model.name }}
         </label>
       </div>
     </template>

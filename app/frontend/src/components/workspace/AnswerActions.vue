@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { effortLabel } from '@/lib/effortOrder';
 import ModelChoiceList from './ModelChoiceList.vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -165,9 +166,9 @@ const savedModel = computed(() =>
 const savedEffortLabel = computed(() => {
   const cap = savedModel.value;
   const effort = props.version?.effort;
-  if (cap && !cap.supports_effort) return '默认（不可调）';
-  if (!effort) return '未知 / 默认';
-  return cap?.efforts.find((e) => e.value === effort)?.label ?? effort;
+  if (cap && !cap.supports_effort) return 'Default（不可调）';
+  if (!effort) return '未知 / Default';
+  return effortLabel(cap?.efforts.find((e) => e.value === effort) ?? effort);
 });
 
 const panelProps = {

@@ -378,6 +378,8 @@ export interface ActiveRunBrief {
 }
 
 export interface BranchNodeSummary {
+  sidebar_model?: string | null;
+  draft_harness_id?: string | null;
   harness_id?: string | null;
   id: string;
   tree_id: string;

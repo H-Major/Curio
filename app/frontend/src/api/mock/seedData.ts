@@ -1089,7 +1089,11 @@ export function buildBranchNodeSummary(
   branch: MockBranchRecord,
   runs: Record<string, RunSnapshot>,
   anchors: Record<string, AnchorRecord>,
+  drafts?: Record<string, DraftRecord>,
 ): BranchNodeSummary {
+  const target = drafts && Object.values(drafts).find(
+    (d) => d.branch_id === branch.id && d.kind === 'question' && d.harness_id,
+  );
   const activeRun = branch.active_run_id ? runs[branch.active_run_id] ?? null : null;
   const isUnfinished =
     activeRun !== null &&
@@ -1101,6 +1105,8 @@ export function buildBranchNodeSummary(
   return {
     id: branch.id,
     harness_id: branch.harness_id,
+    draft_harness_id: target?.harness_id,
+    sidebar_model: target ? target.model : branch.next_model,
     tree_id: branch.tree_id,
     parent_branch_id: branch.parent_branch_id,
     source_message_version_id: sourceAnchor?.message_version_id ?? null,

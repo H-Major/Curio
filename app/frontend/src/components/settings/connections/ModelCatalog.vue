@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { computed, ref, shallowReactive, useId, watch } from 'vue';
 import { ArrowUp, SlidersHorizontal } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -322,10 +323,12 @@ async function check(m: ModelCapability) {
                 :class="{ 'cursor-pointer': m.available && !visibilityLocked && !loadingAll }"
               >
                 <span
-                  class="text-sm font-medium"
+                  class="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium"
                   :class="{ 'text-[var(--text-secondary)]': hidden.has(m.id) }"
-                  >{{ modelName(m) }}</span
                 >
+                  <ModelIcon :model="m" />
+                  <span class="min-w-0">{{ modelName(m) }}</span>
+                </span>
                 <span
                   v-if="use(m)"
                   class="rounded-md bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-xs text-[var(--accent-primary)]"

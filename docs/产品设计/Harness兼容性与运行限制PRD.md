@@ -61,7 +61,7 @@ Agent 身份和运行权限遵循三条原则。
 
 `default` → `adaptive` → `between_tools` → `off` → `none` → `minimal` → `low` → `medium` → `high` → `xhigh` → `max` → `ultra` → `persistent`
 
-将档位原值转成小写后匹配顺序。未知档位排在已知档位之后，同一位置的候选保留原相对顺序。显示名称、默认项、已保存的选择和提交给服务商的原值均不变。
+将档位原值转成小写后匹配顺序。未知档位排在已知档位之后，同一位置的候选保留原相对顺序。常用档位按顺序显示为 Default、Adaptive、Between Tools、Off、None、Minimal、Low、Medium、High、XHigh、Max、Ultra、Persistent。未知档位保留目录标签。没有指定档位且缺少明确默认档位或不支持调节时显示 Default。排序和显示不改默认项、已保存的选择或提交给服务商的原值。
 
 ## 3. Q3 直接使用本轮工具
 

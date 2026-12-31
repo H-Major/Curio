@@ -36,7 +36,7 @@ const actions = inject<{
         : undefined
     "
     :title="draft.hint"
-    :style="{ paddingLeft: indent + 'px' }"
+    :style="{ paddingLeft: flat ? indent + 'px' : `calc(var(--project-indent, 0px) + ${indent}px)` }"
     class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
     :class="
       draft.active &&

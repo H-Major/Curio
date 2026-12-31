@@ -20,6 +20,7 @@ import {
   generateClipboardImageName,
 } from '@/engine/attachmentRules';
 import {
+  type DraftTarget,
   createEmptyQuestionDraftSlot,
   hasMissingAttachmentInMaterials,
 } from '@/lib/attachmentHelpers';
@@ -306,16 +307,33 @@ watch(
   { flush: 'post' },
 );
 const pendingModel = ref<string | null>(null);
+const savingChoice = ref<DraftTarget>();
 const saving = ref(false);
 let choiceScope = 0;
 onBeforeUnmount(() => choiceScope++);
 watch([() => props.branchId, () => props.child?.key, () => props.homeProjectId, firstQuestion], () => {
   choiceScope++;
+  savingChoice.value = undefined;
   choosingHarness.value = undefined;
   pendingModel.value = null;
 });
 const selected = computed(() =>
   pendingModel.value ? { ...saved.value, model: pendingModel.value, effort: null } : saved.value,
+);
+const displayedChoice = computed(() => savingChoice.value ?? selected.value);
+// The sidebar shares transient selections too. A child draft never changes its parent.
+watch(
+  [() => (props.child || home.value ? '' : props.branchId), displayedChoice],
+  ([id, choice], _, cleanup) => {
+    if (!id) return;
+    const selections = branchStore.composerSelections;
+    selections[id] = { harnessId: choice.harnessId, model: choice.model, effort: choice.effort };
+    const published = selections[id];
+    cleanup(() => {
+      if (selections[id] === published) delete selections[id];
+    });
+  },
+  { immediate: true },
 );
 const caps = computed(() => settingsStore.harness(saved.value.harnessId));
 const currentCap = computed(() =>
@@ -377,12 +395,12 @@ watch(
   { immediate: true },
 );
 const unavailable = computed(() => !!selected.value.model && !currentCap.value?.available);
-const mismatch = computed(() =>
-  currentCap.value?.supports_effort
-    ? selected.value.effort !== null &&
-      !currentCap.value.efforts.some((e) => e.value === selected.value.effort)
-    : !!currentCap.value && selected.value.effort !== null,
-);
+const mismatch = computed(() => {
+  if (pendingModel.value) return true;
+  if (!currentCap.value || selected.value.effort === null) return false;
+  return !currentCap.value.supports_effort ||
+    !currentCap.value.efforts.some((e) => e.value === selected.value.effort);
+});
 function rememberChoice(choice: { harnessId: string; model: string | null; effort: string | null }) {
   void settingsStore.rememberChoice(choice, props.homeProjectId).catch((err) => {
     if (err?.name !== 'AbortError') pushToast('未能保存默认提问选项', { variant: 'danger' });
@@ -425,7 +443,10 @@ async function selectHarness(id: string) {
     if (home.value) updateHome({ choice: { harnessId: id, model, effort } });
     else if (props.child) branchStore.setChildHarness(id);
     else if (!firstQuestion.value) branchStore.setDraftTarget(branchId, {harnessId:id,model,effort});
-    else await branchStore.saveCombo(branchId, model, effort, id);
+    else {
+      savingChoice.value = { harnessId: id, model, effort };
+      await branchStore.saveCombo(branchId, model, effort, id);
+    }
     if (scope === choiceScope) {
       rememberChoice({ harnessId: id, model, effort });
       choosingHarness.value = undefined;
@@ -435,6 +456,7 @@ async function selectHarness(id: string) {
     await branchStore.refreshBranchIfLoaded(branchId);
     pushToast(err instanceof Error ? err.message : '切换 Harness 失败', { variant: 'danger' });
   } finally {
+    savingChoice.value = undefined;
     saving.value = false;
   }
 }
@@ -455,8 +477,10 @@ async function selectCombo(model: string | null, effort: string | null) {
     if (home.value) updateHome({ choice: { harnessId: saved.value.harnessId, ...selection } });
     else if (props.child) branchStore.updateChild(selection);
     else if (question.value?.target) branchStore.setDraftTarget(props.branchId, {harnessId:id,...selection});
-    else
+    else {
+      savingChoice.value = { harnessId: id, ...selection };
       await branchStore.saveCombo(props.branchId, model, selection.effort, choosingHarness.value);
+    }
     if (scope !== choiceScope) return true;
     rememberChoice({ harnessId: id, ...selection });
     choosingHarness.value = undefined;
@@ -466,6 +490,7 @@ async function selectCombo(model: string | null, effort: string | null) {
     pushToast(err instanceof Error ? err.message : '保存模型失败', { variant: 'danger' });
     return false;
   } finally {
+    savingChoice.value = undefined;
     saving.value = false;
   }
 }
@@ -491,11 +516,12 @@ const repairReason = computed(() => {
 const { isMobile } = useSidebarLayout();
 const optionProps = computed(() => ({
   mobile: isMobile.value,
-  harnessId: saved.value.harnessId,
+  harnessId: displayedChoice.value.harnessId,
   canChangeHarness: true,
   previousHarness: question.value?.target && !props.child ? branchStore.combo(props.branchId).harnessId : undefined,
-  model: selected.value.model,
-  effort: selected.value.effort,
+  model: displayedChoice.value.model,
+  effort: displayedChoice.value.effort,
+  needsEffort: !!pendingModel.value && !savingChoice.value,
   disabled: frozen.value || isSubmitting.value,
   verifying: identity.masked,
   saving: saving.value,

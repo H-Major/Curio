@@ -109,7 +109,7 @@ describe('ComposerOptions', () => {
       },
     });
     try {
-      expect(wrapper.getComponent(HarnessIcon).props('harness')).toBe('codex');
+      expect(wrapper.get('[data-testid="composer-harness"] [data-model-icon]').attributes('data-model-icon')).toBe('Default');
       await wrapper.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
@@ -117,7 +117,7 @@ describe('ComposerOptions', () => {
       expect(menu.classes()).toContain('relative');
       expect(menu.classes()).toContain('w-64');
       const main = menu.get('[data-testid="composer-options-main"]');
-      const harnessTrigger = menu.get('[data-field="harness"]');
+      let harnessTrigger = menu.get('[data-field="harness"]');
       const modelTrigger = menu.get('[data-field="model"]');
 
       expect(harnessTrigger.getComponent(HarnessIcon).props('harness')).toBe('codex');
@@ -151,17 +151,12 @@ describe('ComposerOptions', () => {
       await flushPromises();
       expect(menu.find('[data-testid="composer-options-subpanel"]').exists()).toBe(false);
       await modelTrigger.trigger('click');
-      const modelHeader = menu.get('[data-testid="options-subpanel-header"]');
-      expect(modelHeader.text()).toBe('模型');
-      expect(modelHeader.find('svg').exists()).toBe(true);
-
-      // 点击展开的模型列表保持打开，再点收起。
-      await modelTrigger.trigger('mouseleave');
-      vi.advanceTimersByTime(200);
+      expect(menu.find('[data-testid="composer-options-main"]').exists()).toBe(false);
+      expect(menu.get('.back').text()).toContain('模型');
+      await menu.get('.back').trigger('click');
       await flushPromises();
-      expect(menu.find('[data-testid="composer-options-subpanel"]').exists()).toBe(true);
-      await modelTrigger.trigger('click');
-      expect(menu.find('[data-testid="composer-options-subpanel"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(menu.get('[data-field="model"]').element);
+      harnessTrigger = menu.get('[data-field="harness"]');
 
       // 纯悬浮移离触发行和子卡片后延迟收起
       await harnessTrigger.trigger('mouseenter');
@@ -194,12 +189,12 @@ describe('ComposerOptions', () => {
     }
   });
 
-  it('桌面模型列表不显示搜索框，保留分页按钮；右侧极窄时避让到左侧且其他入口保留搜索框', async () => {
+  it('桌面模型列表原位展开，保留分页按钮和其他入口的搜索框', async () => {
     const settings = useSettingsStore();
     const target = settings.registered.get('codex')!;
     target.catalog = { ...target.catalog!, next_cursor: 'more', complete: false };
     vi.stubGlobal('innerWidth', 1280);
-    let mockRect = {
+    const mockRect = {
       x: 870,
       y: 500,
       left: 870,
@@ -217,19 +212,6 @@ describe('ComposerOptions', () => {
       if (this.getAttribute('data-testid') === 'composer-options') return mockRect as DOMRect;
       if (this.getAttribute('data-field') === 'harness') {
         return new DOMRect(mockRect.left + 7, mockRect.top + 7, 52, 54);
-      }
-      if (this.getAttribute('data-field') === 'model') {
-        return {
-          x: mockRect.left + 6,
-          y: mockRect.top + 56,
-          left: mockRect.left + 6,
-          right: mockRect.right - 6,
-          top: mockRect.top + 56,
-          bottom: mockRect.top + 98,
-          width: 244,
-          height: 42,
-          toJSON: () => ({}),
-        } as DOMRect;
       }
       return origGetRect.call(this);
     });
@@ -260,36 +242,21 @@ describe('ComposerOptions', () => {
       await flushPromises();
       await menu.get('[data-field="model"]').trigger('click');
       const subpanel = menu.get('[data-testid="composer-options-subpanel"]');
-      expect(subpanel.attributes('data-side')).toBe('left');
-      expect((subpanel.element as HTMLElement).style.transformOrigin).toBe('right calc(100% - 123px)');
+      expect(subpanel.attributes('data-side')).toBeUndefined();
+      expect(subpanel.classes()).not.toContain('absolute');
       expect(subpanel.find('input[type="search"]').exists()).toBe(false);
       expect(subpanel.text()).toContain('加载更多模型');
 
-      // 右侧仍有 224px（如 1440px 开左栏）时仍保持在右侧并收窄宽度
-      mockRect = {
-        x: 940,
-        y: 500,
-        left: 940,
-        right: 1196,
-        top: 500,
-        bottom: 700,
-        width: 256,
-        height: 200,
-        toJSON: () => ({}),
-      };
-      vi.stubGlobal('innerWidth', 1440);
-      window.dispatchEvent(new Event('resize'));
+      wrapper.vm.escape(new Event('keydown'));
       await flushPromises();
-      expect(subpanel.attributes('data-side')).toBe('right');
-      expect((subpanel.element as HTMLElement).style.width).toBe('224px');
-      expect((subpanel.element as HTMLElement).style.transformOrigin).toBe('left calc(100% - 123px)');
+      expect(menu.find('[data-testid="composer-options-main"]').exists()).toBe(true);
     } finally {
       standalone.unmount();
       wrapper.unmount();
     }
   });
 
-  it('滑块按原值忽略大小写排序，保留默认项、标签和提交值', async () => {
+  it('滑块按原值忽略大小写排序，统一常用档位英文名并保留提交值', async () => {
     const efforts = [
       { value: 'high', label: '高' },
       { value: 'default', label: '模型默认' },
@@ -314,16 +281,16 @@ describe('ComposerOptions', () => {
     try {
       const slider = wrapper.get<HTMLInputElement>('input[type="range"]');
       expect(slider.element.value).toBe('0');
-      expect(slider.attributes('aria-valuetext')).toBe('模型默认');
+      expect(slider.attributes('aria-valuetext')).toBe('Default');
       slider.element.value = '1';
       await slider.trigger('input');
-      expect(wrapper.get('.effort').text()).toContain('关闭');
+      expect(wrapper.get('.effort').text()).toContain('None');
       expect(wrapper.get('.handle').text()).toBe('');
       expect(wrapper.emitted('select')).toBeUndefined();
       await slider.trigger('change');
       await wrapper.setProps({ effort: 'None' });
       expect(slider.element.value).toBe('1');
-      expect(slider.attributes('aria-valuetext')).toBe('关闭');
+      expect(slider.attributes('aria-valuetext')).toBe('None');
       await slider.setValue(slider.element.max);
       expect(wrapper.emitted('select')).toEqual([['None'], ['high']]);
       expect(efforts.at(-1)?.value).toBe('None');
@@ -352,7 +319,8 @@ describe('ComposerOptions', () => {
     try {
       const select = wrapper.get<HTMLSelectElement>('select');
       expect(Array.from(select.element.options, (option) => option.textContent)).toEqual([
-        ...known,
+        'Default', 'Adaptive', 'Between Tools', 'Off', 'None', 'Minimal', 'Low', 'Medium',
+        'High', 'XHigh', 'Max', 'Ultra', 'Persistent',
         ...custom.map((option) => option.label),
       ]);
       expect(select.element.selectedOptions[0].textContent).toBe('思考 12');

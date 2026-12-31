@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { modelName } from '@/composables/useModelChoices';
 import ModelChoiceList from './ModelChoiceList.vue';
 import PickerTrigger from './PickerTrigger.vue';
 import { computed, watch } from 'vue';
-import { AlertCircle, Check, Cpu, Sparkles } from 'lucide-vue-next';
+import { AlertCircle, Check, Sparkles } from 'lucide-vue-next';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { sortEfforts } from '@/lib/effortOrder';
+import { effortLabel, sortEfforts } from '@/lib/effortOrder';
 import { sourceKey } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
@@ -34,6 +35,7 @@ const props = withDefaults(
     disabled: false,
     compact: false,
     lightText: false,
+    defaultModels: undefined,
     auxiliary: undefined,
     stacked: false,
     embedded: false,
@@ -140,15 +142,15 @@ const displayModelLabel = computed(() => {
 const displayEffortLabel = computed(() => {
   if (hidden.value) return '请先选择模型';
   if (activeModelCap.value && !activeModelCap.value.supports_effort) {
-    return effortMismatch.value ? '请重选思考强度' : '默认';
+    return effortMismatch.value ? '请重选思考强度' : effortLabel();
   }
   if (activeModelCap.value) {
     const value = props.effort ?? activeModelCap.value.default_effort;
     const matched = activeModelCap.value.efforts.find((opt) => opt.value === value);
-    return matched ? matched.label : props.effort ? '请重选思考强度' : '模型默认';
+    return !matched && props.effort ? '请重选思考强度' : effortLabel(matched);
   }
   if (props.auxiliary || settingsStore.accountCapabilities) return '请先选择模型';
-  return props.effort || '默认';
+  return effortLabel(props.effort);
 });
 
 function selectModel(nextModel: string, close: () => void) {
@@ -217,12 +219,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 : 'text-[var(--text-secondary)]'),
           ]"
         >
-          <Cpu
-            v-if="!compact"
-            :size="13"
-            :stroke-width="1.75"
-            class="shrink-0 text-[var(--text-muted)]"
-          />
+          <ModelIcon v-if="!compact" :model="activeModelCap" :size="15" />
         </PickerTrigger>
       </template>
 
@@ -349,7 +346,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 class="w-full px-2.5 py-1.5 text-left text-xs hover:bg-[var(--bg-subtle)]"
                 @click="selectEffort(null, close)"
               >
-                模型默认
+                {{ effortLabel() }}
               </button>
               <button
                 v-for="opt in effortOptions"
@@ -365,7 +362,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 "
                 @click="selectEffort(opt.value, close)"
               >
-                <span class="truncate">{{ opt.label }}</span>
+                <span class="truncate">{{ effortLabel(opt) }}</span>
                 <Check v-if="effort === opt.value" :size="13" :stroke-width="2" class="shrink-0" />
               </button>
             </template>

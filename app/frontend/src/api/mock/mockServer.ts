@@ -2123,7 +2123,7 @@ export class MockCurioServer {
         const branches = tree.branch_ids
           .map((id) => this.state.branches[id])
           .filter((b): b is MockBranchRecord => Boolean(b))
-          .map((b) => buildBranchNodeSummary(b, this.state.runs, this.state.anchors));
+          .map((b) => buildBranchNodeSummary(b, this.state.runs, this.state.anchors, this.state.drafts));
         return {
           ...snapshot(this.state),
           project_id: tree.summary.project_id,

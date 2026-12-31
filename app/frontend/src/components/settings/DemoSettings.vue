@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { computed, onScopeDispose, ref, shallowReactive } from 'vue';
 import { ChevronDown, Copy, RefreshCw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
@@ -465,6 +466,7 @@ function toggleModel(item: DemoOption, input: HTMLInputElement) {
                     "
                     @change="toggleModel(item, $event.target as HTMLInputElement)"
                   />
+                  <ModelIcon :model="name" />
                   <span class="min-w-0 break-all">{{ name }}</span>
                   <span v-if="!item.available" class="shrink-0 text-xs text-[var(--text-secondary)]">暂不可用</span>
                 </label>

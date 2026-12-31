@@ -48,7 +48,8 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
 </script>
 
 <template>
-  <div ref="row" class="space-y-0.5" :aria-busy="loading">
+  <!-- Align each model with the project title (18px folder + 8px gap). -->
+  <div ref="row" class="space-y-0.5" :class="{ '[--project-indent:26px]': project }" :aria-busy="loading">
     <template v-if="showFlat">
       <template
         v-for="item in [...flat.pending, ...flat.rows.slice(0, state.limit)]"

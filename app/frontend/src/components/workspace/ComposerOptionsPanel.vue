@@ -15,6 +15,7 @@ export interface OptionPanelProps {
   canChangeHarness: boolean;
   model: string | null;
   effort: string | null;
+  needsEffort?: boolean;
   disabled: boolean;
   saving: boolean;
 }
@@ -26,10 +27,11 @@ export interface OptionPanelEvents {
 </script>
 
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { modelName, useModelChoiceGroups } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole } from 'lucide-vue-next';
+import { Box, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Cpu, LockKeyhole } from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 
@@ -57,6 +59,8 @@ const fields = computed(() => ({
 type Field = keyof typeof fields.value;
 type Picker = Field | 'effort';
 const page = ref<Field | null>(null);
+// Only the desktop Harness list floats beside its trigger.
+const floating = computed(() => !props.mobile && page.value === 'harness');
 const pinned = ref(false);
 const mainCard = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
@@ -68,7 +72,6 @@ const subpanelSide = ref<'right' | 'left'>('right');
 const subpanelMaxWidth = ref<number | null>(null);
 const subpanelOrigin = ref('left bottom');
 const subpanelOffset = ref('100%');
-let pendingField: Field | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
 function clearHoverTimer() {
@@ -81,13 +84,9 @@ function isHoverDisabled() {
   return props.mobile || !!window.matchMedia?.('(hover: none)').matches;
 }
 
-function updateSubpanelPlacement(targetField: Field | null = page.value) {
+function updateSubpanelPlacement() {
+  if (!floating.value) return;
   subpanelOffset.value = '100%';
-  if (props.mobile) {
-    subpanelSide.value = 'right';
-    subpanelMaxWidth.value = null;
-    return;
-  }
   const host =
     mainCard.value?.closest<HTMLElement>('[data-testid="composer-options"]') ?? mainCard.value;
   const rect = host?.getBoundingClientRect();
@@ -97,11 +96,9 @@ function updateSubpanelPlacement(targetField: Field | null = page.value) {
     subpanelOrigin.value = 'left bottom';
     return;
   }
-  const trigger = targetField
-    ? panel.value?.querySelector<HTMLElement>(`[data-field="${targetField}"]`)
-    : null;
+  const trigger = panel.value?.querySelector<HTMLElement>('[data-field="harness"]');
   const triggerRect = trigger?.getBoundingClientRect();
-  const anchor = targetField === 'harness' && triggerRect?.width ? triggerRect : rect;
+  const anchor = triggerRect?.width ? triggerRect : rect;
   const spaceRight = window.innerWidth - anchor.right - EDGE_PADDING - SUBPANEL_GAP;
   const spaceLeft = anchor.left - EDGE_PADDING - SUBPANEL_GAP;
   if (spaceRight >= SUBPANEL_WIDTH) {
@@ -136,14 +133,10 @@ function updateSubpanelPlacement(targetField: Field | null = page.value) {
   }
 }
 
-function handleResize() {
-  if (page.value && !props.mobile) updateSubpanelPlacement(page.value);
-}
-
-onMounted(() => window.addEventListener('resize', handleResize));
+onMounted(() => window.addEventListener('resize', updateSubpanelPlacement));
 onBeforeUnmount(() => {
   clearHoverTimer();
-  window.removeEventListener('resize', handleResize);
+  window.removeEventListener('resize', updateSubpanelPlacement);
 });
 
 watch(
@@ -156,7 +149,7 @@ watch(
 );
 
 const subpanelStyle = computed(() => {
-  if (props.mobile) return undefined;
+  if (!floating.value) return undefined;
   const edge = subpanelSide.value === 'right' ? 'left' : 'right';
   const style: Record<string, string> = {
     transformOrigin: subpanelOrigin.value,
@@ -170,6 +163,7 @@ const subpanelStyle = computed(() => {
 });
 
 interface Choice {
+  model?: ModelCapability;
   value: string;
   label: string;
   selected: boolean;
@@ -197,6 +191,7 @@ const choiceGroups = computed(() => {
     items: group.items.map((m): Choice => ({
       expanded: m.expanded,
       value: m.id,
+      model: m.sourceGroup ?? m,
       label: m.label,
       selected: m.id === props.model,
       disabled: !m.available,
@@ -208,8 +203,8 @@ const choiceGroups = computed(() => {
 async function navigate(to: Field | null, previous: Picker | null = page.value, focus = true) {
   clearHoverTimer();
   if (to === null) pinned.value = false;
-  else updateSubpanelPlacement(to);
   page.value = to;
+  updateSubpanelPlacement();
   if (!focus) return;
   await nextTick();
   const target = to ? '[aria-pressed="true"]:enabled' : `[data-field="${previous}"]:enabled`;
@@ -221,22 +216,8 @@ async function navigate(to: Field | null, previous: Picker | null = page.value, 
   control?.scrollIntoView?.({ block: 'nearest' });
 }
 
-function scheduleHover(field: Field | null) {
-  clearHoverTimer();
-  pendingField = field;
-  hoverTimer = setTimeout(() => {
-    pinned.value = false;
-    void navigate(field, page.value, false);
-  }, 150);
-}
-
 function hoverHarness(event: MouseEvent) {
   if (isHoverDisabled() || event.buttons || props.disabled || fields.value.harness.disabled) return;
-  // 模型列表避让至左侧时，允许鼠标经过图标移入列表。
-  if (page.value === 'model' && subpanelSide.value === 'left') {
-    scheduleHover('harness');
-    return;
-  }
   clearHoverTimer();
   if (page.value !== 'harness') {
     pinned.value = false;
@@ -247,13 +228,13 @@ function hoverHarness(event: MouseEvent) {
 function keepListReachable(event: MouseEvent) {
   if (!hoverTimer) return;
   const towardList = subpanelSide.value === 'right' ? event.movementX > 0 : event.movementX < 0;
-  if (towardList) scheduleHover(pendingField);
+  if (towardList) scheduleSubpanelClose();
 }
 
 function scheduleSubpanelClose() {
   clearHoverTimer();
-  if (isHoverDisabled() || pinned.value || !page.value) return;
-  scheduleHover(null);
+  if (!floating.value || isHoverDisabled() || pinned.value) return;
+  hoverTimer = setTimeout(() => void navigate(null, page.value, false), 150);
 }
 
 function clickField(event: MouseEvent, key: Field) {
@@ -293,7 +274,7 @@ defineExpose({ openPicker, escape });
 
 <template>
   <div
-    v-if="!mobile || !page"
+    v-if="!page || floating"
     ref="mainCard"
     data-testid="composer-options-main"
     class="w-full overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
@@ -306,6 +287,7 @@ defineExpose({ openPicker, escape });
       <ComposerEffort
         :model="current"
         :effort="effort"
+        :needs-effort="needsEffort"
         :disabled="disabled"
         :saving="saving"
         @select="emit('update:effort', $event)"
@@ -342,7 +324,7 @@ defineExpose({ openPicker, escape });
             </template>
             <template v-else>
               <span class="truncate">{{ field.value }}</span>
-              <ChevronRight
+              <ChevronsUpDown
                 v-if="!field.disabled"
                 class="absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
                 :size="15"
@@ -354,15 +336,16 @@ defineExpose({ openPicker, escape });
       </ComposerEffort>
     </div>
   </div>
-  <Transition :name="mobile ? '' : 'subpanel-pop'" :css="!mobile">
+  <Transition name="subpanel-pop" :css="floating">
     <div
       v-if="page"
+      :key="page"
       data-testid="composer-options-subpanel"
-      :data-side="mobile ? undefined : subpanelSide"
+      :data-side="floating ? subpanelSide : undefined"
       :style="subpanelStyle"
       class="shrink-0 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
       :class="
-        mobile
+        !floating
           ? 'w-full overflow-hidden'
           : 'subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0'
       "
@@ -376,7 +359,7 @@ defineExpose({ openPicker, escape });
         class="options back-list overflow-y-auto overscroll-contain"
       >
         <button
-          v-if="mobile"
+          v-if="!floating"
           type="button"
           class="back sticky top-0 z-10 bg-[var(--bg-surface)] font-medium"
           @click="navigate(null)"
@@ -445,6 +428,7 @@ defineExpose({ openPicker, escape });
                 class="max-[960px]:size-[19px]"
                 :size="17"
               />
+              <ModelIcon v-else :model="item.model" :size="mobile ? 19 : 17" />
               <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
               <ChevronRight
                 v-if="item.expanded !== undefined"

@@ -209,7 +209,7 @@ it('IN-02 shows both controls on the first New chat render and keeps the known d
   expect(field.readOnly).toBe(false);
   expect(pending.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(true);
   expect(pending.get<HTMLButtonElement>(harness).element.disabled).toBe(true);
-  expect(pending.get(harness).text()).toBe('请选择 Harness');
+  expect(pending.get(harness).text()).toBe('请选择模型');
   expect(pending.find(send).exists()).toBe(false);
   const title = pending.get('header').text();
   const mode = '[data-testid="view-mode-toggle"]';
@@ -223,7 +223,7 @@ it('IN-02 shows both controls on the first New chat render and keeps the known d
   expect(app.get(mode).attributes('aria-pressed')).toBe('true');
   expect(app.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(false);
   expect(app.get<HTMLButtonElement>(harness).element.disabled).toBe(false);
-  expect(app.get(harness).text()).toBe('请选择 Harness');
+  expect(app.get(harness).text()).toBe('请选择模型');
   expect(document.activeElement).not.toBe(app.get(input).element);
 });
 
@@ -285,6 +285,27 @@ it('IN-02 桌面和窄屏加号菜单均显示回答篇幅、文件与用量', a
   }
 });
 
+it('updates the sidebar with the composer before save and restores both if saving fails', async () => {
+  const { app, mock } = await workspace.open('/trees/tree-recursion/branches/b-linear');
+  const trigger = app.get(harness);
+  const row = app.get('[data-branch-id="b-linear"]:has([data-model-icon])');
+  const gate = deferred<never>();
+  vi.spyOn(mock.api, 'savePreference').mockReturnValueOnce(gate.promise);
+  const model = useSettingsStore().registered.get('codex')!.models[1];
+  model.native_id = 'platform/gemini-4';
+  model.supports_effort = false;
+  await trigger.trigger('click');
+  await flushPromises();
+  const panel = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+  await panel.get('[data-testid="model-picker-trigger"]').trigger('click');
+  await panel.get(`[data-testid="model-option-${model.id}"]`).trigger('click');
+  await flushPromises();
+  for (const item of [trigger, row]) expect(item.find('[data-model-icon="gemini"]').exists()).toBe(true);
+  gate.reject(new Error('保存失败'));
+  await flushPromises();
+  for (const item of [trigger, row]) expect(item.find('[data-model-icon="chatgpt"]').exists()).toBe(true);
+});
+
 it('IN-02 changes next-question options in both menus without expanding the composer', async () => {
   const { app } = await workspace.open('/app');
   const capsule = app.get('[data-testid="composer-harness"]');
@@ -303,7 +324,7 @@ it('IN-02 changes next-question options in both menus without expanding the comp
   slider.value = '1';
   slider.dispatchEvent(new Event('input'));
   await nextTick();
-  expect(slider.getAttribute('aria-valuetext')).toContain('Medium');
+  expect(slider.getAttribute('aria-valuetext')).toBe('Medium');
   expect(useBranchStore().homeDrafts[CHATS]?.choice?.model).not.toBe('gpt-5.4');
   slider.value = '2';
   slider.dispatchEvent(new Event('change'));

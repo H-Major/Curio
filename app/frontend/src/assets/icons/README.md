@@ -5,6 +5,8 @@
 - 同一图形适用于两种主题时，两份文件内容相同。保留 OpenCode 官方灰阶、ChatGPT 和 Grok 黑白图形。DeepSeek 的蓝色图形增加白色内纹，外部透明。
 - 模型素材的版本、来源和改动见 [sources.json](models/sources.json)。Harness 的来源及第三方许可见 [品牌图标声明](../../../../../THIRD_PARTY_NOTICES.md#品牌图标)。
 
+界面复用 [ModelIcon](../../components/ui/ModelIcon.vue)，传入原始目录记录或模型名。模型列表、发送框与会话行共用一套深浅主题资源。会话行跟随发送框的下一问选择，项目行使用文件夹。Harness 选择和设置仍用 Harness 图标。
+
 ## 识别模型图标
 
 [modelIcon.ts](../../lib/modelIcon.ts) 提供两个入口。`resolveModelIcon(model)` 返回文件名去掉扩展名后的键，`modelIconUrl(model, theme)` 返回对应的本地资源地址。主题传入已解析的 `light` 或 `dark`。传入字符串表示模型名或原生 ID。传入目录记录时优先读取 `native_id`，识别不到再用去除连接后缀的 `label`。保留原始目录记录供识别，尤其是分组后名称变为「本机」的选项。

@@ -566,6 +566,27 @@ export const useSettingsStore = defineStore('settings', () => {
     return work;
   }
 
+  // Visible sidebar rows share the owning workspace's paged catalog.
+  const sidebarLookups = new Map<AccountHarness, Set<string>>();
+  function requestSidebarModel(entry: AccountHarness, selector: string) {
+    if (!entry.catalog || entry.catalog.complete || !entry.available || !entry.personal_enabled) return;
+    if (selector.startsWith('@native') || selector.length > 1024 || /\s/.test(selector)) return;
+    const pending = sidebarLookups.get(entry);
+    if (pending) {
+      pending.add(selector);
+      return;
+    }
+    const ids = new Set([selector]);
+    sidebarLookups.set(entry, ids);
+    queueMicrotask(() => {
+      sidebarLookups.delete(entry);
+      if (registered.value.get(entry.harness_id) !== entry || !device.live()) return;
+      const batch = [...ids];
+      for (let i = 0; i < batch.length; i += 200)
+        void resolveModels(entry.harness_id, ...batch.slice(i, i + 200));
+    });
+  }
+
   function restoreChoices() {
     const config = accountSettings.value;
     if (!config) return;
@@ -969,6 +990,7 @@ export const useSettingsStore = defineStore('settings', () => {
     modelsFor,
     queryModels,
     resolveModels,
+    requestSidebarModel,
     validateQuestionChoice,
     filesCapability,
     needsFirstUseConfirmation,

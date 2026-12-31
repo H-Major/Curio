@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { Check, ChevronDown } from 'lucide-vue-next';
 import { useModelChoiceGroups } from '@/composables/useModelChoices';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -53,7 +54,8 @@ const modelGroups = useModelChoiceGroups();
         ]"
         @click="m.toggle ? m.toggle() : $emit('select', m.id)"
       >
-        <span class="min-w-0 [overflow-wrap:anywhere]">{{ m.label }}</span>
+        <ModelIcon :model="m.sourceGroup ?? m" />
+        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ m.label }}</span>
         <ChevronDown v-if="m.toggle" :size="13" :class="m.expanded && 'rotate-180'" />
         <Check v-else-if="selected === m.id" :size="13" class="shrink-0" />
       </button>

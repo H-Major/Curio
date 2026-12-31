@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { Check, Plus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
-import { sortEfforts } from '@/lib/effortOrder';
+import { effortLabel, sortEfforts } from '@/lib/effortOrder';
 import { effortPattern, effortPresets } from '@/lib/opencode';
 import { useSettingsStore } from '@/stores';
 import type { ModelCapability } from '@/types/api';
@@ -98,7 +98,7 @@ function restore() {
         @click="toggle(name)"
       >
         <Check v-if="selected.includes(name)" :size="12" />
-        <span class="break-all">{{ name === 'default' ? 'default（默认）' : name }}</span>
+        <span class="break-all">{{ effortLabel(name) }}</span>
       </Button>
     </div>
     <div class="flex gap-2">

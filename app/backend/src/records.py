@@ -502,7 +502,10 @@ def tree(d, t, pending=()):
 def nodes_for(d, condition, pending, *params):
     nodes = d.rows(
         """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,b.event_version,b.unread_kind,a.message_version_id source_message_version_id,
+    q.harness_id draft_harness_id,
+    case when q.harness_id is not null then q.model else b.next_model end sidebar_model,
     r.id run_id,r.status,r.cancelled_by_user from branches b left join anchors a on a.child_branch_id=b.id
+    left join drafts q on q.branch_id=b.id and q.kind='question'
     left join runs r on r.id=(select id from runs where branch_id=b.id order by created_at desc limit 1)
     where """
         + condition

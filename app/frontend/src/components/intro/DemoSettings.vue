@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { useDisplayText } from '@/lib/displayText';
 
 import { onMounted, ref, watch } from 'vue';
@@ -184,11 +185,14 @@ function demoModelsFor(iconKey: string) {
                 {{ item.display_name }}
                 <p>{{ tr(item.connection) }}</p>
                 <p v-if="demoModelsFor(item.icon_key)">
-                  {{ tr('预览示例模型：') }}{{
-                    demoModelsFor(item.icon_key)!
-                      .map((model) => model.label)
-                      .join(' · ')
-                  }}
+                  {{ tr('预览示例模型：') }}
+                  <span
+                    v-for="model in demoModelsFor(item.icon_key)"
+                    :key="model.id"
+                    class="mr-2 inline-flex items-center gap-1 align-middle"
+                  >
+                    <ModelIcon :model="model" />{{ model.label }}
+                  </span>
                 </p>
               </div>
             </div>

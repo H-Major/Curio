@@ -422,6 +422,37 @@ def test_archive_can_finish_during_encoding_and_blocks_the_old_response(
     assert "不可返回的正文" not in result.text
 
 
+def test_sidebar_tracks_next_model_and_draft_before_send(ui):
+    from test_api import COMBO
+
+    root = ui.root()
+    first = ui.ask(root, "first")
+    child = ui.fork(first, "child")["branch_id"]
+    branch = ui.branch(child)
+    api = f"branches/{child}"
+    ui.http.patch(
+        api + "/preferences",
+        json={"model": "fixed", "effort": None, "preference_revision": branch["preference_revision"]},
+    ).raise_for_status()
+
+    def flat_child():
+        rows = ui.get(f"trees?project_id={ui.pid}&flat_limit=6")["flat"]["branches"]
+        return next(b for b in rows if b["id"] == child)
+
+    assert flat_child()["sidebar_model"] == "fixed"
+    draft = ui.post(api + "/drafts", {"kind": "question"}, 201)
+    ui.http.patch(
+        "drafts/" + draft["draft_id"],
+        json=dict(**COMBO, harness_id="codex"),
+        headers={"If-Match": str(draft["draft_revision"])},
+    ).raise_for_status()
+    tree = ui.get("trees/" + branch["tree_id"])
+    pending = next(b for b in tree["branches"] if b["id"] == child)
+    assert pending["draft_harness_id"] == "codex"
+    assert pending["sidebar_model"] == COMBO["model"]
+    assert ui.branch(child)["next_model"] == "fixed"
+
+
 def test_switch_from_offline_harness_uses_question_draft(ui):
     from account_data import _history, sample_id
     from test_api import COMBO

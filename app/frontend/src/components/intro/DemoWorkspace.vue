@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { useDisplayText } from '@/lib/displayText';
 
 import { computed, nextTick, provide, ref, toRef, watch, type ComponentPublicInstance } from 'vue';
@@ -578,14 +579,13 @@ function* tour() {
                 </button>
               </div>
 
-              <div v-if="projectOpen[proj.id]" class="space-y-0.5">
+              <div v-if="projectOpen[proj.id]" class="space-y-0.5 [--project-indent:26px]">
                 <template v-if="!treeMode">
                   <template
                     v-for="entry in flatItemsFor(proj.id)"
                     :key="entry.item.node.id + (entry.isDraft ? '-draft' : '')"
                   >
                     <div v-if="entry.isDraft" class="row active">
-                      <span class="w-[18px] shrink-0" aria-hidden="true" />
                       <span class="draft" />{{ tr('新建分支') }}
                     </div>
                     <button
@@ -596,7 +596,7 @@ function* tour() {
                       :aria-pressed="entry.item === current"
                       @click="select(entry.item, entry.tree)"
                     >
-                      <span class="w-[18px] shrink-0" aria-hidden="true" />
+                      <ModelIcon :model="entry.item.draft.model" :size="18" />
                       <SidebarTitle>{{ tr(entry.item.node.title) }}</SidebarTitle>
                     </button>
                   </template>
@@ -612,7 +612,7 @@ function* tour() {
                         :data-tour-thread="tree.root.node.id"
                         @click="select(tree.root, tree)"
                       >
-                        <span class="w-[18px] shrink-0" aria-hidden="true" />
+                        <ModelIcon :model="tree.root.draft.model" :size="18" />
                         <SidebarTitle>{{ tr(tree.root.node.title) }}</SidebarTitle>
                       </button>
                       <button
@@ -642,7 +642,7 @@ function* tour() {
                         :aria-pressed="item === current"
                         @click="select(item, tree)"
                       >
-                        <span class="dot" aria-hidden="true"></span>
+                        <ModelIcon :model="item.draft.model" :size="18" />
                         <SidebarTitle>{{ tr(item.node.title) }}</SidebarTitle>
                       </button>
                     </div>
@@ -665,6 +665,7 @@ function* tour() {
                 :aria-pressed="tree.root === current"
                 @click="select(tree.root, tree)"
               >
+                <ModelIcon :model="tree.root.draft.model" :size="18" />
                 <SidebarTitle>{{ tr(tree.root.node.title) }}</SidebarTitle>
               </button>
             </div>
@@ -899,7 +900,7 @@ button:not(:disabled) {
 .row {
   width: 100%;
   gap: 8px;
-  padding-inline: 6px;
+  padding-inline: calc(6px + var(--project-indent, 0px)) 6px;
   text-align: left;
 }
 .icon {
@@ -920,22 +921,12 @@ button:not(:disabled) {
   font-weight: 500;
 }
 .branch {
-  padding-left: 22px;
+  padding-left: calc(22px + var(--project-indent, 0px));
 }
 [data-sidebar-drawer] .sidebar-action {
   position: static;
   opacity: 1;
   pointer-events: auto;
-}
-.dot {
-  width: 5px;
-  height: 5px;
-  margin: 0 6px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
-}
-[aria-pressed='true'] .dot {
-  background: color-mix(in srgb, var(--accent-primary) 80%, transparent);
 }
 .draft {
   width: 8px;

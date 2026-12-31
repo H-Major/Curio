@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { computed, onScopeDispose, ref, useId, watch } from 'vue';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
@@ -366,7 +367,9 @@ async function save() {
           <details v-if="item && item.models.length > 1">
             <summary>查看{{ next ? "已加载的" : "原有的" }} {{ rows.length }} 个模型</summary>
             <ul class="break-all">
-              <li v-for="(model, i) in rows" :key="i">{{ model.id }}</li>
+              <li v-for="(model, i) in rows" :key="i" class="flex items-center gap-2">
+                <ModelIcon :model="{ native_id: model.id, label: model.label }" />{{ model.id }}
+              </li>
             </ul>
             <Button v-if="next" size="sm" variant="ghost" :disabled="loading" @click="loadMore">
               加载更多模型
@@ -380,6 +383,7 @@ async function save() {
           :key="index"
           class="flex flex-wrap items-end gap-2"
         >
+          <ModelIcon :model="{ native_id: m.id, label: m.label }" class="mb-2" />
           <label class="min-w-28 flex-1"
             >模型 ID<Input v-model="m.id" required
           /></label>

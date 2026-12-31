@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
+import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 
-import { Box, Check, ChevronRight, Mic, MousePointer2, Plus } from 'lucide-vue-next';
+import { Box, Check, ChevronsUpDown, Mic, MousePointer2, Plus } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { demoHarness, harnesses } from './harnesses';
@@ -37,7 +39,7 @@ const model = current.models[0];
           <template #model>
             <div class="relative truncate px-5.5 text-center leading-7 text-[var(--text-secondary)]">
               {{ model.label }}
-              <ChevronRight class="absolute top-1/2 right-1 -translate-y-1/2" :size="15" />
+              <ChevronsUpDown class="absolute top-1/2 right-1 -translate-y-1/2" :size="15" />
             </div>
           </template>
         </ComposerEffort>
@@ -59,8 +61,8 @@ const model = current.models[0];
       <Plus :size="19" />
       <span class="min-w-0 flex-1 truncate text-[var(--text-muted)]">{{ tr('输入你的问题…') }}</span>
       <span class="flex h-8 items-center gap-1.5 rounded-full bg-[var(--border-default)] px-3">
-        <HarnessIcon :harness="current.icon_key" :size="16" />
-        {{ current.display_name }}
+        <ModelIcon :model="model" />
+        {{ effortLabel('high') }}
       </span>
       <Mic :size="18" />
     </div>

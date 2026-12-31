@@ -1,13 +1,12 @@
 <script setup lang="ts">
+import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { useDisplayText } from '@/lib/displayText';
-
 import ComposerOptionsPanel from './ComposerOptionsPanel.vue';
 import type { OptionPanelProps, OptionPanelEvents } from './ComposerOptionsPanel.vue';
 import { computed, ref, watch } from 'vue';
-import { Box } from 'lucide-vue-next';
+import { modelName } from '@/composables/useModelChoices';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
-
-import HarnessIcon from '@/components/modals/HarnessIcon.vue';
+import { effortLabel } from '@/lib/effortOrder';
 
 const tr = useDisplayText();
 
@@ -16,8 +15,17 @@ const props = withDefaults(defineProps<OptionPanelProps & { verifying?: boolean 
 });
 const emit = defineEmits<OptionPanelEvents>();
 
-const harness = computed(() =>
-  props.initialized ? props.harnessLabel(props.harnessId) : 'Harness',
+const current = computed(() => props.models.find((model) => model.id === props.model));
+const effort = computed(() => {
+  const model = current.value;
+  if (!model) return tr(props.model ? '请重选模型' : '请选择模型');
+  if (props.needsEffort) return tr('选强度');
+  if (!model.supports_effort) return effortLabel();
+  const level = model.efforts.find((e) => e.value === (props.effort ?? model.default_effort));
+  return !level && props.effort ? tr('请重选') : effortLabel(level);
+});
+const description = computed(() =>
+  [tr('提问选项'), current.value && modelName(current.value), effort.value].filter(Boolean).join(' · '),
 );
 
 const open = ref(false);
@@ -60,16 +68,12 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         data-testid="composer-harness"
         :disabled="disabled"
         :aria-busy="!initialized"
-        :aria-label="initialized ? tr('提问选项，当前 Harness：') + harness : tr('提问选项')"
+        :aria-label="description"
+        :title="description"
         class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent min-[960px]:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors min-[960px]:hover:bg-[var(--border-default)] min-[960px]:hover:text-[var(--text-primary)] min-[960px]:focus-visible:border-[var(--accent-primary)] disabled:cursor-default min-[960px]:aria-expanded:bg-[var(--border-default)]"
       >
-        <HarnessIcon
-          v-if="initialized && harnessId"
-          :harness="harnessIconKey(harnessId)"
-          :size="16"
-        />
-        <Box v-else :size="16" aria-hidden="true" class="shrink-0 min-[960px]:hidden" />
-        <span class="truncate max-[960px]:hidden">{{ harness }}</span>
+        <ModelIcon :model="current ?? model" :size="mobile ? 19 : 16" />
+        <span class="truncate">{{ effort }}</span>
       </button>
     </PopoverTrigger>
     <PopoverPortal>
@@ -100,16 +104,10 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
 <style scoped>
 @media (width < 960px) {
   .harness-trigger:not(:where([data-composer-preview] *)) {
-    width: calc(var(--spacing) * 9);
-    min-width: calc(var(--spacing) * 9);
-    height: calc(var(--spacing) * 9);
-    justify-content: center;
-    padding-inline: 0;
-  }
-
-  .harness-trigger:not(:where([data-composer-preview] *)) > svg {
-    width: 21px;
-    height: 21px;
+    height: 36px;
+    max-width: min(7rem, 30cqi);
+    padding-inline: 4px;
+    gap: 4px;
   }
 
   .harness-trigger[data-icon-pressed]:enabled {

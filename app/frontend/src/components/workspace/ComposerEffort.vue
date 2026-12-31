@@ -2,7 +2,7 @@
 import { useDisplayText } from '@/lib/displayText';
 
 import { computed, nextTick, ref, watch } from 'vue';
-import { sortEfforts } from '@/lib/effortOrder';
+import { effortLabel, sortEfforts } from '@/lib/effortOrder';
 import type { ModelCapability } from '@/types/api';
 
 const tr = useDisplayText();
@@ -10,6 +10,7 @@ const tr = useDisplayText();
 const props = defineProps<{
   model?: ModelCapability;
   effort: string | null;
+  needsEffort?: boolean;
   disabled: boolean;
   saving: boolean;
 }>();
@@ -20,18 +21,22 @@ const levels = computed(() =>
 const last = computed(() => levels.value.length - 1);
 const preview = ref<number>();
 const selected = computed(() =>
-  levels.value.findIndex((level) => level.value === (props.effort ?? props.model?.default_effort)),
+  props.needsEffort
+    ? -1
+    : levels.value.findIndex((level) => level.value === (props.effort ?? props.model?.default_effort)),
 );
 const invalid = computed(() => props.effort !== null && selected.value < 0);
 const useList = computed(
-  () => last.value > 10 || levels.value.some((level) => level.label.length > 16),
+  () => last.value > 10 || levels.value.some((level) => effortLabel(level).length > 16),
 );
 const index = computed(() => preview.value ?? selected.value);
 const label = computed(() => {
   if (!props.model) return '请先选择模型';
-  if (!props.model.supports_effort) return '默认';
+  if (!props.model.supports_effort) return effortLabel();
   if (!levels.value.length) return '暂无可选档位';
-  return levels.value[index.value]?.label ?? (props.effort ? '请重选' : '模型默认');
+  if (props.needsEffort && index.value < 0) return '选强度';
+  const level = levels.value[index.value];
+  return !level && props.effort ? '请重选' : effortLabel(level);
 });
 
 // 每两档之间等分刻度，整体密度接近原来的 24 等分。
@@ -45,7 +50,6 @@ const marks = computed(() => {
   }));
 });
 const progress = computed(() => (last.value > 0 ? Math.max(index.value, 0) / last.value : 0));
-const shortLabel = computed(() => tr(label.value).replace(/（[a-z]+）$/i, ''));
 
 // Drag locally. Keep the chosen stop visible until the branch confirms or rejects the change.
 watch(
@@ -93,7 +97,7 @@ function position(event: Event) {
         @change="choose(Number(($event.target as HTMLSelectElement).value))"
       >
         <option v-if="selected < 0" disabled :value="-1">{{ tr(label) }}</option>
-        <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ tr(level.label) }}</option>
+        <option v-for="(level, i) in levels" :key="level.value" :value="i">{{ effortLabel(level) }}</option>
       </select>
       <button
         v-else-if="last === 0 && selected < 0"
@@ -106,7 +110,7 @@ function position(event: Event) {
         {{ tr('选择') }} {{ tr(levels[0].label) }}
       </button>
       <span v-else class="truncate" :title="tr(label)">
-        <span class="sr-only">{{ tr('思考强度') }}</span>{{ shortLabel }}
+        <span class="sr-only">{{ tr('思考强度') }}</span>{{ tr(label) }}
       </span>
     </div>
     <slot name="model" />
@@ -194,7 +198,8 @@ function position(event: Event) {
   width: var(--handle-width);
   height: var(--handle-width);
   border-radius: 50%;
-  background: color-mix(in srgb, var(--switch-thumb) 90%, var(--bg-surface));
+  background: var(--effort-thumb);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--effort-thumb));
   box-shadow:
     0 1px 4px rgb(0 0 0 / 16%),
     0 0 0 2px var(--track);

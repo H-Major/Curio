@@ -5,7 +5,7 @@ import { exactNames, qualifiedNames, series, type ModelIconKey } from './modelIc
 type CatalogModel = Partial<
   Pick<ModelCapability, 'native_id' | 'label' | 'connection_label' | 'source'>
 >;
-type ModelInput = string | CatalogModel | null | undefined;
+export type ModelInput = string | CatalogModel | null | undefined;
 
 function normalize(value: string) {
   const lower = value.normalize('NFKC').trim().toLowerCase();
@@ -62,6 +62,9 @@ const assets = import.meta.glob<string>('../assets/icons/models/*/*.svg', {
 });
 
 export function modelIconUrl(model: ModelInput, theme: 'light' | 'dark'): string {
-  const key = resolveModelIcon(model);
+  return modelIconAsset(resolveModelIcon(model), theme);
+}
+
+export function modelIconAsset(key: ModelIconKey, theme: 'light' | 'dark'): string {
   return assets['../assets/icons/models/' + theme + '/' + key + '.svg'];
 }

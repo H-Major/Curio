@@ -2,7 +2,7 @@
 import { useRowOwner } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
 import DeviceTitle from './DeviceTitle.vue';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { folderColor } from '@/lib/accentTheme';
@@ -10,7 +10,8 @@ import { CHATS } from '@/engine/catalog';
 import ChildDraftRow from './ChildDraftRow.vue';
 import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
-import SessionHarnessIcon from './SessionHarnessIcon.vue';
+import ModelIcon from '@/components/ui/ModelIcon.vue';
+import { modelName } from '@/composables/useModelChoices';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { SESSION_DRAG_TYPE } from '@/composables/useAttachmentDrop';
 import { useSidebarRead } from '@/composables/useSidebarRead';
@@ -36,8 +37,26 @@ const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
 const settings = useSettingsStore(owner?.source.pinia);
-const harness = computed(() =>
-  props.node.harness_id ? settings.registered.get(props.node.harness_id) : undefined,
+const selection = computed(() => {
+  const node = props.node;
+  const id = node.id;
+  const draft = branches.questionDraftsByBranch[id];
+  const live = branches.composerSelections[id];
+  if (live) return live;
+  if (draft?.target) return draft.target;
+  if (node.draft_harness_id && !draft?.hasUnsyncedText && branches.draftReads[id]?.status !== 'ready')
+    return { harnessId: node.draft_harness_id, model: node.sidebar_model };
+  if (branches.branchesById[id]) return branches.combo(id);
+  return { harnessId: node.harness_id, model: node.sidebar_model };
+});
+const catalog = computed(() => settings.registered.get(selection.value.harnessId ?? ''));
+const model = computed(() => catalog.value?.models.find((m) => m.id === selection.value.model));
+watch(
+  [catalog, () => selection.value.model],
+  ([entry, id]) => {
+    if (entry && id && !model.value) settings.requestSidebarModel(entry, id);
+  },
+  { immediate: true },
 );
 const chat = computed(
   () => !props.depth && treeStore.summaries[props.node.tree_id]?.project_id === CHATS,
@@ -220,7 +239,7 @@ function dragSession(event: DragEvent) {
       :data-branch-id="node.id"
       :node="node"
       :active="isActive"
-      :style="{ paddingLeft: 6 + depth * 16 + 'px' }"
+      :style="{ paddingLeft: `calc(var(--project-indent, 0px) + ${6 + depth * 16}px)` }"
       @click="selectNode"
       @rename="emit('rename', $event)"
       @delete="emit('delete', $event)"
@@ -236,10 +255,10 @@ function dragSession(event: DragEvent) {
         :aria-expanded="chat && hasChildren ? expanded : undefined"
         @dragstart="dragSession"
       >
-        <SessionHarnessIcon :harness="harness?.icon_key ?? node.harness_id" />
-        <span v-if="node.harness_id" class="sr-only">
-          {{ harness?.display_name ?? node.harness_id }} ·
+        <span class="inline-grid size-[18px] shrink-0 place-items-center">
+          <ModelIcon :model="model ?? selection.model" :size="17" />
         </span>
+        <span v-if="model" class="sr-only">{{ modelName(model) }} ·</span>
         <DeviceTitle
           v-if="deviceChat"
           :title="node.title"

@@ -270,28 +270,18 @@ const optionProps = computed(() => ({
   font-size: var(--composer-font-size);
 }
 
-/* 预览模式按所选设备而非宿主页宽度决定 Harness 按钮形态。 */
+/* 预览按所选设备切换模型和强度按钮的尺寸。 */
 .is-mobile :deep(.harness-trigger) {
-  width: calc(var(--spacing) * 9);
-  min-width: calc(var(--spacing) * 9);
-  height: calc(var(--spacing) * 9);
-  justify-content: center;
+  height: 36px;
+  max-width: min(7rem, 30cqi);
   background: transparent;
-  padding-inline: 0;
-}
-
-.is-mobile :deep(.harness-trigger > svg) {
-  width: 21px;
-  height: 21px;
+  padding-inline: 4px;
+  gap: 4px;
 }
 
 .is-mobile :deep(.harness-trigger[aria-expanded='true']) {
   background: transparent;
   color: var(--accent-primary);
-}
-
-.is-mobile :deep(.harness-trigger > span) {
-  display: none;
 }
 
 .is-desktop :deep(.harness-trigger) {
@@ -301,10 +291,6 @@ const optionProps = computed(() => ({
 .is-desktop :deep(.harness-trigger:hover) {
   background: var(--border-default);
   color: var(--text-primary);
-}
-
-.is-desktop :deep(.harness-trigger > span) {
-  display: inline;
 }
 
 @container (width < 28rem) {
