@@ -15,8 +15,7 @@ import {
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import Button from '@/components/ui/Button.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-import { harnessLabel } from '@/lib/harnessLabel';
-import { historicalModel } from '@/lib/opencode';
+import { harnessLabel, historicalModelLabel } from '@/lib/harnessLabel';
 import { pushToast } from '@/lib/toast';
 import { copyToClipboard, formatDateTime } from '@/lib/utils';
 import { useBranchStore, useSettingsStore } from '@/stores';
@@ -295,7 +294,7 @@ const panelProps = {
                 <dd>
                   {{
                     version.model
-                      ? (savedModel?.label ?? historicalModel(version.model))
+                      ? (savedModel?.label ?? historicalModelLabel(version.harness_id, version.model))
                       : '未知 / 默认'
                   }}
                 </dd>

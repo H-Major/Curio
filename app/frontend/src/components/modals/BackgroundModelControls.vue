@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
 import { modelName } from '@/composables/useModelChoices';
-import { harnessLabel } from '@/lib/harnessLabel';
-import { historicalModel, sourceKey, sourceLabel } from '@/lib/opencode';
+import { harnessLabel, historicalModelLabel } from '@/lib/harnessLabel';
+import { sourceKey, sourceLabel } from '@/lib/opencode';
 import { pushToast } from '@/lib/toast';
 import { useSettingsStore } from '@/stores';
 import type { TitleConfig } from '@/types/api';
@@ -127,7 +127,7 @@ async function save(clear = false) {
     </div>
     <p class="leading-relaxed text-[var(--text-secondary)]"><slot /></p>
     <p v-if="saved && !active?.available" class="text-[var(--status-warning)]">
-      {{ historicalModel(saved.model) }} 不可用，请重新连接或改选模型。
+      {{ historicalModelLabel(saved.harness_id, saved.model) }} 不可用，请重新连接或改选模型。
     </p>
     <p
       v-else-if="active && !active.supports_effort && saved?.effort"

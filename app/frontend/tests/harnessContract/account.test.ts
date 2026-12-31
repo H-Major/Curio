@@ -17,7 +17,7 @@ import { choices } from '@/components/settings/connections/choices';
 import { useSettingsStore, useBranchStore, useTreeStore, useProjectStore } from '@/stores';
 import { useAuthStore } from '@/stores/auth';
 import { supportsMethod } from '@/lib/personal';
-import { harnessLabel } from '@/lib/harnessLabel';
+import { harnessLabel, historicalModelLabel } from '@/lib/harnessLabel';
 import { clearToasts, useToasts } from '@/lib/toast';
 import { deferred } from '../workspaceFixture';
 
@@ -137,6 +137,8 @@ describe.each(ids)('HP-01/02/04/07/12 · %s', (id) => {
     expect(settings.newSessionHarnessId).toBe(id);
     expect(settings.defaultsFor(id)).toEqual({ model: null, effort: null });
     expect(settings.modelsFor('missing')).toEqual([]);
+    expect(harnessLabel('missing')).toBe('原 Harness');
+    expect(historicalModelLabel('missing', 'internal-connection-selector')).toBe('原模型');
     rows[0].display_name = '测试工具';
     rows[0].personal_enabled = false;
     await settings.refreshCapabilities();
