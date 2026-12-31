@@ -380,7 +380,13 @@ const questions = [
               >
                 <Download :size="17" aria-hidden="true" class="hidden md:block" />
                 {{ tr(pkg.label) }}
-                <span v-if="pkg.recommended" class="download-recommendation">{{ tr('推荐') }}</span>
+                <span v-if="pkg.recommended" class="download-recommendation">
+                  <template v-if="english">
+                    <span class="download-recommendation-short">Best</span>
+                    <span class="download-recommendation-full">{{ tr('推荐') }}</span>
+                  </template>
+                  <template v-else>{{ tr('推荐') }}</template>
+                </span>
               </a>
             </div>
           </li>
@@ -808,8 +814,18 @@ h1 {
   color: var(--brand-link);
   font-size: 0.75rem;
   line-height: 1.25rem;
+  white-space: nowrap;
+}
+.download-recommendation-short {
+  display: none;
 }
 @media (width < 640px) {
+  .download-recommendation-short {
+    display: inline;
+  }
+  .download-recommendation-full {
+    display: none;
+  }
   .download-recommendation {
     position: absolute;
     top: 0;
