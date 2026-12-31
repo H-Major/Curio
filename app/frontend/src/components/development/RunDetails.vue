@@ -29,7 +29,6 @@ import {
   formatDuration,
   formatNoticeText,
   groupSteps,
-  selectLiveRows,
 } from '@/engine/runDetails';
 import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
 import { useRightSidebar } from '@/composables/useRightSidebar';
@@ -72,7 +71,7 @@ const pending = ref('');
 const path = 'runs/' + encodeURIComponent(props.run);
 const output = ref<HTMLElement>();
 const detailsBody = useRunDetailsMotion(() => {
-  if (!open.value) return 'preview';
+  if (!open.value) return 'collapsed';
   if (snapshot.value) return expandedTall.value ? 'tall' : 'panel';
   return text.value || loaded.value ? 'text' : 'loading';
 });
@@ -84,18 +83,6 @@ const summaryInfo = computed(() =>
 const timelineEntries = computed(() =>
   snapshot.value ? groupSteps(snapshot.value.steps) : [],
 );
-const liveRows = computed(() =>
-  active.value && !open.value ? selectLiveRows(snapshot.value ?? undefined, 4) : [],
-);
-const liveFallbackLines = computed(() => {
-  if (!active.value || open.value || snapshot.value || !text.value.trim()) return [];
-  return text.value
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(-4);
-});
 const planCompleted = computed(
   () => snapshot.value?.plan.filter((item) => item.status === 'completed').length ?? 0,
 );
@@ -319,84 +306,6 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
     <div ref="detailsBody" class="overflow-clip">
       <div class="flow-root">
-    <!-- 运行中自动露出 3～4 行紧凑实时流，结束后自动收起 -->
-    <div
-      v-if="liveRows.length"
-      data-testid="run-details-live"
-      role="button"
-      tabindex="0"
-      aria-label="展开完整执行详情"
-      class="mt-1.5 cursor-pointer space-y-1 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 transition-colors hover:border-[var(--border-hover)]"
-      @click="open = true"
-      @keydown.enter.prevent="open = true"
-      @keydown.space.prevent="open = true"
-    >
-      <div
-        v-for="row in liveRows"
-        :key="row.id"
-        class="flex items-center gap-2 text-[11px] leading-5"
-      >
-        <Loader2
-          v-if="row.status === 'in_progress' && !row.mono"
-          :size="12"
-          aria-hidden="true"
-          class="shrink-0 text-[var(--accent-primary)] motion-safe:animate-spin"
-        />
-        <AlertCircle
-          v-else-if="row.status === 'failed'"
-          :size="12"
-          aria-hidden="true"
-          class="shrink-0 text-[var(--status-danger)]"
-        />
-        <span
-          v-else-if="row.mono"
-          aria-hidden="true"
-          class="w-3 shrink-0 text-center font-mono text-[var(--text-muted)]"
-          >›</span
-        >
-        <Check
-          v-else
-          :size="12"
-          aria-hidden="true"
-          class="shrink-0 text-[var(--text-muted)]"
-        />
-        <span
-          class="min-w-0 flex-1 truncate"
-          :class="
-            row.mono
-              ? 'font-mono text-[var(--text-muted)]'
-              : row.status === 'failed'
-                ? 'text-[var(--status-danger)]'
-                : 'text-[var(--text-secondary)]'
-          "
-          >{{ row.label }}</span
-        >
-        <span
-          v-if="row.exitCode !== null && row.exitCode !== undefined && row.exitCode !== 0"
-          class="shrink-0 font-mono text-[10px] text-[var(--status-danger)]"
-          >退出 {{ row.exitCode }}</span
-        >
-        <span v-else-if="row.detail" class="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">{{
-          row.detail
-        }}</span>
-      </div>
-    </div>
-
-    <!-- 纯文本回退时的运行中 3～4 行紧凑预览 -->
-    <div
-      v-else-if="liveFallbackLines.length"
-      data-testid="run-details-live"
-      role="button"
-      tabindex="0"
-      aria-label="展开完整执行详情"
-      class="mt-1.5 cursor-pointer space-y-0.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]"
-      @click="open = true"
-      @keydown.enter.prevent="open = true"
-      @keydown.space.prevent="open = true"
-    >
-      <p v-for="(line, i) in liveFallbackLines" :key="i" class="truncate">{{ line }}</p>
-    </div>
-
     <!-- 加载态 -->
     <div
       v-if="open && !loaded && !error && !snapshot && (!text || reconnecting)"

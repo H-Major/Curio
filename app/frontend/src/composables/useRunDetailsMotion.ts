@@ -13,7 +13,7 @@ export function useRunDetailsMotion(view: () => string) {
     if (!el?.animate || !window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches)
       return;
 
-    // 切换时预览会被替换。更新前量当前可见高度，快速反向点击也从中途接续。
+    // 更新前测量详情的可见高度，快速反向点击也从中途接续。
     const from = el.getBoundingClientRect().height;
     // 收起时先固定外层高度，避免测量新布局时浏览器提前把消息流裁到新底部。
     el.style.height = `${from}px`;

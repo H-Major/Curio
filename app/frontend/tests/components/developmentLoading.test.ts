@@ -14,7 +14,6 @@ import {
   buildDiffPreviewLines,
   buildSummaryPresentation,
   groupSteps,
-  selectLiveRows,
 } from '@/engine/runDetails';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
 import { fileTreeWidthKey, useDevicePreferences } from '@/lib/devicePreferences';
@@ -81,7 +80,9 @@ it.each([
   development.mockResolvedValue({ cursor: 1, data: 'recovered', questions: [], done: true });
   await vi.advanceTimersByTimeAsync(5000);
   expect(view.find('[role="alert"]').exists()).toBe(false);
-  expect(view.text()).toContain('recovered');
+  expect(view.text()).not.toContain('recovered');
+  await view.get('button').trigger('click');
+  expect(view.get('pre').text()).toBe('recovered');
 });
 
 it('DEV-12 hides transient run detail 404s and reports persistent ones after 10 seconds', async () => {
@@ -128,7 +129,9 @@ it('continues a collapsed execution trace after an intermediate gateway timeout'
     expect.any(AbortSignal),
   );
   expect(development).toHaveBeenCalledTimes(3);
-  expect(view.text()).toContain('onetwo');
+  expect(view.text()).not.toContain('onetwo');
+  await view.get('button').trigger('click');
+  expect(view.get('pre').text()).toBe('onetwo');
   expect(view.find('[role="alert"]').exists()).toBe(false);
 });
 
@@ -763,7 +766,7 @@ it('DEV-12 shows the file tree scrollbar while scrolling and resizes the pane pe
   expect(device.read(fileTreeWidthKey)).toBe('140');
 });
 
-it('DEV-12 groups read steps, builds hunk diffs, and caps live preview rows', () => {
+it('DEV-12 groups read steps, builds hunk diffs, and summarizes finished runs', () => {
   const steps = [
     { id: '1', kind: 'read', title: 'a.ts', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '' },
     { id: '2', kind: 'search', title: 'foo', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '' },
@@ -780,20 +783,6 @@ it('DEV-12 groups read steps, builds hunk diffs, and caps live preview rows', ()
   expect(diffLines.some((l) => l.kind === 'add' && l.text === '+X')).toBe(true);
   expect(diffLines.some((l) => l.kind === 'hunk')).toBe(true);
   expect(diffLines.length).toBeLessThan(12);
-
-  const live = selectLiveRows(
-    {
-      meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
-      summary: { total_steps: 4, completed_steps: 3, failed_steps: 0, running_steps: 1, read_count: 2, edit_count: 1, execute_count: 1, other_count: 0, additions: 2, deletions: 1, files: [{ path: 'a.ts', additions: 2, deletions: 1 }], has_thought: false, plan_total: 0, plan_completed: 0, active_label: '正在运行 pnpm test' },
-      steps,
-      plan: [],
-      thought: '',
-      notices: [],
-    },
-    4,
-  );
-  expect(live).toHaveLength(4);
-  expect(live.at(-1)).toMatchObject({ mono: true, label: 'line2' });
 
   const doneSummary = buildSummaryPresentation(
     { total_steps: 4, completed_steps: 3, failed_steps: 1, running_steps: 0, read_count: 2, edit_count: 1, execute_count: 1, other_count: 0, additions: 2, deletions: 1, files: [{ path: 'a.ts', additions: 2, deletions: 1 }], has_thought: false, plan_total: 0, plan_completed: 0, duration_ms: 4200 },
@@ -819,7 +808,7 @@ it.each([false, true])('DEV-12 preserves expanded=%s when a running step fails',
   expect(view.text().includes('boom error')).toBe(expanded);
 });
 
-it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and supports structured L1/L2 + expired summary', async () => {
+it('DEV-12 keeps active details collapsed by default and supports structured details and expired summaries', async () => {
   const runningSnapshot = {
     meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
     summary: {
@@ -942,13 +931,21 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   await flushPromises();
   expect(terminalIcon().classes()).toContain('curio-status-pulse');
 
-  // While active, live compact preview + structured permission card show automatically
-  expect(view.find('[data-testid="run-details-live"]').exists()).toBe(true);
+  expect(view.get('button').attributes('aria-expanded')).toBe('false');
+  expect(view.text()).not.toContain('src/a.ts');
+  expect(view.text()).not.toContain('running tests');
   expect(view.get('button').text()).toContain('正在运行 pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('选择始终允许');
 
-  // Finishing auto-collapses the live preview into single-line summary
+  await view.get('button').trigger('click');
+  const runningPanel = view.get('[data-testid="run-details-panel"]');
+  await runningPanel.get('[title="pnpm test"]').trigger('click');
+  expect(runningPanel.text()).toContain('running tests');
+  await view.get('button').trigger('click');
+  expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
+  expect(view.text()).not.toContain('running tests');
+
   finishSecond({
     data: '',
     cursor: 0,
@@ -962,7 +959,6 @@ it('DEV-12 shows 3-4 live rows while active, auto-collapses on finish, and suppo
   await view.setProps({ status: 'completed' });
   await flushPromises();
   expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
-  expect(view.find('[data-testid="run-details-live"]').exists()).toBe(false);
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
   expect(view.get('button').text()).toContain('已完成 4 步');
   expect(view.get('button').text()).not.toMatch(/修改|\+3|-1|项失败/);

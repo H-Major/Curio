@@ -1,7 +1,6 @@
 import type {
   TraceDiff,
   TraceNotice,
-  TraceSnapshot,
   TraceStep,
   TraceSummary,
 } from '@/lib/development';
@@ -11,16 +10,6 @@ import type { ApiErrorCode } from '@/types/api';
 export type TimelineEntry =
   | { kind: 'step'; id: string; step: TraceStep }
   | { kind: 'read_group'; id: string; steps: TraceStep[]; label: string };
-
-export interface LiveRow {
-  id: string;
-  kind: string;
-  status: string;
-  label: string;
-  detail?: string;
-  mono?: boolean;
-  exitCode?: number | null;
-}
 
 export interface DiffPreviewLine {
   kind: 'add' | 'remove' | 'context' | 'hunk';
@@ -176,93 +165,6 @@ export function groupSteps(steps: TraceStep[]): TimelineEntry[] {
   }
   flush();
   return entries;
-}
-
-export function lastOutputLine(output: string): string {
-  if (!output) return '';
-  const lines = output
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  return lines.at(-1) ?? '';
-}
-
-export function selectLiveRows(snapshot: TraceSnapshot | undefined, maxRows = 4): LiveRow[] {
-  if (!snapshot) return [];
-  const rows: LiveRow[] = [];
-
-  const activePlan = snapshot.plan.find((p) => p.status === 'in_progress');
-  const recentSteps = snapshot.steps.slice(-maxRows);
-
-  // Reserve a slot for a streaming command output tail line if an execute step is running with output.
-  const latest = recentSteps.at(-1);
-  const streamTail =
-    latest &&
-    (latest.kind === 'execute' || latest.kind === 'background') &&
-    (latest.status === 'in_progress' || latest.status === 'failed')
-      ? lastOutputLine(latest.output)
-      : '';
-
-  const stepSlots = Math.max(1, maxRows - (streamTail ? 1 : 0) - (activePlan && recentSteps.length < maxRows ? 1 : 0));
-  if (activePlan && recentSteps.length < maxRows) {
-    const doneCount = snapshot.plan.filter((p) => p.status === 'completed').length;
-    rows.push({
-      id: 'live-plan',
-      kind: 'plan',
-      status: 'in_progress',
-      label: activePlan.content,
-      detail: `${doneCount}/${snapshot.plan.length}`,
-    });
-  }
-
-  for (const step of recentSteps.slice(-stepSlots)) {
-    const detail =
-      step.diffs.length > 0
-        ? `+${step.additions} -${step.deletions}`
-        : step.subtitle || formatDuration(step.duration_ms);
-    rows.push({
-      id: step.id,
-      kind: step.kind,
-      status: step.status,
-      label: step.title,
-      detail: detail || undefined,
-      exitCode: step.exit_code,
-    });
-  }
-
-  if (streamTail && rows.length < maxRows) {
-    rows.push({
-      id: `${latest!.id}-tail`,
-      kind: 'output',
-      status: latest!.status,
-      label: streamTail,
-      mono: true,
-    });
-  }
-
-  if (!rows.length && snapshot.thought.trim()) {
-    const thoughtLine = lastOutputLine(snapshot.thought);
-    if (thoughtLine) {
-      rows.push({
-        id: 'live-thought',
-        kind: 'think',
-        status: 'in_progress',
-        label: thoughtLine,
-      });
-    }
-  }
-
-  if (!rows.length && snapshot.notices.length) {
-    const last = snapshot.notices.at(-1)!;
-    rows.push({
-      id: last.id,
-      kind: 'notice',
-      status: last.level === 'error' ? 'failed' : 'in_progress',
-      label: formatNoticeText(last),
-    });
-  }
-
-  return rows.slice(-maxRows);
 }
 
 /**
