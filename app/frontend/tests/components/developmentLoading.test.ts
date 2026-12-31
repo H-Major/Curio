@@ -12,7 +12,6 @@ import RunDetailsStep from '@/components/development/RunDetailsStep.vue';
 import { buildGitTreeIndex, resolveGitTreeEntry } from '@/engine/gitPanel';
 import {
   buildDiffPreviewLines,
-  buildSummaryPresentation,
   groupSteps,
 } from '@/engine/runDetails';
 import { provideRightSidebar } from '@/composables/useRightSidebar';
@@ -766,7 +765,7 @@ it('DEV-12 shows the file tree scrollbar while scrolling and resizes the pane pe
   expect(device.read(fileTreeWidthKey)).toBe('140');
 });
 
-it('DEV-12 groups read steps, builds hunk diffs, and summarizes finished runs', () => {
+it('DEV-12 groups read steps and builds hunk diffs', () => {
   const steps = [
     { id: '1', kind: 'read', title: 'a.ts', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '' },
     { id: '2', kind: 'search', title: 'foo', status: 'completed', locations: [], diffs: [], additions: 0, deletions: 0, output: '' },
@@ -783,15 +782,6 @@ it('DEV-12 groups read steps, builds hunk diffs, and summarizes finished runs', 
   expect(diffLines.some((l) => l.kind === 'add' && l.text === '+X')).toBe(true);
   expect(diffLines.some((l) => l.kind === 'hunk')).toBe(true);
   expect(diffLines.length).toBeLessThan(12);
-
-  const doneSummary = buildSummaryPresentation(
-    { total_steps: 4, completed_steps: 3, failed_steps: 1, running_steps: 0, read_count: 2, edit_count: 1, execute_count: 1, other_count: 0, additions: 2, deletions: 1, files: [{ path: 'a.ts', additions: 2, deletions: 1 }], has_thought: false, plan_total: 0, plan_completed: 0, duration_ms: 4200 },
-    false,
-  );
-  expect(doneSummary).toMatchObject({
-    primary: '已完成 4 步',
-    meta: '4.2s',
-  });
 });
 
 it.each([false, true])('DEV-12 preserves expanded=%s when a running step fails', async (expanded) => {
@@ -925,7 +915,12 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   });
 
   const view = mount(RunDetails, { props: { run: 'structured-1', status: 'queued' } });
-  const terminalIcon = () => view.get('button').get('svg');
+  const heading = () => view.get('[data-testid="run-details-heading"]');
+  const activity = () => view.get('[data-testid="run-details-activity"]');
+  const terminalIcon = () => heading().get('svg');
+  const activityLine = activity().element;
+  expect(heading().text()).toMatch(/执行详情\s*· — 步 · —/);
+  expect(activity().text()).toBe('排队中');
   expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
   await view.setProps({ status: 'running' });
   await flushPromises();
@@ -934,12 +929,15 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   expect(view.get('button').attributes('aria-expanded')).toBe('false');
   expect(view.text()).not.toContain('src/a.ts');
   expect(view.text()).not.toContain('running tests');
-  expect(view.get('button').text()).toContain('正在运行 pnpm test');
+  expect(heading().text()).toMatch(/执行详情\s*· 3 步 · 1.5s/);
+  expect(activity().element).toBe(activityLine);
+  expect(activity().text()).toBe('正在运行 pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('选择始终允许');
 
-  await view.get('button').trigger('click');
+  await activity().trigger('click');
   const runningPanel = view.get('[data-testid="run-details-panel"]');
+  expect(activity().element).toBe(activityLine);
   await runningPanel.get('[title="pnpm test"]').trigger('click');
   expect(runningPanel.text()).toContain('running tests');
   await view.get('button').trigger('click');
@@ -960,8 +958,9 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   await flushPromises();
   expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
-  expect(view.get('button').text()).toContain('已完成 4 步');
-  expect(view.get('button').text()).not.toMatch(/修改|\+3|-1|项失败/);
+  expect(heading().text()).toMatch(/执行详情\s*· 4 步 · 4.2s/);
+  expect(activity().element).toBe(activityLine);
+  expect(activity().text()).toBe('命令 pnpm test');
   expect(view.get('[data-testid="changed-files"]').text()).toContain('src/a.ts');
 
   // Failed commands show their exit code but keep output collapsed until clicked.
@@ -1022,8 +1021,11 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   });
   const expiredView = mount(RunDetails, { props: { run: 'old-1' } });
   expect(development).not.toHaveBeenCalled();
+  const historicalActivity = () => expiredView.get('[data-testid="run-details-activity"]');
+  expect(historicalActivity().text()).toBe('展开查看执行记录');
   await expiredView.get('button').trigger('click');
   await flushPromises();
+  expect(historicalActivity().text()).toBe('已保留执行摘要');
   expect(expiredView.text()).toContain('详细命令输出已过期');
   expect(expiredView.get('[data-testid="changed-files"]').text()).toContain('src/main.ts');
 });

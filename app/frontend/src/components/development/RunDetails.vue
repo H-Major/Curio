@@ -25,10 +25,10 @@ import { ApiError } from '@/lib/errorMessages';
 import { interruptedRead } from '@/lib/readRecovery';
 import { copyToClipboard } from '@/lib/utils';
 import {
-  buildSummaryPresentation,
   formatDuration,
   formatNoticeText,
   groupSteps,
+  stepKindLabel,
 } from '@/engine/runDetails';
 import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
 import { useRightSidebar } from '@/composables/useRightSidebar';
@@ -77,9 +77,20 @@ const detailsBody = useRunDetailsMotion(() => {
 });
 
 const canJump = computed(() => !!rightSidebar?.project.value);
-const summaryInfo = computed(() =>
-  buildSummaryPresentation(snapshot.value?.summary, active.value),
-);
+const summary = computed(() => snapshot.value?.summary);
+const summaryActivity = computed(() => {
+  const activeLabel = summary.value?.active_label?.trim();
+  if (active.value && activeLabel) return activeLabel;
+  const latest = snapshot.value?.steps.at(-1);
+  const stepTitle = latest?.title.trim() || latest?.command?.trim();
+  if (latest && stepTitle) return `${stepKindLabel(latest.kind)} ${stepTitle}`;
+  if (props.status === 'queued') return '排队中';
+  if (executing.value) return '正在执行…';
+  if (snapshot.value?.expired) return '已保留执行摘要';
+  if (summary.value?.has_thought) return '含思考过程';
+  if (loaded.value) return '暂无步骤详情';
+  return '展开查看执行记录';
+});
 const timelineEntries = computed(() =>
   snapshot.value ? groupSteps(snapshot.value.steps) : [],
 );
@@ -91,7 +102,7 @@ const metaLabel = computed(() => {
   if (!meta) return '';
   return [meta.harness, meta.directory, meta.model].filter(Boolean).join(' · ');
 });
-const durationLabel = computed(() => formatDuration(snapshot.value?.summary.duration_ms));
+const durationLabel = computed(() => formatDuration(summary.value?.duration_ms));
 
 watch([open, text, () => snapshot.value?.steps.length, () => snapshot.value?.notices.length], async () => {
   if (!open.value) return;
@@ -263,10 +274,10 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
 <template>
   <div class="mt-3 clear-both text-xs">
-    <!-- L0 折叠摘要行 -->
+    <!-- 摘要常显，点击任一行展开或收起详情 -->
     <button
       type="button"
-      class="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md py-1 text-left transition-colors duration-150 motion-reduce:transition-none"
+      class="group inline-flex max-w-full cursor-pointer flex-col items-start rounded-md py-1 text-left transition-colors duration-150 motion-reduce:transition-none"
       :class="
         open
           ? 'text-[var(--text-primary)]'
@@ -275,33 +286,38 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       :aria-expanded="open"
       @click="open = !open"
     >
-      <SquareTerminal
-        :size="15"
-        :stroke-width="1.75"
-        aria-hidden="true"
-        class="shrink-0 text-[var(--run-details-icon)] transition-[color,scale] duration-150 group-hover:text-[var(--run-details-icon-hover)] motion-reduce:transition-none"
-        :class="{ 'curio-status-pulse': executing }"
-      />
-      <template v-if="summaryInfo">
-        <span class="min-w-0 truncate" :title="summaryInfo.primary">{{ summaryInfo.primary }}</span>
-        <span
-          v-if="summaryInfo.meta"
-          class="hidden shrink-0 text-[11px] text-[var(--text-muted)] sm:inline"
-          >· {{ summaryInfo.meta }}</span
-        >
-      </template>
-      <span v-else>执行详情</span>
-      <ChevronRight
-        :size="14"
-        :stroke-width="1.75"
-        aria-hidden="true"
-        class="shrink-0 transition-[transform,color,scale] duration-150 motion-reduce:transition-none"
-        :class="
-          open
-            ? 'rotate-90 text-[var(--text-secondary)]'
-            : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
-        "
-      />
+      <span
+        data-testid="run-details-heading"
+        class="flex w-full min-w-0 items-center gap-1.5 whitespace-nowrap"
+      >
+        <SquareTerminal
+          :size="15"
+          :stroke-width="1.75"
+          aria-hidden="true"
+          class="shrink-0 text-[var(--run-details-icon)] transition-[color,scale] duration-150 group-hover:text-[var(--run-details-icon-hover)] motion-reduce:transition-none"
+          :class="{ 'curio-status-pulse': executing }"
+        />
+        <span class="min-w-0 truncate">执行详情</span>
+        <span class="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
+          · {{ summary?.total_steps ?? '—' }} 步 · {{ durationLabel || '—' }}
+        </span>
+        <ChevronRight
+          :size="14"
+          :stroke-width="1.75"
+          aria-hidden="true"
+          class="shrink-0 transition-[transform,color,scale] duration-150 motion-reduce:transition-none"
+          :class="
+            open
+              ? 'rotate-90 text-[var(--text-secondary)]'
+              : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
+          "
+        />
+      </span>
+      <span
+        data-testid="run-details-activity"
+        class="block w-full min-w-0 truncate pl-[21px] leading-4 text-[var(--text-muted)]"
+        :title="summaryActivity"
+      >{{ summaryActivity }}</span>
     </button>
 
     <div ref="detailsBody" class="overflow-clip">

@@ -156,17 +156,20 @@ function switchLabel(fromId: string, model: string) {
           </div>
         </div>
         <div v-if="turn.changedFiles?.length && !streaming" class="mt-2.5 text-xs">
-          <div class="flex flex-wrap items-center gap-1.5 py-1 text-[var(--text-primary)]">
+          <div class="flex items-center gap-1.5 py-1 whitespace-nowrap text-[var(--text-primary)]">
             <SquareTerminal
               :size="15"
               :stroke-width="1.75"
               aria-hidden="true"
               class="shrink-0 text-[var(--run-details-icon)]"
             />
-            <span>{{ tr('已完成 4 步') }}</span>
-            <span class="text-[11px] whitespace-nowrap text-[var(--text-muted)]">· 4.2s</span>
+            <span class="min-w-0 truncate">{{ tr('执行详情') }}</span>
+            <span class="shrink-0 text-[11px] text-[var(--text-muted)]">· {{ tr('4 步') }} · 4.2s</span>
             <ChevronRight :size="14" aria-hidden="true" class="shrink-0 text-[var(--text-secondary)]" />
           </div>
+          <p class="truncate pl-[21px] leading-4 text-[var(--text-muted)]">
+            {{ tr('命令 pnpm test') }}
+          </p>
           <div class="mt-1">
             <div class="inline-flex items-center gap-1.5 py-1 text-[var(--text-secondary)]">
               <FileCode2 :size="15" :stroke-width="1.75" aria-hidden="true" class="shrink-0" />

@@ -837,7 +837,7 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
 
           <div class="mt-3 text-xs">
             <div
-              class="flex flex-wrap items-center gap-1.5 py-1 text-[var(--text-primary)] max-[370px]:gap-1 max-[370px]:text-[11px]"
+              class="flex items-center gap-1.5 py-1 whitespace-nowrap text-[var(--text-primary)]"
             >
               <SquareTerminal
                 :size="15"
@@ -845,10 +845,10 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 aria-hidden="true"
                 class="shrink-0 text-[var(--run-details-icon)]"
               />
-              <span>{{ tr('已完成 4 步') }}</span>
+              <span class="min-w-0 truncate">{{ tr('执行详情') }}</span>
               <span
-                class="text-[11px] whitespace-nowrap text-[var(--text-muted)] max-[370px]:hidden"
-                >· 4.2s</span
+                class="shrink-0 text-[11px] text-[var(--text-muted)]"
+                >· {{ tr('4 步') }} · 4.2s</span
               >
               <ChevronDown
                 :size="14"
@@ -857,12 +857,14 @@ const quickKeys = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', 'Enter'];
                 class="shrink-0 text-[var(--text-secondary)]"
               />
             </div>
+            <p class="truncate pl-[21px] leading-4 text-[var(--text-muted)]">
+              {{ tr('命令 pnpm test') }}
+            </p>
             <div
               class="run-log mt-1 space-y-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]"
             >
               <div class="flex items-center justify-between text-[var(--text-muted)]">
                 <span>Codex · search-ui</span>
-                <span>{{ tr('执行详情') }}</span>
               </div>
               <div class="rounded-md px-1.5 py-0.5 text-[var(--text-secondary)]">
                 {{ tr('▸ 已探索：读取 2 项 · 搜索 1 次') }}

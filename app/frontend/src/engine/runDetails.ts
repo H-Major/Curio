@@ -2,7 +2,6 @@ import type {
   TraceDiff,
   TraceNotice,
   TraceStep,
-  TraceSummary,
 } from '@/lib/development';
 import { DEFAULT_ERROR_MESSAGES } from '@/lib/errorMessages';
 import type { ApiErrorCode } from '@/types/api';
@@ -14,11 +13,6 @@ export type TimelineEntry =
 export interface DiffPreviewLine {
   kind: 'add' | 'remove' | 'context' | 'hunk';
   text: string;
-}
-
-export interface SummaryPresentation {
-  primary: string;
-  meta: string;
 }
 
 const READ_KINDS = new Set(['read', 'search', 'fetch']);
@@ -74,45 +68,6 @@ export function canOpenFileInSidebar(relPath?: string | null): boolean {
     return false;
   }
   return !trimmed.includes('/../') && !trimmed.endsWith('/..');
-}
-
-export function buildSummaryPresentation(
-  summary: TraceSummary | undefined,
-  active: boolean,
-): SummaryPresentation | null {
-  if (!summary) return null;
-  const dur = formatDuration(summary.duration_ms);
-  const metaParts: string[] = [];
-
-  if (active) {
-    const primary = summary.active_label || '正在执行…';
-    if (summary.total_steps > 0) metaParts.push(`${summary.total_steps} 步`);
-    if (dur) metaParts.push(dur);
-    return {
-      primary,
-      meta: metaParts.join(' · '),
-    };
-  }
-
-  if (summary.total_steps === 0) {
-    if (summary.has_thought) {
-      return {
-        primary: '执行详情',
-        meta: ['含思考过程', dur].filter(Boolean).join(' · '),
-      };
-    }
-    const fallback = [summary.directory, summary.model].filter(Boolean).join(' · ');
-    return {
-      primary: '执行详情',
-      meta: fallback,
-    };
-  }
-
-  if (dur) metaParts.push(dur);
-  return {
-    primary: `已完成 ${summary.total_steps} 步`,
-    meta: metaParts.join(' · '),
-  };
 }
 
 function summarizeReadGroup(steps: TraceStep[]): string {
