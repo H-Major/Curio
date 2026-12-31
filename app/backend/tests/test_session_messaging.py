@@ -108,6 +108,47 @@ def test_send_reply_and_revoke(ui):
     assert len(ui.branch(a)["turns"]) == 1
 
 
+def test_replayed_send_does_not_wake_peer_again(ui):
+    a, b = ui.root(), ui.root()
+    ui.agent.delay = 0.4
+    first = share(ui, a, [b])
+    ref_b = ui.get(f"branches/{a}/references")[0]["reference"]
+    original = {"to": ref_b, "content": "ping"}
+    assert "无需等待回执" in tool(ui, first, "send_message", **original)
+    assert "无需再发" in tool(ui, first, "send_message", **original)
+    ui.wait("runs/" + first["run_id"])
+    received = wait_for(lambda: ui.branch(b)["turns"])[0]
+    ui.wait("runs/" + received["answer_versions"][0]["run_id"])
+
+    reply = ui.submit(b, "明确授权回信一次")
+    ref_a = ui.get(f"branches/{b}/references")[0]["reference"]
+    tool(ui, reply, "send_message", to=ref_a, content="pong")
+    auto = wait_for(lambda: ui.branch(a)["active_run"])
+    assert "无需再发" in tool(ui, auto, "send_message", **original)
+    ui.wait("runs/" + auto["run_id"])
+    ui.wait("runs/" + reply["run_id"])
+
+    outgoing = [
+        m["content"]
+        for branch in (a, b)
+        for turn in ui.branch(branch)["turns"]
+        for answer in turn["answer_versions"]
+        for m in answer.get("sent_messages", [])
+    ]
+    assert outgoing == ["ping", "pong"]
+    assert len(ui.branch(b)["turns"]) == 2
+
+    explicit = ui.submit(a, "把同样的消息再发一次")
+    assert "无需等待回执" in tool(ui, explicit, "send_message", **original)
+    repeated = wait_for(
+        lambda: next(
+            (t for t in ui.branch(b)["turns"][2:] if t["question_text"] == "ping"),
+            None,
+        )
+    )
+    assert repeated["question_files"]["session_message"]["direction"] == "received"
+
+
 def test_inherit_only_current_references_at_fork(ui):
     a, b = ui.root(), ui.root()
     before = ui.ask(a, "before")

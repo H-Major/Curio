@@ -143,7 +143,10 @@ export function createClient(){
   account:{async read(){return {state:'authenticated',mode:'managed',account:{id:'synthetic'}}}},
   product:{async read(){return {state:'ready',productName:'CodeBuddy',productVersion:'5.1.1',deploymentType:'saas',networkEnvironment:'internal'}}},
   session:{
-   async new(){return {sessionId:'one',configOptions}},
+   async new({mcpServers}){
+    if(mcpServers.some(server=>server.type!=='stdio'))throw Error('Invalid MCP transport');
+    return {sessionId:'one',configOptions};
+   },
    async setConfigOption({configId,value}){configOptions.find(o=>o.configId===configId).currentValue=value;return {configOptions}},
    async prompt({prompt}) {
     if(configOptions[1].currentValue!=='b'||configOptions[2].currentValue!=='high') throw Error();

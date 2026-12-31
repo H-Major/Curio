@@ -154,7 +154,11 @@ async def session(
     plan.env.update(
         CODEBUDDY_AUTH_FILE_PATH=str(marker), CODEBUDDY_DISABLE_PLUGIN_INSTALLS="1"
     )
-    servers = turn.servers(plan) if turn and turn.reader else []
+    servers = (
+        [dict(server, type="stdio") for server in turn.servers(plan)]
+        if turn and turn.reader
+        else []
+    )
     sandbox = Process(ctx.authorize)
     proc = None
     try:

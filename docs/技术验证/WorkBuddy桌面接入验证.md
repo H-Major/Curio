@@ -80,14 +80,14 @@ Code CN 在临时空工作目录中新建独立会话，禁用用户和项目设
 1. 在运行后端的同一系统、同一用户下安装并登录 Code CN。沿用[程序发现及自动启用](../系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)。未发现时在程序面板选择安装目录，macOS 选应用包。程序校验和账号有效性分别判定，明确停用不自动重开。
 2. [安装识别与副本](../../app/backend/src/harness_plugins/workbuddy_code_cn/desktop.py)核对 `buddycn`、`codebuddycn`、`genieVersion` 及扩展内的 `@tencent-ai/agent-harness`。把产品基线、运行所需的 Node 包文件和 Curio 桥接脚本纳入同一摘要。用 Curio 的 Node 执行该副本，离线版本探测只加载 SDK。无需启动 GUI 或在系统安装独立 CLI。IDE 自身维护安装包，Curio 不发布它。
 3. [原生来源](../../app/backend/src/harness_plugins/workbuddy_code_cn/account.py)仅取 CN 作用域。IDE 必须已生成匹配版本及构建提交的 resolved 产品快照。用户目录中的产品信息仅用于目录相关字段，服务地址、认证参数、工具和指令由导入的产品基线决定。未匹配时先打开对应版本 IDE，再重新扫描。独立登录、Key、手动复制、切到其他发行版均不在本次范围。
-4. [驱动](../../app/backend/src/isolation/workbuddy_code_cn/__init__.py)通过受管 ACP 代理和 [SDK 子进程](../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs)执行。SDK 自行使用登录状态。发送前复核账号摘要、程序、会话模式和实际选择。目录使用会话回执，思考强度优先使用各模型自己的显式档位。每轮独立创建会话，历史由 Curio 重建，取消时先请求 SDK 停止再回收进程树。只开放本次授权的附件读取入口，未开放通用命令、搜索、委托、项目开发和原生 Fork。
+4. [驱动](../../app/backend/src/isolation/workbuddy_code_cn/__init__.py)通过受管 ACP 代理和 [SDK 子进程](../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs)执行。SDK 自行使用登录状态。为附件读取工具声明 `type: "stdio"`，符合内置 SDK 的建会协议。发送前复核账号摘要、程序、会话模式和实际选择。目录使用会话回执，思考强度优先使用各模型自己的显式档位。每轮独立创建会话，历史由 Curio 重建，取消时先请求 SDK 停止再回收进程树。只开放本次授权的附件读取入口，未开放通用命令、搜索、委托、项目开发和原生 Fork。
 
 ### 分项证据
 
 | 条件 | 已验证 | 保留项 |
 | --- | --- | --- |
 | Windows x64，IDE 5.1.1 | 在临时实例目录使用 Curio 的 Node 22.22.2、签名检查、SDK 私有副本和 ACP 代理。识别本机授权和 21 个选项。以 `hy4.1-flash` 询问 517 加 235，约 3.5 秒返回 `752`，一段正文与完整事件去重，收到用量和 `end_turn`。此前另一次调用在提交后遇到协议解析失败，未确认结果，未重放。 | 初次复制数千个文件较慢，本机约 67 秒完成捕获，重验原件及副本约 10 秒。未对已安装的 Curio 成品做替换或整包验收。 |
-| 本地受控样本 | [三端路径、目录与会话](../../app/backend/tests/test_workbuddy_code_cn.py)覆盖安装目录、自动启用、本机同步、模型和档位、HTTP 首问、流式去重、取消、错误终态、换号及退出标记。设置页验证本机刷新和隐藏无效操作。 | macOS ARM64、Linux x64 使用布局样本，未在各自桌面实测登录与真实问答。Windows 取消、附件、换号与续期未用真实账号验收。 |
+| 本地受控样本 | [三端路径、目录与会话](../../app/backend/tests/test_workbuddy_code_cn.py)覆盖安装目录、自动启用、本机同步、模型和档位、HTTP 首问、流式去重、取消、错误终态、换号及退出标记。设置页验证本机刷新和隐藏无效操作。 | macOS ARM64 见[真机复验](#macos-arm64-复验)。Linux x64 使用布局样本。Windows 取消、附件、换号与续期未用真实账号验收。 |
 | 发布与资格 | [插件契约](Harness插件契约测试方案.md#桌面-sdk-补充样本)按桌面安装来源独立验证。推荐包审核标记为不支持。 | 无独立推荐包，无新增签名执行资格。开启强制验收的实例仍受原资格约束。 |
 
 **登录观察**　Code CN 问答完成后，另一款桌面应用曾记录 401、会话过期及退出。没有调用登出。未确定与本次请求的因果关系，也未证实跨产品并发登录稳定。此后只用受控样本验证，不能依此判断厂商账号策略。
@@ -100,3 +100,11 @@ Code CN 在临时空工作目录中新建独立会话，禁用用户和项目设
 uv run --frozen --project app/backend pytest -q app/backend/tests/test_workbuddy_code_cn.py
 pnpm --dir app/frontend exec vitest run tests/components/personalConnections.test.ts -t workbuddy-code-cn
 ```
+
+### macOS ARM64 复验
+
+2026-12-31 · WorkBuddy Code CN 5.1.1 · Curio 隔离实例 · [任务记录](../docs-for-agents/开发日志/2026-12-31-78-macOS真机缺陷修复.md)。
+
+基线 `116a8a5e` 已同步真实账号及 19 个模型。发送时附件 MCP 描述缺少 `type: "stdio"`，SDK 在 `session.new` 拒绝参数。初验中，只在临时实例补齐该字段后，用 `hy4.1-flash` 得到 `443` 和正常终态。正式修复的受控 HTTP 首问回归同时覆盖缺字段失败和补齐后正常结束。
+
+正式修复版已通过 SDK 建会和模型选择。独立 SDK 诊断复现供应商认证错误 `provider_authentication_failed`，IDE 自身的问答也返回 HTTP 401。IDE 保持显示已登录。另发合成问题仍未收到正文和正常终态。正式修复版的真实回答目前受供应商认证错误阻塞。未实测真实附件读取、表单或取消。

@@ -818,10 +818,10 @@ def plan(
     qv = r["question_version_id"]
     notes = followups.guidance(d, [r["id"]]).get(r["id"], [])
     q = p.versions[qv]
-    question = followups.joined(links.question_prompt(d, qv, q["body"]), notes)
     prior = p.prior_turns(qv)
-    if prior:
-        question = "当前用户提问：" + question
+    question = followups.joined(
+        links.question_prompt(d, qv, q["body"], has_prior=bool(prior)), notes
+    )
     previous = q["predecessor_version_id"]
 
     mats_resp, internal = drafts.compute_materials(d, b, run_id=r["id"])

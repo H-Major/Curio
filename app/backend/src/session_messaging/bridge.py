@@ -36,7 +36,9 @@ async def invoke(ticket, name, args):
     if name == "list_references":
         return json.dumps(await jobs.db.read(call), ensure_ascii=False)
     async with jobs.mail.capacity():
-        await jobs.db.call(call)
+        sent = await jobs.db.call(call)
+    if sent is None:
+        return "相同消息已受理，本次无需再发。"
     jobs.mail.wake()
     return "Curio 已受理，无需等待回执。"
 
