@@ -40,8 +40,8 @@ const tr = useDisplayText();
 }
 .dragging {
   transition:
-    left 1.3s cubic-bezier(0.22, 0.65, 0.3, 1),
-    top 1.3s cubic-bezier(0.58, 0.08, 0.45, 1);
+    left var(--travel) cubic-bezier(0.22, 0.65, 0.3, 1),
+    top var(--travel) cubic-bezier(0.58, 0.08, 0.45, 1);
 }
 /* Match the project tint in BranchTreeNode and its 8 px drag hotspot. */
 .dark .drag-label {

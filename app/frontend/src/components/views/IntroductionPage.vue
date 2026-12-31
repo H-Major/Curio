@@ -351,8 +351,7 @@ const questions = demo
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
-          <span class="inline-block">{{ tr('一个工作区，') }}</span
-          ><span class="inline-block">{{ tr('五款 Harness') }}</span>
+          {{ tr('一个工作区，多款 Harness') }}
         </h2>
         <ul class="harness-list">
           <li v-for="item in harnesses" :key="item.icon_key">
@@ -363,9 +362,9 @@ const questions = demo
         <p class="subtitle">
           <template v-if="demo">{{ tr('选用分享者开放的模型。') }}</template>
           <template v-else>
-            <span>{{ tr('用订阅、账号或 API Key 连接，') }}</span>
-            <span>{{ tr('更多 Harness 适配中。') }}</span>
-            <span class="basis-full">{{ tr('开箱即用，自动识别本机已安装的 Harness。') }}</span>
+            <span>{{ tr('开箱即用，自动识别本机已安装的 Harness') }}</span>
+            <span>{{ tr('用订阅账号或 API Key 连接') }}</span>
+            <span>{{ tr('更多 Harness 适配中') }}</span>
           </template>
         </p>
         <HarnessShowcase :playing="playingScenes.has('harnesses')" />
@@ -847,14 +846,11 @@ h1 {
   container-type: inline-size;
 }
 #harnesses .subtitle {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
   max-width: none;
   font-size: clamp(0.875rem, 3.95cqi, 1rem);
 }
-#harnesses .subtitle:lang(en) {
-  column-gap: 0.25em;
+#harnesses .subtitle > span {
+  display: block;
 }
 #harnesses figure {
   margin-inline: auto;

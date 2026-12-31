@@ -131,7 +131,7 @@ export function usePreviewTour(
     }
   }
 
-  function* compose(followUp: string) {
+  function* compose(followUp: string, dragSpeed: number) {
     const frame = scene.value;
     yield 1250;
     move('source');
@@ -140,11 +140,11 @@ export function usePreviewTour(
     yield 180;
     frame.dragging = true;
     pointer.pressing = false;
-    yield 360;
-    move('drop');
-    yield 930;
+    yield 360 / dragSpeed;
+    move('drop', false, 1300 / dragSpeed);
+    yield 930 / dragSpeed;
     frame.hovering = true;
-    yield 620;
+    yield 620 / dragSpeed;
     frame.dragging = false;
     frame.hovering = false;
     frame.reference = true;
@@ -163,7 +163,7 @@ export function usePreviewTour(
     const mobile = view === 'mobile';
     const paging = view === 'paging';
     const task = paging ? pagination.frontend : frontend;
-    if (!mobile) yield* compose(task.followUp);
+    if (!mobile) yield* compose(task.followUp, paging ? 2 : 1);
     frame.asked = true;
     yield paging ? 650 : stepMs;
     const acknowledgment = tr('好的，我来确认一下。');
