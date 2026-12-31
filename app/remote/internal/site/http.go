@@ -385,7 +385,7 @@ func (s *Site) Handler(gateway http.Handler) http.Handler {
 		var err error
 		switch {
 		case path == "/accounts" && r.Method == "POST" && r.PathValue("context") == "":
-			if !nativeLoginAllowed(r) && !webLoginAllowed(r, env.Origin) {
+			if !nativeLoginAllowed(r) {
 				s.failure(w, errDenied)
 				return
 			}

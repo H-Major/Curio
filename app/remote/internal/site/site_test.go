@@ -284,10 +284,11 @@ func TestHTTPSLifecycle(t *testing.T) {
 	node.call("/accounts", "POST", ea, 200)
 	dup := randomEnrollment(ea.Invite)
 	dup.Username = strings.ToUpper(ea.Username)
-	if web.call("/accounts", "POST", dup, 409)["code"] != "USERNAME_TAKEN" {
+	if node.call("/accounts", "POST", dup, 409)["code"] != "USERNAME_TAKEN" {
 		t.Fatal("duplicate name accepted")
 	}
-	uid2 := web.call("/accounts", "POST", eb, 201)["relay_account_id"]
+	web.call("/accounts", "POST", eb, 403)
+	uid2 := node.call("/accounts", "POST", eb, 201)["relay_account_id"]
 	web.call("/session", "GET", nil, 401)
 	web.call("/sessions", "POST", loginRequest{Client: "web", Username: eb.Username, Password: strings.Repeat("中", 127) + "a"}, 401)
 	web.call("/sessions", "POST", loginRequest{Client: "web", Kind: "pass", Credential: secret(32)}, 422)

@@ -9,7 +9,8 @@ import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest, getApiClient, getWsClient } from '@/api/transport';
 import { attachMachine, checkedBase, type MachineEndpoint } from '@/remote/scope';
 import { useCommandRecovery } from '@/lib/commandRecovery';
-import { validVersion } from '@/remote/protocol';
+import type { Controls } from '@/remote/controller';
+import { RemoteError, validVersion } from '@/remote/protocol';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 
@@ -434,25 +435,35 @@ it('远程连接预填默认站点，保留草稿并在登录时绑定所选站�
 it.each([
   ['https://relay.curio.net.cn/connect', 'https://chat.curio.net.cn/'],
   ['https://relay.example:8443/connect', '/'],
-])('中转登录、注册和品牌链接均返回对应介绍页 %s', async (url, home) => {
+])('中转门户仅提供登录，引导到客户端注册并保留官网链接 %s', async (url, home) => {
   const { mount, flushPromises } = await import('@vue/test-utils');
   const { default: Portal } = await import('@/remote/Portal.vue');
   const original = location.href;
   jsdom.reconfigure({ url });
-  vi.stubGlobal('fetch', async (path: string) =>
-    path.endsWith('/session')
-      ? Response.json({}, { status: 401 })
-      : Response.json({ password_login: true, auth_mode: 'invite_code' }),
-  );
+  const fetch = vi.fn(async (path: string, _init: RequestInit) => {
+    if (path.endsWith('/session')) return Response.json({}, { status: 401 });
+    if (path.endsWith('/sessions')) return Response.json({ code: 'LOGIN_INVALID' }, { status: 401 });
+    return Response.json({ password_login: true, auth_mode: 'invite_code' });
+  });
+  vi.stubGlobal('fetch', fetch);
   const page = mount(Portal);
   try {
     await flushPromises();
-    const links = () => page.findAll('a').map((link) => link.attributes('href'));
-    expect(links()).toEqual([home, home]);
-    await page.get('fieldset > button[type=button]').trigger('click');
+    expect(page.findAll('a').map((link) => link.attributes('href'))).toEqual([home, home]);
+    expect(page.text()).toContain('设置 → 远程连接');
+    expect(page.find('fieldset > button[type=button]').exists()).toBe(false);
+    expect(page.find('#relay-confirm').exists()).toBe(false);
+    await page.get('#relay-username').setValue('User');
+    await page.get('#relay-password').setValue('test password');
+    await page.get('form').trigger('submit');
     await flushPromises();
-    expect(page.find('#relay-confirm').exists()).toBe(true);
-    expect(links()).toEqual([home, home]);
+    expect(fetch).toHaveBeenCalledWith(
+      '/relay/v1/sessions',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ username: 'User', password: 'test password', client: 'web' }),
+      }),
+    );
   } finally {
     page.unmount();
     vi.unstubAllGlobals();
@@ -460,18 +471,31 @@ it.each([
   }
 });
 
-it('注册只兑换一次邀请码，随后用用户名和原样密码登录中转站', async () => {
+function accountNode(request: ReturnType<typeof vi.fn>) {
+  return {
+    state: ref(),
+    usage: ref(),
+    machines: ref([]),
+    open: vi.fn(),
+    gateway: vi.fn(),
+    request,
+    replace: vi.fn(),
+    refresh: vi.fn(async () => {}),
+  } satisfies NonNullable<Controls['node']>;
+}
+
+it('安装端注册只兑换一次邀请码，随后用用户名和原样密码登录中转站', async () => {
   const { mount, flushPromises } = await import('@vue/test-utils');
   const { default: RelayAccountForm } = await import('@/remote/RelayAccountForm.vue');
   const calls: { path: string; body: Record<string, string> }[] = [];
-  const fetch = vi.fn(async (path: string, init: RequestInit) => {
-    if (path.endsWith('/meta'))
-      return Response.json({ password_login: true, auth_mode: 'invite_code' });
-    calls.push({ path, body: JSON.parse(String(init.body)) });
-    return Response.json({ relay_account_id: 'account' }, { status: 201 });
-  });
-  vi.stubGlobal('fetch', fetch);
-  const page = mount(RelayAccountForm);
+  const node = accountNode(
+    vi.fn(async (path: string, _method: string, body: Record<string, string>) => {
+      if (path === '/meta') return { password_login: true, auth_mode: 'invite_code' };
+      calls.push({ path, body });
+      return {};
+    }),
+  );
+  const page = mount(RelayAccountForm, { props: { node, mode: 'invite_code' } });
   try {
     await flushPromises();
     expect(page.find('#relay-invite').exists()).toBe(false);
@@ -489,7 +513,7 @@ it('注册只兑换一次邀请码，随后用用户名和原样密码登录中�
     const account = { username: 'Test_User', password };
     expect(calls).toEqual([
       {
-        path: '/relay/v1/accounts',
+        path: '/enroll',
         body: { ...account, invite_code: 'invite', enrollment_id: expect.any(String) },
       },
     ]);
@@ -498,26 +522,26 @@ it('注册只兑换一次邀请码，随后用用户名和原样密码登录中�
     await page.get('#relay-password').setValue(password);
     await page.get('form').trigger('submit');
     await flushPromises();
-    expect(calls[1]).toEqual({ path: '/relay/v1/sessions', body: { ...account, client: 'web' } });
-    expect(page.emitted('login')).toHaveLength(1);
+    expect(calls[1]).toEqual({ path: '/login', body: account });
+    expect(node.replace).toHaveBeenCalledOnce();
   } finally {
     page.unmount();
-    vi.unstubAllGlobals();
   }
 });
 
 it('限额开放时隐藏邀请码，耗尽后保留输入并恢复邀请码框', async () => {
   const { mount, flushPromises } = await import('@vue/test-utils');
   const { default: RelayAccountForm } = await import('@/remote/RelayAccountForm.vue');
-  let mode = 'none';
   const enrollments: object[] = [];
-  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
-    if (path.endsWith('/meta')) return Response.json({ password_login: true, auth_mode: mode });
-    enrollments.push(JSON.parse(String(init.body)));
-    mode = 'invite_code';
-    return Response.json({ code: 'ADMISSION_DENIED' }, { status: 403 });
-  });
-  const page = mount(RelayAccountForm);
+  const node = accountNode(
+    vi.fn(async (path: string, _method: string, body: object) => {
+      if (path === '/meta')
+        return { password_login: true, auth_mode: enrollments.length ? 'invite_code' : 'none' };
+      enrollments.push(body);
+      throw new RemoteError(403, 'ADMISSION_DENIED');
+    }),
+  );
+  const page = mount(RelayAccountForm, { props: { node, mode: 'none' } });
   try {
     await page.get('fieldset > button[type=button]').trigger('click');
     await flushPromises();
@@ -535,7 +559,6 @@ it('限额开放时隐藏邀请码，耗尽后保留输入并恢复邀请码框'
     expect(page.get<HTMLInputElement>('#relay-confirm').element.value).toBe('test password');
   } finally {
     page.unmount();
-    vi.unstubAllGlobals();
   }
 });
 

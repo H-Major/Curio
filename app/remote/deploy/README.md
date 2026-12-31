@@ -35,7 +35,7 @@ uv run --no-project --python 3.12 python app/remote/deploy/deploy.py
 | 已有证书 | 输入远端 PEM 证书链和未加密私钥的绝对路径。复制到服务私有目录，更新后同步替换副本并 reload。客户端需信任签发机构 |
 | 自签 | 适合裸 IP。终端从 SSH 获取指纹并核对实际 HTTPS 证书。客户端先填写指纹，浏览器需独立信任该证书 |
 
-[本机脚本](deploy.py)自动识别架构、构建、上传程序与许可材料。[安装程序](install.sh)检查冲突并以独立用户初始化，安装 systemd 服务和开机启动。检查通过后按提示领取首次密钥，在 `/admin` 设置管理员密码并生成邀请码。普通用户在 `/connect` 注册登录。已有目录、账号或端口冲突会停止。若已启动但外部核对失败，先查网络和 `systemctl status curio-relay`，按[首次登录](#首次登录管理后台)继续，勿删除数据重装。
+[本机脚本](deploy.py)自动识别架构、构建、上传程序与许可材料。[安装程序](install.sh)检查冲突并以独立用户初始化，安装 systemd 服务和开机启动。检查通过后按提示领取首次密钥，在 `/admin` 设置管理员密码并生成邀请码。普通用户在客户端「设置 → 远程连接」注册后可在 `/connect` 登录。已有目录、账号或端口冲突会停止。若已启动但外部核对失败，先查网络和 `systemctl status curio-relay`，按[首次登录](#首次登录管理后台)继续，勿删除数据重装。
 
 ### 更新中转程序
 
@@ -133,4 +133,4 @@ docker compose -f app/remote/deploy/compose.yaml exec relay /usr/local/bin/curio
 
 ## 上线核对
 
-访问 `/relay/v1/meta` 检查 ready、`password_login: true`、准入模式和空 STUN 列表。在 `/connect` 或安装端注册，确认成功后回到登录页并保留用户名。用用户名和密码在已安装电脑上登录并开启接入。用同账号的另一个客户端或门户连接，核对列表、任务与上传，确认关接入会清理原连接。不同环境的证据见[站点验收记录](../internal/site/README.md#验收记录)。
+访问 `/relay/v1/meta` 检查 ready、`password_login: true`、准入模式和空 STUN 列表。核对 `/connect` 仅提供登录和客户端注册指引。在安装端注册，确认成功后回到登录页并保留用户名。用用户名和密码在已安装电脑上登录并开启接入。用同账号的另一个客户端或门户连接，核对列表、任务与上传，确认关接入会清理原连接。不同环境的证据见[站点验收记录](../internal/site/README.md#验收记录)。

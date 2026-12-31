@@ -63,13 +63,10 @@ watch([username, password, invite, siteToken], () => {
   registrationId = generateUuid();
 });
 function switchForm() {
+  if (!props.node) return;
   registering.value = !registering.value;
-  if (props.node) {
-    meta.value = undefined;
-    emit('register', registering.value);
-  } else if (registering.value) {
-    void loadMode().catch(() => {});
-  }
+  meta.value = undefined;
+  emit('register', registering.value);
   password.value = confirmation.value = invite.value = '';
   problem.value = notice.value = '';
 }
@@ -124,7 +121,7 @@ async function submit() {
       password: password.value,
       ...(mode === 'static_token' && { site_token: siteToken.value.trim() }),
     };
-    if (registering.value) {
+    if (node && registering.value) {
       if (mode === 'invite_code' && !invite.value.trim()) {
         problem.value = '请输入邀请码。';
         return;
@@ -135,8 +132,7 @@ async function submit() {
         ...(mode === 'invite_code' && { invite_code: invite.value.trim() }),
       };
       submitted = true;
-      if (node) await node.request('/enroll', 'POST', body, headers);
-      else await exchange(R, '/accounts', undefined, 'POST', body);
+      await node.request('/enroll', 'POST', body, headers);
       switchForm();
       username.value = name;
       notice.value = '注册成功，请输入密码登录。';
@@ -251,11 +247,19 @@ async function submit() {
       >
         {{ registering ? (busy ? '正在注册…' : '注册') : busy ? '正在登录…' : '登录' }}
       </button>
-      <button type="button" class="min-h-11 self-center px-2 text-sm" @click="switchForm">
+      <button
+        v-if="node"
+        type="button"
+        class="min-h-11 self-center px-2 text-sm"
+        @click="switchForm"
+      >
         {{ registering ? '已有账号？' : '没有账号？' }}<span class="underline underline-offset-4">{{
           registering ? '登录' : '注册'
         }}</span>
       </button>
+      <p v-else class="auth-note text-center">
+        还没有账号？请在电脑上的 Curio 客户端中打开「设置 → 远程连接」注册。
+      </p>
     </fieldset>
   </form>
 </template>
