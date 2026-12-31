@@ -28,7 +28,7 @@ const model = current.models[0];
         <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false">
           <template #harness>
             <div class="relative row-span-2 grid place-items-center rounded-[10px] bg-[var(--bg-subtle)]">
-              <HarnessIcon :harness="current.icon_key" :size="32" />
+              <HarnessIcon monochrome :harness="current.icon_key" :size="32" />
               <MousePointer2
                 class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
                 :size="23"
@@ -49,7 +49,7 @@ const model = current.models[0];
         <div class="row font-medium"><Box :size="17" />Harness</div>
         <ul>
           <li v-for="item in harnesses" :key="item.icon_key" class="row">
-            <HarnessIcon :harness="item.icon_key" :size="17" />
+            <HarnessIcon monochrome :harness="item.icon_key" :size="17" />
             {{ item.display_name }}
             <Check v-if="item.icon_key === current.icon_key" class="ml-auto" :size="17" />
           </li>
