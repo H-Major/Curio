@@ -766,7 +766,14 @@ footer {
     padding-inline: 10px;
   }
   .header-download {
+    position: relative;
+    min-height: 30px;
     padding-inline: 0.625rem;
+  }
+  .header-download::before {
+    position: absolute;
+    inset: -7px 0;
+    content: '';
   }
 }
 @media (width < 380px) {

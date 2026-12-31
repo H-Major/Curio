@@ -48,7 +48,7 @@ const tr = useDisplayText();
 .intro-questions ul {
   display: grid;
   gap: 0.375rem;
-  color: #e9e1d7;
+  color: #dce4f4;
   font-family: 'Curio Questions', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 .intro-invitation {
@@ -78,7 +78,8 @@ main > :deep(#preview) {
     background: var(--brand-toolbar);
   }
   main :deep(.hero) {
-    padding-block: clamp(1rem, 3.4svh, 2rem) 1.5rem;
+    --signature-gap: 1.5rem;
+    padding-block: clamp(1rem, 3.4svh, 2rem) var(--signature-gap);
   }
   main :deep(.intro-copy) {
     font-size: clamp(0.8125rem, 3.7vw, 1rem);
@@ -89,11 +90,16 @@ main > :deep(#preview) {
   main :deep(.deploy-hint) {
     font-size: 0.75rem;
   }
+  main :deep(.hero .signature) {
+    margin-top: var(--signature-gap);
+    padding-inline: 1.375rem;
+  }
   main :deep(.hero .signature:lang(en)) {
     width: fit-content;
     container-type: normal;
   }
   main :deep(.hero .signature > a) {
+    column-gap: 0.875rem;
     margin-bottom: 0;
   }
   main :deep(.hero .signature > p) {
@@ -120,7 +126,7 @@ main > :deep(#preview) {
 }
 @media (height < 760px) {
   main :deep(.hero) {
-    padding-block: 1.5rem 2rem;
+    padding-block-start: 1.5rem;
   }
 }
 </style>
