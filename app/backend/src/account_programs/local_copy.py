@@ -47,9 +47,11 @@ def paths(folder, data):
         files = codex_bundle.members(entry)
     if layout == "electron":
         return dict(dsh_electron.members(folder / "desktop/dsh.exe"))
+    if layout == "desktop_sdk":
+        files["cli"] = folder / spec.id
     if layout == "npm_tree":
         files["cli"] = folder / "node_modules/@deepseek-ai/dsh"
-    if layout in ("npm_tree", "npm_pair"):
+    if layout in ("npm_tree", "npm_pair", "desktop_sdk"):
         node = runtime(data["combo"]["machine"])
         require(node is not None, MISMATCH)
         assert node
@@ -73,6 +75,14 @@ def entries(program):
             yield role, "", path
     elif program.script:
         (tree,) = program.dependencies
+        sdk = BUILTINS.require(program.harness_id).program.sdk
+        if sdk:
+            members = []
+            sdk(tree, snapshot=True, members=members)
+            for name in members:
+                yield "cli", name.as_posix(), tree / name
+            yield "runtime", "", program.node
+            return
         for name, _ in inventory.npm_files(tree, snapshot=True):
             yield "cli", name.as_posix(), tree / name
     else:
@@ -109,7 +119,9 @@ async def upload_files(writer, files):
 
 async def receive(reader, folder, data):
     await receive_files(
-        reader, paths(folder, data), data["combo"]["layout"] == "npm_tree"
+        reader,
+        paths(folder, data),
+        data["combo"]["layout"] in ("npm_tree", "desktop_sdk"),
     )
 
 
@@ -157,7 +169,8 @@ def restore(folder, data, machine):
     entry = files["cli"]
     node = files.get("runtime")
     adapter = files.get("adapter")
-    tree = target.layout == "npm_tree"
+    spec = BUILTINS.require(target.harness_id)
+    tree = target.layout in ("npm_tree", "desktop_sdk")
     wheel = md.Package.model_validate(data["wheel"]) if data["wheel"] else None
     require(bool(wheel) == (target.layout == "wheel"), MISMATCH)
     deps = ()
@@ -175,6 +188,12 @@ def restore(folder, data, machine):
             ),
             MISMATCH,
         )
+    if electron:
+        digest = dsh_electron.digest(entry, snapshot=True)
+    elif spec.program.sdk:
+        digest = spec.program.sdk(entry, snapshot=True)[1]
+    else:
+        digest = inventory.digest(entry, tree, snapshot=True)
     p = Program(
         target.harness_id,
         node if tree and node else entry,
@@ -183,15 +202,13 @@ def restore(folder, data, machine):
         source="managed" if wheel else "host",
         acp=adapter,
         node=node,
-        script=entry / "lib/bin.js" if tree else None,
+        script=entry / spec.program.script_entry if tree else None,
         acp_version=next(
             (c.version for c in target.components if c.role == "adapter"), None
         ),
         dependencies=(entry,) if tree else deps,
         electron=electron,
-        artifact_digest=dsh_electron.digest(entry, snapshot=True)
-        if electron
-        else inventory.digest(entry, tree, snapshot=True),
+        artifact_digest=digest,
         runtime_digest=inventory.digest(node, snapshot=True) if node else None,
         adapter_digest=inventory.digest(adapter, snapshot=True) if adapter else None,
         wheel_package=wheel,

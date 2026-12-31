@@ -47,6 +47,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   PROXY_UNAVAILABLE: '无法通过代理连接服务商，请检查运行电脑的代理设置。',
   LOGIN_BUSY: '已有正在进行的授权，请先在发起授权的设备上完成或取消。',
   LOGIN_EXPIRED: '授权已过期，请重新发起。',
+  WORKBUDDY_PRODUCT_REQUIRED: '请在运行 Curio 的电脑上打开 WorkBuddy Code CN 并确认登录，再重新扫描本机账号。',
   LOGIN_REQUIRED: '连接需要重新登录或检查，请在设置中处理。',
   CAPACITY_EXCEEDED: '这个 Harness 的连接数量已达上限，请先断开不用的连接。',
   WORKSPACE_BUSY: '当前工作区正忙，请稍后再试。',

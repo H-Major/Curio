@@ -41,6 +41,10 @@ const subscription: Partial<Record<Adapter, LoginChoice>> = {
     nativeHint: '没有找到本机账号。请先在这台电脑上登录 agy，再点「重新扫描本机账号」。',
     localHint: '这里可以复制 Gemini API Key。要同步本机 agy 登录，请使用「自动同步本机」。',
   },
+  'workbuddy-code-cn': {
+    title: '使用本机 WorkBuddy Code CN',
+    nativeHint: '请在运行 Curio 的电脑上打开 WorkBuddy Code CN 并登录，然后点「重新扫描本机账号」。',
+  },
   dsh: { title: '登录 DeepSeek 账号' },
   opencode: { title: '登录 OpenCode' },
 };

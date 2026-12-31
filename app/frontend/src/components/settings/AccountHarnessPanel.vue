@@ -96,6 +96,10 @@ watch(capability, (next, before) => {
   if (actions.ready) void actions.sync((current) => loadPage(current, false));
 });
 const status = computed(() => {
+  if (client.form.flow === 'native' && program.value?.needsProgram)
+    return program.value.checking
+      ? '正在检查桌面程序，检查通过后会自动启用。'
+      : '请在运行 Curio 的电脑上安装桌面版，并登录账号。';
   if (program.value?.needsProgram)
     return program.value.checking
       ? '正在检查本机程序。检查通过后会自动启用。'
@@ -222,7 +226,8 @@ function personalChange(value: boolean) {
         v-else-if="page && (!capability?.available || !permitted)"
         class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
       >
-        <span>当前没有可用模型，请查看连接状态或添加连接。</span>
+        <span v-if="client.form.flow === 'native'">当前没有可用模型，请检查本机登录状态。</span>
+        <span v-else>当前没有可用模型，请查看连接状态或添加连接。</span>
         <Button
           v-if="canNavigate && id !== 'fake' && page.enabled"
           size="sm"

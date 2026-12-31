@@ -27,7 +27,7 @@
   </p>
 </div>
 
-Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
+Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity**、**DeepSeek Harness** 与 **WorkBuddy Code CN**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 
 ## 下载 Curio v0.5.1
 
@@ -45,7 +45,7 @@ Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作�
 
 不必为不同模型反复切换客户端。Curio 直接驱动你电脑上的多款主流 AI 工具（Harness），把它们统一带进同一个工作台。
 
-- **四款主流，开箱直连。** 原生接入 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，一键安装或直接复用本机已有程序。
+- **五款 Harness。** 原生接入 **Codex**、**OpenCode**、**Antigravity**、**DeepSeek Harness** 与 **WorkBuddy Code CN**。支持直接复用本机程序，部分工具可一键安装。
 - **订阅与密钥，物尽其用。** 直接沿用你已有的 ChatGPT、Google、DeepSeek、OpenCode 订阅或官方与自定义 API Key，告别重复付费与繁琐配置。
 - **同屏混用，无缝接力。** 对话中途随时切换不同 Harness，同一问题轻松听取多位高手的不同解法；每个项目自动记住你偏好的工具与模型。
 - **多个订阅账号同时用。** 按任务选用已连接的账号，省去来回切换登录。
@@ -148,6 +148,9 @@ Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实
 | OpenCode | OpenCode Free / OpenCode 账号 / 工作区 Key / 服务商 API Key / 自定义服务 |
 | Antigravity | Google 订阅 / Gemini API Key |
 | DeepSeek Harness | DeepSeek 订阅（本机授权，跨设备可用）/ 官方 API Key / 自定义服务 |
+| WorkBuddy Code CN | 自动同步运行 Curio 的电脑上已登录的国内版 IDE 账号 |
+
+使用 WorkBuddy Code CN 时，请在运行 Curio 的同一系统安装并登录[桌面 IDE](https://www.codebuddy.cn/downloads/)。检测通过后会自动启用，无需另外安装 CLI。找不到模型时，打开 IDE，在 Curio「设置 → Harness 设置 → WorkBuddy Code CN」点击「重新扫描本机账号」。版本更新在 IDE 中完成。Windows 已实测问答，macOS 和 Linux 的验证范围见[接入记录](docs/技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果)。
 
 在对应 Harness 的设置页管理程序更新与版本回退。「连接」区自动列出本机来源，可逐条启停或点击「刷新来源」。如需保存独立副本，在服务电脑上选择「添加连接 → 从本机导入」。OpenCode 和 DeepSeek Harness 可在「添加连接 → 自定义服务」直接填写 HTTPS 服务地址、模型 ID 和可选的 API Key。更换地址请使用「替换连接」。
 
@@ -229,7 +232,7 @@ Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实
 | macOS ARM64 | `./scripts/macos/setup.sh` | `./scripts/macos/dev.sh --mode development` | `./scripts/macos/stop.sh --mode development` |
 | Windows x64 PowerShell | `.\scripts\windows\setup.ps1` | `.\scripts\windows\dev.ps1 -Mode development` | `.\scripts\windows\stop.ps1 -Mode development` |
 
-Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows x64 和 macOS ARM64 均已开放四款 Harness 原生问答和本地开发项目。macOS 14 及以上的 Apple Silicon 设备可使用 DMG 安装，签名与公证状态见各版本发布说明。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
+Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验收交接.md)，不区分 Windows 10、11、家庭版或专业版。Windows x64 和 macOS ARM64 上的 Codex、OpenCode、Antigravity 和 DeepSeek Harness 均已开放原生问答和本地开发项目。macOS 14 及以上的 Apple Silicon 设备可使用 DMG 安装，签名与公证状态见各版本发布说明。仅需体验界面，可在 `app/frontend` 下运行 `pnpm dev` 使用[内置模拟数据](app/frontend/README.md#快速启动)。三套脚本均提供 `setup-cn` 大陆镜像版本。
 
 **[桌面窗口](app/desktop/README.md)**　Windows x64 默认打开 WebView2 窗口，启动失败自动打开浏览器。Apple Silicon 上的 macOS 14 及以上双击安装版打开 WKWebView 窗口。macOS 源码版可用 `./scripts/macos/dev.sh --open desktop` 显式开窗。关闭窗口不停止后台服务。Windows 安装版点 × 隐藏到托盘，单击托盘图标恢复原窗口，右键菜单可退出 Curio。
 

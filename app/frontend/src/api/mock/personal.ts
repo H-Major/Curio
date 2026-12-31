@@ -108,9 +108,9 @@ export class MockConnections {
         global_enabled: page.enabled,
         reason: page.enabled ? null : 'PERSONAL_DISABLED',
         providers: available() && flow === 'provider' ? { openai: 'OpenAI' } : {},
-        login_supported: available() && (flow !== 'confirm' || local),
-        key_supported: available(),
-        local_supported: available() && host,
+        login_supported: available() && flow !== 'native' && (flow !== 'confirm' || local),
+        key_supported: available() && flow !== 'native',
+        local_supported: available() && flow !== 'native' && host,
         reader_ready: available() && (flow === 'callback' || flow === 'confirm'),
       });
     const match = (target: { revision: number }) =>

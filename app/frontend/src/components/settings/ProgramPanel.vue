@@ -4,6 +4,7 @@ import { ChevronDown, Download, FolderOpen, Package, RefreshCw } from 'lucide-vu
 import Button from '@/components/ui/Button.vue';
 import HostProgramPicker from './HostProgramPicker.vue';
 import ProgramProgress from '@/components/modals/ProgramProgress.vue';
+import { formFor } from '@/lib/personal';
 import { useAuthStore } from '@/stores/auth';
 import { programClient, supported, running, useProgressPoll } from '@/composables/usePrograms';
 import type { HostProgram, ProgramStatus } from '@/composables/usePrograms';
@@ -28,6 +29,7 @@ const { harnessId: id, preview } = defineProps<{
 }>();
 const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
+const desktopOnly = formFor(id).flow === 'native';
 const allowed = computed(
   () =>
     auth.view?.state === 'authenticated' &&
@@ -111,7 +113,7 @@ async function load(isCurrent: () => boolean, revisit = false) {
       poll(() => (actions.ready || actions.busy) && maintaining.value, actions.reload);
     },
     refresh(value) {
-      if (!opening || value.versions.busy || !allowed.value) return;
+      if (desktopOnly || !opening || value.versions.busy || !allowed.value) return;
       opening = false;
       // Failure of the automatic check leaves the signed local snapshot accessible.
       return client.check('open').then((versions) => ({ ...value, versions })).catch(() => value);
@@ -228,6 +230,8 @@ const problem = computed(() => {
   if (failed.value) return state?.automatic === 'incompatible'
     ? '无法启动已选程序或确认版本，请检查程序路径和运行所需组件。'
     : '没能连上已选程序，请检查程序文件是否完整。';
+  if (desktopOnly && state?.readiness === 'not_selected')
+    return '请在运行 Curio 的电脑上安装并登录 ' + componentName(id) + '，可直接选择桌面安装目录。';
   if (!state || state.readiness !== 'unqualified') return state && notices[state.readiness];
   switch (state.qualification?.reason) {
     case 'revoked':
@@ -266,7 +270,7 @@ const recheck = computed(() => {
 });
 const issues = computed(() => {
   const state = versions.value;
-  if (!state) return [];
+  if (!state || desktopOnly) return [];
   const codes = [state.unavailable, state.check_error];
   if (installed.value) codes.push(state.update_error, state.rollback_error);
   return [...new Set(codes)].filter(
@@ -450,7 +454,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       </Button>
       <template
         v-else-if="
-          !checking && !failed && !repair && !details && (versions.readiness === 'unqualified' || revoked || host?.error)
+          !desktopOnly && !checking && !failed && !repair && !details && (versions.readiness === 'unqualified' || revoked || host?.error)
         "
       >
         <Button
@@ -496,7 +500,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       <p v-if="versions.busy && !maintaining" role="status" class="meta">
         程序正在使用或更新中，请稍后刷新。
       </p>
-      <p v-if="versions.check_error" role="status" class="meta">
+      <p v-if="!desktopOnly && versions.check_error" role="status" class="meta">
         {{ installed ? '暂时无法检查更新。' : '暂时无法获取可用安装包信息。' }}
       </p>
       <p v-if="versions.installation.error === 'PROGRAM_UNQUALIFIED'" role="alert">
@@ -557,6 +561,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         </div>
         <p
           v-if="
+            !desktopOnly &&
             !installed &&
             !maintaining &&
             versions.install_reason &&
@@ -600,7 +605,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           }}</span>
           <span v-if="versions.fallback_count"> · {{ versions.fallback_count }} 个备用版本</span>
         </p>
-        <div v-if="installed || versions.uninstall" class="controls">
+        <div v-if="!desktopOnly && (installed || versions.uninstall)" class="controls">
           <Button
             v-if="installed"
             size="sm"
@@ -649,6 +654,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             :host="host"
             :fields="fields"
             :dual="api.dual"
+            :desktop-only="desktopOnly"
             :disabled="disabled"
             :searched="searched"
             @discover="discover"
@@ -657,7 +663,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
             @detach-both="detachBoth"
           />
           <details
-            v-if="install || versions.uninstall || installed"
+            v-if="!desktopOnly && (install || versions.uninstall || installed)"
             class="space-y-2 text-xs text-[var(--text-secondary)]"
           >
             <summary class="cursor-pointer py-1">

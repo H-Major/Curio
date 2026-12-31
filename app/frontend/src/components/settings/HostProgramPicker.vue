@@ -10,6 +10,7 @@ const props = defineProps<{
   host: HostProgram;
   fields: { field: PathField; key: string; label: string }[];
   dual: boolean;
+  desktopOnly?: boolean;
   disabled: boolean;
   searched: boolean;
 }>();
@@ -41,10 +42,11 @@ const candidates = computed(() =>
     <p v-if="searched && !candidates.length" role="status" class="meta">
       没有自动找到可用程序，你可以手动填写程序路径。
     </p>
+    <p v-else-if="desktopOnly" class="meta">可填写桌面程序或安装目录的完整路径。无需另装命令行工具。</p>
     <p v-else class="meta">
       优先查找命令行程序，也可复用受支持的桌面端。手动指定时可填写程序文件或桌面端安装目录的完整路径。
     </p>
-    <p v-if="host.runtime_available != null || dual" class="meta">
+    <p v-if="!desktopOnly && (host.runtime_available != null || dual)" class="meta">
       {{
         host.runtime_available
           ? 'Node 环境已就绪，支持一键安装。'

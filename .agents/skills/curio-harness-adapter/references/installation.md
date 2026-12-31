@@ -1,6 +1,6 @@
 # 程序与自动探测
 
-所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 排查时区分 `direct` 与已签发组合。默认模式只读取程序版本和检查必需组件，不因旧验收错误建议重跑 HQ。
+所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的已注册程序后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 排查时区分 `direct` 与已签发组合。默认模式只读取程序版本和检查必需组件，不因旧验收错误建议重跑 HQ。
 
 个人工作台只有一个 Harness 启用偏好。检查 [Automatic.enable_default](../../../../app/backend/src/account_programs/automatic.py) 和[统一启停](../../../../app/backend/src/identity/policy.py)。已选择且可用的程序和新通过验收的程序都要补齐初始状态，不能把既有选择误判为已经开启。Windows 多款同时报验收环境不可用时先看运行器的 cleanup_failed 和只读候选副本，检查清理时仍须核对目录归属。
 
@@ -29,6 +29,8 @@ macOS 内嵌 `CodexCLI.app` 的 Code Mode 主机位于应用包外。按 [helper
 先列出厂商支持的独立入口、连接打开窗口的命令和内置库。用临时空目录分开验证版本、加载、握手、建会、选项回执。遇到归档外的模块缺失，先对照原包内的解析路径和同版运行时。不要临时全局安装依赖来证明用户可以免安装。按[桌面端程序来源](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)核对受管副本、子进程及退出后的独立性。
 
 候选库在子进程内使用，按产品和账号分开，受控桥接留在代理内部。对比[两款实际布局](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#程序入口)。离线探测与[本机授权验证](authentication.md#桌面产品的受管登录)分别运行，前者不碰宿主账号。
+
+[Code CN 程序树](../../../../app/backend/src/harness_plugins/workbuddy_code_cn/desktop.py) 实现 `Desktop.project`。按同一规则处理候选、复制、启动前复核、独立验收传输和恢复。桥接脚本也计入摘要，入口由 `Program.script_entry` 选择。Windows 多文件扫描在 [pin_tree](../../../../app/backend/src/windows_files.py) 的一次调用内固定共同父目录，仍逐个校验文件。只从部署机本系统选择，不将 WSL 当成 Windows。
 
 ### 运行时与程序检查
 

@@ -282,13 +282,13 @@ const questions = [
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
           <span class="inline-block">{{ tr('一个工作区，') }}</span
-          ><span class="inline-block">{{ tr('四款 Harness') }}</span>
+          ><span class="inline-block">{{ tr('五款 Harness') }}</span>
         </h2>
-        <ul class="harness-list mx-auto grid grid-cols-4 text-center font-medium">
+        <ul class="harness-list mx-auto flex flex-wrap justify-center gap-y-4 text-center font-medium">
           <li
             v-for="item in harnesses"
             :key="item.icon_key"
-            class="flex flex-col items-center gap-2.5"
+            class="flex basis-1/3 flex-col items-center gap-2.5 px-1 sm:basis-1/5"
           >
             <HarnessIcon :harness="item.icon_key" :size="42" />
             <span>{{ item.display_name }}</span>
@@ -694,7 +694,7 @@ h1 {
 }
 .harness-list {
   margin-top: clamp(1.5rem, 4vw, 2.25rem);
-  max-width: 40rem;
+  max-width: 52rem;
   font-size: clamp(0.6875rem, 3.25vw, 1rem);
   line-height: 1.4;
   overflow-wrap: anywhere;

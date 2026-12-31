@@ -1,5 +1,5 @@
-export type Program = 'codex' | 'opencode' | 'antigravity' | 'dsh';
-export type Part = 'cli' | 'adapter' | 'opencode' | 'antigravity' | 'dsh';
+export type Program = import('@/lib/personal').Adapter;
+export type Part = 'cli' | 'adapter' | Exclude<Program, 'codex'>;
 export type Versions = Partial<Record<Part, string>>;
 export type DownloadSource = 'auto' | 'domestic_first' | 'official';
 

@@ -18,10 +18,10 @@ def column(spec):
     return {
         "连接 / 分组": f"{features.connections} / {features.group_by}",
         "路由": spec.routes,
-        "方法": ", ".join(features.methods),
-        "登录类型": spec.login_kind,
+        "方法": ", ".join(features.methods) or "—",
+        "登录类型": spec.login_kind or "—",
         "Key 类型": spec.key_profile.kind if spec.key_profile else "—",
-        "本机来源": "有" if spec.local_sources else "无",
+        "本机来源": "仅原生同步" if spec.routes == "native" else "有" if spec.local_sources else "无",
         "资源上限": ", ".join(sorted(spec.resources)) or "—",
         "已声明特性": ", ".join(flags) or "—",
         "额度类型": features.meter,

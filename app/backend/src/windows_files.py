@@ -160,3 +160,32 @@ def current_sid():
         return security.ConvertSidToStringSid(sid)
     finally:
         token.Close()
+
+
+@contextmanager
+def pin_tree():
+    """Keep common ancestors pinned for one synchronous, bounded package scan."""
+    api = import_module("pywintypes")
+    directories = set()
+    with ExitStack() as stack:
+
+        @contextmanager
+        def stream(path: Path):
+            checked(path)
+            with ExitStack() as leaf:
+                try:
+                    for parent in reversed(path.parents):
+                        if parent.name and str(parent) not in directories:
+                            _pin(stack, parent, True)
+                            directories.add(str(parent))
+                    handle = _pin(leaf, path, False)
+                    fd = import_module("msvcrt").open_osfhandle(
+                        int(handle), os.O_RDONLY | getattr(os,"O_BINARY",0) | getattr(os,"O_NOINHERIT",0)
+                    )
+                    handle.Detach()
+                except api.error as exc:
+                    raise PermissionError("Cannot pin package file") from exc
+                with os.fdopen(fd, "rb") as src:
+                    yield src
+
+        yield stream
