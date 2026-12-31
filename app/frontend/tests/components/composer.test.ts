@@ -798,6 +798,14 @@ it('AC-56 跨会话交流支持 @ 搜索、键盘多选、去重和只发送引�
   const mention = () => input.element.dispatchEvent(
     new InputEvent('beforeinput', { data: '@', inputType: 'insertText', bubbles: true, cancelable: true }),
   );
+  const reference = view.get('button[aria-label="引用会话"]');
+  expect(reference.element.nextElementSibling).toBe(view.get(toggle).element);
+  await reference.trigger('click');
+  await flushPromises();
+  const picker = new DOMWrapper(document.body).get('[role="dialog"][aria-label="引用会话"]');
+  expect(document.activeElement).toBe(picker.get('input').element);
+  await picker.get('button[aria-label="关闭"]').trigger('click');
+  await flushPromises();
   await input.setValue('me');
   expect(mention()).toBe(true);
   await input.setValue('');

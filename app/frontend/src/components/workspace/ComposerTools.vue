@@ -30,8 +30,15 @@ const emit = defineEmits<{
   'open-materials': [];
   'update:verbosity': [value: ResponseVerbosity];
 }>();
+const triggerClass =
+  'grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--text-primary)] transition-colors enabled:hover:bg-[var(--bg-subtle)] disabled:cursor-default aria-expanded:bg-[var(--bg-subtle)] focus-visible:outline-[var(--text-primary)]';
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 transition-colors enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
+
+function openSessions(manage: boolean) {
+  open.value = false;
+  emit('sessions', manage);
+}
 
 function attach() {
   open.value = false;
@@ -46,6 +53,18 @@ function openMaterials() {
 </script>
 
 <template>
+  <button
+    v-if="sessions"
+    type="button"
+    :class="triggerClass"
+    :disabled="triggerDisabled"
+    aria-label="引用会话"
+    title="引用会话"
+    aria-haspopup="dialog"
+    @click="openSessions(false)"
+  >
+    <MessagesSquare :size="19" :stroke-width="1.75" aria-hidden="true" />
+  </button>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger as-child>
       <button
@@ -54,7 +73,7 @@ function openMaterials() {
         :disabled="triggerDisabled"
         :aria-label="label ?? tr('输入工具')"
         :title="label ?? tr('输入工具')"
-        class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] transition-colors enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
+        :class="triggerClass"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
       </button>
@@ -160,23 +179,9 @@ function openMaterials() {
             v-if="manageSessions"
             type="button"
             :class="actionClass"
-            @click="
-              open = false;
-              emit('sessions', true);
-            "
+            @click="openSessions(true)"
           >
             <List :size="18" :stroke-width="1.75" />已引用的会话
-          </button>
-          <button
-            v-if="sessions"
-            type="button"
-            :class="actionClass"
-            @click="
-              open = false;
-              emit('sessions', false);
-            "
-          >
-            <MessagesSquare :size="18" :stroke-width="1.75" />引用会话
           </button>
         </div>
       </PopoverContent>

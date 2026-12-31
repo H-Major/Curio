@@ -175,7 +175,7 @@ defineExpose({ show, drop });
         :side-offset="8"
         :collision-padding="10"
         style="max-height: min(27rem, var(--reka-popover-content-available-height))"
-        class="pointer-events-auto z-50 flex w-[min(33rem,calc(100vw-1.5rem))] flex-col rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+        class="session-picker pointer-events-auto z-50 flex w-[min(33rem,calc(100vw-1.5rem))] flex-col rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         :aria-label="manage ? '已引用的会话' : '引用会话'"
         @open-auto-focus.prevent="focus"
         @close-auto-focus.prevent
@@ -309,7 +309,7 @@ defineExpose({ show, drop });
             <button
               v-if="manage"
               type="button"
-              class="p-2 text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+              class="p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               :aria-label="'解除引用 ' + r.name"
               title="解除引用"
               @click="revoke(r)"
@@ -350,6 +350,10 @@ defineExpose({ show, drop });
   </div>
 </template>
 <style scoped>
+:global(.session-picker) {
+  --accent-primary: var(--text-primary);
+  --accent-primary-soft: color-mix(in srgb, var(--text-primary) 10%, var(--bg-surface));
+}
 .tab {
   display: inline-flex;
   align-items: center;
@@ -376,6 +380,6 @@ defineExpose({ show, drop });
   background: color-mix(in srgb, var(--folder-dark, var(--text-muted)) 16%, var(--bg-surface));
 }
 .focused {
-  box-shadow: inset 0 0 0 1.5px var(--accent-primary);
+  box-shadow: inset 0 0 0 1.5px var(--text-muted);
 }
 </style>

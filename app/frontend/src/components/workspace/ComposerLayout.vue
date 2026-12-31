@@ -27,7 +27,7 @@ watch(lineProbe, (el, _, cleanup) => {
     />
     <slot />
     <div class="composer-footer">
-      <div class="composer-left">
+      <div class="composer-left flex items-center gap-1">
         <slot name="tools" />
       </div>
       <div v-if="$slots.recording" class="composer-recording pointer-events-none min-w-0 flex-1">
@@ -98,7 +98,7 @@ watch(lineProbe, (el, _, cleanup) => {
 }
 
 /* 侧栏加宽且分栏拖到极限时，优先保留完整的文字编辑行。 */
-@container (width < 15rem) {
+@container (width < 17.5rem) {
   .composer-layout {
     display: flex;
     flex-wrap: wrap;
