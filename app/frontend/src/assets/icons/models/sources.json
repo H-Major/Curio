@@ -1,4 +1,22 @@
 {
+  "ai2": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/ai2-color.svg",
+    "same_for_themes": true
+  },
+  "ai21": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/ai21.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
+  "aionlabs": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/aionlabs-color.svg",
+    "same_for_themes": true
+  },
+  "alephalpha": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/alephalpha.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
   "alibaba": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/alibaba-color.svg",
     "same_for_themes": true
@@ -7,8 +25,17 @@
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/arcee-color.svg",
     "same_for_themes": true
   },
+  "aws": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/aws-color.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
   "baichuan": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/baichuan-color.svg",
+    "same_for_themes": true
+  },
+  "bytedance": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/bytedance-color.svg",
     "same_for_themes": true
   },
   "cerebras": {
@@ -29,6 +56,11 @@
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/cohere-color.svg",
     "same_for_themes": true
   },
+  "coze": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/coze.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
   "deepmind": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/deepmind-color.svg",
     "same_for_themes": true
@@ -38,12 +70,25 @@
     "adaptation": "保留官方蓝色图形，增加白色内纹，复用 DeepSeek Harness 图形",
     "same_for_themes": true
   },
+  "default": {
+    "source": "Curio",
+    "same_for_themes": false
+  },
   "doubao": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/doubao-color.svg",
     "same_for_themes": true
   },
+  "elorian": {
+    "source": "https://openrouter.ai/images/icons/Elorian.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
   "gemini": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/gemini-color.svg",
+    "same_for_themes": true
+  },
+  "gemma": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/gemma-color.svg",
     "same_for_themes": true
   },
   "grok": {
@@ -55,6 +100,11 @@
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/hunyuan-color.svg",
     "same_for_themes": true
   },
+  "ibm": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/ibm.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
   "internlm": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/internlm-color.svg",
     "same_for_themes": true
@@ -64,13 +114,37 @@
     "adaptation": "currentColor 固定为深浅主题前景色，保留原始彩色部分",
     "same_for_themes": false
   },
+  "krea": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/krea.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
   "ling": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/ling-color.svg",
     "same_for_themes": true
   },
+  "liquid": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/liquid.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
+  "longcat": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/longcat-color.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
   "meta": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/meta-color.svg",
     "same_for_themes": true
+  },
+  "microsoft": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/microsoft-color.svg",
+    "same_for_themes": true
+  },
+  "mimo": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/xiaomimimo.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
   },
   "minimax": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/minimax-color.svg",
@@ -80,6 +154,15 @@
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/mistral-color.svg",
     "same_for_themes": true
   },
+  "morph": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/morph-color.svg",
+    "same_for_themes": true
+  },
+  "nexagi": {
+    "source": "https://openrouter.ai/images/icons/NexAGI.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
   "nova": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/nova-color.svg",
     "same_for_themes": true
@@ -88,12 +171,87 @@
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/nvidia-color.svg",
     "same_for_themes": true
   },
+  "openbmb": {
+    "source": "https://openbmb.cn/favicon.svg",
+    "same_for_themes": true
+  },
+  "paperinstruments": {
+    "source": "https://www.paperinstruments.com/favicon.svg",
+    "same_for_themes": false,
+    "adaptation": "保留线条，去除底色，按深浅主题调整线条颜色。"
+  },
+  "particle": {
+    "source": "https://openrouter.ai/images/icons/Particle.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
+  "perceptron": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/perceptron.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
   "perplexity": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/perplexity-color.svg",
     "same_for_themes": true
   },
+  "poolside": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/poolside-color.svg",
+    "same_for_themes": true
+  },
+  "primeintellect": {
+    "source": "https://models.dev/logos/prime.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
+  "prismml": {
+    "source": "https://openrouter.ai/images/icons/PrismML.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
+  "quiverai": {
+    "source": "https://quiver.ai/favicon.svg",
+    "adaptation": "取独立标志，移除底板。按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
   "qwen": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/qwen-color.svg",
+    "same_for_themes": true
+  },
+  "recursive": {
+    "source": "https://openrouter.ai/images/icons/Recursive.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
+  "reflection": {
+    "source": "https://models.dev/logos/reflection.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
+  "reka": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/reka.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
+  "relace": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/relace.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
+  "ricursiveai": {
+    "source": "https://openrouter.ai/images/icons/RicursiveAI.svg",
+    "adaptation": "按深浅背景固定前景色。",
+    "same_for_themes": false
+  },
+  "rwkv": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/rwkv-color.svg",
+    "same_for_themes": true
+  },
+  "sakana": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/sakana-color.svg",
+    "same_for_themes": true
+  },
+  "sensenova": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/sensenova-color.svg",
     "same_for_themes": true
   },
   "spark": {
@@ -104,9 +262,19 @@
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/stepfun-color.svg",
     "same_for_themes": true
   },
+  "subq": {
+    "source": "https://models.dev/logos/subq.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
+  },
   "tencent": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/tencent-color.svg",
     "same_for_themes": true
+  },
+  "thinkingmachines": {
+    "source": "https://models.dev/logos/thinkingmachines.svg",
+    "adaptation": "将 currentColor 固定为对应主题的前景色。",
+    "same_for_themes": false
   },
   "upstage": {
     "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/upstage-color.svg",

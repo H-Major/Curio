@@ -95,7 +95,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 ## 品牌图标
 
-[HarnessIcon.vue](app/frontend/src/components/modals/HarnessIcon.vue) 与侧栏复用 [Harness 图标](app/frontend/src/assets/icons/harness)。[模型图标](app/frontend/src/assets/icons/models)独立保存，逐项来源和修改见 [sources.json](app/frontend/src/assets/icons/models/sources.json)，主要来自 [LobeHub Icons 1.107.0](https://github.com/lobehub/lobe-icons)（[MIT](license/assets/lobehub-icons.txt)）。OpenCode 为官方深浅双色灰度标志，ChatGPT 和 Grok 模型图标为黑白主题标志。下列代码仓库许可证仅供核对项目来源，不代表品牌方授权使用商标，也不表示合作或背书。
+[HarnessIcon.vue](app/frontend/src/components/modals/HarnessIcon.vue) 与侧栏复用 [Harness 图标](app/frontend/src/assets/icons/harness)。[模型图标](app/frontend/src/assets/icons/models)独立保存，逐项来源和修改见 [sources.json](app/frontend/src/assets/icons/models/sources.json)，主要来自 [LobeHub Icons 1.107.0](https://github.com/lobehub/lobe-icons)（[MIT](license/assets/lobehub-icons.txt)）。部分标志取自 [Models.dev](https://github.com/anomalyco/models.dev)（[MIT](license/assets/models-dev.txt)）、OpenRouter 图标目录以及 QuiverAI、Paper Instruments、OpenBMB 官网。单色素材按主题适配前景色。默认方块由 Curio 绘制。下列代码仓库许可证仅供核对项目来源，不代表品牌方授权使用商标，也不表示合作或背书。
 
 | 标识 | 来源或权利方 | 核对依据 |
 | --- | --- | --- |
