@@ -272,7 +272,7 @@ watch(
     <button
       id="new-chat"
       type="button"
-      class="sidebar-new-chat mb-2 flex h-9 shrink-0 items-center gap-2 rounded-[var(--radius-md)] px-1.5 text-left font-medium"
+      class="sidebar-new-chat mb-2 flex h-9 shrink-0 items-center gap-2 rounded-full px-[var(--row-pad)] text-left font-medium"
       :class="
         newChatActive
           ? 'bg-[var(--bg-sidebar-selected)] text-[var(--text-primary)]'
@@ -291,12 +291,12 @@ watch(
       />
     </button>
     <div
-      class="sidebar-row flex h-9 shrink-0 items-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+      class="sidebar-row flex h-9 shrink-0 items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
     >
       <button
         id="projects-heading"
         type="button"
-        class="flex h-full flex-1 items-center gap-1 pl-1.5 font-medium"
+        class="flex h-full flex-1 items-center gap-1 pl-[var(--row-pad)] font-medium"
         :aria-expanded="outer.open"
         @click="all ? (outer.open = !outer.open) : projects.toggleList()"
       >
@@ -349,14 +349,14 @@ watch(
       >
         <div
           v-node-menu
-          class="sidebar-row flex h-9 min-w-0 select-none items-center rounded-[var(--radius-md)] text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
+          class="sidebar-row flex h-9 min-w-0 select-none items-center rounded-full text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
           @contextmenu.stop.prevent="openMenu(p, $event, owner)"
         >
           <button
             :id="'project-' + (owner ? owner.source.generation + '-' : '') + p.id"
             type="button"
             :title="p.title"
-            class="flex h-full min-w-0 flex-1 items-center gap-2 px-1.5 text-left"
+            class="flex h-full min-w-0 flex-1 items-center gap-2 px-[var(--row-pad)] text-left"
             :class="{
               'font-semibold text-[var(--text-primary)]':
                 (!owner || owner.machine.id === controls?.machineId) &&
@@ -449,7 +449,7 @@ watch(
         <h2
           id="chats-heading"
           tabindex="-1"
-          class="flex h-9 items-center pl-1.5 font-medium text-[var(--text-muted)]"
+          class="flex h-9 items-center pl-[var(--row-pad)] font-medium text-[var(--text-muted)]"
         >
           聊天
         </h2>

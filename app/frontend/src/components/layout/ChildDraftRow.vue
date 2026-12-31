@@ -4,18 +4,23 @@ const owner = useRowOwner();
 import { useControls } from '@/remote/controller';
 import DeviceTitle from './DeviceTitle.vue';
 const directory = useControls()?.directory;
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useBranchStore } from '@/stores';
 
-defineProps<{
+const props = defineProps<{
   draft: ReturnType<ReturnType<typeof useBranchStore>['childRows']>[number];
   treeId: string;
   parentId: string;
   index?: number;
-  indent: number;
-  flat?: boolean;
+  depth?: number;
+  flat?: 'project' | 'chat';
 }>();
+const paddingLeft = computed(() => {
+  if (props.flat) return props.flat === 'chat' ? 'var(--row-pad)' : 'var(--row-title)';
+  // 8px 草稿标记比会话图标列窄 10px，补齐后保持各层标题缩进。
+  return `calc(var(--row-pad) + var(--project-indent, 0px) + ${10 + (props.depth ?? 0) * 16}px)`;
+});
 const branches = useBranchStore(owner?.source.pinia);
 const navigation = useNavigation();
 const actions = inject<{
@@ -36,8 +41,8 @@ const actions = inject<{
         : undefined
     "
     :title="draft.hint"
-    :style="{ paddingLeft: flat ? indent + 'px' : `calc(var(--project-indent, 0px) + ${indent}px)` }"
-    class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
+    :style="{ paddingLeft }"
+    class="flex w-full min-w-max items-center gap-2 rounded-full py-2 pr-3"
     :class="
       draft.active &&
       !branches.activeSession &&
@@ -63,7 +68,7 @@ const actions = inject<{
       aria-label="正在打开"
       class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
     />
-    <DeviceTitle v-if="owner && flat && indent === 6" title="新建分支" :machine="owner.machine" />
+    <DeviceTitle v-if="owner && flat === 'chat'" title="新建分支" :machine="owner.machine" />
     <template v-else>新建分支{{ index ? ' ' + index : '' }}</template>
     <span
       v-if="draft.hasContent"

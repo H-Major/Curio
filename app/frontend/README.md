@@ -160,7 +160,7 @@ pnpm build       # 生产构建（输出至 dist/）
 
 窄屏聊天正文和首问留白可左滑打开右侧栏。[Workspace](src/Workspace.vue) 通过 [useRightSidebar](src/composables/useRightSidebar.ts) 复用侧滑判定，[Sheet](src/components/ui/Sheet.vue) 接收跟手进度，完成打开后挂载资料或工具内容。右滑可关闭抽屉。
 
-[多项目侧栏](../../docs/产品设计/多项目左侧栏PRD.md)的两级「＋」分别创建项目和项目内的会话。每组首批显示 6 项，后续每次多显示 6 项。根以下不分页。[列表偏好](src/composables/useSidebarLists.ts)和树开合随账号、库在本机保存。展开其他项目只读取目录，展开根时按需读取树结构与子草稿索引。总标题靠左，箭头紧跟文字。项目名和根会话名对齐，文件夹图标表示项目开合状态。桌面悬停或键盘聚焦显示行尾操作，触屏常显。根会话与子分支的[长名称](src/components/layout/SidebarTitle.vue)都随剩余空间渐隐，悬停可看全文。右键或点击「…」打开管理菜单。
+[多项目侧栏](../../docs/产品设计/多项目左侧栏PRD.md)的两级「＋」分别创建项目和项目内的会话。每组首批显示 6 项，后续每次多显示 6 项。根以下不分页。[列表偏好](src/composables/useSidebarLists.ts)和树开合随账号、库在本机保存。展开其他项目只读取目录，展开根时按需读取树结构与子草稿索引。总标题靠左，箭头紧跟文字。文件夹图标表示项目开合状态，项目内会话按字号缩进。侧栏选中行两端为半圆，桌面与抽屉共用[行边距与标题起点](src/style.css)。桌面悬停或键盘聚焦显示行尾操作，触屏常显。根会话与子分支的[长名称](src/components/layout/SidebarTitle.vue)都随剩余空间渐隐，悬停可看全文。右键或点击「…」打开管理菜单。
 
 [useWorkspace](src/composables/useWorkspace.ts) 校验直达链接与归属后再切换对话。项目入口为 `/projects/:projectId`，原分支地址不变。项目和根按服务端返回的顺序展示。浏览、翻批、折叠都不会切换正文或置顶。[目录回归](tests/stores/catalog.test.ts)和[跨项目交互](tests/components/projectSidebar.test.ts)覆盖摘要、导航与首问暂存。
 

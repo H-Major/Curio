@@ -61,10 +61,9 @@ const events = {
   />
   <ChildDraftRow
     v-else-if="chat"
-    flat
+    flat="chat"
     :draft="chat.draft"
     :tree-id="chat.tree"
     :parent-id="chat.draft.parentId"
-    :indent="6"
   />
 </template>

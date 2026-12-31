@@ -7,6 +7,7 @@ import { clamp, cn } from '@/lib/utils';
 interface Props {
   text: string;
   position?: 'top' | 'bottom' | 'right' | 'left';
+  anchorSelector?: string;
   delay?: number;
   disabled?: boolean;
   showOnClick?: boolean;
@@ -37,7 +38,8 @@ function updatePosition() {
   const trigger = triggerRef.value;
   if (!trigger || typeof window === 'undefined') return;
 
-  const rect = trigger.getBoundingClientRect();
+  const anchor = props.anchorSelector && trigger.closest(props.anchorSelector);
+  const rect = (anchor || trigger).getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const tipEl = tooltipRef.value;

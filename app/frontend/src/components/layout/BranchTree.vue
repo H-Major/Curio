@@ -66,11 +66,10 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
         />
         <ChildDraftRow
           v-else
-          flat
+          :flat="project ? 'project' : 'chat'"
           :draft="item.draft"
           :tree-id="item.tree"
           :parent-id="item.draft.parentId"
-          :indent="project ? 32 : 6"
         />
       </template>
     </template>
@@ -86,19 +85,19 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
         @delete="emit('delete', $event)"
       />
     </template>
-    <div v-if="loading" class="flex h-9 items-center" :class="project ? 'pl-8' : 'pl-1.5'">
+    <div v-if="loading" class="flex h-9 items-center" :class="project ? 'pl-[var(--row-title)]' : 'pl-[var(--row-pad)]'">
       <ContentSkeleton v-if="phase !== 'immediate'" shape="line" class="w-2/3" />
     </div>
     <button
       v-else-if="failed"
       type="button"
       class="min-h-9 text-[var(--text-secondary)] hover:underline"
-      :class="project ? 'pl-8' : 'pl-1.5'"
+      :class="project ? 'pl-[var(--row-title)]' : 'pl-[var(--row-pad)]'"
       @click="retry"
     >
       加载{{ project ? '会话' : '聊天' }}失败，重试
     </button>
-    <p v-else-if="project && !roots.length" class="py-2 pl-8 text-[13px] text-[var(--text-muted)]">
+    <p v-else-if="project && !roots.length" class="py-2 pl-[var(--row-title)] text-[13px] text-[var(--text-muted)]">
       暂无会话
     </p>
     <SidebarListActions
