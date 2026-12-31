@@ -1,0 +1,128 @@
+{
+  "alibaba": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/alibaba-color.svg",
+    "same_for_themes": true
+  },
+  "arcee": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/arcee-color.svg",
+    "same_for_themes": true
+  },
+  "baichuan": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/baichuan-color.svg",
+    "same_for_themes": true
+  },
+  "cerebras": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/cerebras-color.svg",
+    "adaptation": "currentColor 固定为深浅主题前景色，保留原始彩色部分",
+    "same_for_themes": false
+  },
+  "chatgpt": {
+    "source": "https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon.6a33781f61.svg",
+    "adaptation": "官网原路径，填色按深浅主题固定为黑白。OpenAI 官网未提供此图标彩色版本。",
+    "same_for_themes": false
+  },
+  "claude": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/claude-color.svg",
+    "same_for_themes": true
+  },
+  "cohere": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/cohere-color.svg",
+    "same_for_themes": true
+  },
+  "deepmind": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/deepmind-color.svg",
+    "same_for_themes": true
+  },
+  "deepseek": {
+    "source": "https://deepseek.com/harness/favicon.svg",
+    "adaptation": "保留官方蓝色图形，增加白色内纹，复用 DeepSeek Harness 图形",
+    "same_for_themes": true
+  },
+  "doubao": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/doubao-color.svg",
+    "same_for_themes": true
+  },
+  "gemini": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/gemini-color.svg",
+    "same_for_themes": true
+  },
+  "grok": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/grok.svg",
+    "adaptation": "图标集单色标志，填色按深浅主题固定为黑白；未找到官方彩色图标",
+    "same_for_themes": false
+  },
+  "hunyuan": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/hunyuan-color.svg",
+    "same_for_themes": true
+  },
+  "internlm": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/internlm-color.svg",
+    "same_for_themes": true
+  },
+  "kimi": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/kimi-color.svg",
+    "adaptation": "currentColor 固定为深浅主题前景色，保留原始彩色部分",
+    "same_for_themes": false
+  },
+  "ling": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/ling-color.svg",
+    "same_for_themes": true
+  },
+  "meta": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/meta-color.svg",
+    "same_for_themes": true
+  },
+  "minimax": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/minimax-color.svg",
+    "same_for_themes": true
+  },
+  "mistral": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/mistral-color.svg",
+    "same_for_themes": true
+  },
+  "nova": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/nova-color.svg",
+    "same_for_themes": true
+  },
+  "nvidia": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/nvidia-color.svg",
+    "same_for_themes": true
+  },
+  "perplexity": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/perplexity-color.svg",
+    "same_for_themes": true
+  },
+  "qwen": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/qwen-color.svg",
+    "same_for_themes": true
+  },
+  "spark": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/spark-color.svg",
+    "same_for_themes": true
+  },
+  "stepfun": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/stepfun-color.svg",
+    "same_for_themes": true
+  },
+  "tencent": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/tencent-color.svg",
+    "same_for_themes": true
+  },
+  "upstage": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/upstage-color.svg",
+    "same_for_themes": true
+  },
+  "wenxin": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/wenxin-color.svg",
+    "same_for_themes": true
+  },
+  "yi": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/yi-color.svg",
+    "adaptation": "currentColor 固定为深浅主题前景色，保留原始彩色部分",
+    "same_for_themes": false
+  },
+  "zhipu": {
+    "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/zhipu-color.svg",
+    "same_for_themes": true
+  }
+}
