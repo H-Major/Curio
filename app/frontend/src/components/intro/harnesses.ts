@@ -7,8 +7,8 @@ export const harnesses = [
   codex,
   opencode,
   { ...index.antigravity, connection: 'Google 订阅或 Gemini API Key' },
-  { ...index['workbuddy-code-cn'], connection: 'WorkBuddy Code CN 桌面账号' },
   { ...index.dsh, connection: 'DeepSeek 订阅、官方 API Key 或自定义服务' },
+  { ...index['workbuddy-code-cn'], connection: 'WorkBuddy Code CN 桌面账号' },
 ];
 
 const labels = {

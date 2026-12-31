@@ -55,7 +55,9 @@ Mock 模式内置丰富演示与验证场景：
 
 首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。桌面显示并排菜单，[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。演示之后直接显示下载区和常见问题。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。桌面显示并排菜单，[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。
+
+发送栏和下载区之间的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 

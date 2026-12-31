@@ -164,8 +164,8 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'Codex',
       'OpenCode',
       'Antigravity',
-      'WorkBuddy Code CN',
       'DeepSeek Harness',
+      'WorkBuddy Code CN',
     ];
     for (const list of [normal.get('#harnesses .harness-list'), menu.get('ul')]) {
       expect(list.findAll('li').map((item) => item.text())).toEqual(names);
@@ -179,6 +179,9 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       undefined,
       'preview',
       'harnesses',
+      'devices',
+      'agents',
+      'tools',
       'download',
       'faq',
     ]);

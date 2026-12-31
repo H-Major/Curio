@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import DemoPointer from './DemoPointer.vue';
+import DemoWorkspace from './DemoWorkspace.vue';
+import { usePreviewTour } from './previewTour';
+
+const props = defineProps<{ playing: boolean }>();
+const stage = ref<HTMLElement>();
+const { scene, pointer } = usePreviewTour(stage, () => props.playing, true);
+</script>
+
+<template>
+  <div ref="stage" class="exchange">
+    <div class="computer" :class="{ follow: scene.dragging || scene.reference || scene.asked }">
+      <DemoWorkspace :scene="scene" paging />
+    </div>
+    <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
+  </div>
+</template>
+
+<style scoped>
+.exchange {
+  position: relative;
+  padding-block: 10px;
+  margin-inline: 7%;
+}
+.computer {
+  height: clamp(450px, 100svh - 108px, 532px);
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--brand-screen-border);
+  border-radius: 20px;
+  background: var(--bg-canvas);
+  box-shadow: var(--brand-screen-shadow);
+}
+.computer :deep(.workspace) {
+  min-width: 0;
+}
+.computer :deep(.pane) {
+  padding-inline: 2%;
+}
+.computer :deep(.feed) {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+.computer :deep(.feed > *) {
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .computer :deep(.feed) {
+    animation: focus-chat 320ms ease-out;
+  }
+}
+@keyframes focus-chat {
+  from {
+    opacity: 0.2;
+    transform: translateY(8px);
+  }
+}
+@container (width < 800px) {
+  .exchange {
+    margin-inline: 4%;
+  }
+  .computer :deep(.workspace) {
+    zoom: 0.86;
+  }
+}
+@container (width < 650px) {
+  .computer {
+    height: clamp(450px, 100svh - 108px, 495px);
+  }
+  .computer :deep(.workspace) {
+    zoom: 0.9;
+  }
+  .computer :deep(.hosts) {
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .computer :deep(.hosts > span) {
+    padding-inline: 5px;
+  }
+  .computer :deep(.rail) {
+    width: 225px;
+    padding-inline: 8px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .computer :deep(.rail) {
+      transition: margin-left 340ms var(--ease-standard);
+    }
+  }
+  .follow :deep(.rail) {
+    margin-left: -225px;
+  }
+  .computer :deep(.pane) {
+    min-width: 100%;
+    padding-inline: 0;
+  }
+  .exchange :deep(.pointer) {
+    scale: 0.85;
+    transform-origin: top left;
+  }
+}
+@container (width < 410px) {
+  .computer :deep(.hosts) {
+    zoom: 0.86;
+  }
+}
+@container (width < 365px) {
+  .computer :deep(.workspace) {
+    zoom: 0.81;
+  }
+}
+</style>

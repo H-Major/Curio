@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
   ArrowUp,
   Copy,
@@ -21,14 +21,18 @@ import SessionNote from '../workspace/SessionNote.vue';
 import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
-import { frontend, backend, exchange } from './conversation';
+import { frontend, backend, exchange, pagination, uiProject, apiProject } from './conversation';
 import { activity, type Scene } from './previewTour';
 import DemoRightSidebar from './DemoRightSidebar.vue';
 
-const props = defineProps<{ scene: Scene; mobile?: boolean }>();
+const props = defineProps<{ scene: Scene; mobile?: boolean; host?: string; paging?: boolean }>();
 const tr = useDisplayText();
-const linux = computed(() => props.mobile && props.scene.linux);
-const topic = computed(() => (linux.value ? backend : frontend));
+const host = computed(() => (props.mobile && props.scene.filtered ? 'Linux' : props.host));
+const linux = computed(
+  () => props.host === 'Linux' || ((props.mobile || props.paging) && props.scene.linux),
+);
+const story = props.paging ? pagination : { frontend, backend, exchange };
+const topic = computed(() => (linux.value ? story.backend : story.frontend));
 const backendLabel = computed(() => ({
   name: tr(backend.title) + ' · Linux',
   model: { native_id: backend.model },
@@ -41,37 +45,45 @@ const notes = computed(() => {
   const peer = linux.value
     ? { name: tr(frontend.title) + ' · MacBook Pro', model: { native_id: frontend.model } }
     : backendLabel.value;
-  return exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
+  return story.exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
     direction: (i === 0) !== linux.value ? ('sent' as const) : ('received' as const),
     ...peer,
     content: tr(text),
     references: [],
   }));
 });
-watch(
-  [() => props.scene, linux],
-  () => {
-    const feed = messages.value;
-    if (feed) feed.scrollTop = feed.scrollHeight;
-  },
-  { deep: true, flush: 'post' },
-);
+function showLatest() {
+  const feed = messages.value;
+  if (feed) feed.scrollTop = feed.scrollHeight;
+}
+onMounted(showLatest);
+watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
 </script>
 
 <template>
   <div class="workspace flex min-h-0 flex-1 flex-col text-base" :class="{ mobile }">
     <div v-if="!mobile" class="hosts">
-      <span class="selected"><Layers :size="15" />{{ tr('全部设备') }}</span>
-      <span
+      <span data-tour="all" :class="{ selected: !host }"
+        ><Layers :size="15" />{{ tr('全部设备') }}</span
+      >
+      <span data-tour="mac" :class="{ selected: host === 'MacBook Pro' }"
         ><Monitor :size="15" />{{ tr('本机') }} · MacBook Pro<StatusLight
           state="已连接"
           :activity="activity(scene, 'MacBook Pro')"
       /></span>
-      <span>Linux<StatusLight state="已连接" :activity="activity(scene, 'Linux')" /></span>
+      <span data-tour="linux" :class="{ selected: host === 'Linux' }"
+        >Linux<StatusLight state="已连接" :activity="activity(scene, 'Linux')"
+      /></span>
       <Plus :size="17" />
     </div>
     <div class="relative flex min-h-0 flex-1">
-      <DemoSidebar v-if="!mobile || scene.drawer" :scene="scene" :mobile="mobile" />
+      <DemoSidebar
+        v-if="!mobile || scene.drawer"
+        :scene="scene"
+        :mobile="mobile"
+        :host="host"
+        :linux="linux"
+      />
       <div class="pane flex min-w-0 flex-1 flex-col">
         <div class="row h-13 shrink-0 px-5 font-medium">
           <Menu v-if="mobile" data-tour="drawer" :size="18" />
@@ -80,43 +92,60 @@ watch(
         </div>
         <div
           ref="messages"
+          :key="topic.title"
           class="feed min-h-0 flex-1 overflow-hidden px-5 pt-3 pb-2 leading-relaxed"
         >
-          <p class="question">{{ tr(topic.question) }}</p>
-          <p>{{ tr(topic.answer) }}</p>
-          <div class="row mt-2 mb-4 text-[var(--text-muted)]">
-            <Copy :size="15" /><Ellipsis :size="17" />
-          </div>
-          <div v-if="scene.sent && !linux" class="question">
-            <SessionNote v-if="sharedSession" :message="sharedSession" class="mb-1" />
-            <p>{{ tr(frontend.followUp) }}</p>
-          </div>
-          <SessionNote v-for="note in notes" :key="note.direction" :message="note" />
+          <template v-if="!paging || !scene.asked || linux">
+            <p class="question">{{ tr(topic.question) }}</p>
+            <p>{{ tr(topic.answer) }}</p>
+            <div class="row mt-2 mb-4 text-[var(--text-muted)]">
+              <Copy :size="15" /><Ellipsis :size="17" />
+            </div>
+          </template>
+          <template v-if="scene.asked && !linux">
+            <SessionNote
+              v-if="sharedSession"
+              :message="sharedSession"
+              :style="apiProject.color"
+              class="ml-auto mb-1.5 w-fit"
+            />
+            <p class="question">{{ tr(story.frontend.followUp) }}</p>
+          </template>
+          <SessionNote
+            v-for="note in notes"
+            :key="note.direction"
+            :message="note"
+            :style="linux ? uiProject.color : apiProject.color"
+          />
           <p v-if="scene.result && !linux" class="mt-3">{{ scene.result }}</p>
         </div>
         <div class="mx-4 mb-3 shrink-0">
           <div class="row mb-2 text-xs text-[var(--text-secondary)]">
-            <FolderCode :size="14" />{{ linux ? 'search-api' : 'search-ui' }}
-            <span v-if="!mobile || !scene.filtered" class="ml-auto">{{
-              linux ? 'Linux' : 'MacBook Pro'
-            }}</span>
+            <FolderCode :size="14" />{{ linux ? apiProject.name : uiProject.name }}
+            <span v-if="!host" class="ml-auto">{{ linux ? 'Linux' : 'MacBook Pro' }}</span>
           </div>
           <div
             data-tour="drop"
-            class="composer-surface"
+            class="composer-surface relative @container"
             :class="{ dropping: !mobile && scene.hovering }"
           >
             <span
               v-if="!mobile && scene.reference"
+              :style="apiProject.color"
               class="reference mb-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs"
             >
               <ModelIcon :model="backendLabel.model" :size="14" />{{ backendLabel.name
               }}<X :size="13" />
             </span>
-            <div class="row px-1 py-1">
+            <span
+              v-if="!mobile && scene.hovering"
+              class="absolute inset-0 z-1 grid place-items-center rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
+              >{{ tr('松开引用会话') }}</span
+            >
+            <div class="row compose-row px-1 py-1">
               <MessagesSquare :size="19" class="shrink-0" />
               <Plus :size="20" class="shrink-0" />
-              <span v-if="!mobile && scene.draft" class="flex-1 text-sm">{{ scene.draft }}</span>
+              <span v-if="!mobile && scene.draft" class="draft flex-1 text-sm">{{ scene.draft }}</span>
               <span v-else class="flex-1 truncate text-[var(--text-muted)]">{{
                 tr('输入你的问题…')
               }}</span>
@@ -164,13 +193,49 @@ watch(
   gap: 6px;
   padding-inline: 12px;
   border-radius: 8px;
+  white-space: nowrap;
+  transition: background-color 180ms;
 }
 .hosts .selected {
   background: var(--bg-canvas);
   box-shadow: 0 0 0 1px var(--border-default);
 }
-.reference {
-  background: color-mix(in srgb, var(--text-muted) 16%, var(--bg-surface));
+.reference,
+.feed :deep([data-session-note]) {
+  --project-fill: color-mix(in srgb, var(--folder-light) 10%, var(--bg-surface));
+}
+.dark .reference,
+.dark .feed :deep([data-session-note]) {
+  --project-fill: color-mix(in srgb, var(--folder-dark) 16%, var(--bg-surface));
+}
+.reference,
+.feed :deep([data-session-note='shared'] > span),
+.feed :deep(.session-note > span:first-child) {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--project-fill);
+}
+.feed :deep(.session-note) {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.feed :deep([data-session-note='received'] > span:first-child) {
+  margin-left: auto;
+}
+@container (width < 455px) {
+  .compose-row:has(.draft) {
+    flex-wrap: wrap;
+  }
+  .draft {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .draft + span {
+    margin-left: auto;
+  }
 }
 .dropping {
   box-shadow: 0 0 0 1px var(--accent-primary);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { playSteps } from './tour';
 import ComposerOptionsPanel from '../workspace/ComposerOptionsPanel.vue';
 import { demoHarness, harnesses } from './harnesses';
 
@@ -13,7 +14,7 @@ defineExpose({ model });
 
 const panel = ref<InstanceType<typeof ComposerOptionsPanel>>();
 const tap = ref<'model' | 'harness' | 'choice'>();
-let timer: ReturnType<typeof setTimeout>;
+let stop: (() => void) | undefined;
 
 // Drive the inert panel with local examples. Never focus or click real controls.
 function* play() {
@@ -34,22 +35,10 @@ function* play() {
   }
 }
 
-const steps = play();
-function advance() {
-  clearTimeout(timer);
-  if (document.hidden) return;
-  const step = steps.next();
-  if (!step.done) timer = setTimeout(advance, step.value);
-}
 onMounted(() => {
-  if (!props.playing) return;
-  document.addEventListener('visibilitychange', advance);
-  advance();
+  if (props.playing) stop = playSteps(play());
 });
-onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', advance);
-  clearTimeout(timer);
-});
+onBeforeUnmount(() => stop?.());
 </script>
 
 <template>

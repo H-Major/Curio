@@ -1,3 +1,8 @@
+import { folderColor } from '@/lib/accentTheme';
+
+export const uiProject = { name: 'search-ui', color: folderColor('#74baff') };
+export const apiProject = { name: 'search-api', color: folderColor('#43d6aa') };
+
 export const frontend = {
   title: '前端 · 搜索页',
   model: 'Gemini Pro',
@@ -21,10 +26,29 @@ export const exchange = [
   '刚查了路由，参数是 q。我试了 GET /api/search?q=curio，返回 200。',
 ];
 
+export const pagination = {
+  frontend: {
+    ...frontend,
+    question: '搜索页加个「加载更多」。',
+    answer: '按钮已经加好了。下一页的参数还需要确认。',
+    followUp: '和后端确认分页方式，接好接口。',
+    result: '已接入游标分页，第二页加载成功。',
+  },
+  backend: {
+    ...backend,
+    question: '给搜索接口加上分页。',
+    answer: '分页已上线，每页返回 20 条结果。',
+  },
+  exchange: [
+    '下一页用 page 还是 cursor？',
+    '用 cursor，传上次返回的 next_cursor。没有值就到末页了。',
+  ],
+};
+
 const deepseek = 'DeepSeek V4.1 Flash';
 export const projects = [
   {
-    name: 'search-ui',
+    ...uiProject,
     host: 'MacBook Pro',
     sessions: [
       frontend,
@@ -33,7 +57,7 @@ export const projects = [
     ],
   },
   {
-    name: 'search-api',
+    ...apiProject,
     host: 'Linux',
     sessions: [
       backend,
@@ -43,6 +67,7 @@ export const projects = [
   },
   {
     name: 'design-system',
+    color: folderColor('#c39aff'),
     host: 'MacBook Pro',
     sessions: [
       { title: '暗色主题配色', model: frontend.model },

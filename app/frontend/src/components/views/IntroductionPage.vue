@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { provideIntroLanguage } from '@/components/intro/language';
 
-import { inject, onMounted, onBeforeUnmount, ref } from 'vue';
+import { inject, onMounted, onBeforeUnmount, reactive, ref } from 'vue';
 import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
 import apple from '@/components/intro/apple.svg';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
@@ -10,6 +10,9 @@ import windows from '@/components/intro/windows11.svg';
 import { observeSceneMotion } from '@/components/intro/cardMotion';
 import IntroSky from '@/components/intro/IntroSky.vue';
 import IntroAuthor from '@/components/intro/IntroAuthor.vue';
+import DeviceShowcase from '@/components/intro/DeviceShowcase.vue';
+import AgentShowcase from '@/components/intro/AgentShowcase.vue';
+import ToolsShowcase from '@/components/intro/ToolsShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -38,8 +41,28 @@ const demo = inject(experienceKey, null);
 const header = ref<HTMLElement>();
 const topMarker = ref<HTMLElement>();
 const compact = ref(typeof IntersectionObserver === 'undefined');
-const previewActive = ref(false);
-const harnessActive = ref(false);
+const playingScenes = reactive(new Set<string>());
+const highlights = [
+  {
+    id: 'devices',
+    title: '多端互联',
+    subtitle: '通过 Curio 官方中转服务器，用手机或电脑远程访问工作区。',
+    description: '电脑从全部设备切到 Mac 和 Linux，手机在侧栏里独立切换设备。',
+    component: DeviceShowcase,
+  },
+  {
+    id: 'agents',
+    title: '跨设备的 Agent 交流',
+    description: '拖入 Linux 上的后端会话，Mac 上的前端 Agent 发出提问，收到回复后接入分页。',
+    component: AgentShowcase,
+  },
+  {
+    id: 'tools',
+    title: '远程查看文件、运行命令',
+    description: '在右侧栏查看源码、运行测试、核对 Git 差异，并查看上传的资料。',
+    component: ToolsShowcase,
+  },
+];
 let visibility: IntersectionObserver | undefined;
 let sceneMotion: ReturnType<typeof observeSceneMotion>;
 let headerSize: ResizeObserver | undefined;
@@ -49,11 +72,11 @@ onMounted(() => {
   const page = masthead?.parentElement;
   if (!masthead || !page) return;
   sceneMotion = observeSceneMotion(page.querySelectorAll('[data-scene]'), (scene, playing) => {
-    if (scene.matches('[data-scene="preview"]')) previewActive.value = playing;
-    else {
-      if (scene.matches('[data-scene="harnesses"]')) harnessActive.value = playing;
-      scene.toggleAttribute('data-playing', playing);
-    }
+    const id = scene.getAttribute('data-scene');
+    if (!id) return;
+    if (playing) playingScenes.add(id);
+    else playingScenes.delete(id);
+    scene.toggleAttribute('data-playing', playing);
   });
   sceneMotion?.setTopInset(Math.floor(masthead.getBoundingClientRect().height));
   if (topMarker.value && typeof IntersectionObserver !== 'undefined') {
@@ -277,7 +300,7 @@ const questions = [
         </div>
       </section>
 
-      <WorkspacePreview :scene-active="previewActive" />
+      <WorkspacePreview :scene-active="playingScenes.has('preview')" />
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
@@ -295,7 +318,21 @@ const questions = [
           {{ demo ? tr('选用分享者开放的模型。') : tr('用订阅、账号或 API Key 连接。') }}<br />
           {{ tr('选择模型，调整思考强度和回答篇幅。') }}
         </p>
-        <HarnessShowcase :playing="harnessActive" />
+        <HarnessShowcase :playing="playingScenes.has('harnesses')" />
+      </section>
+
+      <section
+        v-for="item in highlights"
+        :id="item.id"
+        :key="item.id"
+        class="reading highlight"
+        :aria-labelledby="item.id + '-title'"
+      >
+        <h2 :id="item.id + '-title'" class="section-title">{{ tr(item.title) }}</h2>
+        <p v-if="item.subtitle" class="subtitle">{{ tr(item.subtitle) }}</p>
+        <figure :data-scene="item.id" role="img" :aria-label="tr(item.description)">
+          <component :is="item.component" :playing="playingScenes.has(item.id)" inert />
+        </figure>
       </section>
 
       <section id="download" class="reading" aria-labelledby="download-title">
@@ -660,6 +697,46 @@ h1 {
   color: var(--brand-note);
   text-align: center;
   text-wrap: balance;
+}
+.highlight {
+  width: min(980px, 100%);
+  text-align: center;
+}
+.highlight .subtitle,
+.highlight h2 {
+  padding-inline: 1rem;
+}
+.highlight figure {
+  position: relative;
+  isolation: isolate;
+  margin-top: clamp(1.5rem, 4vw, 3rem);
+  text-align: left;
+  line-height: 1.5;
+  color: var(--text-primary);
+  pointer-events: none;
+  user-select: none;
+  container-type: inline-size;
+}
+.highlight figure::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -12% 0 -8%;
+  background:
+    radial-gradient(ellipse 50% 58% at 32% 45%, #437eff66, transparent),
+    radial-gradient(ellipse 50% 54% at 74% 55%, #8350ff70, transparent);
+  mask-image:
+    linear-gradient(90deg, transparent, black 16%, black 84%, transparent),
+    linear-gradient(transparent, black 22%, black 78%, transparent);
+  mask-composite: intersect;
+}
+#agents figure::before {
+  transform: scaleX(-1);
+}
+#tools figure::before {
+  background:
+    radial-gradient(ellipse 48% 54% at 34% 56%, #314bdb66, transparent),
+    radial-gradient(ellipse 42% 55% at 72% 48%, #1896b455, transparent);
 }
 #harnesses {
   width: min(900px, 90%);

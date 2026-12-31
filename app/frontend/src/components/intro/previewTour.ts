@@ -1,14 +1,16 @@
 import { ref, watch, type Ref } from 'vue';
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
-import { frontend } from './conversation';
+import { playSteps, useTourPointer } from './tour';
+import { frontend, pagination } from './conversation';
 
-function initialScene() {
+export function initialScene() {
   return {
     dragging: false,
     hovering: false,
     reference: false,
     draft: '',
+    asked: false,
     sent: false,
     drawer: false,
     menu: false,
@@ -32,42 +34,16 @@ export function activity(scene: Scene, host: string) {
 }
 
 // Both screens read one timeline, including when the viewport changes mid-scene.
-export function usePreviewTour(stage: Ref<HTMLElement | undefined>, active: () => boolean) {
+export function usePreviewTour(
+  stage: Ref<HTMLElement | undefined>,
+  active: () => boolean,
+  paging = false,
+) {
+  const task = paging ? pagination.frontend : frontend;
   const tr = useDisplayText();
   const english = useIntroEnglish();
   const scene = ref(initialScene());
-  const target = ref('');
-  const pressing = ref(false);
-  const position = ref({ left: '65%', top: '70%' });
-  const touching = ref(false);
-
-  function place() {
-    const root = stage.value;
-    if (!root || !target.value) return;
-    const device = touching.value ? '.handset' : '.computer';
-    const element = root.querySelector(device + ' [data-tour="' + target.value + '"]');
-    if (!element) return;
-    const bounds = root.getBoundingClientRect();
-    const rect = element.getBoundingClientRect();
-    position.value = {
-      left: rect.left - bounds.left + rect.width * (target.value === 'drop' ? 0.22 : 0.5) + 'px',
-      top: rect.top - bounds.top + rect.height / 2 + 'px',
-    };
-  }
-
-  function move(name: string, phone = false) {
-    touching.value = phone;
-    target.value = name;
-    place();
-  }
-
-  function* click(name: string, phone = false) {
-    move(name, phone);
-    yield touching.value ? 180 : 480;
-    pressing.value = true;
-    yield 180;
-    pressing.value = false;
-  }
+  const { pointer, place, move, click } = useTourPointer(stage);
 
   function* type(key: 'draft' | 'result', text: string) {
     for (const char of text) {
@@ -95,7 +71,7 @@ export function usePreviewTour(stage: Ref<HTMLElement | undefined>, active: () =
     frame.linux = true;
     yield 320;
     frame.drawer = false;
-    target.value = '';
+    pointer.target = '';
   }
 
   function* play() {
@@ -103,10 +79,10 @@ export function usePreviewTour(stage: Ref<HTMLElement | undefined>, active: () =
     yield 1250;
     move('source');
     yield 650;
-    pressing.value = true;
+    pointer.pressing = true;
     yield 180;
     frame.dragging = true;
-    pressing.value = false;
+    pointer.pressing = false;
     yield 360;
     move('drop');
     yield 930;
@@ -115,19 +91,37 @@ export function usePreviewTour(stage: Ref<HTMLElement | undefined>, active: () =
     frame.dragging = false;
     frame.hovering = false;
     frame.reference = true;
+    pointer.target = '';
     yield 950;
-    yield* type('draft', tr(frontend.followUp));
+    yield* type('draft', tr(task.followUp));
     yield 380;
     yield* click('send');
     frame.reference = false;
     frame.draft = '';
+    frame.asked = true;
+    pointer.target = '';
+    if (paging) yield 850;
     frame.sent = true;
-    target.value = '';
     yield 1250;
-    yield* openBackend();
-    yield 2100;
-    yield* type('result', tr(frontend.result));
+    if (paging) {
+      yield* click('source');
+      pointer.target = '';
+      frame.linux = true;
+      frame.read = true;
+      yield 1850;
+      frame.replied = true;
+      yield 2450;
+      yield* click('client');
+      pointer.target = '';
+      frame.linux = false;
+      yield 900;
+    } else {
+      yield* openBackend();
+      yield 2100;
+    }
+    yield* type('result', tr(task.result));
     frame.done = true;
+    if (paging) return;
     yield 950;
     yield* click('tools');
     frame.files = true;
@@ -137,44 +131,33 @@ export function usePreviewTour(stage: Ref<HTMLElement | undefined>, active: () =
     yield 470;
     yield* click('close');
     frame.files = false;
-    target.value = '';
+    pointer.target = '';
   }
 
   watch(
     [active, english],
     ([playing], _, cleanup) => {
-      target.value = '';
-      pressing.value = false;
+      pointer.target = '';
+      pointer.pressing = false;
       scene.value = initialScene();
       if (!playing) {
         Object.assign(scene.value, {
+          asked: true,
           sent: true,
-          linux: true,
+          linux: !paging,
           filtered: true,
           replied: true,
           read: true,
-          result: tr(frontend.result),
+          result: tr(task.result),
           done: true,
         });
         return;
       }
       const steps = play();
-      let timer: ReturnType<typeof setTimeout>;
-      function advance() {
-        clearTimeout(timer);
-        if (document.hidden) return;
-        const step = steps.next();
-        if (!step.done) timer = setTimeout(advance, step.value);
-      }
-      document.addEventListener('visibilitychange', advance);
-      advance();
-      cleanup(() => {
-        document.removeEventListener('visibilitychange', advance);
-        clearTimeout(timer);
-      });
+      cleanup(playSteps(steps));
     },
     { immediate: true },
   );
 
-  return { scene, target, pressing, touching, position, place };
+  return { scene, pointer, place };
 }

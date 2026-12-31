@@ -1,0 +1,70 @@
+import { onBeforeUnmount, onMounted, reactive, type Ref } from 'vue';
+
+export function useTourPointer(stage: Ref<HTMLElement | undefined>) {
+  const pointer = reactive({
+    target: '',
+    pressing: false,
+    touching: false,
+    position: { left: '65%', top: '70%' },
+  });
+
+  function place() {
+    const root = stage.value;
+    if (!root || !pointer.target) return;
+    const device = pointer.touching ? '.handset' : '.computer';
+    const element = root.querySelector(device + ' [data-tour="' + pointer.target + '"]');
+    if (!element) return;
+    const bounds = root.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    // On phones the camera may have panned past the sidebar.
+    if (rect.width && (rect.right <= bounds.left || rect.left >= bounds.right)) {
+      pointer.target = '';
+      return;
+    }
+    pointer.position = {
+      left: rect.left - bounds.left + rect.width * (pointer.target === 'drop' ? 0.22 : 0.5) + 'px',
+      top: rect.top - bounds.top + rect.height / 2 + 'px',
+    };
+  }
+
+  function move(name: string, phone = false) {
+    pointer.touching = phone;
+    pointer.target = name;
+    place();
+  }
+
+  function* click(name: string, phone = false) {
+    move(name, phone);
+    yield pointer.touching ? 180 : 480;
+    pointer.pressing = true;
+    yield 180;
+    pointer.pressing = false;
+  }
+
+  let observer: ResizeObserver | undefined;
+  onMounted(() => {
+    if (!stage.value || typeof ResizeObserver === 'undefined') return;
+    observer = new ResizeObserver(place);
+    observer.observe(stage.value);
+  });
+  onBeforeUnmount(() => observer?.disconnect());
+  return { pointer, place, move, click };
+}
+
+export type TourPointer = ReturnType<typeof useTourPointer>['pointer'];
+
+export function playSteps(steps: Generator<number>) {
+  let timer: ReturnType<typeof setTimeout>;
+  function advance() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const step = steps.next();
+    if (!step.done) timer = setTimeout(advance, step.value);
+  }
+  document.addEventListener('visibilitychange', advance);
+  advance();
+  return () => {
+    document.removeEventListener('visibilitychange', advance);
+    clearTimeout(timer);
+  };
+}
