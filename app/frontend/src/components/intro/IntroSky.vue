@@ -65,14 +65,20 @@ const sparks = stars(64, 256);
 
 <style scoped>
 .sky {
-  --overlap: 39rem;
+  --overlap: 22rem;
+  --hero-end: calc(100% - var(--overlap));
   position: absolute;
   z-index: -1;
   inset: -6rem 0 calc(-1 * var(--overlap));
   overflow: hidden;
   pointer-events: none;
   background: var(--brand-sky);
-  mask-image: linear-gradient(black 64%, transparent);
+  /* The sky starts 6rem above the hero. Fade over its final third. */
+  mask-image: linear-gradient(
+    black calc((var(--hero-end) - 6rem) * 2 / 3 + 6rem),
+    rgb(0 0 0 / 32%) var(--hero-end),
+    transparent calc(var(--hero-end) + 10rem)
+  );
 }
 .light,
 .stars,

@@ -53,12 +53,14 @@ const highlights = [
   {
     id: 'agents',
     title: '跨设备的 Agent 交流',
+    subtitle: '跨设备引用会话，让 Agent 直接沟通。',
     description: '拖入 Linux 上的后端会话，Mac 上的前端 Agent 发出提问，收到回复后接入分页。',
     component: AgentShowcase,
   },
   {
     id: 'tools',
     title: '远程查看文件、运行命令',
+    subtitle: '用手机看代码、跑测试、核对 Git 改动。',
     description: '在右侧栏查看源码、运行测试、核对 Git 差异，并查看上传的资料。',
     component: ToolsShowcase,
   },
@@ -135,51 +137,53 @@ const downloads: {
     ],
   },
 ];
-const questions = [
-  {
-    title: 'Curio 怎样调用与管理 Harness？',
-    answer: '在「设置 → Harness 设置」里安装或连接本机程序。提问时，在输入框里选择要用的 Harness。',
-  },
-  {
-    title: '开发项目的文件编辑器和终端怎么用？',
-    answer:
-      '为项目选好工作目录后，打开右侧栏，点「文件系统」改代码或勾选 Markdown 任务，点「终端」运行命令。',
-  },
-  {
-    title: '本地语音输入需要显卡吗？',
-    answer: '不需要。在「设置 → 输入与语音」下载模型后，普通电脑用 CPU 就能本地转文字。',
-  },
-  {
-    title: '除了浏览器，有桌面客户端吗？',
-    answer:
-      '有。Windows 默认直接打开桌面窗口，macOS（Apple 芯片）也支持桌面窗口。窗口和浏览器连的是同一份本地服务，关掉窗口也不会中断正在跑的任务。',
-  },
-  ...(demo
-    ? [
-        {
-          title: '如何开始体验？',
-          answer: '点首屏「立即体验Curio」，使用分享者开放的模型。',
-        },
-        {
-          title: '体验内容会和谁共享？',
-          answer: '所有体验者都能查看、编辑和删除共享工作区的草稿、附件和对话。',
-        },
-        {
-          title: '如何换设备继续？',
-          answer: '在新设备上打开同一条链接，点首屏「立即体验Curio」。',
-        },
-      ]
-    : [
-        {
-          title: '在手机上还要重新配置吗？',
-          answer: '不用。在电脑和手机浏览器上登录同一中转账号，然后在手机上选择这台电脑。',
-        },
-        {
-          title: '怎么开始使用 Curio？',
-          answer: '在自己的电脑上装好 Curio 后，本机可直接免密打开；开启 HTTPS 远程访问时，首次使用前在电脑上设置本地访问密码即可。',
-        },
-      ]),
-];
+const questions = demo
+  ? [
+      {
+        title: '如何开始体验？',
+        answer: '点首屏「立即体验Curio」，使用分享者开放的模型。',
+      },
+      {
+        title: '体验内容会和谁共享？',
+        answer: '所有体验者都能查看、编辑和删除共享工作区的草稿、附件和对话。',
+      },
+      {
+        title: '如何换设备继续？',
+        answer: '在新设备上打开同一条链接，点首屏「立即体验Curio」。',
+      },
+    ]
+  : [
+      {
+        title: '五款 Harness 都要安装吗？',
+        answer:
+          '不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具。如果输入框里还没有可用模型，打开「设置 → Harness 设置」，选一款工具安装并连接。',
+      },
+      {
+        title: '订阅 ChatGPT 还要 API Key 吗？',
+        answer:
+          '如果订阅包含 Codex，就不用另配 API Key。在「设置 → Harness 设置 → Codex」里点「添加连接」，选择「登录 Codex」，按提示用 ChatGPT 账号授权。',
+      },
+      {
+        title: '怎么用手机接着电脑上的任务？',
+        answer:
+          '在电脑上打开「设置 → 远程连接」，登录中转账号并允许其他设备连接。保持电脑在线并运行 Curio。用手机浏览器打开官网，点「远程连接」，登录同一账号后选中这台电脑。',
+      },
+      {
+        title: '怎样让两个 Agent 一起做任务？',
+        answer:
+          '把另一个会话拖进输入框，或输入 @ 选择会话，再写下要协作的内容。例如，让前端 Agent 向后端确认接口参数。引用只允许发消息，不会开放对方的聊天记录或文件。',
+      },
+      {
+        title: '用手机发出的命令在哪里执行？',
+        answer:
+          '命令在项目所在的电脑上执行。打开绑定了工作目录的开发项目，在右侧栏的「终端」里运行测试，再到「Git」查看改动。手机上不用安装开发工具。',
+      },
+      {
+        title: '对话和文件保存在哪里？',
+        answer:
+          '对话、草稿和附件默认保存在运行 Curio 的电脑上。提问时，所选模型服务会收到问题、相关上下文和用到的文件内容。通过中转站连接时，中转站也能读取转发的内容。',
+      },
+    ];
 </script>
 
 <template>
@@ -308,7 +312,7 @@ const questions = [
         :aria-labelledby="item.id + '-title'"
       >
         <h2 :id="item.id + '-title'" class="section-title">{{ tr(item.title) }}</h2>
-        <p v-if="item.subtitle" class="subtitle">{{ tr(item.subtitle) }}</p>
+        <p class="subtitle">{{ tr(item.subtitle) }}</p>
         <figure :data-scene="item.id" role="img" :aria-label="tr(item.description)">
           <component :is="item.component" :playing="playingScenes.has(item.id)" inert />
         </figure>
@@ -325,10 +329,12 @@ const questions = [
             <span>{{ item.display_name }}</span>
           </li>
         </ul>
-        <p class="mt-4 text-center text-sm text-[var(--brand-note)]">{{ tr('更多 Harness 接入适配中') }}</p>
         <p class="subtitle">
-          {{ demo ? tr('选用分享者开放的模型。') : tr('用订阅、账号或 API Key 连接。') }}<br />
-          {{ tr('选择模型，调整思考强度和回答篇幅。') }}
+          <template v-if="demo">{{ tr('选用分享者开放的模型。') }}</template>
+          <template v-else>
+            <span>{{ tr('用订阅、账号或 API Key 连接，') }}</span>
+            <span>{{ tr('更多 Harness 适配中。') }}</span>
+          </template>
         </p>
         <HarnessShowcase :playing="playingScenes.has('harnesses')" />
       </section>
@@ -410,7 +416,7 @@ const questions = [
             :key="item.title"
             class="group border-b border-white/12 first-of-type:border-t"
           >
-            <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium">
+            <summary class="flex cursor-pointer items-center justify-between gap-6 py-5 font-medium text-balance">
               {{ tr(item.title) }}
               <Plus
                 class="shrink-0 text-zinc-400 group-open:rotate-45"
@@ -755,6 +761,16 @@ h1 {
 #harnesses {
   width: min(900px, 90%);
   container-type: inline-size;
+}
+#harnesses .subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: none;
+  font-size: clamp(0.875rem, 3.95cqi, 1rem);
+}
+#harnesses .subtitle:lang(en) {
+  column-gap: 0.25em;
 }
 #harnesses figure {
   max-width: 740px;

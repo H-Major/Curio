@@ -222,7 +222,7 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
     }
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
     expect(menu.text()).toContain('High');
-    expect(normal.text()).toContain('除了浏览器，有桌面客户端吗？');
+    expect(normal.findAll('#faq details')).toHaveLength(6);
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
       'devices',

@@ -31,11 +31,10 @@ const { scene, pointer } = usePreviewTour(
   margin-inline: var(--gutter);
 }
 .screen-crop {
-  --top-fade: linear-gradient(transparent 39px, #0002 47px, black 74px);
   /* Include the frame in the fade without moving the pointer's origin. */
   margin-inline: calc(-1 * var(--gutter));
   padding: 10px var(--gutter);
-  mask-image: var(--top-fade);
+  mask-image: linear-gradient(transparent 39px, #0002 47px, black 74px);
 }
 .computer {
   height: clamp(450px, 100svh - 108px, 600px);
@@ -81,14 +80,14 @@ const { scene, pointer } = usePreviewTour(
 }
 @container (width < 650px) {
   .screen-crop {
-    --top-fade: linear-gradient(transparent 34px, #0002 41px, black 67px);
+    overflow: hidden;
     padding-right: 0;
-    mask-image: var(--top-fade), linear-gradient(to left, transparent, black min(13%, 50px));
-    mask-composite: intersect;
+    mask-image: linear-gradient(transparent 34px, #0002 41px, black 67px);
   }
   .computer {
-    border-right: none;
-    border-radius: 20px 0 0 20px;
+    /* Crop the right bezel without pushing the send button off screen. */
+    margin-right: -28px;
+    padding-right: 28px;
   }
   .computer :deep(.workspace) {
     zoom: 0.9;
