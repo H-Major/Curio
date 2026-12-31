@@ -18,6 +18,8 @@ PUBLIC_ASSETS = {
     "icon-512.png": "image/png",
     "icon-maskable-512.png": "image/png",
     "manifest.webmanifest": "application/manifest+json",
+    "notosanssc-OFL.txt": "text/plain",
+    "resource-han-rounded-OFL.txt": "text/plain",
 }
 RECEIPT = "curio-build.json"
 MAX_BUILD_BYTES = 128 * 1024 * 1024

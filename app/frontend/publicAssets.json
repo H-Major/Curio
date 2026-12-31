@@ -4,5 +4,7 @@
   "icon-192.png",
   "icon-512.png",
   "icon-maskable-512.png",
-  "manifest.webmanifest"
+  "manifest.webmanifest",
+  "notosanssc-OFL.txt",
+  "resource-han-rounded-OFL.txt"
 ]

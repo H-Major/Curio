@@ -153,6 +153,8 @@ class PackagingTests(unittest.TestCase):
         js = self.file("dist/assets/main.js", b"void 0")
         folder = html.parent
         mapping = {"index.html": digest(html), "assets/main.js": digest(js)}
+        for name in ("notosanssc-OFL.txt", "resource-han-rounded-OFL.txt"):
+            mapping[name] = digest(self.file(f"dist/{name}", b"Font license"))
         metadata = {"version": "1.2.3", "mock": False, "assets": mapping}
         receipt = self.file("dist/curio-build.json", json.dumps(metadata).encode())
         self.assertEqual(load_build(folder, "1.2.3")[1]["assets/main.js"], b"void 0")
