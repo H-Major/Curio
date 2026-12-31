@@ -69,7 +69,7 @@ const highlights = [
   },
   {
     id: 'agents',
-    title: 'Agent 跨设备协作',
+    title: '多 Agent 跨设备协作',
     subtitle: '帮 Agent 互留「联系方式」，剩下的就让它们自己聊。',
     description: '前端询问分页参数，后端联系已引用的文档 Agent 核对后回信，前端接入分页。',
     component: AgentShowcase,
@@ -329,7 +329,7 @@ const questions = demo
       <ul class="reading intro-questions">
         <li>{{ tr('同时用几款 Harness，窗口切个不停？') }}</li>
         <li>{{ tr('几台电脑都在跑任务，进度得挨个查？') }}</li>
-        <li>{{ tr('两个 Agent 一起干活，还得你来回传话？') }}</li>
+        <li>{{ tr('多个 Agent 一起干活，还得你来回传话？') }}</li>
       </ul>
 
       <section
