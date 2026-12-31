@@ -831,7 +831,8 @@ h1 {
   text-shadow: 0 1px 6px #00132f88;
 }
 #agents figure {
-  margin-top: calc(var(--figure-gap) / 2);
+  /* Pull the demo's transparent top into the gap below the copy. */
+  margin-top: calc(var(--figure-gap) / 2 - min(5vw, 55px));
 }
 #agents figure::before {
   transform: scaleX(-1);
@@ -1044,12 +1045,8 @@ footer {
   .subtitle {
     font-size: 0.9375rem;
   }
-  /* Let the copy use the transparent top of the Agent demo. */
-  #agents .section-title,
-  #agents .subtitle {
-    position: relative;
-    top: 30px;
-    z-index: 1;
+  #agents figure {
+    margin-top: calc(var(--figure-gap) / 2 - 40px);
   }
   .header-download {
     padding-inline: 0.625rem;
