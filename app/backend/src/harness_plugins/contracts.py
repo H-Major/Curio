@@ -74,6 +74,8 @@ class Desktop:
     verify: Callable[[Path], None]
     # Only an identical desktop installation that moved, never an upgrade.
     relocated: Callable[[Path], Path | None] | None = None
+    # Materialize a desktop SDK as a closed Node package, independent of the GUI.
+    project: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,14 @@ class Program:
     desktop: Desktop | None = None
     # Known local installers, after the current terminal's search path.
     installations: Callable[[], Iterable[Path]] | None = None
+
+    @property
+    def sdk(self):
+        return self.desktop.project if self.desktop else None
+
+    @property
+    def script_entry(self):
+        return "bridge.mjs" if self.sdk else "lib/bin.js"
 
     @property
     def internal(self) -> tuple[str, ...]:
@@ -131,7 +141,7 @@ class HarnessSpec:
     release: Release
     driver: Callable
     selection: Callable
-    routes: Literal["device", "provider", "key", "oauth_key"]
+    routes: Literal["device", "provider", "key", "oauth_key", "native"]
     login_host: str
     login_path: str
     login_kind: str
@@ -141,6 +151,7 @@ class HarnessSpec:
     contract_version: int = 1
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
+    native_sources: Callable | None = None
     development: Callable | None = None
     # The plugin inserts Curio’s demo instructions in a system channel.
     demo_system: bool = False

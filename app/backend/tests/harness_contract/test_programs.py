@@ -68,6 +68,16 @@ def test_hp09_no_approved_package(harness_spec, site, monkeypatch, tmp_path):
     exe = native(tmp_path, "bin/" + name + inventory.EXE)
     monkeypatch.setattr(inventory.paths, "search_dirs", lambda: [exe.parent])
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    if layout.sdk:
+        from test_workbuddy_code_cn import package
+
+        from harness_plugins.workbuddy_code_cn import desktop
+
+        exe = package(tmp_path / "ide")
+        monkeypatch.setattr(desktop, "installed", lambda: (exe,))
+        monkeypatch.setattr(desktop, "verify_source", lambda p: None)
+        node = native(tmp_path, "node" + inventory.EXE)
+        monkeypatch.setattr(inventory, "node", lambda *_: node)
     if layout.paired:
         native(tmp_path, "bin/codex-acp" + inventory.EXE)
         monkeypatch.setattr(inventory.discovery, "cli_locations", lambda: [exe])
@@ -134,6 +144,20 @@ def test_hp10_atomic_maintenance(harness_spec, site, tmp_path, monkeypatch):
     monkeypatch.setattr(catalog, "wheel_supported", lambda _: True)
     node = native(tmp_path, "node" + inventory.EXE)
     monkeypatch.setattr(inventory, "node", lambda *_: node)
+    if harness_spec.program.sdk:
+        from test_workbuddy_code_cn import package
+
+        from harness_plugins.workbuddy_code_cn import desktop
+
+        manifest = package(tmp_path / "ide")
+        monkeypatch.setattr(desktop, "verify_source", lambda p: None)
+        monkeypatch.setattr(dependency, "prepare", lambda *_: False)
+        send("PATCH", path + "/program", {"path": str(manifest)}, v2=True)
+        active = service.get(h)
+        assert active and active.script
+        send("PATCH", path + "/program", {"path": str(node)}, status=422, v2=True)
+        assert service.get(h) is active and active.script.is_file()
+        return
     old, new = pair(samples, harness_spec)
     key = harness_spec.release.catalog_id
     opts = {
@@ -246,7 +270,7 @@ async def test_hp11_candidate_archive_rehearsal(harness_spec, tmp_path, monkeypa
     monkeypatch.setattr(md, "system", lambda: "linux-x64")
     monkeypatch.setattr(catalog, "wheel_supported", lambda _: True)
     samples = Samples(monkeypatch, tmp_path)
-    if harness_spec.id not in BUILTINS.ids:
+    if harness_spec.id not in BUILTINS.ids or harness_spec.program.sdk:
         assert not catalog.Catalog(tmp_path, release=harness_spec.release).match(
             harness_spec.id
         )

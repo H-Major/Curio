@@ -1,6 +1,6 @@
 # WorkBuddy CN 与 WorkBuddy Code CN 桌面接入验证
 
-2026-12-31 · Windows x64 · 首轮 Curio 基线 `c8b2ba2f`，普通版复验基线 `1a6f9e28`。从 WSL 调度原生 Windows 进程。两款桌面程序均在运行，使用各自安装包内的 Electron 和 SDK，未另装 CLI。仅为技术验证，Curio 尚未注册这两个插件。
+2026-12-31 · Windows x64 · 首轮 Curio 基线 `c8b2ba2f`，普通版复验基线 `1a6f9e28`。从 WSL 调度原生 Windows 进程。两款桌面程序均在运行，使用各自安装包内的 Electron 和 SDK，未另装 CLI。前期验证与[Code CN 接入结果](#code-cn-接入结果)分列。
 
 ## 结论与范围
 
@@ -71,6 +71,32 @@ Code CN 在临时空工作目录中新建独立会话，禁用用户和项目设
 
 复验按同包 `docs/acp-v2.md` 和 [代理终态映射](../系统设计/专题设计/ACP协议代理.md#异步问答与终态)记录。一次真实成功不能覆盖中途停止、错误终态、重连、附件、原生工具、其他模型、平台和版本。未运行 Curio 构建、应用集成或正式版本验收。
 
-## 正式接入前
+## Code CN 接入结果
 
-建议以两个独立产品分别核验，通过[桌面 SDK 与同系列产品](../系统设计/专题设计/Harness平级插件架构.md#桌面-sdk-与同系列产品)共用协议转换。优先复核 IDE 关闭后的冷启动与原生来源撤销，确认 WorkBuddy 自有登录交接，再按[第五插件演练](Harness插件契约测试方案.md#3-第五插件演练)确定注册改动。暂不增加程序、自动扫描、连接选项或托管包。
+2026-12-31 · [任务记录](../docs-for-agents/开发日志/2026-12-31-38-WorkBuddyCodeCN接入.md)。仅注册 [WorkBuddy Code CN](../../app/backend/src/harness_plugins/workbuddy_code_cn/spec.py)，ID 为 `workbuddy-code-cn`。普通 WorkBuddy 没有注册，也不作为备用账号。可参考[官方安装说明](https://www.codebuddy.cn/docs/ide/Getting-Started/Installation)和[官方 ACP 文档](https://www.codebuddy.cn/docs/cli/acp)。
+
+### 接入方式
+
+1. 在运行后端的同一系统、同一用户下安装并登录 Code CN。沿用[程序发现及自动启用](../系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)。未发现时在程序面板选择安装目录，macOS 选应用包。程序校验和账号有效性分别判定，明确停用不自动重开。
+2. [安装识别与副本](../../app/backend/src/harness_plugins/workbuddy_code_cn/desktop.py)核对 `buddycn`、`codebuddycn`、`genieVersion` 及扩展内的 `@tencent-ai/agent-harness`。把产品基线、运行所需的 Node 包文件和 Curio 桥接脚本纳入同一摘要。用 Curio 的 Node 执行该副本，离线版本探测只加载 SDK。无需启动 GUI 或在系统安装独立 CLI。IDE 自身维护安装包，Curio 不发布它。
+3. [原生来源](../../app/backend/src/harness_plugins/workbuddy_code_cn/account.py)仅取 CN 作用域。IDE 必须已生成匹配版本及构建提交的 resolved 产品快照。用户目录中的产品信息仅用于目录相关字段，服务地址、认证参数、工具和指令由导入的产品基线决定。未匹配时先打开对应版本 IDE，再重新扫描。独立登录、Key、手动复制、切到其他发行版均不在本次范围。
+4. [驱动](../../app/backend/src/isolation/workbuddy_code_cn/__init__.py)通过受管 ACP 代理和 [SDK 子进程](../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs)执行。SDK 自行使用登录状态。发送前复核账号摘要、程序、会话模式和实际选择。目录使用会话回执，思考强度优先使用各模型自己的显式档位。每轮独立创建会话，历史由 Curio 重建，取消时先请求 SDK 停止再回收进程树。只开放本次授权的附件读取入口，未开放通用命令、搜索、委托、项目开发和原生 Fork。
+
+### 分项证据
+
+| 条件 | 已验证 | 保留项 |
+| --- | --- | --- |
+| Windows x64，IDE 5.1.1 | 在临时实例目录使用 Curio 的 Node 22.22.2、签名检查、SDK 私有副本和 ACP 代理。识别本机授权和 21 个选项。以 `hy4.1-flash` 询问 517 加 235，约 3.5 秒返回 `752`，一段正文与完整事件去重，收到用量和 `end_turn`。此前另一次调用在提交后遇到协议解析失败，未确认结果，未重放。 | 初次复制数千个文件较慢，本机约 67 秒完成捕获，重验原件及副本约 10 秒。未对已安装的 Curio 成品做替换或整包验收。 |
+| 本地受控样本 | [三端路径、目录与会话](../../app/backend/tests/test_workbuddy_code_cn.py)覆盖安装目录、自动启用、本机同步、模型和档位、HTTP 首问、流式去重、取消、错误终态、换号及退出标记。设置页验证本机刷新和隐藏无效操作。 | macOS ARM64、Linux x64 使用布局样本，未在各自桌面实测登录与真实问答。Windows 取消、附件、换号与续期未用真实账号验收。 |
+| 发布与资格 | [插件契约](Harness插件契约测试方案.md#桌面-sdk-补充样本)按桌面安装来源独立验证。推荐包审核标记为不支持。 | 无独立推荐包，无新增签名执行资格。开启强制验收的实例仍受原资格约束。 |
+
+**登录观察**　Code CN 问答完成后，另一款桌面应用曾记录 401、会话过期及退出。没有调用登出。未确定与本次请求的因果关系，也未证实跨产品并发登录稳定。此后只用受控样本验证，不能依此判断厂商账号策略。
+
+### 最小复验
+
+在仓库根目录运行以下命令。使用临时安装、合成账号及模拟 SDK，不访问真实模型。真实验证另用本人授权的 Code CN 账号，记录版本、实际模型、重复事件与停止原因，结果未知的提问不得重放。
+
+```bash
+uv run --frozen --project app/backend pytest -q app/backend/tests/test_workbuddy_code_cn.py
+pnpm --dir app/frontend exec vitest run tests/components/personalConnections.test.ts -t workbuddy-code-cn
+```

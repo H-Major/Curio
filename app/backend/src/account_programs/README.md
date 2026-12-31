@@ -1,6 +1,6 @@
 # 个人工作台程序管理
 
-所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 [执行决策](ledger.py)将无验收依据的直接使用标记为 `direct`，不写报告、不签发。下文自动验收和清单回写仅适用于开启验收的流程。
+所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的已注册程序后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 [执行决策](ledger.py)将无验收依据的直接使用标记为 `direct`，不写报告、不签发。下文自动验收和清单回写仅适用于开启验收的流程。
 
 [AC-50](../../../../docs/系统设计/专题设计/个人AI工作台.md#自动检查与验收) 移除沙箱组件的维护接口与调度条件。保留程序来源、依赖、自动验收、显式停用及按实例核对执行资格。
 
@@ -13,6 +13,8 @@
 macOS 内嵌 Codex 的[签名文件清单](codex_bundle.py)由导入和独立验收共用。布局与升级检查见[桌面端程序来源](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)。
 
 独立 CLI 的标准安装位置由 [Program.installations](../harness_plugins/contracts.py) 提供。Windows 版 agy 未刷新终端环境时也能发现。Electron 私有文件集复制、重验和回收中的长路径在[校验本地路径](../windows_files.py)后内部转换。
+
+[WorkBuddy Code CN](../harness_plugins/workbuddy_code_cn/desktop.py) 使用 `Desktop.project`。解析、复制和恢复都以相对文件名和内容生成摘要。Windows 在单次扫描期间复用目录句柄，逐文件检查，结束时关闭。与 Node 组成独立的 `desktop_sdk` 布局，资格与自动启用沿用公共流程。见[分项证据](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#分项证据)。
 
 ## 维护边界
 

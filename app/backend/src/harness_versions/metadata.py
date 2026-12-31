@@ -218,6 +218,8 @@ class Release(Contract):
     def valid(self) -> Self:
         if semver(self.app_from) >= semver(self.app_until):
             raise ValueError("empty app range")
+        if _PROFILES[self.harness] == "desktop_sdk":
+            raise ValueError("desktop SDKs have no standalone releases")
         if _PROFILES[self.harness] == "npm_pair":
             if (
                 self.adapter is None

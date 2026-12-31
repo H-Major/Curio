@@ -274,13 +274,14 @@ class Connections:
         available = reason is None
         login_supported = bool(
             available
+            and BUILTINS.require(h).routes != "native"
             and (
                 not BUILTINS.require(h).features.local_login
                 or who.site.entry == "local"
             )
             and self.driver.supports_login(h, program)
         )
-        key_supported = available
+        key_supported = available and BUILTINS.require(h).routes != "native"
         summaries = []
         for c in manifest.connections:
             if query and c.connection_id != query.connection_id:

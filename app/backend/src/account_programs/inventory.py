@@ -246,6 +246,9 @@ def resolve(entry: Path, key: str, instance: Path, catalog):
     version = ""
     npm = False
     spec = _entry(key)
+    if spec and spec.program.sdk:
+        path, checksum_value, version = spec.program.sdk(requested)
+        return check_path(path, instance, key), checksum_value, True, version
     if key == "adapter" or (spec and spec.program.paired):
         path = discovery.resolve(requested, "adapter" if key == "adapter" else "cli")
     elif spec and spec.release.profile == "github_cli":
@@ -331,6 +334,8 @@ def candidate_id(identity, key, path, checksum, development):
 
 
 def command_locations(spec):
+    if spec.program.sdk:
+        return
     if spec.program.paired:
         for path in discovery.cli_locations():
             yield "cli", path
@@ -493,7 +498,14 @@ def capture(root, instance, entry, key, catalog, expected=None, *, with_helper=F
     folder = root / "imports" / pin.directory
     folder.mkdir(mode=0o700)
     try:
-        if pin.electron:
+        spec = _entry(key)
+        if spec and spec.program.sdk:
+            project = spec.program.sdk
+            require(
+                project(path, target=target)[1] == checksum_value, "PROGRAM_CHANGED"
+            )
+            actual = project(target, snapshot=True)[1]
+        elif pin.electron:
             dsh_electron.capture(path, target)
             actual = dsh_electron.digest(target, snapshot=True)
         else:
@@ -558,6 +570,18 @@ def validate_pin(root, instance, key, pin, catalog):
     target = destination(root, key, pin)
     checked_parent(path.parent, managed=False)
     checked_tree(root, target)
+    spec = _entry(key)
+    if spec and spec.program.sdk:
+        project = spec.program.sdk
+        require(
+            pin.npm
+            and not pin.electron
+            and str(path) == source
+            and project(path) == (path, pin.digest, pin.version)
+            and project(target, snapshot=True)[1:] == (pin.digest, pin.version),
+            "PROGRAM_CHANGED",
+        )
+        return target
     if pin.electron:
         require(
             os.name == "nt"

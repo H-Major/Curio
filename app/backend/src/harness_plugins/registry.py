@@ -10,6 +10,7 @@ from .codex.spec import SPEC as CODEX
 from .contracts import HarnessSpec
 from .dsh.spec import SPEC as DSH
 from .opencode.spec import SPEC as OPENCODE
+from .workbuddy_code_cn.spec import SPEC as WORKBUDDY_CODE_CN
 
 _ID = re.compile("[a-z][a-z0-9_-]{0,31}")
 _RESERVED = {
@@ -30,8 +31,15 @@ _RESERVED = {
 }
 
 
-_FORMATS = {"npm_pair": 1, "github_cli": 1, "google_cli": 2, "wheel": 3}
+_FORMATS = {
+    "npm_pair": 1,
+    "github_cli": 1,
+    "google_cli": 2,
+    "wheel": 3,
+    "desktop_sdk": 1,
+}
 _METHODS = {
+    "native": set(),
     "device": {"login", "api_key"},
     "provider": {"free", "console", "provider_key", "custom"},
     "key": {"login", "api_key"},
@@ -71,6 +79,12 @@ class Registry:
                     )
                 )
                 or spec.routes not in _METHODS
+                or (spec.routes == "native" and not callable(spec.native_sources))
+                or bool(spec.program.sdk) != (spec.release.profile == "desktop_sdk")
+                or (
+                    spec.program.sdk
+                    and (not callable(spec.program.sdk) or spec.release.published)
+                )
                 or set(spec.features.methods) != _METHODS[spec.routes]
                 or len(spec.features.methods) != len(_METHODS[spec.routes])
                 or (spec.features.connections == "single") != (spec.routes == "device")
@@ -97,7 +111,8 @@ class Registry:
                     )
                 )
                 or spec.program.paired != (spec.release.profile == "npm_pair")
-                or spec.program.script != (spec.release.profile == "wheel")
+                or spec.program.script
+                != (spec.release.profile in ("wheel", "desktop_sdk"))
                 or spec.release.profile not in _FORMATS
                 or spec.release.format != _FORMATS[spec.release.profile]
                 or (
@@ -176,4 +191,4 @@ class Registry:
         return tuple(s.id for s in self.all() if predicate(s))
 
 
-BUILTINS = Registry((CODEX, OPENCODE, ANTIGRAVITY, DSH))
+BUILTINS = Registry((CODEX, OPENCODE, ANTIGRAVITY, DSH, WORKBUDDY_CODE_CN))

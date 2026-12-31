@@ -62,7 +62,10 @@ def test_default_and_resource_discovery(harness_spec):
     item = SimpleNamespace(kind="api_key")
     assert set(evidence.values()) == {"unknown"}
     access = decide(spec.resources, item, reader=True, execution=True)
-    assert access.read_search and access.execution and access.delegation
+    assert access.read == ("attachments" in spec.resources)
+    assert access.read_search == ({"attachments", "search", "combined"} <= spec.resources)
+    assert access.execution == ("execution" in spec.resources)
+    assert access.delegation == ("delegation" in spec.resources)
     assert not decide(frozenset(), item, reader=True, execution=True).read
     assert not decide(spec.resources, item, reader=False).read
     assert not decide({"search"}, SimpleNamespace(kind="custom"), reader=True).search

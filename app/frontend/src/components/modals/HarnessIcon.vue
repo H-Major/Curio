@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plug } from 'lucide-vue-next';
+import { CodeXml, Plug } from 'lucide-vue-next';
 import codexLight from '@/assets/icons/harness/light/codex.svg';
 import codexDark from '@/assets/icons/harness/dark/codex.svg';
 import opencodeLight from '@/assets/icons/harness/light/opencode.svg';
@@ -29,6 +29,7 @@ const icons: Record<string, { light: string; dark: string }> = {
     <img :src="icons[harness].light" alt="" class="harness-icon-light" />
     <img :src="icons[harness].dark" alt="" class="harness-icon-dark" />
   </span>
+  <CodeXml v-else-if="harness === 'workbuddy-code-cn'" :size="size" aria-hidden="true" />
   <Plug v-else :size="size" :stroke-width="1.75" aria-hidden="true" class="shrink-0" />
 </template>
 

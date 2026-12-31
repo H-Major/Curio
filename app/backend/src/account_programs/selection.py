@@ -222,7 +222,7 @@ def assemble(root: Path, instance: Path, catalog, h, state: Selection):
             require(not node, BAD, 503)
             deps = dsh_electron.dependencies(executable)
         elif node:
-            script = executable / "lib/bin.js"
+            script = executable / BUILTINS.require(h).program.script_entry
             deps = (executable,)
             executable = node
         elif main in combo.files:

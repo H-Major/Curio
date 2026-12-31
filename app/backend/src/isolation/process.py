@@ -96,7 +96,7 @@ def image(program: Program, *, adapter=False) -> Image:
         )
         directory = program.dependencies[0]
         relative = program.script.relative_to(directory)
-        require(relative.as_posix() == "lib/bin.js", FAILURE, 503)
+        require(relative.as_posix() == layout.script_entry, FAILURE, 503)
         package = paths.packages / name
         mounts = {node: program.executable, str(package): directory}
         command = [node, str(package.joinpath(*relative.parts))]

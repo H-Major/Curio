@@ -1163,7 +1163,7 @@ it('重开 Harness 设置先显示已有连接和本机来源，后台复核后�
   await vi.waitFor(() => expect(panel().text()).not.toContain('已有本机来源'));
 });
 
-it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh'])(
+it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh', 'workbuddy-code-cn'])(
   '%s 首次挂载先显示数据库摘要，手动重新扫描后更新',
   async (harness) => {
     const { openPanel, send, settings } = await setup(harness);
@@ -1195,6 +1195,10 @@ it.each<Adapter>(['codex', 'opencode', 'antigravity', 'dsh'])(
     scan.resolve(Response.json({ ...listing, items: [] }));
     await flushPromises();
     expect(panel().text()).not.toContain('上次扫描账号');
+    if (harness === 'workbuddy-code-cn') {
+      expect(panel().text()).toContain('打开 WorkBuddy Code CN');
+      expect(panel().text()).not.toMatch(/添加连接|复制本机已有账号|API Key/);
+    }
     expect(settings.refreshCapabilities).toHaveBeenCalledOnce();
   },
 );

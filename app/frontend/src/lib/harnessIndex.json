@@ -89,5 +89,20 @@
     "flow": "confirm",
     "dualProgram": false,
     "login": "https://platform.deepseek.com/dsh/authorize"
+  },
+  "workbuddy-code-cn": {
+    "display_name": "WorkBuddy Code CN",
+    "icon_key": "workbuddy-code-cn",
+    "features": {
+      "connections": "multiple",
+      "group_by": "connection",
+      "methods": [],
+      "custom_endpoint": false,
+      "edit_efforts": false,
+      "verify_tools": false
+    },
+    "flow": "native",
+    "dualProgram": false,
+    "login": ""
   }
 }

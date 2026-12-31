@@ -2,6 +2,8 @@
 
 ## WorkBuddy 系列
 
+- **Code CN 已登录但目录只剩少量模型**。只用安装模板会丢失 IDE 解析的模型和产品配置策略。对照 [merged_product](../../../../app/backend/src/harness_plugins/workbuddy_code_cn/account.py) 的同版快照与会话 `model` 选项，按模型读取 `reasoning.supportedEfforts`。数量依账号变化，不写死。见[接入结果](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果)。
+- **提交后收到非协议行**。在受控样本注入一行 SDK 日志，核对[桥接脚本](../../../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs)与[消费端](../../../../app/backend/src/isolation/workbuddy_code_cn/__init__.py)只处理带前缀的事件，日志不作为回答。用带取消回执的样本验证先通知原 SDK，再回收进程。
 - **命令能报版本但握手失败**。先分清桌面窗口、CLI 和内置库。Code CN 5.1.1 的独立 v1 入口用空能力会返回 `-32602`，核对表单和 URL 请求处理。WorkBuddy 5.13.2 仅用解包目录加载时缺少 `ws`，同版 Electron 通过归档入口建会成功。见[程序入口](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#程序入口)。
 - **有 21 个模型却显示未登录**。空配置也能建会和切换模型。检查[受管登录](authentication.md#桌面产品的受管登录)，比对默认产品、已解析的发行范围和 SDK 账号结果。两款分别取证。
 - **桌面能问答，独立 SDK 却未登录**。分别核对账号、产品由谁管理，以及服务环境。WorkBuddy CN 5.13.2 的桌面宿主提供账号与产品，独立 SDK 的 managed 查询未识别登录。用桌面空白任务作为正向对照，分别记录两种入口。怀疑掉线时，对齐时区，区分登录失效、扩展目录刷新失败和渲染耗时，见[复验与退出排查](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#普通版复验与退出排查)。

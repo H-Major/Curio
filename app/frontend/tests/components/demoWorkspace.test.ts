@@ -164,6 +164,7 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       'Codex',
       'OpenCode',
       'Antigravity',
+      'WorkBuddy Code CN',
       'DeepSeek Harness',
     ]);
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);

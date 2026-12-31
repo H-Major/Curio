@@ -27,7 +27,7 @@
   </p>
 </div>
 
-Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
+Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, **DeepSeek Harness**, and **WorkBuddy Code CN** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
 ## Download Curio v0.5.1
 
@@ -45,7 +45,7 @@ Download the [v0.5.1 stable release](https://github.com/H-Major/Curio/releases/t
 
 Stop juggling separate clients for every model. Curio drives multiple mainstream AI tools (harnesses) on your computer directly, all inside one workspace.
 
-- **Four mainstream harnesses, natively integrated.** Run **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness**—install in one click or reuse the programs already on your machine.
+- **Five integrated harnesses.** Run **Codex**, **OpenCode**, **Antigravity**, **DeepSeek Harness**, and **WorkBuddy Code CN**. Reuse installed programs or install supported tools in one click.
 - **Bring your own subscriptions and keys.** Connect your existing ChatGPT, Google, DeepSeek, or OpenCode subscriptions alongside official or custom API keys—no duplicate billing, no wrapper lock-in.
 - **Mix, match, and hand off seamlessly.** Switch harnesses mid-conversation to get a second opinion on the same problem. Each project remembers your preferred harness and model automatically.
 - **Use multiple subscription accounts at once.** Choose a connected account for each task without signing out and back in.
@@ -139,6 +139,9 @@ On startup, Curio discovers compatible programs in the background and connects t
 | OpenCode | OpenCode Free / OpenCode account / workspace key / provider API key / custom endpoint |
 | Antigravity | Google subscription / Gemini API key |
 | DeepSeek Harness | DeepSeek subscription (authorized on host, usable across devices) / official API key / custom endpoint |
+| WorkBuddy Code CN | Automatic sync with the signed-in Chinese desktop IDE on the Curio host |
+
+Install and sign in to the [WorkBuddy Code CN desktop IDE](https://www.codebuddy.cn/downloads/) on the same OS as Curio. Curio enables it automatically after detection. No separate CLI is required. If the model list is empty, open the IDE and choose **重新扫描本机账号** in the harness settings. Update the IDE through its own updater. We verified live chat on Windows. See the [platform checks](docs/技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果) for macOS and Linux coverage.
 
 Manage updates and version rollbacks on each harness’s settings page. Curio discovers local connections automatically. Toggle individual sources or select **刷新来源** to refresh them. To save an independent copy, choose **添加连接 → 从本机导入** on the service computer. For OpenCode and DeepSeek Harness, enter an HTTPS base URL, model ID and optional API key under **添加连接 → 自定义服务**. Use **替换连接** to change the address.
 

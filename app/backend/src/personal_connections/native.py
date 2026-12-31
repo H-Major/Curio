@@ -13,6 +13,7 @@ from pydantic import Field, ValidationError
 
 from contracts import Contract
 from db import Fault, require, uid
+from harness_plugins.registry import BUILTINS
 from identity.common import Revocation, audit, revision
 from personal_credentials.safe import VaultError, decode, read, write
 from personal_credentials.vault import check_metadata
@@ -651,7 +652,7 @@ class Native:
                         index.state(h, cid, "stale", code)
                     else:
                         failures[cid] = code
-                    if code in {"LOGIN_REQUIRED", "ANTIGRAVITY_AUTH"}:
+                    if code in {"LOGIN_REQUIRED", "ANTIGRAVITY_AUTH", "WORKBUDDY_PRODUCT_REQUIRED"}:
                         state = "login_required"
                     elif code in {"MODEL_UNAVAILABLE", "ANTIGRAVITY_NO_MODELS"}:
                         state = "no_models"
@@ -747,6 +748,11 @@ class Native:
             # Opaque host grants must prove the selected identity on every use.
             # A renewed grant lives only for this operation, never in the host or vault.
             require(item.identity, "LOGIN_REQUIRED", 403)
+            # A native-only SDK checks the account in the same process that
+            # will receive the question. No separate refresh or second SDK launch.
+            if item.host_login and BUILTINS.require(h).routes == "native":
+                require(secret is None, "PERMISSION_DENIED", 403)
+                return current, None
             renewed = await self.service.driver.rotate(current, secret)
             if renewed is not None:
                 secret = checked_result(renewed, item).secret

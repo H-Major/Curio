@@ -52,7 +52,7 @@ export function callbackForm(harness: string) {
 
 export function officialURL(harness: string, raw: string | null, browser = false): string | null {
   if (!raw || raw.length > 8192 || !/^[!-~]+$/.test(raw) || /[#\\]/.test(raw)) return null;
-  if (!isAdapter(harness)) return null;
+  if (!isAdapter(harness) || forms[harness].flow === 'native') return null;
   const web = browser ? browserLogin(harness) : undefined;
   const base = web?.login ?? forms[harness].login;
   if (forms[harness].flow === 'device' && !web) return raw === base ? raw : null;

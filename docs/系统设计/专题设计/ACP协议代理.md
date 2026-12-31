@@ -45,6 +45,8 @@ flowchart TB
 | 开发项目 Antigravity、DeepSeek Harness | 按同一规则协商原生 ACP 和回放，不能证明截止位置则重建 | 临时环境中 Antigravity 1.6.3 声明加载和 Fork，dsh 仅声明关闭、列表和恢复，缺少可核对的回放和派生。两者均未实测原生分支 |
 | 受管 Codex、Antigravity、DeepSeek Harness | 逐轮使用 Curio 重建 | 尚无可安全恢复并逐项核验外发内容的私有检查点。开发环境结果不适用于受管环境 |
 
+[WorkBuddy Code CN](../../技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果) 使用受管代理，通过独立 SDK 进程映射流式更新与终态。不复用桌面现有会话，跨轮由 Curio 重建。
+
 以上实测使用临时账号和本地模拟的模型服务，未改变版本准入范围。用[协议与调度回归](../../../app/backend/tests/test_acp_proxy.py)和[受管实机用例](../../../app/backend/tests/check_account_opencode.py)复核。部署验收及未覆盖场景见[本次记录](../../docs-for-agents/开发日志/2026-12-24-16-分支原生Fork需求.md#实施与验证)。
 
 ## 协议与能力协商

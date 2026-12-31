@@ -6,6 +6,8 @@
 
 **维护者决定哪些版本可以推荐，用户决定什么时候安装。** 测试任务没有签名权限。包括只改最后一位版本号的小更新在内，每次都要人工审核。只发布清单和公钥，测试包、缓存、报告草稿与私钥均不入库。
 
+[WorkBuddy Code CN](../../docs/技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果) 复用本机 IDE 自带的 SDK，未发行独立程序包。它保留注册目录和平台矩阵中的位置，推荐包审核返回 `unsupported`，不得用其他产品的安装包代替。
+
 ## 1. 查看测试结果
 
 默认分支上的工作流每周二、周五 03:17 UTC 检查一次，也可在 Actions 手动运行。PR 检查[前端索引](../../app/frontend/generate_harness_index.py)、[后端契约](../../app/backend/tests/harness_contract/)、离线预检、维护、[前端契约](../../app/frontend/tests/harnessContract/)以及程序和连接组件测试。跳过用例会阻止通过，PR 不查询上游。默认分支的定时和手动任务使用同一份插件与平台矩阵。Codex CLI 和 ACP 源自 npm，OpenCode 使用 GitHub Releases 及核验过的 npm 替代包，Antigravity 查询 Google 官方元数据，DeepSeek Harness 查询 PyPI。复查当前下载地址，发现新版再按平台取包、核对长度与摘要、解压、比对程序入口、测试安装与恢复。旧地址失效不会自动停用任何程序。测试恢复时可用已经获批的同版本镜像或备用归档，完整性校验失败就停止。

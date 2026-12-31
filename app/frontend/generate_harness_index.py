@@ -19,13 +19,14 @@ def render():
             "icon_key": spec.icon_key,
             "features": spec.features.public(),
             "flow": {
+                "native": "native",
                 "device": "device",
                 "provider": "provider",
                 "key": "callback",
                 "oauth_key": "confirm",
             }[spec.routes],
             "dualProgram": spec.program.paired,
-            "login": "https://" + spec.login_host + spec.login_path,
+            "login": "https://" + spec.login_host + spec.login_path if spec.login_host else "",
         }
         if spec.login_redirect:
             forms[spec.id]["redirect"] = spec.login_redirect

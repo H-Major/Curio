@@ -1,6 +1,6 @@
 # Harness 自动接入与依赖托管实施设计
 
-> 所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的 Codex、OpenCode、Antigravity 或 DeepSeek 后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 下文涉及 HQ 自动验收、报告签发和回写的步骤仅在 `on` 时适用，显式版本撤销和手动停用始终有效。
+> 所有平台共用 `CURIO_REQUIRE_HARNESS_ACCEPTANCE`，默认 `off`。发现可用的已注册程序后直接允许启用，缺少验收记录或历史验收失败均不阻止接入。设为 `on` 并重启可恢复原验收流程。 下文涉及 HQ 自动验收、报告签发和回写的步骤仅在 `on` 时适用，显式版本撤销和手动停用始终有效。
 
 AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness自动接入与依赖托管PRD.md) · [答卷](../../docs-for-agents/开发日志/2026-12-26-11-Harness自动接入与依赖托管.md#答卷决策记录) · [决策记录](../../docs-for-agents/开发计划.md#harness-自动接入与依赖托管)
 
@@ -33,6 +33,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | --- | --- | --- |
 | Codex | 主程序沿用已选来源或发现的 CLI。优先 Curio 托管的兼容 ACP，缺失时只补适配包。保留仍有效的历史手选组合 | 核对 CLI、ACP、Node 的实际版本和摘要。初始化自动接入或手动选用本机 CLI 时一并导入同目录可用的 [Code Mode 助手](管理员开发项目.md#codex-code-mode)。原生问答复核并复用，受管问答不加载 |
 | DeepSeek Harness | npm 安装使用审核过的程序树和公共 Node。托管 wheel 复用发行包与内置助手。Windows 桌面端使用自带运行时 | 三种布局分别验收。不得把 npm 版的 Node 要求套到 wheel，裸文件不能取得托管包资格 |
+| WorkBuddy Code CN | 自动发现桌面 IDE，按 `desktop_sdk` 校验内置 SDK 与 Curio Node | 通过后自动启用，使用本机账号，更新交给 IDE |
 | OpenCode、Antigravity | 按插件识别独立入口和必要协议 | 保留各自的程序探测与服务身份检查，不引入 Codex 配套依赖 |
 
 [Program.installations](../../../app/backend/src/harness_plugins/contracts.py) 可声明同系统安装器的标准位置。终端候选优先，随后检查安装器，再按原规则检查桌面来源。Windows 独立 [agy](../../../app/backend/src/antigravity_cli/programs.py) 使用 `%LOCALAPPDATA%\agy\bin\agy.exe`，安装后即使服务的 PATH 尚未刷新也可发现。候选仍须通过文件与运行资格检查。
@@ -48,8 +49,9 @@ Windows 的 [npm 用户目录](../../../app/backend/src/codex_programs/paths.py)
 | Codex | [系统安装目录与当前用户的 Store 包](../../../app/backend/src/codex_programs/discovery.py)。跨盘时只将登记的 Codex 包目录联接解析到固定磁盘同名 WindowsApps 包，固定包内句柄并核对最终文件路径。复用内置 codex，保留有效的手选 ACP，否则走托管配套流程。开发助手独立检查 |
 | OpenCode | [安装目录解析](../../../app/backend/src/opencode/desktop.py)兼容安装根和 resources 下的 opencode-cli，macOS 查应用包。检查实际可执行文件、标识与适用签名。跳过安装器、未解包 AppImage 和无内置程序的 GUI |
 | DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，由 [Windows Job 启动器](../../../app/backend/src/isolation/platforms/windows/launch.py)显式转交标准流并调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
+| WorkBuddy Code CN | [安装来源](../../../app/backend/src/harness_plugins/workbuddy_code_cn/desktop.py)覆盖 Windows 卸载登记与程序目录、macOS 应用包和 Linux 常见安装目录及 buddycn 链接。Windows 核验腾讯发布者，macOS 检查 Apple 签名与腾讯证书名称，Linux 检查原生启动文件。识别 CN 产品清单与 genie 扩展，复制运行文件，受管 Node 执行。验收传输包括桥接脚本、产品基线和 SDK，不包括用户数据。 |
 
-**新增桌面 SDK 来源时**，分别识别启动器、实际主程序、产品版本、编辑器版本、内置 SDK 与原生依赖。按同一安装版本解析归档、解包文件、相邻模块和工作进程。区分 GUI 包装命令、连接运行中窗口的命令、可独立启动的 CLI 和进程内 SDK。后者要在受管子进程固定入口和加载范围，核对原件、私有副本、离线握手与升级后的资格。桌面生成的账号相关配置按连接取得，不进程序包。分别记录桌面运行、完全退出和工作目录为空时的结果。参考 [Windows 两种 SDK 布局](../../技术验证/WorkBuddy桌面接入验证.md#程序入口)，尚未实现这些新来源。
+**新增桌面 SDK 来源时**，分别识别启动器、实际主程序、产品版本、编辑器版本、内置 SDK 与原生依赖。按同一安装版本解析归档、解包文件、相邻模块和工作进程。区分 GUI 包装命令、连接运行中窗口的命令、可独立启动的 CLI 和进程内 SDK。后者要在受管子进程固定入口和加载范围，核对原件、私有副本、离线握手与升级后的资格。桌面生成的账号相关配置按连接取得，不进程序包。分别记录桌面运行、完全退出和工作目录为空时的结果。参考 [Windows 两种 SDK 布局](../../技术验证/WorkBuddy桌面接入验证.md#程序入口)，当前只注册 Code CN。
 
 macOS 的 Codex 和 ChatGPT 桌面包按顺序查找 `Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 与旧版 `Contents/Resources/codex`。内嵌 CLI 的受限权限依赖签名包结构。[固定文件集](../../../app/backend/src/account_programs/codex_bundle.py)只包含该 CLI、Info.plist、签名资源、描述文件和公证票据。导入时对原件与副本核验 Apple 信任链及 OpenAI 发布者。按角色汇总每个文件摘要，变更任一项都会影响程序指纹。拒绝链接、缺项和额外成员。独立验收按同一清单传输，在接收端重建摘要并验签。独立可执行文件沿用单文件流程。
 
@@ -57,7 +59,7 @@ macOS 的 Codex 和 ChatGPT 桌面包按顺序查找 `Contents/Resources/codex-c
 
 Windows 运行中移动 Codex 商店包时，切换 Harness 触发的额度读取也会复核程序。原路径消失或变成目录联接时，[自动来源定位](../../../app/backend/src/account_programs/inventory.py)调用插件的 [Desktop.relocated](../../../app/backend/src/harness_plugins/codex/releases.py)，只跟随当前用户登记的同一完整包名和原相对入口。重新核对路径、发布者签名、CLI 与开发助手摘要，照常校验实例副本、ACP、Node 和执行资格。全部通过后沿用原指纹和模型目录，设置显示当前路径。新位置只在进程内记忆，重启后重新核实。手选路径不跟随，换版或内容变化仍走原有失效与重新接入流程。见[迁移复验](../../docs-for-agents/开发日志/2026-12-28-43-Windows切换Codex.md)。
 
-Windows 的三个桌面来源分别检查 Authenticode 状态和发布者。[签名检查](../../../app/backend/src/codex_programs/probe.py)单次最多等待 30 秒，其他程序探测默认仍为 6 秒。验签超时、签名无效或发布者不符均不能导入。耗时和复验范围见[Windows 桌面程序验签](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md)。
+Windows 的桌面来源分别检查 Authenticode 状态和发布者。[签名检查](../../../app/backend/src/codex_programs/probe.py)单次最多等待 30 秒，其他程序探测默认仍为 6 秒。验签超时、签名无效或发布者不符均不能导入。耗时和复验范围见[Windows 桌面程序验签](../../docs-for-agents/开发日志/2026-12-27-24-Windows桌面程序验签.md)。
 
 平台放行独立于发现。Windows 依赖 [AC-47](Windows原生适配.md) 的受管进程、私有 Node 会话路径及标准流支持，macOS ARM64 已启用原生进程层和本地开发项目。证据与缺口见[桌面端程序复用](../../docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)。
 

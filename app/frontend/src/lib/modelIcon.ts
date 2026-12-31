@@ -9,7 +9,7 @@ export type ModelInput = string | CatalogModel | null | undefined;
 
 function normalize(value: string) {
   const lower = value.normalize('NFKC').trim().toLowerCase();
-  if (/^(?:oc:|agy:|dsh-)/.test(lower)) return '';
+  if (/^(?:oc:|agy:|wbcn:|dsh-)/.test(lower)) return '';
   // Remove display annotations before finding the model in a nested provider path.
   const path = lower.split(/[[(·|]/u, 1)[0].trim();
   const leaf = path.slice(path.lastIndexOf('/') + 1);

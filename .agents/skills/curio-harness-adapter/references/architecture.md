@@ -16,6 +16,7 @@
 | [OpenCode](../../../../app/backend/src/harness_plugins/opencode/spec.py) | 按提供商分组，匿名、Console、供应商 Key、自定义端点 | 同名模型的来源与计费，档位参数来源 |
 | [Antigravity](../../../../app/backend/src/harness_plugins/antigravity/spec.py) | 多连接、固定 HTTPS 回填、Key、可选握手 | 订阅和 Key 使用不同目录与生成出口 |
 | [DeepSeek Harness](../../../../app/backend/src/harness_plugins/dsh/spec.py) | 本机回环确认、Key、自定义协议、余额 | 本机 npm 与托管 wheel 的入口和依赖不同 |
+| [WorkBuddy Code CN](../../../../app/backend/src/harness_plugins/workbuddy_code_cn/spec.py) | `routes="native"`、`native_sources` 及桌面 SDK | 自动启用与用户停用走公共路径，程序只从本机安装导入，账号不复制 |
 
 ## 最小改动路径
 
@@ -26,7 +27,7 @@
 
 ## 发现现有契约表达不了需求时
 
-- 同系列程序能独立安装、升级和授权时，先核对[同系列产品边界](../../../../docs/系统设计/专题设计/Harness平级插件架构.md#桌面-sdk-与同系列产品)。共用驱动工厂，分别声明产品、来源和授权。若只有本机复用，核对 [Registry](../../../../app/backend/src/harness_plugins/registry.py) 对连接数、方法集合与发行格式的联动限制。当前没有纯本机方法组合，不要为了注册而显示 Key。用[双产品样本](../../../../docs/技术验证/Harness插件契约测试方案.md#桌面-sdk-补充样本)核对升级与撤权互不影响。
+- 同系列程序能独立安装、升级和授权时，先核对[同系列产品边界](../../../../docs/系统设计/专题设计/Harness平级插件架构.md#桌面-sdk-与同系列产品)。共用驱动工厂，分别声明产品、来源和授权。若只有本机复用，核对 [Registry](../../../../app/backend/src/harness_plugins/registry.py) 对连接数、方法集合与发行格式的联动限制。仅原生来源用 `native` 和空 `methods`，跳过手工连接路由。没有独立发行包的桌面 SDK 采用 `desktop_sdk`，不声明推荐包。用[双产品样本](../../../../docs/技术验证/Harness插件契约测试方案.md#桌面-sdk-补充样本)核对升级与撤权互不影响。
 - `routes` 现在同时约束 `methods`、单连接与回调。`key` 表示手动回填加 Key。只支持 Key 的新插件若声明成 `key` 会虚构登录能力。应先为真实组合补公共契约、DTO、权限和[表单生成](../../../../app/frontend/generate_harness_index.py)，用陌生 ID 证明复用。
 - `release.profile` 约束入口、组件和来源。二进制外形相同不足以套用另一厂商的下载或审核逻辑。检查[程序与发布](installation.md)。
 - 同一协议的字段改名、模型分组和终止事件差异留在适配器。遇到宿主必须了解的新能力，优先扩展声明与共用处理器，用旧插件和最小新样本证明兼容。只重构本次遇到的阻碍。
