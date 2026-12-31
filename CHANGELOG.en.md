@@ -2,9 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- Desktop now has a separate, enabled-by-default setting for automatic update installation. When the workspace is idle and the update is ready, a 15-second countdown lets you install immediately or defer.
+
 ### Changed
 
 - Switch between independent desktop and mobile demos on the website. The message options demo now shows five Codex models.
+- The website adds demos for cross-device collaboration, files and terminal commands, plus a supported model list and guidance for connecting with an API key. The layout also adapts to smaller screens.
+- Chat references and cross-device messages share project-colored labels. Expand a message to see chat details. The project control and device label now align with the composer edges.
+- Selected items in the workspace sidebar use rounded ends with updated icon and text spacing.
+
+### Fixed
+
+- Execution details show step counts and elapsed time once execution data is available. The second line appears when there is an action or summary to show.
+- Fixed model icon loading on the local development page. The remote connection agent's protocol definition now matches the backend and is checked at development startup and during packaging.
 
 ## [0.5.2] - 2026-12-31
 
