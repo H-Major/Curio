@@ -1,10 +1,37 @@
 """WebView2 hooks for the pinned pywebview renderer, installed before it navigates."""
 
+import os
+from contextlib import suppress
 from pathlib import Path
+
+
+def set_taskbar_identity(form, launcher):
+    from pythoncom import VT_LPWSTR
+    from win32com.propsys import propsys, pscon
+
+    store = propsys.SHGetPropertyStoreForWindow(form.Handle.ToInt64(), propsys.IID_IPropertyStore)
+    values = {
+        pscon.PKEY_AppUserModel_RelaunchCommand: f'"{launcher}"',
+        pscon.PKEY_AppUserModel_RelaunchDisplayNameResource: "Curio",
+        pscon.PKEY_AppUserModel_RelaunchIconResource: f"{launcher},0",
+        pscon.PKEY_AppUserModel_ID: "Curio.Desktop",
+    }
+
+    def clear(_sender, _args):
+        for key in values:
+            with suppress(Exception):
+                store.SetValue(key, propsys.PROPVARIANTType(None))
+
+    form.FormClosed += clear
+    for key, value in values.items():
+        store.SetValue(key, propsys.PROPVARIANTType(value, VT_LPWSTR))
 
 
 def install(client):
     from webview.platforms import edgechromium
+
+    root = os.getenv("CURIO_APP_ROOT")
+    launcher = Path(root) / "Curio.exe" if root else None
 
     class CurioEdge(edgechromium.EdgeChrome):
         def on_webview_ready(self, sender, args):
@@ -15,6 +42,10 @@ def install(client):
                 environment = sender.CoreWebView2.Environment
                 if not Path(str(environment.UserDataFolder)).samefile(client.store):
                     raise ValueError("Unexpected profile")
+                # The launcher path is available only in the Windows package.
+                with suppress(Exception):
+                    if launcher is not None and launcher.is_file():
+                        set_taskbar_identity(self.form, launcher)
                 super().on_webview_ready(sender, args)
             except Exception:  # noqa: BLE001 - isolate optional native UI failures
                 client.failed.set()

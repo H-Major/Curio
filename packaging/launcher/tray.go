@@ -5,6 +5,8 @@ import (
 	"sync"
 )
 
+const trayName = "Curio"
+
 type trayPhase int
 
 const (
@@ -33,17 +35,6 @@ type traySnapshot struct {
 	origin    string
 	startup   bool
 	available bool
-}
-
-func (s traySnapshot) tooltip() string {
-	switch s.phase {
-	case trayRunning:
-		return "Curio（运行中 · " + s.origin + "）"
-	case trayStopping:
-		return "Curio（正在停止…）"
-	default:
-		return "Curio（正在启动…）"
-	}
 }
 
 func (s traySnapshot) entries() [5]trayEntry {

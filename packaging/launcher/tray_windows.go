@@ -22,7 +22,6 @@ const (
 	wmTrayRefresh     = 0x8002
 
 	nimAdd    = 0
-	nimModify = 1
 	nimDelete = 2
 	nifFlags  = 1 | 2 | 4 // NIF_MESSAGE | NIF_ICON | NIF_TIP
 )
@@ -102,28 +101,25 @@ func windowsTray(root string, model *trayModel, log *launcherLog, closing <-chan
 	var lastClick time.Time
 	var added bool
 	var refreshed atomic.Bool
-	update := func(window uintptr, add bool) {
+	tip, _ := windows.UTF16FromString(trayName)
+	addIcon := func(window uintptr) {
 		data := winNotifyIcon{window: window, id: 1, flags: nifFlags, callback: wmTrayClick, icon: icon}
 		data.size = uint32(unsafe.Sizeof(data))
-		tip := []rune(model.snapshot().tooltip())
-		encoded, _ := windows.UTF16FromString(string(tip[:min(100, len(tip))]))
-		copy(data.tip[:], encoded)
-		if add || !added {
-			ok, _, _ := notifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data)))
-			added = ok != 0
-			return
-		}
-		notifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
+		copy(data.tip[:], tip)
+		ok, _, _ := notifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data)))
+		added = ok != 0
 	}
 	proc := windows.NewCallback(func(window uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if taskbarMessage != 0 && uintptr(message) == taskbarMessage {
-			update(window, true)
+			addIcon(window)
 			return 0
 		}
 		switch message {
 		case wmTrayRefresh:
 			refreshed.Store(false)
-			update(window, false)
+			if !added {
+				addIcon(window)
+			}
 			return 0
 		case wmTrayClick:
 			switch lParam {
@@ -175,7 +171,7 @@ func windowsTray(root string, model *trayModel, log *launcherLog, closing <-chan
 		log.event("系统托盘不可用，服务将在后台运行。")
 		return
 	}
-	update(window, true)
+	addIcon(window)
 	if !added {
 		log.event("系统托盘暂不可用，服务将在后台运行。")
 	}

@@ -216,10 +216,10 @@ func linuxTray(ctx context.Context, root string, model *trayModel, log *launcher
 	itemProps := prop.Map{itemInterface: {
 		"Category":      {Value: "ApplicationStatus"},
 		"Id":            {Value: "curio"},
-		"Title":         {Value: "Curio"},
+		"Title":         {Value: trayName},
 		"Status":        {Value: "Active"},
 		"IconPixmap":    {Value: pixmap},
-		"ToolTip":       {Value: notifierTooltip{"", pixmap, menu.view.tooltip(), ""}},
+		"ToolTip":       {Value: notifierTooltip{"", pixmap, trayName, ""}},
 		"ItemIsMenu":    {Value: false},
 		"Menu":          {Value: menuPath},
 		"IconName":      {Value: ""},
@@ -232,7 +232,7 @@ func linuxTray(ctx context.Context, root string, model *trayModel, log *launcher
 		"Status":        {Value: "normal"},
 		"IconThemePath": {Value: []string{}},
 	}}
-	props, err := exportTrayObject(conn, item, itemPath, itemInterface, itemProps, []introspect.Signal{
+	_, err = exportTrayObject(conn, item, itemPath, itemInterface, itemProps, []introspect.Signal{
 		{Name: "NewToolTip"},
 	})
 	if err != nil {
@@ -295,8 +295,6 @@ func linuxTray(ctx context.Context, root string, model *trayModel, log *launcher
 			menu.revision++
 			revision := menu.revision
 			menu.mu.Unlock()
-			props.SetMust(itemInterface, "ToolTip", notifierTooltip{"", pixmap, view.tooltip(), ""})
-			_ = conn.Emit(itemPath, itemInterface+".NewToolTip")
 			_ = conn.Emit(menuPath, menuInterface+".LayoutUpdated", revision, int32(0))
 		}
 	}

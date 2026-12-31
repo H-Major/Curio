@@ -85,14 +85,12 @@ func TestTrayOnPrivateSessionBus(t *testing.T) {
 	getTip := func() {
 		t.Helper()
 		err := item.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, itemInterface, "ToolTip").Store(&tip)
-		if err != nil || dbus.Store([]any{tip.Value()}, &tooltip) != nil || len(tooltip.Pixmap) != 1 {
+		if err != nil || dbus.Store([]any{tip.Value()}, &tooltip) != nil ||
+			len(tooltip.Pixmap) != 1 || tooltip.Title != "Curio" || tooltip.Text != "" {
 			t.Fatalf("tooltip: %+v %v", tooltip, err)
 		}
 	}
 	getTip()
-	if !strings.Contains(tooltip.Title, "正在启动") {
-		t.Fatal(tooltip.Title)
-	}
 	signals := make(chan *dbus.Signal, 8)
 	conn.Signal(signals)
 	defer conn.RemoveSignal(signals)
@@ -107,9 +105,6 @@ func TestTrayOnPrivateSessionBus(t *testing.T) {
 		t.Fatal("D-Bus menu did not publish a running-state update")
 	}
 	getTip()
-	if !strings.Contains(tooltip.Title, "http://localhost:8900") {
-		t.Fatal(tooltip.Title)
-	}
 	var revision uint32
 	var layout menuLayout
 	if err := menu.CallWithContext(ctx, menuInterface+".GetLayout", 0, int32(0), int32(-1), []string{}).
