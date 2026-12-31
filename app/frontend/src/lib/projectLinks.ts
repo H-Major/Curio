@@ -15,7 +15,7 @@ export function portalLinks(hostname: string) {
 }
 
 // The published downloads can lag behind the running app version.
-export const downloadRelease = { version: '0.5.3', prerelease: false };
+export const downloadRelease = { version: '0.5.4', prerelease: false };
 
 export function releaseAsset(suffix: string, version: string): string {
   return `${repository}/releases/download/v${version}/Curio-${version}-${suffix}`;

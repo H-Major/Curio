@@ -2,7 +2,7 @@
 
 AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行与对话时间线PRD.md) · [重构设计](../系统设计/专题设计/Harness统一原生执行与对话时间线.md) · [任务记录](../docs-for-agents/开发日志/2026-12-31-77-统一原生执行与对话时间线.md)
 
-**状态**　首版实现已接入。WSL2 上四款 Harness 已使用真实模型完成工具步骤，Code CN 的 [macOS 首问兼容修复与复验](WorkBuddy桌面接入验证.md#macos-arm64-复验)单独记录。执行终态、回环中转和浏览器断线恢复分别有[补验记录](#真实模型与断线补验)。
+**状态**　首版实现已接入。WSL2 上四款 Harness 已使用真实模型完成工具步骤。执行终态、回环中转和浏览器断线恢复分别有[补验记录](#真实模型与断线补验)。
 
 ## 基线回放
 
@@ -16,7 +16,7 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 | A1 · Antigravity | 对 [Commands](../../app/backend/src/harness_plugins/antigravity/development.py) 与公共入口送 `run_command`、`kind=execute`、`IsDaemon=true`、`in_progress` | 交付依赖为 0，界面类型为后台，公共层仍记为 1 个活动命令，空闲计时暂停。关闭后仍统计 1 项运行中 | HT-06、12 |
 | D1 · DeepSeek Harness | 将同一作业的 `cn.curio/delivery.started` 与成功 `results` 依次传给 [Jobs 与 TraceAdapter](../../app/backend/src/harness_plugins/dsh/development.py)，再关闭记录 | 未决任务为 0，仍保留 `DELIVERY_WAIT` 通知。只证明旧提示未清理，不能推出整轮仍在执行 | HT-13 |
 
-**证据限制**　C2 为缺字段样本，不能据此认定某一版 Codex 必然漏报。O1 验证分段归并条件，未验证某台机器的原生 API 实际回包。A1 不证明守护进程在原生会话关闭后仍存活。用户现场缺少同轮记录，具体触发原因未确认。WorkBuddy Code CN 依据[已有问答证据](WorkBuddy桌面接入验证.md#code-cn-接入结果)和桥接源码分析，未在本轮回放新权限。
+**证据限制**　C2 为缺字段样本，不能据此认定某一版 Codex 必然漏报。O1 验证分段归并条件，未验证某台机器的原生 API 实际回包。A1 不证明守护进程在原生会话关闭后仍存活。用户现场缺少同轮记录，具体触发原因未确认。
 
 现有[四款 ACP 事件样本](执行详情ACP事件摸底验证报告.md)和[异步交付实测](../docs-for-agents/开发日志/2026-12-25-07-Harness异步交付验证.md#四款原生程序对照)可作协议对照。实测过的程序版本、模型端与操作系统不能外推。
 
@@ -39,7 +39,6 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 | HT-11 | OpenCode 的 O1，另加工具外层完成、内层 shell 运行、首个 idle 和多作业乱序 | 文本分段不造成误等或误认引导。后续结果精确匹配原作业，图像任务不会被无关 shell 或首次 idle 提前结算 |
 | HT-12 | Antigravity 的 A1，普通命令、回退到待审批和并发引导 | 守护任务不占前台，缺少交接证据时不承诺持续存活。普通作业后续正文完整，许可卡不重复，子 Agent 单独归属 |
 | HT-13 | DeepSeek Harness 的 D1，整包文字、预览撤回、同 ID 思考与正文、图片工具 | 成功清除等待，失败定位到对应作业。正文不重复、不夹杂思考，图片留在来源步骤。撤回文本不抹去已执行的工具 |
-| HT-14 | WorkBuddy Code CN 通知先于受理，片段后给完整修正消息，根请求与子任务交错 | 在同包 SDK 验证权限配置与回读、工具、终端和图片。受理不等于成功，根请求对应的 idle 才可结算，重复消息去重。无证据的能力保持待验 |
 | HT-15 | 读图、生成图、无路径图、原文件被改写、无权的路径、超限图 | 过程可预览、可放大，折叠输出后仍在。重复数据不重复存储。失败局部降级，正文路径不触发读盘，已交付版本不被改写 |
 | HT-16 | 在代码块、表格、数学公式和含表情的回答中插入工具与引导 | Markdown 完整，复制正文、划词分支、原文回跳和再回答一致。跨工具选区仍按不可选规则处理 |
 | HT-17 | 桌面、窄屏和手机上翻时，有迟到图片、大段输出和失败步骤 | 不抢滚动位置，手动开合保留。首屏无大输出和原图，弱网自动补读，无整页刷新和额外模型探测 |
@@ -57,9 +56,8 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 | OpenCode | 2.6.7，个人连接，临时目录 | 实程序正文通过。2.7.0 分段、同名子会话隔离为合成样本 | 模拟 ACP 子进程与本地查询验证延迟交付、答复认领及成品版本 | [程序](../../app/backend/tests/check_personal_chat.py) · [交互与交付](../../app/backend/tests/test_development.py) |
 | Antigravity | 1.6.3，临时目录 | 实程序回答成功。上游分别收到原生标题请求和主请求 | 守护标记与并发引导按合成事件验证。真实长任务待验 | [程序与请求分类](../../app/backend/tests/check_personal_chat.py) · [引导](../../app/backend/tests/test_async_delivery.py) |
 | DeepSeek Harness | 0.3.0-rc.3，临时目录 | 实程序 ACP + Cordis 正文通过 | 作业乱序、成功清提示、失败和预览修正按回放核对。真实长作业待验 | [程序](../../app/backend/tests/check_personal_chat.py) · [预览修正](../../app/backend/tests/test_dsh.py) |
-| WorkBuddy Code CN | 本机未发现 Linux 版安装 | Node 加载模拟 CN SDK，先通知后受理、一次授权、工具结束、整包修正通过 | 模拟取消、业务错误与换号拒绝通过。真实 SDK 表单和图片待验 | [桥接回放](../../app/backend/tests/test_workbuddy_code_cn.py) |
 
-优先扩展[异步交付](../../app/backend/tests/test_async_delivery.py)、[执行记录](../../app/backend/tests/test_development_trace.py)、[SDK 桥](../../app/backend/tests/test_workbuddy_code_cn.py)、[实时同步](../../app/frontend/tests/stores/protocolAndStores.test.ts)、[行内时间线](../../app/frontend/tests/components/timeline.test.ts)和[回答分支](../../app/frontend/tests/components/answerBranches.test.ts)用例。
+优先扩展[异步交付](../../app/backend/tests/test_async_delivery.py)、[执行记录](../../app/backend/tests/test_development_trace.py)、[实时同步](../../app/frontend/tests/stores/protocolAndStores.test.ts)、[行内时间线](../../app/frontend/tests/components/timeline.test.ts)和[回答分支](../../app/frontend/tests/components/answerBranches.test.ts)用例。
 
 故障记录保留执行 ID、事件类别与相对顺序、最后有效进度、主请求终态、未决依赖数量及原因、收尾时间、最后已应用游标和额外请求次数。区分合成事件、真实程序配受控上游、真实模型决策、浏览器与真实网络。用合成材料，避免记录登录信息、私人对话、完整命令输出或用户文件。
 
@@ -72,7 +70,6 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 - 在临时 HTTPS 页面用 Chromium 挂载实际回答组件，输入合成的正文、四个步骤和过程图。分别查看[桌面 900 px](Harness时间线/桌面.png)与[窄屏 390 px](Harness时间线/窄屏.png)。验证正文之间分组与图片位置、点击原图、Esc 返回和展开命令输出。可视宽度与滚动宽度分别为 700/700、390/390 像素。截图使用模拟数据。
 - 首版验证范围以本节为准。跨机公网、手机真机、Windows、macOS 和发布包仍单列。升级时部署与新[投影清单](../../app/remote/protocol/projection.json)匹配的中转，刷新所有客户端。回退使用 `251b7643` 对应的前后端及升级前备份，禁止直接向旧程序交付 0022 库。
 
-
 ## 真实模型与断线补验
 
 基线 `76b378ae`。在 WSL2 x64 的临时 Curio 实例使用现有授权连接，经所有者登录、程序选择、目录、发送及时间线接口取证。每款提交合成任务，核对实际工作目录、随机内容文件、时间线顺序和最终耗时。型号是 Curio 目录中的原生 ID。自定义连接的计费与模型实际部署由其服务方决定。
@@ -84,7 +81,6 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 | OpenCode 2.6.7 · ACP · 已授权自定义连接 · ct-custom/deepseek-flash | 一键新聊、写文件、终态和标题 HT-01、02、05、11 | 实际文件与随机标记匹配，正文、工具和正文依次入库，终态为完成。另验证配置真实模型后，首问的标题任务有独立的完成记录 |
 | Antigravity 1.6.3 · ACP · Google 订阅 · claude-opus-5-5 | 一键新聊、写文件和终态 HT-01、05、12 | 实际文件与随机标记匹配，原生工具完成，正文完整，计时停止 |
 | DeepSeek Harness 0.3.0-rc.3 · ACP + Cordis · 已授权自定义连接 · deepseek-flash | 一键新聊、原生目录、写文件和终态 HT-01、05、13 | 程序从五个配置项中确认一个模型。目录修复后可选择已确认的模型，成功写入随机标记，终态停止计时 |
-| WorkBuddy Code CN | 用户明确排除本轮实机 | 沿用[首版模拟 SDK 证据](#逐款验收记录) |
 
 **浏览器与中转。** 打包前端、回环 HTTPS、真实登录和 WebSocket。用合成提供者暂停在工具执行中，在 390 px 的独立浏览器会话中断开 WS 并模拟离线，桌面端继续接收终态。以 350 ms 延迟、约 24 KB/s 下行恢复。窄屏重新订阅后补齐正文和图片，两端均解码 480 px 缩略图，终态耗时固定。保留未发草稿，从同一会话继续发送下一问。按实际提交和提供者调用计数，第一问没有重发。另以独立 Go 中转和代理进程运行 [test_portal](../../app/backend/tests/test_remote.py)，验证本机经中转的用户授权、一次请求认领、时间线与最终正文一致。
 
@@ -106,6 +102,6 @@ AC-58 · 2026-12-31 · [产品目标](../产品设计/Harness统一原生执行�
 
 子分支的预开会话现在会发送来源和已准备的历史。摘要调用收到实际字节目标，累计期限、次数、无进展退出和输入保留由现有回归核对。定向后端回归 23 项通过，其中包含空阅读器、令牌写入快照、曾授权后撤回和已撤销四种状态。另用 OpenCode 2.6.7 配回环受控上游，验证空阅读器启用时可以保存检查点、续问和精确分叉。[检查点边界](../../app/backend/tests/test_personal_chat.py) · [实际程序](../../app/backend/tests/check_personal_chat.py) · [分支与合并回归](../../app/backend/tests/test_branch_history.py)
 
-其他 Harness 的真实模型分叉、跨连接压缩、实体多机与公网仍依[开发清单](../docs-for-agents/Harness统一原生执行开发清单.md#已知缺口)追踪。WorkBuddy 本次沿用模拟 SDK 证据。
+其他 Harness 的真实模型分叉、跨连接压缩、实体多机与公网仍依[开发清单](../docs-for-agents/Harness统一原生执行开发清单.md#已知缺口)追踪。
 
 **验收余项。** 真实公网跨机、物理手机、Windows/macOS 原生端和安装包还缺本次重构的证据。原生历史分叉、摘要与压缩成功交付、完整子 Agent 归属、其他 Harness 的长作业、未经接管的原生后台任务、异常时序与组合仍按验收矩阵补齐。补验使用隔离实例库，未迁移日常数据或部署中转。

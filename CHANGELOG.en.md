@@ -2,16 +2,23 @@
 
 ## [Unreleased]
 
+## [0.5.4] - 2027-01-01
+
 Stop Curio and back up your instance before upgrading. The personal database migrates automatically and preserves existing chats. Upgrade the client, backend and any self-hosted relay together to use the new execution timeline protocol.
 
 ### Changed
 
 - Instance owners can use native Harness tools in regular chats. A new chat gets its own working directory when no directory is selected.
-- Tool steps, permission requests and progress images appear in order within the answer. Independent background tasks can be viewed and stopped individually in the sidebar.
+- Tool steps, permission requests and progress images appear in order within the answer. Independent background tasks can be viewed and stopped individually in the right sidebar.
 - The desktop and mobile website demos now show switching from Codex to OpenCode. The mobile landing page also has an updated opening layout and section divider.
+
+### Removed
+
+- Removed the retired desktop IDE integration. Existing chats are still readable. Select an available model to continue a chat.
 
 ### Fixed
 
+- Cross-chat messaging now blocks duplicate sends within a turn and replay of an already accepted message when an incoming message starts a new turn.
 - Fixed missing source context and history summaries in the first message of a new branch. Long-history summarization and in-turn compaction respect the input budget.
 - Fixed progress image thumbnails failing to recover after reconnecting and execution records going missing during long turns.
 - Corrected workspace and drawer height when Curio is opened from the iOS Home Screen, while preserving the top safe area.
@@ -45,7 +52,6 @@ Stop Curio and back up your instance before upgrading. If you host a relay, stop
 ### Added
 
 - All devices brings together projects and chats from connected computers. Switch computers using desktop tabs or the mobile sidebar. Indicators next to device names show connections, active replies and unread results.
-- Curio can detect and use your WorkBuddy Code CN account after you install and sign in to the Chinese desktop IDE on the same operating system.
 
 ### Changed
 

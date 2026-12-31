@@ -4,7 +4,7 @@
   <p><strong>An open-source, self-hosted personal AI workspace.</strong></p>
   <p>Connect your AI agents.</p>
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 0.5.3" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="CHANGELOG.md"><img alt="Version 0.5.4" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="License AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#quick-start"><img alt="Platform Windows, Linux, WSL and macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -56,7 +56,7 @@ Open a development project linked to a local directory. From the right sidebar o
 
 ### One workspace, multiple harnesses
 
-Curio detects local installations of **Codex**, **OpenCode**, **Antigravity**, **DeepSeek Harness**, and **WorkBuddy Code CN**. Connect an existing subscription or API key through a supported harness. One harness is enough to get started. Tap or click the model name by the message box to choose a connected account and model.
+Curio detects local installations of **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness**. Connect an existing subscription or API key through a supported harness. One harness is enough to get started. Tap or click the model name by the message box to choose a connected account and model.
 
 ### Chat branches, voice input, and attachments
 
@@ -66,15 +66,15 @@ Curio detects local installations of **Codex**, **OpenCode**, **Antigravity**, *
 
 <a id="download"></a>
 
-## Download Curio v0.5.3
+## Download Curio v0.5.4
 
-Download the [v0.5.3 stable release](https://github.com/H-Major/Curio/releases/tag/v0.5.3) below. Stop Curio and back up your instance before upgrading. In the desktop window, open **设置 → 检查更新** to check for updates or turn off automatic downloads and installation separately. Both are enabled by default. In a local browser, check for updates under **设置 → 本地访问密码**.
+Download the [v0.5.4 stable release](https://github.com/H-Major/Curio/releases/tag/v0.5.4) below. Stop Curio and back up your instance before upgrading. In the desktop window, open **设置 → 检查更新** to check for updates or turn off automatic downloads and installation separately. Both are enabled by default. In a local browser, check for updates under **设置 → 本地访问密码**.
 
 | Platform | Recommended | Other formats |
 | --- | --- | --- |
-| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-x86_64.tar.gz) |
+| Windows x64 | [![Installer EXE](https://img.shields.io/badge/Installer%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-windows-x64-setup.exe) | [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-linux-x86_64.tar.gz) |
 
 ## Quick start
 
@@ -142,9 +142,6 @@ On startup, Curio discovers compatible programs in the background and connects t
 | OpenCode | OpenCode Free / OpenCode account / workspace key / provider API key / custom endpoint |
 | Antigravity | Google subscription / Gemini API key |
 | DeepSeek Harness | DeepSeek subscription (authorized on host, usable across devices) / official API key / custom endpoint |
-| WorkBuddy Code CN | Automatic sync with the signed-in Chinese desktop IDE on the Curio host |
-
-Install and sign in to the [WorkBuddy Code CN desktop IDE](https://www.codebuddy.cn/downloads/) on the same OS as Curio. Curio enables it automatically after detection. No separate CLI is required. If the model list is empty, open the IDE and choose **重新扫描本机账号** in the harness settings. Update the IDE through its own updater. We verified live chat on Windows. See the [platform checks](docs/技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果) for macOS and Linux coverage.
 
 Manage updates and version rollbacks on each harness’s settings page. Curio discovers local connections automatically. Toggle individual sources or select **刷新来源** to refresh them. To save an independent copy, choose **添加连接 → 从本机导入** on the service computer. For OpenCode and DeepSeek Harness, enter an HTTPS base URL, model ID and optional API key under **添加连接 → 自定义服务**. Use **替换连接** to change the address.
 

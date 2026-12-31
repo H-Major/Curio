@@ -10,7 +10,7 @@ V1.0 · 2026-12-21 · **已按[八项决定](../docs-for-agents/开发日志/202
 
 ## 1. 目标与范围
 
-Codex、OpenCode、Antigravity、DeepSeek Harness（`dsh`）、WorkBuddy Code CN（`workbuddy-code-cn`）平级。以只启用 DeepSeek Harness 的账号为例，用户能独立完成配置、首问、分支、标题和摘要。移除 Codex 或改变注册顺序，不应改变这个账号的可用操作、模型选择和请求去向。
+Codex、OpenCode、Antigravity、DeepSeek Harness（`dsh`）平级。以只启用 DeepSeek Harness 的账号为例，用户能独立完成配置、首问、分支、标题和摘要。移除 Codex 或改变注册顺序，不应改变这个账号的可用操作、模型选择和请求去向。
 
 **Q01 A**　实现新接入的代码随 Curio 一起审核、测试和交付。升级应用后能看到新入口。管理员不另装插件，用户不能上传、动态加载或指定执行代码。每个已支持的 Harness 程序及依赖仍能独立维护。Fake 仅用于测试。
 
@@ -100,8 +100,6 @@ Codex、OpenCode、Antigravity、DeepSeek Harness（`dsh`）、WorkBuddy Code CN
 ### 自定义服务
 
 支持自定义服务的 Harness 在「添加连接」中提供「自定义服务」。填写 HTTPS 基础地址、模型 ID、可选 API Key 和适用的协议。显示请求目标，点击保存直接提交，不预先审批、探测地址或弹出信任确认。服务连接与模型读取沿用各适配器的正常流程。替换时回填地址，变更目标清空 Key。替换或断开影响已有连接，保留操作确认。旧连接继续可用。
-
-WorkBuddy Code CN 仅使用[自动同步的桌面账号](Harness自动接入与依赖托管PRD.md#桌面端复用)。用户在国内版 IDE 中登录、更新或退出账号，Curio 按来源提供扫描和启停，不提供额外登录、Key 和账号副本。
 
 <a id="使用本机连接"></a>
 

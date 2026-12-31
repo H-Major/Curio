@@ -179,10 +179,7 @@ class Driver:
                     check()
                     await self.generate(replace(ctx, authorize=check), secret, child)
 
-                spec = BUILTINS.require(ctx.harness_id)
-                if observed.owner_native and spec.native_sdk:
-                    await spec.native_sdk().generate(ctx, secret, observed)
-                elif observed.personal:
+                if observed.personal:
                     from development import personal
 
                     await personal.generate(ctx, secret, observed)

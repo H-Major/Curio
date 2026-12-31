@@ -56,7 +56,7 @@ def binary(runtime, spec):
 
 def version(runtime, spec):
     require(
-        spec and (spec.development or spec.native_sdk) and not runtime.demo,
+        spec and spec.development and not runtime.demo,
         "HARNESS_UNAVAILABLE",
         503,
     )
@@ -75,7 +75,7 @@ def version(runtime, spec):
 
 def available(runtime, spec):
     who = current_principal.get()
-    if not who or who.role != "admin" or not (spec.development or spec.native_sdk):
+    if not who or who.role != "admin" or not spec.development:
         return False
     try:
         version(runtime, spec)
@@ -225,7 +225,7 @@ class Developer:
         require(BUILTINS.get(self.harness_id), "HARNESS_UNAVAILABLE", 503)
         self.plugin = BUILTINS.require(self.harness_id)
         require(
-            self.plugin.development or self.plugin.native_sdk,
+            self.plugin.development,
             "HARNESS_UNAVAILABLE",
             503,
         )

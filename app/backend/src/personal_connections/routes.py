@@ -63,9 +63,6 @@ def register(router, runtime, registry=BUILTINS):
             async def verify(req: Request, body: dto.Verify, match: Match = None):
                 return await actions(req).verify(body, match)
 
-        if spec.routes == "native":
-            return
-
         if spec.routes == "device":
 
             @router.post(path + "/login/{action}", response_model=dto.Page)

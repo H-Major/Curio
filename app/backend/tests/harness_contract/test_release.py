@@ -103,10 +103,6 @@ async def test_hp11_discovery_and_approval(
     before_wheel_publication(monkeypatch)
     spec = harness_spec
     h = spec.id
-    if spec.program.sdk:
-        assert not spec.release.published
-        assert not any(registry.supports(spec, p) for p in reports.PLATFORMS)
-        return
     release = candidate(fixtures, spec)
     versions = event(release).versions
     monkeypatch.setattr(registry, "sources", AsyncMock(return_value={}))

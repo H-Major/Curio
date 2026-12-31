@@ -546,7 +546,7 @@ async def confirm(releases: list[md.Release]):
 
 
 def supports(spec, platform):
-    return not spec.program.sdk and (spec.release.profile != "wheel" or platform in md.WHEEL_TAGS)
+    return spec.release.profile != "wheel" or platform in md.WHEEL_TAGS
 
 
 async def discover(client, spec, platform):

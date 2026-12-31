@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>让你的 AI Agent 彼此连接。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.5.3" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="#近期更新"><img alt="版本 0.5.4" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -56,7 +56,7 @@ Curio 运行在你自己的电脑上。你可以在同一个工作台调用多�
 
 ### 一个工作区，多款 Harness
 
-Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity**、**DeepSeek Harness** 和 **WorkBuddy Code CN**。按各 Harness 支持的方式连接已有订阅账号或 API Key，接入一款就能开始。提问时点输入框旁的模型名，就能选用已连接的账号和模型。
+Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity** 和 **DeepSeek Harness**。按各 Harness 支持的方式连接已有订阅账号或 API Key，接入一款就能开始。提问时点输入框旁的模型名，就能选用已连接的账号和模型。
 
 ### 分支对话、语音输入与资料
 
@@ -66,15 +66,15 @@ Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity
 
 <a id="download"></a>
 
-## 下载 Curio v0.5.3
+## 下载 Curio v0.5.4
 
-[v0.5.3 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.3)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版，或分别关闭默认开启的自动下载和自动安装。本机浏览器从「设置 → 本地访问密码」查看更新。
+[v0.5.4 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.4)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版，或分别关闭默认开启的自动下载和自动安装。本机浏览器从「设置 → 本地访问密码」查看更新。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |
-| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-x86_64.tar.gz) |
+| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.4/Curio-0.5.4-linux-x86_64.tar.gz) |
 
 ## 快速开始
 
@@ -151,9 +151,6 @@ Linux / WSL2 源码版运行 setup 后可用 `curio` 打开浏览器。已有实
 | OpenCode | OpenCode Free / OpenCode 账号 / 工作区 Key / 服务商 API Key / 自定义服务 |
 | Antigravity | Google 订阅 / Gemini API Key |
 | DeepSeek Harness | DeepSeek 订阅（本机授权，跨设备可用）/ 官方 API Key / 自定义服务 |
-| WorkBuddy Code CN | 自动同步运行 Curio 的电脑上已登录的国内版 IDE 账号 |
-
-使用 WorkBuddy Code CN 时，请在运行 Curio 的同一系统安装并登录[桌面 IDE](https://www.codebuddy.cn/downloads/)。检测通过后会自动启用，无需另外安装 CLI。找不到模型时，打开 IDE，在 Curio「设置 → Harness 设置 → WorkBuddy Code CN」点击「重新扫描本机账号」。版本更新在 IDE 中完成。Windows 已实测问答，macOS 和 Linux 的验证范围见[接入记录](docs/技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果)。
 
 在对应 Harness 的设置页管理程序更新与版本回退。「连接」区自动列出本机来源，可逐条启停或点击「刷新来源」。如需保存独立副本，在服务电脑上选择「添加连接 → 从本机导入」。OpenCode 和 DeepSeek Harness 可在「添加连接 → 自定义服务」直接填写 HTTPS 服务地址、模型 ID 和可选的 API Key。更换地址请使用「替换连接」。
 
@@ -241,17 +238,15 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 ## 近期更新
 
-未发布的主线更新包括普通聊天的 Harness 原生工具、回答内的执行时间线、分支历史恢复，以及官网双端演示和 iOS 主屏幕布局修复。
-
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.5.4** | 2027-01-01 | 所有者的普通聊天可用原生工具，执行步骤和过程图片按顺序显示。修复分支历史恢复与跨会话重复发信。 |
 | **v0.5.3** | 2026-12-31 | 已选模型可在目录后台加载时直接发送。修复检查连接过早提示成功，新增桌面自动安装开关，更新官网双端预览。 |
-| **v0.5.2** | 2026-12-31 | 新增「全部设备」侧栏与 WorkBuddy Code CN。支持拖入会话引用，优化模型选择和跨设备消息，修复 macOS 更新期间重复启动问题。 |
+| **v0.5.2** | 2026-12-31 | 新增「全部设备」侧栏。支持拖入会话引用，优化模型选择和跨设备消息，修复 macOS 更新期间重复启动问题。 |
 | **v0.5.1** | 2026-12-31 | 修复手机键盘遮挡输入、远程回复同步和取消后续问。中转站增加普通账号登录失败退避。 |
 | **v0.5.0** | 2026-12-31 | 跨会话交流支持在已连接的电脑之间发信和回信。项目文件夹自动配色，可手动调整。更新 Curio 图标。 |
-| **v0.4.13** | 2026-12-30 | 桌面端可通过中转站收到新版通知。取消回答后同分支续问保留原指令和附件，改进手机侧栏和回答滚动。 |
 
-[完整更新记录与升级说明](CHANGELOG.md) · [未发布更新](CHANGELOG.md#未发布)
+[完整更新记录与升级说明](CHANGELOG.md)
 
 ## 文档
 

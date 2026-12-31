@@ -50,7 +50,6 @@ export type ApiErrorCode =
   | 'LOGIN_BUSY'
   | 'LOGIN_EXPIRED'
   | 'LOGIN_REQUIRED'
-  | 'WORKBUDDY_PRODUCT_REQUIRED'
   | 'CAPACITY_EXCEEDED'
   | 'WORKSPACE_BUSY'
   | 'WORKSPACE_UNAVAILABLE'
@@ -1116,7 +1115,7 @@ export interface ModelCapability {
   connection_label?: string | null;
   native_id?: string | null;
   billing?: 'free' | 'paid' | 'account' | 'unknown' | 'provider' | null;
-  source?: OpenCodeSource | 'google' | 'gemini_key' | 'account' | 'api_key' | 'workbuddy-code-cn' | null;
+  source?: OpenCodeSource | 'google' | 'gemini_key' | 'account' | 'api_key' | null;
   pool_id?: string | null;
   context_window?: number | null;
   id: string;

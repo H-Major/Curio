@@ -4,7 +4,7 @@ AC-58 · 2026-12-31 · **首版实现与后续验收** · Curio 基线 `a4617cf0
 
 **目标**　实例所有者点击「新聊天」就能用完整原生工具，阅读文字时看见期间发生的命令、编辑和图片。主回答完成即可继续发送。后台服务有自己的状态和停止入口，不能把回答一直挂在「执行中」。
 
-**决策边界**　[已确认的范围](../../产品设计/Harness统一原生执行与对话时间线PRD.md#已确认的范围)包括全部五款适配、一键新聊独立目录、取消普通聊天与受管问答分流，以及标题和摘要同权。本文的模块名、协议草案、存储布局、保留策略和实施顺序为工程建议。以[实施顺序](#实施顺序)逐步替换，未切换的路径沿用现行契约。
+**决策边界**　[已确认的范围](../../产品设计/Harness统一原生执行与对话时间线PRD.md#已确认的范围)包括全部四款适配、一键新聊独立目录、取消普通聊天与受管问答分流，以及标题和摘要同权。本文的模块名、协议草案、存储布局、保留策略和实施顺序为工程建议。以[实施顺序](#实施顺序)逐步替换，未切换的路径沿用现行契约。
 
 ## 四份实施文档
 
@@ -24,7 +24,7 @@ AC-58 · 2026-12-31 · **首版实现与后续验收** · Curio 基线 `a4617cf0
 | 环节 | 代码与边界 |
 | --- | --- |
 | 受理与分派 | [任务票据](../../../app/backend/src/workspaces/tasks.py)固定身份和连接，[执行上下文](../../../app/backend/src/timeline/runtime.py)分配目录、执行及用途。新回答以 Run ID 为执行 ID。辅助调用有独立 ID 和计时，压缩沿用已占用的槽。原生指定模型、委托账号和连接诊断保留各自启动与校验逻辑 |
-| 程序 | [连接分派](../../../app/backend/src/workspaces/provider.py)选择插件的原生 ACP 或 SDK。Codex 已核对的 0.180.0 账号通道使用 [App Server](../../../app/backend/src/harness_plugins/codex/server.py)。其他组合保留配对 ACP，绝不在已投递后换路。WorkBuddy 按实际 SDK 事件接入 |
+| 程序 | [连接分派](../../../app/backend/src/workspaces/provider.py)选择插件的原生执行入口。Codex 已核对的 0.180.0 账号通道使用 [App Server](../../../app/backend/src/harness_plugins/codex/server.py)。其他组合保留配对 ACP，绝不在已投递后换路 |
 | 时序 | [归并器](../../../app/backend/src/timeline/reducer.py)固定位置，[写入器](../../../app/backend/src/timeline/store.py)提交正文区间和修订。[接口](../../../app/backend/src/timeline/routes.py)处理补读、应答、原图、停止和取消。仅由 Curio 接管的终端可跨轮独立控制，其他原生进程仍按次回收。未知退出不标为成功。活动工具保留开始状态与首次位置，完成后可以随历史分页 |
 | 目录 | 自动工作目录为实例数据根的 `workdirs/<owner_id>/<library_id>/<workspace_id>`，单独放置以允许工程内出现链接和套接字。每次请求的输入副本、交付目录另行分配。恢复从可用的回答版本重建，未经核实的外部工程不随库迁移或清理。退役的自动目录暂保留在原机 |
 | 客户端 | [订阅与补读](../../../app/frontend/src/stores/timeline.ts)和[归并](../../../app/frontend/src/engine/timeline.ts)供各端复用。[过程缩略图](../../../app/frontend/src/components/development/TimelineImage.vue)在读请求短时中断后补取当前预览。按 Markdown 安全边界插入[行内块](../../../app/frontend/src/components/development/TimelineBlock.vue)。[辅助操作](../../../app/frontend/src/components/development/AuxiliaryTasks.vue)单独显示 |
@@ -38,7 +38,6 @@ flowchart TD
     Schedule --> Runtime["原生会话管理与权限协商"]
     Runtime --> Codex["Codex App Server 或兼容 ACP"]
     Runtime --> ACP["OpenCode · Antigravity · DeepSeek Harness"]
-    Runtime --> SDK["WorkBuddy Code CN 桌面 SDK"]
     Codex --> Events["插件输出有归属的统一事件"]
     ACP --> Events
     SDK --> Events
@@ -68,7 +67,6 @@ flowchart TD
 | [TraceCollector](../../../app/backend/src/development/trace.py) 按调用更新，`step.seq` 会变化，思考和计划各自汇总，只保留最近 200 步 | 无法从最后一次更新时间恢复首次出现位置，长轮次早期统计也会丢失 | 分离首次位置、内容修订与全轮统计 |
 | [MessageBubble](../../../app/frontend/src/components/workspace/MessageBubble.vue) 固定在正文后挂载 [RunDetails](../../../app/frontend/src/components/development/TimelineBlock.vue) | 即使有实时更新也集中在底部。耗时取自后端 `duration_ms`，步骤动画另看 `step.status` | 由同一状态生成时间线、汇总与输入状态 |
 | [Conversation.update / receive / deliver](../../../app/backend/src/development/acp.py) 分别维护 `active`、`delivery.pending` 和 trace | 有命令漏报结束时，可能暂停空闲计时或在 `end_turn` 后继续等。记录关闭也可能残留旋转步骤 | 插件报告事实，公共层按依赖决定等待和收尾 |
-| [个人聊天](../../../app/backend/src/development/personal.py) 不传项目 trace，[受管转发](../../../app/backend/src/acp_proxy/managed.py) 只转发部分事件，[SDK 桥](../../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs) 主动限制工具 | 同一 Harness 在不同入口显示和权限不同 | 所有生成任务走同一原生执行入口，保留独立身份验证与管理操作 |
 | [工具内容解析](../../../app/backend/src/development/trace.py) 提取文本和 Diff，[回答文件](../../../app/backend/src/answer_files.py) 主要在结束时收集 | 工具看过的图、截图和中途生成图没有可用的过程引用 | 收到可信图片事件时即保存或引用，交付清单仍在最终核验后发布 |
 
 这些是源码和[合成回放](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#基线回放)揭示的故障路径。缺少用户现场事件序列，不能将某一个样本认定为该次卡顿的唯一原因。
@@ -118,7 +116,7 @@ flowchart TD
 - 自动任务的工具行为可能写盘、联网、启动进程并产生费用。按来源显示、可停止，等待输入时呈现独立请求。工具改动按调用归属统计，不把同目录全部 Git 差异算给主回答。取消不会回滚已执行的操作。
 - 命名失败保留现有标题，迟到结果不得覆盖用户改名。命名单独排队，主回答不等待命名释放资源。必要摘要失败只终止依赖该摘要的准备步骤，保留原问题、附件和分支位置。轮内压缩复用当前并发预算，避免父任务占槽再等同槽子调用。自动任务不得合并进主回答正文、占用其未读标记或延长其耗时。
 
-## 五款适配方案
+## 四款适配方案
 
 **统一接入标准**　每款都验证启动权限、正文顺序、工具结果、图片、交互、取消、续答、收尾和恢复。插件可以组合已有入口。若某一版本只在工具结束时交付输出，先展示状态，收到结果后补全。准确标出上游未提供、Curio 未接入和未实测三种情况。
 
@@ -128,7 +126,6 @@ flowchart TD
 | [OpenCode](../../../app/backend/src/harness_plugins/opencode/development.py) | [启动与逐次许可](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/agent-acp/acp-launch-registry.ts#L116-L145)、[后台命令](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/opencode-background-shells.ts#L91-L141)、[子会话](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/opencode-child-sessions.ts) | 保留 ACP 配置及实际 Agent 选择，`build/plan` 属于工作模式。完整权限下处理明确的一次性许可。工具外层 `completed` 可仅表示作业已提交。按 `toolCallId` 连接 `jobID/shellID`，合并同一作业的查询和结束通知。对必需结果复用[限定会话查询](../../../app/backend/src/harness_plugins/opencode/delivery.py)，核对 synthetic、对应续答和后续 idle |
 | [Antigravity](../../../app/backend/src/harness_plugins/antigravity/development.py) | [启动和剩余许可](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/antigravity/acp/antigravity-acp-launch-spec.ts#L193-L204)、[后台与引导](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/antigravity-dialect.ts#L230-L254) | 版本支持时组合启动选项和许可响应。处理 `in_progress → pending → 许可 → in_progress`，相同 args 与 rawInput 只记一次。映射 `update_steps`、表单和子任务。`IsDaemon=true` 不进入前台依赖。普通异步命令保持接收后续事件。并发 prompt 引导时，旧请求提前结束不能截断新回应 |
 | [DeepSeek Harness](../../../app/backend/src/harness_plugins/dsh/development.py) | [启动权限和旧会话](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/dsh/dsh-acp-launch-spec.ts#L132-L216)、[完整消息与唤醒](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/acp-dialects/dsh-dialect.ts#L126-L151) | 按本次进程装配权限并核对历史覆盖值，避免改写用户永久设置。保留 [Cordis 作业通知](../../../app/backend/src/harness_plugins/dsh/delivery.mjs)和同轮引导，作业成功、失败、取消均结清相应等待。区分已提交消息与可撤回预览。按实际工具映射 `todo_write`、`apply_patch`、图片及退出结果，解析出的文本提示不能单独证明交付 |
-| [WorkBuddy Code CN](../../../app/backend/src/harness_plugins/workbuddy_code_cn/bridge.mjs) | [ORCA CodeBuddy CLI](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/codebuddy/codebuddy-acp-launch-spec.ts#L62-L95) 与 [腾讯 Agent Harness 协议参考](https://cdn.jsdelivr.net/npm/@tencent-ai/agent-harness@0.1.6/docs/acp-v2.md) 的产品入口不同 | 复用 CN 桌面 SDK、产品校验和本机登录。扩展插件声明、启动工厂与桥接，替换只放行附件的工具钩子和一律取消的交互。读取实际 SDK 权限选项，不套用 CLI 的 `fullAccess` 常量。先订阅后提交，按根请求、子请求和会话归属合并分片与整条消息，处理工具、终端、计划和表单。受理不结束回答，核对对应 `idle + stopReason`、业务错误及结果 |
 
 ### 最容易误判的边界
 
@@ -136,7 +133,6 @@ flowchart TD
 - **OpenCode**　[2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/acp/translate.ts#L323-L338) 与 [2.7.0](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/acp/translate.ts#L218-L248) 文本分段 ID 不同。显示保留段 ID，交付核对用原生消息与所属分段映射，按顺序比对各段及完整性。仅在该版本格式与原生记录相符时归并，不能全局截去 ID 后缀。现有引导确认也须按逻辑消息去重。后台命令未获明确结果时参考 [ORCA 的保留与过期](https://github.com/stablyai/orca/blob/77e0b32125d0b4b7bcf8f26bc143f91ed29987da/src/main/acp/timeline/acp-background-task-timeline.ts#L87-L135)，仅在执行主机及对应进程空间内核实已观察到的进程。过期只能得到未确认。
 - **Antigravity 与 OpenCode**　支持时协商子会话通知。用根会话、父子关系和发起调用建立映射，不能放宽现有接收条件去接收所有会话。子任务的正文和结束只更新所属卡片。补充信息按[原生表单](https://antigravity.google/docs/ide/extensions/acp/)或原生问题处理。
 - **DSH**　[已提交的消息与工具结果](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.3/packages/acp/acp/src/updates.ts#L16-L85)可含图片，思考与正文可共用 `messageId`。消息键必须含内容通道。复用[流式修正](../../../app/backend/src/dsh_cli/client.py)的撤回语义，按尝试和片段序号去重。只移除未提交尝试的文本，保留已发生的操作。
-- **WorkBuddy Code CN**　[现有证据](../../技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果)仅覆盖部分普通问答与模拟场景。SDK 的账号管理方式与 Curio 的受管问答是两个概念。继续让 SDK 使用本人已登录的账号，验证内置版本是否能提供各类原生事件。禁止为取得权限改用同系列其他产品。终端显示流未声明交互能力时只读。
 
 ## 轮次、后台任务与进程
 

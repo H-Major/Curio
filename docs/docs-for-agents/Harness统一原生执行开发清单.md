@@ -9,7 +9,7 @@ AC-58 · **首版接入，分项验收中** · [重构设计](../系统设计/�
 - P0～P1　完整权限只作用于所有者生成。五款插件和四种调用目的共 20 种授权组合已通过单测。验证了自动命名与主回答的独立归属、OpenCode 同连接分支摘要和轮内压缩的成功交付。跨连接多批压缩、复杂表单、断电和常驻进程回收仍需更多实机证据。Curio 终端单独托管，原生进程按次释放。
 - P2　[WSL2 真实模型补验](../技术验证/Harness统一原生执行与对话时间线验证方案.md#真实模型与断线补验)覆盖 Codex 两种协议、OpenCode、Antigravity 和 DSH 的工具调用与完成态。Codex App Server 另验证项目目录、读图及独立终端停止。OpenCode 个人连接的纯文本精确分叉和思考模式的本地回退已[实测](../技术验证/Harness统一原生执行与对话时间线验证方案.md#分支与压缩修复复验)。完整子会话、其他 Harness 的真实模型分叉与长作业仍有缺口。
 - P3～P4　已接入桌面和移动端共用视图。过程图支持图片块及工作区、授权输入与交付目录中的可验证文件。屏幕外迟到大图、跨机高延迟、多端同时操作和实机发布包仍需核对。自动工作目录在首轮执行时创建，随分支同步返回。退役目录暂留原机，过程图和附件引用有独立回收机制。
-- P5　已补两端独立浏览器会话的离线与 WSS 重连、回环中转、迁移与图片恢复。发布前继续核对实体多机、公网及原生平台。WorkBuddy 实机按用户决定跳过。
+- P5　已补两端独立浏览器会话的离线与 WSS 重连、回环中转、迁移与图片恢复。发布前继续核对实体多机、公网及原生平台。
 
 路径从仓库根起算。B 指 [app/backend/src](../../app/backend/src/)，F 指 [app/frontend/src](../../app/frontend/src/)，BT 指 [app/backend/tests](../../app/backend/tests/)，FT 指 [app/frontend/tests](../../app/frontend/tests/)。`B/timeline/` 及未存在的文件是建议新增位置。相同行中逗号后的文件沿用此前的目录。下表的通过条件用于划定交付范围，日常按[选测规则](../../AGENTS.md#按改动验证)执行。
 
@@ -17,7 +17,7 @@ AC-58 · **首版接入，分项验收中** · [重构设计](../系统设计/�
 
 | 任务 | 依赖 | 修改入口 | 完成标准 |
 | --- | --- | --- | --- |
-| ☑ P0-01 固化回放 | 无 | BT/test_async_delivery.py、BT/test_development_trace.py、BT/test_workbuddy_code_cn.py | [五组基线序列](../技术验证/Harness统一原生执行与对话时间线验证方案.md#基线回放)能离线输入。另有 SDK 先通知后受理和完整消息修正样本。记录原始观察，不把错误表现固化为目标 |
+| ☑ P0-01 固化回放 | 无 | BT/test_async_delivery.py、BT/test_development_trace.py | [五组基线序列](../技术验证/Harness统一原生执行与对话时间线验证方案.md#基线回放)能离线输入。记录原始观察，不把错误表现固化为目标 |
 | ☑ P0-02 分开用途与权限 | 无 | B/workspaces/tasks.py、provider.py，B/isolation/turn.py | 声明 answer、title、summary、compression，各自冻结身份、目标和工作区，不因用途或是否绑定项目改变所有者原生权限。旧票据可读。HT-02 |
 | ☑ P0-03 工作区解析 | P0-02 | B/development/bindings.py、host.py，B/answer_files.py | 以分支和目录来源解析稳定工作区。同一隐式项目的两个新聊目录不同，指定目录身份变化时不误投。先以可替换仓储验证，不提前迁移用户数据。HT-01 |
 | ◐ P0-04 插件启动契约 | P0-02 | B/harness_plugins/contracts.py、registry.py，B/development/provider.py | 插件可提供启动、事件、核实、交互、取消与关闭。用陌生插件验证默认 ACP 路径，无需新增品牌分支。HT-20 |
@@ -59,8 +59,6 @@ AC-58 · **首版接入，分项验收中** · [重构设计](../系统设计/�
 | ◐ P2-07 Antigravity 引导 | P2-06, P1-08, P1-11 | B/antigravity_cli/client.py，B/acp_proxy/steering.py | 多请求按实际归属结算。旧请求提前结束后仍可收齐后继正文、子任务和表单。HT-12 |
 | ☑ P2-08 DSH 消息 | P1-03, P0-05 | B/dsh_cli/client.py、bridge.mjs，B/harness_plugins/dsh/development.py | 整包与预览合并、撤回、同 ID 分通道及读图正确，补丁提案不计入已修改。HT-13 |
 | ☑ P2-09 DSH 作业 | P2-08, P1-08, P1-11 | B/harness_plugins/dsh/delivery.mjs、steering.mjs、development.py | D1 成功清提示。Cordis 乱序、重复、失败和取消可核实。权限不残留到后续调用。HT-13 |
-| ◐ P2-10 WorkBuddy SDK 桥 | P1-03, P0-05 | B/harness_plugins/workbuddy_code_cn/bridge.mjs、spec.py、desktop.py | 标识实际 SDK 和产品，识别原生权限选项，转发可用的工具、图片、表单、终端与子任务事实。未证实的 CLI 选项不套用。HT-14 |
-| ◐ P2-11 WorkBuddy 运行 | P2-10, P1-08, P1-11 | B/isolation/workbuddy_code_cn/__init__.py，BT/test_workbuddy_code_cn.py | 同一根请求关联通知、受理、整包修正、结束与错误。抢先通知、取消后迟到和换号不串用。HT-14 |
 
 ## P3 界面与图片
 
@@ -84,7 +82,7 @@ AC-58 · **首版接入，分项验收中** · [重构设计](../系统设计/�
 | ◐ P4-03 恢复与撤权 | P1-08, P4-02 | B/workspaces/registry.py、tasks.py，B/commands.py，B/timeline/runtime.py | 已受理停止优先，崩溃后检查点一致。旧许可不恢复，旧进程未经核实不接管，旧设备回包不能改新状态。HT-08、19 |
 | ◐ P4-04 备份与导出 | P1-02, P3-05, P4-03 | B/owned_library.py、owned_backups.py、maintenance.py、project_export.py，B/site_recovery/ | 新旧备份可校验，恢复换代且无执行副作用。共享图片引用完整，项目导出无新增过程资源或工作区私有数据。HT-20 |
 | ☑ P4-05 旧回答读取与接口切换 | P3-02, P3-04, P4-01 | B/records.py、branch_sync.py，B/development/routes.py，F/stores/branch.ts | 仅有旧摘要时照常可读。新任务只用执行时间线，移除旧详情请求，不猜测历史顺序。HT-19、20 |
-| ◐ P4-06 统一受理与切换 | P0-07, P0-08, P2-03, P2-05, P2-07, P2-09, P2-11, P3-08, P4-04, P4-05 | B/scheduler.py、B/workspaces/provider.py、tasks.py，F/stores/settings.ts | 在受理时按已验证组合选择原生入口，既有任务不换路。五款均可进入同一主流程。验证切换与回退期间没有双发，权限切换只作用于新任务。HT-01～03、20 |
+| ◐ P4-06 统一受理与切换 | P0-07, P0-08, P2-03, P2-05, P2-07, P2-09, P3-08, P4-04, P4-05 | B/scheduler.py、B/workspaces/provider.py、tasks.py，F/stores/settings.ts | 在受理时按已验证组合选择原生入口，既有任务不换路。四款均可进入同一主流程。验证切换与回退期间没有双发，权限切换只作用于新任务。HT-01～03、20 |
 
 ## P5 分项验收
 
@@ -96,9 +94,8 @@ P5-01～05 分别产生一份可复查的插件证据，可在 P4-06 切换候�
 | ◐ P5-02 OpenCode 验收 | P4-06 | BT/test_async_delivery.py、BT/test_development_trace.py、记录 | HT-11 区分不同分段格式、作业 ID 与后续消息。成功、失败、延迟交付和停止各有结论 |
 | ◐ P5-03 Antigravity 验收 | P4-06 | BT/test_async_delivery.py、BT/test_development_trace.py、记录 | HT-12 保留引导先后、表单结果、守护程序和普通命令的分项时序 |
 | ◐ P5-04 DSH 验收 | P4-06 | BT/test_dsh.py、BT/test_async_delivery.py、记录 | HT-13 记录 Cordis 与 ACP 同轮顺序、预览修正和作业结果，成功不遗留等待提示 |
-| ◐ P5-05 WorkBuddy Code CN 验收 | P4-06 | BT/test_workbuddy_code_cn.py、记录 | HT-14 区分同包 SDK 真实能力与模拟项。受理、权限、正文修正、图片事件、取消及终态均有结论，未验证项不报通过 |
 | ◐ P5-06 多端与历史验收 | P4-06 | FT/components/answerBranches.test.ts、developmentLoading.test.ts，FT/stores/branchSync.test.ts，BT/test_owned_library.py、test_backup_v2.py | HT-15～20 分开记录浏览器、手机、弱网、换机和恢复结果，验证图片及历史任务不能越权 |
-| ◐ P5-07 核验统一分派 | P5-01, P5-02, P5-03, P5-04, P5-05, P5-06 | B/development/personal.py，B/isolation/driver.py，B/acp_proxy/managed.py，B/workspaces/provider.py | 复核已移除的所有者权限分流，保留身份、管理、程序验证和历史数据读取。陌生插件接入无需编辑通用界面。HT-20 |
+| ◐ P5-07 核验统一分派 | P5-01, P5-02, P5-03, P5-04, P5-06 | B/development/personal.py，B/isolation/driver.py，B/acp_proxy/managed.py，B/workspaces/provider.py | 复核已移除的所有者权限分流，保留身份、管理、程序验证和历史数据读取。陌生插件接入无需编辑通用界面。HT-20 |
 | ◐ P5-08 汇总与发布依据 | P5-07 | [验收矩阵](../技术验证/Harness统一原生执行与对话时间线验证方案.md#验收矩阵)、[状态索引](../技术验证/验证状态索引.md)、[开发计划](开发计划.md#统一原生执行与对话时间线) | 核对 HT-01～20。每款分列合成回放、真实程序配受控上游、真实模型、平台与未验证项。记录剩余风险、可回退版本及恢复依据 |
 
 ### 接续规则

@@ -97,7 +97,7 @@ def use_personal_tools(ticket, entry, spec):
         and target in ticket.targets
         and not target.demo_versions
         and target.execution
-        and (spec.development or spec.native_sdk)
+        and spec.development
         and (
             target.purpose == "answer"
             and ticket.run
@@ -358,9 +358,7 @@ class Provider(AgentProvider):
             # composer keep its draft without treating delivery as uncertain.
             require(self.catalog_usable(binding), "CATALOG_UNAVAILABLE", 409)
         tools = role == "answer"
-        native_owner = not self.demo and bool(
-            self.spec.development or self.spec.native_sdk
-        )
+        native_owner = not self.demo and bool(self.spec.development)
         grants = self.access(binding)
         require(not search or (tools and grants.search), "SEARCH_UNAVAILABLE", 503)
         if frozen:

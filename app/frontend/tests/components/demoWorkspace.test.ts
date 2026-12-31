@@ -216,12 +216,10 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
       'OpenCode',
       'Antigravity',
       'DeepSeek Harness',
-      'WorkBuddy Code CN',
     ];
     for (const list of [normal.get('#harnesses .harness-list'), menu.get('ul')]) {
       expect(list.findAll('li').map((item) => item.text())).toEqual(names);
       expect(list.findAll('.harness-icon')).toHaveLength(4);
-      expect(list.get('.harness-mono').element.closest('li')?.textContent).toContain('WorkBuddy');
     }
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
     expect(menu.text()).toContain('High');

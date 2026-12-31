@@ -225,7 +225,6 @@ function check() {
     <p
       v-if="
         permitted &&
-        flow !== 'native' &&
         !mayImport &&
         nativeCount === 0 &&
         !page.login_supported &&

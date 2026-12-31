@@ -47,11 +47,9 @@ def paths(folder, data):
         files = codex_bundle.members(entry)
     if layout == "electron":
         return dict(dsh_electron.members(folder / "desktop/dsh.exe"))
-    if layout == "desktop_sdk":
-        files["cli"] = folder / spec.id
     if layout == "npm_tree":
         files["cli"] = folder / "node_modules/@deepseek-ai/dsh"
-    if layout in ("npm_tree", "npm_pair", "desktop_sdk"):
+    if layout in ("npm_tree", "npm_pair"):
         node = runtime(data["combo"]["machine"])
         require(node is not None, MISMATCH)
         assert node
@@ -75,14 +73,6 @@ def entries(program):
             yield role, "", path
     elif program.script:
         (tree,) = program.dependencies
-        sdk = BUILTINS.require(program.harness_id).program.sdk
-        if sdk:
-            members = []
-            sdk(tree, snapshot=True, members=members)
-            for name in members:
-                yield "cli", name.as_posix(), tree / name
-            yield "runtime", "", program.node
-            return
         for name, _ in inventory.npm_files(tree, snapshot=True):
             yield "cli", name.as_posix(), tree / name
     else:
@@ -121,7 +111,7 @@ async def receive(reader, folder, data):
     await receive_files(
         reader,
         paths(folder, data),
-        data["combo"]["layout"] in ("npm_tree", "desktop_sdk"),
+        data["combo"]["layout"] == "npm_tree",
     )
 
 
@@ -170,7 +160,7 @@ def restore(folder, data, machine):
     node = files.get("runtime")
     adapter = files.get("adapter")
     spec = BUILTINS.require(target.harness_id)
-    tree = target.layout in ("npm_tree", "desktop_sdk")
+    tree = target.layout == "npm_tree"
     wheel = md.Package.model_validate(data["wheel"]) if data["wheel"] else None
     require(bool(wheel) == (target.layout == "wheel"), MISMATCH)
     deps = ()
@@ -190,8 +180,6 @@ def restore(folder, data, machine):
         )
     if electron:
         digest = dsh_electron.digest(entry, snapshot=True)
-    elif spec.program.sdk:
-        digest = spec.program.sdk(entry, snapshot=True)[1]
     else:
         digest = inventory.digest(entry, tree, snapshot=True)
     p = Program(

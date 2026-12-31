@@ -620,7 +620,7 @@ h1 {
 }
 .harness-list {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1.75rem;
   margin: clamp(1.5rem, 4vw, 2.25rem) auto 0;
   font-weight: 500;
@@ -635,21 +635,17 @@ h1 {
 }
 @container (width < 46rem) {
   .harness-list {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1.5rem 0;
     font-size: clamp(0.75rem, 4cqi, 0.875rem);
   }
   .harness-list li {
-    grid-column: span 2;
     gap: 0.625rem;
     padding-inline: 0.25rem;
     text-align: center;
     white-space: normal;
     text-wrap: balance;
     overflow-wrap: anywhere;
-  }
-  .harness-list li:nth-child(n + 4) {
-    grid-column: span 3;
   }
   .harness-list .harness-icon {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);

@@ -54,7 +54,7 @@ def combo(p: Program | None, machine: str | None):
             or bool(p.acp) != bool(p.acp_version)
         ):
             return None
-        if p.script and not spec.program.sdk:
+        if p.script:
             layout = "npm_tree"
         if p.node:
             node = runtime(machine)
@@ -138,7 +138,6 @@ class Combo(Contract):
         "wheel",
         "npm_tree",
         "electron",
-        "desktop_sdk",
     ]
     cli_version: observed_versions.ObservedVersion
     components: list[Component] = Field(min_length=1, max_length=32)
@@ -174,7 +173,7 @@ class Combo(Contract):
         expected = ["cli"]
         if self.layout == "npm_pair":
             expected += ["adapter", "runtime"]
-        if self.layout in ("npm_tree", "desktop_sdk"):
+        if self.layout == "npm_tree":
             expected += ["runtime"]
         if self.layout == "wheel":
             expected += ["archive"] + ["helper"] * max(1, roles.count("helper"))

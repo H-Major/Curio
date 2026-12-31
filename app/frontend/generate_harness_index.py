@@ -19,7 +19,6 @@ def render():
             "icon_key": spec.icon_key,
             "features": spec.features.public(),
             "flow": {
-                "native": "native",
                 "device": "device",
                 "provider": "provider",
                 "key": "callback",

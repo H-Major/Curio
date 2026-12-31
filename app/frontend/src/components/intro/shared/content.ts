@@ -109,7 +109,7 @@ export const introQuestions = (demo: boolean) => demo
     ]
   : [
       {
-        title: '五款 Harness 都要安装吗？',
+        title: '需要安装所有 Harness 吗？',
         answer:
           '不用，接入一款就能开始。Curio 会自动查找电脑上已有的 AI 工具。如果输入框里还没有可用模型，打开「设置 → Harness 设置」，选一款工具安装并连接。',
       },

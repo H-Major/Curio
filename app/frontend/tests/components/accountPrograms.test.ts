@@ -293,13 +293,8 @@ it.each([...mockHarnessIds, 'test-extra'])(
         install_reason: 'no_approved_package',
       });
     });
-    if (id === 'workbuddy-code-cn') {
-      expect(doc().text()).toContain('安装并登录 WorkBuddy Code CN');
-      expect(doc().text()).toContain('可直接选择桌面安装目录');
-    } else {
-      expect(doc().text()).toContain('当前系统暂无现成的安装包');
-      expect(doc().text()).toContain('组件甲');
-    }
+    expect(doc().text()).toContain('当前系统暂无现成的安装包');
+    expect(doc().text()).toContain('组件甲');
     expect(doc().text()).toContain('未安装');
     expect(doc().text()).not.toContain('检查更新');
     await click('选择已有程序');

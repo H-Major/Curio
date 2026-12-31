@@ -290,11 +290,7 @@ def google_subscription():
 
 
 def sources(h):
-    from harness_plugins.registry import BUILTINS
-
-    if (spec := BUILTINS.get(h)) and spec.native_sources:
-        yield from spec.native_sources()
-    elif h == "codex":
+    if h == "codex":
         yield from codex()
     elif h == "opencode":
         yield from opencode()

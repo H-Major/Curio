@@ -18,7 +18,6 @@ export const parts: Record<Part, string> = {
   adapter: 'Codex 连接组件',
   opencode: 'OpenCode',
   dsh: 'DeepSeek Harness 程序',
-  'workbuddy-code-cn': 'WorkBuddy Code CN',
   antigravity: 'Antigravity 程序',
 };
 

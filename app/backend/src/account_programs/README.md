@@ -14,8 +14,6 @@ macOS 内嵌 Codex 的[签名文件清单](codex_bundle.py)由导入和独立验
 
 独立 CLI 的标准安装位置由 [Program.installations](../harness_plugins/contracts.py) 提供。Windows 版 agy 未刷新终端环境时也能发现。Electron 私有文件集复制、重验和回收中的长路径在[校验本地路径](../windows_files.py)后内部转换。
 
-[WorkBuddy Code CN](../harness_plugins/workbuddy_code_cn/desktop.py) 使用 `Desktop.project`。解析、复制和恢复都以相对文件名和内容生成摘要。Windows 在单次扫描期间复用目录句柄，逐文件检查，结束时关闭。与 Node 组成独立的 `desktop_sdk` 布局，资格与自动启用沿用公共流程。见[分项证据](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#分项证据)。
-
 ## 维护边界
 
 [Windows x64](../../../../docs/系统设计/专题设计/Windows原生适配.md#本次实现)有独立的 Node 摘要、[句柄校验](../windows_files.py)与[工作进程](../isolation/platforms/windows/supervisor.py)。按文件 ID、创建与修改时间、权限和长度核对实际句柄，重新读取文件内容。生产入口关闭，不共用 Linux 资格。签名安装清单可用于核对 Codex 和 OpenCode 测试样本。[Windows 测试入口](../../tests/check_windows_native.py)另固定 agy 和 dsh 的独立样本，后者按 PyPI 的 `win_amd64` 标签和 `win-x64` 文件名核对主程序与助手。测试进程内的匹配不会写入正式安装许可或执行资格。
@@ -77,7 +75,6 @@ Linux 与 WSL2 受管入口、主机复用副本、Node、ACP 和必须的帮助
 正式服务在管理员个人库就绪后自动发现本机 CLI。优先保留有效选择，其次按服务账号 PATH 检查安装。仅缺 ACP 时复用托管文件或从有效签名清单单独获取适配包。前端和问答共用 [Node 准备入口](../node_runtime.py)，审核后的执行副本按摘要跨插件复用。用户手动升级后重新核对完整组合。
 
 两种入口的管理员都能在「使用已有程序 → 检测服务电脑程序」或「一键安装」时准备[固定摘要的 Node 依赖](dependency.py)。安装、重启和执行均复核依赖，卸载保留依赖供重装。
-
 
 ## 验收与发布
 

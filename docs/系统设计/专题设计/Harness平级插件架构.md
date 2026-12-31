@@ -63,7 +63,6 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | [opencode](../../../app/backend/src/isolation/opencode/) | 多连接、提供商分组，Free、Console、提供商 Key 或获批自定义端点，手动档位和 Go 用量 | 独立程序优先，受控桌面入口按现有规则复核，GitHub Releases 与已核验的替代来源，格式 1 |
 | [antigravity](../../../app/backend/src/isolation/antigravity/) | 多连接，Google 订阅与 Gemini Key 分别授权、发现目录和验证工具 | Google 官方元数据、构建号与 `agy` 入口，格式 2 |
 | [dsh](../../../app/backend/src/isolation/dsh/) | 多连接，官方授权、Key、自定义地址与协议、工具验证和余额 | 本机 npm 树和 Node 与 PyPI 托管 wheel 分开核验，包版本与 CLI 版本分开。[格式 3 首版](../../技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)仅在通过隔离验收的环境提供 |
-| [workbuddy-code-cn](../../../app/backend/src/isolation/workbuddy_code_cn/) | 仅本人本机原生来源，按连接分组，使用 SDK 的受管认证 | [桌面程序](../../../app/backend/src/harness_plugins/workbuddy_code_cn/desktop.py)提供 Node 程序树，运行时由 Curio 准备，未发布独立推荐包 |
 
 ### 插件交付物与调用入口
 
@@ -84,15 +83,6 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 | 隔离 | `Driver` 的 `adapter(h)` 用目录解析。必需的支持检查、连接探测和生成沿用 [Driver](../../../app/backend/src/isolation/driver.py) 的参数及上下文。按声明分派 `login / rotate / verify / report`，每次均在宿主授权和占用范围内。用量订阅和主动余额查询分别声明，不推断对方可用 |
 | 程序 | `spec.program` 声明入口、组件、依赖和启动类型。[inventory](../../../app/backend/src/account_programs/inventory.py) 的 `discover` 和 `resolve` 按受审布局处理候选与依赖，[资格检查](../../../app/backend/src/account_programs/qualification.py) 比对整组身份，宿主保管路径并在隔离中复核 |
 | 维护 | [registry.discover](../../../scripts/harness/registry.py) 读取 `spec.release.profile`， 按目标和平台返回候选或明确的无变更、无支持、失败原因。沿用 [Release](../../../app/backend/src/harness_versions/metadata.py) 的版本、组件、归档、兼容范围及来源语义。归档校验和受控测试产生[报告](../../../scripts/harness/reports.py)，公共审核程序只接收可复核数据 |
-
-### 桌面 SDK 与同系列产品
-
-以下是新增插件的设计检查项。当前可用 ID 以[静态注册表](../../../app/backend/src/harness_plugins/registry.py)为准，已接入实例见 [WorkBuddy Code CN](../../技术验证/WorkBuddy桌面接入验证.md#code-cn-接入结果)。
-
-- **划分产品边界**。根据程序能否并存、是否独立升级、登录作用域和计费目标判断。独立选择的产品各有稳定 ID、安装识别、产品配置、连接和资格。共用 SDK 时可复用驱动工厂、事件转换和回执校验。进程级产品与账号状态分开实例化，缓存、停用、切换和升级按各自来源处理。若只是同一产品的等价安装位置，继续用 [Program.desktop](Harness自动接入与依赖托管.md#桌面端程序来源)。
-- **复用原生来源**。声明 `routes="native"`、空 `methods` 和 `native_sources`。不注册手工添加、登录或复制操作，沿用原生来源刷新与撤权。在接收提问的同一进程验证账号，宿主无需单独换发。桌面 SDK 通过 `Desktop.project` 生成和复核私有树，使用 `desktop_sdk` 执行布局及独立 Node 身份。
-- **分开声明获取和授权**。现行 `_METHODS` 只接受特定连接组合，`_FORMATS` 和 `Program.script/paired` 也限定发布方式。如果新产品只复用本机来源、没有手工添加方式或独立发行包，先用陌生 ID 明确需要扩展的契约，再同步注册检查、DTO、表单、维护和验收。避免为通过校验虚构 Key、登录或下载入口。
-- **保持调用方向**。桌面 SDK 在受管子进程内运行，Curio 业务仍用统一客户端。按产品绑定 SDK 配置与本机授权，在代理内处理[异步问答与终态](ACP协议代理.md#异步问答与终态)。随包模块可导入不能证明受管启动、网络边界和进程回收都成立。
 
 ### 接入自动兼容性检测
 
