@@ -91,7 +91,6 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
           @update:harness-id="emit('update:harnessId', $event)"
           @update:model="emit('update:model', $event)"
           @update:effort="emit('update:effort', $event)"
-          @update:verbosity="emit('update:verbosity', $event)"
         />
       </PopoverContent>
     </PopoverPortal>

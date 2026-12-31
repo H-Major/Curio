@@ -96,9 +96,7 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
     await trigger.trigger('click');
     await flushPromises();
     const menu = body.get('[data-testid="composer-options"]');
-    expect(menu.get('[data-testid="verbosity-option-detailed"]').attributes('aria-pressed')).toBe(
-      'true',
-    );
+    expect(menu.find('[aria-label="回答篇幅"]').exists()).toBe(false);
     async function choose(field: 'harness' | 'model', labels: string[]) {
       await menu.get(`[data-field="${field}"]`).trigger('click');
       const options = menu.findAll('button[aria-pressed]');
@@ -121,10 +119,17 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
     expect(slider().attributes('max')).toBe('5');
     await slider().setValue('4');
     expect(slider().attributes('aria-valuetext')).toContain('xhigh');
-    const concise = menu.get('[data-testid="verbosity-option-concise"]');
+    await trigger.trigger('click');
+    await tools.trigger('click');
+    const toolsMenu = body.get('[data-testid="composer-tools"]');
+    expect(toolsMenu.text()).toMatch(/上下文.*额度余量.*默认.*添加文件/s);
+    expect(toolsMenu.get('[data-testid="verbosity-option-detailed"]').attributes('aria-pressed')).toBe(
+      'true',
+    );
+    const concise = toolsMenu.get('[data-testid="verbosity-option-concise"]');
     await concise.trigger('click');
     expect(concise.attributes('aria-pressed')).toBe('true');
-    await trigger.trigger('click');
+    await tools.trigger('click');
     expect(await usage()).toContain('1M');
   } finally {
     wrapper.unmount();
@@ -132,7 +137,7 @@ it('介绍页独立展示设置，无需账号即可切换模型、调整提问�
   }
 });
 
-it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harness 分隔线、语音输入与开发项目右侧栏', async () => {
+it('支持平铺与树形切换、桌面加号菜单、切换 Harness 分隔线、语音输入与开发项目右侧栏', async () => {
   const scroll = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   const wrapper = mount(DemoWorkspace, {
@@ -148,7 +153,7 @@ it('支持平铺与树形切换、桌面加号展开提问选项、切换 Harnes
     expect(modeSwitch.attributes('aria-checked')).toBe('true');
     expect(wrapper.find('button[aria-label="折叠下级分支"]').exists()).toBe(true);
 
-    // 桌面端当前面板「＋」菜单仅显示文件与用量圆环，不含 Harness、模型与思考强度
+    // 桌面端当前面板「＋」菜单显示回答篇幅、文件与用量
     const currentPane = () => wrapper.get('[aria-label="当前对话面板"]');
     await currentPane().get('[data-testid="composer-toggle"]').trigger('click');
     await flushPromises();

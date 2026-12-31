@@ -495,7 +495,6 @@ const optionProps = computed(() => ({
   previousHarness: question.value?.target && !props.child ? branchStore.combo(props.branchId).harnessId : undefined,
   model: selected.value.model,
   effort: selected.value.effort,
-  verbosity: verbosity.value,
   disabled: frozen.value || isSubmitting.value,
   verifying: identity.masked,
   saving: saving.value,
@@ -1232,6 +1231,8 @@ defineExpose({
               <ComposerTools
                 v-else
                 v-model:open="toolsOpen"
+                v-model:verbosity="verbosity"
+                :verbosity-disabled="optionProps.disabled || optionProps.verifying"
                 :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                 :attach-hint="attachHint"
                 :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
@@ -1268,7 +1269,6 @@ defineExpose({
                 ref="options"
                 :key="child?.key ?? homeProjectId ?? branchId"
                 v-bind="optionProps"
-                @update:verbosity="verbosity = $event"
                 @update:harness-id="selectHarness"
                 @update:model="selectCombo($event, selected.effort)"
                 @update:effort="selectCombo(selected.model, $event)"

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { useDisplayText } from '@/lib/displayText';
 
-import type { ModelCapability, ResponseVerbosity } from '@/types/api';
+import type { ModelCapability } from '@/types/api';
 
 export interface OptionPanelProps {
   mobile?: boolean;
@@ -15,7 +15,6 @@ export interface OptionPanelProps {
   canChangeHarness: boolean;
   model: string | null;
   effort: string | null;
-  verbosity: ResponseVerbosity;
   disabled: boolean;
   saving: boolean;
 }
@@ -23,7 +22,6 @@ export interface OptionPanelEvents {
   'update:harnessId': [id: string];
   'update:model': [id: string];
   'update:effort': [value: string | null];
-  'update:verbosity': [value: ResponseVerbosity];
 }
 </script>
 
@@ -31,10 +29,9 @@ export interface OptionPanelEvents {
 import { modelName, useModelChoiceGroups } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole, Text } from 'lucide-vue-next';
+import { Box, Check, ChevronLeft, ChevronRight, Cpu, LockKeyhole } from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
-import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 
 const tr = useDisplayText();
 const props = defineProps<OptionPanelProps>();
@@ -320,28 +317,6 @@ defineExpose({ openPicker, escape });
           :saving="saving"
           @select="emit('update:effort', $event)"
         />
-        <div
-          role="group"
-          :aria-label="tr('回答篇幅')"
-          class="flex h-[2.625rem] items-center gap-2.5"
-        >
-          <Text class="max-[960px]:size-[19px]" :size="17" :stroke-width="1.7" aria-hidden="true" />
-          <div class="segments grid min-w-0 flex-1 grid-cols-4 rounded-full p-0.5">
-            <button
-              v-for="option in RESPONSE_VERBOSITY_OPTIONS"
-              :key="option.value"
-              type="button"
-              class="h-8 truncate rounded-full text-[13px] max-[960px]:text-[15px] transition-colors"
-              :data-testid="`verbosity-option-${option.value}`"
-              :title="tr(option.description)"
-              :aria-pressed="verbosity === option.value"
-              :disabled="disabled"
-              @click="emit('update:verbosity', option.value)"
-            >
-              {{ tr(option.label) }}
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -531,20 +506,5 @@ defineExpose({ openPicker, escape });
 }
 .options svg {
   flex-shrink: 0;
-}
-.segments {
-  background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
-}
-.segments button {
-  color: var(--text-secondary);
-}
-.segments button:enabled:hover {
-  color: var(--text-primary);
-}
-.segments button[aria-pressed='true'] {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-weight: 500;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
 }
 </style>

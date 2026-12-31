@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useDisplayText } from '@/lib/displayText';
+import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
+import type { ResponseVerbosity } from '@/types/api';
 
-import { MessagesSquare, List, Files, Gauge, Layers, Paperclip, Plus } from 'lucide-vue-next';
+import { MessagesSquare, List, Files, Gauge, Layers, Paperclip, Plus, Text } from 'lucide-vue-next';
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 
 const tr = useDisplayText();
@@ -17,10 +19,17 @@ withDefaults(
     sessions?: boolean;
     manageSessions?: boolean;
     showQuota?: boolean;
+    verbosity?: ResponseVerbosity;
+    verbosityDisabled?: boolean;
   }>(),
-  { showQuota: true, label: undefined, materialsCount: undefined },
+  { showQuota: true, label: undefined, materialsCount: undefined, verbosity: undefined },
 );
-const emit = defineEmits<{ sessions: [manage: boolean]; attach: []; 'open-materials': [] }>();
+const emit = defineEmits<{
+  sessions: [manage: boolean];
+  attach: [];
+  'open-materials': [];
+  'update:verbosity': [value: ResponseVerbosity];
+}>();
 const actionClass =
   'flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-3 transition-colors enabled:hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -43,8 +52,8 @@ function openMaterials() {
         type="button"
         data-testid="composer-toggle"
         :disabled="triggerDisabled"
-        :aria-label="label ?? tr('文件与用量')"
-        :title="label ?? tr('文件与用量')"
+        :aria-label="label ?? tr('输入工具')"
+        :title="label ?? tr('输入工具')"
         class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--accent-primary)] transition-colors enabled:hover:bg-[var(--accent-primary-soft)] enabled:hover:text-[var(--accent-primary-hover)] disabled:cursor-default aria-expanded:bg-[var(--accent-primary-soft)]"
       >
         <Plus :size="22" :stroke-width="1.9" aria-hidden="true" />
@@ -57,15 +66,64 @@ function openMaterials() {
         :side-offset="8"
         :collision-padding="12"
         hide-when-detached
-        :aria-label="label ?? tr('文件与用量')"
+        :aria-label="label ?? tr('输入工具')"
         data-testid="composer-tools"
-        class="composer-options-popover group/popover relative z-50 w-[15.125rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-[17rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"
           class="w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
           style="max-height: var(--reka-popover-content-available-height)"
         >
+          <div class="reading">
+            <Layers
+              class="max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            {{ tr('上下文') }}
+            <div class="ml-auto text-xs"><slot name="context">—</slot></div>
+          </div>
+          <div v-if="showQuota && $slots.quota" class="reading">
+            <Gauge
+              class="max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            {{ tr('额度余量') }}
+            <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
+          </div>
+          <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
+          <div
+            v-if="verbosity !== undefined"
+            role="group"
+            :aria-label="tr('回答篇幅')"
+            class="flex h-11 items-center gap-2.5 px-3"
+          >
+            <Text
+              class="shrink-0 max-[960px]:size-[20px]"
+              :size="18"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <div class="segments flex min-w-0 flex-1 rounded-full p-0.5">
+              <button
+                v-for="option in RESPONSE_VERBOSITY_OPTIONS"
+                :key="option.value"
+                type="button"
+                class="h-8 min-w-0 flex-auto truncate rounded-full text-[13px] transition-colors max-[960px]:text-[15px]"
+                :data-testid="`verbosity-option-${option.value}`"
+                :title="tr(option.description)"
+                :aria-pressed="verbosity === option.value"
+                :disabled="verbosityDisabled"
+                @click="emit('update:verbosity', option.value)"
+              >
+                {{ tr(option.label) }}
+              </button>
+            </div>
+          </div>
           <button
             type="button"
             data-testid="composer-attach-button"
@@ -99,17 +157,6 @@ function openMaterials() {
             {{ tr('会话文件·') }}{{ materialsCount }}
           </button>
           <button
-            v-if="sessions"
-            type="button"
-            :class="actionClass"
-            @click="
-              open = false;
-              emit('sessions', false);
-            "
-          >
-            <MessagesSquare :size="18" :stroke-width="1.75" />引用会话
-          </button>
-          <button
             v-if="manageSessions"
             type="button"
             :class="actionClass"
@@ -120,27 +167,17 @@ function openMaterials() {
           >
             <List :size="18" :stroke-width="1.75" />已引用的会话
           </button>
-          <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-          <div class="reading">
-            <Layers
-              class="max-[960px]:size-[20px]"
-              :size="18"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
-            {{ tr('上下文') }}
-            <div class="ml-auto text-xs"><slot name="context">—</slot></div>
-          </div>
-          <div v-if="showQuota && $slots.quota" class="reading">
-            <Gauge
-              class="max-[960px]:size-[20px]"
-              :size="18"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
-            {{ tr('额度余量') }}
-            <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
-          </div>
+          <button
+            v-if="sessions"
+            type="button"
+            :class="actionClass"
+            @click="
+              open = false;
+              emit('sessions', false);
+            "
+          >
+            <MessagesSquare :size="18" :stroke-width="1.75" />引用会话
+          </button>
         </div>
       </PopoverContent>
     </PopoverPortal>
@@ -155,5 +192,20 @@ function openMaterials() {
   padding: 0 0.75rem;
   min-height: 2.5rem;
   color: var(--text-secondary);
+}
+.segments {
+  background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
+}
+.segments button {
+  color: var(--text-secondary);
+}
+.segments button:enabled:hover {
+  color: var(--text-primary);
+}
+.segments button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
 }
 </style>

@@ -258,17 +258,17 @@ it('IN-02 centers a blank session until sending and restores the original editor
   expect(app.get('[data-testid="question-bubble"]').text()).toContain('可以发送的首问');
 });
 
-it('IN-02 桌面和窄屏加号菜单均只保留文件与用量，不显示 Harness、模型和思考强度', async () => {
+it('IN-02 桌面和窄屏加号菜单均显示回答篇幅、文件与用量', async () => {
   const { app } = await workspace.open('/app');
   await app.get(toolsButton).trigger('click');
   await flushPromises();
   const menu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
   expect(menu.classes()).toContain('composer-options-popover');
   expect(menu.classes()).toContain('relative');
-  expect(menu.classes()).toContain('w-[15.125rem]');
   expect(menu.find('[data-testid="composer-tools-main"]').exists()).toBe(true);
   expect(menu.find('[data-field]').exists()).toBe(false);
   expect(menu.find('input[type="range"]').exists()).toBe(false);
+  expect(menu.get('[aria-label="回答篇幅"]').findAll('button')).toHaveLength(4);
   expect(menu.find('[data-testid="composer-attach-button"]').exists()).toBe(true);
 
   try {
@@ -277,6 +277,7 @@ it('IN-02 桌面和窄屏加号菜单均只保留文件与用量，不显示 Har
     await nextTick();
     expect(menu.find('[data-field]').exists()).toBe(false);
     expect(menu.find('input[type="range"]').exists()).toBe(false);
+    expect(menu.get('[aria-label="回答篇幅"]').findAll('button')).toHaveLength(4);
     expect(menu.find('[data-testid="composer-attach-button"]').exists()).toBe(true);
   } finally {
     vi.unstubAllGlobals();
@@ -284,7 +285,7 @@ it('IN-02 桌面和窄屏加号菜单均只保留文件与用量，不显示 Har
   }
 });
 
-it('IN-02 changes all four options from the capsule without expanding the composer', async () => {
+it('IN-02 changes next-question options in both menus without expanding the composer', async () => {
   const { app } = await workspace.open('/app');
   const capsule = app.get('[data-testid="composer-harness"]');
   await capsule.trigger('click');
@@ -307,15 +308,20 @@ it('IN-02 changes all four options from the capsule without expanding the compos
   slider.value = '2';
   slider.dispatchEvent(new Event('change'));
   await nextTick();
-  panel.querySelector<HTMLButtonElement>('[data-testid="verbosity-option-concise"]')!.click();
-  expect(app.get('[data-testid="composer-toggle"]').attributes('aria-expanded')).toBe('false');
+  expect(panel.querySelector('[aria-label="回答篇幅"]')).toBeNull();
+  await capsule.trigger('click');
+  expect(document.body.contains(panel)).toBe(false);
+  const tools = app.get('[data-testid="composer-toggle"]');
+  await tools.trigger('click');
+  const toolsMenu = new DOMWrapper(document.body).get('[data-testid="composer-tools"]');
+  await toolsMenu.get('[data-testid="verbosity-option-concise"]').trigger('click');
+  expect(tools.attributes('aria-expanded')).toBe('true');
   expect(useBranchStore().homeDrafts[CHATS]).toMatchObject({
     choice: { harnessId: 'codex', model: 'gpt-5.4', effort: 'high' },
     verbosity: 'concise',
   });
-  await capsule.trigger('click');
-  await flushPromises();
-  expect(document.body.contains(panel)).toBe(false);
+  await tools.trigger('click');
+  expect(document.body.contains(toolsMenu.element)).toBe(false);
 });
 
 it('PJ-03a keeps edits local and sends the first question with its options exactly once', async () => {
@@ -337,8 +343,10 @@ it('PJ-03a keeps edits local and sends the first question with its options exact
   await choose('model-picker-trigger');
   await choose('model-option-gpt-5.4');
   await new DOMWrapper(document.body).get('[aria-label="思考强度"][type="range"]').setValue('2');
-  await choose('verbosity-option-concise');
   await choose('composer-harness');
+  await choose('composer-toggle');
+  await choose('verbosity-option-concise');
+  await choose('composer-toggle');
   expect(hasPendingWork()).toBe(true);
   const close = () => document.dispatchEvent(new Event('curio-check-close', { cancelable: true }));
   expect(close()).toBe(true);

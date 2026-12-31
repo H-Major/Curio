@@ -1069,18 +1069,21 @@ describe('sidebar minimum width and floating tooltip', () => {
       await treeStore.loadTree(trees[0].id);
       await branchStore.loadBranch(rootId);
 
-      // 1. 从提问选项选择回答篇幅，再输入续问。
+      // 1. 从加号菜单选择回答篇幅，再输入续问。
       const composer = mount(Composer, {
         props: { branchId: rootId },
         attachTo: document.body,
       });
-      await composer.get('[data-testid="composer-harness"]').trigger('click');
+      const tools = composer.get('[data-testid="composer-toggle"]');
+      await tools.trigger('click');
       await flushPromises();
-      const optionsList = body.findAll('[data-testid^="verbosity-option-"]');
+      const menu = body.get('[data-testid="composer-tools-main"]');
+      expect(menu.text()).toMatch(/上下文.*默认.*添加文件.*已引用的会话.*引用会话/s);
+      const optionsList = menu.findAll('[data-testid^="verbosity-option-"]');
       expect(optionsList.map((option) => option.text())).toEqual(['默认', '简洁', '均衡', '详尽']);
       expect(optionsList[0].attributes('aria-pressed')).toBe('true');
-      await body.get('[data-testid="verbosity-option-concise"]').trigger('click');
-      await composer.get('[data-testid="composer-harness"]').trigger('click');
+      await menu.get('[data-testid="verbosity-option-concise"]').trigger('click');
+      await tools.trigger('click');
       await composer.get('textarea').setValue('在输入框中选择简洁模式');
       expect(branchStore.getQuestionVerbosity(rootId)).toBe('concise');
       await composer.get('[data-testid="composer-send-button"]').trigger('click');
@@ -1125,7 +1128,12 @@ describe('sidebar minimum width and floating tooltip', () => {
       expect(branchStore.childSession!.model).toBe('gpt-6-luna');
       expect(branchStore.childSession!.effort).toBe('low');
       const createChild = vi.spyOn(mock.api, 'createChildBranch');
-      await options.get('[data-testid="verbosity-option-detailed"]').trigger('click');
+      await harness.trigger('click');
+      await childOptionsRow.get('[data-testid="composer-toggle"]').trigger('click');
+      await body
+        .get('[data-testid="composer-tools"]')
+        .get('[data-testid="verbosity-option-detailed"]')
+        .trigger('click');
       expect(branchStore.childSession!.responseVerbosity).toBe('detailed');
       branchStore.updateChild({ question: '新建分支详尽追问' });
       const created = await branchStore.submitChild();

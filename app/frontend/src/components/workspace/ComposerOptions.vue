@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue';
 import { harnessIconKey, harnessLabel } from '@/lib/harnessLabel';
 import { useSettingsStore } from '@/stores/settings';
-import type { ResponseVerbosity } from '@/types/api';
 import ComposerOptionsMenu from './ComposerOptionsMenu.vue';
 
 const props = defineProps<{
@@ -12,7 +11,6 @@ const props = defineProps<{
   canChangeHarness: boolean;
   model: string | null;
   effort: string | null;
-  verbosity: ResponseVerbosity;
   disabled: boolean;
   verifying?: boolean;
   saving: boolean;
@@ -21,7 +19,6 @@ const emit = defineEmits<{
   'update:harnessId': [id: string];
   'update:model': [id: string];
   'update:effort': [value: string | null];
-  'update:verbosity': [value: ResponseVerbosity];
 }>();
 
 const settings = useSettingsStore();
@@ -56,6 +53,5 @@ defineExpose({
     @update:harness-id="emit('update:harnessId', $event)"
     @update:model="emit('update:model', $event)"
     @update:effort="emit('update:effort', $event)"
-    @update:verbosity="emit('update:verbosity', $event)"
   />
 </template>

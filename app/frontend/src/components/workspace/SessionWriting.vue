@@ -186,9 +186,6 @@ defineExpose({ focus });
                 <template #actions>
                   <ComposerOptions
                     v-bind="choice"
-                    :verbosity="
-                      item.action?.verbosity ?? settings.globalSettings.response_verbosity
-                    "
                     :can-change-harness="false"
                     :saving="false"
                     disabled

@@ -128,7 +128,6 @@ const optionProps = computed(() => ({
   models: harness.value.models,
   model: model.value,
   effort: effort.value,
-  verbosity: verbosity.value,
 }));
 </script>
 
@@ -184,6 +183,7 @@ const optionProps = computed(() => ({
         <ComposerTools
           v-else
           v-model:open="toolsOpen"
+          v-model:verbosity="verbosity"
           disabled
           :attach-hint="tr('预览不支持上传附件')"
           :materials-count="materialsCount"
@@ -235,7 +235,6 @@ const optionProps = computed(() => ({
             @update:harness-id="changeHarness"
             @update:model="changeModel"
             @update:effort="effort = $event"
-            @update:verbosity="verbosity = $event"
           />
           <Button
             v-if="voiceEnabled"

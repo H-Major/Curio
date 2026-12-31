@@ -2,10 +2,9 @@
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 
-import { Box, Check, ChevronRight, Cpu, Mic, MousePointer2, Plus, Text } from 'lucide-vue-next';
+import { Box, Check, ChevronRight, Cpu, Mic, MousePointer2, Plus } from 'lucide-vue-next';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
-import { RESPONSE_VERBOSITY_OPTIONS } from '@/lib/verbosity';
 import { demoHarness, harnesses } from './harnesses';
 
 const tr = useDisplayText();
@@ -20,7 +19,7 @@ const model = current.models[0];
     data-scene
     class="stage mt-7 rounded-2xl border border-[var(--brand-preview-border)] text-sm leading-normal text-[var(--text-primary)]"
     role="img"
-    :aria-label="english ? `Hover to switch between ${harnesses.map(item => item.display_name).join(', ')} or choose a model, reasoning effort and response length.` : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型、思考强度和回答篇幅。`"
+    :aria-label="english ? `Hover to switch between ${harnesses.map(item => item.display_name).join(', ')} or choose a model and reasoning effort.` : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型和思考强度。`"
   >
     <div class="menus" inert>
       <div class="card">
@@ -41,23 +40,6 @@ const model = current.models[0];
         </div>
         <div class="controls">
           <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false" />
-          <div class="flex h-10.5 items-center gap-2.5">
-            <Text :size="17" />
-            <div
-              class="segments grid flex-1 grid-cols-4 rounded-full p-0.5 text-center text-[13px]"
-            >
-              <span
-                v-for="option in RESPONSE_VERBOSITY_OPTIONS"
-                :key="option.value"
-                class="rounded-full leading-8"
-                :class="
-                  option.value === 'default' && 'bg-[var(--bg-surface)] font-medium shadow-sm'
-                "
-              >
-                {{ tr(option.label) }}
-              </span>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -134,9 +116,6 @@ ul {
   padding-inline: 0.625rem;
   padding-bottom: 0.25rem;
 }
-.segments {
-  background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
-}
 @media (prefers-reduced-motion: no-preference) {
   [data-playing] .pointer {
     animation: point 1.25s var(--ease-standard) backwards;
@@ -180,9 +159,6 @@ ul {
   .composer {
     padding-inline: 0.625rem;
     font-size: 0.75rem;
-  }
-  .segments {
-    font-size: 0.6875rem;
   }
 }
 </style>
