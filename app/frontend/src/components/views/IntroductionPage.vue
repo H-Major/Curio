@@ -326,11 +326,14 @@ const questions = demo
         </div>
       </section>
 
-      <ul class="reading intro-questions">
-        <li>{{ tr('同时用几款 Harness，窗口切个不停？') }}</li>
-        <li>{{ tr('几台电脑都在跑任务，进度得挨个查？') }}</li>
-        <li>{{ tr('多个 Agent 一起干活，还得你来回传话？') }}</li>
-      </ul>
+      <div class="reading intro-questions">
+        <ul>
+          <li>{{ tr('同时用几款 Harness，窗口切不过来了？') }}</li>
+          <li>{{ tr('好几台电脑在跑任务，进度得挨个查？') }}</li>
+          <li>{{ tr('多个 Agent 一起干活，还得你来回传话？') }}</li>
+        </ul>
+        <p class="intro-invitation">{{ tr('来试试 Curio！') }}</p>
+      </div>
 
       <section
         v-for="item in highlights"
@@ -743,14 +746,27 @@ h1 {
   margin: var(--section-gap) auto 0;
   line-height: 1.75;
 }
+@font-face {
+  font-family: 'Curio Questions';
+  src: url('@/assets/fonts/intro-questions.woff2') format('woff2');
+  font-display: swap;
+}
 .intro-questions {
-  display: grid;
-  gap: 0.5rem;
   margin-top: 0;
-  color: var(--brand-hero-copy);
-  font-size: clamp(0.9375rem, 4vw, 1.25rem);
+  color: #ffe1ae;
+  font-family: 'Curio Questions', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: clamp(1.0625rem, 4.4vw, 1.4375rem);
   text-align: center;
   text-wrap: balance;
+}
+.intro-questions ul {
+  display: grid;
+  gap: 0.375rem;
+}
+.intro-invitation {
+  margin-top: 0.75rem;
+  color: #fff3d7;
+  font-size: 1.15em;
 }
 .intro-questions + .highlight {
   margin-top: calc(var(--section-gap) / 2);

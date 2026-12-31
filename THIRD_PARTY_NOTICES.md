@@ -87,6 +87,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | 来源与用途 | 版权或署名 | 许可全文 |
 | --- | --- | --- |
 | [KaTeX 0.16.47](https://www.npmjs.com/package/katex/v/0.16.47) 的 20 款字体与衍生 SVG 字形 | Design Science, Inc.、Khan Academy，保留字体名称见原文 | [SIL OFL 1.1 及字体内嵌声明](license/assets/katex-fonts.txt) |
+| [ZCOOL KuaiLe](https://github.com/googlefonts/zcool-kuaile) 的首页问句 WOFF2 字符子集 | The ZCOOL KuaiLe Project Authors | [SIL OFL 1.1](app/frontend/public/zcool-kuaile-OFL.txt) |
 | [tm-grammars 1.31.0](https://www.npmjs.com/package/tm-grammars/v/1.31.0) 的 TypeScript、JavaScript、Python、Shell、JSON、HTML、CSS、SQL、Rust、Go 和 Markdown | Microsoft Corporation | [MIT 与来源](license/assets/tm-grammars.txt) |
 | [TextMate YAML](https://github.com/textmate/yaml.tmbundle/blob/e54ceae3b719506dba7e481a77cea4a8b576ae46/README.mdown#license) | TextMate YAML 项目（来源） | [TextMate 授权及例外](license/assets/tm-grammars.txt) |
 | [tm-themes 1.12.0](https://www.npmjs.com/package/tm-themes/v/1.12.0) 的 Vitesse Light、GitHub Light / Dark / Dark Dimmed、Everforest Light / Dark、Kanagawa Lotus / Wave | Anthony Fu、Primer、sainnhe、Pierre-Alain Castella | [各主题 MIT 声明](license/assets/tm-themes.txt) |
