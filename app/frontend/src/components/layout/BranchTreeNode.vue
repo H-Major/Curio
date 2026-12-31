@@ -345,10 +345,17 @@ function dragSession(event: DragEvent) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 7px 14px;
-  border: 1px dashed color-mix(in srgb, var(--tint) 85%, transparent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--tint) 22%, var(--bg-surface) 64%);
+  padding: 10px 18px;
+  border-radius: 16px;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--tint) 35%, var(--bg-surface) 50%),
+    color-mix(in srgb, var(--tint) 15%, var(--bg-surface) 55%)
+  );
+  mask:
+    linear-gradient(to right, transparent, black 18px, black calc(100% - 18px), transparent),
+    linear-gradient(transparent, black 10px, black calc(100% - 10px), transparent);
+  mask-composite: intersect;
   color: var(--text-primary);
   font-size: 14px;
   line-height: 20px;
