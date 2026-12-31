@@ -2,7 +2,7 @@ import { ref, watch, type Ref } from 'vue';
 import { useDisplayText } from '@/lib/displayText';
 import { useIntroEnglish } from './language';
 import { playSteps, useTourPointer } from './tour';
-import { frontend, pagination } from './conversation';
+import { exchange, frontend, pagination, requests, routeCheck } from './conversation';
 
 export function initialScene() {
   return {
@@ -17,6 +17,10 @@ export function initialScene() {
     menu: false,
     filtered: false,
     linux: false,
+    check: '',
+    requestCount: 0,
+    pending: false,
+    replyDraft: '',
     replied: false,
     read: false,
     result: '',
@@ -45,40 +49,59 @@ export function usePreviewTour(
   const scene = ref(initialScene());
   const { pointer, place, move, click } = useTourPointer(stage);
 
-  function* type(key: 'draft' | 'acknowledgment' | 'result', text: string) {
+  function* type(
+    key: 'draft' | 'acknowledgment' | 'check' | 'replyDraft' | 'result',
+    text: string,
+    duration = 1400,
+  ) {
     for (const char of text) {
       scene.value[key] += char;
-      yield Math.min(65, 1400 / text.length);
+      yield Math.min(85, duration / text.length);
     }
   }
 
-  function* playMobile() {
+  function* switchChat(toBackend: boolean, mobile: boolean) {
     const frame = scene.value;
-    yield 1050;
-    frame.sent = true;
-    yield* click('drawer', true);
-    frame.drawer = true;
-    yield 950;
-    yield* click('picker', true);
-    frame.menu = true;
-    yield 900;
-    yield* click('linux', true);
-    frame.filtered = true;
-    frame.menu = false;
-    yield 550;
-    frame.replied = true;
-    yield 1150;
-    yield* click('source', true);
-    frame.read = true;
-    frame.linux = true;
-    yield 320;
-    frame.drawer = false;
-    frame.done = true;
+    if (mobile) {
+      yield* click('drawer', true);
+      frame.drawer = true;
+      yield 900;
+      yield* click('picker', true);
+      frame.menu = true;
+      yield 950;
+      yield* click(toBackend ? 'linux' : 'all', true);
+      frame.filtered = toBackend;
+      frame.menu = false;
+      yield 900;
+    }
+    yield* click(toBackend ? 'source' : 'client', mobile);
     pointer.target = '';
+    frame.linux = toBackend;
+    if (toBackend) frame.read = true;
+    if (mobile) {
+      yield 320;
+      frame.drawer = false;
+    }
   }
 
-  function* playDesktop(paging: boolean) {
-    const task = paging ? pagination.frontend : frontend;
+  function* checkAndReply() {
+    const frame = scene.value;
+    yield 2200;
+    yield* type('check', tr(routeCheck), 2400);
+    yield 950;
+    while (frame.requestCount < requests.length) {
+      frame.requestCount++;
+      frame.pending = true;
+      yield 1250;
+      frame.pending = false;
+      yield 1150;
+    }
+    yield* type('replyDraft', tr(exchange[1]), 2600);
+    frame.replied = true;
+    yield 3200;
+  }
+
+  function* compose(followUp: string) {
     const frame = scene.value;
     yield 1250;
     move('source');
@@ -97,39 +120,40 @@ export function usePreviewTour(
     frame.reference = true;
     pointer.target = '';
     yield 950;
-    yield* type('draft', tr(task.followUp));
+    yield* type('draft', tr(followUp));
     yield 380;
     yield* click('send');
     frame.reference = false;
     frame.draft = '';
-    frame.asked = true;
     pointer.target = '';
-    yield 650;
+  }
+
+  function* play(view: 'desktop' | 'mobile' | 'paging') {
+    const frame = scene.value;
+    const mobile = view === 'mobile';
+    const paging = view === 'paging';
+    const task = paging ? pagination.frontend : frontend;
+    if (!mobile) yield* compose(task.followUp);
+    frame.asked = true;
+    yield mobile ? 1800 : 650;
     yield* type('acknowledgment', tr('好的，我来确认一下。'));
     yield 1600;
     frame.sent = true;
-    yield 1250;
+    yield paging ? 1250 : 2400;
+    yield* switchChat(true, mobile);
     if (paging) {
-      yield* click('source');
-      pointer.target = '';
-      frame.linux = true;
-      frame.read = true;
       yield 2800;
       frame.replied = true;
       yield 3100;
-      yield* click('client');
-      pointer.target = '';
-      frame.linux = false;
-      yield 1650;
     } else {
-      yield 1950;
-      frame.replied = true;
-      yield 2450;
+      yield* checkAndReply();
     }
-    yield* type('result', tr(task.result));
+    yield* switchChat(false, mobile);
+    yield paging ? 1650 : 2400;
+    yield* type('result', tr(task.result), paging ? 1400 : 2400);
     frame.done = true;
-    if (paging) return;
-    yield 950;
+    if (paging || mobile) return;
+    yield 1600;
     yield* click('tools');
     frame.files = true;
     yield 430;
@@ -144,7 +168,6 @@ export function usePreviewTour(
   watch(
     [active, english, mode],
     ([playing, , view], _, cleanup) => {
-      const mobile = view === 'mobile';
       const paging = view === 'paging';
       pointer.target = '';
       pointer.pressing = false;
@@ -154,8 +177,6 @@ export function usePreviewTour(
           asked: true,
           acknowledgment: tr('好的，我来确认一下。'),
           sent: true,
-          linux: mobile,
-          filtered: mobile,
           replied: true,
           read: true,
           result: tr(paging ? pagination.frontend.result : frontend.result),
@@ -163,8 +184,7 @@ export function usePreviewTour(
         });
         return;
       }
-      const steps = mobile ? playMobile() : playDesktop(paging);
-      cleanup(playSteps(steps));
+      cleanup(playSteps(play(view)));
     },
     { immediate: true },
   );

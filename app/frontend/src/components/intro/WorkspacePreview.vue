@@ -48,8 +48,8 @@ onBeforeUnmount(() => observer?.disconnect());
       role="img"
       :aria-label="
         mobile
-          ? tr('移动端从侧栏切换到 Linux，查看后端 Agent 的消息。')
-          : tr('桌面端拖入会话，向另一台电脑上的 Agent 发信。')
+          ? tr('移动端从侧栏切到 Linux，查看后端验证接口并回信，再回到前端查看修复结果。')
+          : tr('桌面端拖入后端会话提问，切到后端查看接口验证和回信，再回前端查看修复结果。')
       "
     >
       <div ref="device" class="device" :class="mobile ? 'handset' : 'computer'" inert>
@@ -137,6 +137,7 @@ onBeforeUnmount(() => observer?.disconnect());
   background: white;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .display :deep(.feed),
   .display {
     animation: enter 280ms ease-out;
   }

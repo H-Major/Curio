@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
-import { frontend, backend, exchange } from '@/components/intro/conversation';
+import { frontend, backend, exchange, routeCheck } from '@/components/intro/conversation';
 import { experienceKey } from '@/lib/experience';
 import { downloadRelease } from '@/lib/projectLinks';
 
@@ -28,30 +28,54 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
     expect(desktop().get('.composer-surface').text()).toContain('Medium');
     await preview.setProps({ sceneActive: true });
     expect(desktop().text()).toContain(frontend.question);
-    const seen = new Set<string>();
-    for (let i = 0; i < 100 && !seen.has('closed'); i++) {
-      await vi.advanceTimersByTimeAsync(300);
-      if (preview.find('.drag-label').exists()) seen.add('drag');
-      if (desktop().find('.unread').exists()) seen.add('unread');
-      if (desktop().text().includes(exchange[1])) seen.add('reply');
-      if (desktop().text().includes('new URLSearchParams')) seen.add('code');
-      if (seen.has('code') && !desktop().find('.tools').exists()) seen.add('closed');
+    async function watchExchange(mobile: boolean) {
+      const device = mobile ? phone : desktop;
+      const feed = () => device().get('.feed');
+      const sent = () => feed().find('[data-session-note="sent"]');
+      const received = () => feed().find('[data-session-note="received"]');
+      async function until(visible: () => boolean) {
+        for (let i = 0; i < 50 && !visible(); i++) await vi.advanceTimersByTimeAsync(250);
+        expect(visible()).toBe(true);
+      }
+
+      if (!mobile) await until(() => preview.find('.drag-label').exists());
+      await until(() => sent().exists());
+      expect(sent().text()).toContain(exchange[0]);
+      if (mobile) await until(() => phone().find('.device-menu').exists());
+      await until(() => feed().text().includes(backend.question));
+      expect(received().text()).toContain(exchange[0]);
+      expect(received().find('[data-model-icon="gemini"]').exists()).toBe(true);
+      expect(device().get('.composer-surface').text()).toContain('High');
+      const opened = Date.now();
+      await until(() => feed().text().includes(routeCheck));
+      await until(() => feed().find('.requests').exists() && feed().get('.requests').text().includes('400'));
+      expect(feed().text()).not.toContain('200');
+      await until(() => feed().get('.requests').text().includes('200'));
+      expect(sent().exists()).toBe(false);
+      await until(() => sent().exists());
+      expect(Date.now() - opened).toBeGreaterThan(5000);
+      expect(sent().text()).not.toContain(exchange[1]);
+      await until(() => sent().text().includes(exchange[1]));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(sent().text()).toContain(exchange[1]);
+      if (mobile) await until(() => phone().find('.device-menu').exists());
+      await until(() => feed().text().includes(frontend.question));
+      expect(received().text()).toContain(exchange[1]);
+      expect(device().get('.composer-surface').text()).toContain('Medium');
+      await until(() => feed().text().includes(frontend.result));
+      if (!mobile) {
+        await until(() => desktop().text().includes('new URLSearchParams'));
+        await until(() => !desktop().find('.tools').exists());
+      }
     }
-    expect([...seen]).toEqual(['drag', 'unread', 'reply', 'code', 'closed']);
-    expect(desktop().text()).toContain(frontend.result);
+    await watchExchange(false);
     expect(desktop().find('.sidebar-settings').exists()).toBe(true);
     await devices[1].trigger('click');
     expect(devices[1].attributes('aria-pressed')).toBe('true');
     expect(preview.find('.computer').exists()).toBe(false);
     expect(phone().find('.hosts').exists()).toBe(false);
     expect(phone().text()).not.toContain(exchange[1]);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(phone().find('.device-menu').exists()).toBe(true);
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(phone().text()).toContain(backend.question);
-    expect(phone().text()).toContain(exchange[0]);
-    expect(phone().get('[data-session-note="received"]').find('[data-model-icon="gemini"]').exists()).toBe(true);
-    expect(phone().get('.composer-surface').text()).toContain('High');
+    await watchExchange(true);
     await devices[0].trigger('click');
     expect(desktop().text()).not.toContain(exchange[1]);
     await preview.setProps({ sceneActive: false });

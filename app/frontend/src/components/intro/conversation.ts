@@ -10,7 +10,7 @@ export const frontend = {
   question: '帮我联调搜索页，输入关键词后一直报错。',
   answer: 'GET /api/search?keyword=curio 返回 400。需要确认后端的参数名。',
   followUp: '问一下后端 Agent，改好后跑测试。',
-  result: '已把 keyword 改为 q，接口返回 200。',
+  result: '已把 keyword 改为 q，搜索恢复正常，测试通过。',
 };
 
 export const backend = {
@@ -21,9 +21,15 @@ export const backend = {
   answer: '服务已启动，GET /api/search 可以联调了。',
 };
 
+export const routeCheck = '路由里定义的是 q。我用同一个关键词试一下。';
+export const requests = [
+  { path: '/api/search?keyword=curio', status: 400 },
+  { path: '/api/search?q=curio', status: 200 },
+];
+
 export const exchange = [
   '我传了 keyword，接口返回 400。应该用哪个参数？',
-  '刚查了路由，参数是 q。我试了 GET /api/search?q=curio，返回 200。',
+  '把 keyword 换成 q 就可以了。我试过了，接口返回 200。',
 ];
 
 export const pagination = {

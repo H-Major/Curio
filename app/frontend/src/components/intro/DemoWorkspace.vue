@@ -6,6 +6,7 @@ import {
   Ellipsis,
   FolderCode,
   Layers,
+  LoaderCircle,
   Menu,
   MessagesSquare,
   Mic,
@@ -21,15 +22,23 @@ import SessionNote from '../workspace/SessionNote.vue';
 import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
 import { sharedSessionMessage } from '@/lib/sessionMessages';
-import { frontend, backend, exchange, pagination, uiProject, apiProject } from './conversation';
+import {
+  frontend,
+  backend,
+  exchange,
+  pagination,
+  requests,
+  uiProject,
+  apiProject,
+} from './conversation';
 import { activity, type Scene } from './previewTour';
 import DemoRightSidebar from './DemoRightSidebar.vue';
 
 const props = defineProps<{ scene: Scene; mobile?: boolean; host?: string; paging?: boolean }>();
 const tr = useDisplayText();
 const host = computed(() => (props.mobile && props.scene.filtered ? 'Linux' : props.host));
-const linux = computed(
-  () => props.host === 'Linux' || ((props.mobile || props.paging) && props.scene.linux),
+const linux = computed(() =>
+  props.host === undefined ? props.scene.linux : props.host === 'Linux',
 );
 const story = props.paging ? pagination : { frontend, backend, exchange };
 const topic = computed(() => (linux.value ? story.backend : story.frontend));
@@ -45,10 +54,13 @@ const notes = computed(() => {
   const peer = linux.value
     ? { name: tr(frontend.title) + ' · MacBook Pro', model: { native_id: frontend.model } }
     : backendLabel.value;
-  return story.exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
+  const reply = props.scene.replied ? tr(story.exchange[1]) : props.scene.replyDraft;
+  const contents = [tr(story.exchange[0])];
+  if (reply) contents.push(reply);
+  return contents.map((content, i) => ({
     direction: (i === 0) !== linux.value ? ('sent' as const) : ('received' as const),
     ...peer,
-    content: tr(text),
+    content,
     references: [],
   }));
 });
@@ -112,12 +124,36 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
             <p class="question">{{ tr(story.frontend.followUp) }}</p>
             <p v-if="scene.acknowledgment">{{ scene.acknowledgment }}</p>
           </template>
-          <SessionNote
-            v-for="note in notes"
-            :key="note.direction"
-            :message="note"
-            :style="linux ? uiProject.color : apiProject.color"
-          />
+          <template v-for="note in notes" :key="note.direction">
+            <SessionNote :message="note" :style="linux ? uiProject.color : apiProject.color" />
+            <template v-if="linux && note.direction === 'received' && scene.check">
+              <p class="my-3">{{ scene.check }}</p>
+              <div v-if="scene.requestCount" class="requests">
+                <div
+                  v-for="(request, index) in requests.slice(0, scene.requestCount)"
+                  :key="request.path"
+                  class="row"
+                >
+                  <code>GET {{ request.path }}</code>
+                  <LoaderCircle
+                    v-if="scene.pending && index === scene.requestCount - 1"
+                    class="ml-auto motion-safe:animate-spin"
+                    :size="15"
+                  />
+                  <span
+                    v-else
+                    class="ml-auto font-medium"
+                    :class="
+                      request.status === 200
+                        ? 'text-[var(--status-success)]'
+                        : 'text-[var(--status-danger)]'
+                    "
+                    >{{ request.status }}</span
+                  >
+                </div>
+              </div>
+            </template>
+          </template>
           <p v-if="scene.result && !linux" class="mt-3">{{ scene.result }}</p>
         </div>
         <div class="mx-4 mb-3 shrink-0">
@@ -252,6 +288,14 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   border-radius: 22px;
   background: var(--bg-user-bubble);
 }
+.requests {
+  max-width: 380px;
+  margin-block: 12px 16px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  font: 13px/2.2 var(--font-mono);
+}
 .feed {
   overflow-wrap: anywhere;
 }
@@ -259,6 +303,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   word-break: normal;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .requests .row,
   .feed > :deep(button),
   .question {
     animation: arrive 0.28s ease-out;
