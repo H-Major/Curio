@@ -368,7 +368,9 @@ const questions = demo
         <HarnessShowcase :playing="playingScenes.has('harnesses')" />
       </section>
 
-      <WorkspacePreview :scene-active="playingScenes.has('preview')" />
+      <WorkspacePreview :scene-active="playingScenes.has('preview')">
+        <h2 id="preview-title" class="section-title">{{ tr('实机预览') }}</h2>
+      </WorkspacePreview>
 
       <section id="download" class="reading" aria-labelledby="download-title">
         <h2 id="download-title" class="section-title">{{ tr('下载 Curio') }}</h2>

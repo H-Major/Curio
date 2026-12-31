@@ -49,7 +49,7 @@ Mock 模式内置丰富演示与验证场景：
 
 介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
-访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)用下方按钮选择桌面或手机。每次只显示一端，切换时重新开始对应的[动画步骤](src/components/intro/previewTour.ts)。两端共用[示例数据](src/components/intro/conversation.ts)。工作区演示位于 Harness 栏目与下载区之间。桌面拖动会话引用，手机从抽屉切换设备和会话，去程、回程各 3 秒。两端都先在前端发问，再进入后端用 2.5 秒演示两次请求，整条显示回信并停留 1.5 秒，最后回前端查看修复结果。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
+访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。「实机预览」的[双端动画](src/components/intro/WorkspacePreview.vue)用下方按钮选择桌面或手机。手机抽屉跨过状态栏和手势区，背景遮罩等抽屉滑动结束后淡入。每次只显示一端，切换时重新开始对应的[动画步骤](src/components/intro/previewTour.ts)。两端共用[示例数据](src/components/intro/conversation.ts)。工作区演示位于 Harness 栏目与下载区之间。桌面拖动会话引用，手机从抽屉切换设备和会话，去程、回程各 3 秒。两端都先在前端发问，再进入后端用 2.5 秒演示两次请求，整条显示回信并停留 1.5 秒，最后回前端查看修复结果。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
 
 [星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区和提问选项图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
 

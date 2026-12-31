@@ -31,7 +31,8 @@ onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <section id="preview" :aria-label="tr('前端与后端 Agent 跨设备联调搜索接口')">
+  <section id="preview" aria-labelledby="preview-title">
+    <slot />
     <div
       ref="stage"
       data-scene="preview"
@@ -46,8 +47,13 @@ onBeforeUnmount(() => observer?.disconnect());
       "
     >
       <div ref="device" class="device" :class="mobile ? 'handset' : 'computer'" inert>
-        <div :key="String(mobile)" class="display" :style="{ zoom }">
-          <PhoneStatus v-if="mobile" />
+        <div
+          :key="String(mobile)"
+          class="display"
+          :class="{ 'drawer-visible': mobile && scene.drawer, 'drawer-closing': scene.closingDrawer }"
+          :style="{ zoom }"
+        >
+          <PhoneStatus v-if="mobile" class="phone-status" />
           <DemoWorkspace :scene="scene" :mobile="mobile" />
           <div v-if="mobile" class="home" />
         </div>
@@ -100,12 +106,14 @@ onBeforeUnmount(() => observer?.disconnect());
 }
 .stage {
   width: min(1080px, 92%, max(480px, calc((100svh - 158px) * 1.62)));
-  margin: auto;
+  margin: clamp(1.5rem, 4vw, 3rem) auto 0;
   position: relative;
   pointer-events: none;
   user-select: none;
 }
 .phone {
+  --status-height: 56px;
+  --home-height: 20px;
   --drawer-reveal: 320ms;
   width: min(340px, 84%, max(200px, calc((100svh - 158px) * 0.478)));
 }
@@ -120,6 +128,7 @@ onBeforeUnmount(() => observer?.disconnect());
   color: var(--text-primary);
 }
 .display {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -136,17 +145,62 @@ onBeforeUnmount(() => observer?.disconnect());
   border-radius: 15% / 7.2%;
   box-shadow: var(--brand-phone-shadow);
 }
+.phone-status,
 .home {
+  position: relative;
+  z-index: 3;
+}
+.handset .phone-status {
+  height: var(--status-height);
+}
+.home {
+  flex: none;
   width: 34%;
-  height: 4px;
+  height: calc(var(--home-height) - 16px);
   margin: 8px auto;
   border-radius: 10px;
   background: white;
 }
+.handset :deep(.drawer) {
+  inset-block: calc(-1 * var(--status-height)) calc(-1 * var(--home-height));
+  padding-block: var(--status-height) var(--home-height);
+  box-shadow: none;
+}
+/* Extend the edge through the system areas, as in the workspace drawer. */
+.handset :deep(.drawer::after) {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% - 1px);
+  width: 33px;
+  background: var(--bg-sidebar);
+  mask-image: linear-gradient(to right, black 1px, transparent);
+}
+.drawer-visible::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgb(0 0 0 / 55%);
+}
 @media (prefers-reduced-motion: no-preference) {
+  .drawer-visible::before {
+    animation: backdrop-in 180ms var(--drawer-slide) ease-out both;
+  }
+  .drawer-closing::before {
+    animation: backdrop-in 150ms ease-in reverse both;
+  }
   .display :deep(.feed),
   .display {
     animation: enter 280ms ease-out;
+  }
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes enter {

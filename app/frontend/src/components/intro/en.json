@@ -179,7 +179,7 @@
   "开发者": "Developer",
   "南京航空航天大学 · 计算机科学与技术学院": "College of Computer Science and Technology\nNanjing University of Aeronautics and Astronautics",
   "松开添加附件": "Drop to attach",
-  "前端与后端 Agent 跨设备联调搜索接口": "Frontend and backend agents debug a search API across devices",
+  "实机预览": "See Curio in action",
   "预览设备": "Preview device",
   "桌面端拖入后端会话提问，切到后端查看接口验证和回信，再回前端查看修复结果。": "On desktop, drag in the backend chat to ask a question. Watch the backend agent test the API and reply, then return to the frontend chat to see the fix.",
   "移动端从侧栏切到 Linux，查看后端验证接口并回信，再回到前端查看修复结果。": "On mobile, switch to Linux in the sidebar to watch the backend agent test the API and reply, then return to the frontend chat to see the fix.",
