@@ -1,6 +1,6 @@
 # WorkBuddy CN 与 WorkBuddy Code CN 桌面接入验证
 
-2026-12-31 · Windows x64 · Curio 基线 `c8b2ba2f`。从 WSL 调度原生 Windows 进程。两款桌面程序均在运行，使用各自安装包内的 Electron 和 SDK，未另装 CLI。仅为技术验证，Curio 尚未注册这两个插件。
+2026-12-31 · Windows x64 · 首轮 Curio 基线 `c8b2ba2f`，普通版复验基线 `1a6f9e28`。从 WSL 调度原生 Windows 进程。两款桌面程序均在运行，使用各自安装包内的 Electron 和 SDK，未另装 CLI。仅为技术验证，Curio 尚未注册这两个插件。
 
 ## 结论与范围
 
@@ -9,8 +9,8 @@
 | 安装和版本 | 5.13.2，内置 CLI 2.185.0，`@genie/agent-harness` 0.2.0-beta.16 | 5.1.1，编辑器版本 1.122.1，`@tencent-ai/agent-harness` 0.2.0-snapshot-714220af… |
 | 空配置 SDK | 建会通过，21 个模型选项，8 个思考选项 | 同样通过 |
 | 默认受管登录 | `authenticated: false` | `state: unauthenticated` |
-| 桌面产品和本机授权 | 初次检查未识别，随后观察到退出标记 | 已识别 IDE CN 本机授权，确认账号和产品 |
-| 真实问答 | 未取得有效身份，未发送 | `hy4.1-flash` 一问成功，收到正文、用量与成功终态 |
+| 桌面产品和本机授权 | 双端登录后复验，两种独立 SDK 配置均未识别普通版登录 | 已识别 IDE CN 本机授权，确认账号和产品 |
+| 真实问答 | 普通版桌面 UI 使用 `hy4.1-flash` 成功。独立 SDK 未获身份，未发送 | `hy4.1-flash` 一问成功，收到正文、用量与成功终态 |
 
 空配置下两端都能将 `default-model` 改为 `fast-model`，并将 `thought_level` 改为 `low`。两次修改均查到对应回执。未登录也能返回这些值。Code CN 登录后也有 21 个模型选项，但默认值变为 `auto`，出现具体模型 ID。不要用目录长度、会话创建成功或相同 SDK 名字判断身份、产品和可计费能力。
 
@@ -27,7 +27,7 @@ Windows 卸载登记和正在运行的程序可交叉核实安装位置。启动
 
 ## 本机登录与产品
 
-采用各产品提供的受管认证（managed），由厂商组件管理授权。SDK 未指定 Product 时默认使用独立 CodeBuddy 产品及其登录范围。不能用另一款应用的账号补缺。仅核对来源标记和 SDK 状态，不打开、输出或复制凭据内容。终止临时连接用 `client.close()` 和 `harness.close()`，不调用退出账号。
+独立 SDK 探测采用受管认证（managed），由厂商组件管理授权。SDK 未指定 Product 时默认使用独立 CodeBuddy 产品及其登录范围。不能用另一款应用的账号补缺。仅核对来源标记和 SDK 状态，不打开、输出或复制凭据内容。终止临时连接用 `client.close()` 和 `harness.close()`，不调用退出账号。
 
 ### WorkBuddy Code CN
 
@@ -38,9 +38,25 @@ Windows 卸载登记和正在运行的程序可交叉核实安装位置。启动
 
 ### WorkBuddy CN
 
-5.13.2 的桌面产品认证类型为 `account-scoped-external-link`。使用随包桌面产品配置构造的样本和对应 SDK 受管来源，状态仍为 `authenticated: false`。样本显式指定了 `external`，未验证这与当前桌面解析结果一致。另测桌面配置目录也未取得登录。之后再检时出现退出标记，未执行后续请求。没有调用登出，无法据此判定标记成因或断言所有版本都无法复用。
+首轮测试中，5.13.2 的桌面产品认证类型为 `account-scoped-external-link`。使用随包桌面产品配置构造的样本和对应 SDK 受管来源，状态仍为 `authenticated: false`。样本显式指定了 `external`，未验证这与当前桌面解析结果一致。另测桌面配置目录也未取得登录。之后再检时出现退出标记，未执行后续请求。没有调用登出，无法据此判定标记成因或断言所有版本都无法复用。
 
-下一次在桌面已确认登录后，先核对本版实际解析的 Product 和官方可用的账号交接方式。若账号由宿主提供，需厂商支持的授权交接，不能把令牌提取当作受管复用。另有[开放平台本地助理 API](https://open.workbuddy.cn/docs/openapi)，需要第三方应用与 OAuth 授权，不能据此宣称可以直接沿用桌面登录。
+复核同版 `app.asar` 的 `main/server.js`，`workbuddy-daemon` 创建客户端时将 `account.mode` 和 `product.mode` 均设为 `external`，由宿主提供账号和产品。这里的 `external` 指管理方式，与产品的 `networkEnvironment` 相互独立。单独加载同一个 SDK 不会自动取得该宿主的授权。正式接入还需验证厂商支持的授权交接。另有[开放平台本地助理 API](https://open.workbuddy.cn/docs/openapi)，需要第三方应用与 OAuth 授权，不能据此宣称可以直接沿用桌面登录。
+
+### 普通版复验与退出排查
+
+2026-12-31，以下时间均为 UTC+8，桌面日志的 UTC 时间已换算。首轮之后本人确认两个客户端均已重新登录。只对普通版启动独立 SDK，未另启 Code SDK。观察程序仅核对两端的登录标记变化与认证事件。
+
+| 时间 | 操作与观察 |
+| --- | --- |
+| 13:43～13:46 | 普通版报告已登录并上线，Code CN 也报告已认证。两端无退出标记。 |
+| 13:46:22～13:46:35 | 使用普通版同包 SDK、临时 `configDir` 与受管来源。根据随包产品的 `internalDomain` 核对 CN 地址，修正首轮样本为 `networkEnvironment=internal`。依次导入、创建、连接、调用 `auth.status()` 和 `account.read()`，返回 `authenticated: false`、`unauthenticated`，无账号 ID。关闭客户端及 Harness。 |
+| 13:47 | Code CN 自身再次报告已认证。 |
+| 13:48:41～13:48:54 | 在普通版桌面空白新任务中只发一次合成问题，要求不用工具、只返回 216 加 127 的结果。界面显示 Hy4.1 flash、回答 `343`、完成 12 秒、消耗 0。运行日志确认 `hy4.1-flash` 和任务完成。此项只证明桌面本身可用，不计作独立 SDK 推理。 |
+| 13:50:18～13:50:31 | 保持同一 CN 产品配置，改用普通版原生配置目录，不指定来源路径。依次检查同样的两个接口，结果仍为未登录。两次均未通过 SDK 发送推理请求，未调用登出。 |
+
+截至 13:52:31，距首次 SDK 启动约 6 分钟、第二次关闭约 2 分钟。两端登录来源的修改时间均未改变，未观察到新退出标记或认证失效事件。此次没有复现启动、查状态或关闭 SDK 导致的掉线。没有覆盖独立 SDK 获得有效授权后推理或续期的并发行为，无法排除其他时机的冲突。
+
+首轮的 `401 / invalid_token / session expired` 说明当时的授权已失效，不能确定由哪个动作引起。同一时间的 `refresh failed` 来自扩展目录 `ExtensionCatalog`，与账号续期无直接对应。复验时渲染日志里的数字 401 是 `windowElapsedMs` 耗时，不能按 HTTP 状态计数。
 
 ## 一次真实问答
 
