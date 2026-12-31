@@ -182,9 +182,7 @@ defineExpose({ show, drop });
       >
         <div class="mb-1 flex items-center gap-2 px-2 py-1 text-xs text-[var(--text-secondary)]">
           <MessagesSquare :size="16" class="shrink-0 text-[var(--accent-primary)]" />
-          <span class="truncate"
-            >{{ manage ? '已引用的会话 ·' : '跨会话交流 · 引用到' }} {{ title }}</span
-          >
+          <span class="truncate">{{ manage ? `已引用的会话 · ${title}` : '跨会话交流' }}</span>
           <button
             type="button"
             aria-label="关闭"
