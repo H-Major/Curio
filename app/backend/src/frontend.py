@@ -146,7 +146,7 @@ def resource(path: str, query: bytes, *, public: bool = False) -> str | None:
         if (
             path.startswith("/__dev/src/assets/icons/models/")
             and path.endswith(".svg")
-            and query == b"import&url&no-inline"
+            and query in (b"import&url&no-inline", b"no-inline")
         ):
             return path + "?" + query.decode("ascii")
         fields = query.split(b"&")

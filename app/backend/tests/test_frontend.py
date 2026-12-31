@@ -196,6 +196,7 @@ def test_local_model_icon_import():
     icon = "/__dev/src/assets/icons/models/dark/ai2.svg"
     query = b"import&url&no-inline"
     assert resource(icon, query) == icon + "?" + query.decode()
+    assert resource(icon, b"no-inline") == icon + "?no-inline"
     assert resource(icon, query, public=True) is None
     assert resource("/__dev/src/main.ts", query) is None
 
