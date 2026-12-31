@@ -11,6 +11,7 @@ export function initialScene() {
     reference: false,
     draft: '',
     asked: false,
+    acknowledgment: '',
     sent: false,
     drawer: false,
     menu: false,
@@ -45,7 +46,7 @@ export function usePreviewTour(
   const scene = ref(initialScene());
   const { pointer, place, move, click } = useTourPointer(stage);
 
-  function* type(key: 'draft' | 'result', text: string) {
+  function* type(key: 'draft' | 'acknowledgment' | 'result', text: string) {
     for (const char of text) {
       scene.value[key] += char;
       yield Math.min(65, 1400 / text.length);
@@ -100,7 +101,9 @@ export function usePreviewTour(
     frame.draft = '';
     frame.asked = true;
     pointer.target = '';
-    if (paging) yield 850;
+    yield 650;
+    yield* type('acknowledgment', tr('好的，我来确认一下。'));
+    yield 1600;
     frame.sent = true;
     yield 1250;
     if (paging) {
@@ -108,13 +111,13 @@ export function usePreviewTour(
       pointer.target = '';
       frame.linux = true;
       frame.read = true;
-      yield 1850;
+      yield 2800;
       frame.replied = true;
-      yield 2450;
+      yield 3100;
       yield* click('client');
       pointer.target = '';
       frame.linux = false;
-      yield 900;
+      yield 1650;
     } else {
       yield* openBackend();
       yield 2100;
@@ -143,6 +146,7 @@ export function usePreviewTour(
       if (!playing) {
         Object.assign(scene.value, {
           asked: true,
+          acknowledgment: tr('好的，我来确认一下。'),
           sent: true,
           linux: !paging,
           filtered: true,

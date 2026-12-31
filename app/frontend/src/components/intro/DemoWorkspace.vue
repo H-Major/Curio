@@ -88,7 +88,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
         <div class="row h-13 shrink-0 px-5 font-medium">
           <Menu v-if="mobile" data-tour="drawer" :size="18" />
           <span class="truncate">{{ tr(topic.title) }}</span>
-          <PanelRight class="ml-auto shrink-0" data-tour="tools" :size="19" />
+          <PanelRight v-if="!$slots.tools" class="ml-auto shrink-0" data-tour="tools" :size="19" />
         </div>
         <div
           ref="messages"
@@ -110,6 +110,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
               class="ml-auto mb-1.5 w-fit"
             />
             <p class="question">{{ tr(story.frontend.followUp) }}</p>
+            <p v-if="scene.acknowledgment">{{ scene.acknowledgment }}</p>
           </template>
           <SessionNote
             v-for="note in notes"
@@ -145,7 +146,9 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
             <div class="row compose-row px-1 py-1">
               <MessagesSquare :size="19" class="shrink-0" />
               <Plus :size="20" class="shrink-0" />
-              <span v-if="!mobile && scene.draft" class="draft flex-1 text-sm">{{ scene.draft }}</span>
+              <span v-if="!mobile && scene.draft" class="draft flex-1 text-sm">{{
+                scene.draft
+              }}</span>
               <span v-else class="flex-1 truncate text-[var(--text-muted)]">{{
                 tr('输入你的问题…')
               }}</span>
@@ -166,6 +169,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
           </div>
         </div>
       </div>
+      <slot name="tools" />
       <DemoRightSidebar v-if="!mobile && scene.files" :test-file="scene.testFile" />
     </div>
   </div>
