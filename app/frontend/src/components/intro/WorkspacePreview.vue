@@ -109,6 +109,11 @@ onBeforeUnmount(() => observer?.disconnect());
   --drawer-reveal: 320ms;
   width: min(340px, 84%, max(200px, calc((100svh - 158px) * 0.478)));
 }
+@media (width < 640px) {
+  .phone {
+    width: min(380px, 92%, max(200px, calc((100svh - 96px) * 0.478)));
+  }
+}
 .device {
   overflow: hidden;
   background: var(--bg-canvas);

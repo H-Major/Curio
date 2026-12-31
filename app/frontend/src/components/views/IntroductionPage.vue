@@ -70,14 +70,14 @@ const highlights = [
   {
     id: 'agents',
     title: '跨设备的 Agent 交流',
-    subtitle: '跨设备引用会话，让 Agent 直接沟通。',
+    subtitle: '引用其他会话后，Agent 就能跨会话、跨设备主动发消息，确认细节、一起完成任务。',
     description: '拖入 Linux 上的后端会话，Mac 上的前端 Agent 发出提问，收到回复后接入分页。',
     component: AgentShowcase,
   },
   {
     id: 'tools',
     title: '远程查看文件、运行命令',
-    subtitle: '用手机看代码、跑测试、核对 Git 改动。',
+    subtitle: 'Curio 内置文件管理器、编辑器、终端和 Git 工具，从手机、平板或电脑都能远程查看文件、修改代码、运行命令。',
     description: '在右侧栏查看源码、运行测试、核对 Git 差异，并查看上传的资料。',
     component: ToolsShowcase,
   },
@@ -356,6 +356,7 @@ const questions = demo
           <template v-else>
             <span>{{ tr('用订阅、账号或 API Key 连接，') }}</span>
             <span>{{ tr('更多 Harness 适配中。') }}</span>
+            <span class="basis-full">{{ tr('开箱即用，自动识别本机已安装的 Harness。') }}</span>
           </template>
         </p>
         <HarnessShowcase :playing="playingScenes.has('harnesses')" />
@@ -754,6 +755,7 @@ h1 {
   text-wrap: balance;
 }
 .highlight {
+  --figure-gap: clamp(1.5rem, 4vw, 3rem);
   width: min(980px, 100%);
   text-align: center;
 }
@@ -764,7 +766,7 @@ h1 {
 .highlight figure {
   position: relative;
   isolation: isolate;
-  margin-top: clamp(1.5rem, 4vw, 3rem);
+  margin-top: var(--figure-gap);
   text-align: left;
   line-height: 1.5;
   color: var(--text-primary);
@@ -789,6 +791,9 @@ h1 {
   color: var(--brand-hero-copy);
   text-shadow: 0 1px 6px #00132f88;
 }
+#agents figure {
+  margin-top: calc(var(--figure-gap) / 2);
+}
 #agents figure::before {
   transform: scaleX(-1);
 }
@@ -812,8 +817,13 @@ h1 {
   column-gap: 0.25em;
 }
 #harnesses figure {
-  max-width: 740px;
   margin-inline: auto;
+}
+@media (width >= 640px) {
+  #harnesses figure {
+    max-width: 640px;
+    padding-block: 1.5rem;
+  }
 }
 .harness-list {
   display: grid;
