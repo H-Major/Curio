@@ -18,8 +18,9 @@ op = read(journal)
 entry, asset = Path(op["entry"]), Path(op["asset"])
 run = Path(op["instance"]) / ".launcher"
 fmt = op["format"]
-backup = entry.with_name(f".curio-previous-{key}" + entry.suffix)
-stage = entry.with_name(f".curio-next-{key}" + entry.suffix)
+suffix = "" if fmt == "dmg" else entry.suffix
+backup = entry.with_name(f".curio-previous-{key}" + suffix)
+stage = entry.with_name(f".curio-next-{key}" + suffix)
 managed = fmt in ("deb", "inno")
 env = {
     k: v
@@ -63,6 +64,21 @@ def warn(text):
         )
     elif shutil.which("notify-send"):
         subprocess.run(["notify-send", "Curio", message], check=False)
+
+
+def log_failure(phase, exc):
+    # Keep call sites without exception messages, arguments or local paths.
+    trace = exc.__traceback__
+    lines = [f"{phase}: {type(exc).__name__}"]
+    while trace:
+        code = trace.tb_frame.f_code
+        lines.append(f"{Path(code.co_filename).name}:{trace.tb_lineno} {code.co_name}")
+        trace = trace.tb_next
+    try:
+        with (home / "failure.txt").open("a", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+    except OSError:
+        pass  # Diagnostic failures must not prevent recovery.
 
 
 def repair(code):
@@ -247,6 +263,11 @@ def recover():
 
 if __name__ == "__main__":
     guard = lock(folder / "install.lock")
+    # Reserve the instance before acknowledging handoff, through verified restart.
+    if guard and fmt == "dmg":
+        launch_guard = lock(run / "update.lock")
+        if not launch_guard:
+            sys.exit(1)
     if guard and op["operation_id"] == key and sys.argv[1:] == ["--recover"]:
         try:
             recover_offline()
@@ -256,8 +277,9 @@ if __name__ == "__main__":
         try:
             install()
         except Exception as exc:  # noqa: BLE001 - preserve journal on adapter failure
-            (home / "failure.txt").write_text(type(exc).__name__, encoding="ascii")
+            log_failure("install", exc)
             try:
                 recover()
-            except Exception:  # noqa: BLE001 - no second recovery attempt
+            except Exception as recovery_error:  # noqa: BLE001 - no second attempt
+                log_failure("recover", recovery_error)
                 repair("UPDATE_RECOVERY_FAILED")

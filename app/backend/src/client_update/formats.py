@@ -208,6 +208,9 @@ def stage_files(op, entry, asset, stage, env):
             root.rename(stage)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+    if fmt == "dmg":
+        # The staging directory deliberately lacks .app. Only --version needs this.
+        env = env | {"CURIO_APP_ROOT": str(stage / "Contents/Resources")}
     verify(stage, fmt, version, env)
 
 
