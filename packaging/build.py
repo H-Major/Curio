@@ -134,9 +134,10 @@ def prepare_remote(args, stage, env, tools):
     remote = REPO / "app/remote"
     sys.path.insert(0, str(remote))
     try:
-        from build_remote import compile_go, stage_mount
+        from build_remote import check_projection, compile_go, stage_mount
     finally:
         sys.path.pop(0)
+    check_projection(executable(stage, args.target))
     if args.frontend_dist is None:
         subprocess.run([tools["pnpm"], "build:mount"], cwd=FRONTEND,
                        env=env | {"VITE_USE_MOCK": "false"}, check=True)

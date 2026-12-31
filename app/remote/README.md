@@ -14,8 +14,10 @@
 
 ```sh
 pnpm --dir app/frontend install --frozen-lockfile
-uv run --python 3.12 --no-project python app/remote/build_remote.py all
+uv run --project app/backend --frozen python app/remote/build_remote.py all
 ```
+
+修改远程接口或新增自动注册的接口后，从仓库根目录执行 `uv run --project app/backend --frozen python app/remote/build_remote.py sync-projection`，复核 [清单](protocol/projection.json) 中的方法、路径、参数、请求头和权限范围，与接口改动一同提交。标准开发启动在复用代理前、客户端构建及三端组包在生成代理前，都会比较后端导出结果和清单。若不一致，构建停止并给出同步命令。仅建站不依赖后端环境。
 
 仅准备安装端将 ``all`` 改为 ``client``，仅建站改为 ``site``。也可在平台 dev 脚本执行前设置 ``CURIO_BUILD_REMOTE=1`` 重新生成代理和兼容包。源码模式的开发与生产入口使用相同的 ``app/remote/bin/curio-link[.exe]``。代理由 FastAPI 拉起和回收，不手工运行。``curio-relay[.exe]`` 在独立目录嵌入门户，单独交付。直接 go build 未准备门户时只适合协议测试。
 

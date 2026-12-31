@@ -80,6 +80,30 @@ def compile_go(directory, tool, binary, go, env):
     )
 
 
+def check_projection(python, *, update=False):
+    # Use the backend environment, including the target runtime when packaging.
+    generated = subprocess.check_output(
+        [
+            python,
+            "-I",
+            "-B",
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "from remote.projection import manifest; sys.stdout.buffer.write(manifest())",
+            ROOT.parent / "backend/src",
+        ]
+    )
+    path = ROOT / "protocol/projection.json"
+    if update:
+        path.write_bytes(generated)
+    elif not path.exists() or path.read_bytes() != generated:
+        raise SystemExit(
+            "Remote projection is stale. Run from the repository root: "
+            "uv run --project app/backend python app/remote/build_remote.py sync-projection "
+            "and review the protocol diff before rebuilding."
+        )
+
+
 def build_link(binary, go, env, *, automatic):
     # Include the embedded projection and linker inputs, but not relay or test sources.
     inputs = [ROOT / name for name in ("go.mod", "go.sum", "protocol/projection.json")]
@@ -120,10 +144,16 @@ def build_link(binary, go, env, *, automatic):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "target", choices=["auto", "client", "site", "all"], default="all", nargs="?"
+        "target",
+        choices=["auto", "client", "site", "all", "sync-projection"],
+        default="all",
+        nargs="?",
     )
     args = parser.parse_args()
     target = args.target
+    if target == "sync-projection":
+        check_projection(sys.executable, update=True)
+        return
     if target == "auto":
         if os.environ.get("CURIO_BUILD_REMOTE") == "1":
             target = "client"
@@ -132,6 +162,8 @@ def main():
             or os.environ.get("CURIO_BUILD_REMOTE") == "0"
         ):
             return
+    if target != "site":
+        check_projection(sys.executable)
     suffix = ".exe" if os.name == "nt" else ""
     go = shutil.which("go") or str(Path.home() / ".local/go/bin" / ("go" + suffix))
     pnpm = shutil.which("pnpm")
