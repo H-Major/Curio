@@ -157,13 +157,17 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     }
     expect(normal.text()).toContain('不止聊天');
     const menu = normal.get('#harnesses figure');
-    expect(menu.findAll('li').map((item) => item.text())).toEqual([
+    const names = [
       'Codex',
       'OpenCode',
       'Antigravity',
       'WorkBuddy Code CN',
       'DeepSeek Harness',
-    ]);
+    ];
+    for (const list of [normal.get('#harnesses .harness-list'), menu.get('ul')]) {
+      expect(list.findAll('li').map((item) => item.text())).toEqual(names);
+      expect(list.findAll('.harness-mono')).toHaveLength(names.length);
+    }
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
     expect(menu.text()).toContain('High');
     expect(normal.find('#feature-demo').exists()).toBe(false);

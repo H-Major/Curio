@@ -284,13 +284,9 @@ const questions = [
           <span class="inline-block">{{ tr('一个工作区，') }}</span
           ><span class="inline-block">{{ tr('五款 Harness') }}</span>
         </h2>
-        <ul class="harness-list mx-auto flex flex-wrap justify-center gap-y-4 text-center font-medium">
-          <li
-            v-for="item in harnesses"
-            :key="item.icon_key"
-            class="flex basis-1/3 flex-col items-center gap-2.5 px-1 sm:basis-1/5"
-          >
-            <HarnessIcon :harness="item.icon_key" :size="42" />
+        <ul class="harness-list">
+          <li v-for="item in harnesses" :key="item.icon_key">
+            <HarnessIcon monochrome :harness="item.icon_key" :size="42" />
             <span>{{ item.display_name }}</span>
           </li>
         </ul>
@@ -692,16 +688,39 @@ h1 {
   text-align: center;
   text-wrap: balance;
 }
-.harness-list {
-  margin-top: clamp(1.5rem, 4vw, 2.25rem);
-  max-width: 52rem;
-  font-size: clamp(0.6875rem, 3.25vw, 1rem);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+#harnesses {
+  width: min(900px, 90%);
+  container-type: inline-size;
 }
-.harness-list svg {
-  width: clamp(1.75rem, 8vw, 2.625rem);
-  height: auto;
+#harnesses figure {
+  max-width: 740px;
+  margin-inline: auto;
+}
+.harness-list {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 1.75rem;
+  margin: clamp(1.5rem, 4vw, 2.25rem) auto 0;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.harness-list li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.875rem;
+  white-space: nowrap;
+}
+@container (width < 46rem) {
+  .harness-list {
+    grid-template-columns: 1fr;
+    width: fit-content;
+    gap: 1.125rem;
+  }
+  .harness-list li {
+    flex-direction: row;
+    gap: 1.25rem;
+  }
 }
 .highlights {
   width: min(1060px, 88%);

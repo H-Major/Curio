@@ -55,7 +55,7 @@ Mock 模式内置丰富演示与验证场景：
 
 首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的四列图标和名称共用 [Harness 列表](src/components/intro/harnesses.ts)。[核心能力](src/components/intro/FeatureShowcase.vue)中的 Markdown 卡片独立复用 `FileDocument`，支持勾选任务、切换源码和在预览内保存。上传与资料图示使用示例附件和带版本号的回答文件，不接收真实文件。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[单色图标](src/assets/icons/README.md)。宽屏横排，窄屏改为每行一款。[核心能力](src/components/intro/FeatureShowcase.vue)中的 Markdown 卡片独立复用 `FileDocument`，支持勾选任务、切换源码和在预览内保存。上传与资料图示使用示例附件和带版本号的回答文件，不接收真实文件。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 
