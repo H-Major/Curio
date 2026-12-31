@@ -56,8 +56,10 @@ watch(
 
 <template>
   <div ref="stage" class="devices" :class="{ focus: phoneFocus }">
-    <div class="computer">
-      <DemoWorkspace :scene="scene" :host="host" />
+    <div class="computer-crop">
+      <div class="computer">
+        <DemoWorkspace :scene="scene" :host="host" />
+      </div>
     </div>
     <div class="handset">
       <PhoneStatus />
@@ -72,7 +74,7 @@ watch(
   position: relative;
   height: clamp(390px, 51cqi, 490px);
   overflow: hidden;
-  mask-image: linear-gradient(black 75%, transparent);
+  mask-image: linear-gradient(transparent, black 14px, black 75%, transparent);
 }
 .computer,
 .handset {
@@ -140,9 +142,14 @@ watch(
   .devices {
     height: 440px;
   }
+  /* Fade the crop, keeping the bezel outside the screen border visible. */
+  .computer-crop {
+    position: absolute;
+    inset: 0;
+    mask-image: linear-gradient(to right, black 66%, transparent);
+  }
   .computer {
     left: 4%;
-    mask-image: linear-gradient(to right, black 62cqi, transparent 96cqi);
   }
   .computer :deep(.workspace) {
     zoom: 0.82;

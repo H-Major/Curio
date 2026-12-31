@@ -15,8 +15,10 @@ const { scene, pointer } = usePreviewTour(
 
 <template>
   <div ref="stage" class="exchange">
-    <div class="computer" :class="{ follow: scene.dragging || scene.reference || scene.asked }">
-      <DemoWorkspace :scene="scene" paging />
+    <div class="screen-crop">
+      <div class="computer" :class="{ follow: scene.dragging || scene.reference || scene.asked }">
+        <DemoWorkspace :scene="scene" paging />
+      </div>
     </div>
     <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
   </div>
@@ -25,8 +27,15 @@ const { scene, pointer } = usePreviewTour(
 <style scoped>
 .exchange {
   position: relative;
-  padding-block: 10px;
-  margin-inline: 7%;
+  --gutter: 7cqi;
+  margin-inline: var(--gutter);
+}
+.screen-crop {
+  --top-fade: linear-gradient(transparent 39px, #0002 47px, black 74px);
+  /* Include the frame in the fade without moving the pointer's origin. */
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 10px var(--gutter);
+  mask-image: var(--top-fade);
 }
 .computer {
   height: clamp(450px, 100svh - 108px, 600px);
@@ -64,13 +73,23 @@ const { scene, pointer } = usePreviewTour(
 }
 @container (width < 800px) {
   .exchange {
-    margin-inline: 4%;
+    --gutter: 4cqi;
   }
   .computer :deep(.workspace) {
     zoom: 0.86;
   }
 }
 @container (width < 650px) {
+  .screen-crop {
+    --top-fade: linear-gradient(transparent 34px, #0002 41px, black 67px);
+    padding-right: 0;
+    mask-image: var(--top-fade), linear-gradient(to left, transparent, black min(13%, 50px));
+    mask-composite: intersect;
+  }
+  .computer {
+    border-right: none;
+    border-radius: 20px 0 0 20px;
+  }
   .computer :deep(.workspace) {
     zoom: 0.9;
   }
@@ -95,7 +114,7 @@ const { scene, pointer } = usePreviewTour(
   }
   .computer :deep(.pane) {
     min-width: 100%;
-    padding-inline: 0;
+    padding-inline: 0 var(--gutter);
   }
   .exchange :deep(.pointer) {
     scale: 0.85;

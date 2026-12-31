@@ -215,8 +215,8 @@ const questions = [
           :aria-label="tr('页内导航')"
         >
           <a href="#overview">{{ tr('产品介绍') }}</a>
-          <a href="#preview">{{ tr('演示') }}</a>
           <a href="#harnesses">Harness</a>
+          <a href="#preview">{{ tr('演示') }}</a>
           <a href="#download">{{ tr('下载') }}</a>
           <a href="#faq">{{ tr('常见问题') }}</a>
         </nav>
@@ -267,9 +267,9 @@ const questions = [
             </h1>
           </div>
           <p class="intro-copy">
-            {{ tr('同时调用多款主流 Harness，') }}<br />
-            {{ tr('桌面端与移动端无缝互联。') }}<br />
-            {{ tr('让你的 Agent 跨会话、跨设备直接交流。') }}
+            {{ tr('同时调用多款主流 Harness') }}<br />
+            {{ tr('桌面端与移动端无缝互联') }}<br />
+            {{ tr('让你的 Agent 跨会话、跨设备直接交流') }}
           </p>
           <button
             v-if="demo"
@@ -300,7 +300,19 @@ const questions = [
         </div>
       </section>
 
-      <WorkspacePreview :scene-active="playingScenes.has('preview')" />
+      <section
+        v-for="item in highlights"
+        :id="item.id"
+        :key="item.id"
+        class="reading highlight"
+        :aria-labelledby="item.id + '-title'"
+      >
+        <h2 :id="item.id + '-title'" class="section-title">{{ tr(item.title) }}</h2>
+        <p v-if="item.subtitle" class="subtitle">{{ tr(item.subtitle) }}</p>
+        <figure :data-scene="item.id" role="img" :aria-label="tr(item.description)">
+          <component :is="item.component" :playing="playingScenes.has(item.id)" inert />
+        </figure>
+      </section>
 
       <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
         <h2 id="harnesses-title" class="section-title">
@@ -321,19 +333,7 @@ const questions = [
         <HarnessShowcase :playing="playingScenes.has('harnesses')" />
       </section>
 
-      <section
-        v-for="item in highlights"
-        :id="item.id"
-        :key="item.id"
-        class="reading highlight"
-        :aria-labelledby="item.id + '-title'"
-      >
-        <h2 :id="item.id + '-title'" class="section-title">{{ tr(item.title) }}</h2>
-        <p v-if="item.subtitle" class="subtitle">{{ tr(item.subtitle) }}</p>
-        <figure :data-scene="item.id" role="img" :aria-label="tr(item.description)">
-          <component :is="item.component" :playing="playingScenes.has(item.id)" inert />
-        </figure>
-      </section>
+      <WorkspacePreview :scene-active="playingScenes.has('preview')" />
 
       <section id="download" class="reading" aria-labelledby="download-title">
         <h2 id="download-title" class="section-title">{{ tr('下载 Curio') }}</h2>
@@ -689,6 +689,10 @@ h1 {
   margin: var(--section-gap) auto 0;
   line-height: 1.75;
 }
+/* The hero already supplies the gap before the first section. */
+.hero + .reading {
+  margin-top: 0;
+}
 .section-title {
   text-align: center;
   font-size: clamp(1.625rem, 3vw, 2.5rem);
@@ -735,6 +739,10 @@ h1 {
     linear-gradient(90deg, transparent, black 16%, black 84%, transparent),
     linear-gradient(transparent, black 22%, black 78%, transparent);
   mask-composite: intersect;
+}
+#devices .subtitle {
+  color: var(--brand-hero-copy);
+  text-shadow: 0 1px 6px #00132f88;
 }
 #agents figure::before {
   transform: scaleX(-1);
@@ -788,6 +796,9 @@ h1 {
   .harness-list .harness-icon {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }
+}
+main > #preview {
+  margin-top: var(--section-gap);
 }
 #download {
   width: min(1160px, 96%);

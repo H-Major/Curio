@@ -43,13 +43,13 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-介绍页默认英文，优先沿用已保存的语言选择，右上角 GitHub 左侧切换语言。新增介绍文案时将中文原文和英文补入[词表](src/components/intro/en.json)，用 [useDisplayText](src/lib/displayText.ts) 在显示时翻译，避免把译文用作状态或列表标识。偏好仅保存在浏览器的 `curio.intro.language`，不影响工作台。
+介绍页默认中文，优先沿用已保存的语言选择，右上角 GitHub 左侧切换语言。新增介绍文案时将中文原文和英文补入[词表](src/components/intro/en.json)，用 [useDisplayText](src/lib/displayText.ts) 在显示时翻译，避免把译文用作状态或列表标识。偏好仅保存在浏览器的 `curio.intro.language`，不影响工作台。
 
 中转介绍页首屏左侧下载，右侧远程连接。登录页的「返回官网」与品牌链接共用 [portalLinks](src/lib/projectLinks.ts) 返回对应首页。改动后核对[官方和自建站往返路径](../../docs/系统设计/专题设计/中转服务器.md#介绍页独立发布)。
 
 介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
-访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)用上方按钮选择桌面或手机。每次只显示一端，切换时重新开始对应的[动画步骤](src/components/intro/previewTour.ts)。两端共用[示例数据](src/components/intro/conversation.ts)。桌面拖动会话引用，手机从抽屉切换设备和会话，去程、回程各 3 秒。两端都先在前端发问，再进入后端用 2.5 秒演示两次请求，整条显示回信并停留 1.5 秒，最后回前端查看修复结果。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
+访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)用上方按钮选择桌面或手机。每次只显示一端，切换时重新开始对应的[动画步骤](src/components/intro/previewTour.ts)。两端共用[示例数据](src/components/intro/conversation.ts)。工作区演示位于 Harness 栏目与下载区之间。桌面拖动会话引用，手机从抽屉切换设备和会话，去程、回程各 3 秒。两端都先在前端发问，再进入后端用 2.5 秒演示两次请求，整条显示回信并停留 1.5 秒，最后回前端查看修复结果。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
 
 [星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区和提问选项图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
 
@@ -57,7 +57,7 @@ Mock 模式内置丰富演示与验证场景：
 
 [提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。标题下的列表在窄屏排为上三下二，宽屏保持五列。桌面左侧轮换 Harness 菜单和五款 Codex 模型，右侧保留提问选项。[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。
 
-发送栏和下载区之间的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。首屏和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏复用单栏预览的工具插槽，[文件树和编辑器](src/components/intro/DemoSource.vue)按可用宽度并排或平移。
+首屏简介与 Harness 栏目之间的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。工作区演示和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏复用单栏预览的工具插槽，[文件树和编辑器](src/components/intro/DemoSource.vue)按可用宽度并排或平移。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 

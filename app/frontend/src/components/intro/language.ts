@@ -11,9 +11,9 @@ export function useIntroEnglish() {
 }
 
 export function provideIntroLanguage() {
-  const english = ref(true);
+  const english = ref(false);
   try {
-    english.value = localStorage.getItem(preference) !== 'zh-CN';
+    english.value = localStorage.getItem(preference) === 'en';
   } catch {
     // Storage may be disabled in private browsing.
   }

@@ -7,7 +7,7 @@ import { frontend, backend, exchange, routeCheck } from '@/components/intro/conv
 import { experienceKey } from '@/lib/experience';
 import { downloadRelease } from '@/lib/projectLinks';
 
-it('首屏切换设备会独立播放对应的单栏动画，离开后可重播', async () => {
+it('工作区演示切换设备会独立播放对应的单栏动画，离开后可重播', async () => {
   vi.useFakeTimers();
   const preview = mount(WorkspacePreview, { props: { sceneActive: false } });
   const desktop = () => preview.get('.computer');
@@ -131,6 +131,7 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
   const title = document.createElement('title');
   title.dataset.curioRelease = '8.1.10';
   document.head.append(title);
+  localStorage.setItem('curio.intro.language', 'en');
   const page = mount(IntroductionPage, { props: { portal: true } });
   try {
     expect(page.attributes('lang')).toBe('en');
@@ -168,12 +169,12 @@ it('中转站页眉和六个下载入口共用服务端确认的正式版，切�
   }
 });
 
-it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', async ({ onTestFinished }) => {
-  localStorage.setItem('curio.intro.language', 'zh-CN');
-  onTestFinished(() => localStorage.removeItem('curio.intro.language'));
+it('介绍页默认使用中文，在普通与体验模式下均独立渲染且对齐当前能力', async () => {
+  localStorage.removeItem('curio.intro.language');
   const guide = 'https://github.com/H-Major/Curio#快速开始';
   const normal = mount(IntroductionPage);
   try {
+    expect(normal.attributes('lang')).toBe('zh-CN');
     expect(normal.get('.masthead .action[href="#download"]').text()).toBe('下载');
     expect(normal.find('header a[href="/app"]').exists()).toBe(false);
     expect(normal.get('.hero').text()).toContain('个人 AI 工作台');
@@ -224,18 +225,18 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(normal.text()).toContain('除了浏览器，有桌面客户端吗？');
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
-      'preview',
-      'harnesses',
       'devices',
       'agents',
       'tools',
+      'harnesses',
+      'preview',
       'download',
       'faq',
     ]);
     expect(normal.findAll('header nav a').map((link) => link.attributes('href'))).toEqual([
       '#overview',
-      '#preview',
       '#harnesses',
+      '#preview',
       '#download',
       '#faq',
     ]);
