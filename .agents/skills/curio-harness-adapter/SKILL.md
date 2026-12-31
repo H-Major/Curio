@@ -26,6 +26,7 @@ uv run --frozen --project app/backend python .agents/skills/curio-harness-adapte
 | 正在解决的问题 | 先读 |
 | --- | --- |
 | 新增插件、组合已有能力、找前后端接入点 | [声明与扩展边界](references/architecture.md) |
+| 桌面内置 SDK、同系列多产品、仅复用本机登录 | [交付形态](references/installation.md#桌面端内置-sdk) · [产品与身份](references/authentication.md#桌面产品的受管登录) · [WorkBuddy 案例](references/lessons.md#workbuddy-系列) |
 | 找不到程序、版本变化、安装与回退 | [程序与自动探测](references/installation.md) |
 | 为新插件补版本验收、排查缺环境或核对发布证据 | [版本验收与排障](references/version-acceptance.md) |
 | 主程序版本正确却提示缺少目标版本 | [多组件版本排障](references/lessons.md#多组件版本排障) |

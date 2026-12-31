@@ -24,6 +24,12 @@ macOS 内嵌 `CodexCLI.app` 的 Code Mode 主机位于应用包外。按 [helper
 - [三款入口与组合](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)覆盖 Store 跨盘安装、OpenCode 根目录和旧 resources、dsh ASAR 与 Electron。Windows 只使用同系统文件，检查发布开关与受管进程能力。签名核验通过也不能借用另一种布局的执行资格。
 - 新增成组文件时同步 [执行身份](../../../../app/backend/src/account_programs/execution.py)、[验收传输](../../../../app/backend/src/account_programs/local_copy.py)、隔离启动和验收夹具。用[桌面程序用例](../../../../app/backend/tests/test_desktop_programs.py)核对归档边界、文件替换、遗漏和多余依赖。修改支持布局后按[实测记录](../../../../docs/docs-for-agents/开发日志/2026-12-27-01-桌面端程序复用.md)区分发现、握手、建会和受控问答。
 
+### 桌面端内置 SDK
+
+先列出厂商支持的独立入口、连接打开窗口的命令和内置库。用临时空目录分开验证版本、加载、握手、建会、选项回执。遇到归档外的模块缺失，先对照原包内的解析路径和同版运行时。不要临时全局安装依赖来证明用户可以免安装。按[桌面端程序来源](../../../../docs/系统设计/专题设计/Harness自动接入与依赖托管.md#桌面端程序来源)核对受管副本、子进程及退出后的独立性。
+
+候选库在子进程内使用，按产品和账号分开，受控桥接留在代理内部。对比[两款实际布局](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#程序入口)。离线探测与[本机授权验证](authentication.md#桌面产品的受管登录)分别运行，前者不碰宿主账号。
+
 ### 运行时与程序检查
 
 - Windows 用 [平台清单](../../../../app/backend/src/isolation/platforms/catalog.py)查 `windows-x64` 的受审 `node.exe`，用 [host_files](../../../../app/backend/src/account_programs/host_files.py) 校验固定句柄。按文件名推断的执行位和旧 `ctime` 可能与句柄不同。不要跳过卷、文件 ID 与内容摘要校验。

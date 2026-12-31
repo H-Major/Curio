@@ -49,6 +49,8 @@ Windows 的 [npm 用户目录](../../../app/backend/src/codex_programs/paths.py)
 | OpenCode | [安装目录解析](../../../app/backend/src/opencode/desktop.py)兼容安装根和 resources 下的 opencode-cli，macOS 查应用包。检查实际可执行文件、标识与适用签名。跳过安装器、未解包 AppImage 和无内置程序的 GUI |
 | DeepSeek Harness | 从[安装包](../../../app/backend/src/dsh_cli/programs.py)核对主程序、启动器及 [ASAR 运行时清单](../../../app/backend/src/account_programs/dsh_desktop.py)。使用普通 dsh CLI，禁止运行外部包装脚本或接入用户的桌面服务。Unix 按清单逐项校验允许的内容与外置依赖，转换成受管 npm 树。Windows 以 [Electron 固定文件集](../../../app/backend/src/account_programs/dsh_electron.py)和归档整体计算摘要，使用固定参数和 ELECTRON_RUN_AS_NODE，由 [Windows Job 启动器](../../../app/backend/src/isolation/platforms/windows/launch.py)显式转交标准流并调用归档中的 CLI。验收进程从独立副本重建 electron 组合，不沿用 npm 或 wheel 的结果 |
 
+**新增桌面 SDK 来源时**，分别识别启动器、实际主程序、产品版本、编辑器版本、内置 SDK 与原生依赖。按同一安装版本解析归档、解包文件、相邻模块和工作进程。区分 GUI 包装命令、连接运行中窗口的命令、可独立启动的 CLI 和进程内 SDK。后者要在受管子进程固定入口和加载范围，核对原件、私有副本、离线握手与升级后的资格。桌面生成的账号相关配置按连接取得，不进程序包。分别记录桌面运行、完全退出和工作目录为空时的结果。参考 [Windows 两种 SDK 布局](../../技术验证/WorkBuddy桌面接入验证.md#程序入口)，尚未实现这些新来源。
+
 macOS 的 Codex 和 ChatGPT 桌面包按顺序查找 `Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 与旧版 `Contents/Resources/codex`。内嵌 CLI 的受限权限依赖签名包结构。[固定文件集](../../../app/backend/src/account_programs/codex_bundle.py)只包含该 CLI、Info.plist、签名资源、描述文件和公证票据。导入时对原件与副本核验 Apple 信任链及 OpenAI 发布者。按角色汇总每个文件摘要，变更任一项都会影响程序指纹。拒绝链接、缺项和额外成员。独立验收按同一清单传输，在接收端重建摘要并验签。独立可执行文件沿用单文件流程。
 
 已有选择仍有效时不因出现新来源而切换。自动选用的主程序原件确已消失才允许重新发现。临时读失败、权限变化或已停用不能触发换源。个人凭据不进入程序副本。已固定的付费来源和会话不改投。

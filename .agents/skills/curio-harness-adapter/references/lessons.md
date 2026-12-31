@@ -1,5 +1,11 @@
 # 按症状排障
 
+## WorkBuddy 系列
+
+- **命令能报版本但握手失败**。先分清桌面窗口、CLI 和内置库。Code CN 5.1.1 的独立 v1 入口用空能力会返回 `-32602`，核对表单和 URL 请求处理。WorkBuddy 5.13.2 仅用解包目录加载时缺少 `ws`，同版 Electron 通过归档入口建会成功。见[程序入口](../../../../docs/技术验证/WorkBuddy桌面接入验证.md#程序入口)。
+- **有 21 个模型却显示未登录**。空配置也能建会和切换模型。检查[受管登录](authentication.md#桌面产品的受管登录)，比对默认产品、已解析的发行范围和 SDK 账号结果。两款分别取证。
+- **过早完成或正文重复**。用一次短问题检查 `messageId`、`agent_message_chunk`、`agent_message` 和 `idle` 的关系，按[异步受理](runtime.md#sdk-异步受理)处理。
+
 ## AC-56 跨会话交流
 
 - DSH 0.4.0-rc.1 在 macOS 上初始化通过，`session/new` 却提示 ACP bridge disposed。先用合成凭据对照有无 MCP 两次握手。若 credentials-local 拒绝临时文件，核对文件本身是否为 0600。只改[临时副本](../../../../app/backend/src/harness_plugins/dsh/development.py)，原始登录文件保持不变。见[权限测试](../../../../app/backend/tests/test_dsh.py)及[实测记录](../../../../docs/技术验证/跨会话交流验证方案.md#四款-harness-实测)。
