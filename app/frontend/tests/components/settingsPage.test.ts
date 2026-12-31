@@ -443,6 +443,79 @@ it('CU-01 打开工作区、唤回窗口和进入设置均请求后台检查', a
   expect(body().find(page).exists()).toBe(true);
 });
 
+it.each(['到期', '稍后', '关闭', '占用', '隐藏'])('自动安装更新倒计时 · %s', async (scenario) => {
+  const auth = useAuthStore();
+  if (auth.view?.state !== 'authenticated') throw new Error('需要本机管理员');
+  auth.view.permissions.push('host.update');
+  const update = vi.spyOn(auth.client, 'clientUpdate').mockRejectedValue(new Error('offline'));
+  await mountWorkspace();
+  vi.useFakeTimers();
+  try {
+    const ready = {
+      revision: 1,
+      phase: 'ready',
+      actions: ['prepare', 'claim_notice'],
+      auto_install: scenario !== '关闭',
+      candidate: { candidate_id: 'id', version: '1.0.0', upgrade_notes: '' },
+    };
+    const expires_at = new Date(Date.now() + 120_000).toISOString();
+    const consent = { candidate_id: 'id', confirmation_id: 'token', expires_at };
+    update
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce({ lease_id: 'lease', expires_at })
+      .mockResolvedValueOnce({});
+    if (scenario === '占用')
+      update.mockRejectedValueOnce(responseError(409, { code: 'UPDATE_BUSY' }));
+    update.mockResolvedValueOnce(consent).mockResolvedValue({ ...ready, actions: ['prepare'] });
+    document.dispatchEvent(new Event('curio-activate'));
+    await flushPromises();
+    const timer = () => body().find('[role="timer"]');
+    const installs = () => update.mock.calls.filter(([path]) => path === '/install');
+    if (scenario === '关闭') {
+      expect(body().get('aside[role="status"]').text()).toContain('安装更新');
+      expect(update.mock.calls.some(([path]) => path === '/prepare')).toBe(false);
+    } else {
+      if (scenario === '占用') {
+        expect(timer().exists()).toBe(false);
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(timer().text()).toBe('15');
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(timer().text()).toBe('1');
+      expect(installs()).toHaveLength(0);
+      if (scenario === '隐藏') {
+        const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        try {
+          document.dispatchEvent(new Event('visibilitychange'));
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(timer().exists()).toBe(false);
+          expect(installs()).toHaveLength(0);
+        } finally {
+          hidden.mockRestore();
+        }
+        update
+          .mockResolvedValueOnce({ ...ready, actions: ['prepare'] })
+          .mockResolvedValueOnce(consent);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flushPromises();
+        expect(timer().text()).toBe('15');
+      }
+      if (scenario === '稍后') {
+        await body().get('aside[role="status"] button').trigger('click');
+      }
+    }
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(timer().exists()).toBe(false);
+    if (scenario === '稍后' || scenario === '关闭') expect(installs()).toHaveLength(0);
+    else
+      expect(installs()).toEqual([
+        ['/install', { candidate_id: 'id', confirmation_id: 'token' }, expect.any(String)],
+      ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('安装更新提示具体的任务和已加载的对话标题', async () => {
   const auth = useAuthStore();
   if (auth.view?.state !== 'authenticated') throw new Error('需要本机管理员');
@@ -487,7 +560,9 @@ it('桌面端从浏览器入口下方进入独立更新页，进入和手动点�
     .mockResolvedValue({
       revision: 1,
       phase: 'idle',
-      actions: ['check'],
+      actions: ['check', 'set_auto_install'],
+      settings_revision: 3,
+      auto_install: true,
       current_version: '1.0.0',
       auto_download: true,
       checking: false,
@@ -519,6 +594,10 @@ it('桌面端从浏览器入口下方进入独立更新页，进入和手动点�
     await item.trigger('click');
     await flushPromises();
     expect(update).toHaveBeenCalledTimes(3);
+    const toggle = body().get('button[aria-label="自动安装更新"]');
+    expect(toggle.attributes('aria-checked')).toBe('true');
+    await toggle.trigger('click');
+    expect(update).toHaveBeenLastCalledWith('', { auto_install: false, settings_revision: 3 });
   } finally {
     document.documentElement.removeAttribute('data-curio-desktop');
   }

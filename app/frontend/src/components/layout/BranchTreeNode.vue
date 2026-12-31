@@ -244,7 +244,7 @@ function dragSession(event: DragEvent) {
       :data-branch-id="node.id"
       :node="node"
       :active="isActive"
-      :style="{ paddingLeft: `calc(var(--project-indent, 0px) + ${6 + depth * 16}px)` }"
+      :style="{ paddingLeft: `calc(var(--row-pad) + var(--project-indent, 0px) + ${depth * 16}px)` }"
       @click="selectNode"
       @rename="emit('rename', $event)"
       @delete="emit('delete', $event)"
@@ -254,7 +254,7 @@ function dragSession(event: DragEvent) {
       <!-- 标题不参与整行的最小宽度计算，只有层级缩进过深时才横向滚动。 -->
       <button
         type="button"
-        class="flex min-w-[72px] flex-1 items-center gap-2 text-left [contain:inline-size]"
+        class="flex min-w-[72px] flex-1 items-center gap-2 pr-2 text-left [contain:inline-size]"
         draggable="true"
         :aria-current="isActive ? 'page' : undefined"
         :aria-expanded="chat && hasChildren ? expanded : undefined"
@@ -274,6 +274,7 @@ function dragSession(event: DragEvent) {
           v-else
           :text="node.title"
           position="right"
+          anchor-selector=".sidebar-row"
           content-class="text-sm"
           class="min-w-0 flex-1"
         >
@@ -288,7 +289,7 @@ function dragSession(event: DragEvent) {
         <!-- 标题间距 8 + 4，行尾内边距或按钮间距 4 + 8，圆环两侧各留 12px。 -->
         <span
           v-if="!deviceChat && statusIndicator"
-          class="mr-2 shrink-0 rounded-full"
+          class="shrink-0 rounded-full"
           :class="{
             'sidebar-spinner ml-1 size-3 text-[var(--text-muted)] motion-safe:animate-spin':
               statusIndicator === 'running',
@@ -336,7 +337,7 @@ function dragSession(event: DragEvent) {
         :tree-id="node.tree_id"
         :parent-id="node.id"
         :index="drafts.length > 1 ? i + 1 : undefined"
-        :indent="16 + (depth + 1) * 16"
+        :depth="depth + 1"
       />
       <BranchTreeNode
         v-for="child in children"

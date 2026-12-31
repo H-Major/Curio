@@ -22,7 +22,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="workspace-sidebar flex min-h-0 flex-1 flex-col [--row-inset:13.5px]">
+  <div class="workspace-sidebar flex min-h-0 flex-1 flex-col">
     <TreeSelector
       :active-branch-id="activeBranchId"
       @create-tree="emit('create-tree', $event)"

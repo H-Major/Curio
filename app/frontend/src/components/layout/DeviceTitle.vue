@@ -25,6 +25,7 @@ onBeforeUnmount(() => observer?.disconnect());
   <Tooltip
     :text="[title, machine.name, machine.light].join(' · ')"
     position="right"
+    anchor-selector=".sidebar-row"
     class="min-w-0 flex-1"
   >
     <span ref="pair" class="pair" :title="[title, machine.name, machine.light].join(' · ')">

@@ -60,6 +60,7 @@ interface Snapshot {
   phase: Phase;
   checking: boolean;
   auto_download: boolean;
+  auto_install: boolean;
   current_version: string;
   candidate: Candidate | null;
   actions: string[];
@@ -79,7 +80,7 @@ export const updatesKey: InjectionKey<ReturnType<typeof provideClientUpdates>> =
   Symbol('clientUpdates');
 
 export function provideClientUpdates(hasEditorWork: () => boolean) {
-  const pinia=getActivePinia();
+  const pinia = getActivePinia();
   const auth = useAuthStore(pinia);
   const ws = getWsClient(pinia);
   const identity = computed(() => {
@@ -93,11 +94,16 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
   });
   const state = shallowRef<Snapshot>();
   const notice = ref(false);
+  const promptActive = ref(false);
+  const foreground = ref(!document.hidden);
+  const visiblePrompt = computed(() => promptActive.value && foreground.value);
+  const countdown = ref(0);
+  const automatic = shallowRef<Consent>();
   const consent = ref<Consent>();
   const pending = ref('');
   const restart = ref('');
   const warning = ref('');
-  let claiming = false;
+  const claiming = ref(false);
   let epoch = 0;
   let disconnected = false;
   let expiry: number | undefined;
@@ -166,11 +172,16 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     }
   }
 
+  watch(visiblePrompt, (visible) => {
+    if (visible && state.value?.actions.includes('claim_notice')) void claim();
+  });
+
   async function claim() {
-    if (!target.value || document.hidden || claiming || notice.value || consent.value) return;
+    if (!target.value || !visiblePrompt.value || claiming.value || notice.value || consent.value)
+      return;
     const { candidate_id } = target.value;
     const turn = epoch;
-    claiming = true;
+    claiming.value = true;
     try {
       const { lease_id, expires_at } = await auth.client.clientUpdate<{
         lease_id: string | null;
@@ -178,7 +189,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
       }>('/notice', { action: 'claim', candidate_id });
       if (!lease_id || turn !== epoch || Date.parse(expires_at) <= Date.now()) return;
       const visible =
-        !document.hidden &&
+        visiblePrompt.value &&
         target.value?.candidate_id === candidate_id &&
         state.value?.phase === 'ready' &&
         !consent.value;
@@ -190,9 +201,10 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
         lease_id,
       });
     } catch {
-      /* A different window can win the notice lease. */
+      // Never arm a countdown without a successful one-time receipt.
+      if (turn === epoch) notice.value = false;
     } finally {
-      claiming = false;
+      claiming.value = false;
     }
   }
 
@@ -251,13 +263,99 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     if (current) void act('/prepare/cancel', { confirmation_id: current.confirmation_id });
   }
   function confirm() {
-    const current = consent.value;
-    if (current)
-      void act('/install', {
-        confirmation_id: current.confirmation_id,
-        candidate_id: current.candidate_id,
-      });
+    const current = consent.value ?? automatic.value;
+    if (!current || pending.value) return;
+    notice.value = false;
+    void act('/install', {
+      confirmation_id: current.confirmation_id,
+      candidate_id: current.candidate_id,
+    });
   }
+
+  function safeToRestart() {
+    return (
+      !hasEditorWork() &&
+      !hasPendingWork(pinia) &&
+      !writes().pending &&
+      !writes().uncertain &&
+      !useSettingsStore(pinia).isSavingSettings &&
+      !document.querySelector(
+        'input[type=password]:not(:placeholder-shown):focus,[data-voice-active]',
+      )
+    );
+  }
+
+  // Only the visible window that received the one-time notice may count down.
+  const autoTarget = computed(() => {
+    const snapshot = state.value;
+    return notice.value &&
+      !claiming.value &&
+      visiblePrompt.value &&
+      !pending.value &&
+      !consent.value &&
+      snapshot?.auto_install &&
+      snapshot.phase === 'ready' &&
+      !snapshot.checking &&
+      snapshot.actions.includes('prepare')
+      ? snapshot.candidate?.candidate_id
+      : undefined;
+  });
+  watch(autoTarget, (candidate_id, _, onCleanup) => {
+    if (!candidate_id) return;
+    let stopped = false;
+    let timer: number | undefined;
+    onCleanup(() => {
+      stopped = true;
+      clearTimeout(timer);
+      automatic.value = undefined;
+      countdown.value = 0;
+    });
+
+    async function prepare() {
+      if (!safeToRestart()) {
+        timer = window.setTimeout(prepare, 1000);
+        return;
+      }
+      try {
+        const value = await auth.client.clientUpdate<Consent>('/prepare', {
+          candidate_id,
+          automatic: true,
+        });
+        if (stopped || candidate_id !== value.candidate_id) return;
+        automatic.value = value;
+        countdown.value = 15;
+        timer = window.setTimeout(tick, 1000);
+      } catch (error) {
+        if (stopped) return;
+        if (error instanceof ApiError && error.code === 'UPDATE_BUSY') {
+          timer = window.setTimeout(prepare, 10_000);
+        } else {
+          // Keep the manual installation entry. Never replay an uncertain install.
+          notice.value = false;
+          void refresh();
+        }
+      }
+    }
+    function tick() {
+      if (stopped || !automatic.value) return;
+      if (!safeToRestart()) {
+        automatic.value = undefined;
+        countdown.value = 0;
+        timer = window.setTimeout(prepare, 1000);
+        return;
+      }
+      if (document.hidden || Date.parse(automatic.value.expires_at) <= Date.now()) {
+        notice.value = false;
+        return;
+      }
+      if (countdown.value === 1) confirm();
+      else {
+        countdown.value--;
+        timer = window.setTimeout(tick, 1000);
+      }
+    }
+    void prepare();
+  });
 
   async function protect(id: string, until: string) {
     const branches = useBranchStore(pinia);
@@ -269,15 +367,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     );
     await Promise.allSettled(dirty.map(([branch]) => branches.flushQuestionDraftSync(branch)));
     await nextTick();
-    const safe =
-      !hasEditorWork() &&
-      !hasPendingWork(pinia) &&
-      !writes().pending &&
-      !writes().uncertain &&
-      !useSettingsStore(pinia).isSavingSettings &&
-      !document.querySelector(
-        'input[type=password]:not(:placeholder-shown):focus,[data-voice-active]',
-      );
+    const safe = safeToRestart();
     if (Date.now() >= Date.parse(until)) return;
     if (safe) restart.value = id;
     ws.acknowledgeRestart?.(id, safe);
@@ -324,6 +414,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     return refresh(true);
   }
   function visible() {
+    foreground.value = !document.hidden;
     if (!document.hidden) void checkAutomatically();
   }
   watch(
@@ -333,6 +424,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
       document.removeEventListener('visibilitychange', visible);
       document.removeEventListener('curio-activate', checkAutomatically);
       if (identity.value) {
+        foreground.value = !document.hidden;
         document.addEventListener('visibilitychange', visible);
         document.addEventListener('curio-activate', checkAutomatically);
         void checkAutomatically();
@@ -351,6 +443,8 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     state,
     target,
     notice,
+    promptActive,
+    countdown,
     consent,
     warning,
     pending,
@@ -365,6 +459,8 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     check: () => act('/check', {}),
     toggle: (on: boolean) =>
       act('', { auto_download: on, settings_revision: state.value?.settings_revision }),
+    toggleInstall: (on: boolean) =>
+      act('', { auto_install: on, settings_revision: state.value?.settings_revision }),
   };
   provide(updatesKey, actions);
   return actions;

@@ -797,6 +797,12 @@
 
 /* 桌面侧栏只在需要操作时给按钮让出标题空间。 */
 @layer components {
+  .workspace-sidebar {
+    --row-inset: 13.5px;
+    --row-pad: 10px;
+    /* 项目标题排在 18px 图标列和 8px 间距之后。 */
+    --row-title: calc(var(--row-pad) + 26px);
+  }
   .project-sessions {
     --project-indent: calc(2em / 3);
   }
@@ -811,7 +817,7 @@
     flex-shrink: 0;
     width: 32px;
     height: 32px;
-    border-radius: var(--radius-md);
+    border-radius: 999px;
     color: var(--text-secondary);
   }
   .sidebar-action:hover,

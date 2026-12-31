@@ -33,7 +33,7 @@ watch(() => props.node?.id, closeContextMenu);
 <template>
   <div
     v-node-menu
-    class="sidebar-row group flex h-9 min-w-min cursor-pointer items-center gap-1 rounded-[var(--radius-md)] pr-1 transition-colors duration-150"
+    class="sidebar-row group flex h-9 min-w-min cursor-pointer items-center gap-1 rounded-full pr-1 transition-colors duration-150"
     :class="
       active
         ? 'bg-[var(--bg-sidebar-selected)] font-medium text-[var(--text-primary)]'
