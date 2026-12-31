@@ -84,12 +84,9 @@ const summaryActivity = computed(() => {
   const latest = snapshot.value?.steps.at(-1);
   const stepTitle = latest?.title.trim() || latest?.command?.trim();
   if (latest && stepTitle) return `${stepKindLabel(latest.kind)} ${stepTitle}`;
-  if (props.status === 'queued') return '排队中';
-  if (executing.value) return '正在执行…';
   if (snapshot.value?.expired) return '已保留执行摘要';
   if (summary.value?.has_thought) return '含思考过程';
-  if (loaded.value) return '暂无步骤详情';
-  return '展开查看执行记录';
+  return '';
 });
 const timelineEntries = computed(() =>
   snapshot.value ? groupSteps(snapshot.value.steps) : [],
@@ -103,6 +100,12 @@ const metaLabel = computed(() => {
   return [meta.harness, meta.directory, meta.model].filter(Boolean).join(' · ');
 });
 const durationLabel = computed(() => formatDuration(summary.value?.duration_ms));
+const summaryMetrics = computed(() => {
+  const steps = summary.value?.total_steps ?? 0;
+  // 首份快照可能已经开始计时，但还没有执行动作。
+  const duration = steps > 0 || summaryActivity.value || loaded.value ? durationLabel.value : '';
+  return [steps > 0 ? `${steps} 步` : '', duration].filter(Boolean).join(' · ');
+});
 
 watch([open, text, () => snapshot.value?.steps.length, () => snapshot.value?.notices.length], async () => {
   if (!open.value) return;
@@ -194,7 +197,7 @@ watch(
       questions.value = [];
       replyError.value = undefined;
       readError.value = undefined;
-      // 任务刚结束时补读一次终态摘要，避免收起头停留在“正在运行…”。
+      // 任务刚结束时补读一次终态摘要，更新折叠标题的耗时和最近一步。
       if ((justFinished || seenActive) && !loaded.value) {
         const controller = new AbortController();
         cleanup(() => controller.abort());
@@ -298,8 +301,8 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           :class="{ 'curio-status-pulse': executing }"
         />
         <span class="min-w-0 truncate">执行详情</span>
-        <span class="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
-          · {{ summary?.total_steps ?? '—' }} 步 · {{ durationLabel || '—' }}
+        <span v-if="summaryMetrics" class="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
+          · {{ summaryMetrics }}
         </span>
         <ChevronRight
           :size="14"
@@ -314,6 +317,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         />
       </span>
       <span
+        v-if="summaryActivity"
         data-testid="run-details-activity"
         class="block w-full min-w-0 truncate pl-[21px] leading-4 text-[var(--text-muted)]"
         :title="summaryActivity"

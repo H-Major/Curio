@@ -799,24 +799,45 @@ it.each([false, true])('DEV-12 preserves expanded=%s when a running step fails',
 });
 
 it('DEV-12 keeps active details collapsed by default and supports structured details and expired summaries', async () => {
-  const runningSnapshot = {
+  const initialSnapshot = {
     meta: { harness: 'Codex', path: '/work', directory: 'work', model: 'gpt-5' },
     summary: {
       harness: 'Codex',
       directory: 'work',
       model: 'gpt-5',
-      duration_ms: 1500,
-      total_steps: 3,
-      completed_steps: 2,
+      duration_ms: 100,
+      total_steps: 0,
+      completed_steps: 0,
       failed_steps: 0,
-      running_steps: 1,
-      read_count: 2,
+      running_steps: 0,
+      read_count: 0,
       edit_count: 0,
-      execute_count: 1,
+      execute_count: 0,
       other_count: 0,
       additions: 0,
       deletions: 0,
       files: [],
+      has_thought: false,
+      plan_total: 0,
+      plan_completed: 0,
+      active_label: null,
+    },
+    steps: [],
+    plan: [],
+    thought: '',
+    notices: [],
+    expired: false,
+  };
+  const runningSnapshot = {
+    ...initialSnapshot,
+    summary: {
+      ...initialSnapshot.summary,
+      duration_ms: 1500,
+      total_steps: 3,
+      completed_steps: 2,
+      running_steps: 1,
+      read_count: 2,
+      execute_count: 1,
       has_thought: true,
       plan_total: 2,
       plan_completed: 1,
@@ -832,8 +853,6 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
       { content: 'Run tests', status: 'in_progress' },
     ],
     thought: 'Need to check race condition first.',
-    notices: [],
-    expired: false,
   };
   const finishedSnapshot = {
     ...runningSnapshot,
@@ -881,56 +900,67 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
     ],
   };
 
-  let finishSecond!: (page: unknown) => void;
-  let call = 0;
-  development.mockImplementation(() => {
-    call++;
-    if (call === 1) {
-      return Promise.resolve({
-        data: '',
-        cursor: 0,
-        done: false,
-        lost: false,
-        version: 2,
-        snapshot: runningSnapshot,
-        questions: [
-          {
-            id: 'q1',
-            title: '允许执行命令',
-            command: 'pnpm test',
-            detail: '{"cwd":"/work"}',
-            warning: '选择始终允许后，Harness 可能记住该授权。',
-            text: false,
-            options: [
-              { id: 'allow', label: '允许', kind: 'allow_once' },
-              { id: 'deny', label: '拒绝', kind: 'reject_once' },
-            ],
-          },
-        ],
-      });
-    }
-    return new Promise((resolve) => {
-      finishSecond = resolve;
-    });
-  });
+  let receiveSteps!: (page: unknown) => void;
+  let finishRun!: (page: unknown) => void;
+  development
+    .mockResolvedValueOnce({
+      data: '',
+      cursor: 0,
+      done: false,
+      lost: false,
+      version: 1,
+      snapshot: initialSnapshot,
+      questions: [],
+    })
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      receiveSteps = resolve;
+    }))
+    .mockImplementation(() => new Promise((resolve) => {
+      finishRun = resolve;
+    }));
 
   const view = mount(RunDetails, { props: { run: 'structured-1', status: 'queued' } });
   const heading = () => view.get('[data-testid="run-details-heading"]');
-  const activity = () => view.get('[data-testid="run-details-activity"]');
+  const activity = () => view.find('[data-testid="run-details-activity"]');
   const terminalIcon = () => heading().get('svg');
-  const activityLine = activity().element;
-  expect(heading().text()).toMatch(/执行详情\s*· — 步 · —/);
-  expect(activity().text()).toBe('排队中');
+  expect(heading().text()).toBe('执行详情');
+  expect(activity().exists()).toBe(false);
   expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
   await view.setProps({ status: 'running' });
   await flushPromises();
   expect(terminalIcon().classes()).toContain('curio-status-pulse');
+  expect(heading().text()).toBe('执行详情');
+  expect(activity().exists()).toBe(false);
+
+  receiveSteps({
+    data: '',
+    cursor: 0,
+    done: false,
+    lost: false,
+    version: 2,
+    snapshot: runningSnapshot,
+    questions: [
+      {
+        id: 'q1',
+        title: '允许执行命令',
+        command: 'pnpm test',
+        detail: '{"cwd":"/work"}',
+        warning: '选择始终允许后，Harness 可能记住该授权。',
+        text: false,
+        options: [
+          { id: 'allow', label: '允许', kind: 'allow_once' },
+          { id: 'deny', label: '拒绝', kind: 'reject_once' },
+        ],
+      },
+    ],
+  });
+  await flushPromises();
+  const activityLine = activity().element;
 
   expect(view.get('button').attributes('aria-expanded')).toBe('false');
   expect(view.text()).not.toContain('src/a.ts');
   expect(view.text()).not.toContain('running tests');
   expect(heading().text()).toMatch(/执行详情\s*· 3 步 · 1.5s/);
-  expect(activity().element).toBe(activityLine);
   expect(activity().text()).toBe('正在运行 pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('选择始终允许');
@@ -944,7 +974,7 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
   expect(view.text()).not.toContain('running tests');
 
-  finishSecond({
+  finishRun({
     data: '',
     cursor: 0,
     done: true,
@@ -1021,10 +1051,11 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   });
   const expiredView = mount(RunDetails, { props: { run: 'old-1' } });
   expect(development).not.toHaveBeenCalled();
-  const historicalActivity = () => expiredView.get('[data-testid="run-details-activity"]');
-  expect(historicalActivity().text()).toBe('展开查看执行记录');
+  const historicalActivity = () => expiredView.find('[data-testid="run-details-activity"]');
+  expect(historicalActivity().exists()).toBe(false);
   await expiredView.get('button').trigger('click');
   await flushPromises();
+  expect(expiredView.get('[data-testid="run-details-heading"]').text()).toMatch(/执行详情\s*· 3 步 · 3.1s/);
   expect(historicalActivity().text()).toBe('已保留执行摘要');
   expect(expiredView.text()).toContain('详细命令输出已过期');
   expect(expiredView.get('[data-testid="changed-files"]').text()).toContain('src/main.ts');
