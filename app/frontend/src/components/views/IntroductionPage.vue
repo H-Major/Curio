@@ -751,10 +751,14 @@ h1 {
   src: url('@/assets/fonts/intro-questions.woff2') format('woff2');
   font-display: swap;
 }
+@font-face {
+  font-family: 'Curio Invitation';
+  src: url('@/assets/fonts/intro-invitation.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
 .intro-questions {
   margin-top: 0;
-  color: #ffe1ae;
-  font-family: 'Curio Questions', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-size: clamp(1.0625rem, 4.4vw, 1.4375rem);
   text-align: center;
   text-wrap: balance;
@@ -762,11 +766,14 @@ h1 {
 .intro-questions ul {
   display: grid;
   gap: 0.375rem;
+  color: #dcd3c8;
+  font-family: 'Curio Questions', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 .intro-invitation {
   margin-top: 0.75rem;
-  color: #fff3d7;
-  font-size: 1.15em;
+  color: var(--brand-hero-copy);
+  font-family: 'Curio Invitation', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-weight: 500;
 }
 .intro-questions + .highlight {
   margin-top: calc(var(--section-gap) / 2);
