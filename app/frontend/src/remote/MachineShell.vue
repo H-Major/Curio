@@ -269,6 +269,7 @@ const controls: Controls = {
   pickerOpen,
   picker: menu,
   name: () => state.value?.name || '本机',
+  localActive: () => !current.value,
   settingsRequest,
 };
 function target(tab: Tab): Controls {

@@ -90,7 +90,7 @@ const feedback = computed(() => {
       <div>
         <p>自动下载更新</p>
         <p class="mt-1 text-xs text-[var(--text-secondary)]">
-          有新的正式版时在后台下载，安装前会询问你。
+          有新的正式版时在后台下载。
         </p>
       </div>
       <Switch
@@ -98,6 +98,20 @@ const feedback = computed(() => {
         :model-value="current.auto_download"
         :disabled="!!updates.pending.value || !current.actions.includes('set_auto_download')"
         @update:model-value="updates.toggle"
+      />
+    </div>
+    <div v-if="current" class="flex items-center justify-between gap-3">
+      <div>
+        <p>自动安装更新</p>
+        <p class="mt-1 text-xs text-[var(--text-secondary)]">
+          下载完成且工作区空闲时，倒计时 15 秒后安装并重启 Curio。可选择稍后安装。
+        </p>
+      </div>
+      <Switch
+        aria-label="自动安装更新"
+        :model-value="current.auto_install"
+        :disabled="!!updates.pending.value || !current.actions.includes('set_auto_install')"
+        @update:model-value="updates.toggleInstall"
       />
     </div>
     <div

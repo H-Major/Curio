@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -121,6 +122,14 @@ def prepare_worker(folder, op):
     )
 
 
+@dataclass(frozen=True)
+class Confirmation:
+    candidate_id: str
+    who: object
+    until: float
+    automatic: bool
+
+
 class Handoff:
     active = ACTIVE
 
@@ -192,17 +201,18 @@ class Handoff:
     def owners(self):
         return [row[0] for row in self.auth.db.execute("SELECT id FROM users")]
 
-    async def prepare(self, key, who):
+    async def prepare(self, key, who, *, automatic=False):
         self.match(key)
         await self.idle(who)
         self.auth.check_live(who)
         self.match(key)
         require(self.ready() and not self.checker, "STATE_CONFLICT")
+        require(not automatic or self.s["auto_install"], "STATE_CONFLICT")
         token, until = str(uuid4()), time.time() + 120
         self.confirmations = {
-            k: v for k, v in self.confirmations.items() if v[2] > time.time()
+            k: v for k, v in self.confirmations.items() if v.until > time.time()
         }
-        self.confirmations[token] = (key, who, until)
+        self.confirmations[token] = Confirmation(key, who, until, automatic)
         return {
             "candidate_id": key,
             "confirmation_id": token,
@@ -210,7 +220,8 @@ class Handoff:
         }
 
     def cancel(self, token, who):
-        if self.confirmations.get(token, (None, None))[1] == who:
+        confirm = self.confirmations.get(token)
+        if confirm and confirm.who == who:
             del self.confirmations[token]
 
     def install(self, key, body, who):
@@ -226,8 +237,9 @@ class Handoff:
         confirm = self.confirmations.get(body.confirmation_id)
         require(
             confirm
-            and confirm[:2] == (body.candidate_id, who)
-            and confirm[2] > time.time(),
+            and confirm.candidate_id == body.candidate_id
+            and confirm.who == who
+            and confirm.until > time.time(),
             "CONFIRMATION_EXPIRED",
         )
         require(self.ready() and not self.checker, "STATE_CONFLICT")

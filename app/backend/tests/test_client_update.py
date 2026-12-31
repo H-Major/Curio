@@ -169,7 +169,11 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
         denied(call(remote, other, "GET", ROOT), 403, "PERMISSION_DENIED")
         denied(act("/check", "POST", {"url": "other"}), 422, "VALIDATION_ERROR")
         state = ok(act())
-        assert state["phase"] == "ready" and state["auto_download"]
+        assert (
+            state["phase"] == "ready"
+            and state["auto_download"]
+            and state["auto_install"]
+        )
         assert checks == [now]
         assert state["next_check_at"] == client_update.stamp(now + 6 * 3600)
         automatic = {"automatic": True}
@@ -227,6 +231,25 @@ def test_local_download_consent_and_replay(tmp_path, monkeypatch):
                     "confirmation_id"
                 ]
             }
+
+        auto = chosen | {"automatic": True}
+        token = ok(act("/prepare", "POST", auto))["confirmation_id"]
+        disabled = ok(
+            act(method="PATCH", body={"settings_revision": 1, "auto_install": False})
+        )
+        assert not disabled["auto_install"] and not disabled["auto_download"]
+        assert not client_update.read(service.state_path)["auto_install"]
+        denied(act("/prepare", "POST", auto), 409, "STATE_CONFLICT")
+        denied(
+            act(
+                "/install",
+                "POST",
+                chosen | {"confirmation_id": token},
+                **{"Idempotency-Key": str(uuid4())},
+            ),
+            409,
+            "CONFIRMATION_EXPIRED",
+        )
 
         data = confirm()
         ok(act("/prepare/cancel", "POST", {"confirmation_id": data["confirmation_id"]}))

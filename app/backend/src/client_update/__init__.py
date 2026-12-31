@@ -264,15 +264,17 @@ class Updates(Handoff):
             if (
                 not isinstance(self.s, dict)
                 or type(self.s.get("auto", True)) is not bool
+                or type(self.s.get("auto_install", True)) is not bool
             ):
                 raise ValueError("preferences")
         except (ValueError, TypeError):
             self.state_path.replace(self.state_path.with_suffix(f".{uuid4()}.bad"))
-            self.s = {"auto": False}
+            self.s = {"auto": False, "auto_install": False}
         for name, value in {
             "revision": 0,
             "settings": 0,
             "auto": True,
+            "auto_install": True,
             "next": 0,
             "checked": None,
             "result": "unknown",
@@ -378,7 +380,7 @@ class Updates(Handoff):
 
     def snapshot(self):
         s = self.s
-        phase, actions = "idle", ["check", "set_auto_download"]
+        phase, actions = "idle", ["check", "set_auto_download", "set_auto_install"]
         if self.active_operation:
             phase, actions = self.op["status"], []
         elif self.ready():
@@ -398,6 +400,7 @@ class Updates(Handoff):
             "settings_revision": s["settings"],
             "current_version": self.meta["version"],
             "auto_download": s["auto"],
+            "auto_install": s["auto_install"],
             "checking": bool(self.checker),
             "last_checked_at": stamp(s["checked"]),
             "next_check_at": stamp(s["next"]),
@@ -419,20 +422,26 @@ class Updates(Handoff):
         )
         require(not self.active_operation, "STATE_CONFLICT")
 
-    def preference(self, revision, on):
+    def preference(self, revision, name, on):
         require(
             not self.active_operation and revision == self.s["settings"],
             "STATE_CONFLICT",
         )
-        if on != self.s["auto"]:
+        if on != self.s[name]:
             previous = self.s.copy()
-            self.s.update(auto=on, settings=revision + 1)
+            self.s[name] = on
+            self.s["settings"] += 1
             try:
                 self.changed()
             except OSError:
                 self.s = previous
                 raise Fault("UPDATE_UNAVAILABLE", 503) from None
-            if on:
+            if name == "auto_install":
+                # Revocation also invalidates countdowns in disconnected windows.
+                self.confirmations = {
+                    k: v for k, v in self.confirmations.items() if not v.automatic
+                }
+            elif on:
                 self.resume()
             elif self.transfer and self.s["download"]["source"] == "auto":
                 self.transfer.cancel()

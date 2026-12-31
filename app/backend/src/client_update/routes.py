@@ -16,13 +16,22 @@ class Check(Contract):
     automatic: bool = False
 
 
-class Preferences(Contract):
+class DownloadPreference(Contract):
     auto_download: bool
+    settings_revision: int = Field(ge=0)
+
+
+class InstallPreference(Contract):
+    auto_install: bool
     settings_revision: int = Field(ge=0)
 
 
 class Target(Contract):
     candidate_id: Key
+
+
+class Prepare(Target):
+    automatic: bool = False
 
 
 class Claim(Target):
@@ -52,8 +61,13 @@ def register(router, auth):
         return updater(req).snapshot()
 
     @router.patch("/client-update")
-    async def preferences(req: Request, body: Preferences):
-        return updater(req).preference(body.settings_revision, body.auto_download)
+    async def preferences(req: Request, body: DownloadPreference | InstallPreference):
+        service = updater(req)
+        if isinstance(body, InstallPreference):
+            return service.preference(
+                body.settings_revision, "auto_install", body.auto_install
+            )
+        return service.preference(body.settings_revision, "auto", body.auto_download)
 
     @router.post("/client-update/check", status_code=202)
     async def check(req: Request, body: Check):
@@ -79,9 +93,9 @@ def register(router, auth):
         return updater(req).notice(body, req.scope["curio.principal"])
 
     @router.post("/client-update/prepare")
-    async def prepare(req: Request, body: Target):
+    async def prepare(req: Request, body: Prepare):
         return await updater(req).prepare(
-            body.candidate_id, req.scope["curio.principal"]
+            body.candidate_id, req.scope["curio.principal"], automatic=body.automatic
         )
 
     @router.post("/client-update/prepare/cancel")

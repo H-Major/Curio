@@ -16,6 +16,7 @@ export interface Controls {
   picker: (event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) => void;
   offline?: () => boolean;
   name: () => string;
+  localActive?: () => boolean;
   // Only the installed workspace receives requests from the shared machine picker.
   settingsRequest?: Readonly<Ref<{ page: 'public' } | undefined>>;
   manage?: () => void;
