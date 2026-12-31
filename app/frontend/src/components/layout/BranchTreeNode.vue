@@ -2,7 +2,7 @@
 import { useRowOwner } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
 import DeviceTitle from './DeviceTitle.vue';
-import { computed, watch } from 'vue';
+import { computed, useTemplateRef, watch } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { folderColor } from '@/lib/accentTheme';
@@ -37,6 +37,7 @@ const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
 const settings = useSettingsStore(owner?.source.pinia);
+const sessionIcon = useTemplateRef<HTMLElement>('sessionIcon');
 const selection = computed(() => {
   const node = props.node;
   const id = node.id;
@@ -220,7 +221,11 @@ function dragSession(event: DragEvent) {
   const preview = document.createElement('span');
   preview.className = 'session-drag-preview';
   preview.setAttribute('aria-hidden', 'true');
-  preview.textContent = props.node.title;
+  const title = document.createElement('span');
+  title.className = 'session-drag-preview-title';
+  title.textContent = props.node.title;
+  if (sessionIcon.value) preview.append(sessionIcon.value.cloneNode(true));
+  preview.append(title);
   const colors = folderColor(project?.icon_color);
   if (colors) {
     for (const [name, value] of Object.entries(colors)) preview.style.setProperty(name, value);
@@ -255,7 +260,7 @@ function dragSession(event: DragEvent) {
         :aria-expanded="chat && hasChildren ? expanded : undefined"
         @dragstart="dragSession"
       >
-        <span class="inline-grid size-[18px] shrink-0 place-items-center">
+        <span ref="sessionIcon" class="inline-grid size-[18px] shrink-0 place-items-center">
           <ModelIcon :model="model ?? selection.model" :size="17" />
         </span>
         <span v-if="model" class="sr-only">{{ modelName(model) }} ·</span>
@@ -353,11 +358,11 @@ function dragSession(event: DragEvent) {
   position: fixed;
   top: 0;
   left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   pointer-events: none;
   max-width: min(20rem, 80vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   padding: 10px 18px;
   border-radius: 16px;
   background: linear-gradient(
@@ -376,6 +381,11 @@ function dragSession(event: DragEvent) {
 }
 :global(.dark .session-drag-preview) {
   --tint: var(--folder-dark, var(--text-muted));
+}
+:global(.session-drag-preview-title) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-spinner {

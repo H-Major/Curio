@@ -285,7 +285,7 @@ it('IN-02 桌面和窄屏加号菜单均显示回答篇幅、文件与用量', a
   }
 });
 
-it('updates the sidebar with the composer before save and restores both if saving fails', async () => {
+it('uses the sidebar model in the drag preview and rolls back a failed model change', async () => {
   const { app, mock } = await workspace.open('/trees/tree-recursion/branches/b-linear');
   const trigger = app.get(harness);
   const row = app.get('[data-branch-id="b-linear"]:has([data-model-icon])');
@@ -301,6 +301,16 @@ it('updates the sidebar with the composer before save and restores both if savin
   await panel.get(`[data-testid="model-option-${model.id}"]`).trigger('click');
   await flushPromises();
   for (const item of [trigger, row]) expect(item.find('[data-model-icon="gemini"]').exists()).toBe(true);
+
+  const setDragImage = vi.fn<(preview: HTMLElement) => void>();
+  await row.get('button[draggable="true"]').trigger('dragstart', {
+    dataTransfer: { setData: vi.fn(), setDragImage },
+  });
+  expect(setDragImage).toHaveBeenCalledOnce();
+  const [[preview]] = setDragImage.mock.calls;
+  expect(preview.firstElementChild?.querySelector('[data-model-icon="gemini"]')).toBeInstanceOf(HTMLElement);
+  expect(preview.lastElementChild?.textContent).toBe(useBranchStore().branchesById['b-linear'].title);
+
   gate.reject(new Error('保存失败'));
   await flushPromises();
   for (const item of [trigger, row]) expect(item.find('[data-model-icon="chatgpt"]').exists()).toBe(true);
