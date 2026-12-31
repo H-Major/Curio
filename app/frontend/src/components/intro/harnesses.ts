@@ -36,7 +36,7 @@ function model(label: string, contextWindow: string, defaultEffort: Level, level
   };
 }
 
-// Codex ACP T15 exposes Ultra on both models and Persistent only on Astra.
+// The example levels follow the Codex ACP T15 catalog.
 const codexLevels: Level[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const demoHarnesses = [
   {
@@ -44,6 +44,9 @@ export const demoHarnesses = [
     models: [
       model('GPT-6.3 Astra', '1.05M', 'medium', [...codexLevels, 'persistent']),
       model('GPT-6.2 Sol', '1.05M', 'medium', codexLevels),
+      model('GPT-6.1 Terra', '1.05M', 'medium', codexLevels),
+      model('GPT-6 Astra', '1.05M', 'medium', codexLevels),
+      model('GPT-6 Luna', '258K', 'low', ['low', 'medium', 'high', 'xhigh', 'max']),
     ],
   },
   {

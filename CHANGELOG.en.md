@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Switch between independent desktop and mobile demos on the website. The message options demo now shows five Codex models.
+
 ## [0.5.2] - 2026-12-31
 
 Stop Curio and back up your instance before upgrading. If you host a relay, stop it, back it up and upgrade it separately for the new multi-device workspace and registration flow. Create new accounts in the client under Settings → Remote connection. Existing accounts can still sign in on the web.

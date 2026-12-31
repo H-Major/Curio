@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { playSteps } from './tour';
 import MobileModelDemo from './MobileModelDemo.vue';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { effortLabel } from '@/lib/effortOrder';
@@ -11,7 +12,7 @@ import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { demoHarness, harnesses } from './harnesses';
 
-defineProps<{ playing: boolean }>();
+const props = defineProps<{ playing: boolean }>();
 const phoneQuery = window.matchMedia?.('(width < 640px)');
 const phone = ref(phoneQuery?.matches ?? false);
 function switchLayout(event: MediaQueryListEvent) {
@@ -26,6 +27,23 @@ const english = useIntroEnglish();
 const phoneDemo = ref<InstanceType<typeof MobileModelDemo>>();
 const current = demoHarness('codex');
 const model = current.models[0];
+const showingModels = ref(false);
+
+function* desktopTour() {
+  yield 2850;
+  showingModels.value = true;
+  yield 3500;
+  showingModels.value = false;
+}
+
+watch(
+  [() => props.playing, phone],
+  ([playing, narrow], _, cleanup) => {
+    showingModels.value = false;
+    if (playing && !narrow) cleanup(playSteps(desktopTour()));
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -42,7 +60,7 @@ const model = current.models[0];
     "
   >
     <MobileModelDemo v-if="phone" ref="phoneDemo" :key="String(playing)" :playing="playing" />
-    <div v-else class="menus" inert>
+    <div v-else class="menus" :class="{ choosing: showingModels }" inert>
       <div class="card">
         <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false">
           <template #harness>
@@ -69,14 +87,27 @@ const model = current.models[0];
       </div>
 
       <div class="card">
-        <div class="row font-medium"><Box :size="17" />Harness</div>
-        <ul>
-          <li v-for="item in harnesses" :key="item.icon_key" class="row">
-            <HarnessIcon :harness="item.icon_key" :size="17" />
-            {{ item.display_name }}
-            <Check v-if="item.icon_key === current.icon_key" class="ml-auto" :size="17" />
-          </li>
-        </ul>
+        <template v-if="showingModels">
+          <div class="row font-medium">
+            <HarnessIcon :harness="current.icon_key" :size="17" />Codex
+          </div>
+          <ul>
+            <li v-for="item in current.models" :key="item.id" class="row">
+              <ModelIcon :model="item" :size="17" />{{ item.label }}
+              <Check v-if="item.id === model.id" class="ml-auto" :size="17" />
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <div class="row font-medium"><Box :size="17" />Harness</div>
+          <ul>
+            <li v-for="item in harnesses" :key="item.icon_key" class="row">
+              <HarnessIcon :harness="item.icon_key" :size="17" />
+              {{ item.display_name }}
+              <Check v-if="item.icon_key === current.icon_key" class="ml-auto" :size="17" />
+            </li>
+          </ul>
+        </template>
       </div>
     </div>
 
@@ -140,6 +171,15 @@ ul {
   padding-top: 0.25rem;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .pointer {
+    transition: translate 320ms var(--ease-standard);
+  }
+  .choosing .pointer {
+    translate: 6rem 0;
+  }
+  .card + .card ul {
+    animation: menu 240ms var(--ease-standard);
+  }
   [data-playing] .pointer {
     animation: point 1.25s var(--ease-standard) backwards;
   }

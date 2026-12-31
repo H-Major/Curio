@@ -34,13 +34,12 @@ export function activity(scene: Scene, host: string) {
     : { generating: scene.sent && !scene.done };
 }
 
-// Both screens read one timeline, including when the viewport changes mid-scene.
+// Changing devices cancels the current timeline before starting the other one.
 export function usePreviewTour(
   stage: Ref<HTMLElement | undefined>,
   active: () => boolean,
-  paging = false,
+  mode: () => 'desktop' | 'mobile' | 'paging',
 ) {
-  const task = paging ? pagination.frontend : frontend;
   const tr = useDisplayText();
   const english = useIntroEnglish();
   const scene = ref(initialScene());
@@ -53,8 +52,10 @@ export function usePreviewTour(
     }
   }
 
-  function* openBackend() {
+  function* playMobile() {
     const frame = scene.value;
+    yield 1050;
+    frame.sent = true;
     yield* click('drawer', true);
     frame.drawer = true;
     yield 950;
@@ -72,10 +73,12 @@ export function usePreviewTour(
     frame.linux = true;
     yield 320;
     frame.drawer = false;
+    frame.done = true;
     pointer.target = '';
   }
 
-  function* play() {
+  function* playDesktop(paging: boolean) {
+    const task = paging ? pagination.frontend : frontend;
     const frame = scene.value;
     yield 1250;
     move('source');
@@ -119,8 +122,9 @@ export function usePreviewTour(
       frame.linux = false;
       yield 1650;
     } else {
-      yield* openBackend();
-      yield 2100;
+      yield 1950;
+      frame.replied = true;
+      yield 2450;
     }
     yield* type('result', tr(task.result));
     frame.done = true;
@@ -138,8 +142,10 @@ export function usePreviewTour(
   }
 
   watch(
-    [active, english],
-    ([playing], _, cleanup) => {
+    [active, english, mode],
+    ([playing, , view], _, cleanup) => {
+      const mobile = view === 'mobile';
+      const paging = view === 'paging';
       pointer.target = '';
       pointer.pressing = false;
       scene.value = initialScene();
@@ -148,16 +154,16 @@ export function usePreviewTour(
           asked: true,
           acknowledgment: tr('好的，我来确认一下。'),
           sent: true,
-          linux: !paging,
-          filtered: true,
+          linux: mobile,
+          filtered: mobile,
           replied: true,
           read: true,
-          result: tr(task.result),
+          result: tr(paging ? pagination.frontend.result : frontend.result),
           done: true,
         });
         return;
       }
-      const steps = play();
+      const steps = mobile ? playMobile() : playDesktop(paging);
       cleanup(playSteps(steps));
     },
     { immediate: true },

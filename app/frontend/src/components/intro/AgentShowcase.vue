@@ -6,7 +6,11 @@ import { usePreviewTour } from './previewTour';
 
 const props = defineProps<{ playing: boolean }>();
 const stage = ref<HTMLElement>();
-const { scene, pointer } = usePreviewTour(stage, () => props.playing, true);
+const { scene, pointer } = usePreviewTour(
+  stage,
+  () => props.playing,
+  () => 'paging',
+);
 </script>
 
 <template>

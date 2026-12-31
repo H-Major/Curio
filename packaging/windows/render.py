@@ -58,7 +58,7 @@ def render(browser):
         #preview [data-scene="preview"] {display:block; width:100%}
         #preview .computer {width:1060px; height:660px; border-radius:26px;
             border:3px solid #b4d7ffac; box-shadow:0 12px 25px #03143970}
-        #preview .handset {display:none}
+        #preview .handset, #preview .device-switch {display:none}
         #preview figure.stage {
             position:absolute; z-index:10; width:32.5rem; background:none;
             margin:0; border:0; padding:0; pointer-events:none;

@@ -24,7 +24,7 @@ function* play() {
     yield 220;
     tap.value = undefined;
     panel.value?.previewPage(field);
-    yield field === 'model' ? 1500 : 1850;
+    yield field === 'model' ? 2700 : 1850;
     tap.value = 'choice';
     yield 220;
     tap.value = undefined;
@@ -65,7 +65,7 @@ onBeforeUnmount(() => stop?.());
 .mobile-options {
   display: flex;
   align-items: end;
-  min-height: 17.5rem;
+  min-height: 18rem;
   max-width: 17rem;
   margin-left: auto;
   font-size: 1rem;

@@ -1,47 +1,62 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { Monitor, Smartphone } from 'lucide-vue-next';
+import { useDisplayText } from '@/lib/displayText';
 import DemoPointer from './DemoPointer.vue';
 import PhoneStatus from './PhoneStatus.vue';
-import { useDisplayText } from '@/lib/displayText';
 import DemoWorkspace from './DemoWorkspace.vue';
 import { usePreviewTour } from './previewTour';
 
 const props = defineProps<{ sceneActive: boolean }>();
 const tr = useDisplayText();
+const mobile = ref(window.matchMedia?.('(width < 640px)').matches ?? false);
 const stage = ref<HTMLElement>();
+const device = ref<HTMLElement>();
+const zoom = ref(1);
 const { scene, pointer, place } = usePreviewTour(
   stage,
   () => props.sceneActive,
+  () => (mobile.value ? 'mobile' : 'desktop'),
 );
 let observer: ResizeObserver | undefined;
 onMounted(() => {
-  if (!stage.value || typeof ResizeObserver === 'undefined') return;
-  observer = new ResizeObserver((entries) => {
-    for (const { target, contentRect } of entries) {
-      const mobile = target.classList.contains('handset');
-      const screen = target.firstElementChild as HTMLElement;
-      screen.style.zoom = String(contentRect.width / (mobile ? 390 : 1024));
-    }
+  if (!device.value || typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver(([entry]) => {
+    zoom.value = entry.contentRect.width / (mobile.value ? 390 : 1024);
     place();
   });
-  for (const screen of stage.value.querySelectorAll('.device')) observer.observe(screen);
+  observer.observe(device.value);
 });
 onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <section id="preview" role="img" :aria-label="tr('前端与后端 Agent 跨设备联调搜索接口')">
-    <div ref="stage" data-scene="preview" class="stage" inert>
-      <div class="device computer">
-        <div class="display">
-          <DemoWorkspace :scene="scene" />
-        </div>
-      </div>
-      <div class="device handset">
-        <div class="display">
-          <PhoneStatus />
-          <DemoWorkspace :scene="scene" mobile />
-          <div class="home" />
+  <section id="preview" :aria-label="tr('前端与后端 Agent 跨设备联调搜索接口')">
+    <div class="device-switch" role="group" :aria-label="tr('预览设备')">
+      <button type="button" :aria-pressed="!mobile" @click="mobile = false">
+        <Monitor :size="16" />{{ tr('桌面端') }}
+      </button>
+      <button type="button" :aria-pressed="mobile" @click="mobile = true">
+        <Smartphone :size="16" />{{ tr('移动端') }}
+      </button>
+    </div>
+    <div
+      ref="stage"
+      data-scene="preview"
+      class="stage"
+      :class="{ phone: mobile }"
+      role="img"
+      :aria-label="
+        mobile
+          ? tr('移动端从侧栏切换到 Linux，查看后端 Agent 的消息。')
+          : tr('桌面端拖入会话，向另一台电脑上的 Agent 发信。')
+      "
+    >
+      <div ref="device" class="device" :class="mobile ? 'handset' : 'computer'" inert>
+        <div :key="String(mobile)" class="display" :style="{ zoom }">
+          <PhoneStatus v-if="mobile" />
+          <DemoWorkspace :scene="scene" :mobile="mobile" />
+          <div v-if="mobile" class="home" />
         </div>
       </div>
       <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
@@ -50,22 +65,52 @@ onBeforeUnmount(() => observer?.disconnect());
 </template>
 
 <style scoped>
-.stage {
-  width: min(1200px, 94%, max(760px, calc(207svh - 235px)));
-  margin: auto;
-  display: grid;
-  grid-template-columns: 76% 22.5%;
-  justify-content: space-between;
+.device-switch {
+  display: flex;
+  width: fit-content;
+  margin: 0 auto 24px;
+  gap: 2px;
+  background: var(--brand-device-switch);
+  border: 1px solid var(--brand-device-border);
+  border-radius: 999px;
+  padding: 4px;
+}
+.device-switch button {
+  display: flex;
+  justify-content: center;
   align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  min-width: 104px;
+  border-radius: inherit;
+  cursor: pointer;
+  color: var(--brand-device-label);
+  font-size: 14px;
+  transition:
+    background-color 180ms,
+    color 180ms;
+}
+.device-switch button:hover {
+  color: white;
+}
+.device-switch button[aria-pressed='true'] {
+  color: white;
+  background: var(--brand-device-selected);
+}
+.stage {
+  width: min(1080px, 92%, max(480px, calc((100svh - 158px) * 1.62)));
+  margin: auto;
   position: relative;
   pointer-events: none;
   user-select: none;
+}
+.phone {
+  width: min(340px, 84%, max(200px, calc((100svh - 158px) * 0.478)));
 }
 .device {
   overflow: hidden;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  min-width: 0;
 }
 .display {
   display: flex;
@@ -74,7 +119,7 @@ onBeforeUnmount(() => observer?.disconnect());
 }
 .computer {
   aspect-ratio: 1.62;
-  border-radius: 18px;
+  border-radius: clamp(10px, 2vw, 18px);
   border: 1px solid var(--brand-screen-border);
   box-shadow: var(--brand-screen-shadow);
 }
@@ -91,19 +136,18 @@ onBeforeUnmount(() => observer?.disconnect());
   border-radius: 10px;
   background: white;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .display {
+    animation: enter 280ms ease-out;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.25;
+    transform: translateY(4px);
+  }
+}
 @media (width < 820px) {
-  .stage {
-    width: min(94%, 510px, max(236px, calc((100svh - 132px) / 1.83)));
-    grid-template-columns: 100%;
-    gap: 14px;
-  }
-  .computer {
-    border-radius: 10px;
-  }
-  .handset {
-    width: 57%;
-    justify-self: center;
-  }
   .pointer:not(.touching) {
     scale: 0.8;
     transform-origin: top left;

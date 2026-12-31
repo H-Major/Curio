@@ -7,46 +7,53 @@ import { frontend, backend, exchange } from '@/components/intro/conversation';
 import { experienceKey } from '@/lib/experience';
 import { downloadRelease } from '@/lib/projectLinks';
 
-it('单栏动画同步展示两台设备上的消息往返和测试结果，离开后可重播', async () => {
+it('首屏切换设备会独立播放对应的单栏动画，离开后可重播', async () => {
   vi.useFakeTimers();
   const preview = mount(WorkspacePreview, { props: { sceneActive: false } });
   const desktop = () => preview.get('.computer');
   const phone = () => preview.get('.handset');
   try {
-    expect(preview.get('[data-scene]').attributes('inert')).toBeDefined();
-    expect(preview.findAll('.pane')).toHaveLength(2);
+    expect(preview.get('.computer').attributes('inert')).toBeDefined();
+    expect(preview.findAll('.pane')).toHaveLength(1);
+    const devices = preview.findAll('.device-switch button');
+    expect(devices[0].attributes('aria-pressed')).toBe('true');
     expect(desktop().text()).toContain(frontend.result);
     expect(desktop().get('[data-session-note="sent"]').find('[data-model-icon="chatgpt"]').exists()).toBe(true);
     expect(desktop().get('[data-session-note="received"]').text()).toContain('来自');
-    expect(phone().get('[data-session-note="received"]').find('[data-model-icon="gemini"]').exists()).toBe(true);
     const icons = desktop()
       .findAll('aside [data-model-icon]')
       .map((icon) => icon.attributes('data-model-icon'));
     expect(icons).toEqual(expect.arrayContaining(['gemini', 'chatgpt', 'deepseek']));
-    expect(phone().text()).toContain(backend.title);
+    expect(preview.find('.handset').exists()).toBe(false);
     expect(desktop().get('.composer-surface').text()).toContain('Medium');
-    expect(phone().get('.composer-surface').text()).toContain('High');
     await preview.setProps({ sceneActive: true });
-    expect(phone().text()).toContain(frontend.question);
+    expect(desktop().text()).toContain(frontend.question);
     const seen = new Set<string>();
     for (let i = 0; i < 100 && !seen.has('closed'); i++) {
       await vi.advanceTimersByTimeAsync(300);
       if (preview.find('.drag-label').exists()) seen.add('drag');
-      if (phone().find('.device-menu').exists()) seen.add('menu');
       if (desktop().find('.unread').exists()) seen.add('unread');
-      if (phone().text().includes(backend.question)) {
-        expect(desktop().find('.unread').exists()).toBe(false);
-        expect(desktop().text()).toContain(exchange[1]);
-        expect(phone().text()).toContain(exchange[0]);
-        seen.add('reply');
-      }
+      if (desktop().text().includes(exchange[1])) seen.add('reply');
       if (desktop().text().includes('new URLSearchParams')) seen.add('code');
       if (seen.has('code') && !desktop().find('.tools').exists()) seen.add('closed');
     }
-    expect([...seen]).toEqual(['drag', 'menu', 'unread', 'reply', 'code', 'closed']);
+    expect([...seen]).toEqual(['drag', 'unread', 'reply', 'code', 'closed']);
     expect(desktop().text()).toContain(frontend.result);
-    expect(phone().find('.hosts').exists()).toBe(false);
     expect(desktop().find('.sidebar-settings').exists()).toBe(true);
+    await devices[1].trigger('click');
+    expect(devices[1].attributes('aria-pressed')).toBe('true');
+    expect(preview.find('.computer').exists()).toBe(false);
+    expect(phone().find('.hosts').exists()).toBe(false);
+    expect(phone().text()).not.toContain(exchange[1]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(phone().find('.device-menu').exists()).toBe(true);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(phone().text()).toContain(backend.question);
+    expect(phone().text()).toContain(exchange[0]);
+    expect(phone().get('[data-session-note="received"]').find('[data-model-icon="gemini"]').exists()).toBe(true);
+    expect(phone().get('.composer-surface').text()).toContain('High');
+    await devices[0].trigger('click');
+    expect(desktop().text()).not.toContain(exchange[1]);
     await preview.setProps({ sceneActive: false });
     await preview.setProps({ sceneActive: true });
     expect(desktop().text()).not.toContain(exchange[0]);

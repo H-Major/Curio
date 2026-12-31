@@ -49,13 +49,13 @@ Mock 模式内置丰富演示与验证场景：
 
 介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
-访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)共用[时间线](src/components/intro/previewTour.ts)与[示例数据](src/components/intro/conversation.ts)。桌面拖动会话引用，手机从抽屉切换设备。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
+访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)用上方按钮选择桌面或手机。每次只显示一端，切换时重新开始对应的[动画步骤](src/components/intro/previewTour.ts)。两端共用[示例数据](src/components/intro/conversation.ts)。桌面拖动会话引用，手机从抽屉切换设备。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
 
 [星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区和提问选项图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
 
 首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。桌面显示并排菜单，[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。桌面左侧轮换 Harness 菜单和五款 Codex 模型，右侧保留提问选项。[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。
 
 发送栏和下载区之间的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。右侧栏复用单栏预览的工具插槽，[文件树和编辑器](src/components/intro/DemoSource.vue)按可用宽度并排或平移。
 
