@@ -180,7 +180,7 @@ describe('textModel & selection engine', () => {
     ]) {
       range.selectNodeContents(root.querySelector(selector)!);
       const result = extractAnchorFromRange(range, root, 'v');
-      if (!result.valid) throw Error(result.message);
+      if (!result.valid) throw new Error(`Selection rejected for ${selector}: ${result.reason}`);
       expect(result.anchor.exact_text).toBe(quote);
       expect(result.anchor.start_offset).toBe(Array.from(expected.slice(0, expected.indexOf(quote))).length);
       const report = applyHighlightsToDom(root, [{
@@ -194,7 +194,7 @@ describe('textModel & selection engine', () => {
     range.setEnd(source, 14);
     expect(extractAnchorFromRange(range, root, 'v')).toMatchObject({ anchor: { exact_text: 'A-->B' } });
     const partial = extractAnchorFromRange(range, root, 'v');
-    if (!partial.valid) throw Error(partial.message);
+    if (!partial.valid) throw new Error(`Partial Mermaid source selection rejected: ${partial.reason}`);
     const jump = applyHighlightsToDom(root, [{
       ...partial.anchor, id: 'p', child_branch_id: 'b', child_branch_title: '局部', created_at: '',
     }], { flashAnchorId: 'p' });
