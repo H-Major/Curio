@@ -57,9 +57,6 @@ const tr = useDisplayText();
   font-family: 'Curio Invitation', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font-weight: 500;
 }
-.intro-questions + :deep(.highlight) {
-  margin-top: calc(var(--section-gap) / 2);
-}
 main > :deep(#preview) {
   margin-top: var(--section-gap);
 }
