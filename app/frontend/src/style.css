@@ -797,6 +797,9 @@
 
 /* 桌面侧栏只在需要操作时给按钮让出标题空间。 */
 @layer components {
+  .project-sessions {
+    --project-indent: calc(2em / 3);
+  }
   .sidebar-row {
     position: relative;
     -webkit-touch-callout: none;
