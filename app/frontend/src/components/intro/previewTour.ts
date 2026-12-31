@@ -5,6 +5,7 @@ import { playSteps, useTourPointer } from './tour';
 import { frontend, pagination, requests, routeCheck } from './conversation';
 
 const stepMs = 1500;
+const desktopPreviewSpeed = 1.5;
 export const drawerSlideMs = 480;
 const drawerStepMs = 520;
 const routeCheckMs = 2500;
@@ -59,10 +60,11 @@ export function usePreviewTour(
   const scene = ref(initialScene());
   const { pointer, place, move, click } = useTourPointer(stage);
 
-  function* type(key: 'draft' | 'acknowledgment' | 'result', text: string) {
+  function* type(key: 'draft' | 'acknowledgment' | 'result', text: string, speed = 1) {
+    const interval = Math.min(85, 1400 / text.length) / speed;
     for (const char of text) {
       scene.value[key] += char;
-      yield Math.min(85, 1400 / text.length);
+      yield interval;
     }
   }
 
@@ -131,8 +133,9 @@ export function usePreviewTour(
     }
   }
 
-  function* compose(followUp: string, dragSpeed: number) {
+  function* compose(followUp: string, paging: boolean) {
     const frame = scene.value;
+    const dragSpeed = paging ? 2 : desktopPreviewSpeed;
     yield 1250;
     move('source');
     yield 650;
@@ -150,7 +153,7 @@ export function usePreviewTour(
     frame.reference = true;
     pointer.target = '';
     yield 950;
-    yield* type('draft', tr(followUp));
+    yield* type('draft', tr(followUp), paging ? 1 : desktopPreviewSpeed);
     yield 380;
     yield* click('send');
     frame.reference = false;
@@ -163,7 +166,7 @@ export function usePreviewTour(
     const mobile = view === 'mobile';
     const paging = view === 'paging';
     const task = paging ? pagination.frontend : frontend;
-    if (!mobile) yield* compose(task.followUp, paging ? 2 : 1);
+    if (!mobile) yield* compose(task.followUp, paging);
     frame.asked = true;
     yield paging ? 650 : stepMs;
     const acknowledgment = tr('好的，我来确认一下。');
