@@ -69,8 +69,8 @@ const highlights = [
   },
   {
     id: 'agents',
-    title: '跨设备的 Agent 交流',
-    subtitle: '引用其他会话后，Agent 就能跨会话、跨设备主动发消息，确认细节、一起完成任务。',
+    title: 'Agent 跨设备协作',
+    subtitle: '帮 Agent 互留「联系方式」，剩下的就让它们自己聊。',
     description: '拖入 Linux 上的后端会话，Mac 上的前端 Agent 发出提问，收到回复后接入分页。',
     component: AgentShowcase,
   },
@@ -325,6 +325,12 @@ const questions = demo
           <IntroAuthor signature />
         </div>
       </section>
+
+      <ul class="reading intro-questions">
+        <li>{{ tr('同时用几款 Harness，窗口切个不停？') }}</li>
+        <li>{{ tr('几台电脑都在跑任务，进度得挨个查？') }}</li>
+        <li>{{ tr('两个 Agent 一起干活，还得你来回传话？') }}</li>
+      </ul>
 
       <section
         v-for="item in highlights"
@@ -735,9 +741,17 @@ h1 {
   margin: var(--section-gap) auto 0;
   line-height: 1.75;
 }
-/* The hero already supplies the gap before the first section. */
-.hero + .reading {
+.intro-questions {
+  display: grid;
+  gap: 0.5rem;
   margin-top: 0;
+  color: var(--brand-hero-copy);
+  font-size: clamp(0.9375rem, 4vw, 1.25rem);
+  text-align: center;
+  text-wrap: balance;
+}
+.intro-questions + .highlight {
+  margin-top: calc(var(--section-gap) / 2);
 }
 .section-title {
   text-align: center;
