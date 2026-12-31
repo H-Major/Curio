@@ -19,7 +19,6 @@
   </p>
   <p>
     <a href="#快速开始">快速开始</a> ·
-    <a href="app/remote/deploy/README.md#quick-deploy"><strong>一键部署与更新中转站</strong></a> ·
     <a href="#功能特性">功能特性</a> ·
     <a href="#多端访问">多端访问</a> ·
     <a href="#常见问题">常见问题</a> ·
@@ -28,18 +27,11 @@
   </p>
 </div>
 
-> **[一键部署与更新中转站](app/remote/deploy/README.md#quick-deploy)**　在源码根目录运行。首次按提示填写 SSH 地址、中转域名或公网 IP、登录和证书方式。更新使用当前代码，沿用原配置、管理员和账号。
->
-> ```bash
-> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py  # 首次部署
-> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py --update  # 更新已有中转站
-> ```
-
 Curio 将你电脑上的主流 AI 工具（Harness）汇聚到个人 AI 工作台——直接调用 **Codex**、**OpenCode**、**Antigravity** 与 **DeepSeek Harness**，原生复用已有订阅与密钥，无需在多个客户端间来回切换。对话、改代码、开终端、看 Git 差异，一气呵成；拖入一份文档，结合联网搜索，片刻成稿。一切，都运行在你的掌控之中。
 
 ## 下载 Curio v0.5.1
 
-[v0.5.1 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.1)提供以下下载。升级前请停服备份实例数据。自建中转站请单独升级以启用普通账号登录失败退避。桌面窗口可在「设置 → 检查更新」检查新版或关闭默认开启的自动下载，安装前会询问。本机浏览器从「设置 → 本地访问密码」查看更新。
+[v0.5.1 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.1)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版或关闭默认开启的自动下载，安装前会询问。本机浏览器从「设置 → 本地访问密码」查看更新。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |

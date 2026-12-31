@@ -19,7 +19,6 @@
   </p>
   <p>
     <a href="#quick-start">Quick start</a> ·
-    <a href="app/remote/deploy/README.md#quick-deploy"><strong>Deploy or update a relay</strong></a> ·
     <a href="#features">Features</a> ·
     <a href="#access-from-other-devices">Other devices</a> ·
     <a href="#faq">FAQ</a> ·
@@ -28,18 +27,11 @@
   </p>
 </div>
 
-> **[Deploy or update a relay](app/remote/deploy/README.md#quick-deploy)**　Run from the source checkout. Enter your SSH destination, public domain or IP, login method and certificate choice. Updates use your current checkout and preserve the existing configuration and accounts.
->
-> ```bash
-> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py  # Install
-> uv run --no-project --python 3.12 python app/remote/deploy/deploy.py --update  # Update
-> ```
-
 Curio brings the leading AI coding tools (harnesses) on your computer together in one unified web workspace—running **Codex**, **OpenCode**, **Antigravity**, and **DeepSeek Harness** directly with your existing subscriptions and API keys. Chat, edit files, run terminals, and review Git diffs in a single flow—or drop in a document, pair it with web search, and turn research into a finished report. Everything runs on your own machine.
 
 ## Download Curio v0.5.1
 
-Download the [v0.5.1 stable release](https://github.com/H-Major/Curio/releases/tag/v0.5.1) below. Stop Curio and back up your instance before upgrading. Update self-hosted relays separately to enable backoff after failed member sign-ins. In the desktop window, open **设置 → 检查更新** to check for updates or turn off automatic downloads, which are enabled by default. In a local browser, check for updates under **设置 → 本地访问密码**.
+Download the [v0.5.1 stable release](https://github.com/H-Major/Curio/releases/tag/v0.5.1) below. Stop Curio and back up your instance before upgrading. In the desktop window, open **设置 → 检查更新** to check for updates or turn off automatic downloads, which are enabled by default. In a local browser, check for updates under **设置 → 本地访问密码**.
 
 | Platform | Recommended | Other formats |
 | --- | --- | --- |
