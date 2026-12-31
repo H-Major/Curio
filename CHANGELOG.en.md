@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-31
+
+Stop Curio and back up your instance before upgrading. If you host a relay, stop it, back it up and upgrade it separately to update the embedded portal.
+
 ### Added
 
 - Desktop now has a separate, enabled-by-default setting for automatic update installation. When the workspace is idle and the update is ready, a 15-second countdown lets you install immediately or defer.

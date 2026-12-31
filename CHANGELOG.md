@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+## [0.5.3] - 2026-12-31
+
+升级前请停止 Curio 并备份实例数据。自建中转站请停服备份后单独升级，以同步内嵌门户。
+
 ### 新增
 
 - 桌面端新增独立的自动安装更新开关，默认开启。工作区空闲且可以安装时显示 15 秒倒计时，可立即安装或选稍后。
@@ -867,7 +871,8 @@ Windows 原生问答与开发项目仍未放行。[家庭版网页验收](docs/�
 
 - 建立前后端目录和协作规范，完成首版产品需求、验收标准、技术选型与系统设计。
 
-[未发布]: https://github.com/H-Major/Curio/compare/v0.5.2...main
+[未发布]: https://github.com/H-Major/Curio/compare/v0.5.3...main
+[0.5.3]: https://github.com/H-Major/Curio/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/H-Major/Curio/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/H-Major/Curio/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/H-Major/Curio/compare/v0.4.13...v0.5.0

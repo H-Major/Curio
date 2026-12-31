@@ -4,7 +4,7 @@
   <p><strong>开源、自部署的个人 AI 工作台。</strong></p>
   <p>让你的 AI Agent 彼此连接。</p>
   <p>
-    <a href="#近期更新"><img alt="版本 0.5.2" src="docs/assets/badges/version.svg" height="28" /></a>
+    <a href="#近期更新"><img alt="版本 0.5.3" src="docs/assets/badges/version.svg" height="28" /></a>
     <a href="LICENSE.txt"><img alt="许可证 AGPL V3" src="docs/assets/badges/license.svg" height="28" /></a>
     <a href="#快速开始"><img alt="支持平台 Windows、Linux、WSL 和 macOS" src="docs/assets/badges/platforms.svg" height="28" /></a>
     <a href="docs/系统设计/专题设计/ACP协议代理.md#统一入口"><img alt="Agent Client Protocol" src="docs/assets/badges/acp.svg" height="28" /></a>
@@ -66,15 +66,15 @@ Curio 会自动识别本机已安装的 **Codex**、**OpenCode**、**Antigravity
 
 <a id="download"></a>
 
-## 下载 Curio v0.5.2
+## 下载 Curio v0.5.3
 
-[v0.5.2 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.2)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版或关闭默认开启的自动下载，安装前会询问。本机浏览器从「设置 → 本地访问密码」查看更新。
+[v0.5.3 正式版](https://github.com/H-Major/Curio/releases/tag/v0.5.3)提供以下下载。升级前请停服备份实例数据。桌面窗口可在「设置 → 检查更新」检查新版，或分别关闭默认开启的自动下载和自动安装。本机浏览器从「设置 → 本地访问密码」查看更新。
 
 | 系统 | 推荐下载 | 其他格式 |
 | --- | --- | --- |
-| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-windows-x64-portable.zip) |
-| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-macos-arm64.dmg) | |
-| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.2/Curio-0.5.2-linux-x86_64.tar.gz) |
+| Windows x64 | [![安装版 EXE](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E7%89%88%20EXE-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-windows-x64-setup.exe) | [![便携版 ZIP](https://img.shields.io/badge/%E4%BE%BF%E6%90%BA%E7%89%88%20ZIP-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-windows-x64-portable.zip) |
+| macOS 14+ · Apple Silicon | [![DMG](https://img.shields.io/badge/DMG-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-macos-arm64.dmg) | |
+| Linux x86_64 | [![AppImage](https://img.shields.io/badge/AppImage-2563EB)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-x86_64.AppImage) | [![Debian · Ubuntu DEB](https://img.shields.io/badge/Debian%20%C2%B7%20Ubuntu%20DEB-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-amd64.deb) [![tar.gz](https://img.shields.io/badge/tar.gz-475569)](https://github.com/H-Major/Curio/releases/download/v0.5.3/Curio-0.5.3-linux-x86_64.tar.gz) |
 
 ## 快速开始
 
@@ -243,11 +243,11 @@ Windows x64 各版本使用[同一套验收](docs/技术验证/Windows无WSL验�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
+| **v0.5.3** | 2026-12-31 | 已选模型可在目录后台加载时直接发送。修复检查连接过早提示成功，新增桌面自动安装开关，更新官网双端预览。 |
 | **v0.5.2** | 2026-12-31 | 新增「全部设备」侧栏与 WorkBuddy Code CN。支持拖入会话引用，优化模型选择和跨设备消息，修复 macOS 更新期间重复启动问题。 |
 | **v0.5.1** | 2026-12-31 | 修复手机键盘遮挡输入、远程回复同步和取消后续问。中转站增加普通账号登录失败退避。 |
 | **v0.5.0** | 2026-12-31 | 跨会话交流支持在已连接的电脑之间发信和回信。项目文件夹自动配色，可手动调整。更新 Curio 图标。 |
 | **v0.4.13** | 2026-12-30 | 桌面端可通过中转站收到新版通知。取消回答后同分支续问保留原指令和附件，改进手机侧栏和回答滚动。 |
-| **v0.4.12** | 2026-12-30 | 手机侧栏显示连接状态，新聊天和设置固定在底部。切换提问选项立即保存，语音收尾卡住时保留已识别内容。 |
 
 [完整更新记录与升级说明](CHANGELOG.md) · [未发布更新](CHANGELOG.md#未发布)
 
