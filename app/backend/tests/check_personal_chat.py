@@ -21,11 +21,13 @@ from test_personal_chat import scenario
 import answer_files
 from acp_proxy import managed
 from acp_proxy.history import Attempt, CannotResume
-from db import uid
+from attachments import BlobStore, ToolEnv
+from db import Settings, uid
 from development import host
 from harness_plugins import experience
 from isolation import egress
 from isolation.driver import Driver
+from reader_broker import ReaderBroker
 
 
 def binary(variable):
@@ -235,8 +237,29 @@ async def test_real_personal_chat(h, tmp_path, monkeypatch, timeline):
                     return
                 finally:
                     current.reset(token)
-            async with asyncio.timeout(34):
-                await driver.generate(ctx, secret, turn)
+            if h == "opencode":
+                cfg = Settings(data=tmp_path / "reader")
+                broker = ReaderBroker(BlobStore(cfg), ToolEnv.detect(cfg))
+                await broker.start()
+                try:
+                    first = turn
+                    if broker.ready:
+                        first = replace(
+                            turn,
+                            broker=broker,
+                            token=broker.register_run("run", "branch", 1, []),
+                            reader=broker.sock_path,
+                            target=replace(turn.target, read=True),
+                        )
+                        workspace.ticket.targets = [first.target]
+                    async with asyncio.timeout(34):
+                        await driver.generate(ctx, secret, first)
+                finally:
+                    workspace.ticket.targets = [turn.target]
+                    await broker.close()
+            else:
+                async with asyncio.timeout(34):
+                    await driver.generate(ctx, secret, turn)
             assert "OK" in "".join(stream)
             assert any("Synthetic question" in str(body) for body in calls)
             if h == "opencode":

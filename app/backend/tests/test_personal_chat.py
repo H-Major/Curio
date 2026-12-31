@@ -8,17 +8,55 @@ from types import SimpleNamespace
 import pytest
 
 import answer_files
-from acp_proxy.history import Attempt
-from db import Fault, uid
+from acp_proxy.history import Attempt, Transcript
+from attachments import BlobStore, ToolEnv
+from db import Fault, Settings, uid
 from development import host, personal
 from harness_plugins import agent, experience
+from harness_plugins.opencode.checkpoint import Checkpoint
 from harness_plugins.registry import BUILTINS
 from isolation.decisions import POLICY_VERSION
 from isolation.turn import Turn
 from personal_connections.driver import Operation
 from personal_credentials.models import Model, NativeConnection
+from reader_broker import AuthorizedBlob, ReaderBroker
 from workspaces.provider import use_personal_tools
 from workspaces.tasks import Target
+
+
+@pytest.mark.parametrize("reader", ["empty", "exposed_token", "had_files", "revoked"])
+async def test_opencode_checkpoint_reader_boundary(tmp_path, monkeypatch, reader):
+    cfg = Settings(data=tmp_path / "data")
+    broker = ReaderBroker(BlobStore(cfg), ToolEnv.detect(cfg))
+    token = broker.register_run("run", "branch", 1, [])
+    if reader == "had_files":
+        undo = broker.extend_run(
+            "run", token, [AuthorizedBlob("attachment", "blob", "digest", "txt", "available")]
+        )
+        undo()
+    if reader == "revoked":
+        broker.revoke_run("run")
+    launch = SimpleNamespace(root=tmp_path, env={}, approval_mode="auto", secret={})
+    checkpoint = Checkpoint(launch)
+    checkpoint.identity = "connection"
+    checkpoint.root.mkdir()
+    path = checkpoint.root / "opencode.db"
+    path.write_bytes(token.encode() if reader == "exposed_token" else b"history")
+    monkeypatch.setattr("isolation.opencode.history.paths", lambda: (str(path),))
+    record = Transcript()
+    record.chunk("user", "question")
+    record.chunk("assistant", "answer")
+    client = SimpleNamespace(
+        finished=True, sid="session", peer=SimpleNamespace(capabilities={"loadSession": True}),
+        proc=SimpleNamespace(returncode=0), directory={"path": str(tmp_path)},
+        record=record, launch=launch, check=lambda: None,
+    )
+    turn = SimpleNamespace(native=Attempt(), token=token, broker=broker, images=[])
+    await checkpoint.save(client, turn)
+    if reader == "empty":
+        assert turn.native.state.unseal(turn.native.completed) == {str(path): b"history"}
+    else:
+        assert turn.native.completed is None and turn.native.state is None
 
 
 def scenario(h, program, *, endpoint=None, demo=False, catalog_mode=None):

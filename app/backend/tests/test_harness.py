@@ -31,7 +31,7 @@ def test_cancel_and_hidden_summary(tmp_path):
     with Browser(tmp_path) as ui:
         ui.confirm()
         a = ui.root()
-        first = ui.ask(a, "first")
+        first = ui.ask(a, "first " * 60)
         ui.patch_settings({"branch_summary": None}).raise_for_status()
         ui.fork(first, "empty")
         r = ui.ask(a, "second")
@@ -72,7 +72,7 @@ def test_branch_summary_effort_persists_and_is_used_for_every_batch(tmp_path):
     used = []
     started, resume = Event(), Event()
 
-    async def summarize(text, m, e):
+    async def summarize(text, m, e, max_bytes):
         used.append((m, e))
         if len(used) == 1:
             started.set()
@@ -124,7 +124,7 @@ def test_rebuild_uses_current_model(tmp_path):
         ui.patch_settings({"branch_summary": None}).raise_for_status()
         calls = []
 
-        async def summarize(text, m, e):
+        async def summarize(text, m, e, max_bytes):
             calls.append((m, e))
             return "short"
 
@@ -139,7 +139,7 @@ def test_rebuild_uses_current_model(tmp_path):
 async def test_summary_budget():
     events = []
 
-    async def shrink(text):
+    async def shrink(text, max_bytes):
         return "值"
 
     assert await compress(["甲乙" * 12], 60, 6, shrink, events.append)
@@ -147,7 +147,7 @@ async def test_summary_budget():
     with pytest.raises(Fault, match="SUMMARY_CALL_LIMIT"):
         await compress(["甲乙" * 13], 60, 6, shrink)
 
-    async def stall(text):
+    async def stall(text, max_bytes):
         await asyncio.sleep(1)
 
     with pytest.raises(Fault, match="SUMMARY_TIMEOUT"):
@@ -158,7 +158,7 @@ async def test_summary_budget():
 
 
 async def test_summary_does_not_compare_measurements_or_corrections():
-    async def outdated(_):
+    async def outdated(_, max_bytes):
         return "延迟为 5 ms"
 
     assert await compress(["延迟为 5 ms，后更正为 3 ms"], 120, 120, outdated) == "延迟为 5 ms"

@@ -256,9 +256,9 @@ class Developer:
     def model_window(self, model):
         return None if is_native(model) else self.managed.model_window(model)
 
-    async def summarize(self, text, model, effort):
+    async def summarize(self, text, model, effort, max_bytes):
         require(not is_native(model), "SUMMARY_NOT_CONFIGURED", 422)
-        return await self.managed.summarize(text, model, effort)
+        return await self.managed.summarize(text, model, effort, max_bytes)
 
     def compatible(self, sid, model):
         return self.managed.compatible(sid, model)

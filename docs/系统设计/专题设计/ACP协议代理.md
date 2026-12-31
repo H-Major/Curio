@@ -42,6 +42,7 @@ flowchart TB
 | 插件与场景 | 当前路径 | 证据与限制 |
 | --- | --- | --- |
 | 受管 OpenCode | [原生数据库检查点](../../../app/backend/src/isolation/opencode/history.py)冻结在每个可核实的成功回答。新沙箱离线执行 `session/fork`，再在本轮沙箱 `session/load`，逐条核对[实际外发历史](../../../app/backend/src/isolation/opencode/transcript.py) | Linux 2.6.7 与 [Windows 家庭版 2.5.1](../../docs-for-agents/开发日志/2026-12-27-09-Windows历史恢复.md) 均以受控上游验证纯文本 Chat Completions。涉及读取器、图片、多段工具往返、其他传输或检查点缺失时重建。重启后无检查点 |
+| 所有者个人连接 OpenCode | [单轮检查点](../../../app/backend/src/harness_plugins/opencode/checkpoint.py)冻结可校验的纯文本回答。按锚点复制后核对新会话、重载历史及实际外发前缀 | 预开的空附件授权可以保存检查点。曾授权附件、快照含阅读器令牌、工具调用、图片或隐藏推理均回到本地组装。OpenCode 2.6.7 已实测纯文本原生分叉及思考模式下的本地重建。[验收记录](../../技术验证/Harness统一原生执行与对话时间线验证方案.md#分支与压缩修复复验) |
 | 开发项目 OpenCode | 末尾可直接转发。旧回答由[正式接口](../../../app/backend/src/harness_plugins/opencode/fork.py)补齐后交回 ACP | 2.6.7 临时原生配置与受控上游实测，见[下例](#opencode-示例)。仅正式管理员、同一绑定、可核实的本机原生登录。临时凭据或委托系统账号使用本地重建 |
 | 开发项目 Codex | 声明客户端支持游标。允许锚定在所选回答之后，或锚定在紧随其后的第一条用户消息之前。仅接受带有 Fork 能力的游标，复制后重新校验 | CLI 0.180.0 与 codex-acp 2.14.1，在仅回环网络验证旧回答游标及子会话交付。刚释放的会话可能仍被原程序占用，不能即时加载则重建，不抢占其他客户端 |
 | 开发项目 Antigravity、DeepSeek Harness | 按同一规则协商原生 ACP 和回放，不能证明截止位置则重建 | 临时环境中 Antigravity 1.6.3 声明加载和 Fork，dsh 仅声明关闭、列表和恢复，缺少可核对的回放和派生。两者均未实测原生分支 |

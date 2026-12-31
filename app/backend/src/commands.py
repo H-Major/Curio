@@ -883,8 +883,11 @@ def plan(
         ocr_ready=ocr_ready,
     )
 
+    # A preopened child session has a handle but has seen no history yet.
+    # Use the stored branch background on its first prompt.
+    has_live_history = bool(sid and previous)
     history, tail = [], ""
-    if native or sid:
+    if native or has_live_history:
         if native and not native.allows(auth_sig):
             raise CannotResume
         parts = [materials_block] if materials_block else []
@@ -911,7 +914,7 @@ def plan(
     effective_verbosity = r["response_verbosity"]
     budget -= 2048 * len(native_image_ids)
     prompt = with_response_verbosity(prompt, effective_verbosity)
-    if native or sid:
+    if native or has_live_history:
         if len(prompt.encode()) + (native.size if native else 0) > budget:
             raise CannotResume
     elif len(prompt.encode()) > budget:

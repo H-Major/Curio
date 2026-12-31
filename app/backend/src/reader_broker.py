@@ -41,6 +41,7 @@ class RunGrant:
     active: bool = True
     children: set[str] = field(default_factory=set)
     delivered: bool = False
+    authorized_files: bool = False
 
 
 def _validate_tool_args(args: Any) -> dict[str, Any] | None:
@@ -153,6 +154,7 @@ class ReaderBroker:
             generation=generation,
             token=token,
             attachments={a.attachment_id: a for a in authorized},
+            authorized_files=bool(authorized),
         )
         self._grants_by_token[token] = grant
         self._tokens_by_run[run_id] = token
@@ -175,6 +177,7 @@ class ReaderBroker:
             422,
         )
         grant.attachments.update({a.attachment_id: a for a in entries})
+        grant.authorized_files |= bool(entries)
 
         def undo():
             for entry in entries:
@@ -185,6 +188,11 @@ class ReaderBroker:
     def delivered(self, token: str | None) -> bool:
         grant = self._grants_by_token.get(token or "")
         return bool(grant and grant.active and grant.delivered)
+
+    def empty_grant(self, token: str) -> bool:
+        """An active reader that has never been authorized for any file."""
+        grant = self._grants_by_token.get(token)
+        return bool(grant and grant.active and not grant.authorized_files)
 
     @contextmanager
     def subset(self, token: str, ids: list[str]):

@@ -15,7 +15,7 @@ from acp_proxy import steering
 from acp_proxy.history import CannotResume, History
 from acp_proxy.history import scope as position_scope
 from attachments import BlobStore, ToolEnv
-from context import BranchHistory, compress
+from context import BranchHistory, compress, summary_prompt
 from db import (
     Fault,
     current_principal,
@@ -367,9 +367,12 @@ class Scheduler:
             401,
         )
 
-    async def summarize(self, provider, text, model, effort):
+    async def summarize(self, provider, text, model, effort, max_bytes):
         self.scope()
-        return await provider.summarize(text, model, effort)
+        return await provider.summarize(text, model, effort, max_bytes)
+
+    def summary_budget(self, model, provider):
+        return self.budget(model, provider) - len(summary_prompt("", self.cfg.budget).encode())
 
     def live(self, run_id):
         ticket = self.tickets.get(run_id)
@@ -655,8 +658,8 @@ class Scheduler:
                     summary = await compress(
                         background.turns[: background.covered],
                         background.summary_room(background.covered),
-                        self.budget(model, service) - 128,
-                        lambda x: self.summarize(service, x, model, effort),
+                        self.summary_budget(model, service),
+                        lambda x, limit: self.summarize(service, x, model, effort, limit),
                         report,
                         expand=background.expand,
                     )
@@ -1048,8 +1051,10 @@ class Scheduler:
                     summary = await compress(
                         history,
                         room,
-                        budget - 128,
-                        lambda x: self.summarize(provider, x, r["model"], r["effort"]),
+                        self.summary_budget(r["model"], provider),
+                        lambda x, limit: self.summarize(
+                            provider, x, r["model"], r["effort"], limit
+                        ),
                         report,
                     )
                     current = await self.db.read(

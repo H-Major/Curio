@@ -72,14 +72,17 @@ class Checkpoint:
             ctx.authorize()
             raise CannotResume from None
 
-    def _snapshot(self, keys, secret):
+    def _snapshot(self, keys, secret, reader_token):
         # Share the native runtime's size budget, regular-file and link checks.
         slots = {str(self.root / Path(key).name): key for key in keys}
         files = read_outputs(self.root.parent, slots, volatile=True)
-        if isinstance(secret, dict) and any(
-            isinstance(value, str) and value and value.encode() in data
-            for k, value in secret.items()
-            if k in ("access", "refresh", "key")
+        sensitive = [reader_token]
+        if isinstance(secret, dict):
+            sensitive.extend(secret.get(key) for key in ("access", "refresh", "key"))
+        if any(
+            value.encode() in data
+            for value in sensitive
+            if isinstance(value, str) and value
             for data in files.values()
         ):
             return None
@@ -89,7 +92,10 @@ class Checkpoint:
         native = turn.native
         if (
             not native
-            or turn.token
+            or (
+                turn.token
+                and not (turn.broker and turn.broker.empty_grant(turn.token))
+            )
             or turn.images
             or not client.finished
             or not self.identity
@@ -105,7 +111,7 @@ class Checkpoint:
             return
         try:
             files = await asyncio.to_thread(
-                self._snapshot, history.paths(), client.launch.secret
+                self._snapshot, history.paths(), client.launch.secret, turn.token
             )
             if not files:
                 return

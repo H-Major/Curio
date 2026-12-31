@@ -75,7 +75,7 @@ async def test_expansion_preserves_one_deadline_and_disjoint_batches():
     assert plan.covered == 2
     calls, events = [], []
 
-    async def summarize(text):
+    async def summarize(text, max_bytes):
         calls.append(text)
         return "x" * 75
 
@@ -116,7 +116,7 @@ async def test_expansion_stops_before_sending_anything_after_deadline(monkeypatc
         context, "time", SimpleNamespace(monotonic=lambda: len(calls) * 150)
     )
 
-    async def summarize(text):
+    async def summarize(text, max_bytes):
         calls.append(text)
         return "x" * 75
 
@@ -133,13 +133,16 @@ async def test_expansion_stops_before_sending_anything_after_deadline(monkeypatc
 
 async def test_content_changes_allowed_in_batches_and_merge_but_not_empty_results():
     outputs = iter(["延迟 5 ms", "省略", "旧值"])
+    limits = []
 
-    async def summarize(_):
+    async def summarize(_, max_bytes):
+        limits.append(max_bytes)
         return next(outputs)
 
     assert await compress(["5 ms 改为 3 ms", "保持 40%"], 6, 20, summarize) == "旧值"
+    assert limits == [6, 6, 6]
 
-    async def empty(_):
+    async def empty(_, max_bytes):
         return " \n "
 
     with pytest.raises(Fault, match="SUMMARY_FAILED"):
@@ -159,7 +162,7 @@ def test_mixed_background_retry_restore_and_deeper_fork(tmp_path):
         ui.ask(b1["branch_id"], "B3-excluded")
         saved = []
 
-        async def summarize(text, m, e):
+        async def summarize(text, m, e, max_bytes):
             saved.append(text)
             return "early-summary"
 
