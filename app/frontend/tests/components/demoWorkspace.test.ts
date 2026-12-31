@@ -34,7 +34,7 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
       const sent = () => feed().find('[data-session-note="sent"]');
       const received = () => feed().find('[data-session-note="received"]');
       async function until(visible: () => boolean) {
-        for (let i = 0; i < 50 && !visible(); i++) await vi.advanceTimersByTimeAsync(250);
+        for (let i = 0; i < 100 && !visible(); i++) await vi.advanceTimersByTimeAsync(100);
         expect(visible()).toBe(true);
       }
 
@@ -53,16 +53,20 @@ it('首屏切换设备会独立播放对应的单栏动画，离开后可重播'
       await until(() => feed().get('.requests').text().includes('200'));
       expect(sent().exists()).toBe(false);
       await until(() => sent().exists());
-      expect(Date.now() - opened).toBeGreaterThan(5000);
-      expect(sent().text()).not.toContain(exchange[1]);
-      await until(() => sent().text().includes(exchange[1]));
-      await vi.advanceTimersByTimeAsync(3000);
+      expect(Date.now() - opened).toBe(1500);
       expect(sent().text()).toContain(exchange[1]);
+      await vi.advanceTimersByTimeAsync(1400);
+      expect(sent().text()).toContain(exchange[1]);
+      expect(preview.find('.pointer').exists()).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(preview.find('.pointer').exists()).toBe(true);
       if (mobile) await until(() => phone().find('.device-menu').exists());
       await until(() => feed().text().includes(frontend.question));
       expect(received().text()).toContain(exchange[1]);
       expect(device().get('.composer-surface').text()).toContain('Medium');
+      const returned = Date.now();
       await until(() => feed().text().includes(frontend.result));
+      expect(Date.now() - returned).toBe(1500);
       if (!mobile) {
         await until(() => desktop().text().includes('new URLSearchParams'));
         await until(() => !desktop().find('.tools').exists());

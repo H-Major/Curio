@@ -54,13 +54,10 @@ const notes = computed(() => {
   const peer = linux.value
     ? { name: tr(frontend.title) + ' · MacBook Pro', model: { native_id: frontend.model } }
     : backendLabel.value;
-  const reply = props.scene.replied ? tr(story.exchange[1]) : props.scene.replyDraft;
-  const contents = [tr(story.exchange[0])];
-  if (reply) contents.push(reply);
-  return contents.map((content, i) => ({
+  return story.exchange.slice(0, props.scene.replied ? 2 : 1).map((text, i) => ({
     direction: (i === 0) !== linux.value ? ('sent' as const) : ('received' as const),
     ...peer,
-    content,
+    content: tr(text),
     references: [],
   }));
 });
@@ -122,7 +119,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
               class="ml-auto mb-1.5 w-fit"
             />
             <p class="question">{{ tr(story.frontend.followUp) }}</p>
-            <p v-if="scene.acknowledgment">{{ scene.acknowledgment }}</p>
+            <p v-if="scene.acknowledgment" class="answer">{{ scene.acknowledgment }}</p>
           </template>
           <template v-for="note in notes" :key="note.direction">
             <SessionNote :message="note" :style="linux ? uiProject.color : apiProject.color" />
@@ -154,7 +151,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
               </div>
             </template>
           </template>
-          <p v-if="scene.result && !linux" class="mt-3">{{ scene.result }}</p>
+          <p v-if="scene.result && !linux" class="answer mt-3">{{ scene.result }}</p>
         </div>
         <div class="mx-4 mb-3 shrink-0">
           <div class="row mb-2 text-xs text-[var(--text-secondary)]">
@@ -303,6 +300,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   word-break: normal;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .answer,
   .requests .row,
   .feed > :deep(button),
   .question {
