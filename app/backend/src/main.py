@@ -415,9 +415,9 @@ def run_service(
                 # Distribution.load already owns the verified bytes in memory.
                 if output:
                     output.release()
+                if (updates := app.state.identity.updater) and updates.verified():
+                    session.opening = "desktop"
                 session.publish(True)
-                if updates := app.state.identity.updater:
-                    updates.verified()
 
             asyncio.run(
                 serve(

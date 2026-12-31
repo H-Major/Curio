@@ -245,6 +245,7 @@ class Handoff:
         require(self.ready() and not self.checker, "STATE_CONFLICT")
         # Accept consent atomically. Drain ordinary requests during preparation.
         self.check_activity(who)
+        no_open = os.getenv("CURIO_NO_OPEN") == "1"
         op = dict(
             **binding,
             operation_id=key,
@@ -257,9 +258,8 @@ class Handoff:
             format=self.meta["format"],
             port=self.session.port,
             https=self.session.https,
-            opening="none"
-            if os.getenv("CURIO_NO_OPEN") == "1"
-            else self.session.opening,
+            opening="none" if no_open else self.session.opening,
+            open_desktop=not no_open and self.session.opening != "browser",
             generation=self.session.id,
             stage="untouched",
         )

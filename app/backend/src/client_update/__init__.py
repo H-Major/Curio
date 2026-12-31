@@ -181,13 +181,25 @@ class Updates(Handoff):
         else:
             self.timer = asyncio.create_task(self.run())
 
-    def verified(self):
+    def verified(self) -> bool:
         # listeners.serve has already probed the exact loopback site and received 204.
-        if self.restarting:
-            self.op.update(stage="serving", status=self.op["outcome"])
-            write(self.operation_path(self.op["operation_id"]), self.op)
-            self.guard = self.restarting = False
-            self.timer = asyncio.create_task(self.run())
+        if not self.restarting:
+            return False
+        reopen = (
+            self.op["outcome"] == "succeeded"
+            and sys.platform in ("darwin", "win32")
+            and self.session.opening == "none"
+            and self.op.get("open_desktop", self.op["opening"] != "browser")
+        )
+        self.op.update(stage="serving", status=self.op["outcome"])
+        if reopen:
+            # A worker copied from an earlier release also reads this field.
+            # Hand the window to the verified service without a second launch.
+            self.op["opening"] = "none"
+        write(self.operation_path(self.op["operation_id"]), self.op)
+        self.guard = self.restarting = False
+        self.timer = asyncio.create_task(self.run())
+        return reopen
 
     def released(self):
         if (

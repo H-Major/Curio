@@ -281,6 +281,51 @@ def test_portable_extra_files_survive_and_rollback(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("platform", "outcome", "opening", "options", "reopen"),
+    [
+        ("darwin", "succeeded", "auto", {}, True),
+        ("win32", "succeeded", "none", {}, True),
+        ("win32", "succeeded", "none", {"open_desktop": True}, True),
+        ("darwin", "succeeded", "none", {"open_desktop": False}, False),
+        ("win32", "succeeded", "browser", {}, False),
+        ("darwin", "rolled_back", "auto", {}, False),
+        ("linux", "succeeded", "auto", {}, False),
+    ],
+)
+async def test_verified_update_takes_over_desktop_opening(
+    tmp_path, monkeypatch, platform, outcome, opening, options, reopen
+):
+    monkeypatch.setattr(client_update, "sys", SimpleNamespace(platform=platform))
+    service = client_update.Updates.__new__(client_update.Updates)
+    service.folder = tmp_path
+    service.session = SimpleNamespace(opening="none")
+    service.restarting = service.guard = True
+    service.op = {
+        "operation_id": str(uuid4()),
+        "status": "starting",
+        "stage": "committed",
+        "outcome": outcome,
+        "opening": opening,
+        **options,
+    }
+
+    async def schedule():
+        pass
+
+    monkeypatch.setattr(service, "run", schedule)
+    assert service.verified() is reopen
+    await service.timer
+    journal = client_update.read(service.operation_path(service.op["operation_id"]))
+    assert journal["status"] == outcome and journal["stage"] == "serving"
+    # Detached workers from old versions still read this field to decide if
+    # they should invoke the launcher again.
+    assert journal["opening"] == ("none" if reopen else opening)
+    assert not service.restarting and not service.guard
+    assert not service.verified()
+
+
+@pytest.mark.asyncio
 async def test_install_drains_requests_and_rechecks_tasks(tmp_path, monkeypatch):
     service = Handoff()
     service.folder = tmp_path
