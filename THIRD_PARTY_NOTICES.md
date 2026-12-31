@@ -99,7 +99,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 标识 | 来源或权利方 | 核对依据 |
 | --- | --- | --- |
-| Codex | OpenAI | [品牌指南](https://openai.com/brand/) · [Codex 软件许可证与 NOTICE](license/npm/openai--codex.txt) |
+| Codex 使用 ChatGPT 漩涡标志 | [OpenAI 官方 ChatGPT 标签图标](https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon.6a33781f61.svg) | [品牌指南](https://openai.com/brand/) · [Codex 软件许可证与 NOTICE](license/npm/openai--codex.txt) |
 | OpenCode | [OpenCode](https://opencode.ai/brand) | [代码仓库](https://github.com/anomalyco/opencode) · [MIT](license/assets/opencode.txt) |
 | Antigravity | [Google 官方图标](https://antigravity.google/favicon.svg) | [Google 品牌指南](https://about.google/brand-resource-center/guidance/) |
 | DeepSeek Harness | [DeepSeek 官方图标](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |
