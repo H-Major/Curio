@@ -18,6 +18,7 @@ Stop Curio and back up your instance before upgrading. The personal database mig
 
 ### Fixed
 
+- Curio now reopens its desktop window on Windows and macOS after installing an update and confirming that the new service is ready.
 - Cross-chat messaging now blocks duplicate sends within a turn and replay of an already accepted message when an incoming message starts a new turn.
 - Fixed missing source context and history summaries in the first message of a new branch. Long-history summarization and in-turn compaction respect the input budget.
 - Fixed progress image thumbnails failing to recover after reconnecting and execution records going missing during long turns.
