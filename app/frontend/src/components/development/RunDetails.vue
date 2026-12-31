@@ -197,7 +197,7 @@ watch(
       questions.value = [];
       replyError.value = undefined;
       readError.value = undefined;
-      // 任务刚结束时补读一次终态摘要，更新折叠标题的耗时和最近一步。
+      // 任务刚结束时补读一次终态摘要，更新标题耗时和展开后可见的最近一步。
       if ((justFinished || seenActive) && !loaded.value) {
         const controller = new AbortController();
         cleanup(() => controller.abort());
@@ -277,7 +277,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 
 <template>
   <div class="mt-3 clear-both text-xs">
-    <!-- 摘要常显，点击任一行展开或收起详情 -->
+    <!-- 标题常显，展开后可点击任一行收起详情 -->
     <button
       type="button"
       class="group inline-flex max-w-full cursor-pointer flex-col items-start rounded-md py-1 text-left transition-colors duration-150 motion-reduce:transition-none"
@@ -317,7 +317,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         />
       </span>
       <span
-        v-if="summaryActivity"
+        v-if="open && summaryActivity"
         data-testid="run-details-activity"
         class="block w-full min-w-0 truncate pl-[21px] leading-4 text-[var(--text-muted)]"
         :title="summaryActivity"

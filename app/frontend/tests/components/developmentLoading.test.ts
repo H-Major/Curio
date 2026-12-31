@@ -955,22 +955,21 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
     ],
   });
   await flushPromises();
-  const activityLine = activity().element;
-
   expect(view.get('button').attributes('aria-expanded')).toBe('false');
   expect(view.text()).not.toContain('src/a.ts');
   expect(view.text()).not.toContain('running tests');
   expect(heading().text()).toMatch(/执行详情\s*· 3 步 · 1.5s/);
-  expect(activity().text()).toBe('正在运行 pnpm test');
+  expect(activity().exists()).toBe(false);
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('pnpm test');
   expect(view.get('[data-testid="run-details-question"]').text()).toContain('选择始终允许');
 
-  await activity().trigger('click');
+  await heading().trigger('click');
   const runningPanel = view.get('[data-testid="run-details-panel"]');
-  expect(activity().element).toBe(activityLine);
+  expect(activity().text()).toBe('正在运行 pnpm test');
   await runningPanel.get('[title="pnpm test"]').trigger('click');
   expect(runningPanel.text()).toContain('running tests');
-  await view.get('button').trigger('click');
+  await activity().trigger('click');
+  expect(activity().exists()).toBe(false);
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
   expect(view.text()).not.toContain('running tests');
 
@@ -989,13 +988,13 @@ it('DEV-12 keeps active details collapsed by default and supports structured det
   expect(terminalIcon().classes()).not.toContain('curio-status-pulse');
   expect(view.find('[data-testid="run-details-panel"]').exists()).toBe(false);
   expect(heading().text()).toMatch(/执行详情\s*· 4 步 · 4.2s/);
-  expect(activity().element).toBe(activityLine);
-  expect(activity().text()).toBe('命令 pnpm test');
+  expect(activity().exists()).toBe(false);
   expect(view.get('[data-testid="changed-files"]').text()).toContain('src/a.ts');
 
   // Failed commands show their exit code but keep output collapsed until clicked.
   await view.get('button').trigger('click');
   await flushPromises();
+  expect(activity().text()).toBe('命令 pnpm test');
   expect(view.get('[data-testid="run-details-plan"]').text()).toContain('Inspect files');
   const thought = view.get('[data-testid="run-details-thought"]');
   expect(thought.text()).not.toContain('Need to check race condition first.');
