@@ -1,7 +1,6 @@
 /// <reference types="vitest/jsdom" />
 import { mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
-import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
 import { frontend, backend, exchange } from '@/components/intro/conversation';
@@ -160,7 +159,6 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       expect(normal.get(area + ' a[href="#download"]').text()).toBe('下载体验Curio');
       expect(normal.get(area + ' address a').attributes('href')).toBe('https://github.com/H-Major');
     }
-    expect(normal.text()).toContain('不止聊天');
     const menu = normal.get('#harnesses figure');
     const names = [
       'Codex',
@@ -171,52 +169,16 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     ];
     for (const list of [normal.get('#harnesses .harness-list'), menu.get('ul')]) {
       expect(list.findAll('li').map((item) => item.text())).toEqual(names);
-      expect(list.findAll('.harness-mono')).toHaveLength(names.length);
+      expect(list.findAll('.harness-icon')).toHaveLength(4);
+      expect(list.get('.harness-mono').element.closest('li')?.textContent).toContain('WorkBuddy');
     }
     expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
     expect(menu.text()).toContain('High');
-    expect(normal.find('#feature-demo').exists()).toBe(false);
-    expect(normal.text()).toContain('在本机目录中工作');
-    expect(normal.get('#feature-directory').text()).toContain('search-ui·search-ui');
-    expect(normal.get('#feature-directory').text()).toContain('改动文件');
-    expect(normal.get('#feature-directory').text()).toContain('Windows');
-    expect(normal.get('#feature-directory').text()).not.toContain('执行详情');
-    expect(normal.get('#feature-run-details').text()).toContain('执行详情');
-    expect(normal.get('#feature-guidance').text()).toContain('排队与引导');
-    expect(normal.text()).not.toContain('独显');
-    expect(normal.findAll('.showcase-row').map((row) => row.attributes('id'))).toEqual([
-      'feature-editor',
-      'feature-terminal',
-      'feature-guidance',
-      'feature-voice',
-      'feature-directory',
-      'feature-run-details',
-      'feature-git',
-      'feature-materials',
-    ]);
-    // 文件系统卡片直接展示可交互 Markdown，可勾选任务并保存到预览状态
-    await vi.dynamicImportSettled();
-    const editorCard = normal.get('#feature-editor');
-    expect(editorCard.text()).toContain('可交互 Markdown');
-    expect(editorCard.text()).not.toContain('在浏览器里编辑代码');
-    const mdCheckbox = editorCard.get('[aria-label="可交互 Markdown 演示"] input[type="checkbox"]');
-    const mdSave = editorCard.get('[aria-label="可交互 Markdown 演示"] button[aria-label="保存"]');
-    expect(mdSave.attributes('disabled')).toBeDefined();
-    await mdCheckbox.setValue(false);
-    expect(mdSave.attributes('disabled')).toBeUndefined();
-    await mdSave.trigger('click');
-    expect(mdSave.attributes('disabled')).toBeDefined();
-    expect(normal.find('#feature-branches').exists()).toBe(false);
-    expect(normal.text()).toContain('文件系统 / 文本编辑器');
-    expect(normal.text()).toContain('交互终端');
-    expect(normal.text()).toContain('本地语音输入');
     expect(normal.text()).toContain('除了浏览器，有桌面客户端吗？');
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
       'preview',
       'harnesses',
-      'capabilities',
-      'access',
       'download',
       'faq',
     ]);
@@ -224,19 +186,9 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
       '#overview',
       '#preview',
       '#harnesses',
-      '#capabilities',
-      '#access',
       '#download',
       '#faq',
     ]);
-    expect(normal.find('.screen.desktop').exists()).toBe(true);
-    expect(normal.find('.screen.phone').exists()).toBe(true);
-    expect(normal.get('#access').text()).toContain('远程连接');
-    expect(normal.get('#access').text()).toContain('邀请码注册');
-    expect(normal.get('#access').text()).not.toContain('300 毫秒');
-    expect(normal.get('#access').text()).not.toContain('demo@example.com');
-
-    expect(normal.find('#capabilities a[href="#preview"]').exists()).toBe(false);
   } finally {
     normal.unmount();
   }
@@ -263,38 +215,5 @@ it('介绍页在普通与体验模式下均独立渲染且对齐当前能力', a
     expect(demo.text()).not.toContain('登录 / 注册');
   } finally {
     demo.unmount();
-  }
-});
-
-it('介绍页可交互 Markdown 预览支持勾选保存、还原与源码切换', async () => {
-  const wrapper = mount(FeatureShowcase);
-  try {
-    await vi.dynamicImportSettled();
-    const region = wrapper.get('[aria-label="可交互 Markdown 演示"]');
-    expect(region.attributes('data-markdown-theme-swatch')).toBe('kanagawa');
-    expect(region.find('table').exists()).toBe(true);
-    expect(region.find('[role="status"]').exists()).toBe(false);
-
-    const save = () => region.get('button[aria-label="保存"]');
-    expect(save().attributes('disabled')).toBeDefined();
-
-    const boxes = () => region.findAll<HTMLInputElement>('input[type="checkbox"]');
-    expect(boxes()).toHaveLength(3);
-    await boxes()[1].setValue(true);
-    expect(save().attributes('disabled')).toBeUndefined();
-
-    await region.get('button[aria-label="还原示例内容"]').trigger('click');
-    expect(save().attributes('disabled')).toBeDefined();
-    expect(boxes()[1].element.checked).toBe(false);
-
-    await boxes()[1].setValue(true);
-    await region.get('button[aria-label="查看源码"]').trigger('click');
-    expect(region.get('textarea[aria-label="编辑 README.md"]').isVisible()).toBe(true);
-    await region.get('button[aria-label="查看 Markdown 预览"]').trigger('click');
-    await save().trigger('click');
-    expect(save().attributes('disabled')).toBeDefined();
-    expect(boxes()[1].element.checked).toBe(true);
-  } finally {
-    wrapper.unmount();
   }
 });

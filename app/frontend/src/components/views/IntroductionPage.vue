@@ -10,8 +10,6 @@ import windows from '@/components/intro/windows11.svg';
 import { observeSceneMotion } from '@/components/intro/cardMotion';
 import IntroSky from '@/components/intro/IntroSky.vue';
 import IntroAuthor from '@/components/intro/IntroAuthor.vue';
-import AccessPreview from '@/components/intro/AccessPreview.vue';
-import FeatureShowcase from '@/components/intro/FeatureShowcase.vue';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import { harnesses } from '@/components/intro/harnesses';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -41,6 +39,7 @@ const header = ref<HTMLElement>();
 const topMarker = ref<HTMLElement>();
 const compact = ref(typeof IntersectionObserver === 'undefined');
 const previewActive = ref(false);
+const harnessActive = ref(false);
 let visibility: IntersectionObserver | undefined;
 let sceneMotion: ReturnType<typeof observeSceneMotion>;
 let headerSize: ResizeObserver | undefined;
@@ -51,7 +50,10 @@ onMounted(() => {
   if (!masthead || !page) return;
   sceneMotion = observeSceneMotion(page.querySelectorAll('[data-scene]'), (scene, playing) => {
     if (scene.matches('[data-scene="preview"]')) previewActive.value = playing;
-    else scene.toggleAttribute('data-playing', playing);
+    else {
+      if (scene.matches('[data-scene="harnesses"]')) harnessActive.value = playing;
+      scene.toggleAttribute('data-playing', playing);
+    }
   });
   sceneMotion?.setTopInset(Math.floor(masthead.getBoundingClientRect().height));
   if (topMarker.value && typeof IntersectionObserver !== 'undefined') {
@@ -192,8 +194,6 @@ const questions = [
           <a href="#overview">{{ tr('产品介绍') }}</a>
           <a href="#preview">{{ tr('演示') }}</a>
           <a href="#harnesses">Harness</a>
-          <a href="#capabilities">{{ tr('核心能力') }}</a>
-          <a href="#access">{{ tr('多端访问') }}</a>
           <a href="#download">{{ tr('下载') }}</a>
           <a href="#faq">{{ tr('常见问题') }}</a>
         </nav>
@@ -286,7 +286,7 @@ const questions = [
         </h2>
         <ul class="harness-list">
           <li v-for="item in harnesses" :key="item.icon_key">
-            <HarnessIcon monochrome :harness="item.icon_key" :size="42" />
+            <HarnessIcon :harness="item.icon_key" :size="42" />
             <span>{{ item.display_name }}</span>
           </li>
         </ul>
@@ -295,34 +295,7 @@ const questions = [
           {{ demo ? tr('选用分享者开放的模型。') : tr('用订阅、账号或 API Key 连接。') }}<br />
           {{ tr('选择模型，调整思考强度和回答篇幅。') }}
         </p>
-        <HarnessShowcase />
-      </section>
-
-      <section id="capabilities" class="capabilities-section" aria-labelledby="capabilities-title">
-        <div class="reading">
-          <h2 id="capabilities-title" class="section-title">
-            <span class="inline-block">{{ tr('不止聊天，') }}</span
-            ><span class="inline-block">{{ tr('文件、终端与语音') }}</span>
-          </h2>
-        </div>
-
-        <FeatureShowcase />
-
-        <div class="highlights border-t border-white/15 pt-6">
-          <h3 class="mb-2.5 text-lg font-semibold text-white">{{ tr('独立工作目录与版本化文件') }}</h3>
-          <p class="text-sm text-zinc-300">{{ tr('普通对话在独立目录里处理文件。回到旧回答，仍能下载当时的版本。') }}</p>
-        </div>
-      </section>
-
-      <section id="access" class="reading" aria-labelledby="access-title">
-        <h2 id="access-title" class="section-title">{{ tr('多端访问') }}</h2>
-        <p class="subtitle">
-          {{ demo ? tr('打开同一条体验链接即可继续。') : tr('登录同一账号，对话自动同步。') }}
-        </p>
-        <AccessPreview />
-        <p class="mt-5 text-center text-sm text-zinc-400">
-          {{ tr('在「设置 → 远程连接」中登录同一中转站。默认凭邀请码注册，站点限额开放时免填。也可使用自建站点。') }}
-        </p>
+        <HarnessShowcase :playing="harnessActive" />
       </section>
 
       <section id="download" class="reading" aria-labelledby="download-title">
@@ -721,11 +694,6 @@ h1 {
     flex-direction: row;
     gap: 1.25rem;
   }
-}
-.highlights {
-  width: min(1060px, 88%);
-  margin: 3.5rem auto 0;
-  line-height: 1.8;
 }
 #download {
   width: min(1160px, 96%);

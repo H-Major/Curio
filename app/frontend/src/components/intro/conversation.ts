@@ -1,21 +1,3 @@
-export interface DemoFile {
-  name: string;
-  size: string;
-  version?: string;
-}
-
-// 文件上传图示和「资料」预览使用同一轮提问，不读取访客的文件。
-export const checklistRequest = {
-  prompt: '根据需求和截图，列一份搜索框测试清单。',
-  attachments: [
-    { name: '搜索需求.pdf', size: '1.6 MB' },
-    { name: '搜索框截图.png', size: '328 KB' },
-  ],
-  answer:
-    '已整理成测试清单。重点检查输完马上清空、按回车立即搜索，以及慢网下快速切换关键词这三种情况。',
-  files: [{ name: '测试清单.md', size: '2.4 KB', version: 'v1' }],
-};
-
 export const frontend = {
   title: '前端 · 搜索页',
   model: 'Gemini Pro',

@@ -51,11 +51,11 @@ Mock 模式内置丰富演示与验证场景：
 
 访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。[双端动画](src/components/intro/WorkspacePreview.vue)共用[时间线](src/components/intro/previewTour.ts)与[示例数据](src/components/intro/conversation.ts)。桌面拖动会话引用，手机从抽屉切换设备。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
 
-[星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。[功能演示](src/components/intro/featureMotion.css)与工作区预览由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。为纯演示区域标记 `data-scene`，以 `data-playing` 和 `prefers-reduced-motion: no-preference` 启用动画。默认样式展示完整结果。语音图每轮用 7 秒演示长按转写、发送和回复。录音栏复用 [VoiceInputStatus](src/components/workspace/VoiceInputStatus.vue)，通过 `timer` 插槽用 CSS 同步模拟计时，松手后隐藏取消图标和计时。Markdown 勾选动效只改变外观，按下或聚焦后停止，不改草稿。
+[星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区和提问选项图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
 
 首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[单色图标](src/assets/icons/README.md)。宽屏横排，窄屏改为每行一款。[核心能力](src/components/intro/FeatureShowcase.vue)中的 Markdown 卡片独立复用 `FileDocument`，支持勾选任务、切换源码和在预览内保存。上传与资料图示使用示例附件和带版本号的回答文件，不接收真实文件。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的五款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。桌面显示并排菜单，[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。演示之后直接显示下载区和常见问题。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 

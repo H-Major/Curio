@@ -27,11 +27,20 @@ export interface OptionPanelEvents {
 </script>
 
 <script setup lang="ts">
+import { prefersReducedMotion } from '@/lib/layerTransition';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { modelName, useModelChoiceGroups } from '@/composables/useModelChoices';
 import ModelPages from './ModelPages.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Box, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Cpu, LockKeyhole } from 'lucide-vue-next';
+import {
+  Box,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  Cpu,
+  LockKeyhole,
+} from 'lucide-vue-next';
 import ComposerEffort from './ComposerEffort.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 
@@ -65,6 +74,37 @@ const pinned = ref(false);
 const mainCard = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
 const list = ref<HTMLElement>();
+// Reka positions the outer anchor. Keep that box at the overview height so
+// the inner surface can grow upward without waiting for a resize/reposition.
+const anchor = ref<HTMLElement>();
+const inlinePage = computed(() => (floating.value ? null : page.value));
+let resize: Animation | undefined;
+watch(inlinePage, async (next, _, cleanup) => {
+  const card = mainCard.value;
+  const box = anchor.value;
+  if (!card || !box) return;
+  const from = card.offsetHeight;
+  resize?.cancel();
+  if (next && from && !box.style.height) box.style.height = from + 'px';
+  let stale = false;
+  cleanup(() => {
+    stale = true;
+  });
+  await nextTick();
+  if (stale || mainCard.value !== card) return;
+  const to = card.offsetHeight;
+  const finish = () => {
+    if (!next && !stale) box.style.height = '';
+  };
+  if (!from || !to || !card.animate || prefersReducedMotion()) return finish();
+  const duration = next ? 240 : 190;
+  const easing = 'cubic-bezier(0.2, 0, 0, 1)';
+  resize = card.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration, easing });
+  resize.onfinish = finish;
+  const content = next ? list.value : panel.value;
+  content?.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration, easing });
+});
+
 const SUBPANEL_GAP = 8;
 const SUBPANEL_WIDTH = 256;
 const EDGE_PADDING = 12;
@@ -110,14 +150,16 @@ function updateSubpanelPlacement() {
     subpanelMaxWidth.value = Math.floor(spaceRight);
   } else if (spaceLeft > spaceRight) {
     subpanelSide.value = 'left';
-    subpanelMaxWidth.value = spaceLeft >= SUBPANEL_WIDTH ? null : Math.max(160, Math.floor(spaceLeft));
+    subpanelMaxWidth.value =
+      spaceLeft >= SUBPANEL_WIDTH ? null : Math.max(160, Math.floor(spaceLeft));
   } else {
     subpanelSide.value = 'right';
     subpanelMaxWidth.value = Math.max(160, Math.floor(spaceRight));
   }
   if (anchor !== rect) {
     // 开合时主卡片带缩放，按卡片比例换算成定位容器内的距离。
-    const offset = subpanelSide.value === 'right' ? anchor.right - rect.left : rect.right - anchor.left;
+    const offset =
+      subpanelSide.value === 'right' ? anchor.right - rect.left : rect.right - anchor.left;
     subpanelOffset.value = `${(offset / rect.width) * 100}%`;
   }
   const edgeX = subpanelSide.value === 'left' ? 'right' : 'left';
@@ -135,6 +177,7 @@ function updateSubpanelPlacement() {
 
 onMounted(() => window.addEventListener('resize', updateSubpanelPlacement));
 onBeforeUnmount(() => {
+  resize?.cancel();
   clearHoverTimer();
   window.removeEventListener('resize', updateSubpanelPlacement);
 });
@@ -186,18 +229,20 @@ const choiceGroups = computed(() => {
   }
   if (page.value !== 'model') return [];
 
-  return modelGroups(props.models, props.model, props.harnessLabel(props.harnessId)).map((group) => ({
-    ...group,
-    items: group.items.map((m): Choice => ({
-      expanded: m.expanded,
-      value: m.id,
-      model: m.sourceGroup ?? m,
-      label: m.label,
-      selected: m.id === props.model,
-      disabled: !m.available,
-      choose: m.toggle ?? (() => emit('update:model', m.id)),
-    })),
-  }));
+  return modelGroups(props.models, props.model, props.harnessLabel(props.harnessId)).map(
+    (group) => ({
+      ...group,
+      items: group.items.map((m): Choice => ({
+        expanded: m.expanded,
+        value: m.id,
+        model: m.sourceGroup ?? m,
+        label: m.label,
+        selected: m.id === props.model,
+        disabled: !m.available,
+        choose: m.toggle ?? (() => emit('update:model', m.id)),
+      })),
+    }),
+  );
 });
 
 async function navigate(to: Field | null, previous: Picker | null = page.value, focus = true) {
@@ -217,6 +262,7 @@ async function navigate(to: Field | null, previous: Picker | null = page.value, 
 }
 
 function hoverHarness(event: MouseEvent) {
+  if (resize?.playState === 'running') return;
   if (isHoverDisabled() || event.buttons || props.disabled || fields.value.harness.disabled) return;
   clearHoverTimer();
   if (page.value !== 'harness') {
@@ -269,190 +315,204 @@ function openPicker(field: Picker) {
   pinned.value = to !== null;
   void navigate(to, field);
 }
-defineExpose({ openPicker, escape });
+// The inert introduction can play the same transition without moving focus.
+function previewPage(field: Field | null) {
+  void navigate(field, page.value, false);
+}
+defineExpose({ openPicker, escape, previewPage });
 </script>
 
 <template>
-  <div
-    v-if="!page || floating"
-    ref="mainCard"
-    data-testid="composer-options-main"
-    class="w-full overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
-  >
-    <div
-      ref="panel"
-      class="options overflow-y-auto overscroll-contain"
-      @mousemove="keepListReachable"
-    >
-      <ComposerEffort
-        :model="current"
-        :effort="effort"
-        :needs-effort="needsEffort"
-        :disabled="disabled"
-        :saving="saving"
-        @select="emit('update:effort', $event)"
-      >
-        <template v-for="(field, key) in fields" :key="key" #[key]>
-          <button
-            type="button"
-            class="picker"
-            :data-field="key"
-            :data-testid="`${key}-picker-trigger`"
-            :disabled="disabled || field.disabled"
-            :aria-expanded="mobile ? undefined : page === key"
-            :title="field.value"
-            @mouseenter="key === 'harness' && hoverHarness($event)"
-            @mouseleave="key === 'harness' && scheduleSubpanelClose()"
-            @keydown.right="!mobile && openPinned(key)"
-            @click="clickField($event, key)"
-          >
-            <span class="sr-only">{{ tr(field.label) }}</span>
-            <template v-if="key === 'harness'">
-              <HarnessIcon
-                v-if="initialized && harnessId"
-                :harness="harnessIconKey(harnessId)"
-                :size="32"
-              />
-              <Box v-else :size="30" :stroke-width="1.7" aria-hidden="true" />
-              <span class="sr-only">{{ field.value }}</span>
-              <LockKeyhole
-                v-if="!canChangeHarness"
-                class="absolute right-0 bottom-0"
-                :size="14"
-                :aria-label="tr('当前对话已锁定 Harness')"
-              />
-            </template>
-            <template v-else>
-              <span class="truncate">{{ field.value }}</span>
-              <ChevronsUpDown
-                v-if="!field.disabled"
-                class="absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
-                :size="15"
-                aria-hidden="true"
-              />
-            </template>
-          </button>
-        </template>
-      </ComposerEffort>
-    </div>
-  </div>
-  <Transition name="subpanel-pop" :css="floating">
-    <div
-      v-if="page"
-      :key="page"
-      data-testid="composer-options-subpanel"
-      :data-side="floating ? subpanelSide : undefined"
-      :style="subpanelStyle"
-      class="shrink-0 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
-      :class="
-        !floating
-          ? 'w-full overflow-hidden'
-          : 'subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0'
-      "
-      @mouseenter="clearHoverTimer"
-      @mouseleave="scheduleSubpanelClose"
-    >
+  <div ref="anchor" class="flex w-full items-end group-data-[side=bottom]/popover:items-start">
+    <div ref="mainCard" class="option-card w-full" :class="{ 'overflow-clip': !floating }">
       <div
-        ref="list"
-        role="group"
-        :aria-label="tr(fields[page].label)"
-        class="options back-list overflow-y-auto overscroll-contain"
+        v-if="!inlinePage"
+        ref="panel"
+        data-testid="composer-options-main"
+        class="options overflow-y-auto overscroll-contain"
+        @mousemove="keepListReachable"
       >
-        <button
-          v-if="!floating"
-          type="button"
-          class="back sticky top-0 z-10 bg-[var(--bg-surface)] font-medium"
-          @click="navigate(null)"
+        <ComposerEffort
+          :model="current"
+          :effort="effort"
+          :needs-effort="needsEffort"
+          :disabled="disabled"
+          :saving="saving"
+          @select="emit('update:effort', $event)"
         >
-          <ChevronLeft class="max-[960px]:size-[19px]" :size="17" aria-hidden="true" />
-          <component
-            :is="fields[page].icon"
-            class="max-[960px]:size-[19px]"
-            :size="17"
-            :stroke-width="1.7"
-            aria-hidden="true"
-          />
-          <span class="sr-only">{{ tr('返回提问选项，') }}</span>{{ tr(fields[page].label) }}
-        </button>
+          <template v-for="(field, key) in fields" :key="key" #[key]>
+            <button
+              type="button"
+              class="picker"
+              :data-field="key"
+              :data-testid="`${key}-picker-trigger`"
+              :disabled="disabled || field.disabled"
+              :aria-expanded="mobile ? undefined : page === key"
+              :title="field.value"
+              @mouseenter="key === 'harness' && hoverHarness($event)"
+              @mouseleave="key === 'harness' && scheduleSubpanelClose()"
+              @keydown.right="!mobile && openPinned(key)"
+              @click="clickField($event, key)"
+            >
+              <span class="sr-only">{{ tr(field.label) }}</span>
+              <template v-if="key === 'harness'">
+                <HarnessIcon
+                  v-if="initialized && harnessId"
+                  :harness="harnessIconKey(harnessId)"
+                  :size="32"
+                />
+                <Box v-else :size="30" :stroke-width="1.7" aria-hidden="true" />
+                <span class="sr-only">{{ field.value }}</span>
+                <LockKeyhole
+                  v-if="!canChangeHarness"
+                  class="absolute right-0 bottom-0"
+                  :size="14"
+                  :aria-label="tr('当前对话已锁定 Harness')"
+                />
+              </template>
+              <template v-else>
+                <span class="truncate">{{ field.value }}</span>
+                <ChevronsUpDown
+                  v-if="!field.disabled"
+                  class="absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
+                  :size="15"
+                  aria-hidden="true"
+                />
+              </template>
+            </button>
+          </template>
+        </ComposerEffort>
+      </div>
+      <Transition name="subpanel-pop" :css="floating">
         <div
-          v-else
-          data-testid="options-subpanel-header"
-          class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 rounded-t-[0.625rem] bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
-        >
-          <component
-            :is="fields[page].icon"
-            class="max-[960px]:size-[19px]"
-            :size="17"
-            :stroke-width="1.7"
-            aria-hidden="true"
-          />
-          <span>{{ tr(fields[page].label) }}</span>
-        </div>
-        <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
-        <ModelPages
+          v-if="page"
           :key="page"
-          :harness-id="page === 'model' && paged ? harnessId : undefined"
-          :searchable="false"
+          data-testid="composer-options-subpanel"
+          :data-side="floating ? subpanelSide : undefined"
+          :style="subpanelStyle"
+          class="shrink-0"
+          :class="
+            !floating
+              ? 'w-full'
+              : 'option-card subpanel-floating absolute bottom-0 z-10 w-64 group-data-[side=bottom]/popover:bottom-auto group-data-[side=bottom]/popover:top-0'
+          "
+          @mouseenter="clearHoverTimer"
+          @mouseleave="scheduleSubpanelClose"
         >
           <div
-            v-for="group in choiceGroups"
-            :key="group.key"
-            class="choice-group"
-            :role="choiceGroups.length > 1 ? 'group' : undefined"
-            :aria-label="choiceGroups.length > 1 ? group.label : undefined"
+            ref="list"
+            role="group"
+            :aria-label="tr(fields[page].label)"
+            class="options back-list overflow-y-auto overscroll-contain"
           >
-            <div
-              v-if="choiceGroups.length > 1"
-              class="sticky top-[2.625rem] truncate bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)]"
-              :title="group.label"
-            >
-              {{ group.label }}
-            </div>
             <button
-              v-for="item in group.items"
-              :key="item.value"
+              v-if="!floating"
               type="button"
-              :data-testid="`${page}-option-${item.value}`"
-              :aria-expanded="item.expanded"
-              :aria-pressed="item.expanded === undefined ? item.selected : undefined"
-              :disabled="disabled || fields[page].disabled || item.disabled"
-              @keydown.left="!mobile && escape($event)"
-              @click="
-                item.choose();
-                if (item.expanded === undefined) navigate(null);
-              "
+              class="back sticky top-0 z-10 bg-[var(--bg-surface)] font-medium"
+              @click="navigate(null)"
             >
-              <HarnessIcon
-                v-if="page === 'harness'"
-                :harness="harnessIconKey(item.value)"
+              <ChevronLeft class="max-[960px]:size-[19px]" :size="17" aria-hidden="true" />
+              <component
+                :is="fields[page].icon"
                 class="max-[960px]:size-[19px]"
                 :size="17"
-              />
-              <ModelIcon v-else :model="item.model" :size="mobile ? 19 : 17" />
-              <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
-              <ChevronRight
-                v-if="item.expanded !== undefined"
-                class="max-[960px]:size-[18px] transition-transform duration-150 ease-[var(--ease-standard)]"
-                :class="{ 'rotate-90': item.expanded }"
-                :size="16"
-                :stroke-width="1.75"
-              />
-              <Check
-                v-else-if="item.selected"
-                class="max-[960px]:size-[19px]"
-                :size="17"
+                :stroke-width="1.7"
                 aria-hidden="true"
               />
+              <span class="sr-only">{{ tr('返回提问选项，') }}</span>{{ tr(fields[page].label) }}
             </button>
+            <div
+              v-else
+              data-testid="options-subpanel-header"
+              class="sticky top-0 z-10 flex min-h-[2.625rem] items-center gap-2.5 rounded-t-[0.625rem] bg-[var(--bg-surface)] px-2.5 py-2 font-medium text-[var(--text-primary)]"
+            >
+              <component
+                :is="fields[page].icon"
+                class="max-[960px]:size-[19px]"
+                :size="17"
+                :stroke-width="1.7"
+                aria-hidden="true"
+              />
+              <span>{{ tr(fields[page].label) }}</span>
+            </div>
+            <div class="mx-2 my-1 border-t border-[var(--border-default)]" />
+            <ModelPages
+              :key="page"
+              :harness-id="page === 'model' && paged ? harnessId : undefined"
+              :searchable="false"
+            >
+              <div
+                v-for="group in choiceGroups"
+                :key="group.key"
+                class="choice-group"
+                :role="choiceGroups.length > 1 ? 'group' : undefined"
+                :aria-label="choiceGroups.length > 1 ? group.label : undefined"
+              >
+                <div
+                  v-if="choiceGroups.length > 1"
+                  class="sticky top-[2.625rem] truncate bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)]"
+                  :title="group.label"
+                >
+                  {{ group.label }}
+                </div>
+                <button
+                  v-for="item in group.items"
+                  :key="item.value"
+                  type="button"
+                  :data-testid="`${page}-option-${item.value}`"
+                  :aria-expanded="item.expanded"
+                  :aria-pressed="item.expanded === undefined ? item.selected : undefined"
+                  :disabled="disabled || fields[page].disabled || item.disabled"
+                  @keydown.left="!mobile && escape($event)"
+                  @click="
+                    item.choose();
+                    if (item.expanded === undefined) navigate(null);
+                  "
+                >
+                  <HarnessIcon
+                    v-if="page === 'harness'"
+                    :harness="harnessIconKey(item.value)"
+                    class="max-[960px]:size-[19px]"
+                    :size="17"
+                  />
+                  <ModelIcon v-else :model="item.model" :size="mobile ? 19 : 17" />
+                  <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
+                  <ChevronRight
+                    v-if="item.expanded !== undefined"
+                    class="max-[960px]:size-[18px] transition-transform duration-150 ease-[var(--ease-standard)]"
+                    :class="{ 'rotate-90': item.expanded }"
+                    :size="16"
+                    :stroke-width="1.75"
+                  />
+                  <Check
+                    v-else-if="item.selected"
+                    class="max-[960px]:size-[19px]"
+                    :size="17"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            </ModelPages>
           </div>
-        </ModelPages>
-      </div>
+        </div>
+      </Transition>
     </div>
-  </Transition>
+  </div>
 </template>
 <style scoped>
+.option-card {
+  --options-limit: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
+  padding: 0.375rem;
+  border-radius: 1rem;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-popover);
+}
 .options {
-  max-height: min(22rem, calc(var(--reka-popover-content-available-height, 80dvh) - 1rem));
+  max-height: var(--options-limit);
+}
+.back-list:has(.back) {
+  min-height: min(9rem, var(--options-limit));
 }
 .subpanel-floating::before {
   content: '';
@@ -534,7 +594,11 @@ defineExpose({ openPicker, escape });
 .options button:enabled {
   cursor: pointer;
 }
-:is(.picker, .back, .choice-group > button):is([aria-expanded='true'], :enabled:hover, :focus-visible) {
+:is(.picker, .back, .choice-group > button):is(
+  [aria-expanded='true'],
+  :enabled:hover,
+  :focus-visible
+) {
   background: var(--bg-subtle);
 }
 .options button:disabled {

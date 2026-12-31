@@ -109,7 +109,7 @@ describe('ComposerOptions', () => {
       },
     });
     try {
-      expect(wrapper.get('[data-testid="composer-harness"] [data-model-icon]').attributes('data-model-icon')).toBe('Default');
+      expect(wrapper.get('[data-testid="composer-harness"] [data-model-icon]').attributes('data-model-icon')).toBe('default');
       await wrapper.get('[data-testid="composer-harness"]').trigger('click');
       await flushPromises();
       const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
@@ -150,7 +150,9 @@ describe('ComposerOptions', () => {
       vi.advanceTimersByTime(200);
       await flushPromises();
       expect(menu.find('[data-testid="composer-options-subpanel"]').exists()).toBe(false);
+      const surface = menu.get('.option-card').element;
       await modelTrigger.trigger('click');
+      expect(menu.get('.option-card').element).toBe(surface);
       expect(menu.find('[data-testid="composer-options-main"]').exists()).toBe(false);
       expect(menu.get('.back').text()).toContain('模型');
       await menu.get('.back').trigger('click');
@@ -184,6 +186,11 @@ describe('ComposerOptions', () => {
       await menu.get('[data-field="model"]').trigger('click');
       expect(menu.find('[data-testid="composer-options-main"]').exists()).toBe(false);
       expect(menu.get('.back').text()).toContain('模型');
+      await menu.get('button[aria-pressed="false"]:enabled').trigger('click');
+      await flushPromises();
+      expect(wrapper.emitted('update:model')).toHaveLength(1);
+      expect(menu.get('.option-card').element).toBe(surface);
+      expect(document.activeElement).toBe(menu.get('[data-field="model"]').element);
     } finally {
       wrapper.unmount();
     }

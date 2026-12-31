@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue';
+import MobileModelDemo from './MobileModelDemo.vue';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { effortLabel } from '@/lib/effortOrder';
 import { useDisplayText } from '@/lib/displayText';
@@ -9,32 +11,45 @@ import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ComposerEffort from '@/components/workspace/ComposerEffort.vue';
 import { demoHarness, harnesses } from './harnesses';
 
+defineProps<{ playing: boolean }>();
+const phoneQuery = window.matchMedia?.('(width < 640px)');
+const phone = ref(phoneQuery?.matches ?? false);
+function switchLayout(event: MediaQueryListEvent) {
+  phone.value = event.matches;
+}
+phoneQuery?.addEventListener?.('change', switchLayout);
+onBeforeUnmount(() => phoneQuery?.removeEventListener?.('change', switchLayout));
+
 const tr = useDisplayText();
 const english = useIntroEnglish();
 
+const phoneDemo = ref<InstanceType<typeof MobileModelDemo>>();
 const current = demoHarness('codex');
 const model = current.models[0];
 </script>
 
 <template>
   <figure
-    data-scene
+    data-scene="harnesses"
     class="stage mt-7 rounded-2xl border border-[var(--brand-preview-border)] text-sm leading-normal text-[var(--text-primary)]"
     role="img"
     :aria-label="
-      english
-        ? `Hover to switch between ${harnesses.map((item) => item.display_name).join(', ')} or choose a model and reasoning effort.`
-        : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型和思考强度。`
+      phone
+        ? tr('点按模型名或 Harness 图标展开列表，选择后返回提问选项。')
+        : english
+          ? `Hover to switch between ${harnesses.map((item) => item.display_name).join(', ')} or choose a model and reasoning effort.`
+          : `提问选项示意。悬停在 Harness 上可切换 ${harnesses.map((item) => item.display_name).join('、')}，也可选择模型和思考强度。`
     "
   >
-    <div class="menus" inert>
+    <MobileModelDemo v-if="phone" ref="phoneDemo" :key="String(playing)" :playing="playing" />
+    <div v-else class="menus" inert>
       <div class="card">
         <ComposerEffort :model="model" effort="high" :disabled="false" :saving="false">
           <template #harness>
             <div
               class="trigger relative row-span-2 grid place-items-center rounded-[10px] bg-[var(--bg-subtle)]"
             >
-              <HarnessIcon monochrome :harness="current.icon_key" :size="32" />
+              <HarnessIcon :harness="current.icon_key" :size="32" />
               <MousePointer2
                 class="pointer absolute top-1/2 left-[65%] z-10 fill-white stroke-black drop-shadow-md"
                 :size="23"
@@ -57,7 +72,7 @@ const model = current.models[0];
         <div class="row font-medium"><Box :size="17" />Harness</div>
         <ul>
           <li v-for="item in harnesses" :key="item.icon_key" class="row">
-            <HarnessIcon monochrome :harness="item.icon_key" :size="17" />
+            <HarnessIcon :harness="item.icon_key" :size="17" />
             {{ item.display_name }}
             <Check v-if="item.icon_key === current.icon_key" class="ml-auto" :size="17" />
           </li>
@@ -71,7 +86,7 @@ const model = current.models[0];
         tr('输入你的问题…')
       }}</span>
       <span class="flex h-8 items-center gap-1.5 rounded-full bg-[var(--border-default)] px-3">
-        <ModelIcon :model="model" />
+        <ModelIcon :model="phoneDemo?.model ?? model" />
         {{ effortLabel('high') }}
       </span>
       <Mic :size="18" />
