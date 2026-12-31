@@ -170,6 +170,26 @@ async def pair(tmp_path):
             await b.db.engine.dispose()
 
 
+async def test_machine_activity_includes_background_project_without_body_subscription(pair):
+    actor, *_ = pair
+    bid = await actor.branch()
+    actor.jobs.runs = {"r": {"branch_id": bid, "status": "running"}}
+    actor.jobs.pending = {"r": True}
+    async with actor.socket(authenticate=False) as pipe:
+        pipe.put({**actor.hello(actor.who), "machine_activity": 1})
+        assert (await pipe.json())["type"] == "auth.ok"
+        initial = await pipe.json()
+        assert initial["type"] == "machine.activity"
+        assert initial["running"][bid]["pending_approval"]
+        assert initial["running"][bid]["project_id"]
+        actor.jobs.pending.clear()
+        actor.emit({"type": "run.status", "branch_id": bid})
+        updated = await pipe.json()
+        assert updated["revision"] > initial["revision"]
+        assert not updated["running"][bid]["pending_approval"]
+        assert updated["generating"]
+
+
 async def test_disconnect_during_transport_cancel_drains_children(pair, monkeypatch):
     a, _, _, _ = pair
     pipe = Pipe(a.who)

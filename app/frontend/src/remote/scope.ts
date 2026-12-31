@@ -3,6 +3,7 @@ import { ref, type Ref } from 'vue';
 import type { Authenticated } from '@/types/auth';
 
 export interface Activity {
+  running?: Record<string, { project_id: string; pending_approval: boolean }>;
   revision: number;
   pending_approval: boolean;
   generating: boolean;

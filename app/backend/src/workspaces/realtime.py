@@ -452,6 +452,14 @@ class _Runtime:
     dirty: bool = False
 
 
+def _running_projects(d, branches):
+    return d.rows(
+        """select b.id,t.project_id from branches b join trees t on t.id=b.tree_id
+        where b.id in (select value from json_each(?))""",
+        json.dumps(branches),
+    )
+
+
 def _unread(d):
     return d.one(
         """select max(b.unread_kind='danger') failed, max(b.unread_kind='completed') completed
@@ -463,9 +471,23 @@ def _unread(d):
 async def activity_snapshot(runtime: _Runtime):
     library = runtime.workspace.library_id
     unread = await runtime.workspace.db.read(_unread)
+    active = {
+        r["branch_id"]: rid in runtime.jobs.pending
+        for rid, r in runtime.jobs.runs.items()
+        if r["status"] in ("queued", "running", "cancelling")
+    }
+    running = {}
+    if active:
+        for row in await runtime.workspace.db.read(_running_projects, list(active)):
+            bid = row["id"]
+            running[bid] = {
+                "project_id": row["project_id"],
+                "pending_approval": active[bid],
+            }
     require(library == runtime.workspace.library_id, "LIBRARY_CHANGED")
     flags = {
         "library_id": library,
+        "running": running,
         "pending_approval": bool(runtime.jobs.pending),
         "generating": any(
             r["status"] in ("queued", "running", "cancelling")
@@ -530,6 +552,8 @@ class Realtime:
                 return
             for peer in tuple(self.devices.get(workspace.owner, ())):
                 if peer.runtime is runtime:
+                    if event.get("type") == "sidebar.used" and not peer.activity:
+                        continue
                     peer.enqueue(event)
                     if peer.activity and event.get("type") in {
                         "run.status",

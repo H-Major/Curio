@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRowOwner } from '@/remote/deviceDirectory';
+const owner = useRowOwner();
 import { computed } from 'vue';
 import { useTreeStore, useProjectStore } from '@/stores';
 import { useSidebarRead } from '@/composables/useSidebarRead';
@@ -17,18 +19,25 @@ const emit = defineEmits<{
   rename: [branch: BranchNodeSummary];
   delete: [branch: BranchNodeSummary];
 }>();
-const trees = useTreeStore();
-const projects = useProjectStore();
+const trees = useTreeStore(owner?.source.pinia);
+const projects = useProjectStore(owner?.source.pinia);
 const pid = props.project?.id ?? CHATS;
-const flat = useFlatRows(pid);
-const showFlat = computed(() => !projects.treeMode && !!projects.flatPages[pid]);
-const state = computed(() => projects.sidebar.projects[pid]);
+const flat = useFlatRows(pid, owner?.source.pinia);
+const showFlat = computed(
+  () => !(projects.aggregate?.treeMode ?? projects.treeMode) && !!projects.flatPages[pid],
+);
+const state = computed(() =>
+  owner ? { open: true, limit: owner.source.limits[pid] ?? 6 } : projects.sidebar.projects[pid],
+);
 const roots = computed(() => {
   const rows = trees.rootsFor(pid);
   return pid === CHATS ? rows.filter((t) => t.id !== projects.chatDraftId) : rows;
 });
 const { row, failed, retry } = useSidebarRead(
-  () => projects.libraryId && projects.libraryId + '/' + projects.pageRequest(pid).key,
+  () =>
+    owner && owner.machine.light !== '已连接'
+      ? ''
+      : projects.libraryId && projects.libraryId + '/' + projects.pageRequest(pid).key,
   async () => {
     if (!projects.rowsReady(pid)) await projects.list(pid);
   },
@@ -89,16 +98,17 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
     >
       加载{{ project ? '会话' : '聊天' }}失败，重试
     </button>
-    <p
-      v-else-if="project && !roots.length"
-      class="py-2 pl-8 text-[13px] text-[var(--text-muted)]"
-    >
+    <p v-else-if="project && !roots.length" class="py-2 pl-8 text-[13px] text-[var(--text-muted)]">
       暂无会话
     </p>
     <SidebarListActions
       :project="project"
       :chats="!project"
       :state="state"
+      :header-id="owner ? 'project-' + owner.source.generation + '-' + pid : undefined"
+      :resize="
+        owner ? (more) => (owner!.source.limits[pid] = more ? state.limit + 6 : 6) : undefined
+      "
       :count="showFlat ? flat.total : roots.length"
     />
   </div>

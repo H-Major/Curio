@@ -2,10 +2,10 @@ import { computed } from 'vue';
 import { useBranchStore, useProjectStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 
-export function useFlatRows(pid: string) {
-  const projects = useProjectStore();
-  const trees = useTreeStore();
-  const branches = useBranchStore();
+export function useFlatRows(pid: string, pinia?: import('pinia').Pinia) {
+  const projects = useProjectStore(pinia);
+  const trees = useTreeStore(pinia);
+  const branches = useBranchStore(pinia);
   type Draft = (typeof branches.localChildRows)[number];
   type Row = { key: string; node: BranchNodeSummary } | { key: string; tree: string; draft: Draft };
 

@@ -20,7 +20,7 @@ import type {
   TreeList,
 } from '@/types/api';
 import { initialSidebarHint, sidebarLibraryKey, useSidebarLists } from '@/composables/useSidebarLists';
-import type { WsBranchUnreadEvent, WsCatalogChangedEvent } from '@/types/ws';
+import type { WsBranchUnreadEvent, WsCatalogChangedEvent, WsSidebarUsedEvent } from '@/types/ws';
 import { useTreeStore } from './tree';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { shareReads } from '@/lib/inflight';
@@ -59,6 +59,20 @@ export const useProjectStore = defineStore('project', () => {
   }
   const order = ref<Record<string, string[]>>({});
   const lists = useSidebarLists(libraryId);
+  // The merged view owns its own display limits. Reuse the same directory
+  // cache and in-flight requests without changing saved single-machine limits.
+  const aggregate = ref<{ treeMode: boolean; limits: Record<string, number> }>();
+  function noteUsage(event: Omit<WsSidebarUsedEvent, 'type'>) {
+    const project = projects.value.find(p => p.id === event.project_id);
+    const tree = useTreeStore(pinia).summaries[event.tree_id];
+    const row = flatPages.value[event.project_id]?.rows.find(
+      r => (r.draft_id ?? r.branch_id) === event.item_id,
+    );
+    for (const target of [project, tree, row]) {
+      if (target && (!target.used_at || target.used_at < event.used_at))
+        target.used_at = event.used_at;
+    }
+  }
   const flatPages = ref<Record<string, FlatPage>>({});
   const locate = ref<{ pid: string; id: string }>();
   const flatNodes = computed(() => {
@@ -91,6 +105,7 @@ export const useProjectStore = defineStore('project', () => {
   }
   function reveal(pid: string, tid?: string, item?: string) {
     locate.value = undefined;
+    if (aggregate.value) return;
     let rank = 0;
     if (tid && tid !== chatDraftId.value) {
       if (lists.treeMode.value) rank = (order.value[pid]?.indexOf(tid) ?? -1) + 1;
@@ -115,10 +130,10 @@ export const useProjectStore = defineStore('project', () => {
     lists.resizeList(more, pid);
   }
   function pageRequest(pid: string) {
-    const limit = lists.treeMode.value
+    const limit = (aggregate.value?.treeMode ?? lists.treeMode.value)
       ? 0
-      : (lists.sidebar.value.projects[pid]?.limit ?? pageSize(pid));
-    const target = locate.value?.pid === pid ? locate.value.id : undefined;
+      : (aggregate.value?.limits[pid] ?? lists.sidebar.value.projects[pid]?.limit ?? pageSize(pid));
+    const target = !aggregate.value && locate.value?.pid === pid ? locate.value.id : undefined;
     return { limit, target, key: [rowEpoch.value[pid] ?? 0, limit, target].join('/') };
   }
   const archiveOpen = ref(false),
@@ -428,7 +443,7 @@ export const useProjectStore = defineStore('project', () => {
     if (!partial) tree.migrateRoot(pid, rows);
     if (page) flatPages.value[pid] = page;
     else delete flatPages.value[pid];
-    if (partial) return rows;
+    if (partial || aggregate.value) return rows;
     if (lists.treeMode.value) lists.clamp(data.trees.length, pid);
     else if (page) {
       if (target && locate.value?.pid === pid && locate.value.id === target) {
@@ -624,6 +639,8 @@ export const useProjectStore = defineStore('project', () => {
     order,
     sidebar: lists.sidebar,
     toggleList,
+    aggregate,
+    noteUsage,
     treeMode: lists.treeMode,
     toggleTreeMode,
     flatPages,

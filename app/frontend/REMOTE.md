@@ -22,6 +22,10 @@
 
 [资源加载](src/remote/bundle.ts)复核 ready link 声明的 build_id、projection_id 和 API 主版本。版本不一致禁止挂载。单次资源加载出现缺失只为该机重新取一次清单，仍失败则在原标签提供重新加载。重连后若绑定已变更，重新授权再创建新实例。
 
+## 全部设备
+
+[MachineShell](src/remote/MachineShell.vue) 在多机时提供「全部设备」。[目录控制器](src/remote/deviceDirectory.ts)只在同一客户端运行时登记各工作区，选中行后交还所属机器处理。主机名右侧用[单灯](src/remote/StatusLight.vue)表示连接或任务状态。桌面电脑按钮始终带向下箭头。见[设计与验证](../../docs/docs-for-agents/开发日志/2026-12-31-24-全部设备侧栏.md#实施与验证)。
+
 ## 2026-12-30 开发验证
 
 基于 `968e7571` 的本地开发任务。Linux 环境用隔离服务目录、Go 站点与代理、真实 FastAPI 临时实例及 Fake 执行方。浏览器使用 Playwright 自带 Chromium 1140，站点在临时 NSS 库中显式信任测试证书。未修改系统信任库。

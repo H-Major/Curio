@@ -15,7 +15,7 @@ export interface WsProof {
   library_id: string;
 }
 
-export type WsAuthMessage = WsProof & { type: 'auth' };
+export type WsAuthMessage = WsProof & { type: 'auth'; machine_activity?: 1 };
 export type WsAuthOk = { type: 'auth.ok'; library_id: string; question_queue?: 1 };
 
 export interface WsSubscribeMessage {
@@ -136,7 +136,17 @@ export interface WsBranchUnreadEvent {
   active_run?: ActiveRunBrief | null;
 }
 
+export interface WsSidebarUsedEvent {
+  type: 'sidebar.used';
+  project_id: string;
+  tree_id: string;
+  item_id: string | null;
+  used_at: string;
+}
+
 export type WsServerEvent =
+  | ({ type: 'machine.activity'; library_id: string } & import('@/remote/scope').Activity)
+  | WsSidebarUsedEvent
   | { type: 'client_update.capability_changed' }
   | { type: 'client_update.changed'; revision: number }
   | { type: 'service.restart_prepare'; request_id: string; expires_at: string }

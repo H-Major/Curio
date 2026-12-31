@@ -9,9 +9,13 @@ import {
   shallowRef,
   watch,
 } from 'vue';
+import { CHATS } from '@/engine/catalog';
 import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
-import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
+import { Layers, Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
+import { deviceDirectory, taskSignal } from './deviceDirectory';
+import StatusLight from './StatusLight.vue';
+import { useRunStore } from '@/stores/run';
 import ConnectionDot from './ConnectionDot.vue';
 import OfflineNotice from './OfflineNotice.vue';
 import { type ConnectionLight, controlsKey, layerKey, type Controls } from './controller';
@@ -25,12 +29,18 @@ import { APP_VERSION } from '@/lib/appVersion';
 
 const props = defineProps<{ portal?: { base: string; login: Login } }>();
 const emit = defineEmits<{ exit: [] }>();
-const { isMobile } = useWorkspaceViewport();
+const viewport = useWorkspaceViewport();
+// The native iOS host keeps the picker in the sidebar at every width.
+const isMobile = computed(
+  () => viewport.isMobile.value || document.documentElement.hasAttribute('data-curio-ios'),
+);
 const {
   gate,
   tabs,
   usage,
   activate,
+  allDevices,
+  setAllDevices,
   current,
   machines,
   node,
@@ -59,8 +69,62 @@ const name = ref('');
 const dragging = shallowRef<Tab>();
 const extra = ref(false);
 const active = computed(() => tabs.find((t) => t.id === current.value));
-const bar = computed(() => !isMobile.value && tabs.length + (props.portal ? 0 : 1) > 1);
+const multi = computed(() => tabs.length + (props.portal ? 0 : 1) > 1);
+const bar = computed(() => !isMobile.value && multi.value);
+const all = computed(() => multi.value && allDevices.value);
+const creating = ref<'chat' | 'project'>();
+const localRuns = props.portal ? undefined : useRunStore();
+const directory = deviceDirectory(
+  all,
+  computed(() => [
+    ...(!props.portal
+      ? [
+          {
+            id: '',
+            name: state.value?.name || '本机',
+            light: '已连接' as const,
+            activity: localRuns?.machineActivity,
+          },
+        ]
+      : []),
+    ...tabs.map((t) => ({
+      id: t.id,
+      name: t.alias || t.name,
+      light: light(t),
+      activity: t.activity.value,
+      legacy: t.renderer === 'host',
+    })),
+  ]),
+  current,
+  activate,
+  (event, kind) => {
+    menu(event);
+    creating.value = kind;
+  },
+);
+function selectAll() {
+  dismiss();
+  setAllDevices(true);
+  if (active.value?.renderer === 'host' || (!active.value?.endpoint && current.value)) {
+    const available = directory.owners.value.find((o) => directory.valid(o));
+    if (available) activate(available.machine.id);
+  }
+}
+function single(id: string) {
+  if (multi.value) setAllDevices(false);
+  activate(id);
+}
+function createOn(id: string) {
+  const owner = directory.owners.value.find((o) => o.machine.id === id);
+  const action = creating.value;
+  if (!owner || !action) return;
+  dismiss();
+  directory.run(owner, (s) =>
+    action === 'project' ? s.actions.project('create') : s.createTree(CHATS),
+  );
+}
 const pending = shallowRef<Tab>();
+let pendingAddition = false;
 const adding = ref(false);
 const candidates = computed(() =>
   isMobile.value
@@ -81,19 +145,26 @@ watch(
     const tab = pending.value;
     if (!tab || !result) return;
     pending.value = undefined;
-    if (result === 'ready') switchTo(tab);
+    if (result === 'ready') {
+      if (pendingAddition && all.value) dismiss();
+      else switchTo(tab);
+    }
     if (result === 'closed') notice.value = '无法连接到「' + tab.name + '」。';
   },
 );
 function switchTo(tab: Tab) {
   dismiss();
   drawer.value?.();
-  activate(tab.id);
+  single(tab.id);
 }
 function selectTab(tab: Tab) {
   if (tab === active.value || tab.endpoint) return switchTo(tab);
+  pendingAddition = false;
   pending.value = tab;
   if (tab.error || tab.link?.state === 'offline') void action(tab, 'reconnect');
+}
+function pickerOpen(button: HTMLElement | undefined) {
+  return !!picker.value && !!button && anchor.value === button;
 }
 function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) {
   if (picker.value) {
@@ -110,10 +181,13 @@ function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void
   };
   notice.value = '';
   if (!props.portal && !gate.value) void node?.refresh().catch(() => {});
-  nextTick(() => document.querySelector<HTMLElement>('.machine-menu button')?.focus());
+  nextTick(() =>
+    document.querySelector<HTMLElement>('.machine-menu button:not(:disabled)')?.focus(),
+  );
 }
 function dismiss() {
   pending.value = undefined;
+  creating.value = undefined;
   if (picker.value) anchor.value?.focus();
   detail.value = undefined;
   picker.value = undefined;
@@ -128,15 +202,24 @@ function choose(machine?: Machine) {
     extra.value = true;
     setTimeout(() => (extra.value = false), 5500);
   }
+  const addingNew = machine && !tabs.some((t) => t.id === machine.machine_id);
+  if (addingNew && allDevices.value && (tabs.length || !props.portal) && !isMobile.value) {
+    dismiss();
+    open(machine, false);
+    return;
+  }
   // Keep the visible workspace until the new host has authorized its workspace.
   if (machine && isMobile.value && picker.value) {
+    pendingAddition = true;
     pending.value = open(machine, false);
     return;
   }
   dismiss();
   drawer.value?.();
-  if (machine) open(machine);
-  else activate('');
+  if (machine) {
+    if (!addingNew && multi.value) setAllDevices(false);
+    open(machine);
+  } else single('');
 }
 function manage(tab: Tab) {
   dismiss();
@@ -154,7 +237,9 @@ function jump(library: string, treeId: string, branchId: string) {
   }
   const dest = tabs.find((t) => t.endpoint?.library === library && t.endpoint.available.value);
   if (!dest?.handle?.jump) return false;
-  switchTo(dest);
+  dismiss();
+  drawer.value?.();
+  activate(dest.id);
   dest.handle.jump(treeId, branchId);
   return true;
 }
@@ -175,23 +260,28 @@ function connected() {
   return devices;
 }
 const controls: Controls = {
+  directory,
+  machineId: '',
   connected,
   projectColor,
   jump,
   node,
+  pickerOpen,
   picker: menu,
   name: () => state.value?.name || '本机',
   settingsRequest,
 };
 function target(tab: Tab): Controls {
   return {
+    ...(tab.renderer !== 'host' && { directory, machineId: tab.id }),
+    pickerOpen,
     picker: menu,
     jump,
     connected,
     projectColor,
     watchConnection: (update) => watch(() => light(tab), update, { immediate: true }),
     close: () => close(tab),
-    name: () => tab.name,
+    name: () => tab.alias || tab.name,
     manage: () => manage(tab),
     offline: () => tab.link?.state === 'offline',
   };
@@ -209,7 +299,7 @@ const labels = {
   closed: '已断开',
 } as const;
 function light(tab: Tab): ConnectionLight {
-  if (tab.error) return '连接失败';
+  if (tab.error && tab.link?.state !== 'offline') return '连接失败';
   const phase = tab.link?.state;
   if (!phase) return '连接中';
   if (phase === 'closed') return '未连接';
@@ -222,18 +312,6 @@ function status(link?: Link) {
   if (link.state === 'ready' && link.mode)
     return modes[link.mode] + (link.rtt_ms == null ? '' : ' · ' + Math.round(link.rtt_ms) + ' ms');
   return (labels[link.state] ?? '连接中') + (link.position ? ' · 第 ' + link.position + ' 位' : '');
-}
-function activity(t: Tab) {
-  const a = t.activity.value;
-  return a?.pending_approval
-    ? '待审批'
-    : a?.generating
-      ? '生成中'
-      : a?.unread_failed
-        ? '未读失败'
-        : a?.unread_completed
-          ? '未读完成'
-          : '';
 }
 function drop(at: number) {
   if (dragging.value) {
@@ -250,15 +328,16 @@ function key(e: KeyboardEvent) {
   }
   if (!bar.value) return;
   const items = props.portal ? tabs.map((t) => t.id) : ['', ...tabs.map((t) => t.id)];
-  const i = items.indexOf(current.value);
+  items.unshift('@all');
+  const i = items.indexOf(all.value ? '@all' : current.value);
   let at = -1;
   if (document.documentElement.hasAttribute('data-curio-desktop') && (e.ctrlKey || e.metaKey)) {
-    if (/^[1-9]$/.test(e.key)) at = Number(e.key) - 1;
+    if (/^[1-9]$/.test(e.key)) at = Number(e.key);
     if (e.key === 'Tab') at = (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
   } else if (strip.value?.contains(e.target as Node)) {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const offset = e.key === 'ArrowRight' ? 1 : -1;
-      if (e.shiftKey && active.value) {
+      if (e.shiftKey && !all.value && active.value) {
         move(active.value, tabs.indexOf(active.value) + offset);
         e.preventDefault();
         return;
@@ -270,10 +349,11 @@ function key(e: KeyboardEvent) {
   }
   if (at < 0 || at >= items.length) return;
   e.preventDefault();
-  activate(items[at]!);
+  if (at === 0) selectAll();
+  else single(items[at]!);
   nextTick(() => strip.value?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
 }
-watch(current, () =>
+watch([current, all], () =>
   nextTick(() =>
     strip.value
       ?.querySelector<HTMLElement>('[aria-selected=true]')
@@ -418,24 +498,36 @@ onBeforeUnmount(end);
   <div class="machine-shell" :class="{ multi: bar }">
     <nav v-if="bar" ref="strip" class="machine-strip" role="tablist" aria-label="机器标签">
       <button
+        type="button"
+        role="tab"
+        class="machine-tab"
+        :aria-selected="all"
+        :aria-controls="current ? 'machine-' + current : 'machine-local'"
+        :tabindex="all ? 0 : -1"
+        @click="selectAll"
+      >
+        <Layers :size="15" />全部设备
+      </button>
+      <button
         v-if="!portal"
         type="button"
         role="tab"
         class="machine-tab"
-        :aria-selected="!current"
-        :tabindex="!current ? 0 : -1"
+        :aria-selected="!current && !all"
+        :tabindex="!current && !all ? 0 : -1"
         aria-controls="machine-local"
         :title="state?.name || '本机'"
-        @click="activate('')"
+        @click="single('')"
       >
         <Monitor :size="15" />
         <span class="max-w-44 truncate">{{ state?.name ? `本机 · ${state.name}` : '本机' }}</span>
+        <StatusLight state="已连接" :activity="localRuns?.machineActivity" />
       </button>
       <div
         v-for="(t, i) in tabs"
         :key="t.id"
         class="machine-unit"
-        :class="{ selected: t === active }"
+        :class="{ selected: !all && t === active }"
         draggable="true"
         @dragstart="dragging = t"
         @dragend="dragging = undefined"
@@ -447,30 +539,18 @@ onBeforeUnmount(end);
         @pointermove="end"
         @pointercancel="end"
       >
-        <span
-          class="dot connection-status"
-          role="img"
-          :aria-label="status(t.link)"
-          :data-state="t.link?.state"
-        />
         <button
           type="button"
           role="tab"
-          :aria-selected="t === active"
-          :tabindex="t === active ? 0 : -1"
+          :aria-selected="!all && t === active"
+          :tabindex="!all && t === active ? 0 : -1"
           :aria-controls="'machine-' + t.id"
           :title="t.name + ' · ' + status(t.link)"
           class="machine-tab"
-          @click="activate(t.id)"
+          @click="single(t.id)"
         >
           <span class="max-w-44 truncate">{{ t.alias || t.name }}</span>
-          <span
-            v-if="t !== active && activity(t)"
-            class="dot"
-            :aria-label="activity(t)"
-            :title="activity(t)"
-            :data-activity="activity(t)"
-          />
+          <StatusLight :state="light(t)" :activity="t.activity.value" />
         </button>
         <button class="tab-close" type="button" :aria-label="'关闭 ' + t.name" @click="close(t)">
           <X :size="14" />
@@ -585,90 +665,117 @@ onBeforeUnmount(end);
           top: picker.top + 'px',
           '--menu-top': picker.top + 'px',
         }"
-        aria-label="切换电脑"
+        :aria-label="creating ? '选择目标设备' : '切换电脑'"
       >
-        <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
-          {{ username }}
-        </p>
-        <button v-if="!portal" class="pick" @click="choose()">
-          <ConnectionDot v-if="isMobile" state="已连接" />
-          <Monitor :size="16" />本机<Check v-if="!current" class="ml-auto" :size="16" />
-        </button>
-        <template v-if="isMobile">
-          <div v-for="t in tabs" :key="t.id" class="flex items-center">
-            <button class="pick min-w-0 flex-1" :aria-current="t === active" @click="selectTab(t)">
-              <ConnectionDot :state="light(t)" />
-              <Monitor class="shrink-0" :size="16" />
-              <span class="min-w-0 flex-1">
-                <span class="block truncate">{{ t.alias || t.name }}</span>
-                <small class="block text-[var(--text-secondary)]" role="status">
-                  {{
-                    t.error ||
-                    (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
-                    (t === pending && t.link?.state === 'ready' ? '正在打开工作区' : status(t.link))
-                  }}
-                  {{ t === active ? '' : activity(t) }}
-                </small>
-              </span>
-              <Check v-if="t === active" :size="16" />
+        <template v-if="creating">
+          <button
+            v-for="m in directory.machines.value"
+            :key="m.id"
+            class="pick"
+            :disabled="
+              !all ||
+              !directory.owners.value.some((o) => o.machine.id === m.id && directory.valid(o))
+            "
+            @click="createOn(m.id)"
+          >
+            <Monitor :size="16" /><span class="truncate">{{ m.name }}</span>
+            <small v-if="m.light !== '已连接'">{{ m.light }}</small>
+            <small v-else-if="m.legacy">请单独查看</small>
+          </button>
+        </template>
+        <template v-else>
+          <button v-if="multi && isMobile" class="pick" :aria-current="all" @click="selectAll">
+            <Layers :size="16" />全部设备<Check v-if="all" class="ml-auto" :size="16" />
+          </button>
+          <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
+            {{ username }}
+          </p>
+          <button v-if="!portal" class="pick" @click="choose()">
+            <ConnectionDot v-if="isMobile" state="已连接" />
+            <Monitor :size="16" />本机<Check v-if="!current && !all" class="ml-auto" :size="16" />
+          </button>
+          <template v-if="isMobile">
+            <div v-for="t in tabs" :key="t.id" class="flex items-center">
+              <button
+                class="pick min-w-0 flex-1"
+                :aria-current="!all && t === active"
+                @click="selectTab(t)"
+              >
+                <ConnectionDot :state="light(t)" />
+                <Monitor class="shrink-0" :size="16" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate">{{ t.alias || t.name }}</span>
+                  <small class="block text-[var(--text-secondary)]" role="status">
+                    {{
+                      t.error ||
+                      (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
+                      (t === pending && t.link?.state === 'ready'
+                        ? '正在打开工作区'
+                        : status(t.link))
+                    }}
+                    {{ t === active ? '' : taskSignal(t.activity.value)?.label }}
+                  </small>
+                </span>
+                <Check v-if="!all && t === active" :size="16" />
+              </button>
+              <button
+                class="grid size-11 place-items-center"
+                :aria-label="'连接详情 ' + t.name"
+                @click="manage(t)"
+              >
+                <Ellipsis :size="17" />
+              </button>
+              <button
+                class="h-11 px-2 text-sm text-[var(--text-secondary)]"
+                :aria-label="'断开 ' + t.name"
+                @click="
+                  close(t);
+                  dismiss();
+                "
+              >
+                断开
+              </button>
+            </div>
+            <button v-if="portal" class="pick" :aria-expanded="adding" @click="adding = !adding">
+              <Plus :size="16" />添加连接
             </button>
-            <button
-              class="grid size-11 place-items-center"
-              :aria-label="'连接详情 ' + t.name"
-              @click="manage(t)"
-            >
-              <Ellipsis :size="17" />
+          </template>
+          <template v-if="!portal || !isMobile || adding">
+            <button v-for="m in candidates" :key="m.machine_id" class="pick" @click="choose(m)">
+              <ConnectionDot v-if="isMobile" state="未连接" />
+              <Monitor class="shrink-0" :size="16" /><span class="truncate">{{ m.name }}</span
+              ><small
+                >{{ platformName(m.platform) }}
+                {{
+                  machines.filter((item) => item.name === m.name).length > 1
+                    ? m.machine_id.slice(-5)
+                    : ''
+                }}</small
+              ><Check v-if="!all && current === m.machine_id" class="ml-auto" :size="16" />
             </button>
-            <button
-              class="h-11 px-2 text-sm text-[var(--text-secondary)]"
-              :aria-label="'断开 ' + t.name"
+            <p v-if="gate && !candidates.length" class="p-3 text-xs text-[var(--text-muted)]">
+              {{ warning || (isMobile && tabs.length ? '暂无其他在线电脑' : '暂无在线电脑') }}
+            </p>
+          </template>
+          <hr class="my-1 border-[var(--border-default)]" />
+          <template v-if="active && !isMobile"
+            ><button class="pick" @click="manage(active)">连接详情 · {{ active.name }}</button
+            ><button
+              class="pick"
               @click="
-                close(t);
+                close(active);
                 dismiss();
               "
             >
-              断开
-            </button>
-          </div>
-          <button v-if="portal" class="pick" :aria-expanded="adding" @click="adding = !adding">
-            <Plus :size="16" />添加连接
-          </button>
-        </template>
-        <template v-if="!portal || !isMobile || adding">
-          <button v-for="m in candidates" :key="m.machine_id" class="pick" @click="choose(m)">
-            <ConnectionDot v-if="isMobile" state="未连接" />
-            <Monitor class="shrink-0" :size="16" /><span class="truncate">{{ m.name }}</span
-            ><small
-              >{{ platformName(m.platform) }}
-              {{
-                machines.filter((item) => item.name === m.name).length > 1
-                  ? m.machine_id.slice(-5)
-                  : ''
-              }}</small
-            ><Check v-if="current === m.machine_id" class="ml-auto" :size="16" />
-          </button>
-          <p v-if="gate && !candidates.length" class="p-3 text-xs text-[var(--text-muted)]">
-            {{ warning || (isMobile && tabs.length ? '暂无其他在线电脑' : '暂无在线电脑') }}
-          </p>
-        </template>
-        <hr class="my-1 border-[var(--border-default)]" />
-        <template v-if="active && !isMobile"
-          ><button class="pick" @click="manage(active)">连接详情 · {{ active.name }}</button
-          ><button
-            class="pick"
-            @click="
-              close(active);
-              dismiss();
-            "
+              关闭连接
+            </button></template
           >
-            关闭连接
-          </button></template
-        >
-        <button v-if="!portal" class="pick" @click="configure">
-          <Plus :size="16" aria-hidden="true" />添加连接
-        </button>
-        <button v-else class="pick" @click="exit">退出远程</button>
-        <p role="alert">{{ notice }}</p>
+          <button v-if="!portal" class="pick" @click="configure">
+            <Plus :size="16" aria-hidden="true" />添加连接
+          </button>
+          <button v-else class="pick" @click="exit">退出远程</button>
+          <p role="alert">{{ notice }}</p>
+        </template>
       </section>
       <section v-else-if="detail" class="panel sheet space-y-3" role="dialog" aria-label="连接详情">
         <button class="float-right p-1" aria-label="关闭" @click="dismiss"><X :size="16" /></button>
@@ -787,46 +894,29 @@ onBeforeUnmount(end);
   font-size: 13px;
   border-radius: 8px;
 }
-.machine-strip [role='tab']:first-child {
+.machine-strip > [role='tab'] {
   padding-inline: 12px;
 }
 .machine-unit:hover,
-.machine-strip [role='tab']:first-child:hover,
+.machine-strip > [role='tab']:hover,
 .pick:hover,
 .pick:focus-visible {
   background: var(--bg-subtle);
 }
 .selected,
-.machine-strip [role='tab']:first-child[aria-selected='true'] {
+.machine-strip > [role='tab'][aria-selected='true'] {
   background: var(--bg-canvas);
   box-shadow: 0 0 0 1px var(--border-default);
 }
-.connection-status {
-  margin-inline: 10px;
+.machine-unit .machine-tab {
+  padding-left: 10px;
+}
+.pick:disabled {
+  opacity: 0.55;
 }
 .tab-close,
 .add {
   width: 26px;
-}
-.dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--status-warning);
-}
-.dot[data-state='ready'],
-.dot[data-activity='未读完成'] {
-  background: var(--status-success);
-}
-.dot[data-state='offline'] {
-  background: var(--text-muted);
-}
-.dot[data-activity='未读失败'] {
-  background: var(--status-danger);
-}
-.dot[data-activity='生成中'] {
-  background: var(--accent);
 }
 @media (hover: hover) {
   .machine-unit:not(:hover, :focus-within, .selected) .tab-close {

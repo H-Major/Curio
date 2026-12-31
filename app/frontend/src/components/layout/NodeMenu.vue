@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRowOwner } from '@/remote/deviceDirectory';
+const owner = useRowOwner();
 import { computed, onMounted, ref } from 'vue';
 import { Archive, Pencil, Trash2, FolderInput } from 'lucide-vue-next';
 import { CHATS, ARCHIVED_CHATS } from '@/engine/catalog';
@@ -15,14 +17,16 @@ const emit = defineEmits<{
 }>();
 const actions = useCatalogActions();
 const root = computed(() => !props.node.parent_branch_id);
-const trees = useTreeStore();
-const projects = useProjectStore();
+const trees = useTreeStore(owner?.source.pinia);
+const projects = useProjectStore(owner?.source.pinia);
 const chat = computed(() => {
   const tree = trees.summaries[props.node.tree_id];
   return root.value && tree?.project_id === CHATS ? tree : null;
 });
 const isChatDraft = computed(() => !!chat.value && chat.value.id === projects.chatDraftId);
-const showSource = computed(() => !root.value && !projects.treeMode);
+const showSource = computed(
+  () => !root.value && !(projects.aggregate?.treeMode ?? projects.treeMode),
+);
 const source = computed(() =>
   trees
     .getAncestorPath(props.node.id)

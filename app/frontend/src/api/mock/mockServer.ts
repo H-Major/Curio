@@ -1526,7 +1526,14 @@ export class MockCurioServer {
       if (index > 0) ids.unshift(...ids.splice(index, 1));
     });
     const changed = item && this.touchRow(item);
-    if (!promoted && !moved && !renamed && !changed) return;
+    const used_at = new Date(item ? catalog.lastActivity! : this.activityTime()).toISOString();
+    const project = catalog.projects.find(p=>p.id===pid);
+    if (project) project.used_at = used_at;
+    this.state.trees[treeId].summary.used_at = used_at;
+    if (!promoted && !moved && !renamed && !changed) {
+      this.emitWsEvent({type:'sidebar.used', project_id:pid,tree_id:treeId,item_id:item,used_at});
+      return;
+    }
     this.emitWsEvent({
       type: 'catalog.changed',
       library_id: catalog.library,

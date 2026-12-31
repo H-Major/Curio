@@ -165,7 +165,7 @@ defineExpose({ focus });
                 >
               </div>
             </div>
-            <ComposerDirectory disabled class="col-span-full justify-self-start" />
+            <ComposerDirectory disabled class="col-span-full" />
             <div class="composer-surface @container min-w-0 max-sm:order-last">
               <ComposerLayout :text="text">
                 <ComposerWriting

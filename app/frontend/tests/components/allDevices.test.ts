@@ -1,0 +1,169 @@
+import { ref } from 'vue';
+import { it, expect, vi } from 'vitest';
+import { mount, flushPromises } from '@vue/test-utils';
+import { createRouter, createMemoryHistory } from 'vue-router';
+import { workspacePinia } from '../workspaceAccount';
+import { MockCurioServer } from '@/api/mock/mockServer';
+import { setTransportForTest } from '@/api/transport';
+import { useSettingsStore, useProjectStore, useTreeStore } from '@/stores';
+import { controlsKey } from '@/remote/controller';
+import { deviceDirectory, type Machine } from '@/remote/deviceDirectory';
+import { machineActive } from '@/remote/scope';
+import StatusLight from '@/remote/StatusLight.vue';
+import Workspace from '@/Workspace.vue';
+import { routes } from '@/router/routes';
+
+it('AD-11 connection overrides approvals, unread failures, unread completions and generation', async () => {
+  const activity = {
+    pending_approval: true,
+    unread_failed: true,
+    unread_completed: true,
+    generating: true,
+  };
+  const lamp = mount(StatusLight, { props: { activity, state: '正在恢复' } });
+  expect(lamp.attributes('data-task')).toBeUndefined();
+  await lamp.setProps({ state: '离线' });
+  expect(lamp.attributes('data-color')).toBe('gray');
+  await lamp.setProps({ state: '已连接' });
+  for (const [key, color] of [
+    ['pending_approval', 'orange'],
+    ['unread_failed', 'red'],
+    ['unread_completed', 'green'],
+    ['generating', 'blue'],
+  ] as const) {
+    expect(lamp.attributes('data-color')).toBe(color);
+    expect(lamp.attributes('data-task')).toBeDefined();
+    activity[key] = false;
+    await lamp.setProps({ activity: { ...activity } });
+  }
+  expect(lamp.attributes('data-color')).toBe('green');
+  expect(lamp.attributes('data-task')).toBeUndefined();
+  lamp.unmount();
+});
+
+it('AD-02/04/07 two workspaces with matching project and branch IDs keep their own navigation', async () => {
+  const current = ref('A');
+  const enabled = ref(true);
+  const machines = ref<Machine[]>(
+    ['A', 'B'].map((id) => ({ id, name: 'Host ' + id, light: '已连接' })),
+  );
+  const apps = new Map<string, ReturnType<typeof workspacePinia>>();
+  const choose = vi.fn();
+  const directory = deviceDirectory(
+    enabled,
+    machines,
+    current,
+    (id) => {
+      for (const [key, pinia] of apps) machineActive(pinia).value = key === id;
+      current.value = id;
+    },
+    choose,
+  );
+  const previous = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  const cleanup: Array<() => void> = [];
+  async function attach(id: string) {
+    const pinia = workspacePinia();
+    apps.set(id, pinia);
+    machineActive(pinia).value = id === current.value;
+    const mock = new MockCurioServer({ persist: false });
+    setTransportForTest(mock, pinia);
+    const settings = useSettingsStore(pinia);
+    await settings.init();
+    await settings.confirmChoice('codex', 'gpt-6-luna', 'low');
+    const projects = useProjectStore(pinia);
+    await projects.refresh();
+    for (let i = 0; i < (id === 'B' ? 11 : 1); i++) {
+      const { root_branch: root } = await useTreeStore(pinia).openSession('chats', 'codex');
+      await mock.api.submitQuestion(
+        root.id,
+        {
+          harness_id: 'codex',
+          question: id + ' 聊天 ' + i,
+          tip_version_id: null,
+          model: 'gpt-6-luna',
+          effort: 'low',
+        },
+        id + '-seed-' + i,
+      );
+      await projects.refresh();
+    }
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push('/app');
+    const app = mount(Workspace, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router],
+        provide: {
+          [controlsKey as symbol]: {
+            machineId: id,
+            directory,
+            name: () => 'Host ' + id,
+            picker: vi.fn(),
+          },
+        },
+      },
+    });
+    cleanup.push(() => {
+      app.unmount();
+      mock.clearAllTimers();
+    });
+    await flushPromises();
+    return { app, router, projects: useProjectStore(pinia) };
+  }
+  try {
+    const a = await attach('A');
+    const b = await attach('B');
+    const chats = () => a.app.findAll('[aria-labelledby="chats-heading"] [id^="branch-row-"]');
+    await vi.waitFor(() => expect(chats()).toHaveLength(10));
+    expect(chats()[0]!.text()).toContain('Host B');
+    await a.app.get('[aria-label="展开更多聊天"]').trigger('click');
+    await vi.waitFor(() => expect(chats()).toHaveLength(12));
+    expect(chats().at(-1)!.text()).toContain('Host A');
+    await a.app.get('[aria-label="收起聊天"]').trigger('click');
+    expect(chats()).toHaveLength(10);
+    const groups = () => a.app.findAll('[data-project-id="default"]');
+    expect(groups()).toHaveLength(2);
+    b.projects.noteUsage({
+      project_id: 'default',
+      tree_id: 'tree-recursion',
+      item_id: 'b-root',
+      used_at: '2099-06-01',
+    });
+    await flushPromises();
+    expect(groups()[0]!.text()).toContain('Host B');
+    await a.app.get('#new-chat').trigger('click');
+    expect(choose).toHaveBeenCalledWith(expect.anything(), 'chat');
+    await a.app.get('[aria-label="新建项目"]').trigger('click');
+    expect(choose).toHaveBeenCalledWith(expect.anything(), 'project');
+    const group = groups()[0]!;
+    await group.get('[aria-expanded=false]').trigger('click');
+    await flushPromises();
+    expect(current.value).toBe('A');
+    const node = group.get('[id^="branch-row-"]');
+    const id = node.attributes('data-branch-id')!;
+    machines.value[1]!.light = '离线';
+    await flushPromises();
+    await node.trigger('click');
+    expect(current.value).toBe('A');
+    expect(group.get('[role=status]').text()).toContain('离线');
+    machines.value[1]!.light = '已连接';
+    await flushPromises();
+    expect(group.find('[role=status]').exists()).toBe(false);
+    await node.trigger('click');
+    await vi.waitFor(() => expect(b.router.currentRoute.value.params.branchId).toBe(id));
+    expect(current.value).toBe('B');
+    expect(a.router.currentRoute.value.name).toBe('home');
+    expect(enabled.value).toBe(true);
+    await vi.waitFor(() =>
+      expect(b.app.get('[data-testid="composer-section"]').text()).toContain('Host B'),
+    );
+    enabled.value = false;
+    await flushPromises();
+    expect(b.app.get('[data-testid="composer-section"]').text()).not.toContain('Host B');
+  } finally {
+    cleanup.forEach((fn) => fn());
+    HTMLElement.prototype.scrollIntoView = previous;
+    localStorage.clear();
+  }
+});

@@ -28,6 +28,7 @@ export const useRunStore = defineStore('run', () => {
   const activeMachine=machineActive(pinia);
   const {recoverStop, wakeCommandReads} = useCommandRecovery(pinia);
   const device = useDevicePreferences(pinia);
+  const machineActivity = ref<import('@/remote/scope').Activity>();
   const wsState = ref<WsConnectionState>('disconnected');
   const runsById = ref<Record<string, RunSnapshot>>({});
   const activeRunIdByBranch = ref<Record<string, string>>({});
@@ -457,6 +458,14 @@ export const useRunStore = defineStore('run', () => {
       useBranchStore(pinia).queueChanged(event);
       return;
     }
+    if (event.type === 'machine.activity') {
+      machineActivity.value = event;
+      return;
+    }
+    if (event.type === 'sidebar.used') {
+      useProjectStore(pinia).noteUsage(event);
+      return;
+    }
     if (event.type === 'catalog.changed') {
       useProjectStore(pinia).invalidate(event);
       return;
@@ -771,6 +780,7 @@ export const useRunStore = defineStore('run', () => {
   }
 
   function resetAll(): void {
+    machineActivity.value = undefined;
     removedAt.clear();
     lastReset = ++lifetime;
     runsById.value = {};
@@ -793,6 +803,7 @@ export const useRunStore = defineStore('run', () => {
   }
 
   return {
+    machineActivity,
     wsState,
     syncingBranches,
     syncFailures,

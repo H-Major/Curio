@@ -1,0 +1,73 @@
+<script setup lang="ts">
+import { ref, onMounted, onBeforeUnmount } from 'vue';
+import type { Machine } from '@/remote/deviceDirectory';
+import type { Activity } from '@/remote/scope';
+import StatusLight from '@/remote/StatusLight.vue';
+import Tooltip from '@/components/ui/Tooltip.vue';
+defineProps<{ title: string; machine: Machine; activity?: Partial<Activity> }>();
+const pair = ref<HTMLElement>();
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+  if (typeof ResizeObserver === 'undefined') return;
+  observer = new ResizeObserver(() => {
+    for (const box of pair.value?.children ?? []) {
+      box.classList.toggle('fade', box.scrollWidth > box.clientWidth);
+    }
+  });
+  for (const box of pair.value?.children ?? []) {
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+  }
+});
+onBeforeUnmount(() => observer?.disconnect());
+</script>
+<template>
+  <Tooltip
+    :text="[title, machine.name, machine.light].join(' · ')"
+    position="right"
+    class="min-w-0 flex-1"
+  >
+    <span ref="pair" class="pair" :title="[title, machine.name, machine.light].join(' · ')">
+      <span
+        ><bdi>{{ title }}</bdi></span
+      >
+      <span class="host"
+        ><bdi>{{ machine.name }}</bdi></span
+      >
+    </span>
+  </Tooltip>
+  <StatusLight :state="machine.light" :activity="activity" />
+</template>
+<style scoped>
+.pair {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+}
+.pair > span {
+  overflow: hidden;
+}
+.host {
+  color: var(--text-secondary);
+  font-weight: 400;
+  font-size: calc(1em - 1px);
+}
+bdi {
+  display: block;
+  width: max-content;
+}
+.host bdi {
+  margin-left: auto;
+}
+.fade {
+  mask-image: linear-gradient(to left, transparent, black min(16px, 50%));
+}
+.host.fade {
+  direction: rtl;
+  mask-image: linear-gradient(to right, transparent, black min(16px, 50%));
+}
+</style>

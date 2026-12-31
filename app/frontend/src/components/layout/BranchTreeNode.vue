@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useRowOwner } from '@/remote/deviceDirectory';
+const owner = useRowOwner();
+import DeviceTitle from './DeviceTitle.vue';
 import { computed } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
@@ -24,11 +27,11 @@ const emit = defineEmits<{
   delete: [branch: BranchNodeSummary];
 }>();
 
-const treeStore = useTreeStore();
+const treeStore = useTreeStore(owner?.source.pinia);
 const navigation = useNavigation();
 const target = computed(() => navigation?.opening.value);
-const branches = useBranchStore();
-const projects = useProjectStore();
+const branches = useBranchStore(owner?.source.pinia);
+const projects = useProjectStore(owner?.source.pinia);
 const chat = computed(
   () => !props.depth && treeStore.summaries[props.node.tree_id]?.project_id === CHATS,
 );
@@ -48,13 +51,15 @@ const hasChildren = computed(
         (projects.draftRoots[props.node.tree_id] ||
           treeStore.summaries[props.node.tree_id]?.branch_count > 1))),
 );
-const expanded = computed(() => treeStore.isExpanded(props.node.id));
+const expanded = computed(() =>
+  owner ? owner.source.expanded.has(props.node.id) : treeStore.isExpanded(props.node.id),
+);
 const isActive = computed(
   () => !branches.activeSession && !branches.childSession && props.activeBranchId === props.node.id,
 );
 const { row, failed, retry } = useSidebarRead(
   () => {
-    if (props.flat || props.depth) return '';
+    if ((owner && owner.machine.light !== '已连接') || props.flat || props.depth) return '';
     const tid = props.node.tree_id;
     const root = treeStore.summaries[tid];
     if (!root) return '';
@@ -125,6 +130,22 @@ const statusIndicator = computed<'approval' | 'running' | 'danger' | 'unread' | 
   return null;
 });
 
+const deviceChat = computed(() =>
+  owner && chat.value && !props.depth ? owner.machine : undefined,
+);
+const activity = computed(() => {
+  const live = deviceChat.value?.activity?.running;
+  const active = live?.[props.node.id];
+  return {
+    pending_approval: live
+      ? !!active?.pending_approval
+      : !!props.node.active_run?.has_pending_approval,
+    generating: live ? !!active : !!props.node.active_run,
+    unread_failed: ownUnread.value === 'danger' || collapsedDescendantUnread.value === 'danger',
+    unread_completed:
+      ownUnread.value === 'completed' || collapsedDescendantUnread.value === 'completed',
+  };
+});
 const statusLabel = computed(() => {
   if (statusIndicator.value === 'approval') return '等待操作确认';
   if (statusIndicator.value === 'running') return '正在生成';
@@ -143,7 +164,11 @@ const statusLabel = computed(() => {
 });
 
 function toggleExpand() {
-  treeStore.toggleExpand(props.node.id);
+  if (owner) {
+    const items = owner.source.expanded;
+    if (expanded.value) items.delete(props.node.id);
+    else items.add(props.node.id);
+  } else treeStore.toggleExpand(props.node.id);
 }
 
 function selectNode() {
@@ -161,14 +186,18 @@ function selectNode() {
 function dragSession(event: DragEvent) {
   if (!event.dataTransfer) return;
   event.dataTransfer.effectAllowed = 'copy';
-  event.dataTransfer.setData('application/x-curio-session', JSON.stringify([projects.libraryId, props.node.id]));
+  event.dataTransfer.setData(
+    'application/x-curio-session',
+    JSON.stringify([projects.libraryId, props.node.id]),
+  );
 }
 </script>
 
 <template>
   <div ref="row" class="select-none">
     <BranchRow
-      :id="'branch-row-' + node.id"
+      :id="'branch-row-' + (owner ? owner.source.generation + '-' : '') + node.id"
+      :data-branch-id="node.id"
       :node="node"
       :active="isActive"
       :style="{ paddingLeft: 6 + depth * 16 + 'px' }"
@@ -202,18 +231,30 @@ function dragSession(event: DragEvent) {
       >
         <!-- 根会话留出文件夹列，名称与项目名对齐。 -->
         <span v-if="!depth && !chat" class="w-[18px] shrink-0" aria-hidden="true" />
-        <Tooltip :text="node.title" position="right" content-class="text-sm" class="min-w-0 flex-1">
+        <DeviceTitle
+          v-if="deviceChat"
+          :title="node.title"
+          :machine="deviceChat"
+          :activity="activity"
+        />
+        <Tooltip
+          v-else
+          :text="node.title"
+          position="right"
+          content-class="text-sm"
+          class="min-w-0 flex-1"
+        >
           <SidebarTitle>{{ node.title }}</SidebarTitle>
         </Tooltip>
 
         <span
-          v-if="target?.branchId === node.id && !target.draft"
+          v-if="!deviceChat && target?.branchId === node.id && !target.draft"
           aria-label="正在打开"
           class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
         />
         <!-- 标题间距 8 + 4，行尾内边距或按钮间距 4 + 8，圆环两侧各留 12px。 -->
         <span
-          v-if="statusIndicator"
+          v-if="!deviceChat && statusIndicator"
           class="mr-2 shrink-0 rounded-full"
           :class="{
             'sidebar-spinner ml-1 size-3 text-[var(--text-muted)] motion-safe:animate-spin':

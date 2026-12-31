@@ -230,7 +230,10 @@ def test_recent_activity_across_branches_and_drafts(ui):
         assert event["type"] == "catalog.changed"
         assert event["catalog_revision"] == catalog + 1
         assert event["project_ids"] == [ui.pid] and event["tree_ids"] == [a]
+    first_use = ui.get("projects")["projects"][0]["used_at"]
     draft = save(draft, "edited")
+    assert ui.get("projects")["projects"][0]["used_at"] > first_use
+    assert flat()["rows"][0]["used_at"] > first_use
     assert ui.branch(child)["revision"] == revision
     assert ui.get("projects")["catalog_revision"] == catalog + 1
 

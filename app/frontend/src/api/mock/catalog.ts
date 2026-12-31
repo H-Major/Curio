@@ -181,7 +181,9 @@ export function flatPage(state: MockDbState, trees: TreeSummary[], limit: number
   const ids = [...items.keys()].sort((a, b) => order.get(b)! - order.get(a)! || b.localeCompare(a));
   if (target && items.has(target))
     limit = Math.max(limit, listLimit(ids.indexOf(target) + 1, trees[0].project_id));
-  const rows = ids.slice(0, limit).map((id) => items.get(id)!);
+  const rows = ids.slice(0, limit).map((id) => ({
+    ...items.get(id)!, used_at: new Date(order.get(id)!).toISOString(),
+  }));
   const branches = rows.flatMap((row) => {
     const b = state.branches[row.branch_id];
     return !row.draft_id && b.parent_branch_id

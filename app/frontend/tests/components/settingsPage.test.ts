@@ -549,14 +549,18 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
     global: { plugins: [getActivePinia()!, router] },
   });
   await vi.waitFor(() => expect(shell.find('article').exists()).toBe(true));
-  await shell.get('button[aria-label="切换电脑"]').trigger('click');
+  const switcher = shell.get('button[aria-label="切换电脑"]');
+  expect(switcher.attributes('aria-expanded')).toBe('false');
+  await switcher.trigger('click');
+  expect(switcher.attributes('aria-expanded')).toBe('true');
   const choices = () => shell.findAll('section[aria-label="切换电脑"] button');
   if (signedIn) {
     const menu = shell.get('section[aria-label="切换电脑"]');
     expect(menu.get('p').text()).toBe('Test_User');
     expect(menu.get('small').text()).toBe('Linux');
     await choices().find((b) => b.text().includes(machine.name))!.trigger('click');
-    expect(shell.get('[role=tab][aria-selected=true]').text()).toContain(machine.name);
+    expect(shell.get('[role=tab][aria-selected=true]').text()).toBe('全部设备');
+    expect(switcher.attributes('aria-expanded')).toBe('false');
     await shell.get('[aria-label="添加电脑"]').trigger('click');
   }
   const add = choices().at(-1)!;
@@ -567,7 +571,7 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   expect(body().get(page + ' h2').text()).toBe('远程连接');
   if (signedIn) {
     expect(shell.get('[role=tab][aria-selected=true]').text()).toBe(`本机 · ${state.name}`);
-    expect(shell.findAll('[role=tab]')).toHaveLength(2);
+    expect(shell.findAll('[role=tab]')).toHaveLength(3);
   }
   router.back();
   await flushPromises();

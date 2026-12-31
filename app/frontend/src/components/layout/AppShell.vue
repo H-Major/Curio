@@ -2,7 +2,7 @@
 import ConnectionDot from '@/remote/ConnectionDot.vue';
 import { type ConnectionLight, useControls, useLayer } from '@/remote/controller';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ChevronDown, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
+import { ChevronDown, Layers, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useDrawerTransition } from '@/composables/useDrawerTransition';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -13,6 +13,8 @@ import BrandBadge from './BrandBadge.vue';
 import { sidebarCollapsedKey, useDevicePreferences } from '@/lib/devicePreferences';
 
 const remote = useControls();
+const machineButton = ref<HTMLButtonElement>();
+const allDevices = remote?.directory?.enabled;
 // The shell and workspace may run different Vue runtimes.
 const connection = ref<ConnectionLight | undefined>(remote?.node ? '已连接' : undefined);
 const stopConnection = remote?.watchConnection?.((value) => (connection.value = value));
@@ -195,14 +197,17 @@ defineExpose({
             <BrandBadge class="sidebar-brand" :class="{ 'translate-x-9': visible, 'mr-11': !remote }" />
             <button
               v-if="remote"
+              ref="machineButton"
               type="button"
               aria-label="切换电脑"
               title="切换电脑"
-              class="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--bg-subtle)]"
+              :aria-expanded="remote.pickerOpen?.(machineButton) ?? false"
+              class="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-lg pr-1.5 pl-2.5 hover:bg-[var(--bg-subtle)]"
               :class="{ 'translate-x-9': visible }"
               @click.stop="remote.picker($event)"
             >
-              <Monitor class="machine-picker-icon" :size="16" />
+              <Monitor class="machine-picker-icon" :size="16" aria-hidden="true" />
+              <ChevronDown :size="13" aria-hidden="true" />
             </button>
             <button
               v-if="!visible"
@@ -269,14 +274,14 @@ defineExpose({
             <button
               v-if="remote"
               type="button"
-              :aria-label="'切换电脑，当前为' + remote.name() + (connection ? '，' + connection : '')"
-              :title="remote.name()"
+              :aria-label="allDevices ? '切换电脑，当前为全部设备' : '切换电脑，当前为' + remote.name() + (connection ? '，' + connection : '')"
+              :title="allDevices?'全部设备':remote.name()"
               class="mr-auto flex h-11 min-w-0 items-center gap-2 rounded-lg pr-2 text-base font-medium hover:bg-[var(--bg-subtle)]"
               @click.stop="remote.picker($event, closeMobileDrawer)"
             >
-              <ConnectionDot v-if="connection" :state="connection" />
-              <Monitor class="shrink-0" :size="19" />
-              <span class="truncate">{{ remote.name() }}</span>
+              <ConnectionDot v-if="connection && !allDevices" :state="connection" />
+              <component :is="allDevices?Layers:Monitor" class="shrink-0" :size="19" />
+              <span class="truncate">{{ allDevices?'全部设备':remote.name() }}</span>
               <ChevronDown class="shrink-0 text-[var(--text-secondary)]" :size="15" />
             </button>
             <BrandBadge v-else />
