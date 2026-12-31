@@ -55,7 +55,7 @@ const tr = useDisplayText();
   position: absolute;
   inset-block-start: calc(100% + var(--section-gap) / 2);
   inset-inline: 0;
-  width: min(var(--divider-width), 100%);
+  width: min(calc(var(--divider-width) * 1.66), 100%);
   height: 5px;
   margin-inline: auto;
   translate: 0 -50%;
