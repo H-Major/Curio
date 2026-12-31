@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The desktop and mobile website demos now show switching from Codex to OpenCode. The mobile landing page also has an updated opening layout and section divider.
+
+### Fixed
+
+- Corrected workspace and drawer height when Curio is opened from the iOS Home Screen, while preserving the top safe area.
+
 ## [0.5.3] - 2026-12-31
 
 Stop Curio and back up your instance before upgrading. If you host a relay, stop it, back it up and upgrade it separately to update the embedded portal.
