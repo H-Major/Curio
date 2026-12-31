@@ -416,19 +416,32 @@ def mark_tree_used(d, branch_id, *, first_root=False, child=False, draft_id=None
     # The first accepted question publishes the chat even if neither its
     # fallback title nor its position changed.
     item = draft_id if child else branch_id
+    stamp = now()
+    sidebar_activity.record_use(d, pid, tree["id"], stamp)
     changed = item and sidebar_activity.touch(
-        d, tree["id"], item, tree_updated=tree["updated_at"]
+        d, tree["id"], item, admitted_at=stamp, tree_updated=tree["updated_at"]
     )
     if tree_changed or changed or (first_root and pid == CHATS):
         d.catalog_changed([pid], [tree["id"]])
     elif project_changed:
         d.catalog_changed([pid])
+    else:
+        d.emit(
+            {
+                "type": "sidebar.used",
+                "project_id": pid,
+                "tree_id": tree["id"],
+                "item_id": item,
+                "used_at": stamp,
+            }
+        )
 
 
 def summaries(d, project_id, pending=(), tree_ids=None):
     selected = json.dumps(tree_ids) if tree_ids is not None else None
     trees = d.rows(
         """select t.id,t.title,t.project_id,t.created_at,t.updated_at,t.revision,
+        (select json_extract(value_json,'$') from settings where key='sidebar.used.tree.' || t.id) used_at,
         (select count(*) from branches where tree_id=t.id) branch_count
         from trees t join projects p on p.id=t.project_id
         where p.state='active' and t.state='active' and t.project_id=? and (? is null or t.id in (select value from json_each(?))) order by t.position""",
@@ -533,7 +546,8 @@ def create(d, project_id, title, harness_id: str | None, model=None, effort=None
         next_effort=effort,
         **fields,
     )
-    sidebar_activity.touch(d, t, b)
+    sidebar_activity.record_use(d, project_id, t, ts)
+    sidebar_activity.touch(d, t, b, admitted_at=ts)
     if project_id != CHATS:
         _promote(d, project["position"])
     d.catalog_changed([project_id], [t])

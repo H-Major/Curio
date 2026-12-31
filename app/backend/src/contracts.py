@@ -152,6 +152,7 @@ IconColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 
 
 class Project(Contract):
+    used_at: str | None = Field(default=None, exclude_if=lambda v: v is None)
     icon_color: IconColor
     question_choices: QuestionChoices | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -196,6 +197,7 @@ class VoiceHint(Contract):
 
 
 class TreeSummary(Contract):
+    used_at: str | None = Field(default=None, exclude_if=lambda v: v is None)
     project_id: str
     root: BranchNodeSummary
     id: str
@@ -210,6 +212,7 @@ class TreeSummary(Contract):
 
 
 class SidebarRow(Contract):
+    used_at: str | None = Field(default=None, exclude_if=lambda v: v is None)
     tree_id: str
     branch_id: str
     draft_id: str | None
@@ -1482,7 +1485,21 @@ class WsUsageUpdatedEvent(Contract):
 client_events = TypeAdapter(
     Annotated[WsSubscribeMessage | WsUnsubscribeMessage, Field(discriminator="type")]
 )
+class WsSidebarUsed(Contract):
+    type: Literal["sidebar.used"]
+    project_id: str
+    tree_id: str
+    item_id: str | None
+    used_at: str
+
+
+class WsBranchActivity(Contract):
+    project_id: str
+    pending_approval: bool
+
+
 class WsMachineActivity(Contract):
+    running: dict[str, WsBranchActivity] = Field(default_factory=dict)
     type: Literal["machine.activity"]
     library_id: str
     revision: int
@@ -1496,6 +1513,7 @@ server_events = TypeAdapter(
     Annotated[
         WsSubscribedEvent
         | WsMachineActivity
+        | WsSidebarUsed
         | WsRunDeltaEvent
         | WsRunReplaceEvent
         | WsRunStatusEvent

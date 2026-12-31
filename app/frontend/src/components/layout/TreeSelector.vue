@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useLayer } from '@/remote/controller';
-const machineLayer=useLayer();
+import { useLayer, useControls } from '@/remote/controller';
+const machineLayer = useLayer();
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Archive,
@@ -29,6 +29,11 @@ import ProjectFolder from './ProjectFolder.vue';
 import ProjectColorMenu from './ProjectColorMenu.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import BranchTree from './BranchTree.vue';
+import DeviceRows from './DeviceRows.vue';
+import DeviceTitle from './DeviceTitle.vue';
+import { mergedChats, mergedProjects, projectActivity, type Owner } from '@/remote/deviceDirectory';
+import { machineActive } from '@/remote/scope';
+import type { CatalogActions } from '@/composables/useCatalogActions';
 
 const props = defineProps<{ activeBranchId: string | null }>();
 const emit = defineEmits<{
@@ -47,14 +52,81 @@ const identity = useAuthStore();
 const trees = useTreeStore();
 const branches = useBranchStore();
 const actions = useCatalogActions();
-const outer = computed(() => projects.sidebar.outer);
-const visible = computed(() =>
-  outer.value.open ? projects.projects.slice(0, outer.value.limit) : [],
+const controls = useControls();
+const directory = controls?.directory;
+const active = machineActive();
+const all = computed(() => (directory?.enabled.value ? directory : undefined));
+const owners = computed(() => (all.value && active.value ? all.value.owners.value : []));
+const outer = computed(() => all.value?.view.outer ?? projects.sidebar.outer);
+const entries = computed<{ project: Project; owner?: Owner }[]>(() =>
+  all.value ? mergedProjects(owners.value) : projects.projects.map((project) => ({ project })),
 );
+const visible = computed(() => (outer.value.open ? entries.value.slice(0, outer.value.limit) : []));
+const chats = computed(() => mergedChats(owners.value, all.value?.view.treeMode ?? false));
+// Only fetch the next flat page from a source whose last loaded item
+// still falls within the visible prefix. Never load conversations to sort.
+watch(
+  [chats, () => all.value?.view.chats.limit],
+  ([merged, limit]) => {
+    if (!limit || all.value?.view.treeMode) return;
+    for (const owner of owners.value) {
+      const { projects, limits } = owner.source;
+      const page = projects.flatPages[CHATS];
+      if (!page || page.rows.length >= page.total || limits[CHATS] >= limit) continue;
+      if (
+        merged.rows.slice(0, limit).filter((r) => r.owner.key === owner.key).length >=
+          page.rows.length &&
+        owner.machine.light === '已连接'
+      )
+        limits[CHATS] = Math.min(limit, Math.max(limits[CHATS], page.rows.length + 10));
+    }
+  },
+  { immediate: true },
+);
+// Preserve the first visible row while another machine's directory arrives.
+watch([entries, () => chats.value.rows], async () => {
+  const pane = viewport.value;
+  if (!all.value || !active.value || !pane || pane.scrollTop <= 0) return;
+  const top = pane.getBoundingClientRect().top;
+  const anchor = Array.from(
+    pane.querySelectorAll<HTMLElement>('[data-project-id],[data-chat-key]'),
+  ).find((el) => el.getBoundingClientRect().bottom > top);
+  if (!anchor) return;
+  const before = anchor.getBoundingClientRect().top;
+  await nextTick();
+  if (pane.contains(anchor) && active.value && all.value)
+    pane.scrollTop += anchor.getBoundingClientRect().top - before;
+});
+const offline = ref('');
+const outage = computed(() =>
+  owners.value.filter((o) => o.machine.light !== '已连接').map((o) => o.key),
+);
+watch(outage, () => {
+  if (!outage.value.some((k) => offline.value.startsWith(k))) offline.value = '';
+});
+function guard(owner: Owner | undefined, id: string, event: Event) {
+  if (!owner || directory?.valid(owner)) return;
+  offline.value = owner.key + id;
+  event.preventDefault();
+  event.stopPropagation();
+}
+function opened(p: Project, owner?: Owner) {
+  return owner ? owner.source.open.has(p.id) : !!projects.sidebar.projects[p.id]?.open;
+}
+function toggle(p: Project, owner?: Owner) {
+  if (!owner) return projects.toggleList(p.id);
+  const { open } = owner.source;
+  if (open.has(p.id)) open.delete(p.id);
+  else open.add(p.id);
+}
+function create(p: Project, owner?: Owner) {
+  if (owner) directory?.run(owner, (s) => s.createTree(p.id));
+  else emit('create-tree', p.id);
+}
 const outerUnread = computed<'danger' | 'completed' | null>(() => {
   if (outer.value.open) return null;
   let hasCompleted = false;
-  for (const p of projects.projects) {
+  for (const { project: p } of entries.value) {
     if ((p.unread_danger_count ?? 0) > 0) return 'danger';
     if ((p.unread_completed_count ?? 0) > 0) hasCompleted = true;
   }
@@ -66,12 +138,43 @@ function projectUnread(p: Project): 'danger' | 'completed' | null {
   if ((p.unread_completed_count ?? 0) > 0) return 'completed';
   return null;
 }
-const menu = ref<{ id: string; x: number; y: number; colors?: boolean }>();
-const target = computed(() => visible.value.find((p) => p.id === menu.value?.id));
+const menu = ref<{ ownerKey?: string; id: string; x: number; y: number; colors?: boolean }>();
+const entry = computed(() =>
+  visible.value.find(
+    ({ project, owner }) => project.id === menu.value?.id && owner?.key === menu.value?.ownerKey,
+  ),
+);
+const target = computed(() => entry.value?.project);
+const menuStore = computed(() => entry.value?.owner?.source.projects ?? projects);
+const menuAdmin = computed(
+  () =>
+    entry.value?.owner?.source.admin.value ??
+    (identity.view?.state === 'authenticated' && identity.view.user.role === 'admin'),
+);
+function projectAction(action: Parameters<CatalogActions['project']>[0]) {
+  const { owner, project } = entry.value ?? {};
+  if (!project) return;
+  if (owner) directory?.run(owner, (s) => s.actions.project(action, project));
+  else actions?.project(action, project);
+}
 const viewport = ref<HTMLElement>();
 const scrolling = ref(false);
 let hideTimer: number | undefined;
+let singleScroll = 0;
+watch(
+  [active, all, viewport],
+  async ([shown, mode, pane]) => {
+    if (!shown || !pane) return;
+    await nextTick();
+    if (pane === viewport.value && active.value) pane.scrollTop = mode?.view.scroll ?? singleScroll;
+  },
+  { flush: 'post' },
+);
 function onScroll() {
+  if (active.value && viewport.value) {
+    if (all.value) all.value.view.scroll = viewport.value.scrollTop;
+    else singleScroll = viewport.value.scrollTop;
+  }
   if (viewport.value?.closest('[data-sidebar-drawer]')) return;
   scrolling.value = true;
   window.clearTimeout(hideTimer);
@@ -91,12 +194,19 @@ const newChatActive = computed(() =>
     : projects.currentId === CHATS &&
       (!trees.currentTreeId || trees.currentTreeId === projects.chatDraftId),
 );
-function openMenu(project: Project, event: MouseEvent) {
+function openMenu(project: Project, event: MouseEvent, owner?: Owner) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  menu.value = { id: project.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom };
+  menu.value = {
+    ownerKey: owner?.key,
+    id: project.id,
+    x: event.clientX || rect.left,
+    y: event.clientY || rect.bottom,
+  };
 }
 function selectColor(color: string) {
-  if (target.value) void projects.setIconColor(target.value, color);
+  const owner = entry.value?.owner;
+  if (target.value && (!owner || directory?.valid(owner)))
+    void menuStore.value.setIconColor(target.value, color);
   menu.value = undefined;
 }
 watch(target, (p) => {
@@ -170,7 +280,7 @@ watch(
       "
       :aria-current="newChatActive ? 'page' : undefined"
       :disabled="!projects.libraryId"
-      @click="emit('create-tree', CHATS)"
+      @click="all ? all.choose($event, 'chat') : emit('create-tree', CHATS)"
     >
       <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
       新聊天
@@ -188,7 +298,7 @@ watch(
         type="button"
         class="flex h-full flex-1 items-center gap-1 pl-1.5 font-medium"
         :aria-expanded="outer.open"
-        @click="projects.toggleList()"
+        @click="all ? (outer.open = !outer.open) : projects.toggleList()"
       >
         <span class="text-[var(--text-muted)]">项目</span>
         <component :is="outer.open ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
@@ -209,7 +319,7 @@ watch(
         title="新建项目"
         aria-label="新建项目"
         :disabled="!projects.libraryId"
-        @click="actions?.project('create')"
+        @click="all ? all.choose($event, 'project') : actions?.project('create')"
       >
         <Plus :size="18" />
       </button>
@@ -221,37 +331,61 @@ watch(
       aria-label="项目和聊天"
       @scroll.passive="onScroll"
     >
-      <section v-for="p in visible" :key="p.id" :data-project-id="p.id">
+      <template v-if="all">
+        <p
+          v-for="m in all.machines.value.filter((m) => m.legacy)"
+          :key="m.id"
+          class="p-2 text-xs text-[var(--text-secondary)]"
+        >
+          {{ m.name }} 需切换到单机查看
+        </p>
+      </template>
+      <section
+        v-for="{ project: p, owner } in visible"
+        :key="(owner?.key ?? '') + p.id"
+        :data-project-id="p.id"
+        @click.capture="guard(owner, p.id, $event)"
+        @contextmenu.capture="guard(owner, p.id, $event)"
+      >
         <div
           v-node-menu
           class="sidebar-row flex h-9 min-w-0 select-none items-center rounded-[var(--radius-md)] text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
-          @contextmenu.stop.prevent="openMenu(p, $event)"
+          @contextmenu.stop.prevent="openMenu(p, $event, owner)"
         >
           <button
-            :id="'project-' + p.id"
+            :id="'project-' + (owner ? owner.source.generation + '-' : '') + p.id"
             type="button"
             :title="p.title"
             class="flex h-full min-w-0 flex-1 items-center gap-2 px-1.5 text-left"
             :class="{
               'font-semibold text-[var(--text-primary)]':
+                (!owner || owner.machine.id === controls?.machineId) &&
                 (branches.activeSession?.project ?? projects.currentId) === p.id,
             }"
-            :aria-expanded="!!projects.sidebar.projects[p.id]?.open"
-            @click="projects.toggleList(p.id)"
+            :aria-expanded="opened(p, owner)"
+            @click="toggle(p, owner)"
           >
             <ProjectFolder
               :project="p"
-              :open="projects.sidebar.projects[p.id]?.open"
-              :class="{ 'animate-pulse': projects.savingColors.has(p.id) }"
+              :open="opened(p, owner)"
+              :class="{
+                'animate-pulse': (owner?.source.projects ?? projects).savingColors.has(p.id),
+              }"
             />
-            <SidebarTitle>{{ p.title }}</SidebarTitle>
+            <DeviceTitle
+              v-if="owner"
+              :title="p.title"
+              :machine="owner.machine"
+              :activity="projectActivity(owner.machine, p)"
+            />
+            <SidebarTitle v-else>{{ p.title }}</SidebarTitle>
             <span
-              v-if="pending === p.id"
+              v-if="!owner && pending === p.id"
               aria-label="正在打开"
               class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
             />
             <span
-              v-if="projectUnread(p)"
+              v-if="!owner && projectUnread(p)"
               class="inline-block h-[7px] w-[7px] shrink-0 rounded-full"
               :class="
                 projectUnread(p) === 'danger'
@@ -268,8 +402,8 @@ watch(
             class="sidebar-action"
             :aria-label="p.title + ' 的项目操作'"
             aria-haspopup="menu"
-            :aria-expanded="menu?.id === p.id"
-            @click="openMenu(p, $event)"
+            :aria-expanded="target === p"
+            @click="openMenu(p, $event, owner)"
           >
             <MoreHorizontal :size="17" />
           </button>
@@ -278,13 +412,26 @@ watch(
             class="sidebar-action"
             :aria-label="'在' + p.title + '中新建会话'"
             title="新建会话"
-            @click="emit('create-tree', p.id)"
+            @click="create(p, owner)"
           >
             <Plus :size="17" />
           </button>
         </div>
+        <p
+          v-if="owner && offline === owner.key + p.id"
+          role="status"
+          class="pl-2 text-xs text-[var(--text-secondary)]"
+        >
+          {{ owner.machine.name }} · {{ owner.machine.light }}
+        </p>
+        <DeviceRows
+          v-if="owner && opened(p, owner)"
+          :owner="owner"
+          :project="p"
+          :active-branch-id="activeBranchId"
+        />
         <BranchTree
-          v-if="projects.sidebar.projects[p.id]?.open"
+          v-else-if="!owner && opened(p)"
           :project="p"
           :active-branch-id="activeBranchId"
           @select="emit('select', $event)"
@@ -292,7 +439,12 @@ watch(
           @delete="emit('delete', $event)"
         />
       </section>
-      <SidebarListActions v-if="outer.open" :state="outer" :count="projects.projects.length" />
+      <SidebarListActions
+        v-if="outer.open"
+        :state="outer"
+        :count="entries.length"
+        :resize="all?.resize"
+      />
       <section aria-labelledby="chats-heading" class="pt-2">
         <h2
           id="chats-heading"
@@ -301,8 +453,32 @@ watch(
         >
           聊天
         </h2>
+        <template v-if="all">
+          <div
+            v-for="{ owner, row } in chats.rows.slice(0, all.view.chats.limit)"
+            :key="owner.key + row.key"
+            :data-chat-key="row.key"
+            @click.capture="guard(owner, row.key, $event)"
+            @contextmenu.capture="guard(owner, row.key, $event)"
+          >
+            <DeviceRows :owner="owner" :chat="row" :active-branch-id="activeBranchId" />
+            <p
+              v-if="offline === owner.key + row.key"
+              role="status"
+              class="pl-2 text-xs text-[var(--text-secondary)]"
+            >
+              {{ owner.machine.name }} · {{ owner.machine.light }}
+            </p>
+          </div>
+          <SidebarListActions
+            chats
+            :state="all.view.chats"
+            :count="chats.total"
+            :resize="(more) => directory!.resize(more, CHATS)"
+          />
+        </template>
         <BranchTree
-          v-if="waitingForDirectory || projects.hasChats || projects.order[CHATS]?.length"
+          v-else-if="waitingForDirectory || projects.hasChats || projects.order[CHATS]?.length"
           :active-branch-id="activeBranchId"
           @select="emit('select', $event)"
           @rename="emit('rename', $event)"
@@ -334,46 +510,44 @@ watch(
         class="text-sm"
         @close="menu = undefined"
       >
-        <button role="menuitem" @click="actions?.project('rename', target)">
+        <button role="menuitem" @click="projectAction('rename')">
           <Pencil :size="15" />重命名项目
         </button>
         <button
           v-if="target.icon_color"
           role="menuitem"
           aria-haspopup="menu"
-          :disabled="projects.savingColors.has(target.id)"
+          :disabled="menuStore.savingColors.has(target.id)"
           @click.stop="menu.colors = true"
           @keydown.right.prevent="menu.colors = true"
         >
           <Palette :size="15" />更改图标颜色<ChevronRight class="ml-auto" :size="14" />
         </button>
-        <template
-          v-if="identity.view?.state === 'authenticated' && identity.view.user.role === 'admin'"
-        >
+        <template v-if="menuAdmin">
           <button
             v-if="target.development || target.has_terminals"
             role="menuitem"
-            @click="actions?.project('tools', target)"
+            @click="projectAction('tools')"
           >
             <Terminal :size="15" />开发工具
           </button>
-          <button role="menuitem" @click="actions?.project('directory', target)">
+          <button role="menuitem" @click="projectAction('directory')">
             <FolderCode :size="15" />工作目录
           </button>
         </template>
-        <button role="menuitem" @click="actions?.project('export', target)">
+        <button role="menuitem" @click="projectAction('export')">
           <Download :size="15" />导出项目
         </button>
         <button
           role="menuitem"
           class="text-[var(--status-danger)]"
-          :disabled="projects.projects.length === 1"
-          @click="actions?.project('archive', target)"
+          :disabled="menuStore.projects.length === 1"
+          @click="projectAction('archive')"
         >
           <Archive :size="15" />归档项目
         </button>
         <p
-          v-if="projects.projects.length === 1"
+          v-if="menuStore.projects.length === 1"
           class="px-2 pb-1 text-[13px] text-[var(--text-muted)]"
         >
           至少需要保留一个项目，请先新建或恢复其他项目

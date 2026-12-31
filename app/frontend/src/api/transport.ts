@@ -29,6 +29,7 @@ function initTransport(pinia = getActivePinia()): CurioTransport {
             session_id: view.session.id,
             csrf_token: view.csrf_token,
             library_id: api.libraryId,
+            ...(view.entry === 'local' && { machine_activity: 1 as const }),
           };
         },
         async revalidate(code, previous) {

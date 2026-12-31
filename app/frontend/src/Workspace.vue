@@ -152,7 +152,9 @@ const {
 }, props.takeReads);
 const { opening, blocked, go } = navigation;
 const { visible: settingsOpen, target: settingsTarget } = settingsPage;
-const settingsRequest = useControls()?.settingsRequest;
+const controls = useControls();
+const directory = controls?.directory;
+const settingsRequest = controls?.settingsRequest;
 if (settingsRequest) {
   watch(settingsRequest, (target) => {
     if (target) void settingsPage.open(target);
@@ -677,7 +679,7 @@ const projectAction: CatalogActions['project'] = (action, p) => {
       break;
   }
 };
-provide(catalogActionsKey, {
+const catalogActions: CatalogActions = {
   project: projectAction,
   moveChat(chat, to) {
     const from = to === CHATS ? ARCHIVED_CHATS : CHATS;
@@ -700,10 +702,12 @@ provide(catalogActionsKey, {
       version: projects.revision,
     };
   },
-});
-provide('workspaceActions', {
-  treeMode: computed(() => projects.treeMode),
+};
+provide(catalogActionsKey, catalogActions);
+const workspaceActions = {
+  treeMode: computed(() => directory?.enabled.value ? directory.view.treeMode : projects.treeMode),
   toggleTreeMode() {
+    if (directory?.enabled.value) return directory.toggleMode();
     projects.toggleTreeMode();
     const session = branches.activeSession;
     const tid = session ? session.tree : trees.currentTreeId;
@@ -734,7 +738,22 @@ provide('workspaceActions', {
     mobileDrawerOpen.value = false;
   },
   navigateToBranch,
-});
+};
+provide('workspaceActions', workspaceActions);
+if (pinia && directory) {
+  directory.register(controls?.machineId ?? '', {
+    pinia,
+    admin,
+    navigation,
+    actions: catalogActions,
+    createTree,
+    select: selectNode,
+    rename: renameBranch,
+    remove: deleteBranch,
+    openChild: workspaceActions.openChild,
+    closeDrawer: workspaceActions.closeMobileSidebar,
+  });
+}
 function selectNode(id: string) {
   const node = trees.getBranchById(id);
   if (node) navigateToBranch(node.tree_id, id);

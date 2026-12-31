@@ -5,6 +5,8 @@ import { SquarePen } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { CHATS } from '@/engine/catalog';
 
+import { useControls } from '@/remote/controller';
+const directory = useControls()?.directory;
 const tr = useDisplayText();
 
 const actions = inject<{
@@ -24,7 +26,11 @@ const label = computed(() => (projectId?.value === CHATS ? '新聊天' : '在当
     class="size-9 rounded-full"
     :aria-label="tr(label)"
     :title="tr(label)"
-    @click="actions.createTree(projectId)"
+    @click="
+      directory?.enabled.value && projectId === CHATS
+        ? directory.choose($event, 'chat')
+        : actions.createTree(projectId)
+    "
   >
     <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
   </Button>

@@ -113,6 +113,7 @@ def workspace_guard(path, method, library, *, owned=False):
 def projects(d, state, only=None):
     rows = d.rows(
         """select p.id,p.title,p.icon_color,p.state,p.archived_at,p.created_at,p.updated_at,
+        (select json_extract(value_json,'$') from settings where key='sidebar.used.project.' || p.id) used_at,
         count(distinct t.id) tree_count,count(b.id) branch_count,
         coalesce(sum(case when b.unread_kind='danger' then 1 else 0 end),0) unread_danger_count,
         coalesce(sum(case when b.unread_kind='completed' then 1 else 0 end),0) unread_completed_count

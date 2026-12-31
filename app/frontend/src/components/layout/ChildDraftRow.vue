@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { useRowOwner } from '@/remote/deviceDirectory';
+const owner = useRowOwner();
+import { useControls } from '@/remote/controller';
+import DeviceTitle from './DeviceTitle.vue';
+const directory = useControls()?.directory;
 import { inject } from 'vue';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { useBranchStore } from '@/stores';
@@ -11,7 +16,7 @@ defineProps<{
   indent: number;
   flat?: boolean;
 }>();
-const branches = useBranchStore();
+const branches = useBranchStore(owner?.source.pinia);
 const navigation = useNavigation();
 const actions = inject<{
   openChild: (tree: string, parent: string, id: string) => void;
@@ -20,15 +25,23 @@ const actions = inject<{
 
 <template>
   <button
-    :id="'draft-row-' + draft.key"
+    :id="'draft-row-' + (owner ? owner.source.generation + '-' : '') + draft.key"
     type="button"
     data-testid="child-draft-row"
-    :aria-current="draft.active && !branches.activeSession ? 'page' : undefined"
+    :aria-current="
+      draft.active &&
+      !branches.activeSession &&
+      (!owner || directory?.current.value === owner.machine.id)
+        ? 'page'
+        : undefined
+    "
     :title="draft.hint"
     :style="{ paddingLeft: indent + 'px' }"
     class="flex w-full min-w-max items-center gap-2 rounded-[var(--radius-md)] py-2 pr-2"
     :class="
-      draft.active && !branches.activeSession
+      draft.active &&
+      !branches.activeSession &&
+      (!owner || directory?.current.value === owner.machine.id)
         ? 'bg-[var(--bg-sidebar-selected)] font-medium text-[var(--text-primary)]'
         : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
     "
@@ -37,14 +50,21 @@ const actions = inject<{
     <span
       v-if="!flat"
       class="h-2 w-2 rounded-full border border-dashed"
-      :class="draft.active && !branches.activeSession ? 'border-[var(--text-secondary)]' : 'border-[var(--accent-primary)]'"
+      :class="
+        draft.active &&
+        !branches.activeSession &&
+        (!owner || directory?.current.value === owner.machine.id)
+          ? 'border-[var(--text-secondary)]'
+          : 'border-[var(--accent-primary)]'
+      "
     />
     <span
       v-if="navigation?.opening.value?.draft === draft.id"
       aria-label="正在打开"
       class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
     />
-    新建分支{{ index ? ' ' + index : '' }}
+    <DeviceTitle v-if="owner && flat && indent === 6" title="新建分支" :machine="owner.machine" />
+    <template v-else>新建分支{{ index ? ' ' + index : '' }}</template>
     <span
       v-if="draft.hasContent"
       class="rounded bg-[var(--bg-subtle)] px-1.5 text-[13px] text-[var(--text-muted)]"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRowOwner } from '@/remote/deviceDirectory';
+const owner = useRowOwner();
 import { nextTick, ref } from 'vue';
 import { ChevronRight, FolderInput } from 'lucide-vue-next';
 import { useCatalogActions } from '@/composables/useCatalogActions';
@@ -8,7 +10,7 @@ import ProjectFolder from './ProjectFolder.vue';
 import SidebarTitle from './SidebarTitle.vue';
 
 defineProps<{ chat: TreeSummary }>();
-const projects = useProjectStore();
+const projects = useProjectStore(owner?.source.pinia);
 const actions = useCatalogActions();
 const trigger = ref<HTMLButtonElement>();
 const panel = ref<HTMLElement>();
@@ -68,7 +70,9 @@ function leave(event: PointerEvent) {
         :title="project.title"
         @click="actions?.moveChat(chat, project.id)"
       >
-        <ProjectFolder :project="project" :size="15" /><SidebarTitle>{{ project.title }}</SidebarTitle>
+        <ProjectFolder :project="project" :size="15" /><SidebarTitle>{{
+          project.title
+        }}</SidebarTitle>
       </button>
     </div>
   </div>

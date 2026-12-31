@@ -90,6 +90,11 @@ export function useMachines(
   pageAppearance.set(root, shared);
 
   const current = ref('');
+  const allDevices = ref(true);
+  function setAllDevices(value: boolean) {
+    allDevices.value = value;
+    remember();
+  }
   const machines = shallowRef<Machine[]>([]);
   const tabs = shallowReactive<Tab[]>([]);
   const state = shallowRef<NodeState>();
@@ -133,6 +138,7 @@ export function useMachines(
         JSON.stringify({
           ordered_machine_ids: tabs.map((t) => t.id),
           active_machine_id: current.value,
+          all_devices: allDevices.value,
           aliases,
         }),
       );
@@ -552,6 +558,7 @@ export function useMachines(
       | {
           ordered_machine_ids: string[];
           active_machine_id: string;
+          all_devices?: boolean;
           aliases: Record<string, string>;
         }
       | undefined;
@@ -561,6 +568,7 @@ export function useMachines(
       /* Ignore malformed records. */
     }
     aliases = saved?.aliases ?? {};
+    allDevices.value = !initial && saved?.all_devices !== false;
     events(g);
     await list(g);
     if (g !== gate.value) return;
@@ -683,6 +691,8 @@ export function useMachines(
     state,
     gate,
     current,
+    allDevices,
+    setAllDevices,
     machines,
     tabs,
     usage,

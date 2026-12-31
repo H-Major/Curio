@@ -1,4 +1,4 @@
-import type { MachineEndpoint, Activity } from '@/remote/scope';
+import type { MachineEndpoint } from '@/remote/scope';
 import type {
   WsAuthMessage,
   WsAuthOk,
@@ -107,13 +107,13 @@ export class RealWsClient implements CurioWsClient {
       }
       if (parsed.type === 'auth.ok') return this.disconnect();
       if ('library_id' in parsed && parsed.library_id !== proof.library_id) return this.changed();
-      if(this.endpoint && parsed.type === ('machine.activity' as string)){
-        const event = parsed as unknown as Activity;
+      if(this.endpoint && parsed.type === 'machine.activity'){
+        const event = parsed;
         if(!this.endpoint.activity.value || event.revision >= this.endpoint.activity.value.revision)
           this.endpoint.activity.value = event;
         return;
       }
-      if ('branch_id' in parsed && !this.desiredBranches.has(parsed.branch_id)) return;
+      if (parsed.type !== 'branch.unread' && 'branch_id' in parsed && !this.desiredBranches.has(parsed.branch_id)) return;
       if (parsed.type === 'subscribed') {
         if (!Array.isArray(parsed.branch_ids)) return this.disconnect();
         parsed.branch_ids = parsed.branch_ids.filter((id) => this.desiredBranches.has(id));

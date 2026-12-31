@@ -248,6 +248,7 @@ export interface WorkingDirectory {
 }
 
 export interface Project {
+  used_at?: string;
   /** Missing on older remote hosts. */
   icon_color?: string;
   question_choices?: {
@@ -331,6 +332,7 @@ export interface CatalogConditions {
   key: string;
 }
 export interface SidebarRow {
+  used_at?: string;
   tree_id: string;
   branch_id: string;
   draft_id: string | null;
@@ -354,6 +356,7 @@ export interface LegacyTitles {
 export type UnreadKind = 'completed' | 'danger';
 
 export interface TreeSummary {
+  used_at?: string;
   project_id:string;
   root:BranchNodeSummary;
   id: string;

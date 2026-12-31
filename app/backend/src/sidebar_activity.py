@@ -26,6 +26,18 @@ def _write(d, tree, entries):
     )
 
 
+def record_use(d, project, tree, stamp):
+    # Independent of local position. Reusing the first item can promote it
+    # across machines without invalidating catalog write preconditions.
+    key = "tree" if project == CHATS else "project"
+    target = tree if project == CHATS else project
+    d.execute(
+        "insert or replace into settings(key,value_json) values(?,json_quote(?))",
+        f"sidebar.used.{key}.{target}",
+        stamp,
+    )
+
+
 def touch(d, tree, item, *, replace=None, admitted_at=None, tree_updated=None):
     """Only a change of leading row needs a directory notification."""
     entries = _read(
@@ -90,7 +102,7 @@ def page(d, trees, limit, target, pending):
     import records
 
     if not trees:
-        return dict(total=0, rows=[], branches=[])
+        return {"total": 0, "rows": [], "branches": []}
     ids = json.dumps([t["id"] for t in trees])
     activity = {}
     for row in d.rows(
@@ -129,8 +141,8 @@ def page(d, trees, limit, target, pending):
         size = 10 if trees[0]["project_id"] == CHATS else 6
         limit = max(limit, (order.index(target) // size + 1) * size)
     rows = [
-        dict(tree_id=tid, branch_id=bid, draft_id=did)
-        for tid, bid, did, _ in (items[k] for k in order[:limit])
+        {"tree_id": tid, "branch_id": bid, "draft_id": did, "used_at": stamp}
+        for tid, bid, did, stamp in (items[k] for k in order[:limit])
     ]
     roots = {t["root_branch_id"] for t in trees}
     children = [
@@ -145,4 +157,4 @@ def page(d, trees, limit, target, pending):
         if children
         else []
     )
-    return dict(rows=rows, branches=branches, total=len(order))
+    return {"rows": rows, "branches": branches, "total": len(order)}

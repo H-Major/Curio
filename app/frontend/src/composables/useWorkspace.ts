@@ -744,7 +744,7 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     window.addEventListener('pageshow', resume);
     if(!endpoint) window.addEventListener(accessDenied, clearWorkspace);
     if(!endpoint) window.addEventListener(libraryChanged, clearWorkspace);
-    const initial = takeReads?.();
+    const initial = activeMachine.value ? takeReads?.() : undefined;
     loadSettings(initial);
     void start(initial);
   });

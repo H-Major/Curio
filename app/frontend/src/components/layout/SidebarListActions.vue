@@ -9,6 +9,8 @@ const props = defineProps<{
   chats?: boolean;
   state: SidebarList;
   count: number;
+  headerId?: string;
+  resize?: (more: boolean) => void;
 }>();
 const projects = useProjectStore();
 const group = computed(() => (props.chats ? CHATS : props.project?.id));
@@ -27,7 +29,7 @@ watch([showMore, showLess], async () => {
     : props.project
       ? 'project-' + props.project.id
       : 'projects-heading';
-  (more.value ?? less.value ?? document.getElementById(headerId))?.focus();
+  (more.value ?? less.value ?? document.getElementById(props.headerId ?? headerId))?.focus();
 });
 </script>
 
@@ -44,7 +46,7 @@ watch([showMore, showLess], async () => {
       :aria-label="
         chats ? '展开更多聊天' : project ? '展开' + project.title + '的更多会话' : '展开更多项目'
       "
-      @click="projects.resizeList(true, group)"
+      @click="resize ? resize(true) : projects.resizeList(true, group)"
     >
       展开更多
     </button>
@@ -53,7 +55,7 @@ watch([showMore, showLess], async () => {
       ref="less"
       type="button"
       :aria-label="chats ? '收起聊天' : project ? '收起' + project.title + '的会话' : '收起项目'"
-      @click="projects.resizeList(false, group)"
+      @click="resize ? resize(false) : projects.resizeList(false, group)"
     >
       收起
     </button>
