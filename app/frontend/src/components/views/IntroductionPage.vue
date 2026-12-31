@@ -769,13 +769,24 @@ h1 {
 }
 @container (width < 46rem) {
   .harness-list {
-    grid-template-columns: 1fr;
-    width: fit-content;
-    gap: 1.125rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 1.5rem 0;
+    font-size: clamp(0.75rem, 4cqi, 0.875rem);
   }
   .harness-list li {
-    flex-direction: row;
-    gap: 1.25rem;
+    grid-column: span 2;
+    gap: 0.625rem;
+    padding-inline: 0.25rem;
+    text-align: center;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .harness-list li:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+  .harness-list .harness-icon {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }
 }
 #download {
