@@ -3,6 +3,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { ChevronRight, FileCode2, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
+import { tabView, type SidebarTab } from '@/composables/useSidebarTabs';
 import { useSourceEditor } from '@/composables/useSourceDrafts';
 import { useLatestRead } from '@/composables/useLatestRead';
 import { useRightSidebar } from '@/composables/useRightSidebar';
@@ -26,7 +27,7 @@ const FILE_TREE_MIN = 140;
 const FILE_TREE_MAX = 480;
 const EDITOR_MIN = 200;
 
-const props = defineProps<{ project: Project }>();
+const props = defineProps<{ project: Project; tab?: SidebarTab; scope?: string }>();
 const emit = defineEmits<{ refresh: [] }>();
 const { isMobile } = useSidebarLayout();
 const settings = useSettingsStore();
@@ -66,8 +67,10 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => sizeObserver?.disconnect());
-const { path, source, draft, conflict, error, saving, remember } = useSourceEditor(props.project);
-const showingTree = ref(!source.value);
+const { path, source, draft, conflict, error, saving, remember } = useSourceEditor(props.project, props.tab?.number, props.scope);
+const memory = props.tab && tabView(props.tab, props.project.development?.view_id);
+const showingTree = ref(!source.value || !!memory?.tree);
+watch(showingTree, (shown) => { if (memory) memory.tree = shown; });
 const dirty = computed(() => !!source.value && draft.value !== source.value.text);
 
 const { reading, read, cancel } = useLatestRead();
@@ -128,15 +131,17 @@ function refreshTree() {
 }
 function consumePendingFile() {
   const req = rightSidebar?.pendingFile.value;
-  if (!req || req.view !== props.project.development?.view_id) return;
+  if (props.scope && props.scope !== rightSidebar?.scope.value) return;
+  if (!req || req.tab !== (props.tab?.number ?? 1) || req.view !== props.project.development?.view_id) return;
   if (rightSidebar?.project.value?.development?.id !== props.project.development?.id) return;
   rightSidebar.clearPendingFile(req.seq);
   void open(req.path);
+  return true;
 }
 watch(() => rightSidebar?.pendingFile.value?.seq, consumePendingFile);
 onMounted(() => {
   void loadGitStatus();
-  consumePendingFile();
+  if (!consumePendingFile() && !source.value && memory?.path) void open(memory.path, memory.tree);
 });
 onActivated(() => {
   if (gitLoaded.value) {
@@ -145,7 +150,7 @@ onActivated(() => {
   }
   consumePendingFile();
 });
-async function open(name: string) {
+async function open(name: string, tree = false) {
   if (source.value && name === path.value && dirty.value) {
     showingTree.value = false;
     return;
@@ -155,11 +160,16 @@ async function open(name: string) {
   try {
     const result = await readSource(name);
     if (!result) return;
+    if (memory) {
+      if (name !== memory.path) memory.preview = undefined;
+      memory.path = name;
+      memory.tree = tree;
+    }
     path.value = name;
     draft.value = result.text;
     source.value = result;
     conflict.value = undefined;
-    showingTree.value = false;
+    showingTree.value = tree;
   } catch (e) {
     error.value = problem(e);
     if (props.project.development?.view_id) emit('refresh');
@@ -269,6 +279,7 @@ function reconcile(load: boolean) {
             </div>
           </div>
           <FileTree
+            :folders="memory?.folders"
             :version="version"
             :project="project"
             path=""
@@ -283,6 +294,7 @@ function reconcile(load: boolean) {
           v-if="source"
           :key="path"
           v-model="draft"
+          :initial-preview="memory?.preview"
           :path="path"
           :dirty="dirty"
           :busy="busy"
@@ -290,6 +302,7 @@ function reconcile(load: boolean) {
           :conflict="!!conflict"
           :theme="settings.resolvedTheme"
           :markdown-theme="settings.localPrefs.markdownTheme"
+          @preview="(preview) => { if (memory) memory.preview = preview; }"
           @update:model-value="!saving && cancel()"
           @back="showingTree = true"
           @reload="open(path)"

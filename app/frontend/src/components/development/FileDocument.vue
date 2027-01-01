@@ -21,12 +21,13 @@ const props = defineProps<{
   theme: 'light' | 'dark';
   markdownTheme?: MarkdownThemeId;
   demo?: boolean;
+  initialPreview?: boolean;
 }>();
 const draft = defineModel<string>({ required: true });
-const emit = defineEmits<{ back: []; reload: []; save: [] }>();
+const emit = defineEmits<{ back: []; reload: []; save: []; preview: [value: boolean] }>();
 const markdown = isMarkdownFile(props.path);
-const preview = ref(markdown);
-const sourceOpened = ref(!markdown);
+const preview = ref(markdown && props.initialPreview !== false);
+const sourceOpened = ref(!preview.value);
 function download() {
   const name = props.path.split('/').at(-1) || 'download.txt';
   downloadBlob(new Blob([draft.value], { type: 'application/octet-stream' }), name);
@@ -34,6 +35,7 @@ function download() {
 function toggleView() {
   sourceOpened.value = true;
   preview.value = !preview.value;
+  emit('preview', preview.value);
 }
 const reloadLabel = computed(() => (props.demo ? tr('还原示例内容') : '重新读取'));
 const iconSize = props.demo ? 14 : 19;

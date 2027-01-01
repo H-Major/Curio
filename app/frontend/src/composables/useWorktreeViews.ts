@@ -6,11 +6,10 @@ import { canOpenFileInSidebar } from '@/engine/runDetails';
 import type { Project } from '@/types/api';
 
 // Owned by the window, never by the project catalog or the message composer.
-export function useWorktreeViews(project: Readonly<Ref<Project | undefined>>) {
+export function useWorktreeViews(project: Readonly<Ref<Project | undefined>>, selected: Ref<string | undefined> = ref()) {
 const {files} = useDevelopment();
   const conversations = useTreeStore();
   const trees = shallowRef<WorktreeView[]>([]);
-  const selected = ref<string>();
   const current = computed(() => trees.value.find((t) => t.view_id === selected.value));
   const base = computed(() => project.value?.development);
   const viewing = computed(() => {
@@ -70,7 +69,6 @@ const {files} = useDevelopment();
     running = false;
     due = Infinity;
     trees.value = [];
-    selected.value = undefined;
     unavailable.value = false;
   }
   watch(() => base.value?.id, reset, { flush: 'sync' });
@@ -85,9 +83,9 @@ const {files} = useDevelopment();
 
   function apply(views: WorktreeView[], fromPanel = false) {
     unavailable.value = false;
+    if (selected.value && !views.some((tree) => tree.view_id === selected.value)) selected.value = undefined;
     if (JSON.stringify(views) === JSON.stringify(trees.value)) return;
     trees.value = views;
-    if (!current.value) selected.value = undefined;
     if (!fromPanel) revision.value++;
   }
   function fromPanel(views: WorktreeView[]) {

@@ -744,9 +744,10 @@ it('AC-52 follows external worktrees, keeps drafts separate and falls back only 
       sidebar = provideRightSidebar(ref(false));
       provideSourceDrafts(() => [project]);
       const files = [{ path: '/other/same.py', additions: 1, deletions: 0 }];
-      return { project, files };
+      sidebar.show('files');
+      return { project, files, tabs: sidebar.tabs, scope: sidebar.scope };
     },
-    template: '<Workbench :project="project" active="files" /><ChangedFiles :files="files" />',
+    template: '<Workbench :tabs="tabs" :scope="scope" :project="project" active="files" /><ChangedFiles :files="files" />',
   }, { global: { plugins: [pinia] } });
   await flushPromises();
   views = [a, b];

@@ -4,6 +4,9 @@ import type { Project } from '@/types/api';
 
 interface Editor {
   binding: string;
+  view: string;
+  tab: number;
+  scope: string;
   directory: string;
   path: string;
   source: Source | undefined;
@@ -42,13 +45,17 @@ export function provideSourceDrafts(projects: () => Project[]) {
   return drafts;
 }
 
-export function useSourceEditor(project: Project) {
+export function useSourceEditor(project: Project, tab = 1, scope = '') {
   const drafts = useSourceDrafts();
-  const id = editorKey(project);
+  const view = editorKey(project);
+  const id = JSON.stringify([view, scope, tab]);
   const state =
     drafts?.get(id) ??
     reactive<Editor>({
       binding: bindingKey(project),
+      view,
+      tab,
+      scope,
       directory: project.development?.path ?? '',
       path: '',
       source: undefined,

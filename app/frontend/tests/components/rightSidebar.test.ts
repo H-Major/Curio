@@ -1,6 +1,7 @@
 import { DOMWrapper, flushPromises } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 import { expect, it, vi } from 'vitest';
+import { tabView, terminalCommand, useSidebarTabs, type RightTab } from '@/composables/useSidebarTabs';
 import { bindDirectory } from '@/lib/development';
 import {
   rightSidebarWidthKey,
@@ -89,7 +90,7 @@ it('MOB-05 follows a leftward drag from mobile chat and only opens after a commi
   touch(chat, 'touchend', 130, 100, 300);
   await flushPromises();
   expect(body.get(drawer).get(panel).element).toBe(openingPanel);
-  expect(body.get(drawer).get(selected).text()).toBe('资料');
+  expect(body.get(drawer).get(selected).text()).toBe('新标签页');
   expect(document.activeElement).toBe(body.get(drawer).element);
   expect(body.find('[aria-label="对话导航抽屉"]').exists()).toBe(false);
   expect(router.currentRoute.value.fullPath).toBe(originalRoute);
@@ -161,7 +162,13 @@ it('MOB-06 only shows the mobile toggle in directory sessions and keeps the mate
   await flushPromises();
   await app.get(expand).trigger('click');
   const reopened = body.get('[role="dialog"][aria-label="会话右侧栏"]');
-  expect(reopened.get(selected).text()).toBe('Git');
+  expect(reopened.get(selected).text()).toBe('新标签页');
+  const choices = reopened.findAll('[aria-label="选择工具"] button');
+  expect(choices.map((item) => item.text())).toEqual(['文件系统', '终端', 'Git', '资料']);
+  await choices[3].trigger('click');
+  await reopened.get('[aria-label="新建标签页"]').trigger('click');
+  await reopened.findAll('[aria-label="选择工具"] button')[3].trigger('click');
+  expect(reopened.findAll('[role="tab"]')).toHaveLength(1);
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   await flushPromises();
   expect(reopened.element.isConnected).toBe(false);
@@ -210,7 +217,9 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   const editor = 'textarea[aria-label="sample.txt"]';
   expect(request).not.toHaveBeenCalled();
   await app.get(expand).trigger('click');
-  expect(tabs()).toEqual(['文件系统', '终端', 'Git', '资料']);
+  expect(tabs()).toEqual(['新标签页']);
+  expect(request).not.toHaveBeenCalled();
+  await app.findAll('[aria-label="选择工具"] button')[2].trigger('click');
   expect(app.find('[aria-label="关闭右侧栏"]').exists()).toBe(false);
   expect(app.get(selected).text()).toBe('Git');
   const panel = app.get('[role="tabpanel"]');
@@ -239,14 +248,14 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   expect(app.get(selected).text()).toBe('资料');
   expect(app.get('[role="tabpanel"]').text()).not.toContain(mock.state.branches['b-root'].title);
   expect(app.findAll('[data-testid="material-list-item"]')).toHaveLength(2);
-  await app.get(selected).trigger('keydown', { key: 'ArrowRight' });
+  await app.get(selected).trigger('keydown', { key: 'ArrowLeft' });
   expect(app.get<HTMLTextAreaElement>(editor).element.value).toBe('unsaved');
   await app.get(collapse).trigger('click');
   await app.get('#new-chat').trigger('click');
   await vi.waitFor(() => expect(projects.currentId).toBe('chats'));
   await app.get(expand).trigger('click');
-  expect(tabs()).toEqual(['资料']);
-  expect(app.get(selected).text()).toBe('资料');
+  expect(tabs()).toEqual(['新标签页']);
+  expect(app.get('[aria-label="选择工具"]').text()).toBe('资料');
   expect(app.find(editor).exists()).toBe(false);
 
   // 从另一个会话的项目菜单查看开发工具时，不能带入当前会话的资料。
@@ -256,10 +265,9 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
     .find((button) => button.text() === '开发工具')!
     .trigger('click');
   const tools = body.get('[role="dialog"]');
-  expect(tools.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
-    '文件系统',
-    '终端',
-    'Git',
+  await tools.get('[aria-label="新建标签页"]').trigger('click');
+  expect(tools.findAll('[aria-label="选择工具"] button').map((tab) => tab.text())).toEqual([
+    '文件系统', '终端', 'Git',
   ]);
   await tools.get('[aria-label="关闭右侧栏"]').trigger('click');
   expect(projects.currentId).toBe('chats');
@@ -272,10 +280,92 @@ it('shares the materials and directory shortcuts and keeps unsaved edits scoped 
   await bindDirectory(projects.current!, '/workspace/other');
   await flushPromises();
   expect(app.get(shortcut).text()).toBe(`${projects.current!.title}·other`);
-  expect(app.get(selected).text()).toBe('Git');
+  expect(app.find(selected).exists()).toBe(false);
   await app.get(shortcut).trigger('click');
   await vi.waitFor(() => expect(app.find('[title="sample.txt"]').exists()).toBe(true));
   expect(app.find(editor).exists()).toBe(false);
+});
+
+it('keeps independent file tabs and restores each conversation even after folding the sidebar', async () => {
+  const { app, router } = await workspace.open();
+  await bindDirectory(useProjectStore().current!, '/workspace/sample');
+  await flushPromises();
+  const add = async (label: string) => {
+    await app.get('[aria-label="新建标签页"]').trigger('click');
+    const choices = app.findAll('[aria-label="选择工具"] button');
+    await choices.find((button) => button.text() === label)!.trigger('click');
+  };
+  const file = '[title="sample.txt"]';
+  const editor = 'textarea[aria-label="sample.txt"]';
+  const value = () => app.get<HTMLTextAreaElement>(editor).element.value;
+  await app.get(expand).trigger('click');
+  await add('Git');
+  await add('文件系统');
+  await vi.waitFor(() => expect(app.find(file).exists()).toBe(true));
+  await app.get(file).trigger('click');
+  await flushPromises();
+  await app.get(editor).setValue('first edit');
+  await add('文件系统');
+  await flushPromises();
+  expect(app.find(editor).exists()).toBe(false);
+  await app.get(file).trigger('click');
+  await flushPromises();
+  expect(value()).toBe('Mock');
+  await add('Git');
+  expect(app.findAll('[role="tab"]').map((item) => item.text())).toEqual(['Git', '文件系统', '文件系统 2']);
+  await app.get(selected).trigger('keydown', { key: 'End' });
+  await app.get(collapse).trigger('click');
+  await flushPromises();
+  await app.get(expand).trigger('click');
+  await vi.waitFor(() => expect(value()).toBe('Mock'));
+  await app.get(editor).setValue('second edit');
+  await router.push('/trees/tree-recursion/branches/b-tco');
+  await vi.waitFor(() => expect(app.find(expand).exists()).toBe(true));
+  await app.get(expand).trigger('click');
+  expect(app.get(selected).text()).toBe('新标签页');
+  await add('资料');
+  await router.push('/trees/tree-recursion/branches/b-root');
+  await vi.waitFor(() => expect(value()).toBe('second edit'));
+  expect(app.get(selected).text()).toBe('文件系统 2');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await app.get('[aria-label="关闭标签页「文件系统 2」"]').trigger('click');
+  expect(value()).toBe('second edit');
+  await app.get('[aria-label="关闭标签页「文件系统 2」"]').trigger('click');
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(value()).toBe('first edit');
+  expect(JSON.stringify(localStorage)).not.toContain('first edit');
+});
+
+it('restores local tab positions without persisting command input or running a terminal', async () => {
+  const key = ref('curio.sidebar.tabs.v1.test');
+  const choices = ref<RightTab[]>(['files', 'terminal', 'git', 'materials']);
+  const first = effectScope();
+  const tabs = first.run(() => useSidebarTabs(key, choices))!;
+  tabs.state.value.desktop = true;
+  tabs.open('files', true);
+  tabView(tabs.current.value).path = 'src/main.ts';
+  tabs.open('terminal', true);
+  tabs.current.value.terminalId = 'one';
+  terminalCommand(tabs.current.value).value = 'draft command';
+  tabs.open('terminal', true);
+  tabs.current.value.terminalId = 'two';
+  tabs.state.value.desktop = false;
+  await nextTick();
+  first.stop();
+  expect(useDevicePreferences().read(key.value)).not.toContain('draft command');
+
+  const second = effectScope();
+  const restored = second.run(() => useSidebarTabs(key, choices))!;
+  expect(restored.state.value.desktop).toBe(false);
+  expect(restored.list.value.map((tab) => tab.kind)).toEqual(['files', 'terminal', 'terminal']);
+  expect(restored.current.value.terminalId).toBe('two');
+  restored.close();
+  expect(restored.current.value.terminalId).toBe('one');
+  restored.close();
+  expect(tabView(restored.current.value).path).toBe('src/main.ts');
+  restored.close();
+  expect(restored.current.value.kind).toBe('new');
+  second.stop();
 });
 
 it('resizes the right sidebar independently and only limits the visible width on smaller screens', async ({
@@ -291,7 +381,7 @@ it('resizes the right sidebar independently and only limits the visible width on
   const { app, mock, router } = await workspace.open('/app');
   const read = vi.spyOn(mock.api, 'getBranchAttachments');
   await app.get(expand).trigger('click');
-  expect(app.get(selected).text()).toBe('资料');
+  expect(app.get(selected).text()).toBe('新标签页');
   expect(router.currentRoute.value.name).toBe('home');
   expect(read).not.toHaveBeenCalled();
   const handle = app.get('[aria-label="调整右侧栏宽度"]');
@@ -372,7 +462,7 @@ it('expands the desktop right sidebar across the middle pane without changing th
   expect(app.get(middlePane).attributes('inert')).toBeUndefined();
   expect(navigation.closest('header [inert]')).toBeNull();
 
-  // 全宽态下直接收起右侧栏后重新展开，应回到原分栏宽度。
+  // 全宽态下直接收起右侧栏后重新展开，仍为全宽。
   await app.get(fullExpand).trigger('click');
   await flushPromises();
   await app.get(collapse).trigger('click');
@@ -381,10 +471,10 @@ it('expands the desktop right sidebar across the middle pane without changing th
   expect(app.get(middlePane).attributes('inert')).toBeUndefined();
   await app.get(expand).trigger('click');
   await flushPromises();
-  expect(aside().attributes('style')).toContain('--sheet-width: 450px');
-  expect(app.get(fullExpand).attributes('aria-expanded')).toBe('false');
+  expect(aside().attributes('style')).toContain('--sheet-width: 100%');
+  expect(app.get(fullExpand).attributes('aria-expanded')).toBe('true');
 
-  // 窄屏全屏抽屉与独立项目工具抽屉不显示该按钮，切到窄屏再切回桌面后恢复分栏。
+  // 窄屏全屏抽屉与独立项目工具抽屉不显示该按钮，切到窄屏再切回桌面后恢复上次分栏。
   await app.get(fullExpand).trigger('click');
   await flushPromises();
   vi.stubGlobal('innerWidth', 390);

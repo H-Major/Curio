@@ -21,16 +21,18 @@ import { useLatestRead } from '@/composables/useLatestRead';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import ActionNotice from './ActionNotice.vue';
 import Button from '@/components/ui/Button.vue';
+import { terminalCommand, type SidebarTab } from '@/composables/useSidebarTabs';
 import type { Project } from '@/types/api';
 import { useDevelopment,problem, type Notice, type Program} from '@/lib/development';
 const {start, io, request} = useDevelopment();
 
-const props = defineProps<{ project: Project }>();
+const props = defineProps<{ project: Project; tab: SidebarTab }>();
+const tab = props.tab;
 const canStart = computed(() => props.project.state === 'active' && !!props.project.development);
 const jobs = ref<Program[]>([]);
 const id = ref('');
 const selected = computed(() => jobs.value.find((job) => job.id === id.value));
-const command = ref('');
+const command = terminalCommand(tab);
 const error = ref<Notice>();
 const { read, reading: listing, cancel } = useLatestRead();
 const loaded = ref(false);
@@ -88,11 +90,13 @@ function type(text: string) {
 function resize() {
   if (screen.value?.clientWidth && screen.value.clientHeight && visible) fit.fit();
 }
-async function connect(target: string) {
+async function connect(target: string, focus = true) {
   flush();
   debounce = undefined;
   reading?.abort();
-  if (!machine.value || !target || closed || !visible) return;
+  if (!target) return;
+  tab.terminalId = target;
+  if (!machine.value || !visible || closed) return;
   const controller = (reading = new AbortController());
   if (id.value === target && ended) return;
   connecting.value = true;
@@ -106,7 +110,7 @@ async function connect(target: string) {
   if (controller.signal.aborted) return;
   resize();
   if (selected.value?.exit_code === null) send(target, 'resize');
-  terminal.focus();
+  if (focus) terminal.focus();
   while (!controller.signal.aborted) {
     try {
       const page = await io(target, 'read', { cursor, wait: !connecting.value }, controller.signal);
@@ -152,9 +156,11 @@ async function list() {
     if (!result) return;
     jobs.value = result;
     loaded.value = true;
-    const current =
-      selected.value ?? jobs.value.find((job) => job.exit_code === null) ?? jobs.value.at(-1);
-    if (current && (current.id !== id.value || reading?.signal.aborted)) void connect(current.id);
+    // 只接续本标签选中的程序。额外标签等待用户选取或显式新建终端。
+    const current = tab.terminalId
+      ? result.find((job) => job.id === tab.terminalId)
+      : tab.number === 1 ? result.find((job) => job.exit_code === null) ?? result.at(-1) : undefined;
+    if (current && (current.id !== id.value || reading?.signal.aborted)) void connect(current.id, false);
   } catch (e) {
     error.value = problem(e);
   }
@@ -236,6 +242,7 @@ onBeforeUnmount(() => {
         :value="id"
         @change="connect(($event.target as HTMLSelectElement).value)"
       >
+        <option v-if="jobs.length && !selected" value="" disabled>选择终端</option>
         <option v-if="!jobs.length" value="">{{ loaded && !listing ? '暂无终端' : '终端' }}</option>
         <option v-for="(job, i) in jobs" :key="job.id" :value="job.id">
           {{ job.exit_code === null ? '●' : '○' }} {{ job.command || '终端 ' + (i + 1) }}
@@ -272,7 +279,7 @@ onBeforeUnmount(() => {
     <div class="relative min-h-0 flex-1 rounded-lg bg-[var(--terminal-background)] p-2">
       <div ref="screen" data-no-sidebar-swipe class="h-full w-full overflow-hidden" />
       <button
-        v-if="canStart && !id && !busy && !listing"
+        v-if="canStart && !selected && !busy && !listing"
         class="absolute inset-0 w-full cursor-pointer text-center text-sm text-[var(--terminal-foreground)]"
         @click="launch()"
       >

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue';
-import { Files, FolderTree, GitBranch, Terminal } from 'lucide-vue-next';
+import { Files, FolderTree, GitBranch, LayoutGrid, Terminal } from 'lucide-vue-next';
 import Sheet from '@/components/ui/Sheet.vue';
 import SidebarResizer from '@/components/layout/SidebarResizer.vue';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
-import { useRightSidebar, type RightTab } from '@/composables/useRightSidebar';
-import { bindingKey, hasDrafts, useSourceDrafts } from '@/composables/useSourceDrafts';
-import { useBranchStore } from '@/stores';
+import { useRightSidebar } from '@/composables/useRightSidebar';
+import { bindingKey, useSourceDrafts } from '@/composables/useSourceDrafts';
+import { useBranchStore, useProjectStore } from '@/stores';
+import RightSidebarTabs from './RightSidebarTabs.vue';
+import { useSidebarTabs, type RightTab } from '@/composables/useSidebarTabs';
 import type { Project } from '@/types/api';
 
 const props = defineProps<{
@@ -20,27 +22,66 @@ const emit = defineEmits<{ close: [] }>();
 const sidebar = useRightSidebar()!;
 const drafts = useSourceDrafts();
 const branches = useBranchStore();
+const projects = useProjectStore();
 const Workbench = defineAsyncComponent({
   loader: () => import('@/components/development/Workbench.vue'),
   loadingComponent: ContentSkeleton,
   delay: 180,
 });
 const project = computed(() => props.standalone ?? sidebar.project.value);
-const binding = computed(() => project.value && bindingKey(project.value));
-const dirty = computed(() => !!project.value && hasDrafts(drafts, project.value));
-const files = { id: 'files', label: '文件系统', icon: FolderTree } as const;
-const terminal = { id: 'terminal', label: '终端', icon: Terminal } as const;
-const git = { id: 'git', label: 'Git', icon: GitBranch } as const;
-const materials = { id: 'materials', label: '资料', icon: Files } as const;
-const tools = computed(() => {
-  if (!project.value) return [];
-  return project.value.development && project.value.state === 'active'
-    ? [files, terminal, git]
-    : [terminal];
-});
-const tabs = computed(() => (props.standalone ? tools.value : [...tools.value, materials]));
-const mobileTabs = computed(() => props.mobile && tabs.value.length > 1);
-const active = props.standalone ? ref<RightTab>(tabs.value[0].id) : sidebar.active;
+const tools = {
+  files: { label: '文件系统', icon: FolderTree },
+  terminal: { label: '终端', icon: Terminal },
+  git: { label: 'Git', icon: GitBranch },
+  materials: { label: '资料', icon: Files },
+  new: { label: '新标签页', icon: LayoutGrid },
+};
+const scope = computed(() =>
+  props.standalone
+    ? 'curio.sidebar.tools.v1.' +
+      JSON.stringify([projects.libraryId, bindingKey(props.standalone), props.standalone.state])
+    : sidebar.scope.value,
+);
+const tabs = props.standalone
+  ? useSidebarTabs(
+      scope,
+      computed<RightTab[]>(() =>
+        props.standalone?.development && props.standalone.state === 'active'
+          ? ['files', 'terminal', 'git']
+          : ['terminal'],
+      ),
+    )
+  : sidebar.tabs;
+const { current, list, choices } = tabs;
+if (props.standalone && current.value.kind === 'new') tabs.open(choices.value[0]);
+const strip = ref<InstanceType<typeof RightSidebarTabs>>();
+const edits = computed(() =>
+  [...(drafts ?? [])].filter(([, draft]) => draft.scope === scope.value),
+);
+const currentEdits = computed(() =>
+  edits.value.filter(
+    ([, draft]) => current.value.kind === 'files' && draft.tab === current.value.number,
+  ),
+);
+const items = computed(() =>
+  list.value.map(({ id, kind, number }) => ({
+    id,
+    icon: tools[kind].icon,
+    label: tools[kind].label + (number > 1 ? ' ' + number : ''),
+    dirty: kind === 'files' && edits.value.some(([, draft]) => draft.tab === number),
+  })),
+);
+function closeTab() {
+  const changed = currentEdits.value;
+  if (changed.some(([, draft]) => draft.saving)) return;
+  if (changed.length && !window.confirm('关闭此标签页并丢弃其中尚未保存的修改？')) return;
+  for (const [key] of changed) drafts?.delete(key);
+  tabs.close();
+}
+function choose(kind: RightTab) {
+  tabs.open(kind, true);
+  strip.value?.focusCurrent();
+}
 const inline = computed(() => !props.standalone && !props.mobile);
 const expanded = computed(() => inline.value && sidebar.expanded.value);
 const { viewportWidth, rightWidth, rightMax, resizeRight } = useSidebarLayout();
@@ -60,24 +101,11 @@ function afterLeave() {
 onBeforeUnmount(() => {
   if (inline.value && !sidebar.open.value) sidebar.resetExpanded();
 });
-function move(event: KeyboardEvent) {
-  const list = tabs.value;
-  const current = list.findIndex((t) => t.id === active.value);
-  const index = {
-    ArrowRight: (current + 1) % list.length,
-    ArrowLeft: (current + list.length - 1) % list.length,
-    Home: 0,
-    End: list.length - 1,
-  }[event.key];
-  if (index === undefined) return;
-  event.preventDefault();
-  active.value = list[index].id;
-  document.getElementById(id + active.value)?.focus();
-}
 </script>
 
 <template>
   <Sheet
+    :key="scope"
     :open="!!standalone || sidebar.open.value"
     :inline="inline"
     :prevent-close="inline"
@@ -107,48 +135,21 @@ function move(event: KeyboardEvent) {
         :max="rightMax"
         @resize="resizeRight"
       />
-      <div class="@container min-w-0 flex-1">
+      <div class="min-w-0 flex-1">
         <h2 v-if="standalone" class="mb-1.5 truncate px-2 text-sm font-medium">
           {{ standalone.title }}
         </h2>
-        <div
-          role="tablist"
-          aria-label="右侧栏选项卡"
-          class="flex gap-0.5 overflow-x-auto"
-          @keydown="move"
-        >
-          <button
-            v-for="tab in tabs"
-            :id="id + tab.id"
-            :key="tab.id"
-            role="tab"
-            type="button"
-            :aria-selected="tab.id === active"
-            :aria-controls="id + 'panel'"
-            :tabindex="tab.id === active ? 0 : -1"
-            class="flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 font-medium whitespace-nowrap text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-subtle)] aria-selected:bg-[var(--accent-primary-soft)] aria-selected:text-[var(--accent-primary)] @min-[340px]:px-2.5"
-            :class="[
-              mobile ? 'h-9 text-sm @min-[230px]:px-2' : 'h-8 text-xs @min-[210px]:px-2',
-              { '@max-[182px]:grow @max-[182px]:gap-0.5 @max-[182px]:px-px': inline && tabs.length === 4 },
-              { '@max-[318px]:grow': mobileTabs },
-            ]"
-            @click="active = tab.id"
-          >
-            <component
-              :is="tab.icon"
-              :size="15"
-              :stroke-width="1.75"
-              aria-hidden="true"
-              :class="{ '@max-[318px]:hidden': tabs.length === 4 || mobileTabs }"
-            />
-            {{ tab.label }}
-            <span
-              v-if="tab.id === 'files' && dirty"
-              class="size-1.5 rounded-full bg-[var(--accent-primary)]"
-              aria-label="有未保存的修改"
-            />
-          </button>
-        </div>
+        <RightSidebarTabs
+          :id="id"
+          ref="strip"
+          :items="items"
+          :selected="current.id"
+          :mobile="mobile"
+          :saving="currentEdits.some(([, draft]) => draft.saving)"
+          @add="tabs.newTab"
+          @select="tabs.select"
+          @close="closeTab"
+        />
       </div>
       <!-- 右上角的两个按钮各留 36 px，原有 8 px 间距分到全宽按钮两侧。 -->
       <span
@@ -160,22 +161,38 @@ function move(event: KeyboardEvent) {
     <div
       :id="id + 'panel'"
       role="tabpanel"
-      :aria-labelledby="id + active"
+      :aria-labelledby="id + current.id"
       :inert="inert || undefined"
       class="flex min-h-0 flex-1 flex-col"
     >
-      <slot v-if="active === 'materials'">
+      <div v-if="current.kind === 'new'" class="@container p-2">
+        <div class="mx-auto flex max-w-md gap-1.5 @min-[320px]:gap-2" role="group" aria-label="选择工具">
+          <button
+            v-for="kind in choices"
+            :key="kind"
+            type="button"
+            class="flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--bg-sidebar-selected)] py-3 text-xs whitespace-nowrap text-[var(--text-primary)] transition-colors hover:bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_6%)] active:bg-[color-mix(in_srgb,var(--bg-sidebar-selected),var(--text-primary)_12%)] @min-[320px]:text-sm"
+            @click="choose(kind)"
+          >
+            <component :is="tools[kind].icon" :size="20" :stroke-width="1.65" aria-hidden="true" />
+            {{ tools[kind].label }}
+          </button>
+        </div>
+      </div>
+      <slot v-else-if="current.kind === 'materials'">
         <p
           class="m-3 rounded-lg border border-dashed border-[var(--border-default)] px-3 py-8 text-center text-xs text-[var(--text-muted)]"
         >
           发送后，会话中的文件会显示在这里。
         </p>
       </slot>
-      <KeepAlive :key="binding">
+      <KeepAlive>
         <Workbench
-          v-if="project && active !== 'materials'"
+          v-if="project && current.kind !== 'new' && current.kind !== 'materials'"
           :project="project"
-          :active="active"
+          :active="current.kind"
+          :tabs="tabs"
+          :scope="scope"
           :standalone="!!standalone"
         />
       </KeepAlive>

@@ -4,8 +4,7 @@ import { useTimelineStore } from '@/stores/timeline';
 import { useAuthStore } from '@/stores/auth';
 import { useWorktreeViews } from './useWorktreeViews';
 import { useSidebarSwipe } from '@/composables/useSidebarSwipe';
-
-export type RightTab = 'materials' | 'files' | 'terminal' | 'git';
+import { useSidebarTabs, type RightTab } from './useSidebarTabs';
 
 const key: InjectionKey<ReturnType<typeof createSidebar>> = Symbol('rightSidebar');
 
@@ -24,10 +23,8 @@ function createSidebar(
   const branches = useBranchStore();
   const auth = useAuthStore();
   const timelines = useTimelineStore();
-  const active = ref<RightTab>('materials');
-  const drawer = ref(false);
   const expanded = ref(false);
-  const pendingFile = ref<{ path: string; seq: number; view?: string } | null>(null);
+  const pendingFile = ref<{ path: string; seq: number; view?: string; tab: number } | null>(null);
   let fileSeq = 0;
   const project = computed(() => {
     if (auth.view?.state !== 'authenticated' || auth.view.user.role !== 'admin') return;
@@ -50,21 +47,36 @@ function createSidebar(
       development: folder,
     };
   });
-  const worktrees = useWorktreeViews(project);
+  const scope = computed(() => {
+    const session = branches.activeSession;
+    const key = [
+      projects.libraryId,
+      session?.project ?? projects.currentId,
+      session ? null : branches.currentBranchId,
+      project.value?.development?.id,
+    ];
+    return 'curio.sidebar.tabs.v1.' + JSON.stringify(key);
+  });
+  const choices = computed<RightTab[]>(() =>
+    project.value ? ['files', 'terminal', 'git', 'materials'] : ['materials'],
+  );
+  const tabs = useSidebarTabs(scope, choices, settings.localPrefs.materialsDrawerOpen);
+  const active = computed(() => tabs.current.value.kind);
+  const worktrees = useWorktreeViews(project, tabs.worktree);
   const showToggle = computed(
-    () => !mobile.value || (!!project.value && !branches.activeSession && !!branches.currentBranchId),
+    () =>
+      !mobile.value || (!!project.value && !branches.activeSession && !!branches.currentBranchId),
   );
-  const open = computed(() =>
-    mobile.value ? drawer.value : settings.localPrefs.materialsDrawerOpen,
-  );
+  const open = computed(() => (mobile.value ? tabs.state.value.mobile : tabs.state.value.desktop));
   // 直接关闭全宽侧栏时，面板保留全宽滑出，对话和导航立即开始恢复。
   const coversConversation = computed(() => !mobile.value && open.value && expanded.value);
   function change(visible: boolean) {
     if (mobile.value) {
       if (visible) closeLeft?.();
-      drawer.value = visible;
+      tabs.state.value.mobile = visible;
     } else {
-      settings.setMaterialsDrawerOpen(visible);
+      if (visible) expanded.value = tabs.state.value.full;
+      tabs.state.value.desktop = visible;
     }
   }
   const swipe = gesture
@@ -80,6 +92,7 @@ function createSidebar(
   if (gesture && swipe) watch(gesture.viewportWidth, swipe.cancel, { flush: 'sync' });
   function setExpanded(value: boolean) {
     if (value && (mobile.value || !open.value)) return;
+    tabs.state.value.full = value;
     expanded.value = value;
   }
   function toggleExpanded() {
@@ -89,8 +102,8 @@ function createSidebar(
     expanded.value = false;
   }
   function show(tab: RightTab) {
-    active.value = tab;
     if (!open.value) change(true);
+    tabs.open(tab);
   }
   function showProjectFiles() {
     worktrees.select();
@@ -99,27 +112,30 @@ function createSidebar(
   function openFile(path: string) {
     const file = worktrees.locate(path);
     if (!file || !worktrees.select(file.tree?.path)) return;
-    pendingFile.value = { path: file.path, seq: ++fileSeq, view: file.tree?.view_id ?? undefined };
     show('files');
+    pendingFile.value = {
+      path: file.path,
+      seq: ++fileSeq,
+      view: file.tree?.view_id ?? undefined,
+      tab: tabs.current.value.number,
+    };
   }
   function clearPendingFile(seq?: number) {
     if (seq === undefined || pendingFile.value?.seq === seq) pendingFile.value = null;
   }
-  watch(mobile, () => {
-    drawer.value = false;
-    expanded.value = false;
-  });
   watch(
-    () => project.value?.development?.id,
-    (binding) => {
+    [scope, mobile],
+    () => {
       pendingFile.value = null;
-      active.value =
-        binding && project.value?.development?.environment !== 'Curio' ? 'git' : 'materials';
+      expanded.value = !mobile.value && open.value && tabs.state.value.full;
+      if (mobile.value && open.value) closeLeft?.();
     },
-    { immediate: true },
+    { immediate: true, flush: 'sync' },
   );
   return {
     active,
+    scope,
+    tabs,
     open,
     expanded,
     coversConversation,

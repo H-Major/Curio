@@ -16,6 +16,7 @@ import GitDiff from './GitDiff.vue';
 import GitHistory from './GitHistory.vue';
 import GitRows from './GitRows.vue';
 import Button from '@/components/ui/Button.vue';
+import { tabView, type SidebarTab } from '@/composables/useSidebarTabs';
 import type { Project } from '@/types/api';
 import { useLatestRead } from '@/composables/useLatestRead';
 import { ApiError } from '@/lib/errorMessages';
@@ -26,7 +27,7 @@ import ActionNotice from './ActionNotice.vue';
 import { useDevelopment,directoryKey, problem, type Notice, type Repository} from '@/lib/development';
 const {files} = useDevelopment();
 
-const props = defineProps<{ project: Project; dirty: boolean; revision?: number }>();
+const props = defineProps<{ project: Project; dirty: boolean; revision?: number; tab?: SidebarTab }>();
 const emit = defineEmits<{
   worktree: [path: string];
   refresh: [];
@@ -34,8 +35,9 @@ const emit = defineEmits<{
 }>();
 const repo = shallowRef<Repository>();
 const groups = computed(() => groupChanges(repo.value?.changes ?? []));
-const folded = ref(new Set<GitScope>());
-const treesOpen = ref(true);
+const memory = props.tab && tabView(props.tab, props.project.development?.view_id);
+const folded = ref(new Set<string>(memory?.folded));
+const treesOpen = ref(memory?.treesOpen ?? true);
 const upstreamLabel = computed(() => {
   if (!repo.value) return '';
   const { upstream, branch } = repo.value;
@@ -65,6 +67,7 @@ const overview = ref<HTMLElement>();
 const branchName = ref<HTMLInputElement>();
 function toggleTrees() {
   treesOpen.value = !treesOpen.value;
+  if (memory) memory.treesOpen = treesOpen.value;
   if (treesOpen.value && overview.value) overview.value.scrollTop = 0;
 }
 async function toggleCreate() {
@@ -79,14 +82,17 @@ let lastFile: HTMLElement | null = null;
 function openFile(item: GitFile, event: MouseEvent) {
   lastFile = event.currentTarget as HTMLElement;
   file.value = item;
+  if (memory) { memory.path = item.path; memory.gitScope = item.scope; }
 }
 function back() {
   file.value = undefined;
+  if (memory) memory.path = undefined;
   void nextTick(() => lastFile?.focus({ preventScroll: true }));
 }
 function toggle(scope: GitScope) {
   if (folded.value.has(scope)) folded.value.delete(scope);
   else folded.value.add(scope);
+  if (memory) memory.folded = [...folded.value];
 }
 const colors: Record<string, string> = {
   '!': 'danger',
@@ -151,7 +157,12 @@ async function load(action: 'status' | 'switch' | 'worktree' = 'status') {
       action === 'status' &&
       repo.value?.branch === result.branch &&
       result.branches.includes(branch.value);
+    const initial = !repo.value;
     repo.value = result;
+    if (initial && memory?.path) {
+      file.value = groups.value.find((group) => group.scope === memory.gitScope)?.rows
+        .find((item) => item.path === memory.path);
+    }
     if (!keepSelection) branch.value = result.branch;
     if (action === 'worktree' && name.value === selected && path.value === destination) {
       name.value = '';

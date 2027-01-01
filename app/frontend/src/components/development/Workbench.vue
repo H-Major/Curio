@@ -11,7 +11,8 @@ import {
 import { FolderOpen } from 'lucide-vue-next';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import type { Project } from '@/types/api';
-import { useRightSidebar, type RightTab } from '@/composables/useRightSidebar';
+import type { RightTab, useSidebarTabs } from '@/composables/useSidebarTabs';
+import { useRightSidebar } from '@/composables/useRightSidebar';
 import { useWorktreeViews } from '@/composables/useWorktreeViews';
 import { bindingKey, editorKey, useSourceDrafts } from '@/composables/useSourceDrafts';
 import { useCatalogActions } from '@/composables/useCatalogActions';
@@ -21,6 +22,8 @@ const props = defineProps<{
   project: Project;
   active: Exclude<RightTab, 'materials'>;
   standalone?: boolean;
+  scope: string;
+  tabs: ReturnType<typeof useSidebarTabs>;
 }>();
 const sidebar = useRightSidebar();
 const actions = useCatalogActions();
@@ -28,9 +31,25 @@ const drafts = useSourceDrafts();
 const tools =
   !props.standalone && sidebar
     ? sidebar.worktrees
-    : useWorktreeViews(computed(() => props.project));
+    : useWorktreeViews(
+        computed(() => props.project),
+        props.tabs.worktree,
+      );
 const { current, trees, refresh, revision, unavailable } = tools;
+// 等登记列表确认已保存的查看位置，避免短暂打开主目录下的同名文件。
+const restoring = ref(!!props.tabs.worktree.value && !current.value);
+if (restoring.value) {
+  void Promise.resolve(refresh()).finally(() => {
+    restoring.value = false;
+  });
+}
 const view = computed(() => tools.viewing.value ?? props.project);
+const panelsInUse = computed(() =>
+  props.tabs.state.value.opened.filter((tab) => tab.kind !== 'materials'),
+);
+const dirty = computed(
+  () => !!drafts && [...drafts.values()].some((draft) => draft.view === editorKey(view.value)),
+);
 const base = computed(() => props.project.development?.path ?? '');
 const roots = computed(() =>
   trees.value.filter((t) => directoryKey(t.path) !== directoryKey(base.value)),
@@ -46,7 +65,7 @@ const orphaned = computed(() => {
     ...trees.value.flatMap((t) => (t.view_id ? [editorKey(props.project, t.view_id)] : [])),
   ]);
   return [...drafts].filter(
-    ([id, draft]) => draft.binding === bindingKey(props.project) && !available.has(id),
+    ([, draft]) => draft.binding === bindingKey(props.project) && !available.has(draft.view),
   );
 });
 function discard(id: string) {
@@ -89,7 +108,8 @@ onDeactivated(pause);
 onUnmounted(pause);
 </script>
 <template>
-  <div class="flex h-full min-h-0 flex-col gap-2 p-3">
+  <ContentSkeleton v-if="restoring" />
+  <div v-else class="flex h-full min-h-0 flex-col gap-2 p-3">
     <template v-if="base && project.state === 'active'">
       <div class="flex min-w-0 items-center gap-2 text-xs text-[var(--text-secondary)]">
         <FolderOpen :size="14" class="shrink-0" />
@@ -148,12 +168,15 @@ onUnmounted(pause);
       </div>
     </template>
     <div class="min-h-0 flex-1">
-      <KeepAlive :max="12">
+      <KeepAlive v-for="tab in panelsInUse" :key="tab.id" :max="12">
         <component
           :is="panels[active]"
+          v-if="tab.id === tabs.current.value.id"
+          v-bind="active === 'files' ? { scope } : {}"
           :key="active === 'terminal' ? 'terminal' : active + editorKey(view)"
+          :tab="tab"
           :project="view"
-          :dirty="drafts?.has(editorKey(view)) ?? false"
+          :dirty="dirty"
           :revision="revision"
           @refresh="refresh()"
           @discovered="tools.fromPanel"

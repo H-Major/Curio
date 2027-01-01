@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { Folder, FolderOpen, FileCode, ChevronRight } from 'lucide-vue-next';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
@@ -20,10 +20,12 @@ const props = defineProps<{
   current: string;
   version: number;
   gitTree?: GitTreeIndex;
+  folders?: string[];
 }>();
 const emit = defineEmits<{ select: [path: string] }>();
 const page = ref<Listing>();
-const expanded = ref(new Set<string>());
+const folders = props.folders ?? reactive<string[]>([]);
+const expanded = computed(() => new Set(folders));
 const error = ref('');
 const { reading, read } = useLatestRead();
 const toneClasses: Record<GitTone, string> = {
@@ -62,8 +64,10 @@ function statusOf(name: string, folder: boolean): GitEntryDecoration | undefined
 }
 function select(name: string, folder: boolean) {
   if (!folder) return emit('select', child(name));
-  if (expanded.value.has(name)) expanded.value.delete(name);
-  else expanded.value.add(name);
+  const path = child(name);
+  const index = folders.indexOf(path);
+  if (index >= 0) folders.splice(index, 1);
+  else folders.push(path);
 }
 </script>
 
@@ -77,7 +81,7 @@ function select(name: string, folder: boolean) {
         :aria-label="
           statusOf(name, folder) ? `${name}，${statusOf(name, folder)!.label}` : undefined
         "
-        :aria-expanded="folder ? expanded.has(name) : undefined"
+        :aria-expanded="folder ? expanded.has(child(name)) : undefined"
         :class="[
           current === child(name) &&
             (statusOf(name, folder)
@@ -89,12 +93,12 @@ function select(name: string, folder: boolean) {
       >
         <ChevronRight
           class="shrink-0 transition-transform duration-150 ease-[var(--ease-standard)]"
-          :class="{ invisible: !folder, 'rotate-90': expanded.has(name) }"
+          :class="{ invisible: !folder, 'rotate-90': expanded.has(child(name)) }"
           :size="12"
           :stroke-width="1.75"
         />
         <component
-          :is="folder ? (expanded.has(name) ? FolderOpen : Folder) : FileCode"
+          :is="folder ? (expanded.has(child(name)) ? FolderOpen : Folder) : FileCode"
           class="shrink-0"
           :size="15"
           :stroke-width="1.75"
@@ -117,9 +121,10 @@ function select(name: string, folder: boolean) {
         >
       </button>
       <FileTree
-        v-if="expanded.has(name)"
+        v-if="folder && expanded.has(child(name))"
         :project="project"
         :path="child(name)"
+        :folders="folders"
         :current="current"
         :version="version"
         :git-tree="gitTree"
