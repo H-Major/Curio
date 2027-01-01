@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check, KeyRound } from 'lucide-vue-next';
 import FirstUseKey from './FirstUseKey.vue';
+import FirstUseRecommendation from './FirstUseRecommendation.vue';
 import FirstUseInstall from './FirstUseInstall.vue';
 import { supported } from '@/composables/usePrograms';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
@@ -52,6 +53,16 @@ const hasDetectedHarness = computed(() =>
   resultRows.value.some(({ h }) => h.available || (admin.value && programDetected(h))),
 );
 const loading = ref(true);
+const recommendOpenCode = computed(
+  () =>
+    canInstall.value &&
+    !loading.value &&
+    supported('opencode') &&
+    resultRows.value.every(
+      ({ h, status }) =>
+        status.tone === 'uninstalled' && report.value.get(h.harness_id)?.program_detected === false,
+    ),
+);
 const retry = ref(0);
 const refresh = ref(0);
 const resuming = new Set<string>();
@@ -275,6 +286,7 @@ async function confirm() {
           v-if="configuringKey && admin"
           :report="report"
           :can-install="canInstall"
+          :recommend-open-code="recommendOpenCode"
           :has-models="!!choices.length"
           @refresh="refresh++"
           @close="configuringKey = false"
@@ -317,6 +329,7 @@ async function confirm() {
                     {{ h.display_name }}
                   </button>
                   <template v-else>{{ h.display_name }}</template>
+                  <FirstUseRecommendation v-if="recommendOpenCode && h.harness_id === 'opencode'" />
                 </h3>
                 <div
                   v-if="loading && status.tone === 'pending'"

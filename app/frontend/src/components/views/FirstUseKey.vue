@@ -13,11 +13,13 @@ import { harnessLabel } from '@/lib/harnessLabel';
 import { useAuthStore } from '@/stores/auth';
 import type { AccountHarnessV2 } from '@/types/api';
 import type { KeyChange, KeyPage } from '@/types/apiKeys';
+import FirstUseRecommendation from './FirstUseRecommendation.vue';
 import FirstUseInstall from './FirstUseInstall.vue';
 
 const props = defineProps<{
   report: Map<string, AccountHarnessV2>;
   canInstall: boolean;
+  recommendOpenCode: boolean;
   hasModels: boolean;
 }>();
 const emit = defineEmits<{ refresh: []; close: [] }>();
@@ -299,7 +301,10 @@ async function submit(ids: string[]) {
               <div v-else class="flex items-start gap-2.5 px-3 py-3">
                 <HarnessIcon :harness="h" :size="20" />
                 <div class="min-w-0 flex-1">
-                  <h3 class="font-medium">{{ harnessLabel(h) }}</h3>
+                  <h3 class="font-medium">
+                    {{ harnessLabel(h) }}
+                    <FirstUseRecommendation v-if="recommendOpenCode && h === 'opencode'" />
+                  </h3>
                   <FirstUseInstall
                     v-if="missing(h) && canInstall && supported(h)"
                     :id="h"

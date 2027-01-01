@@ -489,10 +489,27 @@ it('首次 Key 安装期间锁定供应商但允许输入，安装后保留手�
   expect(confirm).toHaveBeenCalledWith('dsh', 'one', null);
 });
 
+it('未安装任何工具时只在欢迎页和兼容供应商下推荐 OpenCode', async () => {
+  const { page, choose } = await firstKey([], (keys) => {
+    keys.providers[1].targets = ['codex'];
+  });
+  const recommended = () => page.findAll('h3').filter((row) => row.text().includes('推荐'));
+  await choose(0);
+  expect(recommended()).toHaveLength(1);
+  expect(recommended()[0].text()).toContain('OpenCode');
+  await choose(1);
+  expect(recommended()).toHaveLength(0);
+  await page.get('[aria-label="返回欢迎页"]').trigger('click');
+  await flushPromises();
+  expect(recommended()).toHaveLength(1);
+  expect(recommended()[0].text()).toContain('OpenCode');
+});
+
 it('首次 Key 没有兼容程序时提示安装，切换供应商丢弃原 Key', async () => {
   const { page, choose } = await firstKey(['codex']);
   await choose(0);
   expect(page.text()).toContain('至少安装');
+  expect(page.text()).not.toContain('推荐');
   await page.get('#first-key').setValue(crypto.randomUUID());
   expect(page.get('[type=submit]').attributes('disabled')).toBeDefined();
   await choose(1);
