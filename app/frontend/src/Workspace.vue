@@ -897,10 +897,6 @@ function selectNode(id: string) {
             <PulseDots v-if="directoryPicker === 'new'" />浏览
           </span>
         </button>
-        <p v-if="createDirectory" class="text-xs text-[var(--text-secondary)]">
-          直接在部署机开发
-          <button type="button" class="underline" @click="createDirectory = ''">清除选择</button>
-        </p>
       </div>
       <p v-if="legacy" class="text-xs text-[var(--text-secondary)]">{{ legacy }}</p>
       <p
