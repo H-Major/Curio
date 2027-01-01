@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { ArrowUp, CornerUpLeft, MessageSquareText, Paperclip, Square, X } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { CornerUpLeft, MessageSquareText } from 'lucide-vue-next';
 import { useRightSidebar } from '@/composables/useRightSidebar';
 import type { SidebarTab } from '@/composables/useSidebarTabs';
 import { useBranchStore, useSettingsStore } from '@/stores';
@@ -9,7 +9,14 @@ import { DEFAULT_ERROR_MESSAGES } from '@/api/errors';
 import type { ApiErrorCode } from '@/types/api';
 import type { SideQuestion } from '@/types/sideChat';
 import ComposerOptions from './ComposerOptions.vue';
-import VerbosityPicker from './VerbosityPicker.vue';
+import { useAuthStore } from '@/stores/auth';
+import { useComposerQuota } from '@/composables/useComposerQuota';
+import { useVoiceInput } from '@/composables/useVoiceInput';
+import { buildAcceptAttribute } from '@/engine/attachmentRules';
+import AttachmentChip from '@/components/attachments/AttachmentChip.vue';
+import ComposerInput from './ComposerInput.vue';
+import ComposerTools from './ComposerTools.vue';
+import UsageBar from './UsageBar.vue';
 
 const props = defineProps<{ tab: SidebarTab; mobile?: boolean }>();
 const sidebar = useRightSidebar()!;
@@ -18,22 +25,69 @@ const { state } = chat;
 const { draft } = state;
 const branches = useBranchStore();
 const settings = useSettingsStore();
-const box = ref<HTMLElement>();
+const auth = useAuthStore();
 const list = ref<HTMLElement>();
-const input = ref<HTMLTextAreaElement>();
-const upload = ref<HTMLInputElement>();
+const input = ref<InstanceType<typeof ComposerInput>>();
+const options = ref<InstanceType<typeof ComposerOptions>>();
+const toolsOpen = ref(false);
+const composing = ref(false);
+const mobileAnchor = computed(() => (props.mobile ? input.value?.box : undefined));
+const verifying = computed(
+  () => auth.masked || auth.client.endpoint?.available.value === false || !settings.isInitialized,
+);
+const filesDisabled = computed(() => state.sending || !state.view || verifying.value);
+const files = computed(() => state.view?.files.filter((file) => !file.turn_id) ?? []);
+const accept = computed(() =>
+  buildAcceptAttribute(settings.harness(draft.harness_id)?.files?.extensions ?? []),
+);
+const model = computed(() =>
+  settings.modelsFor(draft.harness_id).find((m) => m.id === draft.model),
+);
+const { hasQuota } = useComposerQuota(() => draft.harness_id, model, toolsOpen);
+const question = computed({
+  get: () => draft.question,
+  set(value: string) {
+    draft.question = value;
+    chat.edit();
+  },
+});
+const voice = reactive(
+  useVoiceInput({
+    draft: question,
+    composing,
+    send,
+    target: () => props.tab.id,
+    locked: () =>
+      state.closed ||
+      state.sending ||
+      !state.view ||
+      !settings.isInitialized ||
+      !sidebar.open.value,
+    field: () => input.value?.el ?? undefined,
+    activate: () => {
+      toolsOpen.value = false;
+    },
+  }),
+);
 const running = computed(() => {
   const row = state.view?.turns.at(-1);
   return row?.status === 'running' ? row : null;
 });
-const ready = computed(
-  () =>
-    !!state.view &&
-    !state.sending &&
-    !state.uploads &&
-    !!draft.model &&
-    !!(draft.question.trim() || draft.quotes.length),
+const hasQuestion = computed(() => !!(draft.question.trim() || draft.quotes.length));
+const sendDisabled = computed(
+  () => filesDisabled.value || !!state.uploads || composing.value || !hasQuestion.value,
 );
+const sendButton = computed(() => {
+  if (running.value || !(hasQuestion.value || files.value.length || state.uploads || state.sending))
+    return;
+  return { label: '发送侧聊问题', disabled: sendDisabled.value, busy: state.sending };
+});
+function send() {
+  if (voice.active || running.value || sendDisabled.value) return;
+  toolsOpen.value = false;
+  if (!draft.model) return options.value?.openPicker(draft.harness_id ? 'model' : 'harness');
+  void chat.submit();
+}
 const origin = computed(() => state.view?.origin);
 const answers = ref<Record<string, Record<string, string | string[]>>>({});
 watch(
@@ -74,20 +128,18 @@ function selectModel(id: string) {
     settings.modelsFor(draft.harness_id).find((m) => m.id === id)?.default_effort ?? null;
   chat.edit();
 }
-function attach(files?: FileList | null) {
-  if (!files || state.sending) return;
-  for (const file of Array.from(files)) chat.upload(file);
-  if (upload.value) upload.value.value = '';
+function attach(incoming: File[]) {
+  if (filesDisabled.value) return;
+  for (const file of incoming) chat.upload(file);
+  focus();
 }
 function focus() {
-  if (!props.mobile) void nextTick(() => input.value?.focus({ preventScroll: true }));
+  if (!props.mobile) void nextTick(() => input.value?.el?.focus({ preventScroll: true }));
 }
-function key(event: KeyboardEvent) {
-  if (event.repeat || event.isComposing || event.shiftKey || event.altKey || props.mobile) return;
-  const modified = event.ctrlKey || event.metaKey;
-  if ((settings.localPrefs.sendShortcut === 'ctrl_enter') !== modified) return;
-  event.preventDefault();
-  if (ready.value && !running.value) void chat.submit();
+function removeQuote(index: number) {
+  draft.quotes.splice(index, 1);
+  chat.edit();
+  focus();
 }
 async function locate(branchId: string, version: string) {
   if (!version) return;
@@ -164,7 +216,11 @@ onBeforeUnmount(() => chat.save());
 </script>
 
 <template>
-  <section class="side-chat flex min-h-0 min-w-0 flex-1 flex-col text-sm" aria-label="侧边聊天">
+  <section
+    data-attachment-pane
+    class="side-chat flex min-h-0 min-w-0 flex-1 flex-col text-sm"
+    aria-label="侧边聊天"
+  >
     <div
       ref="list"
       class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4"
@@ -241,7 +297,7 @@ onBeforeUnmount(() => chat.save());
         </p>
       </article>
     </div>
-    <div class="mx-2 mb-2 max-h-[65%] overflow-auto">
+    <div class="max-h-[30dvh] overflow-y-auto px-3 empty:hidden">
       <form
         v-for="q in state.questions"
         :key="q.id"
@@ -278,84 +334,70 @@ onBeforeUnmount(() => chat.save());
         {{ state.issue }}
         <button v-if="!state.view" class="underline" @click="chat.load">重试</button>
       </div>
-      <div
-        ref="box"
-        class="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 shadow-sm focus-within:border-[var(--text-muted)]"
-        @dragover.prevent
-        @drop.stop.prevent="attach($event.dataTransfer?.files)"
+    </div>
+    <div class="shrink-0 px-3 pb-3">
+      <ComposerInput
+        ref="input"
+        v-model="question"
+        v-model:composing="composing"
+        label="侧聊输入框"
+        :voice="voice"
+        :disabled="state.sending"
+        :readonly="state.sending"
+        :files-disabled="filesDisabled"
+        drop-id="composer-drop-zone-side"
+        :accept="accept"
+        :quotes="draft.quotes"
+        :has-chips="!!files.length || !!state.uploads"
+        :stop="running ? { label: '停止侧聊回答', disabled: verifying, busy: false } : undefined"
+        :send="sendButton"
+        @focusout="chat.save"
+        @files="attach"
+        @remove-quote="removeQuote"
+        @send="send"
+        @stop="chat.control('stop')"
       >
-        <div
-          v-for="(q, i) in draft.quotes"
-          :key="i"
-          class="mb-1 flex min-w-0 items-center justify-between rounded-lg bg-[var(--bg-sidebar-selected)] px-2 py-1 text-xs"
-        >
-          <span class="truncate" :title="q.text">{{ q.text }}</span>
-          <button
-            :disabled="state.sending"
-            aria-label="移除引用"
-            class="cursor-pointer p-1"
-            @click="
-              draft.quotes.splice(i, 1);
-              chat.edit();
-            "
-          >
-            <X :size="14" />
-          </button>
-        </div>
-        <div
-          v-for="file in state.view?.files.filter((f) => !f.turn_id)"
-          :key="file.id"
-          class="flex items-center justify-between gap-1 text-xs"
-        >
-          <span class="truncate">{{ file.name }}</span>
-          <button
-            :disabled="state.sending"
-            aria-label="移除附件"
-            class="cursor-pointer p-1"
-            @click="chat.detach(file)"
-          >
-            <X :size="14" />
-          </button>
-        </div>
-        <small v-if="state.uploads">正在上传…</small>
-        <textarea
-          ref="input"
-          v-model="draft.question"
-          rows="2"
-          class="block max-h-36 w-full resize-none px-1 py-2 outline-none [field-sizing:content]"
-          :disabled="state.sending"
-          aria-label="侧聊输入框"
-          :placeholder="running ? '可以先写下一个问题' : '在侧聊中提问'"
-          @input="chat.edit"
-          @blur="chat.save"
-          @keydown.enter="key"
-          @paste="$event.clipboardData?.files.length && attach($event.clipboardData.files)"
-        />
-        <div class="flex flex-wrap items-center gap-1">
-          <input ref="upload" type="file" multiple hidden @change="attach(upload?.files)" />
-          <button
-            aria-label="添加附件"
-            title="添加附件"
-            :disabled="state.sending || !state.view"
-            class="cursor-pointer rounded-full p-1.5 hover:bg-[var(--bg-subtle)]"
-            @click="upload?.click()"
-          >
-            <Paperclip :size="16" />
-          </button>
-          <VerbosityPicker
-            v-model="draft.verbosity"
+        <template #chips>
+          <AttachmentChip
+            v-for="file in files"
+            :key="file.id"
+            mode="draft"
             compact
-            :disabled="state.sending"
-            @update:model-value="chat.edit"
+            remove-only
+            :name="file.name"
+            :disabled="filesDisabled"
+            @remove="chat.detach(file)"
           />
+          <small v-if="state.uploads" class="self-center" role="status">正在上传…</small>
+        </template>
+        <template #tools>
+          <ComposerTools
+            v-model:open="toolsOpen"
+            v-model:verbosity="draft.verbosity"
+            :mobile-anchor="mobileAnchor"
+            :verbosity-disabled="state.sending || verifying"
+            :disabled="filesDisabled"
+            attach-hint="添加附件（支持多选、拖入或粘贴截图）"
+            :show-quota="hasQuota"
+            @update:verbosity="chat.edit"
+            @attach="input?.pickFiles()"
+          >
+            <template #quota>
+              <UsageBar mode="summary" :harness-id="draft.harness_id" :model-id="draft.model" />
+            </template>
+          </ComposerTools>
+        </template>
+        <template #options>
           <ComposerOptions
+            ref="options"
             :harness-id="draft.harness_id"
             :can-change-harness="true"
             :model="draft.model || null"
             :effort="draft.effort"
             :disabled="state.sending"
+            :verifying="verifying"
             :mobile="mobile"
-            :mobile-anchor="mobile ? box : undefined"
+            :mobile-anchor="mobileAnchor"
             :saving="false"
             @update:harness-id="selectHarness"
             @update:model="selectModel"
@@ -364,45 +406,13 @@ onBeforeUnmount(() => chat.save());
               chat.edit();
             "
           />
-          <button
-            v-if="running"
-            class="send"
-            aria-label="停止侧聊回答"
-            @click="chat.control('stop')"
-          >
-            <Square :size="12" fill="currentColor" />
-          </button>
-          <button
-            v-else
-            class="send"
-            aria-label="发送侧聊问题"
-            :disabled="!ready"
-            @click="chat.submit"
-          >
-            <ArrowUp :size="17" />
-          </button>
-        </div>
-      </div>
+        </template>
+      </ComposerInput>
     </div>
   </section>
 </template>
 
 <style scoped>
-.send {
-  margin-left: auto;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  cursor: pointer;
-  background: var(--text-primary);
-  color: var(--bg-surface);
-}
-.send:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
 .side-chat :deep(.curio-prose) {
   font-size: inherit;
 }

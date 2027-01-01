@@ -24,7 +24,7 @@ const props = withDefaults(
   defineProps<{
     mode: 'draft' | 'submitted';
     name: string;
-    sizeBytes: number;
+    sizeBytes?: number;
     extension?: string;
     state?: ClientUploadStatus;
     progress?: number;
@@ -38,6 +38,7 @@ const props = withDefaults(
     compact?: boolean;
   }>(),
   {
+    sizeBytes: undefined,
     extension: '',
     state: 'ready',
     progress: 0,
@@ -68,7 +69,7 @@ const suffix = computed(() => {
   const dot = props.name.lastIndexOf('.');
   return dot > 0 ? props.name.slice(dot) : '';
 });
-const sizeLabel = computed(() => formatFileSize(props.sizeBytes));
+const sizeLabel = computed(() => props.sizeBytes === undefined ? '' : formatFileSize(props.sizeBytes));
 const isMissing = computed(() => props.attachment?.availability === 'missing');
 const isFailed = computed(() => props.mode === 'draft' && props.state === 'failed');
 const isUploading = computed(
@@ -145,7 +146,7 @@ function handleReselectChange(event: Event) {
     :aria-label="
       canPreview
         ? `预览附件 ${name}（${sizeLabel}）`
-        : `附件 ${name}（${sizeLabel}${statusText ? `，${statusText}` : ''}）`
+        : sizeLabel ? `附件 ${name}（${sizeLabel}${statusText ? `，${statusText}` : ''}）` : `附件 ${name}`
     "
     @click="handleCardClick"
     @keydown.enter.self.prevent="handleCardClick"

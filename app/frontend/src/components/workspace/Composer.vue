@@ -1,23 +1,18 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { AlertTriangle, LoaderCircle, MessageSquareText, Mic, Square, X } from 'lucide-vue-next';
-import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
+import { AlertTriangle } from 'lucide-vue-next';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
 import Button from '@/components/ui/Button.vue';
 import ComposerDirectory from './ComposerDirectory.vue';
-import ComposerSendButton from './ComposerSendButton.vue';
 import { useSessionDrop } from '@/composables/useAttachmentDrop';
 import { useComposerQuota } from '@/composables/useComposerQuota';
 import { useWaitPhase } from '@/composables/useWaitPhase';
-import ComposerLayout from './ComposerLayout.vue';
 import { useVoiceInput } from '@/composables/useVoiceInput';
-import VoiceInputStatus from './VoiceInputStatus.vue';
-import ComposerWriting from './ComposerWriting.vue';
+import ComposerInput from './ComposerInput.vue';
 import {
   buildAcceptAttribute,
   evaluateSendGate,
-  generateClipboardImageName,
 } from '@/engine/attachmentRules';
 import {
   type DraftTarget,
@@ -45,7 +40,6 @@ import AuxiliaryTasks from '@/components/development/AuxiliaryTasks.vue';
 import ApprovalCard from './ApprovalCard.vue';
 import ContextRemainingBadge from './ContextRemainingBadge.vue';
 import { useRightSidebar } from '@/composables/useRightSidebar';
-import { useSendShortcut } from '@/composables/useSendShortcut';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import SessionPicker from './SessionPicker.vue';
 import type { SessionCandidate } from '@/types/api';
@@ -98,9 +92,8 @@ const waitingForSettings = computed(() => !settingsStore.isInitialized);
 const accessBlocked = computed(() => identity.masked || identity.client.endpoint?.available.value === false);
 const isApproving = ref(false);
 const toolsOpen = ref(false);
-const composerBoxRef = ref<HTMLElement | null>(null);
-const textareaRef = ref<InstanceType<typeof ComposerWriting> | null>(null);
-const fileInputRef = ref<HTMLInputElement | null>(null);
+const input = ref<InstanceType<typeof ComposerInput>>();
+const composerBoxRef = computed(() => input.value?.box ?? null);
 watch(submission, (stage) => {
   if (stage === 'accepted') toolsOpen.value = false;
 });
@@ -168,7 +161,7 @@ const voice = reactive(useVoiceInput({
   target: () => JSON.stringify([props.branchId, props.child?.key, props.homeProjectId, props.paneRole]),
   locked: () => !!branchStore.activeSession || frozen.value || isSubmitting.value || awaitingDraft.value ||
     !!props.child?.conflict || question.value?.conflict !== undefined || waitingForSettings.value,
-  field: () => textareaRef.value?.el ?? undefined,
+  field: () => input.value?.el ?? undefined,
   activate: () => {
     toolsOpen.value = false;
     activateComposer();
@@ -183,15 +176,6 @@ watch(
   },
   { flush: 'sync' },
 );
-const voicePreview = ref<HTMLElement>();
-const voiceLabel = computed(() => {
-  if (voice.phase === 'starting') return '正在打开麦克风';
-  if (voice.phase === 'finishing') return '正在识别';
-  return voice.active ? '完成录音' : '开始语音输入';
-});
-watch(() => voice.transcript, () => {
-  if (voicePreview.value) voicePreview.value.scrollTop = voicePreview.value.scrollHeight;
-}, { flush: 'post' });
 watch(question, (_next, prior) => {
   if (prior && !props.child && !home.value) voice.cancel();
 }, { flush: 'sync' });
@@ -305,7 +289,7 @@ watch(
   () => firstQuestion.value && (props.homeProjectId || props.branchId),
   (id) => {
     if (id && !branchStore.activeSession && window.matchMedia?.('(pointer: fine)').matches) {
-      void nextTick(() => textareaRef.value?.focus());
+      void nextTick(() => input.value?.focus());
     }
   },
   { immediate: true },
@@ -320,7 +304,7 @@ watch(
       props.child
     )
       return;
-    const el = textareaRef.value?.el;
+    const el = input.value?.el;
     if (!el || el.closest('[inert]:not([inert="false"])')) return;
     if (prior.focused) el.focus({ preventScroll: true });
     if (prior.text && prior.selection && el.value.endsWith(prior.text)) {
@@ -639,7 +623,7 @@ watch(
 
 function focusInput() {
   emit('activate-pane');
-  void nextTick(() => textareaRef.value?.el?.focus({ preventScroll: true }));
+  void nextTick(() => input.value?.el?.focus({ preventScroll: true }));
 }
 
 function activateComposer() {
@@ -745,55 +729,7 @@ function handleOpenFilePicker() {
   if (needsTarget.value) return void chooseTarget();
   if (filesLocked.value || !filesEnabled.value) return;
   emit('activate-pane');
-  fileInputRef.value?.click();
-}
-
-function handleFileInputChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const list = Array.from(input.files ?? []);
-  input.value = '';
-  if (list.length > 0) {
-    handleIncomingFiles(list);
-  }
-}
-
-function handlePaste(event: ClipboardEvent) {
-  if (filesLocked.value || !filesEnabled.value) return;
-  const dt = event.clipboardData;
-  if (!dt) return;
-
-  const collected: File[] = [];
-  if (dt.files && dt.files.length > 0) {
-    for (const file of Array.from(dt.files)) {
-      const normalized =
-        !file.name || file.name === 'image.png'
-          ? new File([file], generateClipboardImageName(file.type || 'image/png'), {
-              type: file.type || 'image/png',
-            })
-          : file;
-      collected.push(normalized);
-    }
-  } else if (dt.items && dt.items.length > 0) {
-    for (const item of Array.from(dt.items)) {
-      if (item.kind === 'file') {
-        const f = item.getAsFile();
-        if (f) {
-          const normalized =
-            !f.name || f.name === 'image.png'
-              ? new File([f], generateClipboardImageName(f.type || 'image/png'), {
-                  type: f.type || 'image/png',
-                })
-              : f;
-          collected.push(normalized);
-        }
-      }
-    }
-  }
-
-  if (collected.length > 0) {
-    event.preventDefault();
-    handleIncomingFiles(collected);
-  }
+  input.value?.pickFiles();
 }
 
 function handlePreviewDraftAttachment(payload: {
@@ -925,7 +861,18 @@ async function handleRetryConnection() {
   }
 }
 
-const handleTextareaKeydown = useSendShortcut(handleSend);
+const sendButton = computed(() => {
+  if ((stopId.value && !canQueue.value) ||
+    !(hasQuestion.value || hasAttachmentsOrFocus.value || isSubmitting.value || preparingChild.value))
+    return;
+  return {
+    label: sendLabel.value,
+    disabled: (!sendGate.value.allowed && !(needsTarget.value && hasQuestion.value && !waitingForSettings.value)) ||
+      needsDraftRetry.value || accessBlocked.value || composing.value || saving.value,
+    busy: isSubmitting.value || preparingChild.value,
+    title: needsDraftRetry.value ? '请先重试保存草稿' : (sendGate.value.message ?? sendLabel.value),
+  };
+});
 
 defineExpose({
   focus: focusInput,
@@ -1112,31 +1059,31 @@ defineExpose({
     </div>
 
     <div class="mx-auto w-full" style="max-width: var(--reading-max-width)">
-      <p
-        v-if="voice.holding && voice.phase === 'recording'"
-        role="status"
-        class="select-none pb-2 text-center text-[13px] text-[var(--text-secondary)]"
+      <ComposerInput
+        ref="input"
+        v-model="draft"
+        v-model:composing="composing"
+        :voice="voice"
+        :disabled="frozen || isSubmitting"
+        :readonly="isSubmitting || awaitingDraft"
+        :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
+        :files-disabled="filesLocked || !filesEnabled"
+        :drop-id="`composer-drop-zone-${paneRole}`"
+        :accept="acceptAttr"
+        :quotes="quotes"
+        :has-chips="!!references.length || hasAttachmentsOrFocus"
+        :stop="stopId ? { disabled: stopping || !canStop, busy: stopping } : undefined"
+        :send="sendButton"
+        @focusin="activateComposer"
+        @focusout="handleBoxFocusOut"
+        @beforeinput="onMention"
+        @files="handleIncomingFiles"
+        @remove-quote="removeQuote"
+        @send="handleSend"
+        @stop="handleCancelRun"
       >
-        <span v-if="voice.release === 'cancel'" class="font-semibold text-[var(--status-danger)]">松开取消</span>
-        <span v-else-if="voice.release === 'send'" class="font-semibold text-[var(--text-primary)]">松开发送</span>
-        <template v-else>松手填入 · ↑ 取消 · → 发送</template>
-      </p>
-      <ComposerDirectory class="mb-2" />
-      <AttachmentDropZone
-        :disabled="filesLocked || !filesEnabled"
-        :test-id="`composer-drop-zone-${paneRole}`"
-        class="rounded-[var(--composer-radius)]"
-        @files-dropped="handleIncomingFiles"
-      >
-        <div
-          ref="composerBoxRef"
-          data-testid="composer-box"
-          class="composer-box composer-surface @container pointer-events-auto relative"
-          @focusin="activateComposer"
-          @focusout="handleBoxFocusOut"
-          @paste="handlePaste"
-          @beforeinput="onMention"
-        >
+        <template #above><ComposerDirectory class="mb-2" /></template>
+        <template #before>
           <div
             v-if="draggingSession"
             class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)]"
@@ -1161,260 +1108,89 @@ defineExpose({
             :state="child.compression"
             @cancel="branchStore.cancelPreparation()"
           />
-          <!-- 隐藏的多文件选择器（按服务端开放后缀动态生成 accept） -->
-          <input
-            ref="fileInputRef"
-            type="file"
-            multiple
-            :accept="acceptAttr || undefined"
-            class="hidden"
-            data-testid="composer-file-input"
-            @change="handleFileInputChange"
+        </template>
+        <template #chips>
+          <DraftAttachmentsBar
+            v-if="hasAttachmentsOrFocus"
+            :uploads="draftSlot.uploads"
+            :focus-attachment-ids="draftSlot.focusAttachmentIds"
+            :inherited-materials="inheritedMaterials"
+            :disabled="filesLocked"
+            :compact="compact"
+            @preview-attachment="handlePreviewDraftAttachment"
+            @remove-upload="
+              child
+                ? branchStore.removeChildUpload($event)
+                : branchStore.removeQuestionUpload(branchId, $event)
+            "
+            @retry-upload="
+              child
+                ? branchStore.retryChildUpload($event)
+                : branchStore.retryQuestionUpload(branchId, $event)
+            "
+            @reselect-upload="
+              child
+                ? branchStore.retryChildUpload($event.uploadId, $event.file)
+                : branchStore.retryQuestionUpload(branchId, $event.uploadId, $event.file)
+            "
+            @toggle-focus="
+              child
+                ? branchStore.toggleChildFocusAttachment($event)
+                : branchStore.toggleQuestionFocusAttachment(branchId, $event)
+            "
           />
-
-          <div
-            class="flex max-h-[18dvh] flex-wrap gap-1.5 overflow-y-auto"
-            :class="{ 'mb-1.5 px-1 pt-1': quotes.length || references.length || hasAttachmentsOrFocus }"
+          <SessionPicker
+            v-if="!demo"
+            :key="child?.key ?? referenceKey"
+            ref="picker"
+            v-model="references"
+            :branch="child ? '' : branchId"
+            :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
+            :disabled="filesLocked || isSubmitting"
+            @focus-composer="focusInput"
+          />
+        </template>
+        <template #tools>
+          <ComposerTools
+            v-model:open="toolsOpen"
+            v-model:verbosity="verbosity"
+            :mobile-anchor="mobileMenuAnchor"
+            :verbosity-disabled="optionProps.disabled || optionProps.verifying"
+            :disabled="filesLocked || (!needsTarget && !filesEnabled)"
+            :attach-hint="attachHint"
+            :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
+            :show-quota="hasQuota"
+            :sessions="!demo && !filesLocked && !isSubmitting"
+            :sessions-in-menu="isMobile"
+            :manage-sessions="!demo && !child && !!branchId && !isSubmitting"
+            @sessions="picker?.show($event ? 'manage' : 'pick')"
+            @attach="handleOpenFilePicker"
+            @open-materials="emit('open-materials')"
           >
-            <div
-              v-for="(quote, index) in quotes"
-              :key="index"
-              data-testid="draft-quote"
-              class="draft-chip"
-              :title="[quote.text, quote.note].filter(Boolean).join('\n\n')"
-            >
-              <MessageSquareText :size="14" class="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-              <span class="truncate">{{ quote.text }}</span>
-              <button
-                type="button"
-                class="draft-remove grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
-                :aria-label="`移除引用 ${index + 1}`"
-                :disabled="isSubmitting || awaitingDraft"
-                @click="removeQuote(index)"
-              >
-                <X :size="14" />
-              </button>
-            </div>
-            <DraftAttachmentsBar
-              v-if="hasAttachmentsOrFocus"
-              :uploads="draftSlot.uploads"
-              :focus-attachment-ids="draftSlot.focusAttachmentIds"
-              :inherited-materials="inheritedMaterials"
-              :disabled="filesLocked"
-              :compact="compact"
-              @preview-attachment="handlePreviewDraftAttachment"
-              @remove-upload="
-                child
-                  ? branchStore.removeChildUpload($event)
-                  : branchStore.removeQuestionUpload(branchId, $event)
-              "
-              @retry-upload="
-                child
-                  ? branchStore.retryChildUpload($event)
-                  : branchStore.retryQuestionUpload(branchId, $event)
-              "
-              @reselect-upload="
-                child
-                  ? branchStore.retryChildUpload($event.uploadId, $event.file)
-                  : branchStore.retryQuestionUpload(branchId, $event.uploadId, $event.file)
-              "
-              @toggle-focus="
-                child
-                  ? branchStore.toggleChildFocusAttachment($event)
-                  : branchStore.toggleQuestionFocusAttachment(branchId, $event)
-              "
-            />
-            <SessionPicker
-              v-if="!demo"
-              :key="child?.key ?? referenceKey"
-              ref="picker"
-              v-model="references"
-              :branch="child ? '' : branchId"
-              :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
-              :disabled="filesLocked || isSubmitting"
-              @focus-composer="focusInput"
-            />
-          </div>
-
-          <div v-if="voice.active" data-voice-active class="flex items-start gap-2">
-            <p
-              v-if="voice.transcript"
-              ref="voicePreview"
-              class="max-h-24 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-2 py-1 text-sm text-[var(--text-secondary)]"
-              aria-live="polite"
-            >{{ voice.transcript }}</p>
-            <Button
-              v-if="stopId"
-              data-testid="composer-stop-button"
-              variant="ghost"
-              size="xs"
-              class="ml-auto"
-              :disabled="stopping || !canStop"
-              :aria-busy="stopping"
-              @click="handleCancelRun"
-            >
-              <span class="scale-[1.08333]">{{ stopping ? '正在停止生成' : '停止生成' }}</span>
-            </Button>
-          </div>
-          <ComposerLayout :text="draft">
-            <ComposerWriting
-              ref="textareaRef"
-              v-model="draft"
-              :disabled="frozen || isSubmitting"
-              :readonly="isSubmitting || awaitingDraft"
-              :loading="readPhase !== 'idle' && readPhase !== 'immediate' && !isSubmitting"
-              :placeholder="voice.active || isSubmitting || awaitingDraft ? '' : undefined"
-              @compositionstart="composing = true"
-              @compositionend="composing = false"
-              @keydown="handleTextareaKeydown"
-            >
-              <template #emptyTouch>
-                <!-- 触点从按下起就落在非编辑层，长按判定前不触发系统选词。 -->
-                <div
-                  v-if="!voice.disabled && (!voice.active || voice.holding)"
-                  aria-hidden="true"
-                  class="voice-touch absolute inset-0 touch-none select-none"
-                  @pointerdown.prevent="voice.down($event, true)"
-                  @pointermove="voice.move"
-                  @pointerup="voice.up"
-                  @pointercancel="voice.up"
-                  @lostpointercapture="voice.up"
-                  @touchstart.prevent
-                  @contextmenu.prevent
-                  @selectstart.prevent
-                  @vue:before-unmount="voice.detachField"
-                />
-              </template>
-            </ComposerWriting>
-            <template #tools>
-              <Button
-                v-if="voice.active"
-                variant="ghost"
-                size="icon"
-                class="size-9 rounded-full text-[var(--text-primary)]"
-                aria-label="取消录音"
-                title="取消录音"
-                @click="voice.cancel"
-              >
-                <X :size="23" :stroke-width="1.9" aria-hidden="true" />
-              </Button>
-              <ComposerTools
-                v-else
-                v-model:open="toolsOpen"
-                v-model:verbosity="verbosity"
-                :mobile-anchor="mobileMenuAnchor"
-                :verbosity-disabled="optionProps.disabled || optionProps.verifying"
-                :disabled="filesLocked || (!needsTarget && !filesEnabled)"
-                :attach-hint="attachHint"
-                :materials-count="inheritedMaterials.length ? currentMaterialsResp?.available_count : undefined"
-                :show-quota="hasQuota"
-                :sessions="!demo && !filesLocked && !isSubmitting"
-                :sessions-in-menu="isMobile"
-                :manage-sessions="!demo && !child && !!branchId && !isSubmitting"
-                @sessions="picker?.show($event ? 'manage' : 'pick')"
-                @attach="handleOpenFilePicker"
-                @open-materials="emit('open-materials')"
-              >
-                <template #context>
-                  <ContextRemainingBadge :branch-id="child || home || question?.target ? null : branchId">—</ContextRemainingBadge>
-                </template>
-                <template #quota>
-                  <UsageBar
-                    mode="summary"
-                    :harness-id="saved.harnessId"
-                    :model-id="selected.model"
-                  />
-                </template>
-              </ComposerTools>
+            <template #context>
+              <ContextRemainingBadge :branch-id="child || home || question?.target ? null : branchId">—</ContextRemainingBadge>
             </template>
-            <template v-if="voice.active" #recording>
-              <VoiceInputStatus
-                :phase="voice.phase"
-                :seconds="voice.seconds"
-                :levels="voice.levels"
-                :slipping="voice.release === 'cancel'"
+            <template #quota>
+              <UsageBar
+                mode="summary"
+                :harness-id="saved.harnessId"
+                :model-id="selected.model"
               />
             </template>
-            <template #actions>
-              <ComposerOptions
-                v-if="!voice.active"
-                ref="options"
-                :key="child?.key ?? homeProjectId ?? branchId"
-                v-bind="optionProps"
-                :mobile-anchor="mobileMenuAnchor"
-                @update:harness-id="selectHarness"
-                @update:model="selectCombo($event, selected.effort)"
-                @update:effort="selectCombo(selected.model, $event)"
-              />
-              <Button
-                v-if="voice.enabled"
-                :variant="voice.active ? 'accent' : 'ghost'"
-                size="icon"
-                class="voice-mic size-9 touch-none rounded-full"
-                :disabled="voice.disabled || voice.phase === 'finishing'"
-                :aria-disabled="voice.phase === 'starting' || undefined"
-                :aria-label="voiceLabel"
-                :title="voice.active ? voiceLabel : '点击录音，也可按住说话'"
-                @pointerdown="voice.down($event)"
-                @pointermove="voice.move"
-                @pointerup="voice.up"
-                @pointercancel="voice.up"
-                @lostpointercapture="voice.up"
-                @contextmenu.prevent
-                @click="voice.phase !== 'starting' && voice.click($event)"
-              >
-                <Mic v-if="!voice.active" :size="20" aria-hidden="true" />
-                <Square v-else-if="voice.phase === 'recording'" :size="15" fill="currentColor" aria-hidden="true" />
-                <LoaderCircle v-else :size="18" class="motion-safe:animate-spin" aria-hidden="true" />
-              </Button>
-              <Button
-                v-if="stopId && !voice.active"
-                variant="accent"
-                data-testid="composer-stop-button"
-                size="icon"
-                class="size-9 rounded-full"
-                :disabled="stopping || !canStop"
-                :aria-label="stopping ? '正在停止生成' : '停止生成'"
-                :aria-busy="stopping"
-                :title="stopping ? '正在停止生成' : '停止生成'"
-                @click="handleCancelRun"
-              >
-                <LoaderCircle
-                  v-if="stopping"
-                  :size="18"
-                  aria-hidden="true"
-                  class="motion-safe:animate-spin"
-                />
-                <Square v-else :size="15" fill="currentColor" aria-hidden="true" />
-              </Button>
-              <ComposerSendButton
-                v-if="!voice.active && (!stopId || canQueue) && (hasQuestion || hasAttachmentsOrFocus || isSubmitting || preparingChild)"
-                :label="sendLabel"
-                :disabled="(!sendGate.allowed && !(needsTarget && hasQuestion && !waitingForSettings)) || needsDraftRetry || accessBlocked || composing || saving"
-                :busy="isSubmitting || preparingChild"
-                :title="needsDraftRetry ? '请先重试保存草稿' : (sendGate.message ?? sendLabel)"
-                @click="handleSend"
-              />
-            </template>
-          </ComposerLayout>
-        </div>
-      </AttachmentDropZone>
+          </ComposerTools>
+        </template>
+        <template #options>
+          <ComposerOptions
+            ref="options"
+            :key="child?.key ?? homeProjectId ?? branchId"
+            v-bind="optionProps"
+            :mobile-anchor="mobileMenuAnchor"
+            @update:harness-id="selectHarness"
+            @update:model="selectCombo($event, selected.effort)"
+            @update:effort="selectCombo(selected.model, $event)"
+          />
+        </template>
+      </ComposerInput>
     </div>
   </section>
 </template>
-
-<style scoped>
-.voice-mic, .voice-touch {
-  -webkit-touch-callout: none;
-}
-.voice-touch {
-  display: none;
-  -webkit-user-select: none;
-}
-@media (any-pointer: coarse) {
-  .voice-touch {
-    display: block;
-    cursor: text;
-  }
-}
-</style>

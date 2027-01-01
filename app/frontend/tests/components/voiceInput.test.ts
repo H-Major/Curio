@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.spyOn(useAuthStore().client, 'speechModel').mockResolvedValue(ready);
 });
 
-function start() {
+function mockSpeech() {
   useSettingsStore().speechModel = ready;
   const capture = vi.spyOn(audio, 'capture').mockImplementation(async (_signal, next) => {
     frame = next;
@@ -36,6 +36,11 @@ function start() {
   const transcribe = vi
     .spyOn(useAuthStore().client, 'transcribe')
     .mockResolvedValue({ text: '句子。' });
+  return { capture, transcribe };
+}
+
+function start() {
+  const { capture, transcribe } = mockSpeech();
   const view = mount(Composer, { props: { homeProjectId: 'one' }, attachTo: document.body });
   const input = view.get('textarea');
   return { view, input, transcribe, capture, button: view.get(mic) };
@@ -188,6 +193,35 @@ it('VO-02 仅管理员能操作共享模型，个人开关可独立保存和恢�
   await view.get('button:not([role=switch])').trigger('click');
   expect(document.querySelector('[role=dialog]')).toBeTruthy();
   expect(useAuthStore().client.speechModel).toHaveBeenCalledTimes(1);
+});
+
+it('SC-11 侧聊共用语音输入和加号工具，独立听写和发送，不提供会话引用', async () => {
+  const { app } = await workspace.open();
+  mockSpeech();
+  const main = app.get<HTMLTextAreaElement>('textarea[aria-label="输入问题"]');
+  await main.setValue('/btw');
+  await main.trigger('keydown', { key: 'Enter' });
+  const side = () => app.get('section[aria-label="侧边聊天"]');
+  await vi.waitFor(() => expect(side().get(mic).attributes('disabled')).toBeUndefined());
+  await main.setValue('主聊草稿');
+  expect(side().find('[aria-label="引用会话"]').exists()).toBe(false);
+  expect(side().find('[data-testid="composer-send-button"]').exists()).toBe(false);
+  await side().get('[data-testid="composer-toggle"]').trigger('click');
+  await flushPromises();
+  const menu = document.querySelector('[data-testid="composer-tools"]')!;
+  expect(menu.textContent).not.toContain('引用会话');
+  expect(menu.querySelector('[data-testid="composer-attach-button"]')).toBeTruthy();
+  await side().get(mic).trigger('click');
+  await flushPromises();
+  expect(app.get('[data-testid="composer-section"] ' + mic).attributes('disabled')).toBeDefined();
+  sentence();
+  await side().get('[aria-label="完成录音"]').trigger('click');
+  await flushPromises();
+  const input = side().get<HTMLTextAreaElement>('textarea[aria-label="侧聊输入框"]');
+  expect(input.element.value).toBe('句子。');
+  await input.trigger('keydown', { key: 'Enter' });
+  await vi.waitFor(() => expect(side().text()).toContain('这是一条独立的侧聊回答'));
+  expect(main.element.value).toBe('主聊草稿');
 });
 
 it('VO-03 静音仅作中性提示，识别失败仍警告，两者均保留草稿', async () => {
