@@ -514,6 +514,9 @@ const repairReason = computed(() => {
   );
 });
 const { isMobile } = useSidebarLayout();
+const mobileMenuAnchor = computed(() =>
+  isMobile.value ? (composerBoxRef.value ?? undefined) : undefined,
+);
 const optionProps = computed(() => ({
   mobile: isMobile.value,
   harnessId: displayedChoice.value.harnessId,
@@ -1251,6 +1254,7 @@ defineExpose({
                 v-else
                 v-model:open="toolsOpen"
                 v-model:verbosity="verbosity"
+                :mobile-anchor="mobileMenuAnchor"
                 :verbosity-disabled="optionProps.disabled || optionProps.verifying"
                 :disabled="filesLocked || (!needsTarget && !filesEnabled)"
                 :attach-hint="attachHint"
@@ -1289,6 +1293,7 @@ defineExpose({
                 ref="options"
                 :key="child?.key ?? homeProjectId ?? branchId"
                 v-bind="optionProps"
+                :mobile-anchor="mobileMenuAnchor"
                 @update:harness-id="selectHarness"
                 @update:model="selectCombo($event, selected.effort)"
                 @update:effort="selectCombo(selected.model, $event)"

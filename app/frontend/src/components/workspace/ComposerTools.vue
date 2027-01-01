@@ -12,6 +12,7 @@ const open = defineModel<boolean>('open', { default: false });
 withDefaults(
   defineProps<{
     label?: string;
+    mobileAnchor?: HTMLElement;
     disabled: boolean;
     triggerDisabled?: boolean;
     attachHint: string;
@@ -23,7 +24,13 @@ withDefaults(
     verbosity?: ResponseVerbosity;
     verbosityDisabled?: boolean;
   }>(),
-  { showQuota: true, label: undefined, materialsCount: undefined, verbosity: undefined },
+  {
+    showQuota: true,
+    label: undefined,
+    mobileAnchor: undefined,
+    materialsCount: undefined,
+    verbosity: undefined,
+  },
 );
 const emit = defineEmits<{
   sessions: [manage: boolean];
@@ -82,8 +89,10 @@ function openMaterials() {
     <PopoverPortal>
       <PopoverContent
         side="top"
-        align="start"
-        :side-offset="8"
+        :reference="mobileAnchor"
+        :align="mobileAnchor ? 'center' : 'start'"
+        :side-offset="mobileAnchor ? 0 : 8"
+        :data-composer-aligned="mobileAnchor ? '' : undefined"
         :collision-padding="12"
         hide-when-detached
         :aria-label="label ?? tr('输入工具')"

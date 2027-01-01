@@ -10,9 +10,10 @@ import { effortLabel } from '@/lib/effortOrder';
 
 const tr = useDisplayText();
 
-const props = withDefaults(defineProps<OptionPanelProps & { verifying?: boolean }>(), {
-  mobile: true,
-});
+const props = withDefaults(
+  defineProps<OptionPanelProps & { verifying?: boolean; mobileAnchor?: HTMLElement }>(),
+  { mobile: true, mobileAnchor: undefined },
+);
 const emit = defineEmits<OptionPanelEvents>();
 
 const current = computed(() => props.models.find((model) => model.id === props.model));
@@ -31,7 +32,7 @@ const description = computed(() =>
 const open = ref(false);
 // Keep the trigger interactive while the foreground session check blocks edits.
 const panelProps = computed(() => {
-  const { verifying, ...fields } = props;
+  const { verifying, mobileAnchor: _mobileAnchor, ...fields } = props;
   return { ...fields, disabled: fields.disabled || !!verifying };
 });
 watch(() => props.verifying, (checking) => {
@@ -79,8 +80,10 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
     <PopoverPortal>
       <PopoverContent
         side="top"
-        align="end"
-        :side-offset="8"
+        :reference="mobileAnchor"
+        :align="mobileAnchor ? 'center' : 'end'"
+        :side-offset="mobileAnchor ? 0 : 8"
+        :data-composer-aligned="mobileAnchor ? '' : undefined"
         :collision-padding="12"
         hide-when-detached
         :aria-label="tr('提问选项')"

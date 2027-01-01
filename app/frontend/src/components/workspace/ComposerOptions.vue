@@ -7,6 +7,7 @@ import ComposerOptionsMenu from './ComposerOptionsMenu.vue';
 const props = defineProps<{
   previousHarness?: string;
   mobile?: boolean;
+  mobileAnchor?: HTMLElement;
   harnessId: string;
   canChangeHarness: boolean;
   model: string | null;
