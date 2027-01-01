@@ -4,7 +4,9 @@ import type { Machine } from '@/remote/deviceDirectory';
 import type { Activity } from '@/remote/scope';
 import StatusLight from '@/remote/StatusLight.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 const props = defineProps<{ title: string; machine: Machine; activity?: Partial<Activity> }>();
+const { isMobile } = useSidebarLayout();
 const connection = computed(() => (props.machine.id ? props.machine.light : undefined));
 const description = computed(() =>
   [props.title, props.machine.name, connection.value].filter(Boolean).join(' · '),
@@ -28,11 +30,12 @@ onBeforeUnmount(() => observer?.disconnect());
 <template>
   <Tooltip
     :text="description"
+    :disabled="isMobile"
     position="right"
     anchor-selector=".sidebar-row"
     class="min-w-0 flex-1"
   >
-    <span ref="pair" class="pair" :title="description">
+    <span ref="pair" class="pair" :title="isMobile ? undefined : description">
       <span
         ><bdi>{{ title }}</bdi></span
       >

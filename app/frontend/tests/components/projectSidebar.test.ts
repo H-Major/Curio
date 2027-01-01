@@ -193,6 +193,39 @@ it('MP-10 replaces each sidebar placeholder independently and keeps loaded rows 
   await flushPromises();
 });
 
+it('MOB-02 returns to the current conversation when its mobile sidebar title is tapped', async ({
+  onTestFinished,
+}) => {
+  vi.stubGlobal('innerWidth', 390);
+  onTestFinished(() => vi.unstubAllGlobals());
+  const { app, router } = await workspace.open();
+  const route = router.currentRoute.value;
+  const composer = app.get('[data-testid="composer-section"] textarea').element;
+  useProjectStore().toggleTreeMode();
+  await flushPromises();
+
+  await app.get('[data-sidebar-trigger]').trigger('click');
+  const drawer = new DOMWrapper(document.body).get('[data-sidebar-drawer]');
+  const row = drawer.get('#branch-row-b-root');
+  const active = row.get('[aria-current="page"]');
+  const title = active.get('.sidebar-title');
+
+  const arrow = row.get('button[aria-expanded]');
+  const expanded = arrow.attributes('aria-expanded');
+  await arrow.trigger('click');
+  expect(arrow.attributes('aria-expanded')).not.toBe(expanded);
+  expect(drawer.attributes('aria-modal')).toBe('true');
+
+  await title.trigger('focusin');
+  expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+  await title.trigger('click');
+  await flushPromises();
+
+  expect(document.body.querySelector('[data-sidebar-drawer]')).toBeNull();
+  expect(router.currentRoute.value).toBe(route);
+  expect(app.get('[data-testid="composer-section"] textarea').element).toBe(composer);
+});
+
 it('MOB-06 keeps the mobile header action in the current group', async ({ onTestFinished }) => {
   vi.stubGlobal('innerWidth', 390);
   onTestFinished(() => {

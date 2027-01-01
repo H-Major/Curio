@@ -17,6 +17,7 @@ import { pushToast } from '@/lib/toast';
 import { ApiError } from '@/api/errors';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { SESSION_DRAG_TYPE } from '@/composables/useAttachmentDrop';
+import { useSidebarLayout } from '@/composables/useSidebarLayout';
 import { useSidebarRead } from '@/composables/useSidebarRead';
 import { useBranchStore, useTreeStore, useProjectStore, useSettingsStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
@@ -36,6 +37,7 @@ const emit = defineEmits<{
 
 const treeStore = useTreeStore(owner?.source.pinia);
 const navigation = useNavigation();
+const { isMobile } = useSidebarLayout();
 const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
@@ -231,7 +233,7 @@ function toggleExpand() {
 }
 
 function selectNode() {
-  if (branches.activeSession) {
+  if (branches.activeSession || (isActive.value && isMobile.value)) {
     emit('select', props.node.id);
     return;
   }
@@ -305,7 +307,7 @@ function dragSession(event: DragEvent) {
         class="flex min-w-[72px] flex-1 items-center gap-2 pr-2 text-left [contain:inline-size]"
         draggable="true"
         :aria-current="isActive ? 'page' : undefined"
-        :aria-expanded="chat && hasChildren ? expanded : undefined"
+        :aria-expanded="chat && hasChildren && !isMobile ? expanded : undefined"
         @dragstart="dragSession"
       >
         <span ref="sessionIcon" class="inline-grid size-[18px] shrink-0 place-items-center">
@@ -321,6 +323,7 @@ function dragSession(event: DragEvent) {
         <Tooltip
           v-else
           :text="node.title"
+          :disabled="isMobile"
           position="right"
           anchor-selector=".sidebar-row"
           content-class="text-sm"
@@ -352,7 +355,7 @@ function dragSession(event: DragEvent) {
         />
       </button>
       <button
-        v-if="hasChildren && !chat"
+        v-if="hasChildren && (!chat || isMobile)"
         type="button"
         class="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--border-default)]/50 hover:text-[var(--text-primary)]"
         :class="{ 'order-first mr-0.5': depth }"
