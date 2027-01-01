@@ -10,6 +10,7 @@ const props = withDefaults(
     disabled: boolean;
     installing: boolean;
     canCheckUpdates?: boolean;
+    compact?: boolean;
   }>(),
   { canCheckUpdates: true },
 );
@@ -87,10 +88,10 @@ const caption = computed(() =>
     <template v-if="installing">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span role="status" class="font-medium text-[var(--text-primary)]">
-          {{ caption }} · {{ target }}
+          {{ caption }}<template v-if="!compact"> · {{ target }}</template>
         </span>
         <Button
-          v-if="job.cancellable && job.task_id"
+          v-if="!compact && job.cancellable && job.task_id"
           size="xs"
           variant="outline"
           :disabled="disabled"
@@ -99,7 +100,18 @@ const caption = computed(() =>
           {{ job.stage === 'waiting_idle' ? '取消等待' : '取消下载' }}
         </Button>
       </div>
-      <p v-if="job.stage === 'waiting_idle'" class="text-[var(--text-secondary)]">
+      <template v-if="compact">
+        <progress
+          aria-label="安装进度"
+          class="block h-1.5 w-full accent-[var(--accent-primary)]"
+          :value="job.stage === 'downloading' ? (ratio ?? undefined) : undefined"
+        />
+        <span v-if="job.stage === 'downloading' && ratio !== null" class="tabular-nums">
+          {{ Math.floor(ratio * 100) }}% ·
+        </span>
+        <span>可在后台继续安装</span>
+      </template>
+      <p v-else-if="job.stage === 'waiting_idle'" class="text-[var(--text-secondary)]">
         等正在进行的登录和对话结束后再自动切换，不会打断当前对话。
       </p>
       <template v-else-if="job.operation !== 'rollback'">
