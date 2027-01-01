@@ -161,7 +161,8 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     const lamp = () => group.get('button[id^="project-"] .device-light');
     const chat = chats()[0]!;
     const chatId = chat.attributes('data-branch-id')!;
-    machines.value[1]!.activity = {
+    const hostB = machines.value[1]!;
+    hostB.activity = {
       revision: 1,
       pending_approval: true,
       generating: true,
@@ -176,7 +177,9 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     await flushPromises();
     expect(lamp().attributes('data-status-indicator')).toBe('approval');
     expect(chat.get('[data-status-indicator]').attributes('data-status-indicator')).toBe('approval');
-    machines.value[1]!.activity.running[chatId]!.pending_approval = false;
+    const pendingChat = hostB.activity.running?.[chatId];
+    if (!pendingChat) throw new Error('Expected Host B to have a running chat');
+    pendingChat.pending_approval = false;
     await flushPromises();
     expect(
       chat.find('[data-status-indicator="running"], .device-light[data-color]').exists(),
@@ -203,13 +206,13 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     expect(lamp().attributes('data-status-indicator')).toBeUndefined();
     await group.get('[aria-label="收起默认项目的会话"]').trigger('click');
     expect(lamp().attributes('data-status-indicator')).toBe('running');
-    machines.value[1]!.light = '离线';
+    hostB.light = '离线';
     await flushPromises();
     expect(chat.get('.device-light').attributes('data-color')).toBe('gray');
     await node.trigger('click');
     expect(current.value).toBe('A');
     expect(group.get('[role=status]').text()).toContain('离线');
-    machines.value[1]!.light = '已连接';
+    hostB.light = '已连接';
     await flushPromises();
     expect(group.find('[role=status]').exists()).toBe(false);
     await node.trigger('click');
