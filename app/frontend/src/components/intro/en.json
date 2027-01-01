@@ -257,7 +257,6 @@
   "当前为树形排列，点击按最近使用平铺会话": "Tree view. Sort by recent activity.",
   "当前：双栏对照，点击切回单栏视图": "Side by side. Switch to a single pane.",
   "当前：单栏视图，点击切换为双栏对照（左侧显示上级对话）": "Single pane. Show the parent conversation on the left.",
-  "当前：单栏视图，点击切换为双栏对照（进入分支后左侧显示上级对话）": "Single pane. Switch to side by side to show the parent on the left when you open a branch.",
   "在当前项目中新建会话": "New conversation in this project",
   "展开侧栏": "Expand sidebar",
   "未选择对话": "No conversation selected",

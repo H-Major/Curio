@@ -431,7 +431,7 @@ it('电脑窄窗保留桌面导航，临时展开、收起和拉宽都不覆盖�
   };
   await resize(390);
   expect(view.find(panel).exists()).toBe(false);
-  expect(view.find('[data-testid="view-mode-toggle"]').exists()).toBe(true);
+  expect(view.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
   await view.get(trigger).trigger('click');
   expect(view.get(panel).attributes('data-phase')).toBe('fixed');
   expect(drawer()).toBeNull();

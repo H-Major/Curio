@@ -451,7 +451,7 @@ it('expands the desktop right sidebar across the middle pane without changing th
   const fullExpand = '[data-testid="right-sidebar-expand-toggle"]';
   const middlePane = '[data-testid="workspace-middle-pane"]';
   const aside = () => app.get('aside[aria-label="会话右侧栏"]');
-  const navigation = app.get('[data-testid="view-mode-toggle"]').element;
+  const navigation = app.get('header .sidebar-heading').element;
   const toggle = app.get<HTMLButtonElement>(expand);
 
   expect(app.find(fullExpand).exists()).toBe(false);

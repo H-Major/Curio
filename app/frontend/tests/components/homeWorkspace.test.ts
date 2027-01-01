@@ -242,6 +242,7 @@ it('IN-02 shows both controls on the first New chat render and keeps the known d
     return catalog(...args);
   });
   await app.get('#new-chat').trigger('click');
+  await flushPromises();
   const pending = app.get('[data-testid="pending-session"]');
   const field = pending.get<HTMLTextAreaElement>('textarea').element;
   expect(field.readOnly).toBe(false);
@@ -251,14 +252,14 @@ it('IN-02 shows both controls on the first New chat render and keeps the known d
   expect(pending.find(send).exists()).toBe(false);
   const title = pending.get('header').text();
   const mode = '[data-testid="view-mode-toggle"]';
-  await pending.get(mode).trigger('click');
+  expect(pending.find(mode).exists()).toBe(false);
   field.focus();
   field.blur();
   gate.resolve();
   await flushPromises();
   expect(app.find('[data-testid="pending-session"]').exists()).toBe(false);
   expect(app.get('.workspace-header').text()).toBe(title);
-  expect(app.get(mode).attributes('aria-pressed')).toBe('true');
+  expect(app.find(mode).exists()).toBe(false);
   expect(app.get<HTMLButtonElement>(toolsButton).element.disabled).toBe(false);
   expect(app.get<HTMLButtonElement>(harness).element.disabled).toBe(false);
   expect(app.get(harness).text()).toBe('请选择模型');

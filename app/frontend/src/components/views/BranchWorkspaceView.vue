@@ -626,6 +626,7 @@ onBeforeUnmount(() => {
           :view-mode="viewMode"
           :dual-unavailable="!allowDual"
           :can-open-panorama="currentBranch?.tree_id === treeId"
+          :has-parent="!!parentBranchId"
           :parent-anchor="parentAnchor"
           @open-sidebar="workspaceActions?.openSidebar()"
           @select-branch="navigateBranch"

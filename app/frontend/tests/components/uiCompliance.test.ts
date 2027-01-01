@@ -106,6 +106,7 @@ describe('工作区导航和审批', () => {
       props: {
         ancestorPath: [root, current],
         childrenMap: { root: [current] },
+        hasParent: true,
         parentAnchor: { kind: 'answer', message_version_id: 'v' },
         isMobile: false,
         isSidebarCollapsed: true,

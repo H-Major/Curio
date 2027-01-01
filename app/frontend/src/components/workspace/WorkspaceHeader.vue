@@ -27,6 +27,7 @@ const props = withDefaults(
     viewMode?: WorkspaceViewMode;
     dualUnavailable?: boolean;
     parentAnchor?: AnchorInput;
+    hasParent?: boolean;
     childrenMap?: Record<string, BranchNodeSummary[]>;
     canOpenPanorama?: boolean;
     composingChild?: boolean;
@@ -69,9 +70,7 @@ const viewModeToggleLabel = computed(() => {
   if (props.viewMode === 'dual') {
     return '当前：双栏对照，点击切回单栏视图';
   }
-  return props.parentAnchor
-    ? '当前：单栏视图，点击切换为双栏对照（左侧显示上级对话）'
-    : '当前：单栏视图，点击切换为双栏对照（进入分支后左侧显示上级对话）';
+  return '当前：单栏视图，点击切换为双栏对照（左侧显示上级对话）';
 });
 
 function toggleViewMode() {
@@ -136,7 +135,7 @@ function toggleViewMode() {
       </Button>
 
       <WorkspaceModeToggle
-        v-if="!isMobile"
+        v-if="hasParent && !isMobile"
         :icon="viewMode === 'dual' ? Columns2 : Square"
         data-testid="view-mode-toggle"
         :data-view-mode="viewMode"

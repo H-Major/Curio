@@ -114,9 +114,7 @@ defineExpose({ focus });
           :title="title"
           :is-mobile="actions?.isMobile.value ?? false"
           :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
-          :view-mode="settings.localPrefs.workspaceViewMode"
           @open-sidebar="actions?.openSidebar()"
-          @update:view-mode="settings.setWorkspaceViewMode"
         />
       </template>
       <FirstQuestionLayout class="min-w-0" @finish-editing="input?.el?.blur()">

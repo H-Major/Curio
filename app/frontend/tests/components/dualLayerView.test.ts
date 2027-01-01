@@ -51,6 +51,7 @@ describe('single and dual-layer workspace view', () => {
         isSidebarCollapsed: false,
         viewMode: 'single',
         childrenMap: {},
+        hasParent: true,
         parentAnchor: { kind: 'answer', message_version_id: 'v' },
         canOpenPanorama: true,
       },
@@ -112,6 +113,7 @@ describe('single and dual-layer workspace view', () => {
     expect(wrapper.emitted('open-panorama')).toHaveLength(1);
     await wrapper.setProps({ composingChild: true });
     expect(wrapper.find(panorama).exists()).toBe(false);
+    await wrapper.setProps({ hasParent: false });
     await wrapper.setProps({ ancestorPath: [root], composingChild: false, parentAnchor: undefined });
     expect(wrapper.find('[data-testid="jump-parent-button"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
@@ -119,9 +121,11 @@ describe('single and dual-layer workspace view', () => {
     await wrapper.setProps({ childrenMap: { [root.id]: [child] } });
     expect(wrapper.find(panorama).exists()).toBe(true);
     await wrapper.setProps({ isMobile: false });
+    expect(wrapper.find('[data-testid="view-mode-toggle"]').exists()).toBe(false);
     expect(wrapper.find(panorama).exists()).toBe(true);
     await wrapper.setProps({ childrenMap: { [root.id]: [] } });
     expect(wrapper.find(panorama).exists()).toBe(false);
+    await wrapper.setProps({ hasParent: true, ancestorPath: [root, child] });
     expect(wrapper.get('[data-testid="view-mode-toggle"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.emitted('update:viewMode')).toEqual([['dual'], ['single']]);
     wrapper.unmount();

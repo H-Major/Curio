@@ -6,11 +6,10 @@ import Composer from '@/components/workspace/Composer.vue';
 import FirstQuestionLayout from '@/components/workspace/FirstQuestionLayout.vue';
 import WorkspaceHeader from '@/components/workspace/WorkspaceHeader.vue';
 import { useNavigation } from '@/composables/workspaceNavigation';
-import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
+import { useBranchStore, useProjectStore } from '@/stores';
 
 const projects = useProjectStore();
 const branches = useBranchStore();
-const settings = useSettingsStore();
 const navigation = useNavigation();
 const composer = ref<InstanceType<typeof Composer>>();
 const actions = inject<{
@@ -28,9 +27,7 @@ const actions = inject<{
           :title="projects.current?.title ?? '新聊天'"
           :is-mobile="actions?.isMobile.value ?? false"
           :is-sidebar-collapsed="actions?.isSidebarCollapsed.value ?? false"
-          :view-mode="settings.localPrefs.workspaceViewMode"
           @open-sidebar="actions?.openSidebar()"
-          @update:view-mode="settings.setWorkspaceViewMode"
         />
       </template>
       <FirstQuestionLayout
