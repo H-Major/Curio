@@ -1,4 +1,5 @@
 import asyncio
+from time import perf_counter
 
 from fastapi import APIRouter, Request
 
@@ -7,16 +8,22 @@ from db import Fault, require
 from identity.contracts import Empty
 
 from .models import ModelStatus
-from .service import Speech
+from .opus import decode_opus
+from .service import Speech, SpeechTiming, elapsed_ms
+
+OPUS = "application/vnd.curio.opus-v1"
 
 
 class Transcript(Contract):
     text: str
+    timing: SpeechTiming
 
 
-async def pcm(request: Request):
+async def read_audio(request: Request, timing: SpeechTiming):
+    start = perf_counter()
+    content_type = request.headers.get("content-type")
     require(
-        request.headers.get("content-type") == "application/octet-stream"
+        content_type in ("application/octet-stream", OPUS)
         and "content-encoding" not in request.headers,
         "VALIDATION_ERROR",
         415,
@@ -37,10 +44,17 @@ async def pcm(request: Request):
             require(len(data) + len(block) <= 640000, "PAYLOAD_TOO_LARGE", 413)
             data.extend(block)
     require(
-        data and not len(data) % 2 and (size is None or len(data) == int(size)),
+        data and (size is None or len(data) == int(size)),
         "VALIDATION_ERROR",
         422,
     )
+    timing.read_ms = elapsed_ms(start)
+    if content_type == OPUS:
+        start = perf_counter()
+        pcm = await asyncio.to_thread(decode_opus, bytes(data))
+        timing.decode_ms = elapsed_ms(start)
+        return pcm
+    require(not len(data) % 2, "VALIDATION_ERROR", 422)
     return bytes(data)
 
 
@@ -72,19 +86,22 @@ def register(api: APIRouter, speech: Speech):
 
         require(
             not speech.managing
-            and who.user_id not in speech.active
-            and len(speech.active) < 4,
+            and speech.active[who.user_id] < 2
+            and speech.active.total() < 4,
             "RATE_LIMITED",
             429,
         )
-        speech.active.add(who.user_id)
+        timing = SpeechTiming()
+        speech.active[who.user_id] += 1
         try:
-            audio = await pcm(request)
+            audio = await read_audio(request, timing)
             async with asyncio.timeout(60):
-                text = await speech.recognize(audio, check_live)
+                text = await speech.recognize(audio, check_live, timing)
             check_live()
-            return Transcript(text=text)
+            return Transcript(text=text, timing=timing)
         except TimeoutError:
             raise Fault("SERVICE_UNAVAILABLE", 503) from None
         finally:
-            speech.active.discard(who.user_id)
+            speech.active[who.user_id] -= 1
+            if not speech.active[who.user_id]:
+                del speech.active[who.user_id]

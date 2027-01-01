@@ -5,13 +5,13 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | 依赖清单 | 收录记录 | 分类 |
 | --- | ---: | --- |
 | [前端 pnpm](app/frontend/pnpm-lock.yaml) | 572 | [直接依赖](#前端直接依赖) · [开发工具](#前端开发工具) · [间接及平台依赖](#前端间接及平台依赖) |
-| [后端 uv](app/backend/uv.lock) | 67 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
+| [后端 uv](app/backend/uv.lock) | 69 + 1 项可选恢复工具 | [直接依赖](#后端直接依赖) · [可选恢复工具](#可选恢复工具) · [开发工具](#后端开发工具) · [间接依赖](#后端间接依赖) |
 | [桌面 uv](app/desktop/uv.lock) | 21（含共用项） | [桌面客户端及打包工具](#桌面客户端及打包工具) |
 | [启动壳 Go](packaging/launcher/go.mod) | 2 | [安装包启动壳](#安装包启动壳) |
 | [远程连接 Go](app/remote/go.mod) | 22 | [远程连接与中转站](#远程连接与中转站) |
 | [实验 npm](experiments/acp-verify/package-lock.json) | 30 | [ACP 验证实验](#acp-验证实验) |
 
-统计日期为 2026-12-20，语音依赖更新于 2026-12-25。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
+统计日期为 2026-12-20，语音依赖更新于 2027-01-01。按各锁文件的第三方包和版本计数，另列可选恢复工具 pyrage，排除 Curio 本身。开发、测试、实验和平台专用包也在表内，实际交付内容取决于构建与安装方式。另见[字体与高亮资源](#字体与高亮资源)、[品牌图标](#品牌图标)和[收录方法](#收录方法)。
 
 ## 桌面客户端及打包工具
 
@@ -170,6 +170,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [python-pptx](https://pypi.org/project/python-pptx/1.0.2/) | 1.0.2 | 2013 Steve Canny | [MIT](license/shared/MIT-7652f271e4.txt) |
 | [pywin32](https://pypi.org/project/pywin32/312/) | 312 | Greg Stein、Mark Hammond 等，按子组件列示 | [PSF / BSD / MIT / LGPL-2.1 等](license/pypi/pywin32.txt) |
 | [pyyaml](https://pypi.org/project/pyyaml/6.0.4/) | 6.0.4 | 2017-2021 Ingy döt Net / 2006-2016 Kirill Simonov | [MIT](license/pypi/pyyaml.txt) |
+| [ruopus](https://pypi.org/project/ruopus/0.2.0/) | 0.2.0 | 2025- Jack Geraghty | [MIT](license/pypi/ruopus.txt) |
 | [sherpa-onnx](https://pypi.org/project/sherpa-onnx/2.0.4/) | 2.0.4 | The sherpa-onnx development team | [Apache-2.0](license/pypi/sherpa-onnx.txt) |
 | [sqlalchemy](https://pypi.org/project/sqlalchemy/2.1.10/) | 2.1.10 | 2005–2026 SQLAlchemy authors and contributors | [MIT](license/pypi/sqlalchemy.txt) |
 | [uvicorn](https://pypi.org/project/uvicorn/0.56.0/) | 0.56.0 | 2017-present, Encode OSS Ltd | [BSD-3-Clause](license/pypi/uvicorn.txt) |
@@ -250,6 +251,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 | [lxml](https://pypi.org/project/lxml/6.2.1/) | 6.2.1 | 2004 Infrae | [BSD-3-Clause](license/pypi/lxml.txt) |
 | [mako](https://pypi.org/project/mako/1.4.3/) | 1.4.3 | 2006-2026 the Mako authors and contributors | [MIT](license/pypi/mako.txt) |
 | [markupsafe](https://pypi.org/project/markupsafe/3.0.4/) | 3.0.4 | 2010 Pallets | [BSD-3-Clause](license/pypi/markupsafe.txt) |
+| [maturin](https://pypi.org/project/maturin/1.17.3/) | 1.17.3 | 2018 konstin | [MIT](license/pypi/maturin.txt) |
 | [mdurl](https://pypi.org/project/mdurl/0.1.2/) | 0.1.2 | 2015 Vitaly Puzrin, Alex Kocharin. / 2021 Taneli Hukkinen | [MIT](license/pypi/mdurl-0.1.2.txt) |
 | [nodeenv](https://pypi.org/project/nodeenv/1.12.0/) | 1.12.0 | 2011, Eugene Kalinin | [BSD-3-Clause](license/pypi/nodeenv.txt) |
 | [opentelemetry-api](https://pypi.org/project/opentelemetry-api/1.46.1/) | 1.46.1 | 作者 OpenTelemetry Authors | [Apache-2.0](license/shared/Apache-2.0-c71d239df9.txt) |

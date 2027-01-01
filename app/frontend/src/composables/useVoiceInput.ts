@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth';
 import { ApiError } from '@/api/errors';
 import { pushToast } from '@/lib/toast';
 import { capture, CaptureError } from '@/lib/speech/capture';
+import { measureSpeech, SpeechPipeline } from '@/lib/speech/pipeline';
 import { SpeechSegments } from '@/lib/speech/segments';
 import { settingsVisibleKey } from './useSettingsNavigation';
 
@@ -142,14 +143,6 @@ export function useVoiceInput(input: Input) {
       },
       { capture: true, signal },
     );
-    // A pending permission prompt must not delay feedback about a missing model.
-    void auth.client
-      .speechModel()
-      .then((model) => {
-        if (model.state !== 'ready') fail(missing);
-      })
-      .catch(() => {});
-
     // Keep captured audio in this session during a silent account recheck.
     function whenReady(editing = false) {
       return new Promise<void>((resolve) => {
@@ -169,7 +162,6 @@ export function useVoiceInput(input: Input) {
     }
     let result = '';
     let failure = '';
-    let queue = Promise.resolve();
     let deadline: number | undefined;
     signal.addEventListener('abort', () => clearTimeout(deadline), { once: true });
     function progress() {
@@ -184,13 +176,13 @@ export function useVoiceInput(input: Input) {
     }
     // Local transcription is stateless. Retry only the unfinished segment,
     // never a conversation send, and never under a replacement device session.
-    async function transcribe(audio: ArrayBuffer) {
+    async function transcribe(audio: ArrayBuffer, opus: boolean) {
       for (let attempt = 0; ; attempt++) {
         if (auth.masked) await whenReady();
         signal.throwIfAborted();
         device.throwIfAborted();
         try {
-          return await auth.client.transcribe(audio, signal);
+          return await auth.client.transcribe(audio, signal, opus);
         } catch (error) {
           const temporary =
             error instanceof ApiError
@@ -219,27 +211,33 @@ export function useVoiceInput(input: Input) {
       });
     }
 
-    const enqueue = (audio: ArrayBuffer) => {
-      queue = queue.then(async () => {
-        if (signal.aborted || failure) return;
-        try {
-          const { text } = await transcribe(audio);
-          if (signal.aborted) return;
-          result = join(result, text.trim());
-          transcript.value = result;
-          progress();
-        } catch (error) {
-          if (signal.aborted) return;
-          failure = explain(error, true);
-          stop();
-        }
-      });
-    };
-    const segments = new SpeechSegments(enqueue);
+    const pipeline = new SpeechPipeline({
+      signal,
+      transcribe,
+      preview(text) {
+        result = join(result, text.trim());
+        transcript.value = result;
+        progress();
+      },
+      fail(error) {
+        failure = explain(error, true);
+        stop();
+      },
+    });
+    const segments = new SpeechSegments((pcm) => pipeline.enqueue(pcm));
     const frame = (samples: Int16Array) => {
       const level = segments.add(samples);
       levels.value = [...levels.value.slice(-23), Math.min(1, Math.sqrt(level * 5))];
     };
+
+    // A pending permission prompt must not delay feedback about a missing model.
+    void auth.client
+      .speechModel()
+      .then((model) => {
+        if (model.state !== 'ready') fail(missing);
+        else pipeline.parallel = model.transport === 'segments-v2';
+      })
+      .catch(() => {});
 
     void capture(signal, frame, () => fail('录音已中断，请检查麦克风后重试。'), holding.value)
       .then((end) => {
@@ -253,13 +251,16 @@ export function useVoiceInput(input: Input) {
         signal.addEventListener('abort', () => clearInterval(timer), { once: true });
         finish = async (send) => {
           const releasedDraft = input.draft.value;
+          const stopped = performance.now();
           phase.value = 'finishing';
           clearInterval(timer);
           await end();
+          measureSpeech('captureEnd', stopped);
           if (signal.aborted) return;
           progress();
           segments.flush();
-          await queue;
+          await pipeline.drain();
+          measureSpeech('finish', stopped);
           if (signal.aborted) return;
           if (!result) {
             if (failure) return fail(failure);

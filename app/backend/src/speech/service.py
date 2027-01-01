@@ -4,17 +4,31 @@ import asyncio
 import json
 import os
 import sys
+from collections import Counter
 from pathlib import Path
+from time import perf_counter
 
+from contracts import Contract
 from db import Fault, require
 
 from .models import FILES, ModelStore, verified
 
 
+class SpeechTiming(Contract):
+    read_ms: int = 0
+    decode_ms: int = 0
+    queue_ms: int = 0
+    worker_ms: int = 0
+
+
+def elapsed_ms(start: float) -> int:
+    return round((perf_counter() - start) * 1000)
+
+
 class Speech:
     def __init__(self, root: Path):
         self.models = ModelStore(root)
-        self.active: set[str] = set()
+        self.active: Counter[str] = Counter()
         self.lock = asyncio.Lock()
         self.child: asyncio.subprocess.Process | None = None
         self.idle: asyncio.TimerHandle | None = None
@@ -88,8 +102,11 @@ class Speech:
         )
         return self.child
 
-    async def recognize(self, audio: bytes, check_live) -> str:
+    async def recognize(self, audio: bytes, check_live, timing: SpeechTiming) -> str:
+        queued = perf_counter()
         async with self.lock:
+            timing.queue_ms = elapsed_ms(queued)
+            started = perf_counter()
             check_live()
             require(self.models.status().state == "ready", "STATE_CONFLICT")
             if self.idle:
@@ -110,6 +127,7 @@ class Speech:
                         120, lambda: asyncio.create_task(self._expire(handle))
                     )
                     self.idle = handle
+                    timing.worker_ms = elapsed_ms(started)
                     return text
             except (asyncio.CancelledError, Fault):
                 await self.stop()

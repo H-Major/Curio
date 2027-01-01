@@ -1,7 +1,7 @@
 // Find pauses cheaply in the browser. Silero checks speech in the worker.
-// Keep the full signal even at low volume. Bound requests to 16 seconds each.
+// Keep the full signal even at low volume. Bound requests to 8 seconds each.
 export class SpeechSegments {
-  private samples = new Int16Array(16000 * 16);
+  private samples = new Int16Array(16000 * 8);
   private length = 0;
   private quiet = 0;
   private voiced = 0;
