@@ -197,7 +197,9 @@ it('MOB-02 returns to the current conversation when its mobile sidebar title is 
   onTestFinished,
 }) => {
   vi.stubGlobal('innerWidth', 390);
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { app, router } = await workspace.open();
   const route = router.currentRoute.value;
   const composer = app.get('[data-testid="composer-section"] textarea').element;
