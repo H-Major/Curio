@@ -717,8 +717,11 @@ it('设置中按目录合并项目，跨筛选保留手选名称并批量导入'
   expect(names()).toHaveLength(1);
   await origins()[0].trigger('click');
   expect(names()).toHaveLength(1);
+  expect(names()[0].attributes('disabled')).toBeUndefined();
   await origins()[1].trigger('click');
-  expect(names()).toHaveLength(0);
+  expect(names()).toHaveLength(1);
+  expect(names()[0].attributes('disabled')).toBeDefined();
+  expect(names()[0].attributes('aria-pressed')).toBe('false');
   expect(button('导入（1）').exists()).toBe(true);
   await button('全选').trigger('click');
   expect(origins().every((item) => item.attributes('aria-pressed') === 'true')).toBe(true);
@@ -730,6 +733,7 @@ it('设置中按目录合并项目，跨筛选保留手选名称并批量导入'
   await button('site').trigger('click');
   const codex = rows()[0].get('button[aria-label="Codex"]');
   await codex.trigger('click');
+  expect(button('site').element.disabled).toBe(true);
   expect(button('官网').attributes('aria-pressed')).toBe('true');
   await codex.trigger('click');
   await source('OpenCode').trigger('keydown', { altKey: true, key: 'ArrowLeft' });

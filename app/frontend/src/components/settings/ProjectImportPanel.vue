@@ -41,17 +41,18 @@ const rows = computed(() =>
     const sources = order.value.filter((id) => item.names[id]);
     const active = sources.filter((id) => !excludedSources.value.get(item.import_id)?.has(id));
     const preferred = active.find((id) => item.named_by?.includes(id)) ?? active[0];
-    const choices = [
-      ...new Set(props.sources.filter((id) => active.includes(id)).map((id) => item.names[id])),
-    ];
+    // A name stays available while any selected source still supplies it.
+    const choices = [...new Set(props.sources.map((id) => item.names[id]).filter(Boolean))];
+    const enabledNames = new Set(active.map((id) => item.names[id]));
     const manual = picked.value.get(item.import_id);
     return {
       id: item.import_id,
       path: item.path,
-      title: manual && choices.includes(manual) ? manual : (item.names[preferred] ?? ''),
+      title: manual && enabledNames.has(manual) ? manual : (item.names[preferred] ?? ''),
       sources,
       active,
       choices,
+      enabledNames,
       checked: !!active.length && !excluded.value.has(item.import_id),
     };
   }),
@@ -254,14 +255,13 @@ async function submit() {
             :aria-label="row.path + ' 的项目名'"
             class="col-span-2 ml-7 flex w-fit max-w-[calc(100%-1.75rem)] flex-wrap items-center gap-1 @2xl:col-span-1 @2xl:ml-0 @2xl:max-w-full"
           >
-            <span v-if="!row.active.length" class="pl-2.5 text-sm text-[var(--text-muted)]">—</span>
             <button
               v-for="name in row.choices"
               :key="name"
               type="button"
               class="name-option min-w-0 cursor-pointer rounded-full px-2.5 text-[13px] leading-5 [overflow-wrap:anywhere] disabled:cursor-default"
               :aria-pressed="row.title === name"
-              :disabled="busy || row.choices.length === 1"
+              :disabled="busy || !row.enabledNames.has(name)"
               @click="picked.set(row.id, name)"
             >
               {{ name }}
@@ -335,7 +335,10 @@ async function submit() {
   padding-block: 3px;
   color: var(--text-secondary);
 }
-.name-option:hover {
+.name-option:disabled:not([aria-pressed='true']) {
+  color: color-mix(in srgb, var(--text-muted) 45%, var(--bg-canvas));
+}
+.name-option:enabled:hover {
   color: var(--text-primary);
 }
 .source-option[aria-pressed='false'] {
