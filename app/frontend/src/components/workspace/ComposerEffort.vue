@@ -44,10 +44,12 @@ const marks = computed(() => {
   if (last.value < 1 || useList.value) return [];
   const divisions = Math.round(24 / last.value);
   const total = last.value * divisions;
-  return Array.from({ length: total + 1 }, (_, i) => ({
-    position: i / total,
-    stop: i % divisions === 0,
-  }));
+  // 最后一格是圆点，最右侧竖线在倒数第二格。
+  const tickHeight = 5 + 12 * ((total - 1) / total);
+  return Array.from({ length: total + 1 }, (_, i) => {
+    const stop = i % divisions === 0;
+    return { position: i / total, stop, height: stop ? 10 : tickHeight };
+  });
 });
 const progress = computed(() => (last.value > 0 ? Math.max(index.value, 0) / last.value : 0));
 
@@ -124,7 +126,7 @@ function position(event: Event) {
           :class="[mark.stop ? 'stop' : 'tick', { filled: mark.position < progress }]"
           :style="{
             left: mark.position * 100 + '%',
-            height: (mark.stop ? 4 + 6 * mark.position : 5 + 12 * mark.position) + 'px',
+            height: mark.height + 'px',
           }"
         />
         <div class="handle" />
