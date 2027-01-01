@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, ref, watch, nextTick } from 'vue';
 import { usePathEditing } from '@/composables/usePathEditing';
@@ -91,7 +93,7 @@ defineExpose({
       :enterkeyhint="isMobile ? 'enter' : undefined"
       :disabled="disabled"
       :readonly="readonly"
-      :placeholder="!focused ? (placeholder ?? '输入你的问题…') : ''"
+      :placeholder="!focused ? (placeholder ?? tr('输入你的问题…')) : ''"
       :aria-label="label ?? '输入问题'"
       class="composer-text min-w-0 overflow-y-auto rounded-none border-0 bg-transparent p-0 shadow-none focus:border-0"
       @update:model-value="editor.input"

@@ -44,7 +44,7 @@ interface Workspace {
   closeDrawer: () => void;
 }
 
-function directorySource(workspace: Workspace, generation: number) {
+export function directorySource(workspace: Workspace, generation: number) {
   const { pinia } = workspace;
   const projects = useProjectStore(pinia);
   const trees = useTreeStore(pinia);

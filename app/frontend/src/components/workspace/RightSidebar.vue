@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue';
 import {
   MessageSquareText,
@@ -79,7 +81,7 @@ const items = computed(() =>
   list.value.map(({ id, kind, number }) => ({
     id,
     icon: tools[kind].icon,
-    label: tools[kind].label + (number > 1 ? ' ' + number : ''),
+    label: tr(tools[kind].label) + (number > 1 ? ' ' + number : ''),
     side: kind === 'side',
     dirty: kind === 'files' && edits.value.some(([, draft]) => draft.tab === number),
   })),

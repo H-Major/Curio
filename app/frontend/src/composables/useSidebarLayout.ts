@@ -25,7 +25,7 @@ export function useWorkspaceViewport() {
   return { viewportWidth, isMobile };
 }
 
-function createLayout() {
+function createLayout(viewport = useWorkspaceViewport()) {
   const device = useDevicePreferences();
   function storedWidth(key: string) {
     const stored = device.preference(key);
@@ -34,7 +34,7 @@ function createLayout() {
   const preferredCollapsed = ref(device.preference(sidebarCollapsedKey) === 'true');
   const sidebarWidth = ref(clamp(storedWidth(sidebarWidthKey) ?? 260, sidebarMin, sidebarMax));
   const preferredRight = ref(storedWidth(rightSidebarWidthKey));
-  const { viewportWidth, isMobile } = useWorkspaceViewport();
+  const { viewportWidth, isMobile } = viewport;
   const compactDesktop = computed(() => !isMobile.value && viewportWidth.value < compactWidth);
   const isCollapsed = computed(() => compactDesktop.value || preferredCollapsed.value);
   // 只按常驻左栏的占位计算，不让临时预览或窗口变窄覆盖用户调过的宽度。
@@ -78,8 +78,8 @@ function createLayout() {
   };
 }
 
-export function provideSidebarLayout() {
-  const layout = createLayout();
+export function provideSidebarLayout(viewport?: ReturnType<typeof useWorkspaceViewport>) {
+  const layout = createLayout(viewport);
   provide(key, layout);
   return layout;
 }

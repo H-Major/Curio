@@ -26,9 +26,13 @@ export function provideIntroLanguage() {
     }
   }
   function tr(text: string) {
-    return english.value && Object.hasOwn(messages, text) ? messages[text] : text;
+    return translateIntro(text, english.value);
   }
   provide(languageKey, english);
   provide(displayTextKey, tr);
   return { english, toggleLanguage, tr };
+}
+
+export function translateIntro(text: string, english: boolean) {
+  return english && Object.hasOwn(messages, text) ? messages[text] : text;
 }

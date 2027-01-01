@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue';
 import { ChevronRight, FileCode2, RefreshCw } from 'lucide-vue-next';
 import PulseDots from '@/components/ui/PulseDots.vue';
@@ -251,7 +253,7 @@ function reconcile(load: boolean) {
             <span
               class="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
               :aria-busy="reading"
-              >项目文件
+              >{{ tr('项目文件') }}
               <PulseDots v-if="reading" />
             </span>
             <div class="flex items-center">

@@ -79,8 +79,8 @@ export function getWsClient(pinia = getActivePinia()): CurioWsClient {
   return initTransport(pinia).ws;
 }
 
-/** 仅供隔离的开发入口和单元测试注入，生产构建没有调用方。 */
-export function setTransportForTest(
+/** 隔离入口在初始化 Store 前为自己的 Pinia 注入内存传输层。 */
+export function setIsolatedTransport(
   transport: CurioTransport | null,
   pinia = getActivePinia(),
 ): void {
@@ -88,3 +88,5 @@ export function setTransportForTest(
   if (transport) transports.set(pinia, transport);
   else transports.delete(pinia);
 }
+
+export const setTransportForTest = setIsolatedTransport;

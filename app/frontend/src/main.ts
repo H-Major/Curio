@@ -3,7 +3,7 @@ import { createPinia } from 'pinia';
 import App from './App.vue';
 import './style.css';
 import { useAuthStore } from '@/stores/auth';
-import router from '@/router';
+import { createAppRouter } from '@/router';
 import { guardIdentity } from '@/router/identity';
 import { localHttpOnly } from '@/lib/publicDomains';
 import { APP_VERSION } from '@/lib/appVersion';
@@ -61,6 +61,7 @@ function introduction() {
 }
 
 function mountWorkspace(view?: Authenticated) {
+  const router = createAppRouter();
   const session = createPinia();
   const auth = useAuthStore(session);
   if (view) {
@@ -87,11 +88,14 @@ function mountWorkspace(view?: Authenticated) {
   createApp(App).use(session).use(router).mount('#root');
 }
 
-installLayoutStyles(document.documentElement);
-installButtonPress();
-installKeyboardViewport();
+// A shared bundle can also be imported by the isolated preview document.
+if (document.getElementById('root')) {
+  installLayoutStyles(document.documentElement);
+  installButtonPress();
+  installKeyboardViewport();
 
-if (location.pathname === '/' && !localHttpOnly()) introduction();
-else if (__RUN_MODE__ === 'mock')
-  void import('./api/mock/bootstrap').then(({ startMock }) => startMock());
-else mountWorkspace();
+  if (location.pathname === '/' && !localHttpOnly()) introduction();
+  else if (__RUN_MODE__ === 'mock')
+    void import('./api/mock/bootstrap').then(({ startMock }) => startMock());
+  else mountWorkspace();
+}

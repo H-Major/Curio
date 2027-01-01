@@ -13,9 +13,9 @@ import { CHATS } from '@/engine/catalog';
 import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
 import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
-import AllDevicesIcon from './AllDevicesIcon.vue';
-import { deviceDirectory, taskSignal } from './deviceDirectory';
-import StatusLight from './StatusLight.vue';
+import MachineChoices from './MachineChoices.vue';
+import { deviceDirectory } from './deviceDirectory';
+import MachineStrip from './MachineStrip.vue';
 import { useRunStore } from '@/stores/run';
 import ConnectionDot from './ConnectionDot.vue';
 import OfflineNotice from './OfflineNotice.vue';
@@ -56,7 +56,7 @@ const {
 } = useMachines(props.portal, () => emit('exit'), !isMobile.value);
 const overlay = document.createElement('div');
 const overlayHost = ref<HTMLElement>();
-const strip = ref<HTMLElement>();
+const strip = ref<InstanceType<typeof MachineStrip>>();
 const picker = ref<{ top: number; left: number }>();
 const drawer = shallowRef<() => void>();
 const anchor = shallowRef<HTMLElement>();
@@ -322,6 +322,19 @@ function status(link?: Link, { hideRelayMode = false } = {}) {
   }
   return (labels[link.state] ?? '连接中') + (link.position ? ' · 第 ' + link.position + ' 位' : '');
 }
+function machineTab(t: Tab, picker = false) {
+  const message = picker && (t.error ||
+    (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
+    (t === pending.value && t.link?.state === 'ready' && '正在打开工作区'));
+  return {
+    id: t.id,
+    name: t.name,
+    alias: t.alias,
+    light: light(t),
+    activity: t.activity.value,
+    status: message || status(t.link, { hideRelayMode: picker }),
+  };
+}
 function drop(at: number) {
   if (dragging.value) {
     move(dragging.value, at);
@@ -343,7 +356,7 @@ function key(e: KeyboardEvent) {
   if (document.documentElement.hasAttribute('data-curio-desktop') && (e.ctrlKey || e.metaKey)) {
     if (/^[1-9]$/.test(e.key)) at = Number(e.key);
     if (e.key === 'Tab') at = (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
-  } else if (strip.value?.contains(e.target as Node)) {
+  } else if (strip.value?.element?.contains(e.target as Node)) {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const offset = e.key === 'ArrowRight' ? 1 : -1;
       if (e.shiftKey && !all.value && active.value) {
@@ -360,11 +373,11 @@ function key(e: KeyboardEvent) {
   e.preventDefault();
   if (at === 0) selectAll();
   else single(items[at]!);
-  nextTick(() => strip.value?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
+  nextTick(() => strip.value?.element?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
 }
 watch([current, all], () =>
   nextTick(() =>
-    strip.value
+    strip.value?.element
       ?.querySelector<HTMLElement>('[aria-selected=true]')
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
   ),
@@ -505,78 +518,25 @@ onBeforeUnmount(end);
 </script>
 <template>
   <div class="machine-shell" :class="{ multi: bar }">
-    <nav v-if="bar" ref="strip" class="machine-strip" role="tablist" aria-label="机器标签">
-      <button
-        type="button"
-        role="tab"
-        class="machine-tab"
-        :aria-selected="all"
-        :aria-controls="current ? 'machine-' + current : 'machine-local'"
-        :tabindex="all ? 0 : -1"
-        @click="selectAll"
-      >
-        <AllDevicesIcon :size="15" />全部设备
-      </button>
-      <button
-        v-if="!portal"
-        type="button"
-        role="tab"
-        class="machine-tab"
-        :aria-selected="!current && !all"
-        :tabindex="!current && !all ? 0 : -1"
-        aria-controls="machine-local"
-        :title="state?.name || '本机'"
-        @click="single('')"
-      >
-        <Monitor :size="15" />
-        <span class="max-w-44 truncate">{{ state?.name ? `本机 · ${state.name}` : '本机' }}</span>
-        <StatusLight
-          v-if="!all && current"
-          :activity="localRuns?.machineActivity"
-          hide-generating
-        />
-      </button>
-      <div
-        v-for="(t, i) in tabs"
-        :key="t.id"
-        class="machine-unit"
-        :class="{ selected: !all && t === active }"
-        draggable="true"
-        @dragstart="dragging = t"
-        @dragend="dragging = undefined"
-        @dragover.prevent
-        @drop.prevent="drop(i)"
-        @contextmenu.prevent="manage(t)"
-        @pointerdown="hold($event, t)"
-        @pointerup="end"
-        @pointermove="end"
-        @pointercancel="end"
-      >
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="!all && t === active"
-          :tabindex="!all && t === active ? 0 : -1"
-          :aria-controls="'machine-' + t.id"
-          :title="t.name + ' · ' + status(t.link)"
-          class="machine-tab"
-          @click="single(t.id)"
-        >
-          <span class="max-w-44 truncate">{{ t.alias || t.name }}</span>
-          <StatusLight
-            :state="light(t)"
-            :activity="all || t === active ? undefined : t.activity.value"
-            hide-generating
-          />
-        </button>
-        <button class="tab-close" type="button" :aria-label="'关闭 ' + t.name" @click="close(t)">
-          <X :size="14" />
-        </button>
-      </div>
-      <button class="add" type="button" aria-label="添加电脑" @click="menu($event)">
-        <Plus :size="17" />
-      </button>
-    </nav>
+    <MachineStrip
+      v-if="bar"
+      ref="strip"
+      :portal="!!portal"
+      :local-name="state?.name"
+      :local-activity="localRuns?.machineActivity"
+      :current="current"
+      :all="all"
+      :tabs="tabs.map(t => machineTab(t))"
+      @all="selectAll"
+      @single="single"
+      @drag="i => dragging = i === undefined ? undefined : tabs[i]"
+      @drop="drop"
+      @manage="i => manage(tabs[i])"
+      @hold="(event, i) => hold(event, tabs[i])"
+      @end="end"
+      @close="i => close(tabs[i])"
+      @menu="menu"
+    />
     <div
       v-if="!portal"
       v-show="!current"
@@ -704,57 +664,21 @@ onBeforeUnmount(end);
           </button>
         </template>
         <template v-else>
-          <button v-if="multi && isMobile" class="pick" :aria-current="all" @click="selectAll">
-            <AllDevicesIcon :size="16" />全部设备<Check v-if="all" class="ml-auto" :size="16" />
-          </button>
-          <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
-            {{ username }}
-          </p>
-          <button v-if="!portal" class="pick" @click="choose()">
-            <Monitor :size="16" />本机<Check v-if="!current && !all" class="ml-auto" :size="16" />
-          </button>
+          <MachineChoices
+            :mobile="isMobile"
+            :multi="multi"
+            :portal="!!portal"
+            :username="username"
+            :all="all"
+            :current="current"
+            :tabs="tabs.map(t => machineTab(t, true))"
+            @all="selectAll"
+            @local="choose()"
+            @select="i => selectTab(tabs[i])"
+            @manage="i => manage(tabs[i])"
+            @close="i => { close(tabs[i]); dismiss() }"
+          />
           <template v-if="isMobile">
-            <div v-for="t in tabs" :key="t.id" class="flex items-center">
-              <button
-                class="pick min-w-0 flex-1"
-                :aria-current="!all && t === active"
-                @click="selectTab(t)"
-              >
-                <ConnectionDot :state="light(t)" />
-                <Monitor class="shrink-0" :size="16" />
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate">{{ t.alias || t.name }}</span>
-                  <small class="block text-[var(--text-secondary)]" role="status">
-                    {{
-                      t.error ||
-                      (t.recovering && t.link?.state === 'offline' && labels.reconnecting) ||
-                      (t === pending && t.link?.state === 'ready'
-                        ? '正在打开工作区'
-                        : status(t.link, { hideRelayMode: true }))
-                    }}
-                    {{ t === active ? '' : taskSignal(t.activity.value)?.label }}
-                  </small>
-                </span>
-                <Check v-if="!all && t === active" :size="16" />
-              </button>
-              <button
-                class="grid size-11 place-items-center"
-                :aria-label="'连接详情 ' + t.name"
-                @click="manage(t)"
-              >
-                <Ellipsis :size="17" />
-              </button>
-              <button
-                class="h-11 px-2 text-sm text-[var(--text-secondary)]"
-                :aria-label="'断开 ' + t.name"
-                @click="
-                  close(t);
-                  dismiss();
-                "
-              >
-                断开
-              </button>
-            </div>
             <button v-if="portal" class="pick" :aria-expanded="adding" @click="adding = !adding">
               <Plus :size="16" />添加连接
             </button>
@@ -888,59 +812,12 @@ onBeforeUnmount(end);
 .machine-shell.multi {
   --machine-bar-height: 36px;
 }
-.machine-strip {
-  height: var(--machine-bar-height);
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-inline: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  touch-action: pan-x;
-  border-bottom: 1px solid var(--border-default);
-  background: var(--bg-sidebar);
-  z-index: 160;
-}
-.machine-strip button,
-.machine-unit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  height: 28px;
-  gap: 6px;
-  font-size: 13px;
-  border-radius: 8px;
-}
-.machine-strip > [role='tab'] {
-  padding-inline: 12px;
-}
-.machine-unit:hover,
-.machine-strip > [role='tab']:hover,
 .pick:hover,
 .pick:focus-visible {
   background: var(--bg-subtle);
 }
-.selected,
-.machine-strip > [role='tab'][aria-selected='true'] {
-  background: var(--bg-canvas);
-  box-shadow: 0 0 0 1px var(--border-default);
-}
-.machine-unit .machine-tab {
-  padding-left: 10px;
-}
 .pick:disabled {
   opacity: 0.55;
-}
-.tab-close,
-.add {
-  width: 26px;
-}
-@media (hover: hover) {
-  .machine-unit:not(:hover, :focus-within, .selected) .tab-close {
-    opacity: 0;
-  }
 }
 .mobile-menu {
   .panel.machine-menu {

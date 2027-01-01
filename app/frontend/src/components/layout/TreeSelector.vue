@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { useLayer, useControls } from '@/remote/controller';
 const machineLayer = useLayer();
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
@@ -300,7 +302,7 @@ watch(
       @click="all ? all.choose($event, 'chat') : emit('create-tree', CHATS)"
     >
       <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
-      新聊天
+      {{ tr('新聊天') }}
     </button>
     <div
       class="sidebar-row flex h-9 shrink-0 items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
@@ -312,7 +314,7 @@ watch(
         :aria-expanded="outer.open"
         @click="all ? (outer.open = !outer.open) : projects.toggleList()"
       >
-        <span class="text-[var(--text-muted)]">项目</span>
+        <span class="text-[var(--text-muted)]">{{ tr('项目') }}</span>
         <component :is="outer.open ? ChevronDown : ChevronRight" :size="16" aria-hidden="true" />
         <StatusLight
           v-if="outerUnread"
@@ -451,7 +453,7 @@ watch(
           tabindex="-1"
           class="flex h-9 items-center pl-[var(--row-pad)] font-medium text-[var(--text-muted)]"
         >
-          聊天
+          {{ tr('聊天') }}
         </h2>
         <template v-if="all">
           <div

@@ -1,12 +1,9 @@
-import { onBeforeUnmount, onMounted, reactive, type Ref } from 'vue';
+import { locateControl } from '@/demo/targets';
+import { onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue';
 
 const defaultTravelMs = 440;
 
-export function useTourPointer(
-  stage: Ref<HTMLElement | undefined>,
-  locate = (root: HTMLElement, target: string, phone: boolean) =>
-    root.querySelector((phone ? '.handset' : '.computer') + ' [data-tour="' + target + '"]'),
-) {
+export function useTourPointer(stage: Ref<HTMLElement | undefined>, locate = locateControl) {
   const pointer = reactive({
     target: '',
     pressing: false,
@@ -21,7 +18,18 @@ export function useTourPointer(
     const element = locate(root, pointer.target, pointer.touching);
     if (!element) return;
     const bounds = root.getBoundingClientRect();
-    const rect = element.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const view = element.ownerDocument.defaultView;
+    const frame = view?.frameElement?.getBoundingClientRect();
+    const scale = frame && view?.innerWidth ? frame.width / view.innerWidth : 1;
+    const rect = frame
+      ? new DOMRect(
+          frame.left + box.left * scale,
+          frame.top + box.top * scale,
+          box.width * scale,
+          box.height * scale,
+        )
+      : box;
     // On phones the camera may have panned past the sidebar.
     if (rect.width && (rect.right <= bounds.left || rect.left >= bounds.right)) {
       pointer.target = '';
@@ -74,4 +82,20 @@ export function playSteps(steps: Generator<number>) {
     document.removeEventListener('visibilitychange', advance);
     clearTimeout(timer);
   };
+}
+
+// Fit the camera to the featured area while the embedded workspace retains
+// its desktop layout and container queries.
+export function useCameraWidth(stage: Ref<HTMLElement | undefined>) {
+  const width = ref(1024);
+  let observer: ResizeObserver | undefined;
+  onMounted(() => {
+    if (!stage.value || typeof ResizeObserver === 'undefined') return;
+    observer = new ResizeObserver(([entry]) => {
+      width.value = entry.contentRect.width;
+    });
+    observer.observe(stage.value);
+  });
+  onBeforeUnmount(() => observer?.disconnect());
+  return width;
 }

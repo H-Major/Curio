@@ -1,7 +1,10 @@
 /// <reference types="vitest/jsdom" />
 import { mobileViewport } from '../mobileViewport';
 import { mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { nextTick } from 'vue';
+import { initialScene } from '@/components/intro/previewTour';
+import { mountDemo } from '@/demo/mount';
+import type { DemoFrame, DemoState } from '@/demo/frame';
 import { expect, it, vi } from 'vitest';
 import WorkspacePreview from '@/components/intro/WorkspacePreview.vue';
 import IntroductionPage from '@/components/views/IntroductionPage.vue';
@@ -9,108 +12,113 @@ import { frontend, backend, exchange, routeCheck } from '@/components/intro/conv
 import { experienceKey } from '@/lib/experience';
 import { downloadRelease } from '@/lib/projectLinks';
 
-it('工作区演示切换设备会独立播放对应的单栏动画，离开后可重播', async () => {
+it('工作区演示切换设备后等新画框就绪再播放，离开后可重播', async () => {
   vi.useFakeTimers();
-  const preview = mount(WorkspacePreview, {
-    props: { sceneActive: false },
-    global: { plugins: [createPinia()] },
-  });
-  const desktop = () => preview.get('.computer');
-  const phone = () => preview.get('.handset');
+  const preview = mount(WorkspacePreview, { props: { sceneActive: false } });
+  const devices = preview.findAll('.device-switch button');
+  let snapshot: DemoState;
+  async function ready() {
+    const frame = preview.get('iframe');
+    expect(frame.attributes('inert')).toBeDefined();
+    (frame.element as DemoFrame).renderDemo = (state) => {
+      snapshot = state;
+    };
+    await frame.trigger('demo-ready');
+    await vi.advanceTimersByTimeAsync(20);
+  }
+  async function until(check: (scene: DemoState['scene']) => boolean) {
+    for (let i = 0; i < 100 && !check(snapshot.scene); i++) await vi.advanceTimersByTimeAsync(100);
+    expect(check(snapshot.scene)).toBe(true);
+  }
   try {
-    expect(preview.get('.computer').attributes('inert')).toBeDefined();
-    expect(preview.findAll('.pane')).toHaveLength(1);
-    const devices = preview.findAll('.device-switch button');
-    expect(devices[0].attributes('aria-pressed')).toBe('true');
-    expect(desktop().text()).toContain(frontend.result);
-    const shared = desktop().get('[data-session-note="shared"]');
-    expect(shared.text()).toContain(frontend.followUp);
-    expect(shared.get('.identity').text()).toContain('Linux');
-    expect(shared.attributes('aria-expanded')).toBe('false');
-    expect(desktop().get('[data-session-note="sent"]').find('[data-model-icon="chatgpt"]').exists()).toBe(true);
-    expect(desktop().get('[data-session-note="received"]').text()).toContain('来自');
-    const icons = desktop()
-      .findAll('aside [data-model-icon]')
-      .map((icon) => icon.attributes('data-model-icon'));
-    expect(icons).toEqual(expect.arrayContaining(['gemini', 'chatgpt', 'deepseek']));
-    expect(preview.find('.handset').exists()).toBe(false);
-    expect(desktop().get('.composer-surface').text()).toContain('Medium');
+    await ready();
+    expect(snapshot!.scene.result).toBe(frontend.result);
     await preview.setProps({ sceneActive: true });
-    expect(desktop().text()).toContain(frontend.question);
-    async function watchExchange(mobile: boolean) {
-      const device = mobile ? phone : desktop;
-      const feed = () => device().get('.feed');
-      const sent = () => feed().find('[data-session-note="sent"]');
-      const received = () => feed().find('[data-session-note="received"]');
-      async function until(visible: () => boolean) {
-        for (let i = 0; i < 100 && !visible(); i++) await vi.advanceTimersByTimeAsync(100);
-        expect(visible()).toBe(true);
-      }
-
-      if (!mobile) await until(() => preview.find('.drag-label').exists());
-      await until(() => sent().exists());
-      expect(sent().text()).toContain(exchange[0]);
-      if (!mobile) {
-        const running = '[data-status-indicator="running"]';
-        const spinner = desktop().get(`[data-tour="client"] ${running}`);
-        expect(spinner.attributes('aria-label')).toBe('正在生成');
-        expect(desktop().get('.hosts').find(running).exists()).toBe(false);
-      }
-      async function watchDrawer() {
-        await until(() => preview.find('.pointer').exists());
-        const start = Date.now();
-        await until(() => phone().find('.device-menu').exists());
-        await until(() => !phone().find('.drawer').exists());
-        expect(Date.now() - start).toBe(3000);
-      }
-      if (mobile) await watchDrawer();
-      await until(() => feed().text().includes(backend.question));
-      expect(received().text()).toContain(exchange[0]);
-      expect(received().get('.identity').text()).toContain('MacBook Pro');
-      expect(received().find('[data-model-icon="gemini"]').exists()).toBe(true);
-      expect(device().get('.composer-surface').text()).toContain('High');
-      const opened = Date.now();
-      await until(() => feed().text().includes(routeCheck));
-      await until(() => feed().find('.requests').exists() && feed().get('.requests').text().includes('400'));
-      expect(feed().text()).not.toContain('200');
-      await until(() => feed().get('.requests').text().includes('200'));
-      expect(sent().exists()).toBe(false);
-      await until(() => sent().exists());
-      expect(Date.now() - opened).toBe(2500);
-      expect(sent().text()).toContain(exchange[1]);
-      await vi.advanceTimersByTimeAsync(1400);
-      expect(sent().text()).toContain(exchange[1]);
-      expect(preview.find('.pointer').exists()).toBe(false);
-      await vi.advanceTimersByTimeAsync(100);
-      expect(preview.find('.pointer').exists()).toBe(true);
-      if (mobile) await watchDrawer();
-      await until(() => feed().text().includes(frontend.question));
-      expect(received().text()).toContain(exchange[1]);
-      expect(device().get('.composer-surface').text()).toContain('Medium');
-      const returned = Date.now();
-      await until(() => feed().text().includes(frontend.result));
-      expect(Date.now() - returned).toBe(1500);
-      if (!mobile) {
-        await until(() => desktop().text().includes('new URLSearchParams'));
-        await until(() => !desktop().find('.tools').exists());
-      }
-    }
-    await watchExchange(false);
-    expect(desktop().find('.sidebar-settings').exists()).toBe(true);
+    await until((s) => s.dragging);
+    await until((s) => s.reference && !!s.draft);
+    await until((s) => s.sent);
+    await until((s) => s.linux);
+    expect(snapshot!.scene.check).toBe(routeCheck);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(snapshot!.scene.requestCount).toBe(2);
+    expect(snapshot!.scene.replied).toBe(false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(snapshot!.scene.replied).toBe(true);
+    await until((s) => !s.linux);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(snapshot!.scene.result).toBe(frontend.result);
+    await until((s) => s.testFile);
+    await until((s) => !s.files);
     await devices[1].trigger('click');
     expect(devices[1].attributes('aria-pressed')).toBe('true');
-    expect(preview.find('.computer').exists()).toBe(false);
-    expect(phone().find('.hosts').exists()).toBe(false);
-    expect(phone().text()).not.toContain(exchange[1]);
-    await watchExchange(true);
+    await ready();
+    expect(snapshot!.mobile).toBe(true);
+    for (const toBackend of [true, false]) {
+      await until((s) => s.drawer);
+      await until((s) => s.menu);
+      await until((s) => s.closingDrawer);
+      expect(snapshot!.scene.linux).toBe(toBackend);
+      await until((s) => !s.drawer);
+    }
     await devices[0].trigger('click');
-    expect(desktop().text()).not.toContain(exchange[1]);
+    await ready();
+    expect(snapshot!.scene.sent).toBe(false);
     await preview.setProps({ sceneActive: false });
+    expect(snapshot!.scene.done).toBe(true);
     await preview.setProps({ sceneActive: true });
-    expect(desktop().text()).not.toContain(exchange[0]);
+    expect(snapshot!.scene.done).toBe(false);
   } finally {
     preview.unmount();
     vi.useRealTimers();
+  }
+});
+
+it('隔离工作区用真实侧栏、消息和输入框呈现合成会话，未调用网络或保存用户偏好', async () => {
+  const frame = document.createElement('iframe') as DemoFrame;
+  document.body.append(frame);
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const write = vi.spyOn(Storage.prototype, 'setItem');
+  const html = document.documentElement;
+  const original = [html.className, html.lang];
+  try {
+    await mountDemo(frame);
+    const scene = {
+      ...initialScene(),
+      asked: true,
+      sent: true,
+      replied: true,
+      result: frontend.result,
+    };
+    frame.renderDemo!({ scene });
+    await nextTick();
+    const root = document.getElementById('root')!;
+    expect(root.querySelectorAll('[data-testid="branch-pane-single"]')).toHaveLength(1);
+    expect(root.querySelector('.sidebar-row[data-branch-id="source"]')?.textContent).toContain(
+      backend.title,
+    );
+    expect(root.querySelector('[data-session-note="shared"]')?.textContent).toContain(
+      frontend.followUp,
+    );
+    expect(root.querySelector('[data-session-note="received"]')?.textContent).toContain(
+      exchange[1],
+    );
+    expect(root.querySelector('[data-testid="composer-harness"]')?.textContent).toContain('Medium');
+    frame.renderDemo!({ scene: { ...scene, linux: true } });
+    await nextTick();
+    expect(root.querySelector('[data-session-note="received"]')?.textContent).toContain(
+      exchange[0],
+    );
+    expect(root.querySelector('[data-testid="composer-harness"]')?.textContent).toContain('High');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    frame.disposeDemo?.();
+    frame.remove();
+    document.getElementById('root')?.remove();
+    [html.className, html.lang] = original;
+    write.mockRestore();
+    vi.unstubAllGlobals();
   }
 });
 
@@ -222,18 +230,11 @@ it('介绍页默认使用中文，在普通与体验模式下均独立渲染且�
       expect(normal.get(area + ' address a').attributes('href')).toBe('https://github.com/H-Major');
     }
     const menu = normal.get('#harnesses figure');
-    const names = [
-      'Codex',
-      'OpenCode',
-      'Antigravity',
-      'DeepSeek Harness',
-    ];
-    for (const list of [normal.get('#harnesses .harness-list'), menu.get('ul')]) {
-      expect(list.findAll('li').map((item) => item.text())).toEqual(names);
-      expect(list.findAll('.harness-icon')).toHaveLength(4);
-    }
-    expect(menu.find('[aria-label="思考强度"]').exists()).toBe(true);
-    expect(menu.text()).toContain('High');
+    const names = ['Codex', 'OpenCode', 'Antigravity', 'DeepSeek Harness'];
+    const list = normal.get('#harnesses .harness-list');
+    expect(list.findAll('li').map((item) => item.text())).toEqual(names);
+    expect(list.findAll('.harness-icon')).toHaveLength(4);
+    expect(menu.get('iframe').attributes('inert')).toBeDefined();
     expect(normal.findAll('#faq details')).toHaveLength(7);
     expect(normal.findAll('main > section').map((section) => section.attributes('id'))).toEqual([
       undefined,
@@ -298,7 +299,7 @@ it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置�
       expect(page.find('.intro-invitation').exists()).toBe(true);
       expect(page.find('#harnesses + #preview > h2').exists()).toBe(true);
       expect(page.find('#preview .stage + .device-switch').exists()).toBe(true);
-      expect(page.find('#harnesses .mobile-options').exists()).toBe(true);
+      expect(page.find('#harnesses .handset iframe').exists()).toBe(true);
     };
     checkPhone();
     expect(page.find('#preview .handset').exists()).toBe(true);
@@ -320,7 +321,7 @@ it('手机保留三问和下方切换按钮，跨过断点后桌面预览前置�
         expect(page.find('.intro-questions, #preview h2').exists()).toBe(false);
         expect(page.find('.hero + #preview + #devices').exists()).toBe(true);
         expect(page.find('#preview .device-switch + .stage').exists()).toBe(true);
-        expect(page.find('#harnesses .menus').exists()).toBe(true);
+        expect(page.find('#harnesses .computer iframe').exists()).toBe(true);
       }
     }
   } finally {

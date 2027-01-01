@@ -170,7 +170,7 @@ function rememberQuestion(title: string, event: Event) {
           </figure>
         </section>
       </template>
-      <template #harnesses="{ modelDemo, phone }">
+      <template #harnesses="{ phone }">
         <section id="harnesses" class="reading" aria-labelledby="harnesses-title">
           <h2 id="harnesses-title" class="section-title">
             {{ tr('一个工作区，多款 Harness') }}
@@ -189,7 +189,7 @@ function rememberQuestion(title: string, event: Event) {
               <span>{{ tr('更多 Harness 适配中') }}</span>
             </template>
           </p>
-          <HarnessShowcase :model-demo="modelDemo" :phone="phone" :playing="playingScenes.has('harnesses')" />
+          <HarnessShowcase :phone="phone" :playing="playingScenes.has('harnesses')" />
         </section>
       </template>
       <template #preview="{ controlsAbove }">

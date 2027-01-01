@@ -51,15 +51,21 @@ Mock 模式内置丰富演示与验证场景：
 
 介绍页、登录与本地设密页共用 [GitHub 项目与部署指南地址](src/lib/projectLinks.ts)。页眉、页尾和普通首屏的下载按钮跳至页内 `#download`。公开发行后在 `projectLinks.ts` 的 `downloadRelease` 同步可下载版本号与预发布状态，核对六个附件名。页尾的 GitHub 指南使用[部署链接](src/components/intro/DeploymentLink.vue)。仅体验链接的首屏主按钮「立即体验Curio」调用 `demo.enter`。
 
-访问 `/` 查看[介绍页](src/components/views/IntroductionPage.vue)。「实机预览」的[双端动画](src/components/intro/WorkspacePreview.vue)用下方按钮选择桌面或手机。手机抽屉跨过状态栏和手势区，背景遮罩等抽屉滑动结束后淡入。每次只显示一端，切换时重新开始对应的[动画步骤](src/components/intro/previewTour.ts)。两端共用[示例数据](src/components/intro/conversation.ts)。工作区演示位于 Harness 栏目与下载区之间。桌面拖动会话引用，手机从抽屉切换设备和会话，去程、回程各 3 秒。两端都先在前端发问，再进入后端用 2.5 秒演示两次请求，整条显示回信并停留 1.5 秒，最后回前端查看修复结果。模拟指针按 `data-tour` 目标定位，先渲染目标再移动。始终保持单栏、不可交互，减少动态效果时展示静态结果。
+#### 前端演示模式
+
+[介绍页](src/components/views/IntroductionPage.vue)使用[独立画框](src/components/intro/DemoWorkspace.vue)按需挂载[正式工作区组件](src/demo/DemoStage.vue)。每个画框自带视口、内存路由和 Pinia。只传合成场景，不接入登录、真实目录、模型、文件系统或终端。设备偏好不落盘。这个模式没有单独的登录入口或运行参数。
+
+- 更新应用界面时改正式组件。介绍页重新构建发布后同步。添加演示时在[合成数据](src/demo/fixtures.ts)和[内存传输](src/demo/transport.ts)提供必需数据，不能回退到真实请求。
+- 在[双端时间线](src/components/intro/previewTour.ts)编排操作，在[控件定位](src/demo/targets.ts)映射实际元素。设备边框、遮罩、镜头缩放和平移留在画框外。切换设备会重建视口，减少动态效果时展示静态结果。
+- 在本目录运行 `pnpm build:portal`，再运行 `python3 -m http.server 4397 --bind 127.0.0.1 --directory portal-dist`，访问 [本地介绍页](http://127.0.0.1:4397/)。只预览首页，远程连接需要真实中转站。独立发布仍走 [原流程](REMOTE.md)，不要直接上传本地预览产物。
 
 [星空背景](src/components/intro/IntroSky.vue)按视口播放。首屏文案、按钮和开发者卡片只在首次挂载时入场，不加 `data-scene`。工作区和提问选项图示由[卡片播放逻辑](src/components/intro/cardMotion.ts)在完整可见时触发，完全离开后才允许重播。减少动态效果时保留静态内容。
 
 首屏和页尾共用[作者署名](src/components/intro/IntroAuthor.vue)、[作者资料](src/lib/projectLinks.ts)与[本地头像](src/components/intro/author.jpg)，只在点击时前往 GitHub。
 
-[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的四款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。标题下的列表在窄屏排为两行两列，宽屏保持四列。列表下的连接方式和适配进展按同一字号连续排列。桌面左侧轮换 Harness 菜单和五款 Codex 模型，右侧保留提问选项。[手机演示](src/components/intro/MobileModelDemo.vue)复用 [ComposerOptionsPanel](src/components/workspace/ComposerOptionsPanel.vue) 原位展开和收回，使用静态示例且不移动焦点。
+[提问选项图示](src/components/intro/HarnessShowcase.vue)与标题下的四款 [Harness](src/components/intro/harnesses.ts) 共用名称、顺序和[图标](src/assets/icons/README.md)。标题下的列表在窄屏排为两行两列，宽屏保持四列。列表下的连接方式和适配进展按同一字号连续排列。[双端演示](src/demo/ModelScene.vue)共用正式发送框和提问选项面板，菜单通过无焦点切页入口播放。
 
-首屏下方的三句短问与「来试试 Curio！」是静态双语文案。短问使用本地的 Resource Han Rounded CN Regular，邀请语使用 Noto Sans SC Medium。修改问句时，用 FontTools 的 `pyftsubset` 从 [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990) 的 Regular 字体重新提取三句中英文的 WOFF2 子集。修改邀请语时可用 Google Fonts CSS2 的 `text` 参数更新子集。随后的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。跨设备收发特写通过 [paging 演示步骤](src/components/intro/previewTour.ts)展示后端与文档会话的往来，窄屏按侧栏滑动时长等待目标就位再点击。每段特写在标题下显示简短说明，通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。工作区演示和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏复用单栏预览的工具插槽，[文件树和编辑器](src/components/intro/DemoSource.vue)按可用宽度并排或平移。
+首屏下方的三句短问与「来试试 Curio！」是静态双语文案。短问使用本地的 Resource Han Rounded CN Regular，邀请语使用 Noto Sans SC Medium。修改问句时，用 FontTools 的 `pyftsubset` 从 [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990) 的 Regular 字体重新提取三句中英文的 WOFF2 子集。修改邀请语时可用 Google Fonts CSS2 的 `text` 参数更新子集。随后的[多端互联](src/components/intro/DeviceShowcase.vue)、[跨设备收发](src/components/intro/AgentShowcase.vue)、[右侧栏](src/components/intro/ToolsShowcase.vue)共用[指针定位与播放控制](src/components/intro/tour.ts)。跨设备收发特写通过 [paging 演示步骤](src/components/intro/previewTour.ts)展示后端与文档会话的往来，窄屏按侧栏滑动时长等待目标就位再点击。每段特写在标题下显示简短说明，通过独立的 `data-scene` 标识绑定播放状态，离开画面时清理定时器。示例项目配色用于文件夹、拖动预览、引用和收发对象。工作区演示和特写通过 [SessionNote](src/components/workspace/SessionNote.vue) 显示工作区的折叠气泡，引用标签与问题文字共用气泡，设备名和模型图标位于项目色标签内。右侧栏使用 [RightSidebar](src/components/workspace/RightSidebar.vue) 和 [Workbench](src/components/development/Workbench.vue) 展示合成项目。
 
 [启动区](index.html)在移动端显示 Curio 图标和字标，桌面保留原底色。[入口处理](pageShell.mjs)供 Vite 和公网开发版共用，内嵌 [favicon.svg](public/favicon.svg) 并将打包样式表放到启动区之后，首屏无需等待应用资源。
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import AllDevicesIcon from '@/remote/AllDevicesIcon.vue';
 import ConnectionDot from '@/remote/ConnectionDot.vue';
 import { type ConnectionLight, useControls, useLayer } from '@/remote/controller';
@@ -290,13 +292,13 @@ defineExpose({
               v-if="remote"
               type="button"
               :aria-label="allDevices ? '切换电脑，当前为全部设备' : '切换电脑，当前为' + remote.name() + (connection ? '，' + connection : '')"
-              :title="allDevices?'全部设备':remote.name()"
+              :title="allDevices ? tr('全部设备') : remote.name()"
               class="mr-auto flex h-11 min-w-0 items-center gap-2 rounded-lg pr-2 text-base font-medium hover:bg-[var(--bg-subtle)]"
               @click.stop="remote.picker($event, closeMobileDrawer)"
             >
               <ConnectionDot v-if="connection && !allDevices" :state="connection" />
               <component :is="allDevices ? AllDevicesIcon : Monitor" class="shrink-0" :size="19" />
-              <span class="truncate">{{ allDevices?'全部设备':remote.name() }}</span>
+              <span class="truncate">{{ allDevices ? tr('全部设备') : remote.name() }}</span>
               <ChevronDown class="shrink-0 text-[var(--text-secondary)]" :size="15" />
             </button>
             <BrandBadge v-else />

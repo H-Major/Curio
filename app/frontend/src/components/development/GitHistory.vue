@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { ref, shallowRef, watch } from 'vue';
 import { ChevronRight, History } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -57,7 +59,7 @@ function toggle() {
       @click="toggle"
     >
       <ChevronRight :size="15" :class="{ 'rotate-90': expanded }" />
-      <History :size="16" />提交历史
+      <History :size="16" /> {{ tr('提交历史') }}
       <PulseDots v-if="reading" />
     </button>
     <div v-if="expanded" class="space-y-2 pb-3">

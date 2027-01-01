@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { computed, nextTick, onActivated, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   GitBranch,
@@ -215,7 +217,7 @@ onActivated(() => {
             class="transition-transform duration-150 ease-[var(--ease-standard)]"
             :class="{ 'rotate-90': treesOpen }"
           />
-          工作树<span class="count">{{ repo.worktrees.length }}</span>
+          {{ tr('工作树') }}<span class="count">{{ repo.worktrees.length }}</span>
         </button>
         <select
           v-model="branch"
@@ -392,7 +394,7 @@ onActivated(() => {
               class="transition-transform duration-150 ease-[var(--ease-standard)]"
               :class="{ 'rotate-90': !folded.has(group.scope) }"
             />
-            {{ group.title }}<span class="count">{{ group.rows.length }}</span>
+            {{ tr(group.title) }}<span class="count">{{ group.rows.length }}</span>
           </button>
           <GitRows
             v-if="!folded.has(group.scope)"

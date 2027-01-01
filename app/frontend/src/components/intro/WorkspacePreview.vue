@@ -1,28 +1,30 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PreviewSwitch from './shared/PreviewSwitch.vue';
 import { useDisplayText } from '@/lib/displayText';
 import DemoPointer from './DemoPointer.vue';
 import PhoneStatus from './PhoneStatus.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
-import { drawerSlideMs, usePreviewTour } from './previewTour';
+import { usePreviewTour } from './previewTour';
 
 const props = defineProps<{ sceneActive: boolean; controlsAbove?: boolean }>();
 const tr = useDisplayText();
 const mobile = defineModel<boolean>('mobile', { default: false });
+const ready = ref(false);
+watch(mobile, () => (ready.value = false));
 const stage = ref<HTMLElement>();
 const device = ref<HTMLElement>();
 const zoom = ref(1);
 const { scene, pointer, place } = usePreviewTour(
   stage,
-  () => props.sceneActive,
+  () => props.sceneActive && ready.value,
   () => (mobile.value ? 'mobile' : 'desktop'),
 );
 let observer: ResizeObserver | undefined;
 onMounted(() => {
   if (!device.value || typeof ResizeObserver === 'undefined') return;
   observer = new ResizeObserver(([entry]) => {
-    zoom.value = entry.contentRect.width / (mobile.value ? 390 : 1024);
+    zoom.value = entry.contentRect.width / (mobile.value ? 390 : 1280);
     place();
   });
   observer.observe(device.value);
@@ -43,7 +45,6 @@ onBeforeUnmount(() => observer?.disconnect());
       data-scene="preview"
       class="stage"
       :class="{ phone: mobile }"
-      :style="{ '--drawer-slide': drawerSlideMs + 'ms' }"
       role="img"
       :aria-label="
         mobile
@@ -52,14 +53,9 @@ onBeforeUnmount(() => observer?.disconnect());
       "
     >
       <div ref="device" class="device" :class="mobile ? 'handset' : 'computer'" inert>
-        <div
-          :key="String(mobile)"
-          class="display"
-          :class="{ 'drawer-visible': mobile && scene.drawer, 'drawer-closing': scene.closingDrawer }"
-          :style="{ zoom }"
-        >
+        <div :key="String(mobile)" class="display" :style="{ zoom }">
           <PhoneStatus v-if="mobile" class="phone-status" />
-          <DemoWorkspace :scene="scene" :mobile="mobile" />
+          <DemoWorkspace :scene="scene" :mobile="mobile" @ready="ready = true" />
           <div v-if="mobile" class="home" />
         </div>
       </div>
@@ -83,7 +79,6 @@ onBeforeUnmount(() => observer?.disconnect());
 .phone {
   --status-height: 56px;
   --home-height: 20px;
-  --drawer-reveal: 320ms;
   width: min(340px, 84%, max(200px, calc((100svh - 158px) * 0.478)));
 }
 @media (width < 640px) {
@@ -116,67 +111,21 @@ onBeforeUnmount(() => observer?.disconnect());
 }
 .phone-status,
 .home {
-  position: relative;
+  position: absolute;
+  width: 100%;
   z-index: 3;
 }
 .handset .phone-status {
   height: var(--status-height);
 }
 .home {
-  flex: none;
+  bottom: 0;
+  left: 33%;
   width: 34%;
   height: calc(var(--home-height) - 16px);
   margin: 8px auto;
   border-radius: 10px;
   background: white;
-}
-.handset :deep(.drawer) {
-  inset-block: calc(-1 * var(--status-height)) calc(-1 * var(--home-height));
-  padding-block: var(--status-height) var(--home-height);
-  box-shadow: none;
-}
-/* Extend the edge through the system areas, as in the workspace drawer. */
-.handset :deep(.drawer::after) {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: calc(100% - 1px);
-  width: 33px;
-  background: var(--bg-sidebar);
-  mask-image: linear-gradient(to right, black 1px, transparent);
-}
-.drawer-visible::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: rgb(0 0 0 / 55%);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .drawer-visible::before {
-    animation: backdrop-in 180ms var(--drawer-slide) ease-out both;
-  }
-  .drawer-closing::before {
-    animation: backdrop-in 150ms ease-in reverse both;
-  }
-  .display :deep(.feed),
-  .display {
-    animation: enter 280ms ease-out;
-  }
-}
-@keyframes backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes enter {
-  from {
-    opacity: 0.25;
-    transform: translateY(4px);
-  }
 }
 @media (width < 820px) {
   .pointer:not(.touching) {

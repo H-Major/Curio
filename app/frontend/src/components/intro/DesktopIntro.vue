@@ -1,13 +1,9 @@
-<script setup lang="ts">
-import DesktopModelDemo from './DesktopModelDemo.vue';
-</script>
-
 <template>
   <main>
     <slot name="hero" :actions-first="true" />
     <slot name="preview" :controls-above="true" />
     <slot name="highlights" />
-    <slot name="harnesses" :model-demo="DesktopModelDemo" :phone="false" />
+    <slot name="harnesses" :phone="false" />
     <slot name="download" />
     <slot name="models" />
     <slot name="faq" />

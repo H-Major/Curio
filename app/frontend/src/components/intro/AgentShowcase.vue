@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import DemoPointer from './DemoPointer.vue';
 import DemoWorkspace from './DemoWorkspace.vue';
+import { useCameraWidth } from './tour';
 import { usePreviewTour } from './previewTour';
 
 const props = defineProps<{ playing: boolean }>();
+const ready = ref(false);
 const stage = ref<HTMLElement>();
+const width = useCameraWidth(stage);
+const zoom = computed(() =>
+  Math.min(1, Math.max(1, width.value) / (width.value < 690 ? 712 : 970)),
+);
 const { scene, pointer } = usePreviewTour(
   stage,
-  () => props.playing,
+  () => props.playing && ready.value,
   () => 'paging',
 );
 </script>
@@ -18,12 +24,19 @@ const { scene, pointer } = usePreviewTour(
     <div class="screen-crop">
       <div
         class="computer"
+        :style="{
+          zoom,
+          width: Math.max(970, width / zoom) + 'px',
+          height: Math.min(850, 560 / zoom) + 'px',
+        }"
         :class="{
-          follow: !scene.selectingChat && (scene.dragging || scene.reference || scene.asked),
-          dragging: scene.dragging,
+          follow:
+            width < 690 &&
+            !scene.selectingChat &&
+            (scene.dragging || scene.reference || scene.asked),
         }"
       >
-        <DemoWorkspace :scene="scene" paging />
+        <DemoWorkspace :scene="scene" paging @ready="ready = true" />
       </div>
     </div>
     <DemoPointer :pointer="pointer" :dragging="scene.dragging" />
@@ -38,6 +51,7 @@ const { scene, pointer } = usePreviewTour(
 }
 .screen-crop {
   /* Include the frame in the fade without moving the pointer's origin. */
+  overflow: hidden;
   margin-inline: calc(-1 * var(--gutter));
   padding: 10px var(--gutter);
   mask-image: linear-gradient(transparent 39px, #0002 47px, black 74px);
@@ -51,95 +65,21 @@ const { scene, pointer } = usePreviewTour(
   background: var(--bg-canvas);
   box-shadow: var(--brand-screen-shadow);
 }
-.computer :deep(.workspace) {
-  min-width: 0;
-}
-.computer :deep(.pane) {
-  padding-inline: 2%;
-}
-.computer :deep(.feed) {
-  display: flex;
-  flex-direction: column;
-  justify-content: safe center;
-}
-.computer :deep(.feed > *) {
-  flex-shrink: 0;
+
+@container (width < 960px) {
+  .exchange {
+    --gutter: 3cqi;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .computer :deep(.feed) {
-    animation: focus-chat 320ms ease-out;
-  }
-}
-@keyframes focus-chat {
-  from {
-    opacity: 0.2;
-    transform: translateY(8px);
-  }
-}
-@container (width < 800px) {
-  .exchange {
-    --gutter: 4cqi;
-  }
-  .computer :deep(.workspace) {
-    zoom: 0.86;
-  }
-}
-@container (width < 650px) {
-  .screen-crop {
-    overflow: hidden;
-    padding-right: 0;
-    mask-image: linear-gradient(transparent 34px, #0002 41px, black 67px);
+  .exchange:has(.follow) {
+    --rail-slide-ms: 340;
   }
   .computer {
-    /* Crop the right bezel without pushing the send button off screen. */
-    margin-right: -28px;
-    padding-right: 28px;
-  }
-  .computer :deep(.workspace) {
-    zoom: 0.9;
-  }
-  .computer :deep(.hosts) {
-    padding-inline: 2px;
-    gap: 0;
-  }
-  .computer :deep(.hosts > span) {
-    padding-inline: 5px;
-  }
-  .computer :deep(.rail) {
-    width: 225px;
-    padding-inline: 8px;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .exchange {
-      --rail-slide-ms: 340;
-    }
-    .computer :deep(.rail) {
-      transition: margin-left calc(var(--rail-slide-ms) * 1ms) var(--ease-standard);
-    }
-    .dragging :deep(.rail) {
-      transition-duration: calc(var(--rail-slide-ms) * 0.5ms);
-    }
-  }
-  .follow :deep(.rail) {
-    margin-left: -225px;
-  }
-  .computer :deep(.pane) {
-    min-width: 100%;
-    padding-inline: 0 var(--gutter);
-  }
-  .exchange :deep(.pointer) {
-    scale: 0.85;
-    transform-origin: top left;
+    transition: translate 340ms var(--ease-standard);
   }
 }
-@container (width < 410px) {
-  .computer :deep(.hosts) {
-    zoom: 0.86;
-  }
-}
-@container (width < 365px) {
-  .computer :deep(.workspace) {
-    zoom: 0.81;
-  }
+.follow {
+  translate: -260px;
 }
 </style>

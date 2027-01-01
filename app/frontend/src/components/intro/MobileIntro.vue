@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import MobileModelDemo from './MobileModelDemo.vue';
 import { useDisplayText } from '@/lib/displayText';
 
 const tr = useDisplayText();
@@ -17,7 +16,7 @@ const tr = useDisplayText();
       <p class="intro-invitation">{{ tr('来试试 Curio！') }}</p>
     </div>
     <slot name="highlights" />
-    <slot name="harnesses" :model-demo="MobileModelDemo" :phone="true" />
+    <slot name="harnesses" :phone="true" />
     <slot name="preview" :controls-above="false" />
     <slot name="download" />
     <slot name="models" />

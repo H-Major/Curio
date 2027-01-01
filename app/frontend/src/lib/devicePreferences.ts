@@ -1,4 +1,4 @@
-import { getActivePinia } from 'pinia';
+import { getActivePinia, type Pinia } from 'pinia';
 import {endpointFor} from '@/remote/scope';
 import { useAuthStore } from '@/stores/auth';
 import type { SessionView } from '@/types/auth';
@@ -16,7 +16,7 @@ export function validId(id: unknown): id is string {
 }
 
 /** One short-lived binding per mounted account. Refresh keeps the same session ID. */
-export function bindDevice(current: () => SessionView | null, scope="") {
+export function bindDevice(current: () => SessionView | null, scope = '', persist = true) {
   const initial = current();
   let account = initial?.state === 'authenticated' ? { ...initial.user } : null;
   let session = initial?.state === 'authenticated' ? initial.session.id : null;
@@ -43,7 +43,7 @@ export function bindDevice(current: () => SessionView | null, scope="") {
   }
   const scoped = (key: string) => (prefix ? prefix + key.replace(/^curio\./, '') : key);
   function read(key: string) {
-    if (!live()) return null;
+    if (!persist || !live()) return null;
     try {
       return localStorage.getItem(scoped(key));
     } catch {
@@ -51,7 +51,7 @@ export function bindDevice(current: () => SessionView | null, scope="") {
     }
   }
   function write(key: string, value: string | null) {
-    if (!live()) return false;
+    if (!persist || !live()) return false;
     try {
       if (value == null) localStorage.removeItem(scoped(key));
       else localStorage.setItem(scoped(key), value);
@@ -72,6 +72,12 @@ export function bindDevice(current: () => SessionView | null, scope="") {
 }
 
 export type DevicePreferences = ReturnType<typeof bindDevice>;
+
+// An embedded view may opt out of account storage before constructing any stores.
+export function disableDevicePersistence(pinia: Pinia) {
+  const auth = useAuthStore(pinia);
+  devices.set(auth, bindDevice(() => auth.view, '', false));
+}
 
 export function useDevicePreferences(pinia = getActivePinia()): DevicePreferences {
   const auth = useAuthStore(pinia);

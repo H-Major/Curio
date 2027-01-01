@@ -140,7 +140,7 @@ export function usePreviewTour(
     const dragSpeed = paging ? 2 : desktopPreviewSpeed;
     const dropTravelMs = 1300 / dragSpeed;
     const hoverAfterMs = 930 / dragSpeed;
-    if (paging) yield 1250;
+    yield paging ? 1250 : 400;
     move('source');
     if (paging) yield 650;
     pointer.pressing = true;

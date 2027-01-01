@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { machineActive } from '@/remote/scope'
 import { watch as watchActive } from 'vue'
 const machine = machineActive()
@@ -266,7 +268,7 @@ onBeforeUnmount(() => {
         ><PulseDots v-if="listing || busy || connecting" /><RefreshCw v-else :size="15" :stroke-width="1.75"
       /></Button>
       <Button v-if="canStart" size="sm" :disabled="busy || listing" @click="launch()"
-        ><Plus :size="15" :stroke-width="1.75" />新终端</Button
+        ><Plus :size="15" :stroke-width="1.75" />{{ tr('新终端') }}</Button
       >
       <Button
         v-if="selected?.exit_code === null"
@@ -274,7 +276,7 @@ onBeforeUnmount(() => {
         variant="destructiveOutline"
         :disabled="busy"
         @click="stop"
-        ><Square :size="12" :stroke-width="1.75" />停止</Button
+        ><Square :size="12" :stroke-width="1.75" />{{ tr('停止') }}</Button
       >
     </div>
     <p
@@ -282,7 +284,7 @@ onBeforeUnmount(() => {
       class="truncate font-mono text-xs text-[var(--text-secondary)]"
       :title="selected.path"
     >
-      启动目录 · {{ selected.path }}
+      {{ tr('启动目录') }} · {{ selected.path }}
     </p>
     <ActionNotice :notice="error" />
     <div class="relative min-h-0 flex-1 rounded-lg bg-[var(--terminal-background)] p-2">
@@ -321,7 +323,7 @@ onBeforeUnmount(() => {
     <form v-if="canStart" class="flex items-center gap-2" @submit.prevent="launch(true)">
       <input
         v-model="command"
-        placeholder="输入要在后台运行的命令"
+        :placeholder="tr('输入要在后台运行的命令')"
         aria-label="后台命令"
         autocorrect="off"
         autocapitalize="off"
@@ -332,7 +334,7 @@ onBeforeUnmount(() => {
         size="sm"
         variant="outline"
         :disabled="busy || listing || !command.trim()"
-        >后台运行</Button
+        >{{ tr('后台运行') }}</Button
       >
     </form>
   </section>

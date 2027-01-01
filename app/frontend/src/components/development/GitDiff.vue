@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { ArrowLeft, RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
@@ -64,9 +66,9 @@ onMounted(() => {
       </button>
       <div class="min-w-0 flex-1">
         <p class="text-[var(--text-muted)]">
-          {{ file.scope === 'unstaged' ? '未暂存' : groupLabels[file.scope]
+          {{ tr(file.scope === 'unstaged' ? '未暂存' : groupLabels[file.scope])
           }}<template v-if="file.scope === 'staged' || file.scope === 'unstaged'">
-            · {{ file.label }}</template
+            · {{ tr(file.label) }}</template
           >
         </p>
         <p class="max-h-20 overflow-y-auto break-all font-mono">

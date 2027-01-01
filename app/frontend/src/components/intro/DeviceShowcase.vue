@@ -8,6 +8,7 @@ import { playSteps, useTourPointer } from './tour';
 import { useIntroEnglish } from './language';
 
 const props = defineProps<{ playing: boolean }>();
+const ready = ref(0);
 const stage = ref<HTMLElement>();
 const host = ref('');
 const scene = ref(initialScene());
@@ -41,7 +42,7 @@ function* play() {
 }
 
 watch(
-  [() => props.playing, useIntroEnglish()],
+  [() => props.playing && ready.value === 2, useIntroEnglish()],
   ([playing], _, cleanup) => {
     host.value = '';
     pointer.target = '';
@@ -58,12 +59,12 @@ watch(
   <div ref="stage" class="devices" :class="{ focus: phoneFocus }">
     <div class="computer-crop">
       <div class="computer">
-        <DemoWorkspace :scene="scene" :host="host" />
+        <DemoWorkspace :scene="scene" :host="host" @ready="ready++" />
       </div>
     </div>
     <div class="handset">
-      <PhoneStatus />
-      <DemoWorkspace :scene="scene" mobile />
+      <PhoneStatus class="absolute inset-x-0 top-0 z-10" />
+      <DemoWorkspace :scene="scene" mobile @ready="ready++" />
     </div>
     <DemoPointer :pointer="pointer" />
   </div>
@@ -88,18 +89,11 @@ watch(
 .computer {
   top: 22px;
   left: 8%;
-  width: 66%;
-  min-width: 530px;
+  width: 1024px;
+  min-width: 0;
   border: 1px solid var(--brand-screen-border);
   border-radius: 20px;
   box-shadow: var(--brand-screen-shadow);
-}
-.computer :deep(.workspace) {
-  zoom: 1.12;
-}
-.computer :deep(.pane) {
-  opacity: 0.58;
-  mask-image: linear-gradient(105deg, black 15%, transparent 80%);
 }
 .handset {
   top: 74px;
@@ -109,29 +103,14 @@ watch(
   border: 7px solid var(--brand-phone-frame);
   box-shadow: var(--brand-phone-shadow);
 }
-.handset :deep(.drawer) {
-  width: 90%;
-}
 @media (prefers-reduced-motion: no-preference) {
   .handset {
     transition: right 550ms var(--ease-standard);
-  }
-  .devices :deep(.feed) {
-    animation: reveal 300ms ease-out;
-  }
-}
-@keyframes reveal {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
   }
 }
 @container (width < 860px) {
   .computer {
     left: 5%;
-  }
-  .computer :deep(.workspace) {
-    zoom: 0.96;
   }
   .handset {
     right: 5%;
@@ -149,17 +128,8 @@ watch(
     mask-image: linear-gradient(to right, black 66%, transparent);
   }
   .computer {
+    zoom: 0.8;
     left: 4%;
-  }
-  .computer :deep(.workspace) {
-    zoom: 0.82;
-  }
-  .computer :deep(.hosts) {
-    padding-inline: 20px 4px;
-    gap: 2px;
-  }
-  .computer :deep(.hosts > span) {
-    padding-inline: 6px;
   }
   .handset {
     top: 164px;
@@ -171,12 +141,6 @@ watch(
   }
 }
 @container (width < 460px) {
-  .computer :deep(.hosts) {
-    zoom: 0.9;
-  }
-  .computer :deep(.projects) {
-    mask-image: linear-gradient(to right, black 38cqi, transparent 57cqi);
-  }
   .handset {
     right: calc(64cqi - 331px);
     zoom: 0.78;

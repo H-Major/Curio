@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDisplayText } from '@/lib/displayText';
+const tr = useDisplayText();
 import AnswerDownload from './AnswerDownload.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, watch } from 'vue';
@@ -160,7 +162,7 @@ function handleToggleFocus(item: MaterialRecord) {
           当前对话
         </button>
       </div>
-      <span class="shrink-0 tabular-nums">{{ availableCount }} 份可用</span>
+      <span class="shrink-0 tabular-nums">{{ availableCount }} {{ tr('份可用') }}</span>
     </div>
 
     <!-- 附件分组列表 -->
@@ -188,7 +190,7 @@ function handleToggleFocus(item: MaterialRecord) {
       <template v-else>
         <section v-for="group in groups" :key="group.label" class="space-y-1.5">
           <h3 class="text-[11px] font-semibold text-[var(--text-muted)]">
-            {{ group.label }}（{{ group.items.length }}）
+            {{ tr(group.label) }}（{{ group.items.length }}）
           </h3>
           <div class="space-y-1.5">
             <div
