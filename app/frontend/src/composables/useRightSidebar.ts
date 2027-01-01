@@ -1,7 +1,7 @@
 import { computed, inject, provide, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { turnCount } from '@/engine/branchSync';
-import { useBranchStore, useProjectStore, useSettingsStore } from '@/stores';
+import { useBranchStore, useProjectStore } from '@/stores';
 import { useTimelineStore } from '@/stores/timeline';
 import { useAuthStore } from '@/stores/auth';
 import { useWorktreeViews } from './useWorktreeViews';
@@ -23,7 +23,6 @@ function createSidebar(
 ) {
   const router = useRouter();
   const onBranch = computed(() => router.currentRoute.value.name === 'branch');
-  const settings = useSettingsStore();
   const projects = useProjectStore();
   const branches = useBranchStore();
   const auth = useAuthStore();
@@ -82,7 +81,7 @@ function createSidebar(
     if (sideScope.value) tools.push('side');
     return tools;
   });
-  const tabs = useSidebarTabs(scope, choices, settings.localPrefs.materialsDrawerOpen);
+  const tabs = useSidebarTabs(scope, choices);
   const active = computed(() => tabs.current.value.kind);
   const worktrees = useWorktreeViews(project, tabs.worktree);
   const showToggle = computed(
