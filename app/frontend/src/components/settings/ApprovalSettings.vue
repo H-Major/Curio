@@ -60,10 +60,10 @@ v-else
       <label
         v-for="option in options"
         :key="option.id"
-        class="relative flex cursor-pointer flex-col gap-1 rounded-[var(--radius-md)] border px-3 py-2 focus-within:ring-2 focus-within:ring-[var(--accent-primary)] has-disabled:cursor-wait"
+        class="relative flex cursor-pointer flex-col gap-1 rounded-[var(--radius-md)] border px-3 py-2 focus-within:ring-2 focus-within:ring-[var(--control-outline)] has-disabled:cursor-wait"
         :class="
           checked === option.id
-            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+            ? 'border-[var(--control-outline)] bg-[var(--control-selected)] text-[var(--text-primary)]'
             : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
         "
       >

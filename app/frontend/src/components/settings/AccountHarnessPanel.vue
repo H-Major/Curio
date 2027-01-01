@@ -176,7 +176,7 @@ function personalChange(value: boolean) {
           <RefreshCw :size="15" />
         </Button>
       </template>
-      <button v-if="!keysOnly && canManage" type="button" class="text-xs text-[var(--accent-primary)] hover:underline" @click="emit('keys')">前往 API Key 管理 ↗</button>
+      <button v-if="!keysOnly && canManage" type="button" class="text-xs text-[var(--text-secondary)] hover:underline" @click="emit('keys')">前往 API Key 管理 ↗</button>
       <p v-if="page && status" role="status" class="meta">{{ status }}</p>
       <div v-if="id !== 'fake'" class="min-w-0 space-y-3 empty:hidden">
         <NativeModePanel

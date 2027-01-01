@@ -52,7 +52,7 @@ const toasts = useToasts();
           :class="
             item.variant === 'neutral'
               ? 'text-[var(--text-secondary)]'
-              : 'text-[var(--accent-primary)]'
+              : 'text-[var(--text-secondary)]'
           "
         />
         <div class="min-w-0 flex-1">

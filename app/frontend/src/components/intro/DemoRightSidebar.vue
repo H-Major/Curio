@@ -18,7 +18,7 @@ const tabs = { files: '文件系统', terminal: '终端', git: 'Git' };
         :key="key"
         :data-tour="key"
         class="rounded-lg px-3 py-2"
-        :class="key === 'files' && 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'"
+        :class="key === 'files' && 'bg-[var(--control-selected)] text-[var(--text-primary)]'"
       >
         {{ tr(label) }}
       </span>
@@ -67,7 +67,7 @@ const tabs = { files: '文件系统', terminal: '终端', git: 'Git' };
   min-height: 32px;
 }
 .selected {
-  background: var(--accent-primary-soft);
+  background: var(--control-selected);
   border-radius: 6px;
 }
 .font-mono span {

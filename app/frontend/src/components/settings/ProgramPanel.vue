@@ -465,7 +465,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       <p v-if="problem && !installing && !revoked && (!host?.error || failed)" class="meta" role="status">
         {{ problem }}
       </p>
-      <Button v-if="recheck && !checking && !failed" size="sm" :disabled="disabled" @click="checkAgain">
+      <Button v-if="recheck && !checking && !failed" variant="accent" size="sm" :disabled="disabled" @click="checkAgain">
         <RefreshCw :size="14" />重新检测并使用
       </Button>
       <template
@@ -475,6 +475,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
       >
         <Button
           v-if="versions.update"
+          variant="accent"
           size="sm"
           :disabled="disabled"
           @click="maintain('versions/update', versions.update)"
@@ -482,6 +483,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         >
         <Button
           v-else-if="versions.rollback"
+          variant="accent"
           size="sm"
           :disabled="disabled"
           @click="maintain('versions/rollback', versions.rollback)"
@@ -489,6 +491,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
         >
         <Button
           v-else
+          variant="accent"
           size="sm"
           :disabled="disabled"
           @click="
@@ -497,10 +500,10 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           >检查更新</Button
         >
       </template>
-      <Button v-if="latest && (installed || failed)" :disabled="disabled" @click="installLatest">
+      <Button v-if="latest && (installed || failed)" variant="accent" :disabled="disabled" @click="installLatest">
         <Download :size="15" />一键安装最新版
       </Button>
-      <Button v-if="repair && !checking" size="sm" :disabled="disabled" @click="useRecommended(repair)">
+      <Button v-if="repair && !checking" variant="accent" size="sm" :disabled="disabled" @click="useRecommended(repair)">
         <Download :size="14" />{{ failed ? '下载安装推荐版本' : '换用推荐版' }}
       </Button>
       <p v-if="uncertain" role="status" class="meta">
@@ -603,10 +606,10 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           role="group"
           aria-label="选择程序"
         >
-          <Button v-if="latest && !failed" :disabled="disabled" @click="installLatest">
+          <Button v-if="latest && !failed" variant="accent" :disabled="disabled" @click="installLatest">
             <Download :size="15" />一键安装最新版
           </Button>
-          <Button v-if="install" :variant="latest ? 'outline' : undefined" :disabled="disabled" @click="maintain('install', install)">
+          <Button v-if="install" :variant="latest ? 'outline' : 'accent'" :disabled="disabled" @click="maintain('install', install)">
             <Download :size="15" />{{ latest ? '安装推荐版' : programActions.install }}
           </Button>
           <Button
@@ -643,6 +646,7 @@ function pin(field: 'path' | 'adapter_path', clear = false) {
           </Button>
           <Button
             v-if="installed && versions?.update"
+            variant="accent"
             size="sm"
             :disabled="disabled"
             @click="maintain('versions/update', versions.update)"

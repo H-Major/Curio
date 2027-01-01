@@ -737,7 +737,7 @@ onBeforeUnmount(() => {
           <div
             class="pointer-events-auto flex min-w-0 items-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)]/92 px-3 py-1.5 shadow-[var(--shadow-popover)] backdrop-blur-md"
           >
-            <FolderTree :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--accent-primary)]" />
+            <FolderTree :size="15" :stroke-width="1.75" class="shrink-0 text-[var(--text-secondary)]" />
             <span class="max-w-[220px] truncate text-xs font-semibold text-[var(--text-primary)]">
               {{ currentTree?.title ?? '对话全景图' }}
             </span>
@@ -753,7 +753,7 @@ onBeforeUnmount(() => {
               ref="searchBoxRef"
               data-testid="panorama-search-box"
               :data-expanded="String(searchExpanded)"
-              class="flex h-8 items-center overflow-hidden border border-[var(--border-default)] bg-[var(--bg-surface)]/94 shadow-[var(--shadow-popover)] backdrop-blur-md transition-[width,padding,border-radius,border-color] duration-220 ease-[var(--ease-standard)] motion-reduce:transition-none focus-within:border-[var(--accent-primary)]"
+              class="flex h-8 items-center overflow-hidden border border-[var(--border-default)] bg-[var(--bg-surface)]/94 shadow-[var(--shadow-popover)] backdrop-blur-md transition-[width,padding,border-radius,border-color] duration-220 ease-[var(--ease-standard)] motion-reduce:transition-none focus-within:border-[var(--control-outline)]"
               :class="
                 searchExpanded
                   ? 'w-[280px] rounded-[var(--radius-lg)] px-2.5 sm:w-[320px]'

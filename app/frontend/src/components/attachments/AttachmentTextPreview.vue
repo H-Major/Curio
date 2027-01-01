@@ -54,7 +54,7 @@ onMounted(() => {
         :data-highlighted="
           String(!!highlight && idx + 1 >= highlight.start && idx + 1 <= highlight.end)
         "
-        class="flex gap-3 px-3 transition-colors duration-200 data-[highlighted=true]:bg-[var(--anchor-tint-hover)] motion-reduce:transition-none"
+        class="flex gap-3 px-3 transition-colors duration-200 data-[highlighted=true]:bg-[var(--control-selected)] motion-reduce:transition-none"
       >
         <span class="min-w-6 text-right text-[var(--text-muted)] tabular-nums select-none">{{
           idx + 1

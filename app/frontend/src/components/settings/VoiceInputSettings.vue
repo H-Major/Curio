@@ -87,7 +87,7 @@ watch(
           <span class="font-medium">SenseVoiceSmall · CPU</span>
           <span
             v-if="modelReady"
-            class="flex items-center gap-1 text-[var(--accent-primary)]"
+            class="flex items-center gap-1 text-[var(--text-primary)]"
             ><Check :size="14" />已安装</span
           >
         </div>
@@ -134,6 +134,7 @@ watch(
           >
           <Button
             v-else-if="!modelReady"
+            variant="accent"
             size="xs"
             :disabled="busy"
             @click="update('download')"

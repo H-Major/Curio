@@ -233,7 +233,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--bg-subtle)]"
             :class="
               !model
-                ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                ? 'bg-[var(--control-selected)] font-medium text-[var(--text-primary)]'
                 : 'text-[var(--text-primary)]'
             "
             @click="selectModel('', close)"
@@ -247,7 +247,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
             type="button"
             role="menuitem"
             data-testid="model-option-default"
-            class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--accent-primary-soft)] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--accent-primary)]"
+            class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[var(--control-selected)] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-primary)]"
             @click="close()"
           >
             <span class="truncate">默认模型</span>
@@ -357,7 +357,7 @@ function selectEffort(nextEffort: string | null, close: () => void) {
                 class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs transition-colors"
                 :class="
                   effort === opt.value
-                    ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+                    ? 'bg-[var(--control-selected)] font-medium text-[var(--text-primary)]'
                     : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
                 "
                 @click="selectEffort(opt.value, close)"

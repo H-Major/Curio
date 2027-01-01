@@ -89,7 +89,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
         :aria-label="description"
         :title="description"
         :class="{ mobile }"
-        class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent desktop:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors desktop:hover:bg-[var(--border-default)] desktop:hover:text-[var(--text-primary)] desktop:focus-visible:border-[var(--accent-primary)] disabled:cursor-default desktop:aria-expanded:bg-[var(--border-default)]"
+        class="harness-trigger flex h-8 min-w-0 max-w-[min(9rem,40cqi)] cursor-pointer items-center gap-1.5 rounded-full border border-transparent desktop:bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-muted)] transition-colors desktop:hover:bg-[var(--border-default)] desktop:hover:text-[var(--text-primary)] desktop:focus-visible:border-[var(--control-outline)] disabled:cursor-default desktop:aria-expanded:bg-[var(--border-default)]"
       >
         <ModelIcon :model="current ?? model" :size="mobile ? 19 : 16" />
         <span class="truncate">{{ effort }}</span>
@@ -137,7 +137,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
   }
 
   &[aria-expanded='true'] {
-    color: var(--accent-primary);
+    color: var(--text-primary);
   }
 }
 </style>

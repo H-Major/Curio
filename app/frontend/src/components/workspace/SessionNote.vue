@@ -57,7 +57,7 @@ const hasProjects = computed(() => references.value.some((item) => item.project)
           v-if="message.direction !== 'failure'"
           :size="15"
           aria-hidden="true"
-          class="shrink-0 text-[var(--accent-primary)]"
+          class="shrink-0 text-[var(--text-secondary)]"
         />
         <span class="shrink-0">{{ tr(label[message.direction]) }}</span>
       </SessionTag>
@@ -91,8 +91,8 @@ const hasProjects = computed(() => references.value.some((item) => item.project)
 }
 .session-note[data-session-note='received'] {
   margin-inline-start: auto;
-  background: color-mix(in srgb, var(--accent-primary) 9%, var(--bg-surface));
-  border-color: color-mix(in srgb, var(--accent-primary) 38%, var(--border-default));
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
   border-end-end-radius: var(--radius-sm);
 }
 </style>

@@ -91,7 +91,7 @@ const tr = useDisplayText();
           class="row item rounded-xl pl-4"
           :data-tour="session === backend ? 'source' : session === frontend ? 'client' : undefined"
           :class="{
-            'bg-[var(--accent-primary-soft)]': session === (linux ? backend : frontend),
+            'bg-[var(--control-selected)]': session === (linux ? backend : frontend),
             'bg-[var(--bg-subtle)]': scene.dragging && session === backend,
           }"
         >
@@ -123,7 +123,7 @@ const tr = useDisplayText();
     <div class="bottom">
       <span
         v-if="mobile"
-        class="row rounded-full bg-[var(--accent-primary)] px-5 text-[var(--accent-primary-foreground)]"
+        class="row rounded-full bg-[var(--control-primary)] px-5 text-[var(--control-primary-foreground)]"
         ><SquarePen :size="19" />{{ tr('新聊天') }}</span
       >
       <SidebarAccountMenu :mobile="!!mobile" />

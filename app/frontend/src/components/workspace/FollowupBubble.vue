@@ -41,7 +41,7 @@ function preview({
     <div
       v-else
       class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] px-4 py-2.5 text-[var(--text-primary)]"
-      :class="{ 'ring-2 ring-[var(--accent-primary)]/60': flashing }"
+      :class="{ 'ring-2 ring-[var(--control-outline)]/60': flashing }"
       style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
     >
       <div v-if="runId" class="mb-1 text-xs font-medium text-[var(--accent-primary)]">引导</div>

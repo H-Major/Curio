@@ -5,7 +5,7 @@ defineProps<{ label: string }>();
 
 <template>
   <div
-    class="drop-hint pointer-events-none absolute inset-0 rounded-[inherit] border border-dashed border-[var(--accent-primary)]"
+    class="drop-hint pointer-events-none absolute inset-0 rounded-[inherit] border border-dashed border-[var(--control-outline)]"
   >
     <div class="hint-content">
       <div class="bundle relative flex" aria-hidden="true">
@@ -14,7 +14,7 @@ defineProps<{ label: string }>();
         <slot />
       </div>
       <span
-        class="rounded-full border border-[var(--accent-primary)]/30 bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--accent-primary)]"
+        class="rounded-full border border-[var(--control-outline)]/30 bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
         >{{ label }}</span
       >
     </div>
@@ -25,7 +25,7 @@ defineProps<{ label: string }>();
 .drop-hint {
   container-type: size;
   background:
-    radial-gradient(ellipse at bottom, var(--accent-primary-soft), transparent 85%),
+    radial-gradient(ellipse at bottom, var(--control-selected), transparent 85%),
     var(--bg-sidebar);
 }
 .hint-content {

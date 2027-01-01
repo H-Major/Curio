@@ -133,8 +133,8 @@ const files = [
   padding-left: 18px;
 }
 .active {
-  background: var(--accent-primary-soft);
-  color: var(--accent-primary);
+  background: var(--control-selected);
+  color: var(--text-primary);
 }
 .modified span {
   color: var(--status-warning);

@@ -994,7 +994,7 @@ function selectNode(id: string) {
           <span>{{ undoLabels[op.kind] }}</span>
           <button
             type="button"
-            class="min-h-11 min-w-11 shrink-0 rounded px-2 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] focus-visible:outline-offset-[-2px] desktop:min-h-8"
+            class="min-h-11 min-w-11 shrink-0 rounded px-2 font-medium text-[var(--text-primary)] hover:bg-[var(--control-selected)] focus-visible:outline-offset-[-2px] desktop:min-h-8"
             :aria-label="'撤销' + undoLabels[op.kind] + (op.target_title ? `「${op.target_title}」` : '')"
             :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
             @click="projects.undo(op.id)"

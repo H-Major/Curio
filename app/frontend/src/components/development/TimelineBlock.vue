@@ -142,7 +142,7 @@ async function stop(id: string) {
               <button
                 v-if="sidebar?.project.value"
                 type="button"
-                class="text-[var(--accent-primary)]"
+                class="text-[var(--text-secondary)]"
                 @click="sidebar.show('terminal')"
               >
                 查看终端

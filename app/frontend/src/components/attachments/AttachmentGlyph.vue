@@ -13,8 +13,8 @@ import type { AttachmentCategory } from '@/engine/attachmentRules';
 defineProps<{ category: AttachmentCategory; size?: number; badge?: boolean }>();
 
 const glyphs = {
-  image: { icon: FileImage, tone: 'text-[var(--accent-primary)]', badge: 'violet' },
-  pdf: { icon: FileText, tone: 'text-[var(--accent-primary)]', badge: 'blue' },
+  image: { icon: FileImage, tone: 'text-[var(--text-secondary)]', badge: 'violet' },
+  pdf: { icon: FileText, tone: 'text-[var(--text-secondary)]', badge: 'blue' },
   sheet: { icon: FileSpreadsheet, tone: 'text-[var(--status-success)]', badge: 'green' },
   slide: { icon: Presentation, tone: 'text-[var(--status-warning)]', badge: 'amber' },
   code: { icon: FileCode2, tone: 'text-[var(--text-primary)]', badge: 'neutral' },

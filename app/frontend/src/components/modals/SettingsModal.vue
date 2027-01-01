@@ -236,7 +236,7 @@ function openHarness(id: (typeof harnessTabs.value)[number]['id']) {
 const tabClass = (selected: boolean) => [
   'flex items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-left text-sm w-full cursor-pointer transition-colors duration-150 [overflow-wrap:anywhere]',
   selected
-    ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)] font-medium'
+    ? 'bg-[var(--control-selected)] text-[var(--text-primary)] font-medium'
     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
 ];
 
@@ -555,7 +555,7 @@ async function handleConfirmRestore() {
                 class="flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] border px-3 py-2 text-xs font-medium transition-colors"
                 :class="
                   settingsStore.localPrefs.theme === opt.value
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    ? 'border-[var(--control-outline)] bg-[var(--control-selected)] text-[var(--text-primary)]'
                     : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
                 "
                 @click="settingsStore.setTheme(opt.value)"
@@ -582,7 +582,7 @@ async function handleConfirmRestore() {
                 :title="preset.label"
                 :aria-label="preset.label"
                 :aria-pressed="settingsStore.localPrefs.accentColor === preset.id"
-                class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] ring-1 ring-inset ring-[var(--border-strong)]/45 transition-transform duration-150 ease-[var(--ease-standard)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
+                class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] ring-1 ring-inset ring-[var(--border-strong)]/45 transition-transform duration-150 ease-[var(--ease-standard)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
                 :class="
                   settingsStore.localPrefs.accentColor === preset.id
                     ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-canvas)]'
@@ -601,7 +601,7 @@ async function handleConfirmRestore() {
 
               <label
                 title="自定义主题色"
-                class="relative inline-flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full ring-1 ring-inset ring-[var(--border-strong)]/45 transition-transform duration-150 ease-[var(--ease-standard)] hover:scale-105 focus-within:ring-2 focus-within:ring-[var(--accent-primary)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg-canvas)]"
+                class="relative inline-flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-full ring-1 ring-inset ring-[var(--border-strong)]/45 transition-transform duration-150 ease-[var(--ease-standard)] hover:scale-105 focus-within:ring-2 focus-within:ring-[var(--control-outline)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg-canvas)]"
                 :class="
                   settingsStore.localPrefs.accentColor === 'custom'
                     ? 'scale-105 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-canvas)]'
@@ -652,7 +652,7 @@ async function handleConfirmRestore() {
                 class="flex flex-col items-start gap-2 rounded-[var(--radius-md)] border px-3 py-2.5 text-left transition-colors"
                 :class="
                   settingsStore.localPrefs.markdownTheme === mdTheme.id
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                    ? 'border-[var(--control-outline)] bg-[var(--control-selected)] text-[var(--text-primary)]'
                     : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                 "
                 @click="settingsStore.setMarkdownTheme(mdTheme.id)"
@@ -665,7 +665,7 @@ async function handleConfirmRestore() {
                     v-if="settingsStore.localPrefs.markdownTheme === mdTheme.id"
                     :size="13"
                     :stroke-width="2"
-                    class="shrink-0 text-[var(--accent-primary)]"
+                    class="shrink-0 text-[var(--text-primary)]"
                   />
                 </div>
                 <div
@@ -703,7 +703,8 @@ async function handleConfirmRestore() {
                     title="列表标记"
                   />
                   <span
-                    class="h-3 w-3 rounded-full bg-[var(--md-link)] ring-1 ring-inset ring-[var(--border-strong)]/40"
+                    class="h-3 w-3 rounded-full ring-1 ring-inset ring-[var(--border-strong)]/40"
+                    :class="mdTheme.id === 'paper' ? 'bg-[var(--text-secondary)]' : 'bg-[var(--md-link)]'"
                     title="链接"
                   />
                   <span
@@ -742,7 +743,7 @@ async function handleConfirmRestore() {
               <Input
                 type="number"
                 aria-label="阅读字号数值"
-                class="h-8 w-20 text-xs"
+                class="h-8 w-20 text-xs text-[var(--accent-primary)]"
                 :min="FONT_SIZE_MIN"
                 :max="FONT_SIZE_MAX"
                 :model-value="settingsStore.localPrefs.fontSize"
@@ -778,7 +779,7 @@ async function handleConfirmRestore() {
               <Input
                 type="number"
                 aria-label="对话区宽度数值"
-                class="h-8 w-24 text-xs"
+                class="h-8 w-24 text-xs text-[var(--accent-primary)]"
                 :min="CHAT_WIDTH_MIN"
                 :max="CHAT_WIDTH_MAX"
                 :step="10"
@@ -852,7 +853,7 @@ async function handleConfirmRestore() {
         <!-- 3. 模型与搜索 -->
         <section v-else-if="activeTab === 'model'" class="space-y-4">
           <div v-if="viewer" class="flex flex-wrap gap-3">
-            <button v-for="tab in harnessTabs" :key="tab.id" type="button" class="text-left text-xs text-[var(--accent-primary)] hover:underline" @click="openHarness(tab.id)">前往 {{ tab.label }} 设置</button>
+            <button v-for="tab in harnessTabs" :key="tab.id" type="button" class="text-left text-xs text-[var(--text-primary)] hover:underline" @click="openHarness(tab.id)">前往 {{ tab.label }} 设置</button>
           </div>
           <AuxiliaryModelSettings />
           <BranchSummarySettings />
@@ -861,7 +862,7 @@ async function handleConfirmRestore() {
           <SettingRow label="回答篇幅" wide>
             <template #value>
               <span
-                class="text-xs font-medium text-[var(--accent-primary)]"
+                class="text-xs font-medium text-[var(--text-primary)]"
                 data-testid="active-verbosity-label"
               >
                 {{
@@ -882,7 +883,7 @@ async function handleConfirmRestore() {
                 class="flex flex-col items-start gap-1 rounded-[var(--radius-md)] border px-2 py-2 text-left transition-colors disabled:opacity-60"
                 :class="
                   settingsStore.globalSettings.response_verbosity === opt.value
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                    ? 'border-[var(--control-outline)] bg-[var(--control-selected)] text-[var(--text-primary)]'
                     : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                 "
                 @click="handleSelectVerbosity(opt.value)"
@@ -893,7 +894,7 @@ async function handleConfirmRestore() {
                     v-if="settingsStore.globalSettings.response_verbosity === opt.value"
                     :size="13"
                     :stroke-width="2"
-                    class="shrink-0 text-[var(--accent-primary)]"
+                    class="shrink-0 text-[var(--text-primary)]"
                   />
                 </span>
                 <span class="text-[11px] leading-snug text-[var(--text-muted)]">

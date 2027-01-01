@@ -33,7 +33,7 @@ defineExpose({ accept, current });
         target="_blank"
         rel="noopener noreferrer"
         referrerpolicy="no-referrer"
-        class="text-[var(--accent-primary)] underline"
+        class="text-[var(--text-secondary)] underline"
         >{{ web ? '手动打开登录页 ↗' : '前往官方页面登录 ↗' }}</a
       >
       ，登录完成后回到这里。

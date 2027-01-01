@@ -8,6 +8,7 @@ defineProps<{ busy: boolean; disabled: boolean; queued?: boolean }>();
 
 <template>
   <Button
+    variant="accent"
     size="icon"
     class="size-9 rounded-full"
     data-testid="composer-send-button"
