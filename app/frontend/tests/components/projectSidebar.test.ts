@@ -1006,3 +1006,36 @@ it('changes only the folder color, supports custom and random, and rolls back a 
   await saved();
   expect(current()).toBe(random);
 });
+
+it('renames desktop sessions inline on Enter or blur and discards blank names', async () => {
+  const { app } = await workspace.open();
+  const edit = async (id: string) => {
+    const row = app.get('#branch-row-' + id);
+    await row.get('[draggable="true"]').trigger('dblclick');
+    const field = row.get<HTMLInputElement>('input');
+    expect(document.activeElement).toBe(field.element);
+    expect(field.element.selectionStart).toBe(0);
+    expect(field.element.selectionEnd).toBe(field.element.value.length);
+    return field;
+  };
+
+  const root = await edit('b-root');
+  await root.setValue('  新会话  ');
+  await root.trigger('keydown', { key: 'Enter', isComposing: true });
+  expect(document.activeElement).toBe(root.element);
+  await root.trigger('keydown', { key: 'Enter' });
+  await flushPromises();
+  expect(app.get('#branch-row-b-root').text()).toContain('新会话');
+
+  const blank = await edit('b-root');
+  await blank.setValue('   ');
+  blank.element.blur();
+  await flushPromises();
+  expect(app.get('#branch-row-b-root').text()).toContain('新会话');
+
+  const child = await edit('b-stack');
+  await child.setValue('新分支');
+  child.element.blur();
+  await flushPromises();
+  expect(app.get('#branch-row-b-stack').text()).toContain('新分支');
+});
