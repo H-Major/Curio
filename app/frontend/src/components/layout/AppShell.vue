@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import AllDevicesIcon from '@/remote/AllDevicesIcon.vue';
 import ConnectionDot from '@/remote/ConnectionDot.vue';
 import { type ConnectionLight, useControls, useLayer } from '@/remote/controller';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ChevronDown, Layers, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
+import { ChevronDown, Monitor, PanelLeft, PanelLeftClose, Pin } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { useDrawerTransition } from '@/composables/useDrawerTransition';
 import { useSidebarLayout } from '@/composables/useSidebarLayout';
@@ -280,7 +281,7 @@ defineExpose({
               @click.stop="remote.picker($event, closeMobileDrawer)"
             >
               <ConnectionDot v-if="connection && !allDevices" :state="connection" />
-              <component :is="allDevices?Layers:Monitor" class="shrink-0" :size="19" />
+              <component :is="allDevices ? AllDevicesIcon : Monitor" class="shrink-0" :size="19" />
               <span class="truncate">{{ allDevices?'全部设备':remote.name() }}</span>
               <ChevronDown class="shrink-0 text-[var(--text-secondary)]" :size="15" />
             </button>

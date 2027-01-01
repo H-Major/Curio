@@ -5,13 +5,13 @@ import {
   ChevronDown,
   Ellipsis,
   FolderCode,
-  Layers,
   Monitor,
   PanelLeft,
   PanelLeftClose,
   Plus,
   SquarePen,
 } from 'lucide-vue-next';
+import AllDevicesIcon from '@/remote/AllDevicesIcon.vue';
 import DeviceTitle from '../layout/DeviceTitle.vue';
 import ConnectionDot from '@/remote/ConnectionDot.vue';
 import StatusLight from '@/remote/StatusLight.vue';
@@ -39,7 +39,7 @@ const tr = useDisplayText();
     <div class="row h-12 shrink-0 justify-between px-1.5">
       <template v-if="mobile">
         <span class="row font-medium" data-tour="picker">
-          <component :is="scene.filtered ? Monitor : Layers" :size="19" />
+          <component :is="scene.filtered ? Monitor : AllDevicesIcon" :size="19" />
           {{ scene.filtered ? 'Linux' : tr('全部设备') }} <ChevronDown :size="15" />
         </span>
         <PanelLeftClose :size="18" />
@@ -48,7 +48,7 @@ const tr = useDisplayText();
     </div>
     <div v-if="mobile && scene.menu" class="device-menu">
       <div class="row h-10 px-2" data-tour="all">
-        <Layers :size="16" />{{ tr('全部设备')
+        <AllDevicesIcon :size="16" />{{ tr('全部设备')
         }}<Check v-if="!scene.filtered" class="ml-auto" :size="16" />
       </div>
       <div

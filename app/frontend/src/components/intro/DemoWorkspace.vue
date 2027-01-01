@@ -5,7 +5,6 @@ import {
   Copy,
   Ellipsis,
   FolderCode,
-  Layers,
   LoaderCircle,
   Menu,
   MessagesSquare,
@@ -15,6 +14,7 @@ import {
   Plus,
   X,
 } from 'lucide-vue-next';
+import AllDevicesIcon from '@/remote/AllDevicesIcon.vue';
 import StatusLight from '@/remote/StatusLight.vue';
 import DemoSidebar from './DemoSidebar.vue';
 import ModelIcon from '../ui/ModelIcon.vue';
@@ -91,7 +91,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
   <div class="workspace flex min-h-0 flex-1 flex-col text-base" :class="{ mobile }">
     <div v-if="!mobile" class="hosts">
       <span data-tour="all" :class="{ selected: !host }"
-        ><Layers :size="15" />{{ tr('全部设备') }}</span
+        ><AllDevicesIcon :size="15" />{{ tr('全部设备') }}</span
       >
       <span data-tour="mac" :class="{ selected: host === 'MacBook Pro' }"
         ><Monitor :size="15" />{{ tr('本机') }} · MacBook Pro<StatusLight

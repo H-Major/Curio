@@ -12,7 +12,8 @@ import {
 import { CHATS } from '@/engine/catalog';
 import { useWorkspaceViewport } from '@/composables/useSidebarLayout';
 import { platformName } from '@/lib/platformName';
-import { Layers, Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
+import { Monitor, Plus, X, Check, Ellipsis, LogOut, ArrowRight } from 'lucide-vue-next';
+import AllDevicesIcon from './AllDevicesIcon.vue';
 import { deviceDirectory, taskSignal } from './deviceDirectory';
 import StatusLight from './StatusLight.vue';
 import { useRunStore } from '@/stores/run';
@@ -510,7 +511,7 @@ onBeforeUnmount(end);
         :tabindex="all ? 0 : -1"
         @click="selectAll"
       >
-        <Layers :size="15" />全部设备
+        <AllDevicesIcon :size="15" />全部设备
       </button>
       <button
         v-if="!portal"
@@ -692,7 +693,7 @@ onBeforeUnmount(end);
         </template>
         <template v-else>
           <button v-if="multi && isMobile" class="pick" :aria-current="all" @click="selectAll">
-            <Layers :size="16" />全部设备<Check v-if="all" class="ml-auto" :size="16" />
+            <AllDevicesIcon :size="16" />全部设备<Check v-if="all" class="ml-auto" :size="16" />
           </button>
           <p v-if="username" class="break-all px-2 py-1 text-xs text-[var(--text-muted)]">
             {{ username }}
