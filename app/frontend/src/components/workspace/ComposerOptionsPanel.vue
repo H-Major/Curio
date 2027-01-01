@@ -359,13 +359,20 @@ defineExpose({ openPicker, escape, previewPage });
                 <HarnessIcon
                   v-if="initialized && harnessId"
                   :harness="harnessIconKey(harnessId)"
+                  class="composer-menu-overview-icon"
                   :size="32"
                 />
-                <Box v-else :size="30" :stroke-width="1.7" aria-hidden="true" />
+                <Box
+                  v-else
+                  class="composer-menu-overview-icon"
+                  :size="30"
+                  :stroke-width="1.7"
+                  aria-hidden="true"
+                />
                 <span class="sr-only">{{ field.value }}</span>
                 <LockKeyhole
                   v-if="!canChangeHarness"
-                  class="absolute right-0 bottom-0"
+                  class="composer-menu-indicator absolute right-0 bottom-0"
                   :size="14"
                   :aria-label="tr('当前对话已锁定 Harness')"
                 />
@@ -374,7 +381,7 @@ defineExpose({ openPicker, escape, previewPage });
                 <span class="truncate">{{ field.value }}</span>
                 <ChevronsUpDown
                   v-if="!field.disabled"
-                  class="absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
+                  class="composer-menu-indicator absolute right-1 text-[var(--text-muted)] max-[960px]:size-[17px]"
                   :size="15"
                   aria-hidden="true"
                 />
@@ -411,10 +418,14 @@ defineExpose({ openPicker, escape, previewPage });
               class="back sticky top-0 z-10 bg-[var(--bg-surface)] font-medium"
               @click="navigate(null)"
             >
-              <ChevronLeft class="max-[960px]:size-[19px]" :size="17" aria-hidden="true" />
+              <ChevronLeft
+                class="composer-menu-icon max-[960px]:size-[19px]"
+                :size="17"
+                aria-hidden="true"
+              />
               <component
                 :is="fields[page].icon"
-                class="max-[960px]:size-[19px]"
+                class="composer-menu-icon max-[960px]:size-[19px]"
                 :size="17"
                 :stroke-width="1.7"
                 aria-hidden="true"
@@ -428,7 +439,7 @@ defineExpose({ openPicker, escape, previewPage });
             >
               <component
                 :is="fields[page].icon"
-                class="max-[960px]:size-[19px]"
+                class="composer-menu-icon max-[960px]:size-[19px]"
                 :size="17"
                 :stroke-width="1.7"
                 aria-hidden="true"
@@ -472,21 +483,26 @@ defineExpose({ openPicker, escape, previewPage });
                   <HarnessIcon
                     v-if="page === 'harness'"
                     :harness="harnessIconKey(item.value)"
-                    class="max-[960px]:size-[19px]"
+                    class="composer-menu-icon max-[960px]:size-[19px]"
                     :size="17"
                   />
-                  <ModelIcon v-else :model="item.model" :size="mobile ? 19 : 17" />
+                  <ModelIcon
+                    v-else
+                    class="composer-menu-icon"
+                    :model="item.model"
+                    :size="mobile ? 19 : 17"
+                  />
                   <span class="min-w-0 flex-1 break-words">{{ item.label }}</span>
                   <ChevronRight
                     v-if="item.expanded !== undefined"
-                    class="max-[960px]:size-[18px] transition-transform duration-150 ease-[var(--ease-standard)]"
+                    class="composer-menu-indicator max-[960px]:size-[18px] transition-transform duration-150 ease-[var(--ease-standard)]"
                     :class="{ 'rotate-90': item.expanded }"
                     :size="16"
                     :stroke-width="1.75"
                   />
                   <Check
                     v-else-if="item.selected"
-                    class="max-[960px]:size-[19px]"
+                    class="composer-menu-icon max-[960px]:size-[19px]"
                     :size="17"
                     aria-hidden="true"
                   />

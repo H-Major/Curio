@@ -87,7 +87,7 @@ function openMaterials() {
         hide-when-detached
         :aria-label="label ?? tr('输入工具')"
         data-testid="composer-tools"
-        class="composer-options-popover group/popover relative z-50 w-[17rem] max-w-[calc(100vw-1.5rem)] text-sm text-[var(--text-primary)]"
+        class="composer-options-popover group/popover relative z-50 w-[17rem] text-sm text-[var(--text-primary)]"
       >
         <div
           data-testid="composer-tools-main"
@@ -95,22 +95,12 @@ function openMaterials() {
           style="max-height: var(--reka-popover-content-available-height)"
         >
           <div class="reading">
-            <Layers
-              class="max-[960px]:size-[20px]"
-              :size="18"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
+            <Layers class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
             {{ tr('上下文') }}
             <div class="ml-auto text-xs"><slot name="context">—</slot></div>
           </div>
           <div v-if="showQuota && $slots.quota" class="reading">
-            <Gauge
-              class="max-[960px]:size-[20px]"
-              :size="18"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
+            <Gauge class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
             {{ tr('额度余量') }}
             <div class="ml-auto text-xs"><slot name="quota">—</slot></div>
           </div>
@@ -122,7 +112,7 @@ function openMaterials() {
             class="flex h-11 items-center gap-2.5 px-3"
           >
             <Text
-              class="shrink-0 max-[960px]:size-[20px]"
+              class="composer-menu-icon shrink-0"
               :size="18"
               :stroke-width="1.75"
               aria-hidden="true"
@@ -132,7 +122,7 @@ function openMaterials() {
                 v-for="option in RESPONSE_VERBOSITY_OPTIONS"
                 :key="option.value"
                 type="button"
-                class="h-8 min-w-0 flex-auto truncate rounded-full text-[13px] transition-colors max-[960px]:text-[15px]"
+                class="h-8 min-w-0 flex-auto truncate rounded-full transition-colors"
                 :data-testid="`verbosity-option-${option.value}`"
                 :title="tr(option.description)"
                 :aria-pressed="verbosity === option.value"
@@ -152,7 +142,7 @@ function openMaterials() {
             @click="attach"
           >
             <Paperclip
-              class="max-[960px]:size-[20px]"
+              class="composer-menu-icon"
               :size="18"
               :stroke-width="1.75"
               aria-hidden="true"
@@ -167,12 +157,7 @@ function openMaterials() {
             :title="`查看会话文件，共 ${materialsCount} 份可用`"
             @click="openMaterials"
           >
-            <Files
-              class="max-[960px]:size-[20px]"
-              :size="18"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
+            <Files class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
             {{ tr('会话文件·') }}{{ materialsCount }}
           </button>
           <button
@@ -181,7 +166,7 @@ function openMaterials() {
             :class="actionClass"
             @click="openSessions(true)"
           >
-            <List :size="18" :stroke-width="1.75" />已引用的会话
+            <List class="composer-menu-icon" :size="18" :stroke-width="1.75" />已引用的会话
           </button>
         </div>
       </PopoverContent>
@@ -202,6 +187,7 @@ function openMaterials() {
   background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface));
 }
 .segments button {
+  font-size: var(--composer-menu-segment-font, 0.8125rem);
   color: var(--text-secondary);
 }
 .segments button:enabled:hover {

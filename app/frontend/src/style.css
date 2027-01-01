@@ -1411,16 +1411,33 @@ button.curio-selection-action:active {
 
 @media (width < 960px) {
   .composer-options-popover {
-    --text-sm: 1rem;
+    /* Scale across phone widths, with caps for larger narrow layouts. */
+    --text-sm: clamp(0.9375rem, calc(0.6875rem + 1.25vw), 1.0625rem);
     --text-sm--line-height: 1.5;
-    --text-xs: 0.875rem;
+    --text-xs: calc(var(--text-sm) - 0.125rem);
     --text-xs--line-height: calc(20 / 14);
+    --composer-menu-segment-font: calc(var(--text-sm) - 0.0625rem);
+    --composer-menu-icon: clamp(18px, calc(10px + 2.5vw), 22px);
+    --composer-menu-overview-icon: clamp(28px, calc(12px + 5vw), 36px);
+    --composer-menu-indicator: clamp(15px, calc(7px + 2.5vw), 19px);
     width: calc(100vw - 24px);
   }
 
-  .composer-options-popover svg[role='progressbar'] {
-    width: 17px;
-    height: 17px;
+  /* ModelIcon and HarnessIcon set their default dimensions inline. */
+  .composer-options-popover .composer-menu-icon {
+    width: var(--composer-menu-icon) !important;
+    height: var(--composer-menu-icon) !important;
+    flex-shrink: 0;
+  }
+
+  .composer-options-popover .composer-menu-overview-icon {
+    width: var(--composer-menu-overview-icon) !important;
+    height: var(--composer-menu-overview-icon) !important;
+  }
+
+  .composer-options-popover :is(.composer-menu-indicator, svg[role='progressbar']) {
+    width: var(--composer-menu-indicator);
+    height: var(--composer-menu-indicator);
   }
 }
 
