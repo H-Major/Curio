@@ -21,7 +21,7 @@ import { useAuthStore } from '@/stores/auth';
 import { clearToasts, pushToast } from '@/lib/toast';
 import { useSettingsNavigation } from './useSettingsNavigation';
 import type { ChildSession } from './useChildDrafts';
-import type { WorkspaceReads } from '@/api/transport';
+import { getWsClient, type WorkspaceReads } from '@/api/transport';
 
 export function useWorkspace(closePanorama: () => void, takeReads?: () => WorkspaceReads | undefined) {
   const pinia=getActivePinia();
@@ -593,6 +593,16 @@ export function useWorkspace(closePanorama: () => void, takeReads?: () => Worksp
     branches.syncVisibleReadState();
     schedule();
   }
+  // A new connection needs a fresh snapshot even when the panes did not change.
+  watch(
+    () => (runs.wsState === 'connected' ? branches.visibleBranchIds() : null),
+    (ids, previous) => {
+      if (!ids || (ids.length === previous?.length && ids.every((id, i) => id === previous[i])))
+        return;
+      if (ids.length || previous?.length) getWsClient(pinia).setViewing(ids);
+    },
+    { immediate: true },
+  );
   watch(activeMachine, (active) => {
     if (!ready || disposed || revoked.value) return;
     if (!active) {

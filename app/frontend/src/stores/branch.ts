@@ -551,22 +551,14 @@ function refreshOnDenied(error: ApiError) {
     }
   }
 
+  function visibleBranchIds(): string[] {
+    const panes = new Set([currentBranchId.value, secondaryBranchId.value]);
+    return [...panes].filter((id): id is string => !!id && isVisiblyViewing(id));
+  }
+
   function syncVisibleReadState(): void {
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     const treeStore = useTreeStore(pinia);
-    const candidates = new Set<string>();
-    if (
-      currentBranchId.value &&
-      !openings.activeSession.value &&
-      !children.api.childSession.value
-    ) {
-      candidates.add(currentBranchId.value);
-    }
-    if (secondaryBranchId.value) {
-      candidates.add(secondaryBranchId.value);
-    }
-    for (const bid of candidates) {
-      if (!isActivelyViewed(bid)) continue;
+    for (const bid of visibleBranchIds()) {
       const summary = treeStore.getBranchById(bid);
       const detail = branchesById.value[bid];
       const eventVersion = Math.max(summary?.event_version ?? 0, detail?.event_version ?? 0);
@@ -2024,6 +2016,7 @@ function refreshOnDenied(error: ApiError) {
     setReadingObscured,
     isActivelyViewed,
     isVisiblyViewing,
+    visibleBranchIds,
     localRead,
     markBranchRead,
     flushPendingReadMarks,

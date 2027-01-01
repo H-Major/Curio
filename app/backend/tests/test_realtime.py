@@ -128,6 +128,7 @@ class Runtime:
                 pipe.put(self.hello(subject))
                 assert await pipe.json() == {
                     "type": "auth.ok",
+                    "branch_viewing": 1,
                     "question_queue": 1,
                     "library_id": self.workspace.library_id,
                 }
@@ -254,6 +255,27 @@ async def test_no_delivery_before_cookie_bound_first_frame(pair, monkeypatch):
     monkeypatch.setattr(realtime, "HANDSHAKE_SECONDS", 0.01)
     async with a.socket(authenticate=False) as pipe:
         await pipe.close(4403)
+
+
+async def test_viewing_is_scoped_to_live_panes_across_devices(pair):
+    _, actor, phone, _ = pair
+    who = authenticated(actor.hub.auth.by_id(phone.view["session"]["id"]), phone.site)
+    primary, secondary = await actor.branch(), await actor.branch()
+    async with actor.socket() as desktop:
+        await desktop.subscribe(primary, secondary)
+        assert not actor.jobs.is_viewed(primary)
+        async with actor.socket(who=who) as mobile:
+            await mobile.subscribe(primary, secondary)
+            mobile.put({"type": "branch.viewing", "branch_ids": [primary, secondary]})
+            await mobile.subscribe()  # Process preceding messages before inspecting state.
+            assert actor.jobs.is_viewed(primary) and actor.jobs.is_viewed(secondary)
+            mobile.put({"type": "branch.viewing", "branch_ids": []})
+            await mobile.subscribe()
+            assert not actor.jobs.is_viewed(primary)
+            mobile.put({"type": "branch.viewing", "branch_ids": [secondary]})
+            await mobile.subscribe()
+            assert actor.jobs.is_viewed(secondary)
+        assert not actor.jobs.is_viewed(secondary)
 
 
 async def test_account_filter_for_mixed_subscription_and_personal_events(pair):

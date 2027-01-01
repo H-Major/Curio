@@ -16,7 +16,7 @@ export interface WsProof {
 }
 
 export type WsAuthMessage = WsProof & { type: 'auth'; machine_activity?: 1 };
-export type WsAuthOk = { type: 'auth.ok'; library_id: string; question_queue?: 1 };
+export type WsAuthOk = { type: 'auth.ok'; library_id: string; question_queue?: 1; branch_viewing?: 1 };
 
 export interface WsSubscribeMessage {
   type: 'subscribe';
@@ -29,7 +29,12 @@ export interface WsUnsubscribeMessage {
   branch_ids: string[];
 }
 
-export type WsClientMessage = WsSubscribeMessage | WsUnsubscribeMessage;
+export interface WsBranchViewingMessage {
+  type: 'branch.viewing';
+  branch_ids: string[];
+}
+
+export type WsClientMessage = WsSubscribeMessage | WsUnsubscribeMessage | WsBranchViewingMessage;
 
 export interface WsSubscribedEvent {
   type: 'subscribed';

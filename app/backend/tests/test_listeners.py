@@ -469,6 +469,7 @@ async def test_identity_over_actual_tls_and_loopback_upstream(
                     )
                     assert json.loads(await asyncio.wait_for(conn.recv(), 5)) == {
                         "type": "auth.ok",
+                        "branch_viewing": 1,
                         "question_queue": 1,
                         "library_id": library,
                     }

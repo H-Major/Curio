@@ -230,6 +230,7 @@ export class MockCurioServer {
   private readonly asyncRequests = new Map<string, PendingAsyncRequest>();
   private readonly simulations = new Map<string, ActiveSimulation>();
   private readonly subscribedBranches = new Set<string>();
+  private viewing = new Set<string>();
   private readonly eventListeners = new Set<WsEventListener>();
   private readonly stateListeners = new Set<WsStateListener>();
   private wsState: WsConnectionState = 'disconnected';
@@ -412,6 +413,7 @@ export class MockCurioServer {
   private setWsState(next: WsConnectionState): void {
     if (this.wsState === next) return;
     this.wsState = next;
+    if (next !== 'connected') this.viewing.clear();
     for (const listener of this.stateListeners) {
       listener(next);
     }
@@ -481,6 +483,9 @@ export class MockCurioServer {
         for (const id of branchIds) {
           this.subscribedBranches.delete(id);
         }
+      },
+      setViewing: (branchIds) => {
+        this.viewing = new Set(branchIds);
       },
       setSubscriptions: (branchIds: string[]) => {
         const next = new Set(branchIds.filter(Boolean));
@@ -1219,6 +1224,8 @@ export class MockCurioServer {
     branch.last_visible_status = 'completed';
     branch.event_version = (branch.event_version ?? 0) + 1;
     branch.unread_kind = 'completed';
+    if (!this.viewing.has(branch.id) || !this.subscribedBranches.has(branch.id))
+      this.markTreeUsed(branch.id);
     branch.updated_at = nowIso();
     this.simulations.delete(sim.runId);
     this.followups.finished(run);

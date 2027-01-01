@@ -45,6 +45,7 @@ def test_same_origin_cookie_and_first_frame_precede_data_and_revoke(tmp_path, ht
             ws.send_json(proof)
             assert ws.receive_json() == {
                 "type": "auth.ok",
+                "branch_viewing": 1,
                 "question_queue": 1,
                 "library_id": lib,
             }
@@ -109,6 +110,7 @@ def test_real_workspace_streaming_status_and_paired_restore(tmp_path):
             )
             assert ws.receive_json() == {
                 "type": "auth.ok",
+                "branch_viewing": 1,
                 "question_queue": 1,
                 "library_id": lib,
             }
@@ -263,6 +265,7 @@ def test_removing_public_site_revokes_only_that_entrance(tmp_path):
                     )
                     assert ws.receive_json() == {
                         "type": "auth.ok",
+                        "branch_viewing": 1,
                         "question_queue": 1,
                         "library_id": lib,
                     }
