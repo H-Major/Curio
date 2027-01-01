@@ -30,6 +30,22 @@ const description = computed(() =>
 );
 
 const open = ref(false);
+const trigger = ref<HTMLButtonElement>();
+const content = ref<InstanceType<typeof PopoverContent>>();
+
+// Reka 会等触摸合成 click 才关闭，输入框可能已唤起键盘。
+watch(() => open.value && props.mobile, (active, _, onCleanup) => {
+  if (!active) return;
+  function dismissOutside(event: PointerEvent) {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (trigger.value?.contains(target) || content.value?.$el.contains(target)) return;
+    open.value = false;
+  }
+  document.addEventListener('pointerdown', dismissOutside, true);
+  onCleanup(() => document.removeEventListener('pointerdown', dismissOutside, true));
+});
+
 // Keep the trigger interactive while the foreground session check blocks edits.
 const panelProps = computed(() => {
   const { verifying, mobileAnchor: _mobileAnchor, ...fields } = props;
@@ -65,6 +81,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
   <PopoverRoot v-model:open="open">
     <PopoverTrigger as-child>
       <button
+        ref="trigger"
         type="button"
         data-testid="composer-harness"
         :disabled="disabled"
@@ -79,6 +96,7 @@ defineExpose({ openPicker, escape: (event: Event) => panel.value?.escape(event) 
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
+        ref="content"
         side="top"
         :reference="mobileAnchor"
         :align="mobileAnchor ? 'center' : 'end'"

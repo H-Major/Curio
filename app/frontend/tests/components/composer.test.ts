@@ -384,6 +384,35 @@ it('恢复前台时首击即可打开 Harness，身份复核后原菜单可操�
   expect(picker.attributes('disabled')).toBeUndefined();
 });
 
+it('手机选完模型后触碰输入框立即收起提问选项，保留焦点和草稿', async () => {
+  vi.stubGlobal('innerWidth', 390);
+  try {
+    const view = open();
+    const input = view.get('textarea');
+    await input.setValue('草稿');
+    const trigger = view.get('[data-testid="composer-harness"]');
+    await trigger.trigger('click');
+    await flushPromises();
+    const menu = new DOMWrapper(document.body).get('[data-testid="composer-options"]');
+    const picker = menu.get('[data-testid="model-picker-trigger"]');
+    await picker.trigger('pointerdown', { pointerType: 'touch' });
+    await picker.trigger('click');
+    await menu.get('[data-testid="model-option-codex-mini-fast"]').trigger('click');
+    await flushPromises();
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+
+    await input.trigger('pointerdown', { pointerType: 'touch' });
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    input.element.focus();
+    await flushPromises();
+    expect(document.activeElement).toBe(input.element);
+    expect(input.element.value).toBe('草稿');
+    expect(useBranchStore().combo(branchId).model).toBe('codex-mini-fast');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('生成时可为下一问改选模型，保留草稿与本轮模型', async () => {
   vi.useFakeTimers();
   const view = open();
