@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useBranchRows } from '@/composables/useBranchRows';
-import type { ConnectionLight } from '@/remote/controller';
 import { projectActivity, useWorkspaceActivity, type Owner } from '@/remote/deviceDirectory';
 import StatusLight from '@/remote/StatusLight.vue';
 import { useTreeStore } from '@/stores';
@@ -9,7 +8,7 @@ import type { BranchNodeSummary, Project } from '@/types/api';
 import DeviceTitle from './DeviceTitle.vue';
 import SidebarTitle from './SidebarTitle.vue';
 
-const props = defineProps<{ project: Project; owner?: Owner; connection?: ConnectionLight }>();
+const props = defineProps<{ project: Project; owner?: Owner }>();
 const workspace = props.owner ? undefined : useWorkspaceActivity();
 const trees = useTreeStore(props.owner?.source.pinia);
 const { state, showFlat, flatRows, visibleRoots } = useBranchRows(props.project.id, props.owner);
@@ -49,6 +48,6 @@ const activity = computed(() =>
   />
   <template v-else>
     <SidebarTitle>{{ project.title }}</SidebarTitle>
-    <StatusLight :state="connection" :activity="activity" />
+    <StatusLight :activity="activity" />
   </template>
 </template>

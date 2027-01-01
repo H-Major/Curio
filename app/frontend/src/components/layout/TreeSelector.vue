@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useLayer, useControls, type ConnectionLight } from '@/remote/controller';
+import { useLayer, useControls } from '@/remote/controller';
 const machineLayer = useLayer();
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -54,12 +54,6 @@ const branches = useBranchStore();
 const actions = useCatalogActions();
 const controls = useControls();
 const directory = controls?.directory;
-const connection = ref<ConnectionLight>();
-const stopConnection = controls?.watchConnection?.(
-  (value) => (connection.value = value),
-  'project',
-);
-onBeforeUnmount(() => stopConnection?.());
 const active = machineActive();
 const all = computed(() => (directory?.enabled.value ? directory : undefined));
 const owners = computed(() => (all.value && active.value ? all.value.owners.value : []));
@@ -371,7 +365,7 @@ watch(
                 'animate-pulse': (owner?.source.projects ?? projects).savingColors.has(p.id),
               }"
             />
-            <ProjectTitle :project="p" :owner="owner" :connection="connection" />
+            <ProjectTitle :project="p" :owner="owner" />
             <span
               v-if="!owner && pending === p.id"
               aria-label="正在打开"
