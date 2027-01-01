@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.5.5] - 2027-01-01
+
+Stop Curio and back up your instance before upgrading. The personal database migrates automatically to `0023` to store sidebar to-do flags. The backend adds `ruopus==0.2.0` for Opus speech decoding; source installs should sync dependencies using the setup script.
+
+### Added
+
+- Added to-do flag markers for chat conversations in the sidebar, toggled from the conversation menu.
+- Adjacent tool steps can now collapse in place, showing the current action and group elapsed time.
+- Moved the reference-chat entry into the composer plus menu on narrow screens.
+
+### Changed
+
+- Voice input now compresses segments and overlaps upload with transcription, logging timing for each stage.
+- Moved Add File to the end of the composer plus menu. Moved execution step arrows after the name and toned down failure hints.
+- Hidden the encrypted relay label in the mobile device list and the local connection indicator; status summaries only count hidden conversations, and inactive device chat titles display model icons.
+
+### Fixed
+
+- Restored reading position when switching back to a chat based on bottom lock or visible paragraph. Fixed auto-scroll interruptions when sending as the keyboard closes, and enlarged the scroll-to-bottom button while generating.
+- Prevented the mobile keyboard from opening automatically when opening, selecting, or closing referenced chats. Adapted mobile composer menu sizing.
+- Shown the new-chat button only on expanded project rows on mobile. Tapping the active conversation in the mobile sidebar now returns to the conversation view.
+- Fixed the bottom gray bar in the workspace and drawers on iPhone remote browsers, lowered the mobile undo toast, and tightened styles across viewports.
+
 ## [0.5.4] - 2027-01-01
 
 Stop Curio and back up your instance before upgrading. The personal database migrates automatically and preserves existing chats. Upgrade the client, backend and any self-hosted relay together to use the new execution timeline protocol.
