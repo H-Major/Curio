@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RelayUpgradePrompt from '@/remote/RelayUpgradePrompt.vue';
 import { useControls, useLayer } from '@/remote/controller';
 import { computed, inject, onUnmounted, watchEffect } from 'vue';
 import { PackageCheck } from 'lucide-vue-next';
@@ -7,6 +8,7 @@ import Button from '@/components/ui/Button.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 const machineLayer = useLayer();
 const controls = useControls();
+const upgrade = controls?.node?.upgrade;
 const {
   notice,
   consent,
@@ -18,21 +20,30 @@ const {
   confirm,
   cancel,
   promptActive,
+  upgradeActive,
+  enabled,
   countdown,
   state,
 } = inject(updatesKey)!;
+const diagnosing = computed(
+  () => !!upgrade?.request.value && enabled.value &&
+    (!state.value || state.value.actions.includes('check')) && !consent.value,
+);
 const notes = computed(() => target.value?.upgrade_notes?.split('### ')[0].slice(0, 320).trim());
 watchEffect(() => {
-  promptActive.value = controls?.localActive?.() ?? true;
+  upgradeActive.value = !!diagnosing.value;
+  promptActive.value = upgradeActive.value || (controls?.localActive?.() ?? true);
 });
 onUnmounted(() => {
+  upgradeActive.value = false;
   promptActive.value = false;
 });
 </script>
 <template>
+  <RelayUpgradePrompt v-if="upgrade && diagnosing" :upgrade="upgrade" />
   <Teleport :to="machineLayer">
     <aside
-      v-if="notice && target && !consent"
+      v-if="notice && target && !consent && !diagnosing"
       role="status"
       class="fixed right-4 bottom-5 z-[120] max-h-[calc(100dvh-2.5rem)] overflow-y-auto max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-primary)] shadow-lg"
     >

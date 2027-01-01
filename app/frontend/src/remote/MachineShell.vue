@@ -20,7 +20,7 @@ import { useRunStore } from '@/stores/run';
 import ConnectionDot from './ConnectionDot.vue';
 import OfflineNotice from './OfflineNotice.vue';
 import { type ConnectionLight, controlsKey, layerKey, type Controls } from './controller';
-import { type Machine, type Login, type Link, idPath, reason } from './protocol';
+import { version, type Machine, type Login, type Link, idPath, reason } from './protocol';
 import { useMachines, type Tab } from './connection';
 import WorkspaceHost from './WorkspaceHost.vue';
 import { generateUuid } from '@/lib/utils';
@@ -133,6 +133,9 @@ const candidates = computed(() =>
     : machines.value,
 );
 watch(isMobile, dismiss);
+watch(() => node?.upgrade?.request.value, (request) => {
+  if (request?.cancel && (picker.value || detail.value)) dismiss();
+});
 watch(
   () => {
     const tab = pending.value;
@@ -181,6 +184,7 @@ function menu(event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void
     left: isMobile.value ? 8 : Math.max(8, Math.min(box.left - 18, window.innerWidth - 286)),
   };
   notice.value = '';
+  node?.checkSignal?.(() => !!picker.value);
   if (!props.portal && !gate.value) void node?.refresh().catch(() => {});
   nextTick(() =>
     document.querySelector<HTMLElement>('.machine-menu button:not(:disabled)')?.focus(),
@@ -645,7 +649,10 @@ onBeforeUnmount(end);
           <template v-else-if="t.link?.state === 'incompatible'">
             <p>
               当前版本 {{ APP_VERSION }} 与远端
-              {{ t.link.peer_version?.app_version }} 不兼容，请升级 Curio。
+              {{ t.link.peer_version?.app_version }} 不兼容。
+              {{ (t.link.peer_version?.api_protocol_major ?? version.api_protocol_major) < version.api_protocol_major
+                ? '请升级目标电脑上的 Curio。'
+                : '请升级本机 Curio。' }}
             </p>
             <button v-if="!portal" class="underline" @click="browser(t)">
               在浏览器中打开远程页面

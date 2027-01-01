@@ -95,6 +95,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
   const state = shallowRef<Snapshot>();
   const notice = ref(false);
   const promptActive = ref(false);
+  const upgradeActive = ref(false);
   const foreground = ref(!document.hidden);
   const visiblePrompt = computed(() => promptActive.value && foreground.value);
   const countdown = ref(0);
@@ -289,6 +290,7 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
   const autoTarget = computed(() => {
     const snapshot = state.value;
     return notice.value &&
+      !upgradeActive.value &&
       !claiming.value &&
       visiblePrompt.value &&
       !pending.value &&
@@ -440,10 +442,12 @@ export function provideClientUpdates(hasEditorWork: () => boolean) {
     removeState();
   });
   const actions = {
+    enabled: computed(() => !!identity.value),
     state,
     target,
     notice,
     promptActive,
+    upgradeActive,
     countdown,
     consent,
     warning,

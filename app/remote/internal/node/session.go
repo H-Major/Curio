@@ -19,6 +19,7 @@ type session struct {
 	lanChange    chan struct{}
 	mu           sync.Mutex
 	control      *websocket.Conn
+	welcomed     bool
 	machines     map[string]M
 	links        map[string]*link
 	views        map[string]int
@@ -134,6 +135,7 @@ func (s *session) readControl(c *websocket.Conn) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.control = nil
+		s.welcomed = false
 		s.machines = map[string]M{}
 		for _, l := range s.links {
 			if l.mode == "relay" {
@@ -164,6 +166,7 @@ func (s *session) readControl(c *websocket.Conn) {
 			}
 		case "welcome":
 			s.mu.Lock()
+			s.welcomed = true
 			s.broadcast("usage.changed", Map(d["usage"]))
 			s.mu.Unlock()
 		case "revocations.snapshot", "revocations.changed":
@@ -251,6 +254,9 @@ func (s *session) broadcast(t string, m M) {
 }
 func (l *link) info() M {
 	d := M{"link_id": l.id, "machine_id": l.machine, "view_id": l.view, "host_epoch": l.epoch, "state": l.state, "probe_state": "idle", "path_epoch": 1, "mode": l.mode, "renderer": "client"}
+	if l.state == "offline" && !l.s.welcomed {
+		d["error"] = "SIGNAL_UNAVAILABLE"
+	}
 	if l.state == "opening" {
 		d["state"] = "connecting"
 	}
@@ -324,7 +330,7 @@ func (s *session) request(method, p string, b M, v string) (int, any) {
 		}
 		return 200, M{"machines": machines, "links": links, "usage": Map(s.cfg["account"])["usage"]}
 	case "/machines":
-		return 200, M{"items": machines}
+		return 200, M{"items": machines, "signal_ready": s.welcomed}
 	case "/links":
 		target := S(b, "machine_id")
 		if uuid.Validate(v) != nil || uuid.Validate(target) != nil {

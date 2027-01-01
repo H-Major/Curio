@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { generateUuid } from '@/lib/utils';
 import PasswordField from '@/components/auth/PasswordField.vue';
 import type { Controls } from './controller';
+import { possibleMismatch } from './upgrade';
 import { R, exchange, reason, RemoteError, type Login, type NodeState } from './protocol';
 
 const props = defineProps<{
@@ -13,7 +14,11 @@ const props = defineProps<{
   disabled?: boolean;
 }>();
 const emit = defineEmits<{ login: [login: Login]; register: [active: boolean] }>();
-type Meta = { password_login?: boolean; auth_mode: 'invite_code' | 'none' | 'static_token' };
+type Meta = {
+  version?: { app_version?: string };
+  password_login?: boolean;
+  auth_mode: 'invite_code' | 'none' | 'static_token';
+};
 const meta = ref<Meta>();
 const registering = ref(false);
 const username = ref('');
@@ -175,6 +180,17 @@ async function submit() {
     } else {
       problem.value = reason(error);
     }
+    if (
+      !disposed &&
+      node &&
+      !registering.value &&
+      checkedRevision === node.state.value?.revision &&
+      possibleMismatch(error)
+    )
+      node.upgrade?.suggest(
+        meta.value?.version?.app_version,
+        error instanceof RemoteError && error.code === 'WIRE_INCOMPATIBLE',
+      );
     if (node) void node.refresh().catch(() => {});
   } finally {
     busy.value = false;

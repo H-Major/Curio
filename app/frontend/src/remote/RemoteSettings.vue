@@ -53,6 +53,17 @@ const keys: Record<keyof Policy, string> = {
   relay: '无法直连时使用加密中转',
   auto_upgrade: '自动在后台尝试恢复直连',
 };
+if (node)
+  watch(
+    () => node.state.value?.account?.login_id,
+    (login, _, cleanup) => {
+      if (!login) return;
+      let visible = true;
+      cleanup(() => { visible = false; });
+      node.checkSignal?.(() => visible);
+    },
+    { immediate: true },
+  );
 if (machine)
   watch(
     machine,
@@ -320,7 +331,7 @@ function toggle(key: keyof Policy, value: boolean) {
         <fieldset>
           <legend>同账号的在线电脑</legend>
           <p v-if="!node.machines.value.length" class="hint">
-            在另一台电脑上登录同一中转账号。若已登录，请检查「允许其他设备连接本机」是否开启。
+            {{ node.warning?.value || '在另一台电脑上登录同一中转账号。若已登录，请检查「允许其他设备连接本机」是否开启。' }}
           </p>
           <button
             v-for="m in node.machines.value"

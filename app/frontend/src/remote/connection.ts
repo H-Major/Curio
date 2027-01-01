@@ -1,3 +1,4 @@
+import { possibleMismatch, useRelayUpgrade } from './upgrade';
 import { getActivePinia } from 'pinia';
 import { uiKey, useDevicePreferences } from '@/lib/devicePreferences';
 import { appearance, pageAppearance } from './scope';
@@ -130,6 +131,74 @@ export function useMachines(
   ) {
     return exchange<T>(L, path, localAuth(), method, body, headers);
   }
+  const upgrade = useRelayUpgrade(
+    () => local('/meta'),
+    () => activate(''),
+  );
+  // Only a foreground connection attempt may initiate a diagnosis.
+  let attempt: Tab | undefined;
+  let deadline: number | undefined;
+  let signalTimer: number | undefined;
+  let sequence = 0;
+  function finishAttempt() {
+    clearTimeout(deadline);
+    attempt = undefined;
+  }
+  function monitor(tab: Tab) {
+    if (
+      portal ||
+      tab.endpoint?.available.value ||
+      auth?.view?.state !== 'authenticated' ||
+      !auth.view.permissions.includes('host.update')
+    )
+      return;
+    finishAttempt();
+    sequence++;
+    attempt = tab;
+    deadline = window.setTimeout(() => {
+      if (tab.link?.state === 'waiting') return;
+      tab.error = '远程连接超时，请重试。';
+      void diagnose(tab);
+    }, 15000);
+  }
+  async function diagnose(tab: Tab, incompatible = false) {
+    if (tab !== attempt) return;
+    finishAttempt();
+    const turn = sequence;
+    const relay = await upgrade.lookup();
+    const resolved = () =>
+      turn !== sequence ||
+      !tabs.includes(tab) ||
+      !!tab.endpoint?.available.value ||
+      tab.link?.state === 'waiting';
+    upgrade.suggest(
+      relay,
+      incompatible,
+      () => {
+        if (tabs.includes(tab) && !tab.endpoint) close(tab);
+      },
+      resolved,
+    );
+  }
+  function checkSignal(visible: () => boolean) {
+    const g = gate.value;
+    if (!g || portal || machines.value.length) return;
+    clearTimeout(signalTimer);
+    signalTimer = window.setTimeout(async () => {
+      if (!visible() || gate.value !== g || machines.value.length) return;
+      const result = await list(g);
+      if (!visible() || gate.value !== g || result?.signal_ready !== false || machines.value.length)
+        return;
+      warning.value = '暂时无法连接中转站。';
+      const relay = await upgrade.lookup();
+      upgrade.suggest(
+        relay,
+        false,
+        undefined,
+        () => !visible() || gate.value !== g || !!machines.value.length || !warning.value,
+      );
+    }, 4000);
+  }
   function remember() {
     if (!storageKey) return;
     try {
@@ -157,6 +226,7 @@ export function useMachines(
     remember();
   }
   function dispose(tab: Tab, clear = false) {
+    if (tab === attempt) finishAttempt();
     clearTimeout(tab.retry);
     tab.retry = undefined;
     tab.generation++;
@@ -196,6 +266,11 @@ export function useMachines(
     else remember();
   }
   function stop(clear: boolean) {
+    sequence++;
+    finishAttempt();
+    clearTimeout(signalTimer);
+    warning.value = '';
+    upgrade.request.value = undefined;
     clearTimeout(eventTimer);
     clearTimeout(refreshTimer);
     gate.value?.lifetime.abort();
@@ -258,7 +333,20 @@ export function useMachines(
     }
     // Keep the reported recovery phase for display while offline() schedules retries.
     tab.recovering = link.state === 'reconnecting';
+    const queued = tab.link?.state === 'waiting';
     tab.link = link;
+    if (tab === attempt && queued && ['connecting', 'ready'].includes(link.state)) monitor(tab);
+    if (tab === attempt) {
+      if (link.state === 'incompatible') {
+        const peer = link.peer_version?.api_protocol_major;
+        if (peer && peer > version.api_protocol_major) void diagnose(tab, true);
+        else finishAttempt();
+      } else if (link.state === 'waiting') clearTimeout(deadline);
+      else if (link.state === 'offline' || link.state === 'reconnecting') {
+        if (link.error === 'SIGNAL_UNAVAILABLE') void diagnose(tab);
+        else finishAttempt();
+      }
+    }
     if (link.state === 'offline' || link.state === 'reconnecting') offline(tab);
     else if (link.state === 'ready') {
       clearTimeout(tab.retry);
@@ -267,6 +355,11 @@ export function useMachines(
   }
   function handleError(g: Gateway, tab: Tab, err: unknown) {
     if (g !== gate.value || !tabs.includes(tab)) return;
+    if (tab === attempt) {
+      if (possibleMismatch(err))
+        void diagnose(tab, err instanceof RemoteError && err.code === 'WIRE_INCOMPATIBLE');
+      else finishAttempt();
+    }
     if (err instanceof RemoteError) {
       if (err.status === 401) {
         retired(g);
@@ -359,6 +452,8 @@ export function useMachines(
           reauth_until: g.auth.expires,
         },
       };
+      if (tab === attempt) finishAttempt();
+      tab.error = '';
       tab.attempts = 0;
       if (tab.endpoint) {
         if (
@@ -447,7 +542,7 @@ export function useMachines(
       tab.polling = false;
     }
   }
-  function open(machine: Machine, focus = true) {
+  function open(machine: Machine, focus = true, restoring = false) {
     if (!gate.value || !machine.machine_id) return;
     let tab = tabs.find((t) => t.id === machine.machine_id);
     if (!tab) {
@@ -462,12 +557,23 @@ export function useMachines(
         attempts: 0,
       });
       tabs.push(tab);
+      if (!restoring) monitor(tab);
       void start(tab);
+    } else if (!restoring && !tab.endpoint) {
+      if (tab.link?.state === 'incompatible') {
+        monitor(tab);
+        applyLink(tab, tab.link);
+      } else if (tab.error || tab.link?.state === 'offline') void action(tab, 'reconnect');
+      else monitor(tab);
     }
     if (focus) activate(tab.id);
     return tab;
   }
   async function action(tab: Tab, action: 'probe' | 'reconnect') {
+    if (action === 'reconnect') {
+      monitor(tab);
+      if (tab.link?.state === 'incompatible') return applyLink(tab, tab.link);
+    }
     if (tab.retry !== undefined) return offline(tab, true);
     if (!tab.link) return start(tab);
     const g = gate.value;
@@ -482,10 +588,11 @@ export function useMachines(
   }
   async function list(g: Gateway) {
     try {
-      const result = await g.call<{ items: Machine[] }>('/machines');
+      const result = await g.call<{ items: Machine[]; signal_ready?: boolean }>('/machines');
       if (g !== gate.value) return;
       machines.value = result.items ?? [];
-      warning.value = '';
+      if (result.signal_ready !== false || machines.value.length) warning.value = '';
+      return result;
     } catch (err) {
       if (g !== gate.value) return;
       if (err instanceof RemoteError && err.status === 401) retired(g);
@@ -517,7 +624,10 @@ export function useMachines(
         }
         if (kind === 'account.closed') retired(g);
         if (kind === 'link.changed') update(raw as Link);
-        if (kind === 'usage.changed') usage.value = raw as Usage;
+        if (kind === 'usage.changed') {
+          usage.value = raw as Usage;
+          warning.value = '';
+        }
         if (kind === 'machine.upsert' || kind === 'machine.remove') {
           const item = raw as Machine;
           machines.value = machines.value.filter((m) => m.machine_id !== item.machine_id);
@@ -587,6 +697,7 @@ export function useMachines(
           platform: '',
         },
         false,
+        true,
       );
     if (active && restored.includes(active)) restore(active);
     for (const id of restored) if (id !== active) restore(id);
@@ -634,7 +745,19 @@ export function useMachines(
   }
   const node: Controls['node'] = portal
     ? undefined
-    : { state, usage, machines, open, refresh, request: local, replace, gateway: () => gate.value };
+    : {
+        upgrade,
+        checkSignal,
+        warning,
+        state,
+        usage,
+        machines,
+        open,
+        refresh,
+        request: local,
+        replace,
+        gateway: () => gate.value,
+      };
   onMounted(() => {
     if (portal) {
       const a = portal.login;

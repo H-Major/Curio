@@ -24,6 +24,9 @@ export interface Controls {
   settingsRequest?: Readonly<Ref<{ page: 'public' } | undefined>>;
   manage?: () => void;
   node?: {
+    upgrade?: ReturnType<typeof import('./upgrade').useRelayUpgrade>;
+    checkSignal?: (visible: () => boolean) => void;
+    warning?: Ref<string>;
     state: Ref<NodeState | undefined>;
     usage: Ref<Usage | undefined>;
     machines: Ref<Machine[]>;
