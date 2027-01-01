@@ -63,8 +63,6 @@
   "分页测试报告.md": "Pagination report.md",
   "下载 Curio": "Download Curio",
   "模型与供应商": "Models and providers",
-  "供应商 API Key": "Provider API keys",
-  "通过聚合平台接入": "Via model gateways",
   "在 API Key 管理中配置供应商或聚合平台。可选模型取决于连接目录和账户权限。": "Add a provider or gateway in API Key Management. Available models depend on the connection catalog and your account access.",
   "首次使用时，如果没有可选模型，点欢迎页的「使用 API Key」。选择供应商，填写或复用 Key，按需安装兼容的 Harness，再点「配置并继续」。进入工作区后可在「设置 → API Key 管理」添加或调整连接。": "If no models are available on first use, choose Use API Key on the welcome screen. Select a provider, enter or reuse a key, install a compatible harness if needed, then click Configure and continue. In the workspace, open Settings → API Key Management to add or change connections.",
   "预发布": "Prerelease",
