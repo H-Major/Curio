@@ -539,12 +539,12 @@ def test_replacement_uses_new_identity_and_rechecks_credential_alias(site):
     assert all(data.encode() not in content for content in tree(site).values())
     spec = Profile(alias="Codex", kind="codex", provider="openai", purpose="api_key")
     initial = vault.create("codex", spec, data, expected_revision=1)
-    with pytest.raises(VaultError):
-        vault.create("codex", spec, data, expected_revision=2)
+    other = vault.create("codex", spec, data, expected_revision=2)
     replacement = secrets.token_urlsafe()
     next_item = vault.replace(
         "codex", initial.connection_id, spec, replacement, expected_revision=1
     )
+    assert other in vault.list("codex").connections
     assert initial.connection_id != next_item.connection_id
     assert not vault._path(initial).exists()
     assert vault._read("codex", next_item)[1] == replacement

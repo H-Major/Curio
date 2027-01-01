@@ -190,6 +190,7 @@ class Actions:
     async def logout(self, match):
         manifest = self.vault.list(self.h)
         require(manifest.connections, "NOT_FOUND", 404)
+        require(len(manifest.connections) == 1, "REVISION_CONFLICT")
         return await self.disconnect(manifest.connections[0].connection_id, match)
 
     async def update(self, cid, body, match):

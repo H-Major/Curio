@@ -51,6 +51,7 @@ class CallbackFinish(LoginIdBody):
 
 
 class Codex(Replace):
+    alias: Alias = "Codex"
     login_id: LoginId | None = None
     prefer_browser: bool = False
 

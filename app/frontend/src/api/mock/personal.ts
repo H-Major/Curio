@@ -179,6 +179,7 @@ export class MockConnections {
       }
       return result();
     }
+    if (route === '/logout' && page.connections.length > 1) return conflict();
     const [, group, id, operation] = route.split('/');
     const target =
       route === '/logout'
@@ -229,7 +230,7 @@ export class MockConnections {
         if (!rows.size) return invalid();
         target.models = [...rows.values()];
       } else return invalid();
-      target.revision++;
+      target.revision = flow === 'device' ? page.revision + 1 : target.revision + 1;
       page.revision++;
       return result();
     }
@@ -241,7 +242,6 @@ export class MockConnections {
     if (payload.replace_id && !replace) return absent();
     if (!match(replace ?? page)) return conflict();
     if (flow === 'device') {
-      if (!replace && page.connections.length) return conflict();
       if (!login && (route !== '/connections' || !payload.key)) return invalid();
     }
     if (
@@ -261,7 +261,7 @@ export class MockConnections {
     const item: PersonalConnection = {
       id: crypto.randomUUID(),
       revision:
-        flow === 'device' && (replace || this.previousDevice.has(page)) ? page.revision + 1 : 1,
+        flow === 'device' && (page.connections.length || this.previousDevice.has(page)) ? page.revision + 1 : 1,
       alias: String(payload.alias ?? h),
       provider: flow === 'device' ? 'openai' : String(payload.provider ?? h),
       kind:

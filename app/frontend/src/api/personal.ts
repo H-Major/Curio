@@ -40,9 +40,7 @@ export class PersonalClient {
   }
 
   disconnect(target: Target) {
-    return this.form.flow === 'device'
-      ? this.request(this.base + '/logout', { method: 'POST', body: {}, revision: target.revision })
-      : this.request(this.path(target), { method: 'DELETE', revision: target.revision });
+    return this.request(this.path(target), { method: 'DELETE', revision: target.revision });
   }
 
   models(target: Target, cursor: string) {
@@ -62,7 +60,6 @@ export class PersonalClient {
   ) {
     const path = this.path(target);
     if (
-      this.form.flow === 'device' ||
       (this.form.flow === 'provider' && !('enabled' in change)) ||
       (('models' in change || 'model_changes' in change) &&
         !['confirm', 'generic'].includes(this.form.flow))
@@ -119,6 +116,7 @@ export class PersonalClient {
       if (!isAdapter(this.harness)) throw new TypeError('登录方式不可用');
       if (this.form.flow === 'device')
         return submit(this.base + '/login/start', {
+          alias,
           replace_id,
           prefer_browser: input.prefer_browser || undefined,
         });

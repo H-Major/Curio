@@ -101,7 +101,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
     }
     expect(new Headers(send.mock.calls[0][1].headers).get('If-Match')).toBe(JSON.stringify(String(page.revision)));
     expect(new Headers(send.mock.lastCall![1].headers).get('If-Match')).toBe('"1"');
-    expect(send.mock.lastCall![1].method).toBe(h === 'codex' ? 'POST' : 'DELETE');
+    expect(send.mock.lastCall![1].method).toBe('DELETE');
   },
 );
 
@@ -122,11 +122,11 @@ it('Codex 换号与删除后重建均拒绝上一连接的迟到断开请求', a
   const current = next.connections[0];
   expect(current.revision).toBeGreaterThan(old.revision);
   expect(current.id).not.toBe(old.id);
-  await expect(api.disconnect(old)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+  await expect(api.disconnect(old)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   const cleared = await api.disconnect(current);
   const recreated = await api.create(cleared.revision, '第三条', key());
   expect(recreated.connections[0].revision).toBeGreaterThan(current.revision);
-  await expect(api.disconnect(current)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+  await expect(api.disconnect(current)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   expect((await client.personalPage('codex')).connections).toEqual(recreated.connections);
 });
 

@@ -63,6 +63,28 @@ def register(router, runtime, registry=BUILTINS):
             async def verify(req: Request, body: dto.Verify, match: Match = None):
                 return await actions(req).verify(body, match)
 
+        @router.delete(
+            path + "/connections/{id}",
+            response_model=dto.Page,
+            name=h + "_personal_remove",
+        )
+        async def delete(req: Request, id: str, match: Match = None):
+            return await actions(req).disconnect(id, match)
+
+        if spec.routes in {"device", "key"}:
+
+            @router.post(path + "/connections", response_model=dto.Page)
+            async def official_key(
+                req: Request, body: dto.OfficialKey, match: Match = None
+            ):
+                return await actions(req).connect(body, match)
+
+            @router.patch(path + "/connections/{id}", response_model=dto.Page)
+            async def edit_connection(
+                req: Request, id: str, body: dto.Rename, match: Match = None
+            ):
+                return await actions(req).update(id, body, match)
+
         if spec.routes == "device":
 
             @router.post(path + "/login/{action}", response_model=dto.Page)
@@ -84,12 +106,6 @@ def register(router, runtime, registry=BUILTINS):
             async def codex_logout(req: Request, body: dto.Empty, match: Match = None):
                 return await actions(req).logout(match)
 
-            @router.post(path + "/connections", response_model=dto.Page)
-            async def codex_key(
-                req: Request, body: dto.OfficialKey, match: Match = None
-            ):
-                return await actions(req).connect(body, match)
-
             return
 
         @router.delete(
@@ -97,14 +113,6 @@ def register(router, runtime, registry=BUILTINS):
         )
         async def cancel(req: Request, login_id: dto.LoginId):
             return await actions(req).cancel(login_id)
-
-        @router.delete(
-            path + "/connections/{id}",
-            response_model=dto.Page,
-            name=h + "_personal_remove",
-        )
-        async def delete(req: Request, id: str, match: Match = None):
-            return await actions(req).disconnect(id, match)
 
         if spec.routes == "provider":
 
@@ -149,19 +157,6 @@ def register(router, runtime, registry=BUILTINS):
             @router.post(path + "/login/complete", response_model=dto.Page)
             async def callback_grant(req: Request, body: dto.CallbackFinish):
                 return await actions(req).complete(body)
-
-            @router.post(path + "/connections", response_model=dto.Page)
-            async def official_key(
-                req: Request, body: dto.OfficialKey, match: Match = None
-            ):
-                return await actions(req).connect(body, match)
-
-            @router.patch(path + "/connections/{id}", response_model=dto.Page)
-            async def edit_connection(
-                req: Request, id: str, body: dto.Rename, match: Match = None
-            ):
-                return await actions(req).update(id, body, match)
-
         else:
 
             @router.post(path + "/login/complete", response_model=dto.Page)

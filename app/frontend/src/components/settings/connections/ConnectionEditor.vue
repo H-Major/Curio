@@ -36,7 +36,7 @@ const customModels = flow === 'confirm' || flow === 'generic';
 const previousKind =
   item?.method === 'oauth' || item?.method === 'host'
     ? 'login'
-    : single && item?.method === 'api_key'
+    : flow === 'device' && item?.method === 'api_key'
       ? 'api_key'
       : item?.kind;
 const selected = ref(methods.find((m) => m.kind === previousKind)?.kind ?? methods[0]?.kind);

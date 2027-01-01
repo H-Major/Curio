@@ -69,8 +69,6 @@ def state(action):
         reason = "disabled"
     elif not program or not service.driver.supports(h, program):
         reason = "unavailable"
-    elif h == "codex" and any(not c.managed_key for c in manifest.connections):
-        reason = "occupied"
     return State(
         revision=manifest.revision,
         reason=reason,
