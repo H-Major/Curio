@@ -1,3 +1,4 @@
+import { voiceDeviceKey } from '@/remote/scope';
 import { mobileViewport } from '../mobileViewport';
 import { useAuthStore } from '@/stores/auth';
 import { rejection } from '@/api/auth';
@@ -250,6 +251,24 @@ it('SET-06 手机左侧栏底部直接打开设置菜单，返回后抽屉保持
   expect(body().find(page).exists()).toBe(false);
   expect(body().find('[data-sidebar-drawer]').exists()).toBe(false);
   expect(document.activeElement).toBe(trigger.element);
+});
+
+it('SET-06 桌面远端工作区即使可用本机听写也只显示发送快捷键', async () => {
+  const target = getActivePinia()!;
+  const local = workspacePinia();
+  setActivePinia(target);
+  const auth = useAuthStore();
+  auth.view = { ...auth.view!, entry: 'public' };
+  const modal = mount(SettingsModal, {
+    attachTo: document.body,
+    props: { open: true },
+    global: { plugins: [target], provide: { [voiceDeviceKey]: local } },
+  });
+  await button('输入').trigger('click');
+  const detail = body().get(page).get('main');
+  expect(detail.text()).toContain('发送快捷键');
+  expect(detail.text()).not.toContain('语音');
+  modal.unmount();
 });
 
 it('SET-06 手机公网访问隐藏没有可用选项的输入与语音页', () => {

@@ -2,7 +2,6 @@
 import { isDesktopWindow } from '@/lib/desktopWindow';
 import {useControls} from '@/remote/controller'
 const remote=useControls()
-import { voiceDeviceKey } from '@/remote/scope';
 import VoiceInputSettings from '@/components/settings/VoiceInputSettings.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { useWaitPhase } from '@/composables/useWaitPhase';
@@ -12,7 +11,7 @@ import {
 } from '@/composables/useConnectionSettings';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import { CHATS } from '@/engine/catalog';
-import { computed, defineAsyncComponent, inject, nextTick, provide, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
   RefreshCw,
@@ -139,11 +138,10 @@ function visible(id: NavId) {
     default: return true;
   }
 }
-const voiceSettings = useSettingsStore(inject(voiceDeviceKey, undefined));
-const canUseSpeech = computed(() => !demo.value && voiceSettings.localSpeech);
+const settingsStore = useSettingsStore();
 const navItems = computed(() => allItems
-  .filter(({ id }) => visible(id) && (id !== 'input' || !isMobile.value || canUseSpeech.value))
-  .map(item => item.id === 'input' && !canUseSpeech.value ? { ...item, label: '输入' } : item));
+  .filter(({ id }) => visible(id) && (id !== 'input' || !isMobile.value || settingsStore.localSpeech))
+  .map(item => item.id === 'input' && !settingsStore.localSpeech ? { ...item, label: '输入' } : item));
 const harnessExpanded = ref(true);
 const sectionTarget = ref<HarnessSectionName>();
 provide(harnessSectionKey, sectionTarget);
@@ -157,7 +155,6 @@ type SettingsTab = 'updates' | Exclude<NavId, 'harness'> | (typeof harnessTabs.v
 const acceptanceTabs = computed(() => harnessTabs.value.filter(tab => tab.harnessId !== 'fake'));
 const acceptanceChoice = ref<string>();
 
-const settingsStore = useSettingsStore();
 const savePhase = useWaitPhase(() => settingsStore.savingSince);
 const activeTab = ref<SettingsTab>('appearance');
 const { isMobile } = useSidebarLayout();
@@ -847,7 +844,7 @@ async function handleConfirmRestore() {
               </label>
             </div>
           </SettingRow>
-          <VoiceInputSettings v-if="viewer && canUseSpeech && detailVisible" :admin="admin" />
+          <VoiceInputSettings v-if="viewer && settingsStore.localSpeech && detailVisible" :admin="admin" />
         </section>
 
         <!-- 3. 模型与搜索 -->

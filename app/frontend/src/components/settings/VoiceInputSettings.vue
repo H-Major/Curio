@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { voiceDeviceKey } from '@/remote/scope';
-import { computed, inject, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Check, Download, Trash2 } from 'lucide-vue-next';
 import { useAuthStore, type SpeechAction } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
@@ -9,13 +8,9 @@ import Switch from '@/components/ui/Switch.vue';
 import ConfirmDialog from '@/components/modals/ConfirmDialog.vue';
 import SettingRow from './SettingRow.vue';
 
-const props = defineProps<{ admin: boolean }>();
-const local = inject(voiceDeviceKey, undefined);
-const auth = useAuthStore(local);
-const settings = useSettingsStore(local);
-const admin = computed(() => local
-  ? auth.view?.state === 'authenticated' && auth.view.user.role === 'admin'
-  : props.admin);
+defineProps<{ admin: boolean }>();
+const auth = useAuthStore();
+const settings = useSettingsStore();
 const model = computed(() => settings.speechModel);
 const modelReady = computed(() => model.value?.state === 'ready');
 const saveIssue = ref('');
