@@ -98,8 +98,7 @@ const tr = useDisplayText();
             v-if="session === frontend || session === backend"
             class="mr-2 ml-auto"
             :activity="activity(scene, project.host)"
-            :task-label="tr('有未读回答')"
-            hide-generating
+            :task-label="tr(activity(scene, project.host).generating ? '正在生成' : '有未读回答')"
           />
         </div>
       </div>

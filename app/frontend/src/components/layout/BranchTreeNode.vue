@@ -207,6 +207,7 @@ const activity = computed(() => {
 });
 const statusLabel = computed(() => {
   if (activity.value.pending_approval) return '等待操作确认';
+  if (activity.value.generating) return '正在生成';
   if (activity.value.unread_failed) {
     if (ownUnread.value === 'danger') {
       return props.node.last_visible_status === 'interrupted'
@@ -406,7 +407,6 @@ function dragSession(event: DragEvent) {
           :state="deviceUnavailable"
           :activity="activity"
           :task-label="statusLabel"
-          hide-generating
         />
       </button>
       <button

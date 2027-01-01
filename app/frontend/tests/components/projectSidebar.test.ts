@@ -423,15 +423,16 @@ it('MP-02/04 locates a deep link, pages each group separately and preserves focu
   };
   await nextTick();
   expect(projectLight().exists()).toBe(false);
-  expect(app.find('#branch-row-b-stack [data-status-indicator="running"]').exists()).toBe(false);
+  const spinner = '#branch-row-b-stack [data-status-indicator="running"]';
+  expect(app.get(spinner).attributes('aria-label')).toBe('正在生成');
   await click(innerLess);
   expect(roots()).toHaveLength(6);
-  expect(projectLight().attributes('data-status-indicator')).toBe('running');
+  expect(projectLight().exists()).toBe(false);
   expect(document.activeElement).toBe(app.get(innerMore).element);
   expect(app.find('.branch-tree [aria-current]').exists()).toBe(false);
   await click(innerMore);
   expect(roots()).toHaveLength(12);
-  expect(projectLight().exists()).toBe(true);
+  expect(projectLight().exists()).toBe(false);
   await click(more);
   expect(projectCount()).toBe(13);
   expect(document.activeElement).toBe(app.get(less).element);
@@ -442,7 +443,7 @@ it('MP-02/04 locates a deep link, pages each group separately and preserves focu
   expect(projectCount()).toBe(12);
   expect(roots()).toHaveLength(12);
   await click(innerMore);
-  expect(app.find('#branch-row-b-stack').exists()).toBe(true);
+  expect(app.find(spinner).exists()).toBe(true);
   expect(projectLight().exists()).toBe(false);
   expect(document.activeElement).toBe(app.get(innerLess).element);
   expect(list.mock.calls).toEqual([[pid]]);

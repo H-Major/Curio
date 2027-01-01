@@ -50,7 +50,12 @@ it('工作区演示切换设备会独立播放对应的单栏动画，离开后�
       if (!mobile) await until(() => preview.find('.drag-label').exists());
       await until(() => sent().exists());
       expect(sent().text()).toContain(exchange[0]);
-      expect(device().find('[data-status-indicator="running"]').exists()).toBe(false);
+      if (!mobile) {
+        const running = '[data-status-indicator="running"]';
+        const spinner = desktop().get(`[data-tour="client"] ${running}`);
+        expect(spinner.attributes('aria-label')).toBe('正在生成');
+        expect(desktop().get('.hosts').find(running).exists()).toBe(false);
+      }
       async function watchDrawer() {
         await until(() => preview.find('.pointer').exists());
         const start = Date.now();

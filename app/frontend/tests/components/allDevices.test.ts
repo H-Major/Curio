@@ -181,9 +181,8 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     if (!pendingChat) throw new Error('Expected Host B to have a running chat');
     pendingChat.pending_approval = false;
     await flushPromises();
-    expect(
-      chat.find('[data-status-indicator="running"], .device-light[data-color]').exists(),
-    ).toBe(false);
+    expect(chat.get('.device-light').attributes('data-status-indicator')).toBe('running');
+    expect(chat.find('.device-light[data-color]').exists()).toBe(false);
     await group.get('[aria-expanded=false]').trigger('click');
     await flushPromises();
     expect(current.value).toBe('A');
@@ -197,15 +196,13 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
         .get(`[data-branch-id="${branch}"] [data-status-indicator]`)
         .attributes('data-status-indicator');
     expect(indicator('b-linear')).toBe('approval');
-    expect(lamp().attributes('data-status-indicator')).toBe('running');
+    expect(lamp().attributes('data-color')).toBe('green');
     await group.get('[aria-label="展开默认项目的更多会话"]').trigger('click');
     await vi.waitFor(() => expect(group.find('[data-branch-id="b-root"]').exists()).toBe(true));
-    expect(
-      group.find('[data-branch-id="b-root"] [data-status-indicator="running"]').exists(),
-    ).toBe(false);
+    expect(indicator('b-root')).toBe('running');
     expect(lamp().attributes('data-status-indicator')).toBeUndefined();
     await group.get('[aria-label="收起默认项目的会话"]').trigger('click');
-    expect(lamp().attributes('data-status-indicator')).toBe('running');
+    expect(lamp().attributes('data-color')).toBe('green');
     hostB.light = '离线';
     await flushPromises();
     expect(chat.get('.device-light').attributes('data-color')).toBe('gray');

@@ -316,12 +316,11 @@ export function projectActivity(
       if (node.unread === 'completed') completed--;
     }
   }
-  const active = Object.entries(activity?.running ?? {}).filter(
-    ([id, run]) => run.project_id === project.id && !displayed.value.has(id),
-  );
   return {
-    pending_approval: active.some(([, run]) => run.pending_approval),
-    generating: !!active.length,
+    pending_approval: Object.entries(activity?.running ?? {}).some(
+      ([id, run]) =>
+        run.project_id === project.id && run.pending_approval && !displayed.value.has(id),
+    ),
     unread_failed: failed > 0,
     unread_completed: completed > 0,
   };
