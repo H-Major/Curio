@@ -13,7 +13,7 @@ AC-46 · V1.0 · 2026-12-26　[需求与 HA-01～14](../../产品设计/Harness�
 | [安装规划](../../../app/backend/src/harness_versions/plans.py)可只补 ACP。[依赖准备](../../../app/backend/src/account_programs/dependency.py)目前以单款程序为目录，[运行时选择](../../../app/backend/src/account_programs/selection.py)还会用相邻 Node 或 PATH | 在候选状态组装完整组合，验证后一次切换。多款插件共享受审 Node |
 | [维护](../../../app/backend/src/account_programs/maintenance.py)、[验收](../../../app/backend/src/account_programs/acceptance.py)及[实例发布](../../../app/backend/src/account_programs/publication.py)依赖登录会话 | 增加只有服务内部可创建的自动任务，复用隔离运行器、验收证据、实例签发和撤权检查。保留手动操作的会话校验 |
 | [原生复用](../../../app/backend/src/personal_connections/native.py)按管理员和主机保存授权状态。[启动刷新](../../../app/backend/src/personal_connections/refresh.py)跳过未启用程序 | 按程序和来源记录自动接入范围及主动关闭决定。激活后补排受影响的目录，管理员离线也能完成 |
-| [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 逐项汇报程序和连接检测。macOS 管理员可提前选择就绪项，其他场景在整轮结束后展示可用组合 |
+| [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue) | 逐项汇报程序和连接检测。管理员可提前选择就绪项，未安装卡片支持独立发起后台安装 |
 
 ## 启动顺序与触发点
 
@@ -113,6 +113,7 @@ Windows 的桌面来源分别检查 Authenticode 状态和发布者。[签名检
 - 连接标识绑定本人、程序、来源、身份、协议和目标，程序版本与密钥轮换不改变它。新程序指纹使旧能力证据失效，按[启动增量更新](Harness兼容性与运行限制.md#启动增量更新)重建。目录查询和执行都复核授权。换号、换地址、撤权立即切断旧绑定。Q4 A 等价订阅合并显示，优先原选择，无记录优先本机，按完整目录判定，分页、同名和一条失败均不能改写实际选择 ID。
 - [模型偏好](../../../app/backend/src/harness_plugins/preferences.py)继续用隐藏列表表示用户决定，不能在启动时清空它。按项目、账号、明确原生默认或唯一合格项预选，保留具体来源与档位。首次无可靠默认时在选择页明确指定模型和来源。新模型不自动取得体验授权。
 - [首次选择页](../../../app/frontend/src/components/views/FirstUsePage.vue)通过 [设置状态](../../../app/frontend/src/stores/settings.ts) 读取检测进度。普通能力读取触发发现，首次页用 first_use=true 查询程序任务、启动扫描和当前管理员的连接检查。启动时先登记待扫描账号，等第一批连接检查入队后再逐项汇报终态。程序仍在探测时，后续检查按该工具的结果补入现有队列。设置页直接发起的本机连接检查在排队和执行期间均计入进度。复用同版本的终态。首次页区分已发现程序、有效连接和可选模型，并使用最后一轮返回的连接名称。失败和主动停用都能结束等待，体验用户只看授权目录。提交同一组合的个人默认和首次确认，保存成功后再显示侧栏与发送框。兼容旧客户端随问答受理记录确认。
+- [首次安装卡片](../../../app/frontend/src/components/views/FirstUseInstall.vue)仅在检测明确缺失且管理员有 `harness.manage` 权限时读取程序版本。优先使用推荐安装，仅有官方最新版时提前标明来源及验收提示。复用设置页的安装接口与进度，刷新页面可接回任务，回执不明只读状态。安装后重新读取首次能力和连接，保留仍有效的选择。进入工作区只停止卡片轮询，服务端继续安装和自动接入，不代替用户登录。
 
 ## 数据与界面契约
 

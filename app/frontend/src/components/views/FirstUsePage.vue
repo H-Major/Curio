@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ArrowRight, Check } from 'lucide-vue-next';
+import FirstUseInstall from './FirstUseInstall.vue';
+import { supported } from '@/composables/usePrograms';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Button from '@/components/ui/Button.vue';
 import ModelEffortPicker from '@/components/workspace/ModelEffortPicker.vue';
@@ -14,6 +16,12 @@ const auth = useAuthStore();
 const settings = useSettingsStore();
 const admin = computed(
   () => auth.view?.state === 'authenticated' && auth.view.user.role === 'admin',
+);
+const canInstall = computed(
+  () =>
+    admin.value &&
+    auth.view?.state === 'authenticated' &&
+    auth.view.permissions.includes('harness.manage'),
 );
 const priority = ['codex', 'opencode', 'antigravity', 'dsh'];
 function rank(id: string) {
@@ -44,6 +52,7 @@ const hasDetectedHarness = computed(() =>
 );
 const loading = ref(true);
 const retry = ref(0);
+const installed = ref(0);
 const error = ref('');
 const saving = ref(false);
 const harnessId = ref('');
@@ -144,11 +153,13 @@ function chooseModel(id: string) {
 
 // A status read observes existing work without resubmitting probes.
 watch(
-  [() => auth.masked, retry],
-  ([masked, attempt], previous, cleanup) => {
+  [() => auth.masked, retry, installed],
+  ([masked, attempt, revision], previous, cleanup) => {
     // Restoring this session must not restart a completed first-use scan.
-    if (masked || (!loading.value && !pending.value.length && attempt === previous[1])) return;
-    if (!pending.value.length || !choices.value.length) loading.value = true;
+    if (masked) return;
+    const updated = revision > 0 && revision !== previous[2];
+    if (!loading.value && !pending.value.length && attempt === previous[1] && !updated) return;
+    if (!choices.value.length && !updated) loading.value = true;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => {
@@ -182,7 +193,7 @@ watch(
         if (pending.value.length) timer = setTimeout(collect, 1500);
       } catch {
         if (!live) return;
-        if (!loading.value && pending.value.length) {
+        if (updated || (!loading.value && pending.value.length)) {
           timer = setTimeout(collect, 3000);
           return;
         }
@@ -233,42 +244,19 @@ async function confirm() {
         class="rounded-3xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-sm sm:p-7"
         aria-label="首次选择"
       >
-        <div v-if="loading && !error">
-          <h2 class="text-base font-medium">
+        <template v-if="!loading || !error">
+          <h2 v-if="loading" class="text-base font-medium">
             <span role="status">正在检测 Harness 和连接</span>
           </h2>
-          <ul class="mt-5 grid gap-3 sm:grid-cols-2" aria-label="各 Harness 检测进度">
-            <li
-              v-for="{ h, status } in scanRows"
-              :key="h.harness_id"
-              class="min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3"
-              :class="{ 'harness-card-uninstalled': status.tone === 'uninstalled' }"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <HarnessIcon :harness="h.icon_key" :size="19" class="shrink-0" />
-                <span class="min-w-0 truncate text-sm font-medium" :title="h.display_name">
-                  {{ h.display_name }}
-                </span>
-              </div>
-              <div v-if="status.tone === 'pending'" class="scan-track mt-2.5" aria-hidden="true">
-                <div class="scan-fill" />
-              </div>
-              <p
-                class="harness-status mt-1.5 text-xs"
-                :class="{ 'harness-status-pending': status.tone === 'pending' }"
-              >
-                {{ status.text }}
-              </p>
-            </li>
-          </ul>
-        </div>
-        <template v-else-if="!loading">
-          <h2 class="text-sm font-medium">
+          <h2 v-else class="text-sm font-medium">
             {{ hasDetectedHarness ? '检测到的 Harness 和连接' : '还没有检测到可用的 Harness' }}
           </h2>
-          <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+          <ul
+            class="mt-3 grid gap-2 sm:grid-cols-2"
+            :aria-label="loading ? '各 Harness 检测进度' : undefined"
+          >
             <li
-              v-for="{ h, status } in resultRows"
+              v-for="{ h, status } in loading ? scanRows : resultRows"
               :key="h.harness_id"
               class="relative flex min-h-16 min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors"
               :class="[
@@ -283,7 +271,7 @@ async function confirm() {
               <div class="min-w-0 flex-1">
                 <h3 class="text-sm font-medium">
                   <button
-                    v-if="available.has(h.harness_id)"
+                    v-if="!loading && available.has(h.harness_id)"
                     type="button"
                     :disabled="disabled"
                     :aria-pressed="h.harness_id === harnessId"
@@ -295,7 +283,26 @@ async function confirm() {
                   </button>
                   <template v-else>{{ h.display_name }}</template>
                 </h3>
+                <div
+                  v-if="loading && status.tone === 'pending'"
+                  class="scan-track mt-2.5"
+                  aria-hidden="true"
+                >
+                  <div class="scan-fill" />
+                </div>
+                <FirstUseInstall
+                  v-if="
+                    status.tone === 'uninstalled' &&
+                    canInstall &&
+                    supported(h.harness_id) &&
+                    report.get(h.harness_id)?.program_detected === false
+                  "
+                  :id="h.harness_id"
+                  :name="h.display_name"
+                  @installed="installed++"
+                />
                 <p
+                  v-else
                   class="harness-status mt-0.5 text-xs leading-relaxed [overflow-wrap:anywhere]"
                   :class="{ 'harness-status-pending': status.tone === 'pending' }"
                 >
@@ -310,6 +317,8 @@ async function confirm() {
               />
             </li>
           </ul>
+        </template>
+        <template v-if="!loading">
           <template v-if="choices.length">
             <div
               class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-3 border-t border-[var(--border-default)] pt-5"

@@ -50,6 +50,12 @@ function catalog(harnessId: string, models: ModelCapability[]) {
   return { panel, filter, search, checkboxes, click, patch };
 }
 
+const missingProgram = {
+  readiness: 'not_selected',
+  install: { action_id: 'recommended' },
+  installation: { stage: 'idle' },
+};
+
 const first: ModelCapability = {
   id: 'one',
   label: 'Model A',
@@ -85,6 +91,7 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
     program_detected: true,
     connection_labels: ['已失效的连接'],
   };
+  vi.spyOn(useAuthStore().client, 'managementRequest').mockResolvedValue(missingProgram);
   const missing = { ...mockHarness('dsh'), available: false, program_detected: false };
   const base = { ...first, files: null, supports_title: true, supports_summary: true };
   codex.models = [base];
@@ -135,7 +142,7 @@ it('首次检测逐项显示结果，完成后沿用连接名和模型选择', a
   expect(page.get('[aria-label="选择 Codex"]').element.closest('li')?.textContent).toContain(
     '主连接',
   );
-  const unavailable = page.findAll('li').filter((row) => !row.find('button').exists());
+  const unavailable = page.findAll('li').filter((row) => !row.find('[aria-pressed]').exists());
   expect(unavailable.map((row) => row.get('p').text())).toEqual(['无有效连接', '未安装']);
   expect(page.text()).not.toContain('已失效的连接');
   expect(page.find('[aria-label="选择 Harness"]').exists()).toBe(false);
@@ -213,6 +220,86 @@ it('首次检测允许先用就绪的连接，后台复查结束后保留选择'
   expect(refresh).toHaveBeenCalledTimes(2);
 });
 
+it('首次一键安装期间可开始聊天，完成后刷新连接并保留原选择', async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const settings = useSettingsStore();
+  const codex = { ...mockHarness('codex'), available: false, program_detected: false };
+  const open = mockHarness('opencode');
+  open.models = [
+    { ...first, source: 'provider', files: null, supports_title: true, supports_summary: true },
+  ];
+  const harnesses = [codex, open];
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  const refresh = vi
+    .spyOn(settings, 'refreshCapabilities')
+    .mockResolvedValue({ harnesses, progressive_discovery: true });
+  const confirm = vi.spyOn(settings, 'confirmChoice').mockResolvedValue();
+  const download = {
+    readiness: 'busy',
+    installation: { stage: 'downloading', target: 'cli', downloaded: 12, total: 30 },
+  };
+  const request = vi
+    .spyOn(useAuthStore().client, 'managementRequest')
+    .mockResolvedValueOnce(missingProgram)
+    .mockResolvedValue(download);
+  const page = mount(FirstUsePage);
+  await flushPromises();
+  await page.get('[aria-label="一键安装 Codex"]').trigger('click');
+  await flushPromises();
+  expect(request).toHaveBeenCalledWith('harness.manage', '/connection/codex/install', {
+    method: 'POST',
+    body: {},
+  });
+  expect(page.get('progress').element.value).toBe(0.4);
+  await page
+    .findAll('button')
+    .find((b) => b.text().includes('开始聊天'))!
+    .trigger('click');
+  expect(confirm).toHaveBeenCalledWith('opencode', 'one', null);
+  request.mockResolvedValue({ readiness: 'ready', installation: { stage: 'completed' } });
+  refresh.mockResolvedValue({ harnesses: [{ ...codex, program_detected: true }, open] });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(page.find('progress').exists()).toBe(false);
+  expect(page.text()).toContain('无有效连接');
+  expect(page.get('[aria-label="选择 OpenCode"]').attributes('aria-pressed')).toBe('true');
+  expect(request.mock.calls.filter(([, path]) => path.endsWith('/install'))).toHaveLength(1);
+});
+
+it('首次安装回执丢失时只读取后台进度，离开引导后停止轮询', async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const settings = useSettingsStore();
+  const harnesses = [{ ...mockHarness('codex'), available: false, program_detected: false }];
+  settings.accountCapabilities = { harnesses };
+  settings.accountSettings = mockAccount(harnesses).settings;
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  const request = vi
+    .spyOn(useAuthStore().client, 'managementRequest')
+    .mockResolvedValueOnce({ ...missingProgram, install: null, latest_install: true })
+    .mockRejectedValueOnce(new Error('lost receipt'))
+    .mockResolvedValue({ readiness: 'busy', installation: { stage: 'preparing', target: 'cli' } });
+  const page = mount(FirstUsePage);
+  await flushPromises();
+  await page.get('[aria-label="一键安装 Codex"]').trigger('click');
+  await flushPromises();
+  expect(request.mock.calls[1][2]?.body).toEqual({ channel: 'latest' });
+  expect(page.find('progress').exists()).toBe(true);
+  expect(page.find('[aria-label="一键安装 Codex"]').exists()).toBe(false);
+  page.unmount();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(request.mock.calls.map(([, path]) => path.split('/').pop())).toEqual([
+    'versions',
+    'install',
+    'versions',
+  ]);
+});
+
 it('首次检测区分扫描为空、无法确认、认证失败和配置读取失败', async () => {
   const settings = useSettingsStore();
   const harnesses = [
@@ -254,13 +341,19 @@ it('首次检测无可用项时管理员可以进入工作区，且不保存空�
   settings.accountCapabilities = { harnesses };
   settings.accountSettings = mockAccount(harnesses).settings;
   vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue({ harnesses });
+  vi.spyOn(useAuthStore().client, 'managementRequest').mockResolvedValue(missingProgram);
   const confirm = vi.spyOn(settings, 'confirmChoice');
   const page = mount(FirstUsePage);
   await flushPromises();
-  expect(page.find('li button').exists()).toBe(false);
+  expect(page.findAll('li button').map((b) => b.attributes('aria-label'))).toEqual([
+    '一键安装 Codex',
+  ]);
   expect(page.text()).toContain('已检测到程序，接入失败');
   expect(page.text()).toContain('已发现连接，网络异常，暂时无法验证');
-  await page.get('button').trigger('click');
+  await page
+    .findAll('button')
+    .find((b) => b.text().includes('进入工作区'))!
+    .trigger('click');
   expect(page.emitted('enter')).toHaveLength(1);
   expect(confirm).not.toHaveBeenCalled();
 });
