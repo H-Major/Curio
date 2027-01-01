@@ -350,6 +350,8 @@ it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未�
   await button('返回设置菜单').trigger('click');
   expect(document.activeElement).toBe(button('Codex').element);
   await button('输入与语音').trigger('click');
+  const shortcuts = 'input[name="send-shortcut"]';
+  expect(settings.findAll(shortcuts)).toHaveLength(0);
   const main = settings.get('main').element;
   touch(main, 'touchstart', 100);
   touch(main, 'touchmove', 550);
@@ -358,6 +360,7 @@ it('SET-03、06 手机快捷入口仍直达，跨断点保留详情并取消未�
   await nextTick();
   touch(main, 'touchend', 550);
   expect(settings.find(resizer).exists()).toBe(true);
+  expect(settings.findAll(shortcuts)).toHaveLength(2);
   expect(settings.get('aside').element.hasAttribute('inert')).toBe(false);
   expect(main.closest('[inert]')).toBeNull();
   await button('Codex').trigger('click');
