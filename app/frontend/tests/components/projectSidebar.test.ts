@@ -518,7 +518,7 @@ it('MP-08 only hands input to the requested project across reversed receipts and
   await app.get(temp).setValue('只属于旅行');
   await app.get(plus('笔记')).trigger('click');
   await flushPromises();
-  expect(projects.currentId).toBe(c);
+  await vi.waitFor(() => expect(projects.currentId).toBe(c));
   const route = router.currentRoute.value;
   gate.resolve();
   await flushPromises();
@@ -526,8 +526,10 @@ it('MP-08 only hands input to the requested project across reversed receipts and
   expect(useBranchStore().getDraft(String(route.params.branchId))).toBe('');
   await app.get(plus('旅行')).trigger('click');
   await flushPromises();
-  expect(projects.currentId).toBe(b);
-  expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('只属于旅行');
+  await vi.waitFor(() => {
+    expect(projects.currentId).toBe(b);
+    expect(app.get<HTMLTextAreaElement>(input).element.value).toBe('只属于旅行');
+  });
   await app.get(plus('工作')).trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.fullPath).toBe('/app');
@@ -684,7 +686,7 @@ it('TAB-03/05 resolves a flat branch from its menu and navigates without reading
   const parent = mock.state.branches[node.parent_branch_id!];
   const getTree = vi.spyOn(mock.api, 'getTree');
   const row = app.get('#branch-row-b-linear');
-  expect(row.text()).toBe(node.title);
+  expect(row.get('.sidebar-title').text()).toBe(node.title);
   expect(useTreeStore().treeDetailsById[node.tree_id]).toBeUndefined();
   await row.get('[aria-haspopup="menu"]').trigger('click');
   await flushPromises();

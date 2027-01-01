@@ -569,6 +569,7 @@ async def test_refresh_is_serial_bound_to_identity_and_model_or_program(tmp_path
         driver.refresh = driver.mismatch = True
         await user.request("POST", "/connection/codex/check", status=403)
         assert original == vault0.list(h).connections[0]
+        manifest_revision = vault0.list(h).revision
         driver.mismatch = False
         driver.proceed.clear()
         driver.inspecting.clear()
@@ -576,8 +577,9 @@ async def test_refresh_is_serial_bound_to_identity_and_model_or_program(tmp_path
         await asyncio.wait_for(driver.inspecting.wait(), 1)
         await user.request("POST", "/connection/codex/check", status=429)
         driver.proceed.set()
-        assert first(await waiting)["revision"] == 2
+        assert first(await waiting)["revision"] == manifest_revision + 1
         current = vault0.list(h).connections[0]
+        assert vault0.list(h).revision == current.revision == manifest_revision + 1
         assert current.credential_ref != original.credential_ref
         assert current.connection_id == original.connection_id
         assert current.identity == original.identity == fingerprint(user.id)
@@ -966,7 +968,8 @@ async def test_automatic_rotation_serializes_same_grant_and_invalidates_old_snap
         service = actor.app.state.gateway.connections
         await idle(service, h)
         store = vault(actor)
-        prior = store.list(h).connections[0]
+        manifest = store.list(h)
+        prior = manifest.connections[0]
         ctx = Operation(
             actor.id, h, driver.programs[h], prior, prior, False, lambda: None
         )
@@ -995,9 +998,10 @@ async def test_automatic_rotation_serializes_same_grant_and_invalidates_old_snap
         after = store.list(h).connections[0]
         assert exchanges == [True]
         assert (
-            after.revision == prior.revision + 1
+            after.revision == manifest.revision + 1
             and after.execution_revision == prior.revision
         )
+        assert store.list(h).revision == after.revision
         assert after.credential_ref != prior.credential_ref
         for current, secret in tasks:
             assert current.connection == after and secret == replaced

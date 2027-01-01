@@ -327,6 +327,13 @@ def test_switch_harness_moves_only_pending_suffix(ui, monkeypatch):
     authority = jobs.authority
     other = FakeAgentProvider()
     other.harness_id = "opencode"
+    generate = other.generate
+
+    async def generate_as_opencode(*args, replace=None, **kwargs):
+        # Real OpenCode accepts replacement deltas; this fake only emits appends.
+        return await generate(*args, **kwargs)
+
+    monkeypatch.setattr(other, "generate", generate_as_opencode)
     monkeypatch.setitem(jobs.providers, other.harness_id, other)
     monkeypatch.setitem(
         jobs.pools,

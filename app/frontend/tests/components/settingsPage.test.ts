@@ -16,6 +16,7 @@ import MachineShell from '@/remote/MachineShell.vue';
 import BranchWorkspaceView from '@/components/views/BranchWorkspaceView.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import SettingsModal from '@/components/modals/SettingsModal.vue';
+import ApprovalSettings from '@/components/settings/ApprovalSettings.vue';
 import { useSettingsNavigation } from '@/composables/useSettingsNavigation';
 import { MockCurioServer } from '@/api/mock/mockServer';
 import { setTransportForTest } from '@/api/transport';
@@ -99,8 +100,9 @@ it('SET-03 设置模块尚未加载时先显示可返回的设置页', async () 
     const trigger = app.get<HTMLButtonElement>(entry);
     trigger.element.focus();
     await trigger.trigger('click');
-    await flushPromises();
-    expect(body().get(`${page} [role="status"]`).text()).toBe('正在加载设置…');
+    await vi.waitFor(() =>
+      expect(body().get(`${page} [role="status"]`).text()).toBe('正在加载设置…'),
+    );
     expect(app.get('.workspace-shell').attributes()).toHaveProperty('inert');
 
     await button('返回对话').trigger('click');
@@ -168,13 +170,11 @@ it('SET-01、04 共享栏宽、隔离工作区，连续换页只后退一次并�
   expect(body().find(page).exists()).toBe(false);
 });
 
-it('PA-01 只有主动切回自动审批才确认，取消保留手动，重置恢复自动', async () => {
-  await openFromApp();
-  await button('模型与搜索').trigger('click');
-  await flushPromises();
+it('PA-01 可选择审批方式时，只有主动切回自动审批才确认', async () => {
+  mount(ApprovalSettings, { attachTo: document.body, props: { demo: true } });
   const choice = (id: string) => body().get<HTMLInputElement>(`input[name="approval-mode"][value="${id}"]`);
   expect(choice('auto').element.checked).toBe(true);
-  expect(body().findAll('[role="dialog"]')).toHaveLength(1);
+  expect(body().findAll('[role="dialog"]')).toHaveLength(0);
   await choice('manual').trigger('click');
   await flushPromises();
   expect(mock.state.settings.approval_mode).toBe('manual');
@@ -191,8 +191,14 @@ it('PA-01 只有主动切回自动审批才确认，取消保留手动，重置�
   await confirm.trigger('click');
   await flushPromises();
   expect(mock.state.settings.approval_mode).toBe('auto');
-  await choice('manual').trigger('click');
-  await flushPromises();
+});
+
+it('PA-01 普通实例显示原生工具权限，恢复默认设置重置审批方式', async () => {
+  await useSettingsStore().savePreferences({ approval_mode: 'manual' });
+  await openFromApp();
+  await button('模型与搜索').trigger('click');
+  await vi.waitFor(() => expect(body().text()).toContain('原生工具权限'));
+  expect(body().find('input[name="approval-mode"]').exists()).toBe(false);
   await button('恢复默认设置').trigger('click');
   await flushPromises();
   expect(mock.state.settings.approval_mode).toBe('auto');
@@ -481,8 +487,7 @@ it('CU-01 打开工作区、唤回窗口和进入设置均请求后台检查', a
   document.dispatchEvent(new Event('curio-activate'));
   expect(checks()).toHaveLength(2);
   await app.get(entry).trigger('click');
-  await flushPromises();
-  expect(checks()).toHaveLength(3);
+  await vi.waitFor(() => expect(checks()).toHaveLength(3));
   expect(body().find(page).exists()).toBe(true);
 });
 
