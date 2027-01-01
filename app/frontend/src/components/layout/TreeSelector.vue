@@ -27,6 +27,7 @@ import { useNavigation } from '@/composables/workspaceNavigation';
 import type { BranchNodeSummary, Project } from '@/types/api';
 import SidebarListActions from './SidebarListActions.vue';
 import SidebarMenu from './SidebarMenu.vue';
+import ProjectCollapse from './ProjectCollapse.vue';
 import ProjectFolder from './ProjectFolder.vue';
 import ProjectColorMenu from './ProjectColorMenu.vue';
 import ProjectTitle from './ProjectTitle.vue';
@@ -334,93 +335,96 @@ watch(
           {{ m.name }} 需切换到单机查看
         </p>
       </template>
-      <section
-        v-for="{ project: p, owner } in visible"
-        :key="(owner?.key ?? '') + p.id"
-        :data-project-id="p.id"
-        @click.capture="guard(owner, p.id, $event)"
-        @contextmenu.capture="guard(owner, p.id, $event)"
-      >
-        <div
-          v-node-menu
-          class="sidebar-row flex h-9 min-w-0 select-none items-center rounded-full text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
-          @contextmenu.stop.prevent="openMenu(p, $event, owner)"
+      <ProjectCollapse :open="outer.open">
+        <section
+          v-for="{ project: p, owner } in visible"
+          :key="(owner?.key ?? '') + p.id"
+          :data-project-id="p.id"
+          @click.capture="guard(owner, p.id, $event)"
+          @contextmenu.capture="guard(owner, p.id, $event)"
         >
-          <button
-            :id="'project-' + (owner ? owner.source.generation + '-' : '') + p.id"
-            type="button"
-            :title="p.title"
-            class="flex h-full min-w-0 flex-1 items-center gap-2 px-[var(--row-pad)] text-left"
-            :class="{
-              'font-semibold text-[var(--text-primary)]':
-                (!owner || owner.machine.id === controls?.machineId) &&
-                (branches.activeSession?.project ?? projects.currentId) === p.id,
-            }"
-            :aria-expanded="opened(p, owner)"
-            @click="toggle(p, owner)"
+          <div
+            v-node-menu
+            class="sidebar-row flex h-9 min-w-0 select-none items-center rounded-full text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]"
+            @contextmenu.stop.prevent="openMenu(p, $event, owner)"
           >
-            <ProjectFolder
-              :project="p"
-              :open="opened(p, owner)"
+            <button
+              :id="'project-' + (owner ? owner.source.generation + '-' : '') + p.id"
+              type="button"
+              :title="p.title"
+              class="flex h-full min-w-0 flex-1 items-center gap-2 px-[var(--row-pad)] text-left"
               :class="{
-                'animate-pulse': (owner?.source.projects ?? projects).savingColors.has(p.id),
+                'font-semibold text-[var(--text-primary)]':
+                  (!owner || owner.machine.id === controls?.machineId) &&
+                  (branches.activeSession?.project ?? projects.currentId) === p.id,
               }"
-            />
-            <ProjectTitle :project="p" :owner="owner" />
-            <span
-              v-if="!owner && pending === p.id"
-              aria-label="正在打开"
-              class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-            />
-          </button>
-          <button
-            type="button"
-            class="sidebar-action"
-            :aria-label="p.title + ' 的项目操作'"
-            aria-haspopup="menu"
-            :aria-expanded="target === p"
-            @click="openMenu(p, $event, owner)"
+              :aria-expanded="opened(p, owner)"
+              @click="toggle(p, owner)"
+            >
+              <ProjectFolder
+                :project="p"
+                :open="opened(p, owner)"
+                :class="{
+                  'animate-pulse': (owner?.source.projects ?? projects).savingColors.has(p.id),
+                }"
+              />
+              <ProjectTitle :project="p" :owner="owner" />
+              <span
+                v-if="!owner && pending === p.id"
+                aria-label="正在打开"
+                class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
+              />
+            </button>
+            <button
+              type="button"
+              class="sidebar-action"
+              :aria-label="p.title + ' 的项目操作'"
+              aria-haspopup="menu"
+              :aria-expanded="target === p"
+              @click="openMenu(p, $event, owner)"
+            >
+              <MoreHorizontal :size="17" />
+            </button>
+            <button
+              type="button"
+              class="sidebar-action sidebar-project-create"
+              :aria-label="'在' + p.title + '中新建会话'"
+              title="新建会话"
+              @click="create(p, owner)"
+            >
+              <Plus :size="17" />
+            </button>
+          </div>
+          <p
+            v-if="owner && offline === owner.key + p.id"
+            role="status"
+            class="pl-2 text-xs text-[var(--text-secondary)]"
           >
-            <MoreHorizontal :size="17" />
-          </button>
-          <button
-            type="button"
-            class="sidebar-action sidebar-project-create"
-            :aria-label="'在' + p.title + '中新建会话'"
-            title="新建会话"
-            @click="create(p, owner)"
-          >
-            <Plus :size="17" />
-          </button>
-        </div>
-        <p
-          v-if="owner && offline === owner.key + p.id"
-          role="status"
-          class="pl-2 text-xs text-[var(--text-secondary)]"
-        >
-          {{ owner.machine.name }} · {{ owner.machine.light }}
-        </p>
-        <DeviceRows
-          v-if="owner && opened(p, owner)"
-          :owner="owner"
-          :project="p"
-          :active-branch-id="activeBranchId"
+            {{ owner.machine.name }} · {{ owner.machine.light }}
+          </p>
+          <ProjectCollapse :open="opened(p, owner)">
+            <DeviceRows
+              v-if="owner"
+              :owner="owner"
+              :project="p"
+              :active-branch-id="activeBranchId"
+            />
+            <BranchTree
+              v-else
+              :project="p"
+              :active-branch-id="activeBranchId"
+              @select="emit('select', $event)"
+              @rename="emit('rename', $event)"
+              @delete="emit('delete', $event)"
+            />
+          </ProjectCollapse>
+        </section>
+        <SidebarListActions
+          :state="outer"
+          :count="entries.length"
+          :resize="all?.resize"
         />
-        <BranchTree
-          v-else-if="!owner && opened(p)"
-          :project="p"
-          :active-branch-id="activeBranchId"
-          @select="emit('select', $event)"
-          @rename="emit('rename', $event)"
-          @delete="emit('delete', $event)"
-        />
-      </section>
-      <SidebarListActions
-        v-if="outer.open"
-        :state="outer"
-        :count="entries.length"
-        :resize="all?.resize"
-      />
+      </ProjectCollapse>
       <section aria-labelledby="chats-heading" class="pt-2">
         <h2
           id="chats-heading"
