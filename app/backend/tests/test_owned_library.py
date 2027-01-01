@@ -10,6 +10,8 @@ import pytest
 from account_data import sample_id, seed
 
 import owned_library
+import records
+from contracts import TreeDetail
 from db import Database, Fault, Settings, migrate, uid
 from owned_library import prepare_backup, prepare_library, verify_owner
 from project_export import connection
@@ -56,7 +58,7 @@ def test_immutable_owner_even_with_replace_and_recursive_triggers_off(tmp_path):
     path = tmp_path / "learning.sqlite3"
     result = prepare_library(path, owner)
     assert result["source_version"] is None
-    assert result["schema_version"] == "0022"
+    assert result["schema_version"] == owned_library.VERSION
     assert result["owner_id"] == owner
     assert prepare_library(path, owner)["library_id"] == result["library_id"]
     assert list(tmp_path.iterdir()) == [path]
@@ -254,7 +256,7 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
         assert all(c.startswith("#") and len(c) == 7 for c in colors.values())
         colors[sample_id("archive")] = "#ABCDEF"
         d.update("projects", sample_id("archive"), icon_color="#ABCDEF")
-    assert prepare_backup(path, owner)["schema_version"] == "0022"
+    assert prepare_backup(path, owner)["schema_version"] == owned_library.VERSION
     prepare_library(path, owner, restore=True)
     with connection(path) as d:
         assert (
@@ -267,7 +269,8 @@ def test_icon_colors_upgrade_once_and_survive_backup(tmp_path):
         )
 
 
-def test_0021_preserves_mail_queue_and_account_on_staged_upgrade(tmp_path):
+@pytest.mark.parametrize("source", ["0021", "0022"])
+def test_timeline_and_mail_survive_staged_upgrade(tmp_path, source):
     from alembic import command
     from alembic.config import Config
 
@@ -277,8 +280,21 @@ def test_0021_preserves_mail_queue_and_account_on_staged_upgrade(tmp_path):
     path = tmp_path / "old.sqlite3"
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes.update(path=path, owner_id=owner, staged=True)
-    command.upgrade(cfg, "0021")
+    command.upgrade(cfg, source)
+    seed(path)
+    workspace = uid()
     with connection(path, write=True) as d:
+        if source == "0022":
+            d.insert(
+                "timeline_workspaces",
+                id=workspace,
+                branch_id=sample_id("root"),
+                device_id="test-device",
+                origin="auto",
+                generation=1,
+                is_current=True,
+                created_at="2027-01-01T00:00:00Z",
+            )
         library = d.value("SELECT library_id FROM catalog_state")
         d.insert(
             "session_receipts",
@@ -288,9 +304,26 @@ def test_0021_preserves_mail_queue_and_account_on_staged_upgrade(tmp_path):
             decision="accepted",
         )
     report = prepare_library(path, owner)
-    assert report["source_version"] == "0021" and report["schema_version"] == "0022"
+    assert report["source_version"] == source
+    assert report["schema_version"] == owned_library.VERSION
     with connection(path) as d:
         assert d.value("SELECT library_id FROM catalog_state") == library
         assert d.value("SELECT decision FROM session_receipts") == "accepted"
         assert d.value("SELECT count(*) FROM timeline_executions") == 0
         assert d.value("SELECT count(*) FROM queue_items") == 0
+        assert d.value("SELECT id FROM timeline_workspaces") == (
+            workspace if source == "0022" else None
+        )
+        detail = TreeDetail.model_validate(records.tree(d, sample_id("tree")))
+        assert all(not row.todo for row in detail.branches)
+    with connection(path, write=True) as d:
+        root = sample_id("root")
+        result = records.set_todo(d, root, True)
+        repeat = records.set_todo(d, root, True)
+        assert repeat["catalog_revision"] == result["catalog_revision"]
+        detail = TreeDetail.model_validate(records.tree(d, sample_id("tree")))
+        assert [row.id for row in detail.branches if row.todo] == [root]
+    prepare_backup(path, owner)
+    prepare_library(path, owner, restore=True)
+    with connection(path) as d:
+        assert d.get("branches", sample_id("root"))["todo"] == 1

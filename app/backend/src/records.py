@@ -511,7 +511,7 @@ def add_sidebar_models(nodes, providers):
 
 def nodes_for(d, condition, pending, *params):
     nodes = d.rows(
-        """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,b.event_version,b.unread_kind,a.message_version_id source_message_version_id,
+        """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,b.event_version,b.unread_kind,b.todo,a.message_version_id source_message_version_id,
     q.harness_id draft_harness_id,
     case when q.harness_id is not null then q.model else b.next_model end sidebar_model,
     r.id run_id,r.status,r.cancelled_by_user from branches b left join anchors a on a.child_branch_id=b.id
@@ -526,6 +526,7 @@ def nodes_for(d, condition, pending, *params):
         status = visible(n)
         rid = n.pop("run_id")
         n.pop("cancelled_by_user")
+        n["todo"] = bool(n["todo"])
         n["unread"] = n.pop("unread_kind")
         n["last_visible_status"] = status
         execution = n.pop("status")
@@ -580,6 +581,18 @@ def bump(d, t, revision):
     )
     d.catalog_changed([d.get("trees", t)["project_id"]], [t])
     return {"revision": revision + 1, "updated_at": ts}
+
+
+def set_todo(d, branch_id, todo):
+    branch = d.get("branches", branch_id)
+    tid = branch["tree_id"]
+    tree = require_tree(d, tid)
+    if bool(branch["todo"]) != todo:
+        d.update("branches", branch_id, todo=todo)
+        # Branch summaries in a cached tree must see the new marker.
+        d.update("trees", tid, revision=tree["revision"] + 1)
+        d.catalog_changed([tree["project_id"]], [tid])
+    return dict(**snapshot(d), todo=todo, project_id=tree["project_id"], tree_id=tid)
 
 
 def rename(d, table, i, title, revision):

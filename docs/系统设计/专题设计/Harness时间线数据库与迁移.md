@@ -2,7 +2,7 @@
 
 AC-58 · v1 · **已实现 0022，使用临时库验证** · [总览](Harness统一原生执行与对话时间线.md) · [公共协议](Harness公共事件协议.md) · [状态机](Harness执行生命周期状态机.md) · [实施任务](../../docs-for-agents/Harness统一原生执行开发清单.md)
 
-当前个人库为 [0022](../../../app/backend/migrations/versions/timeline.py)，接续 [0021](../../../app/backend/migrations/versions/session_messaging.py)。[版本校验](../../../app/backend/src/owned_library.py)接受 0013～0021 的本人历史库。站点账号库版本保持不变。
+时间线表由 [0022](../../../app/backend/migrations/versions/timeline.py)引入，接续 [0021](../../../app/backend/migrations/versions/session_messaging.py)。当前个人库见[数据库设计](../数据库设计.md#会话待办)。
 
 ## 数据归属
 

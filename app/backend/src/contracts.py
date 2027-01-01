@@ -137,6 +137,7 @@ class BranchNodeSummary(Contract):
     updated_at: str
     active_run: ActiveRunBrief | None
     last_visible_status: VisibleRunStatus | None
+    todo: bool = Field(default=False, exclude_if=lambda v: not v)
     unread: UnreadKind | None = None
     event_version: int = 0
 
@@ -672,6 +673,15 @@ class BranchFields(Contract):
     current_tip_version_id: str | None
     unread: UnreadKind | None = None
     event_version: int = 0
+
+
+class BranchTodo(Contract):
+    todo: bool
+
+
+class BranchTodoResponse(CatalogSnapshot, BranchTodo):
+    project_id: str
+    tree_id: str
 
 
 class MarkBranchReadRequest(Contract):

@@ -354,6 +354,39 @@ export const useTreeStore = defineStore('tree', () => {
   function legacyTitles(id: string) {
     return getApiClient(pinia).legacyTitles(id);
   }
+  const pendingTodos = ref(new Map<string, boolean>());
+  async function setBranchTodo(node: BranchNodeSummary, todo: boolean): Promise<void> {
+    const pending = pendingTodos.value;
+    if (!device.live() || pending.has(node.id)) return;
+    const library = directory.libraryId;
+    pending.set(node.id, todo);
+    try {
+      const result = await getApiClient(pinia).setBranchTodo(node.id, todo);
+      if (!device.live() || library !== directory.libraryId) return;
+      directory.check(result);
+      if (result.catalog_revision >= directory.revision) {
+        const root = summaries.value[node.tree_id]?.root;
+        const detail = treeDetailsById.value[node.tree_id]?.branches.find((b) => b.id === node.id);
+        const flat = directory.flatNodes.get(node.id);
+        for (const row of [root, detail, flat]) {
+          if (row?.id === node.id) row.todo = result.todo;
+        }
+      }
+      directory.invalidate({
+        ...result,
+        project_ids: [result.project_id],
+        tree_ids: [result.tree_id],
+      });
+    } catch (error) {
+      if (!device.live() || library !== directory.libraryId) return;
+      // A response can be lost after commit. Reconcile the visible lists without replaying.
+      directory.invalidate();
+      throw error;
+    } finally {
+      pending.delete(node.id);
+    }
+  }
+
   async function renameBranch(branchId: string, title: string, expected?: number): Promise<void> {
     const branch = getBranchById(branchId);
     const treeId = branch?.tree_id;
@@ -500,6 +533,7 @@ export const useTreeStore = defineStore('tree', () => {
     restoredRoots.clear();
     isLoadingList.value = isLoadingTree.value = false;
     summaries.value = {};
+    pendingTodos.value = new Map();
     treeDetailsById.value = {};
     activate(null);
     expandedBranchIds.value = {};
@@ -537,6 +571,8 @@ export const useTreeStore = defineStore('tree', () => {
     summaries,
     legacyTitles,
     renameBranch,
+    pendingTodos,
+    setBranchTodo,
     deleteBranch,
 
     handleTreeChanged,

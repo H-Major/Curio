@@ -2,18 +2,29 @@
 import { useRowOwner } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
 import { computed, onMounted, ref } from 'vue';
-import { Archive, Pencil, Trash2, FolderInput } from 'lucide-vue-next';
+import { Archive, Pencil, Trash2, FolderInput, Flag } from 'lucide-vue-next';
 import { CHATS, ARCHIVED_CHATS } from '@/engine/catalog';
 import { useProjectStore, useTreeStore } from '@/stores';
 import type { BranchNodeSummary } from '@/types/api';
 import { useCatalogActions } from '@/composables/useCatalogActions';
 import SidebarMenu from './SidebarMenu.vue';
 import ChatProjectMenu from './ChatProjectMenu.vue';
-const props = defineProps<{ node: BranchNodeSummary; x: number; y: number; class?: string }>();
+const props = withDefaults(
+  defineProps<{
+    node: BranchNodeSummary;
+    x: number;
+    y: number;
+    class?: string;
+    todo?: boolean;
+    savingTodo?: boolean;
+  }>(),
+  { todo: undefined },
+);
 const emit = defineEmits<{
   rename: [node: BranchNodeSummary];
   delete: [node: BranchNodeSummary];
   close: [];
+  setTodo: [todo: boolean];
 }>();
 const actions = useCatalogActions();
 const root = computed(() => !props.node.parent_branch_id);
@@ -61,6 +72,15 @@ onMounted(loadSource);
     data-testid="panorama-context-menu"
     @close="emit('close')"
   >
+    <button
+      v-if="todo !== undefined"
+      role="menuitem"
+      :disabled="savingTodo"
+      @click="emit('setTodo', !todo)"
+    >
+      <Flag :size="15" :stroke-width="1.75" :class="{ 'text-[var(--status-danger)]': todo }" />
+      {{ todo ? '取消待办' : '设为待办' }}
+    </button>
     <div
       v-if="showSource"
       class="max-h-32 overflow-auto break-words px-2 py-1.5 text-xs text-[var(--text-secondary)]"

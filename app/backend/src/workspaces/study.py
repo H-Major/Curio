@@ -148,6 +148,10 @@ def register(router, jobs):
                 pool.select(id, body.model)
         return result
 
+    @router.patch("/branches/{id}/todo", response_model=c.BranchTodoResponse)
+    async def set_todo(id: str, body: c.BranchTodo):
+        return await db.call(records.set_todo, id, body.todo)
+
     @router.post("/branches/{id}/read", response_model=c.MarkBranchReadResponse)
     async def mark_read(id: str, body: c.MarkBranchReadRequest):
         return await db.call(commands.mark_read, id, body.event_version)

@@ -2202,6 +2202,31 @@ export class MockCurioServer {
         };
       },
 
+      setBranchTodo: async (branchId, todo) => {
+        const branch = this.visibleBranch(branchId);
+        if (!branch) {
+          throw new ApiError(404, {
+            code: 'NOT_FOUND',
+            message: '目标分支不存在。',
+            retryable: false,
+          });
+        }
+        const tree = this.state.trees[branch.tree_id].summary;
+        if (Boolean(branch.todo) !== todo) {
+          branch.todo = todo;
+          tree.revision++;
+          directory(this.state).revision++;
+          this.saveState();
+          this.emitWsEvent({
+            type: 'catalog.changed',
+            ...snapshot(this.state),
+            project_ids: [tree.project_id],
+            tree_ids: [tree.id],
+          });
+        }
+        return { ...snapshot(this.state), todo, project_id: tree.project_id, tree_id: tree.id };
+      },
+
       markBranchRead: async (
         branchId: string,
         eventVersion: number,

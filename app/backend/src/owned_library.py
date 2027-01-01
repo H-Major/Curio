@@ -21,12 +21,13 @@ from identity.storage import require_owned
 from private_files import is_link
 from project_export import connection
 
-VERSION = "0022"
-LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021")
+VERSION = "0023"
+LEGACY = ("0013", "0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022")
 PREVIOUS = "0013"
 # Approved schema projections, including every table, index and trigger.
 # Generate each from an empty DB upgraded to that exact Alembic revision.
 _SCHEMAS = {
+    "0023": "8b0dbcf8fe3f9aae9a9a704ff067721287b1ac5f879c546a29ba2c5f9ad26093",
     "0022": "6c7009714523f2e7d0a4c933dff67f31f247687c7a6d5c0735e370577c780c15",
     "0021": "482ce6ea2163b3e93f627a7cb9ab6f040b6356de2665f04a10228fe594235e11",
     "0020": "394737a1f426eb24c25d1765aaae019a58370201a4987932d9e0a96e17bf55ed",
@@ -286,19 +287,20 @@ def _digest(
         )
     }
     version = d.value("SELECT version_num FROM alembic_version")
-    has_mail = version in ("0021", VERSION)
-    has_queue = version in ("0017", "0018", "0019", "0020", "0021", VERSION)
+    has_timeline = version in ("0022", VERSION)
+    has_mail = has_timeline or version == "0021"
+    has_queue = has_mail or version in ("0017", "0018", "0019", "0020")
     require(
         tables
         == _TABLES
         | {"alembic_version"}
         | (_QUEUE_TABLES if has_queue else set())
         | (_MAIL_TABLES if has_mail else set())
-        | (_TIMELINE if version == VERSION else set()),
+        | (_TIMELINE if has_timeline else set()),
         *_INVALID,
     )
     colors = None
-    if version in LEGACY and version not in ("0020", "0021"):
+    if version in LEGACY and version not in ("0020", "0021", "0022"):
         colors = project_colors.colors_0020(
             pid for (pid,) in d.execute("SELECT id FROM projects ORDER BY position")
         )
@@ -308,7 +310,7 @@ def _digest(
         count = 0
         if (
             table in _TIMELINE
-            and version != VERSION
+            and not has_timeline
             or table in _MAIL_TABLES
             and not has_mail
             or not has_queue
@@ -347,6 +349,7 @@ def _digest(
                     value.setdefault("event_version", 0)
                     value.setdefault("read_version", 0)
                     value.setdefault("unread_kind", None)
+                    value.setdefault("todo", 0)
                 if (
                     not live
                     and table == "requests"
@@ -377,11 +380,11 @@ def _validate(d: Query):
     )
     lifecycle.validate(d)
     version = d.value("SELECT version_num FROM alembic_version")
-    if version == VERSION:
+    if version in ("0022", VERSION):
         from timeline import store
 
         store.validate(d)
-    if version in ("0020", "0021", VERSION):
+    if version in ("0020", "0021", "0022", VERSION):
         from chat_groups import GROUPS
 
         require(
@@ -391,11 +394,11 @@ def _validate(d: Query):
             ),
             *_INVALID,
         )
-    if version in ("0017", "0018", "0019", "0020", "0021", VERSION):
+    if version in ("0017", "0018", "0019", "0020", "0021", "0022", VERSION):
         from question_queue.storage import validate
 
         validate(d)
-    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", VERSION):
+    if version in ("0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", VERSION):
         require(
             not d.value("""SELECT 1 FROM anchors a
             JOIN branches c ON a.child_branch_id=c.id
@@ -488,7 +491,7 @@ def _prepare(
     snapshot = restore or backup
     live = source in LEGACY and not snapshot
     canonical = conversion = None
-    if source == VERSION and snapshot:
+    if source in ("0022", VERSION) and snapshot:
         # Settle live-only resources on the private copy before comparing the
         # two durable projections. No runtime, credentials or programs exist here.
         from commands import recover

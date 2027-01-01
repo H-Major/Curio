@@ -11,10 +11,13 @@ const props = defineProps<{
   node?: BranchNodeSummary;
   active: boolean;
   label?: string;
+  todo?: boolean;
+  savingTodo?: boolean;
 }>();
 const emit = defineEmits<{
   rename: [branch: BranchNodeSummary];
   delete: [branch: BranchNodeSummary];
+  setTodo: [todo: boolean];
 }>();
 
 const contextMenuPos = ref<{ x: number; y: number } | null>(null);
@@ -61,6 +64,9 @@ watch(() => props.node?.id, closeContextMenu);
         v-bind="contextMenuPos"
         class="text-sm [&_svg]:size-4"
         :node="node"
+        :todo="todo"
+        :saving-todo="savingTodo"
+        @set-todo="emit('setTodo', $event)"
         @close="closeContextMenu"
         @rename="emit('rename', $event)"
         @delete="emit('delete', $event)"

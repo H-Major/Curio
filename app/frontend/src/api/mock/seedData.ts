@@ -80,6 +80,7 @@ export interface MockBranchRecord {
   last_visible_status: RunSnapshot['visible_status'] | null;
   event_version?: number;
   read_version?: number;
+  todo?: boolean;
   unread_kind?: UnreadKind | null;
 }
 
@@ -1132,6 +1133,7 @@ export function buildBranchNodeSummary(
         }
       : null,
     last_visible_status: branch.last_visible_status,
+    todo: branch.todo || undefined,
     unread: branch.unread_kind ?? null,
     event_version: branch.event_version ?? 0,
   };

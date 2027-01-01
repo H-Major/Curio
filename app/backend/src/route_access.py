@@ -128,6 +128,7 @@ declare(
     "POST /catalog-operations/{id}/undo",
     "PATCH /branches/{id}/preferences",
     "POST /branches/{id}/read",
+    "PATCH /branches/{id}/todo",
     "PATCH|DELETE /branches/{id}",
     "POST /branches/{id}/children",
     "POST /requests/{id}/cancel",

@@ -378,6 +378,7 @@ export interface ActiveRunBrief {
 }
 
 export interface BranchNodeSummary {
+  todo?: boolean;
   sidebar_model?: string | null;
   sidebar_model_info?: SessionLabel['model'];
   draft_harness_id?: string | null;
@@ -423,6 +424,12 @@ export interface CreateTreeResponse {
 export interface RenameRequest {
   title: string;
   revision: number;
+}
+
+export interface BranchTodoResponse extends CatalogSnapshot {
+  todo: boolean;
+  project_id: string;
+  tree_id: string;
 }
 
 export interface RenameBranchResponse {

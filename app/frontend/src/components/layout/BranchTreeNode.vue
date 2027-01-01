@@ -4,7 +4,7 @@ const owner = useRowOwner();
 const workspace = owner ? undefined : useWorkspaceActivity();
 import DeviceTitle from './DeviceTitle.vue';
 import { computed, useTemplateRef, watch } from 'vue';
-import { ChevronRight } from 'lucide-vue-next';
+import { ChevronRight, Flag } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import { folderColor } from '@/lib/accentTheme';
 import { CHATS } from '@/engine/catalog';
@@ -13,6 +13,8 @@ import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { modelName } from '@/composables/useModelChoices';
+import { pushToast } from '@/lib/toast';
+import { ApiError } from '@/api/errors';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { SESSION_DRAG_TYPE } from '@/composables/useAttachmentDrop';
 import { useSidebarRead } from '@/composables/useSidebarRead';
@@ -39,6 +41,24 @@ const branches = useBranchStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
 const settings = useSettingsStore(owner?.source.pinia);
 const sessionIcon = useTemplateRef<HTMLElement>('sessionIcon');
+const titleButton = useTemplateRef<HTMLButtonElement>('titleButton');
+const savingTodo = computed(() => treeStore.pendingTodos.has(props.node.id));
+const todo = computed(() => treeStore.pendingTodos.get(props.node.id) ?? !!props.node.todo);
+
+async function setTodo(value: boolean, event?: MouseEvent) {
+  if (savingTodo.value) return;
+  if (event?.currentTarget === document.activeElement) {
+    titleButton.value?.focus({ preventScroll: true });
+  }
+  try {
+    await treeStore.setBranchTodo(props.node, value);
+  } catch (error) {
+    pushToast(value ? '设为待办失败' : '取消待办失败', {
+      variant: 'danger',
+      description: error instanceof ApiError ? error.message : undefined,
+    });
+  }
+}
 const selection = computed(() => {
   const node = props.node;
   const id = node.id;
@@ -256,15 +276,31 @@ function dragSession(event: DragEvent) {
       :data-branch-id="node.id"
       :node="node"
       :active="isActive"
+      :todo="todo"
+      :saving-todo="savingTodo"
       :style="{ paddingLeft: `calc(var(--row-pad) + var(--project-indent, 0px) + ${depth * 16}px)` }"
       @click="selectNode"
+      @set-todo="setTodo"
       @rename="emit('rename', $event)"
       @delete="emit('delete', $event)"
     >
       <span v-if="depth && !hasChildren" class="mr-0.5 w-5 shrink-0" aria-hidden="true" />
 
+      <button
+        v-if="todo"
+        type="button"
+        class="grid h-full w-6 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--status-danger)] hover:bg-[var(--bg-subtle)]"
+        aria-label="取消待办"
+        title="取消待办"
+        :aria-disabled="savingTodo"
+        @click.stop="setTodo(false, $event)"
+      >
+        <Flag :size="14" :stroke-width="1.75" fill="currentColor" aria-hidden="true" />
+      </button>
+
       <!-- 标题不参与整行的最小宽度计算，只有层级缩进过深时才横向滚动。 -->
       <button
+        ref="titleButton"
         type="button"
         class="flex min-w-[72px] flex-1 items-center gap-2 pr-2 text-left [contain:inline-size]"
         draggable="true"
