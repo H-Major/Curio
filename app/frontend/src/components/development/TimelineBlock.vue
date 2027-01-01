@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRunDetailsMotion } from '@/composables/useRunDetailsMotion';
-import { ChevronRight, Loader2, Check, Terminal } from 'lucide-vue-next';
+import { ChevronRight, Loader2, Check, SquareTerminal } from 'lucide-vue-next';
 import { getApiClient } from '@/api/transport';
 import { generateUuid } from '@/lib/utils';
 import { useTimelineStore } from '@/stores/timeline';
@@ -56,9 +56,9 @@ async function stop(id: string) {
       :aria-expanded="open"
       @click="open = !open"
     >
-      <ChevronRight :size="13" :class="{ 'rotate-90': open }" />
       <Loader2 v-if="running" class="motion-safe:animate-spin" :size="13" />
       {{ running ? '正在读取和搜索' : '读取和搜索' }} · {{ items.length }} 项
+      <ChevronRight :size="13" aria-hidden="true" class="shrink-0" :class="{ 'rotate-90': open }" />
     </button>
     <div ref="groupBody" class="overflow-hidden">
       <div
@@ -96,7 +96,7 @@ async function stop(id: string) {
             v-else-if="item.kind === 'background' || item.kind === 'agent'"
             class="flex flex-wrap items-center gap-2 p-2"
           >
-            <Terminal :size="14" />{{ item.body.label }} · {{ labels[item.body.state] }}
+            <SquareTerminal :size="13" aria-hidden="true" />{{ item.body.label }} · {{ labels[item.body.state] }}
             <template v-if="item.body.role === 'independent' && item.body.state === 'running'">
               <button
                 v-if="sidebar?.project.value"

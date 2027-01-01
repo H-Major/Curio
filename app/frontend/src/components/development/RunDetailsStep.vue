@@ -12,7 +12,7 @@ import {
   Loader2,
   Play,
   Search,
-  Terminal,
+  SquareTerminal,
   Wrench,
 } from 'lucide-vue-next';
 import {
@@ -75,7 +75,7 @@ const kindIcon = computed(() => {
     case 'search':
       return Search;
     case 'execute':
-      return Terminal;
+      return SquareTerminal;
     case 'background':
       return Play;
     case 'fetch':
@@ -102,13 +102,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
 <template>
   <div
     class="rounded-lg transition-colors"
-    :class="[
-      step.status === 'failed'
-        ? 'border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)]/40'
-        : nested
-          ? 'bg-transparent'
-          : 'hover:bg-[var(--bg-subtle)]/60',
-    ]"
+    :class="nested ? 'bg-transparent' : 'hover:bg-[var(--bg-subtle)]/60'"
   >
     <div class="flex min-h-8 items-center gap-1.5 px-2 py-1">
       <button
@@ -119,16 +113,6 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         :disabled="!hasDetail"
         @click="hasDetail && emit('expand',expanded = !expanded)"
       >
-        <ChevronRight
-          v-if="hasDetail"
-          :size="12"
-          :stroke-width="2"
-          aria-hidden="true"
-          class="shrink-0 text-[var(--text-muted)] transition-transform duration-150 motion-reduce:transition-none"
-          :class="{ 'rotate-90 text-[var(--text-secondary)]': expanded }"
-        />
-        <span v-else class="w-3 shrink-0" aria-hidden="true" />
-
         <Loader2
           v-if="step.status === 'in_progress'"
           :size="13"
@@ -139,7 +123,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           v-else-if="step.status === 'failed'"
           :size="13"
           aria-hidden="true"
-          class="shrink-0 text-[var(--status-danger)]"
+          class="step-error shrink-0"
         />
         <span
           v-else-if="step.status === 'pending'"
@@ -160,6 +144,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           "
         />
 
+        <span v-if="step.status === 'failed'" class="sr-only">失败</span>
         <span class="shrink-0 text-[11px] text-[var(--text-muted)]">{{
           stepKindLabel(step.kind)
         }}</span>
@@ -169,6 +154,14 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           :title="step.title"
           >{{ step.title }}</span
         >
+        <ChevronRight
+          v-if="hasDetail"
+          :size="12"
+          :stroke-width="2"
+          aria-hidden="true"
+          class="shrink-0 text-[var(--text-muted)] transition-transform duration-150 motion-reduce:transition-none"
+          :class="{ 'rotate-90 text-[var(--text-secondary)]': expanded }"
+        />
         <span
           v-if="step.subtitle && step.subtitle !== step.title"
           class="hidden min-w-0 truncate text-[11px] text-[var(--text-muted)] sm:inline"
@@ -187,7 +180,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         >
         <span
           v-if="step.exit_code !== null && step.exit_code !== undefined && step.exit_code !== 0"
-          class="rounded bg-[var(--status-danger-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--status-danger)]"
+          class="step-error font-mono text-[10px]"
           >退出 {{ step.exit_code }}</span
         >
         <button
@@ -308,3 +301,9 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
     </Transition>
   </div>
 </template>
+
+<style scoped>
+.step-error {
+  color: color-mix(in srgb, var(--status-danger) 75%, var(--text-muted));
+}
+</style>
