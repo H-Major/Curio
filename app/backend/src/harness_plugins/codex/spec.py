@@ -97,8 +97,8 @@ SPEC = HarnessSpec(
     "codex",
     "Codex",
     Features(
-        "single",
-        "flat",
+        "multiple",
+        "connection",
         ("login", "api_key"),
         subscription=True,
         meter="windows",

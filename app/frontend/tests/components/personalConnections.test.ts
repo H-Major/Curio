@@ -196,7 +196,7 @@ it('真实适配器页按权限挂载安装与版本，初次读取不触发授�
 });
 
 it.each([
-  ['codex', 'Codex', false, 'models'],
+  ['codex', 'Codex', false, 'connection'],
   ['antigravity', 'Antigravity', true, 'models'],
   ['dsh', 'DeepSeek Harness', false, 'connection'],
 ] as const)('管理员进入 %s 时按快捷入口定位个人设置', async (harness, name, models, target) => {
@@ -223,8 +223,6 @@ it.each([
   expect(group.attributes('aria-expanded')).toBe('true');
   expect(document.activeElement).toBe(panel().get('#harness-' + target).element);
   if (harness === 'codex') {
-    await click('前往连接');
-    expect(document.activeElement).toBe(panel().get('#harness-connection').element);
     expect(panel().text()).toContain('前往 API Key 管理');
     expect(panel().text()).not.toContain('已有连接');
   }
@@ -395,7 +393,7 @@ it.each([false, true])('保留网页登录链接，桌面端跳过空白弹窗�
   if (desktop) expect(clicks.mock.instances[0]).toMatchObject({ href: url, target: '_blank' });
   const starts = send.mock.calls.filter(([path]) => path.endsWith('/login/start'));
   expect(starts).toHaveLength(1);
-  expect(JSON.parse(String(starts[0][1].body))).toEqual({ prefer_browser: true });
+  expect(JSON.parse(String(starts[0][1].body))).toEqual({ alias: 'Codex', prefer_browser: true });
 });
 
 it('本机明确选择设备代码时不打开网页登录窗口', async () => {
@@ -433,6 +431,23 @@ it('本机弹窗使原标签页进入后台后仍保留原授权，保留已显�
   expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
 });
 
+it('Codex 追加订阅并按连接改名和断开，保留原账号', async () => {
+  const { api, auth, openPanel } = await setup('codex');
+  let page = await auth.client.personalPage('codex');
+  for (const name of ['Codex', 'Codex 2']) {
+    const pending = await api.create(page.revision, name, { kind: 'login' });
+    page = await api.poll(pending.login!.login_id);
+  }
+  const [first, second] = page.connections;
+  expect(page.connections.map((c) => c.alias)).toEqual(['Codex', 'Codex 2']);
+  await openPanel();
+  await click('添加连接');
+  expect(panel().get<HTMLInputElement>('input[type=text]').element.placeholder).toBe('Codex 3');
+  const renamed = await api.update(second, { alias: '工作账号' });
+  expect(renamed.connections[1].alias).toBe('工作账号');
+  expect((await api.disconnect(renamed.connections[1])).connections).toEqual([first]);
+});
+
 it('Codex 个人 Key 仅在确认后提交一次，替换和取消清空密钥', async () => {
   const { auth, openPanel, send, owner } = await setup('codex');
   await openPanel(true);
@@ -462,6 +477,7 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和取消清空密钥',
   expect(panel().text()).toContain('复制本机已有账号');
   expect(send.mock.calls.some(([path]) => path.includes('/local/'))).toBe(false);
   await click('取消');
+  await click('管理连接');
   await click('替换连接');
   expect(panel().text()).not.toContain('设备码登录');
   expect(secret().element.value).toBe('');

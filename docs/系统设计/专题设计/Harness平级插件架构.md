@@ -59,7 +59,7 @@ V1.0 · 2026-12-21 · **账号版已接入，验证范围见[实施记录](../..
 
 | ID | 声明与隔离入口 | 程序、来源与审核单元 |
 | --- | --- | --- |
-| [codex](../../../app/backend/src/isolation/codex/) | 单连接，设备授权或 OpenAI Key，订阅窗口 | npm 的 CLI、ACP 配对，Node 另验。按组件区分主机与托管，格式 1 |
+| [codex](../../../app/backend/src/isolation/codex/) | 多连接，网页或设备授权、OpenAI Key，按连接区分订阅窗口 | npm 的 CLI、ACP 配对，Node 另验。按组件区分主机与托管，格式 1 |
 | [opencode](../../../app/backend/src/isolation/opencode/) | 多连接、提供商分组，Free、Console、提供商 Key 或获批自定义端点，手动档位和 Go 用量 | 独立程序优先，受控桌面入口按现有规则复核，GitHub Releases 与已核验的替代来源，格式 1 |
 | [antigravity](../../../app/backend/src/isolation/antigravity/) | 多连接，Google 订阅与 Gemini Key 分别授权、发现目录和验证工具 | Google 官方元数据、构建号与 `agy` 入口，格式 2 |
 | [dsh](../../../app/backend/src/isolation/dsh/) | 多连接，官方授权、Key、自定义地址与协议、工具验证和余额 | 本机 npm 树和 Node 与 PyPI 托管 wheel 分开核验，包版本与 CLI 版本分开。[格式 3 首版](../../技术验证/DeepSeekHarness接入验证.md#3-包与发布条件)仅在通过隔离验收的环境提供 |

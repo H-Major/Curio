@@ -25,7 +25,7 @@ def _walk(vaults: list[StoredVault], ring: Keyring, *, rotate=False):
                 kid, secret = vault._read(h, item, ring)
                 counts += 1
                 if rotate and kid != ring.pending:
-                    updated = changed(item, credential_ref=uuid4().hex)
+                    updated = changed(manifest, item, credential_ref=uuid4().hex)
                     vault._seal(h, updated, secret, ring=ring)
                     vault._replace(manifest, item, updated)
                     manifest = vault.list(h)

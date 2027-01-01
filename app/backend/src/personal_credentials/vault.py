@@ -59,13 +59,16 @@ def check_metadata(item: Profile, secret):
             check((needle[1:-1] if len(text) >= 8 else needle) not in public)
 
 
-def changed(entry: Connection, **fields) -> Connection:
+def changed(manifest: Manifest, entry: Connection, **fields) -> Connection:
+    # Legacy device logout carries only a revision. Keep it unique across accounts.
+    spec = BUILTINS.get(manifest.harness_id)
+    revision = manifest.revision if spec and spec.routes == "device" else entry.revision
     return Connection.model_validate(
         {
             **entry.model_dump(),
             "rotation_base_revision": None,
             **fields,
-            "revision": entry.revision + 1,
+            "revision": revision + 1,
         }
     )
 
@@ -102,9 +105,7 @@ class Vault:
     def _decode(self, harness_id, raw):
         manifest = Manifest.model_validate(decode(raw))
         check(manifest.owner_id == self.owner_id and manifest.harness_id == harness_id)
-        if (
-            spec := BUILTINS.get(harness_id)
-        ) is not None and spec.features.connections == "single":
+        if (spec := BUILTINS.get(harness_id)) is not None and spec.routes == "device":
             check(manifest.activation_revision <= manifest.revision)
             check(all(c.revision <= manifest.revision for c in manifest.connections))
         return manifest
@@ -276,7 +277,7 @@ class Vault:
         revision = 1
         if (
             harness_id != "fake"
-            and BUILTINS.require(harness_id).features.connections == "single"
+            and BUILTINS.require(harness_id).routes == "device"
             and (
                 manifest.connections
                 or manifest.revision != manifest.activation_revision
@@ -354,7 +355,9 @@ class Vault:
             "effort_overrides": effort_overrides,
             "models": models,
         }
-        updated = changed(item, **{k: v for k, v in fields.items() if v is not None})
+        updated = changed(
+            manifest, item, **{k: v for k, v in fields.items() if v is not None}
+        )
         if item.credential_ref and any(
             value is not None for value in (alias, models, effort_overrides)
         ):
@@ -451,6 +454,7 @@ class Vault:
             "PERMISSION_DENIED",
         )
         update = changed(
+            manifest,
             item,
             enabled=True,
             models=models,
@@ -496,6 +500,7 @@ class Vault:
         )
         self._read(harness_id, item)
         updated = changed(
+            manifest,
             item,
             credential_ref=uuid4().hex,
             models=models if models is not None else item.models,

@@ -78,7 +78,7 @@ class Registry:
                 or spec.routes not in _METHODS
                 or set(spec.features.methods) != _METHODS[spec.routes]
                 or len(spec.features.methods) != len(_METHODS[spec.routes])
-                or (spec.features.connections == "single") != (spec.routes == "device")
+                or (spec.features.connections == "single" and spec.routes != "device")
                 or (spec.key_profile is not None)
                 != ("api_key" in spec.features.methods)
                 or (

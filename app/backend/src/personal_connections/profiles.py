@@ -153,7 +153,7 @@ def connect(auth, h, body):
 
 def login_profile(h, body):
     spec = BUILTINS.require(h)
-    alias = spec.display_name if spec.routes == "device" else body.alias
+    alias = body.alias
     if spec.routes == "provider" and "alias" not in body.model_fields_set:
         alias = spec.display_name + " Console"
     return Profile(

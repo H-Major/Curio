@@ -191,6 +191,7 @@ def plugin_permissions(registry):
                 f"POST {prefix}/login/{{action}}",
                 f"POST {prefix}/logout",
                 f"POST {prefix}/connections",
+                f"PATCH|DELETE {prefix}/connections/{{id}}",
             )
         if spec.routes == "provider":
             declare(

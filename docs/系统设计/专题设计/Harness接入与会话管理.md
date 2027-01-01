@@ -52,7 +52,7 @@
 
 | 适配器入口 | 多用户改造与专测 |
 | --- | --- |
-| [Codex ACP](../../../app/backend/src/isolation/codex/__init__.py)、[登录](../../../app/backend/src/isolation/codex/authorization.py) | 订阅在[本机优先网页登录](../../../app/backend/src/isolation/README.md#codex-本机网页登录)，远程走设备代码。也可选择独立计费的 OpenAI API Key。每人仅保留一条连接，按[个人连接契约](../接口设计.md#93-现有路由收口)替换与断开。本人独立 `CODEX_HOME`。保留 CLI 刷新和去刷新令牌的执行快照。原生只读策略之外，CLI、ACP 与其子进程都须纳入外层隔离。[联网搜索](../../../app/backend/src/isolation/README.md#codex-联网搜索)按本人目录、ACP 与已核准 CLI 的能力交集判断，独立于附件权限 |
+| [Codex ACP](../../../app/backend/src/isolation/codex/__init__.py)、[登录](../../../app/backend/src/isolation/codex/authorization.py) | 订阅在[本机优先网页登录](../../../app/backend/src/isolation/README.md#codex-本机网页登录)，远程走设备代码。也可选择独立计费的 OpenAI API Key。同一用户可添加多条订阅及 Key，按[个人连接契约](../接口设计.md#93-现有路由收口)逐条管理。各对话按所选连接交付凭据，隔离 `CODEX_HOME`。订阅按连接区分五小时和每周额度，同一连接的模型共享读数。保留 CLI 刷新和去刷新令牌的执行快照。原生只读策略之外，CLI、ACP 与其子进程都须纳入外层隔离。[联网搜索](../../../app/backend/src/isolation/README.md#codex-联网搜索)按本人目录、ACP 与已核准 CLI 的能力交集判断，独立于附件权限 |
 | [OpenCode](../../../app/backend/src/isolation/opencode/__init__.py) | 每条提供商连接独立 profile。只在该隔离域启动管理服务，使用随机认证和私有通道，拒绝宿主及其他进程访问。本机管理员可导入支持的个人连接，禁止复用桌面服务。验证免费模型、设备授权与自定义 Key 都按用户隔离 |
 | [Antigravity](../../../app/backend/src/isolation/antigravity/__init__.py) | Google 登录由原设备回填授权码或完整官方回调链接，后者另校验一次性 state。两者都验证 S256 PKCE，只接受已生效方案或唯一已有选项，独立 CLI 授权文件只在私有临时区读写。依赖共享钥匙串的平台不开放此方式。Gemini Key 与 Google 分连接，工具验证结果不得跨身份复用 |
 | [DeepSeek Harness](../../../app/backend/src/isolation/dsh/__init__.py) | 使用独立 dsh 官方授权流程，确认脱敏身份后提交。仅注入该连接的路由、扩展和必要 Key，拒绝宿主配置、桌面进程、任意扩展和私有管理端口复用。核对余额、正文事件及退出清理 |

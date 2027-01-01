@@ -3,8 +3,8 @@
     "display_name": "Codex",
     "icon_key": "codex",
     "features": {
-      "connections": "single",
-      "group_by": "flat",
+      "connections": "multiple",
+      "group_by": "connection",
       "methods": [
         "login",
         "api_key"

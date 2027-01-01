@@ -456,3 +456,153 @@ async def test_owner_timeline_workspace_and_title(monkeypatch, tmp_path):
             },
         )
         assert "answer.txt" in [r["name"] for r in result["entries"]]
+
+
+async def test_codex_concurrent_subscriptions_and_quota(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    from personal_driver import fingerprint
+
+    h = "codex"
+    async with site(tmp_path, h, members=0) as (driver, actor):
+        gateway = actor.app.state.gateway
+        monkeypatch.setattr(gateway.driver, "supports", driver.supports)
+        monkeypatch.setattr(gateway.programs, "get", driver.programs.get)
+        login = driver.login
+        driver.resume.set()
+        grants = {}
+
+        async def authorize(ctx, present, get_code):
+            result = await login(ctx, present, get_code)
+            grants[ctx.profile.alias] = result.secret
+            result.models[0] = result.models[0].model_copy(
+                update={
+                    "program_fingerprint": ctx.program.fingerprint,
+                    "verified": True,
+                }
+            )
+            return replace(result, identity=fingerprint(ctx.profile.alias))
+
+        monkeypatch.setattr(driver, "login", authorize)
+
+        async def rotate(ctx, secret):
+            ctx.authorize()
+            assert secret == grants[ctx.connection.alias]
+
+        monkeypatch.setattr(driver, "rotate", rotate, raising=False)
+        for alias in ("first", "second"):
+            page = await actor.get(root(h))
+            flow = await actor.request(
+                "POST",
+                root(h) + "/login/start",
+                {"alias": alias},
+                headers=condition(page["revision"]),
+            )
+            page = await settled(actor, h, flow["login"]["login_id"], "complete")
+        left, right = page["connections"]
+        await actor.request(
+            "POST", root(h) + "/logout", headers=condition(left["revision"]), status=409
+        )
+        caps = await actor.get("/capabilities")
+        rows = next(c["models"] for c in caps["harnesses"] if c["harness_id"] == h)
+        choices = {row["connection_label"]: row["id"] for row in rows}
+        models = [choices[name] for name in grants]
+        assert models[0] != models[1]
+        branches = []
+        for model in models:
+            tree = await actor.request(
+                "POST",
+                "/trees",
+                {"title": "parallel", "harness_id": h, "project_id": actor.project},
+                status=201,
+                headers={
+                    "idempotency-key": uid(),
+                    "x-catalog-revision": str(
+                        (await actor.get("/projects"))["catalog_revision"]
+                    ),
+                },
+            )
+            branch = tree["root_branch"]["id"]
+            await actor.request(
+                "PATCH",
+                f"/branches/{branch}/preferences",
+                {
+                    "harness_id": h,
+                    "model": model,
+                    "effort": None,
+                    "preference_revision": 1,
+                },
+            )
+            branches.append(branch)
+
+        barrier = asyncio.Barrier(2)
+
+        async def generate(ctx, secret, turn):
+            ctx.authorize()
+            assert secret == grants[ctx.connection.alias]
+            await asyncio.wait_for(barrier.wait(), 3)
+            turn.delta(ctx.connection.alias)
+
+        async def report(ctx, secret, publish):
+            ctx.authorize()
+            assert secret == grants[ctx.connection.alias]
+            used = 10 if ctx.connection.alias == "first" else 60
+            publish(
+                {
+                    "pools": [
+                        {
+                            "poolId": "codex",
+                            "state": "available",
+                            "meters": [
+                                {"window": "PT5H", "usedPercent": used},
+                                {"window": "P7D", "usedPercent": used + 5},
+                            ],
+                        }
+                    ]
+                }
+            )
+
+        monkeypatch.setattr(gateway.driver, "generate", generate)
+        monkeypatch.setattr(gateway.driver, "report", report)
+        runs = []
+        for branch, model in zip(branches, models, strict=True):
+            runs.append(
+                await actor.request(
+                    "POST",
+                    f"/branches/{branch}/questions",
+                    {
+                        "question": "hi",
+                        "tip_version_id": None,
+                        "harness_id": h,
+                        "model": model,
+                        "effort": None,
+                    },
+                    headers={"idempotency-key": uid()},
+                    status=202,
+                )
+            )
+        await actor.wait_jobs()
+        for run, alias in zip(runs, grants, strict=True):
+            state = await actor.get("/runs/" + run["run_id"])
+            assert state["status"] == "completed" and state["text"] == alias, state
+        quotas = await asyncio.gather(
+            *(
+                actor.request("POST", "/usage/quota", {"harness_id": h, "model": m})
+                for m in models
+            )
+        )
+        assert quotas[0]["pool_id"] != quotas[1]["pool_id"]
+        assert [(q["five_hour_percent"], q["week_percent"]) for q in quotas] == [
+            (90, 85),
+            (40, 35),
+        ]
+        for branch, quota in zip(branches, quotas, strict=True):
+            assert (await actor.get(f"/branches/{branch}/usage"))["quota"][
+                "pool_id"
+            ] == quota["pool_id"]
+        remaining = await actor.request(
+            "DELETE",
+            root(h) + "/connections/" + right["id"],
+            headers=condition(right["revision"]),
+        )
+        assert [c["id"] for c in remaining["connections"]] == [left["id"]]

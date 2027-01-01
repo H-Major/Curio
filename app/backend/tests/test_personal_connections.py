@@ -1131,7 +1131,7 @@ async def test_unqualified_login_does_not_block_an_independent_gemini_recheck(
         assert driver.observed == [(actor.id, h, None)]
 
 
-async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
+async def test_codex_key_replacement_and_stale_logout(tmp_path):
     h = "codex"
     path = add(h)
     async with site(tmp_path, h, members=0, demo=True) as (driver, user, visitor):
@@ -1167,7 +1167,7 @@ async def test_codex_key_single_slot_replacement_and_stale_logout(tmp_path):
         await visitor.request("POST", path, replacement, headers=headers, status=403)
         for url, body in ((path, data), login(h)):
             await user.request(
-                "POST", url, body, headers=condition(created["revision"]), status=409
+                "POST", url, body, headers=new, status=409
             )
         assert len(driver.observed) == 1 and not driver.started.is_set()
         swapped = await user.request("POST", path, replacement, headers=headers)
@@ -2063,7 +2063,8 @@ async def test_managed_api_key(tmp_path):
         linked = await apply("dsh", {"provider": "openai", "source": source})
         assert linked["entries"][0]["group"] == entry["group"]
         assert not driver.verifications
-        await apply("codex", {**new, "key": token()}, 409, codex["revision"])
+        extra = await apply("codex", {**new, "key": token()}, revision=codex["revision"])
+        assert len(extra["entries"]) == 2 and entry in extra["entries"]
         replacement = await apply(
             "codex",
             {**new, "key": token(), "replace_id": entry["id"]},
