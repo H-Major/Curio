@@ -1,4 +1,8 @@
-"""Ordered API products. Only fixed destinations can receive a managed key."""
+"""Key-only presets with a fixed endpoint, protocol and an initial model route.
+
+A provider with a user-specific endpoint, deployment ID or extra auth fields
+belongs in custom connections unless a separate key-only route is documented.
+"""
 
 from dataclasses import dataclass
 
@@ -76,14 +80,14 @@ PRODUCTS = {
     "zai-coding-plan": Product(
         "Z.AI GLM Coding Plan · 国际",
         "https://api.z.ai/api/coding/paas/v4",
-        ("glm-5.2", "glm-4.7"),
+        ("glm-5.3-flash", "glm-5.4"),
         coding_plan=True,
     ),
     "moonshotai-cn": Product(
         "Kimi · 国内", "https://api.moonshot.cn/v1", ("kimi-k2.6", "kimi-k3")
     ),
     "moonshotai": Product(
-        "Kimi · 国际", "https://api.moonshot.ai/v1", ("kimi-k2.6", "kimi-k3")
+        "Kimi · 国际", "https://api.moonshot.ai/v1", ("kimi-k3",)
     ),
     "minimax-cn": Product(
         "MiniMax · 国内", "https://api.minimaxi.com/v1", ("MiniMax-M4", "MiniMax-M3")
@@ -146,7 +150,9 @@ PRODUCTS = {
         "腾讯云 TokenHub", "https://tokenhub.tencentmaas.com/v1", ("hy4",)
     ),
     "baidu-qianfan": Product(
-        "百度千帆", "https://qianfan.baidubce.com/v2", ("ernie-x1.1-preview",)
+        "百度千帆 · 全资源 Key",
+        "https://qianfan.baidubce.com/v2",
+        ("ernie-5.5-flash-preview",),
     ),
     "stepfun": Product("阶跃星辰 · 国内", "https://api.stepfun.com/v1", ("step-5",)),
     "stepfun-ai": Product(
@@ -161,7 +167,6 @@ PRODUCTS = {
         "Cohere", "https://api.cohere.ai/compatibility/v1", ("command-a-plus-05-2026",)
     ),
     "cerebras": Product("Cerebras", "https://api.cerebras.ai/v1", ("qwen-3.8-27b",)),
-    "ai21": Product("AI21 Labs", "https://api.ai21.com/studio/v1", ("jamba-mini",)),
     "amazon-bedrock-us-east-1": Product(
         "Amazon Bedrock · 美东",
         "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
@@ -179,8 +184,10 @@ PRODUCTS = {
     "modelbest": Product(
         "面壁智能 MiniCPM", "https://api.modelbest.cn/v1", ("MiniCPM5-15B-A2.5B",)
     ),
-    "perplexity-sonar": Product(
-        "Perplexity Sonar", "https://api.perplexity.ai", ("sonar-pro",)
+    "perplexity-orchestrator": Product(
+        "Perplexity Orchestrator",
+        "https://api.perplexity.ai/orchestrator/v1",
+        ("perplexity/deepseek-v4.1-flash-1214",),
     ),
     "upstage": Product("Upstage Solar", "https://api.upstage.ai/v1", ("solar-pro-4",)),
     "reka": Product("Reka", "https://api.reka.ai/v1", ("reka-flash-3",)),
@@ -201,7 +208,9 @@ PRODUCTS = {
         "Prime Intellect", "https://api.pinference.ai/api/v1", ("z-ai/glm-5.3",)
     ),
     "subq": Product("Subquadratic", "https://api.subq.ai/v1", ("subq-savant-1.5",)),
-    "arcee": Product("Arcee AI", "https://api.arcee.ai/api/v1", ("trinity-mini",)),
+    "arcee": Product(
+        "Arcee AI", "https://api.arcee.ai/api/v1", ("trinity-large-thinking",)
+    ),
     "liquid-ai": Product(
         "Liquid AI", "https://api.liquid.ai/openai/v1", ("lfm3-1.7b",)
     ),
@@ -211,10 +220,8 @@ PRODUCTS = {
     "deepinfra": Product(
         "DeepInfra", "https://api.deepinfra.com/v1/openai", ("microsoft/phi-4",)
     ),
-    "ai2-cirrascale": Product(
-        "Ai2 · Cirrascale",
-        "https://ai2endpoints.cirrascale.ai/api",
-        ("OLMo-2-0325-32B-Instruct",),
+    "parasail": Product(
+        "Parasail", "https://api.parasail.io/v1", ("Olmo-3-32B-Think",)
     ),
 }
 

@@ -13,14 +13,14 @@ import type { ModelIconKey } from '@/lib/modelIconRules';
 export const directModelIcons: ModelIconKey[] = [
   'chatgpt', 'gemini', 'deepseek', 'meta', 'kimi', 'minimax', 'zhipu', 'qwen',
   'hunyuan', 'ling', 'grok', 'doubao', 'mimo', 'mistral', 'stepfun', 'cohere',
-  'nvidia', 'longcat', 'wenxin', 'spark', 'perplexity', 'alibaba', 'bytedance',
-  'deepmind', 'aws', 'baichuan', 'cerebras', 'ai2', 'ai21', 'aionlabs', 'arcee',
+  'nvidia', 'longcat', 'wenxin', 'spark', 'alibaba', 'bytedance',
+  'deepmind', 'aws', 'baichuan', 'cerebras', 'aionlabs', 'arcee',
   'liquid', 'morph', 'openbmb', 'perceptron', 'poolside', 'primeintellect', 'reka',
   'relace', 'sakana', 'sensenova', 'subq', 'tencent', 'upstage', 'claude',
 ];
 
 export const aggregatedModelIcons: ModelIconKey[] = [
-  'gemma', 'nova', 'ibm', 'microsoft', 'thinkingmachines', 'elorian', 'nexagi',
+  'gemma', 'nova', 'ibm', 'microsoft', 'ai2', 'perplexity', 'thinkingmachines', 'elorian', 'nexagi',
   'particle', 'prismml', 'recursive', 'reflection', 'ricursiveai',
 ];
 

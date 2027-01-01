@@ -100,7 +100,10 @@ export function useApiKeys() {
       original.value?.entries[h]?.enabled === false
     );
   }
-  const name = (id: string) => page.value?.providers.find((p) => p.id === id)?.name ?? id;
+  const name = (id: string) =>
+    page.value?.providers.find((p) => p.id === id)?.name ??
+    groups.value.find((g) => g.provider === id)?.all[0]?.row.alias ??
+    id;
   function reason(h: string) {
     const state = page.value?.harnesses[h];
     if (!state || state.reason === 'unavailable') return '安装或选择程序';

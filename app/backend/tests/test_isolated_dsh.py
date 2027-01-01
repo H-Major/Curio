@@ -110,6 +110,51 @@ def test_pin_restricted_methods_and_custom_model():
         Runtime(ctx, token, turn(True))
 
 
+@pytest.mark.parametrize(
+    "product,url,model_id",
+    [
+        (
+            "perplexity-orchestrator",
+            "https://api.perplexity.ai/orchestrator/v1/chat/completions",
+            "perplexity/deepseek-v4.1-flash-1214",
+        ),
+        ("parasail", "https://api.parasail.io/v1/chat/completions", "Olmo-3-32B-Think"),
+        (
+            "baidu-qianfan",
+            "https://qianfan.baidubce.com/v2/chat/completions",
+            "ernie-5.5-flash-preview",
+        ),
+    ],
+)
+def test_key_only_presets_construct_authorized_chat_request(product, url, model_id):
+    from pydantic import SecretStr
+
+    from personal_connections.key_catalog import connection
+    from personal_connections.profiles import connect
+
+    token = secrets.token_urlsafe()
+    profile, secret = connect(None, "dsh", connection("dsh", product, SecretStr(token)))
+    ctx = replace(operation("custom"), profile=profile)
+    model = profile.models[0]
+    assert model.id == model_id and dsh.supports(ctx.program, profile)
+    runtime = Runtime(ctx, secret, replace(turn(), model=model))
+    runtime.client.callbacks = (None, None, None, None)
+    msg = runtime.check(
+        request(
+            "/chat/completions",
+            {
+                "model": model_id,
+                "messages": [{"role": "user", "content": "test"}],
+                "stream": True,
+            },
+        )
+    )
+    assert set(msg.headers) == {"authorization", "content-type", "accept"}
+    assert msg.headers["authorization"] == "Bearer " + token
+    assert profile.base_url + msg.path == url
+    assert account.decode(msg.body)["model"] == model_id
+
+
 def test_approved_search_consumes_only_one_grant():
     ctx = operation()
     runtime = Runtime(ctx, secrets.token_urlsafe(), turn(True))

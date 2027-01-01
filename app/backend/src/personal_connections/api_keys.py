@@ -105,16 +105,17 @@ async def duplicate(action, grant, tag):
 
 async def change(actions, h, body, match):
     provider = body.provider
-    product = PRODUCTS.get(provider)
-    profiles.valid(product and h in product.targets)
-    action = actions(h)
     if body.remove_id:
+        action = actions(h)
         profiles.valid(not (body.key or body.source or body.replace_id))
         item = action.grant(match, body.remove_id, reauth=True).existing
         profiles.valid(provider_for(h, item) == provider)
         await action.disconnect(body.remove_id, match)
         return await state(action)
 
+    product = PRODUCTS.get(provider)
+    profiles.valid(product and h in product.targets)
+    action = actions(h)
     profiles.valid((body.key is None) != (body.source is None))
     source = None
     recheck = None

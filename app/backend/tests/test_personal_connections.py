@@ -2031,6 +2031,7 @@ async def test_managed_api_key(tmp_path):
 
     from personal_connections.key_catalog import PRODUCTS, connection
     from personal_connections.profiles import connect
+    from personal_credentials.models import ManagedKey
 
     secret = token()
     for name, product in PRODUCTS.items():
@@ -2063,7 +2064,9 @@ async def test_managed_api_key(tmp_path):
         linked = await apply("dsh", {"provider": "openai", "source": source})
         assert linked["entries"][0]["group"] == entry["group"]
         assert not driver.verifications
-        extra = await apply("codex", {**new, "key": token()}, revision=codex["revision"])
+        extra = await apply(
+            "codex", {**new, "key": token()}, revision=codex["revision"]
+        )
         assert len(extra["entries"]) == 2 and entry in extra["entries"]
         replacement = await apply(
             "codex",
@@ -2086,6 +2089,36 @@ async def test_managed_api_key(tmp_path):
             "dsh",
             {"provider": "openai", "remove_id": old["id"]},
             revision=old["revision"],
+        )
+        assert not removed["entries"]
+        retired = {"ai21", "ai2-cirrascale", "perplexity-sonar"}
+        assert retired.isdisjoint(p["id"] for p in listing["providers"])
+        await apply(
+            "dsh", {"provider": "ai21", "key": secret}, 422, removed["revision"]
+        )
+        prior = vault(owner).create(
+            "dsh",
+            Profile(
+                alias="Existing AI21",
+                kind="custom",
+                provider="curio",
+                purpose="api_key",
+                direct_endpoint=True,
+                endpoint_id=uid(),
+                base_url="https://api.ai21.com/studio/v1",
+                protocol="openai_chat",
+                models=[Model(id="jamba-mini")],
+                managed_key=ManagedKey(provider="ai21", group=uid(), suffix=""),
+            ),
+            secret,
+            expected_revision=removed["revision"],
+        )
+        states = (await owner.get("/connection/api-keys"))["harnesses"]
+        assert states["dsh"]["entries"][0]["id"] == prior.connection_id
+        removed = await apply(
+            "dsh",
+            {"provider": "ai21", "remove_id": prior.connection_id},
+            revision=prior.revision,
         )
         assert not removed["entries"]
         check_live_files(tmp_path, secret)
