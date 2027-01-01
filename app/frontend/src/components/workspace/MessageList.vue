@@ -104,7 +104,7 @@ const FOLLOW_MAX_ACCELERATION = 9000; // CSS px/s²
 const FOLLOW_EASE_OUT = 0.07; // s
 
 function followFrom(el: HTMLElement, options: { until?: number; release?: boolean } = {}) {
-  return { top: el.scrollTop, velocity: 0, remainder: 0, ...options };
+  return { top: el.scrollTop, scrollHeight: el.scrollHeight, velocity: 0, remainder: 0, ...options };
 }
 
 // 只有首次打开静止会话的排版等待有时间限制。
@@ -204,7 +204,7 @@ async function returnToBottom() {
   const el = scrollContainer.value;
   if (!el || locating.value) return;
   pages.cancel();
-  const current = follow && !movedOutsideAnimation(el, follow.top, bottomOf(el)) ? follow : null;
+  const current = follow && !movedOutsideAnimation(el, follow, bottomOf(el)) ? follow : null;
   if (!current) {
     // 停止尚未结束的原生定位滚动，从此刻的位置开始。
     const top = el.scrollTop;
@@ -289,9 +289,16 @@ function syncLayout() {
   syncPosition();
 }
 
-function movedOutsideAnimation(el: HTMLElement, top: number, bottom: number) {
-  // 视口增长或内容变短时，浏览器会直接把旧位置限制到新的底部。
-  return Math.abs(el.scrollTop - Math.min(top, bottom)) > 1;
+function movedOutsideAnimation(
+  el: HTMLElement,
+  previous: ReturnType<typeof followFrom>,
+  bottom: number,
+) {
+  if (Math.abs(el.scrollTop - Math.min(previous.top, bottom)) <= 1) return false;
+  // 键盘收起时，浏览器可能先按旧正文限制滚动位置，再在同帧插入新问题。
+  // 只接受这个中间底部，滑到其他位置仍由用户接管。
+  const priorBottom = Math.max(0, previous.scrollHeight - el.clientHeight);
+  return priorBottom >= previous.top || Math.abs(el.scrollTop - priorBottom) > 1;
 }
 
 // 同一面板最多挂一个动画帧。每帧读取最新底部，连续到字不重启动画。
@@ -306,7 +313,7 @@ function animateScroll() {
     // 用户可能已经移动，浏览器还没派发 scroll。先让出控制权。
     if (
       bottom - el.scrollTop <= 1 ||
-      movedOutsideAnimation(el, follow.top, bottom) ||
+      movedOutsideAnimation(el, follow, bottom) ||
       !smooth?.matches
     ) {
       syncPosition();
@@ -332,6 +339,7 @@ function animateScroll() {
     el.scrollTop = next;
     follow.velocity = speed;
     follow.top = el.scrollTop;
+    follow.scrollHeight = el.scrollHeight;
     follow.remainder = next - follow.top;
     if (bottom - el.scrollTop > 1) frame = requestAnimationFrame(step);
     else syncPosition();
@@ -348,7 +356,7 @@ function syncPosition(scrolled = false) {
   if (
     follow &&
     ((follow.until !== undefined && performance.now() > follow.until) ||
-      (!atBottom && movedOutsideAnimation(el, follow.top, bottom)))
+      (!atBottom && movedOutsideAnimation(el, follow, bottom)))
   ) {
     stopFollowing();
   }
@@ -371,10 +379,13 @@ function syncPosition(scrolled = false) {
     } else {
       cancelScrollFrame();
       if (!atBottom) el.scrollTop = bottom;
-      follow.top = el.scrollTop;
       follow.velocity = 0;
       follow.remainder = 0;
       if (follow.release && !detailsMotion) stopFollowing();
+    }
+    if (follow) {
+      follow.top = el.scrollTop;
+      follow.scrollHeight = el.scrollHeight;
     }
   }
   if (scrolled || follow) lastTop = el.scrollTop;

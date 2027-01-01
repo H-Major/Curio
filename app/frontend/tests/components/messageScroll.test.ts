@@ -117,7 +117,7 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   const el = viewport.element;
   let height = 1500;
   Object.defineProperty(el, 'scrollHeight', { get: () => height, configurable: true });
-  Object.defineProperty(el, 'clientHeight', { value: 400 });
+  Object.defineProperty(el, 'clientHeight', { value: 400, configurable: true });
   await flushPromises();
   const expanded = () =>
     pane.get('[data-testid="composer-toggle"]').attributes('aria-expanded') === 'true';
@@ -512,6 +512,23 @@ it('limits the speed and acceleration across a long return, streaming growth and
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('软键盘收起先限制滚动位置，同帧出现新问题时仍跟随，手动上滑后暂停', async () => {
+  const { pane, el, layout, scroll } = await openPane();
+  pane.getComponent(Composer).vm.$emit('submitting', branch.id, true);
+  // 浏览器先按原有内容滚到新底部，新问题撑高正文后才通知 ResizeObserver。
+  Object.defineProperty(el, 'clientHeight', { value: 690 });
+  el.scrollTop = el.scrollHeight - el.clientHeight;
+  await layout(1750);
+  expect(el.scrollTop).toBe(1060);
+  await addTurn();
+  pane.getComponent(Composer).vm.$emit('submitting', branch.id, false);
+  await layout(2100);
+  expect(el.scrollTop).toBe(1410);
+  await scroll(1200);
+  await layout(2400);
+  expect(el.scrollTop).toBe(1200);
 });
 
 it('respects scroll before the send response, including a pending scroll event', async () => {
