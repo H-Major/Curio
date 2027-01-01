@@ -4,7 +4,7 @@ import OpeningFeedback from './OpeningFeedback.vue';
 import { computed, ref, watch } from 'vue';
 import { pushToast } from '@/lib/toast';
 import { useBranchStore } from '@/stores';
-import type { AnchorInput, AnchorRecord, ResponseVerbosity } from '@/types/api';
+import type { AnchorInput, AnchorRecord, QuestionEdit, ResponseVerbosity } from '@/types/api';
 import Composer from './Composer.vue';
 import HistoricalBanner from './HistoricalBanner.vue';
 import MessageList from './MessageList.vue';
@@ -101,9 +101,9 @@ async function handleRegenerate(payload: {
   }
 }
 
-async function handleRetryRun(runId: string) {
+async function handleRetryRun(runId: string, edit?: QuestionEdit) {
   try {
-    await branchStore.retryRun(props.branchId, runId);
+    await branchStore.retryRun(props.branchId, runId, edit);
   } catch (err) {
     pushToast(err instanceof Error ? err.message : '重新发送失败', { variant: 'danger' });
   }

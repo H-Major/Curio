@@ -58,6 +58,7 @@ import type {
   ReserveUploadRequest,
   RestoreBackupRequest,
   RestoreBackupResponse,
+  QuestionEdit,
   RetryRunAccepted,
   RunSnapshot,
   SubmitQuestionAccepted,
@@ -170,6 +171,7 @@ export interface CurioApiClient {
     runId: string,
     idempotencyKey: string,
     developmentId?: string,
+    edit?: QuestionEdit,
   ): Promise<RetryRunAccepted>;
   cancelRun(runId: string, req: CancelRunRequest): Promise<RunSnapshot>;
   getRun(runId: string): Promise<RunSnapshot>;
@@ -793,11 +795,12 @@ export class RealHttpClient implements CurioApiClient {
     runId: string,
     idempotencyKey: string,
     developmentId?: string,
+    edit?: QuestionEdit,
   ): Promise<RetryRunAccepted> {
     return this.request(() =>
       this.http.post(
         `/runs/${encodeURIComponent(runId)}/retry`,
-        developmentId ? { development_id: developmentId } : {},
+        { development_id: developmentId, edit },
         {
           headers: { 'Idempotency-Key': idempotencyKey },
         },

@@ -11,7 +11,7 @@ def source(d, b):
         from branches b join messages m on m.branch_id=b.id and m.role='user'
         join message_versions v on v.message_id=m.id
         left join anchors a on a.child_branch_id=b.id
-        where b.id=? order by m.created_at,m.rowid limit 1""",
+        where b.id=? order by m.created_at,m.rowid,v.ordinal desc limit 1""",
         b,
     )
 

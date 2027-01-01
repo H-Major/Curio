@@ -163,7 +163,7 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
       </span>
     </div>
 
-    <div v-if="$slots.trailing" class="shrink-0">
+    <div v-if="$slots.trailing" class="max-w-full shrink-0">
       <slot name="trailing" />
     </div>
   </div>

@@ -29,6 +29,7 @@ from records import (
     pending_inputs,
     question,
     rename,
+    revise_question,
     run_row,
     unread_event,
     version,
@@ -402,7 +403,10 @@ def admit(d, scheduler, op, i, data, key):
         if op == "regenerate":
             b = d.get("messages", i)["branch_id"]
             target = data["answer_version_id"]
-            q = d.value("select id from message_versions where message_id=?", i)
+            q = d.value(
+                "select id from message_versions where message_id=? order by ordinal desc limit 1",
+                i,
+            )
         if "model" in data:
             model, effort = data["model"], None
         elif provider.harness_id == owner and node["next_model"]:
@@ -459,6 +463,21 @@ def admit(d, scheduler, op, i, data, key):
     }
     if not mail and op == "questions" and (inputs := pending_inputs(d, b, p.tip)):
         execution["cancelled_inputs"] = [item["run_id"] for item in inputs]
+    if op != "children":
+        require(not active(d, b), "BRANCH_BUSY")
+    if op == "retry":
+        require(
+            visible(r) in ("failed", "cancelled", "interrupted")
+            and p.tip == r["previous_tip"]
+            and p.runs[-1]["id"] == i
+        )
+        if edit := data.get("edit"):
+            require(target is None and q not in p.incoming)
+            rebuild([], p.quote, format_quoted_question(edit["question"]), budget)
+            revised = revise_question(d, p.versions[q], edit)
+            if revised != q and (prior := p.cancelled.get(q)):
+                execution["cancelled_inputs"] = [entry["run_id"] for entry in prior]
+            q = revised
     choice = {"model": combo[0], "effort": combo[1]}
     if development:
         if combo[0] != bindings.DEFAULT:
@@ -584,14 +603,6 @@ def admit(d, scheduler, op, i, data, key):
             child_data,
             combo,
             background,
-        )
-    require(not active(d, b), "BRANCH_BUSY")
-    if op == "retry":
-        r = d.get("runs", i)
-        require(
-            visible(r) in ("failed", "cancelled", "interrupted")
-            and p.tip == r["previous_tip"]
-            and p.runs[-1]["id"] == i
         )
     if target is not None:
         require(

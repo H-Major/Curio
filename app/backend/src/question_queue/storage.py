@@ -394,7 +394,9 @@ def validate(d):
            EXISTS(SELECT 1 FROM question_attachments qa WHERE qa.attachment_id=a.id))
         UNION ALL SELECT 1 FROM run_guidance g JOIN queue_items q ON q.id=g.item_id
         JOIN runs r ON r.id=g.run_id LEFT JOIN runs source ON source.id=q.target_run_id
-        WHERE q.state!='guided' OR source.question_version_id IS NOT r.question_version_id OR r.branch_id!=q.branch_id
+        LEFT JOIN message_versions original ON original.id=source.question_version_id
+        JOIN message_versions current ON current.id=r.question_version_id
+        WHERE q.state!='guided' OR original.message_id IS NOT current.message_id OR r.branch_id!=q.branch_id
         UNION ALL SELECT 1 FROM branches b WHERE b.queue_after_run_id IS NOT NULL AND NOT EXISTS(
            SELECT 1 FROM runs r WHERE r.id=b.queue_after_run_id AND r.branch_id=b.id)
         LIMIT 1"""),

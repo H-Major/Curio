@@ -248,6 +248,7 @@ function merge(
       check(
         id(version.id) &&
           !versions.has(version.id) &&
+          (version.question_version_id === undefined || id(version.question_version_id)) &&
           Number.isInteger(version.version_index) &&
           version.version_index > 0 &&
           (version.run_id === null || id(version.run_id)) &&

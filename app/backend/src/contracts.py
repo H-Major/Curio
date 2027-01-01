@@ -714,6 +714,7 @@ class BranchHead(BranchFields):
 
 
 class AnswerIndex(Contract):
+    question_version_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     id: str
     version_index: int
     run_id: str | None
@@ -946,6 +947,15 @@ class RegenerateAccepted(Contract):
     run_id: str
     branch_id: str
     answer_version_id: str
+
+
+class QuestionEdit(Contract):
+    question: str = Field(pattern=r"\S")
+    removed_attachment_ids: list[str] = Field(default_factory=list, max_length=10)
+
+
+class RetryRunRequest(HarnessOverride):
+    edit: QuestionEdit | None = None
 
 
 class RetryRunAccepted(Contract):
