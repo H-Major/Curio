@@ -133,7 +133,7 @@ watch(
                 @keydown.enter.prevent="choices[0] && (choose(choices[0].id), close())"
                 @keydown.esc.stop="close"
               />
-              <div class="max-h-[min(36dvh,280px)] overflow-y-auto">
+              <div class="max-h-[min(54dvh,420px)] overflow-y-auto">
                 <button
                   v-for="p in choices"
                   :key="p.id"
