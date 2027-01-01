@@ -10,7 +10,10 @@ export interface Controls {
   projectColor?: (library: string, project: string) => string | undefined;
   connected?: () => { library: string; machine: string }[];
   jump?: (library: string, tree: string, branch: string) => boolean;
-  watchConnection?: (update: (value: ConnectionLight) => void) => () => void;
+  watchConnection?: (
+    update: (value: ConnectionLight | undefined) => void,
+    location?: 'project',
+  ) => () => void;
   close?: () => void;
   pickerOpen?: (button: HTMLElement | undefined) => boolean;
   picker: (event: Pick<MouseEvent, 'currentTarget'>, closeDrawer?: () => void) => void;

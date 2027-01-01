@@ -54,7 +54,10 @@ const actions = useCatalogActions();
 const controls = useControls();
 const directory = controls?.directory;
 const connection = ref<ConnectionLight>();
-const stopConnection = controls?.watchConnection?.((value) => (connection.value = value));
+const stopConnection = controls?.watchConnection?.(
+  (value) => (connection.value = value),
+  'project',
+);
 onBeforeUnmount(() => stopConnection?.());
 const active = machineActive();
 const all = computed(() => (directory?.enabled.value ? directory : undefined));

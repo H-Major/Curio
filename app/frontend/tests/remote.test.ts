@@ -13,6 +13,7 @@ import type { Controls } from '@/remote/controller';
 import { RemoteError, validVersion } from '@/remote/protocol';
 import { reloadLibrary } from '@/lib/workspaceAccess';
 import { useDevicePreferences } from '@/lib/devicePreferences';
+import { workspacePinia } from './workspaceAccount';
 
 const machine = (id: string) => {
   const pinia = createPinia();
@@ -636,6 +637,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
   const { controlsKey } = await import('@/remote/controller');
   const { default: MachineShell } = await import('@/remote/MachineShell.vue');
   const { default: AppShell } = await import('@/components/layout/AppShell.vue');
+  const { default: TreeSelector } = await import('@/components/layout/TreeSelector.vue');
   const { Gateway } = await import('@/remote/protocol');
   vi.stubGlobal('innerWidth', 959);
   const hosts = ['A', 'B'].map((machine_id) => ({
@@ -685,6 +687,11 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     }
     throw Error(path);
   });
+  const pinia = workspacePinia();
+  const mock = new MockCurioServer({ persist: false });
+  setTransportForTest(mock, pinia);
+  const projects = useProjectStore(pinia);
+  await projects.refresh();
   const shell = mount(MachineShell, {
     attachTo: document.body,
     props: {
@@ -702,7 +709,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
       },
     },
     global: {
-      plugins: [createPinia()],
+      plugins: [pinia],
       stubs: {
         teleport: true,
         WorkspaceHost: defineComponent({
@@ -710,10 +717,15 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
           setup(props) {
             provide(controlsKey, props.controls);
             const open = ref(false);
-            return () => h(AppShell, {
-              mobileDrawerOpen: open.value,
-              'onUpdate:mobileDrawerOpen': (value: boolean) => (open.value = value),
-            });
+            return () =>
+              h(
+                AppShell,
+                {
+                  mobileDrawerOpen: open.value,
+                  'onUpdate:mobileDrawerOpen': (value: boolean) => (open.value = value),
+                },
+                { sidebar: () => h(TreeSelector, { activeBranchId: null }) },
+              );
           },
         }),
       },
@@ -730,7 +742,15 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
       shell.get('#machine-' + id).getComponent(AppShell).vm.expandSidebar();
       await flushPromises();
     }
+    const projectLight = (id: string) =>
+      shell.get('#machine-' + id + ' #project-default').find('.device-light');
     await drawer('A');
+    expect(projectLight('A').exists()).toBe(false);
+    const project = projects.projects.find((p) => p.id === 'default')!;
+    project.unread_completed_count = 1;
+    await flushPromises();
+    expect(projectLight('A').attributes('aria-label')).toBe('未读完成');
+    project.unread_completed_count = 0;
     expect(picker('A').text()).toBe('Host A');
     expect(picker('A').attributes('aria-label')).toContain('已连接');
     await picker('A').trigger('click');
@@ -760,6 +780,8 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     await shell.findAll('.machine-menu .pick').find(b=>b.text().includes('Host B'))!.trigger('click');
     expect(shell.get('#machine-B').isVisible()).toBe(true);
     expect(shell.get('#machine-A').isVisible()).toBe(false);
+    await drawer('B');
+    expect(projectLight('B').attributes('aria-label')).toBe('已连接');
     vi.stubGlobal('innerWidth', 960);
     window.dispatchEvent(new Event('resize'));
     await flushPromises();
@@ -785,6 +807,7 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     await shell.get('[aria-label="断开 Host B"]').trigger('click');
     expect(release).toHaveBeenCalledWith('B');
     expect(shell.get('#machine-A').isVisible()).toBe(true);
+    expect(projectLight('A').exists()).toBe(false);
     await picker('A').trigger('click');
     vi.useFakeTimers();
     const changeLink = (state: string) =>
@@ -821,6 +844,8 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     expect(shell.get('h1').text()).toBe('我的在线电脑');
   } finally {
     shell.unmount();
+    mock.clearAllTimers();
+    disposePinia(pinia);
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }
