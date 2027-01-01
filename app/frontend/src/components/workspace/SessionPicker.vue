@@ -331,11 +331,12 @@ defineExpose({ show, drop });
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>
-  <div v-if="selected.length" class="flex max-h-28 flex-wrap gap-1.5 overflow-auto px-2 pt-1 pb-2">
+  <div v-if="selected.length" class="contents">
     <span
       v-for="r in selected"
       :key="r.address"
-      class="tinted inline-flex max-w-full items-center gap-1.5 rounded-full pl-2.5 text-xs text-[var(--text-primary)]"
+      class="draft-chip tinted"
+      :title="r.name"
       :style="color(r)"
     >
       <ModelIcon :model="r.model" :size="14" />
@@ -356,7 +357,7 @@ defineExpose({ show, drop });
       </span>
       <button
         type="button"
-        class="grid size-[26px] shrink-0 place-items-center rounded-full hover:bg-[var(--bg-subtle)]"
+        class="draft-remove grid size-5 shrink-0 place-items-center rounded-full hover:bg-[var(--bg-subtle)]"
         :disabled="disabled"
         :aria-label="'移除 ' + r.name"
         @click="selected = selected.filter((t) => t.address !== r.address)"

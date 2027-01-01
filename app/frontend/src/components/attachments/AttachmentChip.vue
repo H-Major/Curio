@@ -63,6 +63,10 @@ const reselectInputRef = ref<HTMLInputElement | null>(null);
 
 const resolvedExt = computed(() => props.extension || props.attachment?.extension || extractFileExtension(props.name));
 const displayName = computed(() => truncateFilenameMiddle(props.name, props.compact ? 22 : 28));
+const suffix = computed(() => {
+  const dot = props.name.lastIndexOf('.');
+  return dot > 0 ? props.name.slice(dot) : '';
+});
 const sizeLabel = computed(() => formatFileSize(props.sizeBytes));
 const isMissing = computed(() => props.attachment?.availability === 'missing');
 const isFailed = computed(() => props.mode === 'draft' && props.state === 'failed');
@@ -122,8 +126,9 @@ function handleReselectChange(event: Event) {
     data-testid="attachment-chip"
     :data-mode="mode"
     :data-state="mode === 'submitted' ? (isMissing ? 'missing' : 'attached') : state"
-    class="file-card relative max-w-full overflow-hidden text-left"
+    class="relative overflow-hidden text-left"
     :class="[
+      mode === 'draft' ? 'draft-chip' : 'file-card max-w-full',
       isFailed || isMissing
         ? 'border-[var(--status-danger)]/60 bg-[var(--status-danger-soft)]/50'
         : focused
@@ -145,11 +150,19 @@ function handleReselectChange(event: Event) {
     @keydown.enter.self.prevent="handleCardClick"
     @keydown.space.self.prevent="handleCardClick"
   >
-    <AttachmentTypeIcon :extension="resolvedExt" badge />
+    <AttachmentTypeIcon :extension="resolvedExt" :badge="mode === 'submitted'" />
 
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-1.5">
-        <Tooltip :text="name" position="top" :disabled="displayName === name">
+        <Tooltip
+          v-if="mode === 'draft'"
+          class="min-w-0"
+          :text="[name, sizeLabel, statusText].filter(Boolean).join(' · ')"
+        >
+          <span class="truncate">{{ name.slice(0, name.length - suffix.length) }}</span>
+          <span v-if="suffix" class="max-w-[10ch] shrink-0 truncate">{{ suffix }}</span>
+        </Tooltip>
+        <Tooltip v-else :text="name" position="top" :disabled="displayName === name">
           <span class="block truncate text-xs font-medium text-[var(--text-primary)]">
             {{ displayName }}
           </span>
@@ -177,24 +190,14 @@ function handleReselectChange(event: Event) {
           class="shrink-0 text-[var(--status-danger)]"
           aria-hidden="true"
         />
+        <span v-if="state === 'uploading'" class="shrink-0 text-[11px] tabular-nums">
+          {{ statusText }}
+        </span>
       </div>
 
-      <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight">
+      <div v-if="mode === 'submitted'" class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight">
         <span class="shrink-0 tabular-nums text-[var(--text-muted)]">{{ sizeLabel }}</span>
-        <span
-          v-if="statusText && (isMissing || (!isQueued && state !== 'confirming'))"
-          class="break-all"
-          :class="
-            isFailed || isMissing
-              ? 'font-medium text-[var(--status-danger)]'
-              : mode === 'submitted'
-                ? 'text-[var(--text-secondary)]'
-                : isReady && justCompleted
-                  ? 'text-[var(--status-success)]'
-                  : 'text-[var(--accent-primary)]'
-          "
-          :title="statusText"
-        >
+        <span :class="isMissing ? 'text-[var(--status-danger)]' : 'text-[var(--text-secondary)]'">
           · {{ statusText }}
         </span>
       </div>
@@ -268,7 +271,7 @@ function handleReselectChange(event: Event) {
         v-if="!disabled"
         type="button"
         data-testid="attachment-remove"
-        class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        class="draft-remove inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         :title="isUploading || isQueued ? '取消并移除' : '移除附件'"
         :aria-label="`移除 ${name}`"
         @click="emit('remove')"
@@ -277,4 +280,7 @@ function handleReselectChange(event: Event) {
       </button>
     </div>
   </div>
+  <span v-if="isFailed || (mode === 'draft' && isMissing)" class="self-center break-all text-xs text-[var(--status-danger)]">
+    {{ statusText }}
+  </span>
 </template>

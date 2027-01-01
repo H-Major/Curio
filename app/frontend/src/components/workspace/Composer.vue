@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { AlertTriangle, LoaderCircle, Mic, Square, X } from 'lucide-vue-next';
+import { AlertTriangle, LoaderCircle, MessageSquareText, Mic, Square, X } from 'lucide-vue-next';
 import AttachmentDropZone from '@/components/attachments/AttachmentDropZone.vue';
 import DraftAttachmentsBar from '@/components/attachments/DraftAttachmentsBar.vue';
 import Alert from '@/components/ui/Alert.vue';
@@ -28,6 +28,7 @@ import {
   openConnectionKey,
 } from '@/composables/useConnectionSettings';
 import { useAuthStore } from '@/stores/auth';
+import { formatQuestion, splitQuestion } from '@/lib/questionQuotes';
 import { harnessLabel } from '@/lib/harnessLabel';
 import { ApiError, formatErrorDisplay } from '@/lib/errorMessages';
 import ComposerOptions from './ComposerOptions.vue';
@@ -134,15 +135,27 @@ const verbosity = computed({
   },
 });
 
+const rawQuestion = computed(() =>
+  props.child || home.value ? '' : branchStore.getDraft(props.branchId),
+);
+const questionParts = computed(() => splitQuestion(rawQuestion.value));
+const quotes = computed(() => questionParts.value.quotes);
+
+function removeQuote(index: number) {
+  const remaining = quotes.value.filter((_, i) => i !== index);
+  branchStore.setDraft(props.branchId, formatQuestion(remaining, questionParts.value.body));
+  focusInput();
+}
+
 const draft = computed({
   get: () =>
     isSubmitting.value && !question.value?.target
       ? ''
-      : (home.value?.text ?? props.child?.question ?? branchStore.getDraft(props.branchId)),
+      : (home.value?.text ?? props.child?.question ?? questionParts.value.body),
   set: (val: string) => {
     if (home.value) updateHome({ text: val });
     else if (props.child) branchStore.updateChild({ question: val });
-    else branchStore.setDraft(props.branchId, val);
+    else branchStore.setDraft(props.branchId, formatQuestion(quotes.value, val));
   },
 });
 
@@ -565,7 +578,10 @@ const references = computed<SessionCandidate[]>({
     else branchStore.referenceDrafts[referenceKey.value] = rows;
   },
 });
-const hasQuestion = computed(() => !!draft.value.trim() || !!references.value.length);
+const questionText = computed(() =>
+  (rawQuestion.value || draft.value).trim() || (references.value.length ? '引用会话' : ''),
+);
+const hasQuestion = computed(() => !!questionText.value);
 function onMention(e: InputEvent) {
   const field = e.target;
   if (
@@ -660,7 +676,7 @@ const hasMissingFocus = computed(() =>
 
 const sendGate = computed(() =>
   evaluateSendGate({
-    question: draft.value.trim() || (references.value.length ? '引用会话' : ''),
+    question: questionText.value,
     uploads: draftSlot.value.uploads.map((u) => ({
       state: u.state,
       availability: u.attachment?.availability,
@@ -807,7 +823,10 @@ async function handleSend() {
     }
     return;
   }
-  if (references.value.length && !draft.value.trim() && (props.child || canQueue.value || question.value?.target))
+  if (
+    references.value.length && !quotes.value.length && !draft.value.trim() &&
+    (props.child || canQueue.value || question.value?.target)
+  )
     draft.value = '引用会话';
   if (home.value) return openFromHome();
   const branchId = props.branchId;
@@ -1147,8 +1166,31 @@ defineExpose({
             @change="handleFileInputChange"
           />
 
-          <div v-if="hasAttachmentsOrFocus" class="mb-2 max-h-[18dvh] overflow-y-auto">
+          <div
+            class="flex max-h-[18dvh] flex-wrap gap-1.5 overflow-y-auto"
+            :class="{ 'mb-1.5 px-1 pt-1': quotes.length || references.length || hasAttachmentsOrFocus }"
+          >
+            <div
+              v-for="(quote, index) in quotes"
+              :key="index"
+              data-testid="draft-quote"
+              class="draft-chip"
+              :title="[quote.text, quote.note].filter(Boolean).join('\n\n')"
+            >
+              <MessageSquareText :size="14" class="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+              <span class="truncate">{{ quote.text }}</span>
+              <button
+                type="button"
+                class="draft-remove grid size-5 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                :aria-label="`移除引用 ${index + 1}`"
+                :disabled="isSubmitting || awaitingDraft"
+                @click="removeQuote(index)"
+              >
+                <X :size="14" />
+              </button>
+            </div>
             <DraftAttachmentsBar
+              v-if="hasAttachmentsOrFocus"
               :uploads="draftSlot.uploads"
               :focus-attachment-ids="draftSlot.focusAttachmentIds"
               :inherited-materials="inheritedMaterials"
@@ -1176,6 +1218,16 @@ defineExpose({
                   : branchStore.toggleQuestionFocusAttachment(branchId, $event)
               "
             />
+            <SessionPicker
+              v-if="!demo"
+              :key="child?.key ?? referenceKey"
+              ref="picker"
+              v-model="references"
+              :branch="child ? '' : branchId"
+              :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
+              :disabled="filesLocked || isSubmitting"
+              @focus-composer="focusInput"
+            />
           </div>
 
           <div v-if="voice.active" data-voice-active class="flex items-start gap-2">
@@ -1198,16 +1250,6 @@ defineExpose({
               <span class="scale-[1.08333]">{{ stopping ? '正在停止生成' : '停止生成' }}</span>
             </Button>
           </div>
-          <SessionPicker
-            v-if="!demo"
-            :key="child?.key ?? referenceKey"
-            ref="picker"
-            v-model="references"
-            :branch="child ? '' : branchId"
-            :title="child ? '新分支' : branchStore.branchesById[branchId]?.title ?? '新会话'"
-            :disabled="filesLocked || isSubmitting"
-            @focus-composer="focusInput"
-          />
           <ComposerLayout :text="draft">
             <ComposerWriting
               ref="textareaRef"

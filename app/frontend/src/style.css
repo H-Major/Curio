@@ -950,10 +950,33 @@
     transition: border-color var(--duration-fast);
   }
 
-  .file-progress {
+  .draft-chip {
+    display: inline-flex;
+    align-items: center;
     flex: none;
-    width: clamp(2rem, 23%, 7rem);
-    height: 4px;
+    gap: 5px;
+    max-width: min(100%, 232px);
+    height: 32px;
+    padding: 0 5px 0 9px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-file-card);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .draft-chip:not(:hover):not(:focus-within) .draft-remove {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .file-progress {
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
     border-radius: 99px;
     overflow: hidden;
     background-color: var(--border-default);

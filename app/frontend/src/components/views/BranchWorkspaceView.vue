@@ -25,6 +25,7 @@ import {
 } from '@/lib/layerTransition';
 import type { ChildSession } from '@/composables/useChildDrafts';
 import { pushToast } from '@/lib/toast';
+import { formatQuestion, splitQuestion } from '@/lib/questionQuotes';
 import { clamp } from '@/lib/utils';
 import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
 import type { WorkspaceViewMode } from '@/stores/settings';
@@ -468,6 +469,19 @@ function handleBranchSource(payload: {
   });
 }
 
+function addToChat(note: string, focusComposer: boolean) {
+  const sel = visibleSelection.value;
+  if (!sel || isMobile.value || branchStore.questionFilesLocked(sel.branchId)) return;
+  const { quotes, body } = splitQuestion(branchStore.getDraft(sel.branchId));
+  quotes.push({ text: sel.anchor.exact_text, note });
+  branchStore.setDraft(sel.branchId, formatQuestion(quotes, body));
+  branchStore.clearActiveSelection();
+  window.getSelection()?.removeAllRanges();
+  if (!focusComposer) return;
+  const parent = isDualActive.value && sel.branchId === parentBranchId.value;
+  (parent ? parentPaneRef : currentPaneRef).value?.focusComposer();
+}
+
 function handleOpenChild() {
   const sel = visibleSelection.value;
   if (!sel) return;
@@ -692,6 +706,10 @@ onBeforeUnmount(() => {
     <SelectionPopover
       v-if="visibleSelection"
       :selection="visibleSelection"
+      :allow-quote="!isMobile"
+      :locked="branchStore.questionFilesLocked(visibleSelection.branchId)"
+      @start-quote="visibleSelection.editingQuote = true"
+      @add-to-chat="addToChat"
       @create-child="handleOpenChild"
       @dismiss="branchStore.clearActiveSelection()"
     />

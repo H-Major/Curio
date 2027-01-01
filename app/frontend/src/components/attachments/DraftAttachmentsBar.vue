@@ -59,10 +59,10 @@ const inheritedFocusItems = computed(() => {
   <div
     v-if="uploads.length > 0 || inheritedFocusItems.length > 0"
     data-testid="draft-attachments-bar"
-    class="space-y-1.5"
+    class="contents"
   >
     <!-- 本轮新增附件卡片列表 -->
-    <div v-if="uploads.length > 0" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
+    <template v-if="uploads.length > 0">
       <AttachmentChip
         v-for="item in uploads"
         :key="item.uploadId"
@@ -96,20 +96,17 @@ const inheritedFocusItems = computed(() => {
           item.attachment && emit('toggle-focus', item.attachment.attachment_id)
         "
       />
-    </div>
+    </template>
 
     <!-- 上文带入的星标文件（不占 10 份新增配额） -->
-    <div v-if="inheritedFocusItems.length > 0" class="flex flex-wrap items-center gap-1">
-      <span class="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-primary)]">
-        <Star :size="11" :stroke-width="2" class="fill-current" />
-        星标
-      </span>
+    <template v-if="inheritedFocusItems.length">
       <span
         v-for="mat in inheritedFocusItems"
         :key="mat.attachment_id"
         data-testid="focus-material-chip"
-        class="inline-flex max-w-[200px] items-center gap-1 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-primary)]"
+        class="draft-chip border-[var(--accent-primary)]/40 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
       >
+        <Star :size="13" class="shrink-0 fill-current" aria-label="星标" />
         <button
           type="button"
           class="min-w-0 truncate hover:underline focus-visible:outline-none"
@@ -127,13 +124,13 @@ const inheritedFocusItems = computed(() => {
         <button
           v-if="!disabled"
           type="button"
-          class="inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--accent-primary)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
+          class="draft-remove inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--accent-primary)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
           :aria-label="`取消 ${mat.name} 的星标`"
           @click="emit('toggle-focus', mat.attachment_id)"
         >
           <X :size="11" :stroke-width="2.2" />
         </button>
       </span>
-    </div>
+    </template>
   </div>
 </template>

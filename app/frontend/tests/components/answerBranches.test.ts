@@ -215,7 +215,7 @@ it('keeps native actions on links, selected text, history and non-completed mess
   expect(wrapper.emitted('branch-source')).toHaveLength(1);
 });
 
-it('shows a selection branch action only for a valid range and silently dismisses an invalid selection', async () => {
+async function mountAnswerWorkspace() {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{
@@ -231,9 +231,89 @@ it('shows a selection branch action only for a valid range and silently dismisse
     global: { plugins: [getActivePinia()!, router] },
   });
   const prose = '[data-testid="answer-bubble"] .curio-prose';
-  const first = '[data-version-id="v-root-a1"] ' + prose;
   const second = '[data-version-id="v-root-a2-v2"] ' + prose;
   await vi.waitFor(() => expect(wrapper.get(second).find('p').exists()).toBe(true));
+  return { wrapper, prose, second };
+}
+
+it('adds optional notes to selections without sending, preserves draft text and submits full quotes', async () => {
+  const { wrapper, prose } = await mountAnswerWorkspace();
+  const store = useBranchStore();
+  const submit = vi.spyOn(mock.api, 'submitQuestion');
+  const body = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="输入问题"]');
+  const quote = '很长的一段原文，用于验证输入框只截断展示，不截断发送的内容。\n\n补充：仍然是原文';
+  const open = async (text: string) => {
+    window.getSelection()!.selectAllChildren(wrapper.get(prose).get('p').element);
+    store.setActiveSelection({
+      branchId: 'b-root',
+      anchor: {
+        message_version_id: 'v-root-a1', start_offset: 0, end_offset: text.length,
+        exact_text: text, prefix: '', suffix: '', normalization_version: 1,
+      },
+      rect: { top: 100, left: 0, width: 60, height: 16 },
+    });
+    await flushPromises();
+    const panel = document.querySelector<HTMLElement>('[data-testid="selection-popover"]')!;
+    const add = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.includes('添加到对话'));
+    add!.click();
+    await flushPromises();
+    const input = panel.querySelector('input')!;
+    expect(document.activeElement).toBe(input);
+    document.dispatchEvent(new Event('selectionchange'));
+    await flushPromises();
+    expect(input.isConnected).toBe(true);
+    return { panel, input };
+  };
+
+  await body.setValue('草稿');
+  const cancelled = await open('取消的引用');
+  cancelled.panel.querySelector<HTMLButtonElement>('[aria-label="取消"]')!.click();
+  await flushPromises();
+  expect(store.getDraft('b-root')).toBe('草稿');
+  for (const note of ['', '点外部也保留']) {
+    const outside = await open('点击别处');
+    outside.input.value = note;
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await flushPromises();
+    expect(outside.input.isConnected).toBe(false);
+    expect(store.getDraft('b-root')).toContain('点击别处');
+    if (note) expect(store.getDraft('b-root')).toContain(note);
+    expect(document.activeElement).not.toBe(body.element);
+    await wrapper.get('[data-testid="draft-quote"] button').trigger('click');
+  }
+  const blank = await open('第一段');
+  blank.panel.querySelector<HTMLButtonElement>('[aria-label="完成"]')!.click();
+  await flushPromises();
+  expect(body.element.value).toBe('草稿');
+  const { input } = await open(quote);
+  input.value = '请展开';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const enter = (isComposing: boolean) =>
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing }));
+  enter(true);
+  await flushPromises();
+  expect(input.isConnected).toBe(true);
+  enter(false);
+  await flushPromises();
+  const chips = wrapper.findAll('[data-testid="draft-quote"]');
+  expect(chips).toHaveLength(2);
+  expect(chips[1].text()).toBe(quote);
+  expect(document.activeElement).toBe(body.element);
+  await chips[0].get('button').trigger('click');
+  await body.setValue('');
+  expect(submit).not.toHaveBeenCalled();
+  await wrapper.get('[data-testid="composer-send-button"]').trigger('click');
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const sent = submit.mock.calls[0][1].question;
+  expect(sent).toContain(quote.replaceAll('\n', '\n> '));
+  expect(sent).toContain('请展开');
+  expect(sent).not.toContain('第一段');
+  await vi.waitFor(() => expect(wrapper.find('[data-testid="draft-quote"]').exists()).toBe(false));
+});
+
+it('shows a selection branch action only for a valid range and silently dismisses an invalid selection', async () => {
+  const { wrapper, prose, second } = await mountAnswerWorkspace();
+  const first = '[data-version-id="v-root-a1"] ' + prose;
   const firstText = () => wrapper.get(first).get('p').element.firstChild!;
   const secondText = () => wrapper.get(second).get('p').element.firstChild!;
   const selection = window.getSelection()!;

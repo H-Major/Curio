@@ -409,7 +409,8 @@ function handleScroll() {
   syncPosition(!correcting);
   if (correcting) return;
   pages.scroll();
-  if (branchStore.activeSelection?.branchId === props.branch.id) {
+  const selection = branchStore.activeSelection;
+  if (selection?.branchId === props.branch.id && !selection.editingQuote) {
     branchStore.clearActiveSelection();
   }
 }

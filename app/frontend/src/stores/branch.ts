@@ -40,6 +40,7 @@ import { pushToast } from '@/lib/toast';
 import { generateUuid } from '@/lib/utils';
 import type {
   AnchorInput,
+  SelectionAnchor,
   AnchorRecord,
   ApiErrorCode,
   ApiErrorPayload,
@@ -69,7 +70,8 @@ export type {
 
 export interface SelectionDraft {
   branchId: string;
-  anchor: AnchorInput;
+  anchor: SelectionAnchor;
+  editingQuote?: boolean;
   rect: { top: number; left: number; width: number; height: number };
 }
 
