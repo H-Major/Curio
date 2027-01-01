@@ -52,7 +52,7 @@ async function send() {
 <template>
   <form
     v-if="request.state === 'open'"
-    class="my-2 grid gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--text-primary)]"
+    class="my-2 grid gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)]"
     @submit.prevent="send"
   >
     <div class="whitespace-pre-wrap break-words font-medium">

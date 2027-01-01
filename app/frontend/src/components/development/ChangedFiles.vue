@@ -33,19 +33,19 @@ const totals = computed(() => {
 </script>
 
 <template>
-  <div v-if="files?.length" class="clear-both mt-2 text-xs" data-testid="changed-files">
+  <div v-if="files?.length" class="clear-both mt-2 curio-reading-size" data-testid="changed-files">
     <component
       :is="files.length > previewRows ? 'button' : 'div'"
       :type="files.length > previewRows ? 'button' : undefined"
       :aria-expanded="files.length > previewRows ? expanded : undefined"
-      class="group inline-flex max-w-full items-center gap-1.5 rounded-md py-1 text-left text-[var(--text-secondary)]"
+      class="group inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-md py-1 text-left text-[var(--text-secondary)]"
       :class="{ 'cursor-pointer hover:text-[var(--text-primary)]': files.length > previewRows }"
       @click="files.length > previewRows && (expanded = !expanded)"
     >
       <FileCode2 :size="15" :stroke-width="1.75" aria-hidden="true" class="shrink-0" />
       <span>{{ tr('改动文件（') }}{{ files.length }}{{ tr('）') }}</span>
-      <span v-if="totals.additions > 0" class="font-mono text-[11px] text-[var(--status-success)]">+{{ totals.additions }}</span>
-      <span v-if="totals.deletions > 0" class="font-mono text-[11px] text-[var(--status-danger)]">-{{ totals.deletions }}</span>
+      <span v-if="totals.additions > 0" class="font-mono text-[var(--status-success)]">+{{ totals.additions }}</span>
+      <span v-if="totals.deletions > 0" class="font-mono text-[var(--status-danger)]">-{{ totals.deletions }}</span>
       <ChevronRight
         v-if="files.length > previewRows"
         :size="14"
@@ -59,7 +59,7 @@ const totals = computed(() => {
       <li v-for="file in visibleFiles" :key="file.path">
         <button
           type="button"
-          class="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-left font-mono text-[11px] transition-colors motion-reduce:transition-none"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-left font-mono transition-colors motion-reduce:transition-none"
           :class="file.canOpen
             ? 'cursor-pointer hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]'
             : 'text-[var(--text-secondary)]'"

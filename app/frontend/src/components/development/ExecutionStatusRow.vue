@@ -91,13 +91,13 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
 
 <template>
   <div
-    class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs leading-5 text-[var(--text-muted)]"
+    class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 curio-reading-size leading-normal text-[var(--text-muted)]"
     data-execution-status-row
   >
     <button
       v-if="expandable"
       type="button"
-      class="group -ml-1.5 block min-w-0 max-w-full flex-1 cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-secondary)]"
+      class="group -ml-1.5 block min-w-0 max-w-full flex-[1_1_10em] cursor-pointer rounded-md px-1.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-secondary)]"
       :aria-expanded="expanded"
       @click="emit('toggle')"
     >
@@ -134,7 +134,7 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
       <span
         v-if="preview && !expanded"
         data-status-preview
-        class="block truncate pb-1 pl-5 text-xs text-[var(--text-muted)]"
+        class="block truncate pb-1 pl-5 text-[var(--text-muted)]"
         :title="preview"
       >
         {{ preview }}
@@ -143,7 +143,7 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
 
     <div
       v-else
-      class="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5"
+      class="flex min-w-0 max-w-full flex-[1_1_10em] flex-wrap items-center gap-x-1.5 gap-y-0.5"
       :class="{ 'min-h-8': !compact }"
     >
       <span :role="live ? 'status' : undefined" class="inline-flex items-center gap-1.5">

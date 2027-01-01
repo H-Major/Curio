@@ -1030,8 +1030,12 @@
    阅读正文排版与富文本块
    ========================================================================== */
 
+.curio-reading-size,
 .curio-prose {
   font-size: var(--reading-font-size);
+}
+
+.curio-prose {
   line-height: var(--reading-line-height);
   color: var(--text-primary);
   word-break: break-word;

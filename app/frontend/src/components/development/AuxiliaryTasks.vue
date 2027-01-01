@@ -32,7 +32,7 @@ async function stop(id: string) {
   <div
     v-for="task in tasks"
     :key="task.execution_id"
-    class="pointer-events-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-xs"
+    class="pointer-events-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 curio-reading-size"
   >
     <div class="flex justify-between">
       {{ names[task.head.purpose] }}

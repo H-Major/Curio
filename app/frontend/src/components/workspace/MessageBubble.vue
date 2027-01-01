@@ -1177,7 +1177,7 @@ function handleSelectionCheck() {
         </div>
       </Alert>
 
-      <button v-if="timeline?.before" type="button" class="mb-2 text-xs text-[var(--text-primary)]" @click="timelines.sync(executionId,false,true)">展开更早的执行步骤</button>
+      <button v-if="timeline?.before" type="button" class="mb-2 curio-reading-size text-[var(--text-primary)]" @click="timelines.sync(executionId,false,true)">展开更早的执行步骤</button>
       <!-- 正文渲染区域 -->
       <div
         v-if="inlineSlots.length === 0"
@@ -1277,11 +1277,11 @@ type="button" class="min-w-0 flex-1 cursor-pointer text-left disabled:cursor-def
         </div>
         <p
 v-for="(warning, index) in version.file_warnings" :key="index"
-          class="mt-1 text-xs text-[var(--status-danger)]">{{ warning }}</p>
+          class="mt-1 curio-reading-size text-[var(--status-danger)]">{{ warning }}</p>
       </template>
 
       <!-- 失败/中断原因详情 -->
-      <Alert v-if="effectiveError && isRemnant" variant="danger" class="mt-3 text-xs">
+      <Alert v-if="effectiveError && isRemnant" variant="danger" class="mt-3 curio-reading-size">
         <AlertTriangle
           :size="15"
           :stroke-width="1.75"

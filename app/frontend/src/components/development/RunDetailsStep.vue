@@ -104,10 +104,10 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
     class="rounded-lg transition-colors"
     :class="nested ? 'bg-transparent' : 'hover:bg-[var(--bg-subtle)]/60'"
   >
-    <div class="flex min-h-8 items-center gap-1.5 px-2 py-1">
+    <div class="flex min-h-8 flex-wrap items-center gap-1.5 px-2 py-1">
       <button
         type="button"
-        class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        class="flex min-w-0 flex-[1_1_10em] items-center gap-1.5 text-left"
         :class="hasDetail ? 'cursor-pointer' : 'cursor-default'"
         :aria-expanded="hasDetail ? expanded : undefined"
         :disabled="!hasDetail"
@@ -145,12 +145,12 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         />
 
         <span v-if="step.status === 'failed'" class="sr-only">失败</span>
-        <span class="shrink-0 text-[11px] text-[var(--text-muted)]">{{
+        <span class="shrink-0 text-[var(--text-muted)]">{{
           stepKindLabel(step.kind)
         }}</span>
         <span
           class="min-w-0 truncate text-[var(--text-primary)]"
-          :class="{ 'font-mono text-[11px]': step.kind === 'execute' || step.kind === 'edit' || step.kind === 'read' }"
+          :class="{ 'font-mono': step.kind === 'execute' || step.kind === 'edit' || step.kind === 'read' }"
           :title="step.title"
           >{{ step.title }}</span
         >
@@ -164,13 +164,13 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         />
         <span
           v-if="step.subtitle && step.subtitle !== step.title"
-          class="hidden min-w-0 truncate text-[11px] text-[var(--text-muted)] sm:inline"
+          class="hidden min-w-0 truncate text-[var(--text-muted)] sm:inline"
           :title="step.subtitle"
           >{{ step.subtitle }}</span
         >
       </button>
 
-      <div class="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums">
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5 tabular-nums">
         <span v-if="['cancelled','interrupted','unconfirmed'].includes(step.status)" class="text-[var(--text-muted)]">{{step.status==='cancelled'?'已取消':step.status==='interrupted'?'已中断':'结果未确认'}}</span>
         <span v-if="step.additions > 0" class="font-mono text-[var(--status-success)]"
           >+{{ step.additions }}</span
@@ -180,13 +180,13 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         >
         <span
           v-if="step.exit_code !== null && step.exit_code !== undefined && step.exit_code !== 0"
-          class="step-error font-mono text-[10px]"
+          class="step-error font-mono"
           >退出 {{ step.exit_code }}</span
         >
         <button
           v-if="canJump && step.kind === 'background'"
           type="button"
-          class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-[var(--text-primary)] hover:bg-[var(--control-selected)]"
+          class="cursor-pointer rounded px-1.5 py-0.5 text-[var(--text-primary)] hover:bg-[var(--control-selected)]"
           @click.stop="emit('open-terminal')"
         >
           终端
@@ -194,7 +194,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         <button
           v-else-if="canJump && primaryFile && (step.kind === 'edit' || step.kind === 'read')"
           type="button"
-          class="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          class="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           :title="`在右侧栏打开 ${primaryFile}`"
           @click.stop="emit('open-file', primaryFile)"
         >
@@ -213,7 +213,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       <!-- 命令原文 + 复制 -->
       <div
         v-if="step.command"
-        class="flex items-start gap-2 rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[11px] leading-relaxed"
+        class="flex items-start gap-2 rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono leading-relaxed"
       >
         <span class="select-none text-[var(--text-muted)]">$</span>
         <code class="min-w-0 flex-1 whitespace-pre-wrap break-words text-[var(--text-primary)]">{{
@@ -238,7 +238,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         class="overflow-hidden rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)]"
       >
         <div
-          class="flex items-center justify-between gap-2 border-b border-[var(--border-default)]/70 px-2.5 py-1 text-[11px]"
+          class="flex items-center justify-between gap-2 border-b border-[var(--border-default)]/70 px-2.5 py-1"
         >
           <button
             v-if="canJump && canLocate(diff.path)"
@@ -253,7 +253,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
             diff.path
           }}</span>
           <span class="shrink-0 font-mono tabular-nums">
-            <span v-if="diff.created" class="mr-1.5 text-[10px] text-[var(--status-success)]"
+            <span v-if="diff.created" class="mr-1.5 text-[var(--status-success)]"
               >新建</span
             >
             <span v-if="diff.additions > 0" class="text-[var(--status-success)]"
@@ -266,7 +266,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         </div>
         <div
           v-if="buildDiffPreviewLines(diff).length"
-          class="max-h-48 overflow-y-auto py-1 font-mono text-[11px] leading-[19px]"
+          class="max-h-48 overflow-y-auto py-1 font-mono leading-relaxed"
         >
           <div
             v-for="(line, lineIdx) in buildDiffPreviewLines(diff)"
@@ -281,7 +281,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           >
             {{ line.text }}
           </div>
-          <p v-if="diff.truncated" class="px-2.5 pt-1 text-[10px] text-[var(--text-muted)]">
+          <p v-if="diff.truncated" class="px-2.5 pt-1 text-[var(--text-muted)]">
             差异较长，仅预览部分内容
           </p>
         </div>
@@ -290,10 +290,10 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
       <!-- 命令/工具输出（受控截断 + 软换行） -->
       <div v-if="step.output.trim()" class="space-y-1">
         <pre
-          class="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg-surface)] px-2.5 py-2 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]"
+          class="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-[var(--bg-surface)] px-2.5 py-2 font-mono leading-relaxed text-[var(--text-secondary)]"
           >{{ step.output }}</pre
         >
-        <p v-if="step.output_truncated" class="text-[10px] text-[var(--text-muted)]">
+        <p v-if="step.output_truncated" class="text-[var(--text-muted)]">
           {{ step.kind === 'execute' ? '输出较长，仅保留末尾部分' : '内容较长，仅显示开头预览' }}
         </p>
       </div>

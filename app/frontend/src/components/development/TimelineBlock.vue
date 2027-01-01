@@ -82,7 +82,7 @@ async function stop(id: string) {
 </script>
 
 <template>
-  <div class="min-w-0 text-xs leading-5 text-[var(--text-secondary)]" data-timeline-block>
+  <div class="min-w-0 curio-reading-size leading-normal wrap-anywhere text-[var(--text-secondary)]" data-timeline-block>
     <ExecutionStatusRow
       v-if="effectiveHeader"
       :icon="effectiveHeader.icon"
