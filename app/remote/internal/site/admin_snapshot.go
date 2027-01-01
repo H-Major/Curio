@@ -107,16 +107,24 @@ func (s *Site) snapshot(in adminInput) (map[string]any, error) {
 	default:
 		return nil, errInvalid
 	}
-	if in.Section == "invites" && cfg.AuthMode == "invite_code" {
-		total, left, err := s.registration()
-		if err != nil {
+	if in.Section == "invites" || in.Section == "overview" || in.Section == "plans" {
+		var total, left int
+		var plan string
+		if err := s.db.QueryRow("SELECT registration_total,registration_left,registration_plan FROM site WHERE id=1").Scan(&total, &left, &plan); err != nil {
 			return nil, err
 		}
-		data["registrationTotal"], data["registrationLeft"] = total, left
+		if cfg.AuthMode == "none" {
+			plan = cfg.openPlan()
+		} else if left == 0 {
+			plan = ""
+		}
+		data["registrationTotal"], data["registrationLeft"], data["registrationPlan"] = total, left, plan
 	}
-	if in.Section == "settings" {
+	if in.Section == "invites" {
 		_, e := tokenHash(cfg.TokenFile)
 		data["hasToken"] = e == nil
+	}
+	if in.Section == "settings" {
 		env := s.current.Load()
 		data["fingerprint"] = env.fingerprint()
 		if env.tls != nil && len(env.tls.Certificates) > 0 {

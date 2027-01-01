@@ -22,6 +22,7 @@ type command struct {
 	Monthly, Rate             int64
 	TTL                       time.Duration
 	Suspend                   bool
+	Unlimited                 bool
 }
 
 var publicPlan = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
@@ -42,6 +43,9 @@ func newInvitation() string {
 }
 
 func (s *Site) issue(c command) ([]map[string]string, error) {
+	if s.Config().AuthMode == "static_token" {
+		return nil, errConflict
+	}
 	if !publicPlan.MatchString(c.Plan) || c.Count < 1 || c.Count > 10000 || c.MaxUses < 1 || len(c.Batch) > 128 || len(c.Note) > 256 || c.TTL < 0 {
 		return nil, errInvalid
 	}

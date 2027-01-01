@@ -449,7 +449,9 @@ func TestReloadAndRestart(t *testing.T) {
 	require(t, os.WriteFile(path, original, 0600))
 	require(t, s.setPlan(command{ID: "trial", Slots: 1, Monthly: 42, Rate: 100}))
 	_, err = s.issue(command{Plan: "trial", MaxUses: 1, Count: 1})
-	require(t, err)
+	if err != errConflict {
+		t.Fatal("issued an invitation in token mode")
+	}
 	require(t, s.logout(login, login.LoginID))
 	month, _, _, err := s.Usage(id)
 	require(t, err)

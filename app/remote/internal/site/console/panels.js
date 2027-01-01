@@ -1,7 +1,7 @@
 export const sections = {
   overview: "概览",
   users: "用户",
-  invites: "邀请码",
+  invites: "注册与邀请",
   plans: "套餐与配额",
   live: "在线设备与连接",
   settings: "服务器配置",
@@ -30,6 +30,10 @@ const kinds = {
 };
 const actions = {
   "registration open": "开启免邀请码注册",
+  "registration update": "更换免邀请码注册套餐",
+  "token enable": "启用站点令牌",
+  "token disable": "停用站点令牌",
+  "default plan": "保存默认套餐",
   "registration close": "关闭免邀请码注册",
   "invite issue": "生成邀请码",
   "invite revoke": "作废邀请码",
@@ -78,7 +82,10 @@ const MBPS = 125_000; // 1 Mbps = 1,000,000 bits/s = 125,000 bytes/s.
 function quantity(bytes, unit) {
   // Keep the fractional part separate so large quotas retain individual bytes.
   const remainder = bytes % unit;
-  const fraction = (remainder / unit).toFixed(9).slice(1).replace(/\.?0+$/, "");
+  const fraction = (remainder / unit)
+    .toFixed(9)
+    .slice(1)
+    .replace(/\.?0+$/, "");
   return (bytes - remainder) / unit + fraction;
 }
 const traffic = (n) => quantity(n, GB) + " GB";
@@ -95,12 +102,18 @@ function toBytes(value, unit, label) {
   if (!/^\d*\.?\d+$/.test(value))
     throw new Error(`请用普通十进制数字填写${label}`);
   const [whole, fraction = ""] = value.split(".");
-  const bytes = Number(whole) * unit + Math.round(Number("0." + fraction) * unit);
+  const bytes =
+    Number(whole) * unit + Math.round(Number("0." + fraction) * unit);
   if (!Number.isSafeInteger(bytes) || bytes <= 0)
     throw new Error(`${label}超出可用范围`);
   const decimals = fraction.replace(/0+$/, "");
-  if (quantity(bytes, unit) !== Number(whole) + (decimals ? "." + decimals : ""))
-    throw new Error(`${label}必须能换算为整数${unit === GB ? "字节" : "字节/秒"}`);
+  if (
+    quantity(bytes, unit) !==
+    Number(whole) + (decimals ? "." + decimals : "")
+  )
+    throw new Error(
+      `${label}必须能换算为整数${unit === GB ? "字节" : "字节/秒"}`,
+    );
   return bytes;
 }
 const pill = (s) => `<span class="pill ${e(s)}">${e(labels[s] || s)}</span>`;
@@ -111,6 +124,10 @@ const planOptions = (d) =>
   Object.fromEntries(publicPlans(d).map((p) => [p.id, p.id]));
 const planSummary = (p) =>
   `${p.slots} 条 · ${traffic(p.monthly)}/月 · 超额 ${speed(p.rate)}`;
+function showQuota(form, d) {
+  const plan = d.plans.find((p) => p.id === form.elements.Plan.value);
+  form.querySelector("[data-quota]").textContent = planSummary(plan);
+}
 const planFields = (p) =>
   num("并发连接数", "Slots", p.slots) +
   quotaField("月流量（GB）", "Monthly", p.monthly, GB) +
@@ -156,8 +173,7 @@ export function toolbar(section) {
         used: "已用完",
         expired: "已过期",
         revoked: "已作废",
-      }) +
-      button("issue", "生成邀请码", "", "primary")
+      })
     );
   if (section === "live")
     return (
@@ -181,6 +197,49 @@ export function toolbar(section) {
     );
   return "";
 }
+function registrationStatus(d) {
+  if (d.mode === "static_token") return "需站点令牌";
+  if (d.mode === "none") return "不限人数";
+  if (d.registrationLeft)
+    return `剩余 ${d.registrationLeft} / ${d.registrationTotal} 人`;
+  return d.registrationTotal ? "名额已用完" : "已关闭";
+}
+
+export function registrationPanel(d) {
+  const token = d.mode === "static_token";
+  const open = !!d.registrationPlan;
+  const controls = open
+    ? button("registration update", "编辑") +
+      button("registration close", "关闭")
+    : button("registration open", "开启");
+  return (
+    '<article class="listing">' +
+    row(
+      "邀请码注册",
+      "按邀请码绑定的套餐注册",
+      token ? "已暂停" : '<span class="pill active">已开启</span>',
+      token ? "" : button("issue", "生成邀请码", "", "primary"),
+    ) +
+    row(
+      "免邀请码注册",
+      open
+        ? "套餐 · " + d.registrationPlan
+        : token
+          ? "已暂停"
+          : "目前仅凭邀请码注册",
+      registrationStatus(d),
+      token ? "" : controls,
+    ) +
+    row(
+      "高级设置",
+      "站点令牌",
+      token ? "已启用，注册和重新登录需要令牌" : "未启用",
+      button("token", "设置"),
+    ) +
+    "</article><h2>邀请码</h2>"
+  );
+}
+
 function overview(d, history) {
   const month = d.time.slice(0, 7);
   const last = new Date(
@@ -198,7 +257,8 @@ function overview(d, history) {
  <article><div class="row"><div><small>实时带宽</small><h2>${rate}</h2></div><div><small>本月累计中转流量</small><h2>${traffic(d.monthly)}</h2></div></div>
  <div class="bars" aria-label="最近 30 次采样">${history.map((x) => `<meter min="0" max="${max}" value="${x}" title="${speed(x)}"></meter>`).join("")}</div>
  <small>${month}-01 至 ${month}-${last} UTC · 仅统计中转业务载荷</small></article>
- <h2>常用操作</h2><div class="actions">${d.mode === "invite_code" ? button("issue", "生成邀请码", "", "primary") : ""}${button("accounts", "查看用户")}${button("connections", "查看连接")}</div>`;
+ <article class="listing">${row("注册与邀请", d.registrationPlan ? "免码套餐 · " + d.registrationPlan : "", d.mode === "static_token" ? "需站点令牌" : "免邀请码注册 · " + registrationStatus(d), button("invites", "管理"))}</article>
+ <h2>常用操作</h2><div class="actions">${d.mode !== "static_token" ? button("issue", "生成邀请码", "", "primary") : ""}${button("accounts", "查看用户")}${button("connections", "查看连接")}</div>`;
 }
 const row = (name, sub, body, controls = "") =>
   `<div class="row"><div><b>${e(name)}</b><small>${e(sub)}</small></div><div>${body}</div><div class="actions">${controls}</div></div>`;
@@ -211,14 +271,11 @@ export function render(section, d, f, page, history) {
           .toLowerCase()
           .includes(f.q.toLowerCase()),
       ));
-  let items,
-    view,
-    registration = "";
+  let items, view;
   switch (section) {
     case "overview":
       return overview(d, history);
     case "settings": {
-      const p = d.plans[0];
       return (
         "<article>" +
         detail("站点地址", location.origin) +
@@ -234,12 +291,10 @@ export function render(section, d, f, page, history) {
         ) +
         (d.certUntil ? detail("证书到期", date(d.certUntil)) : "") +
         (d.fingerprint ? detail("证书指纹", d.fingerprint) : "") +
-        detail("准入模式", labels[d.mode]) +
-        detail(
-          "默认配额",
-          planSummary(p),
-        ) +
-        button("settings", "编辑配置", "", "primary") +
+        '<div class="actions">' +
+        button("invites", "管理注册方式") +
+        button("plans", "管理套餐") +
+        "</div>" +
         "</article>"
       );
     }
@@ -266,27 +321,11 @@ export function render(section, d, f, page, history) {
         );
       break;
     case "invites":
-      if (d.mode === "invite_code") {
-        const open = d.registrationLeft > 0;
-        registration =
-          '<article class="listing">' +
-          row(
-            "限额免邀请码注册",
-            open ? "用完自动恢复邀请码注册" : "每次开启需设置名额",
-            open
-              ? `剩余 <b>${d.registrationLeft} / ${d.registrationTotal}</b> 人`
-              : "已关闭",
-            open
-              ? button("registration close", "关闭")
-              : button("registration open", "设置名额并开启"),
-          ) +
-          "</article>";
-      }
       items = d.invites;
       view = (i) =>
         row(
           i.batch || "未分批",
-          i.id,
+          "套餐 · " + i.plan_id + " · " + i.id,
           pill(inviteStatus(i, d)) + " " + i.used + "/" + i.max_uses,
           button("invite", "详情", i.id),
         );
@@ -296,9 +335,13 @@ export function render(section, d, f, page, history) {
       view = (p) =>
         row(
           p.id,
-          p.accounts + " 个账号 · " + p.invites + " 个可兑换邀请码",
+          p.accounts +
+            " 个账号 · " +
+            p.invites +
+            " 个可兑换邀请码" +
+            (d.registrationPlan === p.id ? " · 当前用于免邀请码注册" : ""),
           planSummary(p),
-          button(p.id === "default" ? "settings" : "plan", "编辑", p.id),
+          button("plan", "编辑", p.id),
         );
       break;
     case "audit":
@@ -314,7 +357,6 @@ export function render(section, d, f, page, history) {
   }
   const start = ["users", "invites", "audit"].includes(section) ? 0 : page * 20;
   return (
-    registration +
     '<article class="listing">' +
     (items
       .slice(start, start + 20)
@@ -341,32 +383,101 @@ export function action(op, id, d, { modal, apply, navigate }) {
   if (op === "metric" || op === "connections")
     return navigate("live", { status: id });
   if (op === "accounts") return navigate("users");
-  if (op === "registration open") {
+  if (op === "invites" || op === "plans") return navigate(op);
+  if (op === "token") {
+    const enabled = d.mode === "static_token";
+    const blocked = enabled
+      ? ""
+      : d.registrationPlan
+        ? "请先关闭免邀请码注册。"
+        : !d.hasToken
+          ? "请先在服务器配置有效的 token_file。"
+          : "";
+    const command = enabled ? "token disable" : "token enable";
     modal(
-      actions[op],
-      num("本轮开放名额（人）", "Count", "") +
-        "<p>任何人都可注册，统一使用默认套餐。开启后不能改名额，用完自动关闭。</p>",
-      "开启",
-      (f) => apply({ Op: op, Count: +f.Count }),
+      "站点令牌",
+      "<p>" +
+        (enabled
+          ? "停用后恢复仅凭邀请码注册，重新登录无需令牌。"
+          : "启用后暂停邀请码和免邀请码注册。注册及重新登录均需令牌，新账号使用默认套餐。") +
+        "已有登录继续有效。</p><small>" +
+        blocked +
+        "</small>",
+      blocked ? "" : actions[command],
+      blocked ? undefined : () => apply({ Op: command }),
     );
+    return;
+  }
+  if (op === "registration open" || op === "registration update") {
+    const opening = op === "registration open";
+    const form = modal(
+      actions[op],
+      (opening
+        ? select("注册名额", "Limit", {
+            limited: "限制人数",
+            unlimited: "不限人数",
+          }) + num("本轮开放名额（人）", "Count", "")
+        : detail("本轮名额", registrationStatus(d))) +
+        select(
+          "注册套餐",
+          "Plan",
+          planOptions(d),
+          d.registrationPlan || "default",
+        ) +
+        "<small data-quota></small>" +
+        (opening
+          ? "<p>未填邀请码时使用此套餐。填写有效邀请码的用户不占免码名额。</p>"
+          : "<p>只影响后续免码注册，已注册账号和剩余名额不变。如需调整人数，请关闭后重新开启。</p>"),
+      opening ? "开启" : "保存",
+      (f) =>
+        apply({
+          Op: op,
+          Plan: f.Plan,
+          ...(opening
+            ? f.Limit === "unlimited"
+              ? { Unlimited: true }
+              : { Count: +f.Count }
+            : {}),
+        }),
+    );
+    const sync = () => {
+      const fields = form.elements;
+      showQuota(form, d);
+      if (!opening) return;
+      const unlimited = fields.Limit.value === "unlimited";
+      fields.Count.disabled = unlimited;
+      fields.Count.closest("label").hidden = unlimited;
+      form.querySelector(".primary").textContent = unlimited
+        ? "不限人数开放"
+        : fields.Count.value
+          ? "开放 " + fields.Count.value + " 个名额"
+          : "开启";
+    };
+    form.oninput = sync;
+    sync();
     return;
   }
   if (op === "registration close") {
     modal(
       actions[op],
-      "<p>关闭后立即恢复邀请码注册，剩余名额不保留。</p>",
+      "<p>关闭后立即恢复仅凭邀请码注册。" +
+        (d.registrationLeft
+          ? "将放弃剩余 " + d.registrationLeft + " 个名额。"
+          : "") +
+        "</p>",
       "关闭免邀请码注册",
       () => apply({ Op: op }),
     );
     return;
   }
   if (op === "issue") {
-    modal(
+    const form = modal(
       "生成邀请码",
       num("生成数量", "Count", 1, 1000) +
         num("每码可用次数", "MaxUses", 1) +
         num("有效天数", "days", 7, 36500) +
         select("套餐", "Plan", planOptions(d), "default") +
+        "<small data-quota></small>" +
         field("批次", "Batch", "", "text", 'maxlength="128"') +
         field("备注", "Note", "", "text", 'maxlength="256"'),
       "生成",
@@ -380,6 +491,8 @@ export function action(op, id, d, { modal, apply, navigate }) {
           days: undefined,
         }),
     );
+    form.oninput = () => showQuota(form, d);
+    showQuota(form, d);
     return;
   }
   if (op === "invite") {
@@ -503,7 +616,7 @@ export function action(op, id, d, { modal, apply, navigate }) {
     modal(
       id ? "编辑套餐" : "新建套餐",
       (p
-        ? detail("名称", id)
+        ? detail("名称", id) + detail("当前配额", planSummary(p))
         : field(
             "名称（小写字母开头）",
             "ID",
@@ -512,40 +625,19 @@ export function action(op, id, d, { modal, apply, navigate }) {
             'required pattern="[a-z][a-z0-9_\\-]{0,31}"',
           )) +
         planFields(p || d.plans[0]) +
-        (p ? impact(p) : ""),
+        (p ? impact(p) : "") +
+        (id && id === d.registrationPlan
+          ? "<small>当前用于免邀请码注册</small>"
+          : ""),
       "保存",
       (f) => {
         if (!id && d.plans.some((p) => p.id === f.ID))
           throw new Error("套餐名称已存在，请从列表编辑");
+        if (id === "default")
+          return apply({ Op: "default plan", ...planData(f) });
         return apply({ Op: "plan set", ID: id || f.ID, ...planData(f) });
       },
     );
     return;
-  }
-  if (op === "settings") {
-    const p = d.plans[0];
-    modal(
-      "编辑服务器配置",
-      select(
-        "新用户准入",
-        "mode",
-        {
-          invite_code: labels.invite_code,
-          none: labels.none,
-          ...(d.hasToken || d.mode === "static_token"
-            ? { static_token: labels.static_token }
-            : {}),
-        },
-        d.mode,
-      ) +
-        "<p>开放注册不限制人数。切换准入模式会结束本轮免邀请码注册。站点令牌模式要求注册和重新登录时提供令牌。已有登录继续有效。</p>" +
-        (!d.hasToken
-          ? "<small>如需令牌模式，请先在服务器配置 token_file。</small>"
-          : "") +
-        planFields(p) +
-        impact(p),
-      "确认保存",
-      (f) => apply({ Op: "configure", Plan: f.mode, ...planData(f) }),
-    );
   }
 }

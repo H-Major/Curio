@@ -101,11 +101,20 @@ func (s *Site) restore(origin string) error {
 	if err := s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&applied); err != nil {
 		return err
 	}
-	if applied != version || (version < 1 || version > 4) || !validID(s.SiteID) {
+	if applied != version || (version < 1 || version > 5) || !validID(s.SiteID) {
 		return errors.New("invalid site or schema version")
 	}
 	if version >= 2 {
 		if _, err := s.owner(); err != nil {
+			return err
+		}
+	}
+	if version >= 5 {
+		var plan string
+		if err := s.db.QueryRow("SELECT registration_plan FROM site WHERE id=1").Scan(&plan); err != nil {
+			return err
+		}
+		if err := s.checkSharedPlan(plan); err != nil {
 			return err
 		}
 	}
@@ -125,7 +134,7 @@ func (s *Site) restore(origin string) error {
 	return nil
 }
 
-const closeRegistration = "UPDATE site SET registration_left=0 WHERE id=1 AND registration_left>0"
+const closeRegistration = "UPDATE site SET registration_left=0,registration_total=0,registration_plan='default' WHERE id=1 AND registration_total>0"
 
 func (s *Site) registration() (total, left int, err error) {
 	err = s.db.QueryRow("SELECT registration_total,registration_left FROM site WHERE id=1").Scan(&total, &left)
@@ -164,15 +173,10 @@ func (s *Site) lookupEnrollment(e enrollment, ip string) (string, error) {
 	// digest of the password for idempotency.
 	var account string
 	var previous, stored []byte
-	var withoutInvite bool
-	err := s.db.QueryRow(`SELECT e.request_digest,e.account_id,a.password_hash,e.invite_id IS NULL FROM enrollments e
-        JOIN accounts a ON a.id=e.account_id WHERE enrollment_id=?`, e.ID).Scan(&previous, &account, &stored, &withoutInvite)
+
+	err := s.db.QueryRow(`SELECT e.request_digest,e.account_id,a.password_hash FROM enrollments e
+        JOIN accounts a ON a.id=e.account_id WHERE enrollment_id=?`, e.ID).Scan(&previous, &account, &stored)
 	if err == nil {
-		// A limited registration ignores any code sent by an older form,
-		// even when replayed after the round ends. Keep legacy digests valid.
-		if withoutInvite && subtle.ConstantTimeCompare(previous, e.sum()) != 1 {
-			e.Invite = ""
-		}
 		if subtle.ConstantTimeCompare(previous, e.sum()) != 1 {
 			return "", errConflict
 		}
@@ -228,19 +232,26 @@ func (s *Site) enroll(e enrollment, ip string) (string, bool, error) {
 		now := s.now().Unix()
 		plan := "default"
 		var invite sql.NullString
-		if env.AuthMode == "invite_code" {
-			var left int
-			err := tx.QueryRow(`UPDATE site SET registration_left=registration_left-1
-				WHERE id=1 AND registration_left>0 RETURNING registration_left`).Scan(&left)
-			if err == nil {
-				e.Invite = ""
-			} else if errors.Is(err, sql.ErrNoRows) {
-				err = tx.QueryRow(`UPDATE invites SET used=used+1
+		switch {
+		case env.AuthMode == "static_token":
+			// Site-token registration never consumes an invitation or a public place.
+		case e.Invite != "":
+			err := tx.QueryRow(`UPDATE invites SET used=used+1
                 WHERE digest=? AND revoked_at IS NULL AND used<max_uses AND (expires_at IS NULL OR expires_at>?)
                 RETURNING id,plan_id`, digest("invite", e.Invite), now).Scan(&invite, &plan)
-				if errors.Is(err, sql.ErrNoRows) {
-					return errDenied
-				}
+			if errors.Is(err, sql.ErrNoRows) {
+				return errDenied
+			}
+			if err != nil {
+				return err
+			}
+		case env.AuthMode == "none":
+			plan = env.openPlan()
+		default:
+			err := tx.QueryRow(`UPDATE site SET registration_left=registration_left-1
+                WHERE id=1 AND registration_left>0 RETURNING registration_plan`).Scan(&plan)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errDenied
 			}
 			if err != nil {
 				return err

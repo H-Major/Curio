@@ -2,6 +2,7 @@ import {
   sections,
   escapeHTML as esc,
   render,
+  registrationPanel,
   toolbar,
   action,
   field,
@@ -227,7 +228,7 @@ function shell() {
       )
       .join("") +
     '</nav><footer><select aria-label="主题"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select><button data-do="password" id="owner">修改密码</button><button data-do="logout">退出登录</button></footer></aside>' +
-    '<section id="workspace"><header><button id="menu" aria-label="切换菜单">☰</button><h1></h1><small id="updated"></small></header><output id="feedback" role="status"></output><div id="toolbar"></div><div id="content"></div></section></div>';
+    '<section id="workspace"><header><button id="menu" aria-label="切换菜单">☰</button><h1></h1><small id="updated"></small></header><output id="feedback" role="status"></output><div id="registration"></div><div id="toolbar"></div><div id="content"></div></section></div>';
   const select = $("footer select");
   select.value = document.documentElement.dataset.theme;
   select.onchange = () => {
@@ -255,6 +256,7 @@ function navigate(next, values = {}) {
   $("#feedback").textContent = "";
   $("#updated").textContent = "";
   $("#content").textContent = "正在加载…";
+  $("#registration").replaceChildren();
   $("#toolbar").innerHTML = toolbar(section);
   for (const el of document.querySelectorAll("#toolbar [name]"))
     el.value = filter[el.name] || (el.name === "q" ? filter.Invite : "") || "";
@@ -267,9 +269,13 @@ function draw() {
   const key = focus?.dataset.do,
     target = focus?.dataset.id;
   const html = render(section, snapshot, filter, page, history);
+  if (section === "invites")
+    $("#registration").innerHTML = registrationPanel(snapshot);
   $("#content").innerHTML = html;
   if (key && !focus.isConnected)
-    Array.from(document.querySelectorAll("#content button"))
+    Array.from(
+      document.querySelectorAll("#registration button, #content button"),
+    )
       .find((b) => b.dataset.do === key && b.dataset.id === target)
       ?.focus({ preventScroll: true });
 }
@@ -353,6 +359,7 @@ function modal(title, html, submit, onSubmit) {
     e.preventDefault();
     if (busy || !onSubmit || unconfirmed) return;
     const btn = form.querySelector(".primary");
+    const label = btn.textContent;
     busy = true;
     btn.disabled = true;
     btn.textContent = "正在处理…";
@@ -375,11 +382,12 @@ function modal(title, html, submit, onSubmit) {
     } finally {
       busy = false;
       btn.disabled = unconfirmed;
-      btn.textContent = submit;
+      btn.textContent = label;
     }
   };
   if (!dialog.open) dialog.showModal();
   form.querySelector("input,select,button")?.focus();
+  return form;
 }
 dialog.oncancel = (e) => {
   if (busy) e.preventDefault();

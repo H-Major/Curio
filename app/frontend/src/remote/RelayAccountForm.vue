@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { generateUuid } from '@/lib/utils';
 import PasswordField from '@/components/auth/PasswordField.vue';
 import type { Controls } from './controller';
@@ -20,6 +20,8 @@ const username = ref('');
 const password = ref('');
 const confirmation = ref('');
 const invite = ref('');
+const showInvite = ref(false);
+const admission = computed(() => meta.value?.auth_mode || props.mode);
 const siteToken = ref('');
 const busy = ref(false);
 const problem = ref('');
@@ -53,6 +55,7 @@ watch(
   () => {
     if (busy.value) return;
     meta.value = undefined;
+    showInvite.value = false;
     password.value = confirmation.value = invite.value = siteToken.value = '';
     notice.value = problem.value = '';
   },
@@ -66,6 +69,7 @@ function switchForm() {
   if (!props.node) return;
   registering.value = !registering.value;
   meta.value = undefined;
+  showInvite.value = false;
   emit('register', registering.value);
   password.value = confirmation.value = invite.value = '';
   problem.value = notice.value = '';
@@ -129,7 +133,7 @@ async function submit() {
       const body = {
         ...account,
         enrollment_id: registrationId,
-        ...(mode === 'invite_code' && { invite_code: invite.value.trim() }),
+        ...(mode !== 'static_token' && invite.value.trim() && { invite_code: invite.value.trim() }),
       };
       submitted = true;
       await node.request('/enroll', 'POST', body, headers);
@@ -154,13 +158,15 @@ async function submit() {
       submitted
     ) {
       // The last place may have gone while the user was filling in the form.
-      const previous = meta.value?.auth_mode;
+      const supplied = meta.value?.auth_mode !== 'static_token' && !!invite.value.trim();
       await loadMode().catch(() => {});
-      if (meta.value?.auth_mode === 'invite_code') {
-        problem.value =
-          previous === 'invite_code'
-            ? '邀请码无效、已过期或使用次数已用完。'
-            : '现在需要邀请码，请填写后注册。';
+      if (meta.value?.auth_mode === 'static_token') {
+        problem.value = '请检查站点访问令牌。';
+      } else if (supplied) {
+        showInvite.value = true;
+        problem.value = '邀请码无效、已过期或使用次数已用完。';
+      } else if (meta.value?.auth_mode === 'invite_code') {
+        problem.value = '现在需要邀请码，请填写后注册。';
       } else {
         problem.value = reason(error);
       }
@@ -212,20 +218,36 @@ async function submit() {
         label="确认密码"
         autocomplete="new-password"
       />
-      <div v-if="registering && (meta?.auth_mode || mode) === 'invite_code'" class="auth-field">
-        <label for="relay-invite" class="text-[var(--status-danger)]">
+      <div v-if="registering && admission === 'none' && !showInvite && !invite" class="auth-field">
+        <button type="button" class="text-left text-sm underline" @click="showInvite = true">
+          有邀请码？
+        </button>
+      </div>
+      <div
+        v-else-if="registering && (admission === 'invite_code' || admission === 'none')"
+        class="auth-field"
+      >
+        <label
+          v-if="admission === 'invite_code'"
+          for="relay-invite"
+          class="text-[var(--status-danger)]"
+        >
           <span aria-hidden="true" class="mr-1">*</span>邀请码
         </label>
+        <label v-else for="relay-invite">邀请码（选填）</label>
         <input
           id="relay-invite"
-          aria-required="true"
+          :aria-required="admission === 'invite_code'"
           v-model="invite"
           class="auth-input"
           autocomplete="off"
           spellcheck="false"
         />
+        <p v-if="admission === 'none'" class="auth-note">
+          填写后使用邀请码对应的套餐，留空可免邀请码注册。
+        </p>
       </div>
-      <div v-if="(meta?.auth_mode || mode) === 'static_token'" class="auth-field">
+      <div v-if="admission === 'static_token'" class="auth-field">
         <label for="relay-token">站点访问令牌</label>
         <input
           id="relay-token"

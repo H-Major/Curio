@@ -158,6 +158,9 @@ form {
   text-align: left;
   gap: 16px;
 }
+label[hidden] {
+  display: none;
+}
 label {
   gap: 5px;
 }

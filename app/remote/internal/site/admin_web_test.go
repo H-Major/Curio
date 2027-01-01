@@ -159,12 +159,11 @@ func TestAdminSharedOperations(t *testing.T) {
 	}
 	revision++
 	apply(command{Op: "account unban", ID: id})
-	invalid := command{Op: "configure", Plan: "static_token", Slots: 9, Monthly: 1000, Rate: 500}
+	invalid := command{Op: "token enable"}
 	if _, err = s.apply(adminInput{Command: invalid, Revision: &revision}); err == nil {
 		t.Fatal("missing token accepted")
 	}
-	invalid.Plan = "invite_code"
-	apply(invalid)
+	apply(command{Op: "default plan", Slots: 9, Monthly: 1000, Rate: 500})
 	cfg, err := readConfig(path)
 	require(t, err)
 	if p, err := s.Plan(id); err != nil || p.Slots != 9 || cfg.Plan != p {
@@ -187,9 +186,11 @@ func TestAdminSharedOperations(t *testing.T) {
 
 func TestLimitedRegistration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "site.toml")
-	env, err := initialize(path, Config{TLSMode: "proxy", Origin: "https://relay.example.org", AuthMode: "invite_code"})
+	_, err := initialize(path, Config{TLSMode: "proxy", Origin: "https://relay.example.org", AuthMode: "invite_code"})
 	require(t, err)
-	s, err := open(env.Config)
+	initial, err := readConfig(path)
+	require(t, err)
+	s, err := open(initial)
 	require(t, err)
 	defer func() {
 		if s != nil {
@@ -197,10 +198,13 @@ func TestLimitedRegistration(t *testing.T) {
 		}
 	}()
 	require(t, s.startManagement(path, io.Discard, false))
-	apply := func(op string, count int) error {
+	change := func(c command) error {
 		r := s.management.revision
-		_, err := s.apply(adminInput{Revision: &r, Command: command{Op: op, Count: count}})
+		_, err := s.apply(adminInput{Revision: &r, Command: c})
 		return err
+	}
+	openRound := func(count int) error {
+		return change(command{Op: "registration open", Count: count, Plan: "custom"})
 	}
 	check := func(total, left int, mode string) {
 		t.Helper()
@@ -214,48 +218,68 @@ func TestLimitedRegistration(t *testing.T) {
 	}
 	check(0, 0, "invite_code")
 	for _, n := range []int{-1, 0} {
-		if apply("registration open", n) != errInvalid {
+		if openRound(n) != errInvalid {
 			t.Fatal("missing or negative count accepted")
 		}
 	}
 	require(t, s.setPlan(command{ID: "custom", Slots: 1, Monthly: 100, Rate: 10}))
-	codes, err := s.issue(command{Count: 1, MaxUses: 1, Plan: "custom"})
+	codes, err := s.issue(command{Count: 1, MaxUses: 2, Plan: "default"})
 	require(t, err)
 	code := codes[0]["code"]
-	require(t, apply("registration open", 3))
+	require(t, openRound(3))
 	opened := s.management.revision
-	if apply("registration open", 99) != errConflict {
+	if openRound(99) != errConflict {
 		t.Fatal("changed an active round")
 	}
-	old := randomEnrollment(code)
-	id, _, err := s.enroll(old, "legacy")
-	require(t, err)
-	old.Invite = ""
-	replay, created, err := s.enroll(old, "legacy")
-	require(t, err)
-	if replay != id || created {
-		t.Fatal("retry created another account")
+	assertPlan := func(id, plan, invite string) {
+		t.Helper()
+		var gotPlan, gotInvite string
+		require(t, s.db.QueryRow(`SELECT plan_id,coalesce(invite_id,'') FROM accounts a JOIN enrollments e ON e.account_id=a.id WHERE a.id=?`, id).Scan(&gotPlan, &gotInvite))
+		if gotPlan != plan || gotInvite != invite {
+			t.Fatalf("got %s / %s", gotPlan, gotInvite)
+		}
 	}
-	var defaults int
-	require(t, s.db.QueryRow(`SELECT count(*) FROM accounts a JOIN enrollments e ON e.account_id=a.id
-		WHERE a.id=? AND plan_id='default' AND invite_id IS NULL`, id).Scan(&defaults))
-	if defaults != 1 {
-		t.Fatal("old form applied invitation")
+	require(t, change(command{Op: "default plan", Slots: 4, Monthly: 1234, Rate: 123}))
+	if change(command{Op: "token enable"}) != errConflict || change(command{Op: "registration update", Plan: "missing"}) != errInvalid {
+		t.Fatal("invalid registration change")
 	}
-	dup := randomEnrollment("invalid")
-	dup.Username = old.Username
-	if _, _, err := s.enroll(dup, "legacy"); err != errUsernameTaken {
+	invited := randomEnrollment(code)
+	id, _, err := s.enroll(invited, "invite")
+	require(t, err)
+	assertPlan(id, "default", codes[0]["id"])
+	if _, _, err := s.enroll(randomEnrollment("invalid"), "invalid"); err != errDenied {
 		t.Fatal(err)
 	}
-	check(3, 2, "none")
-	_, _, err = s.enroll(randomEnrollment("invalid"), "legacy")
+	check(3, 3, "none")
+	first := randomEnrollment("")
+	free, _, err := s.enroll(first, "free")
 	require(t, err)
+	replay, created, err := s.enroll(first, "retry")
+	require(t, err)
+	if replay != free || created {
+		t.Fatal("duplicate registration")
+	}
+	first.Invite = code
+	if _, _, err := s.enroll(first, "changed"); err != errConflict {
+		t.Fatal("changed retry accepted")
+	}
+	dup := randomEnrollment("")
+	dup.Username = invited.Username
+	if _, _, err := s.enroll(dup, "dup"); err != errUsernameTaken {
+		t.Fatal(err)
+	}
+	require(t, change(command{Op: "registration update", Plan: "default"}))
+	check(3, 2, "none")
+	next, _, err := s.enroll(randomEnrollment(""), "new")
+	require(t, err)
+	assertPlan(next, "default", "")
+	assertPlan(free, "custom", "")
 	check(3, 1, "none")
 	closeRound := adminInput{Revision: &opened, Command: command{Op: "registration close"}}
 	_, err = s.apply(closeRound)
 	require(t, err)
-	check(3, 0, "invite_code")
-	require(t, apply("registration open", 1))
+	check(0, 0, "invite_code")
+	require(t, openRound(1))
 	if _, err := s.apply(closeRound); err != errConflict {
 		t.Fatal("stale close affected the new round")
 	}
@@ -273,21 +297,83 @@ func TestLimitedRegistration(t *testing.T) {
 	check(1, 0, "invite_code")
 	_, _, err = s.enroll(randomEnrollment(code), "after")
 	require(t, err)
-	require(t, apply("registration open", 2))
+	require(t, openRound(2))
 	_, _, err = s.enroll(randomEnrollment(""), "beforeRestart")
 	require(t, err)
 	require(t, s.Close())
-	s, err = open(env.Config)
+	cfg, err := readConfig(path)
+	require(t, err)
+	s, err = open(cfg)
 	require(t, err)
 	require(t, s.startManagement(path, io.Discard, false))
 	check(2, 1, "none")
-	cfg := s.Config()
+	d, err := s.snapshot(adminInput{Section: "plans"})
+	require(t, err)
+	if d["registrationPlan"] != "custom" || cfg.Plan.Slots != 4 {
+		t.Fatal("lost registration or quota")
+	}
+	cfg = s.Config()
 	cfg.AuthMode = "none"
 	require(t, s.configure(cfg))
-	if apply("registration open", 1) != errConflict {
+	if openRound(1) != errConflict {
 		t.Fatal("allowed a round outside invitation mode")
 	}
 	cfg.AuthMode = "invite_code"
 	require(t, s.configure(cfg))
-	check(2, 0, "invite_code")
+	check(0, 0, "invite_code")
+}
+
+func TestRegistrationMigrationAndUnlimited(t *testing.T) {
+	s, path := fixture(t, "static_token")
+	apply := func(c command) {
+		t.Helper()
+		r := s.management.revision
+		_, err := s.apply(adminInput{Revision: &r, Command: c})
+		require(t, err)
+	}
+	apply(command{Op: "token disable"})
+	apply(command{Op: "plan set", ID: "basic", Slots: 1, Monthly: 100, Rate: 10})
+	codes, err := s.issue(command{Plan: "default", Count: 1, MaxUses: 2})
+	require(t, err)
+	first, _, err := s.enroll(randomEnrollment(codes[0]["code"]), "first")
+	require(t, err)
+	_, err = s.db.Exec(`ALTER TABLE site DROP COLUMN registration_plan;
+ DELETE FROM schema_migrations WHERE version=5;
+ UPDATE site SET schema_version=4,registration_total=100,registration_left=32;`)
+	require(t, err)
+	require(t, s.restore(s.Config().Origin))
+	require(t, s.startManagement(path, io.Discard, false))
+	d, err := s.snapshot(adminInput{Section: "overview"})
+	require(t, err)
+	if d["registrationLeft"] != 32 || d["registrationTotal"] != 100 || d["registrationPlan"] != "default" {
+		t.Fatal("migration lost round")
+	}
+	apply(command{Op: "registration close"})
+	apply(command{Op: "registration open", Unlimited: true, Plan: "basic"})
+	cfg, err := readConfig(path)
+	require(t, err)
+	if cfg.AuthMode != "none" || cfg.OpenPlan != "basic" {
+		t.Fatal("open plan not persisted")
+	}
+	if _, _, err := s.enroll(randomEnrollment("invalid"), "bad"); err != errDenied {
+		t.Fatal("unexpected fallback")
+	}
+	free, _, err := s.enroll(randomEnrollment(""), "free")
+	require(t, err)
+	second, _, err := s.enroll(randomEnrollment(codes[0]["code"]), "second")
+	require(t, err)
+	apply(command{Op: "registration update", Plan: "default"})
+	var n int
+	require(t, s.db.QueryRow(`SELECT count(*) FROM accounts WHERE (id IN (?,?) AND plan_id='default') OR (id=? AND plan_id='basic')`, first, second, free).Scan(&n))
+	if n != 3 {
+		t.Fatal("registration plan mismatch")
+	}
+	if _, _, err := s.enroll(randomEnrollment(codes[0]["code"]), "used"); err != errDenied {
+		t.Fatal("lost use count")
+	}
+	apply(command{Op: "registration close"})
+	apply(command{Op: "token enable"})
+	if s.Config().AuthMode != "static_token" {
+		t.Fatal("token mode not restored")
+	}
 }

@@ -1,7 +1,6 @@
 package site
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,8 +17,17 @@ func (s *Site) audited(source string, c command, fn func() (any, error)) (any, e
 	}
 	summary := ""
 	switch c.Op {
-	case "registration open":
-		summary = fmt.Sprintf("%d 个名额", c.Count)
+	case "registration open", "registration update":
+		if publicPlan.MatchString(c.Plan) {
+			summary = "套餐 " + c.Plan
+			if c.Op == "registration open" {
+				if c.Unlimited {
+					summary += " · 不限人数"
+				} else {
+					summary += fmt.Sprintf(" · %d 个名额", c.Count)
+				}
+			}
+		}
 	case "invite issue":
 		summary = fmt.Sprintf("%d × %d", c.Count, c.MaxUses)
 	case "invite revoke":
@@ -28,11 +36,8 @@ func (s *Site) audited(source string, c command, fn func() (any, error)) (any, e
 		if publicPlan.MatchString(c.Plan) {
 			summary = "套餐 " + c.Plan
 		}
-	case "account plan", "plan set", "configure":
+	case "account plan", "plan set", "default plan":
 		summary = fmt.Sprintf("并发 %d · 月字节 %d · 超额 B/s %d", c.Slots, c.Monthly, c.Rate)
-		if c.Op == "configure" && (c.Plan == "invite_code" || c.Plan == "none" || c.Plan == "static_token") {
-			summary = c.Plan + " · " + summary
-		}
 	}
 	res, err := s.db.Exec("INSERT INTO admin_events(at,source,action,target,summary,result) VALUES(?,?,?,?,?,'pending')", s.now().Unix(), source, c.Op, target, summary)
 	if err != nil {
@@ -95,20 +100,8 @@ func (s *Site) mutate(source string, c command, revision int64) (any, error) {
 		var result any
 		var err error
 		switch c.Op {
-		case "registration open", "registration close":
-			if s.Config().AuthMode != "invite_code" {
-				return nil, errConflict
-			}
-			var left int
-			if c.Op == "registration open" {
-				err = s.db.QueryRow(`UPDATE site SET registration_total=?,registration_left=?
-					WHERE id=1 AND registration_left=0 RETURNING registration_left`, c.Count, c.Count).Scan(&left)
-			} else {
-				err = s.db.QueryRow(closeRegistration + " RETURNING registration_left").Scan(&left)
-			}
-			if err == sql.ErrNoRows {
-				return nil, errConflict
-			}
+		case "registration open", "registration update", "registration close", "token enable", "token disable":
+			err = s.changeRegistration(c)
 		case "account restore":
 			var status string
 			if err := s.db.QueryRow("SELECT status FROM accounts WHERE id=?", c.ID).Scan(&status); err != nil || status != "relay_paused" {
@@ -130,14 +123,16 @@ func (s *Site) mutate(source string, c command, revision int64) (any, error) {
 				return nil, errConflict
 			}
 			return nil, nil
-		case "configure":
-			err = s.saveSettings(c)
+		case "default plan":
+			cfg := s.Config()
+			cfg.Plan = Plan{Slots: c.Slots, MonthlyBytes: c.Monthly, OverageBytesPerSecond: c.Rate}
+			err = s.saveSettings(cfg)
 		default:
 			result, err = s.admin(c, m.path)
 		}
 		if err == nil {
 			m.revision++
-			if c.Op == "registration open" {
+			if c.Op == "registration open" || c.Op == "reload" {
 				m.roundStartedAt = m.revision
 			}
 		}
@@ -163,18 +158,68 @@ func replaceFile(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func (s *Site) saveSettings(c command) error {
+// Called with the management write lock held, shared with enrollment and reload.
+func (s *Site) changeRegistration(c command) error {
+	cfg := s.Config()
+	_, left, err := s.registration()
+	if err != nil {
+		return err
+	}
+	if c.Op == "registration open" || c.Op == "registration update" {
+		if err := s.checkSharedPlan(c.Plan); err != nil {
+			return err
+		}
+	}
+	switch c.Op {
+	case "registration open":
+		if cfg.AuthMode != "invite_code" || left != 0 {
+			return errConflict
+		}
+		if !c.Unlimited {
+			return one(s.db.Exec(`UPDATE site SET registration_total=?,registration_left=?,registration_plan=? WHERE id=1 AND registration_left=0`, c.Count, c.Count, c.Plan))
+		}
+		cfg.AuthMode, cfg.OpenPlan = "none", c.Plan
+	case "registration update", "registration close":
+		if cfg.AuthMode == "invite_code" && left > 0 {
+			if c.Op == "registration close" {
+				return one(s.db.Exec(closeRegistration))
+			}
+			return one(s.db.Exec("UPDATE site SET registration_plan=? WHERE id=1 AND registration_left>0", c.Plan))
+		}
+		if cfg.AuthMode != "none" {
+			return errConflict
+		}
+		if c.Op == "registration close" {
+			cfg.AuthMode, cfg.OpenPlan = "invite_code", ""
+		} else {
+			cfg.OpenPlan = c.Plan
+		}
+	case "token enable":
+		if cfg.AuthMode != "invite_code" || left > 0 {
+			return errConflict
+		}
+		cfg.AuthMode = "static_token"
+	case "token disable":
+		if cfg.AuthMode != "static_token" {
+			return errConflict
+		}
+		cfg.AuthMode = "invite_code"
+	default:
+		return errInvalid
+	}
+	return s.saveSettings(cfg)
+}
+
+func (s *Site) saveSettings(cfg Config) error {
 	path := s.management.path
 	original, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	cfg, err := readConfig(path)
-	if err != nil || !reflect.DeepEqual(cfg, s.Config()) {
+	disk, err := readConfig(path)
+	if err != nil || !reflect.DeepEqual(disk, s.Config()) {
 		return errConflict
 	}
-	cfg.AuthMode = c.Plan
-	cfg.Plan = Plan{Slots: c.Slots, MonthlyBytes: c.Monthly, OverageBytesPerSecond: c.Rate}
 	if validConfig(cfg) != nil {
 		return errInvalid
 	}
@@ -201,18 +246,28 @@ func (s *Site) apply(input adminInput) (any, error) {
 	c := input.Command
 	switch c.Op {
 	case "registration open":
-		if c.Count < 1 || int64(c.Count) > 1<<53-1 {
+		if c != (command{Op: c.Op, Plan: c.Plan, Count: c.Count, Unlimited: c.Unlimited}) ||
+			(c.Unlimited && c.Count != 0) ||
+			(!c.Unlimited && (c.Count < 1 || int64(c.Count) > 1<<53-1)) {
 			return nil, errInvalid
 		}
-	case "registration close":
-		if c.Count != 0 {
+	case "registration update":
+		if c != (command{Op: c.Op, Plan: c.Plan}) {
+			return nil, errInvalid
+		}
+	case "registration close", "token enable", "token disable":
+		if c != (command{Op: c.Op}) {
+			return nil, errInvalid
+		}
+	case "default plan":
+		if c != (command{Op: c.Op, Slots: c.Slots, Monthly: c.Monthly, Rate: c.Rate}) {
 			return nil, errInvalid
 		}
 	case "invite issue":
 		if c.Count > 1000 || c.TTL < 0 || c.TTL > 36500*24*time.Hour {
 			return nil, errInvalid
 		}
-	case "invite revoke", "plan set", "account ban", "account unban", "account restore", "account assign", "account plan", "configure", "disconnect":
+	case "invite revoke", "plan set", "account ban", "account unban", "account restore", "account assign", "account plan", "disconnect":
 	default:
 		return nil, errInvalid
 	}

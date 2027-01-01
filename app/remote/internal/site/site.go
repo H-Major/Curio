@@ -31,6 +31,7 @@ type Config struct {
 	Listen       string   `toml:"listen"`
 	DataDir      string   `toml:"data_dir"`
 	AuthMode     string   `toml:"auth_mode"`
+	OpenPlan     string   `toml:"open_plan,omitempty"`
 	TLSMode      string   `toml:"tls_mode"`
 	TokenFile    string   `toml:"token_file,omitempty"`
 	CertFile     string   `toml:"cert_file,omitempty"`

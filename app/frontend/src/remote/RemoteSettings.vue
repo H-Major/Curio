@@ -146,7 +146,7 @@ function probe() {
     const mode = result.meta.auth_mode;
     probedMode.value = mode;
     const auth = (
-      { invite_code: '邀请码注册', none: '免准入', static_token: '站点令牌' } as Record<
+      { invite_code: '邀请码注册', none: '邀请码选填', static_token: '站点令牌' } as Record<
         string,
         string
       >

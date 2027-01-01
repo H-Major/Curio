@@ -531,14 +531,17 @@ it('安装端注册只兑换一次邀请码，随后用用户名和原样密码�
   }
 });
 
-it('限额开放时隐藏邀请码，耗尽后保留输入并恢复邀请码框', async () => {
+it('限额开放时选填邀请码，拒绝无效码，耗尽后保留输入并要求邀请码', async () => {
   const { mount, flushPromises } = await import('@vue/test-utils');
   const { default: RelayAccountForm } = await import('@/remote/RelayAccountForm.vue');
   const enrollments: object[] = [];
   const node = accountNode(
     vi.fn(async (path: string, _method: string, body: object) => {
       if (path === '/meta')
-        return { password_login: true, auth_mode: enrollments.length ? 'invite_code' : 'none' };
+        return {
+          password_login: true,
+          auth_mode: enrollments.length === 2 ? 'invite_code' : 'none',
+        };
       enrollments.push(body);
       throw new RemoteError(403, 'ADMISSION_DENIED');
     }),
@@ -548,13 +551,24 @@ it('限额开放时隐藏邀请码，耗尽后保留输入并恢复邀请码框'
     await page.get('fieldset > button[type=button]').trigger('click');
     await flushPromises();
     expect(page.find('#relay-invite').exists()).toBe(false);
+    await page
+      .findAll('button')
+      .find((button) => button.text().includes('有邀请码'))!
+      .trigger('click');
+    await page.get('#relay-invite').setValue(' bad ');
     await page.get('#relay-username').setValue('User');
     await page.get('#relay-password').setValue('test password');
     await page.get('#relay-confirm').setValue('test password');
     await page.get('form').trigger('submit');
     await flushPromises();
-    expect(enrollments).toHaveLength(1);
-    expect(enrollments[0]).not.toHaveProperty('invite_code');
+    expect(enrollments[0]).toMatchObject({ invite_code: 'bad' });
+    expect(page.get('[role=alert]').text()).toContain('邀请码');
+    expect(page.get<HTMLInputElement>('#relay-invite').element.value).toBe(' bad ');
+    await page.get('#relay-invite').setValue('');
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    expect(enrollments).toHaveLength(2);
+    expect(enrollments[1]).not.toHaveProperty('invite_code');
     expect(page.get('#relay-invite').attributes('aria-required')).toBe('true');
     expect(page.get('label[for="relay-invite"]').text()).toMatch(/^\*\s*邀请码$/);
     expect(page.get<HTMLInputElement>('#relay-username').element.value).toBe('User');

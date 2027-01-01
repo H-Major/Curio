@@ -257,7 +257,33 @@ func initialize(path string, c Config) (*environment, error) {
 	return env, writeNew(path, data)
 }
 
+func (c Config) openPlan() string {
+	if c.OpenPlan == "" {
+		return "default"
+	}
+	return c.OpenPlan
+}
+
+func (s *Site) checkSharedPlan(id string) error {
+	if !publicPlan.MatchString(id) {
+		return errInvalid
+	}
+	var exists bool
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM plans WHERE id=?)", id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return errInvalid
+	}
+	return nil
+}
+
 func (s *Site) configure(c Config) error {
+	if c.AuthMode == "none" {
+		if err := s.checkSharedPlan(c.openPlan()); err != nil {
+			return err
+		}
+	}
 	if prev := s.current.Load(); prev != nil && (c.DataDir != prev.DataDir || c.Origin != prev.Origin ||
 		c.Listen != prev.Listen || c.TLSMode != prev.TLSMode || c.Region != prev.Region) {
 		return errors.New("restart required")
@@ -268,7 +294,7 @@ func (s *Site) configure(c Config) error {
 	}
 	p := c.Plan
 	if err := transaction(s.db, func(tx *sql.Tx) error {
-		// First startup may precede r0004. startManagement handles that case.
+		// First startup may precede r0005. startManagement handles that case.
 		if s.current.Load() != nil && c.AuthMode != "invite_code" {
 			if _, err := tx.Exec(closeRegistration); err != nil {
 				return err

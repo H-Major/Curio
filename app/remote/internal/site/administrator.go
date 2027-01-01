@@ -120,6 +120,22 @@ func (s *Site) startManagement(path string, out io.Writer, interactive bool) err
 			return err
 		}
 	}
+	if version < 5 {
+		err := transaction(s.db, func(tx *sql.Tx) error {
+			// Zero total means closed. A positive total with no places left means full.
+			if _, err := tx.Exec(`ALTER TABLE site ADD COLUMN registration_plan TEXT NOT NULL DEFAULT 'default';
+    UPDATE site SET registration_total=0 WHERE registration_left=0;`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO schema_migrations VALUES(5,?)", s.now().Unix()); err != nil {
+				return err
+			}
+			return one(tx.Exec("UPDATE site SET schema_version=5 WHERE id=1 AND schema_version=4"))
+		})
+		if err != nil {
+			return err
+		}
+	}
 	if s.Config().AuthMode != "invite_code" {
 		if _, err := s.db.Exec(closeRegistration); err != nil {
 			return err
