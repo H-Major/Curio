@@ -581,6 +581,13 @@ def operate(body):
             return resolved
     if op == "check":
         return {}
+    if op == "native_import":
+        # The sudo launcher uses system Python. The shared adapters need Curio's
+        # interpreter and dependencies. Pass only opaque selection IDs in argv.
+        python = body["interpreter"]
+        script = Path(__file__).resolve().with_name("import_worker.py")
+        args = body["session_ids"] if body.get("directory") else None
+        os.execv(python, [python, "-I", str(script), json.dumps(args)])
     if op == "candidates":
         return candidates(body["paths"], inspect)
     if op == "resolve":

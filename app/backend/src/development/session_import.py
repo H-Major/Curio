@@ -74,6 +74,10 @@ class Pair(Contract):
     completed_at: str
 
 
+class WorkerIndex(Index):
+    turns: dict[str, list[Pair]]
+
+
 class Preview(Contract):
     turns: list[Pair]
 
@@ -128,8 +132,19 @@ def directory(d, body: Target):
     return binding.model_dump()
 
 
-async def discover(db, body):
+async def discover(db, body, selection=()):
     bound = await db.read(directory, body)
+    if host.backend().delegated_account() is not None:
+        result = await host.delegated_import(directory=bound, session_ids=selection)
+        rows = WorkerIndex.model_validate(result)
+        return (
+            bound,
+            {
+                row.session_id: (row, rows.turns.get(row.session_id, []))
+                for row in rows.sessions
+            },
+            rows.unavailable,
+        )
     await host.call("check", directory=bound)
     found, unavailable = await file_io(scan, Path(bound["path"]))
     return bound, found, unavailable
@@ -150,7 +165,9 @@ async def index(db, body: Target):
     )
 
 
-def read(item: Session):
+def read(item: Session | list[Pair]):
+    if isinstance(item, list):
+        return item
     turns = []
     try:
         for t in item.read():
@@ -173,7 +190,7 @@ def pair(turn: Turn, fallback: float):
 
 
 async def preview(db, body: Selection):
-    bound, found, _ = await discover(db, body)
+    bound, found, _ = await discover(db, body, [body.session_id])
     require(body.session_id in found, "NOT_FOUND", 404)
     turns = await file_io(read, found[body.session_id][1])
     await host.call("check", directory=bound)
@@ -181,7 +198,7 @@ async def preview(db, body: Selection):
     return Preview(turns=turns)
 
 
-def prepare(item: Session):
+def prepare(item: Session | list[Pair]):
     # Markdown normalization and log decompression must not hold the library lock.
     return [
         (turn, selectable(turn.question)[0], selectable(turn.answer)[0])
@@ -317,8 +334,8 @@ def append(d, jobs, body, row, turns):
 
 async def transfer(runtime, body: Batch):
     db = runtime.handle.db
-    bound, found, _ = await discover(db, body)
     existing = await db.read(seen, body)
+    bound, found, _ = await discover(db, body, set(body.session_ids) - existing)
     result = Result(imported=[], skipped=[], failed=[])
     for key in dict.fromkeys(body.session_ids):
         if key in existing:

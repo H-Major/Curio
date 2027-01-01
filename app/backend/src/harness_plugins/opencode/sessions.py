@@ -186,12 +186,15 @@ def _read(path, directory, table, sid):
                     else None
                 )
                 continue
+            completed = timestamp(clock.get("completed"))
+            finish = data.get("finish")
             if (
                 not question
                 or data.get("parentID", question[0]) != question[0]
                 or data.get("error")
                 or data.get("summary")
-                or data.get("finish") not in (None, "stop", "end_turn")
+                or finish not in (None, "stop", "end_turn")
+                or (finish is None and not completed)
             ):
                 continue
             # v2 stores each answer either inline or in the part table. A tool
@@ -206,7 +209,7 @@ def _read(path, directory, table, sid):
                     question[1],
                     answer,
                     question[2],
-                    timestamp(clock.get("completed")) or created,
+                    completed or created,
                     _model(data.get("model") or data.get("modelID")),
                 )
                 question = None

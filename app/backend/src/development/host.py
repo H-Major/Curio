@@ -160,3 +160,13 @@ async def call(action, *, directory=None, **params):
         raise Fault("DEVELOPMENT_UNAVAILABLE", 503) from None
     finally:
         await terminate(proc)
+
+
+async def delegated_import(*, directory=None, session_ids=()):
+    """Use the installed Python environment under the worker's OS identity."""
+    return await call(
+        "native_import",
+        directory=directory,
+        interpreter=sys.executable,
+        session_ids=list(session_ids),
+    )

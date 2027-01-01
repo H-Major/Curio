@@ -51,6 +51,9 @@ class ProjectIndex:
         self.expiry = None
 
     def prefetch(self):
+        # Never cache the service account's index for a delegated deployment.
+        if os.getenv("CURIO_DEVELOPMENT_USER"):
+            return
         if self.pending and not self.pending.done():
             return
         self.clear()
@@ -68,6 +71,12 @@ class ProjectIndex:
 
     async def read(self):
         # Consume a recent discovery once. Reopening settings picks up new projects.
+        if os.getenv("CURIO_DEVELOPMENT_USER"):
+            from development import host
+
+            if host.backend().delegated_account() is not None:
+                return (await host.delegated_import())["projects"]
+            return await asyncio.to_thread(collect)
         if not self.pending:
             self.prefetch()
         task = self.pending

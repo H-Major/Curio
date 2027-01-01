@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import sys
 from contextlib import closing
 
 import pytest
@@ -71,7 +72,6 @@ def test_v2_visible_turns(store, tmp_path):
     message(
         7,
         "assistant",
-        finish="stop",
         content=[text("备用副本")],
         time={"completed": 8},
         model={"id": "last"},
@@ -89,6 +89,8 @@ def test_v2_visible_turns(store, tmp_path):
     )
     message(9, "user", text="失败的问题")
     message(10, "assistant", finish="error", content=[text("失败")])
+    message(11, "user", text="还在生成")
+    message(12, "assistant", content=[text("只有部分输出")])
     store.commit()
 
     [session] = sessions(tmp_path)
@@ -110,7 +112,8 @@ def test_v2_visible_turns(store, tmp_path):
     assert not list(sessions(tmp_path))
 
 
-def test_legacy_uses_text_parts_only(store, tmp_path):
+@pytest.fixture
+def legacy(store, tmp_path):
     store.execute("INSERT INTO session VALUES('old', ?, '旧会话', 5)", (str(tmp_path),))
     store.executemany(
         "INSERT INTO message VALUES(?, 'old', ?, ?)",
@@ -138,6 +141,41 @@ def test_legacy_uses_text_parts_only(store, tmp_path):
         ],
     )
     store.commit()
-    [session] = sessions(tmp_path)
+    return tmp_path
+
+
+def test_legacy_uses_text_parts_only(legacy):
+    [session] = sessions(legacy)
     assert session.model is None
     assert list(session.read()) == [Turn("question", "answer", 1, 4, "model-a")]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux delegated worker")
+async def test_import_worker_reads_only_selected_history(legacy, monkeypatch):
+    from development import host, linux
+    from harness_plugins.project_index import ProjectIndex
+
+    # Simulate separate homes without sudo. Only the child sees the fixture DB.
+    env = linux.environment()
+    env.update(HOME=str(legacy), CODEX_HOME=str(legacy), DSH_HOME=str(legacy))
+    monkeypatch.setattr(linux, "environment", lambda: env)
+    monkeypatch.setenv("OPENCODE_DB", str(legacy / "empty.db"))
+    monkeypatch.setenv("CURIO_DEVELOPMENT_USER", "delegate")
+    monkeypatch.setattr(linux, "delegated_account", lambda: 123)
+    monkeypatch.setattr(
+        linux, "launcher", lambda: [sys.executable, "-I", linux.worker.__file__]
+    )
+    (legacy / "config.toml").write_text(f'[projects."{legacy}"]\ntrust_level="trusted"')
+    monkeypatch.setenv("CODEX_HOME", str(legacy / "empty"))
+    projects = ProjectIndex()
+    projects.prefetch()
+    assert str(legacy) in (await projects.read())["codex"]
+    directory = await host.call("resolve", path=str(legacy))
+    result = await host.delegated_import(directory=directory)
+    assert result["turns"] == {}
+    [row] = result["sessions"]
+    result = await host.delegated_import(
+        directory=directory, session_ids=[row["session_id"]]
+    )
+    [turn] = result["turns"][row["session_id"]]
+    assert (turn["question"], turn["answer"]) == ("question", "answer")
