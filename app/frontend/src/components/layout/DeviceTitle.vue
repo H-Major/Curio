@@ -10,6 +10,7 @@ const props = defineProps<{
   machine: Machine;
   activity?: Partial<Activity>;
   hideStatus?: boolean;
+  mutedHost?: boolean;
 }>();
 const { isMobile } = useSidebarLayout();
 const connection = computed(() => (props.machine.id ? props.machine.light : undefined));
@@ -44,7 +45,7 @@ onBeforeUnmount(() => observer?.disconnect());
       <span
         ><bdi>{{ title }}</bdi></span
       >
-      <span class="host"
+      <span class="host" :class="{ 'host-muted': mutedHost }"
         ><bdi>{{ machine.name }}</bdi></span
       >
     </span>
@@ -68,6 +69,9 @@ onBeforeUnmount(() => observer?.disconnect());
   color: var(--text-secondary);
   font-weight: 400;
   font-size: calc(1em - 1px);
+}
+.host-muted {
+  color: var(--text-muted);
 }
 bdi {
   display: block;
