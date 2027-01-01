@@ -1,3 +1,4 @@
+import type { MessageAnchor } from '@/lib/messagePosition';
 import { getActivePinia } from 'pinia';
 import { shallowReactive, watch, type Ref } from 'vue';
 import { getApiClient } from '@/api/transport';
@@ -19,7 +20,7 @@ export function useSwitchHistory(
 ) {
   const pinia=getActivePinia();
   const history = shallowReactive<Record<string, History>>({});
-  const positions = new Map<string, { question: string; offset: number; index: number }>();
+  const positions = new Map<string, MessageAnchor>();
   const pending = new Map<string, Promise<void>>();
   function clear(id?: string) {
     if (id) {

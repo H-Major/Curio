@@ -1,3 +1,4 @@
+import type { MessagePosition } from '@/lib/messagePosition';
 import { machineActive } from '@/remote/scope';
 import { getActivePinia } from 'pinia';
 import { interruptedRead, recoverRead } from '@/lib/readRecovery';
@@ -173,7 +174,7 @@ function refreshOnDenied(error: ApiError) {
   const activeAttachmentPreview = ref<ActiveAttachmentPreview | null>(null);
   const activeAttachmentViewer = ref<ActiveAttachmentViewer | null>(null);
 
-  const scrollTopByBranch = ref<Record<string, number>>({});
+  const scrollPositions = ref<Record<string, MessagePosition>>({});
   const historicalViewByBranch = ref<Record<string, VersionLookupResponse | null>>({});
   const jumpHighlightTarget = ref<JumpHighlightTarget | null>(null);
   const degradedAnchorNotice = ref<{
@@ -255,18 +256,6 @@ function refreshOnDenied(error: ApiError) {
       }
       scheduleQuestionDraftPatch(branchId);
     }
-  }
-
-  function setScrollTop(branchId: string, top: number): void {
-    scrollTopByBranch.value[branchId] = top;
-  }
-
-  function getScrollTop(branchId: string): number {
-    return scrollTopByBranch.value[branchId] ?? 0;
-  }
-
-  function hasSavedScrollTop(branchId: string): boolean {
-    return Object.prototype.hasOwnProperty.call(scrollTopByBranch.value, branchId);
   }
 
   function setActiveSelection(selection: SelectionDraft | null): void {
@@ -1879,7 +1868,7 @@ function refreshOnDenied(error: ApiError) {
       delete questionDraftsByBranch.value[id];
       delete composerSelections.value[id];
       delete questionVerbosityByBranch.value[id];
-      delete scrollTopByBranch.value[id];
+      delete scrollPositions.value[id];
       delete historicalViewByBranch.value[id];
       delete branchActionError.value[id];
       invalidateMaterialsForBranch(id);
@@ -1955,7 +1944,7 @@ function refreshOnDenied(error: ApiError) {
     questionHighlightTarget.value = null;
     activeAttachmentPreview.value = null;
     activeAttachmentViewer.value = null;
-    scrollTopByBranch.value = {};
+    scrollPositions.value = {};
     historicalViewByBranch.value = {};
     jumpHighlightTarget.value = null;
     degradedAnchorNotice.value = null;
@@ -2005,7 +1994,7 @@ function refreshOnDenied(error: ApiError) {
     questionHighlightTarget,
     activeAttachmentPreview,
     activeAttachmentViewer,
-    scrollTopByBranch,
+    scrollPositions,
     historicalViewByBranch,
     jumpHighlightTarget,
     degradedAnchorNotice,
@@ -2038,9 +2027,6 @@ function refreshOnDenied(error: ApiError) {
     setQuestionVerbosity,
     getDraft,
     setDraft,
-    setScrollTop,
-    getScrollTop,
-    hasSavedScrollTop,
     setActiveSelection,
     clearActiveSelection,
     setActiveComposerPane,

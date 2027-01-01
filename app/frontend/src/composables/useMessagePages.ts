@@ -1,3 +1,4 @@
+import { firstVisible, positionTop, type MessagePosition } from '@/lib/messagePosition';
 import { recoverRead } from '@/lib/readRecovery';
 import { touchAxis } from '@/lib/touchAxis';
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
@@ -5,18 +6,6 @@ import { turnCount, visibleRange, type Direction } from '@/engine/branchSync';
 import { useBranchStore } from '@/stores/branch';
 import type { BranchDetail } from '@/types/api';
 import { useWaitPhase } from './useWaitPhase';
-
-const blocks = '[data-testid="question-bubble"], .curio-prose > *';
-
-function firstVisible(el: HTMLElement) {
-  const top = el.getBoundingClientRect().top;
-  for (const row of el.querySelectorAll<HTMLElement>('[data-question-version]')) {
-    if (row.getBoundingClientRect().bottom <= top) continue;
-    const choices = Array.from(row.querySelectorAll<HTMLElement>(blocks));
-    const index = choices.findIndex((b) => b.getBoundingClientRect().bottom > top);
-    return { row, index, offset: (choices[index] ?? row).getBoundingClientRect().top - top };
-  }
-}
 
 /** Intent, layout correction and errors are private to this scroll container. */
 export function useMessagePages(
@@ -44,8 +33,7 @@ export function useMessagePages(
   let positionRevision = 0;
   let touch: { x: number; y: number; vertical: boolean } | undefined;
   let armed: { direction: Direction; until: number } | undefined;
-  let pin: ReturnType<typeof firstVisible>;
-  let correctedTop: number | undefined;
+  let pin: { position: MessagePosition; applied: number } | undefined;
   let dragging = false;
   let priorTop = 0;
 
@@ -53,28 +41,71 @@ export function useMessagePages(
     positionRevision++;
     pin = undefined;
     armed = undefined;
-    correctedTop = undefined;
+  }
+
+  // A clamped scroll event is a layout result, not a new reading position.
+  // Check the actual offset too, in case a user scroll precedes its event.
+  function pinned() {
+    const container = el.value;
+    if (!pin || !container) return;
+    const bottom = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (Math.abs(container.scrollTop - Math.min(pin.applied, bottom)) <= 1) return pin.position;
+    pin = undefined;
   }
 
   function adjust() {
     const container = el.value;
-    if (!container || !pin || !container.contains(pin.row) || locating.value || historical.value)
-      return;
-    const block = pin.row.querySelectorAll<HTMLElement>(blocks)[pin.index] ?? pin.row;
-    const shift =
-      block.getBoundingClientRect().top - container.getBoundingClientRect().top - pin.offset;
-    if (Math.abs(shift) > 0.5) {
-      container.scrollTop += shift;
-      correctedTop = container.scrollTop;
-    }
+    if (!container || !pin || !pinned() || locating.value || historical.value) return;
+    const target = positionTop(container, pin.position);
+    const bottom = Math.max(0, container.scrollHeight - container.clientHeight);
+    const top = Math.max(0, Math.min(target, bottom));
+    if (Math.abs(top - container.scrollTop) > 0.5) container.scrollTop = top;
+    pin.applied = container.scrollTop;
+    priorTop = pin.applied;
   }
 
+  function hold(position: MessagePosition) {
+    const container = el.value;
+    if (!container) return;
+    pin = { position, applied: container.scrollTop };
+    store.scrollPositions[branch().id] = position;
+  }
+
+  function restore() {
+    if (pin || historical.value || locating.value) return;
+    const id = branch().id;
+    if (store.switchPositions.has(id)) return;
+    const saved = store.scrollPositions[id];
+    hold(saved && !(saved.bottom && after.value) ? saved : { top: 0, bottom: !after.value });
+    adjust();
+  }
+
+  // Read the outgoing DOM before Vue patches or removes it. A final native
+  // scroll event may still be queued when navigation starts.
   watch(
-    () => turns.value[0]?.question_version_id,
-    (first, previous) => {
+    [() => branch().id, historical, locating, after],
+    ([id, history, jump, gap], [prev, wasHistory, wasJump, hadGap]) => {
+      if (id === prev && history === wasHistory && jump === wasJump) {
+        if (gap && pin?.position.bottom) cancel();
+        return;
+      }
+      if (!wasHistory && !wasJump && (prev !== id || history)) remember(prev, hadGap);
+      reset();
+    },
+  );
+  onBeforeUnmount(() => {
+    if (!historical.value && !locating.value) remember(branch().id, after.value);
+    reset();
+  });
+
+  watch(
+    [() => branch().id, () => turns.value[0]?.question_version_id],
+    ([id, first], [previousId, previous]) => {
+      if (id !== previousId) return;
       const container = el.value;
       if (
         following() ||
+        pin ||
         !previous ||
         !first ||
         !container ||
@@ -84,28 +115,35 @@ export function useMessagePages(
       )
         return;
       const visible = firstVisible(container);
-      if (
-        !visible ||
-        !turns.value.some((t) => t.question_version_id === visible.row.dataset.questionVersion)
-      ) {
+      if (!visible || !turns.value.some((t) => t.question_version_id === visible.question)) {
         cancel();
         return;
       }
       // Vue reuses the keyed old rows. Pin the first visible paragraph, not total
       // scrollHeight, which can change independently at the streaming end.
-      pin = visible;
+      hold({ top: container.scrollTop, bottom: false, anchor: visible });
       armed = undefined;
       unpin();
       void nextTick(adjust);
     },
   );
 
-  function remember() {
+  function remember(id: string, hasAfter: boolean) {
     const container = el.value;
-    if (!container || historical.value || locating.value || branch().total_turns === undefined)
-      return;
-    const q = firstVisible(container)?.row.dataset.questionVersion;
-    if (q && turns.value.some((t) => t.question_version_id === q)) store.reading[branch().id] = q;
+    const detail = store.branchesById[id];
+    if (!container || !container.clientHeight || pinned() || !detail) return;
+    const top = Math.max(0, container.scrollTop);
+    const bottom =
+      !hasAfter && (following() || container.scrollHeight - container.clientHeight - top <= 1);
+    const anchor = bottom ? undefined : firstVisible(container);
+    store.scrollPositions[id] = { top, bottom, anchor };
+    if (bottom) delete store.reading[id];
+    else if (
+      anchor &&
+      detail.total_turns !== undefined &&
+      detail.turns.some((t) => t.question_version_id === anchor.question)
+    )
+      store.reading[id] = anchor.question;
   }
 
   async function load(direction: Direction, retry = false) {
@@ -138,11 +176,22 @@ export function useMessagePages(
   }
 
   watch(
-    () => inherited.value?.items[0]?.question_version_id,
-    () => {
+    [() => branch().id, () => inherited.value?.items[0]?.question_version_id],
+    ([id], [previousId]) => {
+      if (id !== previousId) return;
       const container = el.value;
-      if (!container || following() || historical.value || locating.value || !inherited.value) return;
-      pin = firstVisible(container);
+      if (
+        !container ||
+        pin ||
+        following() ||
+        historical.value ||
+        locating.value ||
+        !inherited.value
+      )
+        return;
+      const anchor = firstVisible(container);
+      if (!anchor) return;
+      hold({ top: container.scrollTop, bottom: false, anchor });
       armed = undefined;
       void nextTick(adjust);
     },
@@ -162,13 +211,7 @@ export function useMessagePages(
       )
         return;
       const anchor = firstVisible(container);
-      const question = anchor?.row.dataset.questionVersion;
-      if (anchor && question)
-        store.switchPositions.set(result.branchId, {
-          question,
-          offset: anchor.offset,
-          index: anchor.index,
-        });
+      if (anchor) store.switchPositions.set(result.branchId, anchor);
     },
     { flush: 'sync' },
   );
@@ -196,14 +239,9 @@ export function useMessagePages(
           }
         }
         if (visit !== generation || revision !== positionRevision) return;
-        const row = Array.from(
-          container.querySelectorAll<HTMLElement>('[data-question-version]'),
-        ).find((node) => node.dataset.questionVersion === anchor.question);
-        if (row) {
-          unpin();
-          pin = { row, offset: anchor.offset, index: anchor.index };
-          adjust();
-        }
+        unpin();
+        hold({ top: container.scrollTop, bottom: false, anchor });
+        adjust();
       } else if (
         !following() &&
         inherited.value.before &&
@@ -259,27 +297,20 @@ export function useMessagePages(
     const top = el.value?.scrollTop ?? 0;
     const delta = top - priorTop;
     priorTop = top;
-    if (correctedTop !== undefined && Math.abs(top - correctedTop) <= 1) {
-      correctedTop = undefined;
-      return true;
-    }
     if (dragging && delta) intent(delta);
-    if (following()) return false;
+    if (!historical.value && !locating.value) remember(branch().id, after.value);
+    if (following()) return;
     if (armed && performance.now() <= armed.until) near(armed.direction);
-    if (!pin) remember();
-    return false;
   }
 
   function reset() {
     generation++;
+    dragging = false;
     touch = undefined;
     cancel();
     loading.value = undefined;
     failed.value = {};
   }
-  watch([() => branch().id, historical, locating], reset, { flush: 'sync' });
-  onBeforeUnmount(reset);
-
   const pending = computed(() =>
     phase.value !== 'immediate' ? loading.value?.direction : undefined,
   );
@@ -291,6 +322,8 @@ export function useMessagePages(
     before,
     after,
     adjust,
+    pinned,
+    restore,
     scroll,
     cancel,
     pending,

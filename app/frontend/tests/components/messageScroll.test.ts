@@ -106,7 +106,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 'single') {
+async function openPane(
+  id = branch.id,
+  role: 'single' | 'parent' | 'current' = 'single',
+  initialHeight = 1500,
+) {
   const store = useBranchStore();
   store.branchesById[id] = { ...structuredClone(branch), id };
   const pane = mount(BranchPane, {
@@ -115,7 +119,7 @@ async function openPane(id = branch.id, role: 'single' | 'parent' | 'current' = 
   });
   const viewport = pane.get<HTMLElement>('.overflow-y-auto');
   const el = viewport.element;
-  let height = 1500;
+  let height = initialHeight;
   Object.defineProperty(el, 'scrollHeight', { get: () => height, configurable: true });
   Object.defineProperty(el, 'clientHeight', { value: 400, configurable: true });
   await flushPromises();
@@ -371,7 +375,7 @@ it('follows actual height changes, pauses on manual scroll and resumes on click'
   await scroll(1470);
   await layout(2400);
   expect(el.scrollTop).toBe(1470);
-  expect(useBranchStore().getScrollTop(branch.id)).toBe(1470);
+  expect(useBranchStore().scrollPositions[branch.id].top).toBe(1470);
   expect(pane.get(button).findAll('.curio-status-pulse')).toHaveLength(3);
   await pane.get(button).trigger('click');
   expect(el.scrollTop).toBe(2000);
@@ -584,8 +588,62 @@ it('keeps the streamed text while waiting for the final branch snapshot', async 
   expect(jump).not.toHaveBeenCalled();
 });
 
+it.each([1091, 1100])('切回时正文还没撑开，临时底部不覆盖阅读位置 %i', async (top) => {
+  const first = await openPane();
+  // 视口顶部已滚过最后一轮，只有待发队列等无段落的内容。
+  first.el.querySelector('[data-question-version]')!.getBoundingClientRect = () => new DOMRect();
+  await first.scroll(300);
+  await first.scroll(top);
+  first.pane.unmount();
+
+  const { el, layout, scroll } = await openPane(branch.id, 'single', 1350);
+  // 浏览器在第一次排版后限制 scrollTop 并派发 scroll，稍后富文本再次增高。
+  expect(el.scrollTop).toBe(950);
+  await scroll(950);
+  await layout(1500);
+  expect(el.scrollTop).toBe(top);
+  await layout(1800);
+  expect(el.scrollTop).toBe(top === 1100 ? 1400 : top);
+  // 手动滑动发生在下一次 resize 之前，scroll 事件还没到。
+  el.scrollTop = 500;
+  await layout(1900);
+  expect(el.scrollTop).toBe(500);
+});
+
+it('复用面板切回时按段落恢复，上方内容增高补偿位移，下方追加不影响阅读', async () => {
+  const { pane, el, layout, scroll } = await openPane();
+  const store = useBranchStore();
+  const other = structuredClone(branch);
+  other.id = 'other';
+  other.turns[0].question_message_id = 'other-q';
+  other.turns[0].question_version_id = 'other-qv';
+  store.branchesById.other = other;
+  let paragraphTop = 400;
+  function measureParagraph() {
+    const paragraph = pane.get<HTMLElement>('.curio-prose > *').element;
+    paragraph.getBoundingClientRect = () => new DOMRect(0, paragraphTop - el.scrollTop, 360, 180);
+  }
+  measureParagraph();
+  await scroll(450);
+  await pane.setProps({ branchId: other.id });
+  await flushPromises();
+  await scroll(120);
+  await pane.setProps({ branchId: branch.id });
+  await flushPromises();
+  paragraphTop += 130;
+  measureParagraph();
+  await layout(1630);
+  expect(el.scrollTop).toBe(580);
+  await layout(1800);
+  expect(el.scrollTop).toBe(580);
+  await scroll(310);
+  paragraphTop += 80;
+  await layout(1880);
+  expect(el.scrollTop).toBe(310);
+});
+
 it('keeps saved positions and the two panes independent', async () => {
-  useBranchStore().setScrollTop('child', 450);
+  useBranchStore().scrollPositions.child = { top: 450, bottom: false };
   const parent = await openPane(branch.id, 'parent');
   const child = await openPane('child', 'current');
   await parent.send();

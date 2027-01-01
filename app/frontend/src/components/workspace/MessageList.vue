@@ -2,6 +2,7 @@
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { runDetailsMotionKey } from '@/composables/useRunDetailsMotion';
 import { useMessagePages } from '@/composables/useMessagePages';
+import { firstVisible, positionTop } from '@/lib/messagePosition';
 import { turnCount, versionsOf } from '@/engine/branchSync';
 import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
@@ -103,11 +104,10 @@ const FOLLOW_MAX_SPEED = 2600; // CSS px/s
 const FOLLOW_MAX_ACCELERATION = 9000; // CSS px/s²
 const FOLLOW_EASE_OUT = 0.07; // s
 
-function followFrom(el: HTMLElement, options: { until?: number; release?: boolean } = {}) {
+function followFrom(el: HTMLElement, options: { release?: boolean } = {}) {
   return { top: el.scrollTop, scrollHeight: el.scrollHeight, velocity: 0, remainder: 0, ...options };
 }
 
-// 只有首次打开静止会话的排版等待有时间限制。
 let follow: ReturnType<typeof followFrom> | null = null;
 let frame: number | undefined;
 let lastTop = 0;
@@ -211,7 +211,6 @@ async function returnToBottom() {
     el.scrollTop = top;
   }
   const requested = current ?? followFrom(el);
-  requested.until = undefined;
   requested.release = !awaitingAnswer.value;
   follow = requested;
   if (hasAfter.value) {
@@ -241,28 +240,20 @@ watch(
     restoreReading?.();
     restoreReading = undefined;
     if (!el || !open || locating.value) return;
-    if (follow) return;
+    if (follow || pages.pinned()) return;
     if (!awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1) {
       restoreReading = () => {
         el.scrollTop = bottomOf(el);
       };
       return;
     }
-    const top = el.getBoundingClientRect().top;
-    const blocks = el.querySelectorAll<HTMLElement>(
-      '[data-testid="question-bubble"], .curio-prose > *',
-    );
-    for (const block of blocks) {
-      const bounds = block.getBoundingClientRect();
-      if (bounds.bottom <= top) continue;
-      const offset = bounds.top - top;
-      restoreReading = () => {
-        if (!el.contains(block)) return;
-        const shift = block.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
-        if (Math.abs(shift) > 1) el.scrollTop += shift;
-      };
-      break;
-    }
+    const anchor = firstVisible(el);
+    if (!anchor) return;
+    const position = { top: el.scrollTop, bottom: false, anchor };
+    restoreReading = () => {
+      const target = positionTop(el, position);
+      if (Math.abs(target - el.scrollTop) > 1) el.scrollTop = target;
+    };
   },
 );
 
@@ -277,6 +268,7 @@ function syncLayout() {
   if (content.style.paddingBottom !== padding) {
     const pinned =
       !follow &&
+      !pages.pinned() &&
       !hasAfter.value &&
       !isHistorical.value &&
       !locating.value &&
@@ -353,11 +345,7 @@ function syncPosition(scrolled = false) {
   const bottom = bottomOf(el);
   const atBottom = !hasAfter.value && bottom - el.scrollTop <= 1;
   if (hasAfter.value || locating.value) stopFollowing();
-  if (
-    follow &&
-    ((follow.until !== undefined && performance.now() > follow.until) ||
-      (!atBottom && movedOutsideAnimation(el, follow, bottom)))
-  ) {
+  if (follow && !atBottom && movedOutsideAnimation(el, follow, bottom)) {
     stopFollowing();
   }
 
@@ -374,7 +362,7 @@ function syncPosition(scrolled = false) {
     follow = followFrom(el);
   }
   if (follow) {
-    if (!atBottom && smooth?.matches && follow.until === undefined && !document.hidden) {
+    if (!atBottom && smooth?.matches && !document.hidden) {
       animateScroll();
     } else {
       cancelScrollFrame();
@@ -400,9 +388,10 @@ function finishOnContentClick(event: MouseEvent) {
 function handleScroll() {
   const el = scrollContainer.value;
   if (!el) return;
-  syncPosition(true);
-  if (!isHistorical.value) branchStore.setScrollTop(props.branch.id, el.scrollTop);
-  if (pages.scroll()) return;
+  const correcting = pages.pinned();
+  syncPosition(!correcting);
+  if (correcting) return;
+  pages.scroll();
   if (branchStore.activeSelection?.branchId === props.branch.id) {
     branchStore.clearActiveSelection();
   }
@@ -429,7 +418,7 @@ const pages = useMessagePages(
     stopFollowing();
     syncPosition();
   },
-  () => !!follow && follow.until === undefined,
+  () => !!follow,
 );
 const { turns, inherited, localBefore, before: hasBefore, after: hasAfter, failed: pageFailed, pending: pagePending } = pages;
 const laterFailure = ref(false);
@@ -445,26 +434,25 @@ const showSource = computed(() => {
     ? props.historicalView?.question_files?.question_version_id === first
     : props.historicalView?.question_message_id === props.branch.turns[0]?.question_message_id;
 });
-watch([locating, isHistorical], ([jumping, historical], [, wasHistorical]) => {
-  if (jumping || historical) stopFollowing();
-  const el = scrollContainer.value;
-  if (!el || historical === wasHistorical) return;
-  if (historical) branchStore.setScrollTop(props.branch.id, el.scrollTop);
-  void nextTick(() => {
-    if (el !== scrollContainer.value || locating.value) return;
-    el.scrollTop = historical ? 0 : branchStore.getScrollTop(props.branch.id);
-    syncPosition();
-  });
+watch(locating, (jumping) => {
+  if (jumping) stopFollowing();
 });
 watch(hasAfter, () => syncPosition(), { flush: 'post' });
+
+function followRestoredBottom(el: HTMLElement) {
+  if (!pages.pinned()?.bottom || hasAfter.value) return;
+  pages.cancel();
+  follow = followFrom(el);
+}
 
 // 最后一批正文可能与终态在同一帧提交。仅原本跟随的面板处理这次排版，随后解除跟随。
 watch(
   awaitingAnswer,
   (pending) => {
+    const el = scrollContainer.value;
+    if (pending && el) followRestoredBottom(el);
     if (!follow) return;
     follow.release = !pending;
-    follow.until = undefined;
     syncPosition();
   },
   { flush: 'post' },
@@ -472,29 +460,28 @@ watch(
 
 // 主动定位优先于滚动恢复。跟随状态只属于当前面板和分支。
 watch(
-  () => props.branch.id,
-  (branchId) => {
-    submitting.value = false;
+  [() => props.branch.id, isHistorical],
+  ([branchId, historical], [previous], cleanup) => {
+    if (branchId !== previous) submitting.value = false;
     restoreReading = undefined;
     stopFollowing();
     detailsMotion = undefined;
     lastTop = 0;
     if (locating.value) return;
+    let cancelled = false;
+    cleanup(() => {
+      cancelled = true;
+    });
     void nextTick(() => {
       const el = scrollContainer.value;
-      if (!el || props.branch.id !== branchId || locating.value) return;
-      if (branchStore.hasSavedScrollTop(branchId)) {
-        el.scrollTop = branchStore.getScrollTop(branchId);
-        if (awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1) follow = followFrom(el);
-        syncPosition();
-      } else if (!isHistorical.value) {
-        el.scrollTop = bottomOf(el);
-        showBottomButton.value = false;
-        // 首屏异步渲染的图表和代码高亮可能在 nextTick 之后才撑开正文。
-        follow = followFrom(el, {
-          until: awaitingAnswer.value ? undefined : performance.now() + 1500,
-        });
+      if (!el || cancelled || locating.value) return;
+      if (historical) el.scrollTop = 0;
+      else {
+        pages.restore();
+        if (awaitingAnswer.value) followRestoredBottom(el);
       }
+      lastTop = el.scrollTop;
+      syncPosition();
     });
   },
   { immediate: true },
