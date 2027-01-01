@@ -730,6 +730,16 @@
     font-size: 15px;
   }
 
+  [data-sidebar-drawer] .sidebar-project-create {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  [data-sidebar-drawer] .sidebar-row > button:first-child[aria-expanded='false'] ~ .sidebar-project-create {
+    display: none;
+  }
+
   [data-sidebar-drawer] .workspace-sidebar {
     position: relative;
     --sidebar-action-bottom: var(--workspace-bottom-clearance);

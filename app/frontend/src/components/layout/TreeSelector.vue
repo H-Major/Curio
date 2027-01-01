@@ -387,7 +387,7 @@ watch(
           </button>
           <button
             type="button"
-            class="sidebar-action"
+            class="sidebar-action sidebar-project-create"
             :aria-label="'在' + p.title + '中新建会话'"
             title="新建会话"
             @click="create(p, owner)"
