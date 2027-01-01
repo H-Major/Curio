@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, useId } from 'vue
 import {
   MessageSquareText,
   Files,
-  FolderTree,
+  Folder,
   GitBranch,
   LayoutGrid,
   Terminal,
@@ -39,7 +39,7 @@ const project = computed(() => props.standalone ?? sidebar.project.value);
 const SideChat = defineAsyncComponent(() => import('./SideChat.vue'));
 const tools = {
   side: { label: '侧边聊天', icon: MessageSquareText },
-  files: { label: '文件系统', icon: FolderTree },
+  files: { label: '文件系统', icon: Folder },
   terminal: { label: '终端', icon: Terminal },
   git: { label: 'Git', icon: GitBranch },
   materials: { label: '资料', icon: Files },
