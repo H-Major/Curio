@@ -33,6 +33,7 @@ const actions = inject<{
     :id="'draft-row-' + (owner ? owner.source.generation + '-' : '') + draft.key"
     type="button"
     data-testid="child-draft-row"
+    :aria-busy="navigation?.opening.value?.draft === draft.id"
     :aria-current="
       draft.active &&
       !branches.activeSession &&
@@ -62,11 +63,6 @@ const actions = inject<{
           ? 'border-[var(--text-secondary)]'
           : 'border-[var(--control-outline)]'
       "
-    />
-    <span
-      v-if="navigation?.opening.value?.draft === draft.id"
-      aria-label="正在打开"
-      class="size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
     />
     <DeviceTitle v-if="owner && flat === 'chat'" title="新建分支" :machine="owner.machine" />
     <template v-else>新建分支{{ index ? ' ' + index : '' }}</template>
