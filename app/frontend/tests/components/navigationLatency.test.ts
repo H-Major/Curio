@@ -50,7 +50,9 @@ it('LAT-02 shows only the intended target and ignores an out of order failure', 
   expect(getTree).toHaveBeenCalledTimes(1);
   expect(directory).toHaveBeenCalledTimes(1);
   expect(list).toHaveBeenCalledTimes(1);
-  expect(app.find('#branch-row-b-raft-root [aria-label="正在打开"]').exists()).toBe(true);
+  const target = app.get('#branch-row-b-raft-root');
+  expect(target.find('button[aria-busy="true"]').exists()).toBe(true);
+  expect(target.find('[aria-label="正在打开"]').exists()).toBe(false);
   expect(app.get('section[data-branch-id="b-root"]').attributes('inert')).toBeDefined();
   const opening = app.get('[data-testid="opening-feedback"]');
   expect(opening.text()).toBe('');

@@ -274,17 +274,13 @@ watch(
           ? 'bg-[var(--bg-sidebar-selected)] text-[var(--text-primary)]'
           : 'text-[var(--sidebar-node-text)] hover:bg-[var(--bg-subtle)]'
       "
+      :aria-busy="pending === CHATS"
       :aria-current="newChatActive ? 'page' : undefined"
       :disabled="!projects.libraryId"
       @click="all ? all.choose($event, 'chat') : emit('create-tree', CHATS)"
     >
       <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
       新聊天
-      <span
-        v-if="pending === CHATS"
-        aria-label="正在打开"
-        class="ml-auto size-2 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-      />
     </button>
     <div
       class="sidebar-row flex h-9 shrink-0 items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
@@ -358,6 +354,7 @@ watch(
                   (!owner || owner.machine.id === controls?.machineId) &&
                   (branches.activeSession?.project ?? projects.currentId) === p.id,
               }"
+              :aria-busy="!owner && pending === p.id"
               :aria-expanded="opened(p, owner)"
               @click="toggle(p, owner)"
             >
@@ -369,11 +366,6 @@ watch(
                 }"
               />
               <ProjectTitle :project="p" :owner="owner" />
-              <span
-                v-if="!owner && pending === p.id"
-                aria-label="正在打开"
-                class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-              />
             </button>
             <button
               type="button"

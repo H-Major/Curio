@@ -368,7 +368,7 @@ function dragSession(event: DragEvent) {
       <button
         v-else
         ref="titleButton"
-        :aria-busy="savingTitle"
+        :aria-busy="savingTitle || (target?.branchId === node.id && !target.draft)"
         type="button"
         class="flex min-w-[72px] flex-1 items-center gap-2 pr-2 text-left [contain:inline-size]"
         draggable="true"
@@ -398,11 +398,6 @@ function dragSession(event: DragEvent) {
           <SidebarTitle>{{ node.title }}</SidebarTitle>
         </Tooltip>
 
-        <span
-          v-if="target?.branchId === node.id && !target.draft"
-          aria-label="正在打开"
-          class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-        />
         <StatusLight
           :state="deviceUnavailable"
           :activity="activity"
