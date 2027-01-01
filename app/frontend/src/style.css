@@ -967,7 +967,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .draft-chip:not(:hover):not(:focus-within) .draft-remove {
+    .draft-chip:not(:hover):not(:has(:focus-visible)) .draft-remove {
       opacity: 0;
       pointer-events: none;
     }
