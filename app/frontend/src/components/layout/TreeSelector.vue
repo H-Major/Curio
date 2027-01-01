@@ -312,7 +312,7 @@ watch(
         :disabled="!projects.libraryId"
         @click="all ? all.choose($event, 'project') : actions?.project('create')"
       >
-        <Plus :size="18" />
+        <SquarePen :size="18" :stroke-width="1.7" aria-hidden="true" />
       </button>
     </div>
     <div
