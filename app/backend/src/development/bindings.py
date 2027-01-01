@@ -58,15 +58,17 @@ def save(d, project_id, binding):
     d.catalog_changed([project_id])
 
 
+def entries(d):
+    for key, raw in d.execute(
+        "SELECT key,value_json FROM settings JOIN projects ON key=? || projects.id",
+        PREFIX,
+    ):
+        yield key, Binding.model_validate_json(raw)
+
+
 def restore_entries(d):
     """Preserve declarative metadata only. Never start programs on restore."""
-    return {
-        key: Binding.model_validate_json(raw).model_dump_json()
-        for key, raw in d.execute(
-            "SELECT key,value_json FROM settings JOIN projects ON key=? || projects.id",
-            PREFIX,
-        )
-    }
+    return {key: binding.model_dump_json() for key, binding in entries(d)}
 
 
 def check(d, project_id, expected):

@@ -310,6 +310,7 @@ class ProjectColor(Contract):
 
 
 class NewProject(ProjectTitle):
+    import_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     working_directory: str | None = Field(default=None, min_length=1, max_length=4096)
 
 

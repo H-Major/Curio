@@ -153,6 +153,7 @@ class Automatic:
     def rescan(self):
         if not self.closed and self.admin:
             self.batch.update(HARNESSES)
+            self.programs.project_index.prefetch()
             if not self.gateway.driver.qualified:
                 self.gateway.driver.qualified = process.installed()
             for h in HARNESSES:

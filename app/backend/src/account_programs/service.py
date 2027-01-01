@@ -15,6 +15,7 @@ from uuid import uuid4
 from codex_programs.models import Paths
 from codex_programs.paths import PLATFORM
 from db import Fault, execution_context, file_io, finish_io, require
+from harness_plugins.project_index import ProjectIndex
 from harness_plugins.registry import BUILTINS
 from harness_versions import metadata as md
 from harness_versions import staging, storage
@@ -85,6 +86,7 @@ class Programs:
         self.errors: dict[str, str] = {}
         self.closed = False
         self.automatic: Automatic | None = None
+        self.project_index = ProjectIndex()
         self.discovering: set[str] = set()
         self.node_available: dict[str, bool] = {}
 
@@ -138,6 +140,7 @@ class Programs:
 
     async def close(self):
         self.closed = True
+        self.project_index.clear()
         await self.acceptance.close()
         for h, task in self.tasks.items():
             if self.progress[h].cancellable:
@@ -281,6 +284,8 @@ class Programs:
         require(h not in self.blocked and h not in self.discovering, "VERSION_BUSY")
         self.discovering.add(h)
         try:
+            if self.auth.cfg.provider == "registered":
+                self.project_index.prefetch()
             await self.verify(h)
             plan = self.plans(h)
             found = await file_io(

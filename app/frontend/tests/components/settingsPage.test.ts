@@ -690,3 +690,44 @@ it.each([false, true])('切换电脑的添加连接打开本机远程连接设�
   expect(body().find(page).exists()).toBe(false);
   expect(router.currentRoute.value.fullPath).toBe(path);
 });
+
+it('导入项目按来源筛选，同目录跨标签选名、改名和去重，同名直接导入', async () => {
+  useSettingsStore().accountCapabilities = {
+    harnesses: ['codex', 'opencode', 'antigravity', 'dsh'].map(mockHarness),
+  };
+  const store = useProjectStore();
+  await store.refresh();
+  mount(SettingsModal, { props: { open: true }, global: { plugins: [getActivePinia()!] } });
+  await button('导入项目').trigger('click');
+  const panel = () => body().get(page + ' [role="tabpanel"]');
+  const rows = () => panel().findAll('article');
+  await vi.waitFor(() => expect(rows()).toHaveLength(4));
+  expect(panel().findAll('.harness-icon')).toHaveLength(4);
+  const tab = (name: string) => body().findAll(page + ' [role="tab"]').find((b) => b.text() === name)!;
+  await tab('OpenCode').trigger('click');
+  expect(rows()).toHaveLength(1);
+  expect(panel().text()).toContain('/workspace/site');
+  await button('导入').trigger('click');
+  expect(panel().findAll('form button').map((b) => b.text())).toEqual(['site', '官网', '']);
+  const first = store.projects[0].title;
+  await panel().get('input').setValue(first);
+  await panel().get('form').trigger('submit');
+  await flushPromises();
+  expect(panel().find('[role="alert"]').exists()).toBe(true);
+  expect(panel().get('input').element.value).toBe(first);
+  await panel().get('input').setValue('新网站');
+  await panel().get('form').trigger('submit');
+  await flushPromises();
+  expect(rows()).toHaveLength(0);
+  await tab('全部 Harness').trigger('click');
+  expect(rows()).toHaveLength(2);
+  await button('导入').trigger('click');
+  await flushPromises();
+  expect(rows()).toHaveLength(0);
+  await store.refresh();
+  expect(store.projects.slice(0, 2).map((p) => [p.title, p.development?.path])).toEqual([
+    ['api', '/workspace/api'],
+    ['新网站', '/workspace/site'],
+  ]);
+  clearToasts();
+});

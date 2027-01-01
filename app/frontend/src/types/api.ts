@@ -317,7 +317,7 @@ export interface CatalogResult extends CatalogSnapshot {
   operation: CatalogOperation | null;
 }
 export type CatalogCommand =
-  | { kind: 'create_project'; title: string; working_directory?: string }
+  | { kind: 'create_project'; title: string; working_directory?: string; import_id?: string }
   | { kind: 'color_project'; id: string; icon_color: string }
   | { kind: 'rename_project'; id: string; title: string }
   | { kind: 'project_order'; ids: string[] }

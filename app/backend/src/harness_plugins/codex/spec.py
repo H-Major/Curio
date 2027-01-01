@@ -80,6 +80,12 @@ def development():
     return prepare
 
 
+def local_projects():
+    from .projects import projects
+
+    return projects()
+
+
 def local_sources():
     from personal_connections.local_sources import codex
 
@@ -132,6 +138,7 @@ SPEC = HarnessSpec(
     development=development,
     demo_system=True,
     local_sources=local_sources,
+    local_projects=local_projects,
     resources=frozenset(
         {"attachments", "search", "combined", "execution", "delegation"}
     ),

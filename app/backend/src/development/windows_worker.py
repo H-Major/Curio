@@ -130,6 +130,13 @@ def _replace(temp, path, staged):
 def operate(body, stack):
     action = body["action"]
     entry = body.get("path") or ""
+    if action == "candidates":
+
+        def resolve(path):
+            with ExitStack() as handles:
+                return inspect_local(Path(path), handles)
+
+        return worker.candidates(body["paths"], resolve)
     if action in ("resolve", "browse", "mkdir"):
         root = Path(entry) if entry else Path.home()
         info = inspect_local(root, stack)

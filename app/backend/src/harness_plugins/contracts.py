@@ -146,6 +146,7 @@ class HarnessSpec:
     contract_version: int = 1
     browser_login: BrowserLogin | None = None
     local_sources: Callable | None = None
+    local_projects: Callable[[], Iterable[tuple[str, str | None]]] | None = None
     development: Callable | None = None
     # The plugin inserts Curio’s demo instructions in a system channel.
     demo_system: bool = False
