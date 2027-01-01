@@ -1480,7 +1480,8 @@ button.curio-selection-action:active {
   }
 
   .composer-options-popover[data-composer-aligned] {
-    width: calc(var(--reka-popover-trigger-width, 100vw) - 2 * var(--composer-radius));
+    width: min(344px, var(--reka-popover-trigger-width, 100vw) - 2 * var(--composer-radius));
+    --composer-tools-max-height: min(23rem, var(--reka-popover-content-available-height));
   }
 
   /* ModelIcon and HarnessIcon set their default dimensions inline. */

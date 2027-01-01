@@ -102,7 +102,7 @@ function openMaterials() {
         <div
           data-testid="composer-tools-main"
           class="w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
-          style="max-height: var(--reka-popover-content-available-height)"
+          style="max-height: var(--composer-tools-max-height, var(--reka-popover-content-available-height))"
         >
           <div class="reading">
             <Layers class="composer-menu-icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
