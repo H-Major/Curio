@@ -331,7 +331,7 @@ async function check(m: ModelCapability) {
                 </span>
                 <span
                   v-if="use(m)"
-                  class="rounded-md bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-xs text-[var(--accent-primary)]"
+                  class="rounded-md bg-[var(--control-selected)] px-1.5 py-0.5 text-xs text-[var(--text-primary)]"
                   >{{ use(m) }}</span
                 >
                 <span v-if="!m.available" class="text-xs text-[var(--status-warning)]"
@@ -370,7 +370,7 @@ async function check(m: ModelCapability) {
               <input
                 :id="checkboxId + m.id"
                 type="checkbox"
-                class="size-4 cursor-pointer accent-[var(--accent-primary)] disabled:cursor-not-allowed"
+                class="size-4 cursor-pointer accent-[var(--control-outline)] disabled:cursor-not-allowed"
                 :checked="!hidden.has(m.id)"
                 :disabled="visibilityLocked || loadingAll || !m.available"
                 :aria-label="'在发送框显示 ' + modelName(m)"

@@ -1034,7 +1034,7 @@ function handleSelectionCheck() {
         class="max-w-full rounded-[22px] bg-[var(--bg-user-bubble)] text-[var(--text-primary)] transition-shadow duration-150 motion-reduce:transition-none"
         :class="{
           'px-4 py-2.5': !questionNote,
-          'ring-2 ring-[var(--accent-primary)]/60': questionFlashing,
+          'ring-2 ring-[var(--control-outline)]/60': questionFlashing,
         }"
         style="font-size: var(--reading-font-size); line-height: var(--reading-line-height)"
       >
@@ -1078,10 +1078,10 @@ function handleSelectionCheck() {
       :tabindex="canBranchFromAnswer ? 0 : undefined"
       :aria-haspopup="canBranchFromAnswer ? 'menu' : undefined"
       :aria-keyshortcuts="canBranchFromAnswer ? 'Shift+F10' : undefined"
-      class="relative clear-both scroll-mt-3 rounded-[var(--radius-lg)] transition-shadow duration-150 focus-visible:outline-[var(--accent-primary)]"
+      class="relative clear-both scroll-mt-3 rounded-[var(--radius-lg)] transition-shadow duration-150 focus-visible:outline-[var(--control-outline)]"
       :class="{
         'mt-6': !compactProgress,
-        'ring-2 ring-[var(--accent-primary)]/60 ring-offset-4 ring-offset-transparent': answerFlashing,
+        'ring-2 ring-[var(--control-outline)]/60 ring-offset-4 ring-offset-transparent': answerFlashing,
       }"
       @contextmenu="openAnswerMenu"
       @keydown.shift.f10.self="openAnswerMenu"
@@ -1160,7 +1160,7 @@ function handleSelectionCheck() {
         </div>
       </Alert>
 
-      <button v-if="timeline?.before" type="button" class="mb-2 text-xs text-[var(--accent-primary)]" @click="timelines.sync(executionId,false,true)">展开更早的执行步骤</button>
+      <button v-if="timeline?.before" type="button" class="mb-2 text-xs text-[var(--text-primary)]" @click="timelines.sync(executionId,false,true)">展开更早的执行步骤</button>
       <!-- 正文渲染区域 -->
       <div
         v-if="inlineSlots.length === 0"

@@ -116,8 +116,8 @@ onMounted(() => {
   color: var(--status-danger);
 }
 .hunk {
-  background: var(--accent-primary-soft);
-  color: var(--accent-primary);
+  background: var(--control-selected);
+  color: var(--text-primary);
 }
 .meta {
   color: var(--text-secondary);

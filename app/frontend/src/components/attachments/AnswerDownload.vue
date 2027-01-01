@@ -50,7 +50,7 @@ async function download() {
     :data-download-id="file.attachment_id"
     :aria-label="`下载 ${file.name}`"
     :disabled="!!pending || file.availability !== 'available'"
-    class="inline-flex min-h-7 min-w-6 cursor-pointer items-center justify-center gap-1 rounded-md text-xs text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] disabled:cursor-default disabled:opacity-50"
+    class="inline-flex min-h-7 min-w-6 cursor-pointer items-center justify-center gap-1 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] disabled:cursor-default disabled:opacity-50"
     @click="download"
   >
     <LoaderCircle v-if="pending" class="animate-spin" :size="15" />

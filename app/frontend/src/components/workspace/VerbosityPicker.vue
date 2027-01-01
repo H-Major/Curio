@@ -71,11 +71,11 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
         :aria-expanded="open"
         aria-haspopup="menu"
         :title="`回答篇幅：${currentOption.label}`"
-        class="inline-flex h-7 cursor-pointer items-center justify-between gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
+        class="inline-flex h-7 cursor-pointer items-center justify-between gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-xs transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)] disabled:cursor-not-allowed disabled:opacity-45"
         :class="
           composer
             ? 'text-[var(--composer-picker-text)]'
-            : 'font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60'
+            : 'font-medium text-[var(--text-primary)] hover:border-[var(--control-outline)]/60'
         "
       >
         <span class="inline-flex min-w-0 items-center gap-1">
@@ -108,7 +108,7 @@ function selectOption(value: ResponseVerbosity, close: () => void) {
           class="flex w-full items-start justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left transition-colors"
           :class="
             modelValue === opt.value
-              ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+              ? 'bg-[var(--control-selected)] text-[var(--text-primary)]'
               : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
           "
           @click="selectOption(opt.value, close)"

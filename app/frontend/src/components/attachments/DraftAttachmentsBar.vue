@@ -104,7 +104,7 @@ const inheritedFocusItems = computed(() => {
         v-for="mat in inheritedFocusItems"
         :key="mat.attachment_id"
         data-testid="focus-material-chip"
-        class="draft-chip border-[var(--accent-primary)]/40 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+        class="draft-chip border-[var(--control-outline)]/40 bg-[var(--control-selected)] text-[var(--text-primary)]"
       >
         <Quote :size="13" class="shrink-0" aria-label="引用" />
         <button
@@ -124,7 +124,7 @@ const inheritedFocusItems = computed(() => {
         <button
           v-if="!disabled"
           type="button"
-          class="draft-remove inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--accent-primary)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
+          class="draft-remove inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--control-selected)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--control-outline)]"
           :aria-label="`取消 ${mat.name} 的引用`"
           @click="emit('toggle-focus', mat.attachment_id)"
         >

@@ -124,7 +124,7 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
         size="iconSm"
         :class="
           demo && dirty
-            ? `${iconClass} bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--anchor-tint-hover)] hover:text-[var(--accent-primary)]`
+            ? `${iconClass} bg-[var(--control-selected)] text-[var(--text-primary)] hover:bg-[var(--control-selected)] hover:text-[var(--text-primary)]`
             : iconClass
         "
         :title="tr('保存')"
@@ -158,7 +158,7 @@ const iconClass = props.demo ? 'size-6.5 rounded-md' : 'size-9 rounded-full';
       autocapitalize="off"
       wrap="soft"
       rows="9"
-      class="min-h-0 w-full bg-[var(--bg-canvas)] font-mono outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
+      class="min-h-0 w-full bg-[var(--bg-canvas)] font-mono outline-none focus:ring-1 focus:ring-[var(--control-outline)]"
       :class="
         demo
           ? 'flex-1 resize-none px-3.5 py-3 text-xs leading-relaxed text-[var(--text-primary)] focus:ring-inset'

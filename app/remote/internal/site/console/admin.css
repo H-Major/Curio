@@ -7,8 +7,8 @@
   --border: #35353a;
   --ink: #f5f5f7;
   --muted: #aaaab5;
-  --accent: #a6c4ff;
-  --soft: #739efa24;
+  --emphasis: #979797;
+  --selection: #333;
   --danger: #ffa1a6;
   --ok: #84d7b0;
   font:
@@ -30,8 +30,8 @@
   --border: #e4e4ea;
   --ink: #212126;
   --muted: #656573;
-  --accent: #305ab9;
-  --soft: #396fe914;
+  --emphasis: #656565;
+  --selection: #e7e7e7;
   --danger: #b12534;
   --ok: #177858;
 }
@@ -45,8 +45,8 @@
     --border: #e4e4ea;
     --ink: #212126;
     --muted: #656573;
-    --accent: #305ab9;
-    --soft: #396fe914;
+    --emphasis: #656565;
+    --selection: #e7e7e7;
     --danger: #b12534;
     --ok: #177858;
   }
@@ -82,7 +82,7 @@ button:hover {
   background: var(--hover);
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--emphasis);
   outline-offset: 2px;
 }
 button:disabled {
@@ -223,8 +223,8 @@ aside button {
   overflow-wrap: anywhere;
 }
 aside button[aria-current="true"] {
-  color: var(--accent);
-  background: var(--soft);
+  color: var(--ink);
+  background: var(--selection);
   font-weight: 600;
 }
 nav {
@@ -315,7 +315,11 @@ meter::-webkit-meter-bar {
   border: none;
 }
 meter::-webkit-meter-optimum-value {
-  background: var(--accent);
+  background: var(--emphasis);
+  border-radius: 5px;
+}
+meter::-moz-meter-bar {
+  background: var(--emphasis);
   border-radius: 5px;
 }
 .row,

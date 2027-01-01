@@ -194,7 +194,7 @@ async function submit() {
                 <input
                   v-model="remember"
                   type="checkbox"
-                  class="size-[18px] accent-[var(--accent-primary)]"
+                  class="size-[18px] accent-[var(--control-outline)]"
                   aria-describedby="keep-hint"
                 />保持登录
               </label>
@@ -322,9 +322,12 @@ async function submit() {
   border-color: var(--brand-input-hover);
 }
 .branded :deep(.auth-input:focus) {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid var(--control-outline);
   outline-offset: 1px;
-  box-shadow: var(--brand-focus-shadow);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--control-outline) 16%, transparent);
+}
+.branded .auth-notice {
+  background: var(--accent-primary-soft);
 }
 .branded :deep(.auth-note) {
   color: var(--brand-note);

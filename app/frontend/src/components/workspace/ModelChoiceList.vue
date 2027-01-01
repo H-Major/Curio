@@ -49,7 +49,7 @@ const modelGroups = useModelChoiceGroups();
         :class="[
           menu ? 'py-1.5 text-xs' : 'py-2.5 text-sm',
           selected === m.id
-            ? 'bg-[var(--accent-primary-soft)] font-medium text-[var(--accent-primary)]'
+            ? 'bg-[var(--control-selected)] font-medium text-[var(--text-primary)]'
             : 'text-[var(--text-primary)] enabled:hover:bg-[var(--bg-subtle)]',
         ]"
         @click="m.toggle ? m.toggle() : $emit('select', m.id)"

@@ -1123,7 +1123,7 @@ defineExpose({
         class="select-none pb-2 text-center text-[13px] text-[var(--text-secondary)]"
       >
         <span v-if="voice.release === 'cancel'" class="font-semibold text-[var(--status-danger)]">松开取消</span>
-        <span v-else-if="voice.release === 'send'" class="font-semibold text-[var(--accent-primary)]">松开发送</span>
+        <span v-else-if="voice.release === 'send'" class="font-semibold text-[var(--text-primary)]">松开发送</span>
         <template v-else>松手填入 · ↑ 取消 · → 发送</template>
       </p>
       <ComposerDirectory class="mb-2" />
@@ -1144,7 +1144,7 @@ defineExpose({
         >
           <div
             v-if="draggingSession"
-            class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
+            class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center gap-2 rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)]"
           >
             松开引用会话
           </div>
@@ -1353,7 +1353,7 @@ defineExpose({
               />
               <Button
                 v-if="voice.enabled"
-                :variant="voice.active ? 'default' : 'ghost'"
+                :variant="voice.active ? 'accent' : 'ghost'"
                 size="icon"
                 class="voice-mic size-9 touch-none rounded-full"
                 :disabled="voice.disabled || voice.phase === 'finishing'"
@@ -1374,6 +1374,7 @@ defineExpose({
               </Button>
               <Button
                 v-if="stopId && !voice.active"
+                variant="accent"
                 data-testid="composer-stop-button"
                 size="icon"
                 class="size-9 rounded-full"

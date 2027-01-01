@@ -33,6 +33,12 @@
   --border-default: #e5e5e5;
   --border-hover: #cfcfcf;
   --border-strong: #b4b4b4;
+  --control-primary: #4b4b4b;
+  --control-primary-hover: #373737;
+  --control-primary-foreground: #f5f5f5;
+  --control-selected: #e7e7e7;
+  --control-selected-hover: #dedede;
+  --control-outline: #727272;
   --switch-thumb: #ffffff;
   --effort-thumb: #b8b8b8;
   --composer-border: #dedede;
@@ -119,6 +125,10 @@
   --border-default: #424242;
   --border-hover: #575757;
   --border-strong: #676767;
+  --control-primary-hover: #585858;
+  --control-selected: #3b3b3b;
+  --control-selected-hover: #474747;
+  --control-outline: #8a8a8a;
   --switch-thumb: #e5e5e5;
   --effort-thumb: #707070;
   --composer-border: transparent;
@@ -391,7 +401,7 @@
   --md-inline-code-text: var(--text-primary);
   --md-inline-code-bg: var(--bg-subtle);
   --md-inline-code-border: transparent;
-  --md-blockquote-border: var(--accent-primary);
+  --md-blockquote-border: var(--border-strong);
   --md-blockquote-bg: var(--bg-subtle);
   --md-blockquote-text: var(--text-secondary);
   --md-marker: var(--text-secondary);
@@ -421,7 +431,7 @@
   --md-inline-code-text: var(--text-primary);
   --md-inline-code-bg: var(--bg-subtle);
   --md-inline-code-border: transparent;
-  --md-blockquote-border: var(--accent-primary);
+  --md-blockquote-border: var(--border-strong);
   --md-blockquote-bg: var(--bg-subtle);
   --md-blockquote-text: var(--text-secondary);
   --md-marker: var(--text-secondary);
@@ -623,7 +633,7 @@
 
   /* 统一可见键盘焦点环 */
   :where(button, [href], input, textarea, select, [tabindex]):focus-visible {
-    outline: 2px solid var(--accent-primary);
+    outline: 2px solid var(--control-outline);
     outline-offset: 2px;
   }
 
@@ -786,12 +796,12 @@
     /* 列表的渐隐遮罩会创建独立层叠上下文。 */
     z-index: 1;
     padding-inline: 18px;
-    background: var(--accent-primary);
-    color: var(--accent-primary-foreground);
+    background: var(--control-primary);
+    color: var(--control-primary-foreground);
   }
 
   .workspace-sidebar .sidebar-new-chat:active {
-    background: var(--accent-primary-hover);
+    background: var(--control-primary-hover);
   }
 
   .workspace-sidebar .sidebar-settings {
@@ -884,8 +894,8 @@
   .curio-select:focus-visible,
   .curio-select:focus {
     outline: none;
-    border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 18%, transparent);
+    border-color: var(--control-outline);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-outline) 18%, transparent);
   }
 
   .curio-select:disabled {
@@ -919,8 +929,8 @@
   .curio-input:focus-visible,
   .curio-input:focus {
     outline: none;
-    border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 18%, transparent);
+    border-color: var(--control-outline);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-outline) 18%, transparent);
   }
 
   .curio-input:disabled {
@@ -1198,7 +1208,7 @@
 
 .curio-source-toggle:is(:hover, :focus-visible, [aria-pressed="true"]) {
   background: var(--bg-subtle);
-  color: var(--accent-primary);
+  color: var(--text-primary);
 }
 
 .curio-math-inline {
@@ -1402,10 +1412,10 @@ button.curio-selection-action:active {
 
 @keyframes curio-anchor-flash-anim {
   0% {
-    background-color: var(--anchor-flash);
+    background-color: var(--control-selected-hover);
   }
   50% {
-    background-color: var(--anchor-tint-hover);
+    background-color: var(--control-selected);
   }
   100% {
     background-color: transparent;
@@ -1727,8 +1737,8 @@ a[data-invalid-citation='true'] {
 }
 
 ::highlight(branch-source) {
-  background-color: var(--accent-primary-soft);
-  text-decoration: underline var(--accent-primary);
+  background-color: var(--control-selected-hover);
+  text-decoration: underline var(--control-outline);
 }
 
 #root,
@@ -1785,7 +1795,7 @@ a[data-invalid-citation='true'] {
   color: var(--text-secondary);
 }
 .auth-notice {
-  background: var(--accent-primary-soft);
+  background: var(--control-selected);
   color: var(--text-primary);
   padding: 10px 12px;
   border-radius: var(--radius-md);

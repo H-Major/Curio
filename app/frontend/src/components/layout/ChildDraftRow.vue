@@ -60,7 +60,7 @@ const actions = inject<{
         !branches.activeSession &&
         (!owner || directory?.current.value === owner.machine.id)
           ? 'border-[var(--text-secondary)]'
-          : 'border-[var(--accent-primary)]'
+          : 'border-[var(--control-outline)]'
       "
     />
     <span

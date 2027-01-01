@@ -80,7 +80,7 @@ const candidates = computed(() =>
         :disabled="disabled"
       />
       <div class="controls">
-        <Button type="submit" size="sm" :disabled="disabled || !paths[field].trim()"
+        <Button variant="accent" type="submit" size="sm" :disabled="disabled || !paths[field].trim()"
           >确认路径</Button
         >
         <Button

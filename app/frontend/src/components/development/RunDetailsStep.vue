@@ -186,7 +186,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
         <button
           v-if="canJump && step.kind === 'background'"
           type="button"
-          class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+          class="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-[var(--text-primary)] hover:bg-[var(--control-selected)]"
           @click.stop="emit('open-terminal')"
         >
           终端
@@ -243,7 +243,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
           <button
             v-if="canJump && canLocate(diff.path)"
             type="button"
-            class="min-w-0 truncate cursor-pointer font-mono text-[var(--accent-primary)] hover:underline"
+            class="min-w-0 truncate cursor-pointer font-mono text-[var(--text-primary)] hover:underline"
             :title="`打开 ${diff.path}`"
             @click="emit('open-file', diff.path)"
           >
@@ -275,7 +275,7 @@ onBeforeUnmount(() => clearTimeout(copyTimer));
             :class="{
               'bg-[var(--status-success-soft)] text-[var(--status-success)]': line.kind === 'add',
               'bg-[var(--status-danger-soft)] text-[var(--status-danger)]': line.kind === 'remove',
-              'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]': line.kind === 'hunk',
+              'bg-[var(--control-selected)] text-[var(--text-primary)]': line.kind === 'hunk',
               'text-[var(--text-secondary)]': line.kind === 'context',
             }"
           >

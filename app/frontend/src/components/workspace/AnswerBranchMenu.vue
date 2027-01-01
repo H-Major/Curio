@@ -52,10 +52,10 @@ onBeforeUnmount(() => {
         <button
           role="menuitem"
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-2 transition-colors hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--accent-primary-soft)] focus-visible:outline-none"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-2 transition-colors hover:bg-[var(--bg-subtle)] focus-visible:bg-[var(--control-selected)] focus-visible:outline-none"
           @click="emit('create')"
         >
-          <GitBranchPlus :size="15" :stroke-width="1.75" class="text-[var(--accent-primary)]" />
+          <GitBranchPlus :size="15" :stroke-width="1.75" class="text-[var(--text-primary)]" />
           新建分支
         </button>
       </div>

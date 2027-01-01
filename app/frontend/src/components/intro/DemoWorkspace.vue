@@ -200,7 +200,7 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
             </span>
             <span
               v-if="!mobile && scene.hovering"
-              class="absolute inset-0 z-1 grid place-items-center rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--accent-primary)]"
+              class="absolute inset-0 z-1 grid place-items-center rounded-[inherit] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)]"
               >{{ tr('松开引用会话') }}</span
             >
             <div class="row compose-row px-1 py-1">

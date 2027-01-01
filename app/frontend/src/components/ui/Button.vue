@@ -9,6 +9,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
+          'bg-[var(--control-primary)] text-[var(--control-primary-foreground)] hover:bg-[var(--control-primary-hover)] shadow-xs',
+        accent:
           'bg-[var(--accent-primary)] text-[var(--accent-primary-foreground)] hover:bg-[var(--accent-primary-hover)] shadow-xs',
         secondary:
           'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--border-default)] border border-[var(--border-default)]',
@@ -20,7 +22,7 @@ const buttonVariants = cva(
         destructiveOutline:
           'bg-transparent text-[var(--status-danger)] border border-[var(--status-danger)] hover:bg-[var(--status-danger-soft)]',
         subtle:
-          'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--anchor-tint-hover)]',
+          'bg-[var(--control-selected)] text-[var(--text-primary)] hover:bg-[var(--control-selected-hover)]',
       },
       size: {
         xs: 'h-7 px-2 text-xs rounded-[var(--radius-sm)]',

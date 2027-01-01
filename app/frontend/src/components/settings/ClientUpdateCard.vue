@@ -132,12 +132,13 @@ const feedback = computed(() => {
           :href="current.candidate.release_url"
           target="_blank"
           rel="noopener noreferrer"
-          class="mt-1 inline-flex items-center gap-0.5 text-[var(--accent-primary)] hover:underline"
+          class="mt-1 inline-flex items-center gap-0.5 text-[var(--text-primary)] hover:underline"
           >查看更新内容<ArrowUpRight :size="12"
         /></a>
       </div>
       <Button
         v-if="updates.label.value && !updates.downloading.value"
+        variant="accent"
         size="sm"
         :disabled="!!updates.pending.value"
         @click="updates.primary"

@@ -232,7 +232,7 @@ watch(
                   <div v-for="item in commits" :key="item.hash" class="commit">
                     {{ tr(item.title) }}
                     <div class="row muted text-xs">
-                      <code class="text-[var(--accent-primary)]">{{ item.hash }}</code
+                      <code class="text-[var(--text-primary)]">{{ item.hash }}</code
                       >{{ item.author }}
                     </div>
                   </div>
@@ -362,8 +362,8 @@ watch(
 }
 .tabs .selected,
 .hunk {
-  background: var(--accent-primary-soft);
-  color: var(--accent-primary);
+  background: var(--control-selected);
+  color: var(--text-primary);
 }
 .content {
   padding: 0 14px 14px;
@@ -431,7 +431,7 @@ small {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent-primary);
+  background: var(--control-outline);
 }
 .patch {
   line-height: 1.8;
@@ -453,10 +453,10 @@ small {
   font-size: 13px;
 }
 .referenced {
-  border-color: var(--accent-primary);
+  border-color: var(--text-primary);
 }
 .referenced > :last-child {
-  color: var(--accent-primary);
+  color: var(--text-primary);
 }
 @media (prefers-reduced-motion: no-preference) {
   .sidebar {

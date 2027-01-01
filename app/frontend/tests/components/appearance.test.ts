@@ -174,6 +174,13 @@ describe('外观偏好', () => {
       'true',
     );
     expect(document.documentElement.getAttribute('data-accent')).toBe('forest');
+    expect(forestBtn.classes()).toContain('bg-[var(--accent-primary)]');
+    expect(wrapper.get('[data-testid="theme-mode-dark"]').classes()).toContain(
+      'bg-[var(--control-selected)]',
+    );
+    expect(wrapper.get('[aria-label="阅读字号数值"]').classes()).toContain(
+      'text-[var(--accent-primary)]',
+    );
 
     const hexInput = wrapper.get('[data-testid="custom-accent-hex"]');
     await hexInput.setValue('#0D9488');

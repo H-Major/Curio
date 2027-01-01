@@ -9,7 +9,7 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-primary)]',
-        info: 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)]/30 text-[var(--text-primary)]',
+        info: 'bg-[var(--control-selected)] border-[var(--control-outline)]/30 text-[var(--text-primary)]',
         success: 'bg-[var(--status-success-soft)] border-[var(--status-success)]/35 text-[var(--text-primary)]',
         warning: 'bg-[var(--status-warning-soft)] border-[var(--status-warning)]/40 text-[var(--text-primary)]',
         danger: 'bg-[var(--status-danger-soft)] border-[var(--status-danger)]/40 text-[var(--text-primary)]',

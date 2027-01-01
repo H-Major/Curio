@@ -151,7 +151,7 @@ function handleToggleFocus(item: MaterialRecord) {
           class="truncate rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium transition-colors"
           :class="
             activePane === 'current'
-              ? 'bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs'
+              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           "
           :aria-pressed="activePane === 'current'"
@@ -201,14 +201,14 @@ function handleToggleFocus(item: MaterialRecord) {
                 item.availability === 'missing'
                   ? 'border-[var(--status-danger)]/50 bg-[var(--status-danger-soft)]/40'
                   : targetFocusIds.includes(item.attachment_id)
-                    ? 'border-[var(--accent-primary)]'
-                    : 'hover:border-[var(--accent-primary)]/60'
+                    ? 'border-[var(--border-strong)]'
+                    : 'hover:border-[var(--control-outline)]/60'
               "
             >
               <AttachmentTypeIcon :extension="item.extension" badge />
               <button
                 type="button"
-                class="min-w-0 flex-1 text-left focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed"
+                class="min-w-0 flex-1 text-left focus-visible:ring-2 focus-visible:ring-[var(--control-outline)] disabled:cursor-not-allowed"
                 :disabled="item.availability === 'missing'"
                 @click="handlePreview($event, item)"
               >
@@ -233,7 +233,7 @@ function handleToggleFocus(item: MaterialRecord) {
                 <button
                   type="button"
                   data-testid="material-locate-source"
-                  class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)]"
                   title="跳到所在提问"
                   aria-label="跳到所在提问"
                   @click="emit('locate-source', item)"
@@ -245,10 +245,10 @@ function handleToggleFocus(item: MaterialRecord) {
                   type="button"
                   data-testid="material-toggle-focus"
                   :aria-pressed="targetFocusIds.includes(item.attachment_id)"
-                  class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                  class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)]"
                   :class="
                     targetFocusIds.includes(item.attachment_id)
-                      ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
+                      ? 'text-[var(--text-primary)] hover:bg-[var(--control-selected)]'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
                   :title="

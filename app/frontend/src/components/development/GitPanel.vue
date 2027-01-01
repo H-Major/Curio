@@ -450,7 +450,7 @@ onActivated(() => {
 .code {
   flex: none;
   font: 600 12px var(--font-mono);
-  color: var(--accent-primary);
+  color: var(--text-secondary);
 }
 .danger {
   color: var(--status-danger);

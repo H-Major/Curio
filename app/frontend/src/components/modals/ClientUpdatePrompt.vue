@@ -67,8 +67,8 @@ onUnmounted(() => {
           >查看更新内容</a
         >
         <Button size="sm" variant="ghost" @click="notice = false">稍后</Button>
-        <Button v-if="countdown" size="sm" @click="confirm">立即安装</Button>
-        <Button v-else size="sm" :disabled="!!pending" @click="primary">{{ label }}</Button>
+        <Button v-if="countdown" variant="accent" size="sm" @click="confirm">立即安装</Button>
+        <Button v-else variant="accent" size="sm" :disabled="!!pending" @click="primary">{{ label }}</Button>
       </div>
     </aside>
     <div

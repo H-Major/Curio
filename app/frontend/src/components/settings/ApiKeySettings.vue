@@ -150,7 +150,7 @@ watch(
           <button
             v-if="reason(h) || (progress[h] && !['pending', 'ok'].includes(progress[h]))"
             type="button"
-            class="block text-xs text-[var(--accent-primary)] hover:underline"
+            class="block text-xs text-[var(--text-primary)] hover:underline"
             :disabled="actions.busy"
             @click="
               original?.entries[h]?.enabled === false || (progress[h] && !reason(h))
@@ -338,9 +338,9 @@ watch(
   font-size: 13px;
 }
 .target[aria-pressed='true'] {
-  background: var(--accent-primary-soft);
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
+  background: var(--control-selected);
+  border-color: var(--text-primary);
+  color: var(--text-primary);
 }
 .target:disabled {
   cursor: default;

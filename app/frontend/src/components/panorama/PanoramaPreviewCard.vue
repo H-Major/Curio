@@ -144,7 +144,7 @@ const nodeStatus = computed(() => {
               </Badge>
             </div>
             <div
-              class="rounded-[var(--radius-md)] border border-[var(--accent-primary)]/30 bg-[var(--bg-user-bubble)] px-2.5 py-2 leading-relaxed text-[var(--text-primary)]"
+              class="rounded-[var(--radius-md)] border border-[var(--control-outline)]/30 bg-[var(--bg-user-bubble)] px-2.5 py-2 leading-relaxed text-[var(--text-primary)]"
             >
               {{ formatExcerpt(latestTurn.question) }}
             </div>

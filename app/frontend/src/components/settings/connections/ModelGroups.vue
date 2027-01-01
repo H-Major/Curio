@@ -110,7 +110,7 @@ watch(
   <div ref="filters" class="sticky top-0 z-[1] bg-[var(--bg-canvas)] py-2">
     <div class="flex items-center gap-2">
       <label
-        class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--accent-primary)]"
+        class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--control-outline)]"
       >
         <Search :size="15" class="shrink-0 text-[var(--text-muted)]" />
         <input
@@ -164,7 +164,7 @@ watch(
         <h4 class="min-w-0 flex-1">
           <button
             type="button"
-            class="flex w-full min-w-0 items-center gap-2 py-1.5 text-left text-sm enabled:hover:text-[var(--accent-primary)]"
+            class="flex w-full min-w-0 items-center gap-2 py-1.5 text-left text-sm enabled:hover:text-[var(--text-primary)]"
             :aria-expanded="group.expanded"
             :disabled="checking || filtering"
             @click="toggle(group.key)"

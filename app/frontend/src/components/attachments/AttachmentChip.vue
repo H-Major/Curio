@@ -132,10 +132,10 @@ function handleReselectChange(event: Event) {
       isFailed || isMissing
         ? 'border-[var(--status-danger)]/60 bg-[var(--status-danger-soft)]/50'
         : focused
-          ? 'border-[var(--accent-primary)]'
+          ? 'border-[var(--border-strong)]'
           : '',
       canPreview
-        ? 'cursor-pointer hover:border-[var(--accent-primary)]/70 focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/35'
+        ? 'cursor-pointer hover:border-[var(--control-outline)]/70 focus-within:ring-2 focus-within:ring-[var(--control-outline)]/35'
         : '',
       mode === 'submitted' && (compact ? 'max-w-[220px]' : 'max-w-[268px]'),
     ]"
@@ -223,10 +223,10 @@ function handleReselectChange(event: Event) {
         type="button"
         data-testid="attachment-toggle-focus"
         :aria-pressed="focused"
-        class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)]"
         :class="
           focused
-            ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
+            ? 'text-[var(--text-primary)] hover:bg-[var(--control-selected)]'
             : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         "
         :title="focused ? '取消引用' : '引用文件'"
@@ -242,7 +242,7 @@ function handleReselectChange(event: Event) {
           v-if="hasLocalFile"
           type="button"
           data-testid="attachment-retry"
-          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-[3.5px] text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-[3.5px] text-[10px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--control-selected)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)]"
           :aria-label="`重试上传 ${name}`"
           @click="emit('retry')"
         >
@@ -253,7 +253,7 @@ function handleReselectChange(event: Event) {
           v-else
           type="button"
           data-testid="attachment-reselect"
-          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-[3.5px] text-[10px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          class="inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-[var(--radius-sm)] px-[3.5px] text-[10px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--control-selected)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)]"
           :aria-label="`重新选择替换 ${name}`"
           @click="handleReselectClick"
         >
@@ -272,7 +272,7 @@ function handleReselectChange(event: Event) {
         v-if="!disabled"
         type="button"
         data-testid="attachment-remove"
-        class="draft-remove inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        class="draft-remove inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--control-outline)]"
         :title="isUploading || isQueued ? '取消并移除' : '移除附件'"
         :aria-label="`移除 ${name}`"
         @click="emit('remove')"

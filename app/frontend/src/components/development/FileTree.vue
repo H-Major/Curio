@@ -31,7 +31,7 @@ const { reading, read } = useLatestRead();
 const toneClasses: Record<GitTone, string> = {
   danger: 'text-[var(--status-danger)]',
   warning: 'text-[var(--status-warning)]',
-  accent: 'text-[var(--accent-primary)]',
+  accent: 'text-[var(--text-primary)]',
   success: 'text-[var(--status-success)]',
   muted: 'text-[var(--text-muted)]',
 };
@@ -85,8 +85,8 @@ function select(name: string, folder: boolean) {
         :class="[
           current === child(name) &&
             (statusOf(name, folder)
-              ? 'bg-[var(--accent-primary-soft)] font-medium'
-              : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'),
+              ? 'bg-[var(--control-selected)] font-medium'
+              : 'bg-[var(--control-selected)] text-[var(--text-primary)]'),
           statusOf(name, folder)?.tone === 'muted' && 'text-[var(--text-muted)]',
         ]"
         @click="select(name, folder)"
