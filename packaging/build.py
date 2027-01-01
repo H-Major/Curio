@@ -291,6 +291,7 @@ def copy_application(stage, python, target, env):
         desktop = stage / "app/desktop"
         shutil.copytree(DESKTOP / "src", desktop / "src",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
+        shutil.copytree(DESKTOP / "assets/fonts", desktop / "assets/fonts")
         shutil.copy2(DESKTOP / "start.py", desktop / "start.py")
     assets = stage / "assets"
     script = (

@@ -197,8 +197,16 @@ async function stop() {
     busy.value = false;
   }
 }
+// xterm caches cell measurements. Switch only after the native font has loaded.
+function applyDesktopFont() {
+  terminal.options.fontFamily = getComputedStyle(document.documentElement)
+    .getPropertyValue('--font-mono').trim();
+  resize();
+}
 onMounted(() => {
   terminal.open(screen.value!);
+  if (document.documentElement.hasAttribute('data-curio-mono')) applyDesktopFont();
+  else document.addEventListener('curio-mono-ready', applyDesktopFont, { once: true });
   terminal.onData(type);
   terminal.onResize(() => {
     if (selected.value?.exit_code === null) send(id.value, 'resize');
@@ -229,6 +237,7 @@ onBeforeUnmount(() => {
   flush();
   observer?.disconnect();
   reading?.abort();
+  document.removeEventListener('curio-mono-ready', applyDesktopFont);
   terminal.dispose();
 });
 </script>

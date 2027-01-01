@@ -43,7 +43,7 @@ Mock 模式内置丰富演示与验证场景：
 
 手工验证构建时运行 `VITE_USE_MOCK=false pnpm build`。自定义 `--outDir` 使用新空目录。拒绝 Mock、跨源 API 基址和意外文件。[构建清单](productionReceipt.ts)在最终输出目录生成 `curio-build.json`，包含版本、Mock 标记和除自身外每个产物的 SHA-256。清单用于同版与完整性检查，构建目录本身须由可信用户控制。
 
-官网字体许可证随产物分发。新增公开资源时同步登记文件名和服务类型，由构建清单与后端共同校验。[前端公开资源](publicAssets.json) · [后端产物校验](../backend/src/frontend_build.py)
+桌面窗口的[三款离线字体](../desktop/assets/fonts/)仅由原生窗口注册，网页和远程构建不引用这些文件。官网字体许可证随产物分发。新增公开资源时同步登记文件名和服务类型，由构建清单与后端共同校验。[前端公开资源](publicAssets.json) · [后端产物校验](../backend/src/frontend_build.py)
 
 介绍页默认中文，优先沿用已保存的语言选择，右上角 GitHub 左侧切换语言。新增介绍文案时将中文原文和英文补入[词表](src/components/intro/en.json)，用 [useDisplayText](src/lib/displayText.ts) 在显示时翻译，避免把译文用作状态或列表标识。偏好仅保存在浏览器的 `curio.intro.language`，不影响工作台。
 

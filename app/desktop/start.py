@@ -80,7 +80,7 @@ def main():
         icon = root / "Curio.icns"
     else:
         icon = root / ("assets/curio.ico" if site is not None else ".local/windows/curio.ico")
-    run(launch, icon)
+    run(launch, icon, root / "app/desktop/assets/fonts")
 
 
 if __name__ == "__main__":

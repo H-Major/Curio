@@ -9,6 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
+from . import fonts
 from .control import activate, owner, running, tray_running
 from .policy import Launch, external, geometry, private, profile
 
@@ -188,7 +189,7 @@ class Client:
             # pywebview catches event exceptions. Return an explicit veto.
             return False
 
-    def start(self, icon: Path | None):
+    def start(self, icon: Path | None, font_dir: Path):
         import webview
 
         self.folder = profile(self.launch)
@@ -220,9 +221,15 @@ class Client:
             zoomable=True,
             draggable=True,
         )
+
+        def page_loaded():
+            self.loaded()
+            if self.ready.is_set() and not self.closed.is_set():
+                fonts.install(self.window, font_dir)
+
         events = self.window.events
         events.initialized += self.initialize
-        events.loaded += self.loaded
+        events.loaded += page_loaded
         events.closing += self.request_close
         events.closed += self.closed.set
         events.minimized += self.minimized.set
@@ -241,7 +248,7 @@ class Client:
         self.closed.set()
 
 
-def run(launch: Launch, icon: Path | None):
+def run(launch: Launch, icon: Path | None, font_dir: Path):
     if not launch.current(ready=True) or not running(launch):
         reply("cancelled")
         return
@@ -252,4 +259,4 @@ def run(launch: Launch, icon: Path | None):
             # second double-click could race the owner and open two browsers.
             reply("activated" if activate(launch) else "cancelled")
             return
-        client.start(icon)
+        client.start(icon, font_dir)

@@ -104,6 +104,14 @@
   }
 }
 
+/* Only the native shell registers these faces, after the workspace is ready. */
+:root[data-curio-desktop] {
+  --font-sans: 'Geist', 'Noto Sans SC', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
+  --font-mono: 'JetBrains Mono', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+}
+
 :root.dark {
   color-scheme: dark;
 
@@ -618,6 +626,16 @@
   /* 根元素覆盖挂到 body 的抽屉和浮层，保留双指缩放及组件各自的滑动方向。 */
   html[data-mobile-layout] {
     touch-action: manipulation;
+  }
+
+  html[data-curio-desktop] body {
+    font-weight: 430;
+    font-variant-numeric: tabular-nums;
+  }
+
+  html[data-curio-desktop] :where(pre, code, kbd, samp, .font-mono, .xterm-rows) {
+    font-family: var(--font-mono);
+    font-feature-settings: 'liga' 1, 'calt' 1;
   }
 
   /* 原生窗口标题栏下沿与 WebView 内容的分界。 */

@@ -2,6 +2,12 @@
 
 AC-49 · 2026-12-27 · **V1.0** · [产品行为](../../产品设计/PyWebView桌面客户端PRD.md) · [五项决定](../../docs-for-agents/开发计划.md#pywebview-桌面客户端) · [验收矩阵](../../技术验证/PyWebView桌面客户端验证方案.md#验收矩阵)
 
+## 离线字体
+
+[桌面入口](../../../app/desktop/start.py)从源码或安装根目录定位 `app/desktop/assets/fonts/`。启动回执发出后，[字体加载器](../../../app/desktop/src/curio_desktop/fonts.py)分块传入 WOFF2，在当前文档注册 data URL 字体。整页刷新后重新注册，旧批次不写入新文档。沿用现有 CSP，不开放文件 URL、端口或后端路由。
+
+[共用样式](../../../app/frontend/src/style.css)仅在桌面标记下切换字体栈。JetBrains Mono 加载完成后，终端根据 `data-curio-mono` 或 `curio-mono-ready` 更新 xterm 的字体和单元格尺寸。网页、远程入口和中转站无需持有桌面字体。
+
 ## 服务与客户端
 
 按[部署架构](../../产品设计/个人AI工作台PRD.md#用户目标)核对 Windows x64 和 macOS ARM64。Windows 各版本共用一个桌面放行条件，窗口依赖 WebView2，原生问答另外验收。

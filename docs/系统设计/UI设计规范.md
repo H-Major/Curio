@@ -97,7 +97,8 @@
 
 ### 2.2 字体、字号与阅读宽度
 
-- **字体栈**：优先系统原生字体，零 Web 字体加载延迟。
+- **桌面窗口**使用本地可变字体。英文和数字优先 Geist，中文优先 Noto Sans SC，正文默认字重 430，数字等宽。代码、Diff、编辑器和终端优先 JetBrains Mono，启用 liga 和 calt，中文回退到 Noto Sans SC。字体未就绪时先显示系统字体。
+- **浏览器工作区**沿用系统字体栈，无需下载桌面字体。
   - 正文：`system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`
   - 代码：`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace`
 - **阅读字号**（设置页可调，立即生效并持久化）：

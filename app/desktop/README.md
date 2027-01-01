@@ -6,6 +6,8 @@ Windows 原生 x64 各版本统一使用 WebView2。macOS ARM64 在 macOS 14 及
 
 安装包的 Windows 和 macOS 桌面入口复用随包 Python，GUI 依赖位于独立的 `desktop-site`。窗口继续通过私有标准流连接同机服务。与安装包有关的路径及平台实机验收见[三端打包方案](../../docs/系统设计/专题设计/三端打包发布方案.md#35-m1-验收记录)。
 
+桌面窗口从 [assets/fonts](assets/fonts/) 离线加载 Geist、Noto Sans SC 和 JetBrains Mono，无需安装系统字体。缺失时沿用系统字体。更新时从[许可索引](../../THIRD_PARTY_NOTICES.md#字体与高亮资源)所列目录取得可变 TTF 和 OFL.txt，用临时环境中的 `fontTools.ttLib.woff2 compress` 转换，核对字重轴并同步 `license/assets/`。仅提交 WOFF2 和许可。
+
 ## 从仓库根目录开始
 
 | 操作 | Windows PowerShell | macOS |

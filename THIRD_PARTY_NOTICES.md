@@ -86,6 +86,9 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 来源与用途 | 版权或署名 | 许可全文 |
 | --- | --- | --- |
+| [Geist 1.800](https://github.com/google/fonts/tree/main/ofl/geist) 桌面界面与数字，完整可变 WOFF2 | © 2024 The Geist Project Authors | [SIL OFL 1.1](license/assets/Geist-OFL.txt) |
+| [Noto Sans SC 2.004-H2](https://github.com/google/fonts/tree/main/ofl/notosanssc) 桌面中文，完整可变 WOFF2 | © 2014–2021 Adobe，保留名称 Source | [SIL OFL 1.1](license/assets/NotoSansSC-OFL.txt) |
+| [JetBrains Mono 2.211](https://github.com/google/fonts/tree/main/ofl/jetbrainsmono) 桌面代码与终端，完整可变 WOFF2 | © 2020 The JetBrains Mono Project Authors | [SIL OFL 1.1](license/assets/JetBrainsMono-OFL.txt) |
 | [KaTeX 0.16.47](https://www.npmjs.com/package/katex/v/0.16.47) 的 20 款字体与衍生 SVG 字形 | Design Science, Inc.、Khan Academy，保留字体名称见原文 | [SIL OFL 1.1 及字体内嵌声明](license/assets/katex-fonts.txt) |
 | [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990) 的首页问句 WOFF2 字符子集 | Cyano Hao、Adobe | [SIL OFL 1.1](app/frontend/public/resource-han-rounded-OFL.txt) |
 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 的首页邀请语 WOFF2 字符子集 | Adobe | [SIL OFL 1.1](app/frontend/public/notosanssc-OFL.txt) |
