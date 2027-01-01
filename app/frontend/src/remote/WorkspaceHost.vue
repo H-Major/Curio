@@ -62,7 +62,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div ref="root" class="h-full w-full" />
+  <div ref="root" data-workspace-host class="h-full w-full" />
   <div v-if="failed" class="absolute inset-0 grid place-content-center gap-3 text-center">
     <p>无法加载此电脑的工作区，请确认两端已升级。</p>
     <button class="rounded-md p-2 underline" @click="attach">重新加载</button>

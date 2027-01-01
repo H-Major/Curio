@@ -572,13 +572,20 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* iOS 主屏幕网页的百分比高度可能少算透明状态栏占用的高度。 */
+  /* 远程兼容包中的抽屉也读取 --standalone-viewport-height。浏览器标签页需避开工具栏。 */
   @supports (-webkit-touch-callout: none) {
+    html:has(.workspace-shell, [data-workspace-host]) {
+      --standalone-viewport-height: max(
+        100%,
+        var(--ios-css-height, 100dvh),
+        var(--ios-window-height, 0px)
+      );
+      height: var(--standalone-viewport-height);
+    }
+
     @media (display-mode: standalone) {
       html {
-        --device-top-inset: env(safe-area-inset-top, 0px);
-        --standalone-viewport-height: max(100%, 100vh, var(--standalone-window-height, 0px));
-        height: var(--standalone-viewport-height);
+        --ios-css-height: 100vh;
       }
     }
   }
@@ -644,8 +651,8 @@
 
 /* 横屏平板也可能使用宽屏布局。只锁工作区所在的页面，介绍页也复用了首问布局。 */
 @media (width < 960px), (any-pointer: coarse) {
-  html:has(.workspace-shell),
-  body:has(.workspace-shell),
+  html:has(.workspace-shell, [data-workspace-host]),
+  body:has(.workspace-shell, [data-workspace-host]),
   .workspace-shell .first-question-layout {
     overflow: hidden;
     overscroll-behavior-y: none;

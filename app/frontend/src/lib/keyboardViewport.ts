@@ -1,26 +1,30 @@
-// In an edge-to-edge iOS web app even 100vh can exclude the status bar.
-// Keep the layout anchored at the top. Only recover a missing inset when
-// the window spans the screen and the discrepancy matches the raw inset.
-function installStandaloneHeight() {
-  if (
-    !window.matchMedia('(display-mode: standalone)').matches ||
-    !window.CSS?.supports('-webkit-touch-callout', 'none')
-  )
-    return;
+// WebKit can exclude the status bar even when displaying an edge-to-edge page.
+// The safe area can change independently of window/visualViewport resize.
+function installIOSViewportHeight() {
+  if (!window.CSS?.supports('-webkit-touch-callout', 'none')) return;
 
   const root = document.documentElement;
+  const inset = document.createElement('div');
+  inset.style.cssText =
+    'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden';
+  document.body.append(inset);
+  let top = 0;
+
   function measure() {
     const { innerHeight, innerWidth, screen, visualViewport } = window;
     const visible =
       visualViewport && Math.abs(visualViewport.scale - 1) < 0.01 ? visualViewport.height : 0;
     const height = Math.max(innerHeight, visible);
-    const top = parseFloat(getComputedStyle(root).getPropertyValue('--device-top-inset'));
     const missing = screen.height - height;
     const recover =
       innerWidth === screen.width && top > 0 && missing > 0 && Math.abs(missing - top) <= 1;
-    root.style.setProperty('--standalone-window-height', `${recover ? screen.height : height}px`);
+    root.style.setProperty('--ios-window-height', `${recover ? screen.height : height}px`);
   }
 
+  new ResizeObserver(([entry]) => {
+    top = entry.contentRect.height;
+    measure();
+  }).observe(inset);
   measure();
   window.addEventListener('resize', measure);
   window.addEventListener('pageshow', measure);
@@ -29,7 +33,7 @@ function installStandaloneHeight() {
 
 // Some mobile browsers shrink only the visual viewport when the keyboard opens.
 export function installKeyboardViewport() {
-  installStandaloneHeight();
+  installIOSViewportHeight();
   const app = document.getElementById('app');
   const viewport = window.visualViewport;
   if (!app || !viewport || !window.matchMedia('(any-pointer: coarse)').matches) return;
