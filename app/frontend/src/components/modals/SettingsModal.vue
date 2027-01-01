@@ -642,14 +642,6 @@ async function handleConfirmRestore() {
 
           <!-- Markdown 显示主题 -->
           <SettingRow label="Markdown 主题" wide>
-            <template #value>
-              <span
-                class="text-xs font-medium text-[var(--accent-primary)]"
-                data-testid="active-markdown-theme-label"
-              >
-                {{ settingsStore.activeMarkdownThemeLabel }}
-              </span>
-            </template>
             <div class="grid grid-cols-[repeat(auto-fit,minmax(min(172px,100%),1fr))] gap-2">
               <button
                 v-for="mdTheme in MARKDOWN_THEMES"
@@ -727,11 +719,6 @@ async function handleConfirmRestore() {
 
           <!-- 阅读字号（3 档预设 + 12~22px 自定义） -->
           <SettingRow label="阅读字号" wide>
-            <template #value>
-              <span class="text-xs font-medium text-[var(--accent-primary)]">
-                {{ settingsStore.localPrefs.fontSize }}px
-              </span>
-            </template>
             <div class="flex flex-wrap items-center @[580px]:justify-end gap-2">
               <Button
                 v-for="preset in FONT_SIZE_PRESETS"
@@ -768,11 +755,6 @@ async function handleConfirmRestore() {
 
           <!-- 对话区宽度（3 档预设 + 560~1200px 自定义） -->
           <SettingRow label="对话区宽度" wide>
-            <template #value>
-              <span class="text-xs font-medium text-[var(--accent-primary)]">
-                {{ settingsStore.localPrefs.chatWidth }}px
-              </span>
-            </template>
             <div class="flex flex-wrap items-center @[580px]:justify-end gap-2">
               <Button
                 v-for="preset in CHAT_WIDTH_PRESETS"

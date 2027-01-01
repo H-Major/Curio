@@ -25,7 +25,6 @@ import {
 } from '@/lib/accentTheme';
 import {
   DEFAULT_MARKDOWN_THEME,
-  getMarkdownThemeOption,
   isMarkdownThemeId,
   type MarkdownThemeId,
 } from '@/lib/markdownTheme';
@@ -332,10 +331,6 @@ export const useSettingsStore = defineStore('settings', () => {
     const found = ACCENT_PRESETS.find((preset) => preset.id === localPrefs.value.accentColor);
     return found?.label ?? ACCENT_PRESETS[0].label;
   });
-
-  const activeMarkdownThemeLabel = computed<string>(
-    () => getMarkdownThemeOption(localPrefs.value.markdownTheme).label,
-  );
 
   function applyLocalPrefsToDom(): void {
     if (typeof document === 'undefined' || !device.live()) return;
@@ -959,7 +954,6 @@ export const useSettingsStore = defineStore('settings', () => {
     confirmChoice,
     resolvedTheme,
     activeAccentLabel,
-    activeMarkdownThemeLabel,
     globalSettings,
     backups,
     isInitialized,

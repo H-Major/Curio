@@ -194,7 +194,6 @@ describe('外观偏好', () => {
       global: { stubs: { Teleport: true } },
     });
 
-    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('极简纸感');
     expect(wrapper.get('[data-testid="markdown-theme-paper"]').attributes('aria-pressed')).toBe(
       'true',
     );
@@ -214,13 +213,17 @@ describe('外观偏好', () => {
 
     await wrapper.get('[data-testid="markdown-theme-codex"]').trigger('click');
     expect(store.localPrefs.markdownTheme).toBe('codex');
-    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('Codex 彩韵');
+    expect(wrapper.get('[data-testid="markdown-theme-codex"]').attributes('aria-pressed')).toBe(
+      'true',
+    );
     expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('codex');
     expect(wrapper.findAll('[data-testid="markdown-theme-palette-codex"] > span')).toHaveLength(9);
 
     await wrapper.get('[data-testid="markdown-theme-ocean"]').trigger('click');
     expect(store.localPrefs.markdownTheme).toBe('ocean');
-    expect(wrapper.get('[data-testid="active-markdown-theme-label"]').text()).toBe('晴岚青蓝');
+    expect(wrapper.get('[data-testid="markdown-theme-ocean"]').attributes('aria-pressed')).toBe(
+      'true',
+    );
     expect(document.documentElement.getAttribute('data-markdown-theme')).toBe('ocean');
 
     await wrapper.get('[data-testid="markdown-theme-kanagawa"]').trigger('click');
