@@ -594,14 +594,19 @@
     height: var(--keyboard-viewport-height, 100%);
   }
 
-  #app[data-keyboard-viewport] {
-    position: fixed;
-    inset: var(--keyboard-viewport-top) 0 auto;
+  /* 键盘收放期间保持同一个定位基准，避免 WebKit 平移页面时切换到固定定位。 */
+  @media (any-pointer: coarse) {
+    #app:has(.workspace-shell, [data-workspace-host]) {
+      position: relative;
+      top: var(--keyboard-viewport-top, 0px);
+    }
   }
 
   @media (any-pointer: coarse) and (prefers-reduced-motion: no-preference) {
-    #app {
-      transition: height 140ms var(--ease-standard);
+    #app[data-keyboard-transition] {
+      transition-property: top, height;
+      transition-duration: 230ms;
+      transition-timing-function: cubic-bezier(0.22, 0.55, 0.3, 1);
     }
   }
 

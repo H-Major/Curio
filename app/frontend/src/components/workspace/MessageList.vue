@@ -257,23 +257,26 @@ watch(
   },
 );
 
-// 用原有留白判断是否已经在底部。空闲时只对齐这次输入区尺寸变化。
+let previousLayout: { height: number; bottom: number } | undefined;
+
+function canAlignBottom() {
+  return !hasAfter.value && !isHistorical.value && !locating.value && !pages.pinned();
+}
+
 function syncLayout() {
-  if (firstQuestion.value) return;
+  if (firstQuestion.value) {
+    previousLayout = undefined;
+    return;
+  }
   const el = scrollContainer.value;
   const content = conversation.value;
   const area = composerArea.value;
   if (!el || !content || !area) return;
   const padding = isHistorical.value ? '' : `${Math.ceil(area.getBoundingClientRect().height)}px`;
   if (content.style.paddingBottom !== padding) {
-    const pinned =
-      !follow &&
-      !pages.pinned() &&
-      !hasAfter.value &&
-      !isHistorical.value &&
-      !locating.value &&
-      bottomOf(el) - el.scrollTop <= 1;
-    if (pinned) follow = followFrom(el, { release: true });
+    // 用原有留白判断是否已经在底部。
+    if (!follow && canAlignBottom() && bottomOf(el) - el.scrollTop <= 1)
+      follow = followFrom(el, { release: true });
     content.style.paddingBottom = padding;
   }
   restoreReading?.();
@@ -343,6 +346,20 @@ function syncPosition(scrolled = false) {
   const el = scrollContainer.value;
   if (!el) return;
   const bottom = bottomOf(el);
+  const height = el.clientHeight;
+  // 键盘压缩视口时，连续两帧之间的 scroll 可能先于 ResizeObserver 到达。
+  // 仍在上一帧底部就同步对齐，不再叠加回底动画。短对话只滚动溢出量。
+  if (
+    previousLayout &&
+    height > 0 &&
+    height < previousLayout.height &&
+    bottom > el.scrollTop &&
+    Math.abs(el.scrollTop - previousLayout.bottom) <= 1 &&
+    canAlignBottom()
+  ) {
+    el.scrollTop = bottom;
+  }
+  previousLayout = { height, bottom };
   const atBottom = !hasAfter.value && bottom - el.scrollTop <= 1;
   if (hasAfter.value || locating.value) stopFollowing();
   if (follow && !atBottom && movedOutsideAnimation(el, follow, bottom)) {
@@ -466,6 +483,7 @@ watch(
     restoreReading = undefined;
     stopFollowing();
     detailsMotion = undefined;
+    previousLayout = undefined;
     lastTop = 0;
     if (locating.value) return;
     let cancelled = false;

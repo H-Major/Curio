@@ -40,6 +40,8 @@ export function installKeyboardViewport() {
 
   let frame = 0;
   let adjusted = false;
+  let previousHeight = viewport.height;
+  const keyboardThreshold = 80;
 
   const update = () => {
     frame = 0;
@@ -49,26 +51,35 @@ export function installKeyboardViewport() {
     const editing =
       focused instanceof HTMLElement &&
       (focused.matches('textarea, input') || focused.isContentEditable) &&
-      focused.closest('.workspace-shell');
+      !!focused.closest('.workspace-shell');
 
     // Small differences can come from the browser toolbar. At zoom, leave panning
     // and sizing to the browser. Keep the correction through blur until the viewport recovers.
-    if (
+    const unzoomed = Math.abs(viewport.scale - 1) < 0.01;
+    const gap = window.innerHeight - viewport.height;
+    const adjust =
       (editing || adjusted) &&
-      Math.abs(viewport.scale - 1) < 0.01 &&
+      unzoomed &&
       viewport.height > 0 &&
-      window.innerHeight - viewport.height >= 80
-    ) {
+      (gap >= keyboardThreshold || (gap > 0 && viewport.pageTop > 0));
+    // Some browsers send each frame, others send the final keyboard geometry once.
+    // Only interpolate the latter. Scroll-only events must not restart the transition.
+    const change = Math.abs(viewport.height - previousHeight);
+    previousHeight = viewport.height;
+    if (adjusted !== adjust || (adjusted && change > 1)) {
+      app.toggleAttribute('data-keyboard-transition', unzoomed && change >= keyboardThreshold);
+    }
+    if (adjust) {
       app.style.setProperty('--keyboard-viewport-height', `${Math.floor(viewport.height)}px`);
-      app.style.setProperty('--keyboard-viewport-top', `${Math.max(0, viewport.offsetTop)}px`);
+      // The workspace remains in document flow even when WebKit pans to the caret.
+      app.style.setProperty('--keyboard-viewport-top', `${Math.max(0, viewport.pageTop)}px`);
       app.dataset.keyboardViewport = viewport.height < 340 ? 'short' : '';
-      adjusted = true;
     } else if (adjusted) {
       delete app.dataset.keyboardViewport;
       app.style.removeProperty('--keyboard-viewport-height');
       app.style.removeProperty('--keyboard-viewport-top');
-      adjusted = false;
     }
+    adjusted = adjust;
   };
 
   function schedule() {
@@ -77,6 +88,7 @@ export function installKeyboardViewport() {
 
   viewport.addEventListener('resize', schedule);
   viewport.addEventListener('scroll', schedule);
+  window.addEventListener('scroll', schedule);
   window.addEventListener('resize', schedule);
   document.addEventListener('focusin', schedule);
   document.addEventListener('focusout', schedule);

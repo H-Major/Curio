@@ -280,6 +280,41 @@ it('按实际输入区高度留白，贴底时随高度移动，离底时保持�
   expect(el.scrollTop).toBe(550);
 });
 
+it('键盘逐帧压缩视口时接住手动滑回的底部，离底阅读后不拉回', async () => {
+  const { pane, el, scroll } = await openPane();
+  await scroll(800);
+  await scroll(1100);
+  const shrink = async (height: number, scrollFirst = false) => {
+    Object.defineProperty(el, 'clientHeight', { value: height, configurable: true });
+    if (scrollFirst) {
+      await pane.get('[data-message-scroll]').trigger('scroll');
+      expect(pane.find(button).exists()).toBe(false);
+    }
+    resize.get(el)!();
+    await nextTick();
+  };
+  await shrink(330);
+  expect(el.scrollTop).toBe(1170);
+  await shrink(140, true);
+  expect(el.scrollTop).toBe(1360);
+  expect(pane.find(button).exists()).toBe(false);
+  // 用户已上滑，但原生 scroll 事件还未送达。
+  el.scrollTop = 900;
+  await shrink(120);
+  expect(el.scrollTop).toBe(900);
+  expect(pane.find(button).exists()).toBe(true);
+});
+
+it('短对话先用完底部空白，键盘继续上移时只滚动溢出的距离', async () => {
+  const { el, pane } = await openPane(branch.id, 'single', 280);
+  await pane.get('[data-message-scroll]').trigger('wheel', { deltaY: 1 });
+  for (const height of [350, 280, 250]) {
+    Object.defineProperty(el, 'clientHeight', { value: height, configurable: true });
+    resize.get(el)!();
+    expect(el.scrollTop).toBe(Math.max(0, 280 - height));
+  }
+});
+
 it('生成中手动离底后，回答末尾被遮住才显示三点，恢复可见时不自动跟随', async () => {
   const { pane, el, scroll, send, layout } = await openPane();
   await send();
