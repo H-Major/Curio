@@ -101,6 +101,7 @@ export function mockAccount(harnesses: AccountHarnessV2[], stored?:AccountSettin
     settings,
     getAccountCapabilities: async (firstUse = false) =>
       structuredClone({
+        queue_prefer_steer: true,
         harnesses: harnesses.map((h) => ({
           catalog_state: 'ready' as const,
           ...(firstUse && isAdapter(h.harness_id) ? { program_detected: true } : {}),

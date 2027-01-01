@@ -244,6 +244,7 @@ export class MockCurioServer {
     () => this.api,
     (e) => this.emitWsEvent(e),
     () => this.saveState(),
+    (rid) => this.runVerbosityById[rid],
   );
   public readonly api: CurioApiClient;
   public readonly ws: CurioWsClient;

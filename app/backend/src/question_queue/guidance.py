@@ -161,8 +161,13 @@ def settle(d, b, item, request, rid, outcome, answer_offset=0):
         d.update(
             "queue_items", item, state="waiting", target_run_id=None, updated_at=now()
         )
+        # An inline attempt shares the add receipt, which tracks the queued item.
         d.execute(
-            "UPDATE queue_receipts SET outcome='not_sent' WHERE request_id=?", request
+            """UPDATE queue_receipts SET outcome=CASE
+                 WHEN (SELECT operation FROM requests WHERE id=?)='queue_add'
+                 THEN 'waiting' ELSE 'not_sent' END WHERE request_id=?""",
+            request,
+            request,
         )
     else:
         d.update("queue_items", item, state="uncertain", updated_at=now())

@@ -976,6 +976,7 @@ class QueueAdd(_DraftTupleMixin):
     response_verbosity: ResponseVerbosity | None = None
     queue_revision: int = Field(ge=0)
     expected_run_id: str | None
+    prefer_steer: bool = Field(default=False, exclude_if=lambda v: not v)
     harness_id: str
     model: str
 
@@ -1282,6 +1283,7 @@ class HarnessPreview(Contract):
 
 
 class CapabilitiesV2(Contract):
+    queue_prefer_steer: bool = True
     settings_previews: dict[str, HarnessPreview] = Field(default_factory=dict, exclude_if=lambda v: not v)
     progressive_discovery: bool = Field(default=False, exclude_if=lambda value: not value)
     activation_pending: bool = Field(default=False, exclude_if=lambda value: not value)
