@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ThrottledRenderController,
   buildSelectableTextModel,
+  extractAnchorFromRange,
   extractPlainTextFromMarkdown,
   renderMarkdownAsync,
   renderMarkdownSync,
@@ -79,13 +80,11 @@ describe('markdown rendering engine & single-block fallback', () => {
     expect(html).not.toContain('href="project/qa.txt"');
   });
 
-  it('disables raw HTML, blocks unsafe links and remote images, and keeps safe links isolated', () => {
+  it('disables raw HTML, blocks unsafe links, and keeps safe links isolated', () => {
     const md = [
       '正常文本 <script>alert("xss")</script> <img src="https://evil.test/x.png" onerror="alert(1)">',
       '',
       '[危险链接](javascript:alert(1)) 与 [安全链接](https://example.com/docs)',
-      '',
-      '![示例图](https://remote.example/photo.png)',
     ].join('\n');
 
     const { html } = renderMarkdownSync(md);
@@ -95,7 +94,37 @@ describe('markdown rendering engine & single-block fallback', () => {
     expect(html).toContain('href="https://example.com/docs"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain('curio-blocked-image');
+  });
+
+  it('renders Markdown images in messages and previews without shifting selection offsets', async () => {
+    const source = [
+      '👋前![示例图](https://remote.example/photo.png "说明")后',
+      '',
+      '| 图 |',
+      '| --- |',
+      '| 甲![本地](/logo.png)乙 |',
+    ].join('\n');
+    for (const { html } of [
+      renderMarkdownSync(source, { streaming: true }),
+      await renderMarkdownAsync(source, { filePreview: true }),
+    ]) {
+      const root = document.createElement('div');
+      root.innerHTML = html;
+      const images = root.querySelectorAll('img');
+      expect(Array.from(images, (img) => img.getAttribute('src'))).toEqual([
+        'https://remote.example/photo.png',
+        '/logo.png',
+      ]);
+      expect(images[0].alt).toBe('示例图');
+      expect(images[0].title).toBe('说明');
+      expect(images[0].getAttribute('referrerpolicy')).toBe('no-referrer');
+      const range = document.createRange();
+      range.selectNodeContents(root.querySelector('td')!);
+      expect(extractAnchorFromRange(range, root, 'v1')).toMatchObject({
+        valid: false, reason: 'non_selectable',
+      });
+      expect(buildSelectableTextModel(root).normalizedText).toBe('👋前后\n图\n甲乙');
+    }
   });
 
   it('renders valid KaTeX and degrades only a single malformed math/mermaid/code block', async () => {

@@ -1049,6 +1049,11 @@
   margin-bottom: 0;
 }
 
+.curio-prose img {
+  max-width: 100%;
+  height: auto;
+}
+
 .curio-prose p {
   margin: 0.7em 0;
 }
@@ -1326,18 +1331,6 @@
   background: transparent !important;
   padding: 0 !important;
   color: var(--text-primary) !important;
-}
-
-.curio-blocked-image {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: var(--radius-sm);
-  border: 1px dashed var(--border-default);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-size: 0.82em;
 }
 
 .curio-selection-action {

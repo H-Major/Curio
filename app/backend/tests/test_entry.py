@@ -86,6 +86,7 @@ def test_shell_csp_probe_and_no_unlisted_assets(tmp_path):
             assert page.content == (tmp_path / "dist/index.html").read_bytes()
             csp = page.headers["content-security-policy"]
             for item in (
+                "img-src 'self' data: blob: http: https:;",
                 "frame-src 'self' blob:",
                 "object-src 'none'",
                 "frame-ancestors 'none'",

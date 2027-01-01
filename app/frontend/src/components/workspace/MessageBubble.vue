@@ -876,6 +876,63 @@ async function handleCitationClick(
   });
 }
 
+// 成品只在对应回答完成后读取。异步高亮和正文重新分段时复用同一份图片。
+watch(
+  [
+    () => props.branchId,
+    () => props.version?.id,
+    () => (isStreamingRun.value ? undefined : JSON.stringify(props.version?.answer_files)),
+  ],
+  ([branchId, versionId], _, cleanup) => {
+    const files = props.version?.answer_files;
+    if (!versionId || isStreamingRun.value || !files?.length) return;
+    const controller = new AbortController();
+    const urls = new Map<string, Promise<string | undefined>>();
+    const load = async (file: Attachment) => {
+      const { signal } = controller;
+      try {
+        const { blob, contentType } = await branchStore.fetchAttachmentBlob(
+          branchId,
+          file.attachment_id,
+          { version_id: versionId },
+          signal,
+        );
+        if (!signal.aborted && contentType === file.media_type)
+          return branchStore.trackObjectUrl(URL.createObjectURL(blob));
+      } catch {
+        // 保留替代文本和原有的文件预览、下载入口。
+      }
+    };
+    const stop = watch(
+      [contentEl, renderedSegments],
+      ([root]) => {
+        if (!root) return;
+        for (const image of root.querySelectorAll<HTMLImageElement>('img[data-ct-output]')) {
+          const file = files.find((item) => item.name === image.dataset.ctOutput);
+          if (
+            file?.availability !== 'available' ||
+            resolveEffectivePreviewKind(file.preview_kind, file.media_type) !== 'image'
+          ) continue;
+          const url = urls.get(file.attachment_id) ?? load(file);
+          urls.set(file.attachment_id, url);
+          void url.then((src) => {
+            if (src && !controller.signal.aborted && root.contains(image)) image.src = src;
+          });
+        }
+      },
+      { immediate: true, flush: 'post' },
+    );
+    cleanup(() => {
+      stop();
+      controller.abort();
+      // 同一段 HTML 在切换版本时可能复用原有 DOM。
+      contentEl.value?.querySelectorAll('img[data-ct-output]').forEach((img) => img.removeAttribute('src'));
+      for (const url of urls.values()) void url.then(branchStore.revokeObjectUrl);
+    });
+  },
+  { immediate: true, flush: 'post' },
+);
+
 function previewOutput(attachment: Attachment, event: MouseEvent) {
   if (!props.version || attachment.availability !== 'available') return;
   branchStore.openAttachmentPreview({

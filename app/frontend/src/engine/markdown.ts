@@ -5,7 +5,7 @@
  * - 零 Vue / Pinia 依赖
  * - markdown-it 禁用原生 HTML (html: false)
  * - 链接协议仅允许 http: / https: / mailto:，强制 target="_blank" rel="noopener noreferrer"
- * - 禁止自动加载远程图片，降级为安全占位标签
+ * - Markdown 图片由浏览器加载，替代文本不计入划词偏移
  * - 配置代码块/公式/图表渲染上限，单块失败降级为源码块不阻断整条消息
  * - 代码、公式、图表保留独立源码区，不使用 KaTeX / SVG 生成文本作为偏移
  */
@@ -176,11 +176,23 @@ function createMarkdownParser(): MarkdownIt {
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
 
-  // 默认禁止自动加载远程图片资源
-  md.renderer.rules.image = (tokens, idx) => {
+  const renderImage = md.renderer.rules.image!;
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
-    const alt = escapeHtml(token.content || token.attrGet('alt') || '远程图片');
-    return `<span class="curio-blocked-image" data-non-selectable="true">已阻止远程图片自动加载：${alt}</span>`;
+    // 回答成品使用当前版本的附件接口，不能把虚拟目录当作网页相对路径。
+    const src = token.attrGet('src') ?? '';
+    if (!env.filePreview && src.startsWith('outputs/')) {
+      token.attrs = token.attrs?.filter(([name]) => name !== 'src') ?? null;
+      try {
+        token.attrSet('data-ct-output', decodeURIComponent(src.slice(8)));
+      } catch {
+        // 无效文件名保留图片的替代文本。
+      }
+    }
+    token.attrSet('data-non-selectable', 'true');
+    token.attrSet('loading', 'lazy');
+    token.attrSet('referrerpolicy', 'no-referrer');
+    return renderImage(tokens, idx, options, env, self);
   };
 
   return md;
@@ -991,11 +1003,13 @@ export function sanitizeRenderedHtml(dirtyHtml: string): string {
   return getMarkdownPurifier().sanitize(dirtyHtml, {
     USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true },
     // 允许 Mermaid SVG 内部的 <style> 经 afterSanitizeElements 钩子做作用域净化，其余 <style> 一律移除
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'img', 'form', 'input'],
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'input'],
     FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus'],
     ADD_ATTR: [
       'target',
       'rel',
+      'loading',
+      'referrerpolicy',
       'data-non-selectable',
       'data-blocked-link',
       'data-ct-file-href',

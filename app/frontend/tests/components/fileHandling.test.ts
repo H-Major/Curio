@@ -138,6 +138,43 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     }
   });
 
+  it('shows repeated output images from the current answer with a single preview read', async () => {
+    const tree = useTreeStore();
+    const [entry] = await tree.fetchTrees();
+    const id = entry.root_branch_id;
+    const last = mock.state.branches[id].turns.at(-1)!;
+    const version = mock.state.versions[last.active_answer_version_id!];
+    const file = {
+      attachment_id: 'output-image', name: '图.png', extension: 'png',
+      media_type: 'image/png', availability: 'available' as const, size_bytes: 8, preview_kind: 'image' as const,
+    };
+    mock.state.attachments[file.attachment_id] = { ...file, blob_id: 'pic', created_at: version.created_at };
+    mock.state.blobs.pic = { id: 'pic', size_bytes: 8, availability: 'available', media_type: 'image/png' };
+    version.answer_files = [file];
+    version.raw_text = '![一](outputs/图.png) ![二](outputs/图.png) ![缺失](outputs/other.png)';
+    await tree.loadTree(entry.id);
+    const read = vi.spyOn(mock.api, 'getAttachmentContent');
+    const original = URL.createObjectURL;
+    const revoke = vi.spyOn(useBranchStore(), 'revokeObjectUrl');
+    URL.createObjectURL = () => 'blob:output-image';
+    try {
+      const wrapper = await mountWorkspace(entry.id, id);
+      await waitUntil(() => wrapper.findAll('img[src="blob:output-image"]').length === 2);
+      expect(wrapper.get('img[alt="缺失"]').attributes('src')).toBeUndefined();
+      expect(read).toHaveBeenCalledExactlyOnceWith(
+        id, file.attachment_id, { version_id: version.id }, expect.anything(), false,
+      );
+      unmountWorkspace?.();
+      unmountWorkspace = undefined;
+      await flushPromises();
+      expect(revoke).toHaveBeenCalledWith('blob:output-image');
+    } finally {
+      revoke.mockRestore();
+      URL.createObjectURL = original;
+      read.mockRestore();
+    }
+  });
+
   it('isolates dual-layer left/right drop zones, drafts, and materials drawer without merging permissions (FE-FP-01/12, MSG-25)', async () => {
     const settingsStore = useSettingsStore();
     const treeStore = useTreeStore();

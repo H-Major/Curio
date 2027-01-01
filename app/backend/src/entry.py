@@ -210,7 +210,7 @@ def harden(message: Message, site: Site | None, *, built: bool = False):
         socket = (" wss://" if site.https else " ws://") + site.host if site else ""
         headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; "
-            "frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; "
+            "frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: http: https:; "
             "style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob:; "
             "worker-src 'self' blob:; connect-src 'self'" + socket
         )
