@@ -967,6 +967,7 @@ async function handleConfirmRestore() {
           :key="selectedHarness + JSON.stringify(settingsStore.registered.get(selectedHarness)?.features)"
           :harness-id="selectedHarness"
           :title-actions="titleActions"
+          @keys="chooseCategory('api-keys')"
         />
         <section v-else-if="activeTab === 'archive'" class="space-y-4">
           <div v-if="directory.archiveLoading && !directory.archived.length && !directory.archivedChats.length" aria-busy="true">

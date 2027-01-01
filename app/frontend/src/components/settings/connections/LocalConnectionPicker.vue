@@ -12,6 +12,7 @@ import type { LocalConnection, LocalConnections } from '@/types/auth';
 import type { AccountActions } from '../accountActions';
 
 const props = defineProps<{
+  keysOnly?: boolean;
   page: PersonalPage;
   actions: AccountActions;
   disabled: boolean;
@@ -44,7 +45,10 @@ async function preview() {
         problem.value = '你的连接列表刚有变化，请刷新后再选。';
         return;
       }
-      listing.value = result;
+      listing.value = { ...result, items: result.items.filter(item =>
+        (item.method === 'api_key') === !!props.keysOnly &&
+        (!item.replace_id || props.page.connections.some(c => c.id === item.replace_id && (c.method === 'api_key') === !!props.keysOnly))
+      ) };
     } catch (error) {
       problem.value = authMessage(error, '读取本机连接失败，请重试或手动添加。');
     } finally {

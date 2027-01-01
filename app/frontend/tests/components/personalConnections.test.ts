@@ -133,11 +133,11 @@ async function setup(harnessId: Adapter, entry: 'local' | 'public' = 'local') {
   );
   const initialRevision = (await auth.client.personalPage(harnessId)).revision;
   send.mockClear();
-  async function openPanel() {
+  async function openPanel(keysOnly = false) {
     const wrapper = mount(AccountHarnessPanel, {
       attachTo: document.body,
       global: { plugins: [getActivePinia()!], stubs: { ProgramPanel: programStub } },
-      props: { harnessId },
+      props: { harnessId, keysOnly },
     });
     await flushPromises();
     expect(panel().get('#harness-connection').text()).toBe('连接');
@@ -225,7 +225,8 @@ it.each([
   if (harness === 'codex') {
     await click('前往连接');
     expect(document.activeElement).toBe(panel().get('#harness-connection').element);
-    expect(panel().text()).toContain('请点一下「检查连接」');
+    expect(panel().text()).toContain('前往 API Key 管理');
+    expect(panel().text()).not.toContain('已有连接');
   }
   const writes = send.mock.calls.filter(([, init]) => (init.method ?? 'GET') !== 'GET');
   expect(writes).toEqual([]);
@@ -249,7 +250,7 @@ it('只用连接区的启用开关即可停用并重新启用，不需要全局�
 
 it('自定义服务直接保存地址，换地址清空密钥，替换时回填地址', async () => {
   const { send, openPanel } = await setup('dsh');
-  await openPanel();
+  await openPanel(true);
   await click('添加连接');
   await select().setValue('custom');
   const address = panel().get('input[type=url]');
@@ -315,8 +316,7 @@ it('迁移的 OpenCode 自定义连接逐项展示旧模型，替换只提交填
   expect(panel().text()).toContain('原来的思考强度设置会重置');
   await id.setValue('first');
   await panel().get('input[type=url]').setValue(endpoints.items[0].base_url);
-  expect(panel().text()).toContain('不会沿用之前的 Key');
-  expect(secret().element.value).toBe('');
+  expect(panel().find('input[type=password]').exists()).toBe(false);
   send.mockClear();
   await submit();
   expect(dialog().text()).toContain('保留你之前的模型列表和思考强度设置');
@@ -337,7 +337,7 @@ it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼
   await openPanel();
   await click('添加连接');
   const notice = panel().get('[role="note"]');
-  expect(notice.attributes('id')).toBe(select().attributes('aria-describedby'));
+  expect(panel().find('select').exists()).toBe(false);
   expect(notice.text()).toContain('自己的 ChatGPT 账号');
   expect(notice.text()).toContain('设置 → 安全');
   expect(notice.text()).toContain('为 Codex、Excel、PowerPoint 和 Word 启用设备代码登录');
@@ -345,11 +345,7 @@ it('登录 Codex 在授权前提示本人开启设备代码登录并防范钓鱼
   expect(notice.text()).toContain('防钓鱼');
   expect(notice.text()).toContain('切勿把设备码发给任何人');
   expect(panel().text()).not.toContain('计费');
-  await select().setValue('api_key');
-  expect(panel().find('[role="note"]').exists()).toBe(false);
-  expect(select().attributes('aria-describedby')).toBeUndefined();
-  await select().setValue('login');
-  expect(panel().get('[role="note"]').text()).toContain('设备代码登录');
+  expect(panel().find('input[type=password]').exists()).toBe(false);
   expect(send.mock.calls.some(([path]) => path.endsWith('/login/start'))).toBe(false);
   await submit();
   await confirm('开始授权');
@@ -437,12 +433,11 @@ it('本机弹窗使原标签页进入后台后仍保留原授权，保留已显�
   expect(send.mock.calls.filter(([path]) => path.endsWith('/login/start'))).toHaveLength(1);
 });
 
-it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式清空密钥', async () => {
+it('Codex 个人 Key 仅在确认后提交一次，替换和取消清空密钥', async () => {
   const { auth, openPanel, send, owner } = await setup('codex');
-  await openPanel();
+  await openPanel(true);
   const page = await auth.client.personalPage('codex');
   await click('添加连接');
-  await select().setValue('api_key');
   const key = crypto.randomUUID();
   await secret().setValue(key);
   await submit();
@@ -468,14 +463,11 @@ it('Codex 个人 Key 仅在确认后提交一次，替换和切换授权方式�
   expect(send.mock.calls.some(([path]) => path.includes('/local/'))).toBe(false);
   await click('取消');
   await click('替换连接');
-  expect(select().element.value).toBe('api_key');
-  expect(secret().element.value).toBe('');
-  await secret().setValue(key);
-  await select().setValue('login');
-  expect(panel().text()).toContain('改用设备码登录');
-  await select().setValue('api_key');
   expect(panel().text()).not.toContain('设备码登录');
   expect(secret().element.value).toBe('');
+  await secret().setValue(key);
+  await click('取消');
+  expect(body().html()).not.toContain(key);
 });
 
 it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
@@ -485,7 +477,7 @@ it.each(['codex', 'opencode', 'dsh', 'antigravity'] as const)(
     await openPanel();
     await click('添加连接');
     expect(panel().text().includes('设备码登录')).toBe(harness === 'codex');
-    if (harness === 'codex') expect(select().element.selectedOptions[0]?.text).toBe('登录 Codex');
+    if (harness === 'codex') expect(panel().get('form').text()).toContain('登录 Codex');
     if (harness !== 'codex') await panel().get('input[type=text]').setValue('我的授权');
     await submit();
     await confirm('开始授权');
@@ -538,7 +530,7 @@ it.each(['local', 'public'] as const)(
     });
     vi.spyOn(auth.client, 'personalPage').mockResolvedValueOnce(page);
     send.mockClear();
-    await openPanel();
+    await openPanel(true);
     const writes = () => send.mock.calls.filter(([, init]) => init.method === 'POST');
     expect(writes()).toHaveLength(0);
     expect(panel().text()).not.toMatch(/请添加|重新授权/);
@@ -568,7 +560,7 @@ it.each([
   const { api, auth, openPanel, send } = await setup('codex');
   const { revision } = await auth.client.personalPage('codex');
   await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
-  await openPanel();
+  await openPanel(true);
   await click('检查连接');
   send.mockClear();
   const privateText = crypto.randomUUID();
@@ -599,7 +591,7 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
   const { api, auth, openPanel, send } = await setup('codex');
   const { revision } = await auth.client.personalPage('codex');
   await api.create(revision, '我的连接', { kind: 'api_key', key: crypto.randomUUID() });
-  await openPanel();
+  await openPanel(true);
   const refresh = vi.mocked(useSettingsStore().refreshCapabilities);
   const models = deferred<Awaited<ReturnType<typeof refresh>>>();
   refresh.mockReturnValueOnce(models.promise);
@@ -619,9 +611,8 @@ it('检查请求完成但能力重读失败时不报告成功，刷新只读页�
 it('停用 Harness 撤下编辑与执行入口，保留本人断开功能', async () => {
   const { initialRevision, api, owner, policy, openPanel, setCaps } = await setup('antigravity');
   await api.create(initialRevision, '仅本人', { kind: 'gemini_key', key: crypto.randomUUID() });
-  await openPanel();
+  await openPanel(true);
   await click('添加连接');
-  await select().setValue('gemini_key');
   const input = secret();
   await input.setValue(crypto.randomUUID());
   await owner.admin.setHarness('antigravity', policy.revision, false);
@@ -635,7 +626,7 @@ it('停用 Harness 撤下编辑与执行入口，保留本人断开功能', asyn
       .join(' '),
   ).not.toMatch(/添加连接|检查连接|重新授权|替换连接/);
   expect(panel().text()).not.toMatch(/全局启用|为我启用/);
-  expect(panel().get('[aria-label^="启用 "]').attributes('aria-checked')).toBe('false');
+  expect(panel().find('[aria-label^="启用 "]').exists()).toBe(false);
   await click('断开连接');
   await confirm('断开连接');
   expect(panel().find('article').exists()).toBe(false);
@@ -902,9 +893,8 @@ it('未填写名称时按授权方式给出不重名的建议，确认后才保�
     kind: 'gemini_key',
     key: crypto.randomUUID(),
   });
-  await openPanel();
+  await openPanel(true);
   await click('添加连接');
-  await select().setValue('gemini_key');
   const name = panel().get<HTMLInputElement>('input[type=text]');
   expect(name.element.required).toBe(false);
   expect(name.element.placeholder).toBe('Gemini API Key 2');
@@ -922,7 +912,7 @@ it.each(['公网', '内网'])('复制本机的%s服务连接，仅内网单独�
   const intranet_token = scope === '内网' ? 'b'.repeat(64) : null;
   const { auth, send, openPanel } = await setup('opencode');
   const page = await auth.client.personalPage('opencode');
-  await openPanel();
+  await openPanel(true);
   const calls = () => send.mock.calls.filter(([url]) => url.includes('/local/'));
   expect(calls()).toHaveLength(0);
   const candidate_id = '123.' + 'a'.repeat(64);
@@ -1276,7 +1266,7 @@ it('Antigravity 自动同步本机订阅并显示模型数量，保留独立 Goo
   expect((await auth.client.admin.nativeMode()).enabled).toBe(true);
   expect(body().find('[role="dialog"]').exists()).toBe(false);
   await click('添加连接');
-  expect(select().element.value).toBe('login');
+  expect(panel().get('form').text()).toContain('登录 Google 账号');
 });
 
 it('旧版停用本机来源后，刷新前须明确同意恢复自动发现', async () => {

@@ -15,6 +15,7 @@ from personal_credentials.safe import encode
 from personal_credentials.vault import check_metadata
 
 from . import contracts as dto
+from .key_inventory import key_tag, saved, unpack
 from .policy import settings
 
 _KEY = secrets.token_bytes(32)
@@ -186,5 +187,13 @@ async def confirm(actions, body, match):
         execute=True,
         reauth=True,
     )
+    # An explicit import may snapshot a native key, but must not append a
+    # second independent connection for the same target and credential.
+    if not old and profile.purpose == "api_key":
+        tag = key_tag(actions, profile, unpack(actions.h, secret))
+        if any(
+            row.group == tag and row.enabled for row in saved(actions, grant.check())
+        ):
+            return actions.page()
     await actions.service.connect(grant, secret)
     return actions.page()

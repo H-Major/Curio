@@ -9,10 +9,11 @@ from maintenance import preferences
 from opencode.efforts import valid_level
 from personal_credentials import Model
 
+from . import api_keys, login, profiles
 from . import contracts as dto
-from . import login, profiles
 from .catalog import key_for, scope
 from .driver import Verification
+from .key_inventory import key_tag, unpack
 from .policy import bind, pending_approval, settings
 from .profiles import valid
 from .timing import InspectionExpired, inspection
@@ -173,6 +174,10 @@ class Actions:
         grant = self.grant(match, body.replace_id, profile, execute=True, reauth=True)
         if BUILTINS.require(self.h).routes == "provider" and grant.cid:
             grant.profile = profiles.restore_custom(profile, grant.existing)
+        if profile.purpose == "api_key" and not grant.cid and self.who.role == "admin":
+            tag = key_tag(self, profile, unpack(self.h, secret))
+            if await api_keys.duplicate(self, grant, tag):
+                return self.page()
         await self.service.connect(grant, secret)
         return self.page()
 

@@ -655,3 +655,40 @@ it('API Key 管理按供应商勾选，部分失败只重试失败项，修改�
   await confirm('删除 API Key');
   await vi.waitFor(() => expect(page().find('[aria-label="管理 OpenAI"]').exists()).toBe(false));
 });
+
+it('本机 Key 可直接扩展到其他 Harness，不显示确认框或回传密钥', async () => {
+  const { auth } = await fixture();
+  const settings = useSettingsStore();
+  settings.accountCapabilities = { harnesses: ['codex', 'opencode', 'dsh'].map(mockHarness) };
+  vi.spyOn(settings, 'refreshCapabilities').mockResolvedValue(settings.accountCapabilities);
+  const snapshot = await auth.client.apiKeys();
+  const local = {
+    id: 'source',
+    enabled: true,
+    provider: 'openai',
+    alias: 'OpenAI',
+    revision: 2,
+    origin: 'host',
+    group: 'opaque',
+    shareable: true,
+    suffix: '8765',
+  };
+  snapshot.harnesses.codex.entries = [local];
+  snapshot.harnesses.opencode.entries = [{ ...local, origin: null, id: 'saved', shareable: false }];
+  vi.spyOn(auth.client, 'apiKeys').mockResolvedValue(snapshot);
+  const save = vi.spyOn(auth.client, 'changeApiKey').mockResolvedValue(snapshot.harnesses.dsh);
+  await show();
+  await click('API Key 管理');
+  await vi.waitFor(() => expect(page().findAll('[aria-label="管理 OpenAI"]')).toHaveLength(1));
+  expect(page().text()).toContain('自动同步本机');
+  const before = body().findAll('[role="dialog"]').length;
+  await page().get('[aria-label="管理 OpenAI"]').trigger('click');
+  await click('修改应用范围');
+  await page().findAll('form button[aria-pressed]')[2].trigger('click');
+  await click('保存');
+  expect(save).toHaveBeenCalledExactlyOnceWith('dsh', 1, {
+    provider: 'openai',
+    source: { harness: 'codex', id: 'source', native: true, revision: 2, group: 'opaque' },
+  });
+  expect(body().findAll('[role="dialog"]')).toHaveLength(before);
+});

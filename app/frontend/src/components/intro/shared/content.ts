@@ -121,7 +121,7 @@ export const introQuestions = (demo: boolean) => demo
       {
         title: '我有 API Key，怎么接入想用的模型？',
         answer:
-          '模型需要通过支持它的 Harness 接入 Curio。在「设置 → Harness 设置」选择支持该模型的 Harness，点「添加连接」，选择对应的服务商或 API Key 选项，填入密钥并保存。连接成功后，在对话输入框选择模型。例如，OpenAI API Key 可以通过 Codex 接入。',
+          '打开「设置 → API Key 管理」，选择供应商，填入 Key，勾选要使用的 Harness 后点「配置」。已识别的本机 Key 可以直接修改应用范围。回到对话输入框即可选择模型。',
       },
       {
         title: '怎么用手机接着电脑上的任务？',

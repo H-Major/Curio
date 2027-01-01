@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSettingsStore } from '@/stores/settings';
 import { authFailure, authMessage } from '@/lib/authForms';
@@ -6,10 +6,15 @@ import { harnessLabel } from '@/lib/harnessLabel';
 import { pushToast } from '@/lib/toast';
 import type { KeyChange, KeyEntry, KeyPage } from '@/types/apiKeys';
 import { useAccountActions } from './accountActions';
-import { usePersonalConnectionSnapshot } from './connectionSnapshots';
+import { useNativeConnectionSnapshot, usePersonalConnectionSnapshot } from './connectionSnapshots';
 
 type Mode = 'new' | 'scope' | 'replace' | 'delete';
-type Group = { provider: string; suffix: string; entries: Record<string, KeyEntry> };
+type Group = {
+  all: { h: string; row: KeyEntry }[];
+  provider: string;
+  suffix: string;
+  entries: Record<string, KeyEntry>;
+};
 type Job = { h: string; revision: number; body: KeyChange };
 
 export function useApiKeys() {
@@ -19,11 +24,38 @@ export function useApiKeys() {
   const snapshots = new Map(
     [...settings.registered.keys()].map((h) => [h, usePersonalConnectionSnapshot(h)]),
   );
+  const nativeSnapshots = new Map(
+    [...settings.registered.keys()].map((h) => [h, useNativeConnectionSnapshot(h)]),
+  );
   const page = shallowRef<KeyPage>();
   const actions = useAccountActions(async (current) => {
     const fresh = await auth.client.apiKeys();
     if (current()) page.value = fresh;
   });
+  const detail = ref('');
+  watch(
+    () => settings.accountCapabilities,
+    () => {
+      if (actions.ready) void actions.sync();
+    },
+  );
+  function refresh() {
+    void actions.run(async () => {
+      detail.value = '';
+      if ((await auth.client.admin.nativeMode()).enabled) {
+        const settled = await Promise.allSettled(
+          [...nativeSnapshots].map(async ([h, snapshot]) => {
+            if (h === 'fake' || signal.aborted) return;
+            await auth.client.admin.nativeRefresh(h, true);
+            snapshot.invalidate();
+          }),
+        );
+        if (settled.some((r) => r.status === 'rejected'))
+          actions.message = '部分本机来源暂时无法刷新。';
+        void settings.refreshCapabilities().catch(() => {});
+      }
+    });
+  }
   const provider = ref('');
   const key = ref('');
   const mode = ref<Mode>('new');
@@ -40,19 +72,39 @@ export function useApiKeys() {
           provider: row.provider,
           suffix: row.suffix,
           entries: {},
+          all: [],
         };
-        g.entries[h] = row;
+        g.all.push({ h, row });
+        if (!g.entries[h] || (row.shareable && !g.entries[h].shareable)) g.entries[h] = row;
         result.set(row.group, g);
       }
     }
     return [...result.values()];
   });
+  function scoped(g: Group) {
+    return (
+      page.value?.providers.some((p) => p.id === g.provider) &&
+      g.all.some(({ row }) => row.shareable)
+    );
+  }
+  function standalone(g: Group) {
+    return (
+      page.value?.providers.some((p) => p.id === g.provider) &&
+      !g.all.some(({ row }) => row.origin) &&
+      g.all.length === Object.keys(g.entries).length
+    );
+  }
+  function pinned(h: string) {
+    return (
+      (original.value?.all.filter((t) => t.h === h).length ?? 0) > 1 ||
+      original.value?.entries[h]?.enabled === false
+    );
+  }
   const name = (id: string) => page.value?.providers.find((p) => p.id === id)?.name ?? id;
   function reason(h: string) {
     const state = page.value?.harnesses[h];
     if (!state || state.reason === 'unavailable') return '安装或选择程序';
     if (state.reason === 'disabled') return '前往启用';
-    if (state.reason === 'occupied') return '已有独立连接';
     if (original.value?.entries[h]?.enabled === false) return '连接已停用';
     return '';
   }
@@ -79,6 +131,7 @@ export function useApiKeys() {
   }
   function edit(group: Group, kind: Mode) {
     reset();
+    detail.value = '';
     original.value = group;
     mode.value = kind;
     provider.value = group.provider;
@@ -90,8 +143,12 @@ export function useApiKeys() {
       : [...selected.value, h];
     progress.value = {};
   }
-  const source = computed(() =>
-    Object.entries(original.value?.entries ?? {}).find(([h]) => !reason(h)),
+  // Prefer an existing Curio connection when both sources represent the same key.
+  const source = computed(
+    () =>
+      Object.entries(original.value?.entries ?? {})
+        .filter(([h, e]) => e.shareable && !reason(h))
+        .sort((a, b) => Number(!!a[1].origin) - Number(!!b[1].origin))[0],
   );
   const changed = computed(
     () =>
@@ -121,8 +178,8 @@ export function useApiKeys() {
         body.remove_id = old.id;
       } else if (mode.value === 'scope') {
         if (old) continue;
-        const [harness, { id, revision }] = source.value!;
-        body.source = { harness, id, revision };
+        const [harness, { id, revision, origin, group }] = source.value!;
+        body.source = { harness, id, revision, group, native: !!origin };
       } else {
         body.key = key.value;
         if (old) body.replace_id = old.id;
@@ -132,21 +189,33 @@ export function useApiKeys() {
     return jobs;
   }
   async function run(jobs: Job[]) {
+    detail.value = '';
     const failures: Job[] = [];
     const live = () => !signal.aborted && !auth.masked;
+    // Native toggles share one revision. Advance only on acknowledged writes.
+    let nativeRevision: number | undefined;
     async function apply(job: Job) {
       const { h, revision, body } = job;
       progress.value[h] = 'pending';
       try {
         if (!live()) throw new Error();
-        await auth.client.changeApiKey(h, revision, body);
+        const origin = body.remove_id && original.value?.entries[h]?.origin;
+        if (origin) {
+          const expected = nativeRevision ?? revision;
+          await auth.client.admin.nativeRefresh(h, false, undefined, expected, {
+            origin,
+            enabled: false,
+          });
+          nativeRevision = expected + 1;
+          for (const snapshot of nativeSnapshots.values()) snapshot.invalidate();
+        } else await auth.client.changeApiKey(h, revision, body);
         snapshots.get(h)?.clear();
         progress.value[h] = 'ok';
       } catch (error) {
         failures.push(job);
         const { code } = authFailure(error);
         if (code === 'OPENCODE_CHANGED')
-          progress.value[h] = '此服务已有连接，请在 Harness 设置中查看或替换。';
+          progress.value[h] = '此服务已有连接，请在下方连接详情中查看或替换。';
         else if (code === 'REVISION_CONFLICT')
           progress.value[h] = '已有连接或配置已更新，请核对连接后再操作。';
         else progress.value[h] = authMessage(error, '暂时无法确认结果，请核对已配置列表。');
@@ -156,11 +225,14 @@ export function useApiKeys() {
     await Promise.all(jobs.filter((j) => !j.body.remove_id).map(apply));
     const removals = jobs.filter((j) => j.body.remove_id);
     if (failures.length) failures.push(...removals);
-    else await Promise.all(removals.map(apply));
+    else for (const job of removals) await apply(job);
     if (!live()) return;
     retry.value = failures;
     if (!failures.length) {
-      pushToast(mode.value === 'delete' ? '已删除 API Key' : '配置已保存', { variant: 'success' });
+      if (!jobs.some((j) => j.body.source?.native))
+        pushToast(mode.value === 'delete' ? '已删除 API Key' : '配置已保存', {
+          variant: 'success',
+        });
       reset();
     }
     void settings.refreshCapabilities().catch(() => {});
@@ -196,6 +268,11 @@ export function useApiKeys() {
   return {
     page,
     actions,
+    detail,
+    refresh,
+    scoped,
+    standalone,
+    pinned,
     provider,
     key,
     mode,

@@ -12,8 +12,9 @@ import { useAccountActions } from './accountActions';
 import { useNativeConnectionSnapshot } from './connectionSnapshots';
 import { loginChoice } from './connections/choices';
 
-const props = defineProps<{ harnessId: string; managed: boolean; permitted: boolean | null }>();
-const nativeHint = loginChoice(props.harnessId)?.nativeHint;
+const props = defineProps<{ keysOnly?: boolean; harnessId: string; managed: boolean; permitted: boolean | null }>();
+const emit = defineEmits<{ changed: [] }>();
+const nativeHint = props.keysOnly ? undefined : loginChoice(props.harnessId)?.nativeHint;
 const api = useAuthStore().client.admin;
 const settings = useSettingsStore();
 const connections = useNativeConnectionSnapshot(props.harnessId, () => props.managed);
@@ -40,6 +41,7 @@ async function load(current: () => boolean, force = false, opening = false) {
   });
   if (!opening && loaded && current() && (mode.value?.enabled || settings.accountCapabilities?.native_enabled))
     void settings.refreshCapabilities().catch(() => {});
+  if (!opening && loaded && current()) emit('changed');
 }
 watch(
   () => [props.managed, props.permitted] as const,
@@ -53,9 +55,9 @@ watch(
 );
 
 const entries = computed(() => {
-  if (mode.value) return mode.value.enabled ? listing.value?.items ?? [] : [];
+  if (mode.value) return mode.value.enabled ? listing.value?.items.filter(row => !!row.api_key === !!props.keysOnly) ?? [] : [];
   const preview = settings.accountCapabilities?.settings_previews?.[props.harnessId];
-  if (actions.message || !settings.accountCapabilities?.native_enabled || !preview) return [];
+  if (props.keysOnly || actions.message || !settings.accountCapabilities?.native_enabled || !preview) return [];
   return preview.native.map((item, index) => ({ ...item, id: 'preview-' + index, origin: undefined }));
 });
 
@@ -174,7 +176,7 @@ function approve() {
         <p v-if="listing.unsupported" class="meta">
           {{ listing.unsupported }} 项本机账号配置暂时无法读取，请检查原程序的登录状态后点「重新扫描本机账号」。
         </p>
-        <p v-else-if="!listing.items.length && !nativeHint" class="meta">
+        <p v-else-if="!keysOnly && !listing.items.length && !nativeHint" class="meta">
           这台电脑上还没有找到已登录的账号。如果 Curio 运行在 WSL 或容器中，请在对应环境登录原程序后再扫描。
         </p>
         <Button

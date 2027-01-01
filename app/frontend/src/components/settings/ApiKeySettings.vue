@@ -7,6 +7,7 @@ import {
   EyeOff,
   LoaderCircle,
   Ellipsis,
+  RefreshCw,
   CircleAlert,
 } from 'lucide-vue-next';
 import { harnessLabel } from '@/lib/harnessLabel';
@@ -15,12 +16,19 @@ import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import ProviderIcon from './KeyProviderIcon.vue';
+import AccountHarnessPanel from './AccountHarnessPanel.vue';
+import { useSettingsStore } from '@/stores/settings';
 import AccountActions from './AccountActions.vue';
 import { useApiKeys } from './useApiKeys';
 
 defineEmits<{ 'open-harness': [id: string] }>();
 const {
   page,
+  detail,
+  refresh,
+  scoped,
+  standalone,
+  pinned,
   actions,
   provider,
   key,
@@ -42,6 +50,15 @@ const {
   remove,
   source,
 } = useApiKeys();
+const settings = useSettingsStore();
+const available = computed(() =>
+  [...settings.registered.keys()].filter((h) => page.value?.harnesses[h]),
+);
+const details = ref<HTMLElement>();
+function showDetails(h: string) {
+  detail.value = h;
+  void nextTick(() => details.value?.scrollIntoView?.({ block: 'nearest' }));
+}
 const host = computed(() => choice.value && new URL(choice.value.url).hostname);
 const visible = ref(false);
 const search = ref('');
@@ -186,6 +203,7 @@ watch(
               :aria-pressed="selected.includes(h)"
               :disabled="
                 fixed ||
+                pinned(h) ||
                 mode === 'replace' ||
                 mode === 'delete' ||
                 (!!reason(h) && !original?.entries[h])
@@ -222,7 +240,11 @@ watch(
             type="button"
             class="block text-xs text-[var(--accent-primary)] hover:underline"
             :disabled="actions.busy"
-            @click="$emit('open-harness', h)"
+            @click="
+              original?.entries[h]?.enabled === false || (progress[h] && !reason(h))
+                ? showDetails(h)
+                : $emit('open-harness', h)
+            "
           >
             {{ harnessLabel(h) }} · {{ reason(h) || '查看设置' }} ↗
           </button>
@@ -256,8 +278,14 @@ watch(
         >
       </div>
     </form>
-    <section v-if="groups.length" class="pt-3">
-      <h3 class="mb-3 font-semibold">已配置的 API Key</h3>
+    <section class="pt-3">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <h3 class="font-semibold">已配置的 API Key</h3>
+        <Button variant="ghost" size="sm" :disabled="fixed" @click="refresh"
+          ><RefreshCw :size="14" />刷新来源</Button
+        >
+      </div>
+      <p v-if="!groups.length" class="meta">暂无已配置的 API Key</p>
       <div
         v-for="g in groups"
         :key="Object.values(g.entries)[0].group"
@@ -266,14 +294,21 @@ watch(
         <ProviderIcon :provider="g.provider" :name="name(g.provider)" />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap gap-x-2">
-            {{ name(g.provider) }}
+            {{ g.provider === 'custom' ? g.all[0].row.alias : name(g.provider) }}
             <span class="font-mono text-[var(--text-secondary)]">•••• {{ g.suffix }}</span>
           </div>
           <div class="meta flex flex-wrap gap-x-3">
-            <span v-for="(e, h) in g.entries" :key="h" class="inline-flex items-center gap-1"
-              ><HarnessIcon :harness="h" :size="13" />{{ harnessLabel(h)
-              }}{{ e.enabled ? '' : '（已停用）' }}</span
+            <button
+              v-for="{ h, row } in g.all"
+              :key="h + row.id"
+              type="button"
+              class="inline-flex items-center gap-1 hover:underline"
+              :disabled="fixed"
+              @click="showDetails(h)"
             >
+              <HarnessIcon :harness="h" :size="13" />{{ harnessLabel(h)
+              }}{{ row.origin ? ' · 自动同步本机' : '' }}{{ row.enabled ? '' : '（已停用）' }}
+            </button>
           </div>
         </div>
         <DropdownMenu align="right" side="top" :disabled="fixed">
@@ -287,6 +322,19 @@ watch(
           ></template>
           <template #default="{ close }">
             <button
+              v-for="(_, h) in g.entries"
+              :key="h"
+              type="button"
+              class="menu-row"
+              @click="
+                close();
+                showDetails(h);
+              "
+            >
+              {{ harnessLabel(h) }} 连接详情
+            </button>
+            <button
+              v-if="scoped(g)"
               type="button"
               class="menu-row"
               @click="
@@ -297,6 +345,7 @@ watch(
               修改应用范围
             </button>
             <button
+              v-if="standalone(g)"
               type="button"
               class="menu-row"
               @click="
@@ -307,6 +356,7 @@ watch(
               更换 API Key
             </button>
             <button
+              v-if="standalone(g)"
               type="button"
               class="menu-row text-[var(--status-danger)]"
               @click="
@@ -319,6 +369,28 @@ watch(
           </template>
         </DropdownMenu>
       </div>
+    </section>
+    <section ref="details" class="space-y-3 border-t border-[var(--border-default)] pt-4">
+      <h3 class="font-semibold">连接详情与自定义服务</h3>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          v-for="h in available"
+          :key="h"
+          size="sm"
+          :variant="detail === h ? 'subtle' : 'outline'"
+          :aria-expanded="detail === h"
+          :disabled="fixed"
+          @click="detail = detail === h ? '' : h"
+          ><HarnessIcon :harness="h" :size="15" />{{ harnessLabel(h) }}</Button
+        >
+      </div>
+      <AccountHarnessPanel
+        v-if="detail && available.includes(detail)"
+        :key="detail"
+        :harness-id="detail"
+        keys-only
+        @changed="actions.sync()"
+      />
     </section>
   </AccountActions>
 </template>

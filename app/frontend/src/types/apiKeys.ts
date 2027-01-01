@@ -5,6 +5,9 @@ export interface KeyProvider {
   targets: string[];
 }
 export interface KeyEntry {
+  alias: string;
+  origin: string | null;
+  shareable: boolean;
   id: string;
   provider: string;
   revision: number;
@@ -14,7 +17,7 @@ export interface KeyEntry {
 }
 export interface KeyState {
   revision: number;
-  reason: 'disabled' | 'unavailable' | 'occupied' | null;
+  reason: 'disabled' | 'unavailable' | null;
   entries: KeyEntry[];
 }
 export interface KeyPage {
@@ -26,5 +29,5 @@ export interface KeyChange {
   key?: string;
   replace_id?: string;
   remove_id?: string;
-  source?: { harness: string; id: string; revision: number };
+  source?: { native?: boolean; group?: string; harness: string; id: string; revision: number };
 }

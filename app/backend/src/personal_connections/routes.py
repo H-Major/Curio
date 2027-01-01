@@ -180,7 +180,7 @@ def register(router, runtime, registry=BUILTINS):
 
     @router.get("/connection/api-keys", response_model=api_keys.Page)
     async def keys(req: Request):
-        return api_keys.page(lambda h: Actions(runtime, req, h))
+        return await api_keys.page(lambda h: Actions(runtime, req, h))
 
     @router.post("/connection/{harness_id}/api-key", response_model=api_keys.State)
     async def key_change(

@@ -445,10 +445,12 @@ class RefreshQueue:
         native = self.service.native
         if not cid and native.owner == owner:
             if h:
+                native.key_index.pop(h, None)
                 native.catalogs.pop(h, None)
                 native.inspected.pop(h, None)
                 native.listings.discard(h)
             else:
+                native.key_index.clear()
                 native.catalogs.clear()
                 native.inspected.clear()
                 native.listings.discard()

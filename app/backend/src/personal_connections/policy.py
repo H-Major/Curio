@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -121,6 +122,7 @@ class Grant:
     timing: Timing | None = None
     observing: bool = False
     key_source: Grant | None = None
+    source_guard: Callable[[], None] | None = None
     discovery: Discovery = field(default_factory=Discovery)
 
     @property
@@ -182,6 +184,8 @@ class Grant:
             self.task.cancel()
 
     def check(self):
+        if self.source_guard:
+            self.source_guard()
         if self.key_source:
             self.key_source.check()
         auth = self.service.auth

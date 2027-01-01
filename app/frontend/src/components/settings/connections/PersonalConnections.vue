@@ -20,6 +20,7 @@ import SubscriptionLogin from './SubscriptionLogin.vue';
 import type { LoginWindow } from './loginWindow';
 
 const props = defineProps<{
+  keysOnly?: boolean;
   nativeCount: number;
   actions: AccountActions;
   client: PersonalClient;
@@ -35,6 +36,7 @@ const root = ref<HTMLElement>();
 const harness = props.client.harness;
 const { flow } = props.client.form;
 const single = props.client.features?.connections === 'single';
+const visible = computed(() => props.page.connections.filter(c => (c.method === 'api_key') === !!props.keysOnly));
 const providerForm = flow === 'provider';
 const active = computed(() => !!subscription.value?.current);
 const unavailable = computed(
@@ -42,12 +44,13 @@ const unavailable = computed(
 );
 const mayAdd = computed(
   () =>
-    props.permitted && choices(harness, props.page, undefined, props.client.features).length > 0,
+    props.permitted && choices(harness, props.page, undefined, props.client.features, props.keysOnly).length > 0,
 );
 const mayImport = computed(
   () =>
     props.permitted &&
     props.page.local_supported &&
+    (props.keysOnly || flow !== 'callback') &&
     auth.view?.state === 'authenticated' &&
     auth.view.entry === 'local' &&
     auth.view.permissions.includes('host.manage'),
@@ -193,15 +196,15 @@ function check() {
         !editor &&
         !importing &&
         !active &&
-        (page.connections.length || nativeCount || mayAdd || mayImport)
+        (visible.length || nativeCount || mayAdd || mayImport)
       "
       class="flex flex-wrap items-center gap-2"
     >
       <h4
-        v-if="page.connections.length || nativeCount"
+        v-if="visible.length || nativeCount"
         class="mr-auto text-sm text-[var(--text-secondary)]"
       >
-        共 {{ page.connections.length + nativeCount }} 条连接
+        共 {{ visible.length + nativeCount }} 条连接
       </h4>
       <Button
         v-if="mayCheck"
@@ -214,7 +217,7 @@ function check() {
       </Button>
       <Button
         v-if="mayAdd || mayImport"
-        :variant="page.connections.length || nativeCount ? 'outline' : 'default'"
+        :variant="visible.length || nativeCount ? 'outline' : 'default'"
         size="sm"
         :disabled="unavailable"
         @click="edit({ mode: 'auth' })"
@@ -224,7 +227,7 @@ function check() {
     </div>
     <p
       v-if="
-        permitted &&
+        !keysOnly && permitted &&
         !mayImport &&
         nativeCount === 0 &&
         !page.login_supported &&
@@ -236,20 +239,21 @@ function check() {
     </p>
     <p
       v-if="
-        permitted && flow === 'confirm' && auth.view?.entry === 'public' && !page.login_supported
+        !keysOnly && permitted && flow === 'confirm' && auth.view?.entry === 'public' && !page.login_supported
       "
       class="meta"
     >
       DeepSeek 账号登录需要在运行 Curio 的电脑上完成，登录成功后即可在其他设备上使用。
     </p>
     <SubscriptionLogin
-      v-if="permitted"
+      v-if="permitted && !keysOnly"
       ref="subscription"
       :client="client"
       @changed="actions.reload()"
     />
     <LocalConnectionPicker
       v-if="importing && mayImport"
+      :keys-only="keysOnly"
       :page="page"
       :actions="actions"
       :disabled="unavailable"
@@ -258,6 +262,7 @@ function check() {
     <ConnectionEditor
       v-if="editor && permitted"
       v-bind="editor"
+      :keys-only="keysOnly"
       :actions="actions"
       :page="page"
       :endpoints="endpoints"
@@ -276,7 +281,7 @@ function check() {
       </div>
     </ConnectionEditor>
     <article
-      v-for="c in page.connections"
+      v-for="c in visible"
       :key="c.id"
       class="space-y-2 rounded-xl border border-[var(--border-default)] px-4 py-3"
     >
@@ -326,7 +331,7 @@ function check() {
             >{{ c.enabled ? '停用连接' : '启用连接' }}</Button
           >
           <Button
-            v-if="(single || needsRepair(c)) && choices(harness, page, c, client.features).length"
+            v-if="(single || needsRepair(c)) && choices(harness, page, c, client.features, keysOnly).length"
             size="sm"
             :variant="needsRepair(c) ? 'outline' : 'ghost'"
             @click="edit({ mode: 'auth', item: c })"
@@ -383,7 +388,7 @@ function check() {
           >编辑模型</Button
         >
         <Button
-          v-if="!single && !needsRepair(c) && choices(harness, page, c, client.features).length"
+          v-if="!single && !needsRepair(c) && choices(harness, page, c, client.features, keysOnly).length"
           size="sm"
           variant="ghost"
           @click="edit({ mode: 'auth', item: c })"

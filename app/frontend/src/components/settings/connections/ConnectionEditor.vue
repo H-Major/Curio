@@ -15,6 +15,7 @@ import DeviceNotice from './DeviceNotice.vue';
 import { reserveLoginWindow, type LoginWindow } from './loginWindow';
 
 const props = defineProps<{
+  keysOnly?: boolean;
   page: PersonalPage;
   client: PersonalClient;
   actions: AccountActions;
@@ -28,7 +29,7 @@ const auth = useAuthStore();
 const harness = props.client.harness;
 const item = props.item;
 const page = props.page;
-const methods = choices(harness, page, item, props.client.features);
+const methods = choices(harness, page, item, props.client.features, props.keysOnly);
 const { flow } = props.client.form;
 const single = props.client.features?.connections === 'single';
 const providerForm = flow === 'provider';
@@ -223,7 +224,8 @@ async function save() {
       kind !== selected.value
     )
       throw new Error();
-    const secret = key.value?.value.trim();
+    const secret = props.keysOnly ? key.value?.value.trim() : undefined;
+    if (props.keysOnly && !secret) { error.value = '请填写 API Key。'; return; }
     clear();
     let data: NewConnection;
     if (kind === 'login') data = { kind, prefer_browser: preferBrowser.value };
@@ -310,6 +312,7 @@ async function save() {
           </select>
         </label>
         <p v-else>{{ choice?.title }}</p>
+        <p v-if="selected === 'custom' && !keysOnly" class="meta">此处仅添加免密服务。需要密钥时请前往「API Key 管理」。</p>
         <p class="meta">
           {{ choice?.detail }}
           <a
@@ -415,18 +418,15 @@ async function save() {
           >添加模型</Button
         >
       </template>
-      <template v-if="mode === 'auth' && usingKey && target">
+      <template v-if="mode === 'auth' && keysOnly && usingKey && target">
         <p class="break-all">API Key 只会发往 {{ target }}</p>
-        <p v-if="selected === 'custom' && item" class="meta">
-          留空表示不使用 API Key 直接连接，不会沿用之前的 Key。
-        </p>
         <label
-          >API Key{{ selected === 'custom' ? '（选填，服务要求时再填）' : '' }}
+          >API Key
           <input
             ref="key"
             type="password"
             class="curio-input"
-            :required="selected !== 'custom'"
+            required
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"

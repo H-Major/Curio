@@ -380,6 +380,8 @@ async def test_environment_and_dsh_keys_stay_in_their_own_adapter(
             saved = await confirm(admin, h, await preview(admin, h))
             assert key not in str(saved)
             assert first(saved)["method"] == "api_key"
+            again = await confirm(admin, h, await preview(admin, h))
+            assert first(again)["id"] == first(saved)["id"]
 
 
 async def test_local_dsh_grant_checks_account_and_denies_public_admin(
@@ -500,7 +502,7 @@ async def test_native_remote_discovery_rotation_and_revocation(
         paged = {"x-model-catalog": "paged"}
         caps = await remote.get("/capabilities", headers=paged)
         rows = caps["settings_previews"][h]["native"]
-        assert rows == [{"alias": "gateway", "state": "ready", "models": 2}]
+        assert not rows and listing["items"][0]["api_key"]
         assert key not in str(caps["settings_previews"])
         assert "settings_previews" not in await user.get("/capabilities", headers=paged)
         cid = listing["items"][0]["id"]

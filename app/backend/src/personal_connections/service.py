@@ -442,7 +442,7 @@ class Connections:
         self.remember(grant, saved, result)
         return saved
 
-    async def connect(self, grant, secret):
+    async def connect(self, grant, secret, *, recheck=None):
         async def work():
             check_duplicate(grant.check(), grant.profile, grant.cid)
             result = await self.driver.inspect(grant.operation(), secret)
@@ -451,6 +451,8 @@ class Connections:
                 grant.profile.purpose == "oauth" and not grant.profile.identity
             )
             result = checked_result(result, grant.profile, login=first_login)
+            if recheck:
+                await recheck()
             return await self.install(grant, result, secret)
 
         return await self.run(grant, work)

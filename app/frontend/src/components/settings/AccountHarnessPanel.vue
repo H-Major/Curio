@@ -19,7 +19,8 @@ import { usePersonalConnectionSnapshot } from './connectionSnapshots';
 import { ArrowUp, RefreshCw } from 'lucide-vue-next';
 import ProgramPanel from './ProgramPanel.vue';
 
-const props = defineProps<{ harnessId: string; titleActions?: HTMLElement }>();
+const props = defineProps<{ keysOnly?: boolean; harnessId: string; titleActions?: HTMLElement }>();
+const emit = defineEmits<{ changed: []; keys: [] }>();
 const auth = useAuthStore();
 const settings = useSettingsStore();
 const id = props.harnessId; // The parent keys this panel by id.
@@ -65,7 +66,10 @@ async function loadPage(current: () => boolean, refreshModels = true, opening = 
       : noEndpoints;
     return { page: personal, endpoints: addresses };
   }, { opening });
-  if (loaded && current() && refreshModels && !opening) await settings.refreshCapabilities();
+  if (loaded && current() && refreshModels && !opening) {
+    emit('changed');
+    await settings.refreshCapabilities();
+  }
 }
 const actions = useAccountActions(loadPage, !!page.value, {
   backgroundReads: true,
@@ -77,10 +81,11 @@ function refresh() {
   void actions.reload();
 }
 const permitted = computed(() => !!page.value?.enabled && page.value.reason === null);
+const rows = computed(() => page.value?.connections.filter(c => (c.method === 'api_key') === !!props.keysOnly) ?? []);
 const mayCheck = computed(
   () =>
     !!permitted.value &&
-    !!page.value?.connections.some((c) => c.enabled && canExecute(c)),
+    rows.value.some((c) => c.enabled && canExecute(c)),
 );
 // A migrated connection or a new program fingerprint can leave the catalog empty.
 const needsCheck = computed(
@@ -99,11 +104,12 @@ const status = computed(() => {
     return program.value.checking
       ? '正在检查本机程序。检查通过后会自动启用。'
       : '还没有选定程序。点右上角「启用」选择已有程序，或在下方「安装与版本」里一键安装。';
+  if (props.keysOnly && !permitted.value) return '请在 Harness 设置中安装或启用程序。';
   if (!page.value?.enabled) return '可用程序会自动启用。已停用的程序可在此重新启用。';
   if (capability.value?.available && permitted.value) return '';
   if (needsCheck.value) return '请点一下「检查连接」来刷新可用模型。';
   if (capability.value?.reason === 'LOGIN_REQUIRED' && permitted.value) {
-    const { connections } = page.value;
+    const connections = rows.value;
     if (!connections.length) return '';
     if (connections.every((c) => c.needs_reauth)) return '你的连接已失效，请重新授权。';
     if (
@@ -135,7 +141,7 @@ function personalChange(value: boolean) {
 
 <template>
   <AccountActions :actions="actions" compact progressive>
-    <Teleport v-if="page" :to="titleActions ?? 'body'" :disabled="!titleActions">
+    <Teleport v-if="page && !keysOnly" :to="titleActions ?? 'body'" :disabled="!titleActions">
       <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
         启用
         <Switch
@@ -148,7 +154,7 @@ function personalChange(value: boolean) {
       </div>
     </Teleport>
     <ProgramPanel
-      v-if="canManage"
+      v-if="canManage && !keysOnly"
       ref="program"
       :key="id"
       :harness-id="id"
@@ -170,17 +176,21 @@ function personalChange(value: boolean) {
           <RefreshCw :size="15" />
         </Button>
       </template>
+      <button v-if="!keysOnly && canManage" type="button" class="text-xs text-[var(--accent-primary)] hover:underline" @click="emit('keys')">前往 API Key 管理 ↗</button>
       <p v-if="page && status" role="status" class="meta">{{ status }}</p>
       <div v-if="id !== 'fake'" class="min-w-0 space-y-3 empty:hidden">
         <NativeModePanel
           v-slot="{ nativeCount }"
+          :keys-only="keysOnly"
           :harness-id="id"
           :managed="canManage"
           :permitted="page ? permitted : null"
+          @changed="emit('changed')"
         >
           <PersonalConnections
             v-if="page"
             :native-count="nativeCount"
+            :keys-only="keysOnly"
             :actions="actions"
             :page="page"
             :client="client"
@@ -189,7 +199,7 @@ function personalChange(value: boolean) {
             :may-check="mayCheck"
             :needs-check="needsCheck"
           />
-          <template v-else-if="preview && !actions.message">
+          <template v-else-if="!keysOnly && preview && !actions.message">
             <h4 v-if="preview.connections.length || nativeCount" class="text-sm text-[var(--text-secondary)]">
               共 {{ preview.connections.length + nativeCount }} 条连接
             </h4>
@@ -207,7 +217,7 @@ function personalChange(value: boolean) {
         </NativeModePanel>
       </div>
     </HarnessSection>
-    <HarnessSection name="models" :waiting="!page">
+    <HarnessSection v-if="!keysOnly" name="models" :waiting="!page">
       <ModelCatalog
         v-if="previewModels?.length && !actions.message && (!page || page.enabled)"
         :harness-id="id"

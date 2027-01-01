@@ -17,6 +17,7 @@ from identity.common import Revocation, audit, revision
 from personal_credentials.safe import VaultError, decode, read, write
 from personal_credentials.vault import check_metadata
 
+from .key_inventory import project_native
 from .native_cache import NativeCache
 from .native_sources import digest, helper_id, scan
 from .policy import CatalogOwner, settings
@@ -86,6 +87,7 @@ class Refresh(Contract):
 
 
 class Entry(Contract):
+    api_key: bool  # Drop legacy cached listings that cannot distinguish account and key rows.
     origin: str | None = Field(default=None, exclude_if=lambda v: v is None)
     id: str
     alias: str
@@ -127,6 +129,7 @@ class Native:
         self.grants = {}
         self.disabled: set[str] = set()
         self.catalogs = {}
+        self.key_index = {}
         self.inspected: dict[str, Inspection] = {}
         self.locks = {}
         self.refreshing = {}
@@ -270,6 +273,7 @@ class Native:
             disabled,
         )
         self.listings.discard()
+        self.key_index.clear()
         if not enabled:
             for h in list(self.catalogs):
                 self.publish(h, {})
@@ -285,7 +289,13 @@ class Native:
             stale.pop(cid, None)
         for cid, item in previous.items():
             if cid not in items:
-                stale[cid] = Entry(id=cid, alias=item.alias, models=0, state="stale")
+                stale[cid] = Entry(
+                    id=cid,
+                    alias=item.alias,
+                    models=0,
+                    state="stale",
+                    api_key=item.purpose == "api_key",
+                )
                 self.auth.on_revoke(
                     Revocation(
                         "connection",
@@ -665,6 +675,7 @@ class Native:
                 Entry(
                     id=item.connection_id,
                     origin=item.origin,
+                    api_key=item.purpose=="api_key",
                     alias=item.alias,
                     models=len(item.models),
                     state=state,
@@ -676,6 +687,7 @@ class Native:
             and manifest.revision == a.vault.list(h).revision,
             "REVISION_CONFLICT",
         )
+        self.key_index[h] = project_native(a, sources, mode)
         self.publish(h, items)
         # Revoking a removed source clears its directory. Report the current
         # failure after that cleanup so a rejected login stays distinguishable.

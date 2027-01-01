@@ -329,6 +329,7 @@ export class MockIdentityServer {
             provider,
             revision: 1,
             enabled: true,
+            alias: provider, origin: null, shareable: true,
             suffix: prior?.suffix ?? (key.length >= 12 ? key.slice(-4) : ''),
           });
         }

@@ -71,6 +71,7 @@ export function choices(
   page: PersonalPage,
   replace?: PersonalConnection,
   features?: HarnessFeatures,
+  keysOnly = false,
 ) {
   const { flow } = formFor(harness);
   const result: Choice[] = [];
@@ -112,5 +113,8 @@ export function choices(
         detail: '填写服务地址和模型 ID。',
       });
   }
-  return features ? result.filter((item) => supportsMethod(features, item.kind)) : [];
+  return features ? result.filter(({kind}) =>
+    supportsMethod(features, kind) &&
+    (kind === 'custom' || (kind !== 'login' && kind !== 'free') === keysOnly),
+  ) : [];
 }

@@ -1791,7 +1791,7 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
             preview = data["settings_previews"][h]
             assert preview["program"]["version"] == "1.2.3"
             assert next(e for e in data["harnesses"] if e["harness_id"] == h)["models"]
-            assert preview["connections"][0]["alias"] == "same"
+            assert not preview["connections"]  # Keys are managed on the dedicated page.
             assert not preview["models"]  # live models are only transmitted once
             assert (await actor.device.send("/auth/logout")).status_code == 204
         member = actors[0].id
@@ -1848,7 +1848,7 @@ async def test_offline_directory_restart_and_foreground_join(tmp_path, monkeypat
                 preview = cold["settings_previews"][h]
                 assert preview["program"]["version"] == "1.2.3"
                 assert preview["models"][0]["native_id"] == "private-model"
-                assert preview["connections"][0]["alias"] == "same"
+                assert not preview["connections"]  # Keys are managed on the dedicated page.
                 pending.setattr(driver.programs[h], "fingerprint", fingerprint("replacement"))
                 changed = await actor.get("/capabilities", headers={"x-model-catalog": "paged"})
                 assert not changed["settings_previews"][h]["models"]
@@ -2088,3 +2088,82 @@ async def test_managed_api_key(tmp_path):
         )
         assert not removed["entries"]
         check_live_files(tmp_path, secret)
+
+
+async def test_unified_key_sources(tmp_path, monkeypatch):
+    from personal_connections import native
+    from personal_connections.native_sources import Candidate
+
+    secret = token()
+    host = Candidate(
+        Profile(alias="host key", kind="codex", provider="openai", purpose="api_key"),
+        {"OPENAI_API_KEY": secret},
+        "file",
+    )
+
+    def scan(owner, h):
+        return ({host.connection(owner, h).origin: host} if h == "codex" else {}, 0)
+
+    monkeypatch.setattr(native, "scan", scan)
+    async with site(tmp_path, "opencode", "codex", "dsh", members=0) as (driver, owner):
+        await owner.request(
+            "PATCH", "/connection/native", {"enabled": True}, headers=condition(1)
+        )
+        listing = await owner.request("POST", "/connection/codex/native/refresh", {})
+        assert listing["items"][0]["api_key"]
+        start = (await owner.get("/connection/api-keys"))["harnesses"]
+        payload = {"provider": "openai", "key": secret}
+        await owner.request(
+            "POST",
+            add("opencode"),
+            {**payload, "kind": "provider"},
+            headers=condition(start["opencode"]["revision"]),
+        )
+        states = (await owner.get("/connection/api-keys"))["harnesses"]
+        assert secret not in str(states)
+        local, old = [states[h]["entries"][0] for h in ("codex", "opencode")]
+        assert local["shareable"] and local["origin"] and not old["origin"]
+        assert local["group"] == old["group"]
+        for h in ("codex", "opencode"):
+            current = await owner.request(
+                "POST",
+                root(h) + "/api-key",
+                payload,
+                headers=condition(states[h]["revision"]),
+            )
+            assert current == states[h]
+        assert not vault(owner).list("codex").connections
+        await owner.request(
+            "POST",
+            add("opencode"),
+            {**payload, "kind": "provider"},
+            headers=condition(states["opencode"]["revision"]),
+        )
+        assert len(vault(owner).list("opencode").connections) == 1
+        assert len(driver.observed) == 2
+        source = {k: local[k] for k in ("id", "revision", "group")}
+        request = {
+            "provider": "openai",
+            "source": {**source, "harness": "codex", "native": True},
+        }
+        headers = condition(states["dsh"]["revision"])
+        host.secret = {"OPENAI_API_KEY": token()}
+        await owner.request(
+            "POST", "/connection/dsh/api-key", request, status=409, headers=headers
+        )
+        host.secret = {"OPENAI_API_KEY": secret}
+        linked = await owner.request(
+            "POST", "/connection/dsh/api-key", request, headers=headers
+        )
+        assert linked["entries"][0]["group"] == old["group"]
+        await owner.request(
+            "POST",
+            "/connection/codex/native/refresh",
+            {"origin": local["origin"], "enabled": False},
+            headers=condition(local["revision"]),
+        )
+        disabled = (await owner.get("/connection/api-keys"))["harnesses"]["codex"][
+            "entries"
+        ][0]
+        assert not disabled["enabled"] and not disabled["shareable"]
+        assert host.secret["OPENAI_API_KEY"] == secret

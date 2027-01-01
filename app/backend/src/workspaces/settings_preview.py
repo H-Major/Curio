@@ -21,7 +21,9 @@ def project(runtime, entry, manifest):
     fingerprint = (
         program.fingerprint if program else gateway.programs.selection[h].fingerprint
     )
-    binding = json.dumps([manifest.revision, native.mode.revision, active, fingerprint])
+    binding = json.dumps(
+        ["accounts-only", manifest.revision, native.mode.revision, active, fingerprint]
+    )
     key = (h, owner, library, binding)
     summary = None
     if program and getattr(program, "version", None):
@@ -35,6 +37,7 @@ def project(runtime, entry, manifest):
                 alias=item.alias, enabled=item.enabled, needs_reauth=item.needs_reauth
             )
             for item in manifest.connections
+            if item.purpose != "api_key"
         ],
     )
     # Only the first model page is needed, and only when startup is still
@@ -69,5 +72,6 @@ def project(runtime, entry, manifest):
             preview.native = [
                 c.NativePreview(alias=item.alias, state=item.state, models=item.models)
                 for item in Listing.model_validate_json(saved).items
+                if not item.api_key
             ]
     return preview
