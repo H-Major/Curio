@@ -258,6 +258,7 @@ it('adds optional notes to selections without sending, preserves draft text and 
     add!.click();
     await flushPromises();
     const input = panel.querySelector('input')!;
+    expect(panel.textContent).not.toContain(text);
     expect(document.activeElement).toBe(input);
     document.dispatchEvent(new Event('selectionchange'));
     await flushPromises();

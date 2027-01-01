@@ -137,18 +137,13 @@ onBeforeUnmount(() => {
         :style="positionStyle"
       >
         <div v-if="editing" class="quote-editor">
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-[11px] leading-[14px] text-[var(--text-muted)]">
-              {{ selection.anchor.exact_text }}
-            </div>
-            <input
-              ref="input"
-              class="block w-full bg-transparent text-[13px] leading-[18px] outline-none"
-              aria-label="补充说明"
-              placeholder="添加可选评论…"
-              @keydown.stop="onInputKey"
-            />
-          </div>
+          <input
+            ref="input"
+            class="min-w-0 flex-1 bg-transparent text-[13px] leading-[18px] outline-none"
+            aria-label="补充说明"
+            placeholder="添加可选评论…"
+            @keydown.stop="onInputKey"
+          />
           <button type="button" class="cancel" aria-label="取消" @click="emit('dismiss')">
             <X :size="16" :stroke-width="1.75" />
           </button>
