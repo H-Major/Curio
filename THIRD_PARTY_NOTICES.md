@@ -104,7 +104,7 @@ Curio 自有代码采用 [GNU AGPLv3](LICENSE.txt)。第三方代码、字体、
 
 | 标识 | 来源或权利方 | 核对依据 |
 | --- | --- | --- |
-| Codex | [Devicons 彩色云形图标](https://devicons.io/devicons/icons/codex-icon.svg)，第三方整理 | [MIT](license/assets/devicons.txt) · [OpenAI 品牌指南](https://openai.com/brand/) |
+| Codex | [Devicons 彩色云形图标](https://devicons.io/devicons/icons/codex-icon.svg)，第三方整理。Curio 将深色版本的终端符号填充为白色 | [MIT](license/assets/devicons.txt) · [OpenAI 品牌指南](https://openai.com/brand/) |
 | OpenCode | [OpenCode](https://opencode.ai/brand) | [代码仓库](https://github.com/anomalyco/opencode) · [MIT](license/assets/opencode.txt) |
 | Antigravity | [Google 官方图标](https://antigravity.google/favicon.svg) · [全彩素材](https://antigravity.google/press/) | [Google 品牌指南](https://about.google/brand-resource-center/guidance/) |
 | DeepSeek Harness | [DeepSeek 官方源码](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/web/public/favicon.svg) · [官网 Harness 标签图标](https://deepseek.com/harness/favicon.svg) | [仓库 MIT](license/assets/deepseek-harness.txt) |

@@ -1,7 +1,7 @@
 # Harness 与模型图标
 
 - `harness/light`、`harness/dark` 保存四款 Harness 标志。文件名使用 `codex`、`opencode`、`antigravity` 和 `deepseek-harness`，应用注册的 `dsh` 键由公共组件映射。
-- [HarnessIcon](../../components/modals/HarnessIcon.vue) 在介绍页和工作区统一使用主题图标。Codex、Antigravity 和 DeepSeek Harness 保留彩色，OpenCode 保持灰阶。其他单色素材不参与渲染。
+- [HarnessIcon](../../components/modals/HarnessIcon.vue) 在介绍页和工作区统一使用主题图标。Codex、Antigravity 和 DeepSeek Harness 保留彩色，OpenCode 保持灰阶。Codex 的深色素材将终端箭头和横线填充为白色。其他单色素材不参与渲染。
 - 模型素材的版本、来源和改动见 [sources.json](models/sources.json)。Harness 的来源及第三方许可见 [品牌图标声明](../../../../../THIRD_PARTY_NOTICES.md#品牌图标)。
 
 界面复用 [ModelIcon](../../components/ui/ModelIcon.vue)，传入原始目录记录或模型名。模型列表、发送框与会话行共用一套深浅主题资源。会话行跟随发送框的下一问选择，项目行使用文件夹。Harness 选择和设置仍用 Harness 图标。
