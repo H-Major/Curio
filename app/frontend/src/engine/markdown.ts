@@ -109,6 +109,31 @@ function createMarkdownParser(): MarkdownIt {
     typographer: false,
   });
 
+  // 正常链接规则优先。仅处理流式末尾已经明确是链接、地址还没写完的情况。
+  // 在行内解析阶段处理，避免改写原文、分段偏移、代码和转义方括号。
+  md.inline.ruler.after('link', 'stream_link_label', (state, silent) => {
+    const { src, pos, posMax } = state;
+    if (silent || !state.env.streamSource || src[pos] !== '[' || src[pos - 1] === '!') return false;
+    const end = md.helpers.parseLinkLabel(state, pos, true);
+    if (end <= pos + 1 || src[end + 1] !== '(' || posMax !== src.length) return false;
+    const partial = src.slice(end + 2);
+    if (
+      !/^(?:https?:\/\/|mailto:|#ct-file\/|outputs\/)\S*$/i.test(partial) ||
+      !state.env.streamSource.endsWith(src.slice(pos))
+    ) return false;
+    // 地址本身可能含括号。已经出现最外层右括号的无效语法要按原文显示。
+    let depth = 0;
+    for (let i = 0; i < partial.length; i++) {
+      if (partial[i] === '\\') i++;
+      else if (partial[i] === '(') depth++;
+      else if (partial[i] === ')' && --depth < 0) return false;
+    }
+    // 让 markdown-it 按纯文本转义，预览标签本身也不自动转成可点击的 URL。
+    state.push('text_special', '', 0).content = src.slice(pos + 1, end);
+    state.pos = posMax;
+    return true;
+  });
+
   // 限制链接协议并隔离外链窗口
   const defaultLinkOpen =
     md.renderer.rules.link_open ??
@@ -1179,7 +1204,7 @@ function prepareSplitMarkdown(source: string, splitOffsets?: readonly number[]) 
 function renderBase(source: string, streaming: boolean, filePreview = false) {
   const tasks = filePreview ? indexMarkdownTasks(mdParser, source) : undefined;
   const { preprocessed, blocks } = extractSpecialBlocks(tasks?.text ?? source, streaming);
-  const env = { filePreview };
+  const env = { filePreview, streamSource: streaming ? preprocessed : undefined };
   if (!tasks) return { html: mdParser.render(preprocessed, env), blocks };
 
   const tokens = mdParser.parse(preprocessed, env);

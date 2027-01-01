@@ -49,6 +49,27 @@ describe('markdown rendering engine & single-block fallback', () => {
     expect(renderMarkdownSync(raw).html).not.toContain('data-task-offset');
   });
 
+  it('流式末尾只预览未闭合链接的标签，保留分段、字面文本及最终原文', () => {
+    const tail = '[说明](https://example.org/a_(b)/';
+    const render = (source: string, streaming = true) => {
+      const el = document.createElement('div');
+      el.innerHTML = renderMarkdownSync(source, { streaming }).html;
+      return el;
+    };
+    const preview = render(tail);
+    expect(preview.textContent?.trim()).toBe('说明');
+    expect(preview.querySelector('a')).toBeNull();
+    expect(render(tail + ')').querySelector('a')?.getAttribute('href')).toBe('https://example.org/a_(b)/');
+    expect(render(tail, false).textContent).toContain(tail);
+    expect(render('`' + tail + '`').querySelector('code')?.textContent).toBe(tail);
+    expect(render('\\' + tail).textContent).toContain(tail);
+    expect(render(tail + '\n\n下一段').textContent).toContain(tail);
+    const result = renderMarkdownSync('前文\n\n' + tail, { streaming: true, splitOffsets: [4] });
+    expect(result.segments?.[0]).toContain('前文');
+    expect(result.segments?.[1]).toContain('说明');
+    expect(result.html).not.toContain('example.org');
+  });
+
   it('keeps short file links on the answer and blocks relative navigation into a branch', () => {
     const { html } = renderMarkdownSync(
       '[下载](qa.txt) [副本](./qa.txt) [项目](../qa.txt) [目录](project/qa.txt)',

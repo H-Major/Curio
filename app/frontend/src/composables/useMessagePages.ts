@@ -13,8 +13,12 @@ export function useMessagePages(
   el: Ref<HTMLElement | null>,
   historical: Ref<boolean>,
   locating: Ref<boolean>,
-  unpin: () => void,
-  following: () => boolean,
+  viewport: {
+    pause: () => void;
+    finishReveal: () => void;
+    following: () => boolean;
+    restore: (el: HTMLElement, top: number) => void;
+  },
 ) {
   const store = useBranchStore();
   const turns = computed(() => visibleRange(branch(), store.reading[branch().id]));
@@ -59,7 +63,7 @@ export function useMessagePages(
     const target = positionTop(container, pin.position);
     const bottom = Math.max(0, container.scrollHeight - container.clientHeight);
     const top = Math.max(0, Math.min(target, bottom));
-    if (Math.abs(top - container.scrollTop) > 0.5) container.scrollTop = top;
+    if (Math.abs(top - container.scrollTop) > 0.5) viewport.restore(container, top);
     pin.applied = container.scrollTop;
     priorTop = pin.applied;
   }
@@ -104,7 +108,7 @@ export function useMessagePages(
       if (id !== previousId) return;
       const container = el.value;
       if (
-        following() ||
+        viewport.following() ||
         pin ||
         !previous ||
         !first ||
@@ -123,7 +127,7 @@ export function useMessagePages(
       // scrollHeight, which can change independently at the streaming end.
       hold({ top: container.scrollTop, bottom: false, anchor: visible });
       armed = undefined;
-      unpin();
+      viewport.pause();
       void nextTick(adjust);
     },
   );
@@ -134,7 +138,8 @@ export function useMessagePages(
     if (!container || !container.clientHeight || pinned() || !detail) return;
     const top = Math.max(0, container.scrollTop);
     const bottom =
-      !hasAfter && (following() || container.scrollHeight - container.clientHeight - top <= 1);
+      !hasAfter &&
+      (viewport.following() || container.scrollHeight - container.clientHeight - top <= 1);
     const anchor = bottom ? undefined : firstVisible(container);
     store.scrollPositions[id] = { top, bottom, anchor };
     if (bottom) delete store.reading[id];
@@ -154,7 +159,7 @@ export function useMessagePages(
     if (!boundary) return;
     const visit = generation;
     armed = undefined;
-    unpin();
+    viewport.pause();
     delete failed.value[direction];
     loading.value = { direction, started: performance.now() };
     try {
@@ -183,7 +188,7 @@ export function useMessagePages(
       if (
         !container ||
         pin ||
-        following() ||
+        viewport.following() ||
         historical.value ||
         locating.value ||
         !inherited.value
@@ -204,7 +209,7 @@ export function useMessagePages(
       if (
         !result ||
         result.parent !== branch().id ||
-        following() ||
+        viewport.following() ||
         !container ||
         historical.value ||
         (!after.value && container.scrollHeight - container.scrollTop - container.clientHeight <= 1)
@@ -239,11 +244,11 @@ export function useMessagePages(
           }
         }
         if (visit !== generation || revision !== positionRevision) return;
-        unpin();
+        viewport.pause();
         hold({ top: container.scrollTop, bottom: false, anchor });
         adjust();
       } else if (
-        !following() &&
+        !viewport.following() &&
         inherited.value.before &&
         container.scrollHeight <= container.clientHeight
       ) {
@@ -265,8 +270,16 @@ export function useMessagePages(
 
   function intent(delta: number) {
     if (!delta) return;
+    viewport.finishReveal();
     cancel();
-    if (delta < 0 && following()) unpin();
+    const container = el.value;
+    if (
+      delta < 0 &&
+      viewport.following() &&
+      container &&
+      container.scrollHeight > container.clientHeight
+    )
+      viewport.pause();
     const direction = delta < 0 ? 'before' : 'after';
     if (direction === 'before' ? !before.value : !after.value) return;
     armed = { direction, until: performance.now() + 600 };
@@ -299,7 +312,7 @@ export function useMessagePages(
     priorTop = top;
     if (dragging && delta) intent(delta);
     if (!historical.value && !locating.value) remember(branch().id, after.value);
-    if (following()) return;
+    if (viewport.following()) return;
     if (armed && performance.now() <= armed.until) near(armed.direction);
   }
 
@@ -330,6 +343,23 @@ export function useMessagePages(
     failed,
     load,
     events: {
+      // 用户停下后才固定阅读段落。惯性期间不校正，下一次手势或实际位移立即解除。
+      scrollend: () => {
+        viewport.finishReveal();
+        const container = el.value;
+        if (
+          !container ||
+          pin ||
+          viewport.following() ||
+          historical.value ||
+          locating.value ||
+          dragging
+        )
+          return;
+        const position = store.scrollPositions[branch().id];
+        if (position && !position.bottom && Math.abs(position.top - container.scrollTop) <= 1)
+          hold({ top: container.scrollTop, bottom: false, anchor: firstVisible(container) });
+      },
       wheel: (e: WheelEvent) => {
         if (!e.ctrlKey && !e.defaultPrevented && !insideIndependentScroller(e)) intent(e.deltaY);
       },
@@ -364,6 +394,7 @@ export function useMessagePages(
       pointerdown: (e: PointerEvent) => {
         if (e.pointerType !== 'touch') cancel();
         dragging = e.pointerType === 'mouse' && e.target === el.value;
+        if (dragging) viewport.finishReveal();
       },
       pointerup: () => {
         dragging = false;

@@ -1,22 +1,20 @@
 <script setup lang="ts">
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
-import { runDetailsMotionKey } from '@/composables/useRunDetailsMotion';
-import { useMessagePages } from '@/composables/useMessagePages';
-import { firstVisible, positionTop } from '@/lib/messagePosition';
+import { useConversationViewport } from '@/composables/useConversationViewport';
+import { computed, ref, watch } from 'vue';
 import { turnCount, versionsOf } from '@/engine/branchSync';
-import { settingsVisibleKey } from '@/composables/useSettingsNavigation';
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import FirstQuestionLayout from './FirstQuestionLayout.vue';
 import { ArrowDown } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 import { useBranchStore, useRunStore } from '@/stores';
-import { useReadingGutter } from '@/composables/useReadingGutter';
+import type { BranchCommand } from '@/composables/useBranchCommands';
 import type { JumpHighlightTarget } from '@/stores/branch';
 import type {
   AnchorInput,
   AnchorRecord,
   BranchDetail,
+  BranchTurn,
   ResponseVerbosity,
   VersionLookupResponse,
 } from '@/types/api';
@@ -71,11 +69,6 @@ const emit = defineEmits<{
 const branchStore = useBranchStore();
 const runStore = useRunStore();
 
-const { scrollContainer, gutter } = useReadingGutter();
-const conversation = ref<HTMLElement | null>(null);
-const composerArea = ref<HTMLElement | null>(null);
-const showBottomButton = ref(false);
-
 const activeRun = computed(() => runStore.getActiveRunForBranch(props.branch.id));
 const isHistorical = computed(() => Boolean(props.historicalView?.is_historical));
 const generating = computed(() => !!activeRun.value && !isHistorical.value);
@@ -99,42 +92,6 @@ const awaitingAnswer = computed(
     (submitting.value || !!command.value || !!activeRun.value || !!props.branch.active_run),
 );
 
-let observer: ResizeObserver | undefined;
-
-const FOLLOW_MAX_SPEED = 2600; // CSS px/s
-const FOLLOW_MAX_ACCELERATION = 9000; // CSS px/s²
-const FOLLOW_EASE_OUT = 0.07; // s
-
-function followFrom(el: HTMLElement, options: { release?: boolean } = {}) {
-  return { top: el.scrollTop, scrollHeight: el.scrollHeight, velocity: 0, remainder: 0, ...options };
-}
-
-let follow: ReturnType<typeof followFrom> | null = null;
-let frame: number | undefined;
-let lastTop = 0;
-let detailsMotion: Animation | undefined;
-const smooth = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
-
-function cancelScrollFrame() {
-  if (frame !== undefined) cancelAnimationFrame(frame);
-  frame = undefined;
-}
-
-function stopFollowing() {
-  cancelScrollFrame();
-  follow = null;
-}
-
-provide(runDetailsMotionKey, (motion) => {
-  detailsMotion = motion;
-  const finish = () => {
-    if (detailsMotion !== motion) return;
-    detailsMotion = undefined;
-    if (follow?.release) syncPosition();
-  };
-  void motion.finished.then(finish, finish);
-});
-
 // 匹配历史版本所属问题轮次的全部版本列表，方便在版本间切换回当前路径
 const historicalTurnAllVersions = computed(() => {
   const hist = props.historicalView;
@@ -142,47 +99,6 @@ const historicalTurnAllVersions = computed(() => {
   const turn = props.branch.turns.find((t) => versionsOf(t).some((v) => v.id === hist.version.id));
   return turn ? versionsOf(turn) : [hist.version];
 });
-
-function bottomOf(el: HTMLElement) {
-  return Math.max(0, el.scrollHeight - el.clientHeight);
-}
-
-watch(
-  () => props.branch.id,
-  (id, _, cleanup) => {
-    branchStore.setQueueFollow(id, () => {
-      const el = scrollContainer.value;
-      return (
-        !!el &&
-        !document.hidden &&
-        !isHistorical.value &&
-        !hasAfter.value &&
-        (Boolean(follow) || bottomOf(el) - el.scrollTop <= 1)
-      );
-    });
-    cleanup(() => branchStore.setQueueFollow(id));
-  },
-  { immediate: true },
-);
-
-function shouldShowBottomButton(atBottom: boolean) {
-  if (hasAfter.value) return true;
-  if (atBottom) return false;
-  if (isHistorical.value) return true; // 只读视图没有输入框。
-
-  // 末轮的操作图标在卡片外，只有回答本身被遮住时才需要回底。
-  const last = conversation.value?.lastElementChild;
-  const lastTurn = last?.hasAttribute('data-pending') ? last.previousElementSibling : last;
-  const composer = composerArea.value;
-  if (
-    (!props.branch.turns.length && !lastTurn?.querySelector('[data-answer-card]')) ||
-    !lastTurn ||
-    !composer
-  )
-    return false;
-  const answer = lastTurn.querySelector('[data-answer-card]') ?? lastTurn;
-  return answer.getBoundingClientRect().bottom > composer.getBoundingClientRect().top;
-}
 
 function onSubmitting(branchId: string, pending: boolean) {
   if (branchId !== props.branch.id) return;
@@ -200,220 +116,14 @@ watch(
   (pending) => onSubmitting(props.branch.id, !!pending),
 );
 
-async function returnToBottom() {
-  const id = props.branch.id;
-  const el = scrollContainer.value;
-  if (!el || locating.value) return;
-  pages.cancel();
-  const current = follow && !movedOutsideAnimation(el, follow, bottomOf(el)) ? follow : null;
-  if (!current) {
-    // 停止尚未结束的原生定位滚动，从此刻的位置开始。
-    const top = el.scrollTop;
-    el.scrollTop = top;
-  }
-  const requested = current ?? followFrom(el);
-  requested.release = !awaitingAnswer.value;
-  follow = requested;
-  if (hasAfter.value) {
-    delete branchStore.reading[id];
-    await nextTick();
-    if (follow !== requested || id !== props.branch.id || el !== scrollContainer.value) return;
-  }
-  syncPosition();
-}
-
 function handleReturnToBottom() {
   void returnToBottom();
   emit('finish-editing');
 }
 
-// 设置或切到后台期间，换行和流式正文都可能变化。按可见段落恢复。
-const settingsVisible = inject(settingsVisibleKey, null);
-let restoreReading: (() => void) | undefined;
-const background = ref(document.visibilityState === 'hidden');
-function visibilityChanged() {
-  background.value = document.visibilityState === 'hidden';
-}
-watch(
-  () => background.value || !!settingsVisible?.value,
-  (open) => {
-    const el = scrollContainer.value;
-    restoreReading?.();
-    restoreReading = undefined;
-    if (!el || !open || locating.value) return;
-    if (follow || pages.pinned()) return;
-    if (!awaitingAnswer.value && bottomOf(el) - el.scrollTop <= 1) {
-      restoreReading = () => {
-        el.scrollTop = bottomOf(el);
-      };
-      return;
-    }
-    const anchor = firstVisible(el);
-    if (!anchor) return;
-    const position = { top: el.scrollTop, bottom: false, anchor };
-    restoreReading = () => {
-      const target = positionTop(el, position);
-      if (Math.abs(target - el.scrollTop) > 1) el.scrollTop = target;
-    };
-  },
-);
-
-let previousLayout: { height: number; bottom: number } | undefined;
-
-function canAlignBottom() {
-  return !hasAfter.value && !isHistorical.value && !locating.value && !pages.pinned();
-}
-
-function syncLayout() {
-  if (firstQuestion.value) {
-    previousLayout = undefined;
-    return;
-  }
-  const el = scrollContainer.value;
-  const content = conversation.value;
-  const area = composerArea.value;
-  if (!el || !content || !area) return;
-  const padding = isHistorical.value ? '' : `${Math.ceil(area.getBoundingClientRect().height)}px`;
-  if (content.style.paddingBottom !== padding) {
-    // 用原有留白判断是否已经在底部。
-    if (!follow && canAlignBottom() && bottomOf(el) - el.scrollTop <= 1)
-      follow = followFrom(el, { release: true });
-    content.style.paddingBottom = padding;
-  }
-  restoreReading?.();
-  pages.adjust();
-  syncPosition();
-}
-
-function movedOutsideAnimation(
-  el: HTMLElement,
-  previous: ReturnType<typeof followFrom>,
-  bottom: number,
-) {
-  if (Math.abs(el.scrollTop - Math.min(previous.top, bottom)) <= 1) return false;
-  // 键盘收起时，浏览器可能先按旧正文限制滚动位置，再在同帧插入新问题。
-  // 只接受这个中间底部，滑到其他位置仍由用户接管。
-  const priorBottom = Math.max(0, previous.scrollHeight - el.clientHeight);
-  return priorBottom >= previous.top || Math.abs(el.scrollTop - priorBottom) > 1;
-}
-
-// 同一面板最多挂一个动画帧。每帧读取最新底部，连续到字不重启动画。
-function animateScroll() {
-  if (frame !== undefined) return;
-  let last = performance.now();
-  function step(now: number) {
-    frame = undefined;
-    const el = scrollContainer.value;
-    if (!el || !follow) return;
-    const bottom = bottomOf(el);
-    // 用户可能已经移动，浏览器还没派发 scroll。先让出控制权。
-    if (
-      bottom - el.scrollTop <= 1 ||
-      movedOutsideAnimation(el, follow, bottom) ||
-      !smooth?.matches
-    ) {
-      syncPosition();
-      return;
-    }
-    // 后台恢复或掉帧时限制单帧位移。保留小数，兼容取整的 scrollTop。
-    const dt = Math.min(32, Math.max(0, now - last)) / 1000;
-    last = now;
-    const position = el.scrollTop + follow.remainder;
-    const distance = bottom - position;
-    const speedChange = FOLLOW_MAX_ACCELERATION * dt;
-    // 用剩余刹车距离提前减速，短距离再逐步收敛到终点。
-    const targetSpeed = Math.min(
-      FOLLOW_MAX_SPEED,
-      distance / FOLLOW_EASE_OUT,
-      Math.max(0, Math.sqrt(2 * FOLLOW_MAX_ACCELERATION * distance) - speedChange),
-    );
-    const speed = Math.max(
-      follow.velocity - speedChange,
-      Math.min(follow.velocity + speedChange, targetSpeed),
-    );
-    const next = Math.min(bottom, position + ((follow.velocity + speed) * dt) / 2);
-    el.scrollTop = next;
-    follow.velocity = speed;
-    follow.top = el.scrollTop;
-    follow.scrollHeight = el.scrollHeight;
-    follow.remainder = next - follow.top;
-    if (bottom - el.scrollTop > 1) frame = requestAnimationFrame(step);
-    else syncPosition();
-  }
-  frame = requestAnimationFrame(step);
-}
-
-function syncPosition(scrolled = false) {
-  const el = scrollContainer.value;
-  if (!el) return;
-  const bottom = bottomOf(el);
-  const height = el.clientHeight;
-  // 键盘压缩视口时，连续两帧之间的 scroll 可能先于 ResizeObserver 到达。
-  // 仍在上一帧底部就同步对齐，不再叠加回底动画。短对话只滚动溢出量。
-  if (
-    previousLayout &&
-    height > 0 &&
-    height < previousLayout.height &&
-    bottom > el.scrollTop &&
-    Math.abs(el.scrollTop - previousLayout.bottom) <= 1 &&
-    canAlignBottom()
-  ) {
-    el.scrollTop = bottom;
-  }
-  previousLayout = { height, bottom };
-  const atBottom = !hasAfter.value && bottom - el.scrollTop <= 1;
-  if (hasAfter.value || locating.value) stopFollowing();
-  if (follow && !atBottom && movedOutsideAnimation(el, follow, bottom)) {
-    stopFollowing();
-  }
-
-  // 只有实际向下滚到底才恢复，内容收缩、点击详情或输入区重排都不算。
-  if (
-    scrolled &&
-    atBottom &&
-    !follow &&
-    awaitingAnswer.value &&
-    !locating.value &&
-    el.scrollTop > lastTop
-  ) {
-    pages.cancel();
-    follow = followFrom(el);
-  }
-  if (follow) {
-    if (!atBottom && smooth?.matches && !document.hidden) {
-      animateScroll();
-    } else {
-      cancelScrollFrame();
-      if (!atBottom) el.scrollTop = bottom;
-      follow.velocity = 0;
-      follow.remainder = 0;
-      if (follow.release && !detailsMotion) stopFollowing();
-    }
-    if (follow) {
-      follow.top = el.scrollTop;
-      follow.scrollHeight = el.scrollHeight;
-    }
-  }
-  if (scrolled || follow) lastTop = el.scrollTop;
-  showBottomButton.value = shouldShowBottomButton(atBottom || !!follow);
-}
-
 function finishOnContentClick(event: MouseEvent) {
   if (!(event.target instanceof Element && event.target.closest('[data-page-retry]')))
     emit('finish-editing');
-}
-
-function handleScroll() {
-  const el = scrollContainer.value;
-  if (!el) return;
-  const correcting = pages.pinned();
-  syncPosition(!correcting);
-  if (correcting) return;
-  pages.scroll();
-  const selection = branchStore.activeSelection;
-  if (selection?.branchId === props.branch.id && !selection.editingQuote) {
-    branchStore.clearActiveSelection();
-  }
 }
 
 function matchesJumpTarget(target: JumpHighlightTarget | null, branchId: string): boolean {
@@ -428,18 +138,57 @@ const locating = computed(
     branchStore.questionHighlightTarget?.branchId === props.branch.id,
 );
 
-const pages = useMessagePages(
-  () => props.branch,
+watch(() => props.branch.id, () => { submitting.value = false; });
+
+const {
+  pages,
   scrollContainer,
-  isHistorical,
-  locating,
-  () => {
-    stopFollowing();
-    syncPosition();
-  },
-  () => !!follow,
-);
+  gutter,
+  conversation,
+  composerArea,
+  showBottomButton,
+  handleScroll,
+  returnToBottom,
+} = useConversationViewport(() => props.branch, isHistorical, firstQuestion, awaitingAnswer, locating);
 const { turns, inherited, localBefore, before: hasBefore, after: hasAfter, failed: pageFailed, pending: pagePending } = pages;
+// 用同一行承接临时问题与正式回执。只有回执能把本机操作关联到消息 ID。
+// WS 先到时按正式历史渲染，不能凭文字或出现顺序认领另一台设备的问题。
+interface DisplayRow {
+  key: string;
+  turn: BranchTurn;
+  pending?: BranchCommand;
+}
+const rows = computed<DisplayRow[]>((previous) => {
+  const keys = new Map(
+    previous?.map(({ key, turn, pending }) => [
+      pending?.receipt?.question_message_id ?? turn.question_message_id,
+      key,
+    ]),
+  );
+  const visible: DisplayRow[] = turns.value.map((turn) => ({
+    key: keys.get(turn.question_message_id) ?? turn.question_message_id,
+    turn,
+  }));
+  const pending = outgoing.value;
+  if (pending && !hasAfter.value) {
+    visible.push({
+      key: pending.key,
+      pending,
+      turn: {
+        question_message_id: pending.messageId ?? '',
+        question_version_id: pending.receipt?.question_version_id ?? '',
+        question_text: pending.text ?? '',
+        question_created_at: '',
+        answer_versions: [],
+        active_answer_version_id: null,
+        can_regenerate: false,
+        regenerate_disabled_reason: null,
+      },
+    });
+  }
+  return visible;
+});
+
 const laterFailure = ref(false);
 async function loadLaterHistory() {
   laterFailure.value=false;
@@ -452,77 +201,6 @@ const showSource = computed(() => {
   return first
     ? props.historicalView?.question_files?.question_version_id === first
     : props.historicalView?.question_message_id === props.branch.turns[0]?.question_message_id;
-});
-watch(locating, (jumping) => {
-  if (jumping) stopFollowing();
-});
-watch(hasAfter, () => syncPosition(), { flush: 'post' });
-
-function followRestoredBottom(el: HTMLElement) {
-  if (!pages.pinned()?.bottom || hasAfter.value) return;
-  pages.cancel();
-  follow = followFrom(el);
-}
-
-// 最后一批正文可能与终态在同一帧提交。仅原本跟随的面板处理这次排版，随后解除跟随。
-watch(
-  awaitingAnswer,
-  (pending) => {
-    const el = scrollContainer.value;
-    if (pending && el) followRestoredBottom(el);
-    if (!follow) return;
-    follow.release = !pending;
-    syncPosition();
-  },
-  { flush: 'post' },
-);
-
-// 主动定位优先于滚动恢复。跟随状态只属于当前面板和分支。
-watch(
-  [() => props.branch.id, isHistorical],
-  ([branchId, historical], [previous], cleanup) => {
-    if (branchId !== previous) submitting.value = false;
-    restoreReading = undefined;
-    stopFollowing();
-    detailsMotion = undefined;
-    previousLayout = undefined;
-    lastTop = 0;
-    if (locating.value) return;
-    let cancelled = false;
-    cleanup(() => {
-      cancelled = true;
-    });
-    void nextTick(() => {
-      const el = scrollContainer.value;
-      if (!el || cancelled || locating.value) return;
-      if (historical) el.scrollTop = 0;
-      else {
-        pages.restore();
-        if (awaitingAnswer.value) followRestoredBottom(el);
-      }
-      lastTop = el.scrollTop;
-      syncPosition();
-    });
-  },
-  { immediate: true },
-);
-
-// 依据实际排版高度跟随节流渲染的 Markdown，无需对每个增量发起动画。
-onMounted(() => {
-  document.addEventListener('visibilitychange', visibilityChanged);
-  if (!scrollContainer.value || !conversation.value || typeof ResizeObserver === 'undefined')
-    return;
-  syncLayout();
-  observer = new ResizeObserver(syncLayout);
-  observer.observe(conversation.value);
-  observer.observe(scrollContainer.value);
-  if (composerArea.value) observer.observe(composerArea.value);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', visibilityChanged);
-  stopFollowing();
-  observer?.disconnect();
 });
 </script>
 
@@ -661,11 +339,13 @@ onBeforeUnmount(() => {
         <!-- 2. 当前续问路径视图 -->
         <template v-else>
           <MessageBubble
-            v-for="(turn, idx) in turns"
-            :key="turn.question_message_id"
+            v-for="({ key, turn, pending }, idx) in rows"
+            :key="key"
+            :pending-session-message="pending?.sessionMessage"
+            :delivery="pending && !pending.receipt ? 'sending' : undefined"
             :branch-id="branch.id"
             :question-message-id="turn.question_message_id"
-            :question-version-id="turn.question_version_id"
+            :question-version-id="turn.question_version_id || null"
             :question-text="turn.question_text"
             :question-created-at="turn.question_created_at"
             :question-files="turn.question_files ?? null"
@@ -679,12 +359,14 @@ onBeforeUnmount(() => {
               turn.can_regenerate && !branchStore.questionQueues[branch.id]?.items.length
             "
             :regenerate-disabled-reason="turn.regenerate_disabled_reason"
-            :is-last-turn="!outgoing && (turn.position ?? idx + 1) === turnCount(branch)"
+            :is-last-turn="!!pending || (!outgoing && (turn.position ?? idx + 1) === turnCount(branch))"
             :is-historical-mode="false"
             :pane-role="paneRole"
             :compact="compact"
             :active-run="
-              activeRun && activeRun.message_id === turn.question_message_id ? activeRun : null
+              pending?.receipt
+                ? runStore.runsById[pending.receipt.run_id]
+                : activeRun?.message_id === turn.question_message_id ? activeRun : null
             "
             @jump-child="emit('jump-child', $event)"
             @open-anchor-popover="emit('open-anchor-popover', $event)"
@@ -723,20 +405,6 @@ onBeforeUnmount(() => {
               重试
             </button>
           </div>
-          <MessageBubble
-            v-if="outgoing && !hasAfter"
-            :branch-id="branch.id"
-            :question-message-id="outgoing.messageId || ''"
-            :question-version-id="outgoing.receipt?.question_version_id"
-            :question-text="outgoing.text || ''"
-            :pending-session-message="outgoing.sessionMessage"
-            question-created-at=""
-            :version="null"
-            :compact="compact"
-            :delivery="outgoing.receipt ? undefined : 'sending'"
-            :active-run="outgoing.receipt ? runStore.runsById[outgoing.receipt.run_id] : null"
-            :pane-role="paneRole"
-          />
           <QuestionQueue v-if="!hasAfter" :branch-id="branch.id" :compact="compact" />
         </template>
       </div>

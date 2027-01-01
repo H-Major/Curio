@@ -38,13 +38,11 @@ export function installKeyboardViewport() {
   const viewport = window.visualViewport;
   if (!app || !viewport || !window.matchMedia('(any-pointer: coarse)').matches) return;
 
-  let frame = 0;
   let adjusted = false;
-  let previousHeight = viewport.height;
-  const keyboardThreshold = 80;
+  let lastHeight = 0;
+  let lastTop = 0;
 
   const update = () => {
-    frame = 0;
     let focused = document.activeElement;
     // A remote workspace can be mounted inside a shadow root.
     while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
@@ -53,27 +51,25 @@ export function installKeyboardViewport() {
       (focused.matches('textarea, input') || focused.isContentEditable) &&
       !!focused.closest('.workspace-shell');
 
-    // Small differences can come from the browser toolbar. At zoom, leave panning
-    // and sizing to the browser. Keep the correction through blur until the viewport recovers.
+    // 连续收放也要使用最初和最后几十像素。失焦时等可见区恢复，缩放交给浏览器。
     const unzoomed = Math.abs(viewport.scale - 1) < 0.01;
     const gap = window.innerHeight - viewport.height;
     const adjust =
       (editing || adjusted) &&
       unzoomed &&
       viewport.height > 0 &&
-      (gap >= keyboardThreshold || (gap > 0 && viewport.pageTop > 0));
-    // Some browsers send each frame, others send the final keyboard geometry once.
-    // Only interpolate the latter. Scroll-only events must not restart the transition.
-    const change = Math.abs(viewport.height - previousHeight);
-    previousHeight = viewport.height;
-    if (adjusted !== adjust || (adjusted && change > 1)) {
-      app.toggleAttribute('data-keyboard-transition', unzoomed && change >= keyboardThreshold);
-    }
+      (gap > 1 || (adjusted && viewport.offsetTop > 0));
+    // 直接使用本次可见边界。顶部平移可能晚于高度到达，不能让 CSS 再追赶一次。
     if (adjust) {
-      app.style.setProperty('--keyboard-viewport-height', `${Math.floor(viewport.height)}px`);
-      // The workspace remains in document flow even when WebKit pans to the caret.
-      app.style.setProperty('--keyboard-viewport-top', `${Math.max(0, viewport.pageTop)}px`);
-      app.dataset.keyboardViewport = viewport.height < 340 ? 'short' : '';
+      const height = Math.floor(viewport.height);
+      const top = Math.max(0, viewport.pageTop);
+      if (!adjusted || height !== lastHeight) {
+        app.style.setProperty('--keyboard-viewport-height', `${height}px`);
+        app.dataset.keyboardViewport = height < 340 ? 'short' : '';
+      }
+      if (!adjusted || top !== lastTop) app.style.setProperty('--keyboard-viewport-top', `${top}px`);
+      lastHeight = height;
+      lastTop = top;
     } else if (adjusted) {
       delete app.dataset.keyboardViewport;
       app.style.removeProperty('--keyboard-viewport-height');
@@ -82,14 +78,10 @@ export function installKeyboardViewport() {
     adjusted = adjust;
   };
 
-  function schedule() {
-    if (!frame) frame = window.requestAnimationFrame(update);
-  }
-
-  viewport.addEventListener('resize', schedule);
-  viewport.addEventListener('scroll', schedule);
-  window.addEventListener('scroll', schedule);
-  window.addEventListener('resize', schedule);
-  document.addEventListener('focusin', schedule);
-  document.addEventListener('focusout', schedule);
+  viewport.addEventListener('resize', update);
+  viewport.addEventListener('scroll', update);
+  window.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  document.addEventListener('focusin', update);
+  document.addEventListener('focusout', update);
 }

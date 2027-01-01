@@ -91,7 +91,8 @@ it('LAT-04 only retries reads after acceptance, with an independent next draft',
   await flushPromises();
   expect(store.commands[id].stage).toBe('accepted');
   expect(app.text()).not.toContain('刷新回答失败');
-  expect(app.findAll(question).at(-1)!.text()).toBe('已受理');
+  const accepted = app.findAll(question).at(-1)!;
+  expect(accepted.text()).toBe('已受理');
   await app.get('textarea').setValue('下一问');
   window.dispatchEvent(new Event('online'));
   await flushPromises();
@@ -100,6 +101,7 @@ it('LAT-04 only retries reads after acceptance, with an independent next draft',
   expect(submit).toHaveBeenCalledTimes(1);
   expect(store.commands[id]).toBeUndefined();
   expect(store.getDraft(id)).toBe('下一问');
+  expect(app.findAll(question).at(-1)!.element).toBe(accepted.element);
 });
 
 it('LAT-04 lets a newer subscription snapshot complete an accepted command', async () => {

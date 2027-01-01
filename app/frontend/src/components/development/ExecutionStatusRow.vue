@@ -27,6 +27,7 @@ const props = withDefaults(
     live?: boolean;
     meta?: string[];
     expandable?: boolean;
+    compact?: boolean;
     expanded?: boolean;
     preview?: string | null;
   }>(),
@@ -142,7 +143,8 @@ const labelClass = computed(() => ['font-medium', toneClass.value]);
 
     <div
       v-else
-      class="flex min-h-8 min-w-0 max-w-full flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5"
+      class="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5"
+      :class="{ 'min-h-8': !compact }"
     >
       <span :role="live ? 'status' : undefined" class="inline-flex items-center gap-1.5">
         <span aria-hidden="true" :class="iconBoxClass">

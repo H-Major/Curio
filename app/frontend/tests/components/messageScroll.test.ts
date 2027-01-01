@@ -428,6 +428,25 @@ it('follows actual height changes, pauses on manual scroll and resumes on click'
   expect(jump).not.toHaveBeenCalled();
 });
 
+it('生成中定位问题被限制在列表末尾时不会主动恢复跟随', async () => {
+  const { pane, el, layout, scroll, send } = await openPane();
+  await send();
+  await layout(1800);
+  await scroll(700);
+  const reveal = vi.fn();
+  el.scrollTo = reveal;
+  useBranchStore().setQuestionHighlight(branch.id, run.message_id);
+  await flushPromises();
+  expect(reveal).toHaveBeenCalledOnce();
+  await scroll(1400);
+  await pane.get('[data-message-scroll]').trigger('scrollend');
+  await layout(2100);
+  expect(el.scrollTop).toBe(1400);
+  await scroll(1700);
+  await layout(2300);
+  expect(el.scrollTop).toBe(1900);
+});
+
 it('returns from an earlier disconnected page on submit without loading the gap', async () => {
   const { el, pane, layout } = await openPane();
   const store = useBranchStore();
@@ -548,6 +567,85 @@ it('limits the speed and acceleration across a long return, streaming growth and
     await pane.get('[data-message-scroll]').trigger('wheel', { deltaY: -30 });
     vi.advanceTimersByTime(400);
     expect(el.scrollTop).toBe(before);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('低帧率和整数滚动位置下也能收敛到最后一个像素', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+  const { el, send, layout } = await openPane();
+  let top = el.scrollTop;
+  Object.defineProperty(el, 'scrollTop', {
+    get: () => top,
+    set: (value: number) => { top = Math.round(value); },
+  });
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+  await send();
+  await layout(1600);
+  const start = performance.now();
+  for (let i = 1; frames.length && i <= 35; i++) {
+    frames.shift()!(start + i * 32);
+  }
+  expect(top).toBeGreaterThanOrEqual(1199);
+  expect(frames).toHaveLength(0);
+});
+
+it('追赶中开键盘只同步补偿视口差，收键盘同帧追加不会从裁剪位置再滚一遍', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+  const { el, layout, send, pane } = await openPane();
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  try {
+    await send();
+    await layout(1660);
+    vi.advanceTimersByTime(48);
+    const top = el.scrollTop;
+    expect(top).toBeGreaterThan(1100);
+    expect(top).toBeLessThan(1260);
+    Object.defineProperty(el, 'clientHeight', { value: 180, configurable: true });
+    await layout(1690); // 视口缩短 220，同时追加 30。
+    expect(el.scrollTop).toBe(top + 220);
+    await pane.get('[data-message-scroll]').trigger('scroll');
+    expect(el.scrollTop).toBe(top + 220);
+    expect(pane.find(button).exists()).toBe(false);
+
+    Object.defineProperty(el, 'clientHeight', { value: 400 });
+    el.scrollTop = 1290; // 浏览器先按旧内容裁剪。
+    await layout(1900);
+    expect(el.scrollTop).toBe(top + 220);
+    vi.advanceTimersByTime(700);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(1499);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('流式正文突然缩短时平滑收拢，后续增长先消化临时留白', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('no-preference') }));
+  const { el, layout, send } = await openPane();
+  const content = el.firstElementChild as HTMLElement;
+  let body = 1444;
+  Object.defineProperty(el, 'scrollHeight', {
+    get: () => body + parseFloat(content.style.paddingBottom),
+  });
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  try {
+    await send();
+    body -= 100;
+    el.scrollTop = 1000;
+    await layout(1400);
+    expect(el.scrollTop).toBe(1100);
+    vi.advanceTimersByTime(32);
+    const mid = el.scrollTop;
+    expect(mid).toBeGreaterThan(1000);
+    expect(mid).toBeLessThan(1100);
+    body += 120;
+    await layout(1520);
+    expect(el.scrollTop).toBe(mid);
+    vi.advanceTimersByTime(700);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(1119);
+    expect(el.scrollHeight).toBe(1520);
   } finally {
     vi.useRealTimers();
   }
@@ -675,6 +773,13 @@ it('复用面板切回时按段落恢复，上方内容增高补偿位移，下�
   paragraphTop += 80;
   await layout(1880);
   expect(el.scrollTop).toBe(310);
+  // 惯性结束后才重新保持正在阅读的段落，新增正文不拉回底部。
+  await pane.get('[data-message-scroll]').trigger('scrollend');
+  paragraphTop += 60;
+  await layout(1940);
+  expect(el.scrollTop).toBe(370);
+  await layout(2090);
+  expect(el.scrollTop).toBe(370);
 });
 
 it('keeps saved positions and the two panes independent', async () => {

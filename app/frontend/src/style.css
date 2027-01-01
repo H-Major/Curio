@@ -605,14 +605,6 @@
     }
   }
 
-  @media (any-pointer: coarse) and (prefers-reduced-motion: no-preference) {
-    #app[data-keyboard-transition] {
-      transition-property: top, height;
-      transition-duration: 230ms;
-      transition-timing-function: cubic-bezier(0.22, 0.55, 0.3, 1);
-    }
-  }
-
   /* 根元素覆盖挂到 body 的抽屉和浮层，保留双指缩放及组件各自的滑动方向。 */
   html[data-mobile-layout] {
     touch-action: manipulation;

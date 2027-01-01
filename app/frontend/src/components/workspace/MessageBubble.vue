@@ -4,6 +4,7 @@ import { buildSelectableTextModel } from '@/engine/textModel';
 import {
   computed,
   defineAsyncComponent,
+  inject,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -47,6 +48,7 @@ import type {
 import AnswerActions from './AnswerActions.vue';
 import AnswerBranchMenu from './AnswerBranchMenu.vue';
 
+import { revealMessageKey } from '@/composables/useConversationViewport';
 import { useTimelineStore } from '@/stores/timeline';
 import { useTimelineElapsed } from '@/composables/useTimelineElapsed';
 import { blocks, type Block } from '@/engine/timeline';
@@ -340,6 +342,9 @@ const topStatusHeader = computed<ExecutionStatusHeader | null>(() => {
   };
 });
 
+// 纯对话的单行进度占用原有问答间距，完成后正文和上一问均不挪动。
+const compactProgress = computed(() => !!topStatusHeader.value && isStreamingRun.value);
+
 const bottomStatusHeader = computed<ExecutionStatusHeader | null>(() => {
   if (toolBlocks.value.length === 1) return null;
   if (toolBlocks.value.length >= 2) {
@@ -516,6 +521,10 @@ function createFromAnswer(rect: ViewportRect) {
   });
 }
 
+const reveal = inject(revealMessageKey, (target, block) => {
+  target.scrollIntoView?.({ block, behavior: 'smooth' });
+});
+
 let renderController: ThrottledRenderController | null = null;
 
 const pendingJump = computed(() => {
@@ -559,7 +568,7 @@ function syncHighlights() {
     if (jump.anchor.kind === 'answer') {
       degradedJumpAnchor.value = null;
       activeFlashAnchorId.value = null;
-      answerBubbleRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      if (answerBubbleRef.value) reveal(answerBubbleRef.value, 'start');
       answerFlashing.value = true;
       flashClearTimer = setTimeout(() => {
         answerFlashing.value = false;
@@ -574,12 +583,12 @@ function syncHighlights() {
       const entry =
         loc.found && model.entries.find((e) => e.cpStart <= loc.start && loc.start < e.cpEnd);
       if (!entry || !loc.found) {
-        answerBubbleRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        if (answerBubbleRef.value) reveal(answerBubbleRef.value, 'start');
         return;
       }
       const source = entry.node.parentElement?.closest<HTMLElement>('.curio-source');
       if (source) setSourceVisible(source, true);
-      entry.node.parentElement?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      if (entry.node.parentElement) reveal(entry.node.parentElement, 'center');
       const end = model.entries.find((e) => e.cpStart < loc.end && loc.end <= e.cpEnd);
       if (end && typeof Highlight !== 'undefined') {
         const range = document.createRange();
@@ -600,9 +609,7 @@ function syncHighlights() {
         activeFlashAnchorId.value = null;
         flashClearTimer = null;
       }, 1500);
-      if (typeof report.flashElement.scrollIntoView === 'function') {
-        report.flashElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+      reveal(report.flashElement, 'center');
     } else {
       activeFlashAnchorId.value = null;
       degradedJumpAnchor.value = jump.anchor;
@@ -730,7 +737,7 @@ watch(
         : questionBubbleRef.value;
       if (!bubble) return;
       branchStore.clearQuestionHighlight();
-      bubble.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      reveal(bubble, 'center');
       flashingGuidance.value = target.guidanceItemId;
       questionFlashing.value = !target.guidanceItemId;
       if (questionFlashTimer) clearTimeout(questionFlashTimer);
@@ -1071,8 +1078,11 @@ function handleSelectionCheck() {
       :tabindex="canBranchFromAnswer ? 0 : undefined"
       :aria-haspopup="canBranchFromAnswer ? 'menu' : undefined"
       :aria-keyshortcuts="canBranchFromAnswer ? 'Shift+F10' : undefined"
-      class="relative mt-6 clear-both scroll-mt-3 rounded-[var(--radius-lg)] transition-shadow duration-150 focus-visible:outline-[var(--accent-primary)]"
-      :class="{ 'ring-2 ring-[var(--accent-primary)]/60 ring-offset-4 ring-offset-transparent': answerFlashing }"
+      class="relative clear-both scroll-mt-3 rounded-[var(--radius-lg)] transition-shadow duration-150 focus-visible:outline-[var(--accent-primary)]"
+      :class="{
+        'mt-6': !compactProgress,
+        'ring-2 ring-[var(--accent-primary)]/60 ring-offset-4 ring-offset-transparent': answerFlashing,
+      }"
       @contextmenu="openAnswerMenu"
       @keydown.shift.f10.self="openAnswerMenu"
     >
@@ -1083,8 +1093,14 @@ function handleSelectionCheck() {
         @create="createFromAnswerMenu"
       />
       <!-- 纯对话运行中 / 无步骤异常终态：统一状态行 -->
-      <div v-if="topStatusHeader" class="mb-2" data-non-selectable="true" data-guidance-slot>
+      <div
+        v-if="topStatusHeader"
+        :class="compactProgress ? 'py-0.5' : 'mb-2'"
+        data-non-selectable="true"
+        data-guidance-slot
+      >
         <ExecutionStatusRow
+          :compact="compactProgress"
           :icon="topStatusHeader.icon"
           :label="topStatusHeader.label"
           :tone="topStatusHeader.tone"
