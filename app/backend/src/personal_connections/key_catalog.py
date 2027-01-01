@@ -142,6 +142,80 @@ PRODUCTS = {
         "https://api.mistral.ai/v1",
         ("mistral-small-latest", "mistral-large-latest"),
     ),
+    "tencent-tokenhub": Product(
+        "腾讯云 TokenHub", "https://tokenhub.tencentmaas.com/v1", ("hy4",)
+    ),
+    "baidu-qianfan": Product(
+        "百度千帆", "https://qianfan.baidubce.com/v2", ("ernie-x1.1-preview",)
+    ),
+    "stepfun": Product("阶跃星辰 · 国内", "https://api.stepfun.com/v1", ("step-5",)),
+    "stepfun-ai": Product(
+        "StepFun · 国际", "https://api.stepfun.ai/v1", ("step-3.5-flash",)
+    ),
+    "longcat": Product(
+        "美团 LongCat", "https://api.longcat.chat/openai/v1", ("LongCat-2.0",)
+    ),
+    "ant-ling": Product("蚂蚁百灵", "https://api.ant-ling.com/v1", ("Ling-3.3-flash",)),
+    "meta": Product("Meta Model API", "https://api.meta.ai/v1", ("muse-spark-1.3",)),
+    "cohere": Product(
+        "Cohere", "https://api.cohere.ai/compatibility/v1", ("command-a-plus-05-2026",)
+    ),
+    "cerebras": Product("Cerebras", "https://api.cerebras.ai/v1", ("qwen-3.8-27b",)),
+    "ai21": Product("AI21 Labs", "https://api.ai21.com/studio/v1", ("jamba-mini",)),
+    "amazon-bedrock-us-east-1": Product(
+        "Amazon Bedrock · 美东",
+        "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+        ("us.amazon.ergo-1.0", "openai.gpt-oss-120b-1:0"),
+    ),
+    "baichuan": Product(
+        "百川智能", "https://api.baichuan-ai.com/v1", ("Baichuan4-Turbo",)
+    ),
+    "sensenova": Product(
+        "商汤日日新 Token Plan",
+        "https://token.sensenova.cn/v1",
+        ("sensenova-6.8-flash-lite",),
+    ),
+    "spark": Product("讯飞星火", "https://spark-api-open.xf-yun.com/v1", ("4.0Ultra",)),
+    "modelbest": Product(
+        "面壁智能 MiniCPM", "https://api.modelbest.cn/v1", ("MiniCPM5-15B-A2.5B",)
+    ),
+    "perplexity-sonar": Product(
+        "Perplexity Sonar", "https://api.perplexity.ai", ("sonar-pro",)
+    ),
+    "upstage": Product("Upstage Solar", "https://api.upstage.ai/v1", ("solar-pro-4",)),
+    "reka": Product("Reka", "https://api.reka.ai/v1", ("reka-flash-3",)),
+    "sakana": Product("Sakana AI", "https://api.sakana.ai/v1", ("fugu",)),
+    "aionlabs": Product(
+        "Aion Labs", "https://api.aionlabs.ai/v1", ("aion-labs/aion-2.0",)
+    ),
+    "morph": Product("Morph", "https://api.morphllm.com/v1", ("morph-v3-large",)),
+    "relace": Product(
+        "Relace",
+        "https://models.relace.ai/v1",
+        ("deepseek-ai/DeepSeek-V4.1-Flash-1214",),
+    ),
+    "poolside": Product(
+        "Poolside", "https://inference.poolside.ai/v1", ("poolside/laguna-xs-2.1",)
+    ),
+    "prime-intellect": Product(
+        "Prime Intellect", "https://api.pinference.ai/api/v1", ("z-ai/glm-5.3",)
+    ),
+    "subq": Product("Subquadratic", "https://api.subq.ai/v1", ("subq-savant-1.5",)),
+    "arcee": Product("Arcee AI", "https://api.arcee.ai/api/v1", ("trinity-mini",)),
+    "liquid-ai": Product(
+        "Liquid AI", "https://api.liquid.ai/openai/v1", ("lfm3-1.7b",)
+    ),
+    "perceptron": Product(
+        "Perceptron", "https://api.perceptron.inc/v1", ("perceptron-mk1.5",)
+    ),
+    "deepinfra": Product(
+        "DeepInfra", "https://api.deepinfra.com/v1/openai", ("microsoft/phi-4",)
+    ),
+    "ai2-cirrascale": Product(
+        "Ai2 · Cirrascale",
+        "https://ai2endpoints.cirrascale.ai/api",
+        ("OLMo-2-0325-32B-Instruct",),
+    ),
 }
 
 

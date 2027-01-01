@@ -27,8 +27,10 @@
 | --- | --- |
 | OpenAI | Codex、OpenCode、DeepSeek Harness |
 | Google Gemini | Antigravity、OpenCode、DeepSeek Harness |
-| DeepSeek、Anthropic Claude、通义千问、智谱 GLM、Kimi、MiniMax、OpenRouter、硅基流动、火山方舟、xAI、MiMo、OpenCode Zen / Go、NVIDIA、Groq、Mistral | OpenCode、DeepSeek Harness |
+| 其他标准 API 和已收录的聚合平台 | OpenCode、DeepSeek Harness |
 | 千问、智谱 GLM 的 Coding Plan 专用入口 | OpenCode |
+
+当前提供 57 个配置选项，含地区、套餐及聚合平台。逐项依据见[介绍页供应商与模型图标核对](../技术验证/介绍页供应商与模型图标核对.md)。聚合平台的型号可在「连接详情与自定义服务」中配置。例如在 DeepSeek Harness 的 OpenRouter 连接中选择「编辑模型」，填写该平台目录里的原生模型 ID。
 
 OpenCode 使用原有官方连接或兼容服务模板。Zen 和 Go 在 OpenCode 内共用工作区连接，实际计费跟随所选模型。DeepSeek Harness 直连 DeepSeek，其他供应商使用预设的兼容服务。模板只提供初始模型，其他模型可在「连接详情与自定义服务」内按连接能力调整。各套餐可用工具、模型与额度由供应商决定。
 

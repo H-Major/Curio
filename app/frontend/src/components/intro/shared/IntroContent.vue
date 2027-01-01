@@ -4,7 +4,7 @@ import { provideIntroLanguage } from '@/components/intro/language';
 import { inject, reactive, ref, watch } from 'vue';
 import type { Component } from 'vue';
 import { useIntroMotion } from './useIntroMotion';
-import { highlights, introQuestions, introRelease, modelIcons } from './content';
+import { aggregatedModelIcons, directModelIcons, highlights, introQuestions, introRelease } from './content';
 import { ArrowDown, ArrowRight, ArrowUp, Download, Github, Monitor, Plus, Sparkles } from 'lucide-vue-next';
 import githubMark from '@/components/intro/github-invertocat-white.svg';
 import IntroCopy from './IntroCopy.vue';
@@ -270,20 +270,30 @@ function rememberQuestion(title: string, event: Event) {
       </template>
       <template #models>
         <section id="models" class="reading" aria-labelledby="models-title">
-          <h2 id="models-title" class="section-title">{{ tr('支持的模型') }}</h2>
-          <ul class="model-icons" role="list">
-            <li v-for="model in modelIcons" :key="model">
-              <img
-                :src="modelIconAsset(model, 'dark')"
-                :alt="model"
-                width="32"
-                height="32"
-                loading="lazy"
-                decoding="async"
-              />
-            </li>
-          </ul>
-          <p class="subtitle text-sm">{{ tr('模型需要通过支持它的 Harness 接入 Curio。') }}</p>
+          <h2 id="models-title" class="section-title">{{ tr('模型与供应商') }}</h2>
+          <div
+            v-for="group in [
+              { title: '供应商 API Key', icons: directModelIcons },
+              { title: '通过聚合平台接入', icons: aggregatedModelIcons },
+            ]"
+            :key="group.title"
+            class="mt-6"
+          >
+            <h3 class="text-sm font-medium">{{ tr(group.title) }}</h3>
+            <ul class="model-icons" role="list">
+              <li v-for="model in group.icons" :key="model">
+                <img
+                  :src="modelIconAsset(model, 'dark')"
+                  :alt="model"
+                  width="32"
+                  height="32"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </li>
+            </ul>
+          </div>
+          <p class="subtitle text-sm">{{ tr('在 API Key 管理中配置供应商或聚合平台。可选模型取决于连接目录和账户权限。') }}</p>
         </section>
       </template>
       <template #faq>
@@ -663,7 +673,7 @@ h1 {
   flex-wrap: wrap;
   justify-content: center;
   gap: clamp(0.875rem, 2.8vw, 1.5rem);
-  margin-top: 1.75rem;
+  margin-top: 0.875rem;
 }
 .model-icons img {
   display: block;
