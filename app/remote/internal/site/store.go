@@ -101,11 +101,17 @@ func (s *Site) restore(origin string) error {
 	if err := s.db.QueryRow("SELECT max(version) FROM schema_migrations").Scan(&applied); err != nil {
 		return err
 	}
-	if applied != version || (version < 1 || version > 5) || !validID(s.SiteID) {
+	if applied != version || (version < 1 || version > 6) || !validID(s.SiteID) {
 		return errors.New("invalid site or schema version")
 	}
 	if version >= 2 {
 		if _, err := s.owner(); err != nil {
+			return err
+		}
+	}
+	if version >= 6 {
+		var count int
+		if err := s.db.QueryRow("SELECT count(legacy_ignore_invite) FROM enrollments WHERE 0").Scan(&count); err != nil {
 			return err
 		}
 	}
@@ -173,10 +179,13 @@ func (s *Site) lookupEnrollment(e enrollment, ip string) (string, error) {
 	// digest of the password for idempotency.
 	var account string
 	var previous, stored []byte
-
-	err := s.db.QueryRow(`SELECT e.request_digest,e.account_id,a.password_hash FROM enrollments e
-        JOIN accounts a ON a.id=e.account_id WHERE enrollment_id=?`, e.ID).Scan(&previous, &account, &stored)
+	var legacy bool
+	err := s.db.QueryRow(`SELECT e.request_digest,e.account_id,a.password_hash,e.legacy_ignore_invite FROM enrollments e
+        JOIN accounts a ON a.id=e.account_id WHERE enrollment_id=?`, e.ID).Scan(&previous, &account, &stored, &legacy)
 	if err == nil {
+		if legacy && subtle.ConstantTimeCompare(previous, e.sum()) != 1 {
+			e.Invite = ""
+		}
 		if subtle.ConstantTimeCompare(previous, e.sum()) != 1 {
 			return "", errConflict
 		}
@@ -268,7 +277,7 @@ func (s *Site) enroll(e enrollment, ip string) (string, bool, error) {
 		} else if n == 0 {
 			return errUsernameTaken
 		}
-		_, err = tx.Exec("INSERT INTO enrollments VALUES(?,?,?,?,?)", e.ID, invite, account, e.sum(), now)
+		_, err = tx.Exec("INSERT INTO enrollments(enrollment_id,invite_id,account_id,request_digest,created_at) VALUES(?,?,?,?,?)", e.ID, invite, account, e.sum(), now)
 		return err
 	})
 	if err == nil {

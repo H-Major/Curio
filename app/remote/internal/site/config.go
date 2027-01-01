@@ -294,7 +294,7 @@ func (s *Site) configure(c Config) error {
 	}
 	p := c.Plan
 	if err := transaction(s.db, func(tx *sql.Tx) error {
-		// First startup may precede r0005. startManagement handles that case.
+		// First startup may precede r0006. startManagement handles that case.
 		if s.current.Load() != nil && c.AuthMode != "invite_code" {
 			if _, err := tx.Exec(closeRegistration); err != nil {
 				return err

@@ -21,7 +21,7 @@ uv run --project app/backend --frozen python app/remote/build_remote.py all
 
 仅准备安装端将 ``all`` 改为 ``client``，仅建站改为 ``site``。也可在平台 dev 脚本执行前设置 ``CURIO_BUILD_REMOTE=1`` 重新生成代理和兼容包。源码模式的开发与生产入口使用相同的 ``app/remote/bin/curio-link[.exe]``。代理由 FastAPI 拉起和回收，不手工运行。``curio-relay[.exe]`` 在独立目录嵌入门户，单独交付。直接 go build 未准备门户时只适合协议测试。
 
-**旧站升级**　r0003、r0004 迁移到 r0005 保留账号及有效名额。更早版本升级会清空原匿名普通账号及关联用量。先按[部署说明](deploy/README.md)停服备份，同步升级站点与客户端，仅旧匿名用户需重新注册。
+**旧站升级**　r0003、r0004、r0005 迁移到 r0006 保留账号及有效名额。更早版本升级会清空原匿名普通账号及关联用量。先按[部署说明](deploy/README.md)停服备份，同步升级站点与客户端，仅旧匿名用户需重新注册。
 
 ## 第一次连接
 

@@ -338,7 +338,8 @@ func TestRegistrationMigrationAndUnlimited(t *testing.T) {
 	first, _, err := s.enroll(randomEnrollment(codes[0]["code"]), "first")
 	require(t, err)
 	_, err = s.db.Exec(`ALTER TABLE site DROP COLUMN registration_plan;
- DELETE FROM schema_migrations WHERE version=5;
+ ALTER TABLE enrollments DROP COLUMN legacy_ignore_invite;
+ DELETE FROM schema_migrations WHERE version>=5;
  UPDATE site SET schema_version=4,registration_total=100,registration_left=32;`)
 	require(t, err)
 	require(t, s.restore(s.Config().Origin))

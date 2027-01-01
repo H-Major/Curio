@@ -54,6 +54,21 @@ func (s *Site) owner() (owner, error) {
 
 func (s *Site) keyFile() string { return filepath.Join(s.Config().DataDir, "admin.pending") }
 
+func migrateEnrollmentRetry(tx *sql.Tx, legacy bool, now int64) error {
+	if _, err := tx.Exec("ALTER TABLE enrollments ADD COLUMN legacy_ignore_invite INTEGER NOT NULL DEFAULT 0 CHECK(legacy_ignore_invite IN (0,1))"); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err := tx.Exec("UPDATE enrollments SET legacy_ignore_invite=1 WHERE invite_id IS NULL"); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("INSERT INTO schema_migrations VALUES(6,?)", now); err != nil {
+		return err
+	}
+	return one(tx.Exec("UPDATE site SET schema_version=6 WHERE id=1 AND schema_version=5"))
+}
+
 //go:embed password_schema.sql
 var passwordSchema string
 
@@ -122,7 +137,7 @@ func (s *Site) startManagement(path string, out io.Writer, interactive bool) err
 	}
 	if version < 5 {
 		err := transaction(s.db, func(tx *sql.Tx) error {
-			// Zero total means closed. A positive total with no places left means full.
+			// Keep the legacy marker and both version transitions atomic.
 			if _, err := tx.Exec(`ALTER TABLE site ADD COLUMN registration_plan TEXT NOT NULL DEFAULT 'default';
     UPDATE site SET registration_total=0 WHERE registration_left=0;`); err != nil {
 				return err
@@ -130,7 +145,18 @@ func (s *Site) startManagement(path string, out io.Writer, interactive bool) err
 			if _, err := tx.Exec("INSERT INTO schema_migrations VALUES(5,?)", s.now().Unix()); err != nil {
 				return err
 			}
-			return one(tx.Exec("UPDATE site SET schema_version=5 WHERE id=1 AND schema_version=4"))
+			if err := one(tx.Exec("UPDATE site SET schema_version=5 WHERE id=1 AND schema_version=4")); err != nil {
+				return err
+			}
+			return migrateEnrollmentRetry(tx, true, s.now().Unix())
+		})
+		if err != nil {
+			return err
+		}
+	} else if version == 5 {
+		err := transaction(s.db, func(tx *sql.Tx) error {
+			// Existing r0005 rows cannot be distinguished from new strict rows.
+			return migrateEnrollmentRetry(tx, false, s.now().Unix())
 		})
 		if err != nil {
 			return err
