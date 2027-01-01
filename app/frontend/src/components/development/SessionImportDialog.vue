@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { ChevronLeft } from 'lucide-vue-next';
+import RecentSessionPicker from './RecentSessionPicker.vue';
 import ProjectFolder from '@/components/layout/ProjectFolder.vue';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Button from '@/components/ui/Button.vue';
@@ -28,6 +29,7 @@ const {
   all,
   toggle,
   toggleAll,
+  selectRecent,
   loading,
   load,
   error,
@@ -157,7 +159,7 @@ function displayTime(stamp: string) {
         </p>
         <template v-if="sessions.length">
           <div
-            class="flex min-h-11 items-center justify-between text-xs text-[var(--text-secondary)]"
+            class="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1.5 text-xs text-[var(--text-secondary)]"
           >
             <span v-if="selectedHere === selected.size" aria-live="polite"
               >共 {{ visible.length }} 个会话，已选 {{ selected.size }} 个</span
@@ -165,13 +167,20 @@ function displayTime(stamp: string) {
             <span v-else aria-live="polite"
               >本页已选 {{ selectedHere }} / {{ visible.length }}，合计 {{ selected.size }} 个</span
             >
-            <Button
-              size="xs"
-              variant="ghost"
-              :disabled="!!progress || !eligible.length"
-              @click="toggleAll"
-              >{{ all ? '取消全选' : '全选' }}</Button
-            >
+            <div class="ml-auto flex items-center gap-1">
+              <RecentSessionPicker
+                :disabled="!!progress || !eligible.length"
+                @select="selectRecent"
+              />
+              <Button
+                size="xs"
+                variant="ghost"
+                class="[@media(pointer:coarse)]:h-11"
+                :disabled="!!progress || !eligible.length"
+                @click="toggleAll"
+                >{{ all ? '取消全选' : '全选' }}</Button
+              >
+            </div>
           </div>
           <div
             ref="list"

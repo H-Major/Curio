@@ -1067,6 +1067,20 @@ it('DEV-15 项目菜单按需预览及跨 Harness 多选，隐藏已导入项并
   await click('全选');
   await click('取消全选');
   expect(dialog().text()).toContain('导入（1）');
+  await click('选最近 10 条');
+  expect(dialog().findAll('input:checked')).toHaveLength(2);
+  await dialog().get('[aria-label="选择最近会话条数"]').trigger('click');
+  await flushPromises();
+  const custom = body.get('[aria-label="自定义条数"]');
+  await custom.setValue('0');
+  expect(body.get('[aria-label="应用自定义条数"]').attributes('disabled')).toBeDefined();
+  await custom.setValue('1');
+  await body.get('[aria-label="最近会话条数"] form').trigger('submit');
+  await flushPromises();
+  expect(dialog().findAll('input:checked').map((el) => el.attributes('aria-label'))).toEqual([
+    '导入 会话1',
+  ]);
+  expect(dialog().text()).toContain('导入（2）');
   await click('全选');
   await click('导入（3）');
   expect(dev).toHaveBeenLastCalledWith(

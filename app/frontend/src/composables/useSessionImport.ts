@@ -65,12 +65,17 @@ export function useSessionImport(project: Project, open: () => boolean, close: (
     if (selected.value.has(id)) selected.value.delete(id);
     else selected.value.add(id);
   }
+  // The index is already ordered by last activity. Keep other tabs' selections.
+  function selectRecent(limit: number) {
+    const next = new Set(selected.value);
+    eligible.value.forEach(({ session_id }, index) => {
+      if (index < limit) next.add(session_id);
+      else next.delete(session_id);
+    });
+    selected.value = next;
+  }
   function toggleAll() {
-    const clear = all.value;
-    for (const row of eligible.value) {
-      if (clear) selected.value.delete(row.session_id);
-      else selected.value.add(row.session_id);
-    }
+    selectRecent(all.value ? 0 : eligible.value.length);
   }
   function reconcile(rows: LocalSession[]) {
     sessions.value = rows;
@@ -206,6 +211,7 @@ export function useSessionImport(project: Project, open: () => boolean, close: (
     all,
     toggle,
     toggleAll,
+    selectRecent,
     loading,
     load,
     error,
