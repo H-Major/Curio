@@ -40,7 +40,13 @@ const activity = computed(() =>
 </script>
 
 <template>
-  <DeviceTitle v-if="owner" :title="project.title" :machine="owner.machine" :activity="activity" />
+  <DeviceTitle
+    v-if="owner"
+    :title="project.title"
+    :machine="owner.machine"
+    :activity="activity"
+    muted-host
+  />
   <template v-else>
     <SidebarTitle>{{ project.title }}</SidebarTitle>
     <StatusLight :state="connection" :activity="activity" />
