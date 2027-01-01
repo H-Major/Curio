@@ -278,6 +278,11 @@ const move = ref<{
 const deleting = ref<{ id: string; title: string; count: number; revision: number } | null>(null);
 const exporting = ref<Project | null>(null);
 const impact = ref<Impact | null>(null);
+const undoLabels: Record<ImpactKind, string> = {
+  archive_project: '归档项目',
+  delete_project: '删除项目',
+  delete_tree: '删除会话',
+};
 let settingsTrigger: HTMLElement | null = null;
 let settingsSession = 0;
 const settingsOpenedWhileLoading = ref(false);
@@ -988,24 +993,18 @@ function selectNode(id: string) {
     <Teleport to="body">
       <div
         aria-live="polite"
-        class="pointer-events-none fixed top-4 left-1/2 z-[100] flex max-h-[60vh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto"
+        class="pointer-events-none fixed bottom-[26dvh] left-1/2 z-[100] flex max-h-[60dvh] w-max max-w-[94vw] -translate-x-1/2 flex-col gap-2 overflow-auto min-[960px]:top-4 min-[960px]:bottom-auto"
       >
         <div
           v-for="op in projects.operations"
           :key="op.id"
-          class="pointer-events-auto flex items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-sm text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
+          class="pointer-events-auto flex shrink-0 items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] pr-1 pl-3 text-sm whitespace-nowrap text-[var(--text-primary)] shadow-[var(--shadow-popover)]"
         >
-          <span class="min-w-0 truncate"
-            >{{
-              op.kind === 'archive_project'
-                ? '已归档项目'
-                : op.kind === 'delete_project'
-                  ? '已删除项目'
-                  : '已删除对话'
-            }}「{{ op.target_title }}」</span
-          >
+          <span>{{ undoLabels[op.kind] }}</span>
           <button
-            class="shrink-0 rounded px-2 py-1 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+            type="button"
+            class="min-h-11 min-w-11 shrink-0 rounded px-2 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] focus-visible:outline-offset-[-2px] min-[960px]:min-h-8"
+            :aria-label="'撤销' + undoLabels[op.kind] + (op.target_title ? `「${op.target_title}」` : '')"
             :disabled="projects.undoing.has(op.id) || (busy && impact?.project_id === op.target_id)"
             @click="projects.undo(op.id)"
           >
