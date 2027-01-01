@@ -17,7 +17,7 @@ import {
   PanelRight,
   Plus,
   RefreshCw,
-  Star,
+  Check,
   Terminal,
 } from 'lucide-vue-next';
 import { diffLines } from '@/engine/gitPanel';
@@ -85,7 +85,7 @@ const opened = ref(false);
 const command = ref('');
 const passed = ref(false);
 const diff = ref(false);
-const starred = ref(false);
+const referenced = ref(false);
 
 function* play() {
   yield 1150;
@@ -114,8 +114,8 @@ function* play() {
   tab.value = 'materials';
   pointer.target = '';
   yield 1200;
-  yield* click('star');
-  starred.value = true;
+  yield* click('reference');
+  referenced.value = true;
   yield 400;
   pointer.target = '';
   yield 2200;
@@ -134,7 +134,7 @@ watch(
     command.value = '';
     passed.value = false;
     diff.value = false;
-    starred.value = false;
+    referenced.value = false;
     if (playing) cleanup(playSteps(play()));
   },
   { immediate: true },
@@ -269,21 +269,22 @@ watch(
                 <div class="file-card">
                   <AttachmentGlyph category="text" badge />
                   <span>{{ tr('分页测试报告.md') }}<small>4 KB</small></span>
-                  <Download class="ml-auto" :size="15" /><Crosshair :size="15" /><Star :size="15" />
+                  <Download class="ml-auto" :size="15" /><Crosshair :size="15" /><Plus :size="15" />
                 </div>
                 <div class="row muted mt-3 text-xs">{{ tr('本次添加') }} (3)</div>
                 <div
                   v-for="(item, index) in attachments"
                   :key="item.name"
                   class="file-card"
-                  :class="{ starred: !index && starred }"
+                  :class="{ referenced: !index && referenced }"
                 >
                   <AttachmentGlyph :category="item.category" badge />
                   <span
                     >{{ tr(item.name) }}<small>{{ item.size }}</small></span
                   >
-                  <Crosshair class="ml-auto" :size="15" /><Star
-                    :data-tour="!index ? 'star' : undefined"
+                  <Crosshair class="ml-auto" :size="15" /><component
+                    :is="!index && referenced ? Check : Plus"
+                    :data-tour="!index ? 'reference' : undefined"
                     :size="15"
                   />
                 </div>
@@ -291,7 +292,7 @@ watch(
                 <div class="file-card">
                   <AttachmentGlyph category="text" badge />
                   <span>{{ tr('搜索页需求.md') }}<small>8 KB</small></span>
-                  <Crosshair class="ml-auto" :size="15" /><Star :size="15" />
+                  <Crosshair class="ml-auto" :size="15" /><Plus :size="15" />
                 </div>
               </template>
             </div>
@@ -451,12 +452,11 @@ small {
   margin-block: 3px;
   font-size: 13px;
 }
-.starred {
+.referenced {
   border-color: var(--accent-primary);
 }
-.starred > :last-child {
+.referenced > :last-child {
   color: var(--accent-primary);
-  fill: currentColor;
 }
 @media (prefers-reduced-motion: no-preference) {
   .sidebar {

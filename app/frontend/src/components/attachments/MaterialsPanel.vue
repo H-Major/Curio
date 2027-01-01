@@ -2,7 +2,7 @@
 import AnswerDownload from './AnswerDownload.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { computed, watch } from 'vue';
-import { AlertTriangle, Crosshair, Star } from 'lucide-vue-next';
+import { AlertTriangle, Check, Crosshair, Plus } from 'lucide-vue-next';
 import AttachmentTypeIcon from '@/components/attachments/AttachmentTypeIcon.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
 import { formatFileSize, truncateFilenameMiddle } from '@/engine/attachmentRules';
@@ -170,7 +170,7 @@ function handleToggleFocus(item: MaterialRecord) {
         class="flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-2.5 py-1.5 text-[11px] text-[var(--status-warning)]"
       >
         <AlertTriangle :size="13" class="shrink-0" />
-        <span>历史版本只读，不能设为星标</span>
+        <span>历史版本只读，不能引用文件</span>
       </div>
 
       <div v-if="isLoading && items.length === 0" aria-busy="true" class="mx-3 py-5">
@@ -252,20 +252,17 @@ function handleToggleFocus(item: MaterialRecord) {
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   "
                   :title="
-                    targetFocusIds.includes(item.attachment_id) ? '取消星标' : '设为星标'
+                    targetFocusIds.includes(item.attachment_id) ? '取消引用' : '引用文件'
                   "
                   :aria-label="
                     targetFocusIds.includes(item.attachment_id)
-                      ? `取消 ${item.name} 的星标`
-                      : `将 ${item.name} 设为星标`
+                      ? `取消 ${item.name} 的引用`
+                      : `引用 ${item.name}`
                   "
                   @click="handleToggleFocus(item)"
                 >
-                  <Star
-                    :size="13"
-                    :stroke-width="1.8"
-                    :class="targetFocusIds.includes(item.attachment_id) ? 'fill-current' : ''"
-                  />
+                  <Check v-if="targetFocusIds.includes(item.attachment_id)" :size="15" aria-hidden="true" />
+                  <Plus v-else :size="15" aria-hidden="true" />
                 </button>
               </div>
             </div>

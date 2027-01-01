@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Star, X } from 'lucide-vue-next';
+import { Quote, X } from 'lucide-vue-next';
 import { truncateFilenameMiddle } from '@/engine/attachmentRules';
 import type { ClientUploadItem } from '@/lib/attachmentHelpers';
 import type { Attachment, MaterialRecord } from '@/types/api';
@@ -36,7 +36,7 @@ const emit = defineEmits<{
 }>();
 
 
-// 上文带入的星标文件只显示标签，不重复列出本轮新增附件。
+// 上文带入的引用文件只显示标签，不重复列出本轮新增附件。
 const draftReadyIds = computed(
   () =>
     new Set(
@@ -98,7 +98,7 @@ const inheritedFocusItems = computed(() => {
       />
     </template>
 
-    <!-- 上文带入的星标文件（不占 10 份新增配额） -->
+    <!-- 上文带入的引用文件（不占 10 份新增配额） -->
     <template v-if="inheritedFocusItems.length">
       <span
         v-for="mat in inheritedFocusItems"
@@ -106,7 +106,7 @@ const inheritedFocusItems = computed(() => {
         data-testid="focus-material-chip"
         class="draft-chip border-[var(--accent-primary)]/40 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
       >
-        <Star :size="13" class="shrink-0 fill-current" aria-label="星标" />
+        <Quote :size="13" class="shrink-0" aria-label="引用" />
         <button
           type="button"
           class="min-w-0 truncate hover:underline focus-visible:outline-none"
@@ -125,7 +125,7 @@ const inheritedFocusItems = computed(() => {
           v-if="!disabled"
           type="button"
           class="draft-remove inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--accent-primary)]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
-          :aria-label="`取消 ${mat.name} 的星标`"
+          :aria-label="`取消 ${mat.name} 的引用`"
           @click="emit('toggle-focus', mat.attachment_id)"
         >
           <X :size="11" :stroke-width="2.2" />

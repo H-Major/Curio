@@ -298,12 +298,25 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await drawer.get('[data-testid="materials-pane-current"]').trigger('click');
     await flushPromises();
     await waitUntil(() => drawer.findAll('[data-testid="material-locate-source"]').length > 0);
+    const reference = drawer.get('[data-testid="material-toggle-focus"]');
+    const chip = '[data-testid="focus-material-chip"]';
+    expect(reference.attributes('aria-pressed')).toBe('false');
+    await reference.trigger('click');
+    await flushPromises();
+    expect(reference.attributes('aria-pressed')).toBe('true');
+    expect(rightDrop.find(chip).exists()).toBe(true);
+    expect(leftDrop.find(chip).exists()).toBe(false);
+    await rightDrop.get(chip).get('button[aria-label]').trigger('click');
+    await flushPromises();
+    expect(reference.attributes('aria-pressed')).toBe('false');
+    expect(rightDrop.find(chip).exists()).toBe(false);
+
     await drawer.findAll('[data-testid="material-locate-source"]')[0].trigger('click');
     await flushPromises();
     expect(branchStore.questionHighlightTarget?.branchId ?? rootBranch.id).toBe(rootBranch.id);
   });
 
-  it('supports preview popover, non-native "向 Harness 提问" without auto-sending, in-app text viewer, and Esc hierarchy (FE-FP-08/09)', async () => {
+  it('supports preview popover, non-native "引用文件" without auto-sending, in-app text viewer, and Esc hierarchy (FE-FP-08/09)', async () => {
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
 
@@ -321,7 +334,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     expect(chips[0].text()).toContain('已附带');
     expect(chips[0].text()).not.toContain('读取中');
 
-    // 2. 点击非原生格式 .docx：弹出悬浮预览，显示「向 Harness 提问」，点击后仅添加星标，不自动发问
+    // 2. 点击非原生格式 .docx：弹出悬浮预览，显示「引用文件」，点击后仅添加引用，不自动发问
     const docxChip = chips.find((c) => c.text().includes('.docx'))!;
     await docxChip.trigger('click');
     await flushPromises();
@@ -407,7 +420,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     expect(viewer.find('input:enabled, textarea, [contenteditable=true]').exists()).toBe(false);
   });
 
-  it('disables "向 Harness 提问" in historical read-only mode (FE-FP-05) and allows image questions without a vision declaration (FE-FP-12)', async () => {
+  it('disables "引用文件" in historical read-only mode (FE-FP-05) and allows image questions without a vision declaration (FE-FP-12)', async () => {
     const treeStore = useTreeStore();
     const branchStore = useBranchStore();
 
@@ -429,7 +442,7 @@ describe('File handling UI & component compliance (FE-FP-01/05/08/09/12)', () =>
     await wrapper.get('textarea').setValue('分析图片');
     expect(wrapper.get('[data-testid="composer-send-button"]').attributes('disabled')).toBeUndefined();
 
-    // 在历史只读态下打开非原生附件预览：「向 Harness 提问」必须禁用
+    // 在历史只读态下打开非原生附件预览：「引用文件」必须禁用
     branchStore.openAttachmentPreview({
       branchId: rootId,
       attachment: {

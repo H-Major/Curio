@@ -44,7 +44,7 @@ export interface QuestionDraftSlot {
   isStale: boolean;
   /** 正文或需随草稿同步的目标是否尚未确认写入服务端 */
   hasUnsyncedText: boolean;
-  /** 是否存在尚未确认写入服务端的星标变更 */
+  /** 是否存在尚未确认写入服务端的引用变更 */
   hasUnsyncedFocus: boolean;
   syncError: string | null;
   savedQuestion: string;

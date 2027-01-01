@@ -55,7 +55,7 @@ function preview({
     <span
       v-if="item.question_files.focus_attachment_ids.length"
       class="text-xs text-[var(--text-muted)]"
-      >★ {{ item.question_files.focus_attachment_ids.length }} 份重点资料</span
+      >已引用 {{ item.question_files.focus_attachment_ids.length }} 份文件</span
     >
     <slot />
   </div>

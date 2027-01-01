@@ -1444,7 +1444,7 @@ export class MockCurioServer {
     ) {
       throw new ApiError(422, {
         code: 'INVALID_ATTACHMENT_INPUT',
-        message: '附件或星标列表包含重复 ID。',
+        message: '附件或引用列表包含重复 ID。',
         retryable: false,
       });
     }
@@ -1484,7 +1484,7 @@ export class MockCurioServer {
       if (!allowedFocusSet.has(fid)) {
         throw new ApiError(422, {
           code: 'INVALID_ATTACHMENT_INPUT',
-          message: '部分附件无法添加星标。',
+          message: '部分附件无法引用。',
           retryable: false,
         });
       }
@@ -1492,7 +1492,7 @@ export class MockCurioServer {
       if (!dto || dto.availability === 'missing') {
         throw new ApiError(410, {
           code: 'ATTACHMENT_MISSING',
-          message: '星标附件已丢失，请取消星标后再发送。',
+          message: '引用的文件已丢失，请取消引用后再发送。',
           retryable: false,
         });
       }
@@ -3622,13 +3622,13 @@ export class MockCurioServer {
               if (rawDto && rawDto.availability === 'missing') {
                 throw new ApiError(410, {
                   code: 'ATTACHMENT_MISSING',
-                  message: '文件已丢失，不能设为星标。',
+                  message: '文件已丢失，无法引用。',
                   retryable: false,
                 });
               }
               throw new ApiError(422, {
                 code: 'INVALID_ATTACHMENT_INPUT',
-                message: '部分附件无法添加星标。',
+                message: '部分附件无法引用。',
                 retryable: false,
               });
             }
@@ -4122,7 +4122,7 @@ export class MockCurioServer {
         if (att.preview_kind === 'none') {
           throw new ApiError(415, {
             code: 'PREVIEW_UNAVAILABLE',
-            message: '当前格式不支持站内直接预览，可点击「星标并提问」让 AI 帮你读。',
+            message: '当前格式不支持站内直接预览，可点击「引用文件」让 AI 帮你读。',
             retryable: false,
           });
         }

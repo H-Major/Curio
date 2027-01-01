@@ -2,7 +2,7 @@
 import { useLayer } from '@/remote/controller';
 const machineLayer=useLayer();
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { AlertTriangle, Info, MessageSquarePlus, Star } from 'lucide-vue-next';
+import { AlertTriangle, Info, MessageSquarePlus, Plus } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { isMarkdownFile } from '@/components/ui/markdownFile';
@@ -264,11 +264,11 @@ onBeforeUnmount(() => {
             size="icon"
             class="size-10 rounded-full"
             data-testid="viewer-focus-button"
-            aria-label="设为星标"
-            title="设为星标"
+            aria-label="引用文件"
+            title="引用文件"
             @click="handleAskOrFocus"
           >
-            <Star :size="18" :stroke-width="1.75" aria-hidden="true" />
+            <Plus :size="18" :stroke-width="1.75" aria-hidden="true" />
           </Button>
         </AttachmentPreviewHeader>
 
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
               当前格式暂不支持直接预览
             </p>
             <p class="text-xs leading-relaxed text-[var(--text-secondary)]">
-              为了安全，这里不会调用外部程序打开文件。你可以把它设为星标，发送问题后让 Harness 帮你读取并解答。
+              为了安全，这里不会调用外部程序打开文件。你可以引用这个文件，发送问题后让 Harness 帮你读取并解答。
             </p>
             <div class="pt-1">
               <Button
@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
                 @click="handleAskOrFocus"
               >
                 <MessageSquarePlus :size="14" :stroke-width="1.75" />
-                星标并提问
+                引用文件
               </Button>
             </div>
           </div>

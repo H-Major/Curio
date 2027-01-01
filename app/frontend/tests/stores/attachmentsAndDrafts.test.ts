@@ -49,7 +49,7 @@ describe('File handling stores & protocol integration (FE-FP-02/03/04/06/07/10/1
     setTransportForTest(null);
   });
 
-  it('SW-07 移除最后一个星标或附件仍保存空稿的目标', async () => {
+  it('SW-07 移除最后一个引用或附件仍保存空稿的目标', async () => {
     const store = useBranchStore();
     const id = 'b-root';
     mock.state.branches[id].harness_id = 'opencode';

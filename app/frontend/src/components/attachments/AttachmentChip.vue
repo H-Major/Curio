@@ -6,7 +6,7 @@ import {
   FolderOpen,
   Loader2,
   RotateCcw,
-  Star,
+  Plus,
   X,
 } from 'lucide-vue-next';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -216,7 +216,7 @@ function handleReselectChange(event: Event) {
       />
     </span>
 
-    <!-- 草稿操作：星标、重试、重选和移除 -->
+    <!-- 草稿操作：引用、重试、重选和移除 -->
     <div v-if="mode === 'draft'" class="flex shrink-0 items-center gap-0.5" @click.stop>
       <button
         v-if="isReady && !isMissing && !disabled"
@@ -229,11 +229,12 @@ function handleReselectChange(event: Event) {
             ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]'
             : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         "
-        :title="focused ? '取消星标' : '设为星标'"
-        :aria-label="focused ? `取消 ${name} 的星标` : `将 ${name} 设为星标`"
+        :title="focused ? '取消引用' : '引用文件'"
+        :aria-label="focused ? `取消 ${name} 的引用` : `引用 ${name}`"
         @click="emit('toggle-focus')"
       >
-        <Star :size="13" :stroke-width="1.8" :class="focused ? 'fill-current' : ''" />
+        <Check v-if="focused" :size="14" aria-hidden="true" />
+        <Plus v-else :size="14" aria-hidden="true" />
       </button>
 
       <template v-if="isFailed && !disabled">

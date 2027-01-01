@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
             class="flex items-start gap-2 text-[var(--status-danger)]"
           >
             <AlertTriangle :size="16" class="mt-1 shrink-0" />
-            <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或设为星标。' }}</span>
+            <span>{{ errorMessage || '这个附件的文件已丢失，无法打开或引用。' }}</span>
           </div>
 
           <div v-else-if="loading" aria-busy="true">
@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
           </p>
 
           <div v-else class="space-y-3 text-[var(--text-secondary)]">
-            <p>当前格式暂不支持直接预览。可以先将文件设为星标，再发送问题让 AI 阅读。</p>
+            <p>当前格式暂不支持直接预览。可以先引用文件，再发送问题让 AI 阅读。</p>
             <p v-if="preview.isHistorical" class="text-xs text-[var(--status-warning)]">
               历史版本只读，回到最新对话后才能提问。
             </p>
@@ -318,7 +318,7 @@ onBeforeUnmount(() => {
               @click="handleAskHarness"
             >
               <MessageSquarePlus :size="14" :stroke-width="1.75" />
-              星标并提问
+              引用文件
             </Button>
           </div>
         </div>
