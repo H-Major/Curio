@@ -35,7 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [branchId: string];
   rename: [branch: BranchNodeSummary];
-  delete: [branch: BranchNodeSummary];
+  delete: [branch: BranchNodeSummary, event: MouseEvent];
 }>();
 
 const treeStore = useTreeStore(owner?.source.pinia);
@@ -335,7 +335,7 @@ function dragSession(event: DragEvent) {
       @dblclick="startRename"
       @set-todo="setTodo"
       @rename="emit('rename', $event)"
-      @delete="emit('delete', $event)"
+      @delete="(node, event) => emit('delete', node, event)"
     >
       <span v-if="depth && !hasChildren" class="mr-0.5 w-5 shrink-0" aria-hidden="true" />
 
@@ -453,7 +453,7 @@ function dragSession(event: DragEvent) {
         :active-branch-id="activeBranchId"
         @select="emit('select', $event)"
         @rename="emit('rename', $event)"
-        @delete="emit('delete', $event)"
+        @delete="(node, event) => emit('delete', node, event)"
       />
     </div>
   </div>

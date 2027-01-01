@@ -32,7 +32,7 @@ provide(navigationKey, source.navigation);
 provide(catalogActionsKey, {
   move: (node) => act((s) => s.actions.move(node)),
   moveChat: (chat, to) => act((s) => s.actions.moveChat(chat, to)),
-  project: (action, p) => act((s) => s.actions.project(action, p)),
+  project: (action, p, event) => act((s) => s.actions.project(action, p, event)),
 });
 provide('workspaceActions', {
   openChild: (tree: string, parent: string, id: string) =>
@@ -41,7 +41,7 @@ provide('workspaceActions', {
 const events = {
   select: (id: string) => act((s) => s.select(id)),
   rename: (node: BranchNodeSummary) => act((s) => s.rename(node)),
-  delete: (node: BranchNodeSummary) => act((s) => s.remove(node)),
+  delete: (node: BranchNodeSummary, event: MouseEvent) => act((s) => s.remove(node, event)),
 };
 </script>
 <template>

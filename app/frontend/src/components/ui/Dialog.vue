@@ -12,6 +12,7 @@ interface Props {
   preventClose?: boolean;
   maxWidthClass?: string;
   bodyClass?: string;
+  anchor?: { x: number; y: number };
   class?: string;
 }
 
@@ -110,9 +111,11 @@ onBeforeUnmount(() => {
           @click="requestClose"
         />
         <div
+          :style="anchor && { '--anchor-x': anchor.x + 'px', '--anchor-y': anchor.y + 'px' }"
           :class="
             cn(
               'curio-modal-panel relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]',
+              anchor && 'curio-modal-anchored',
               maxWidthClass,
               props.class,
             )

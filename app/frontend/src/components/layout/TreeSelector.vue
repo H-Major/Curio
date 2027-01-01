@@ -42,7 +42,7 @@ const emit = defineEmits<{
   'create-tree': [pid: string];
   select: [branchId: string];
   rename: [branch: BranchNodeSummary];
-  delete: [branch: BranchNodeSummary];
+  delete: [branch: BranchNodeSummary, event: MouseEvent];
 }>();
 provideSidebarReads();
 const projects = useProjectStore();
@@ -147,11 +147,11 @@ const menuAdmin = computed(
     entry.value?.owner?.source.admin.value ??
     (identity.view?.state === 'authenticated' && identity.view.user.role === 'admin'),
 );
-function projectAction(action: Parameters<CatalogActions['project']>[0]) {
+function projectAction(action: Parameters<CatalogActions['project']>[0], event?: MouseEvent) {
   const { owner, project } = entry.value ?? {};
   if (!project) return;
-  if (owner) directory?.run(owner, (s) => s.actions.project(action, project));
-  else actions?.project(action, project);
+  if (owner) directory?.run(owner, (s) => s.actions.project(action, project, event));
+  else actions?.project(action, project, event);
 }
 const viewport = ref<HTMLElement>();
 const scrolling = ref(false);
@@ -415,7 +415,7 @@ watch(
               :active-branch-id="activeBranchId"
               @select="emit('select', $event)"
               @rename="emit('rename', $event)"
-              @delete="emit('delete', $event)"
+              @delete="(node, event) => emit('delete', node, event)"
             />
           </ProjectCollapse>
         </section>
@@ -462,7 +462,7 @@ watch(
           :active-branch-id="activeBranchId"
           @select="emit('select', $event)"
           @rename="emit('rename', $event)"
-          @delete="emit('delete', $event)"
+          @delete="(node, event) => emit('delete', node, event)"
         />
       </section>
     </div>
@@ -525,7 +525,7 @@ watch(
           role="menuitem"
           class="text-[var(--status-danger)]"
           :disabled="menuStore.projects.length === 1"
-          @click="projectAction('archive')"
+          @click="projectAction('archive', $event)"
         >
           <Archive :size="15" />归档项目
         </button>

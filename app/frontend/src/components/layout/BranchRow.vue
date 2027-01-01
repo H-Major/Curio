@@ -16,7 +16,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   rename: [branch: BranchNodeSummary];
-  delete: [branch: BranchNodeSummary];
+  delete: [branch: BranchNodeSummary, event: MouseEvent];
   setTodo: [todo: boolean];
 }>();
 
@@ -69,7 +69,7 @@ watch(() => props.node?.id, closeContextMenu);
         @set-todo="emit('setTodo', $event)"
         @close="closeContextMenu"
         @rename="emit('rename', $event)"
-        @delete="emit('delete', $event)"
+        @delete="(node, event) => emit('delete', node, event)"
       />
     </Teleport>
   </div>

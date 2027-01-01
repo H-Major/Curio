@@ -39,7 +39,7 @@ interface Workspace {
   createTree: (id: string) => void;
   select: (id: string) => void;
   rename: (node: BranchNodeSummary) => void;
-  remove: (node: BranchNodeSummary) => void;
+  remove: (node: BranchNodeSummary, event: MouseEvent) => void;
   openChild: (tree: string, parent: string, draft: string) => void;
   closeDrawer: () => void;
 }

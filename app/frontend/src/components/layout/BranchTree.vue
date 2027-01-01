@@ -17,7 +17,7 @@ const props = defineProps<{ project?: Project; activeBranchId: string | null }>(
 const emit = defineEmits<{
   select: [branchId: string];
   rename: [branch: BranchNodeSummary];
-  delete: [branch: BranchNodeSummary];
+  delete: [branch: BranchNodeSummary, event: MouseEvent];
 }>();
 const projects = useProjectStore(owner?.source.pinia);
 const pid = props.project?.id ?? CHATS;
@@ -48,7 +48,7 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
           :active-branch-id="activeBranchId"
           @select="emit('select', $event)"
           @rename="emit('rename', $event)"
-          @delete="emit('delete', $event)"
+          @delete="(node, event) => emit('delete', node, event)"
         />
         <ChildDraftRow
           v-else
@@ -68,7 +68,7 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
         :active-branch-id="activeBranchId"
         @select="emit('select', $event)"
         @rename="emit('rename', $event)"
-        @delete="emit('delete', $event)"
+        @delete="(node, event) => emit('delete', node, event)"
       />
     </template>
     <div v-if="loading" class="flex h-9 items-center" :class="project ? 'pl-[var(--row-title)]' : 'pl-[var(--row-pad)]'">

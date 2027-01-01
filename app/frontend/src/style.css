@@ -1616,7 +1616,18 @@ button.curio-selection-action:active {
   transform: translateY(4px) scale(0.96);
 }
 
-/* 居中弹窗：遮罩淡入 + 主体轻缩放 */
+/* 让操作区靠近点击处，长标题换行和窗口缩放时仍留出边距。 */
+.curio-modal-anchored:not(:where([data-mobile-layout] *)) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% - 2rem);
+  translate:
+    clamp(1rem, var(--anchor-x) - 65%, 100vw - 100% - 1rem)
+    clamp(1rem, var(--anchor-y) - 100% + 4rem, 100vh - 100% - 1rem);
+}
+
+/* 弹窗遮罩淡入，面板轻缩放。 */
 .curio-modal-enter-active {
   transition: opacity 160ms var(--ease-standard);
 }

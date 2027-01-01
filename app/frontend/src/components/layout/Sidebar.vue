@@ -16,7 +16,7 @@ const emit = defineEmits<{
   'create-tree': [projectId: string];
   'select-branch': [branchId: string];
   'rename-branch': [branch: BranchNodeSummary];
-  'delete-branch': [branch: BranchNodeSummary];
+  'delete-branch': [branch: BranchNodeSummary, event: MouseEvent];
   'open-settings': [];
 }>();
 </script>
@@ -28,7 +28,7 @@ const emit = defineEmits<{
       @create-tree="emit('create-tree', $event)"
       @select="emit('select-branch', $event)"
       @rename="emit('rename-branch', $event)"
-      @delete="emit('delete-branch', $event)"
+      @delete="(node, event) => emit('delete-branch', node, event)"
     />
 
     <div

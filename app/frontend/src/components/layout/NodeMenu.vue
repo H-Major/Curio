@@ -22,7 +22,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   rename: [node: BranchNodeSummary];
-  delete: [node: BranchNodeSummary];
+  delete: [node: BranchNodeSummary, event: MouseEvent];
   close: [];
   setTodo: [todo: boolean];
 }>();
@@ -116,7 +116,7 @@ onMounted(loadSource);
       class="text-[var(--status-danger)]"
       :disabled="!ready"
       data-testid="panorama-ctx-delete"
-      @click="emit('delete', node)"
+      @click="emit('delete', node, $event)"
     >
       <Trash2 :size="15" :stroke-width="1.75" />{{ root ? '删除对话' : '删除分支' }}
     </button>

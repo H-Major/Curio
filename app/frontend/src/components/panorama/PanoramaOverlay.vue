@@ -49,7 +49,7 @@ const emit = defineEmits<{
   'update:open': [value: boolean];
   'select-branch': [branchId: string];
   'rename-branch': [branch: BranchNodeSummary];
-  'delete-branch': [branch: BranchNodeSummary];
+  'delete-branch': [branch: BranchNodeSummary, event: MouseEvent];
 }>();
 
 const treeStore = useTreeStore();
@@ -1140,7 +1140,7 @@ onBeforeUnmount(() => {
           :key="contextMenu.node.id"
           v-bind="contextMenu"
           @rename="emit('rename-branch', $event)"
-          @delete="emit('delete-branch', $event)"
+          @delete="(node, event) => emit('delete-branch', node, event)"
           @close="contextMenu = null"
         />
       </div>

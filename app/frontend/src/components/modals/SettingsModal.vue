@@ -1006,7 +1006,7 @@ async function handleConfirmRestore() {
               size="sm"
               variant="ghost"
               class="text-[var(--status-danger)]"
-              @click="actions?.project('delete', p)"
+              @click="actions?.project('delete', p, $event)"
               >删除</Button
             >
           </div>

@@ -15,6 +15,7 @@ const props = withDefaults(
     danger?: boolean;
     loading?: boolean;
     focusCancel?: boolean;
+    anchor?: { x: number; y: number };
   }>(),
   {
     detail: '',
@@ -47,7 +48,9 @@ function onCancel() {
     :open="open"
     :title="title"
     :prevent-close="loading"
-    max-width-class="max-w-md"
+    :anchor="anchor"
+    :max-width-class="anchor ? 'max-w-md desktop:max-w-sm' : 'max-w-md'"
+    :class="anchor ? 'bg-[color-mix(in_srgb,var(--bg-surface),black_5%)]' : ''"
     @update:open="emit('update:open', $event)"
   >
     <div class="flex items-start gap-3">

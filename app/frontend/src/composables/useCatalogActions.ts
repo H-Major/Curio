@@ -14,6 +14,7 @@ export interface CatalogActions {
       | 'tools'
       | 'import-sessions',
     project?: Project,
+    event?: MouseEvent,
   ) => void;
   move: (node: BranchNodeSummary) => void;
   moveChat: (chat: ArchivedChat, to: string) => void;

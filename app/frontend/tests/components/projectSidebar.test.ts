@@ -296,10 +296,17 @@ it('MP-13 deletes the last standalone chat and restores it on undo', async () =>
   await app.get(chatRows).trigger('click');
   await flushPromises();
   await app.get(chatRows + ' [aria-haspopup="menu"]').trigger('click');
-  await body.get('[data-testid="panorama-ctx-delete"]').trigger('click');
+  await body.get('[data-testid="panorama-ctx-delete"]').trigger('click', {
+    clientX: 210,
+    clientY: 435,
+  });
   await flushPromises();
   const dialog = body.get('[role="dialog"]');
   expect(dialog.text()).toContain('聊天0');
+  expect(dialog.text()).not.toMatch(/5\s*秒/);
+  const panel = dialog.get<HTMLElement>('.curio-modal-panel').element;
+  expect(panel.style.getPropertyValue('--anchor-x')).toBe('210px');
+  expect(panel.style.getPropertyValue('--anchor-y')).toBe('435px');
   await dialog.findAll('button').find((b) => b.text() === '确认删除')!.trigger('click');
   await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/app'));
   expect(app.findAll(chatRows)).toHaveLength(0);

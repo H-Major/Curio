@@ -278,7 +278,24 @@ const move = ref<{
   revision: number;
   version: number;
 } | null>(null);
-const deleting = ref<{ id: string; title: string; count: number; revision: number } | null>(null);
+function dialogAnchor(event?: MouseEvent) {
+  if (!event) return;
+  if (event.clientX || event.clientY || event.detail) return { x: event.clientX, y: event.clientY };
+  // 键盘触发没有指针坐标，在菜单卸载前取按钮中心。
+  if (event.currentTarget instanceof Element) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+}
+
+const impactAnchor = ref<ReturnType<typeof dialogAnchor>>();
+const deleting = ref<{
+  id: string;
+  title: string;
+  count: number;
+  revision: number;
+  anchor: ReturnType<typeof dialogAnchor>;
+} | null>(null);
 const exporting = ref<Project | null>(null);
 const impact = ref<Impact | null>(null);
 const undoLabels: Record<ImpactKind, string> = {
@@ -524,8 +541,9 @@ async function saveName(title: string) {
     busy.value = false;
   }
 }
-async function preview(kind: ImpactKind, id: string) {
+async function preview(kind: ImpactKind, id: string, event?: MouseEvent) {
   if (busy.value) return;
+  const anchor = dialogAnchor(event);
   busy.value = true;
   try {
     const current = kind === 'delete_tree' ? activeTreeId.value : projects.currentId;
@@ -536,7 +554,10 @@ async function preview(kind: ImpactKind, id: string) {
     }
     const session = settingsSession;
     const result = await projects.impact(kind, id);
-    if (session === settingsSession) impact.value = result;
+    if (session === settingsSession) {
+      impactAnchor.value = anchor;
+      impact.value = result;
+    }
   } catch (e) {
     error(e);
   } finally {
@@ -571,9 +592,10 @@ async function confirmImpact() {
     busy.value = false;
   }
 }
-function deleteBranch(node: BranchNodeSummary) {
-  if (!node.parent_branch_id) return void preview('delete_tree', node.tree_id);
+function deleteBranch(node: BranchNodeSummary, event: MouseEvent) {
+  if (!node.parent_branch_id) return void preview('delete_tree', node.tree_id, event);
   deleting.value = {
+    anchor: dialogAnchor(event),
     id: node.id,
     title: node.title,
     count: trees.getDescendantCount(node.id),
@@ -657,7 +679,7 @@ async function download() {
     busy.value = false;
   }
 }
-const projectAction: CatalogActions['project'] = (action, p) => {
+const projectAction: CatalogActions['project'] = (action, p, event) => {
   if (action === 'create') return openName('create-project');
   if (!p || busy.value) return;
   switch (action) {
@@ -681,10 +703,10 @@ const projectAction: CatalogActions['project'] = (action, p) => {
       openName('rename-project', p.id, p.title);
       break;
     case 'archive':
-      void preview('archive_project', p.id);
+      void preview('archive_project', p.id, event);
       break;
     case 'delete':
-      void preview('delete_project', p.id);
+      void preview('delete_project', p.id, event);
       break;
     case 'restore':
       busy.value = true;
@@ -958,11 +980,8 @@ function selectNode(id: string) {
       open
       :title="(archiving ? '确认归档' : '确认删除') + impactName"
       :description="sharedNotice + impactText"
-      :detail="
-        archiving
-          ? '归档后 5 秒内可直接撤销；之后也能在「设置 → 已归档内容」中恢复。'
-          : '5 秒内可撤销，过期后将永久删除。撤销后不会自动继续已停止的回答。'
-      "
+      :anchor="impactAnchor"
+      :detail="archiving ? '' : '未撤销的内容将永久删除。撤销后不会自动继续已停止的回答。'"
       :confirm-label="archiving ? '确认归档' : '确认删除'"
       :loading="busy"
       @update:open="impact = null"
@@ -972,6 +991,7 @@ function selectNode(id: string) {
       v-if="deleting"
       open
       title="确认删除分支"
+      :anchor="deleting.anchor"
       :description="
         deleting.count > 0
           ? '将永久删除「' +
