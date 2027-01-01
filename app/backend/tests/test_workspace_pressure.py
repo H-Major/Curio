@@ -51,6 +51,7 @@ async def socket(actor):
         )
         assert await pipe.json() == {
             "type": "auth.ok",
+            "branch_viewing": 1,
             "question_queue": 1,
             "library_id": actor.library,
         }

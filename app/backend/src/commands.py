@@ -983,7 +983,7 @@ def revoke_job(d, request_id, snapshot, library_id, seq):
         return d.one("select id,branch_id,seq from runs where id=?", run_id)
 
 
-def finish(d, r):
+def finish(d, r, viewed: bool):
     b = r["branch_id"]
     followups.interrupt(d, r["id"])
     require(
@@ -1040,15 +1040,13 @@ def finish(d, r):
             unread_kind,
             b,
         )
-    d.emit(
-        unread_event(
-            d,
-            b,
-            include_status=True,
-            last_visible_status=vis,
-            active_run=None,
-        )
+    event = unread_event(
+        d, b, include_status=True, last_visible_status=vis, active_run=None
     )
+    d.emit(event)
+    # Presence affects ordering only. Only a read receipt clears this version.
+    if event and unread_kind == "completed" and not viewed:
+        mark_tree_used(d, b)
 
 
 def mark_read(d, branch_id, event_version):

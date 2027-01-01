@@ -84,6 +84,7 @@ class Scheduler:
         self.preparing = {}
         self.pending = {}
         self.listeners = {}
+        self.is_viewed: Callable[[str], bool] = lambda _: False
         self.deliver: Callable[[dict], None] | None = None
         self.authority: TaskAuthority | None = None
         self.owner_id = db.owner_id
@@ -1309,15 +1310,16 @@ class Scheduler:
                 else None
             )
             self.tick(final)
+            viewed = status == "completed" and self.is_viewed(b)
             try:
-                await self.db.transact(cmd.finish, final)
+                await self.db.transact(cmd.finish, final, viewed)
             except STORAGE_FAILURE:
                 # Check the same run under the scheduler lock. Only the SQLite
                 # write may be retried. Never call the provider a second time.
                 def settle(d):
                     saved = d.get("runs", i)
                     if saved["status"] in ("queued", "running", "cancelling"):
-                        cmd.finish(d, final)
+                        cmd.finish(d, final, viewed)
                     else:
                         final.update(saved)
 

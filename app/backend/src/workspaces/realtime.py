@@ -98,6 +98,7 @@ class _Device:
         self.waiting: _Packet | None = None
         self.used = 0
         self.ids: set[str] = set()
+        self.viewing: set[str] = set()
         self.generation: dict[str, int] = {}
         self.serial = 0
         self.connection_id = uid()
@@ -130,6 +131,7 @@ class _Device:
             if self.runtime.remote_sockets is not None:
                 self.runtime.remote_sockets.pop(self.queue, None)
             self.ids.clear()
+            self.viewing.clear()
             self.generation.clear()
 
     def check(self) -> float:
@@ -385,7 +387,11 @@ class _Device:
                 self.stop(1013)
                 return
             requested = set(msg.branch_ids)
+            if msg.type == "branch.viewing":
+                self.viewing = requested
+                continue
             if msg.type == "unsubscribe":
+                self.viewing.difference_update(requested)
                 self.ids.difference_update(requested)
                 for bid in requested:
                     self.generation.pop(bid, None)
@@ -577,6 +583,18 @@ class Realtime:
                                 update_activity(), context=Context()
                             )
 
+        def is_viewed(branch_id: str) -> bool:
+            # Running branches can be subscribed in the background too.
+            return any(
+                peer.runtime is runtime
+                and peer.ready
+                and branch_id in peer.viewing
+                and branch_id in peer.ids
+                and peer.check()
+                for peer in tuple(self.devices.get(workspace.owner, ()))
+            )
+
+        jobs.is_viewed = is_viewed
         jobs.realtime = runtime
         jobs.deliver = deliver
 

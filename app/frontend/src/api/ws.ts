@@ -25,6 +25,7 @@ export interface CurioWsClient {
   subscribe(branchIds: string[]): void;
   unsubscribe(branchIds: string[]): void;
   setSubscriptions(branchIds: string[]): void;
+  setViewing(branchIds: string[]): void;
   onEvent(listener: WsEventListener): () => void;
   onStateChange(listener: WsStateListener): () => void;
   getState(): WsConnectionState;
@@ -40,6 +41,7 @@ export class RealWsClient implements CurioWsClient {
   private authTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private queueSupported = false;
+  private viewingSupported = false;
   private proof: WsProof | null = null;
 
   constructor(private readonly access: WsAccess, private readonly endpoint?: MachineEndpoint) {}
@@ -99,6 +101,7 @@ export class RealWsClient implements CurioWsClient {
         if (parsed.library_id !== proof.library_id) return this.changed();
         this.clearAuthTimer();
         this.queueSupported = parsed.question_queue === 1;
+        this.viewingSupported = parsed.branch_viewing === 1;
         this.reconnectAttempt = 0;
         this.setState('connected');
         if (this.desiredBranches.size > 0)
@@ -211,6 +214,10 @@ export class RealWsClient implements CurioWsClient {
     if (removed.length > 0 && this.state === 'connected') {
       this.send({ type: 'unsubscribe', branch_ids: removed });
     }
+  }
+
+  setViewing(branchIds: string[]): void {
+    if (this.viewingSupported) this.send({ type: 'branch.viewing', branch_ids: branchIds });
   }
 
   setSubscriptions(branchIds: string[]): void {

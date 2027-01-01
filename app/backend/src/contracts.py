@@ -1374,6 +1374,7 @@ class WsAuthMessage(Contract):
 
 
 class WsAuthOk(Contract):
+    branch_viewing: Literal[1] = 1
     question_queue: Literal[1] = 1
     type: Literal["auth.ok"] = "auth.ok"
     library_id: str
@@ -1388,6 +1389,11 @@ class WsSubscribeMessage(Contract):
 class WsUnsubscribeMessage(Contract):
     type: Literal["unsubscribe"]
     branch_ids: list[str]
+
+
+class WsBranchViewingMessage(Contract):
+    type: Literal["branch.viewing"]
+    branch_ids: list[str] = Field(max_length=2)
 
 
 class WsSubscribedEvent(Contract):
@@ -1526,7 +1532,10 @@ class WsUsageUpdatedEvent(Contract):
 
 
 client_events = TypeAdapter(
-    Annotated[WsSubscribeMessage | WsUnsubscribeMessage, Field(discriminator="type")]
+    Annotated[
+        WsSubscribeMessage | WsUnsubscribeMessage | WsBranchViewingMessage,
+        Field(discriminator="type"),
+    ]
 )
 class WsSidebarUsed(Contract):
     type: Literal["sidebar.used"]

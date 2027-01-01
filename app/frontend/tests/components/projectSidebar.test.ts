@@ -916,6 +916,7 @@ it('shows blue/red unread dots on tabs and collapsed containers, and clears on v
 
 it('auto-reads actively viewed branch on completion unless tab is hidden or settings overlay is open', async () => {
   const { app, mock } = await workspace.open();
+  const viewing = vi.spyOn(mock.ws, 'setViewing');
   const markSpy = vi.spyOn(mock.api, 'markBranchRead');
   const pid = await add('前台已读');
   await useProjectStore().refresh();
@@ -927,6 +928,11 @@ it('auto-reads actively viewed branch on completion unless tab is hidden or sett
 
   await app.get(`#branch-row-${root.id}`).trigger('click');
   await flushPromises();
+
+  expect(viewing).toHaveBeenLastCalledWith([root.id]);
+  viewing.mockClear();
+  mock.ws.reconnect();
+  await vi.waitFor(() => expect(viewing).toHaveBeenCalledWith([root.id]));
 
   // Foreground visible run finishes -> immediately auto-marked read, no unread dot left behind.
   await mock.api.submitQuestion(
@@ -949,10 +955,12 @@ it('auto-reads actively viewed branch on completion unless tab is hidden or sett
     expect(app.find(`#branch-row-${root.id} [data-status-indicator="unread"]`).exists()).toBe(true),
   );
   expect(markSpy).not.toHaveBeenCalledWith(root.id, 2);
+  expect(viewing).toHaveBeenLastCalledWith([]);
 
   useBranchStore().setReadingObscured(false);
   await flushPromises();
   await vi.waitFor(() => {
+    expect(viewing).toHaveBeenLastCalledWith([root.id]);
     expect(markSpy).toHaveBeenCalledWith(root.id, 2);
     expect(app.find(`#branch-row-${root.id} [data-status-indicator]`).exists()).toBe(false);
   });

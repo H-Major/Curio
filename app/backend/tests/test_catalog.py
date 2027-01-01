@@ -1,5 +1,6 @@
 """Project directory integration tests with isolated databases and fake providers."""
 
+import asyncio
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -182,7 +183,7 @@ def test_root_rename_only_changes_revisions_once(ui):
     )
 
 
-def test_recent_activity_across_branches_and_drafts(ui):
+def test_recent_activity_across_branches_and_drafts(ui, monkeypatch):
     tree = ui.post("trees", {"title": "A"}, 201)["tree"]
     root = tree["root_branch_id"]
     answer = ui.ask(root, "first")
@@ -242,13 +243,45 @@ def test_recent_activity_across_branches_and_drafts(ui):
     assert [r["branch_id"] for r in flat()["rows"]] == [root, child, other["root_branch_id"]]
     draft = save(draft, "same tree")
     assert [r["branch_id"] for r in flat()["rows"]] == [child, root, other["root_branch_id"]]
-    run = ui.regen(second)
-    assert ids(ui.get("trees")) == [b, a]
-    draft = save(draft, "same tree")
-    assert ids(ui.get("trees")) == [b, a]
+    # Hold generation until another tree and project have overtaken it.
+    release = Event()
+    stream = ui.agent.stream
+
+    async def delayed(*args, **kwargs):
+        assert await asyncio.to_thread(release.wait, 5)
+        await stream(*args, **kwargs)
+
+    monkeypatch.setattr(ui.agent, "stream", delayed)
+    bid = other["root_branch_id"]
+    with ui.socket() as ws:
+        ws.send_json({"type": "subscribe", "branch_ids": [bid]})
+        assert ws.receive_json()["branch_ids"] == [bid]
+        ws.send_json({"type": "branch.viewing", "branch_ids": [bid]})
+        run = ui.regen(second)
+        assert ids(ui.get("trees")) == [b, a]
+        draft = save(draft, "updated during foreground generation")
+        assert ids(ui.get("trees")) == [a, b]
+        release.set()
+        assert ui.wait("runs/" + run["run_id"])["status"] == "completed"
+        assert ids(ui.get("trees")) == [a, b]
+        # Viewing is not an acknowledgement.
+        assert ui.branch(bid)["unread"] == "completed"
+    release.clear()
+    run = ui.submit(bid, "background")
     save(draft, "updated while generating")
-    assert ui.wait("runs/" + run["run_id"])["status"] == "completed"
+    latest = add(ui, "latest")
     assert ids(ui.get("trees")) == [a, b]
+    assert flat(1)["rows"][0]["branch_id"] == child
+    release.set()
+    assert ui.wait("runs/" + run["run_id"])["status"] == "completed"
+    assert ids(ui.get("projects")["projects"])[:2] == [ui.pid, latest]
+    assert ids(ui.get("trees")) == [b, a]
+    row = flat(1)["rows"][0]
+    assert row["branch_id"] == bid
+    detail = ui.branch(bid)
+    assert detail["unread"] == "completed"
+    ui.post(f"branches/{bid}/read", {"event_version": detail["event_version"]}, 200)
+    assert flat(1)["rows"][0] == row
 
 
 def test_child_draft_attachment_and_replayed_actions(ui):
