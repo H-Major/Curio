@@ -104,7 +104,7 @@ cd Curio
 
 For download mirrors in mainland China, replace the third line with `./scripts/linux/setup-cn.sh`.
 
-The launcher opens `http://localhost:8000/app` by default. If the port is busy, use the address printed in the terminal. HTTP opens the workspace directly. The HTTPS landing page includes an interactive demo.
+The launcher opens `http://localhost:8000/app` by default. If the port is busy, use the address printed in the terminal. HTTP skips the sign-in screen. The HTTPS landing page includes an interactive demo.
 
 All platforms default to `CURIO_REQUIRE_HARNESS_ACCEPTANCE=off`. Available local programs can be enabled without a passing compatibility report. Set it to `on` and restart to restore the previous acceptance checks.
 
@@ -122,7 +122,7 @@ The legacy single-host option requires an explicitly configured [dedicated liste
 
 ### 2. Open the workspace
 
-Local HTTP opens the workspace directly. You can set a local access password in **设置 → 本地访问密码**. HTTPS requires that password at `/app`. Set it on the host if needed. Upgrading clears the local login email and preserves your password and workspace. The relay has its own username and password.
+Local HTTP skips sign-in. On first use, Curio looks for existing tools and connections. If no models are available, choose **使用 API Key** on the welcome screen. Select a provider, enter or reuse a key, and install a compatible harness if needed. Click **配置并继续**, select a model and reasoning effort, then click **开始聊天**. You can set a local access password in **设置 → 本地访问密码**. HTTPS requires that password at `/app`. Set it on the host if needed. Upgrading clears the local login email and preserves your password and workspace. The relay has its own username and password.
 
 > **Use HTTPS on shared computers.** Switching back to HTTP restores passwordless access even if a password is set. Other users and programs that can reach the loopback port can obtain administrator access, including file and terminal access. Never forward this port.
 

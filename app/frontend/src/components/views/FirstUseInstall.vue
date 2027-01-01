@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { Download } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import ProgramProgress from '@/components/modals/ProgramProgress.vue';
@@ -10,7 +10,7 @@ import { versionMessages } from '@/lib/versions';
 import { useAuthStore } from '@/stores/auth';
 
 const props = defineProps<{ id: string; name: string }>();
-const emit = defineEmits<{ installed: [] }>();
+const emit = defineEmits<{ installed: []; installing: [active: boolean] }>();
 const auth = useAuthStore();
 const api = programClient(props.id);
 const state = ref<ProgramStatus>();
@@ -21,6 +21,16 @@ const unavailable = ref(false);
 const active = computed(() => running(state.value?.installation.stage));
 const recommended = computed(() => state.value?.install && !state.value.install_reason);
 const busy = computed(() => state.value?.busy || state.value?.automatic === 'checking');
+
+// Lock only the provider while a download or its acknowledgement is pending.
+const awaitingReceipt = ref(false);
+watch(
+  () =>
+    !unavailable.value && (submitting.value || awaitingReceipt.value || active.value || busy.value),
+  (value) => emit('installing', value),
+  { flush: 'sync' },
+);
+onScopeDispose(() => emit('installing', false));
 
 // A new card also picks up a server task started before a page reload.
 watch(
@@ -40,6 +50,7 @@ watch(
         const next = await api.versions();
         if (!live) return;
         state.value = next;
+        awaitingReceipt.value = false;
         if (!active.value && !busy.value) {
           if (next.readiness !== 'not_selected') emit('installed');
           return;
@@ -50,6 +61,7 @@ watch(
         if (!live) return;
         if (cause instanceof ApiError && [403, 404].includes(cause.status)) {
           unavailable.value = true;
+          awaitingReceipt.value = false;
           return;
         }
         delay = Math.min(delay * 2, 15000);
@@ -71,6 +83,7 @@ async function install() {
   } catch (cause) {
     const { code } = authFailure(cause);
     error.value = versionMessages[code ?? ''] ?? '未检测到安装任务，请重试。';
+    awaitingReceipt.value = true;
     state.value = undefined;
   } finally {
     submitting.value = false;
