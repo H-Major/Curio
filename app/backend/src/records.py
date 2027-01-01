@@ -216,6 +216,7 @@ def error(code):
         "SIZE_MISMATCH": "上传的文件大小有变动，请重新上传",
         "INVALID_ATTACHMENT_INPUT": "附件信息无效，请刷新草稿后重试",
         "FILE_READER_UNAVAILABLE": "文档读取功能暂不可用，请检查电脑环境或重启 Curio 后重试。",
+        "VIDEO_INPUT_UNAVAILABLE": "当前 Harness 无法访问视频原件，请切换到支持本机文件访问的 Harness 后重试。",
         "STORAGE_FULL": "电脑存储空间不足，保存失败",
         "UPLOAD_INTERRUPTED": "上传中断了，请重新选择或重试",
     }

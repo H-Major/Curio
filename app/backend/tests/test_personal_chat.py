@@ -10,6 +10,7 @@ import pytest
 import answer_files
 from acp_proxy.history import Attempt, Transcript
 from attachments import BlobStore, ToolEnv
+from context import format_materials_block
 from db import Fault, Settings, uid
 from development import host, personal
 from harness_plugins import agent, experience
@@ -234,6 +235,11 @@ for line in sys.stdin:
         assert next((Path.cwd().parent/"inputs").glob("*/image.png")).read_bytes()==b"fixture"
         send(id=q["id"],result={"sessionId":"session","configOptions":[{"id":"model","currentValue":"ct-custom/fixture"},{"id":"mode","currentValue":"plan"}]})
     elif method=="session/prompt":
+        prompt=q["params"]["prompt"][0]["text"]
+        video=next((Path.cwd().parent/"inputs").glob("*/clip.mp4"))
+        assert video.read_bytes()==b"fixture"
+        assert video.parent.name in prompt and video.name in prompt
+        assert "read_attachment" not in prompt
         prompt_id=q["id"]
         send(id="p",method="session/request_permission",params={"sessionId":"session","toolCall":{"name":"write"},"options":[{"optionId":"ok","kind":"allow_once","name":"Once"}]})
     elif q.get("id")=="p":
@@ -269,7 +275,17 @@ for line in sys.stdin:
             dest.write_bytes(b"fixture")
 
         monkeypatch.setattr(workspace, "copy", copy)
-        await workspace.add_inputs({uid(): {"name": "image.png", "blob_state": "available"}})
+        video_id = uid()
+        await workspace.add_inputs({
+            uid(): {"name": "image.png", "blob_state": "available"},
+            video_id: {"name": "clip.mp4", "blob_state": "available"},
+        })
+        turn.prompt += "\n" + format_materials_block(
+            [{"attachment_id": video_id, "name": "clip.mp4", "extension": "mp4",
+              "availability": "available", "origin": "new"}],
+            [],
+            reader_ready=True,
+        )
         await personal.generate(ctx, secret, turn)
         assert stream == ["ready"]
         assert (workspace.out / "file.txt").is_file() is allowed

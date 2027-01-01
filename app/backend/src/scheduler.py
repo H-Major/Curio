@@ -14,7 +14,7 @@ import titles
 from acp_proxy import steering
 from acp_proxy.history import CannotResume, History
 from acp_proxy.history import scope as position_scope
-from attachments import BlobStore, ToolEnv
+from attachments import VIDEO_EXTENSIONS, BlobStore, ToolEnv
 from context import BranchHistory, compress, summary_prompt
 from db import (
     Fault,
@@ -985,10 +985,19 @@ class Scheduler:
         }
         attempt.auth = tuple(sorted(auth_sig))
         # Require a real delivery channel, never a prediction about model skills.
-        remaining = internal_materials.keys() - native_image_ids
+        video_ids = {
+            aid
+            for aid, meta in internal_materials.items()
+            if meta["extension"] in VIDEO_EXTENSIONS
+        }
+        remaining = internal_materials.keys() - native_image_ids - video_ids
         needs_reader = bool(remaining) and reader_ready
-        if not needs_reader and any(
-            internal_materials[k]["blob_state"] == "available" for k in remaining
+        video_copies_required = any(
+            internal_materials[aid]["blob_state"] == "available" for aid in video_ids
+        )
+        if video_copies_required or (
+            not needs_reader
+            and any(internal_materials[aid]["blob_state"] == "available" for aid in remaining)
         ):
             require(
                 workspace
@@ -997,7 +1006,7 @@ class Scheduler:
                     isinstance(provider, Developer)
                     or provider.input_copies(r["model"], ticket)
                 ),
-                "FILE_READER_UNAVAILABLE",
+                "VIDEO_INPUT_UNAVAILABLE" if video_copies_required else "FILE_READER_UNAVAILABLE",
                 422,
             )
         if not internal_materials and self._reader_for_followup(provider, ticket, attempt.source):
@@ -1118,6 +1127,7 @@ class Scheduler:
                     state=m["blob_state"],
                 )
                 for aid, m in internal_materials.items()
+                if aid not in video_ids
             ]
             self.broker.register_run(
                 r["id"], b, gen_cur, grants, session_token=session_token

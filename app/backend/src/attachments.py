@@ -44,6 +44,7 @@ TEXT_EXTENSIONS: tuple[str, ...] = (
 )
 SOURCE_EXTENSIONS: tuple[str, ...] = ("py", "ts")
 IMAGE_EXTENSIONS: tuple[str, ...] = ("png", "jpg", "jpeg", "webp")
+VIDEO_EXTENSIONS: tuple[str, ...] = ("mp4", "mov")
 OOXML_EXTENSIONS: tuple[str, ...] = ("docx", "xlsx", "pptx")
 LEGACY_OFFICE_EXTENSIONS: tuple[str, ...] = ("doc", "xls", "ppt")
 PDF_EXTENSIONS: tuple[str, ...] = ("pdf",)
@@ -56,6 +57,8 @@ ALL_TARGET_EXTENSIONS: tuple[str, ...] = (
     *IMAGE_EXTENSIONS,
     *SOURCE_EXTENSIONS,
 )
+
+UPLOAD_EXTENSIONS = (*ALL_TARGET_EXTENSIONS, *VIDEO_EXTENSIONS)
 
 MIME_BY_EXT: dict[str, str] = {
     "txt": "text/plain",
@@ -73,6 +76,8 @@ MIME_BY_EXT: dict[str, str] = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
     "webp": "image/webp",
+    "mp4": "video/mp4",
+    "mov": "video/quicktime",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -226,7 +231,7 @@ class ToolEnv:
             "ocr_ready": True if fake else self.ocr_ready,
             "read_events": False,
             # Upload policy is independent of locally installed parsers.
-            "extensions": list(ALL_TARGET_EXTENSIONS),
+            "extensions": list(UPLOAD_EXTENSIONS),
             "source_extensions": [e for e in SOURCE_EXTENSIONS if e in exts],
         }
 
@@ -300,6 +305,33 @@ def _validate_ole2_encryption(data: bytes, ext: str) -> None:
             raise Fault("ENCRYPTED_FILE", 422)
 
 
+def _has_video_header(head: bytes, size: int, ext: str) -> bool:
+    """Recognize MP4 and QuickTime atom headers without decoding the media."""
+    offset = 0
+    while offset + 8 <= len(head):
+        length, kind = struct.unpack_from(">I4s", head, offset)
+        header_size = 8
+        if length == 1:
+            if offset + 16 > len(head):
+                return False
+            length = struct.unpack_from(">Q", head, offset + 8)[0]
+            header_size = 16
+        elif length == 0:
+            length = size - offset
+        if not header_size <= length <= size - offset:
+            return False
+        if kind == b"ftyp":
+            payload_size = length - header_size
+            return payload_size >= 8 and payload_size % 4 == 0
+        if ext == "mov" and kind in (b"moov", b"mdat"):
+            # Older QuickTime files can omit the file type atom.
+            return length > header_size
+        if kind not in (b"free", b"skip", b"wide"):
+            return False
+        offset += length
+    return False
+
+
 def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
     """Validate file header/container and encryption flags without extracting learning text.
 
@@ -366,6 +398,11 @@ def sniff_and_validate(path: Path, ext: str) -> tuple[str, str]:
             except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 raise Fault("INVALID_FILE", 422) from None
         return media_type, "image"
+
+    if ext in VIDEO_EXTENSIONS:
+        if not _has_video_header(head, st.st_size, ext):
+            raise Fault("INVALID_FILE", 422)
+        return media_type, "none"
 
     if ext == "pdf":
         if b"%PDF-" not in head[:1024]:

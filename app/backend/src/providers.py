@@ -9,6 +9,7 @@ from attachments import (
     MAX_FILE_BYTES,
     MAX_NEW_FILES,
     SOURCE_EXTENSIONS,
+    UPLOAD_EXTENSIONS,
 )
 from context import summary_prompt
 from db import Fault, now, require, uid
@@ -22,7 +23,7 @@ def default_files_capability(enabled: bool = True) -> dict[str, Any]:
         "reader_ready": enabled,
         "ocr_ready": enabled,
         "read_events": False,
-        "extensions": list(ALL_TARGET_EXTENSIONS) if enabled else [],
+        "extensions": list(UPLOAD_EXTENSIONS) if enabled else [],
         "source_extensions": list(SOURCE_EXTENSIONS) if enabled else [],
     }
 

@@ -1,6 +1,7 @@
 import asyncio
 import time
 
+from attachments import VIDEO_EXTENSIONS
 from db import Fault, require
 from selectable import normalize, selectable
 
@@ -74,6 +75,8 @@ def format_materials_block(
             channel = "已随本轮消息原生图片输入" + (
                 "（亦支持 read_attachment ocr=true）" if ocr_ready else ""
             )
+        elif ext in VIDEO_EXTENSIONS:
+            channel = "请使用本轮工作环境中的授权视频原件，按问题需要选择处理方式"
         elif reader_ready:
             channel = "可调用 read_attachment 工具按需只读" + (
                 "（支持 ocr=true）"

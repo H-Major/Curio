@@ -154,6 +154,41 @@ def test_attachment_routes_and_valid_upload(tmp_path):
         assert ui.http.put(f"drafts/{did}/uploads/{uid()}", json={"name": "f10.txt", "size_bytes": 5}).status_code == 201
 
 
+@pytest.mark.parametrize(
+    ("name", "header", "mime"),
+    [
+        ("clip.MP4", b"\x00\x00\x00\x14ftypisom\x00\x00\x02\x00isom", "video/mp4"),
+        ("clip.mov", b"\x00\x00\x00\x08wide", "video/quicktime"),
+    ],
+)
+def test_video_upload_uses_original_file_without_inline_preview(tmp_path, name, header, mime):
+    with ClientHelper(tmp_path) as ui:
+        caps = ui.http.get("capabilities").json()["harnesses"][0]["files"]
+        ext = name.rsplit(".", 1)[1].lower()
+        assert ext in caps["extensions"]
+        _, branch = ui.create_root()
+        draft = ui.http.post(f"branches/{branch}/drafts", json={"kind": "question"}).json()
+        did = draft["draft_id"]
+
+        data = header + b"\x00\x00\x00\x0cmdatdata"
+        upload, _ = ui.upload_file(did, name, data)
+        attachment = upload["attachment"]
+        assert (attachment["name"], attachment["extension"]) == (name, ext)
+        assert (attachment["media_type"], attachment["preview_kind"]) == (mime, "none")
+        content = f"branches/{branch}/attachments/{attachment['attachment_id']}/content"
+        response = ui.http.get(content, params={"draft_id": did})
+        assert response.json()["code"] == "PREVIEW_UNAVAILABLE"
+
+        path = f"drafts/{did}/uploads/{uid()}"
+        ui.http.put(path, json={"name": name, "size_bytes": 12}).raise_for_status()
+        response = ui.http.put(
+            path + "/content",
+            headers={"Content-Type": "application/octet-stream"},
+            content=b"not a video!",
+        )
+        assert response.json()["code"] == "INVALID_FILE"
+
+
 @pytest.mark.parametrize("kind", ["selection", "answer"])
 def test_sq_recursive_isolation_regeneration_preview_headers_and_idempotency(tmp_path, kind):
     with ClientHelper(tmp_path) as ui:

@@ -11,6 +11,7 @@ import commands
 import drafts
 import records
 from acp_proxy.steering import METHOD
+from attachments import VIDEO_EXTENSIONS
 from context import format_materials_block
 from db import Fault, now, require
 from reader_broker import AuthorizedBlob
@@ -64,13 +65,15 @@ def prepare(d, window, b, item, rid):
         ):
             image_ids.add(aid)
             size += m["size_bytes"]
+    copies_available = (
+        window.workspace
+        and window.workspace.base
+        and (not window.workspace.private or window.workspace.native_inputs)
+    )
+    video_ids = {aid for aid, m in materials.items() if m["extension"] in VIDEO_EXTENSIONS}
+    require(not video_ids or copies_available, "VIDEO_INPUT_UNAVAILABLE", 422)
     require(
-        materials.keys() <= image_ids
-        or window.reader_token
-        or (
-            window.workspace and window.workspace.base
-            and (not window.workspace.private or window.workspace.native_inputs)
-        ),
+        materials.keys() <= image_ids | video_ids or window.reader_token or copies_available,
         "FILE_READER_UNAVAILABLE",
     )
     display = [
@@ -213,8 +216,10 @@ async def deliver(queue, b, item, request, rid, window):
                     aid, m["blob_id"], m["sha256"], m["extension"], m["blob_state"]
                 )
                 for aid, m in added.items()
+                if m["extension"] not in VIDEO_EXTENSIONS
             ]
-            stack.callback(jobs.broker.extend_run(rid, window.reader_token, grants))
+            if grants:
+                stack.callback(jobs.broker.extend_run(rid, window.reader_token, grants))
         window.ticket.check()
         require(
             queue.channels.get(rid) is window

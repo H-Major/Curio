@@ -215,6 +215,7 @@ export const DEFAULT_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_ATTACHMENT_INPUT: '附件信息无效，请刷新草稿后重试。',
   INVALID_BACKUP: '备份文件已损坏或附件不完整，未执行恢复。',
   FILE_READER_UNAVAILABLE: '文档读取功能暂不可用，请检查电脑环境或重启 Curio 后重试。',
+  VIDEO_INPUT_UNAVAILABLE: '当前 Harness 无法访问视频原件，请切换到支持本机文件访问的 Harness 后重试。',
   STORAGE_FULL: '电脑存储空间不足，无法保存附件。',
   UPLOAD_INTERRUPTED: '上传中断了，请重新选择文件或移除。',
   NETWORK_ERROR: '暂时连不上 Curio 服务，请确认服务正在运行且网络正常。',
