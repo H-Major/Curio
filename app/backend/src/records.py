@@ -500,6 +500,15 @@ def tree(d, t, pending=()):
     return dict(**data, **snapshot(d), root_branch_id=root["id"], branches=nodes)
 
 
+def add_sidebar_models(nodes, providers):
+    identify = links.model_lookup(providers)
+    for node in nodes:
+        harness = node.get("draft_harness_id") or node["harness_id"]
+        key = node["sidebar_model"]
+        if key and (model := identify(harness, key)):
+            node["sidebar_model_info"] = model
+
+
 def nodes_for(d, condition, pending, *params):
     nodes = d.rows(
         """select b.id,b.harness_id,b.tree_id,b.parent_id parent_branch_id,b.title,b.created_at,b.updated_at,b.depth,b.event_version,b.unread_kind,a.message_version_id source_message_version_id,

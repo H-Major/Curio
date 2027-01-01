@@ -379,6 +379,7 @@ export interface ActiveRunBrief {
 
 export interface BranchNodeSummary {
   sidebar_model?: string | null;
+  sidebar_model_info?: SessionLabel['model'];
   draft_harness_id?: string | null;
   harness_id?: string | null;
   id: string;

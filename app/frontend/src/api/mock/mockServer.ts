@@ -196,9 +196,7 @@ export class MockCurioServer {
       .map((branch) => {
         const projectId = state.trees[branch.tree_id].summary.project_id ?? CHATS;
         const project = state.catalog?.projects.find((row) => row.id === projectId);
-        const node = buildBranchNodeSummary(branch, state.runs, state.anchors, state.drafts);
-        const model = state.capabilities.models.find((row) => row.id === node.sidebar_model);
-        const nativeId = model?.native_id ?? node.sidebar_model;
+        const node = buildBranchNodeSummary(branch, state);
         return {
           address: branch.id,
           tree_id: branch.tree_id,
@@ -209,7 +207,8 @@ export class MockCurioServer {
           device: '本机',
           icon_color: project?.icon_color,
           updated_at: branch.updated_at,
-          model: nativeId ? { native_id: nativeId, label: model?.label } : null,
+          model:
+            node.sidebar_model_info ?? (node.sidebar_model ? { native_id: node.sidebar_model } : null),
         };
       });
   }
@@ -1674,7 +1673,7 @@ export class MockCurioServer {
 
     const summary: TreeSummary = {
       project_id: req.project_id,
-      root: buildBranchNodeSummary(rootBranch, this.state.runs, this.state.anchors),
+      root: buildBranchNodeSummary(rootBranch, this.state),
       id: treeId,
       title,
       root_branch_id: rootBranchId,
@@ -2141,7 +2140,7 @@ export class MockCurioServer {
         const branches = tree.branch_ids
           .map((id) => this.state.branches[id])
           .filter((b): b is MockBranchRecord => Boolean(b))
-          .map((b) => buildBranchNodeSummary(b, this.state.runs, this.state.anchors, this.state.drafts));
+          .map((b) => buildBranchNodeSummary(b, this.state));
         return {
           ...snapshot(this.state),
           project_id: tree.summary.project_id,

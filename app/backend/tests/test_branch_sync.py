@@ -422,7 +422,9 @@ def test_archive_can_finish_during_encoding_and_blocks_the_old_response(
     assert "不可返回的正文" not in result.text
 
 
-def test_sidebar_tracks_next_model_and_draft_before_send(ui):
+def test_sidebar_tracks_next_model_and_draft_before_send(ui, monkeypatch):
+    from types import SimpleNamespace
+
     from test_api import COMBO
 
     root = ui.root()
@@ -439,7 +441,9 @@ def test_sidebar_tracks_next_model_and_draft_before_send(ui):
         rows = ui.get(f"trees?project_id={ui.pid}&flat_limit=6")["flat"]["branches"]
         return next(b for b in rows if b["id"] == child)
 
-    assert flat_child()["sidebar_model"] == "fixed"
+    flat = flat_child()
+    assert flat["sidebar_model"] == "fixed"
+    assert flat["sidebar_model_info"]["native_id"] == "fixed"
     draft = ui.post(api + "/drafts", {"kind": "question"}, 201)
     ui.http.patch(
         "drafts/" + draft["draft_id"],
@@ -450,6 +454,23 @@ def test_sidebar_tracks_next_model_and_draft_before_send(ui):
     pending = next(b for b in tree["branches"] if b["id"] == child)
     assert pending["draft_harness_id"] == "codex"
     assert pending["sidebar_model"] == COMBO["model"]
+    # No connected Codex catalog yet. Never reuse the previous harness's icon.
+    assert "sidebar_model_info" not in pending
+    native = SimpleNamespace(id="gpt-6", label="GPT-6")
+    codex = ui.app.state.jobs.providers["codex"]
+    monkeypatch.setattr(
+        codex, "bind", lambda key, *, state: SimpleNamespace(native=native)
+    )
+    tree = ui.get("trees/" + branch["tree_id"])
+    pending = next(b for b in tree["branches"] if b["id"] == child)
+    assert pending["sidebar_model_info"] == {"native_id": "gpt-6", "label": "GPT-6"}
+    initial = ui.http.get("projects", headers={"X-Curio-Sidebar": f"flat,{ui.pid}"})
+    page = initial.raise_for_status().json()["sidebar"][0]
+    assert page["trees"][0]["root"]["sidebar_model_info"]["native_id"] == COMBO["model"]
+    assert (
+        page["flat"]["branches"][0]["sidebar_model_info"]
+        == pending["sidebar_model_info"]
+    )
     assert ui.branch(child)["next_model"] == "fixed"
 
 

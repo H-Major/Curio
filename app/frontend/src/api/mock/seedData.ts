@@ -900,11 +900,17 @@ export function createSeedState(): MockDbState {
     },
   };
 
+  const capabilities = createDefaultCapabilities();
+  for (const branch of Object.values(branches)) {
+    branch.next_model = capabilities.default_model;
+    branch.next_effort = capabilities.default_effort;
+  }
+  const summaryState = { runs: {}, anchors, drafts: {}, capabilities };
   const trees: Record<string, MockTreeRecord> = {
     'tree-recursion': {
       summary: {
         project_id: 'default',
-        root: buildBranchNodeSummary(branches['b-root'], {}, anchors),
+        root: buildBranchNodeSummary(branches['b-root'], summaryState),
         id: 'tree-recursion',
         title: '递归与编译器优化',
         root_branch_id: 'b-root',
@@ -929,7 +935,7 @@ export function createSeedState(): MockDbState {
     'tree-raft': {
       summary: {
         project_id: 'default',
-        root: buildBranchNodeSummary(branches['b-raft-root'], {}, anchors),
+        root: buildBranchNodeSummary(branches['b-raft-root'], summaryState),
         id: 'tree-raft',
         title: '分布式一致性与 Raft',
         root_branch_id: 'b-raft-root',
@@ -1035,11 +1041,6 @@ export function createSeedState(): MockDbState {
     },
   };
 
-  const capabilities = createDefaultCapabilities();
-  for (const branch of Object.values(branches)) {
-    branch.next_model = capabilities.default_model;
-    branch.next_effort = capabilities.default_effort;
-  }
   const baseState: Omit<MockDbState, 'backups'> = {
     trees,
     branches,
@@ -1088,13 +1089,17 @@ export function createSeedState(): MockDbState {
 
 export function buildBranchNodeSummary(
   branch: MockBranchRecord,
-  runs: Record<string, RunSnapshot>,
-  anchors: Record<string, AnchorRecord>,
-  drafts?: Record<string, DraftRecord>,
+  state: Pick<MockDbState, 'runs' | 'anchors' | 'drafts' | 'capabilities'>,
 ): BranchNodeSummary {
-  const target = drafts && Object.values(drafts).find(
+  const { runs, anchors, drafts, capabilities } = state;
+  const target = Object.values(drafts).find(
     (d) => d.branch_id === branch.id && d.kind === 'question' && d.harness_id,
   );
+  const selector = target ? target.model : branch.next_model;
+  const harness = target?.harness_id ?? branch.harness_id ?? capabilities.harness_id;
+  const model = harness === capabilities.harness_id
+    ? capabilities.models.find((row) => row.id === selector)
+    : undefined;
   const activeRun = branch.active_run_id ? runs[branch.active_run_id] ?? null : null;
   const isUnfinished =
     activeRun !== null &&
@@ -1107,7 +1112,10 @@ export function buildBranchNodeSummary(
     id: branch.id,
     harness_id: branch.harness_id,
     draft_harness_id: target?.harness_id,
-    sidebar_model: target ? target.model : branch.next_model,
+    sidebar_model: selector,
+    sidebar_model_info: model
+      ? { native_id: model.native_id ?? model.id, label: model.label }
+      : undefined,
     tree_id: branch.tree_id,
     parent_branch_id: branch.parent_branch_id,
     source_message_version_id: sourceAnchor?.message_version_id ?? null,

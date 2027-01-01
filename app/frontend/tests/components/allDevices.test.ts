@@ -71,6 +71,19 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     const settings = useSettingsStore(pinia);
     await settings.init();
     await settings.confirmChoice('codex', 'gpt-6-luna', 'low');
+    if (id === 'B') {
+      // The server knows this selector before the inactive workspace loads its catalog.
+      const selector = 'codex:remote:gpt-6-luna';
+      mock.state.capabilities.models.push({
+        ...mock.state.capabilities.models[0]!,
+        id: selector,
+        native_id: 'gpt-6-luna',
+      });
+      for (const branch of Object.values(mock.state.branches)) {
+        branch.harness_id = 'codex';
+        branch.next_model = selector;
+      }
+    }
     const projects = useProjectStore(pinia);
     await projects.refresh();
     for (let i = 0; i < (id === 'B' ? 11 : 1); i++) {
@@ -141,6 +154,9 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     await flushPromises();
     expect(current.value).toBe('A');
     const node = group.get('[id^="branch-row-"]');
+    const catalog = useSettingsStore(apps.get('B')!).registered.get('codex');
+    expect(catalog?.models.some((m) => m.id === 'codex:remote:gpt-6-luna')).toBeFalsy();
+    expect(node.get('[data-model-icon]').attributes('data-model-icon')).toBe('chatgpt');
     const id = node.attributes('data-branch-id')!;
     machines.value[1]!.light = '离线';
     await flushPromises();

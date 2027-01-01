@@ -502,6 +502,16 @@ def tree_list(d, pid, pending, limit, target=None, *, startup_size=0):
     return result
 
 
+def sidebar_nodes(pages):
+    for page in pages:
+        for tree in page["trees"]:
+            yield tree["root"]
+        if page["chat_draft"]:
+            yield page["chat_draft"]["root"]
+        if page["flat"]:
+            yield from page["flat"]["branches"]
+
+
 def initial_sidebar(d, data, hint, pending):
     mode, *opened = hint.split(",")
     if mode not in ("flat", "tree"):
@@ -547,6 +557,8 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
             )
             if result["tree"] and not result["replayed"] and changed:
                 jobs.changed(result["tree"]["id"], result["tree"]["revision"])
+            if result["root_branch"]:
+                records.add_sidebar_models([result["root_branch"]], jobs.providers)
             return result
 
     @router.get(
@@ -584,6 +596,8 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
             return data
 
         data = await db.read(read)
+        if data.get("sidebar"):
+            records.add_sidebar_models(sidebar_nodes(data["sidebar"]), jobs.providers)
         if hub := getattr(jobs, "development", None):
             terminals = {t.project_id for t in hub.terminals.values()}
             for project in data["projects"]:
@@ -603,7 +617,9 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
                 active(d, project_id)
             return tree_list(d, project_id, jobs.pending, flat_limit, flat_target)
 
-        return await db.read(read)
+        page = await db.read(read)
+        records.add_sidebar_models(sidebar_nodes([page]), jobs.providers)
+        return page
 
     @router.get("/trees/{id}/legacy-titles", response_model=c.LegacyTitles)
     async def legacy(id: str):

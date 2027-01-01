@@ -22,7 +22,10 @@ CATALOG = """SELECT b.id address, b.title name, p.title project, p.icon_color,
    WHERE t.state='active' AND p.state='active' AND b.harness_id IS NOT NULL"""
 
 
-def with_models(rows, providers):
+def model_lookup(providers):
+    """Resolve display names from this workspace's local catalog for one response."""
+    states = {}
+
     @cache
     def identify(harness, key):
         provider = providers.get(harness) if providers else None
@@ -30,7 +33,9 @@ def with_models(rows, providers):
         if bind is None:
             return {"native_id": key[:256]}
         try:
-            native = bind(key).native
+            if harness not in states:
+                states[harness] = provider.state()
+            native = bind(key, state=states[harness]).native
         except (Fault, VaultError):
             return None
         model = {"native_id": native.id[:256]}
@@ -38,6 +43,11 @@ def with_models(rows, providers):
             model["label"] = native.label[:256]
         return model
 
+    return identify
+
+
+def with_models(rows, providers):
+    identify = model_lookup(providers)
     for row in rows:
         path = row.pop("directory_path")
         if path and (name := Path(path).name):

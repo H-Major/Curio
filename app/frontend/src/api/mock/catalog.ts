@@ -187,7 +187,7 @@ export function flatPage(state: MockDbState, trees: TreeSummary[], limit: number
   const branches = rows.flatMap((row) => {
     const b = state.branches[row.branch_id];
     return !row.draft_id && b.parent_branch_id
-      ? [buildBranchNodeSummary(b, state.runs, state.anchors, state.drafts)]
+      ? [buildBranchNodeSummary(b, state)]
       : [];
   });
   return { total: ids.length, rows, branches };
@@ -238,7 +238,7 @@ export function roots(s: MockDbState, pid: string): TreeSummary[] {
         branch_count: branch_ids.length,
         unread_descendant_danger,
         unread_descendant_completed,
-        root: buildBranchNodeSummary(s.branches[t.root_branch_id], s.runs, s.anchors, s.drafts),
+        root: buildBranchNodeSummary(s.branches[t.root_branch_id], s),
       };
     });
 }

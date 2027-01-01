@@ -51,9 +51,24 @@ const selection = computed(() => {
   return { harnessId: node.harness_id, model: node.sidebar_model };
 });
 const catalog = computed(() => settings.registered.get(selection.value.harnessId ?? ''));
-const model = computed(() => catalog.value?.models.find((m) => m.id === selection.value.model));
+const model = computed(() => {
+  const { harnessId, model: id } = selection.value;
+  const entry = catalog.value?.models.find((m) => m.id === id);
+  if (entry) return entry;
+  // An inactive device can publish its sidebar before loading the model catalog.
+  const node = props.node;
+  const info = node.sidebar_model_info;
+  if (
+    info &&
+    id &&
+    id === node.sidebar_model &&
+    harnessId === (node.draft_harness_id ?? node.harness_id)
+  ) {
+    return { native_id: info.native_id, label: info.label ?? info.native_id };
+  }
+});
 watch(
-  [catalog, () => selection.value.model],
+  [catalog, () => selection.value.model, model],
   ([entry, id]) => {
     if (entry && id && !model.value) settings.requestSidebarModel(entry, id);
   },

@@ -154,7 +154,9 @@ def register(router, jobs):
 
     @router.get("/trees/{id}", response_model=c.TreeDetail)
     async def tree(id: str):
-        return await db.read(records.tree, id, jobs.pending)
+        data = await db.read(records.tree, id, jobs.pending)
+        records.add_sidebar_models(data["branches"], jobs.providers)
+        return data
 
     @router.patch("/branches/{id}", response_model=c.RenameBranchResponse)
     async def rename_branch(id: str, body: c.RenameRequest):

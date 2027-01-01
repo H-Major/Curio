@@ -115,7 +115,15 @@ class ActiveRunBrief(Contract):
 UnreadKind = Literal["completed", "danger"]
 
 
+class SessionModel(Contract):
+    native_id: str = Field(max_length=256)
+    label: str | None = Field(default=None, max_length=256, exclude_if=lambda v: v is None)
+
+
 class BranchNodeSummary(Contract):
+    sidebar_model_info: SessionModel | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     sidebar_model: str | None = None
     draft_harness_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     harness_id: str | None
@@ -413,11 +421,6 @@ class SessionDevice(Contract):
 
 class ConnectedDevices(Contract):
     peers: list[SessionDevice] = Field(max_length=32)
-
-
-class SessionModel(Contract):
-    native_id: str = Field(max_length=256)
-    label: str | None = Field(default=None, max_length=256, exclude_if=lambda v: v is None)
 
 
 class SessionIdentity(Contract):
