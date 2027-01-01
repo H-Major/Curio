@@ -346,8 +346,8 @@ it('uses the sidebar model in the drag preview and rolls back a failed model cha
   });
   expect(setDragImage).toHaveBeenCalledOnce();
   const [[preview]] = setDragImage.mock.calls;
-  expect(preview.firstElementChild?.querySelector('[data-model-icon="gemini"]')).toBeInstanceOf(HTMLElement);
-  expect(preview.lastElementChild?.textContent).toBe(useBranchStore().branchesById['b-linear'].title);
+  expect(preview.querySelector('[data-model-icon="gemini"]')).toBeInstanceOf(HTMLElement);
+  expect(preview.textContent).toBe(useBranchStore().branchesById['b-linear'].title);
 
   gate.reject(new Error('保存失败'));
   await flushPromises();

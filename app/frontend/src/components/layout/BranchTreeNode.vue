@@ -3,11 +3,12 @@ import { useRowOwner, useWorkspaceActivity } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
 const workspace = owner ? undefined : useWorkspaceActivity();
 import DeviceTitle from './DeviceTitle.vue';
+import { layerKey } from '@/remote/controller';
 import StatusLight from '@/remote/StatusLight.vue';
-import { computed, useTemplateRef, watch } from 'vue';
+import { computed, h, inject, render, useTemplateRef, watch } from 'vue';
 import { ChevronRight, Flag } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
-import { folderColor } from '@/lib/accentTheme';
+import SessionTag from '@/components/workspace/SessionTag.vue';
 import { CHATS } from '@/engine/catalog';
 import ChildDraftRow from './ChildDraftRow.vue';
 import BranchRow from './BranchRow.vue';
@@ -43,7 +44,7 @@ const target = computed(() => navigation?.opening.value);
 const branches = useBranchStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
 const settings = useSettingsStore(owner?.source.pinia);
-const sessionIcon = useTemplateRef<HTMLElement>('sessionIcon');
+const previewLayer = inject(layerKey, document.body);
 const titleButton = useTemplateRef<HTMLButtonElement>('titleButton');
 const savingTodo = computed(() => treeStore.pendingTodos.has(props.node.id));
 const todo = computed(() => treeStore.pendingTodos.get(props.node.id) ?? !!props.node.todo);
@@ -248,20 +249,26 @@ function dragSession(event: DragEvent) {
   const projectId = treeStore.summaries[props.node.tree_id]?.project_id;
   const project = projects.projects.find((p) => p.id === projectId);
   const preview = document.createElement('span');
-  preview.className = 'session-drag-preview';
+  preview.className = 'pointer-events-none fixed top-0 left-0 flex';
   preview.setAttribute('aria-hidden', 'true');
-  const title = document.createElement('span');
-  title.className = 'session-drag-preview-title';
-  title.textContent = props.node.title;
-  if (sessionIcon.value) preview.append(sessionIcon.value.cloneNode(true));
-  preview.append(title);
-  const colors = folderColor(project?.icon_color);
-  if (colors) {
-    for (const [name, value] of Object.entries(colors)) preview.style.setProperty(name, value);
-  }
-  // 浏览器在 dragstart 结束时截取预览，下一帧即可移除临时元素。
-  document.body.append(preview);
-  requestAnimationFrame(() => preview.remove());
+  render(
+    h(SessionTag, {
+      session: {
+        name: props.node.title,
+        model: model.value ?? selection.value.model,
+        icon_color: project?.icon_color,
+      },
+      expanded: false,
+      dragPreview: true,
+    }),
+    preview,
+  );
+  // 浏览器在 dragstart 结束时截取预览，下一帧即可卸载临时标签。
+  previewLayer.append(preview);
+  requestAnimationFrame(() => {
+    render(null, preview);
+    preview.remove();
+  });
   event.dataTransfer.setDragImage(preview, 8, preview.offsetHeight / 2);
 }
 </script>
@@ -305,7 +312,7 @@ function dragSession(event: DragEvent) {
         :aria-expanded="chat && hasChildren && !isMobile ? expanded : undefined"
         @dragstart="dragSession"
       >
-        <span ref="sessionIcon" class="inline-grid size-[18px] shrink-0 place-items-center">
+        <span class="inline-grid size-[18px] shrink-0 place-items-center">
           <ModelIcon :model="model ?? selection.model" :size="17" />
         </span>
         <span v-if="model" class="sr-only">{{ modelName(model) }} ·</span>
@@ -388,40 +395,3 @@ function dragSession(event: DragEvent) {
     </div>
   </div>
 </template>
-
-<style scoped>
-:global(.session-drag-preview) {
-  --tint: var(--folder-light, var(--text-muted));
-  position: fixed;
-  top: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-  max-width: min(20rem, 80vw);
-  padding: 10px 18px;
-  border-radius: 16px;
-  background: linear-gradient(
-    105deg,
-    color-mix(in srgb, var(--tint) 35%, var(--bg-surface) 50%),
-    color-mix(in srgb, var(--tint) 15%, var(--bg-surface) 55%)
-  );
-  mask:
-    linear-gradient(to right, transparent, black 18px, black calc(100% - 18px), transparent),
-    linear-gradient(transparent, black 10px, black calc(100% - 10px), transparent);
-  mask-composite: intersect;
-  color: var(--text-primary);
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-}
-:global(.dark .session-drag-preview) {
-  --tint: var(--folder-dark, var(--text-muted));
-}
-:global(.session-drag-preview-title) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-</style>
