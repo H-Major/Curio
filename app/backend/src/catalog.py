@@ -23,7 +23,7 @@ from chat_groups import (
 )
 from commands import defaults
 from db import Fault, current_principal, now, require, uid
-from development import bindings
+from development import bindings, imports
 from maintenance import preferences
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=256)]
@@ -392,6 +392,8 @@ def execute(
     oid = isolation = None
     match kind:
         case "create_project" | "rename_project":
+            if payload.get("import_id"):
+                imports.check(d, payload["import_id"], resolved)
             target = project_title(d, target, payload["title"])
             if kind == "create_project" and payload.get("working_directory"):
                 require(resolved, "DIRECTORY_CHANGED")
@@ -655,8 +657,9 @@ def register(router, jobs, wake, *, branch_sync=True, speech_status=None):
     @router.post("/projects", status_code=201, response_model=c.CatalogResult)
     async def add_project(body: c.NewProject, key: Key, revision: Revision):
         directory = None
-        if body.working_directory:
+        if body.working_directory or body.import_id:
             bindings.admin()
+            require(body.working_directory, "INVALID_PATH", 422)
             if not await db.read(
                 lambda d: d.value("select 1 from catalog_commands where key=?", key)
             ):

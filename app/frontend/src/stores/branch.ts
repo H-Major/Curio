@@ -1679,7 +1679,9 @@ function refreshOnDenied(error: ApiError) {
     const requiresCurrentTip = queued || Boolean(slot.target);
     if (active && queue.versions.value[id] === undefined) return;
     const choice = slot.target ?? combo(id);
-    useSettingsStore(pinia).requireQuestionSelection(choice);
+    const settings = useSettingsStore(pinia);
+    settings.requireQuestionSelection(choice);
+    const preferSteer = !!active && settings.preferSteer;
     const body: SubmitQuestionRequest = {
       ...(references.length ? { references } : {}),
       ...useProjectStore(pinia).developmentTarget(),
@@ -1756,7 +1758,11 @@ function refreshOnDenied(error: ApiError) {
         const payload = await prepare();
         const receipt = await queue.commit(id, {
           action: 'add',
-          body: { ...payload, expected_run_id: active?.run_id ?? null },
+          body: {
+            ...payload,
+            expected_run_id: active?.run_id ?? null,
+            ...(preferSteer ? { prefer_steer: true } : {}),
+          },
         });
         if (receipt && questionDraftsByBranch.value[id] === slot) {
           if (receipt.item_id && payload.harness_id !== branch.harness_id)

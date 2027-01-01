@@ -14,6 +14,7 @@ import { CHATS } from '@/engine/catalog';
 import { computed, defineAsyncComponent, nextTick, provide, ref, watch } from 'vue';
 import {
   ArchiveRestore,
+  FolderInput,
   RefreshCw,
   ClipboardCheck,
   KeyRound,
@@ -102,6 +103,7 @@ const localAdmin = computed(() => admin.value && viewer.value?.entry === 'local'
 const DemoSettings = defineAsyncComponent(() => import('@/components/settings/DemoSettings.vue'));
 const AuditPanel = defineAsyncComponent(() => import('@/components/settings/AuditPanel.vue'));
 const AcceptanceSettings = defineAsyncComponent(() => import('@/components/settings/AcceptanceSettings.vue'));
+const ImportProjects = defineAsyncComponent(() => import('@/components/settings/ImportProjects.vue'));
 const ApiKeySettings = defineAsyncComponent(() => import('@/components/settings/ApiKeySettings.vue'));
 const RemoteSettings = defineAsyncComponent(()=>import('@/remote/RemoteSettings.vue'));
 const PublicAccess = defineAsyncComponent(() => import('@/components/settings/PublicAccess.vue'));
@@ -111,6 +113,7 @@ const allItems = [
   { id: 'model', label: '模型与搜索', icon: Cpu },
   { id: 'api-keys', label: 'API Key 管理', icon: KeySquare },
   { id: 'harness', label: 'Harness 设置', icon: PlugZap },
+  { id: 'import-projects', label: '导入项目', icon: FolderInput },
   { id: 'input', label: '输入与语音', icon: Keyboard },
   { id: 'account', label: '本地访问密码', icon: KeyRound },
   { id: 'demo', label: '体验模式', icon: Users },
@@ -133,6 +136,7 @@ function visible(id: NavId) {
     case 'audit': return admin.value && can?.includes('audit.read');
     case 'public': return localAdmin.value || !!remote?.manage;
     case 'api-keys': return admin.value && can?.includes('harness.manage');
+    case 'import-projects': return admin.value;
     case 'harness': return harnessTabs.value.length > 0;
     case 'acceptance': return admin.value && can?.includes('harness.manage') && acceptanceTabs.value.length > 0;
     default: return true;
@@ -140,7 +144,7 @@ function visible(id: NavId) {
 }
 const settingsStore = useSettingsStore();
 const navItems = computed(() => allItems
-  .filter(({ id }) => visible(id) && (id !== 'input' || !isMobile.value || settingsStore.localSpeech))
+  .filter(({ id }) => visible(id))
   .map(item => item.id === 'input' && !settingsStore.localSpeech ? { ...item, label: '输入' } : item));
 const harnessExpanded = ref(true);
 const sectionTarget = ref<HarnessSectionName>();
@@ -844,6 +848,20 @@ async function handleConfirmRestore() {
               </label>
             </div>
           </SettingRow>
+          <SettingRow
+            label="引导对话"
+            description="回答还没结束时，新消息会优先补充到当前回答。无法引导或关闭此项时，新消息按顺序排队。"
+          >
+            <label class="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                class="size-4 accent-[var(--accent-primary)]"
+                :checked="settingsStore.localPrefs.defaultSteer"
+                @change="settingsStore.setDefaultSteer(($event.target as HTMLInputElement).checked)"
+              />
+              默认引导
+            </label>
+          </SettingRow>
           <VoiceInputSettings v-if="viewer && settingsStore.localSpeech && detailVisible" :admin="admin" />
         </section>
 
@@ -936,6 +954,10 @@ async function handleConfirmRestore() {
           </div>
         </section>
 
+        <ImportProjects
+          v-if="activeTab === 'import-projects' && admin && open && mobileMenu !== 'initial'"
+          :key="viewer?.session.id"
+        />
         <ApiKeySettings
           v-if="activeTab === 'api-keys' && visible('api-keys')"
           :key="viewer?.session.id"

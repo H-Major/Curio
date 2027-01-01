@@ -11,7 +11,7 @@ from contracts import Contract, WorkingDirectory
 from db import finish_io, require
 from workspaces.authorization import request_check
 
-from . import bindings, host
+from . import bindings, host, imports
 
 
 class Browse(Contract):
@@ -239,6 +239,10 @@ def target(d, body, jobs=None):
 
 
 def register(router, runtime):
+
+    @router.post("/development/directories/imports", response_model=list[imports.Candidate])
+    async def import_candidates():
+        return await imports.discover(runtime)
 
     @router.post("/development/directories/list", response_model=DirectoryPage)
     async def browse(body: Browse):

@@ -556,6 +556,18 @@ def repository(body):
     }
 
 
+def candidates(paths, resolve):
+    result = {}
+    for path in paths:
+        try:
+            info = resolve(path)
+            info["path"].encode()
+            result[path] = (info["path"], info["identity"])
+        except (OSError, ValueError, Problem):
+            continue
+    return result
+
+
 def operate(body):
     if directory := body.get("directory"):
         enter(directory)
@@ -569,6 +581,8 @@ def operate(body):
             return resolved
     if op == "check":
         return {}
+    if op == "candidates":
+        return candidates(body["paths"], inspect)
     if op == "resolve":
         return inspect(name)
     if op in ("browse", "mkdir"):

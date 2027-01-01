@@ -147,9 +147,9 @@ class Followups:
             and self.channels[rid].ready()
         )
 
-    def controls(self, row):
+    def controls(self, row, permit=None):
         actor = principal()
-        p = self.permits.get(row["id"])
+        p = permit or self.permits.get(row["id"])
         return (
             actor.role != "demo"
             or row["state"] == "withdrawn"
@@ -157,12 +157,12 @@ class Followups:
             or bool(p and p.initiator == actor.session_id)
         )
 
-    def unavailable(self, row, run, choice):
-        if row["state"] != "waiting" or not run or not self.controls(row):
+    def unavailable(self, row, run, choice, permit=None):
+        p = permit or self.permits.get(row["id"])
+        if row["state"] != "waiting" or not run or not self.controls(row, p):
             return "not_active"
         rid = run["id"]
         ticket = self.jobs.tickets.get(rid)
-        p = self.permits.get(row["id"])
         if not ticket or not p or ticket.initiator != p.initiator:
             return "not_active"
         if (
@@ -181,6 +181,26 @@ class Followups:
         if not self.accepting(rid):
             return "unavailable"
         return None
+
+    def try_steer(self, d, node, rows, row, run, permit=None):
+        # A newly admitted item has a permit only inside this transaction.
+        if not run or node["queue_paused_reason"] or any(
+            x["state"] != "waiting" for x in rows
+        ):
+            return False
+        choice = json.loads(row["choice_json"])
+        if self.unavailable(row, run, choice, permit):
+            return False
+        for ref in choice.get("references", []):
+            links.grant(d, node["id"], ref)
+        d.update(
+            "queue_items",
+            row["id"],
+            state="steering",
+            target_run_id=run["id"],
+            updated_at=now(),
+        )
+        return True
 
     def snapshot(self, d, b):
         node = d.get("branches", b)
@@ -423,6 +443,11 @@ class Followups:
                 item = uid()
                 additions[item] = self.add(d, node, data, item, rows, run)
                 state = "waiting"
+                if body.prefer_steer and run and self.try_steer(
+                    d, node, rows, d.get("queue_items", item), run, additions[item]
+                ):
+                    fields["target_run_id"] = run["id"]
+                    state = "steering"
             elif op == "queue_resume":
                 require(
                     rows
@@ -452,22 +477,10 @@ class Followups:
                 if op == "queue_steer":
                     require(run and run["id"] == body.expected_run_id, "RUN_CHANGED")
                     require(
-                        not self.unavailable(row, run, json.loads(row["choice_json"]))
-                        and not node["queue_paused_reason"]
-                        and not any(x["state"] != "waiting" for x in rows),
+                        self.try_steer(d, node, rows, row, run),
                         "GUIDANCE_UNAVAILABLE",
                     )
-                    assert run
-                    for ref in json.loads(row["choice_json"]).get("references", []):
-                        links.grant(d, b, ref)
-                    fields["target_run_id"] = run["id"]
-                    d.update(
-                        "queue_items",
-                        item,
-                        state="steering",
-                        target_run_id=run["id"],
-                        updated_at=now(),
-                    )
+                    fields["target_run_id"] = body.expected_run_id
                     state = "steering"
                 else:
                     expected = {
@@ -531,10 +544,8 @@ class Followups:
             result, fresh = task.result()
             if fresh:
                 self.register(b, additions)
-                if op == "queue_steer":
-                    self.start_delivery(
-                        b, item, result["request_id"], body.expected_run_id
-                    )
+                if target := result.get("target_run_id"):
+                    self.start_delivery(b, item, result["request_id"], target)
                 elif op != "queue_add" and item:
                     self.forget(item)
                 self.wake(b)

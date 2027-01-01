@@ -110,20 +110,30 @@ def test_withdraw_and_draft(ui):
     assert not ui.branch(b)["has_queue_items"]
 
 
-def test_guide_skips_fifo_and_stays_in_history(ui):
+@pytest.mark.parametrize("automatic", [False, True])
+def test_guide_skips_fifo_and_stays_in_history(ui, automatic):
     b = ui.root()
     ui.agent.delay = 0.15
     a = ui.submit(b, "A")
     rid = a["run_id"]
     url = f"branches/{b}/question-queue"
-    add(ui, b, "B", rid)
-    c = add(ui, b, "C", rid)
-    wait_for(lambda: ui.get(url)["items"][-1]["can_steer"])
-    body = {"queue_revision": c["queue_revision"], "expected_run_id": rid}
     key = uid()
-    path = url + "/" + c["item_id"] + "/steer"
-    first = ui.post(path, body, key=key)
-    assert ui.post(path, body, key=key) == first
+    if automatic:
+        assert ui.get("capabilities")["queue_prefer_steer"]
+        # Once steering is available, a different choice must still queue.
+        wait_for(lambda: ui.app.state.jobs.followups.accepting(rid))
+        add(ui, b, "B", rid, prefer_steer=True, response_verbosity="detailed")
+        assert not ui.get(url)["items"][0]["can_steer"]
+        c = add(ui, b, "C", rid, prefer_steer=True, key=key)
+        assert c["target_run_id"] == rid
+    else:
+        add(ui, b, "B", rid)
+        c = add(ui, b, "C", rid)
+        wait_for(lambda: ui.get(url)["items"][-1]["can_steer"])
+        body = {"queue_revision": c["queue_revision"], "expected_run_id": rid}
+        path = url + "/" + c["item_id"] + "/steer"
+        first = ui.post(path, body, key=key)
+        assert ui.post(path, body, key=key) == first
     wait_for(lambda: len(ui.get(url)["items"]) == 1)
     assert len(ui.agent.steers) == 1
     ui.agent.delay = 0.001
@@ -132,6 +142,39 @@ def test_guide_skips_fifo_and_stays_in_history(ui):
     assert [t["question_text"] for t in turns] == ["A", "B"]
     assert turns[0]["answer_versions"][0]["guidance"][0]["question"] == "C"
     assert ui.agent.calls[-1][-1].count("C") == 1
+
+
+def test_inline_guidance_not_sent_keeps_add_receipt_and_position(ui, monkeypatch):
+    from acp_proxy.steering import Window
+
+    exchange = Window.exchange
+
+    async def decline(window, packet):
+        if packet["method"] == "initialize":
+            return await exchange(window, packet)
+        return {"jsonrpc": "2.0", "id": packet["id"], "result": {"outcome": "not_sent"}}
+
+    monkeypatch.setattr(Window, "exchange", decline)
+    b = ui.root()
+    url = f"branches/{b}/question-queue"
+    ui.agent.delay = 0.2
+    rid = ui.submit(b, "A")["run_id"]
+    add(ui, b, "B", rid)
+    wait_for(lambda: ui.get(url)["items"][0]["can_steer"])
+    key = uid()
+    c = add(ui, b, "C", rid, prefer_steer=True, key=key)
+    assert c["target_run_id"] == rid
+    wait_for(lambda: ui.get(url)["items"][-1]["state"] == "waiting")
+
+    def progress():
+        return ui.post(
+            "branches/" + b + "/receipt", {"operation": "queue_add"}, 200, key
+        )["progress"]["state"]
+
+    assert progress() == "waiting"
+    ui.agent.delay = 0.001
+    wait_for(lambda: progress() == "started")
+    assert [t["question_text"] for t in ui.branch(b)["turns"]] == ["A", "B", "C"]
 
 
 def test_selection_comment_in_guidance_and_regeneration(ui):

@@ -22,6 +22,11 @@ export function childDirectory(parent: string, name: string) {
   const separator = /^[a-z]:\\/i.test(parent) ? '\\' : '/';
   return parent + (parent.endsWith(separator) ? '' : separator) + name;
 }
+export interface ImportCandidate {
+  import_id: string;
+  path: string;
+  names: Record<string, string>;
+}
 export interface DirectoryPage extends Listing {
   drives?: string[];
   path: string;

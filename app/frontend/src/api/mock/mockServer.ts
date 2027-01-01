@@ -246,6 +246,7 @@ export class MockCurioServer {
     () => this.api,
     (e) => this.emitWsEvent(e),
     () => this.saveState(),
+    (rid) => this.runVerbosityById[rid],
   );
   public readonly api: CurioApiClient;
   public readonly ws: CurioWsClient;
@@ -1902,6 +1903,13 @@ export class MockCurioServer {
           this.sweepCatalog().revision++;
           return { development: p.development } as T;
         }
+        if (path === '/development/directories/imports') {
+          const used = new Set(this.sweepCatalog().projects.map((p) => p.development?.path));
+          return [
+            { import_id: '1'.repeat(64), path: '/workspace/site', names: { codex: 'site', opencode: '官网' } },
+            { import_id: '2'.repeat(64), path: '/workspace/api', names: { codex: 'api', dsh: 'api' } },
+          ].filter((item) => !used.has(item.path)) as T;
+        }
         if (path.startsWith('/development/directories'))
           return {
             path: data.name ? directory + '/' + data.name : directory,
@@ -2030,6 +2038,8 @@ export class MockCurioServer {
             )
               failure('PROJECT_TITLE_TAKEN');
             if (action.kind === 'create_project') {
+              if (action.import_id && c.projects.some((x) => x.development?.path === action.working_directory))
+                failure('CATALOG_CONFLICT');
               p = project(title, generateUuid(), c.projects);
               if (action.working_directory)
                 p.development = {

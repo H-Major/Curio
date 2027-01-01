@@ -317,7 +317,7 @@ export interface CatalogResult extends CatalogSnapshot {
   operation: CatalogOperation | null;
 }
 export type CatalogCommand =
-  | { kind: 'create_project'; title: string; working_directory?: string }
+  | { kind: 'create_project'; title: string; working_directory?: string; import_id?: string }
   | { kind: 'color_project'; id: string; icon_color: string }
   | { kind: 'rename_project'; id: string; title: string }
   | { kind: 'project_order'; ids: string[] }
@@ -548,7 +548,10 @@ export interface QueueSnapshot {
 }
 
 export type QueueCommand =
-  | { action: 'add'; body: SubmitQuestionRequest & { expected_run_id: string | null } }
+  | {
+      action: 'add';
+      body: SubmitQuestionRequest & { expected_run_id: string | null; prefer_steer?: boolean };
+    }
   | { action: 'resume'; body: { after_run_id: string | null; tip_version_id: string | null } }
   | { action: 'steer'; item: string; body: { expected_run_id: string } }
   | {
@@ -1204,6 +1207,7 @@ export interface HarnessPreview {
 }
 
 export interface AccountCapabilities {
+  queue_prefer_steer?: boolean;
   settings_previews?: Record<string, HarnessPreview>;
   progressive_discovery?: boolean;
   activation_pending?: boolean;

@@ -1006,3 +1006,110 @@ async def test_terminal_backend_owns_device_and_releases_on_revoke(monkeypatch):
     await asyncio.wait_for(job.monitor, 2)
     assert job.exit_code == 42 and (await job.read(0, False))["data"] == "终端"
     await hub.close()
+
+
+async def test_import_harness_projects(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    home = tmp_path / "home"
+    shared = tmp_path / "two names"
+    shared.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(shared, target_is_directory=True)
+    single = tmp_path / "single"
+    single.mkdir()
+    codex = home / ".codex"
+    codex.mkdir(parents=True)
+    (codex / "config.toml").write_text(f'[projects."{single}"]\ntrust_level="trusted"')
+    (codex / ".codex-global-state.json").write_text(
+        json.dumps(
+            {
+                "electron-saved-workspace-roots": [str(shared), str(tmp_path / "gone")],
+                "electron-workspace-root-labels": {str(shared): "Alpha"},
+            }
+        )
+    )
+    (codex / "state_5.sqlite").write_bytes(b"invalid")
+    opencode = home / "opencode"
+    opencode.mkdir()
+    with closing(sqlite3.connect(opencode / "opencode.db")) as db, db:
+        db.execute("create table project(worktree, name)")
+        db.execute("insert into project values(?, 'Beta')", (str(alias),))
+    agy = home / ".gemini/antigravity-cli"
+    agy.mkdir(parents=True)
+    with closing(sqlite3.connect(agy / "conversation_summaries.db")) as db, db:
+        db.execute("create table conversation_summaries(workspace_uris)")
+        db.execute(
+            "insert into conversation_summaries values(?)",
+            (
+                json.dumps(
+                    [
+                        shared.as_uri(),
+                        "file://remote/etc",
+                        (tmp_path / "state").as_uri(),
+                    ]
+                ),
+            ),
+        )
+    storage = home / ".dsh/storages"
+    storage.mkdir(parents=True)
+    (storage / "workspace.json").write_text(
+        json.dumps(
+            {
+                "tables": {"workspaces": {"1": {"path": str(shared), "title": "Beta"}}},
+            }
+        )
+    )
+
+    async with accounts(tmp_path, demo=True) as (admin, guest):
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("CODEX_HOME", str(codex))
+        monkeypatch.setenv("XDG_DATA_HOME", str(home))
+        monkeypatch.delenv("OPENCODE_DB", raising=False)
+        monkeypatch.setenv("DSH_HOME", str(home / ".dsh"))
+        url = "/development/directories/imports"
+        await guest.request("POST", url, status=403)
+        admin.app.state.gateway.programs.project_index.prefetch()
+        candidates = await admin.request("POST", url)
+        assert len(candidates) == 2
+        by_path = {c["path"]: c for c in candidates}
+        assert by_path[str(shared)]["names"] == {
+            "codex": "Alpha",
+            "opencode": "Beta",
+            "antigravity": shared.name,
+            "dsh": "Beta",
+        }
+        assert by_path[str(single)]["names"] == {"codex": single.name}
+
+        async def add(path, title, status=201):
+            return await admin.request(
+                "POST",
+                "/projects",
+                {
+                    "working_directory": str(path),
+                    "title": title,
+                    "import_id": by_path[str(path)]["import_id"],
+                },
+                status=status,
+                headers={
+                    "x-catalog-revision": str(
+                        (await admin.get("/projects"))["catalog_revision"]
+                    ),
+                    "idempotency-key": uid(),
+                },
+            )
+
+        await add(shared, "Custom")
+        assert await admin.request("POST", url) == [by_path[str(single)]]
+        assert (await add(shared, "Again", 409))["code"] == "CATALOG_CONFLICT"
+        single.rename(tmp_path / "moved")
+        single.mkdir()
+        assert (await add(single, "Other", 409))["code"] == "DIRECTORY_CHANGED"
+        by_path[str(single)] = (await admin.request("POST", url))[0]
+        await add(single, "Other")
+        assert [p["title"] for p in (await admin.get("/projects"))["projects"]][:2] == [
+            "Other",
+            "Custom",
+        ]
+        assert await admin.request("POST", url) == []

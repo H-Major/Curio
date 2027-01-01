@@ -36,6 +36,12 @@ def development():
     return prepare
 
 
+def local_projects():
+    from .projects import projects
+
+    return projects()
+
+
 def local_sources():
     from personal_connections.local_sources import antigravity
 
@@ -82,6 +88,7 @@ SPEC = HarnessSpec(
     development=development,
     demo_system=True,
     local_sources=local_sources,
+    local_projects=local_projects,
     quota_group=quota_group,
     oauth_check_seconds=75,
     resources=frozenset(

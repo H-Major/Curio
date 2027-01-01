@@ -3,7 +3,7 @@ import { ArrowUp } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import PulseDots from '@/components/ui/PulseDots.vue';
 
-defineProps<{ busy: boolean; disabled: boolean; queued?: boolean }>();
+defineProps<{ busy: boolean; disabled: boolean; label?: string }>();
 </script>
 
 <template>
@@ -14,7 +14,7 @@ defineProps<{ busy: boolean; disabled: boolean; queued?: boolean }>();
     data-testid="composer-send-button"
     :disabled="disabled"
     :aria-busy="busy"
-    :aria-label="busy ? '提交中' : queued ? '排队发送' : '发送问题'"
+    :aria-label="busy ? '提交中' : (label ?? '发送问题')"
   >
     <PulseDots v-if="busy" class="[&>span]:size-[5px]" />
     <ArrowUp v-else :size="21" :stroke-width="2.5" aria-hidden="true" />

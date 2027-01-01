@@ -437,6 +437,7 @@ declare(
     "POST /executions/{id}/cancel",
     "POST /development/directories",
     "POST /development/directories/list",
+    "POST /development/directories/imports",
     "PUT /projects/{id}/working-directory",
     "POST /development/files",
     "POST /development/terminals",
