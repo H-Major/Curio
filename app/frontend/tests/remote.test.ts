@@ -796,11 +796,12 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     expect(shell.get('#machine-B').isVisible()).toBe(true);
     expect(shell.get('#machine-A').isVisible()).toBe(false);
     await drawer('B');
-    expect(projectLight('B').attributes('aria-label')).toBe('已连接');
+    expect(projectLight('B').exists()).toBe(false);
     vi.stubGlobal('innerWidth', 960);
     window.dispatchEvent(new Event('resize'));
     await flushPromises();
     expect(shell.findAll('[role=tab]')).toHaveLength(3);
+    expect(projectLight('B').exists()).toBe(false);
     const tabs = shell.findAll('[role=tab]');
     expect(tabs[0]!.text()).toBe('全部设备');
     expect(tabs[0]!.find('.device-light').exists()).toBe(false);

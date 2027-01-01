@@ -80,10 +80,7 @@ const tr = useDisplayText();
             :title="project.name"
             :machine="machine(project.host)"
           />
-          <template v-else>
-            <span>{{ project.name }}</span>
-            <StatusLight v-if="machine(project.host).id" class="ml-auto" state="已连接" />
-          </template>
+          <span v-else>{{ project.name }}</span>
         </div>
         <div
           v-for="session in project.sessions"

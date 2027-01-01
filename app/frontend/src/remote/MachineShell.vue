@@ -285,12 +285,7 @@ function target(tab: Tab): Controls {
     jump,
     connected,
     projectColor,
-    watchConnection: (update, location) =>
-      watch(
-        () => (location === 'project' && isMobile.value && !multi.value ? undefined : light(tab)),
-        update,
-        { immediate: true },
-      ),
+    watchConnection: (update) => watch(() => light(tab), update, { immediate: true }),
     close: () => close(tab),
     name: () => tab.alias || tab.name,
     manage: () => manage(tab),
