@@ -38,6 +38,10 @@ it('AD-11 connection overrides approvals, unread failures, unread completions an
   }
   expect(lamp.attributes('data-color')).toBe('green');
   expect(lamp.attributes('data-task')).toBeUndefined();
+  await lamp.setProps({ state: undefined });
+  expect(lamp.find('.device-light').exists()).toBe(false);
+  await lamp.setProps({ activity: { generating: true } });
+  expect(lamp.attributes('data-color')).toBe('blue');
   lamp.unmount();
 });
 
@@ -150,6 +154,20 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     await a.app.get('[aria-label="新建项目"]').trigger('click');
     expect(choose).toHaveBeenCalledWith(expect.anything(), 'project');
     const group = groups()[0]!;
+    const lamp = () => group.get('button[id^="project-"] .device-light');
+    machines.value[1]!.activity = {
+      revision: 1,
+      pending_approval: true,
+      generating: true,
+      unread_completed: false,
+      unread_failed: false,
+      running: {
+        'b-linear': { project_id: 'default', pending_approval: true },
+        'b-root': { project_id: 'default', pending_approval: false },
+      },
+    };
+    await flushPromises();
+    expect(lamp().attributes('data-color')).toBe('orange');
     await group.get('[aria-expanded=false]').trigger('click');
     await flushPromises();
     expect(current.value).toBe('A');
@@ -158,6 +176,17 @@ it('AD-02/04/07 two workspaces with matching project and branch IDs keep their o
     expect(catalog?.models.some((m) => m.id === 'codex:remote:gpt-6-luna')).toBeFalsy();
     expect(node.get('[data-model-icon]').attributes('data-model-icon')).toBe('chatgpt');
     const id = node.attributes('data-branch-id')!;
+    const indicator = (branch: string) =>
+      group
+        .get(`[data-branch-id="${branch}"] [data-status-indicator]`)
+        .attributes('data-status-indicator');
+    expect(indicator('b-linear')).toBe('approval');
+    expect(lamp().attributes('data-color')).toBe('blue');
+    await group.get('[aria-label="展开默认项目的更多会话"]').trigger('click');
+    await vi.waitFor(() => expect(indicator('b-root')).toBe('running'));
+    expect(lamp().attributes('data-task')).toBeUndefined();
+    await group.get('[aria-label="收起默认项目的会话"]').trigger('click');
+    expect(lamp().attributes('data-color')).toBe('blue');
     machines.value[1]!.light = '离线';
     await flushPromises();
     await node.trigger('click');

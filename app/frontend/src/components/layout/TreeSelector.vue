@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useLayer, useControls } from '@/remote/controller';
+import { useLayer, useControls, type ConnectionLight } from '@/remote/controller';
 const machineLayer = useLayer();
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
@@ -27,11 +27,10 @@ import SidebarListActions from './SidebarListActions.vue';
 import SidebarMenu from './SidebarMenu.vue';
 import ProjectFolder from './ProjectFolder.vue';
 import ProjectColorMenu from './ProjectColorMenu.vue';
-import SidebarTitle from './SidebarTitle.vue';
+import ProjectTitle from './ProjectTitle.vue';
 import BranchTree from './BranchTree.vue';
 import DeviceRows from './DeviceRows.vue';
-import DeviceTitle from './DeviceTitle.vue';
-import { mergedChats, mergedProjects, projectActivity, type Owner } from '@/remote/deviceDirectory';
+import { mergedChats, mergedProjects, type Owner } from '@/remote/deviceDirectory';
 import { machineActive } from '@/remote/scope';
 import type { CatalogActions } from '@/composables/useCatalogActions';
 
@@ -54,6 +53,9 @@ const branches = useBranchStore();
 const actions = useCatalogActions();
 const controls = useControls();
 const directory = controls?.directory;
+const connection = ref<ConnectionLight>();
+const stopConnection = controls?.watchConnection?.((value) => (connection.value = value));
+onBeforeUnmount(() => stopConnection?.());
 const active = machineActive();
 const all = computed(() => (directory?.enabled.value ? directory : undefined));
 const owners = computed(() => (all.value && active.value ? all.value.owners.value : []));
@@ -132,12 +134,6 @@ const outerUnread = computed<'danger' | 'completed' | null>(() => {
   }
   return hasCompleted ? 'completed' : null;
 });
-function projectUnread(p: Project): 'danger' | 'completed' | null {
-  if (projects.sidebar.projects[p.id]?.open) return null;
-  if ((p.unread_danger_count ?? 0) > 0) return 'danger';
-  if ((p.unread_completed_count ?? 0) > 0) return 'completed';
-  return null;
-}
 const menu = ref<{ ownerKey?: string; id: string; x: number; y: number; colors?: boolean }>();
 const entry = computed(() =>
   visible.value.find(
@@ -372,29 +368,11 @@ watch(
                 'animate-pulse': (owner?.source.projects ?? projects).savingColors.has(p.id),
               }"
             />
-            <DeviceTitle
-              v-if="owner"
-              :title="p.title"
-              :machine="owner.machine"
-              :activity="projectActivity(owner.machine, p)"
-            />
-            <SidebarTitle v-else>{{ p.title }}</SidebarTitle>
+            <ProjectTitle :project="p" :owner="owner" :connection="connection" />
             <span
               v-if="!owner && pending === p.id"
               aria-label="正在打开"
               class="size-2 shrink-0 rounded-full bg-[var(--text-muted)] motion-safe:animate-pulse"
-            />
-            <span
-              v-if="!owner && projectUnread(p)"
-              class="inline-block h-[7px] w-[7px] shrink-0 rounded-full"
-              :class="
-                projectUnread(p) === 'danger'
-                  ? 'bg-[var(--status-danger)]'
-                  : 'bg-[var(--status-success)]'
-              "
-              :data-status-indicator="projectUnread(p) === 'danger' ? 'danger' : 'unread'"
-              :title="projectUnread(p) === 'danger' ? '项目内有未读失败' : '项目内有未读回答'"
-              :aria-label="projectUnread(p) === 'danger' ? '项目内有未读失败' : '项目内有未读回答'"
             />
           </button>
           <button

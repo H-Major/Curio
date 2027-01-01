@@ -2,13 +2,13 @@
 import { useRowOwner } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
 import { computed } from 'vue';
-import { useTreeStore, useProjectStore } from '@/stores';
+import { useProjectStore } from '@/stores';
 import { useSidebarRead } from '@/composables/useSidebarRead';
 import { useWaitPhase } from '@/composables/useWaitPhase';
 import ContentSkeleton from '@/components/ui/ContentSkeleton.vue';
 import { CHATS } from '@/engine/catalog';
 import type { BranchNodeSummary, Project } from '@/types/api';
-import { useFlatRows } from '@/composables/useFlatRows';
+import { useBranchRows } from '@/composables/useBranchRows';
 import ChildDraftRow from './ChildDraftRow.vue';
 import BranchTreeNode from './BranchTreeNode.vue';
 import SidebarListActions from './SidebarListActions.vue';
@@ -19,20 +19,9 @@ const emit = defineEmits<{
   rename: [branch: BranchNodeSummary];
   delete: [branch: BranchNodeSummary];
 }>();
-const trees = useTreeStore(owner?.source.pinia);
 const projects = useProjectStore(owner?.source.pinia);
 const pid = props.project?.id ?? CHATS;
-const flat = useFlatRows(pid, owner?.source.pinia);
-const showFlat = computed(
-  () => !(projects.aggregate?.treeMode ?? projects.treeMode) && !!projects.flatPages[pid],
-);
-const state = computed(() =>
-  owner ? { open: true, limit: owner.source.limits[pid] ?? 6 } : projects.sidebar.projects[pid],
-);
-const roots = computed(() => {
-  const rows = trees.rootsFor(pid);
-  return pid === CHATS ? rows.filter((t) => t.id !== projects.chatDraftId) : rows;
-});
+const { flat, showFlat, state, roots, flatRows, visibleRoots } = useBranchRows(pid, owner);
 const { row, failed, retry } = useSidebarRead(
   () =>
     owner && owner.machine.light !== '已连接'
@@ -50,10 +39,7 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
 <template>
   <div ref="row" class="space-y-0.5" :class="{ 'project-sessions': project }" :aria-busy="loading">
     <template v-if="showFlat">
-      <template
-        v-for="item in [...flat.pending, ...flat.rows.slice(0, state.limit)]"
-        :key="item.key"
-      >
+      <template v-for="item in flatRows" :key="item.key">
         <BranchTreeNode
           v-if="'node' in item"
           :node="item.node"
@@ -75,7 +61,7 @@ const phase = useWaitPhase(() => (loading.value ? performance.now() : undefined)
     </template>
     <template v-else>
       <BranchTreeNode
-        v-for="tree in roots.slice(0, state.limit)"
+        v-for="tree in visibleRoots"
         :key="tree.id"
         :node="tree.root"
         :depth="0"

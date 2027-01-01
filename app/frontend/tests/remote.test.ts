@@ -671,7 +671,10 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     }
     if (path.endsWith('/workspace')) {
       if (path.includes('/B/')) await wait;
-      return { library_id: 'library', user: { id: 'owner' }, permissions: ['workspace'] };
+      return {
+        library_id: 'library', user: { id: 'owner' }, permissions: ['workspace'],
+        activity: { revision: 1, generating: true },
+      };
     }
     throw Error(path);
   });
@@ -749,7 +752,12 @@ it('手机先选机，后台连接就绪再切换，独立断开并随宽度恢�
     const tabs = shell.findAll('[role=tab]');
     expect(tabs[0]!.text()).toBe('全部设备');
     expect(tabs[0]!.find('.device-light').exists()).toBe(false);
-    expect(tabs.slice(1).every(t=>t.findAll('.device-light').length===1)).toBe(true);
+    const colors = () => tabs.slice(1).map((tab) => tab.get('.device-light').attributes('data-color'));
+    expect(colors()).toEqual(['blue', 'green']);
+    await tabs[0]!.trigger('click');
+    expect(colors()).toEqual(['green', 'green']);
+    await tabs[2]!.trigger('click');
+    expect(colors()).toEqual(['blue', 'green']);
     vi.stubGlobal('innerWidth', 390);
     window.dispatchEvent(new Event('resize'));
     await flushPromises();

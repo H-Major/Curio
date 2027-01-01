@@ -4,21 +4,22 @@ import type { ConnectionLight } from './controller';
 import { taskSignal } from './deviceDirectory';
 import type { Activity } from './scope';
 
-const props = defineProps<{ state: ConnectionLight; activity?: Partial<Activity> }>();
-const signal = computed<{ label: string; color: string; task?: boolean }>(() => {
+const props = defineProps<{ state?: ConnectionLight; activity?: Partial<Activity> }>();
+const signal = computed<{ label: string; color: string; task?: boolean } | undefined>(() => {
   const a = props.activity;
-  if (props.state !== '已连接')
+  if (props.state && props.state !== '已连接')
     return {
       label: props.state,
       color: ['连接中', '正在恢复', '等待中转名额'].includes(props.state) ? 'orange' : 'gray',
     };
   const task = taskSignal(a);
   if (task) return task;
-  return { label: '已连接', color: 'green' };
+  if (props.state) return { label: '已连接', color: 'green' };
 });
 </script>
 <template>
   <span
+    v-if="signal"
     class="device-light"
     role="img"
     :aria-label="signal.label"

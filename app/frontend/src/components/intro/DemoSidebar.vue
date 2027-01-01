@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next';
 import DeviceTitle from '../layout/DeviceTitle.vue';
 import ConnectionDot from '@/remote/ConnectionDot.vue';
+import StatusLight from '@/remote/StatusLight.vue';
 import BrandBadge from '../layout/BrandBadge.vue';
 import SidebarAccountMenu from '../layout/SidebarAccountMenu.vue';
 import ModelIcon from '../ui/ModelIcon.vue';
@@ -25,7 +26,11 @@ const props = defineProps<{ scene: Scene; mobile?: boolean; host?: string; linux
 const visibleProjects = computed(() =>
   projects.filter((project) => !props.host || project.host === props.host),
 );
-const machine = (name: string) => ({ id: name, name, light: '已连接' as const });
+const machine = (name: string) => ({
+  id: !props.mobile && name === 'MacBook Pro' ? '' : name,
+  name,
+  light: '已连接' as const,
+});
 const tr = useDisplayText();
 </script>
 
@@ -74,9 +79,11 @@ const tr = useDisplayText();
             v-if="!host"
             :title="project.name"
             :machine="machine(project.host)"
-            :activity="project.name === 'design-system' ? undefined : activity(scene, project.host)"
           />
-          <span v-else>{{ project.name }}</span>
+          <template v-else>
+            <span>{{ project.name }}</span>
+            <StatusLight v-if="machine(project.host).id" class="ml-auto" state="已连接" />
+          </template>
         </div>
         <div
           v-for="session in project.sessions"

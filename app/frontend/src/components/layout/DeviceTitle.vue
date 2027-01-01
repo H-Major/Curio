@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import type { Machine } from '@/remote/deviceDirectory';
 import type { Activity } from '@/remote/scope';
 import StatusLight from '@/remote/StatusLight.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
-defineProps<{ title: string; machine: Machine; activity?: Partial<Activity> }>();
+const props = defineProps<{ title: string; machine: Machine; activity?: Partial<Activity> }>();
+const connection = computed(() => (props.machine.id ? props.machine.light : undefined));
+const description = computed(() =>
+  [props.title, props.machine.name, connection.value].filter(Boolean).join(' · '),
+);
 const pair = ref<HTMLElement>();
 let observer: ResizeObserver | undefined;
 onMounted(() => {
@@ -23,12 +27,12 @@ onBeforeUnmount(() => observer?.disconnect());
 </script>
 <template>
   <Tooltip
-    :text="[title, machine.name, machine.light].join(' · ')"
+    :text="description"
     position="right"
     anchor-selector=".sidebar-row"
     class="min-w-0 flex-1"
   >
-    <span ref="pair" class="pair" :title="[title, machine.name, machine.light].join(' · ')">
+    <span ref="pair" class="pair" :title="description">
       <span
         ><bdi>{{ title }}</bdi></span
       >
@@ -37,7 +41,7 @@ onBeforeUnmount(() => observer?.disconnect());
       >
     </span>
   </Tooltip>
-  <StatusLight :state="machine.light" :activity="activity" />
+  <StatusLight :state="connection" :activity="activity" />
 </template>
 <style scoped>
 .pair {

@@ -522,7 +522,7 @@ onBeforeUnmount(end);
       >
         <Monitor :size="15" />
         <span class="max-w-44 truncate">{{ state?.name ? `本机 · ${state.name}` : '本机' }}</span>
-        <StatusLight state="已连接" :activity="localRuns?.machineActivity" />
+        <StatusLight v-if="!all && current" :activity="localRuns?.machineActivity" />
       </button>
       <div
         v-for="(t, i) in tabs"
@@ -551,7 +551,10 @@ onBeforeUnmount(end);
           @click="single(t.id)"
         >
           <span class="max-w-44 truncate">{{ t.alias || t.name }}</span>
-          <StatusLight :state="light(t)" :activity="t.activity.value" />
+          <StatusLight
+            :state="light(t)"
+            :activity="all || t === active ? undefined : t.activity.value"
+          />
         </button>
         <button class="tab-close" type="button" :aria-label="'关闭 ' + t.name" @click="close(t)">
           <X :size="14" />
@@ -692,7 +695,6 @@ onBeforeUnmount(end);
             {{ username }}
           </p>
           <button v-if="!portal" class="pick" @click="choose()">
-            <ConnectionDot v-if="isMobile" state="已连接" />
             <Monitor :size="16" />本机<Check v-if="!current && !all" class="ml-auto" :size="16" />
           </button>
           <template v-if="isMobile">

@@ -3,7 +3,7 @@ import { nextTick, ref } from 'vue';
 import { startWorkspaceReads } from '@/api/transport';
 import { sidebarLibraryKey, useSidebarLists } from '@/composables/useSidebarLists';
 import { expect, it, vi } from 'vitest';
-import { useBranchStore, useProjectStore, useSettingsStore, useTreeStore } from '@/stores';
+import { useBranchStore, useProjectStore, useRunStore, useSettingsStore, useTreeStore } from '@/stores';
 import { useDevicePreferences } from '@/lib/devicePreferences';
 import type { TreeList } from '@/types/api';
 import { deferred, workspaceFixture } from '../workspaceFixture';
@@ -369,12 +369,26 @@ it('MP-02/04 locates a deep link, pages each group separately and preserves focu
     await button.trigger('click');
     await nextTick();
   };
+  const projectLight = () => app.find(`#project-${pid} .device-light`);
+  useRunStore().machineActivity = {
+    revision: 1,
+    generating: true,
+    pending_approval: false,
+    unread_completed: false,
+    unread_failed: false,
+    running: { 'b-stack': { project_id: pid, pending_approval: false } },
+  };
+  await nextTick();
+  expect(projectLight().exists()).toBe(false);
+  expect(app.find('#branch-row-b-stack [data-status-indicator="running"]').exists()).toBe(true);
   await click(innerLess);
   expect(roots()).toHaveLength(6);
+  expect(projectLight().attributes('data-color')).toBe('blue');
   expect(document.activeElement).toBe(app.get(innerMore).element);
   expect(app.find('.branch-tree [aria-current]').exists()).toBe(false);
   await click(innerMore);
   expect(roots()).toHaveLength(12);
+  expect(projectLight().exists()).toBe(true);
   await click(more);
   expect(projectCount()).toBe(13);
   expect(document.activeElement).toBe(app.get(less).element);
@@ -386,6 +400,7 @@ it('MP-02/04 locates a deep link, pages each group separately and preserves focu
   expect(roots()).toHaveLength(12);
   await click(innerMore);
   expect(app.find('#branch-row-b-stack').exists()).toBe(true);
+  expect(projectLight().exists()).toBe(false);
   expect(document.activeElement).toBe(app.get(innerLess).element);
   expect(list.mock.calls).toEqual([[pid]]);
   expect(router.currentRoute.value.params.branchId).toBe('b-stack');
@@ -778,12 +793,11 @@ it('shows green/red unread dots on tabs and collapsed containers, and clears on 
   });
   expect(document.title).toBe(originalTitle);
 
+  expect(app.find(`#project-${pid} .device-light`).exists()).toBe(false);
   // Collapse the project -> project row displays aggregated green dot.
   await app.get(`#project-${pid}`).trigger('click');
   await flushPromises();
-  expect(app.get(`#project-${pid} [data-status-indicator="unread"]`).classes()).toContain(
-    'bg-[var(--status-success)]',
-  );
+  expect(app.get(`#project-${pid} .device-light`).attributes('data-color')).toBe('green');
 
   // Collapse outer Projects heading -> heading shows aggregated green dot.
   await app.get('#projects-heading').trigger('click');
@@ -843,9 +857,7 @@ it('shows green/red unread dots on tabs and collapsed containers, and clears on 
   });
   await app.get(`#project-${pid}`).trigger('click');
   await flushPromises();
-  expect(app.get(`#project-${pid} [data-status-indicator="danger"]`).classes()).toContain(
-    'bg-[var(--status-danger)]',
-  );
+  expect(app.get(`#project-${pid} .device-light`).attributes('data-color')).toBe('red');
 
   // Expand project & root, open failed child -> red dot clears.
   await app.get(`#project-${pid}`).trigger('click');

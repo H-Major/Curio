@@ -294,15 +294,36 @@ export function mergedChats(owners: Owner[], treeMode: boolean) {
   });
   return { rows: mergeSources(rows), total };
 }
-export function projectActivity(machine: Machine, project: Project) {
-  const active = Object.values(machine.activity?.running ?? {}).filter(
-    (r) => r.project_id === project.id,
+
+// Remote WS snapshots go to the endpoint, local ones to the run store.
+export function useWorkspaceActivity() {
+  const endpoint = endpointFor();
+  const runs = useRunStore();
+  return computed(() => endpoint?.activity.value ?? runs.machineActivity);
+}
+
+export function projectActivity(
+  project: Project,
+  activity: Activity | undefined,
+  displayed: Ref<ReadonlyMap<string, BranchNodeSummary>>,
+) {
+  // Project totals also cover branches outside the loaded page.
+  let failed = project.unread_danger_count ?? 0;
+  let completed = project.unread_completed_count ?? 0;
+  if (failed || completed) {
+    for (const node of displayed.value.values()) {
+      if (node.unread === 'danger') failed--;
+      if (node.unread === 'completed') completed--;
+    }
+  }
+  const active = Object.entries(activity?.running ?? {}).filter(
+    ([id, run]) => run.project_id === project.id && !displayed.value.has(id),
   );
   return {
-    pending_approval: active.some((r) => r.pending_approval),
+    pending_approval: active.some(([, run]) => run.pending_approval),
     generating: !!active.length,
-    unread_failed: !!project.unread_danger_count,
-    unread_completed: !!project.unread_completed_count,
+    unread_failed: failed > 0,
+    unread_completed: completed > 0,
   };
 }
 

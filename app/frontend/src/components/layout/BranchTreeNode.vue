@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { useRowOwner } from '@/remote/deviceDirectory';
+import { useRowOwner, useWorkspaceActivity } from '@/remote/deviceDirectory';
 const owner = useRowOwner();
+const workspace = owner ? undefined : useWorkspaceActivity();
 import DeviceTitle from './DeviceTitle.vue';
 import { computed, useTemplateRef, watch } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
@@ -160,23 +161,11 @@ const collapsedDescendantUnread = computed<'danger' | 'completed' | null>(() => 
   return null;
 });
 
-const statusIndicator = computed<'approval' | 'running' | 'danger' | 'unread' | null>(() => {
-  const activeRun = props.node.active_run;
-  if (activeRun) {
-    if (activeRun.has_pending_approval) return 'approval';
-    return 'running';
-  }
-  if (ownUnread.value === 'danger' || collapsedDescendantUnread.value === 'danger') return 'danger';
-  if (ownUnread.value === 'completed' || collapsedDescendantUnread.value === 'completed')
-    return 'unread';
-  return null;
-});
-
 const deviceChat = computed(() =>
   owner && chat.value && !props.depth ? owner.machine : undefined,
 );
 const activity = computed(() => {
-  const live = deviceChat.value?.activity?.running;
+  const live = (owner?.machine.activity ?? workspace?.value)?.running;
   const active = live?.[props.node.id];
   return {
     pending_approval: live
@@ -187,6 +176,14 @@ const activity = computed(() => {
     unread_completed:
       ownUnread.value === 'completed' || collapsedDescendantUnread.value === 'completed',
   };
+});
+const statusIndicator = computed(() => {
+  const a = activity.value;
+  if (a.pending_approval) return 'approval';
+  if (a.generating) return 'running';
+  if (a.unread_failed) return 'danger';
+  if (a.unread_completed) return 'unread';
+  return null;
 });
 const statusLabel = computed(() => {
   if (statusIndicator.value === 'approval') return '等待操作确认';

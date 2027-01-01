@@ -95,11 +95,13 @@ watch([() => props.scene, linux], showLatest, { deep: true, flush: 'post' });
       >
       <span data-tour="mac" :class="{ selected: host === 'MacBook Pro' }"
         ><Monitor :size="15" />{{ tr('本机') }} · MacBook Pro<StatusLight
-          state="已连接"
+          v-if="host === 'Linux'"
           :activity="activity(scene, 'MacBook Pro')"
       /></span>
       <span data-tour="linux" :class="{ selected: host === 'Linux' }"
-        >Linux<StatusLight state="已连接" :activity="activity(scene, 'Linux')"
+        >Linux<StatusLight
+          state="已连接"
+          :activity="host === 'MacBook Pro' ? activity(scene, 'Linux') : undefined"
       /></span>
       <Plus :size="17" />
     </div>

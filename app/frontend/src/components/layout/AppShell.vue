@@ -16,7 +16,7 @@ const remote = useControls();
 const machineButton = ref<HTMLButtonElement>();
 const allDevices = remote?.directory?.enabled;
 // The shell and workspace may run different Vue runtimes.
-const connection = ref<ConnectionLight | undefined>(remote?.node ? '已连接' : undefined);
+const connection = ref<ConnectionLight>();
 const stopConnection = remote?.watchConnection?.((value) => (connection.value = value));
 onBeforeUnmount(() => stopConnection?.());
 const machineLayer = useLayer();
