@@ -10,19 +10,21 @@ import type { ModelIconKey } from '@/lib/modelIconRules';
 
 // Lead with the requested series, then prioritize flagship capability and adoption.
 // Showcase entries have a documented route in docs/技术验证/介绍页供应商与模型图标核对.md.
-export const directModelIcons: ModelIconKey[] = [
+const directModelIcons: ModelIconKey[] = [
   'chatgpt', 'gemini', 'deepseek', 'meta', 'kimi', 'minimax', 'zhipu', 'qwen',
   'hunyuan', 'ling', 'grok', 'doubao', 'mimo', 'mistral', 'stepfun', 'cohere',
   'nvidia', 'longcat', 'wenxin', 'spark', 'alibaba', 'bytedance',
   'deepmind', 'aws', 'baichuan', 'cerebras', 'aionlabs', 'arcee',
   'liquid', 'morph', 'openbmb', 'perceptron', 'poolside', 'primeintellect', 'reka',
-  'relace', 'sakana', 'sensenova', 'subq', 'tencent', 'upstage', 'claude',
+  'relace', 'sakana', 'sensenova', 'subq', 'tencent', 'upstage',
 ];
 
-export const aggregatedModelIcons: ModelIconKey[] = [
+const aggregatedModelIcons: ModelIconKey[] = [
   'gemma', 'nova', 'ibm', 'microsoft', 'ai2', 'perplexity', 'thinkingmachines', 'elorian', 'nexagi',
   'particle', 'prismml', 'recursive', 'reflection', 'ricursiveai',
 ];
+
+export const modelIcons: ModelIconKey[] = [...directModelIcons, ...aggregatedModelIcons, 'claude'];
 
 export const highlights = [
   {
