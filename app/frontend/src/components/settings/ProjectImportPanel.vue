@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { Check } from 'lucide-vue-next';
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
+import { useLayer } from '@/remote/controller';
+import { Check, ChevronRight } from 'lucide-vue-next';
 import { ApiError } from '@/api/errors';
 import HarnessIcon from '@/components/modals/HarnessIcon.vue';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -11,6 +13,7 @@ import { problem, useDevelopment, type ImportCandidate } from '@/lib/development
 import { useProjectStore } from '@/stores/project';
 import ProjectSourceOrder from './ProjectSourceOrder.vue';
 
+const layer = useLayer();
 const props = defineProps<{ sources: string[]; disabled: boolean; firstUse?: boolean }>();
 const candidates = defineModel<ImportCandidate[]>({ required: true });
 const emit = defineEmits<{ finish: [] }>();
@@ -18,6 +21,28 @@ const projects = useProjectStore();
 const { importCandidates } = useDevelopment();
 const controller = new AbortController();
 onBeforeUnmount(() => controller.abort());
+
+// Observe both the available column and the natural text width, including font changes.
+const pathObserver =
+  typeof ResizeObserver === 'undefined'
+    ? undefined
+    : new ResizeObserver((entries) => {
+        for (const { target } of entries) {
+          const box = target.closest('.directory-path');
+          if (box) box.classList.toggle('clipped', box.scrollWidth > box.clientWidth);
+        }
+      });
+const vDirectoryPath = {
+  mounted(el: HTMLElement) {
+    pathObserver?.observe(el);
+    if (el.firstElementChild) pathObserver?.observe(el.firstElementChild);
+  },
+  beforeUnmount(el: HTMLElement) {
+    pathObserver?.unobserve(el);
+    if (el.firstElementChild) pathObserver?.unobserve(el.firstElementChild);
+  },
+};
+onBeforeUnmount(() => pathObserver?.disconnect());
 
 const order = ref([...props.sources]);
 const filter = ref('all');
@@ -31,6 +56,10 @@ watch(
 );
 const excludedSources = ref(new Map<string, Set<string>>());
 const excluded = ref(new Set<string>());
+const expanded = ref('');
+watch(filter, () => {
+  expanded.value = '';
+});
 const picked = ref(new Map<string, string>());
 const progress = ref('');
 const error = ref('');
@@ -42,13 +71,16 @@ const rows = computed(() =>
     const active = sources.filter((id) => !excludedSources.value.get(item.import_id)?.has(id));
     const preferred = active.find((id) => item.named_by?.includes(id)) ?? active[0];
     // A name stays available while any selected source still supplies it.
-    const choices = [...new Set(props.sources.map((id) => item.names[id]).filter(Boolean))];
+    const choices = [...new Set(sources.map((id) => item.names[id]))];
     const enabledNames = new Set(active.map((id) => item.names[id]));
     const manual = picked.value.get(item.import_id);
     return {
       id: item.import_id,
       path: item.path,
-      title: manual && enabledNames.has(manual) ? manual : (item.names[preferred] ?? ''),
+      title:
+        manual && enabledNames.has(manual)
+          ? manual
+          : (item.names[preferred] ?? manual ?? choices[0]),
       sources,
       active,
       choices,
@@ -80,6 +112,11 @@ watch(
   },
   { deep: true },
 );
+
+function pickName(id: string, name: string) {
+  picked.value.set(id, name);
+  expanded.value = '';
+}
 
 function toggleSource(id: string, source: string) {
   const off = new Set(excludedSources.value.get(id));
@@ -182,23 +219,25 @@ async function submit() {
       </Button>
     </div>
     <slot />
-    <div class="project-grid hidden items-center pb-2 text-xs text-[var(--text-muted)] @2xl:grid">
-      <span class="pl-7">Harness（可选）</span>
-      <span>项目目录</span>
-      <span class="pl-2.5">项目名称（可选）</span>
-    </div>
     <div
       ref="list"
-      class="min-h-0 flex-1 divide-y divide-[var(--border-default)] overflow-y-auto overscroll-contain border-y border-[var(--border-default)]"
+      class="project-list min-h-0 flex-1 overflow-y-auto overscroll-contain border-b border-[var(--border-default)]"
     >
+      <div
+        class="project-grid sticky top-0 z-10 hidden items-center bg-[var(--bg-canvas)] pb-2 text-xs text-[var(--text-muted)] @2xl:grid"
+      >
+        <span class="pl-7">项目名称（可选）</span>
+        <span>项目目录</span>
+        <span>Harness（可选）</span>
+      </div>
       <article
         v-for="row in visible"
         :key="row.id"
-        class="py-2.5"
+        class="border-t border-[var(--border-default)] py-2.5"
         :data-conflict="row.checked && conflicts.has(key(row.title)) ? '' : undefined"
       >
         <div class="project-grid grid items-center">
-          <div class="flex items-center gap-2">
+          <div class="flex min-w-0 items-center gap-2">
             <span class="relative grid size-5 shrink-0 place-items-center">
               <input
                 type="checkbox"
@@ -215,56 +254,91 @@ async function submit() {
                 class="pointer-events-none relative invisible text-[var(--text-primary)] peer-checked:visible"
               />
             </span>
-            <div
-              class="flex flex-wrap items-center gap-1"
-              role="group"
-              :aria-label="row.path + ' 的 Harness'"
+            <PopoverRoot
+              v-if="row.choices.length > 1"
+              :open="expanded === row.id"
+              @update:open="expanded = $event ? row.id : expanded === row.id ? '' : expanded"
             >
-              <button
-                v-for="id in row.sources"
-                :key="id"
-                type="button"
-                :title="harnessLabel(id)"
-                :aria-label="harnessLabel(id)"
-                class="source-option relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-colors"
-                :disabled="busy"
-                :aria-pressed="row.active.includes(id)"
-                @click="toggleSource(row.id, id)"
-              >
-                <HarnessIcon :harness="id" :size="16" />
-              </button>
-            </div>
+              <PopoverTrigger as-child>
+                <button
+                  type="button"
+                  class="name-trigger inline-flex min-w-0 cursor-pointer items-center gap-1 text-left text-sm font-medium"
+                  :disabled="busy || !row.active.length"
+                >
+                  <span class="truncate">{{ row.title }}</span>
+                  <ChevronRight
+                    :size="15"
+                    class="shrink-0 text-[var(--text-muted)] transition-transform"
+                    :class="{ 'rotate-90': expanded === row.id }"
+                    aria-hidden="true"
+                  />
+                </button>
+              </PopoverTrigger>
+              <PopoverPortal :to="layer">
+                <PopoverContent
+                  side="bottom"
+                  align="start"
+                  :side-offset="6"
+                  :collision-padding="10"
+                  hide-when-detached
+                  @keydown.esc.stop.prevent="expanded = ''"
+                  :aria-label="row.path + ' 的项目名'"
+                  class="z-[82] flex max-w-[min(32rem,calc(100vw-20px))] flex-wrap items-center gap-1 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-popover)]"
+                  style="max-height: var(--reka-popover-content-available-height)"
+                >
+                  <button
+                    v-for="name in row.choices"
+                    :key="name"
+                    type="button"
+                    class="name-option min-w-0 cursor-pointer rounded-full px-2.5 text-[13px] leading-5 [overflow-wrap:anywhere] disabled:cursor-default"
+                    :aria-pressed="row.title === name"
+                    :disabled="busy || !row.enabledNames.has(name)"
+                    @click="pickName(row.id, name)"
+                  >
+                    {{ name }}
+                  </button>
+                </PopoverContent>
+              </PopoverPortal>
+            </PopoverRoot>
+            <span
+              v-else
+              class="truncate text-sm font-medium"
+              :class="{ unavailable: !row.active.length }"
+              >{{ row.title }}</span
+            >
           </div>
           <Tooltip
             :text="row.path"
             show-on-click
-            class="min-w-0"
+            class="path-cell min-w-0"
             content-class="z-[79] max-w-[min(32rem,calc(100vw-16px))] [overflow-wrap:anywhere]"
           >
             <button
               type="button"
               class="min-w-0 w-full cursor-help py-1 text-left text-sm leading-relaxed"
             >
-              <span class="directory-path"
+              <span v-directory-path class="directory-path"
                 ><bdi dir="ltr">{{ row.path }}</bdi></span
               >
             </button>
           </Tooltip>
           <div
+            class="project-sources flex flex-wrap items-center gap-1"
             role="group"
-            :aria-label="row.path + ' 的项目名'"
-            class="col-span-2 ml-7 flex w-fit max-w-[calc(100%-1.75rem)] flex-wrap items-center gap-1 @2xl:col-span-1 @2xl:ml-0 @2xl:max-w-full"
+            :aria-label="row.path + ' 的 Harness'"
           >
             <button
-              v-for="name in row.choices"
-              :key="name"
+              v-for="id in row.sources"
+              :key="id"
               type="button"
-              class="name-option min-w-0 cursor-pointer rounded-full px-2.5 text-[13px] leading-5 [overflow-wrap:anywhere] disabled:cursor-default"
-              :aria-pressed="row.title === name"
-              :disabled="busy || !row.enabledNames.has(name)"
-              @click="picked.set(row.id, name)"
+              :title="harnessLabel(id)"
+              :aria-label="harnessLabel(id)"
+              class="source-option relative grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-colors"
+              :disabled="busy"
+              :aria-pressed="row.active.includes(id)"
+              @click="toggleSource(row.id, id)"
             >
-              {{ name }}
+              <HarnessIcon :harness="id" :size="16" />
             </button>
           </div>
         </div>
@@ -315,7 +389,6 @@ async function submit() {
 <style scoped>
 .directory-path {
   display: block;
-  container-type: inline-size;
   direction: rtl;
   overflow: hidden;
   white-space: nowrap;
@@ -324,9 +397,9 @@ async function submit() {
   display: block;
   width: max-content;
   margin-right: auto;
-  /* Keep the path LTR and fade only the clipped leading edge. */
-  --fade: clamp(0px, (100% - 100cqi) * 100, 1.6em);
-  mask-image: linear-gradient(to left, black calc(100cqi - var(--fade)), transparent 100cqi);
+}
+.directory-path.clipped {
+  mask-image: linear-gradient(to right, transparent, black min(1.6em, 50%));
 }
 
 .name-option {
@@ -335,6 +408,8 @@ async function submit() {
   padding-block: 3px;
   color: var(--text-secondary);
 }
+.name-trigger:disabled,
+.unavailable,
 .name-option:disabled:not([aria-pressed='true']) {
   color: color-mix(in srgb, var(--text-muted) 45%, var(--bg-canvas));
 }
@@ -365,12 +440,40 @@ async function submit() {
   }
 }
 .project-grid {
-  grid-template-columns: 9.5rem minmax(0, 1fr);
-  gap: 0.5rem 1rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+}
+.path-cell {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-left: 1.75rem;
+}
+.project-sources {
+  max-width: 8rem;
 }
 @container (min-width: 42rem) {
+  .project-list {
+    display: grid;
+    align-content: start;
+    grid-template-columns: fit-content(30%) minmax(0, max-content) auto;
+    column-gap: 1.25rem;
+  }
+  .project-list > article,
   .project-grid {
-    grid-template-columns: 10.5rem minmax(0, 1fr) minmax(0, 1.25fr);
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    column-gap: inherit;
+    min-width: 0;
+  }
+  .project-list > article > p,
+  .project-list > p {
+    grid-column: 1 / -1;
+  }
+  .path-cell {
+    grid-column: auto;
+    grid-row: auto;
+    margin-left: 0;
   }
 }
 </style>
