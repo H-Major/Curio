@@ -5,7 +5,7 @@ const workspace = owner ? undefined : useWorkspaceActivity();
 import DeviceTitle from './DeviceTitle.vue';
 import { layerKey } from '@/remote/controller';
 import StatusLight from '@/remote/StatusLight.vue';
-import { computed, h, inject, render, useTemplateRef, watch } from 'vue';
+import { computed, h, inject, nextTick, ref, render, useTemplateRef, watch } from 'vue';
 import { ChevronRight, Flag } from 'lucide-vue-next';
 import { useNavigation } from '@/composables/workspaceNavigation';
 import SessionTag from '@/components/workspace/SessionTag.vue';
@@ -15,6 +15,7 @@ import BranchRow from './BranchRow.vue';
 import SidebarTitle from './SidebarTitle.vue';
 import ModelIcon from '@/components/ui/ModelIcon.vue';
 import { modelName } from '@/composables/useModelChoices';
+import { interruptedRead } from '@/lib/readRecovery';
 import { pushToast } from '@/lib/toast';
 import { ApiError } from '@/api/errors';
 import Tooltip from '@/components/ui/Tooltip.vue';
@@ -228,7 +229,54 @@ function toggleExpand() {
   } else treeStore.toggleExpand(props.node.id);
 }
 
-function selectNode() {
+const editor = useTemplateRef<HTMLInputElement>('editor');
+const editing = ref<{ original: string; title: string; revision: number } | null>(null);
+const savingTitle = ref(false);
+
+async function startRename(event: MouseEvent) {
+  if (isMobile.value || savingTitle.value || editing.value) return;
+  const button = (event.target as Element).closest('button');
+  if (button && button !== titleButton.value) return;
+  const tree = treeStore.summaries[props.node.tree_id];
+  if (!tree) return;
+  editing.value = { original: props.node.title, title: props.node.title, revision: tree.revision };
+  await nextTick();
+  editor.value?.focus({ preventScroll: true });
+  editor.value?.select();
+}
+
+function onTitleKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
+  event.preventDefault();
+  if (event.key === 'Escape') editing.value = null;
+  editor.value?.blur();
+  void nextTick(() => titleButton.value?.focus({ preventScroll: true }));
+}
+
+async function finishRename(event: FocusEvent) {
+  const edit = editing.value;
+  editing.value = null;
+  const title = (event.target as HTMLInputElement).value.trim();
+  if (!edit || !title || title === edit.original) return;
+  const node = props.node;
+  savingTitle.value = true;
+  try {
+    if (node.parent_branch_id) await treeStore.renameBranch(node.id, title, edit.revision);
+    else await treeStore.renameTree(node.tree_id, title, edit.revision);
+    await branches.refreshBranchIfLoaded(node.id);
+  } catch (error) {
+    pushToast(interruptedRead(error) ? '尚未确认保存结果，请先核对侧栏中的名称。' : '重命名失败', {
+      variant: 'danger',
+      description: error instanceof ApiError ? error.message : undefined,
+    });
+  } finally {
+    savingTitle.value = false;
+  }
+}
+
+function selectNode(event: MouseEvent) {
+  if (editing.value || (!isMobile.value && event.detail > 1)) return;
   if (branches.activeSession || (isActive.value && isMobile.value)) {
     emit('select', props.node.id);
     return;
@@ -284,6 +332,7 @@ function dragSession(event: DragEvent) {
       :saving-todo="savingTodo"
       :style="{ paddingLeft: `calc(var(--row-pad) + var(--project-indent, 0px) + ${depth * 16}px)` }"
       @click="selectNode"
+      @dblclick="startRename"
       @set-todo="setTodo"
       @rename="emit('rename', $event)"
       @delete="emit('delete', $event)"
@@ -303,8 +352,22 @@ function dragSession(event: DragEvent) {
       </button>
 
       <!-- 标题不参与整行的最小宽度计算，只有层级缩进过深时才横向滚动。 -->
+      <input
+        v-if="editing"
+        ref="editor"
+        type="text"
+        aria-label="会话名称"
+        class="h-7 min-w-[72px] flex-1 basis-0 select-text rounded-md bg-[var(--bg-surface)] px-2 text-[var(--text-primary)] outline outline-1 outline-[var(--border-default)]"
+        v-model="editing.title"
+        @click.stop
+        @contextmenu.stop
+        @keydown.stop="onTitleKey"
+        @blur="finishRename"
+      />
       <button
+        v-else
         ref="titleButton"
+        :aria-busy="savingTitle"
         type="button"
         class="flex min-w-[72px] flex-1 items-center gap-2 pr-2 text-left [contain:inline-size]"
         draggable="true"
